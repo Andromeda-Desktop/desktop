@@ -1,8 +1,9 @@
 # The release pipeline: libdesk with its apps and the core, from one commit of main, in stages. Nothing is uploaded and
 # no tag is pushed until every build passed and one dry merge per repository index shows no new unmet dependency.
 #   plan -> build (apps: Arch, Ubuntu, Debian, macOS; core: Arch, Ubuntu, Debian) -> gate -> tags -> indexes
-# Start: `just release` (dispatch on main), or push any tag release-* (it relays the dispatch to main, whose caches
-# later releases can read). publish off is a dry run: builds and gate only; the packages stay as workflow artifacts.
+# Start: automatic once every check on main's head passed and shipped files changed (tools/release-ready.sh),
+# `just release` (dispatch on main), or push any tag release-* (it relays the dispatch to main, whose caches later
+# releases can read). publish off is a dry run: builds and gate only; the packages stay as workflow artifacts.
 # The per-unit workflows keep their own tags for a single-unit release; tags this run pushes start none of them.
 name: release
 
@@ -12,6 +13,10 @@ on:
   workflow_dispatch:
     inputs:
       publish: { description: "Push the tags and publish after the gate", type: boolean, default: true }
+  workflow_run:
+    workflows: [check-arch, check-ubuntu, check-macos, check-windows, check-link]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
@@ -32,18 +37,32 @@ jobs:
         run: gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref main -f publish=true
 
   plan:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      go: ${{ steps.plan.outputs.go }}
+      publish: ${{ steps.plan.outputs.publish }}
       sha: ${{ steps.plan.outputs.sha }}
       libdesk: ${{ steps.plan.outputs.libdesk }}
       core: ${{ steps.plan.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
       - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO: ${{ github.event_name == 'workflow_run' }}
+          PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
         run: |
+          if [[ $AUTO == true ]] && ! tools/release-ready.sh "$(git rev-parse HEAD)"; then
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           libdesk=$(tools/unit-version.sh libdesk next) core=$(tools/unit-version.sh core next)
           for tag in "libdesk-v$libdesk" "v$core"; do
             ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || { echo "::error::$tag exists already"; exit 1; }
@@ -51,16 +70,20 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "libdesk=$libdesk" >> "$GITHUB_OUTPUT"
           echo "core=$core" >> "$GITHUB_OUTPUT"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "release $(git rev-parse --short HEAD): libdesk-v$libdesk, v$core" >> "$GITHUB_STEP_SUMMARY"
 
   apps:
     needs: plan
+    if: needs.plan.outputs.go == 'true'
     uses: ./.github/workflows/release-apps.yml
     secrets: inherit
     with: { tag: "libdesk-v${{ needs.plan.outputs.libdesk }}", ref: "${{ needs.plan.outputs.sha }}", publish: false }
 
   core-arch:
     needs: plan
+    if: needs.plan.outputs.go == 'true'
     uses: ./.github/workflows/release-arch.yml
     # Its relay job (skipped here) asks for actions: write; a called workflow may not ask for more than its caller.
     permissions:
@@ -71,12 +94,14 @@ jobs:
 
   core-ubuntu:
     needs: plan
+    if: needs.plan.outputs.go == 'true'
     uses: ./.github/workflows/release-ubuntu.yml
     secrets: inherit
     with: { tag: "v${{ needs.plan.outputs.core }}", ref: "${{ needs.plan.outputs.sha }}" }
 
   core-debian:
     needs: plan
+    if: needs.plan.outputs.go == 'true'
     uses: ./.github/workflows/release-debian.yml
     secrets: inherit
     with: { tag: "v${{ needs.plan.outputs.core }}", ref: "${{ needs.plan.outputs.sha }}" }
@@ -122,7 +147,7 @@ jobs:
   # Tags and the tag releases, all at the planned commit; the workflow token's tag pushes start no other run.
   tags:
     needs: [plan, gate-arch, gate-apt]
-    if: inputs.publish
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
