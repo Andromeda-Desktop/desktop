@@ -288,26 +288,26 @@ fn apt_upgrade(action: &[String], remove: bool, events: &tokio::sync::mpsc::Unbo
     // Both pipes are drained at once: an undrained one could fill and stall apt. Every line also goes to the journal.
     let stderr = child.stderr.take().map(|pipe| {
         std::thread::spawn(move || {
-            let lines: Vec<String> = BufReader::new(pipe).lines().map_while(Result::ok).collect();
-            lines.iter().for_each(|line| eprintln!("{line}"));
+            let mut lines = Vec::new();
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                eprintln!("{line}");
+                lines.push(line);
+            }
             lines
         })
     });
     let mut output = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            match status(&line) {
-                Some(event) => {
-                    let _ = events.send(event);
-                }
-                None => {
-                    eprintln!("{line}");
-                    // `pmerror:pkg:percent:text`: dpkg's error for one package.
-                    output.push(match line.strip_prefix("pmerror:") {
-                        Some(rest) => format!("E: {}", rest.splitn(3, ':').skip(2).collect::<String>()),
-                        None => line,
-                    });
-                }
+            if let Some(event) = status(&line) {
+                let _ = events.send(event);
+            } else {
+                eprintln!("{line}");
+                // `pmerror:pkg:percent:text`: dpkg's error for one package.
+                output.push(match line.strip_prefix("pmerror:") {
+                    Some(rest) => format!("E: {}", rest.splitn(3, ':').skip(2).collect::<String>()),
+                    None => line,
+                });
             }
         }
     }
