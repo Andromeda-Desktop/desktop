@@ -59,7 +59,7 @@ jobs:
           AUTO: ${{ github.event_name == 'workflow_run' }}
           PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
         run: |
-          if [[ $AUTO == true ]] && ! tools/release-ready.sh "$(git rev-parse HEAD)"; then
+          if [[ $AUTO == true && -z $(tools/release-ready.sh "$(git rev-parse HEAD)") ]]; then
             echo "go=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
