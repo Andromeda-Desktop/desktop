@@ -65,26 +65,28 @@ _agentd = custom_target('andromeda-agentd',
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
 )
+_term_hook_path = get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-term-hook'
+_opencode_plugin_path = get_option('prefix') / get_option('datadir') / 'andromeda' / 'terminal' / 'opencode-andromeda.js'
 # Claude Code hook (Rust): posts the agent's chat to its ptyd session; Claude reads the drop-in only from /etc (prefix /usr).
 _term_hook = custom_target('andromeda-term-hook',
   output: 'andromeda-term-hook',
   build_always_stale: true,
   console: true,
   command: [
-    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$3" --target-dir "$4" && cp "$4/$5/andromeda-term-hook" "$6"',
+    'sh', '-c', 'ANDROMEDA_TERM_HOOK="$7" ANDROMEDA_TERM_PLUGIN="$8" "$1" build --quiet --locked $2 --manifest-path "$3" --target-dir "$4" && cp "$4/$5/andromeda-term-hook" "$6"',
     '_', cargo, _cargo_profile == 'release' ? '--release' : '--profile=dev',
     meson.current_source_dir() / 'term-hook' / 'Cargo.toml', meson.current_build_dir() / 'cargo-target', _cargo_profile,
-    '@OUTPUT@',
+    '@OUTPUT@', _term_hook_path, _opencode_plugin_path,
   ],
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
 )
 configure_file(input: 'data/50-andromeda.json.in', output: '50-andromeda.json',
-  configuration: {'hook': get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-term-hook'},
+  configuration: {'hook': _term_hook_path},
   install_dir: get_option('prefix') / get_option('sysconfdir') / 'claude-code' / 'managed-settings.d')
-# The opencode chat plugin; opencode loads plugins only from a user or project plugins folder.
+# The opencode chat plugin; `andromeda-term-hook install opencode` links a user plugin file to it. @hook@ is a JS string.
 configure_file(input: 'data/opencode-andromeda.js.in', output: 'opencode-andromeda.js',
-  configuration: {'hook': get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-term-hook'},
+  configuration: {'hook': '"' + _term_hook_path.replace('\\', '\\\\').replace('"', '\\"') + '"'},
   install_dir: get_option('datadir') / 'andromeda' / 'terminal')
 test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
   dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 30)

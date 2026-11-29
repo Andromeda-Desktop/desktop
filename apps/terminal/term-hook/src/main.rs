@@ -2,8 +2,14 @@
 //! posts the event to the chat of the Andromeda Terminal session it runs in (ANDROMEDA_TERM_SESSION) and, for a
 //! PermissionRequest, waits for a viewer's answer. Outside a session, or with no ptyd, it does nothing.
 //! With `--agent opencode` it runs for the plugin's life: NDJSON events on stdin, ask replies on stdout.
+//! `install|uninstall|status codex|agy|opencode` adds our hook to the agent's user config or takes it out.
 use andromeda_ptyd::proto::{ChatPost, ClientMsg, HolderMsg, VERSION, split_frame};
+use andromeda_term_hook::install::{
+    Status, agy_add, agy_remove, agy_status, codex_add, codex_remove, codex_status, opencode_plugin, opencode_status,
+};
 use andromeda_term_hook::{Action, Agent, Line, decision, map, opencode_line, opencode_reply};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::collections::HashMap;
 use std::io::{BufRead, ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -157,11 +163,236 @@ fn stream(session: Option<u64>) -> std::io::Result<()> {
     Ok(())
 }
 
+// An XDG-style variable counts only when it holds an absolute path, as the XDG spec says.
+fn home(var: Option<&str>, below_home: &str) -> std::io::Result<PathBuf> {
+    match var.and_then(std::env::var_os).map(PathBuf::from) {
+        Some(dir) if dir.is_absolute() => Ok(dir),
+        _ => std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join(below_home))
+            .ok_or_else(|| std::io::Error::other("HOME is not set")),
+    }
+}
+
+fn read_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// The file a chain of symlinks ends at, also when that file does not exist yet.
+fn link_target(path: &Path) -> std::io::Result<PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..40 {
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let link = std::fs::read_link(&path)?;
+                path = path.parent().map_or_else(|| link.clone(), |dir| dir.join(&link));
+            }
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(path),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other(format!("{}: too many symlinks", path.display())))
+}
+
+// A symlinked config is written at its target, with the old file's mode; the rename makes a crash leave the old or
+// the new file, never half of one.
+fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let target = link_target(path)?;
+    let dir = target.parent().ok_or_else(|| std::io::Error::other("no parent folder"))?;
+    std::fs::create_dir_all(dir)?;
+    let name = target.file_name().ok_or_else(|| std::io::Error::other("no file name"))?.to_string_lossy();
+    let tmp = dir.join(format!(".{name}.andromeda-{}", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        if let Ok(meta) = std::fs::metadata(&target) {
+            file.set_permissions(meta.permissions())?;
+        }
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, &target)
+    };
+    write().inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+// Two of our runs on one config take turns; the lock goes with the returned folder handle.
+fn lock_folder(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let Some(dir) = path.parent() else { return Ok(None) };
+    match std::fs::File::open(dir) {
+        Ok(handle) => handle.lock().map(|()| Some(handle)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// Pretty JSON in the old file's style: one line stays one line, and the old indent unit and final newline stay.
+fn json_text(value: &Value, old: Option<&[u8]>) -> std::io::Result<String> {
+    let old = old.map(String::from_utf8_lossy);
+    if old.as_deref().is_some_and(|t| !t.trim().contains('\n')) {
+        return Ok(serde_json::to_string(value)? + "\n");
+    }
+    let unit = old
+        .as_deref()
+        .and_then(|t| t.lines().skip(1).map(|l| &l[..l.len() - l.trim_start().len()]).find(|w| !w.is_empty()))
+        .unwrap_or("  ");
+    let mut text = String::new();
+    for line in serde_json::to_string_pretty(value)?.lines() {
+        let body = line.trim_start_matches(' ');
+        text.push_str(&unit.repeat((line.len() - body.len()) / 2));
+        text.push_str(body);
+        text.push('\n');
+    }
+    if old.as_deref().is_some_and(|t| !t.ends_with('\n')) {
+        text.pop();
+    }
+    Ok(text)
+}
+
+#[derive(Clone, Copy)]
+enum Change {
+    Install,
+    Uninstall,
+}
+
+#[derive(Clone, Copy)]
+enum Verb {
+    Status,
+    Change(Change),
+}
+
+// A meson build names the installed paths; a cargo build (tests, development) uses itself and embeds the plugin.
+fn hook_exe() -> std::io::Result<String> {
+    if let Some(path) = option_env!("ANDROMEDA_TERM_HOOK") {
+        return Ok(path.into());
+    }
+    let exe = std::env::current_exe()?;
+    let exe = exe.to_str().ok_or_else(|| std::io::Error::other("the hook path is not UTF-8"))?;
+    if exe.ends_with(" (deleted)") {
+        return Err(std::io::Error::other("the hook binary was replaced: run the new one"));
+    }
+    Ok(exe.into())
+}
+
+// An entry that names a removed hook or plugin is stale, and install refuses to write one.
+fn absent<'a>(targets: &[&'a str]) -> Option<&'a str> {
+    targets.iter().copied().find(|t| !Path::new(t).exists())
+}
+
+fn apply_targets(now: Status, targets: &[&str]) -> Status {
+    match (now, absent(targets)) {
+        (Status::Installed, Some(_)) => Status::Stale,
+        (now, _) => now,
+    }
+}
+
+fn not_ours(path: &Path) -> std::io::Error {
+    std::io::Error::other(format!("{} is not ours: left as it is", path.display()))
+}
+
+type Add = fn(Option<Value>, &str) -> Result<Value, String>;
+type Remove = fn(Option<Value>) -> Result<Value, String>;
+type StatusOf = fn(Option<Value>, &str) -> Status;
+
+fn configure_json(verb: Verb, path: &Path, exe: &str, add: Add, remove: Remove, status: StatusOf) -> std::io::Result<()> {
+    let _lock = match verb {
+        Verb::Status => None,
+        Verb::Change(_) => lock_folder(path)?,
+    };
+    let bytes = read_file(path)?;
+    let parsed = bytes.as_deref().map(serde_json::from_slice::<Value>).transpose();
+    let now = match &parsed {
+        Ok(file) => apply_targets(status(file.clone(), exe), &[exe]),
+        Err(_) => Status::Foreign,
+    };
+    let change = match verb {
+        Verb::Status => {
+            println!("{}", now.name());
+            return Ok(());
+        }
+        Verb::Change(change) => change,
+    };
+    let file = parsed.map_err(|e| std::io::Error::other(format!("{}: {e}: left as it is", path.display())))?;
+    let next = match (change, now) {
+        (Change::Install, Status::Installed) | (Change::Uninstall, Status::Missing) => return Ok(()),
+        (_, Status::Foreign) => return Err(not_ours(path)),
+        (Change::Install, Status::Missing | Status::Stale) => match absent(&[exe]) {
+            Some(gone) => return Err(std::io::Error::other(format!("{gone} is not installed"))),
+            None => add(file, exe),
+        },
+        (Change::Uninstall, Status::Installed | Status::Stale) => remove(file),
+    }
+    .map_err(|e| std::io::Error::other(format!("{}: {e}", path.display())))?;
+    write_file(path, &json_text(&next, bytes.as_deref())?)
+}
+
+fn configure_opencode(verb: Verb, exe: &str) -> std::io::Result<()> {
+    let path = home(Some("XDG_CONFIG_HOME"), ".config")?.join("opencode/plugins/andromeda-terminal.js");
+    let plugin = option_env!("ANDROMEDA_TERM_PLUGIN");
+    let targets: Vec<&str> = std::iter::once(exe).chain(plugin).collect();
+    let expected = opencode_plugin(plugin, exe);
+    let _lock = match verb {
+        Verb::Status => None,
+        Verb::Change(_) => lock_folder(&path)?,
+    };
+    let text = read_file(&path)?.map(|b| String::from_utf8_lossy(&b).into_owned());
+    let now = apply_targets(opencode_status(text.as_deref(), &expected), &targets);
+    let change = match verb {
+        Verb::Status => {
+            println!("{}", now.name());
+            return Ok(());
+        }
+        Verb::Change(change) => change,
+    };
+    match (change, now) {
+        (Change::Install, Status::Installed) | (Change::Uninstall, Status::Missing) => Ok(()),
+        (_, Status::Foreign) => Err(not_ours(&path)),
+        (Change::Install, Status::Missing | Status::Stale) => match absent(&targets) {
+            Some(gone) => Err(std::io::Error::other(format!("{gone} is not installed"))),
+            None => write_file(&path, &expected),
+        },
+        (Change::Uninstall, Status::Installed | Status::Stale) => std::fs::remove_file(&path),
+    }
+}
+
+// The Terminal setting's backend.
+fn configure(verb: Verb, agent: Agent) -> std::io::Result<()> {
+    let exe = hook_exe()?;
+    match agent {
+        Agent::Claude => Err(std::io::Error::other("claude reads the managed drop-in in /etc/claude-code")),
+        Agent::Codex => {
+            let path = home(Some("CODEX_HOME"), ".codex")?.join("hooks.json");
+            configure_json(verb, &path, &exe, codex_add, codex_remove, codex_status)
+        }
+        Agent::Agy => {
+            let path = home(None, ".gemini/config")?.join("hooks.json");
+            configure_json(verb, &path, &exe, agy_add, agy_remove, agy_status)
+        }
+        Agent::Opencode => configure_opencode(verb, &exe),
+    }
+}
+
 fn run() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let session = std::env::var("ANDROMEDA_TERM_SESSION").ok().and_then(|v| v.parse::<u64>().ok());
     if args == ["--agent", "opencode"] {
         return stream(session);
+    }
+    if let [verb, agent] = args.as_slice() {
+        let verb = match verb.as_str() {
+            "install" => Some(Verb::Change(Change::Install)),
+            "uninstall" => Some(Verb::Change(Change::Uninstall)),
+            "status" => Some(Verb::Status),
+            _ => None,
+        };
+        if let Some(verb) = verb {
+            let agent = Agent::parse(agent).ok_or_else(|| std::io::Error::other(format!("unknown agent {agent}")))?;
+            return configure(verb, agent);
+        }
     }
     // Read the whole event first, also outside a session or on a bad argument: the agent writes it into the pipe.
     let mut input = Vec::new();
@@ -171,7 +402,7 @@ fn run() -> std::io::Result<()> {
         [flag, name] if flag == "--agent" => {
             Agent::parse(name).ok_or_else(|| std::io::Error::other(format!("unknown agent {name}")))?
         }
-        _ => return Err(std::io::Error::other("usage: andromeda-term-hook [--agent claude|codex|agy|opencode]")),
+        _ => return Err(std::io::Error::other("usage: andromeda-term-hook [--agent claude|codex|agy|opencode] | install|uninstall|status codex|agy|opencode")),
     };
     let Some(id) = session else { return Ok(()) };
     let event = serde_json::from_slice(&input).map_err(std::io::Error::other)?;

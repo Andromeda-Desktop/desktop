@@ -203,3 +203,52 @@ fn an_opencode_ask_answered_in_the_tui_ends_elsewhere() {
     std::fs::write(s.dir.path().join("go2"), "").unwrap();
     assert_eq!(s.result(), ("0".into(), String::new()));
 }
+
+// install, status and uninstall through the binary, in a temporary home: the user's own entries survive byte for byte
+// through a symlink, and a file that is not ours is never touched.
+#[test]
+fn install_and_uninstall_keep_the_users_config() {
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_andromeda-term-hook"))
+            .args(args)
+            .env_clear()
+            .env("HOME", home.path())
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let real = home.path().join("dotfiles/codex-hooks.json");
+    std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+    let user = "{\n\t\"x\": 1.50,\n\t\"hooks\": {\n\t\t\"Stop\": [\n\t\t\t{\n\t\t\t\t\"hooks\": [\n\t\t\t\t\t{\n\t\t\t\t\t\t\"type\": \"command\",\n\t\t\t\t\t\t\"command\": \"notify.sh\",\n\t\t\t\t\t\t\"timeout\": 1e+3\n\t\t\t\t\t}\n\t\t\t\t]\n\t\t\t}\n\t\t]\n\t}\n}\n";
+    std::fs::write(&real, user).unwrap();
+    let codex = home.path().join(".codex/hooks.json");
+    std::fs::create_dir_all(codex.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&real, &codex).unwrap();
+    let agy = home.path().join(".gemini/config/hooks.json");
+    std::fs::create_dir_all(agy.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("../../dotfiles/agy-hooks.json", &agy).unwrap();
+    for agent in ["codex", "agy", "opencode"] {
+        assert_eq!(run(&["status", agent]), (true, "missing".into()), "{agent}");
+        assert!(run(&["install", agent]).0, "{agent}");
+        assert_eq!(run(&["status", agent]), (true, "installed".into()), "{agent}");
+        assert!(run(&["uninstall", agent]).0, "{agent}");
+        assert_eq!(run(&["status", agent]), (true, "missing".into()), "{agent}");
+    }
+    assert!(std::fs::symlink_metadata(&codex).unwrap().file_type().is_symlink());
+    assert!(std::fs::symlink_metadata(&agy).unwrap().file_type().is_symlink());
+    assert!(home.path().join("dotfiles/agy-hooks.json").exists());
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), user);
+    let plugin = home.path().join(".config/opencode/plugins/andromeda-terminal.js");
+    assert!(!plugin.exists());
+
+    std::fs::write(&plugin, "// someone else's plugin\n").unwrap();
+    assert_eq!(run(&["status", "opencode"]), (true, "foreign".into()));
+    assert!(!run(&["install", "opencode"]).0);
+    assert!(!run(&["uninstall", "opencode"]).0);
+    assert_eq!(std::fs::read_to_string(&plugin).unwrap(), "// someone else's plugin\n");
+    std::fs::write(&real, "not json").unwrap();
+    assert_eq!(run(&["status", "codex"]), (true, "foreign".into()));
+    assert!(!run(&["install", "codex"]).0);
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "not json");
+}

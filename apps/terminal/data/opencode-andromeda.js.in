@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 export const AndromedaTerminal = async ({ client, directory }) => {
   if (!process.env.ANDROMEDA_TERM_SESSION) return {};
   // The TUI owns the terminal, so the hook's stderr cannot go there.
-  const child = spawn("@hook@", ["--agent", "opencode"], { stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(@hook@, ["--agent", "opencode"], { stdio: ["pipe", "pipe", "ignore"] });
   let alive = true;
   child.on("error", () => (alive = false));
   child.on("exit", () => (alive = false));
