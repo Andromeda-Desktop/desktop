@@ -17,13 +17,14 @@ use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg}
 use rustix::process::{Pid, Signal};
 
 use crate::os;
-use crate::status::{self, Terminator};
+use crate::marks::{Mark, MarkParser};
+use crate::status;
 use crate::engine::{Encoded, KeyEvent, MouseEvent};
 use crate::worker::{Answer, Input, Phase, Worker};
 use crate::share::{Ended, Share, Size, Viewed};
 
 use crate::proto::{
-    ClientMsg, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
+    ClientMsg, CommandEntry, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
     split_frame,
 };
 
@@ -82,6 +83,8 @@ const FG_INTERVAL: Duration = Duration::from_secs(1);
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 /// Program status changes send a table at most this often.
 const STATUS_INTERVAL: Duration = Duration::from_millis(100);
+/// Ended commands a session keeps for its viewers.
+const MAX_COMMANDS: usize = 100;
 
 type ClientId = u64;
 type SessionId = u64;
@@ -136,6 +139,10 @@ struct Session {
     cwd: String,
     marks: MarkParser,
     command: ShellCommand,
+    /// The last MAX_COMMANDS ended commands, oldest first.
+    commands: VecDeque<CommandEntry>,
+    /// The stream offset of the newest prompt's OSC 133 A that no command start has taken yet.
+    prompt: Option<u64>,
     /// The root record of the program's OSC 7501 reports.
     status: Option<status::Status>,
     fg_checked: Option<Instant>,
@@ -202,161 +209,6 @@ fn input_len(input: &Input) -> usize {
 /// Viewer input the holder dropped: the sender gets `InputDropped`.
 type Dropped = Vec<(ClientId, u32)>;
 
-/// A mark in the output stream.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mark {
-    /// OSC 133: C starts a command, D[;code] ends it.
-    Command(LastCommand),
-    /// OSC 133 A: a new shell prompt.
-    Prompt,
-    /// RIS (ESC c): a full reset.
-    Reset,
-    /// OSC 7501, with the terminator a query reply must repeat.
-    Status(status::Report, Terminator),
-}
-
-/// Finds the shell's OSC 133 marks, OSC 7501 status reports and full resets in the output stream. An OSC body
-/// follows the VT rules: BEL or ESC ends it, CAN or SUB drops it, other C0 bytes are left out.
-#[derive(Default)]
-pub struct MarkParser {
-    state: MarkState,
-}
-
-#[derive(Default)]
-enum MarkState {
-    #[default]
-    Idle,
-    /// `n` bytes of `seq` matched.
-    Prefix { seq: &'static [u8], n: usize },
-    Kind,
-    Code {
-        sep: bool,
-        value: Option<i32>,
-    },
-    /// An OSC 7501 body up to its end.
-    Status(Vec<u8>),
-    /// An OSC 7501 body over `status::MAX_BODY`, discarded up to its end.
-    StatusSkip,
-}
-
-const MARK: &[u8] = b"\x1b]133;";
-const STATUS: &[u8] = b"\x1b]7501;";
-const RESET: &[u8] = b"\x1bc";
-const PREFIXES: [&[u8]; 3] = [MARK, STATUS, RESET];
-
-impl MarkParser {
-    /// Calls `on_mark` for each mark in `bytes`, in order.
-    pub fn feed(&mut self, bytes: &[u8], mut on_mark: impl FnMut(Mark)) {
-        let mut i = 0;
-        while i < bytes.len() {
-            match &mut self.state {
-                MarkState::Idle => match bytes[i..].iter().position(|&b| b == 0x1b) {
-                    Some(p) => i += p,
-                    None => break,
-                },
-                MarkState::Status(body) => {
-                    let end = bytes[i..].iter().position(|&b| b < 0x20);
-                    let take = &bytes[i..i + end.unwrap_or(bytes.len() - i)];
-                    if body.len() + take.len() > status::MAX_BODY {
-                        self.state = MarkState::StatusSkip;
-                        continue;
-                    }
-                    body.extend_from_slice(take);
-                    let Some(end) = end else { break };
-                    i += end + 1;
-                    let term = match bytes[i - 1] {
-                        0x07 => Terminator::Bel,
-                        0x1b => Terminator::St,
-                        0x18 | 0x1a => {
-                            self.state = MarkState::Idle;
-                            continue;
-                        }
-                        _ => continue,
-                    };
-                    if let Some(report) = status::parse(body) {
-                        on_mark(Mark::Status(report, term));
-                    }
-                    self.state = Self::after_osc(term);
-                    continue;
-                }
-                MarkState::StatusSkip => {
-                    let Some(end) = bytes[i..].iter().position(|&b| matches!(b, 0x07 | 0x1b | 0x18 | 0x1a)) else {
-                        break;
-                    };
-                    i += end + 1;
-                    self.state = match bytes[i - 1] {
-                        0x07 => Self::after_osc(Terminator::Bel),
-                        0x1b => Self::after_osc(Terminator::St),
-                        _ => MarkState::Idle,
-                    };
-                    continue;
-                }
-                _ => {}
-            }
-            let b = bytes[i];
-            self.state = match std::mem::take(&mut self.state) {
-                MarkState::Idle => MarkState::Prefix { seq: MARK, n: 1 },
-                MarkState::Prefix { seq, n } => match PREFIXES.iter().find(|p| p.len() > n && p[..n] == seq[..n] && p[n] == b) {
-                    Some(&p) if n + 1 == p.len() && p == MARK => MarkState::Kind,
-                    Some(&p) if n + 1 == p.len() && p == STATUS => MarkState::Status(Vec::new()),
-                    Some(&p) if n + 1 == p.len() => {
-                        on_mark(Mark::Reset);
-                        MarkState::Idle
-                    }
-                    Some(&p) => MarkState::Prefix { seq: p, n: n + 1 },
-                    // An ESC that breaks one mark can start the next.
-                    None if b == 0x1b => MarkState::Prefix { seq: MARK, n: 1 },
-                    None => MarkState::Idle,
-                },
-                MarkState::Kind => match b {
-                    b'A' => {
-                        on_mark(Mark::Prompt);
-                        MarkState::Idle
-                    }
-                    b'C' => {
-                        on_mark(Mark::Command(LastCommand::Running));
-                        MarkState::Idle
-                    }
-                    b'D' => MarkState::Code {
-                        sep: false,
-                        value: None,
-                    },
-                    _ => MarkState::Idle,
-                },
-                MarkState::Code { sep: false, value } if b == b';' => {
-                    MarkState::Code { sep: true, value }
-                }
-                MarkState::Code { sep: true, value } if b.is_ascii_digit() => MarkState::Code {
-                    sep: true,
-                    value: Some(
-                        value
-                            .unwrap_or(0)
-                            .saturating_mul(10)
-                            .saturating_add(i32::from(b - b'0')),
-                    ),
-                },
-                MarkState::Code { value, .. } => {
-                    on_mark(Mark::Command(LastCommand::Done(value.unwrap_or(0))));
-                    if b == 0x1b {
-                        MarkState::Prefix { seq: MARK, n: 1 }
-                    } else {
-                        MarkState::Idle
-                    }
-                }
-                MarkState::Status(_) | MarkState::StatusSkip => unreachable!("handled above"),
-            };
-            i += 1;
-        }
-    }
-
-    /// The ESC that ends an OSC body may start the next sequence; it is the first byte of ST.
-    fn after_osc(term: Terminator) -> MarkState {
-        match term {
-            Terminator::Bel => MarkState::Idle,
-            Terminator::St => MarkState::Prefix { seq: MARK, n: 1 },
-        }
-    }
-}
 
 /// The rest that lets the next read gather about COALESCE_TARGET bytes at the rate of this read,
 /// which brought `n` bytes `since` the previous one; None when the writer is fast or was quiet.
@@ -513,6 +365,20 @@ impl Session {
         (back, self.after_engine_change())
     }
 
+    /// `Commands` for each viewer that lacks ended commands.
+    // Frame acks do not pace `Commands`: a viewer whose queue is at `cap` waits, so a stalled one cannot grow it.
+    fn command_sends(&mut self, id: SessionId, clients: &HashMap<ClientId, Client>, cap: usize) -> Vec<(ClientId, HolderMsg)> {
+        let commands = &self.commands;
+        self.share
+            .command_sends(|c| clients.get(&c).is_some_and(|c| c.queued < cap))
+            .into_iter()
+            .map(|(client, after)| {
+                let list = commands.iter().filter(|c| c.n > after).copied().collect();
+                (client, HolderMsg::Commands { id, list })
+            })
+            .collect()
+    }
+
     fn end_share(&mut self) -> (Ended<Worker>, Dropped) {
         let ended = self.share.end();
         (ended, self.after_engine_change())
@@ -598,17 +464,20 @@ impl Session {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ShellCommand {
     None,
-    Running { since: Instant },
+    /// `prompt`: the stream offset of the OSC 133 A of the prompt the command was typed at.
+    Running { since: Instant, prompt: Option<u64> },
     Done(i32),
 }
 
 impl ShellCommand {
-    /// The next state, and the exit code and run time when a running command ended. A start mark while a command
-    /// runs (a nested shell's command) restarts the time, so an end mark reports the command since the last start.
-    fn on_mark(self, mark: LastCommand, now: Instant) -> (ShellCommand, Option<(i32, Duration)>) {
+    /// The next state, and the exit code, run time and prompt offset when a running command ended. A start mark while
+    /// a command runs (a nested shell's command) restarts it, so an end mark reports the command since the last start.
+    fn on_mark(self, mark: LastCommand, now: Instant, prompt: Option<u64>) -> (ShellCommand, Option<(i32, Duration, Option<u64>)>) {
         match (self, mark) {
-            (_, LastCommand::Running) => (ShellCommand::Running { since: now }, None),
-            (ShellCommand::Running { since }, LastCommand::Done(code)) => (ShellCommand::Done(code), Some((code, now - since))),
+            (_, LastCommand::Running) => (ShellCommand::Running { since: now, prompt }, None),
+            (ShellCommand::Running { since, prompt }, LastCommand::Done(code)) => {
+                (ShellCommand::Done(code), Some((code, now - since, prompt)))
+            }
             (_, LastCommand::Done(code)) => (ShellCommand::Done(code), None),
             (_, LastCommand::None) => (ShellCommand::None, None),
         }
@@ -1080,12 +949,13 @@ impl Holder {
     /// One frame round for each session whose viewers may lack its newest screen and whose interval passed.
     fn send_frames(&mut self, now: Instant) {
         let mut out = Vec::new();
+        let cap = self.config.client_queue_cap;
         for (id, s) in &mut self.sessions {
             if s.frames_at <= now && s.share.wants_frames() {
                 let frames = s.share.frames();
-                if !frames.is_empty() {
-                    s.frames_at = now + FRAME_INTERVAL;
-                }
+                out.extend(s.command_sends(*id, &self.clients, cap));
+                // Also after an empty round: commands held for a full queue retry next round, not in a busy loop.
+                s.frames_at = now + FRAME_INTERVAL;
                 out.extend(frames.into_iter().map(|(client, frame)| (client, HolderMsg::Frame { id: *id, frame })));
             }
         }
@@ -1100,7 +970,11 @@ impl Holder {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
+        let commands = s.command_sends(id, &self.clients, self.config.client_queue_cap);
         let (Ended { viewers, engine, seq }, dropped) = s.end_share();
+        for (client, msg) in commands {
+            self.send(client, &msg, None);
+        }
         self.send_dropped(id, dropped);
         let Some(mut worker) = engine else {
             return;
@@ -1167,6 +1041,7 @@ impl Holder {
             c.send(msg, fd);
         }
     }
+
 
     fn on_message(&mut self, client: ClientId, msg: ClientMsg) {
         if !matches!(
@@ -1500,6 +1375,8 @@ impl Holder {
                 cwd: String::new(),
                 marks: MarkParser::default(),
                 command: ShellCommand::None,
+                commands: VecDeque::new(),
+                prompt: None,
                 status: None,
                 fg_checked: None,
                 fg_due: None,
@@ -1559,7 +1436,7 @@ impl Holder {
             return;
         };
         let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
-        let start = || Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), resizes);
+        let start = || Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), s.snapshot_offset, resizes);
         if s.share.view(client, start) == Viewed::NoEngine {
             self.send(client, &HolderMsg::ViewFailed { id }, None);
             return;
@@ -1733,11 +1610,13 @@ impl Holder {
                 s.pace = rest.map_or(ReadPace::Now, |d| ReadPace::After(now + d));
                 buf.truncate(n);
                 let mut queued = s.queued_input();
-                let (command, record, input) = (&mut s.command, &mut s.status, &mut s.input);
+                let chunk_at = s.read_offset();
+                let (command, record, input, log) = (&mut s.command, &mut s.status, &mut s.input, &mut s.commands);
+                let prompt = &mut s.prompt;
                 let (mut replied, mut status_changed) = (false, false);
                 let (clients, dirty) = (&mut self.clients, &mut self.workspaces_dirty);
                 let queue_cap = self.config.client_queue_cap;
-                s.marks.feed(&buf, |mark| {
+                s.marks.feed(&buf, |index, mark| {
                     let mark = match mark {
                         Mark::Command(mark) => mark,
                         Mark::Status(status::Report::Query, term) => {
@@ -1756,6 +1635,7 @@ impl Holder {
                         }
                         Mark::Prompt => {
                             status_changed |= status::on_prompt(record);
+                            *prompt = Some(chunk_at + index as u64);
                             return;
                         }
                         Mark::Reset => {
@@ -1763,11 +1643,21 @@ impl Holder {
                             return;
                         }
                     };
-                    let (next, done) = command.on_mark(mark, now);
+                    let typed_at = match mark {
+                        LastCommand::Running => prompt.take(),
+                        LastCommand::Done(_) | LastCommand::None => None,
+                    };
+                    let (next, done) = command.on_mark(mark, now, typed_at);
                     *dirty |= next != *command;
                     *command = next;
-                    if let Some((exit, took)) = done {
-                        let msg = HolderMsg::CommandDone { id, exit, duration_ms: took.as_millis() as u64 };
+                    if let Some((exit, took, prompt)) = done {
+                        let duration_ms = took.as_millis() as u64;
+                        let n = log.back().map_or(1, |c| c.n + 1);
+                        if log.len() == MAX_COMMANDS {
+                            log.pop_front();
+                        }
+                        log.push_back(CommandEntry { n, prompt, exit, duration_ms });
+                        let msg = HolderMsg::CommandDone { id, exit, duration_ms };
                         // The poll loop flushes the queue, and drops a client that fails or that it shut down here.
                         for c in clients.values_mut().filter(|c| c.watch && c.version >= 3) {
                             if c.queued >= queue_cap {
@@ -1781,6 +1671,9 @@ impl Holder {
                 });
                 if replied {
                     s.write_input();
+                }
+                if let Some(last) = s.commands.back() {
+                    s.share.set_ended(last.n);
                 }
                 if status_changed && let StatusPublish::Quiet = self.status_publish {
                     self.status_publish = StatusPublish::Due(now.max(self.published_at + STATUS_INTERVAL));
@@ -1803,7 +1696,7 @@ impl Holder {
                 }
                 if s.share.engine_ref().is_some_and(Worker::full) {
                     let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
-                    match Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), resizes) {
+                    match Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), s.snapshot_offset, resizes) {
                         Some(w) => {
                             s.share.replace_engine(w);
                             s.resend_engine_work();

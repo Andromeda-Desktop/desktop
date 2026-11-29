@@ -5,7 +5,10 @@
 use std::ffi::c_void;
 use std::ptr::{NonNull, null, null_mut};
 
+use std::collections::{HashMap, VecDeque};
+
 use crate::frame::{Color, Cursor, Line, RowPrompt, Run, RunKind, Screen, Semantic, Style};
+use crate::marks::{Mark, MarkParser};
 use crate::proto::WinSize;
 
 #[repr(C)]
@@ -155,12 +158,57 @@ unsafe extern "C" {
     fn ghostty_mouse_event_set_mods(ev: Handle, mods: u16) -> i32;
     fn ghostty_mouse_event_set_position(ev: Handle, position: MousePosition) -> i32;
     fn ghostty_paste_is_safe(data: *const u8, len: usize) -> bool;
+    fn ghostty_terminal_grid_ref_track(t: Terminal, point: Point, out: *mut *mut TrackedImpl) -> i32;
+    fn ghostty_tracked_grid_ref_point(r: *mut TrackedImpl, tag: i32, out: *mut Coord) -> i32;
+    fn ghostty_tracked_grid_ref_free(r: *mut TrackedImpl);
     fn ghostty_paste_encode(data: *mut u8, len: usize, bracketed: bool, buf: *mut u8, cap: usize, out: *mut usize)
     -> i32;
 }
 
 /// A key or mouse encoder or event.
 type Handle = *mut c_void;
+
+/// A tracked grid ref: it follows its cell through scrolling and reflow, and has no value once the row is gone.
+#[repr(C)]
+struct TrackedImpl {
+    _p: [u8; 0],
+}
+
+/// GhosttyPoint: `value` is the C union; a coordinate is u16 x at byte 0 and u32 y at byte 4 (little endian).
+#[repr(C)]
+struct Point {
+    tag: i32,
+    value: [u64; 2],
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Coord {
+    x: u16,
+    y: u32,
+}
+
+const POINT_ACTIVE: i32 = 0;
+const POINT_VIEWPORT: i32 = 1;
+const POINT_SCREEN: i32 = 2;
+const DATA_CURSOR_Y: i32 = 4;
+
+/// A prompt's row, by the stream offset of its OSC 133 A.
+struct Anchor {
+    start: u64,
+    at: NonNull<TrackedImpl>,
+}
+
+impl Drop for Anchor {
+    fn drop(&mut self) {
+        // SAFETY: the ref is owned and freed once; freeing after its terminal is allowed.
+        unsafe { ghostty_tracked_grid_ref_free(self.at.as_ptr()) }
+    }
+}
+
+/// Prompt rows the engine follows, oldest dropped first: four per kept command (`MAX_COMMANDS`), as prompts with
+/// no command (an empty Enter, Ctrl-C) also take one.
+const MAX_ANCHORS: usize = 400;
 
 #[repr(C)]
 struct ScrollViewport {
@@ -361,18 +409,24 @@ pub struct Engine {
     motion_cell: Option<(u16, u16)>,
     /// The render state `history` reads the scrolled viewport with, so the screen's own dirty rows stay intact.
     history: Option<Render>,
+    /// The stream offset of the next byte `write` gets.
+    offset: u64,
+    marks: MarkParser,
+    /// Oldest first.
+    anchors: VecDeque<Anchor>,
 }
 
 impl Engine {
     /// The screen after `snapshot` (taken at `size`), then `tail` with each resize at its offset in the tail. A
     /// snapshot that does not decode (another terminal build) leaves the tail alone on a fresh terminal, as the
-    /// window does. The tail goes in steps of `START_STEP`; once `quit` is true the rest is skipped. None only when
-    /// libghostty cannot allocate a terminal.
+    /// window does. The tail goes in steps of `START_STEP`; once `quit` is true the rest is skipped. `at` is the
+    /// stream offset of the tail. None only when libghostty cannot allocate a terminal.
     pub fn start(
         snapshot: &[u8],
         size: WinSize,
         tail: &[u8],
         resizes: impl IntoIterator<Item = (usize, WinSize)>,
+        at: u64,
         quit: impl Fn() -> bool,
     ) -> Option<Self> {
         let size = WinSize { cols: size.cols.max(1), rows: size.rows.max(1), ..size };
@@ -383,7 +437,19 @@ impl Engine {
             let ok = unsafe { ghostty_terminal_new(null(), &mut t, size.cols, size.rows) } == SUCCESS;
             if ok { NonNull::new(t) } else { None }
         })?;
-        let mut engine = Self { term, size, render, screen: Screen::default(), encoders: None, buttons: 0, motion_cell: None, history: None };
+        let mut engine = Self {
+            term,
+            size,
+            render,
+            screen: Screen::default(),
+            encoders: None,
+            buttons: 0,
+            motion_cell: None,
+            history: None,
+            offset: at,
+            marks: MarkParser::default(),
+            anchors: VecDeque::new(),
+        };
         engine.apply_size(size);
         engine.configure();
         let mut at = 0;
@@ -415,12 +481,75 @@ impl Engine {
         }
     }
 
+    /// Parses `bytes`; each prompt mark (OSC 133 A) anchors the cursor's row once the bytes up to it are parsed.
     pub fn write(&mut self, bytes: &[u8]) {
+        let mut starts = Vec::new();
+        self.marks.feed(bytes, |i, mark| {
+            if let Mark::Prompt = mark {
+                starts.push(i);
+            }
+        });
+        let mut from = 0;
+        for i in starts {
+            self.parse(&bytes[from..=i]);
+            self.anchor(self.offset + i as u64);
+            from = i + 1;
+        }
+        self.parse(&bytes[from..]);
+        self.offset += bytes.len() as u64;
+    }
+
+    fn parse(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
         // SAFETY: the terminal is live; the slice is valid for `len` bytes.
         unsafe { ghostty_terminal_vt_write(self.term.as_ptr(), bytes.as_ptr(), bytes.len()) }
+    }
+
+    // `start` is the offset of the mark's A byte, the offset the holder names the prompt by. Anchors belong to the
+    // primary screen; a prompt repainted on its row replaces that row's anchor.
+    fn anchor(&mut self, start: u64) {
+        let t = self.term.as_ptr();
+        let (mut y, mut active, mut at) = (0u16, 0i32, null_mut());
+        // SAFETY: the terminal is live; the out pointers have the types the API documents.
+        unsafe {
+            ghostty_terminal_get(t, DATA_ACTIVE_SCREEN, (&raw mut active).cast());
+            ghostty_terminal_get(t, DATA_CURSOR_Y, (&raw mut y).cast());
+        }
+        if active == SCREEN_ALTERNATE {
+            return;
+        }
+        // SAFETY: as above.
+        let ok = unsafe {
+            ghostty_terminal_grid_ref_track(t, Point { tag: POINT_ACTIVE, value: [u64::from(y) << 32, 0] }, &mut at)
+        } == SUCCESS;
+        let Some(at) = NonNull::new(at).filter(|_| ok) else { return };
+        let mut last = Coord::default();
+        let same_row = self.anchors.back().is_some_and(|a| {
+            // SAFETY: the ref is live; `last` has the type the API documents.
+            let found = unsafe { ghostty_tracked_grid_ref_point(a.at.as_ptr(), POINT_ACTIVE, &mut last) };
+            found == SUCCESS && last.y == u32::from(y)
+        });
+        if same_row {
+            self.anchors.pop_back();
+        } else if self.anchors.len() == MAX_ANCHORS {
+            self.anchors.pop_front();
+        }
+        self.anchors.push_back(Anchor { start, at });
+    }
+
+    /// Each live anchor's row in coordinate space `tag`, by row.
+    fn anchor_rows(&self, tag: i32) -> HashMap<u32, u64> {
+        let mut rows = HashMap::new();
+        for a in &self.anchors {
+            let mut c = Coord::default();
+            // SAFETY: the ref is live; `c` has the type the API documents.
+            if unsafe { ghostty_tracked_grid_ref_point(a.at.as_ptr(), tag, &mut c) } == SUCCESS {
+                rows.insert(c.y, a.start);
+            }
+        }
+        rows
     }
 
     /// Follows the pty size; a zero size (no pty) keeps the last one.
@@ -478,6 +607,7 @@ impl Engine {
             s.lines = vec![Line::default(); usize::from(height)];
         }
         if dirty == DIRTY_NONE && !full {
+            self.mark_commands();
             return &self.screen;
         }
         let mut iter = rows;
@@ -506,7 +636,17 @@ impl Engine {
             }
             ghostty_render_state_set(state, RS_OPT_DIRTY, (&raw const none).cast());
         }
+        self.mark_commands();
         &self.screen
+    }
+
+    /// Names the command of each viewport row that holds an anchor. Rows move without being dirty (a scroll), so
+    /// every row is set again; anchors belong to the primary screen, so the alternate screen shows none.
+    fn mark_commands(&mut self) {
+        let rows = if self.screen.alt { HashMap::new() } else { self.anchor_rows(POINT_VIEWPORT) };
+        for (y, line) in self.screen.lines.iter_mut().enumerate() {
+            line.command = rows.get(&(y as u32)).copied();
+        }
     }
 
     #[cfg(test)]
@@ -647,6 +787,7 @@ impl Engine {
         if self.history.is_none() {
             self.history = Render::new();
         }
+        let anchors = self.anchor_rows(POINT_SCREEN);
         let Some(h) = &self.history else { return (total, lines) };
         let (state, rows, cells) = (h.state.as_ptr(), h.rows.as_ptr(), h.cells.as_ptr());
         while (lines.len() as u64) < end - from {
@@ -661,6 +802,7 @@ impl Engine {
                 while (lines.len() as u64) < end - from && ghostty_render_state_row_iterator_next(iter) {
                     let mut line = Line::default();
                     read_line(iter, cells, &mut line);
+                    line.command = anchors.get(&((from + lines.len() as u64) as u32)).copied();
                     lines.push(line);
                 }
                 if lines.len() == before {
@@ -872,9 +1014,9 @@ mod tests {
         let all = output(3000);
         let cut = all.len() / 2;
         let cut = cut + all[cut..].windows(2).position(|w| w == b"\r\n").unwrap() + 2;
-        let whole = Engine::start(&[], size(80, 24), &all, [], || false).unwrap();
-        let head = Engine::start(&[], size(80, 24), &all[..cut], [], || false).unwrap();
-        let caught_up = Engine::start(&snapshot(&head), size(80, 24), &all[cut..], [], || false).unwrap();
+        let whole = Engine::start(&[], size(80, 24), &all, [], 0, || false).unwrap();
+        let head = Engine::start(&[], size(80, 24), &all[..cut], [], 0, || false).unwrap();
+        let caught_up = Engine::start(&snapshot(&head), size(80, 24), &all[cut..], [], 0, || false).unwrap();
         assert_eq!(screen(&caught_up), screen(&whole));
         assert_ne!(screen(&head), screen(&whole), "the tail must change the screen");
     }
@@ -883,7 +1025,7 @@ mod tests {
     #[test]
     fn rows_carry_soft_wraps_and_shell_marks() {
         let out = "\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b]133;C\x07\r\n0123456789abc\r\nend";
-        let mut e = Engine::start(&[], size(10, 4), out.as_bytes(), [], || false).unwrap();
+        let mut e = Engine::start(&[], size(10, 4), out.as_bytes(), [], 0, || false).unwrap();
         let s = e.screen().clone();
         let parts = |l: &Line| l.runs.iter().map(|r| (r.semantic, r.text.clone())).collect::<Vec<_>>();
         assert_eq!(s.lines[0].prompt, RowPrompt::Prompt);
@@ -896,7 +1038,7 @@ mod tests {
 
     #[test]
     fn a_row_reads_as_styled_runs() {
-        let mut e = Engine::start(&[], size(20, 3), "hi\x1b[1;31mred\x1b[0m 漢e\u{301}".as_bytes(), [], || false).unwrap();
+        let mut e = Engine::start(&[], size(20, 3), "hi\x1b[1;31mred\x1b[0m 漢e\u{301}".as_bytes(), [], 0, || false).unwrap();
         let s = e.screen().clone();
         let red = Style { fg: Color::Palette(1), flags: crate::frame::flag::BOLD, ..Style::default() };
         let run = |style, kind, text: &str| Run { style, kind, semantic: Semantic::Output, text: text.into() };
@@ -941,7 +1083,7 @@ mod tests {
                 r
             };
             let mut sz = size(12, 6);
-            let mut kept = Engine::start(&[], sz, &[], [], || false).unwrap();
+            let mut kept = Engine::start(&[], sz, &[], [], 0, || false).unwrap();
             let mut all = Vec::new();
             let mut sizes = Vec::new();
             for step in 0..60 {
@@ -954,7 +1096,7 @@ mod tests {
                     kept.write(p);
                     all.extend_from_slice(p);
                 }
-                let mut fresh = Engine::start(&[], size(12, 6), &all, sizes.iter().copied(), || false).unwrap();
+                let mut fresh = Engine::start(&[], size(12, 6), &all, sizes.iter().copied(), 0, || false).unwrap();
                 assert_eq!(kept.screen(), fresh.screen(), "seed {seed} step {step}");
             }
         }
@@ -964,8 +1106,8 @@ mod tests {
     #[test]
     fn a_bad_snapshot_shows_the_tail() {
         let tail = b"after\r\n";
-        let bad = Engine::start(b"not a snapshot", size(40, 10), tail, [], || false).unwrap();
-        let fresh = Engine::start(&[], size(40, 10), tail, [], || false).unwrap();
+        let bad = Engine::start(b"not a snapshot", size(40, 10), tail, [], 0, || false).unwrap();
+        let fresh = Engine::start(&[], size(40, 10), tail, [], 0, || false).unwrap();
         assert_eq!(screen(&bad), screen(&fresh));
     }
 
@@ -973,7 +1115,7 @@ mod tests {
     #[test]
     #[ignore = "measure: cargo test --release -- --ignored --nocapture full_frame"]
     fn full_frame_size_of_a_busy_80x40_screen() {
-        let mut e = Engine::start(&[], size(80, 40), &output(200), [], || false).unwrap();
+        let mut e = Engine::start(&[], size(80, 40), &output(200), [], 0, || false).unwrap();
         let frame = e.screen().diff(None, 1);
         let bytes = crate::proto::HolderMsg::Frame { id: 1, frame }.encode();
         println!("full frame 80x40: {} bytes", bytes.len());
@@ -990,7 +1132,7 @@ mod tests {
         let mut times: Vec<f64> = (0..20)
             .map(|_| {
                 let t = Instant::now();
-                drop(Engine::start(&[], size(200, 60), &tail, [], || false).unwrap());
+                drop(Engine::start(&[], size(200, 60), &tail, [], 0, || false).unwrap());
                 t.elapsed().as_secs_f64() * 1e3
             })
             .collect();
@@ -1005,7 +1147,7 @@ mod input_tests {
 
     fn engine(cols: u16, rows: u16, output: &[u8]) -> Engine {
         let size = WinSize { cols, rows, xpixel: cols * 10, ypixel: rows * 20 };
-        Engine::start(&[], size, output, [], || false).unwrap()
+        Engine::start(&[], size, output, [], 0, || false).unwrap()
     }
 
     fn bytes(b: &[u8]) -> Encoded {
@@ -1069,5 +1211,62 @@ mod input_tests {
         assert_eq!(e.screen(), &before, "reading history changed the screen");
         e.write(b"after\r\n");
         assert!(e.screen().lines.iter().any(|l| text(l) == "after"), "the screen stopped following output");
+    }
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    use super::*;
+
+    fn engine(tail: &str, at: u64) -> Engine {
+        Engine::start(&[], WinSize { cols: 20, rows: 4, ..WinSize::default() }, tail.as_bytes(), [], at, || false).unwrap()
+    }
+
+    fn commands(e: &mut Engine) -> Vec<Option<u64>> {
+        e.screen().lines.iter().map(|l| l.command).collect()
+    }
+
+    /// Each prompt names its row by the stream offset of its A byte, also when the shell sends C after the newline
+    /// (as bash, zsh and fish do); the name follows the row into the scrollback and is gone from the alternate screen.
+    #[test]
+    fn prompts_name_their_rows() {
+        let out = "\x1b]133;A\x07$ false\r\n\x1b]133;C\x07\x1b]133;D;1\x07\x1b]133;A\x07$ ";
+        let a = |n: usize| out.match_indices("133;A").nth(n).unwrap().0 as u64 + 4;
+        assert_eq!(&out[a(0) as usize..=a(0) as usize], "A");
+        let mut e = engine(out, 1000);
+        assert_eq!(commands(&mut e), [Some(1000 + a(0)), Some(1000 + a(1)), None, None]);
+        e.write(b"\r\n1\r\n2\r\n3");
+        assert_eq!(commands(&mut e), [Some(1000 + a(1)), None, None, None]);
+        let (total, lines) = e.history(0, 10);
+        assert_eq!(total, 1);
+        assert_eq!(lines.iter().map(|l| l.command).collect::<Vec<_>>(), [Some(1000 + a(0))]);
+        // A prompt inside the alternate screen anchors nothing there or after.
+        e.write(b"\x1b[?1049h\x1b]133;A\x07");
+        assert_eq!(commands(&mut e), [None; 4]);
+        e.write(b"\x1b[?1049l");
+        assert_eq!(commands(&mut e), [Some(1000 + a(1)), None, None, None]);
+    }
+
+    /// A prompt repainted on its row replaces the row's name, so the newest prompt offset (the one a command takes)
+    /// names it.
+    #[test]
+    fn a_repainted_prompt_names_its_row_once() {
+        let out = "\x1b]133;A\x07$ \r\x1b]133;A\x07$ ";
+        let mut e = engine(out, 0);
+        assert_eq!(commands(&mut e)[0], Some(out.rfind("133;A").unwrap() as u64 + 4));
+        assert_eq!(e.anchors.len(), 1);
+    }
+
+    /// A prompt mark cut across two writes anchors the row as one write does.
+    #[test]
+    fn a_cut_prompt_mark_names_the_same_row() {
+        let out = "x\r\n\x1b]133;A\x07$ \r\n";
+        let whole = commands(&mut engine(out, 0));
+        for cut in 1..out.len() {
+            let mut e = engine(&out[..cut], 0);
+            e.write(&out.as_bytes()[cut..]);
+            assert_eq!(commands(&mut e), whole, "cut at {cut}");
+        }
+        assert_eq!(whole[1], Some(out.find("133;A").unwrap() as u64 + 4));
     }
 }
