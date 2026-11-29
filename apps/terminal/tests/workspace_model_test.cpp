@@ -395,8 +395,16 @@ void checkUnheld() {
   CHECK(ids(9).empty());
 }
 
+// Three windows in one folder: the phone must tell their workspaces apart, by the place the bar shows.
+void checkNames() {
+  using W = workspace_bar::Window;
+  const std::vector<W> windows{{.id = 1, .name = "~/src"}, {.id = 2, .name = "fish"}, {.id = 5, .name = "~/src"}, {.id = 7, .name = "~/src"}};
+  CHECK((workspace_bar::workspaceNames(windows) == std::vector<std::string>{"~/src", "fish", "~/src 3", "~/src 4"}));
+}
+
 int main() {
   checkUnheld();
+  checkNames();
   for (seed = 1; seed <= 300; ++seed) {
     Sim sim(seed);
     for (int i = 0; i < 200; ++i) {

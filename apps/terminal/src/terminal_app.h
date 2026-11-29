@@ -65,6 +65,7 @@ namespace term {
     WorkspaceWatcher m_workspaces;
     WindowWorkspaces m_windowWorkspaces; // each window's holder workspace
     void workspacesChanged(); // updates every window's foot bar
+    [[nodiscard]] std::vector<workspace_bar::Window> barWindows() const; // in bar order
     void addWorkspace(AppWindow& from); // a new window, which is a new workspace
     std::unique_ptr<AppNotifier> m_notifier;
     std::unique_ptr<FileActions> m_fileActions; // browse mode's copy, move, trash, rename, Show in Files

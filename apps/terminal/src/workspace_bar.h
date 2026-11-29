@@ -37,6 +37,10 @@ namespace term::workspace_bar {
   // a window with no workspace (nullopt or 0) gets those in none.
   std::vector<holder::SessionInfo> unheldIn(const holder::Workspaces& table, std::optional<std::uint64_t> workspace);
 
+  // Each window's holder workspace name, in window order: a name an earlier window has gets the window's place in
+  // the bar ("~/src 3"), so a phone tells the workspaces apart.
+  std::vector<std::string> workspaceNames(const std::vector<Window>& windows);
+
   // "name · 1 failed"
   std::string tooltip(const Item& item);
 
