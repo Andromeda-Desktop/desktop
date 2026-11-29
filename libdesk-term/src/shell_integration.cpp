@@ -2,10 +2,15 @@
 #include "shell_integration.h"
 #include "core/sys/sys.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <system_error>
 
 namespace term {
+
+  ShellLaunch shellLaunch(const std::string& shell) {
+    return shellLaunch(shell, shellIntegrationDir(), [](const char* name) { return std::getenv(name); });
+  }
 
   ShellLaunch shellLaunch(const std::string& shell, const std::string& dir, const EnvLookup& getenv) {
     const std::string name = std::filesystem::path(shell).filename().string();

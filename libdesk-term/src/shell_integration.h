@@ -19,6 +19,9 @@ namespace term {
   // `dir` holds bash/, zsh/ and fish/ (data/shell-integration); empty: no integration.
   [[nodiscard]] ShellLaunch shellLaunch(const std::string& shell, const std::string& dir, const EnvLookup& getenv);
 
+  // shellLaunch with the process environment and shellIntegrationDir().
+  [[nodiscard]] ShellLaunch shellLaunch(const std::string& shell);
+
   // The installed data dir next to the executable, else the source tree (a build-dir run), else empty.
   [[nodiscard]] std::string shellIntegrationDir();
 

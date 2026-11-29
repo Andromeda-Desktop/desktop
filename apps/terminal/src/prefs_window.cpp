@@ -321,7 +321,7 @@ namespace term {
   }
 
   void PrefsWindow::probeHooks() {
-    const std::string shell = m_store.settings().shell.empty() ? defaultShell() : m_store.settings().shell;
+    const std::string shell = m_store.shell();
     BlockingPool::instance().run<HookProbe>(
         m_alive,
         [shell] {

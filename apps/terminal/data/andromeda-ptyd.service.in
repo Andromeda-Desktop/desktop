@@ -6,5 +6,5 @@ PartOf=graphical-session.target
 [Service]
 # Each shell runs in its own Terminal scope; stopping this unit at log-out closes the ptys and hangs them up.
 Slice=app.slice
-ExecStart=@libexecdir@/andromeda/andromeda-ptyd --scope app-andromeda-dev.andromeda.Terminal --relaunch systemd-run --user --collect --quiet --slice=app.slice @bindir@/andromeda-terminal
+ExecStart=@libexecdir@/andromeda/andromeda-ptyd --scope app-andromeda-dev.andromeda.Terminal --launch @bindir@/andromeda-terminal --relaunch systemd-run --user --collect --quiet --slice=app.slice @bindir@/andromeda-terminal
 Restart=no

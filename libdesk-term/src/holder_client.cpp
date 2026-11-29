@@ -302,7 +302,7 @@ int connectSocket() {
   if (fd < 0) {
     const std::string exe = sys::executablePath();
     const std::string ptyd = exe.substr(0, exe.rfind('/') + 1) + "andromeda-ptyd";
-    if (!exe.empty() && sys::spawnDetached(ptyd, {"--socket", path})) {
+    if (!exe.empty() && sys::spawnDetached(ptyd, {"--socket", path, "--launch", exe})) {
       for (int i = 0; i < 50 && fd < 0; ++i) {
         ::usleep(20'000);
         fd = tryConnect(addr);

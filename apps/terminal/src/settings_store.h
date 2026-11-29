@@ -34,6 +34,8 @@ namespace term {
 
     [[nodiscard]] const Settings& settings() const noexcept { return m_settings; }
     [[nodiscard]] const FileState& fileState() const noexcept { return m_state; }
+    // The shell setting, or defaultShell() when it is empty.
+    [[nodiscard]] std::string shell() const { return m_settings.shell.empty() ? defaultShell() : m_settings.shell; }
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
     // Writes the file at once; listeners run before it returns.
     void update(const Settings& settings);

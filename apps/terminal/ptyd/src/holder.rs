@@ -22,6 +22,7 @@ use crate::status;
 use crate::engine::{Encoded, KeyEvent, MouseEvent};
 use crate::worker::{Answer, Input, Phase, Worker};
 use crate::chat::{Chat, Effect};
+use crate::launch::Launches;
 use crate::share::{Ended, Log, Share, Size, Viewed};
 
 use crate::proto::{
@@ -36,6 +37,8 @@ pub struct Config {
     /// Start each session's program in its own systemd user scope `<scope>-<pid>s<session>.scope`: its memory then
     /// counts for the app the prefix names, and the OOM killer takes one session, not all of them.
     pub scope: Option<String>,
+    /// Prints the default argv and env for a `SpawnView` that brings none (`<launch> default-launch`).
+    pub launch: Option<String>,
     pub relaunch_delay: Duration,
     /// Ask the attached client for a snapshot when the unsnapshotted tail reaches this size.
     pub snapshot_at: usize,
@@ -58,6 +61,7 @@ impl Default for Config {
         Config {
             relaunch: None,
             scope: None,
+            launch: None,
             relaunch_delay: Duration::from_secs(1),
             snapshot_at: 4 << 20,
             tail_cap: 8 << 20,
@@ -583,6 +587,18 @@ enum Event {
     Wake(SessionId),
     /// The engine of an ended session's viewers published.
     Ending(SessionId),
+    /// A default launch finished.
+    Launch,
+}
+
+/// A `SpawnView` waiting for its default launch.
+struct PendingSpawn {
+    client: ClientId,
+    req: u32,
+    size: WinSize,
+    cwd: String,
+    argv: Vec<String>,
+    env: Vec<String>,
 }
 
 /// An ended session's viewers; the session itself may be gone.
@@ -614,6 +630,7 @@ pub struct Holder {
     status_publish: StatusPublish,
     /// When the last table went out.
     published_at: Instant,
+    launches: Launches<PendingSpawn>,
 }
 
 /// A program status change waits for its table until STATUS_INTERVAL has passed since the last one.
@@ -643,6 +660,7 @@ impl Holder {
             workspaces_dirty: false,
             status_publish: StatusPublish::Quiet,
             published_at: Instant::now(),
+            launches: Launches::new()?,
         })
     }
 
@@ -828,6 +846,8 @@ impl Holder {
             fds.push(PollFd::from_borrowed_fd(e.worker.wake_fd(), PollFlags::IN));
             kinds.push(Event::Ending(e.id));
         }
+        fds.push(PollFd::from_borrowed_fd(self.launches.wake_fd(), PollFlags::IN));
+        kinds.push(Event::Launch);
         let timeout = timeout.map(|d| Timespec {
             tv_sec: d.as_secs() as i64,
             tv_nsec: d.subsec_nanos() as i64,
@@ -908,6 +928,21 @@ impl Holder {
                 }
             }
             Event::Ending(id) => self.finish_ending(id),
+            Event::Launch => {
+                for (p, launch) in self.launches.take() {
+                    // A client that left meanwhile gets nothing; its ids are never reused.
+                    if !self.clients.contains_key(&p.client) {
+                        continue;
+                    }
+                    match launch {
+                        Ok(l) => {
+                            let (argv, env) = l.complete(p.argv, p.env);
+                            self.spawn_view(p.client, p.req, p.size, &p.cwd, &argv, &env);
+                        }
+                        Err(message) => self.send(p.client, &HolderMsg::SpawnFailed { req: p.req, message }, None),
+                    }
+                }
+            }
         }
     }
 
@@ -1169,20 +1204,22 @@ impl Holder {
                     None,
                 ),
             },
-            ClientMsg::SpawnView { req, size, cwd, argv, env } => match self.spawn(size, &cwd, &argv, &env) {
-                // The fd is for a window; the session gets one when a window attaches it.
-                Ok((session, _fd)) => {
-                    let id = self.next_session;
-                    self.next_session += 1;
-                    self.sessions.insert(id, Session { owner: Owner::Detached, ..session });
-                    self.send(client, &HolderMsg::SpawnedView { req, id }, None);
-                    // No one could reach a session whose first view failed.
-                    if !self.view(client, id) {
-                        self.hang_up(id);
-                    }
+            ClientMsg::SpawnView { req, size, cwd, argv, env } => {
+                if !argv.is_empty() && !env.is_empty() {
+                    return self.spawn_view(client, req, size, &cwd, &argv, &env);
                 }
-                Err(e) => self.send(client, &HolderMsg::SpawnFailed { req, message: e.to_string() }, None),
-            },
+                let failed = match &self.config.launch {
+                    Some(helper) => self
+                        .launches
+                        .start(helper, PendingSpawn { client, req, size, cwd, argv, env })
+                        .err()
+                        .map(|(_, message)| message),
+                    None => Some("this holder has no default launch".to_string()),
+                };
+                if let Some(message) = failed {
+                    self.send(client, &HolderMsg::SpawnFailed { req, message }, None);
+                }
+            }
             ClientMsg::Attach { id } => self.attach(client, id),
             ClientMsg::View { id } => {
                 self.view(client, id);
@@ -1372,6 +1409,24 @@ impl Holder {
         s.tail = Vec::new();
         s.snapshot = Vec::new();
         self.drop_if_done(id);
+    }
+
+    fn spawn_view(&mut self, client: ClientId, req: u32, size: WinSize, cwd: &str, argv: &[String], env: &[String]) {
+        match self.spawn(size, cwd, argv, env) {
+            // The fd is for a window; the session gets one when a window attaches it.
+            Ok((session, _fd)) => {
+                let id = self.next_session;
+                self.next_session += 1;
+                self.sessions.insert(id, Session { owner: Owner::Detached, ..session });
+                self.workspaces_dirty = true;
+                self.send(client, &HolderMsg::SpawnedView { req, id }, None);
+                // No one could reach a session whose first view failed.
+                if !self.view(client, id) {
+                    self.hang_up(id);
+                }
+            }
+            Err(e) => self.send(client, &HolderMsg::SpawnFailed { req, message: e.to_string() }, None),
+        }
     }
 
     fn spawn(
