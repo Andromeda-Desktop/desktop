@@ -1,0 +1,19 @@
+{
+ "session_id": "fa02b442-9c58-4417-8504-a43d56a19ef3",
+ "transcript_path": "/home/user/.claude/projects/-data-desktop--agent-scratch-hook-probe-work/fa02b442-9c58-4417-8504-a43d56a19ef3.jsonl",
+ "cwd": "/data/desktop/.agent/scratch/hook-probe/work",
+ "permission_mode": "default",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "touch probe-file",
+  "description": "Create empty file probe-file in current directory"
+ },
+ "tool_use_id": "toolu_01N18jQMnmqSGNbMhVaFVgN1",
+ "hook_event_name": "PostToolUse",
+ "tool_response": {
+  "stdout": "",
+  "stderr": "",
+  "interrupted": false
+ },
+ "duration_ms": 12
+}

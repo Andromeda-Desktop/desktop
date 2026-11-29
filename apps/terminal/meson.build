@@ -65,6 +65,23 @@ _agentd = custom_target('andromeda-agentd',
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
 )
+# Claude Code hook (Rust): posts the agent's chat to its ptyd session; Claude reads the drop-in only from /etc (prefix /usr).
+_term_hook = custom_target('andromeda-term-hook',
+  output: 'andromeda-term-hook',
+  build_always_stale: true,
+  console: true,
+  command: [
+    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$3" --target-dir "$4" && cp "$4/$5/andromeda-term-hook" "$6"',
+    '_', cargo, _cargo_profile == 'release' ? '--release' : '--profile=dev',
+    meson.current_source_dir() / 'term-hook' / 'Cargo.toml', meson.current_build_dir() / 'cargo-target', _cargo_profile,
+    '@OUTPUT@',
+  ],
+  install: true,
+  install_dir: get_option('libexecdir') / 'andromeda',
+)
+configure_file(input: 'data/50-andromeda.json.in', output: '50-andromeda.json',
+  configuration: {'hook': get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-term-hook'},
+  install_dir: get_option('prefix') / get_option('sysconfdir') / 'claude-code' / 'managed-settings.d')
 test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
   dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 30)
 endif

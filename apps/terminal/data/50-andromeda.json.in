@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "@hook@" }] }],
+    "MessageDisplay": [{ "hooks": [{ "type": "command", "command": "@hook@" }] }],
+    "PreToolUse": [{ "hooks": [{ "type": "command", "command": "@hook@" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "@hook@" }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "@hook@" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "@hook@", "timeout": 3600 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "@hook@" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "@hook@" }] }]
+  }
+}

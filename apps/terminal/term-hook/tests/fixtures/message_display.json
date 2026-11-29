@@ -1,0 +1,12 @@
+{
+ "session_id": "fa02b442-9c58-4417-8504-a43d56a19ef3",
+ "transcript_path": "/home/user/.claude/projects/-data-desktop--agent-scratch-hook-probe-work/fa02b442-9c58-4417-8504-a43d56a19ef3.jsonl",
+ "cwd": "/data/desktop/.agent/scratch/hook-probe/work",
+ "prompt_id": "7e948537-41fa-408e-8830-0cea89be96c4",
+ "hook_event_name": "MessageDisplay",
+ "turn_id": "6102bea6-7273-4c19-ae80-783c59b288b2",
+ "message_id": "0a97e6e6-fa4f-4bba-8d49-712c62a531fe",
+ "index": 0,
+ "final": true,
+ "delta": "ALPHA."
+}
