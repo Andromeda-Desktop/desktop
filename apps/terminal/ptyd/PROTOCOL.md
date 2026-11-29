@@ -74,6 +74,26 @@ as linkd. The code in `src/proto.rs` and `src/frame.rs` is the source; this file
 7. At the end of the session the viewer gets its last commands and a last full frame, then `Exited {id, status}`. `Unview {id}` or a
    closed connection ends the view.
 
+## Agent chat
+
+An agent adapter (andromeda-term-hook for Claude Code) runs inside a session and posts what the agent does:
+`AgentPost {id, post}`. The holder takes a post only when the first process with a controlling terminal, from the
+poster up its parents, is on the session's pty; it answers every post but an `Ask` with `Posted`, taken or not.
+
+- Posts: `User` (the prompt), `Text {key, delta, done}` (agent text; deltas with one key join one item), `ToolStart
+  {key, tool, object}`, `ToolEnd {key, ok, duration_ms}`, `Ask {tool, object, detail, choices}`, `TurnEnd`.
+- An `Ask` binds to the newest running tool with the same tool and object. The asker waits on its connection for
+  `AskAnswer {choice}` (a viewer picked it) or `AskDone` (the ask ended otherwise; refused asks get it at once).
+- Ask states: `Open`, then `Answered(choice)` or `Elsewhere`, both final. A viewer's `AnswerAsk {id, n, choice}`
+  counts only while the ask is open and `choice` is in range. The ask ends `Elsewhere` on its tool's `ToolEnd`, a
+  `User` or `TurnEnd` post, the asker hanging up (claude kills the hook when the terminal answers No), the session
+  ending, or when it drops out of the kept items.
+- Viewers get `Chat {id, items}` after `View` with every kept item, then the items that changed, at most once per
+  frame round (paced as `Commands`; at the session's end every viewer gets the last state). An item whose `n` the
+  viewer has replaces it.
+- Caps: text, object and detail 64 KiB; key, tool and each choice 1 KiB; 16 choices. The holder keeps at most 500
+  items and 4 MiB, older first out. An asker has one open ask: a new `Ask` from it ends the older one.
+
 ## Commands
 
 The shell marks commands with OSC 133: `C` starts one, `D[;code]` ends it. `Workspaces` shows each session's last
@@ -116,6 +136,8 @@ same terminator; the window must not answer it.
 | 35 | Mouse | u64 id, u8 action, u8 button, u16 mods, f32 x, f32 y | 3 |
 | 36 | Paste | u64 id, bytes text, u8 force | 3 |
 | 41 | SpawnView | as Spawn | 3 |
+| 43 | AgentPost | u64 id, post | 3 |
+| 46 | AnswerAsk | u64 id, u64 n, u32 choice | 3 |
 
 - Key: `key` is a libghostty-vt 1.0.1 `GhosttyKey` (W3C code numbering), `mods` its `GhosttyMods` bits; `action`
   0 release, 1 press, 2 repeat; `text` the unmodified character, empty for keys without one. An unknown key or
@@ -150,7 +172,17 @@ same terminator; the window must not answer it.
 | 39 | CommandDone | u64 id, i32 exit, u64 duration_ms | 3 |
 | 40 | Commands | u64 id, list of (u64 n, u8 has prompt, u64 prompt, i32 exit, u64 duration_ms) | 3 |
 | 42 | SpawnedView | u32 req, u64 id; no fd | 3 |
+| 44 | AskAnswer | u32 choice | 3 |
+| 45 | AskDone | (empty) | 3 |
+| 47 | Chat | u64 id, list of item | 3 |
+| 48 | Posted | (empty) | 3 |
 
+- post: u8 kind, then 0 User: str text; 1 Text: str key, str delta, u8 done; 2 ToolStart: str key, str tool, str
+  object; 3 ToolEnd: str key, u8 ok, u64 duration_ms; 4 Ask: str tool, str object, str detail, strs choices;
+  5 TurnEnd.
+- item: u64 n, u8 kind, then 0 User: str text; 1 Text: str text, u8 done; 2 Tool: str tool, str object, u8 state
+  (0 running, 1 ok, 2 failed), u64 duration_ms; 3 Ask: str tool, str object, str detail, strs choices, u8 state (0
+  open, 1 answered, 2 elsewhere), u32 choice; 4 TurnEnd.
 - Attached: restore `snapshot` (empty: a fresh terminal), then parse `tail`, which starts at `offset`.
 - Workspaces: `seq` grows by one per message; a client drops an older one. A workspace is u64 id, str name, str
   root, str symbol. A session is u64 id, u64 workspace, u8 attached, str program (foreground process), str cwd,

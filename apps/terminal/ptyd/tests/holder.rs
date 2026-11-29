@@ -10,7 +10,7 @@ use andromeda_ptyd::holder::{Config, Holder};
 use andromeda_ptyd::marks::{Mark, MarkParser};
 use andromeda_ptyd::status::{Kind, Report, State, Status, Terminator};
 use andromeda_ptyd::proto::{
-    ClientMsg, CommandEntry, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
+    AskState, ChatBody, ChatPost, ClientMsg, CommandEntry, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
     split_frame,
 };
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
@@ -2357,4 +2357,91 @@ fn a_windowless_session_blocked_at_the_tail_cap_runs_again_when_a_viewer_returns
         assert!(Instant::now() < deadline, "the child stayed blocked after the viewer came back");
         back.pump(id, true, "back");
     }
+}
+
+/// Not a check of its own: the agent hook that `a_hook_on_the_session_tty_asks_and_a_viewer_answers` runs inside a
+/// session (PTYD_FAKE_HOOK holds the socket path). Like Claude Code's hooks it has no controlling terminal; its parent
+/// shell is on the session's pty.
+#[test]
+fn fake_hook() {
+    let Ok(path) = std::env::var("PTYD_FAKE_HOOK") else {
+        return;
+    };
+    let id: u64 = std::env::var("ANDROMEDA_TERM_SESSION").unwrap().parse().unwrap();
+    rustix::process::setsid().unwrap();
+    let mut c = TestClient::connect(Path::new(&path));
+    assert!(barrier(&mut c).is_empty());
+    let post = |c: &mut TestClient, post| c.send(ClientMsg::AgentPost { id, post });
+    post(&mut c, ChatPost::ToolStart { key: "t1".into(), tool: "Bash".into(), object: "rm x".into() });
+    assert_eq!(c.recv().0, HolderMsg::Posted);
+    let choices = vec!["Yes".into(), "No".into()];
+    post(&mut c, ChatPost::Ask { tool: "Bash".into(), object: "rm x".into(), detail: "rm x".into(), choices });
+    match c.recv().0 {
+        HolderMsg::AskAnswer { choice } => println!("ANSWER {choice}"),
+        other => println!("UNEXPECTED {other:?}"),
+    }
+}
+
+/// A hook on the session's tty posts an ask; a viewer answers it and the hook gets the choice. A client on another
+/// tty is refused: its ask ends at once and no viewer sees it.
+#[test]
+fn a_hook_on_the_session_tty_asks_and_a_viewer_answers() {
+    let (_d, path) = start(Config::default());
+    let exe = std::env::current_exe().unwrap();
+    let mut window = TestClient::connect(&path);
+    window.send(ClientMsg::Spawn {
+        req: 7,
+        size: WinSize { cols: 80, rows: 24, xpixel: 0, ypixel: 0 },
+        cwd: String::new(),
+        // The trailing command keeps sh as the hook's parent (no exec of the last command).
+        argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "\"$0\" fake_hook --exact --nocapture --test-threads=1; sleep 30".into(),
+            exe.to_string_lossy().into_owned(),
+        ],
+        env: vec!["PATH=/usr/bin:/bin".into(), format!("PTYD_FAKE_HOOK={}", path.display())],
+    });
+    let (HolderMsg::Spawned { id, .. }, Some(_fd)) = window.recv() else { panic!("no session") };
+
+    let mut stranger = connect_v3(&path);
+    let choices = vec!["Yes".into()];
+    let ask = ChatPost::Ask { tool: "Bash".into(), object: "stranger".into(), detail: String::new(), choices };
+    stranger.send(ClientMsg::AgentPost { id, post: ask });
+    assert_eq!(stranger.recv().0, HolderMsg::AskDone, "an ask from another tty must end at once");
+
+    let mut viewer = FrameViewer::join(&path, id);
+    let mut items = std::collections::BTreeMap::new();
+    let deadline = Instant::now() + TIMEOUT;
+    let mut answered = false;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match viewer.c.try_recv(left).map(|m| m.0) {
+            Some(HolderMsg::Frame { id: i, frame }) if i == id => {
+                viewer.unacked = None;
+                viewer.on_frame(id, frame, true, "chat");
+            }
+            Some(HolderMsg::Chat { id: i, items: changed }) if i == id => {
+                for item in changed {
+                    items.insert(item.n, item.body);
+                }
+            }
+            Some(_) => {}
+            None => panic!("the viewer never saw the answered ask; items {items:?}"),
+        }
+        let ask = items.iter().find(|(_, b)| matches!(b, ChatBody::Ask { .. }));
+        match ask {
+            Some((&n, ChatBody::Ask { state: AskState::Open, .. })) if !answered => {
+                viewer.c.send(ClientMsg::AnswerAsk { id, n, choice: 1 });
+                answered = true;
+            }
+            Some((_, ChatBody::Ask { state: AskState::Answered(1), .. })) => break,
+            _ => {}
+        }
+    }
+    assert!(
+        !items.values().any(|b| matches!(b, ChatBody::Ask { object, .. } if object == "stranger")),
+        "a viewer saw the refused ask"
+    );
+    window.read_until(id, 0, Vec::new(), |s| contains(s, "ANSWER 1"));
 }

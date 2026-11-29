@@ -1,3 +1,4 @@
+pub mod chat;
 pub mod engine;
 pub mod frame;
 pub mod holder;

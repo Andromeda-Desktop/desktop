@@ -25,8 +25,17 @@ pub enum Sync {
 struct Viewer {
     client: ClientId,
     sync: Sync,
-    /// How many of the session's ended commands this viewer got.
-    delivered: u64,
+    /// Per log, the newest mark this viewer got.
+    delivered: [u64; 2],
+}
+
+/// The session's growing logs that viewers get after `View`, then as they grow, at most once per frame round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Log {
+    /// Marked by the newest ended command's number.
+    Commands = 0,
+    /// Marked by the chat's revision.
+    Chat = 1,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,8 +72,8 @@ pub struct Share<E> {
     stale: bool,
     /// The last frame number given out.
     seq: u64,
-    /// How many commands of the session ended; numbers run from 1, so this is also the newest.
-    ended: u64,
+    /// Per log, its newest mark.
+    newest: [u64; 2],
 }
 
 impl<E> Default for Share<E> {
@@ -75,7 +84,7 @@ impl<E> Default for Share<E> {
             engine: None,
             stale: false,
             seq: 0,
-            ended: 0,
+            newest: [0; 2],
         }
     }
 }
@@ -114,25 +123,25 @@ impl<E> Share<E> {
         self.stale |= self.engine.is_some();
     }
 
-    /// True when `frames` may have a frame to send, or `command_sends` has commands.
+    /// True when `frames` may have a frame to send, or `log_sends` has something.
     pub fn wants_frames(&self) -> bool {
         self.stale && self.viewers.iter().any(|v| matches!(v.sync, Sync::Idle { .. }))
-            || self.viewers.iter().any(|v| v.delivered < self.ended)
+            || self.viewers.iter().any(|v| v.delivered != self.newest)
     }
 
-    /// `ended` commands of the session have ended.
-    pub fn set_ended(&mut self, ended: u64) {
-        self.ended = ended;
+    /// `log` grew to `mark`.
+    pub fn set_newest(&mut self, log: Log, mark: u64) {
+        self.newest[log as usize] = mark;
     }
 
-    /// Each `ready` viewer that lacks ended commands, with how many it has; each then has them all. A viewer that is
-    /// not ready keeps its count and gets them in a later round.
-    pub fn command_sends(&mut self, ready: impl Fn(ClientId) -> bool) -> Vec<(ClientId, u64)> {
-        let ended = self.ended;
+    /// Each `ready` viewer that lacks part of `log`, with the mark it has; each then has it all. A viewer that is not
+    /// ready keeps its mark and gets the rest in a later round.
+    pub fn log_sends(&mut self, log: Log, ready: impl Fn(ClientId) -> bool) -> Vec<(ClientId, u64)> {
+        let (i, newest) = (log as usize, self.newest[log as usize]);
         self.viewers
             .iter_mut()
-            .filter(|v| v.delivered < ended && ready(v.client))
-            .map(|v| (v.client, std::mem::replace(&mut v.delivered, ended)))
+            .filter(|v| v.delivered[i] < newest && ready(v.client))
+            .map(|v| (v.client, std::mem::replace(&mut v.delivered[i], newest)))
             .collect()
     }
 
@@ -163,7 +172,7 @@ impl<E> Share<E> {
                 None => return Viewed::NoEngine,
             }
         }
-        self.viewers.push(Viewer { client, sync: Sync::Idle { acked: None }, delivered: 0 });
+        self.viewers.push(Viewer { client, sync: Sync::Idle { acked: None }, delivered: [0; 2] });
         self.stale = true;
         Viewed::Added
     }
@@ -386,7 +395,7 @@ mod tests {
                         let wanted = s.wants_frames();
                         let frames = s.frames();
                         let stalled = (next() % 2) as ClientId + 1;
-                        let commands = s.command_sends(|v| v != stalled);
+                        let commands = s.log_sends(Log::Commands, |v| v != stalled);
                         assert!(wanted || frames.is_empty() && commands.is_empty(), "{ctx}: a send while nothing was wanted");
                         for (to, had) in commands {
                             let i = (to - 1) as usize;
@@ -427,7 +436,7 @@ mod tests {
                     }
                     5 => {
                         ended += 1;
-                        s.set_ended(ended);
+                        s.set_newest(Log::Commands, ended);
                     }
                     _ => {
                         let before = s.clone();
