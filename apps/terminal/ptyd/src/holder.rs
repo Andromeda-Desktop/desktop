@@ -17,7 +17,8 @@ use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg}
 use rustix::process::{Pid, Signal};
 
 use crate::os;
-use crate::share::{Share, Size};
+use crate::engine::Engine;
+use crate::share::{Share, Size, Viewed};
 
 use crate::proto::{
     ClientMsg, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
@@ -132,7 +133,7 @@ struct Session {
     fg_checked: Option<Instant>,
     /// A foreground check waits for FG_INTERVAL to pass since the last one.
     fg_due: Option<Instant>,
-    share: Share,
+    share: Share<Engine>,
     /// Viewer input not yet written to the pty, at most `MAX_INPUT` bytes.
     input: VecDeque<u8>,
 }
@@ -1081,7 +1082,11 @@ impl Holder {
             self.send(client, &HolderMsg::ViewFailed { id }, None);
             return;
         };
-        s.share.view(client);
+        let size = s.winsize();
+        if s.share.view(client, || Engine::start(&s.snapshot, &s.tail, size)) == Viewed::NoEngine {
+            self.send(client, &HolderMsg::ViewFailed { id }, None);
+            return;
+        }
         let viewing = HolderMsg::Viewing {
             id,
             size: s.winsize(),
@@ -1240,6 +1245,14 @@ impl Holder {
                 }
                 let offset = s.read_offset();
                 s.tail.extend_from_slice(&buf);
+                // The window sets the size on its own fd: the engine follows it before each chunk.
+                if s.share.engine().is_some() {
+                    let size = s.winsize();
+                    if let Some(engine) = s.share.engine() {
+                        engine.resize(size);
+                        engine.write(&buf);
+                    }
+                }
                 // Cut in steps of a quarter cap: each cut moves the whole tail.
                 if s.tail.len() > cap + cap / 4 {
                     // A reattach replays the tail on a fresh terminal with no snapshot: start it at an ESC or after

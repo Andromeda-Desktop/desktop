@@ -1,5 +1,6 @@
 //! Viewers of a session and who sets its size. The window that holds the pty fd is `Owner` in holder.rs; a
-//! viewer gets no fd and works only through the holder.
+//! viewer gets no fd and works only through the holder. `E` is the viewers' screen engine: it lives exactly while
+//! the session has a viewer, so a session nobody views parses nothing extra.
 
 pub type ClientId = u64;
 
@@ -11,22 +12,33 @@ pub enum Size {
     Viewer(ClientId),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Share {
-    viewers: Vec<ClientId>,
-    size: Size,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Viewed {
+    Added,
+    Already,
+    /// The first viewer's engine did not start; nothing changed.
+    NoEngine,
 }
 
-impl Default for Share {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Share<E> {
+    viewers: Vec<ClientId>,
+    size: Size,
+    /// Some exactly while `viewers` is not empty.
+    engine: Option<E>,
+}
+
+impl<E> Default for Share<E> {
     fn default() -> Self {
         Self {
             viewers: Vec::new(),
             size: Size::Window,
+            engine: None,
         }
     }
 }
 
-impl Share {
+impl<E> Share<E> {
     pub fn viewers(&self) -> &[ClientId] {
         &self.viewers
     }
@@ -39,18 +51,31 @@ impl Share {
         self.viewers.contains(&client)
     }
 
-    /// False when `client` already views.
-    pub fn view(&mut self, client: ClientId) -> bool {
+    pub fn engine(&mut self) -> Option<&mut E> {
+        self.engine.as_mut()
+    }
+
+    /// `start` runs only for the first viewer.
+    pub fn view(&mut self, client: ClientId, start: impl FnOnce() -> Option<E>) -> Viewed {
         if self.is_viewer(client) {
-            return false;
+            return Viewed::Already;
+        }
+        if self.engine.is_none() {
+            match start() {
+                Some(e) => self.engine = Some(e),
+                None => return Viewed::NoEngine,
+            }
         }
         self.viewers.push(client);
-        true
+        Viewed::Added
     }
 
     /// True when the size went back to the window because `client` held it.
     pub fn unview(&mut self, client: ClientId) -> bool {
         self.viewers.retain(|&c| c != client);
+        if self.viewers.is_empty() {
+            self.engine = None;
+        }
         if self.size == Size::Viewer(client) {
             self.size = Size::Window;
             return true;
@@ -72,6 +97,7 @@ impl Share {
     /// Drops every viewer (the session ended); returns them.
     pub fn end(&mut self) -> Vec<ClientId> {
         self.size = Size::Window;
+        self.engine = None;
         std::mem::take(&mut self.viewers)
     }
 }
@@ -80,7 +106,15 @@ impl Share {
 mod tests {
     use super::*;
 
-    fn holds(s: &Share) {
+    /// The engine is the number of the start that made it.
+    type S = Share<u32>;
+
+    fn holds(s: &S) {
+        assert_eq!(
+            s.engine.is_some(),
+            !s.viewers.is_empty(),
+            "engine without viewers or viewers without one: {s:?}"
+        );
         let mut v = s.viewers.clone();
         v.sort_unstable();
         v.dedup();
@@ -90,21 +124,29 @@ mod tests {
         }
     }
 
-    /// Every sequence of up to 5 events over 3 clients keeps both invariants.
+    /// Every sequence of up to 5 events over 3 clients keeps the invariants; one engine serves all viewers
+    /// until the last leaves.
     #[test]
     fn every_event_sequence_keeps_size_with_a_viewer() {
         #[derive(Clone, Copy, Debug)]
         enum Ev {
             View(ClientId),
+            ViewFails(ClientId),
             Unview(ClientId),
             Take(Size),
             End,
         }
         let mut events = vec![Ev::End, Ev::Take(Size::Window)];
         for c in 1..=3 {
-            events.extend([Ev::View(c), Ev::Unview(c), Ev::Take(Size::Viewer(c))]);
+            events.extend([
+                Ev::View(c),
+                Ev::ViewFails(c),
+                Ev::Unview(c),
+                Ev::Take(Size::Viewer(c)),
+            ]);
         }
-        let mut stack = vec![(Share::default(), 0usize)];
+        let mut stack = vec![(S::default(), 0usize)];
+        let mut starts = 0u32;
         while let Some((s, depth)) = stack.pop() {
             holds(&s);
             if depth == 5 {
@@ -115,7 +157,23 @@ mod tests {
                 match e {
                     Ev::View(c) => {
                         let was = next.is_viewer(c);
-                        assert_eq!(next.view(c), !was);
+                        let engine = next.engine;
+                        starts += 1;
+                        let got = next.view(c, || Some(starts));
+                        assert_eq!(got, if was { Viewed::Already } else { Viewed::Added });
+                        assert!(next.is_viewer(c));
+                        if engine.is_some() {
+                            assert_eq!(next.engine, engine, "a second viewer replaced the engine");
+                        }
+                    }
+                    Ev::ViewFails(c) => {
+                        let got = next.view(c, || None);
+                        if s.engine.is_none() {
+                            assert_eq!(got, Viewed::NoEngine);
+                            assert_eq!(next, s, "a failed start changed state");
+                        } else {
+                            assert_ne!(got, Viewed::NoEngine, "an engine started twice");
+                        }
                     }
                     Ev::Unview(c) => {
                         let held = next.size == Size::Viewer(c);
@@ -131,7 +189,7 @@ mod tests {
                     }
                     Ev::End => {
                         next.end();
-                        assert_eq!(next, Share::default());
+                        assert_eq!(next, S::default());
                     }
                 }
                 stack.push((next, depth + 1));
