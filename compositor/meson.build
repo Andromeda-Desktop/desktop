@@ -972,6 +972,7 @@ pure_sources = files(
   'src/layout/floating.cpp',
   'src/output/direction.cpp',
   'src/output/display_store.cpp',
+  'src/output/display_layouts.cpp',
   'src/output/identity.cpp',
   'src/output/enable_overrides.cpp',
   'src/output/format_sequence.cpp',

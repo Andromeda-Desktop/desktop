@@ -102,6 +102,46 @@ namespace andromeda {
       };
     }
 
+    // Sets the keys `saved` holds on a head built from live state. A mode the output does not list is kept as it is,
+    // except on an output with no mode list (headless, virtual), which takes it as a custom mode.
+    void applySavedHead(wlr_output_head_v1_state& state, wlr_output& output, const SavedOutput& saved) {
+      if (saved.enabled) {
+        state.enabled = *saved.enabled;
+      }
+      if (saved.mode) {
+        wlr_output_mode* mode = nullptr;
+        wlr_output_mode* match = nullptr;
+        wl_list_for_each(mode, &output.modes, link) {
+          if (mode->width == saved.mode->width && mode->height == saved.mode->height
+              && mode->refresh == saved.mode->refreshMHz) {
+            match = mode;
+            break;
+          }
+        }
+        if (match != nullptr) {
+          state.mode = match;
+        } else if (wl_list_empty(&output.modes)) {
+          state.mode = nullptr;
+          state.custom_mode.width = saved.mode->width;
+          state.custom_mode.height = saved.mode->height;
+          state.custom_mode.refresh = saved.mode->refreshMHz;
+        }
+      }
+      if (saved.position) {
+        state.x = (*saved.position)[0];
+        state.y = (*saved.position)[1];
+      }
+      if (saved.scale) {
+        state.scale = static_cast<float>(*saved.scale);
+      }
+      if (saved.transform) {
+        state.transform = static_cast<wl_output_transform>(*saved.transform);
+      }
+      if (saved.adaptiveSync) {
+        state.adaptive_sync_enabled = *saved.adaptiveSync;
+      }
+    }
+
     SavedOutput requestedSavedOutput(const wlr_output_head_v1_state& state, const std::string& name, bool mirror) {
       return {
           .name = name,
@@ -152,6 +192,7 @@ namespace andromeda {
     }
     updateOutputManagerConfig();
     refreshSurfaceScales();
+    scheduleDisplayLayoutRestore();
   }
 
   void Server::removeOutput(Output* output) {
@@ -221,6 +262,7 @@ namespace andromeda {
     updateOutputManagerConfig();
     // Scratchpad and pinned views rehome without going through setWorkspace.
     refreshSurfaceScales();
+    scheduleDisplayLayoutRestore();
   }
 
   void Server::reassignOutputViews(Output* source, Output* destination, bool joinActive) {
@@ -512,6 +554,66 @@ namespace andromeda {
 
   // Deferred to idle: outputs come back one at a time, and a returning one has no workspace group until addOutput is
   // done with it.
+  std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout() const {
+    std::vector<SavedOutput> outputs;
+    std::vector<std::string> names;
+    for (const auto& output : m_outputs) {
+      outputs.push_back(liveSavedOutput(*output, output->mirrorSource() != nullptr));
+      names.push_back(outputs.back().name);
+    }
+    if (outputs.empty() || !distinctOutputNames(names)) {
+      return std::nullopt;
+    }
+    return outputs;
+  }
+
+  // Outputs of one hotplug arrive one by one in a single dispatch: the idle sees the whole set.
+  void Server::scheduleDisplayLayoutRestore() {
+    if (m_displayLayoutRestoreIdle != nullptr) {
+      return;
+    }
+    m_displayLayoutRestoreIdle =
+        wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onDisplayLayoutRestoreIdle, this);
+  }
+
+  void Server::onDisplayLayoutRestoreIdle(void* data) {
+    auto* server = static_cast<Server*>(data);
+    server->m_displayLayoutRestoreIdle = nullptr;
+    server->restoreDisplayLayout();
+  }
+
+  void Server::restoreDisplayLayout() {
+    const std::optional<std::vector<SavedOutput>> live = liveDisplayLayout();
+    if (!live || m_displayLayouts == nullptr) {
+      return;
+    }
+    std::vector<std::string> names;
+    for (const SavedOutput& output : *live) {
+      names.push_back(output.name);
+    }
+    const std::vector<SavedOutput>* saved = m_displayLayouts->find(names);
+    if (saved == nullptr) {
+      return;
+    }
+    std::vector<SavedOutput> wanted = *saved;
+    bool differs = false;
+    for (SavedOutput& output : wanted) {
+      // config.toml wins over every saved display state.
+      for (const std::string& key : documentOutputKeys(configRootPath(), output.name)) {
+        dropSavedKey(output, key);
+      }
+      const auto now = std::ranges::find(*live, output.name, &SavedOutput::name);
+      SavedOutput unchanged;
+      unchanged.name = output.name;
+      differs = differs || changedOutputKeys(*now, output) != unchanged;
+    }
+    if (!differs) {
+      return;
+    }
+    kLog.info("outputs {}: restoring their saved layout", names);
+    applyOutputManagerConfig(QueuedOutputLayout{std::move(wanted)}, false);
+  }
+
   void Server::scheduleDisplacedViewRestore() {
     if (m_displacedRestoreIdle != nullptr) {
       return;
@@ -1102,9 +1204,25 @@ namespace andromeda {
 
   } // namespace
 
-  wlr_output_configuration_v1* Server::outputConfigFrom(QueuedOutputConfig config) const {
+  wlr_output_configuration_v1* Server::outputConfigFrom(const QueuedOutputConfig& config) const {
     if (auto* const* ready = std::get_if<wlr_output_configuration_v1*>(&config)) {
       return *ready;
+    }
+    if (const auto* layout = std::get_if<QueuedOutputLayout>(&config)) {
+      wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
+      for (const auto& output : m_outputs) {
+        wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
+        head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
+        const wlr_box box = output->layoutBox();
+        head->state.x = box.x;
+        head->state.y = box.y;
+        const std::string name = savedOutputName(output->identity());
+        if (const auto saved = std::ranges::find(layout->outputs, name, &SavedOutput::name);
+            saved != layout->outputs.end()) {
+          applySavedHead(head->state, *output->wlr(), *saved);
+        }
+      }
+      return built;
     }
     const auto [target, enabled] = std::get<QueuedOutputEnable>(config);
     wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
@@ -1116,6 +1234,16 @@ namespace andromeda {
       head->state.y = box.y;
     }
     return built;
+  }
+
+  OutputApplyOrigin Server::originOf(const QueuedOutputConfig& config) {
+    if (std::holds_alternative<QueuedOutputEnable>(config)) {
+      return OutputApplyOrigin::Enable;
+    }
+    if (std::holds_alternative<QueuedOutputLayout>(config)) {
+      return OutputApplyOrigin::Layout;
+    }
+    return OutputApplyOrigin::Client;
   }
 
   bool Server::setOutputEnabled(Output& output, bool enabled) {
@@ -1135,10 +1263,10 @@ namespace andromeda {
       fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
       return true;
     }
-    return runOutputManagerConfig(outputConfigFrom(config), testOnly);
+    return runOutputManagerConfig(outputConfigFrom(config), testOnly, originOf(config));
   }
 
-  bool Server::runOutputManagerConfig(wlr_output_configuration_v1* config, bool testOnly) {
+  bool Server::runOutputManagerConfig(wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin) {
     size_t statesLen = 0;
     wlr_backend_output_state* states = wlr_output_configuration_v1_build_state(config, &statesLen);
     if (states == nullptr) {
@@ -1184,6 +1312,7 @@ namespace andromeda {
     auto apply = std::make_unique<OutputManagerApply>();
     apply->config = config;
     apply->testOnly = testOnly;
+    apply->origin = origin;
     apply->states = states;
     apply->statesLen = statesLen;
     apply->requested = std::move(requested);
@@ -1449,7 +1578,7 @@ namespace andromeda {
       }
       const QueuedOutputConfig next = m_queuedOutputConfigs.front();
       m_queuedOutputConfigs.pop_front();
-      (void)runOutputManagerConfig(outputConfigFrom(next), false);
+      (void)runOutputManagerConfig(outputConfigFrom(next), false, originOf(next));
     }
     if (Ipc* ipc = this->ipc()) {
       ipc->notifyConfiguredWork();
@@ -1558,36 +1687,46 @@ namespace andromeda {
       updateColorPreferences();
       refocus();
       refreshSurfaceScales();
-      std::vector<SavedOutput> saved;
-      saved.reserve(requested.size());
-      for (const RequestedHead& entry : requested) {
-        SavedOutput changed = changedOutputKeys(
-            entry.live, requestedSavedOutput(entry.head->state, entry.live.name, entry.wasMirror)
-        );
-        std::vector<std::string> owned;
-        for (const std::string& key : documentOutputKeys(configRootPath(), changed.name)) {
-          const SavedOutput before = changed;
-          dropSavedKey(changed, key);
-          if (before != changed) {
-            owned.push_back(key);
+      // A restored layout saves nothing: displays.toml keeps what the user last applied to each display.
+      if (apply.origin != OutputApplyOrigin::Layout) {
+        std::vector<SavedOutput> saved;
+        saved.reserve(requested.size());
+        for (const RequestedHead& entry : requested) {
+          SavedOutput changed = changedOutputKeys(
+              entry.live, requestedSavedOutput(entry.head->state, entry.live.name, entry.wasMirror)
+          );
+          std::vector<std::string> owned;
+          for (const std::string& key : documentOutputKeys(configRootPath(), changed.name)) {
+            const SavedOutput before = changed;
+            dropSavedKey(changed, key);
+            if (before != changed) {
+              owned.push_back(key);
+            }
           }
+          if (!owned.empty()) {
+            kLog.info(
+                "output '{}': {} sets {}; not saving {} to displays.toml", changed.name,
+                configRootPath().filename().string(), owned, owned.size() == 1 ? "it" : "them"
+            );
+          }
+          saved.push_back(std::move(changed));
         }
-        if (!owned.empty()) {
-          kLog.info(
-              "output '{}': {} sets {}; not saving {} to displays.toml", changed.name,
-              configRootPath().filename().string(), owned, owned.size() == 1 ? "it" : "them"
+        if (const auto file = includedDisplaysFile()) {
+          saveOutputs(*file, saved, [path = *file](bool ok) {
+            if (!ok) {
+              kLog.warn("failed to save output state to '{}'", path.string());
+            }
+          });
+        } else {
+          kLog.warn(
+              "{} does not include displays.toml; output state is not saved", configRootPath().filename().string()
           );
         }
-        saved.push_back(std::move(changed));
       }
-      if (const auto file = includedDisplaysFile()) {
-        saveOutputs(*file, saved, [path = *file](bool ok) {
-          if (!ok) {
-            kLog.warn("failed to save output state to '{}'", path.string());
-          }
-        });
-      } else {
-        kLog.warn("{} does not include displays.toml; output state is not saved", configRootPath().filename().string());
+      if (apply.origin == OutputApplyOrigin::Client) {
+        if (auto layout = liveDisplayLayout()) {
+          m_displayLayouts->remember(std::move(*layout));
+        }
       }
     }
     if (commitAttempted) {
