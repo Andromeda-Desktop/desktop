@@ -5,6 +5,11 @@
 #include "app/app_window.h"
 #include "core/input/cursor_shape.h"
 #include "core/deferred_call.h"
+#include "core/blocking_pool.h"
+#ifdef ANDROMEDA_TERM_HOOK_PATH
+#include "core/log.h"
+#include "core/process/process.h"
+#endif
 #include "core/input/key_modifiers.h"
 #include "design_tokens.h"
 #include "terminal_view.h"
@@ -22,6 +27,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -224,7 +230,291 @@ namespace term {
         }
       });
     });
+#ifdef ANDROMEDA_TERM_HOOK_PATH
+    probeHooks();
+#endif
   }
+
+#ifdef ANDROMEDA_TERM_HOOK_PATH
+  namespace {
+    constexpr Logger kLog("terminal");
+    constexpr auto kHookTimeout = std::chrono::seconds(10);
+    using HookEnv = std::vector<std::pair<std::string, std::optional<std::string>>>; // HookEnv
+    // andromeda-term-hook exit codes (term-hook/src/main.rs).
+    constexpr int kHookRefused = 3;
+    constexpr int kHookNotInstalled = 4;
+    constexpr int kHookWriteFailed = 5;
+    // Claude Code reads managed settings only from /etc, whatever the install prefix.
+    constexpr const char* kClaudeDropIn = "/etc/claude-code/managed-settings.d/50-andromeda.json";
+
+    std::string hookProgram() {
+      if (const char* path = std::getenv("ANDROMEDA_TERM_HOOK"); path != nullptr && *path != '\0') {
+        return path;
+      }
+      return ANDROMEDA_TERM_HOOK_PATH;
+    }
+
+    void logHook(const process::RunResult& result) {
+      kLog.warn("andromeda-term-hook exit {}{}: {}", result.exitCode, result.timedOut ? " (timeout)" : "",
+                result.err.substr(0, result.err.find('\n')));
+    }
+
+    process::RunResult runHelper(std::vector<std::string> args, const HookEnv& env) {
+      process::RunOptions options{.timeout = kHookTimeout};
+      for (const auto& [name, value] : env) {
+        options.env.push_back({name, value});
+      }
+      args.insert(args.begin(), hookProgram());
+      return process::runSync(args, options);
+    }
+
+    // The agents read their config folders from the environment of the shell they start in, not the app's.
+    HookEnv loginEnv(const std::string& shell) {
+      const process::RunResult result = process::runSyncWithTimeout({shell, "-l", "-c", "env -0"}, kHookTimeout);
+      if (!result) {
+        kLog.warn("{} -l: exit {}{}; agent chat uses the app environment", shell, result.exitCode,
+                  result.timedOut ? " (timeout)" : "");
+        return {};
+      }
+      HookEnv env{{"HOME", std::nullopt}, {"CODEX_HOME", std::nullopt}, {"XDG_CONFIG_HOME", std::nullopt}};
+      std::string_view rest = result.out;
+      while (!rest.empty()) {
+        const std::size_t end = rest.find('\0');
+        const std::string_view entry = rest.substr(0, end);
+        const std::size_t eq = entry.find('=');
+        for (auto& [name, value] : env) {
+          if (eq == name.size() && entry.starts_with(name)) {
+            value = std::string(entry.substr(eq + 1));
+          }
+        }
+        rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+      }
+      if (!env.front().second) {
+        kLog.warn("{} -l sets no HOME; agent chat uses the app environment", shell);
+        return {};
+      }
+      return env;
+    }
+  } // namespace
+
+  PrefsWindow::HookState PrefsWindow::probeHook(std::string_view agent, const HookEnv& env) {
+    const process::RunResult result = runHelper({"status", std::string(agent)}, env);
+    if (!result) {
+      logHook(result);
+      return HookUnknown{i18n::tr(result.timedOut ? "terminal.prefs.agent-timeout" : "terminal.prefs.agent-failed")};
+    }
+    const std::string_view out = result.out;
+    const std::size_t newline = out.find('\n');
+    const std::string_view word = out.substr(0, newline);
+    std::string path(newline == std::string_view::npos ? std::string_view() : out.substr(newline + 1));
+    while (!path.empty() && path.back() == '\n') {
+      path.pop_back();
+    }
+    static constexpr std::array<std::pair<std::string_view, Hook>, 4> kWords{
+        {{"missing", Hook::Missing}, {"installed", Hook::Installed}, {"stale", Hook::Stale}, {"foreign", Hook::Foreign}}};
+    const auto* it = std::ranges::find(kWords, word, &std::pair<std::string_view, Hook>::first);
+    if (it == kWords.end()) {
+      kLog.warn("andromeda-term-hook status {}: unknown answer {}", agent, word);
+      return HookUnknown{i18n::tr("terminal.prefs.agent-failed")};
+    }
+    return HookReady{it->second, std::move(path)};
+  }
+
+  void PrefsWindow::probeHooks() {
+    const std::string shell = m_store.settings().shell.empty() ? defaultShell() : m_store.settings().shell;
+    BlockingPool::instance().run<HookProbe>(
+        m_alive,
+        [shell] {
+          HookProbe probe{.hooks = {}, .claude = ClaudeHook::Off, .env = loginEnv(shell)};
+          for (std::size_t agent = 0; agent < kHookAgents.size(); ++agent) {
+            probe.hooks[agent] = probeHook(kHookAgents[agent], probe.env);
+          }
+          std::error_code error;
+          if (std::filesystem::exists(kClaudeDropIn, error)) {
+            probe.claude = ClaudeHook::On;
+          }
+          return probe;
+        },
+        [this](HookProbe probe) {
+          m_hooks = std::move(probe.hooks);
+          m_claude = probe.claude;
+          m_hookEnv = std::move(probe.env);
+          refill();
+        });
+  }
+
+  void PrefsWindow::checkHook(std::size_t agent) {
+    setHook(agent, HookChecking{});
+    BlockingPool::instance().run<HookState>(
+        m_alive, [agent, env = m_hookEnv] { return probeHook(kHookAgents[agent], env); },
+        [this, agent](HookState state) { setHook(agent, std::move(state)); });
+  }
+
+  void PrefsWindow::runHook(std::size_t agent, HookChange change) {
+    if (std::holds_alternative<HookBusy>(m_hooks[agent]) || std::holds_alternative<HookChecking>(m_hooks[agent])) {
+      return;
+    }
+    setHook(agent, HookBusy{change});
+    BlockingPool::instance().run<HookState>(
+        m_alive,
+        [agent, change, env = m_hookEnv]() -> HookState {
+          std::string verb;
+          switch (change) {
+          case HookChange::Install:
+            verb = "install";
+            break;
+          case HookChange::Uninstall:
+            verb = "uninstall";
+            break;
+          }
+          const process::RunResult result = runHelper({verb, std::string(kHookAgents[agent])}, env);
+          if (!result) {
+            logHook(result);
+          }
+          HookState now = probeHook(kHookAgents[agent], env);
+          if (result) {
+            return now;
+          }
+          if (auto* ready = std::get_if<HookReady>(&now)) {
+            // A run killed at the timeout may still have written its change: the probe tells.
+            const Hook wanted = change == HookChange::Install ? Hook::Installed : Hook::Missing;
+            if (ready->status == Hook::Foreign || (result.timedOut && ready->status == wanted)) {
+              return now;
+            }
+            std::string message;
+            if (result.timedOut) {
+              message = i18n::tr("terminal.prefs.agent-timeout");
+            } else if (result.exitCode == kHookRefused) {
+              message = i18n::tr("terminal.prefs.agent-refused");
+            } else if (result.exitCode == kHookNotInstalled) {
+              message = i18n::tr("terminal.prefs.agent-not-installed");
+            } else if (result.exitCode == kHookWriteFailed) {
+              message = i18n::tr("terminal.prefs.agent-write-failed", "path", ready->path);
+            } else {
+              message = i18n::tr("terminal.prefs.agent-failed");
+            }
+            return HookFailed{change, std::move(*ready), std::move(message)};
+          }
+          return HookUnknown{i18n::tr(result.exitCode == kHookNotInstalled ? "terminal.prefs.agent-not-installed"
+                                                                          : "terminal.prefs.agent-failed")};
+        },
+        [this, agent](HookState state) { setHook(agent, std::move(state)); });
+  }
+
+  void PrefsWindow::setHook(std::size_t agent, HookState state) {
+    m_hooks[agent] = std::move(state);
+    refill();
+  }
+
+  PrefsWindow::Row PrefsWindow::hookRow(std::size_t agent, std::string label) const {
+    auto* self = const_cast<PrefsWindow*>(this);
+    const std::weak_ptr<const void> alive = m_alive;
+    // A control's callback rebuilds the column: run the work after the callback returns.
+    const auto later = [alive](std::function<void()> work) {
+      return [alive, work = std::move(work)] { DeferredCall::callLaterIfAlive(alive, work); };
+    };
+    struct Look {
+      bool on = false;
+      bool enabled = false;
+      std::string detail;
+      Row::Tone tone = Row::Tone::Plain;
+      std::string action;
+      std::function<void()> onAction;
+    };
+    const auto ready = [&](const HookReady& now) {
+      Look look;
+      switch (now.status) {
+      case Hook::Missing:
+        look = {.on = false, .enabled = true};
+        break;
+      case Hook::Installed:
+        look = {.on = true, .enabled = true};
+        break;
+      case Hook::Stale:
+        look = {.on = true,
+                .enabled = true,
+                .detail = i18n::tr("terminal.prefs.agent-stale"),
+                .tone = Row::Tone::Warning,
+                .action = i18n::tr("terminal.prefs.repair"),
+                .onAction = later([self, agent] { self->runHook(agent, HookChange::Install); })};
+        break;
+      case Hook::Foreign:
+        look = {.on = false,
+                .enabled = false,
+                .detail = i18n::tr(kHookAgents[agent] == "opencode" ? "terminal.prefs.agent-foreign-plugin"
+                                                                      : "terminal.prefs.agent-foreign-hooks"),
+                .tone = Row::Tone::Warning};
+        if (m_actions.openPath && !now.path.empty()) {
+          look.action = i18n::tr("terminal.prefs.show-file");
+          look.onAction = [self, path = std::filesystem::path(now.path)] { self->m_actions.openPath(path); };
+        }
+        break;
+      }
+      return look;
+    };
+    struct Visit {
+      const decltype(ready)& readyLook;
+      const decltype(later)& deferred;
+      PrefsWindow* self;
+      std::size_t agent;
+      Look operator()(const HookChecking&) const {
+        return {.detail = i18n::tr("terminal.prefs.agent-checking")};
+      }
+      Look operator()(const HookReady& now) const { return readyLook(now); }
+      Look operator()(const HookBusy& busy) const {
+        Look look;
+        switch (busy.change) {
+        case HookChange::Install:
+          look = {.on = true, .detail = i18n::tr("terminal.prefs.agent-setting-up")};
+          break;
+        case HookChange::Uninstall:
+          look = {.on = false, .detail = i18n::tr("terminal.prefs.agent-turning-off")};
+          break;
+        }
+        return look;
+      }
+      Look operator()(const HookFailed& failed) const {
+        Look look = readyLook(failed.now);
+        look.detail = failed.message;
+        look.tone = Row::Tone::Danger;
+        look.action = i18n::tr("terminal.prefs.try-again");
+        look.onAction = deferred([self = self, agent = agent, change = failed.change] { self->runHook(agent, change); });
+        return look;
+      }
+      Look operator()(const HookUnknown& unknown) const {
+        return {.detail = unknown.message,
+                .tone = Row::Tone::Danger,
+                .action = i18n::tr("terminal.prefs.try-again"),
+                .onAction = deferred([self = self, agent = agent] { self->checkHook(agent); })};
+      }
+    };
+    Look look = std::visit(Visit{ready, later, self, agent}, m_hooks[agent]);
+    Row row{std::move(label), look.detail, nullptr};
+    row.detailTone = look.tone;
+    row.control = [self, agent, later, look = std::move(look)](float s, float) -> std::unique_ptr<Node> {
+      auto box = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+      if (look.onAction) {
+        box->addChild(ui::button({.text = look.action,
+                                  .fontSize = Tokens::typeFootnote.size * s,
+                                  .variant = ButtonVariant::Ghost,
+                                  .radius = Style::scaledRadiusSm(s),
+                                  .height = Tokens::sizeControlS * s,
+                                  .onClick = look.onAction}));
+      }
+      box->addChild(ui::toggle({.checked = look.on,
+                                .enabled = look.enabled,
+                                .scale = s,
+                                .onChange = [self, agent, later](bool on) {
+                                  later([self, agent, on] {
+                                    self->runHook(agent, on ? HookChange::Install : HookChange::Uninstall);
+                                  })();
+                                }}));
+      return box;
+    };
+    return row;
+  }
+
+#endif
 
   void PrefsWindow::change(const std::function<void(Settings&)>& edit) {
     Settings next = m_store.settings();
@@ -564,6 +854,36 @@ namespace term {
                        toggle(now.restoreSessions, [](Settings& x, bool on) { x.restoreSessions = on; })}}});
     }
 
+#ifdef ANDROMEDA_TERM_HOOK_PATH
+    // Agent chat
+    {
+      Group chat{Pane::Main,
+                 i18n::tr("terminal.prefs.agent-chat"),
+                 {}};
+      std::string claudeDetail;
+      switch (m_claude) {
+      case ClaudeHook::Checking:
+        claudeDetail = i18n::tr("terminal.prefs.agent-checking");
+        break;
+      case ClaudeHook::On:
+        claudeDetail = i18n::tr("terminal.prefs.agent-claude-hint");
+        break;
+      case ClaudeHook::Off:
+        claudeDetail = i18n::tr("terminal.prefs.agent-claude-missing");
+        break;
+      }
+      chat.rows.push_back({"Claude Code", std::move(claudeDetail),
+                           [on = m_claude == ClaudeHook::On](float s, float) -> std::unique_ptr<Node> {
+                             return ui::toggle({.checked = on, .enabled = false, .scale = s});
+                           }});
+      chat.rows.push_back(hookRow(0, "Codex"));
+      chat.rows.push_back(hookRow(1, "agy"));
+      chat.rows.push_back(hookRow(2, "opencode"));
+      chat.footer = i18n::tr("terminal.prefs.agent-chat-hint");
+      out.push_back(std::move(chat));
+    }
+#endif
+
     // Notifications
     out.push_back({Pane::Main,
                    i18n::tr("terminal.prefs.notifications"),
@@ -689,10 +1009,21 @@ namespace term {
       text->addChild(ui::label({.text = row.label,
                                 .fontSize = Tokens::typeBody.size * s,
                                 .color = colorSpecFromRole(ColorRole::Label1)}));
-      if (!row.detail.empty()) {
+      if (!row.detail.empty() && row.detailTone == Row::Tone::Plain) {
         text->addChild(ui::label({.text = row.detail,
                                   .fontSize = Tokens::typeFootnote.size * s,
                                   .color = colorSpecFromRole(ColorRole::Label2)}));
+      } else if (!row.detail.empty()) {
+        const bool warning = row.detailTone == Row::Tone::Warning;
+        // Fill takes the text column's width, so the growing label wraps beside the row's controls.
+        text->addChild(ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * s, .widthPolicy = FlexSizePolicy::Fill},
+                               ui::glyph({.glyph = warning ? "alert-triangle" : "alert-circle",
+                                          .glyphSize = Tokens::sizeSymbolInline * s,
+                                          .color = colorSpecFromRole(warning ? ColorRole::Warning : ColorRole::DangerText)}),
+                               ui::label({.text = row.detail,
+                                          .fontSize = Tokens::typeFootnote.size * s,
+                                          .color = colorSpecFromRole(ColorRole::Label2),
+                                          .flexGrow = 1.0F})));
       }
       // An InputArea does not stretch its child: a clickable row gets the card's inner width itself.
       const float rowW = width - Style::cardPadding * s * 2.0F;
@@ -814,6 +1145,14 @@ namespace term {
       if (group.themeErrors) {
         themeErrors();
       }
+      if (!group.footer.empty()) {
+        auto footer = ui::column({.align = FlexAlign::Start, .paddingH = Tokens::spaceP12 * s});
+        footer->addChild(ui::label({.text = group.footer,
+                                    .fontSize = Tokens::typeFootnote.size * s,
+                                    .color = colorSpecFromRole(ColorRole::Label2),
+                                    .maxWidth = cardWidth - Tokens::spaceP12 * s * 2.0F}));
+        content->addChild(std::move(footer));
+      }
     };
 
     if (!m_query.empty()) {
@@ -821,7 +1160,7 @@ namespace term {
       bool any = false;
       for (const Group& group : all) {
         const bool titleHit = !group.title.empty() && lower(group.title).contains(q);
-        Group hits{group.pane, group.title, {}, group.bare, false};
+        Group hits{group.pane, group.title, {}, group.bare, false, titleHit ? group.footer : std::string()};
         for (const Row& row : group.rows) {
           if (titleHit || lower(row.label).contains(q) || lower(row.detail).contains(q)) {
             hits.rows.push_back(row);

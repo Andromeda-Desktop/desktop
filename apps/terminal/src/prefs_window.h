@@ -4,12 +4,14 @@
 #include "render/scene/input_area.h"
 #include "ui/controls/scroll_view.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -52,6 +54,8 @@ namespace term {
       std::function<std::unique_ptr<Node>(float scale, float width)> control; // width: the card's inner width
       bool wide = false; // the control fills the card; no label column
       std::function<void()> onClick; // the whole row is the hit area, one control row high
+      enum class Tone : std::uint8_t { Plain, Warning, Danger };
+      Tone detailTone = Tone::Plain; // Warning and Danger put an alert glyph before the detail
     };
     struct Group {
       Pane pane;
@@ -59,7 +63,45 @@ namespace term {
       std::vector<Row> rows;
       bool bare = false;        // the rows sit on the window, not in a card (tile grids)
       bool themeErrors = false; // the theme and import error cards follow this group
+      std::string footer;       // a line under the card; empty for none
     };
+    // Agent chat: the hook in each agent's user config, as `andromeda-term-hook status` reports it.
+    enum class Hook : std::uint8_t { Missing, Installed, Stale, Foreign };
+    enum class HookChange : std::uint8_t { Install, Uninstall };
+    struct HookChecking {};
+    struct HookReady {
+      Hook status;
+      std::string path; // the config file the hook lives in
+    };
+    struct HookBusy {
+      HookChange change;
+    };
+    struct HookFailed {
+      HookChange change;
+      HookReady now;
+      std::string message;
+    };
+    struct HookUnknown {
+      std::string message; // status itself failed
+    };
+    // Claude Code reads the system drop-in that the package installs.
+    enum class ClaudeHook : std::uint8_t { Checking, On, Off };
+    using HookState = std::variant<HookChecking, HookReady, HookBusy, HookFailed, HookUnknown>;
+    static constexpr std::array<std::string_view, 3> kHookAgents{"codex", "agy", "opencode"};
+    // HOME, CODEX_HOME and XDG_CONFIG_HOME as the user's login shell sets them; nullopt unsets one.
+    using HookEnv = std::vector<std::pair<std::string, std::optional<std::string>>>;
+    struct HookProbe {
+      std::array<HookState, kHookAgents.size()> hooks;
+      ClaudeHook claude;
+      HookEnv env;
+    };
+    // Runs on the blocking pool: HookReady, or HookUnknown when status fails.
+    [[nodiscard]] static HookState probeHook(std::string_view agent, const HookEnv& env);
+    void probeHooks();
+    void checkHook(std::size_t agent);
+    void runHook(std::size_t agent, HookChange change);
+    void setHook(std::size_t agent, HookState state);
+    [[nodiscard]] Row hookRow(std::size_t agent, std::string label) const;
 
     [[nodiscard]] std::vector<Group> groups() const;
     [[nodiscard]] std::unique_ptr<Node> buildColumn(float width, float height);
@@ -117,6 +159,9 @@ namespace term {
     std::vector<std::string> m_monoFonts; // families with fixed-width faces, sorted
     std::vector<std::string> m_shells;    // /etc/shells entries that exist
     Signal<>::ScopedConnection m_storeChanged;
+    std::array<HookState, kHookAgents.size()> m_hooks{};
+    ClaudeHook m_claude = ClaudeHook::Checking;
+    HookEnv m_hookEnv;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
 

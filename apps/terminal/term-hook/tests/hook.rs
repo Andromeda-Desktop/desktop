@@ -216,7 +216,8 @@ fn install_and_uninstall_keep_the_users_config() {
             .env("HOME", home.path())
             .output()
             .unwrap();
-        (out.status.success(), String::from_utf8_lossy(&out.stdout).trim().to_string())
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.code(), stdout.lines().next().unwrap_or_default().to_string())
     };
     let real = home.path().join("dotfiles/codex-hooks.json");
     std::fs::create_dir_all(real.parent().unwrap()).unwrap();
@@ -228,13 +229,23 @@ fn install_and_uninstall_keep_the_users_config() {
     let agy = home.path().join(".gemini/config/hooks.json");
     std::fs::create_dir_all(agy.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink("../../dotfiles/agy-hooks.json", &agy).unwrap();
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_andromeda-term-hook"))
+        .args(["status", "codex"])
+        .env_clear()
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&status.stdout), format!("missing\n{}\n", real.display()));
+    let killed = home.path().join("dotfiles/.codex-hooks.json.andromeda-1");
+    std::fs::write(&killed, "half").unwrap();
     for agent in ["codex", "agy", "opencode"] {
-        assert_eq!(run(&["status", agent]), (true, "missing".into()), "{agent}");
-        assert!(run(&["install", agent]).0, "{agent}");
-        assert_eq!(run(&["status", agent]), (true, "installed".into()), "{agent}");
-        assert!(run(&["uninstall", agent]).0, "{agent}");
-        assert_eq!(run(&["status", agent]), (true, "missing".into()), "{agent}");
+        assert_eq!(run(&["status", agent]), (Some(0), "missing".into()), "{agent}");
+        assert_eq!(run(&["install", agent]).0, Some(0), "{agent}");
+        assert_eq!(run(&["status", agent]), (Some(0), "installed".into()), "{agent}");
+        assert_eq!(run(&["uninstall", agent]).0, Some(0), "{agent}");
+        assert_eq!(run(&["status", agent]), (Some(0), "missing".into()), "{agent}");
     }
+    assert!(!killed.exists());
     assert!(std::fs::symlink_metadata(&codex).unwrap().file_type().is_symlink());
     assert!(std::fs::symlink_metadata(&agy).unwrap().file_type().is_symlink());
     assert!(home.path().join("dotfiles/agy-hooks.json").exists());
@@ -243,12 +254,20 @@ fn install_and_uninstall_keep_the_users_config() {
     assert!(!plugin.exists());
 
     std::fs::write(&plugin, "// someone else's plugin\n").unwrap();
-    assert_eq!(run(&["status", "opencode"]), (true, "foreign".into()));
-    assert!(!run(&["install", "opencode"]).0);
-    assert!(!run(&["uninstall", "opencode"]).0);
+    assert_eq!(run(&["status", "opencode"]), (Some(0), "foreign".into()));
+    assert_eq!(run(&["install", "opencode"]).0, Some(3));
+    assert_eq!(run(&["uninstall", "opencode"]).0, Some(3));
     assert_eq!(std::fs::read_to_string(&plugin).unwrap(), "// someone else's plugin\n");
     std::fs::write(&real, "not json").unwrap();
-    assert_eq!(run(&["status", "codex"]), (true, "foreign".into()));
-    assert!(!run(&["install", "codex"]).0);
+    assert_eq!(run(&["status", "codex"]), (Some(0), "foreign".into()));
+    assert_eq!(run(&["install", "codex"]).0, Some(3));
     assert_eq!(std::fs::read_to_string(&real).unwrap(), "not json");
+
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(&real, "{}\n").unwrap();
+    let dotfiles = real.parent().unwrap();
+    std::fs::set_permissions(dotfiles, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let readonly = run(&["install", "codex"]).0;
+    std::fs::set_permissions(dotfiles, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(readonly, Some(5));
 }

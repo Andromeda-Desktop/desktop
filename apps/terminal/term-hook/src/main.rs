@@ -205,7 +205,16 @@ fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = target.parent().ok_or_else(|| std::io::Error::other("no parent folder"))?;
     std::fs::create_dir_all(dir)?;
     let name = target.file_name().ok_or_else(|| std::io::Error::other("no file name"))?.to_string_lossy();
-    let tmp = dir.join(format!(".{name}.andromeda-{}", std::process::id()));
+    let prefix = format!(".{name}.andromeda-");
+    // A run killed at the Terminal's timeout leaves its temp file; the caller holds this folder's lock.
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    let tmp = dir.join(format!("{prefix}{}", std::process::id()));
     let write = || -> std::io::Result<()> {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         if let Ok(meta) = std::fs::metadata(&target) {
@@ -220,14 +229,24 @@ fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
     })
 }
 
-// Two of our runs on one config take turns; the lock goes with the returned folder handle.
-fn lock_folder(path: &Path) -> std::io::Result<Option<std::fs::File>> {
-    let Some(dir) = path.parent() else { return Ok(None) };
-    match std::fs::File::open(dir) {
-        Ok(handle) => handle.lock().map(|()| Some(handle)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
+// Two of our runs on one config take turns; the lock is on the folder write_file writes in and goes with the handle.
+fn lock_folder(path: &Path) -> std::io::Result<std::fs::File> {
+    let target = link_target(path)?;
+    let dir = target.parent().ok_or_else(|| std::io::Error::other("no parent folder"))?;
+    std::fs::create_dir_all(dir)?;
+    let handle = std::fs::File::open(dir)?;
+    handle.lock()?;
+    Ok(handle)
+}
+
+// `status` output: the status word, then the file the config resolves to, as raw bytes.
+fn print_status(now: Status, path: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let target = link_target(path)?;
+    let mut out = std::io::stdout().lock();
+    out.write_all(format!("{}\n", now.name()).as_bytes())?;
+    out.write_all(target.as_os_str().as_bytes())?;
+    out.write_all(b"\n")
 }
 
 // Pretty JSON in the old file's style: one line stays one line, and the old indent unit and final newline stay.
@@ -290,18 +309,56 @@ fn apply_targets(now: Status, targets: &[&str]) -> Status {
     }
 }
 
-fn not_ours(path: &Path) -> std::io::Error {
-    std::io::Error::other(format!("{} is not ours: left as it is", path.display()))
+// Each kind has its own exit code, so the Terminal setting can name it in the user's language.
+enum ConfigError {
+    Refused(String),
+    NotInstalled(String),
+    Write(std::io::Error),
+    Io(std::io::Error),
+}
+
+const EXIT_REFUSED: u8 = 3;
+const EXIT_NOT_INSTALLED: u8 = 4;
+const EXIT_WRITE: u8 = 5;
+
+impl From<std::io::Error> for ConfigError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(text) | Self::NotInstalled(text) => f.write_str(text),
+            Self::Write(e) | Self::Io(e) => e.fmt(f),
+        }
+    }
+}
+
+fn not_ours(path: &Path) -> ConfigError {
+    ConfigError::Refused(format!("{} is not ours: left as it is", path.display()))
+}
+
+fn not_installed(gone: &str) -> ConfigError {
+    ConfigError::NotInstalled(format!("{gone} is not installed"))
 }
 
 type Add = fn(Option<Value>, &str) -> Result<Value, String>;
 type Remove = fn(Option<Value>) -> Result<Value, String>;
 type StatusOf = fn(Option<Value>, &str) -> Status;
 
-fn configure_json(verb: Verb, path: &Path, exe: &str, add: Add, remove: Remove, status: StatusOf) -> std::io::Result<()> {
+fn configure_json(
+    verb: Verb,
+    path: &Path,
+    exe: &str,
+    add: Add,
+    remove: Remove,
+    status: StatusOf,
+) -> Result<(), ConfigError> {
     let _lock = match verb {
         Verb::Status => None,
-        Verb::Change(_) => lock_folder(path)?,
+        Verb::Change(_) => Some(lock_folder(path)?),
     };
     let bytes = read_file(path)?;
     let parsed = bytes.as_deref().map(serde_json::from_slice::<Value>).transpose();
@@ -311,40 +368,38 @@ fn configure_json(verb: Verb, path: &Path, exe: &str, add: Add, remove: Remove, 
     };
     let change = match verb {
         Verb::Status => {
-            println!("{}", now.name());
-            return Ok(());
+            return Ok(print_status(now, path)?);
         }
         Verb::Change(change) => change,
     };
-    let file = parsed.map_err(|e| std::io::Error::other(format!("{}: {e}: left as it is", path.display())))?;
+    let file = parsed.map_err(|e| ConfigError::Refused(format!("{}: {e}: left as it is", path.display())))?;
     let next = match (change, now) {
         (Change::Install, Status::Installed) | (Change::Uninstall, Status::Missing) => return Ok(()),
         (_, Status::Foreign) => return Err(not_ours(path)),
         (Change::Install, Status::Missing | Status::Stale) => match absent(&[exe]) {
-            Some(gone) => return Err(std::io::Error::other(format!("{gone} is not installed"))),
+            Some(gone) => return Err(not_installed(gone)),
             None => add(file, exe),
         },
         (Change::Uninstall, Status::Installed | Status::Stale) => remove(file),
     }
-    .map_err(|e| std::io::Error::other(format!("{}: {e}", path.display())))?;
-    write_file(path, &json_text(&next, bytes.as_deref())?)
+    .map_err(|e| ConfigError::Refused(format!("{}: {e}", path.display())))?;
+    write_file(path, &json_text(&next, bytes.as_deref())?).map_err(ConfigError::Write)
 }
 
-fn configure_opencode(verb: Verb, exe: &str) -> std::io::Result<()> {
+fn configure_opencode(verb: Verb, exe: &str) -> Result<(), ConfigError> {
     let path = home(Some("XDG_CONFIG_HOME"), ".config")?.join("opencode/plugins/andromeda-terminal.js");
     let plugin = option_env!("ANDROMEDA_TERM_PLUGIN");
     let targets: Vec<&str> = std::iter::once(exe).chain(plugin).collect();
     let expected = opencode_plugin(plugin, exe);
     let _lock = match verb {
         Verb::Status => None,
-        Verb::Change(_) => lock_folder(&path)?,
+        Verb::Change(_) => Some(lock_folder(&path)?),
     };
     let text = read_file(&path)?.map(|b| String::from_utf8_lossy(&b).into_owned());
     let now = apply_targets(opencode_status(text.as_deref(), &expected), &targets);
     let change = match verb {
         Verb::Status => {
-            println!("{}", now.name());
-            return Ok(());
+            return Ok(print_status(now, &path)?);
         }
         Verb::Change(change) => change,
     };
@@ -352,18 +407,18 @@ fn configure_opencode(verb: Verb, exe: &str) -> std::io::Result<()> {
         (Change::Install, Status::Installed) | (Change::Uninstall, Status::Missing) => Ok(()),
         (_, Status::Foreign) => Err(not_ours(&path)),
         (Change::Install, Status::Missing | Status::Stale) => match absent(&targets) {
-            Some(gone) => Err(std::io::Error::other(format!("{gone} is not installed"))),
-            None => write_file(&path, &expected),
+            Some(gone) => Err(not_installed(gone)),
+            None => write_file(&path, &expected).map_err(ConfigError::Write),
         },
-        (Change::Uninstall, Status::Installed | Status::Stale) => std::fs::remove_file(&path),
+        (Change::Uninstall, Status::Installed | Status::Stale) => std::fs::remove_file(&path).map_err(ConfigError::Write),
     }
 }
 
 // The Terminal setting's backend.
-fn configure(verb: Verb, agent: Agent) -> std::io::Result<()> {
+fn configure(verb: Verb, agent: Agent) -> Result<(), ConfigError> {
     let exe = hook_exe()?;
     match agent {
-        Agent::Claude => Err(std::io::Error::other("claude reads the managed drop-in in /etc/claude-code")),
+        Agent::Claude => Err(ConfigError::Refused("claude reads the managed drop-in in /etc/claude-code".into())),
         Agent::Codex => {
             let path = home(Some("CODEX_HOME"), ".codex")?.join("hooks.json");
             configure_json(verb, &path, &exe, codex_add, codex_remove, codex_status)
@@ -376,28 +431,26 @@ fn configure(verb: Verb, agent: Agent) -> std::io::Result<()> {
     }
 }
 
-fn run() -> std::io::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn configure_args(args: &[String]) -> Option<(Verb, &str)> {
+    let [verb, agent] = args else { return None };
+    let verb = match verb.as_str() {
+        "install" => Verb::Change(Change::Install),
+        "uninstall" => Verb::Change(Change::Uninstall),
+        "status" => Verb::Status,
+        _ => return None,
+    };
+    Some((verb, agent))
+}
+
+fn run(args: &[String]) -> std::io::Result<()> {
     let session = std::env::var("ANDROMEDA_TERM_SESSION").ok().and_then(|v| v.parse::<u64>().ok());
     if args == ["--agent", "opencode"] {
         return stream(session);
     }
-    if let [verb, agent] = args.as_slice() {
-        let verb = match verb.as_str() {
-            "install" => Some(Verb::Change(Change::Install)),
-            "uninstall" => Some(Verb::Change(Change::Uninstall)),
-            "status" => Some(Verb::Status),
-            _ => None,
-        };
-        if let Some(verb) = verb {
-            let agent = Agent::parse(agent).ok_or_else(|| std::io::Error::other(format!("unknown agent {agent}")))?;
-            return configure(verb, agent);
-        }
-    }
     // Read the whole event first, also outside a session or on a bad argument: the agent writes it into the pipe.
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
-    let agent = match args.as_slice() {
+    let agent = match args {
         [] => Agent::Claude,
         [flag, name] if flag == "--agent" => {
             Agent::parse(name).ok_or_else(|| std::io::Error::other(format!("unknown agent {name}")))?
@@ -438,7 +491,26 @@ fn run() -> std::io::Result<()> {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((verb, agent)) = configure_args(&args) {
+        let result = match Agent::parse(agent) {
+            Some(agent) => configure(verb, agent),
+            None => Err(ConfigError::Io(std::io::Error::other(format!("unknown agent {agent}")))),
+        };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("andromeda-term-hook: {e}");
+                match e {
+                    ConfigError::Refused(_) => ExitCode::from(EXIT_REFUSED),
+                    ConfigError::NotInstalled(_) => ExitCode::from(EXIT_NOT_INSTALLED),
+                    ConfigError::Write(_) => ExitCode::from(EXIT_WRITE),
+                    ConfigError::Io(_) => ExitCode::FAILURE,
+                }
+            }
+        };
+    }
+    match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             // Any exit code but 2 is a non-blocking error for Claude: the agent goes on without the chat item.
