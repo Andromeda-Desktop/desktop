@@ -57,7 +57,8 @@ pub struct WinSize {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientMsg {
-    /// Joins session `id` as a viewer; the holder answers `Viewing` or `ViewFailed`.
+    /// Joins session `id` as a viewer; the holder answers `Viewing` or `ViewFailed`. A `ViewFailed` after `Viewing`
+    /// (the viewers' engine failed) ends the view.
     View {
         id: u64,
     },
@@ -165,6 +166,7 @@ pub enum HolderMsg {
         size: WinSize,
         owner: SizeOwner,
     },
+    /// The answer to a `View` that cannot apply, or the end of a view whose engine failed.
     ViewFailed {
         id: u64,
     },

@@ -6,14 +6,10 @@ use crate::frame::{Frame, Screen};
 
 pub type ClientId = u64;
 
-/// The screen a viewer shows; `Engine` in the holder, a stub in tests.
+/// The screen a viewer shows; `Worker` in the holder, a stub in tests.
 pub trait Screens {
-    /// The newest screen ready now.
-    fn screen(&mut self) -> &Screen;
-    /// The screen after all output given so far.
-    fn settled(&mut self) -> &Screen {
-        self.screen()
-    }
+    /// The newest screen ready now; None while the engine starts.
+    fn screen(&mut self) -> Option<&Screen>;
 }
 
 /// Where one viewer's frames stand. At most one frame is in flight, and the holder keeps at most two screens per
@@ -45,6 +41,14 @@ pub enum Viewed {
     Already,
     /// The first viewer's engine did not start; nothing changed.
     NoEngine,
+}
+
+/// What `Share::end` hands over.
+pub struct Ended<E> {
+    pub viewers: Vec<ClientId>,
+    pub engine: Option<E>,
+    /// The number for a last frame; above every frame given out.
+    pub seq: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,12 +170,16 @@ impl<E> Share<E> {
         true
     }
 
-    /// Drops every viewer (the session ended); returns them.
-    pub fn end(&mut self) -> Vec<ClientId> {
+    /// Drops every viewer and the engine (the session ended, or the engine failed); returns them.
+    pub fn end(&mut self) -> Ended<E> {
         self.size = Size::Window;
-        self.engine = None;
         self.stale = false;
-        std::mem::take(&mut self.viewers).into_iter().map(|v| v.client).collect()
+        self.seq += 1;
+        Ended {
+            viewers: std::mem::take(&mut self.viewers).into_iter().map(|v| v.client).collect(),
+            engine: self.engine.take(),
+            seq: self.seq,
+        }
     }
 }
 
@@ -183,7 +191,10 @@ impl<E: Screens> Share<E> {
             return out;
         };
         self.stale = false;
-        let screen = engine.screen();
+        // A starting engine wakes the holder when ready, which marks the share stale again.
+        let Some(screen) = engine.screen() else {
+            return out;
+        };
         for v in &mut self.viewers {
             let Sync::Idle { acked } = &mut v.sync else {
                 continue;
@@ -197,13 +208,6 @@ impl<E: Screens> Share<E> {
             out.push((v.client, frame));
         }
         out
-    }
-
-    /// The last screen as a full frame, for every viewer before the session's end.
-    pub fn last_frame(&mut self) -> Option<Frame> {
-        let engine = self.engine.as_mut()?;
-        self.seq += 1;
-        Some(engine.settled().diff(None, self.seq))
     }
 }
 
@@ -294,7 +298,7 @@ mod tests {
                     }
                     Ev::End => {
                         next.end();
-                        assert_eq!(next, S::default());
+                        assert_eq!(next, S { seq: next.seq, ..S::default() });
                     }
                 }
                 stack.push((next, depth + 1));
@@ -302,17 +306,19 @@ mod tests {
         }
     }
 
+    /// The screen is None while the engine starts.
     #[derive(Debug, Clone, PartialEq, Eq, Default)]
-    struct Stub(Screen);
+    struct Stub(Option<Screen>);
     impl Screens for Stub {
-        fn screen(&mut self) -> &Screen {
-            &self.0
+        fn screen(&mut self) -> Option<&Screen> {
+            self.0.as_ref()
         }
     }
 
-    /// Seeded joins, leaves, screen changes, frame rounds and acks (right and wrong) over 3 viewers that apply what
-    /// they get. After each frame round every viewer has a frame in flight or shows the newest screen; a viewer
-    /// always shows the screen of the frame it last applied; no round sends while `wants_frames` is false.
+    /// Seeded joins, leaves, engine starts, screen changes, frame rounds and acks (right and wrong) over 3 viewers
+    /// that apply what they get. After each frame round every viewer has a frame in flight or shows the newest
+    /// screen; a starting engine sends nothing and wants no round; a viewer always shows the screen of the frame it
+    /// last applied; no round sends while `wants_frames` is false.
     #[test]
     fn every_viewer_reaches_the_newest_screen_one_frame_at_a_time() {
         for seed in 1..=300u64 {
@@ -333,8 +339,7 @@ mod tests {
                 let id = c as ClientId + 1;
                 match next() % 6 {
                     0 => {
-                        if s.view(id, || Some(Stub(Screen { rows: 1, lines: vec![vec![]], ..Screen::default() })))
-                            == Viewed::Added
+                        if s.view(id, || Some(Stub(None))) == Viewed::Added
                         {
                             shown[c] = None;
                             inbox[c].clear();
@@ -347,7 +352,8 @@ mod tests {
                     2 => {
                         if let Some(e) = s.engine() {
                             title += 1;
-                            e.0.title = title.to_string();
+                            let started = Screen { rows: 1, lines: vec![vec![]], ..Screen::default() };
+                            e.0.get_or_insert(started).title = title.to_string();
                         }
                         s.changed();
                     }
@@ -355,13 +361,16 @@ mod tests {
                         let wanted = s.wants_frames();
                         let frames = s.frames();
                         assert!(wanted || frames.is_empty(), "{ctx}: frames while nothing was wanted");
+                        let starting = s.engine.as_ref().is_some_and(|e| e.0.is_none());
+                        assert!(!starting || frames.is_empty(), "{ctx}: frames from a starting engine");
                         for (to, f) in frames {
                             let i = (to - 1) as usize;
                             assert!(inbox[i].is_empty(), "{ctx}: a second frame in flight");
                             inbox[i].push(f);
                         }
-                        let newest = s.engine.as_ref().map(|e| e.0.clone());
-                        for v in &s.viewers {
+                        assert!(!starting || !s.wants_frames(), "{ctx}: a starting engine wants frame rounds");
+                        let newest = s.engine.as_ref().and_then(|e| e.0.clone());
+                        for v in s.viewers.iter().filter(|_| !starting) {
                             match &v.sync {
                                 Sync::InFlight { .. } => {}
                                 Sync::Idle { acked } => assert_eq!(
