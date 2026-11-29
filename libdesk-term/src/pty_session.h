@@ -80,7 +80,13 @@ public:
   std::optional<std::uint64_t> heldId() const;
   // A held session outlives this object: the holder keeps its shell with no client. UI thread only.
   void detach() { m_end = End::Detach; }
+  // User input: a size a viewer holds comes back to the window first.
   void write(std::span<const std::uint8_t> bytes);
+  // A reply the terminal makes by itself (focus report, notice answer): leaves the size where it is.
+  void writeReport(std::span<const std::uint8_t> bytes);
+  // The user acts in this window (a click with no bytes): a size a viewer holds comes back to the window.
+  void reclaimSize();
+  // While a viewer holds the size, a grid change takes it back; the same grid again does not.
   void resize(std::uint16_t cols, std::uint16_t rows, std::uint16_t cellWidthPx, std::uint16_t cellHeightPx);
 
   // Clears the wake latch; call at the start of the frame that consumes the state.

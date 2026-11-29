@@ -329,24 +329,29 @@ std::vector<std::uint8_t> viewerFrame(std::uint8_t tag, std::uint64_t id, std::v
   return f;
 }
 
-// While a viewer holds the size, a window resize leaves the pty alone; when the viewer leaves, the pty gets the
-// window's last size.
-void viewerSizeHoldsUntilTheViewerLeaves() {
+// Phone layout: a viewer's size holds until the window acts. A key, a grid change or the viewer's ReleaseSize gives
+// the pty the window's size again.
+void windowActsTakeTheSizeBack() {
   Waker w;
   PtySession s([&] { w.wake(); });
-  CHECK(s.spawn({.argv = {"sh", "-c", "while read l; do stty size; done"}}));
+  CHECK(s.spawn({.argv = {"sh", "-c", "stty -echo; while :; do stty size; sleep 0.05; done"}}));
   const auto id = s.heldId();
   CHECK(id.has_value());
   if (!id) return;
-  const auto count = [&](const std::string& needle) {
+  s.resize(80, 24, 8, 16);
+  // The newest size the program printed.
+  const auto latest = [&] {
     const std::string t = screenText(s);
-    std::size_t n = 0;
-    for (auto at = t.find(needle); at != std::string::npos; at = t.find(needle, at + 1)) ++n;
-    return n;
-  };
-  const auto line = [&] {
-    const std::uint8_t nl = '\n';
-    s.write({&nl, 1});
+    std::string last;
+    std::size_t from = 0;
+    while (from <= t.size()) {
+      const std::size_t to = std::min(t.find('\n', from), t.size());
+      std::string l = t.substr(from, to - from);
+      while (!l.empty() && l.back() == ' ') l.pop_back();
+      if (!l.empty()) last = l;
+      from = to + 1;
+    }
+    return last;
   };
   const int viewer = holder::connectSocket();
   CHECK(viewer >= 0);
@@ -354,20 +359,22 @@ void viewerSizeHoldsUntilTheViewerLeaves() {
   int fd = -1;
   CHECK(holder::sendAll(viewer, holder::encodeHello()));
   CHECK(holder::receiveOne(viewer, buf, fd).has_value());
+  const auto phone = [&] {
+    CHECK(holder::sendAll(viewer, viewerFrame(26, *id, {40, 10, 0, 0})));
+    CHECK(w.waitFor(s, [&] { return latest() == "10 40"; }));
+  };
   // The holder handles one connection's messages in order: TakeSize lands after View.
   CHECK(holder::sendAll(viewer, viewerFrame(23, *id)));
-  CHECK(holder::sendAll(viewer, viewerFrame(26, *id, {40, 10, 0, 0})));
-  line();
-  CHECK(w.waitFor(s, [&] { return count("10 40") == 1; }));
+  phone();
+  const std::uint8_t key = 'x';
+  s.write({&key, 1});
+  CHECK(w.waitFor(s, [&] { return latest() == "24 80"; }));
+  phone();
   s.resize(100, 30, 8, 16);
-  line();
-  CHECK(w.waitFor(s, [&] { return count("10 40") == 2; }));
-  CHECK(count("30 100") == 0);
-  CHECK(holder::sendAll(viewer, viewerFrame(24, *id)));
-  CHECK(w.waitFor(s, [&] {
-    line();
-    return count("30 100") >= 1;
-  }));
+  CHECK(w.waitFor(s, [&] { return latest() == "30 100"; }));
+  phone();
+  CHECK(holder::sendAll(viewer, viewerFrame(49, *id)));
+  CHECK(w.waitFor(s, [&] { return latest() == "30 100"; }));
   ::close(viewer);
 }
 
@@ -501,7 +508,7 @@ int main(int argc, char** argv) {
       PtySession s([&] { w.wake(); });
       CHECK(s.spawn({.argv = {"/bin/true"}}) && s.heldId().has_value());
       detachedSessionOutlivesItsWindow();
-      viewerSizeHoldsUntilTheViewerLeaves();
+      windowActsTakeTheSizeBack();
       windowResizeReachesViewers();
       watcherFollowsWorkspaceTable();
     }
