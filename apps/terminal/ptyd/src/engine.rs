@@ -122,6 +122,174 @@ unsafe extern "C" {
     fn ghostty_render_state_row_cells_next(c: Cells) -> bool;
     fn ghostty_render_state_row_cells_get(c: Cells, data: i32, out: *mut c_void) -> i32;
     fn ghostty_cell_get(cell: u64, data: i32, out: *mut c_void) -> i32;
+    fn ghostty_terminal_scroll_viewport(t: Terminal, behavior: ScrollViewport) -> i32;
+    fn ghostty_key_encoder_new(alloc: *const c_void, out: *mut Handle) -> i32;
+    fn ghostty_key_encoder_free(e: Handle);
+    fn ghostty_key_encoder_set_from_terminal(e: Handle, t: Terminal) -> i32;
+    fn ghostty_key_encoder_encode(e: Handle, ev: Handle, buf: *mut u8, len: usize, out: *mut usize) -> i32;
+    fn ghostty_key_event_new(alloc: *const c_void, out: *mut Handle) -> i32;
+    fn ghostty_key_event_free(ev: Handle);
+    fn ghostty_key_event_set_action(ev: Handle, action: i32) -> i32;
+    fn ghostty_key_event_set_key(ev: Handle, key: i32) -> i32;
+    fn ghostty_key_event_set_mods(ev: Handle, mods: u16) -> i32;
+    fn ghostty_key_event_set_utf8(ev: Handle, utf8: GString) -> i32;
+    fn ghostty_mouse_encoder_new(alloc: *const c_void, out: *mut Handle) -> i32;
+    fn ghostty_mouse_encoder_free(e: Handle);
+    fn ghostty_mouse_encoder_set(e: Handle, opt: i32, value: *const c_void) -> i32;
+    fn ghostty_mouse_encoder_set_from_terminal(e: Handle, t: Terminal) -> i32;
+    fn ghostty_mouse_encoder_encode(e: Handle, ev: Handle, buf: *mut u8, len: usize, out: *mut usize) -> i32;
+    fn ghostty_mouse_event_new(alloc: *const c_void, out: *mut Handle) -> i32;
+    fn ghostty_mouse_event_free(ev: Handle);
+    fn ghostty_mouse_event_set_action(ev: Handle, action: i32) -> i32;
+    fn ghostty_mouse_event_set_button(ev: Handle, button: i32) -> i32;
+    fn ghostty_mouse_event_clear_button(ev: Handle) -> i32;
+    fn ghostty_mouse_event_set_mods(ev: Handle, mods: u16) -> i32;
+    fn ghostty_mouse_event_set_position(ev: Handle, position: MousePosition) -> i32;
+    fn ghostty_paste_is_safe(data: *const u8, len: usize) -> bool;
+    fn ghostty_paste_encode(data: *mut u8, len: usize, bracketed: bool, buf: *mut u8, cap: usize, out: *mut usize)
+    -> i32;
+}
+
+/// A key or mouse encoder or event.
+type Handle = *mut c_void;
+
+#[repr(C)]
+struct ScrollViewport {
+    tag: i32,
+    /// The C union: `row` for `SCROLL_ROW`.
+    value: [u64; 2],
+}
+
+#[repr(C)]
+struct MousePosition {
+    x: f32,
+    y: f32,
+}
+
+#[repr(C)]
+struct MouseEncoderSize {
+    size: usize,
+    screen_width: u32,
+    screen_height: u32,
+    cell_width: u32,
+    cell_height: u32,
+    padding_top: u32,
+    padding_bottom: u32,
+    padding_right: u32,
+    padding_left: u32,
+}
+
+#[repr(C)]
+struct ModeConfig {
+    mode: u16,
+    value: bool,
+}
+
+const OUT_OF_SPACE: i32 = -3;
+const DATA_SCROLLBACK_ROWS: i32 = 15;
+const DATA_MODE: i32 = 37;
+const SCROLL_BOTTOM: i32 = 1;
+const SCROLL_ROW: i32 = 3;
+const MOUSE_OPT_SIZE: i32 = 3;
+const MOUSE_OPT_ANY_BUTTON_PRESSED: i32 = 4;
+const MOUSE_PRESS: u8 = 0;
+const MOUSE_RELEASE: u8 = 1;
+const MOUSE_MOTION: u8 = 2;
+/// DEC private mode 2004 (`ghostty_mode_new(2004, false)`).
+const MODE_BRACKETED_PASTE: u16 = 2004;
+/// The highest `GhosttyKey` (`GHOSTTY_KEY_PASTE`).
+const KEY_MAX: u16 = 175;
+const MOUSE_BUTTON_MAX: u8 = 11;
+/// The most scrollback rows one `history` call returns.
+pub const MAX_HISTORY_ROWS: u32 = 1000;
+
+/// What a viewer's input sends to the pty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Encoded {
+    /// Empty when the event sends nothing (a release in legacy mode, a mouse event nobody tracks).
+    Bytes(Vec<u8>),
+    /// A paste the safety check refused and the viewer did not force.
+    Unsafe,
+    /// An unknown key, action or button, or libghostty failed.
+    Failed,
+}
+
+/// A viewer's key, as `ClientMsg::Key` documents it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyEvent {
+    pub key: u16,
+    pub mods: u16,
+    pub action: u8,
+    pub text: String,
+}
+
+/// A viewer's mouse event, as `ClientMsg::Mouse` documents it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MouseEvent {
+    pub action: u8,
+    pub button: u8,
+    pub mods: u16,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// The key and mouse encoders and their reused events, made on the first input.
+struct Encoders {
+    key: Handle,
+    key_event: Handle,
+    mouse: Handle,
+    mouse_event: Handle,
+}
+
+impl Encoders {
+    fn new() -> Option<Self> {
+        let mut e = Self { key: null_mut(), key_event: null_mut(), mouse: null_mut(), mouse_event: null_mut() };
+        // SAFETY: valid out pointers; Drop frees each handle that was made, also when one fails.
+        unsafe {
+            ghostty_key_encoder_new(null(), &mut e.key);
+            ghostty_key_event_new(null(), &mut e.key_event);
+            ghostty_mouse_encoder_new(null(), &mut e.mouse);
+            ghostty_mouse_event_new(null(), &mut e.mouse_event);
+        }
+        let all = !e.key.is_null() && !e.key_event.is_null() && !e.mouse.is_null() && !e.mouse_event.is_null();
+        all.then_some(e)
+    }
+}
+
+impl Drop for Encoders {
+    fn drop(&mut self) {
+        // SAFETY: each non-null handle is live and freed once.
+        unsafe {
+            if !self.key.is_null() {
+                ghostty_key_encoder_free(self.key);
+            }
+            if !self.key_event.is_null() {
+                ghostty_key_event_free(self.key_event);
+            }
+            if !self.mouse.is_null() {
+                ghostty_mouse_encoder_free(self.mouse);
+            }
+            if !self.mouse_event.is_null() {
+                ghostty_mouse_event_free(self.mouse_event);
+            }
+        }
+    }
+}
+
+/// Runs a libghostty encode call into a buffer that grows once to the size the call reports.
+fn encoded(mut call: impl FnMut(*mut u8, usize, &mut usize) -> i32) -> Encoded {
+    let mut buf = vec![0u8; 128];
+    let mut n = 0usize;
+    let mut r = call(buf.as_mut_ptr(), buf.len(), &mut n);
+    if r == OUT_OF_SPACE {
+        buf.resize(n, 0);
+        r = call(buf.as_mut_ptr(), buf.len(), &mut n);
+    }
+    if r != SUCCESS {
+        return Encoded::Failed;
+    }
+    buf.truncate(n);
+    Encoded::Bytes(buf)
 }
 
 /// As libdesk-term's PtySession: the phone pages through the same history the window keeps.
@@ -176,6 +344,14 @@ pub struct Engine {
     render: Render,
     /// The screen as of the last `screen` call; only rows marked dirty since then are read again.
     screen: Screen,
+    encoders: Option<Encoders>,
+    /// Bit `b` set while viewers hold mouse button `b` down.
+    buttons: u16,
+    /// The cell of the last reported motion; a motion inside it reports nothing, as in the window. The encoder
+    /// cannot track it: `set_from_terminal` before each event clears its last cell.
+    motion_cell: Option<(u16, u16)>,
+    /// The render state `history` reads the scrolled viewport with, so the screen's own dirty rows stay intact.
+    history: Option<Render>,
 }
 
 impl Engine {
@@ -198,7 +374,7 @@ impl Engine {
             let ok = unsafe { ghostty_terminal_new(null(), &mut t, size.cols, size.rows) } == SUCCESS;
             if ok { NonNull::new(t) } else { None }
         })?;
-        let mut engine = Self { term, size, render, screen: Screen::default() };
+        let mut engine = Self { term, size, render, screen: Screen::default(), encoders: None, buttons: 0, motion_cell: None, history: None };
         engine.apply_size(size);
         engine.configure();
         let mut at = 0;
@@ -329,6 +505,167 @@ impl Engine {
     #[cfg(test)]
     fn handle(&self) -> Terminal {
         self.term.as_ptr()
+    }
+}
+
+impl Engine {
+    fn encoders(&mut self) -> Option<&Encoders> {
+        if self.encoders.is_none() {
+            self.encoders = Encoders::new();
+        }
+        self.encoders.as_ref()
+    }
+
+    /// The bytes a viewer's key sends with the terminal's modes now.
+    pub fn key(&mut self, ev: &KeyEvent) -> Encoded {
+        if ev.key > KEY_MAX || ev.action > 2 {
+            return Encoded::Failed;
+        }
+        let t = self.term.as_ptr();
+        let Some(e) = self.encoders() else { return Encoded::Failed };
+        let (enc, event) = (e.key, e.key_event);
+        // SAFETY: live handles; `text` outlives the encode call, the last use of the event's text.
+        unsafe {
+            ghostty_key_encoder_set_from_terminal(enc, t);
+            ghostty_key_event_set_action(event, i32::from(ev.action));
+            ghostty_key_event_set_key(event, i32::from(ev.key));
+            ghostty_key_event_set_mods(event, ev.mods);
+            ghostty_key_event_set_utf8(event, GString { ptr: ev.text.as_ptr(), len: ev.text.len() });
+        }
+        // SAFETY: as above; the buffer pointer and length come from `encoded`.
+        let out = encoded(|buf, len, n| unsafe { ghostty_key_encoder_encode(enc, event, buf, len, n) });
+        // SAFETY: the event no longer points at `text`.
+        unsafe { ghostty_key_event_set_utf8(event, GString { ptr: null(), len: 0 }) };
+        out
+    }
+
+    /// The bytes a viewer's mouse event sends; empty while the program does not track the mouse.
+    pub fn mouse(&mut self, ev: &MouseEvent) -> Encoded {
+        if ev.action > 2 || ev.button > MOUSE_BUTTON_MAX || !ev.x.is_finite() || !ev.y.is_finite() {
+            return Encoded::Failed;
+        }
+        match ev.action {
+            MOUSE_PRESS if ev.button > 0 => self.buttons |= 1 << ev.button,
+            MOUSE_RELEASE if ev.button > 0 => self.buttons &= !(1 << ev.button),
+            _ => {}
+        }
+        let any_pressed = self.buttons != 0;
+        let t = self.term.as_ptr();
+        let size = self.size;
+        let cw = (u32::from(size.xpixel) / u32::from(size.cols)).max(1);
+        let ch = (u32::from(size.ypixel) / u32::from(size.rows)).max(1);
+        let Some(e) = self.encoders() else { return Encoded::Failed };
+        let (enc, event) = (e.mouse, e.mouse_event);
+        let geometry = MouseEncoderSize {
+            size: size_of::<MouseEncoderSize>(),
+            screen_width: cw * u32::from(size.cols),
+            screen_height: ch * u32::from(size.rows),
+            cell_width: cw,
+            cell_height: ch,
+            padding_top: 0,
+            padding_bottom: 0,
+            padding_right: 0,
+            padding_left: 0,
+        };
+        // On the grid: libghostty turns the pixel position into an integer and must not get one out of range.
+        let x = ev.x.clamp(0.0, f32::from(size.cols) - 0.5);
+        let y = ev.y.clamp(0.0, f32::from(size.rows) - 0.5);
+        let cell = (x as u16, y as u16);
+        if ev.action == MOUSE_MOTION {
+            if self.motion_cell == Some(cell) {
+                return Encoded::Bytes(Vec::new());
+            }
+            self.motion_cell = Some(cell);
+        } else {
+            self.motion_cell = None;
+        }
+        let position = MousePosition { x: x * cw as f32, y: y * ch as f32 };
+        // SAFETY: live handles; `geometry` and `any_pressed` live for the calls that read them.
+        unsafe {
+            ghostty_mouse_encoder_set_from_terminal(enc, t);
+            ghostty_mouse_encoder_set(enc, MOUSE_OPT_SIZE, (&raw const geometry).cast());
+            ghostty_mouse_encoder_set(enc, MOUSE_OPT_ANY_BUTTON_PRESSED, (&raw const any_pressed).cast());
+            ghostty_mouse_event_set_action(event, i32::from(ev.action));
+            if ev.button == 0 {
+                ghostty_mouse_event_clear_button(event);
+            } else {
+                ghostty_mouse_event_set_button(event, i32::from(ev.button));
+            }
+            ghostty_mouse_event_set_mods(event, ev.mods);
+            ghostty_mouse_event_set_position(event, position);
+        }
+        // SAFETY: live handles; the buffer pointer and length come from `encoded`.
+        encoded(|buf, len, n| unsafe { ghostty_mouse_encoder_encode(enc, event, buf, len, n) })
+    }
+
+    /// The bytes a viewer's paste sends, bracketed when the program asks for it.
+    pub fn paste(&mut self, text: &[u8], force: bool) -> Encoded {
+        // SAFETY: the slice is valid for its length.
+        if !force && !unsafe { ghostty_paste_is_safe(text.as_ptr(), text.len()) } {
+            return Encoded::Unsafe;
+        }
+        let mut mode = ModeConfig { mode: MODE_BRACKETED_PASTE, value: false };
+        // SAFETY: the terminal is live; `mode` has the type DATA_MODE documents.
+        unsafe { ghostty_terminal_get(self.term.as_ptr(), DATA_MODE, (&raw mut mode).cast()) };
+        let mut data = text.to_vec();
+        // The text, at most as long as given, inside the two 6-byte bracket sequences.
+        let mut buf = vec![0u8; data.len() + 12];
+        let mut n = 0usize;
+        // SAFETY: `data` and `buf` are valid for their lengths; `data` may be changed in place.
+        let r = unsafe {
+            ghostty_paste_encode(data.as_mut_ptr(), data.len(), mode.value, buf.as_mut_ptr(), buf.len(), &mut n)
+        };
+        if r != SUCCESS {
+            return Encoded::Failed;
+        }
+        buf.truncate(n);
+        Encoded::Bytes(buf)
+    }
+
+    /// Up to `count` (at most `MAX_HISTORY_ROWS`) scrollback rows from row `from` (0: the oldest), and the number of
+    /// scrollback rows.
+    pub fn history(&mut self, from: u64, count: u32) -> (u64, Vec<Line>) {
+        // The screen takes the terminal's changes before the scrolled viewport is read.
+        self.screen();
+        let t = self.term.as_ptr();
+        let mut total = 0usize;
+        // SAFETY: the terminal is live; `total` has the type the key documents.
+        unsafe { ghostty_terminal_get(t, DATA_SCROLLBACK_ROWS, (&raw mut total).cast()) };
+        let total = total as u64;
+        let end = total.min(from.saturating_add(u64::from(count.min(MAX_HISTORY_ROWS))));
+        let mut lines = Vec::new();
+        if from >= end {
+            return (total, lines);
+        }
+        if self.history.is_none() {
+            self.history = Render::new();
+        }
+        let Some(h) = &self.history else { return (total, lines) };
+        let (state, rows, cells) = (h.state.as_ptr(), h.rows.as_ptr(), h.cells.as_ptr());
+        while (lines.len() as u64) < end - from {
+            let top = from + lines.len() as u64;
+            let mut iter = rows;
+            // SAFETY: live handles; a row below the scrollback's end puts that row at the viewport's top.
+            unsafe {
+                ghostty_terminal_scroll_viewport(t, ScrollViewport { tag: SCROLL_ROW, value: [top, 0] });
+                ghostty_render_state_update(state, t);
+                ghostty_render_state_get(state, RS_ROW_ITERATOR, (&raw mut iter).cast());
+                let before = lines.len();
+                while (lines.len() as u64) < end - from && ghostty_render_state_row_iterator_next(iter) {
+                    let mut c = cells;
+                    ghostty_render_state_row_get(iter, ROW_CELLS, (&raw mut c).cast());
+                    let mut line = Line::new();
+                    read_line(c, &mut line);
+                    lines.push(line);
+                }
+                if lines.len() == before {
+                    break;
+                }
+            }
+        }
+        // SAFETY: the terminal is live.
+        unsafe { ghostty_terminal_scroll_viewport(t, ScrollViewport { tag: SCROLL_BOTTOM, value: [0; 2] }) };
+        (total, lines)
     }
 }
 
@@ -618,5 +955,78 @@ mod tests {
             .collect();
         times.sort_by(f64::total_cmp);
         println!("catch-up 4 MiB: median {:.1} ms, max {:.1} ms", times[10], times[19]);
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+
+    fn engine(cols: u16, rows: u16, output: &[u8]) -> Engine {
+        let size = WinSize { cols, rows, xpixel: cols * 10, ypixel: rows * 20 };
+        Engine::start(&[], size, output, [], || false).unwrap()
+    }
+
+    fn bytes(b: &[u8]) -> Encoded {
+        Encoded::Bytes(b.to_vec())
+    }
+
+    fn key(key: u16, text: &str) -> KeyEvent {
+        KeyEvent { key, mods: 0, action: 1, text: text.into() }
+    }
+
+    const ARROW_UP: u16 = 78;
+    const KEY_B: u16 = 21;
+
+    #[test]
+    fn keys_follow_the_programs_modes() {
+        assert_eq!(engine(80, 24, b"").key(&key(ARROW_UP, "")), bytes(b"\x1b[A"));
+        assert_eq!(engine(80, 24, b"\x1b[?1h").key(&key(ARROW_UP, "")), bytes(b"\x1bOA"));
+        assert_eq!(engine(80, 24, b"").key(&key(KEY_B, "b")), bytes(b"b"));
+        assert_eq!(engine(80, 24, b"").key(&KeyEvent { key: KEY_MAX + 1, ..key(KEY_B, "b") }), Encoded::Failed);
+        assert_eq!(engine(80, 24, b"").key(&KeyEvent { action: 3, ..key(KEY_B, "b") }), Encoded::Failed);
+    }
+
+    #[test]
+    fn paste_brackets_when_asked_and_refuses_unsafe_text() {
+        assert_eq!(engine(80, 24, b"").paste(b"hi", false), bytes(b"hi"));
+        assert_eq!(engine(80, 24, b"\x1b[?2004h").paste(b"hi", false), bytes(b"\x1b[200~hi\x1b[201~"));
+        assert_eq!(engine(80, 24, b"").paste(b"a\nb", false), Encoded::Unsafe);
+        assert_eq!(engine(80, 24, b"").paste(b"a\nb", true), bytes(b"a\rb"));
+        let end = b"x\x1b[201~rm -rf ~\n";
+        let Encoded::Bytes(sent) = engine(80, 24, b"\x1b[?2004h").paste(end, true) else { panic!("not sent") };
+        assert_eq!(sent.windows(6).filter(|w| w == b"\x1b[201~").count(), 1, "the text ended the paste early");
+    }
+
+    #[test]
+    fn mouse_goes_out_only_while_tracked_at_its_cell() {
+        let press = MouseEvent { action: 0, button: 1, mods: 0, x: 2.5, y: 3.2 };
+        let sgr = b"\x1b[?1000h\x1b[?1006h";
+        assert_eq!(engine(80, 24, b"").mouse(&press), bytes(b""));
+        assert_eq!(engine(80, 24, sgr).mouse(&press), bytes(b"\x1b[<0;3;4M"));
+        assert_eq!(engine(80, 24, sgr).mouse(&MouseEvent { x: f32::NAN, ..press }), Encoded::Failed);
+        let far = MouseEvent { action: 1, x: 3e38, y: -3e38, ..press };
+        assert_eq!(engine(80, 24, sgr).mouse(&far), bytes(b"\x1b[<0;80;1m"), "a far position lands on the grid's edge");
+        let mut any = engine(80, 24, b"\x1b[?1003h\x1b[?1006h");
+        let motion = |x| MouseEvent { action: 2, button: 0, mods: 0, x, y: 0.5 };
+        assert_ne!(any.mouse(&motion(2.1)), bytes(b""));
+        assert_eq!(any.mouse(&motion(2.6)), bytes(b""), "a second motion in the same cell was reported");
+    }
+
+    #[test]
+    fn history_pages_through_the_scrollback_and_leaves_the_screen_alone() {
+        let out: Vec<u8> = (0..100).flat_map(|i| format!("line {i}\r\n").into_bytes()).collect();
+        let mut e = engine(20, 10, &out);
+        let before = e.screen().clone();
+        let text = |l: &Line| l.iter().map(|r| r.text.as_str()).collect::<String>();
+        let (total, lines) = e.history(0, 25);
+        assert_eq!(total, 91, "100 lines and the empty last row on a 10-row screen");
+        assert_eq!(lines.iter().map(text).collect::<Vec<_>>(), (0..25).map(|i| format!("line {i}")).collect::<Vec<_>>());
+        let (_, tail) = e.history(85, 50);
+        assert_eq!(tail.iter().map(text).collect::<Vec<_>>(), (85..91).map(|i| format!("line {i}")).collect::<Vec<_>>());
+        assert_eq!(e.history(91, 5).1, Vec::<Line>::new());
+        assert_eq!(e.screen(), &before, "reading history changed the screen");
+        e.write(b"after\r\n");
+        assert!(e.screen().lines.iter().any(|l| text(l) == "after"), "the screen stopped following output");
     }
 }

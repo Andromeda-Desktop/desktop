@@ -1868,3 +1868,89 @@ fn a_viewer_that_leaves_an_ending_session_hears_nothing_more() {
         assert!(answered, "{ctx}: no answer to the View");
     }
 }
+
+/// A viewer's raw input, keys and pastes reach the pty in the order sent, though keys and pastes wait for the
+/// engine (here still starting); an unsafe paste is refused with `PasteUnsafe` and sends nothing; History answers
+/// with scrollback rows.
+#[test]
+fn viewer_input_keeps_its_order_through_the_engine() {
+    let (_d, path) = start(Config::default());
+    let mut window = TestClient::connect(&path);
+    let script = "for i in $(seq 0 59); do echo row$i; done; stty raw -echo; head -c 6; echo; echo DONE; sleep 5";
+    let (id, _fd) = window.spawn(&["sh", "-c", script]);
+    let mut seen = Vec::new();
+    while !contains(&seen, "row59") {
+        if let HolderMsg::Output { bytes, .. } = window.recv().0 {
+            seen.extend_from_slice(&bytes);
+        }
+    }
+    let mut viewer = FrameViewer::join(&path, id);
+    let key = |text: &str| ClientMsg::Key { id, key: 21, mods: 0, action: 1, text: text.into() };
+    viewer.c.send(ClientMsg::Input { id, bytes: b"a".to_vec() });
+    viewer.c.send(key("b"));
+    viewer.c.send(ClientMsg::Input { id, bytes: b"c".to_vec() });
+    viewer.c.send(ClientMsg::Paste { id, text: b"x\ny".to_vec(), force: false });
+    viewer.c.send(ClientMsg::Paste { id, text: b"de".to_vec(), force: false });
+    viewer.c.send(ClientMsg::Input { id, bytes: b"f".to_vec() });
+    viewer.c.send(ClientMsg::History { id, from: 0, count: 3 });
+    let (mut refused, mut history) = (false, None);
+    let deadline = Instant::now() + TIMEOUT;
+    while !(contains(&seen, "DONE") && refused && history.is_some()) {
+        assert!(Instant::now() < deadline, "no DONE, PasteUnsafe or History: {:?}", String::from_utf8_lossy(&seen));
+        while let Some((msg, _)) = window.try_recv(Duration::from_millis(5)) {
+            if let HolderMsg::Output { bytes, .. } = msg {
+                seen.extend_from_slice(&bytes);
+            }
+        }
+        while let Some((msg, _)) = viewer.c.try_recv(Duration::from_millis(5)) {
+            match msg {
+                HolderMsg::PasteUnsafe { id: i } if i == id => refused = true,
+                HolderMsg::History { id: i, from, lines, .. } if i == id => history = Some((from, lines)),
+                _ => {}
+            }
+        }
+    }
+    assert!(contains(&seen, "abcdef"), "input out of order: {:?}", String::from_utf8_lossy(&seen));
+    let (from, lines) = history.unwrap();
+    let text: Vec<String> = lines.iter().map(|l| l.iter().map(|r| r.text.as_str()).collect()).collect();
+    assert_eq!((from, text), (0, vec!["row0".to_string(), "row1".into(), "row2".into()]));
+}
+
+/// A viewer that leaves while its paste waits for the starting engine: the paste and the raw byte behind it are
+/// dropped with `InputDropped`, and the byte never reaches the pty alone.
+#[test]
+fn input_dropped_at_unview_is_reported_and_keeps_its_order() {
+    let (_d, path) = start(Config::default());
+    let mut window = TestClient::connect(&path);
+    let script = "head -c 3000000 /dev/zero | tr '\\0' x; echo; echo READY; stty raw -echo; head -c 3; echo; echo END";
+    let (id, fd) = window.spawn(&["sh", "-c", script]);
+    let mut seen = Vec::new();
+    while !contains(&seen, "READY") {
+        if let HolderMsg::Output { bytes, .. } = window.recv().0 {
+            seen.extend_from_slice(&bytes);
+        }
+    }
+    let mut viewer = FrameViewer::join(&path, id);
+    viewer.c.send(ClientMsg::Paste { id, text: b"zz".to_vec(), force: false });
+    viewer.c.send(ClientMsg::Input { id, bytes: b"q".to_vec() });
+    viewer.c.send(ClientMsg::Unview { id });
+    let mut dropped = 0;
+    while let Some((msg, _)) = viewer.c.try_recv(Duration::from_millis(300)) {
+        if matches!(msg, HolderMsg::InputDropped { id: i, .. } if i == id) {
+            dropped += 1;
+        }
+    }
+    rustix::io::write(&fd, b"abc").unwrap();
+    let mut tail = Vec::new();
+    while !contains(&tail, "END") {
+        if let HolderMsg::Output { bytes, .. } = window.recv().0 {
+            tail.extend_from_slice(&bytes);
+        }
+    }
+    let tail = String::from_utf8_lossy(&tail).replace("\r\n", "\n");
+    match dropped {
+        0 => assert!(tail.contains("zzq"), "input lost without InputDropped: {tail:?}"),
+        2 => assert!(tail.contains("abc"), "dropped input reached the pty: {tail:?}"),
+        n => panic!("{n} InputDropped for 2 inputs: {tail:?}"),
+    }
+}

@@ -17,7 +17,8 @@ use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg}
 use rustix::process::{Pid, Signal};
 
 use crate::os;
-use crate::worker::{Phase, Worker};
+use crate::engine::{Encoded, KeyEvent, MouseEvent};
+use crate::worker::{Answer, Input, Phase, Worker};
 use crate::share::{Ended, Share, Size, Viewed};
 
 use crate::proto::{
@@ -145,7 +146,56 @@ struct Session {
     sizes: VecDeque<(u64, WinSize)>,
     /// Viewer input not yet written to the pty, at most `MAX_INPUT` bytes.
     input: VecDeque<u8>,
+    /// Viewer input in arrival order that cannot go to `input` yet: encoded input waits for the engine, and raw
+    /// bytes behind it wait with it.
+    pending: VecDeque<Pending>,
+    input_seq: u64,
+    /// The newest scrollback read of each client that the engine has not answered; a replacement engine gets them
+    /// again. `ask` numbers the session's reads.
+    history_asks: Vec<HistoryAsk>,
+    history_seq: u64,
 }
+
+#[derive(Clone, Copy)]
+struct HistoryAsk {
+    client: ClientId,
+    ask: u64,
+    from: u64,
+    count: u32,
+}
+
+enum Pending {
+    Bytes { client: ClientId, bytes: Vec<u8> },
+    Waiting { seq: u64, input: Input, client: ClientId },
+}
+
+impl Pending {
+    fn len(&self) -> usize {
+        match self {
+            Pending::Bytes { bytes, .. } => bytes.len(),
+            Pending::Waiting { input, .. } => input_len(input),
+        }
+    }
+
+    fn client(&self) -> ClientId {
+        match self {
+            Pending::Bytes { client, .. } | Pending::Waiting { client, .. } => *client,
+        }
+    }
+}
+
+/// The most bytes an input can encode to, counted against `MAX_INPUT`: a paste gains its two bracket sequences, a
+/// kitty-protocol key or a mouse report stays under 32.
+fn input_len(input: &Input) -> usize {
+    match input {
+        Input::Paste { text, .. } => text.len() + 12,
+        Input::Key(k) => k.text.len() + 32,
+        Input::Mouse(_) => 32,
+    }
+}
+
+/// Viewer input the holder dropped: the sender gets `InputDropped`.
+type Dropped = Vec<(ClientId, u32)>;
 
 /// Finds the shell's OSC 133 marks in the output stream: C starts a command, D[;code] ends it.
 #[derive(Default)]
@@ -316,7 +366,85 @@ impl Session {
         }
     }
 
-    /// Writes queued viewer input until the pty would block. Input for a pty that is gone has nowhere to go.
+    /// Bytes of viewer input queued in the holder.
+    fn queued_input(&self) -> usize {
+        self.input.len() + self.pending.iter().map(Pending::len).sum::<usize>()
+    }
+
+    fn queue_raw(&mut self, client: ClientId, bytes: Vec<u8>) {
+        self.pending.push_back(Pending::Bytes { client, bytes });
+        self.flush_pending();
+    }
+
+    /// Only for a viewer: a viewer exists exactly while the engine does.
+    fn queue_encoded(&mut self, client: ClientId, input: Input) {
+        self.input_seq += 1;
+        let seq = self.input_seq;
+        if let Some(engine) = self.share.engine() {
+            engine.encode(seq, input.clone());
+        }
+        self.pending.push_back(Pending::Waiting { seq, input, client });
+    }
+
+    /// The engine's answer for input `seq`; returns what its sender hears when it sends nothing.
+    fn on_encoded(&mut self, id: SessionId, seq: u64, result: Encoded) -> Option<(ClientId, HolderMsg)> {
+        let entry = self.pending.iter_mut().find(|p| matches!(p, Pending::Waiting { seq: s, .. } if *s == seq))?;
+        let Pending::Waiting { client, input, .. } = entry else { return None };
+        let (client, len) = (*client, input_len(input) as u32);
+        let (bytes, reply) = match result {
+            Encoded::Bytes(bytes) => (bytes, None),
+            Encoded::Unsafe => (Vec::new(), Some((client, HolderMsg::PasteUnsafe { id }))),
+            Encoded::Failed => (Vec::new(), Some((client, HolderMsg::InputDropped { id, len }))),
+        };
+        *entry = Pending::Bytes { client, bytes };
+        self.flush_pending();
+        reply
+    }
+
+    fn flush_pending(&mut self) {
+        while let Some(Pending::Bytes { .. }) = self.pending.front() {
+            if let Some(Pending::Bytes { bytes, .. }) = self.pending.pop_front() {
+                self.input.extend(bytes);
+            }
+        }
+        self.write_input();
+    }
+
+    /// A new engine (a replacement) gets the work the old one had not answered.
+    fn resend_engine_work(&mut self) {
+        let Some(engine) = self.share.engine() else { return };
+        for p in &self.pending {
+            if let Pending::Waiting { seq, input, .. } = p {
+                engine.encode(*seq, input.clone());
+            }
+        }
+        for a in &self.history_asks {
+            engine.history(a.client, a.ask, a.from, a.count);
+        }
+    }
+
+    /// With the engine gone, waiting input and reads have no answer. The queue starts at waiting input (the bytes
+    /// before it went out), so all of it is dropped, and raw bytes never pass a dropped key.
+    fn after_engine_change(&mut self) -> Dropped {
+        if self.share.engine_ref().is_some() {
+            return Vec::new();
+        }
+        self.history_asks.clear();
+        self.pending.drain(..).map(|p| (p.client(), p.len() as u32)).collect()
+    }
+
+    /// `Share::unview`; returns whether the size went back to the window, and the input dropped when nobody views.
+    fn unview(&mut self, client: ClientId) -> (bool, Dropped) {
+        let back = self.share.unview(client);
+        self.history_asks.retain(|a| a.client != client);
+        (back, self.after_engine_change())
+    }
+
+    fn end_share(&mut self) -> (Ended<Worker>, Dropped) {
+        let ended = self.share.end();
+        (ended, self.after_engine_change())
+    }
+
     fn write_input(&mut self) {
         let master = match &self.life {
             Life::Running { master } | Life::ChildGone { master, .. } => master,
@@ -723,10 +851,28 @@ impl Holder {
                     return;
                 };
                 worker.take_wake();
-                match worker.phase() {
-                    Phase::Starting => {}
-                    Phase::Ready | Phase::Settled => s.share.changed(),
-                    Phase::Failed => self.fail_viewers(id),
+                let phase = worker.phase();
+                let mut replies = Vec::new();
+                for answer in worker.take_answers() {
+                    match answer {
+                        Answer::Encoded { seq, result } => replies.extend(s.on_encoded(id, seq, result)),
+                        Answer::History { client, ask, from, total, lines } => {
+                            // Only the client's newest read is answered; an older one it replaced is not.
+                            if let Some(i) = s.history_asks.iter().position(|a| a.client == client && a.ask == ask) {
+                                s.history_asks.swap_remove(i);
+                                replies.push((client, HolderMsg::History { id, from, total, lines }));
+                            }
+                        }
+                    }
+                }
+                if phase != Phase::Failed {
+                    s.share.changed();
+                }
+                for (client, msg) in replies {
+                    self.send(client, &msg, None);
+                }
+                if phase == Phase::Failed {
+                    self.fail_viewers(id);
                 }
             }
             Event::Ending(id) => self.finish_ending(id),
@@ -829,7 +975,8 @@ impl Holder {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
-        let Ended { viewers, engine, seq } = s.share.end();
+        let (Ended { viewers, engine, seq }, dropped) = s.end_share();
+        self.send_dropped(id, dropped);
         let Some(mut worker) = engine else {
             return;
         };
@@ -874,11 +1021,19 @@ impl Holder {
             return;
         };
         let size_back = s.share.size() != Size::Window;
-        for viewer in s.share.end().viewers {
+        let (ended, dropped) = s.end_share();
+        self.send_dropped(id, dropped);
+        for viewer in ended.viewers {
             self.send(viewer, &HolderMsg::ViewFailed { id }, None);
         }
         if size_back {
             self.send_size(id);
+        }
+    }
+
+    fn send_dropped(&mut self, id: SessionId, dropped: Dropped) {
+        for (client, len) in dropped {
+            self.send(client, &HolderMsg::InputDropped { id, len }, None);
         }
     }
 
@@ -899,6 +1054,10 @@ impl Holder {
                 | ClientMsg::Input { .. }
                 | ClientMsg::TakeSize { .. }
                 | ClientMsg::FrameAck { .. }
+                | ClientMsg::History { .. }
+                | ClientMsg::Key { .. }
+                | ClientMsg::Mouse { .. }
+                | ClientMsg::Paste { .. }
         ) {
             self.workspaces_dirty = true;
         }
@@ -933,6 +1092,14 @@ impl Holder {
             },
             ClientMsg::Attach { id } => self.attach(client, id),
             ClientMsg::View { id } => self.view(client, id),
+            ClientMsg::History { id, from, count } => self.history(client, id, from, count),
+            ClientMsg::Key { id, key, mods, action, text } => {
+                self.encoded_input(client, id, Input::Key(KeyEvent { key, mods, action, text }));
+            }
+            ClientMsg::Mouse { id, action, button, mods, x, y } => {
+                self.encoded_input(client, id, Input::Mouse(MouseEvent { action, button, mods, x, y }));
+            }
+            ClientMsg::Paste { id, text, force } => self.encoded_input(client, id, Input::Paste { text, force }),
             ClientMsg::FrameAck { id, seq } => {
                 if let Some(s) = self.sessions.get_mut(&id) {
                     s.share.ack(client, seq);
@@ -940,11 +1107,11 @@ impl Holder {
             }
             ClientMsg::Unview { id } => {
                 self.leave_endings(client, Some(id));
-                if self
-                    .sessions
-                    .get_mut(&id)
-                    .is_some_and(|s| s.share.unview(client))
-                {
+                let Some((back, dropped)) = self.sessions.get_mut(&id).map(|s| s.unview(client)) else {
+                    return;
+                };
+                self.send_dropped(id, dropped);
+                if back {
                     self.send_size(id);
                 }
             }
@@ -1207,6 +1374,10 @@ impl Holder {
                 base_size: size,
                 sizes: VecDeque::new(),
                 input: VecDeque::new(),
+                pending: VecDeque::new(),
+                input_seq: 0,
+                history_asks: Vec::new(),
+                history_seq: 0,
             },
             client_fd,
         ))
@@ -1275,13 +1446,40 @@ impl Holder {
         else {
             return;
         };
-        if s.input.len() + bytes.len() > MAX_INPUT {
+        if s.queued_input() + bytes.len() > MAX_INPUT {
             let len = bytes.len() as u32;
             self.send(client, &HolderMsg::InputDropped { id, len }, None);
             return;
         }
-        s.input.extend(bytes);
-        s.write_input();
+        s.queue_raw(client, bytes);
+    }
+
+    /// A viewer's key, mouse event or paste: the engine encodes it with the modes of the output read before it.
+    fn encoded_input(&mut self, client: ClientId, id: SessionId, input: Input) {
+        let Some(s) = self.sessions.get_mut(&id).filter(|s| s.share.is_viewer(client)) else {
+            return;
+        };
+        let len = input_len(&input);
+        if s.queued_input() + len > MAX_INPUT {
+            self.send(client, &HolderMsg::InputDropped { id, len: len as u32 }, None);
+            return;
+        }
+        s.queue_encoded(client, input);
+    }
+
+    fn history(&mut self, client: ClientId, id: SessionId, from: u64, count: u32) {
+        let Some(s) = self.sessions.get_mut(&id).filter(|s| s.share.is_viewer(client)) else {
+            return;
+        };
+        s.history_seq += 1;
+        let ask = HistoryAsk { client, ask: s.history_seq, from, count };
+        if let Some(engine) = s.share.engine() {
+            engine.history(client, ask.ask, from, count);
+        }
+        match s.history_asks.iter_mut().find(|a| a.client == client) {
+            Some(old) => *old = ask,
+            None => s.history_asks.push(ask),
+        }
     }
 
     /// A viewer's size goes to the pty here; the fd client sets its own on its fd. A take that cannot apply
@@ -1423,7 +1621,10 @@ impl Holder {
                 if s.share.engine_ref().is_some_and(Worker::full) {
                     let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
                     match Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), resizes) {
-                        Some(w) => s.share.replace_engine(w),
+                        Some(w) => {
+                            s.share.replace_engine(w);
+                            s.resend_engine_work();
+                        }
                         None => engine_failed = true,
                     }
                 }
@@ -1558,13 +1759,16 @@ impl Holder {
         for id in exited {
             self.remove_exited(id);
         }
-        let size_back: Vec<SessionId> = self
+        let size_back: Vec<(SessionId, (bool, Dropped))> = self
             .sessions
             .iter_mut()
-            .filter_map(|(id, s)| s.share.unview(client).then_some(*id))
+            .map(|(id, s)| (*id, s.unview(client)))
             .collect();
-        for id in size_back {
-            self.send_size(id);
+        for (id, (back, dropped)) in size_back {
+            self.send_dropped(id, dropped);
+            if back {
+                self.send_size(id);
+            }
         }
         if orphaned_running && self.config.relaunch.is_some() && self.relaunch_at.is_none() {
             self.relaunch_at = Some(Instant::now() + self.config.relaunch_delay);
