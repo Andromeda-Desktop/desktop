@@ -1197,7 +1197,8 @@ void AppWindow::setSceneContentBacked(bool backed) {
 }
 
 float AppWindow::sceneTextBacking() const noexcept {
-  if (!m_scene || m_scene->tint >= 1.0F) {
+  // A card shows the scene at the light tint with unbacked text, as the theme preview does.
+  if (!m_scene || m_scene->tint >= 1.0F || m_config.contentCard) {
     return 0.0F;
   }
   // Two layers of alpha a and b cover 1 - (1 - a)(1 - b).
