@@ -170,6 +170,9 @@ _app_src = files('src/app_main.cpp',
   'src/agent_view.cpp',
 ) + _platform_src
 _app_args = _warnings + _agentd_path + _helpers_arg + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
+if not is_macos
+  _app_args += ['-DANDROMEDA_TERM_HOOK_PATH="' + _term_hook_path + '"']
+endif
 if is_macos
 executable('andromeda-terminal', _app_src, 'src/main.cpp',
   dependencies: [_core_dep, _agent_dep, _desk_app_dep, dependency('fontconfig')] + _platform_deps,
