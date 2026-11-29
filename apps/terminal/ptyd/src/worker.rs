@@ -22,8 +22,17 @@ pub const QUEUE_CAP: usize = 4 << 20;
 /// During a flood the worker publishes a screen at most this often; it always publishes when its queue empties.
 const PUBLISH_INTERVAL: Duration = Duration::from_millis(16);
 
+/// Who answers the queries in a chunk of output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answerer {
+    /// The window that got the chunk live answers it itself.
+    Window,
+    /// No window got it live: the engine's replies go to the pty as `Answer::Replies`.
+    Engine,
+}
+
 enum Cmd {
-    Write(Vec<u8>),
+    Write(Vec<u8>, Answerer),
     Resize(WinSize),
     /// The session ended: publish the screen after everything queued before as `Settled`.
     Settle,
@@ -54,6 +63,8 @@ pub enum Answer {
     History { client: ClientId, ask: u64, from: u64, total: u64, lines: Vec<Line> },
     /// The terminal after every output byte before `offset`.
     Snapshot { offset: u64, blob: Vec<u8> },
+    /// Query replies to output queued with `Answerer::Engine`, for the pty.
+    Replies(Vec<u8>),
 }
 
 /// The worker's snapshot for a session that no window holds.
@@ -140,10 +151,10 @@ impl Worker {
         Some(Self { shared, wake, start_len, screen: Screen::default(), snapshot: SnapshotAsk::Idle })
     }
 
-    pub fn write(&mut self, bytes: Vec<u8>) {
+    pub fn write(&mut self, bytes: Vec<u8>, answerer: Answerer) {
         let mut q = self.shared.queue();
         q.bytes += bytes.len();
-        q.cmds.push_back(Cmd::Write(bytes));
+        q.cmds.push_back(Cmd::Write(bytes, answerer));
         self.shared.more.notify_one();
     }
 
@@ -329,7 +340,7 @@ fn run(
                 Some(ask) => Next::Ask(ask),
                 None => {
                     let cmd = q.cmds.pop_front().expect("a command waits");
-                    if let Cmd::Write(bytes) = &cmd {
+                    if let Cmd::Write(bytes, _) = &cmd {
                         q.bytes = q.bytes.saturating_sub(bytes.len());
                     }
                     Next::Cmd(cmd)
@@ -337,7 +348,14 @@ fn run(
             }
         };
         match next {
-            Next::Cmd(Cmd::Write(bytes)) => engine.write(&bytes),
+            Next::Cmd(Cmd::Write(bytes, answerer)) => {
+                engine.write(&bytes);
+                let replies = engine.take_replies();
+                match answerer {
+                    Answerer::Engine if !replies.is_empty() => answer(Answer::Replies(replies)),
+                    Answerer::Engine | Answerer::Window => {}
+                }
+            }
             Next::Cmd(Cmd::Resize(size)) => engine.resize(size),
             Next::Cmd(Cmd::Settle) => published = publish(Published::Settled(engine.screen().clone())),
             Next::Cmd(Cmd::Snapshot) => {

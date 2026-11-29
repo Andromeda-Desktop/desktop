@@ -69,6 +69,10 @@ struct GString {
 }
 
 const SUCCESS: i32 = 0;
+const OPT_USERDATA: i32 = 1;
+const OPT_WRITE_PTY: i32 = 2;
+/// Replies kept between two `take_replies` calls; a program that floods queries loses the rest.
+const MAX_REPLIES: usize = 64 << 10;
 const OPT_KITTY_IMAGE_STORAGE_LIMIT: i32 = 16;
 const OPT_SCROLLBACK_MAX_BYTES: i32 = 28;
 const OPT_CONTINUATION_MAX_BYTES: i32 = 32;
@@ -416,6 +420,9 @@ pub struct Engine {
     marks: MarkParser,
     /// Oldest first.
     anchors: VecDeque<Anchor>,
+    /// Query replies (DA, DSR, mode reports) since the last `take_replies`.
+    #[expect(clippy::box_collection, reason = "the terminal's userdata points here, so the address must not move")]
+    replies: Box<Vec<u8>>,
 }
 
 impl Engine {
@@ -451,6 +458,7 @@ impl Engine {
             offset: at,
             marks: MarkParser::default(),
             anchors: VecDeque::new(),
+            replies: Box::default(),
         };
         engine.apply_size(size);
         engine.configure();
@@ -468,6 +476,8 @@ impl Engine {
             }
             at = to;
         }
+        // The stored output was answered when it was read.
+        engine.replies.clear();
         Some(engine)
     }
 
@@ -480,7 +490,14 @@ impl Engine {
             ghostty_terminal_set(t, OPT_CONTINUATION_MAX_BYTES, (&CONTINUATION_BYTES as *const usize).cast());
             // Viewers get no images; zero frees any a snapshot brought.
             ghostty_terminal_set(t, OPT_KITTY_IMAGE_STORAGE_LIMIT, (&images as *const u64).cast());
+            ghostty_terminal_set(t, OPT_USERDATA, (&raw mut *self.replies).cast());
+            ghostty_terminal_set(t, OPT_WRITE_PTY, on_write_pty as *const c_void);
         }
+    }
+
+    /// The query replies of the output parsed since the last call.
+    pub fn take_replies(&mut self) -> Vec<u8> {
+        std::mem::take(&mut *self.replies)
     }
 
     /// Parses `bytes`; each prompt mark (OSC 133 A) anchors the cursor's row once the bytes up to it are parsed.
@@ -832,6 +849,15 @@ impl Engine {
         // SAFETY: the terminal is live.
         unsafe { ghostty_terminal_scroll_viewport(t, ScrollViewport { tag: SCROLL_BOTTOM, value: [0; 2] }) };
         (total, lines)
+    }
+}
+
+unsafe extern "C" fn on_write_pty(_: Terminal, userdata: *mut c_void, data: *const u8, len: usize) {
+    // SAFETY: userdata is the engine's boxed reply buffer, which outlives the terminal; libghostty calls this only
+    // inside `ghostty_terminal_vt_write` on the engine's thread, with `data` valid for `len` bytes.
+    let (replies, data) = unsafe { (&mut *userdata.cast::<Vec<u8>>(), std::slice::from_raw_parts(data, len)) };
+    if replies.len() + data.len() <= MAX_REPLIES {
+        replies.extend_from_slice(data);
     }
 }
 
