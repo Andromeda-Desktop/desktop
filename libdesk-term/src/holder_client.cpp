@@ -40,6 +40,7 @@ enum Tag : std::uint8_t {
   kOrphans = 17,
   kWorkspacePut = 18,
   kWorkspaces = 19,
+  kSizeChanged = 29,
 };
 
 class Writer {
@@ -78,6 +79,7 @@ public:
   explicit Reader(std::span<const std::uint8_t> s) : m_s(s) {}
   bool ok() const { return m_ok; }
   std::uint8_t u8() { return static_cast<std::uint8_t>(get(1)); }
+  std::uint16_t u16() { return static_cast<std::uint16_t>(get(2)); }
   std::uint32_t u32() { return static_cast<std::uint32_t>(get(4)); }
   std::uint64_t u64() { return get(8); }
   std::vector<std::uint8_t> bytes() {
@@ -125,6 +127,8 @@ std::vector<std::uint8_t> encodeSpawn(std::uint32_t req, WinSize size, const std
       .strs(env)
       .finish();
 }
+
+std::vector<std::uint8_t> encodeHello() { return Writer(kHello).u32(kClientVersion).finish(); }
 
 std::vector<std::uint8_t> encodeAttach(std::uint64_t id) { return Writer(kAttach).u64(id).finish(); }
 
@@ -194,6 +198,19 @@ std::optional<std::size_t> decode(std::span<const std::uint8_t> buf, std::option
   case kExited: {
     auto id = r.u64();
     out = Exited{id, static_cast<int>(r.u32())};
+    break;
+  }
+  case kSizeChanged: {
+    SizeChanged c{};
+    c.id = r.u64();
+    c.size.cols = r.u16();
+    c.size.rows = r.u16();
+    c.size.xpixel = r.u16();
+    c.size.ypixel = r.u16();
+    const std::uint8_t owner = r.u8();
+    if (owner > static_cast<std::uint8_t>(SizeOwner::Viewer)) return std::nullopt;
+    c.owner = static_cast<SizeOwner>(owner);
+    out = c;
     break;
   }
   case kVersion:
@@ -376,7 +393,7 @@ std::uint32_t holderVersion() {
   std::uint32_t version = 1;
   std::vector<std::uint8_t> buf;
   int fd = -1;
-  if (sendAll(sock, Writer(kHello).finish())) {
+  if (sendAll(sock, encodeHello())) {
     if (auto msg = receiveOne(sock, buf, fd); msg && std::holds_alternative<Version>(*msg)) {
       version = std::get<Version>(*msg).version;
     }

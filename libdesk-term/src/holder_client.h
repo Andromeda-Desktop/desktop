@@ -53,6 +53,17 @@ struct Version {
   std::uint32_t version;
 };
 
+// Protocol version this client speaks; sent in Hello, so a holder sends it only messages it knows.
+inline constexpr std::uint32_t kClientVersion = 3;
+
+// Who sets the pty size. Under You or Viewer this client must not set it on its fd.
+enum class SizeOwner : std::uint8_t { Window, You, Viewer };
+struct SizeChanged {
+  std::uint64_t id;
+  WinSize size;
+  SizeOwner owner;
+};
+
 struct WorkspacePut {
   std::uint32_t req;
   std::uint64_t id;
@@ -83,11 +94,13 @@ struct Workspaces {
 };
 
 using Message = std::variant<Spawned, SpawnFailed, Attached, AttachFailed, Output, WantSnapshot, Exited, Orphans,
-                             WorkspacePut, Workspaces, Version>;
+                             WorkspacePut, Workspaces, Version, SizeChanged>;
 
 std::vector<std::uint8_t> encodeSpawn(std::uint32_t req, WinSize size, const std::string& cwd,
                                       const std::vector<std::string>& argv, const std::vector<std::string>& env);
 std::vector<std::uint8_t> encodeAttach(std::uint64_t id);
+// The holder answers Version; one older than Hello hangs up.
+std::vector<std::uint8_t> encodeHello();
 std::vector<std::uint8_t> encodeSnapshot(std::uint64_t id, std::uint64_t offset, std::span<const std::uint8_t> blob);
 std::vector<std::uint8_t> encodeClose(std::uint64_t id);
 std::vector<std::uint8_t> encodeList();

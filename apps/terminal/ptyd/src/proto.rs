@@ -5,10 +5,44 @@
 //! carry a dup of the pty master in SCM_RIGHTS: the client writes input and sets the window size on it,
 //! and never reads it. A new incompatible format gets a new socket name (`ptyd-<version>.sock`). A client sends `Hello` to
 //! learn `VERSION` before it sends a message an older holder lacks; a holder older than `Hello` hangs up (version 1).
+//! A client announces its version in `Hello`; the holder sends a client only message types of that version, and
+//! a client that never sent `Hello` counts as version 2. A viewer (`View`) gets no fd: it sends input and size
+//! through the holder.
 
 pub const MAX_FRAME: usize = 64 << 20;
-/// 2: `Hello`, `Detach` and the workspace messages.
-pub const VERSION: u32 = 2;
+/// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `TakeSize`).
+pub const VERSION: u32 = 3;
+
+/// The most bytes one `Input` carries.
+pub const MAX_INPUT: usize = 1 << 20;
+
+/// Who sets a session's size, as seen by the client the message goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeOwner {
+    Window,
+    You,
+    /// A viewer other than the recipient.
+    Viewer,
+}
+
+impl SizeOwner {
+    fn code(self) -> u8 {
+        match self {
+            SizeOwner::Window => 0,
+            SizeOwner::You => 1,
+            SizeOwner::Viewer => 2,
+        }
+    }
+
+    fn from_code(code: u8) -> Result<Self, DecodeError> {
+        match code {
+            0 => Ok(SizeOwner::Window),
+            1 => Ok(SizeOwner::You),
+            2 => Ok(SizeOwner::Viewer),
+            c => Err(DecodeError::BadValue(c)),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WinSize {
@@ -20,6 +54,23 @@ pub struct WinSize {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientMsg {
+    /// Joins session `id` as a viewer; the holder answers `Viewing` or `ViewFailed`.
+    View {
+        id: u64,
+    },
+    Unview {
+        id: u64,
+    },
+    /// Viewers only, at most `MAX_INPUT` bytes; the holder writes it to the pty in order.
+    Input {
+        id: u64,
+        bytes: Vec<u8>,
+    },
+    /// Makes the sender the size owner: a viewer sets `size`; the fd client takes it back and sets its own.
+    TakeSize {
+        id: u64,
+        size: WinSize,
+    },
     Spawn {
         req: u32,
         size: WinSize,
@@ -48,7 +99,10 @@ pub enum ClientMsg {
     /// Subscribes this connection to `Workspaces`: one now, then one after each change.
     Watch,
     /// The holder answers `Version`.
-    Hello,
+    /// `version` is the client's protocol version: 2 when the payload is empty (a client before 3).
+    Hello {
+        version: u32,
+    },
     /// Creates (`id` 0) or edits a workspace; the holder answers `WorkspacePut`.
     PutWorkspace {
         req: u32,
@@ -98,6 +152,25 @@ pub struct SessionInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HolderMsg {
+    Viewing {
+        id: u64,
+        size: WinSize,
+        owner: SizeOwner,
+    },
+    ViewFailed {
+        id: u64,
+    },
+    /// To the fd client and every viewer: under `You` or `Viewer` the fd client must not set the size itself.
+    SizeChanged {
+        id: u64,
+        size: WinSize,
+        owner: SizeOwner,
+    },
+    /// The pty input queue was full: `len` bytes of one `Input` were not written.
+    InputDropped {
+        id: u64,
+        len: u32,
+    },
     Spawned {
         req: u32,
         id: u64,
@@ -170,6 +243,14 @@ mod tag {
     pub const ORPHANS: u8 = 17;
     pub const WORKSPACE_PUT: u8 = 18;
     pub const WORKSPACES: u8 = 19;
+    pub const VIEW: u8 = 23;
+    pub const UNVIEW: u8 = 24;
+    pub const INPUT: u8 = 25;
+    pub const TAKE_SIZE: u8 = 26;
+    pub const VIEWING: u8 = 27;
+    pub const VIEW_FAILED: u8 = 28;
+    pub const SIZE_CHANGED: u8 = 29;
+    pub const INPUT_DROPPED: u8 = 30;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -178,6 +259,7 @@ pub enum DecodeError {
     BadTag(u8),
     BadUtf8,
     TooLarge(usize),
+    BadValue(u8),
 }
 
 struct Writer(Vec<u8>);
@@ -191,6 +273,9 @@ impl Writer {
     fn u8(&mut self, v: u8) -> &mut Self {
         self.0.push(v);
         self
+    }
+    fn size(&mut self, v: &WinSize) -> &mut Self {
+        self.u16(v.cols).u16(v.rows).u16(v.xpixel).u16(v.ypixel)
     }
     fn str(&mut self, v: &str) -> &mut Self {
         self.bytes(v.as_bytes())
@@ -321,7 +406,15 @@ impl ClientMsg {
             ClientMsg::List => Writer::new(tag::LIST).finish(),
             ClientMsg::Detach { id } => Writer::new(tag::DETACH).u64(*id).finish(),
             ClientMsg::Watch => Writer::new(tag::WATCH).finish(),
-            ClientMsg::Hello => Writer::new(tag::HELLO).finish(),
+            ClientMsg::Hello { version } => Writer::new(tag::HELLO).u32(*version).finish(),
+            ClientMsg::View { id } => Writer::new(tag::VIEW).u64(*id).finish(),
+            ClientMsg::Unview { id } => Writer::new(tag::UNVIEW).u64(*id).finish(),
+            ClientMsg::Input { id, bytes } => {
+                Writer::new(tag::INPUT).u64(*id).bytes(bytes).finish()
+            }
+            ClientMsg::TakeSize { id, size } => {
+                Writer::new(tag::TAKE_SIZE).u64(*id).size(size).finish()
+            }
             ClientMsg::PutWorkspace {
                 req,
                 id,
@@ -363,7 +456,19 @@ impl ClientMsg {
             tag::LIST => ClientMsg::List,
             tag::DETACH => ClientMsg::Detach { id: r.u64()? },
             tag::WATCH => ClientMsg::Watch,
-            tag::HELLO => ClientMsg::Hello,
+            tag::HELLO => ClientMsg::Hello {
+                version: if payload.is_empty() { 2 } else { r.u32()? },
+            },
+            tag::VIEW => ClientMsg::View { id: r.u64()? },
+            tag::UNVIEW => ClientMsg::Unview { id: r.u64()? },
+            tag::INPUT => ClientMsg::Input {
+                id: r.u64()?,
+                bytes: r.bytes()?,
+            },
+            tag::TAKE_SIZE => ClientMsg::TakeSize {
+                id: r.u64()?,
+                size: r.size()?,
+            },
             tag::PUT_WORKSPACE => ClientMsg::PutWorkspace {
                 req: r.u32()?,
                 id: r.u64()?,
@@ -407,6 +512,20 @@ impl HolderMsg {
                 .bytes(bytes)
                 .finish(),
             HolderMsg::WantSnapshot { id } => Writer::new(tag::WANT_SNAPSHOT).u64(*id).finish(),
+            HolderMsg::Viewing { id, size, owner } => Writer::new(tag::VIEWING)
+                .u64(*id)
+                .size(size)
+                .u8(owner.code())
+                .finish(),
+            HolderMsg::ViewFailed { id } => Writer::new(tag::VIEW_FAILED).u64(*id).finish(),
+            HolderMsg::SizeChanged { id, size, owner } => Writer::new(tag::SIZE_CHANGED)
+                .u64(*id)
+                .size(size)
+                .u8(owner.code())
+                .finish(),
+            HolderMsg::InputDropped { id, len } => {
+                Writer::new(tag::INPUT_DROPPED).u64(*id).u32(*len).finish()
+            }
             HolderMsg::Exited { id, status } => Writer::new(tag::EXITED)
                 .u64(*id)
                 .u32(*status as u32)
@@ -477,6 +596,21 @@ impl HolderMsg {
                 bytes: r.bytes()?,
             },
             tag::WANT_SNAPSHOT => HolderMsg::WantSnapshot { id: r.u64()? },
+            tag::VIEWING => HolderMsg::Viewing {
+                id: r.u64()?,
+                size: r.size()?,
+                owner: SizeOwner::from_code(r.u8()?)?,
+            },
+            tag::VIEW_FAILED => HolderMsg::ViewFailed { id: r.u64()? },
+            tag::SIZE_CHANGED => HolderMsg::SizeChanged {
+                id: r.u64()?,
+                size: r.size()?,
+                owner: SizeOwner::from_code(r.u8()?)?,
+            },
+            tag::INPUT_DROPPED => HolderMsg::InputDropped {
+                id: r.u64()?,
+                len: r.u32()?,
+            },
             tag::EXITED => HolderMsg::Exited {
                 id: r.u64()?,
                 status: r.u32()? as i32,

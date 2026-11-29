@@ -318,6 +318,58 @@ void runSessionTests() {
 }
 
 // Another client's workspace edit reaches the watcher, and the watcher's own socket never blocks the caller.
+// Viewer frames are written raw: the window client has no encoders for them.
+std::vector<std::uint8_t> viewerFrame(std::uint8_t tag, std::uint64_t id, std::vector<std::uint16_t> size = {}) {
+  std::vector<std::uint8_t> f{0, 0, 0, 0, tag};
+  for (int i = 0; i < 8; ++i) f.push_back(static_cast<std::uint8_t>(id >> (8 * i)));
+  for (const auto v : size) f.insert(f.end(), {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8)});
+  const auto len = static_cast<std::uint32_t>(f.size() - 4);
+  for (int i = 0; i < 4; ++i) f[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(len >> (8 * i));
+  return f;
+}
+
+// While a viewer holds the size, a window resize leaves the pty alone; when the viewer leaves, the pty gets the
+// window's last size.
+void viewerSizeHoldsUntilTheViewerLeaves() {
+  Waker w;
+  PtySession s([&] { w.wake(); });
+  CHECK(s.spawn({.argv = {"sh", "-c", "while read l; do stty size; done"}}));
+  const auto id = s.heldId();
+  CHECK(id.has_value());
+  if (!id) return;
+  const auto count = [&](const std::string& needle) {
+    const std::string t = screenText(s);
+    std::size_t n = 0;
+    for (auto at = t.find(needle); at != std::string::npos; at = t.find(needle, at + 1)) ++n;
+    return n;
+  };
+  const auto line = [&] {
+    const std::uint8_t nl = '\n';
+    s.write({&nl, 1});
+  };
+  const int viewer = holder::connectSocket();
+  CHECK(viewer >= 0);
+  std::vector<std::uint8_t> buf;
+  int fd = -1;
+  CHECK(holder::sendAll(viewer, holder::encodeHello()));
+  CHECK(holder::receiveOne(viewer, buf, fd).has_value());
+  // The holder handles one connection's messages in order: TakeSize lands after View.
+  CHECK(holder::sendAll(viewer, viewerFrame(23, *id)));
+  CHECK(holder::sendAll(viewer, viewerFrame(26, *id, {40, 10, 0, 0})));
+  line();
+  CHECK(w.waitFor(s, [&] { return count("10 40") == 1; }));
+  s.resize(100, 30, 8, 16);
+  line();
+  CHECK(w.waitFor(s, [&] { return count("10 40") == 2; }));
+  CHECK(count("30 100") == 0);
+  CHECK(holder::sendAll(viewer, viewerFrame(24, *id)));
+  CHECK(w.waitFor(s, [&] {
+    line();
+    return count("30 100") >= 1;
+  }));
+  ::close(viewer);
+}
+
 void watcherFollowsWorkspaceTable() {
   int changes = 0;
   WorkspaceWatcher watcher([&] { ++changes; });
@@ -399,6 +451,7 @@ int main(int argc, char** argv) {
       PtySession s([&] { w.wake(); });
       CHECK(s.spawn({.argv = {"/bin/true"}}) && s.heldId().has_value());
       detachedSessionOutlivesItsWindow();
+      viewerSizeHoldsUntilTheViewerLeaves();
       watcherFollowsWorkspaceTable();
     }
     reattachRestoresScreenMidEscape(snapshotted);
