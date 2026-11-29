@@ -17,8 +17,8 @@ use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg}
 use rustix::process::{Pid, Signal};
 
 use crate::os;
-use crate::worker::Worker;
-use crate::share::{Share, Size, Viewed};
+use crate::worker::{Phase, Worker};
+use crate::share::{Ended, Share, Size, Viewed};
 
 use crate::proto::{
     ClientMsg, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
@@ -285,8 +285,14 @@ impl Session {
         if size.cols == 0 || size.rows == 0 || size == last {
             return;
         }
-        // Every step counts, also two with no output between: each resize can reflow and scroll.
-        self.sizes.push_back((self.read_offset(), size));
+        // Every step counts, also two with no output between: each resize can reflow and scroll. Past the cap, a step
+        // with no output since the last one replaces it (a client that resizes in a loop).
+        let at = self.read_offset();
+        let full = self.sizes.len() >= MAX_SIZE_STEPS;
+        match self.sizes.back_mut() {
+            Some(last) if full && last.0 == at => last.1 = size,
+            _ => self.sizes.push_back((at, size)),
+        }
         if let Some(engine) = self.share.engine() {
             engine.resize(size);
         }
@@ -439,6 +445,9 @@ impl Client {
     }
 }
 
+/// Size changes kept for engine replays before steps with no output between merge.
+const MAX_SIZE_STEPS: usize = 1024;
+
 enum Event {
     Listener,
     Client(ClientId, PollFlags),
@@ -447,6 +456,17 @@ enum Event {
     Pidfd(SessionId),
     /// A viewer engine published a screen.
     Wake(SessionId),
+    /// The engine of an ended session's viewers published.
+    Ending(SessionId),
+}
+
+/// An ended session's viewers; the session itself may be gone.
+struct Ending {
+    id: SessionId,
+    status: i32,
+    viewers: Vec<ClientId>,
+    seq: u64,
+    worker: Worker,
 }
 
 pub struct Holder {
@@ -457,6 +477,8 @@ pub struct Holder {
     next_client: ClientId,
     next_session: SessionId,
     relaunch_at: Option<Instant>,
+    /// Viewers of ended sessions, waiting for their engine's last screen before `Exited`.
+    endings: Vec<Ending>,
     relaunches: VecDeque<Instant>,
     idle_since: Option<Instant>,
     workspaces: BTreeMap<u64, WorkspaceInfo>,
@@ -477,6 +499,7 @@ impl Holder {
             next_client: 1,
             next_session: 1,
             relaunch_at: None,
+            endings: Vec::new(),
             relaunches: VecDeque::new(),
             idle_since: Some(Instant::now()),
             workspaces: BTreeMap::new(),
@@ -650,6 +673,10 @@ impl Holder {
                 kinds.push(Event::Wake(*id));
             }
         }
+        for e in &self.endings {
+            fds.push(PollFd::from_borrowed_fd(e.worker.wake_fd(), PollFlags::IN));
+            kinds.push(Event::Ending(e.id));
+        }
         let timeout = timeout.map(|d| Timespec {
             tv_sec: d.as_secs() as i64,
             tv_nsec: d.subsec_nanos() as i64,
@@ -689,13 +716,20 @@ impl Holder {
             }
             Event::Pidfd(id) => self.reap(id),
             Event::Wake(id) => {
-                if let Some(s) = self.sessions.get_mut(&id)
-                    && let Some(worker) = s.share.engine()
-                {
-                    worker.take_wake();
-                    s.share.changed();
+                let Some(s) = self.sessions.get_mut(&id) else {
+                    return;
+                };
+                let Some(worker) = s.share.engine() else {
+                    return;
+                };
+                worker.take_wake();
+                match worker.phase() {
+                    Phase::Starting => {}
+                    Phase::Ready | Phase::Settled => s.share.changed(),
+                    Phase::Failed => self.fail_viewers(id),
                 }
             }
+            Event::Ending(id) => self.finish_ending(id),
         }
     }
 
@@ -789,17 +823,62 @@ impl Holder {
         }
     }
 
-    /// The last screen, then Exited, to every viewer of a session that ends.
+    /// The viewers of a session that ends get its last screen, then Exited, once their engine has parsed all
+    /// output; the holder loop does not wait for that.
     fn end_viewers(&mut self, id: SessionId, status: i32) {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
-        let last = s.share.last_frame();
-        for viewer in s.share.end() {
-            if let Some(frame) = &last {
+        let Ended { viewers, engine, seq } = s.share.end();
+        let Some(mut worker) = engine else {
+            return;
+        };
+        worker.settle();
+        self.endings.push(Ending { id, status, viewers, seq, worker });
+        self.finish_ending(id);
+    }
+
+    /// `client` no longer waits for the end of session `only` (every session when None); an ending nobody waits
+    /// for drops its worker.
+    fn leave_endings(&mut self, client: ClientId, only: Option<SessionId>) {
+        for e in self.endings.iter_mut().filter(|e| only.is_none_or(|id| id == e.id)) {
+            e.viewers.retain(|&v| v != client);
+        }
+        self.endings.retain(|e| !e.viewers.is_empty());
+    }
+
+    fn finish_ending(&mut self, id: SessionId) {
+        let Some(i) = self.endings.iter().position(|e| e.id == id) else {
+            return;
+        };
+        let e = &self.endings[i];
+        e.worker.take_wake();
+        let last = match e.worker.phase() {
+            Phase::Starting | Phase::Ready => return,
+            Phase::Settled => e.worker.settled(),
+            Phase::Failed => None,
+        };
+        let Ending { status, viewers, seq, .. } = self.endings.swap_remove(i);
+        let frame = last.map(|screen| screen.diff(None, seq));
+        for viewer in viewers {
+            if let Some(frame) = &frame {
                 self.send(viewer, &HolderMsg::Frame { id, frame: frame.clone() }, None);
             }
             self.send(viewer, &HolderMsg::Exited { id, status }, None);
+        }
+    }
+
+    /// The viewers' engine failed: each viewer gets ViewFailed, and a size a viewer held goes back to the window.
+    fn fail_viewers(&mut self, id: SessionId) {
+        let Some(s) = self.sessions.get_mut(&id) else {
+            return;
+        };
+        let size_back = s.share.size() != Size::Window;
+        for viewer in s.share.end().viewers {
+            self.send(viewer, &HolderMsg::ViewFailed { id }, None);
+        }
+        if size_back {
+            self.send_size(id);
         }
     }
 
@@ -860,6 +939,7 @@ impl Holder {
                 }
             }
             ClientMsg::Unview { id } => {
+                self.leave_endings(client, Some(id));
                 if self
                     .sessions
                     .get_mut(&id)
@@ -1334,6 +1414,7 @@ impl Holder {
                 }
                 // The window sets the size on its own fd: each chunk checks it first.
                 s.note_size();
+                let mut engine_failed = false;
                 let offset = s.read_offset();
                 s.tail.extend_from_slice(&buf);
                 if let Some(engine) = s.share.engine() {
@@ -1341,8 +1422,9 @@ impl Holder {
                 }
                 if s.share.engine_ref().is_some_and(Worker::full) {
                     let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
-                    if let Some(w) = Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), resizes) {
-                        s.share.replace_engine(w);
+                    match Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), resizes) {
+                        Some(w) => s.share.replace_engine(w),
+                        None => engine_failed = true,
                     }
                 }
                 // Cut in steps of a quarter cap: each cut moves the whole tail.
@@ -1381,6 +1463,9 @@ impl Holder {
                     {
                         self.disconnect(client);
                     }
+                }
+                if engine_failed {
+                    self.fail_viewers(id);
                 }
                 self.maybe_want_snapshot(id);
                 n
@@ -1457,6 +1542,7 @@ impl Holder {
         // A failed write can come before the poll reports the client's last frames (a Close, then hang-up).
         self.read_client(client);
         self.clients.remove(&client);
+        self.leave_endings(client, None);
         self.workspaces_dirty = true;
         let mut orphaned_running = false;
         let mut exited = Vec::new();

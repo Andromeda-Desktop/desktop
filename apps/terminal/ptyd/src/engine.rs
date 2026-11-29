@@ -167,6 +167,9 @@ impl Drop for Render {
     }
 }
 
+/// A dropped viewer engine stops its start within one step of this size.
+const START_STEP: usize = 64 << 10;
+
 pub struct Engine {
     term: NonNull<TerminalImpl>,
     size: WinSize,
@@ -178,12 +181,14 @@ pub struct Engine {
 impl Engine {
     /// The screen after `snapshot` (taken at `size`), then `tail` with each resize at its offset in the tail. A
     /// snapshot that does not decode (another terminal build) leaves the tail alone on a fresh terminal, as the
-    /// window does. None only when libghostty cannot allocate a terminal.
+    /// window does. The tail goes in steps of `START_STEP`; once `quit` is true the rest is skipped. None only when
+    /// libghostty cannot allocate a terminal.
     pub fn start(
         snapshot: &[u8],
         size: WinSize,
         tail: &[u8],
         resizes: impl IntoIterator<Item = (usize, WinSize)>,
+        quit: impl Fn() -> bool,
     ) -> Option<Self> {
         let size = WinSize { cols: size.cols.max(1), rows: size.rows.max(1), ..size };
         let render = Render::new()?;
@@ -197,13 +202,19 @@ impl Engine {
         engine.apply_size(size);
         engine.configure();
         let mut at = 0;
-        for (to, size) in resizes {
+        for (to, size) in resizes.into_iter().map(|(to, s)| (to, Some(s))).chain([(tail.len(), None)]) {
             let to = to.clamp(at, tail.len());
-            engine.write(&tail[at..to]);
-            engine.resize(size);
+            for step in tail[at..to].chunks(START_STEP) {
+                if quit() {
+                    return Some(engine);
+                }
+                engine.write(step);
+            }
+            if let Some(size) = size {
+                engine.resize(size);
+            }
             at = to;
         }
-        engine.write(&tail[at..]);
         Some(engine)
     }
 
@@ -497,9 +508,9 @@ mod tests {
         let all = output(3000);
         let cut = all.len() / 2;
         let cut = cut + all[cut..].windows(2).position(|w| w == b"\r\n").unwrap() + 2;
-        let whole = Engine::start(&[], size(80, 24), &all, []).unwrap();
-        let head = Engine::start(&[], size(80, 24), &all[..cut], []).unwrap();
-        let caught_up = Engine::start(&snapshot(&head), size(80, 24), &all[cut..], []).unwrap();
+        let whole = Engine::start(&[], size(80, 24), &all, [], || false).unwrap();
+        let head = Engine::start(&[], size(80, 24), &all[..cut], [], || false).unwrap();
+        let caught_up = Engine::start(&snapshot(&head), size(80, 24), &all[cut..], [], || false).unwrap();
         assert_eq!(screen(&caught_up), screen(&whole));
         assert_ne!(screen(&head), screen(&whole), "the tail must change the screen");
     }
@@ -507,7 +518,7 @@ mod tests {
     /// Styles, wide cells and a cluster read as runs; blank default cells at the end are left out.
     #[test]
     fn a_row_reads_as_styled_runs() {
-        let mut e = Engine::start(&[], size(20, 3), "hi\x1b[1;31mred\x1b[0m 漢e\u{301}".as_bytes(), []).unwrap();
+        let mut e = Engine::start(&[], size(20, 3), "hi\x1b[1;31mred\x1b[0m 漢e\u{301}".as_bytes(), [], || false).unwrap();
         let s = e.screen().clone();
         let red = Style { fg: Color::Palette(1), flags: crate::frame::flag::BOLD, ..Style::default() };
         let run = |style, kind, text: &str| Run { style, kind, text: text.into() };
@@ -552,7 +563,7 @@ mod tests {
                 r
             };
             let mut sz = size(12, 6);
-            let mut kept = Engine::start(&[], sz, &[], []).unwrap();
+            let mut kept = Engine::start(&[], sz, &[], [], || false).unwrap();
             let mut all = Vec::new();
             let mut sizes = Vec::new();
             for step in 0..60 {
@@ -565,7 +576,7 @@ mod tests {
                     kept.write(p);
                     all.extend_from_slice(p);
                 }
-                let mut fresh = Engine::start(&[], size(12, 6), &all, sizes.iter().copied()).unwrap();
+                let mut fresh = Engine::start(&[], size(12, 6), &all, sizes.iter().copied(), || false).unwrap();
                 assert_eq!(kept.screen(), fresh.screen(), "seed {seed} step {step}");
             }
         }
@@ -575,8 +586,8 @@ mod tests {
     #[test]
     fn a_bad_snapshot_shows_the_tail() {
         let tail = b"after\r\n";
-        let bad = Engine::start(b"not a snapshot", size(40, 10), tail, []).unwrap();
-        let fresh = Engine::start(&[], size(40, 10), tail, []).unwrap();
+        let bad = Engine::start(b"not a snapshot", size(40, 10), tail, [], || false).unwrap();
+        let fresh = Engine::start(&[], size(40, 10), tail, [], || false).unwrap();
         assert_eq!(screen(&bad), screen(&fresh));
     }
 
@@ -584,7 +595,7 @@ mod tests {
     #[test]
     #[ignore = "measure: cargo test --release -- --ignored --nocapture full_frame"]
     fn full_frame_size_of_a_busy_80x40_screen() {
-        let mut e = Engine::start(&[], size(80, 40), &output(200), []).unwrap();
+        let mut e = Engine::start(&[], size(80, 40), &output(200), [], || false).unwrap();
         let frame = e.screen().diff(None, 1);
         let bytes = crate::proto::HolderMsg::Frame { id: 1, frame }.encode();
         println!("full frame 80x40: {} bytes", bytes.len());
@@ -601,7 +612,7 @@ mod tests {
         let mut times: Vec<f64> = (0..20)
             .map(|_| {
                 let t = Instant::now();
-                drop(Engine::start(&[], size(200, 60), &tail, []).unwrap());
+                drop(Engine::start(&[], size(200, 60), &tail, [], || false).unwrap());
                 t.elapsed().as_secs_f64() * 1e3
             })
             .collect();

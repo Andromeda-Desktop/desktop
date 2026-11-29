@@ -1608,6 +1608,7 @@ impl FrameViewer {
     fn on_frame(&mut self, id: u64, frame: andromeda_ptyd::frame::Frame, ack: bool, ctx: &str) {
         assert!(self.unacked.is_none(), "{ctx}: a second frame came before the ack");
         assert!(self.screen.apply(&frame, self.applied), "{ctx}: frame {} on the wrong base", frame.seq);
+        assert!(self.screen.rows > 0 && self.screen.cols > 0, "{ctx}: frame {} shows an empty screen", frame.seq);
         self.applied = frame.seq;
         if ack {
             self.c.send(ClientMsg::FrameAck { id, seq: frame.seq });
@@ -1682,7 +1683,7 @@ fn random_viewer_frame_sequences_reach_the_output_screen() {
         let mut window = TestClient::connect(&path);
         let (id, fd) = window.spawn(&["sh", "-c", "stty raw -echo; echo ready; exec cat"]);
         let mut seen = window.read_until(id, 0, Vec::new(), |s| contains(s, "ready\n"));
-        let mut reference = Engine::start(&[], pty_size(&fd), &seen, []).unwrap();
+        let mut reference = Engine::start(&[], pty_size(&fd), &seen, [], || false).unwrap();
         let (mut fed, mut total) = (seen.len(), seen.len());
         let mut viewers: Vec<FrameViewer> = Vec::new();
         for step in 0..80 {
@@ -1836,5 +1837,34 @@ fn a_viewers_last_frame_shows_the_last_output() {
             viewer.screen.lines.iter().rev().take(3).map(|l| l.iter().map(|r| r.text.as_str()).collect()).collect();
         assert!(window_saw, "{ctx}: the window lost the last output");
         assert!(shows, "{ctx}: the last frame lacks the last output; bottom {tail:?}");
+    }
+}
+
+/// A viewer that leaves while its ended session's engine settles gets nothing more for it: after the answer to a
+/// later View, no Frame or Exited for that session arrives.
+#[test]
+fn a_viewer_that_leaves_an_ending_session_hears_nothing_more() {
+    for round in 0..10 {
+        let ctx = format!("round {round}");
+        let (_d, path) = start(Config::default());
+        let mut window = TestClient::connect(&path);
+        let script = "read -r _; head -c 3000000 /dev/zero | tr '\\0' x | fold -w 70; echo THE-END";
+        let (id, fd) = window.spawn(&["sh", "-c", script]);
+        let mut viewer = FrameViewer::join(&path, id);
+        rustix::io::write(&fd, b"\n").unwrap();
+        while !matches!(window.recv().0, HolderMsg::Exited { .. }) {}
+        viewer.c.send(ClientMsg::Unview { id });
+        viewer.c.send(ClientMsg::View { id });
+        let mut answered = false;
+        while let Some((msg, _)) = viewer.c.try_recv(Duration::from_millis(500)) {
+            match msg {
+                HolderMsg::ViewFailed { id: i } if i == id => answered = true,
+                HolderMsg::Frame { id: i, .. } | HolderMsg::Exited { id: i, .. } if i == id && answered => {
+                    panic!("{ctx}: a message for the session after the viewer left")
+                }
+                _ => {}
+            }
+        }
+        assert!(answered, "{ctx}: no answer to the View");
     }
 }
