@@ -54,6 +54,8 @@ namespace term {
     std::optional<std::string> host; // empty until the command line or a remote OSC 7 names it
   };
 
+  // NAME=value pairs every session gets on top of the base environment: TERM, COLORTERM, TERM_PROGRAM, TERMINFO_DIRS.
+  [[nodiscard]] std::vector<std::string> terminalEnv();
   // file://host/path (percent-escaped) to a local path; a bare path comes back as is.
   [[nodiscard]] std::string pathFromFileUri(std::string_view uri);
   // A colour role under a terminal theme: System follows the desktop scheme, AMOLED is Dark on pure black.

@@ -295,7 +295,7 @@ namespace term {
     ghostty_render_state_free(m_state);
   }
 
-  bool TerminalView::start(std::vector<std::string> argv, std::string cwd, const std::vector<std::string>& extraEnv) {
+  std::vector<std::string> terminalEnv() {
     // xterm-andromeda once the install step compiled its terminfo; a build run from the tree keeps xterm-256color.
     static const std::string terminfoDir = [] {
       const std::filesystem::path exe = sys::executablePath();
@@ -315,6 +315,11 @@ namespace term {
       const char* dirs = std::getenv("TERMINFO_DIRS");
       env.push_back("TERMINFO_DIRS=" + terminfoDir + ":" + (dirs != nullptr ? dirs : ""));
     }
+    return env;
+  }
+
+  bool TerminalView::start(std::vector<std::string> argv, std::string cwd, const std::vector<std::string>& extraEnv) {
+    std::vector<std::string> env = terminalEnv();
     env.insert(env.end(), extraEnv.begin(), extraEnv.end());
     if (!m_session.spawn({.argv = std::move(argv), .cwd = std::move(cwd), .env = std::move(env)})) {
       return false;

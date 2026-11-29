@@ -50,6 +50,7 @@ fn main() {
                 }
             },
             "--scope" => config.scope = args.next(),
+            "--launch" => config.launch = args.next(),
             "--relaunch" => {
                 let argv: Vec<String> = args.by_ref().collect();
                 if argv.is_empty() {

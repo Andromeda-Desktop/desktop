@@ -48,7 +48,11 @@ as linkd. The code in `../ptyd-proto/src/proto.rs` and `../ptyd-proto/src/frame.
 0. `SpawnView {req, size, cwd, argv, env}` starts a session at `size` with no window. The holder answers
    `SpawnedView {req, id}` (no fd), then step 1 follows as after `View`; or `SpawnFailed {req, message}`. The
    session runs detached: it keeps running when the viewer leaves, and a window can `Attach` it. When the first
-   view fails, the holder hangs up the new session.
+   view fails, the holder hangs up the new session. An empty `argv` or `env` takes the default launch: the holder
+   runs `<--launch> default-launch` off its loop (5 s, at most 4 at once). It prints NUL-ended items `argv <item>`,
+   `shell-env <NAME=value>` and `env <NAME=value>`. An empty `env` takes the `env` items; an empty `argv` takes the
+   shell argv and adds the `shell-env` items. A holder with no `--launch`, a failed helper or a fifth request gets
+   `SpawnFailed`.
 1. `View {id}`. The holder answers `Viewing {id, size, owner}`, or `ViewFailed {id}` when the session has no live
    pty. `ViewFailed` can also come after `Viewing` when the session's screen engine fails; the view ends then.
 2. Frames: the holder sends `Frame {id, seq, base, ...}`. `base` 0 means every row; else the rows that changed since

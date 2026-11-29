@@ -186,6 +186,19 @@ fn wait_for(cond: impl Fn() -> bool, within: Duration) -> bool {
     cond()
 }
 
+/// The orphan list, asked once.
+fn wait_for_orphans_or_none(c: &mut TestClient) -> Vec<u64> {
+    c.send(ClientMsg::List);
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        match c.try_recv(deadline.saturating_duration_since(Instant::now())).map(|m| m.0) {
+            Some(HolderMsg::Orphans { ids }) => return ids,
+            Some(_) => {}
+            None => panic!("no orphan list"),
+        }
+    }
+}
+
 /// The holder sees a client hang up asynchronously: ask until the orphans show.
 fn wait_for_orphans(c: &mut TestClient) -> Vec<u64> {
     let deadline = Instant::now() + TIMEOUT;
@@ -2303,6 +2316,99 @@ fn a_spawned_viewer_types_into_its_session_and_a_window_attaches_it_later() {
             Some(HolderMsg::Exited { id: i, .. }) if i == id => break,
             Some(_) => {}
             None => panic!("the window never heard that the viewer closed its session"),
+        }
+    }
+}
+
+/// A fake `andromeda-terminal default-launch`: the shell script body runs only for that argument.
+fn launch_helper(body: &str) -> (tempfile::TempDir, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("andromeda-terminal");
+    std::fs::write(&path, format!("#!/bin/sh\n[ \"$1\" = default-launch ] || exit 2\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (dir, path.to_str().unwrap().to_string())
+}
+
+fn send_spawn_view(c: &mut TestClient, argv: &[&str], env: &[&str]) {
+    c.send(ClientMsg::SpawnView {
+        req: 5,
+        size: WinSize { cols: 80, rows: 24, xpixel: 0, ypixel: 0 },
+        cwd: String::new(),
+        argv: argv.iter().map(|s| s.to_string()).collect(),
+        env: env.iter().map(|s| s.to_string()).collect(),
+    });
+}
+
+/// A phone's New tab brings no argv and no env: the session runs the helper's shell with its shell env on the base
+/// env. An agent tile brings its argv and takes only the base env.
+#[test]
+fn a_spawn_view_without_argv_or_env_runs_the_default_launch() {
+    let (_h, helper) =
+        launch_helper(r"printf '%s\000' 'argv sh' 'shell-env SHELLMARK=shell' 'env PATH=/usr/bin:/bin' 'env MARK=base'");
+    let (_d, path) = start(Config { launch: Some(helper), ..Config::default() });
+    for (argv, want) in [(&[][..], "got-base-[shell]"), (&["sh"][..], "got-base-[]")] {
+        let mut c = connect_v3(&path);
+        send_spawn_view(&mut c, argv, &[]);
+        let (HolderMsg::SpawnedView { req: 5, id }, None) = c.recv() else { panic!("no SpawnedView for {argv:?}") };
+        let HolderMsg::Viewing { .. } = c.recv().0 else { panic!("no Viewing") };
+        let mut viewer = FrameViewer { c, screen: Default::default(), applied: 0, unacked: None };
+        viewer.c.send(ClientMsg::Input { id, bytes: b"echo got-$MARK-[$SHELLMARK]\r".to_vec() });
+        viewer.until_shows(id, want, "viewer");
+    }
+}
+
+/// A failed helper, a holder without one, and a client gone before its helper ends: no session, and the holder
+/// keeps serving.
+#[test]
+fn a_failed_or_orphaned_default_launch_starts_no_session() {
+    let (_h, failing) = launch_helper("exit 1");
+    let (_d, path) = start(Config { launch: Some(failing), ..Config::default() });
+    let mut c = connect_v3(&path);
+    send_spawn_view(&mut c, &[], &[]);
+    let (HolderMsg::SpawnFailed { req: 5, .. }, None) = c.recv() else { panic!("a failed helper gave no SpawnFailed") };
+
+    let (_d, path) = start(Config::default());
+    let mut c = connect_v3(&path);
+    send_spawn_view(&mut c, &[], &["PATH=/bin"]);
+    let (HolderMsg::SpawnFailed { req: 5, .. }, None) = c.recv() else { panic!("no launch gave no SpawnFailed") };
+
+    // The first run waits for `gate` and leaves `done`; later runs print at once.
+    let marks = tempfile::tempdir().unwrap();
+    let (gate, done) = (marks.path().join("gate"), marks.path().join("done"));
+    let (_h, gated) = launch_helper(&format!(
+        "[ -e {done} ] || while [ ! -e {gate} ]; do sleep 0.01; done\n\
+         printf '%s\\000' 'argv sh' 'env PATH=/usr/bin:/bin'\ntouch {done}",
+        gate = gate.display(),
+        done = done.display()
+    ));
+    let (_d, path) = start(Config { launch: Some(gated), ..Config::default() });
+    let mut w = connect_v3(&path);
+    w.send(ClientMsg::Watch);
+    let mut gone = connect_v3(&path);
+    send_spawn_view(&mut gone, &[], &[]);
+    drop(gone);
+    let mut c = connect_v3(&path);
+    // A round trip after the hang-up: the holder has seen it before the gate opens.
+    assert_eq!(wait_for_orphans_or_none(&mut c), Vec::<u64>::new());
+    std::fs::write(&gate, b"").unwrap();
+    let deadline = Instant::now() + TIMEOUT;
+    while !done.exists() {
+        assert!(Instant::now() < deadline, "the gated helper never ran");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    send_spawn_view(&mut c, &[], &[]);
+    let (HolderMsg::SpawnedView { req: 5, id }, None) = c.recv() else { panic!("no SpawnedView after an orphan") };
+    assert_eq!(id, 1, "the orphaned request started a session");
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        match w.try_recv(deadline.saturating_duration_since(Instant::now())).map(|m| m.0) {
+            Some(HolderMsg::Workspaces { sessions, .. }) if sessions.iter().any(|s| s.id == id) => {
+                assert_eq!(sessions.iter().map(|s| s.id).collect::<Vec<_>>(), vec![id], "the orphan left a session");
+                break;
+            }
+            Some(_) => {}
+            None => panic!("no workspace table with session {id}"),
         }
     }
 }

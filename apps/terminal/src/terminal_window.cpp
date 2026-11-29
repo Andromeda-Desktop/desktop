@@ -740,8 +740,8 @@ namespace term {
         started = ref.start(fresh->argv, dir, {});
         if (!started) kLog.warn("cannot start {}", fresh->argv.front());
       } else {
-        const std::string shell = m_settings.settings().shell.empty() ? defaultShell() : m_settings.settings().shell;
-        const ShellLaunch launch = shellLaunch(shell, shellIntegrationDir(), [](const char* name) { return std::getenv(name); });
+        const std::string shell = m_settings.shell();
+        const ShellLaunch launch = shellLaunch(shell);
         started = ref.start(launch.argv, dir, launch.env);
         if (!started) kLog.warn("cannot start {}", shell);
       }

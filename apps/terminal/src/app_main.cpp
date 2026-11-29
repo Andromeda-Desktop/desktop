@@ -1,6 +1,9 @@
 #include "app/app_main.h"
+#include "settings_store.h"
+#include "shell_integration.h"
 #include "terminal_app.h"
 #include "terminal_control.h"
+#include "terminal_view.h"
 #include "theme_cli.h"
 
 #include <cstdio>
@@ -8,6 +11,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+extern char** environ; // POSIX: no header declares it on macOS
 
 namespace {
 
@@ -40,6 +45,23 @@ namespace {
     return out;
   }
 
+  // For andromeda-ptyd, which starts a phone's New tab with no window: what the window gives a new session. Prints
+  // tagged items, each ended by NUL: "argv <item>" and "shell-env <NAME=value>" (the shell launch), "env <NAME=value>"
+  // (the base environment every session gets).
+  int printDefaultLaunch() {
+    const term::SettingsStore store;
+    const term::ShellLaunch launch = term::shellLaunch(store.shell());
+    std::vector<std::string> items;
+    for (const std::string& a : launch.argv) items.push_back("argv " + a);
+    for (const std::string& kv : launch.env) items.push_back("shell-env " + kv);
+    for (char** e = environ; *e != nullptr; ++e) items.push_back(std::string("env ") + *e);
+    for (const std::string& kv : term::terminalEnv()) items.push_back("env " + kv);
+    for (const std::string& item : items) {
+      std::fwrite(item.c_str(), 1, item.size() + 1, stdout);
+    }
+    return std::fflush(stdout) == 0 ? 0 : 1;
+  }
+
 } // namespace
 
 int desk_app_main(int argc, char* argv[]) {
@@ -58,6 +80,9 @@ Settings: ~/.config/andromeda/terminal.toml (Preferences: Ctrl+,)
 )",
                stdout);
     return 0;
+  }
+  if (argc == 2 && std::string_view(argv[1]) == "default-launch") {
+    return printDefaultLaunch();
   }
   if (const auto exit = term::runThemeCli(argc, argv)) {
     return *exit;
