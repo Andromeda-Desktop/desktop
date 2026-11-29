@@ -1402,10 +1402,12 @@ impl Holder {
             self.workspaces_dirty = true;
             if matches!(s.owner, Owner::Attached(_)) && matches!(s.life, Life::ChildGone { .. }) {
                 // A job the shell left in the background can hold the pty for good: send what the shell wrote, then
-                // report the exit. Only the bytes queued now, so a job that floods the pty cannot stall the holder.
+                // report the exit. FIONREAD misses bytes still in the pty's flip buffer, so read until the pty is
+                // empty or hangs up; past the queued bytes plus one tail cap, a flooding job cannot stall the holder.
                 let queued = s.master().and_then(|m| rustix::io::ioctl_fionread(m).ok()).unwrap_or(0);
+                let limit = queued + self.config.tail_cap as u64;
                 let mut sent = 0u64;
-                while sent < queued {
+                while sent < limit {
                     match self.read_master(id) {
                         0 => break,
                         n => sent += n as u64,

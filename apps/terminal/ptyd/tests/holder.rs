@@ -1795,8 +1795,8 @@ fn throughput_to_the_window_with_and_without_a_viewer() {
     }
 }
 
-/// After a flood the child prints a last line and exits: the viewer's last frame before Exited shows it exactly when
-/// the window got it (the holder can lose a shell's last output at exit: TASK-term-share, open bugs).
+/// After a flood the child prints a last line and exits: the window's output and the viewer's last frame before
+/// Exited both show it.
 #[test]
 fn a_viewers_last_frame_shows_the_last_output() {
     for round in 0..10 {
@@ -1834,6 +1834,7 @@ fn a_viewers_last_frame_shows_the_last_output() {
         let shows = viewer.screen.lines.iter().any(|l| l.iter().any(|r| r.text.contains("THE-END")));
         let tail: Vec<String> =
             viewer.screen.lines.iter().rev().take(3).map(|l| l.iter().map(|r| r.text.as_str()).collect()).collect();
-        assert_eq!(shows, window_saw, "{ctx}: the last frame and the window's output disagree; bottom {tail:?}");
+        assert!(window_saw, "{ctx}: the window lost the last output");
+        assert!(shows, "{ctx}: the last frame lacks the last output; bottom {tail:?}");
     }
 }
