@@ -101,6 +101,9 @@
     "line-duplicate": "Line {line}: two items cannot both be named {name}",
     "line-count": "{lines} lines for {names} names: keep one line per name"
   },
+  "view": {
+    "sized-for-phone": "Sized for phone"
+  },
   "window": {
     "settings-error-line": "{name}, line {line}: {message}. The last good settings stay in use.",
     "settings-error": "{name}: {message}. The last good settings stay in use.",
