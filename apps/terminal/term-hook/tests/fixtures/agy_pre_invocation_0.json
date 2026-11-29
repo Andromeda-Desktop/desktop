@@ -1,0 +1,14 @@
+{
+ "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/1944f336-21e0-443c-b475-686b081e42d9",
+ "conversationId": "1944f336-21e0-443c-b475-686b081e42d9",
+ "cwd": "/var/tmp/agy-probe-work",
+ "hookEventName": "PreInvocation",
+ "initialNumSteps": 1,
+ "invocationNum": 0,
+ "lastUserInput": "First write the word ALPHA as a sentence to me. Then run the shell command exactly: touch probe-file. Then write the word OMEGA.",
+ "modelName": "claude-opus-4-6-thinking",
+ "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/1944f336-21e0-443c-b475-686b081e42d9/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/var/tmp/agy-probe-work"
+ ]
+}

@@ -1,50 +1,90 @@
-//! Maps Claude Code hook events to ptyd chat posts, and a viewer's choice back to a PermissionRequest decision.
-//! Event fields: code.claude.com/docs/en/hooks; claude 2.1.332 sent them as in tests/fixtures.
+//! Maps agent hook events to ptyd chat posts, and a viewer's choice back to a PermissionRequest decision.
+//! Claude: code.claude.com/docs/en/hooks, claude 2.1.332 sent tests/fixtures/*. Codex: learn.chatgpt.com/docs/hooks
+//! (Claude's wire, no MessageDisplay). agy 1.5.20 sent tests/fixtures/agy_* (camelCase; no tool events, no text).
 use andromeda_ptyd::chat::MAX_CHOICES;
 use andromeda_ptyd::proto::ChatPost;
 use serde_json::{Value, json};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Agent {
+    Claude,
+    Codex,
+    Agy,
+}
+
+impl Agent {
+    pub fn parse(name: &str) -> Option<Agent> {
+        match name {
+            "claude" => Some(Agent::Claude),
+            "codex" => Some(Agent::Codex),
+            "agy" => Some(Agent::Agy),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Action {
-    /// The event has no chat item.
-    Nothing,
-    Post(ChatPost),
+    /// Posts in order; empty when the event has no chat item.
+    Posts(Vec<ChatPost>),
     /// A PermissionRequest: the hook waits for the answer. Choice 0 allows, choice i in 1..=suggestions.len()
     /// allows with suggestion i-1, the last choice denies.
     Ask { post: ChatPost, suggestions: Vec<Value> },
 }
 
-pub fn map(event: &Value) -> Action {
+pub fn map(agent: Agent, event: &Value) -> Action {
     let s = |k: &str| event.get(k).and_then(Value::as_str);
-    let Some(name) = s("hook_event_name") else { return Action::Nothing };
+    let one = |post| Action::Posts(vec![post]);
+    let none = || Action::Posts(Vec::new());
+    if agent == Agent::Agy {
+        return match s("hookEventName") {
+            Some("PreInvocation") if event.get("invocationNum").and_then(Value::as_u64) == Some(0) => {
+                match s("lastUserInput") {
+                    Some(text) => one(ChatPost::User { text: text.into() }),
+                    None => none(),
+                }
+            }
+            Some("Stop") if event.get("fullyIdle").and_then(Value::as_bool) == Some(true) => one(ChatPost::TurnEnd),
+            _ => none(),
+        };
+    }
+    let Some(name) = s("hook_event_name") else { return none() };
     let tool = s("tool_name").unwrap_or_default();
     let input = event.get("tool_input").unwrap_or(&Value::Null);
     match name {
         "UserPromptSubmit" => match s("prompt") {
-            Some(text) => Action::Post(ChatPost::User { text: text.into() }),
-            None => Action::Nothing,
+            Some(text) => one(ChatPost::User { text: text.into() }),
+            None => none(),
         },
         "MessageDisplay" => match (s("message_id"), s("delta")) {
-            (Some(key), Some(delta)) => Action::Post(ChatPost::Text {
+            (Some(key), Some(delta)) => one(ChatPost::Text {
                 key: key.into(),
                 delta: delta.into(),
                 done: event.get("final").and_then(Value::as_bool).unwrap_or(false),
             }),
-            _ => Action::Nothing,
+            _ => none(),
         },
         "PreToolUse" => match s("tool_use_id") {
-            Some(key) => Action::Post(ChatPost::ToolStart { key: key.into(), tool: tool.into(), object: object(tool, input) }),
-            None => Action::Nothing,
+            Some(key) => one(ChatPost::ToolStart { key: key.into(), tool: tool.into(), object: object(tool, input) }),
+            None => none(),
         },
         "PostToolUse" | "PostToolUseFailure" => match s("tool_use_id") {
-            Some(key) => Action::Post(ChatPost::ToolEnd {
+            Some(key) => one(ChatPost::ToolEnd {
                 key: key.into(),
                 ok: name == "PostToolUse",
                 duration_ms: event.get("duration_ms").and_then(Value::as_u64).unwrap_or(0),
             }),
-            None => Action::Nothing,
+            None => none(),
         },
-        "Stop" | "StopFailure" => Action::Post(ChatPost::TurnEnd),
+        // Codex has no MessageDisplay: its turn's text comes whole at Stop.
+        "Stop" => match (agent, s("last_assistant_message")) {
+            (Agent::Codex, Some(text)) if !text.is_empty() => {
+                let key = format!("stop-{}", s("turn_id").unwrap_or_default());
+                Action::Posts(vec![ChatPost::Text { key, delta: text.into(), done: true }, ChatPost::TurnEnd])
+            }
+            _ => one(ChatPost::TurnEnd),
+        },
+        "StopFailure" => one(ChatPost::TurnEnd),
         "PermissionRequest" => {
             let mut suggestions =
                 event.get("permission_suggestions").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -57,7 +97,7 @@ pub fn map(event: &Value) -> Action {
             let post = ChatPost::Ask { tool: tool.into(), object: object(tool, input), detail, choices };
             Action::Ask { post, suggestions }
         }
-        _ => Action::Nothing,
+        _ => none(),
     }
 }
 
@@ -120,6 +160,13 @@ pub fn decision(choice: u32, suggestions: &[Value]) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn single(action: Action) -> ChatPost {
+        match action {
+            Action::Posts(mut posts) if posts.len() == 1 => posts.remove(0),
+            other => panic!("not one post: {other:?}"),
+        }
+    }
+
     fn fixture(name: &str) -> Value {
         let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
@@ -127,11 +174,11 @@ mod tests {
 
     #[test]
     fn a_permission_ask_binds_to_its_tool_and_offers_each_suggestion() {
-        let Action::Post(ChatPost::ToolStart { tool, object: started, .. }) = map(&fixture("pre_tool_use")) else {
+        let ChatPost::ToolStart { tool, object: started, .. } = single(map(Agent::Claude, &fixture("pre_tool_use"))) else {
             panic!("no tool start")
         };
         let Action::Ask { post: ChatPost::Ask { tool: asked, object, choices, .. }, suggestions } =
-            map(&fixture("permission_request"))
+            map(Agent::Claude, &fixture("permission_request"))
         else {
             panic!("no ask")
         };
@@ -156,9 +203,9 @@ mod tests {
         let event = |name: &str, path: &str| {
             json!({ "hook_event_name": name, "tool_name": "mcp__fs__read", "tool_use_id": path, "tool_input": { "path": path } })
         };
-        let Action::Post(ChatPost::ToolStart { object: a, .. }) = map(&event("PreToolUse", "a")) else { panic!() };
-        let Action::Post(ChatPost::ToolStart { object: b, .. }) = map(&event("PreToolUse", "b")) else { panic!() };
-        let Action::Ask { post: ChatPost::Ask { object: asked, .. }, .. } = map(&event("PermissionRequest", "a")) else {
+        let ChatPost::ToolStart { object: a, .. } = single(map(Agent::Claude, &event("PreToolUse", "a"))) else { panic!() };
+        let ChatPost::ToolStart { object: b, .. } = single(map(Agent::Claude, &event("PreToolUse", "b"))) else { panic!() };
+        let Action::Ask { post: ChatPost::Ask { object: asked, .. }, .. } = map(Agent::Claude, &event("PermissionRequest", "a")) else {
             panic!()
         };
         assert_ne!(a, b);
@@ -170,20 +217,41 @@ mod tests {
     fn no_survives_many_suggestions() {
         let many: Vec<Value> = (0..20).map(|i| json!({ "type": "setMode", "mode": format!("m{i}") })).collect();
         let event = json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "permission_suggestions": many });
-        let Action::Ask { post: ChatPost::Ask { choices, .. }, suggestions } = map(&event) else { panic!() };
+        let Action::Ask { post: ChatPost::Ask { choices, .. }, suggestions } = map(Agent::Claude, &event) else { panic!() };
         assert!(choices.len() <= MAX_CHOICES);
         assert_eq!(choices.last().unwrap(), "No");
         let deny = decision((choices.len() - 1) as u32, &suggestions).unwrap();
         assert!(deny.contains("\"deny\""));
     }
 
+    /// agy repeats lastUserInput on every invocation of a turn and stops between steps: one prompt and one turn end.
+    #[test]
+    fn agy_posts_the_prompt_once_and_the_turn_end() {
+        let first = single(map(Agent::Agy, &fixture("agy_pre_invocation_0")));
+        assert!(matches!(first, ChatPost::User { text } if text.starts_with("First write the word ALPHA")));
+        assert_eq!(map(Agent::Agy, &fixture("agy_pre_invocation_1")), Action::Posts(Vec::new()));
+        assert_eq!(single(map(Agent::Agy, &fixture("agy_stop"))), ChatPost::TurnEnd);
+        let mut busy = fixture("agy_stop");
+        busy["fullyIdle"] = json!(false);
+        assert_eq!(map(Agent::Agy, &busy), Action::Posts(Vec::new()));
+    }
+
+    /// Codex sends its turn's text only at Stop; Claude's Stop repeats text MessageDisplay already posted.
+    #[test]
+    fn codex_text_comes_at_stop() {
+        let stop = json!({ "hook_event_name": "Stop", "turn_id": "t1", "last_assistant_message": "OMEGA" });
+        let text = ChatPost::Text { key: "stop-t1".into(), delta: "OMEGA".into(), done: true };
+        assert_eq!(map(Agent::Codex, &stop), Action::Posts(vec![text, ChatPost::TurnEnd]));
+        assert_eq!(single(map(Agent::Claude, &stop)), ChatPost::TurnEnd);
+    }
+
     #[test]
     fn agent_text_and_prompts_post_by_message() {
-        let text = map(&fixture("message_display"));
+        let text = map(Agent::Claude, &fixture("message_display"));
         let key = "0a97e6e6-fa4f-4bba-8d49-712c62a531fe".into();
-        assert_eq!(text, Action::Post(ChatPost::Text { key, delta: "ALPHA.".into(), done: true }));
-        let Action::Post(ChatPost::User { text }) = map(&fixture("user_prompt_submit")) else { panic!("no prompt") };
+        assert_eq!(single(text), ChatPost::Text { key, delta: "ALPHA.".into(), done: true });
+        let ChatPost::User { text } = single(map(Agent::Claude, &fixture("user_prompt_submit"))) else { panic!("no prompt") };
         assert!(text.starts_with("First write the word ALPHA"));
-        assert_eq!(map(&fixture("session_end")), Action::Nothing);
+        assert_eq!(map(Agent::Claude, &fixture("session_end")), Action::Posts(Vec::new()));
     }
 }
