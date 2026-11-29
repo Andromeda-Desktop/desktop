@@ -164,3 +164,42 @@ fn a_codex_stop_posts_its_text_before_the_turn_end() {
     assert_eq!(bodies, vec![ChatBody::Text { text: "OMEGA".into(), done: true }, ChatBody::TurnEnd]);
     assert_eq!(s.result(), ("0".into(), String::new()));
 }
+
+const OC_TOOL: &str = r#"{"event":"tool_start","key":"call-1","tool":"bash","object":"touch x"}"#;
+const OC_ASK: &str = r#"{"event":"ask","id":"per_1","tool":"bash","object":"touch x","detail":"","always":["touch *"]}"#;
+
+/// The opencode child streams events; a viewer's Always on its ask comes back as one reply line.
+#[test]
+fn an_opencode_ask_answer_comes_back_as_a_reply_line() {
+    let script = format!(
+        r#"{{ printf '%s\n' '{OC_TOOL}' '{OC_ASK}'; while [ ! -e go ]; do sleep 0.01; done; }} | "$H" --agent opencode > out; echo $? > rc; touch done"#
+    );
+    let mut s = setup(&script);
+    s.until("open ask", |items| items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Open, .. })));
+    let n = s.open_ask().unwrap();
+    s.viewer.send(ClientMsg::AnswerAsk { id: s.id, n, choice: 1 });
+    s.until("answered ask", |items| items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Answered(1), .. })));
+    let out = s.dir.path().join("out");
+    let deadline = Instant::now() + TIMEOUT;
+    while std::fs::read_to_string(&out).unwrap_or_default().is_empty() {
+        assert!(Instant::now() < deadline, "no reply line");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::fs::write(s.dir.path().join("go"), "").unwrap();
+    assert_eq!(s.result(), ("0".into(), r#"{"ask":"per_1","reply":"always"}"#.into()));
+}
+
+/// An ask answered in the opencode TUI (ask_end) ends the card as answered elsewhere, with no reply line.
+#[test]
+fn an_opencode_ask_answered_in_the_tui_ends_elsewhere() {
+    let end = r#"{"event":"ask_end","id":"per_1"}"#;
+    let script = format!(
+        r#"{{ printf '%s\n' '{OC_TOOL}' '{OC_ASK}'; while [ ! -e go ]; do sleep 0.01; done; printf '%s\n' '{end}'; while [ ! -e go2 ]; do sleep 0.01; done; }} | "$H" --agent opencode > out; echo $? > rc; touch done"#
+    );
+    let mut s = setup(&script);
+    s.until("open ask", |items| items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Open, .. })));
+    std::fs::write(s.dir.path().join("go"), "").unwrap();
+    s.until("settled ask", |items| items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Elsewhere, .. })));
+    std::fs::write(s.dir.path().join("go2"), "").unwrap();
+    assert_eq!(s.result(), ("0".into(), String::new()));
+}

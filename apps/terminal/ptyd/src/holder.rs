@@ -1079,8 +1079,8 @@ impl Holder {
         }
     }
 
-    /// A post from `client` goes into the session's chat only when the client runs on the session's pty; it gets
-    /// `Posted`, and an `Ask` waits for `AskAnswer` or `AskDone` instead.
+    /// A post from `client` goes into the session's chat only when the client runs on the session's pty; every post
+    /// gets `Posted`, and an `Ask` then waits for `AskAnswer` or `AskDone`.
     fn agent_post(&mut self, client: ClientId, id: SessionId, post: ChatPost) {
         let ask = matches!(post, ChatPost::Ask { .. });
         let on_tty = |c: &mut Client, s: &Session| match c.posts_to {
@@ -1100,9 +1100,7 @@ impl Holder {
             _ if ask => vec![Effect::AskDone(client)],
             _ => Vec::new(),
         };
-        if !ask {
-            self.send(client, &HolderMsg::Posted, None);
-        }
+        self.send(client, &HolderMsg::Posted, None);
         self.chat_effects(effects);
     }
 

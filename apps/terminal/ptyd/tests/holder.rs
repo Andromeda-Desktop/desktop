@@ -2376,6 +2376,7 @@ fn fake_hook() {
     assert_eq!(c.recv().0, HolderMsg::Posted);
     let choices = vec!["Yes".into(), "No".into()];
     post(&mut c, ChatPost::Ask { tool: "Bash".into(), object: "rm x".into(), detail: "rm x".into(), choices });
+    assert_eq!(c.recv().0, HolderMsg::Posted);
     match c.recv().0 {
         HolderMsg::AskAnswer { choice } => println!("ANSWER {choice}"),
         other => println!("UNEXPECTED {other:?}"),
@@ -2408,6 +2409,7 @@ fn a_hook_on_the_session_tty_asks_and_a_viewer_answers() {
     let choices = vec!["Yes".into()];
     let ask = ChatPost::Ask { tool: "Bash".into(), object: "stranger".into(), detail: String::new(), choices };
     stranger.send(ClientMsg::AgentPost { id, post: ask });
+    assert_eq!(stranger.recv().0, HolderMsg::Posted);
     assert_eq!(stranger.recv().0, HolderMsg::AskDone, "an ask from another tty must end at once");
 
     let mut viewer = FrameViewer::join(&path, id);

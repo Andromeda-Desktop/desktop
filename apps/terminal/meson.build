@@ -82,6 +82,10 @@ _term_hook = custom_target('andromeda-term-hook',
 configure_file(input: 'data/50-andromeda.json.in', output: '50-andromeda.json',
   configuration: {'hook': get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-term-hook'},
   install_dir: get_option('prefix') / get_option('sysconfdir') / 'claude-code' / 'managed-settings.d')
+# The opencode chat plugin; opencode loads plugins only from a user or project plugins folder.
+configure_file(input: 'data/opencode-andromeda.js.in', output: 'opencode-andromeda.js',
+  configuration: {'hook': get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-term-hook'},
+  install_dir: get_option('datadir') / 'andromeda' / 'terminal')
 test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
   dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 30)
 endif

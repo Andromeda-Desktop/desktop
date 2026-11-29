@@ -87,7 +87,7 @@ pub enum ClientMsg {
         argv: Vec<String>,
         env: Vec<String>,
     },
-    /// Version 3: a post to session `id`'s chat from a process on its tty. The holder answers `Posted`, or for an
+    /// Version 3: a post to session `id`'s chat from a process on its tty. The holder answers `Posted`, and for an
     /// `Ask` later `AskAnswer` or `AskDone`.
     AgentPost {
         id: u64,

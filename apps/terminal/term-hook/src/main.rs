@@ -1,11 +1,15 @@
 //! Agent hook for every event (Claude: /etc/claude-code/managed-settings.d/50-andromeda.json; others `--agent`). It
 //! posts the event to the chat of the Andromeda Terminal session it runs in (ANDROMEDA_TERM_SESSION) and, for a
 //! PermissionRequest, waits for a viewer's answer. Outside a session, or with no ptyd, it does nothing.
-use andromeda_ptyd::proto::{ClientMsg, HolderMsg, VERSION, split_frame};
-use andromeda_term_hook::{Action, Agent, decision, map};
-use std::io::{ErrorKind, Read, Write};
+//! With `--agent opencode` it runs for the plugin's life: NDJSON events on stdin, ask replies on stdout.
+use andromeda_ptyd::proto::{ChatPost, ClientMsg, HolderMsg, VERSION, split_frame};
+use andromeda_term_hook::{Action, Agent, Line, decision, map, opencode_line, opencode_reply};
+use std::collections::HashMap;
+use std::io::{BufRead, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Claude waits for each hook; a holder that does not answer in this time counts as an error.
@@ -63,32 +67,121 @@ fn connect() -> std::io::Result<Option<Holder>> {
     }
 }
 
+/// Sends `post` and waits for Posted: after it the holder has checked our tty, so the next post lands after this one.
+/// False: the holder hung up.
+fn post(holder: &mut Holder, id: u64, post: ChatPost) -> std::io::Result<bool> {
+    holder.send(ClientMsg::AgentPost { id, post })?;
+    match holder.recv()? {
+        Some(HolderMsg::Posted) => Ok(true),
+        None => Ok(false),
+        Some(other) => Err(std::io::Error::other(format!("unexpected {other:?}"))),
+    }
+}
+
+/// The stream outlives one failed post or ask: it reports the error and goes on.
+fn logged<T>(r: std::io::Result<Option<T>>) -> Option<T> {
+    r.unwrap_or_else(|e| {
+        eprintln!("andromeda-term-hook: {e}");
+        None
+    })
+}
+
+/// The opencode plugin's child: one connection for posts, one per open ask (the holder keeps one open ask per
+/// asker); an ask that ends in the TUI closes its connection, which the holder shows as answered elsewhere.
+fn stream(session: Option<u64>) -> std::io::Result<()> {
+    let mut stdin = std::io::stdin().lock();
+    let Some(id) = session else {
+        std::io::copy(&mut stdin, &mut std::io::sink())?;
+        return Ok(());
+    };
+    let out = Arc::new(Mutex::new(()));
+    let asks: Arc<Mutex<HashMap<String, UnixStream>>> = Arc::default();
+    let mut holder: Option<Holder> = None;
+    for line in stdin.split(b'\n') {
+        let line = line?;
+        let Some(line) = serde_json::from_slice(&line).ok().and_then(|v| opencode_line(&v)) else {
+            eprintln!("andromeda-term-hook: not an event: {:.200}", String::from_utf8_lossy(&line));
+            continue;
+        };
+        match line {
+            Line::Post(p) => {
+                if holder.is_none() {
+                    holder = logged(connect());
+                }
+                // A lost holder connection is opened again for the next post.
+                if let Some(h) = holder.as_mut()
+                    && logged(post(h, id, p).map(|alive| alive.then_some(()))).is_none()
+                {
+                    holder = None;
+                }
+            }
+            Line::Ask { id: ask, post: p, always } => {
+                let Some(mut h) = logged(connect()) else { continue };
+                // Posted first, so the next line's post lands after the ask.
+                let sent = (|| {
+                    if !post(&mut h, id, p)? {
+                        return Ok(None);
+                    }
+                    h.stream.set_read_timeout(None)?;
+                    asks.lock().unwrap().insert(ask.clone(), h.stream.try_clone()?);
+                    Ok(Some(()))
+                })();
+                if logged(sent).is_none() {
+                    continue;
+                }
+                let (out, asks) = (out.clone(), asks.clone());
+                std::thread::spawn(move || {
+                    let answer = logged(h.recv());
+                    asks.lock().unwrap().remove(&ask);
+                    let choice = match answer {
+                        Some(HolderMsg::AskAnswer { choice }) => choice,
+                        Some(HolderMsg::AskDone) | None => return,
+                        Some(other) => return eprintln!("andromeda-term-hook: unexpected {other:?}"),
+                    };
+                    if let Some(reply) = opencode_reply(choice, always) {
+                        let _held = out.lock().unwrap();
+                        let line = serde_json::json!({ "ask": ask, "reply": reply });
+                        let mut stdout = std::io::stdout().lock();
+                        // A plugin that is gone has nobody to tell.
+                        let _ = writeln!(stdout, "{line}").and_then(|()| stdout.flush());
+                    }
+                });
+            }
+            Line::AskEnd { id: ask } => {
+                if let Some(s) = asks.lock().unwrap().remove(&ask) {
+                    logged(s.shutdown(Shutdown::Both).map(Some));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run() -> std::io::Result<()> {
-    // Read the whole event first, also outside a session: the agent writes it into the pipe.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let session = std::env::var("ANDROMEDA_TERM_SESSION").ok().and_then(|v| v.parse::<u64>().ok());
+    if args == ["--agent", "opencode"] {
+        return stream(session);
+    }
+    // Read the whole event first, also outside a session or on a bad argument: the agent writes it into the pipe.
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
-    let agent = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+    let agent = match args.as_slice() {
         [] => Agent::Claude,
         [flag, name] if flag == "--agent" => {
             Agent::parse(name).ok_or_else(|| std::io::Error::other(format!("unknown agent {name}")))?
         }
-        _ => return Err(std::io::Error::other("usage: andromeda-term-hook [--agent claude|codex|agy]")),
+        _ => return Err(std::io::Error::other("usage: andromeda-term-hook [--agent claude|codex|agy|opencode]")),
     };
-    let Some(id) = std::env::var("ANDROMEDA_TERM_SESSION").ok().and_then(|v| v.parse::<u64>().ok()) else {
-        return Ok(());
-    };
+    let Some(id) = session else { return Ok(()) };
     let event = serde_json::from_slice(&input).map_err(std::io::Error::other)?;
-    let (post, suggestions) = match map(agent, &event) {
+    let (ask, suggestions) = match map(agent, &event) {
         Action::Posts(posts) if posts.is_empty() => return Ok(()),
         Action::Posts(posts) => {
             let Some(mut holder) = connect()? else { return Ok(()) };
-            for post in posts {
-                holder.send(ClientMsg::AgentPost { id, post })?;
-                // Posted comes after the holder checked our tty, so the next post lands after this one.
-                match holder.recv()? {
-                    Some(HolderMsg::Posted) => {}
-                    None => return Ok(()),
-                    Some(other) => return Err(std::io::Error::other(format!("unexpected {other:?}"))),
+            for p in posts {
+                if !post(&mut holder, id, p)? {
+                    break;
                 }
             }
             return Ok(());
@@ -96,7 +189,9 @@ fn run() -> std::io::Result<()> {
         Action::Ask { post, suggestions } => (post, suggestions),
     };
     let Some(mut holder) = connect()? else { return Ok(()) };
-    holder.send(ClientMsg::AgentPost { id, post })?;
+    if !post(&mut holder, id, ask)? {
+        return Ok(());
+    }
     // Claude kills the hook at its timeout or when the user answers in the terminal; the holder then ends the ask.
     holder.stream.set_read_timeout(None)?;
     match holder.recv()? {

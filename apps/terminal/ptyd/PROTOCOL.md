@@ -78,7 +78,8 @@ as linkd. The code in `src/proto.rs` and `src/frame.rs` is the source; this file
 
 An agent adapter (andromeda-term-hook for Claude Code) runs inside a session and posts what the agent does:
 `AgentPost {id, post}`. The holder takes a post only when the first process with a controlling terminal, from the
-poster up its parents, is on the session's pty; it answers every post but an `Ask` with `Posted`, taken or not.
+poster up its parents, is on the session's pty; it answers every post with `Posted`, taken or not, so a poster's
+next post on any connection lands after it. An `Ask` then gets `AskAnswer` or `AskDone`.
 
 - Posts: `User` (the prompt), `Text {key, delta, done}` (agent text; deltas with one key join one item), `ToolStart
   {key, tool, object}`, `ToolEnd {key, ok, duration_ms}`, `Ask {tool, object, detail, choices}`, `TurnEnd`.
