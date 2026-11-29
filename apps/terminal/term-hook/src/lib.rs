@@ -1,6 +1,8 @@
 //! Maps agent hook events to ptyd chat posts, and a viewer's choice back to a PermissionRequest decision.
 //! Claude: code.claude.com/docs/en/hooks, claude 2.1.332 sent tests/fixtures/*. Codex: learn.chatgpt.com/docs/hooks
 //! (Claude's wire, no MessageDisplay). agy 1.5.20 sent tests/fixtures/agy_* (camelCase; no tool events, no text).
+pub mod install;
+
 use andromeda_ptyd::chat::MAX_CHOICES;
 use andromeda_ptyd::proto::ChatPost;
 use serde_json::{Value, json};

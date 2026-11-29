@@ -5,11 +5,11 @@ edition = "2024"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
 publish = false
-description = "Claude Code hook: posts the agent's chat to its Andromeda Terminal session (ptyd)"
+description = "Agent hook (Claude, codex, agy, opencode): posts the agent's chat to its Andromeda Terminal session (ptyd), and installs itself in the agent's user config"
 
 [dependencies]
 andromeda-ptyd = { path = "../ptyd" }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
