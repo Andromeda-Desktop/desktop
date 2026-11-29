@@ -63,6 +63,7 @@ unit_tests = [
   ['surface-layouts', ['unit/surface_layouts.cpp'], []],
   ['shortcuts-inhibit', ['unit/shortcuts_inhibit.cpp'], []],
   ['shortcut-keysym', ['unit/shortcut_keysym.cpp'], []],
+  ['mac-edit-chord', ['unit/mac_edit_chord.cpp'], []],
   ['display-layouts', ['unit/display_layouts.cpp'], [andromeda_core_dep]],
   ['global-shortcuts', ['unit/global_shortcuts.cpp'], []],
   ['global-shortcut-store', ['unit/global_shortcut_store.cpp'], [andromeda_core_dep]],

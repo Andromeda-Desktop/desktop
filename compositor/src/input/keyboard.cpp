@@ -7,6 +7,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboard_state.h"
+#include "input/mac_edit_chord.h"
 #include "input/seat.h"
 #include "input/shortcut_keysym.h"
 #include "input/text_input.h"
@@ -50,6 +51,7 @@ namespace andromeda {
     wl_signal_add(&m_keyboard->events.key, &m_key);
     m_destroy.notify = onDestroy;
     wl_signal_add(&device->events.destroy, &m_destroy);
+    m_pipeline.set(KeyStage::EditShortcuts, [this](KeyEvent& event) { return editShortcutStage(event); });
     m_pipeline.set(KeyStage::Bindings, [this](KeyEvent& event) { return bindingsStage(event); });
     m_pipeline.set(KeyStage::InputMethodGrab, [this](KeyEvent& event) { return inputMethodStage(event); });
     m_pipeline.set(KeyStage::FocusedClient, [this](KeyEvent& event) { return focusedClientStage(event); });
@@ -507,6 +509,58 @@ namespace andromeda {
     } else {
       wlr_seat_keyboard_notify_modifiers(m_server->seat()->wlr(), &modifiers);
     }
+  }
+
+  KeyResult Keyboard::editShortcutStage(KeyEvent& event) {
+    if (event.state != WL_KEYBOARD_KEY_STATE_PRESSED || !config().input.macEditShortcuts || m_context->modifierOnly
+        || m_server->keyboardShortcutsInhibited()) {
+      return KeyResult::Pass;
+    }
+    // A recorded chord, a modal confirmation and the snap pickers take their keys in the bindings stage.
+    const DesktopSettingsManager* recorder = m_server->desktopSettingsManager();
+    const QuitConfirm* confirm = m_server->quitConfirm();
+    const SnapFlyout* flyout = m_server->snapFlyout();
+    const SnapAssist* assist = m_server->snapAssist();
+    if ((recorder != nullptr && recorder->capturingChord()) || (confirm != nullptr && confirm->visible())
+        || (flyout != nullptr && flyout->active()) || (assist != nullptr && assist->active())) {
+      return KeyResult::Pass;
+    }
+    wlr_seat* seat = m_server->seat()->wlr();
+    View* view = seat->keyboard_state.focused_surface != nullptr
+        ? View::fromSurface(seat->keyboard_state.focused_surface)
+        : nullptr;
+    if (view == nullptr) {
+      return KeyResult::Pass;
+    }
+    const char* appId = view->appId();
+    const uint32_t modifiers = m_context->modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
+    const std::optional<uint32_t> chord =
+        macEditChordModifiers(m_context->rawSym, modifiers, isTerminalAppId(appId != nullptr ? appId : ""));
+    if (!chord.has_value()) {
+      return KeyResult::Pass;
+    }
+    // Super alone opens the launcher on release; this chord used it.
+    m_server->cancelModifierTap();
+    cancelRepeat();
+    // A tap with the chord's modifiers, then the real state again: the window never repeats the key, and a Super
+    // released before the key cannot leave Ctrl held.
+    xkb_keymap* keymap = m_keyboard->keymap;
+    xkb_mod_mask_t depressed = 1U << xkb_keymap_mod_get_index(keymap, XKB_MOD_NAME_CTRL);
+    if ((*chord & WLR_MODIFIER_SHIFT) != 0) {
+      depressed |= 1U << xkb_keymap_mod_get_index(keymap, XKB_MOD_NAME_SHIFT);
+    }
+    wlr_keyboard_modifiers sent = m_keyboard->modifiers;
+    sent.depressed = depressed;
+    sent.latched = 0;
+    wlr_seat_set_keyboard(seat, m_keyboard);
+    wlr_seat_keyboard_notify_modifiers(seat, &sent);
+    wlr_seat_keyboard_notify_key(seat, event.time_msec, event.keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
+    wlr_seat_keyboard_notify_key(seat, event.time_msec, event.keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+    wlr_seat_keyboard_notify_modifiers(seat, &m_keyboard->modifiers);
+    view->ping();
+    // The bindings stage drops the physical release.
+    m_consumedKeycodes.insert(event.keycode);
+    return KeyResult::Consume;
   }
 
   KeyResult Keyboard::bindingsStage(KeyEvent& keyEvent) {

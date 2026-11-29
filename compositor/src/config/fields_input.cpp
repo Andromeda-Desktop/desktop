@@ -411,6 +411,7 @@ namespace andromeda {
       };
       static const Fields<In> fields{
           boolean("middle_click_paste", &In::middleClickPaste),
+          boolean("mac_edit_shortcuts", &In::macEditShortcuts),
           boolean("client_window_drag", &In::clientWindowDrag),
           boolean("window_snapping", &In::windowSnapping),
           boolean("snap_layouts_hover", &In::snapLayoutsHover),

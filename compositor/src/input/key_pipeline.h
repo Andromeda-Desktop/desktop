@@ -26,10 +26,11 @@ namespace andromeda {
   enum class KeyStage : size_t {
     AccessibilityFilter, // 1: empty until M5
     KeyboardMonitor,     // 2: empty until M5
-    Bindings,            // 3: compositor bindings
-    SnippetMatcher,      // 4: observes only; empty until M6
-    InputMethodGrab,     // 5
-    FocusedClient,       // 6
+    EditShortcuts,       // 3: Mac-style Super edit chords
+    Bindings,            // 4: compositor bindings
+    SnippetMatcher,      // 5: observes only; empty until M6
+    InputMethodGrab,     // 6
+    FocusedClient,       // 7
     Count,
   };
 
@@ -42,7 +43,7 @@ namespace andromeda {
     // Runs every stage in order. Returns Consume when a stage consumed the event, else Pass.
     KeyResult run(KeyEvent& event) const { return runFrom(KeyStage::AccessibilityFilter, event); }
 
-    // Entry point for synthetic keys (dsk_shell_v1 insert_text/key): they skip stages 1 to 4, so no binding fires on
+    // Entry point for synthetic keys (dsk_shell_v1 insert_text/key): they skip stages 1 to 5, so no binding fires on
     // them, and start at the input-method grab.
     KeyResult runAfterBindings(KeyEvent& event) const { return runFrom(KeyStage::InputMethodGrab, event); }
 
