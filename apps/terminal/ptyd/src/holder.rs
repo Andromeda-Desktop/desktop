@@ -20,7 +20,7 @@ use crate::os;
 use crate::marks::{Mark, MarkParser};
 use crate::status;
 use crate::engine::{Encoded, KeyEvent, MouseEvent};
-use crate::worker::{Answer, Input, Phase, Worker};
+use crate::worker::{Answer, Answerer, Input, Phase, Worker};
 use crate::chat::{Chat, Effect};
 use crate::launch::Launches;
 use crate::share::{Ended, Log, Share, Size, Viewed};
@@ -345,6 +345,15 @@ impl Session {
         *entry = Pending::Bytes { client, bytes };
         self.flush_pending();
         reply
+    }
+
+    /// Engine replies go ahead of input that waits for the engine, like the status query replies.
+    fn queue_replies(&mut self, bytes: Vec<u8>) {
+        // A program that never reads its replies must not grow the input.
+        if self.queued_input() + bytes.len() <= MAX_INPUT {
+            self.input.extend(bytes);
+            self.write_input();
+        }
     }
 
     fn flush_pending(&mut self) {
@@ -906,6 +915,7 @@ impl Holder {
                                 s.keep_snapshot(offset, blob);
                             }
                         }
+                        Answer::Replies(bytes) => s.queue_replies(bytes),
                         Answer::History { client, ask, from, total, lines } => {
                             // Only the client's newest read is answered; an older one it replaced is not.
                             if let Some(i) = s.history_asks.iter().position(|a| a.client == client && a.ask == ask) {
@@ -1875,8 +1885,12 @@ impl Holder {
                 let mut engine_failed = false;
                 let offset = s.read_offset();
                 s.tail.extend_from_slice(&buf);
+                let answerer = match s.owner {
+                    Owner::Attached(_) => Answerer::Window,
+                    Owner::Orphaned | Owner::Detached | Owner::Closing { .. } | Owner::Closed => Answerer::Engine,
+                };
                 if let Some(engine) = s.share.engine() {
-                    engine.write(buf.clone());
+                    engine.write(buf.clone(), answerer);
                 }
                 if s.share.engine_ref().is_some_and(Worker::full) {
                     let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();

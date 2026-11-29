@@ -2594,3 +2594,25 @@ fn a_hook_on_the_session_tty_asks_and_a_viewer_answers() {
     );
     window.read_until(id, 0, Vec::new(), |s| contains(s, "ANSWER 1"));
 }
+
+/// A phone tab has no window to answer terminal queries (fish waits 10 s for its DA1 reply): the holder answers.
+#[test]
+fn a_session_no_window_holds_gets_query_replies() {
+    let (_d, path) = start(Config::default());
+    let script = r#"stty -icanon -echo; printf '\033[c'; r=$(timeout --foreground 3 head -c 6 | tr '\033' E); echo "got:$r."; sleep 5"#;
+    let (id, mut viewer) = spawn_view(&path, &["sh", "-c", script]);
+    viewer.until_shows(id, "got:E[?62;.", "viewer");
+}
+
+/// The window that gets output live answers its queries itself, so the holder does not answer twice.
+#[test]
+fn a_held_session_gets_no_query_replies_from_the_holder() {
+    let (_d, path) = start(Config::default());
+    let (id, mut viewer) = spawn_view(&path, &["sh"]);
+    let mut window = TestClient::connect(&path);
+    window.send(ClientMsg::Attach { id });
+    let (HolderMsg::Attached { .. }, Some(_fd)) = window.recv() else { panic!("the window did not attach") };
+    let line = r#"stty -icanon -echo; printf '\033[c'; n=$(timeout --foreground 1 head -c 1 | wc -c); echo "n=$n.""#;
+    viewer.c.send(ClientMsg::Input { id, bytes: format!("{line}\r").into_bytes() });
+    viewer.until_shows(id, "n=0.", "viewer");
+}
