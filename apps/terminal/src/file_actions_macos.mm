@@ -90,6 +90,12 @@ namespace term {
     }
   }
 
+  bool FileActions::canQuickLook() const { return false; }
+
+  std::optional<std::filesystem::path> FileActions::localPath(const std::string& /*uri*/) { return std::nullopt; }
+
+  void FileActions::quickLook(const std::filesystem::path& /*path*/, const std::string& /*parentHandle*/) {}
+
   void FileActions::showInFiles(const Paths& paths) {
     [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:urls(paths)];
   }

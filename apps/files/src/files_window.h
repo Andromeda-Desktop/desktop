@@ -39,10 +39,8 @@
 
 class AppChooserSheet;
 class AppWindow;
-namespace sdbus {
-  class IProxy;
-}
 class Node;
+class QuickLookClient;
 class Renderer;
 class FilesApp;
 struct KeyboardEvent;
@@ -421,7 +419,7 @@ private:
   std::unique_ptr<class DragIconSurface> m_dragIcon;
   std::unique_ptr<Node> m_dragImage;
   std::unique_ptr<class GalleryVideo> m_galleryVideo; // created on the first video the Gallery plays
-  std::unique_ptr<sdbus::IProxy> m_preview; // org.gnome.NautilusPreviewer2 (andromeda-preview)
+  std::unique_ptr<QuickLookClient> m_quickLook;
   bool m_previewOpen = false;
   void quickLook(const std::filesystem::path& path, bool toggle);
   std::optional<std::string> m_conflictJob;

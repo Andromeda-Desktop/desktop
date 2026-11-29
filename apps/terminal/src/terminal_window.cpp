@@ -1385,10 +1385,18 @@ namespace term {
     // Link items take ids past the actions.
     constexpr std::int32_t kOpenLink = 1000;
     constexpr std::int32_t kCopyLink = 1001;
+    constexpr std::int32_t kQuickLook = 1002;
     std::optional<std::string> link = view->linkUnder(sceneX, sceneY);
+    std::optional<std::filesystem::path> linkPath;
+    if (link && m_fileActions != nullptr && m_fileActions->canQuickLook()) {
+      linkPath = FileActions::localPath(*link);
+    }
     std::vector<ContextMenuControlEntry> entries;
     if (link) {
       entries.push_back({.id = kOpenLink, .label = i18n::tr("terminal.menu.open-link")});
+      if (linkPath) {
+        entries.push_back({.id = kQuickLook, .label = i18n::tr("terminal.menu.quick-look")});
+      }
       entries.push_back({.id = kCopyLink, .label = i18n::tr("terminal.menu.copy-link")});
       entries.push_back({.separator = true});
     }
@@ -1406,9 +1414,18 @@ namespace term {
                                               entry(Action::Preferences, i18n::tr("terminal.menu.preferences"))}) {
       entries.push_back(std::move(item));
     }
-    m_window.openContextMenu(std::move(entries), sceneX, sceneY, [this, id, link = std::move(link)](std::int32_t item) {
+    m_window.openContextMenu(std::move(entries), sceneX, sceneY,
+                             [this, id, link = std::move(link), linkPath = std::move(linkPath)](std::int32_t item) {
       if (item == kOpenLink) {
         openUri(*link);
+        return;
+      }
+      if (item == kQuickLook) {
+        m_window.exportHandle([this, path = *linkPath, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
+          if (!alive.expired() && m_fileActions != nullptr) {
+            m_fileActions->quickLook(path, handle);
+          }
+        });
         return;
       }
       if (item == kCopyLink) {

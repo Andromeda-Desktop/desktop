@@ -104,6 +104,7 @@ _sources = files(
   'src/dbus/portal/inhibit_portal.cpp',
   'src/dbus/portal/settings_portal.cpp',
   'src/dbus/appmenu/app_menu_registrar.cpp',
+  'src/dbus/preview/quick_look_client.cpp',
   'src/dbus/sensor/ambient_light_service.cpp',
   'src/dbus/sensor/presence_service.cpp',
   'src/dbus/udisks/udisks_service.cpp',

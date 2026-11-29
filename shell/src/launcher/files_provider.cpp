@@ -6,7 +6,7 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
-#include "launcher/quick_look_client.h"
+#include "dbus/preview/quick_look_client.h"
 #include "net/uri.h"
 #include "net/url_open.h"
 #include "util/string_utils.h"
@@ -367,7 +367,8 @@ void FilesProvider::quickLook(const LauncherResult& result) const {
   if (!m_quickLook) {
     m_quickLook = std::make_unique<QuickLookClient>(*m_bus);
   }
-  m_quickLook->toggle(result.id);
+  // The launcher is a layer surface with no exported handle: the preview opens unparented.
+  m_quickLook->show(uri::fileUri(result.id), "", true);
 }
 
 void FilesProvider::copyPath(const LauncherResult& result) const {

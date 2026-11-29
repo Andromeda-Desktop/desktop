@@ -35,6 +35,7 @@
 #include "app/app_window.h"
 #include "protocols/uri.h"
 #include "share/share_menu.h"
+#include "dbus/preview/quick_look_client.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "core/files/file_info.h"
@@ -854,43 +855,28 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
   if (bus == nullptr) {
     return;
   }
-  if (m_preview == nullptr) {
-    try {
-      m_preview = sdbus::createProxy(bus->connection(), sdbus::ServiceName{"org.gnome.NautilusPreviewer"},
-                                     sdbus::ObjectPath{"/org/gnome/NautilusPreviewer"});
-      // The preview's arrow keys walk our selection; we answer with the new item (FILES-UX 3.6).
-      m_preview->uponSignal("SelectionEvent")
-          .onInterface("org.gnome.NautilusPreviewer2")
-          .call([this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t direction) {
-            if (alive.expired() || !m_previewOpen) {
-              return;
-            }
-            m_browser->walk(direction < 0 ? -1 : 1);
-            if (const auto next = m_browser->cursorPath()) {
-              quickLook(*next, false);
-            }
-          });
-    } catch (const sdbus::Error& e) {
-      kLog.warn("quick look: {}", e.what());
-      m_preview.reset();
-      return;
-    }
+  if (m_quickLook == nullptr) {
+    m_quickLook = std::make_unique<QuickLookClient>(*bus);
+    // The preview's arrow keys walk our selection; we answer with the new item (FILES-UX 3.6).
+    m_quickLook->setOnSelection([this](std::int32_t direction) {
+      if (!m_previewOpen) {
+        return;
+      }
+      m_browser->walk(direction < 0 ? -1 : 1);
+      if (const auto next = m_browser->cursorPath()) {
+        quickLook(*next, false);
+      }
+    });
   }
   const std::string uri = uriFor(path);
   m_window.exportHandle([this, uri, toggle, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
-    if (alive.expired() || m_preview == nullptr) {
+    if (alive.expired()) {
       return;
     }
-    m_previewOpen = !toggle || !m_previewOpen;
-    kLog.debug("quick look {} {}", m_previewOpen ? "show" : "close", uri);
-    m_preview->callMethodAsync("ShowFile")
-        .onInterface("org.gnome.NautilusPreviewer2")
-        .withArguments(uri, handle, toggle)
-        .uponReplyInvoke([](std::optional<sdbus::Error> error) {
-          if (error.has_value()) {
-            kLog.warn("quick look: {}", error->getMessage());
-          }
-        });
+    if (m_quickLook->show(uri, handle, toggle)) {
+      m_previewOpen = !toggle || !m_previewOpen;
+      kLog.debug("quick look {} {}", m_previewOpen ? "show" : "close", uri);
+    }
   });
 }
 

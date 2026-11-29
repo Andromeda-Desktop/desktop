@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "protocols/uri.h"
+#include "dbus/preview/quick_look_client.h"
 #include "dbus/session_bus.h"
 #include "files/file_ops_client.h"
 
@@ -26,6 +27,7 @@ namespace term {
     SessionBus* bus = nullptr;
     std::unique_ptr<FileOpsClient> ops;
     std::unique_ptr<sdbus::IProxy> fileManager;
+    std::unique_ptr<QuickLookClient> quickLook;
 
     // Null without a session bus: every operation then reports that.
     FileOpsClient* client() {
@@ -78,6 +80,31 @@ namespace term {
     } else if (done) {
       done("no session bus");
     }
+  }
+
+  bool FileActions::canQuickLook() const { return m_impl->bus != nullptr; }
+
+  std::optional<std::filesystem::path> FileActions::localPath(const std::string& uri) {
+    gchar* host = nullptr;
+    gchar* path = g_filename_from_uri(uri.c_str(), &host, nullptr);
+    std::optional<std::filesystem::path> local;
+    if (path != nullptr
+        && (host == nullptr || std::string_view(host) == "localhost" || std::string_view(host) == g_get_host_name())) {
+      local = std::filesystem::path(path);
+    }
+    g_free(path);
+    g_free(host);
+    return local;
+  }
+
+  void FileActions::quickLook(const std::filesystem::path& path, const std::string& parentHandle) {
+    if (m_impl->bus == nullptr || !path.is_absolute()) {
+      return;
+    }
+    if (m_impl->quickLook == nullptr) {
+      m_impl->quickLook = std::make_unique<QuickLookClient>(*m_impl->bus);
+    }
+    m_impl->quickLook->show(uri::fileUri(path.string()), parentHandle, false);
   }
 
   void FileActions::showInFiles(const Paths& paths) {

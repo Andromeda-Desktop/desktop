@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,6 +31,11 @@ namespace term {
     void rename(const std::filesystem::path& path, const std::string& name, Done done);
     void renameMany(const std::vector<std::pair<std::filesystem::path, std::string>>& items, Done done);
     void showInFiles(const Paths& paths);
+    // Quick Look (andromeda-preview) for one file; `parentHandle` is AppWindow::exportHandle()'s handle. Linux only.
+    [[nodiscard]] bool canQuickLook() const;
+    // The local path of a file:// URI whose host is empty, localhost or this machine (`ls --hyperlink` writes it).
+    [[nodiscard]] static std::optional<std::filesystem::path> localPath(const std::string& uri);
+    void quickLook(const std::filesystem::path& path, const std::string& parentHandle);
 
     struct Impl;
 
