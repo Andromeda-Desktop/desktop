@@ -153,6 +153,11 @@ namespace term {
       m_addWorkspace = std::move(add);
       workspacesChanged();
     }
+    // Sessions of this window's workspace that no window holds; a click on one's row attaches it here.
+    void setUnheld(std::function<std::vector<holder::SessionInfo>()> unheld) {
+      m_unheld = std::move(unheld);
+      workspacesChanged();
+    }
     // The holder's workspace table changed.
     void workspacesChanged();
     // The name in the window bar: the user's name for the window, else the shown session's row name.
@@ -323,6 +328,9 @@ namespace term {
     std::uint64_t m_tintTarget = 0; // the row the tint moves to
     std::uint64_t m_rowSelected = 0; // the row with selected labels: it changes at half the tint's travel
     std::vector<std::pair<std::uint64_t, StatusRow*>> m_rows; // session id, its sidebar row
+    std::function<std::vector<holder::SessionInfo>()> m_unheld;
+    std::vector<std::pair<holder::SessionInfo, StatusRow*>> m_unheldRows; // as built: a change in the table rebuilds
+    void attachHeld(std::uint64_t held);
     std::vector<std::pair<std::uint64_t, Flex*>> m_groups;    // a split's first session, its sidebar block
     // Session ids as the sidebar lists them: a split's members together, in pane order.
     [[nodiscard]] std::vector<std::uint64_t> sidebarOrder() const;
