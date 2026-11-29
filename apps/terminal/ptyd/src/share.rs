@@ -201,6 +201,15 @@ impl<E> Share<E> {
         true
     }
 
+    /// True when `client` held the size and gave it back to the window.
+    pub fn release_size(&mut self, client: ClientId) -> bool {
+        if self.size == Size::Viewer(client) {
+            self.size = Size::Window;
+            return true;
+        }
+        false
+    }
+
     /// Drops every viewer and the engine (the session ended, or the engine failed); returns them.
     pub fn end(&mut self) -> Ended<E> {
         self.size = Size::Window;
@@ -273,6 +282,7 @@ mod tests {
             View(ClientId),
             ViewFails(ClientId),
             Unview(ClientId),
+            Release(ClientId),
             Take(Size),
             End,
         }
@@ -282,6 +292,7 @@ mod tests {
                 Ev::View(c),
                 Ev::ViewFails(c),
                 Ev::Unview(c),
+                Ev::Release(c),
                 Ev::Take(Size::Viewer(c)),
             ]);
         }
@@ -319,6 +330,12 @@ mod tests {
                         let held = next.size == Size::Viewer(c);
                         assert_eq!(next.unview(c), held);
                         assert!(!next.is_viewer(c));
+                    }
+                    Ev::Release(c) => {
+                        let held = next.size == Size::Viewer(c);
+                        assert_eq!(next.release_size(c), held);
+                        assert_eq!(next.size, if held { Size::Window } else { s.size });
+                        assert_eq!(next.is_viewer(c), s.is_viewer(c), "a release changed the viewers");
                     }
                     Ev::Take(to) => {
                         if next.take_size(to) {

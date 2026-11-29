@@ -1336,7 +1336,7 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
         let mut tokens = 0u32;
         for step in 0..150 {
             let i = (next() % 2) as usize;
-            let event = next() % 6;
+            let event = next() % 7;
             let pick = WinSize {
                 cols: 20 + (next() % 200) as u16,
                 rows: 5 + (next() % 60) as u16,
@@ -1349,7 +1349,6 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
             }
             // The window and the other viewers must hear this event's size change after the barrier.
             let mut size_changed = false;
-            let mut refused = false;
             match event {
                 0 => {
                     let v = viewers[i].as_mut().unwrap();
@@ -1395,14 +1394,24 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
                         );
                     }
                 }
-                // The holder sets the pty size; while a viewer owns it, the window's take is refused.
+                // The holder sets the pty size; the window's take always applies, from a viewer too.
                 3 => {
                     window.send(ClientMsg::TakeSize { id, size: pick });
-                    if holder == SizeHolder::Window {
-                        size = pick;
+                    holder = SizeHolder::Window;
+                    size = pick;
+                    size_changed = true;
+                }
+                // Only the owner's release hands the size back; the pty keeps its size until the window sends one.
+                5 => {
+                    let v = viewers[i].as_mut().unwrap();
+                    v.send(ClientMsg::ReleaseSize { id });
+                    let got = barrier(v);
+                    if holder == SizeHolder::Viewer(i) {
+                        holder = SizeHolder::Window;
                         size_changed = true;
+                        assert_eq!(sizes_in(&got), vec![(size, SizeOwner::Window)], "{ctx}");
                     } else {
-                        refused = true;
+                        assert!(sizes_in(&got).is_empty(), "{ctx}: a release by a non-owner changed the size");
                     }
                 }
                 4 => {
@@ -1464,7 +1473,7 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
                     _ => true,
                 })
                 .collect();
-            let want: Vec<_> = if size_changed || refused {
+            let want: Vec<_> = if size_changed {
                 vec![(size, size_owner_for(holder, None))]
             } else {
                 Vec::new()
@@ -1476,7 +1485,7 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
             );
             if size_changed {
                 for (j, v) in viewers.iter_mut().enumerate() {
-                    if let Some(v) = v.as_mut().filter(|_| viewing[j] && (event != 2 || j != i)) {
+                    if let Some(v) = v.as_mut().filter(|_| viewing[j] && !(matches!(event, 2 | 5) && j == i)) {
                         assert_eq!(
                             sizes_in(&barrier(v)),
                             vec![(size, size_owner_for(holder, Some(j)))],

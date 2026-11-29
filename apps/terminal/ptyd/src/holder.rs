@@ -1176,6 +1176,7 @@ impl Holder {
                 | ClientMsg::Unview { .. }
                 | ClientMsg::Input { .. }
                 | ClientMsg::TakeSize { .. }
+                | ClientMsg::ReleaseSize { .. }
                 | ClientMsg::FrameAck { .. }
                 | ClientMsg::History { .. }
                 | ClientMsg::Key { .. }
@@ -1269,6 +1270,12 @@ impl Holder {
             }
             ClientMsg::Input { id, bytes } => self.input(client, id, bytes),
             ClientMsg::TakeSize { id, size } => self.take_size(client, id, size),
+            ClientMsg::ReleaseSize { id } => {
+                // The window hears the size is back and sends its own.
+                if self.sessions.get_mut(&id).is_some_and(|s| s.share.release_size(client)) {
+                    self.send_size(id);
+                }
+            }
             ClientMsg::Snapshot { id, offset, blob } => {
                 if let Some(s) = self
                     .sessions
@@ -1686,12 +1693,7 @@ impl Holder {
         } else {
             return;
         };
-        let applies = match to {
-            Size::Window => matches!(s.share.size(), Size::Window),
-            Size::Viewer(_) => true,
-        };
-        let applied = applies
-            && s.master().is_some_and(|master| {
+        let applied = s.master().is_some_and(|master| {
                 rustix::termios::tcsetwinsize(
                     master,
                     rustix::termios::Winsize {
