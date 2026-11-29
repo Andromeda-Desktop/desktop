@@ -174,7 +174,8 @@ bool hello(int sock, std::uint32_t holderVersion) {
   if (!holder::sendAll(sock, holder::encodeHello())) return false;
   const auto reply = holder::receiveOne(sock, buf, fd);
   if (fd >= 0) ::close(fd);
-  return reply && std::holds_alternative<holder::Version>(*reply) && buf.empty();
+  const auto* version = reply ? std::get_if<holder::Version>(&*reply) : nullptr;
+  return version && version->min <= holder::kClientVersion && buf.empty();
 }
 
 } // namespace
@@ -202,7 +203,7 @@ bool PtySession::spawnHeld(const SpawnOptions& o) {
     return false;
   }
   m_master = fd;
-  m_link = HeldSession{sock, spawned->id, version >= 2};
+  m_link = HeldSession{sock, spawned->id, version >= 2, version >= 3};
   return true;
 }
 
@@ -220,6 +221,8 @@ bool PtySession::spawnLocal(const SpawnOptions& o) {
     ::setenv("TERM", "xterm-256color", 1);
     ::setenv("COLORTERM", "truecolor", 1);
     ::setenv("TERM_PROGRAM", "andromeda-terminal", 1);
+    // Names a held session; a value from the Terminal's own environment names another session.
+    ::unsetenv("ANDROMEDA_TERM_SESSION");
     for (const auto& kv : o.env) ::putenv(const_cast<char*>(kv.c_str()));
     // An app started from a script inherits ignored SIGINT/SIGQUIT; the shell must start with defaults.
     sys::resetChildSignals();
@@ -274,7 +277,7 @@ bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows
   m_received = attached->offset + m_tail.size();
   m_replayEnd = m_received;
   m_master = fd;
-  m_link = HeldSession{sock, id, version >= 2};
+  m_link = HeldSession{sock, id, version >= 2, version >= 3};
   {
     std::lock_guard sizeLock(m_sizeMutex);
     m_windowGrid = std::uint64_t{cols} | std::uint64_t{rows} << 16 | std::uint64_t{cw} << 32 | std::uint64_t{ch} << 48;
@@ -322,12 +325,19 @@ void PtySession::resize(std::uint16_t cols, std::uint16_t rows, std::uint16_t cw
       UiLock lock(*this);
       if (m_terminal != nullptr) resizeTerminal(cols, rows, cw, ch);
     }
-    if (m_master >= 0) {
+    if (const auto* held = std::get_if<HeldSession>(&m_link); held && held->sendsSizes) {
+      wantTakeSize();
+    } else if (m_master >= 0) {
       winsize ws = makeWinsize(cols, rows, cw, ch);
       ::ioctl(m_master, TIOCSWINSZ, &ws);
     }
   }
   signalWake();
+}
+
+void PtySession::wantTakeSize() {
+  m_takeSizeWanted = true;
+  m_ioWake.signal();
 }
 
 void PtySession::onSizeOwner(bool byViewer, std::uint16_t cols, std::uint16_t rows) {
@@ -338,17 +348,18 @@ void PtySession::onSizeOwner(bool byViewer, std::uint16_t cols, std::uint16_t ro
     const auto cw = static_cast<std::uint16_t>(g >> 32);
     const auto ch = static_cast<std::uint16_t>(g >> 48);
     if (!byViewer) {
-      cols = static_cast<std::uint16_t>(g);
-      rows = static_cast<std::uint16_t>(g >> 16);
+      const auto windowCols = static_cast<std::uint16_t>(g);
+      const auto windowRows = static_cast<std::uint16_t>(g >> 16);
+      // The size came back with another client's size on the pty: ask the holder for the window's. Its answer
+      // returns here with the window's size and asks nothing more.
+      if (windowCols != 0 && windowRows != 0 && (cols != windowCols || rows != windowRows)) wantTakeSize();
+      cols = windowCols;
+      rows = windowRows;
     }
     if (cols == 0 || rows == 0) return;
     {
       std::lock_guard lock(m_termMutex);
       if (m_terminal != nullptr) resizeTerminal(cols, rows, cw, ch);
-    }
-    if (!byViewer && m_master >= 0) {
-      winsize ws = makeWinsize(cols, rows, cw, ch);
-      ::ioctl(m_master, TIOCSWINSZ, &ws);
     }
   }
   signalWake();
@@ -395,6 +406,7 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
     if (pfds[2].revents & POLLIN) {
       m_ioWake.drain();
       if (m_stopping) return std::nullopt;
+      if (m_takeSizeWanted.exchange(false)) sendTakeSize(held);
     }
     if (pfds[1].revents & POLLOUT || pfds[2].revents & POLLIN) flushOutbound();
     if (!(pfds[0].revents & (POLLIN | POLLHUP | POLLERR))) continue;
@@ -503,6 +515,18 @@ bool PtySession::sendSnapshot(const HeldSession& held) {
   }
   ghostty_free(nullptr, blob, len);
   return true;
+}
+
+void PtySession::sendTakeSize(const HeldSession& held) {
+  std::uint64_t g;
+  {
+    std::lock_guard sizeLock(m_sizeMutex);
+    g = m_windowGrid;
+  }
+  const winsize ws = makeWinsize(static_cast<std::uint16_t>(g), static_cast<std::uint16_t>(g >> 16),
+                                 static_cast<std::uint16_t>(g >> 32), static_cast<std::uint16_t>(g >> 48));
+  std::lock_guard lock(m_sockMutex);
+  holder::sendAll(held.socket, holder::encodeTakeSize(held.id, {ws.ws_col, ws.ws_row, ws.ws_xpixel, ws.ws_ypixel}));
 }
 
 void PtySession::parse(std::span<const std::uint8_t> output) {

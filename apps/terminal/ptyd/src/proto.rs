@@ -13,8 +13,10 @@ use crate::frame::{self, Color, Cursor, Line, Run, RunKind, Style};
 
 pub const MAX_FRAME: usize = 64 << 20;
 /// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `Key`, `Mouse`, `Paste`,
-/// `TakeSize`, `Frame`, `FrameAck`, `History`).
+/// `TakeSize`, `Frame`, `FrameAck`, `History`), `CommandDone`, and `min` in `Version`.
 pub const VERSION: u32 = 3;
+/// The oldest client version this holder serves: a client that never sends `Hello` counts as 2.
+pub const MIN_VERSION: u32 = 2;
 
 /// The most bytes one `Input` carries.
 pub const MAX_INPUT: usize = 1 << 20;
@@ -70,7 +72,8 @@ pub enum ClientMsg {
         id: u64,
         bytes: Vec<u8>,
     },
-    /// Makes the sender the size owner: a viewer sets `size`; the fd client takes it back and sets its own.
+    /// Sets the pty size to `size`. A viewer becomes the size owner. The fd client's take applies only while no
+    /// viewer owns the size; a version 3 fd client never sets the size on its fd.
     TakeSize {
         id: u64,
         size: WinSize,
@@ -204,7 +207,8 @@ pub enum HolderMsg {
     ViewFailed {
         id: u64,
     },
-    /// To the fd client and every viewer: under `You` or `Viewer` the fd client must not set the size itself.
+    /// To the fd client and every viewer. Under `Window` with a size other than its own, the fd client sends
+    /// `TakeSize` with its size.
     SizeChanged {
         id: u64,
         size: WinSize,
@@ -259,8 +263,11 @@ pub enum HolderMsg {
         workspaces: Vec<WorkspaceInfo>,
         sessions: Vec<SessionInfo>,
     },
+    /// The holder's range: it speaks `min..=version` and uses `min(version, client's Hello version)` with the
+    /// client. A holder before 3 sends no `min`; it decodes as `version`.
     Version {
         version: u32,
+        min: u32,
     },
     /// To a viewer: the screen as a diff from frame `frame.base` (0: every row). The next comes after `FrameAck`.
     Frame {
@@ -278,6 +285,13 @@ pub enum HolderMsg {
     /// A `Paste` without `force` was unsafe; nothing was sent.
     PasteUnsafe {
         id: u64,
+    },
+    /// To `Watch` clients of version 3 and up: a command in session `id` ended (OSC 133 D after C) with `exit`
+    /// after `duration_ms` from its start mark.
+    CommandDone {
+        id: u64,
+        exit: i32,
+        duration_ms: u64,
     },
 }
 
@@ -320,6 +334,7 @@ mod tag {
     pub const PASTE: u8 = 36;
     pub const HISTORY_ROWS: u8 = 37;
     pub const PASTE_UNSAFE: u8 = 38;
+    pub const COMMAND_DONE: u8 = 39;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -716,7 +731,7 @@ impl HolderMsg {
                 }
                 w.finish()
             }
-            HolderMsg::Version { version } => Writer::new(tag::VERSION).u32(*version).finish(),
+            HolderMsg::Version { version, min } => Writer::new(tag::VERSION).u32(*version).u32(*min).finish(),
             HolderMsg::Frame { id, frame } => {
                 let mut w = Writer::new(tag::FRAME);
                 w.u64(*id).u64(frame.seq).u64(frame.base).u16(frame.cols).u16(frame.rows);
@@ -737,6 +752,9 @@ impl HolderMsg {
                 w.finish()
             }
             HolderMsg::PasteUnsafe { id } => Writer::new(tag::PASTE_UNSAFE).u64(*id).finish(),
+            HolderMsg::CommandDone { id, exit, duration_ms } => {
+                Writer::new(tag::COMMAND_DONE).u64(*id).u32(*exit as u32).u64(*duration_ms).finish()
+            }
         }
     }
 
@@ -793,7 +811,10 @@ impl HolderMsg {
                 req: r.u32()?,
                 id: r.u64()?,
             },
-            tag::VERSION => HolderMsg::Version { version: r.u32()? },
+            tag::VERSION => {
+                let version = r.u32()?;
+                HolderMsg::Version { version, min: if r.0.is_empty() { version } else { r.u32()? } }
+            }
             tag::FRAME => {
                 let id = r.u64()?;
                 let (seq, base, cols, rows) = (r.u64()?, r.u64()?, r.u16()?, r.u16()?);
@@ -815,6 +836,7 @@ impl HolderMsg {
                 HolderMsg::History { id, from, total, lines }
             }
             tag::PASTE_UNSAFE => HolderMsg::PasteUnsafe { id: r.u64()? },
+            tag::COMMAND_DONE => HolderMsg::CommandDone { id: r.u64()?, exit: r.u32()? as i32, duration_ms: r.u64()? },
             tag::WORKSPACES => {
                 let seq = r.u64()?;
                 let n = r.u32()? as usize;
