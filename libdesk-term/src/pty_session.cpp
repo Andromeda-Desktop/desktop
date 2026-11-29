@@ -364,6 +364,7 @@ void PtySession::onSizeOwner(bool byViewer, std::uint16_t cols, std::uint16_t ro
   {
     std::lock_guard sizeLock(m_sizeMutex);
     m_sizeBy = byViewer ? SizeBy::Viewer : SizeBy::Window;
+    m_viewerGrid = {cols, rows};
     const std::uint64_t g = m_windowGrid;
     const auto cw = static_cast<std::uint16_t>(g >> 32);
     const auto ch = static_cast<std::uint16_t>(g >> 48);
@@ -383,6 +384,12 @@ void PtySession::onSizeOwner(bool byViewer, std::uint16_t cols, std::uint16_t ro
     }
   }
   signalWake();
+}
+
+std::optional<PtySession::ViewerGrid> PtySession::viewerGrid() const {
+  std::lock_guard sizeLock(m_sizeMutex);
+  if (m_sizeBy == SizeBy::Window) return std::nullopt;
+  return m_viewerGrid;
 }
 
 std::optional<int> PtySession::exitStatus() const {

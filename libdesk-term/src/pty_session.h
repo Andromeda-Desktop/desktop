@@ -88,6 +88,13 @@ public:
   void reclaimSize();
   // While a viewer holds the size, a grid change takes it back; the same grid again does not.
   void resize(std::uint16_t cols, std::uint16_t rows, std::uint16_t cellWidthPx, std::uint16_t cellHeightPx);
+  // The grid a viewer (the phone) holds the size at; nullopt while the window sets it.
+  struct ViewerGrid {
+    std::uint16_t cols = 0;
+    std::uint16_t rows = 0;
+    bool operator==(const ViewerGrid&) const = default;
+  };
+  [[nodiscard]] std::optional<ViewerGrid> viewerGrid() const;
 
   // Clears the wake latch; call at the start of the frame that consumes the state.
   bool takeWake() { return m_wakePending.exchange(false); }
@@ -217,8 +224,9 @@ private:
   // Who sets the pty size of a held session: a viewer's size wins until the holder hands it back.
   enum class SizeBy : std::uint8_t { Window, Viewer };
   // Orders resize() against onSizeOwner(), so a window resize never lands after a viewer took the size.
-  std::mutex m_sizeMutex;
+  mutable std::mutex m_sizeMutex;
   SizeBy m_sizeBy = SizeBy::Window;           // guarded by m_sizeMutex
+  ViewerGrid m_viewerGrid;                    // guarded by m_sizeMutex; meaningful while m_sizeBy is Viewer
   std::uint64_t m_windowGrid = 0;             // guarded by m_sizeMutex; m_grid's packing: the window's last request
   std::vector<std::uint8_t> m_outbound;
 

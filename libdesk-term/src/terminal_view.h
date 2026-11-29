@@ -175,6 +175,8 @@ namespace term {
       m_dragScroll.stop(); // it reads the grid; the next drag motion past an edge starts it again
       m_dragScrollRows = 0.0F;
       m_context.reset(); // it holds the freed grid; frame() applies its pending rows before the next build
+      m_viewerPill = nullptr;
+      m_viewerPillGrid.reset();
       m_grid = nullptr;
       m_area = nullptr;
       m_linkAnchor = nullptr;
@@ -485,6 +487,11 @@ namespace term {
     Node* m_findLayer = nullptr; // moves with the grid origin
     RectNode* m_findRing = nullptr;
     RectNode* m_bellFlash = nullptr; // the bell line along the title band's bottom edge
+    // "Sized for phone" while a viewer holds the pty size: a grid child above the text, so the grid keeps its rows.
+    Node* m_viewerPill = nullptr;
+    std::optional<PtySession::ViewerGrid> m_viewerPillGrid; // what m_viewerPill shows
+    void syncViewerPill();
+    void placeViewerPill();
     AnimationManager::Id m_bellAnim = 0;
     std::chrono::steady_clock::time_point m_lastBell;
     void updateMarks();

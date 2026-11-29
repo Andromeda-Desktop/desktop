@@ -353,6 +353,8 @@ void windowActsTakeTheSizeBack() {
     }
     return last;
   };
+  // The window's TakeSize goes out from the I/O thread; a phone take that reached ptyd first would lose to it.
+  CHECK(w.waitFor(s, [&] { return latest() == "24 80"; }));
   const int viewer = holder::connectSocket();
   CHECK(viewer >= 0);
   std::vector<std::uint8_t> buf;
@@ -362,19 +364,23 @@ void windowActsTakeTheSizeBack() {
   const auto phone = [&] {
     CHECK(holder::sendAll(viewer, viewerFrame(26, *id, {40, 10, 0, 0})));
     CHECK(w.waitFor(s, [&] { return latest() == "10 40"; }));
+    CHECK(w.waitFor(s, [&] { return s.viewerGrid() == PtySession::ViewerGrid{40, 10}; }));
   };
+  const auto window = [&] { return w.waitFor(s, [&] { return !s.viewerGrid().has_value(); }); };
   // The holder handles one connection's messages in order: TakeSize lands after View.
   CHECK(holder::sendAll(viewer, viewerFrame(23, *id)));
   phone();
   const std::uint8_t key = 'x';
   s.write({&key, 1});
   CHECK(w.waitFor(s, [&] { return latest() == "24 80"; }));
+  CHECK(window());
   phone();
   s.resize(100, 30, 8, 16);
   CHECK(w.waitFor(s, [&] { return latest() == "30 100"; }));
   phone();
   CHECK(holder::sendAll(viewer, viewerFrame(49, *id)));
   CHECK(w.waitFor(s, [&] { return latest() == "30 100"; }));
+  CHECK(window());
   ::close(viewer);
 }
 

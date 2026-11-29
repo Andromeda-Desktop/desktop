@@ -8,6 +8,7 @@
 #include "render/scene/accessible.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "i18n/i18n.h"
 #include "core/input/key_modifiers.h"
 #include "key_map.h"
 #include "kitty_images.h"
@@ -537,6 +538,8 @@ namespace term {
     applyPalette();
     auto grid = std::make_unique<TerminalGridNode>();
     m_grid = grid.get();
+    m_viewerPill = nullptr; // it lived in the old grid; the next frame() places one on this grid
+    m_viewerPillGrid.reset();
     m_grid->setAccessible({.role = AccessibleRole::Terminal, .name = "Terminal", .text = std::string()});
     setGridFont();
     m_images = std::make_unique<KittyImages>(*m_grid);
@@ -660,6 +663,7 @@ namespace term {
     }
     m_width = width;
     m_height = height;
+    placeViewerPill();
     const float inset = (kInset + padding()) * m_uiScale;
     const int cols = std::max(2, static_cast<int>((width - 2.0F * inset) / m_grid->cellWidth()));
     const int rows = std::max(1, static_cast<int>((height - (kTopInset + kBottomInset + 2.0F * padding()) * m_uiScale) / m_grid->cellHeight()));
@@ -673,6 +677,50 @@ namespace term {
     m_grid->setGridSize(cols, rows + 1);
     m_session.resize(static_cast<std::uint16_t>(cols), static_cast<std::uint16_t>(rows), cellPx[0], cellPx[1]);
     refresh(true);
+  }
+
+  void TerminalView::syncViewerPill() {
+    if (m_grid == nullptr || m_renderer == nullptr) {
+      return;
+    }
+    const std::optional<PtySession::ViewerGrid> viewer = m_session.viewerGrid();
+    if (viewer == m_viewerPillGrid) {
+      return;
+    }
+    m_viewerPillGrid = viewer;
+    if (m_viewerPill != nullptr) {
+      m_grid->removeChild(m_viewerPill);
+      m_viewerPill = nullptr;
+    }
+    if (!viewer) {
+      return;
+    }
+    const float s = m_uiScale;
+    const float h = Tokens::sizeControlM * s;
+    auto pill = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP12 * s,
+                         .fill = colorSpecFromRole(ColorRole::SolidRegular), .radius = h / 2.0F,
+                         .border = colorSpecFromRole(ColorRole::Stroke), .borderWidth = 0.5F * s, .height = h});
+    pill->setZIndex(0); // above the text
+    pill->addChild(ui::glyph({.glyph = std::string("device-mobile"), .glyphSize = Tokens::sizeSymbol * s,
+                              .color = colorSpecFromRole(ColorRole::Label2)}));
+    pill->addChild(ui::label({.text = i18n::tr("terminal.view.sized-for-phone"), .fontSize = Tokens::typeFootnote.size * s,
+                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
+    pill->addChild(ui::label({.text = std::format("{} × {}", viewer->cols, viewer->rows),
+                              .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2),
+                              .maxLines = 1}));
+    // The grid does not arrange its children, and a layout request from the frame tick does not reach the window.
+    m_viewerPill = m_grid->addChild(std::move(pill));
+    m_viewerPill->layout(*m_renderer);
+    placeViewerPill();
+  }
+
+  void TerminalView::placeViewerPill() {
+    if (m_viewerPill == nullptr) {
+      return;
+    }
+    const float inset = Tokens::spaceP16 * m_uiScale;
+    m_viewerPill->setPosition(std::round(m_width - m_viewerPill->width() - inset),
+                              std::round(m_height - m_viewerPill->height() - inset));
   }
 
   void TerminalView::setDeviceScale(float deviceScale) {
@@ -689,6 +737,7 @@ namespace term {
         }
       }
     } applyContext{*this};
+    syncViewerPill();
     if (m_grid != nullptr) {
       commitAtlas();
       // The window measures the scene when it builds, after the settings reached this view.
