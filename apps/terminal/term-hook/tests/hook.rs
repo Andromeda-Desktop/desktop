@@ -153,3 +153,14 @@ fn an_ask_answered_in_the_terminal_ends_the_hook_silently() {
     s.until("settled ask", |items| items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Elsewhere, .. })));
     assert_eq!(s.result(), ("0".into(), String::new()));
 }
+
+/// A codex Stop posts its text, then the turn end, in that order.
+#[test]
+fn a_codex_stop_posts_its_text_before_the_turn_end() {
+    let stop = r#"{"hook_event_name":"Stop","turn_id":"t1","last_assistant_message":"OMEGA"}"#;
+    let mut s = setup(&format!(r#"printf '%s' '{stop}' | "$H" --agent codex > out; echo $? > rc; touch done"#));
+    s.until("turn end", |items| items.values().any(|b| matches!(b, ChatBody::TurnEnd)));
+    let bodies: Vec<_> = s.items.values().cloned().collect();
+    assert_eq!(bodies, vec![ChatBody::Text { text: "OMEGA".into(), done: true }, ChatBody::TurnEnd]);
+    assert_eq!(s.result(), ("0".into(), String::new()));
+}

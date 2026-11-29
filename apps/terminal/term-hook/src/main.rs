@@ -1,8 +1,8 @@
-//! Claude Code hook for every event (packaging: /etc/claude-code/managed-settings.d/50-andromeda.json). It posts the
-//! event to the chat of the Andromeda Terminal session it runs in (ANDROMEDA_TERM_SESSION) and, for a
+//! Agent hook for every event (Claude: /etc/claude-code/managed-settings.d/50-andromeda.json; others `--agent`). It
+//! posts the event to the chat of the Andromeda Terminal session it runs in (ANDROMEDA_TERM_SESSION) and, for a
 //! PermissionRequest, waits for a viewer's answer. Outside a session, or with no ptyd, it does nothing.
 use andromeda_ptyd::proto::{ClientMsg, HolderMsg, VERSION, split_frame};
-use andromeda_term_hook::{Action, decision, map};
+use andromeda_term_hook::{Action, Agent, decision, map};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
@@ -64,27 +64,39 @@ fn connect() -> std::io::Result<Option<Holder>> {
 }
 
 fn run() -> std::io::Result<()> {
-    // Read the whole event first, also outside a session: Claude writes it into the pipe.
+    // Read the whole event first, also outside a session: the agent writes it into the pipe.
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
+    let agent = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => Agent::Claude,
+        [flag, name] if flag == "--agent" => {
+            Agent::parse(name).ok_or_else(|| std::io::Error::other(format!("unknown agent {name}")))?
+        }
+        _ => return Err(std::io::Error::other("usage: andromeda-term-hook [--agent claude|codex|agy]")),
+    };
     let Some(id) = std::env::var("ANDROMEDA_TERM_SESSION").ok().and_then(|v| v.parse::<u64>().ok()) else {
         return Ok(());
     };
     let event = serde_json::from_slice(&input).map_err(std::io::Error::other)?;
-    let (post, suggestions) = match map(&event) {
-        Action::Nothing => return Ok(()),
-        Action::Post(post) => (post, None),
-        Action::Ask { post, suggestions } => (post, Some(suggestions)),
+    let (post, suggestions) = match map(agent, &event) {
+        Action::Posts(posts) if posts.is_empty() => return Ok(()),
+        Action::Posts(posts) => {
+            let Some(mut holder) = connect()? else { return Ok(()) };
+            for post in posts {
+                holder.send(ClientMsg::AgentPost { id, post })?;
+                // Posted comes after the holder checked our tty, so the next post lands after this one.
+                match holder.recv()? {
+                    Some(HolderMsg::Posted) => {}
+                    None => return Ok(()),
+                    Some(other) => return Err(std::io::Error::other(format!("unexpected {other:?}"))),
+                }
+            }
+            return Ok(());
+        }
+        Action::Ask { post, suggestions } => (post, suggestions),
     };
     let Some(mut holder) = connect()? else { return Ok(()) };
     holder.send(ClientMsg::AgentPost { id, post })?;
-    let Some(suggestions) = suggestions else {
-        // Posted comes after the holder checked our tty, so the next hook's post lands after this one.
-        return match holder.recv()? {
-            Some(HolderMsg::Posted) | None => Ok(()),
-            Some(other) => Err(std::io::Error::other(format!("unexpected {other:?}"))),
-        };
-    };
     // Claude kills the hook at its timeout or when the user answers in the terminal; the holder then ends the ask.
     holder.stream.set_read_timeout(None)?;
     match holder.recv()? {
