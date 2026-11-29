@@ -1,5 +1,6 @@
 // A real zygote serves launches; each child must load fonts the zygote never loaded (Pango's worker runs again in
 // the child) and must get the request's working dir and activation token.
+#include "core/log.h"
 #include "core/process/app_zygote.h"
 #include "render/text/cairo_text_renderer.h"
 
@@ -18,10 +19,12 @@
 #include <fstream>
 #include <print>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #include <variant>
 
 namespace {
+  constexpr Logger kLog("app-zygote-test");
   int g_failures = 0;
 
   void expect(bool ok, const std::string& what) {
@@ -95,18 +98,18 @@ namespace {
   }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   using enum process::zygote::LaunchResult::Outcome;
-  const std::filesystem::path dir = std::filesystem::temp_directory_path() / std::format("app-zygote-test-{}", getpid());
-  std::filesystem::create_directories(dir / "work");
-  setenv("XDG_RUNTIME_DIR", dir.c_str(), 1);
-  std::ofstream(dir / "fonts") << "sans-serif 18px\n";
-
-  const pid_t server = fork();
-  if (server == 0) {
+  // The server runs in a fresh process, as andromeda-appd does: a forked child's log never starts a writer thread.
+  if (argc == 3 && std::string_view(argv[1]) == "--serve") {
+    const std::filesystem::path dir = argv[2];
     const auto exe = std::filesystem::read_symlink("/proc/self/exe");
     runChild(process::zygote::serve(
-        "test.zygote", [&] { CairoTextRenderer::preloadFonts({dir / "fonts"}); },
+        "test.zygote",
+        [&] {
+          CairoTextRenderer::preloadFonts({dir / "fonts"});
+          kLog.info("preloaded"); // appd's i18n preload logs too
+        },
         [&](const process::zygote::Request& request) {
           if (request.activationToken == "slow") {
             std::this_thread::sleep_for(std::chrono::milliseconds(1500)); // a launch queued behind a slow one
@@ -116,7 +119,17 @@ int main() {
     ));
   }
 
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / std::format("app-zygote-test-{}", getpid());
+  std::filesystem::create_directories(dir / "work");
+  setenv("XDG_RUNTIME_DIR", dir.c_str(), 1);
+  std::ofstream(dir / "fonts") << "sans-serif 18px\n";
   const auto self = std::filesystem::read_symlink("/proc/self/exe");
+  const pid_t server = fork();
+  if (server == 0) {
+    execl(self.c_str(), self.c_str(), "--serve", dir.c_str(), nullptr);
+    _exit(127);
+  }
+
   // A same-user client that connects and never sends must not stop the launches below.
   const int silent = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
   sockaddr_un addr{.sun_family = AF_UNIX, .sun_path = {}};
