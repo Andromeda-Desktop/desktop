@@ -406,6 +406,13 @@ namespace settings {
           numlockKey, ctx
       ));
 
+      body->addChild(makeInputRow(
+          i18n::tr("settings.input.keyboard.mac-edit-shortcuts"),
+          makeInputToggle("input.mac_edit_shortcuts", ctx),
+          "input.mac_edit_shortcuts", ctx,
+          i18n::tr("settings.input.keyboard.mac-edit-shortcuts-subtitle")
+      ));
+
       addChoiceRow(
           *body, "settings.input.keyboard.track-layout", "input.keyboard.track_layout", {"global", "window"},
           {i18n::tr("settings.input.keyboard.track-layout.global"),

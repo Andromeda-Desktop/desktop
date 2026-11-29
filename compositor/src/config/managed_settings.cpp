@@ -149,6 +149,14 @@ namespace andromeda {
             [](const Config& c) { return text(c.input.middleClickPaste); }
         },
         Spec{
+            "input.mac_edit_shortcuts",
+            Kind::Bool,
+            0,
+            0,
+            {},
+            [](const Config& c) { return text(c.input.macEditShortcuts); }
+        },
+        Spec{
             "input.window_drag_toggle", Kind::Choice, 0, 0, kDragToggle,
             [](const Config& c) { return text(c.input.windowDragToggle); }
         },

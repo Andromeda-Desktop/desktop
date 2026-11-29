@@ -954,6 +954,7 @@ pure_sources = files(
   'src/input/surface_layouts.cpp',
   'src/input/shortcuts_inhibit.cpp',
   'src/input/shortcut_keysym.cpp',
+  'src/input/mac_edit_chord.cpp',
   'src/input/global_shortcuts.cpp',
   'src/input/global_shortcut_store.cpp',
   'src/util/private_state_file.cpp',

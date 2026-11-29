@@ -7318,6 +7318,8 @@
       "keyboard.repeat-rate": "Repeat rate",
       "keyboard.repeat-delay": "Repeat delay",
       "keyboard.numlock": "Enable Num Lock at login",
+      "keyboard.mac-edit-shortcuts": "Copy and paste with Super",
+      "keyboard.mac-edit-shortcuts-subtitle": "Super+C, V, X, Z and A work like Ctrl in apps; in a terminal, Super+C and V copy and paste. Shortcuts on these keys stop working.",
       "keyboard.option-none": "Off",
       "keyboard.track-layout": "Input source",
       "keyboard.track-layout.global": "Same for all windows",

@@ -68,7 +68,8 @@ namespace andromeda {
 
     void handleModifiers();
     void handleKey(void* data);
-    // Pipeline stages 3, 5 and 6; stages 1, 2 and 4 are empty slots.
+    // Pipeline stages 3, 4, 6 and 7; stages 1, 2 and 5 are empty slots.
+    KeyResult editShortcutStage(KeyEvent& event);
     KeyResult bindingsStage(KeyEvent& event);
     KeyResult inputMethodStage(KeyEvent& event);
     KeyResult focusedClientStage(KeyEvent& event);

@@ -1213,6 +1213,8 @@ namespace andromeda {
       // Advertise and accept the primary-selection clipboard used for
       // middle-click paste.
       bool middleClickPaste = true;
+      // Super+C/V/X/Z/A on a focused window reach it as Ctrl+key (Ctrl+Shift+C/V in a terminal), before any bind.
+      bool macEditShortcuts = false;
       // Let a client start an interactive move from its own drag area
       // (xdg_toplevel.move), such as a CSD title bar or Chromium tab strip.
       bool clientWindowDrag = true;
