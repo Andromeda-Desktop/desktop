@@ -6,7 +6,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use andromeda_ptyd::holder::{Config, Holder};
+use andromeda_ptyd::holder::{Config, Holder, Mark, MarkParser};
+use andromeda_ptyd::status::{Kind, Report, State, Status, Terminator};
 use andromeda_ptyd::proto::{
     ClientMsg, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
     split_frame,
@@ -44,6 +45,10 @@ struct TestClient {
     stream: UnixStream,
     buf: Vec<u8>,
     fds: VecDeque<OwnedFd>,
+    /// The version of this client's last `Hello`.
+    hello: u32,
+    /// Messages after `Version` use the lower of `hello` and its version.
+    version: u32,
 }
 
 impl TestClient {
@@ -52,10 +57,15 @@ impl TestClient {
             stream: UnixStream::connect(path).unwrap(),
             buf: Vec::new(),
             fds: VecDeque::new(),
+            hello: 2,
+            version: 2,
         }
     }
 
     fn send(&mut self, msg: ClientMsg) {
+        if let ClientMsg::Hello { version } = msg {
+            self.hello = version;
+        }
         self.stream.write_all(&msg.encode()).unwrap();
     }
 
@@ -68,7 +78,10 @@ impl TestClient {
         let deadline = Instant::now() + wait;
         loop {
             if let Some((tag, payload, used)) = split_frame(&self.buf).unwrap() {
-                let msg = HolderMsg::decode(tag, payload).unwrap();
+                let msg = HolderMsg::decode_for(tag, payload, self.version).unwrap();
+                if let HolderMsg::Version { version, .. } = msg {
+                    self.version = version.min(self.hello);
+                }
                 self.buf.drain(..used);
                 let fd = matches!(msg, HolderMsg::Spawned { .. } | HolderMsg::Attached { .. })
                     .then(|| self.fds.pop_front())
@@ -2031,4 +2044,131 @@ fn hello_below_the_oldest_version_ends_the_connection() {
     c.send(ClientMsg::Hello { version: 1 });
     c.stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     assert_eq!(std::io::Read::read(&mut c.stream, &mut [0u8; 64]).unwrap(), 0);
+}
+
+/// A program's root OSC 7501 report reaches a watcher with no viewer and no window reading the output; a report
+/// for a child id leaves the root alone, and a clear removes it.
+#[test]
+fn program_status_reaches_a_watcher_without_a_viewer() {
+    let (_dir, path) = start(Config::default());
+    let mut w = connect_v3(&path);
+    w.send(ClientMsg::Watch);
+    let mut c = TestClient::connect(&path);
+    let (id, _fd) = c.spawn(&[
+        "sh",
+        "-c",
+        concat!(
+            r"sleep 0.3; printf '\033]7501;state=working:progress=40:app=cargo\007'; sleep 0.3; ",
+            r"printf '\033]7501;state=done:id=sub\033\\'; sleep 0.3; printf '\033]7501;state=blocked:kind=permission:msg=UGxhbg==\033\\'; ",
+            r"sleep 0.3; printf '\033]7501;state=clear:id=sub\007'; sleep 0.3; printf '\033]7501;state=clear\007'; exec sleep 30",
+        ),
+    ]);
+    let status = |sessions: &[SessionInfo]| sessions.iter().find(|s| s.id == id).map(|s| s.status.clone());
+    let mut seq = 0;
+    await_table(&mut w, &mut seq, "working", |_, s| {
+        status(s)
+            == Some(Some(Status {
+                state: State::Working { progress: Some(40) },
+                app: Some("cargo".into()),
+                title: None,
+                msg: None,
+            }))
+    });
+    let blocked = Some(Some(Status {
+        state: State::Blocked { kind: Some(Kind::Permission), progress: None },
+        app: None,
+        title: None,
+        msg: Some("Plan".into()),
+    }));
+    await_table(&mut w, &mut seq, "blocked", |_, s| {
+        let now = status(s);
+        assert!(matches!(&now, Some(Some(st)) if st.app.is_some() || now == blocked), "a child id report changed the root: {now:?}");
+        now == blocked
+    });
+    await_table(&mut w, &mut seq, "cleared", |_, s| {
+        let now = status(s);
+        assert!(now == blocked || now == Some(None), "a child id report changed the root: {now:?}");
+        now == Some(None)
+    });
+}
+
+/// The holder answers a `?` query on the pty with the same terminator, so a program finds that status works.
+#[test]
+fn program_status_query_gets_its_reply() {
+    let (_dir, path) = start(Config::default());
+    let mut c = TestClient::connect(&path);
+    let (id, _fd) = c.spawn(&[
+        "sh",
+        "-c",
+        r"stty -echo -icanon; printf '\033]7501;?\007'; printf 'GOT[%s]' $(head -c 79 | tr -d '\033\007'); exec sleep 30",
+    ]);
+    let seen = c.read_until(id, 0, Vec::new(), |b| contains(b, "]GOT[") || contains(b, "auth]"));
+    assert!(
+        contains(&seen, "GOT[]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth]"),
+        "{:?}",
+        String::from_utf8_lossy(&seen)
+    );
+}
+
+/// The mark scanner finds the same marks however the stream is cut; an over-long status body is dropped up to its
+/// end, and an ESC that breaks a sequence starts the next.
+#[test]
+fn marks_do_not_depend_on_chunk_cuts() {
+    let long = format!("\x1b]7501;state=idle:{}\x07", "x".repeat(4077));
+    let stream = [
+        "\x1b]133;C\x07out\x1b]7501;state=working\x1b\\",
+        &long,
+        "\x1b]133;D;2\x1b]7501;?\x07\x1b]75\x1b]7501;state=error\x07\x1b]7501;state=bogus\x07\x1b]133;D\x07",
+        "\x1b]7501;?\x18\x07\x1b]133;A\x07\x1b]7501;st\x0eate=done\x07\x1bc",
+    ]
+    .concat();
+    let marks = |cuts: usize| {
+        let mut parser = MarkParser::default();
+        let mut got = Vec::new();
+        for chunk in stream.as_bytes().chunks(cuts) {
+            parser.feed(chunk, |m| got.push(m));
+        }
+        got
+    };
+    let set = |state| Mark::Status(Report::Set { id: String::new(), status: Status { state, app: None, title: None, msg: None } }, Terminator::St);
+    let want = vec![
+        Mark::Command(LastCommand::Running),
+        set(State::Working { progress: None }),
+        Mark::Command(LastCommand::Done(2)),
+        Mark::Status(Report::Query, Terminator::Bel),
+        Mark::Status(Report::Set { id: String::new(), status: Status { state: State::Error, app: None, title: None, msg: None } }, Terminator::Bel),
+        Mark::Command(LastCommand::Done(0)),
+        Mark::Prompt,
+        Mark::Status(Report::Set { id: String::new(), status: Status { state: State::Done, app: None, title: None, msg: None } }, Terminator::Bel),
+        Mark::Reset,
+    ];
+    for cuts in [1, 2, 3, 7, 64, 4096, stream.len()] {
+        assert_eq!(marks(cuts), want, "chunks of {cuts}");
+    }
+}
+
+/// A program that changes its status on every line sends a table at most every 100 ms, and the last table holds
+/// its last status.
+#[test]
+fn status_floods_are_paced() {
+    let (_dir, path) = start(Config::default());
+    let mut w = connect_v3(&path);
+    w.send(ClientMsg::Watch);
+    let mut c = TestClient::connect(&path);
+    let (id, _fd) = c.spawn(&[
+        "sh",
+        "-c",
+        r"i=0; while [ $i -lt 3000 ]; do printf '\033]7501;state=working:progress=%d\007\n' $((i % 100)); i=$((i+1)); done; printf '\033]7501;state=done\007'; exec sleep 30",
+    ]);
+    let started = Instant::now();
+    let (mut tables, mut last) = (0, None);
+    while last != Some(State::Done) {
+        assert!(started.elapsed() < TIMEOUT, "last status {last:?}");
+        if let Some((HolderMsg::Workspaces { sessions, .. }, _)) = w.try_recv(Duration::from_millis(100)) {
+            tables += 1;
+            last = sessions.iter().find(|s| s.id == id).and_then(|s| s.status.as_ref()).map(|s| s.state);
+        }
+    }
+    let allowed = 3 + started.elapsed().as_millis() / 100;
+    assert!(tables <= allowed, "{tables} tables in {:?}", started.elapsed());
 }

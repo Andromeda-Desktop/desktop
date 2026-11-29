@@ -17,6 +17,7 @@ use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg}
 use rustix::process::{Pid, Signal};
 
 use crate::os;
+use crate::status::{self, Terminator};
 use crate::engine::{Encoded, KeyEvent, MouseEvent};
 use crate::worker::{Answer, Input, Phase, Worker};
 use crate::share::{Ended, Share, Size, Viewed};
@@ -79,6 +80,8 @@ const RELAUNCH_WINDOW: Duration = Duration::from_secs(60);
 const FG_INTERVAL: Duration = Duration::from_secs(1);
 /// The shortest time between two frame rounds of one session (60 Hz).
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+/// Program status changes send a table at most this often.
+const STATUS_INTERVAL: Duration = Duration::from_millis(100);
 
 type ClientId = u64;
 type SessionId = u64;
@@ -133,6 +136,8 @@ struct Session {
     cwd: String,
     marks: MarkParser,
     command: ShellCommand,
+    /// The root record of the program's OSC 7501 reports.
+    status: Option<status::Status>,
     fg_checked: Option<Instant>,
     /// A foreground check waits for FG_INTERVAL to pass since the last one.
     fg_due: Option<Instant>,
@@ -144,7 +149,7 @@ struct Session {
     /// Each later size change, at the read offset of the first output after it: a viewer's engine replays the tail
     /// at the sizes the output met.
     sizes: VecDeque<(u64, WinSize)>,
-    /// Viewer input not yet written to the pty, at most `MAX_INPUT` bytes.
+    /// Viewer input and status query replies not yet written to the pty, at most `MAX_INPUT` bytes.
     input: VecDeque<u8>,
     /// Viewer input in arrival order that cannot go to `input` yet: encoded input waits for the engine, and raw
     /// bytes behind it wait with it.
@@ -197,58 +202,119 @@ fn input_len(input: &Input) -> usize {
 /// Viewer input the holder dropped: the sender gets `InputDropped`.
 type Dropped = Vec<(ClientId, u32)>;
 
-/// Finds the shell's OSC 133 marks in the output stream: C starts a command, D[;code] ends it.
+/// A mark in the output stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mark {
+    /// OSC 133: C starts a command, D[;code] ends it.
+    Command(LastCommand),
+    /// OSC 133 A: a new shell prompt.
+    Prompt,
+    /// RIS (ESC c): a full reset.
+    Reset,
+    /// OSC 7501, with the terminator a query reply must repeat.
+    Status(status::Report, Terminator),
+}
+
+/// Finds the shell's OSC 133 marks, OSC 7501 status reports and full resets in the output stream. An OSC body
+/// follows the VT rules: BEL or ESC ends it, CAN or SUB drops it, other C0 bytes are left out.
 #[derive(Default)]
 pub struct MarkParser {
     state: MarkState,
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default)]
 enum MarkState {
     #[default]
     Idle,
-    Prefix(usize),
+    /// `n` bytes of `seq` matched.
+    Prefix { seq: &'static [u8], n: usize },
     Kind,
     Code {
         sep: bool,
         value: Option<i32>,
     },
+    /// An OSC 7501 body up to its end.
+    Status(Vec<u8>),
+    /// An OSC 7501 body over `status::MAX_BODY`, discarded up to its end.
+    StatusSkip,
 }
 
 const MARK: &[u8] = b"\x1b]133;";
+const STATUS: &[u8] = b"\x1b]7501;";
+const RESET: &[u8] = b"\x1bc";
+const PREFIXES: [&[u8]; 3] = [MARK, STATUS, RESET];
 
 impl MarkParser {
     /// Calls `on_mark` for each mark in `bytes`, in order.
-    pub fn feed(&mut self, bytes: &[u8], mut on_mark: impl FnMut(LastCommand)) {
+    pub fn feed(&mut self, bytes: &[u8], mut on_mark: impl FnMut(Mark)) {
         let mut i = 0;
         while i < bytes.len() {
-            if let MarkState::Idle = self.state {
-                match bytes[i..].iter().position(|&b| b == 0x1b) {
+            match &mut self.state {
+                MarkState::Idle => match bytes[i..].iter().position(|&b| b == 0x1b) {
                     Some(p) => i += p,
                     None => break,
+                },
+                MarkState::Status(body) => {
+                    let end = bytes[i..].iter().position(|&b| b < 0x20);
+                    let take = &bytes[i..i + end.unwrap_or(bytes.len() - i)];
+                    if body.len() + take.len() > status::MAX_BODY {
+                        self.state = MarkState::StatusSkip;
+                        continue;
+                    }
+                    body.extend_from_slice(take);
+                    let Some(end) = end else { break };
+                    i += end + 1;
+                    let term = match bytes[i - 1] {
+                        0x07 => Terminator::Bel,
+                        0x1b => Terminator::St,
+                        0x18 | 0x1a => {
+                            self.state = MarkState::Idle;
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    if let Some(report) = status::parse(body) {
+                        on_mark(Mark::Status(report, term));
+                    }
+                    self.state = Self::after_osc(term);
+                    continue;
                 }
+                MarkState::StatusSkip => {
+                    let Some(end) = bytes[i..].iter().position(|&b| matches!(b, 0x07 | 0x1b | 0x18 | 0x1a)) else {
+                        break;
+                    };
+                    i += end + 1;
+                    self.state = match bytes[i - 1] {
+                        0x07 => Self::after_osc(Terminator::Bel),
+                        0x1b => Self::after_osc(Terminator::St),
+                        _ => MarkState::Idle,
+                    };
+                    continue;
+                }
+                _ => {}
             }
             let b = bytes[i];
-            self.state = match self.state {
-                MarkState::Idle => MarkState::Prefix(1),
-                MarkState::Prefix(n) if b == MARK[n] => {
-                    if n + 1 == MARK.len() {
-                        MarkState::Kind
-                    } else {
-                        MarkState::Prefix(n + 1)
-                    }
-                }
-                MarkState::Prefix(_) => {
-                    // An ESC that breaks one mark can start the next.
-                    if b == 0x1b {
-                        MarkState::Prefix(1)
-                    } else {
+            self.state = match std::mem::take(&mut self.state) {
+                MarkState::Idle => MarkState::Prefix { seq: MARK, n: 1 },
+                MarkState::Prefix { seq, n } => match PREFIXES.iter().find(|p| p.len() > n && p[..n] == seq[..n] && p[n] == b) {
+                    Some(&p) if n + 1 == p.len() && p == MARK => MarkState::Kind,
+                    Some(&p) if n + 1 == p.len() && p == STATUS => MarkState::Status(Vec::new()),
+                    Some(&p) if n + 1 == p.len() => {
+                        on_mark(Mark::Reset);
                         MarkState::Idle
                     }
-                }
+                    Some(&p) => MarkState::Prefix { seq: p, n: n + 1 },
+                    // An ESC that breaks one mark can start the next.
+                    None if b == 0x1b => MarkState::Prefix { seq: MARK, n: 1 },
+                    None => MarkState::Idle,
+                },
                 MarkState::Kind => match b {
+                    b'A' => {
+                        on_mark(Mark::Prompt);
+                        MarkState::Idle
+                    }
                     b'C' => {
-                        on_mark(LastCommand::Running);
+                        on_mark(Mark::Command(LastCommand::Running));
                         MarkState::Idle
                     }
                     b'D' => MarkState::Code {
@@ -270,15 +336,24 @@ impl MarkParser {
                     ),
                 },
                 MarkState::Code { value, .. } => {
-                    on_mark(LastCommand::Done(value.unwrap_or(0)));
+                    on_mark(Mark::Command(LastCommand::Done(value.unwrap_or(0))));
                     if b == 0x1b {
-                        MarkState::Prefix(1)
+                        MarkState::Prefix { seq: MARK, n: 1 }
                     } else {
                         MarkState::Idle
                     }
                 }
+                MarkState::Status(_) | MarkState::StatusSkip => unreachable!("handled above"),
             };
             i += 1;
+        }
+    }
+
+    /// The ESC that ends an OSC body may start the next sequence; it is the first byte of ST.
+    fn after_osc(term: Terminator) -> MarkState {
+        match term {
+            Terminator::Bel => MarkState::Idle,
+            Terminator::St => MarkState::Prefix { seq: MARK, n: 1 },
         }
     }
 }
@@ -506,6 +581,7 @@ impl Session {
                 ShellCommand::Running { .. } => LastCommand::Running,
                 ShellCommand::Done(code) => LastCommand::Done(code),
             },
+            status: self.status.clone(),
         }
     }
 
@@ -557,7 +633,7 @@ struct Client {
 
 impl Client {
     fn send(&mut self, msg: &HolderMsg, fd: Option<OwnedFd>) {
-        let bytes = msg.encode();
+        let bytes = msg.encode_for(self.version);
         self.queued += bytes.len();
         self.out.push_back(Outgoing { bytes, sent: 0, fd });
     }
@@ -637,6 +713,16 @@ pub struct Holder {
     workspaces_seq: u64,
     /// The table changed since the last `Workspaces` went out.
     workspaces_dirty: bool,
+    status_publish: StatusPublish,
+    /// When the last table went out.
+    published_at: Instant,
+}
+
+/// A program status change waits for its table until STATUS_INTERVAL has passed since the last one.
+#[derive(Clone, Copy)]
+enum StatusPublish {
+    Quiet,
+    Due(Instant),
 }
 
 impl Holder {
@@ -657,6 +743,8 @@ impl Holder {
             next_workspace: 1,
             workspaces_seq: 0,
             workspaces_dirty: false,
+            status_publish: StatusPublish::Quiet,
+            published_at: Instant::now(),
         })
     }
 
@@ -664,8 +752,22 @@ impl Holder {
         self.clients.values().any(|c| c.watch)
     }
 
+    /// Publishes when the table changed or a status change is due.
+    fn publish_due(&mut self, now: Instant) {
+        match self.status_publish {
+            StatusPublish::Due(at) if at <= now => self.workspaces_dirty = true,
+            StatusPublish::Due(_) | StatusPublish::Quiet => {}
+        }
+        if self.workspaces_dirty {
+            self.publish();
+        }
+    }
+
     fn publish(&mut self) {
         self.workspaces_dirty = false;
+        // Every table carries the current status.
+        self.status_publish = StatusPublish::Quiet;
+        self.published_at = Instant::now();
         if !self.watched() {
             return;
         }
@@ -724,9 +826,7 @@ impl Holder {
                     self.workspaces_dirty = true;
                 }
             }
-            if self.workspaces_dirty {
-                self.publish();
-            }
+            self.publish_due(now);
             self.send_frames(now);
             let frames_at =
                 self.sessions.values().filter(|s| s.share.wants_frames()).map(|s| s.frames_at).min();
@@ -754,7 +854,11 @@ impl Holder {
                     ReadPace::Now => None,
                 })
                 .min();
-            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at, frames_at]
+            let status_at = match self.status_publish {
+                StatusPublish::Due(at) => Some(at),
+                StatusPublish::Quiet => None,
+            };
+            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at, frames_at, status_at]
                 .into_iter()
                 .flatten()
                 .min();
@@ -762,9 +866,7 @@ impl Holder {
             for event in events {
                 self.handle(event);
             }
-            if self.workspaces_dirty {
-                self.publish();
-            }
+            self.publish_due(Instant::now());
             self.idle_since = match (
                 self.clients.is_empty() && self.sessions.is_empty(),
                 self.idle_since,
@@ -1398,6 +1500,7 @@ impl Holder {
                 cwd: String::new(),
                 marks: MarkParser::default(),
                 command: ShellCommand::None,
+                status: None,
                 fg_checked: None,
                 fg_due: None,
                 share: Share::default(),
@@ -1629,9 +1732,37 @@ impl Holder {
                 s.last_read = now;
                 s.pace = rest.map_or(ReadPace::Now, |d| ReadPace::After(now + d));
                 buf.truncate(n);
-                let (command, clients, dirty) = (&mut s.command, &mut self.clients, &mut self.workspaces_dirty);
+                let mut queued = s.queued_input();
+                let (command, record, input) = (&mut s.command, &mut s.status, &mut s.input);
+                let (mut replied, mut status_changed) = (false, false);
+                let (clients, dirty) = (&mut self.clients, &mut self.workspaces_dirty);
                 let queue_cap = self.config.client_queue_cap;
                 s.marks.feed(&buf, |mark| {
+                    let mark = match mark {
+                        Mark::Command(mark) => mark,
+                        Mark::Status(status::Report::Query, term) => {
+                            let reply = status::reply(term);
+                            // A program that never reads its replies must not grow the input.
+                            if queued + reply.len() <= MAX_INPUT {
+                                queued += reply.len();
+                                input.extend(reply);
+                                replied = true;
+                            }
+                            return;
+                        }
+                        Mark::Status(report, _) => {
+                            status_changed |= status::apply(record, report);
+                            return;
+                        }
+                        Mark::Prompt => {
+                            status_changed |= status::on_prompt(record);
+                            return;
+                        }
+                        Mark::Reset => {
+                            status_changed |= record.take().is_some();
+                            return;
+                        }
+                    };
                     let (next, done) = command.on_mark(mark, now);
                     *dirty |= next != *command;
                     *command = next;
@@ -1648,6 +1779,12 @@ impl Holder {
                         }
                     }
                 });
+                if replied {
+                    s.write_input();
+                }
+                if status_changed && let StatusPublish::Quiet = self.status_publish {
+                    self.status_publish = StatusPublish::Due(now.max(self.published_at + STATUS_INTERVAL));
+                }
                 // A command that prints nothing after it starts shows up at the check after the last output.
                 if self.clients.values().any(|c| c.watch) && s.fg_due.is_none() {
                     match s.fg_checked {

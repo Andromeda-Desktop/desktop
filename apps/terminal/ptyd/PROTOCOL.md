@@ -20,7 +20,9 @@ as linkd. The code in `src/proto.rs` and `src/frame.rs` is the source; this file
 - A client that never sends `Hello` counts as version 2. A holder older than `Hello` (version 1) hangs up on it.
   A `Hello` below `min` ends the connection. A client whose version is below the holder's `min` must not use it.
 - A `Version` without `min` comes from a holder before 3: read `min` as `version`.
-- The holder sends a client only the messages of its version: `SizeChanged` and `CommandDone` go to version 3 and up.
+- The holder sends a client only the messages of its version: `SizeChanged` and `CommandDone` go to version 3 and up,
+  and a `Workspaces` session carries its status only for version 3 and up. Messages after `Version` use the
+  lower of the client's `Hello` version and `Version`'s `version`.
 - A client must skip a holder message whose tag it does not know. An incompatible format gets a new socket name
   (`ptyd-<n>.sock`).
 
@@ -63,6 +65,15 @@ state (`None`, `Running`, `Done(code)`). A `D` after a `C` sends `CommandDone {i
 watchers; the time runs from when the holder read the last `C`. A `C` while a command runs (a nested shell)
 restarts the time, so a `D` reports the command since the last `C`, and a `D` with no running command reports
 nothing. Each child gets `ANDROMEDA_TERM_SESSION=<id>`.
+
+## Program status
+
+A program reports its state with OSC 7501 (spec rev 0.4: mitchellh.com/writing/program-status-osc7501). The holder
+reads it from the output with or without a client, by the rules of ghostty 1.0.1's parser, and keeps only the root
+record (no `id`): a report replaces it, `state=clear` removes it. A report with an `id` changes nothing. A new
+prompt (OSC 133 `A`) removes `idle`, `working` and `blocked`; `done` and `error` stay. RIS removes the record.
+`Workspaces` shows the root record; status changes send a table at most every 100 ms. The holder answers a `?` query on the pty with the
+same terminator; the window must not answer it.
 
 ## Client messages
 
@@ -124,7 +135,9 @@ nothing. Each child gets `ANDROMEDA_TERM_SESSION=<id>`.
 - Attached: restore `snapshot` (empty: a fresh terminal), then parse `tail`, which starts at `offset`.
 - Workspaces: `seq` grows by one per message; a client drops an older one. A workspace is u64 id, str name, str
   root, str symbol. A session is u64 id, u64 workspace, u8 attached, str program (foreground process), str cwd,
-  u8 command kind, u32 command code.
+  u8 command kind, u32 command code, then from version 3 the status: u8 state (0 none, 1 idle, 2 working,
+  3 blocked, 4 done, 5 error), u8 kind (0 none, 1 permission, 2 question, 3 auth; blocked only), u8 progress
+  (0..=100, 255 none; working and blocked only), str app, str title, str msg (title and msg decoded; empty: none).
 - Command kind: 0 none, 1 running, 2 done (code: exit status). Size owner, as the recipient sees it: 0 window,
   1 you, 2 another viewer.
 - History: `total` rows exist now; fewer rows than asked at the end of the scrollback. Output since the request can
