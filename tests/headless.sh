@@ -19,7 +19,9 @@ headless_compositor() {
     esac
     shift
   done
-  exec env "${unset[@]}" XDG_RUNTIME_DIR="$runtime" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+  # A private state dir: a test compositor never reads or writes the user's saved layouts or shortcut grants.
+  exec env "${unset[@]}" XDG_RUNTIME_DIR="$runtime" XDG_STATE_HOME="$runtime/xdg-state" WLR_BACKENDS=headless \
+    WLR_LIBINPUT_NO_DEVICES=1 \
     WLR_HEADLESS_OUTPUTS="$outputs" "${assign[@]}" "${wrapper[@]}" \
     "${ANDROMEDA:?}" -c "$config" --trust-binary "$HEADLESS_ROOT/" --trust-binary /usr/bin/ --trust-binary "$runtime/"
 }

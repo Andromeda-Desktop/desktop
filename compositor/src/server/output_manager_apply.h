@@ -12,9 +12,9 @@ namespace andromeda {
 
   class Output;
 
-  // Who asked for an apply. Client: an output-management client (Settings); it saves displays.toml and the layout of
-  // the connected set. Enable: setOutputEnabled; it saves displays.toml. Layout: a saved layout restored on hotplug;
-  // it saves nothing.
+  // Who asked for an apply. Client: an output-management client (Settings). Enable: setOutputEnabled (a bind, the lid).
+  // Both save displays.toml and the layout of the connected set. Layout: a saved layout restored on hotplug; it saves
+  // nothing.
   enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout };
 
   // One output-management apply between its draw and its commit: the draw runs on the render thread, and the commit,
