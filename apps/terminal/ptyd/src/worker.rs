@@ -27,6 +27,8 @@ enum Cmd {
     Resize(WinSize),
     /// The session ended: publish the screen after everything queued before as `Settled`.
     Settle,
+    /// Encode the terminal after everything queued before; the blob comes back as `Answer::Snapshot`.
+    Snapshot,
 }
 
 /// A viewer's request. It goes ahead of queued output: a key is encoded with the modes of the screen the engine
@@ -50,6 +52,16 @@ pub enum Input {
 pub enum Answer {
     Encoded { seq: u64, result: Encoded },
     History { client: ClientId, ask: u64, from: u64, total: u64, lines: Vec<Line> },
+    /// The terminal after every output byte before `offset`.
+    Snapshot { offset: u64, blob: Vec<u8> },
+}
+
+/// The worker's snapshot for a session that no window holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SnapshotAsk {
+    Idle,
+    /// A `Cmd::Snapshot` waits in the queue or runs.
+    Asked,
 }
 
 #[derive(Default)]
@@ -104,6 +116,7 @@ pub struct Worker {
     start_len: usize,
     /// The copy a frame round reads.
     screen: Screen,
+    snapshot: SnapshotAsk,
 }
 
 impl Worker {
@@ -124,7 +137,7 @@ impl Worker {
             .name("ptyd-engine".into())
             .spawn(move || run(&worker, &wake_tx, &snapshot, size, &tail, at, resizes))
             .ok()?;
-        Some(Self { shared, wake, start_len, screen: Screen::default() })
+        Some(Self { shared, wake, start_len, screen: Screen::default(), snapshot: SnapshotAsk::Idle })
     }
 
     pub fn write(&mut self, bytes: Vec<u8>) {
@@ -142,6 +155,17 @@ impl Worker {
     /// The session ended: the worker turns `Settled` after the output queued so far. Queue nothing after this.
     pub fn settle(&mut self) {
         self.shared.queue().cmds.push_back(Cmd::Settle);
+        self.shared.more.notify_one();
+    }
+
+    /// Queues a snapshot after the output queued so far, unless one is asked. A failed encode fails the worker.
+    pub fn ask_snapshot(&mut self) {
+        match self.snapshot {
+            SnapshotAsk::Asked => return,
+            SnapshotAsk::Idle => {}
+        }
+        self.snapshot = SnapshotAsk::Asked;
+        self.shared.queue().cmds.push_back(Cmd::Snapshot);
         self.shared.more.notify_one();
     }
 
@@ -164,8 +188,12 @@ impl Worker {
     }
 
     /// The answers since the last call, in queue order.
-    pub fn take_answers(&self) -> Vec<Answer> {
-        std::mem::take(&mut *self.shared.answers.lock().unwrap_or_else(PoisonError::into_inner))
+    pub fn take_answers(&mut self) -> Vec<Answer> {
+        let answers = std::mem::take(&mut *self.shared.answers.lock().unwrap_or_else(PoisonError::into_inner));
+        if answers.iter().any(|a| matches!(a, Answer::Snapshot { .. })) {
+            self.snapshot = SnapshotAsk::Idle;
+        }
+        answers
     }
 
     pub fn phase(&self) -> Phase {
@@ -312,6 +340,16 @@ fn run(
             Next::Cmd(Cmd::Write(bytes)) => engine.write(&bytes),
             Next::Cmd(Cmd::Resize(size)) => engine.resize(size),
             Next::Cmd(Cmd::Settle) => published = publish(Published::Settled(engine.screen().clone())),
+            Next::Cmd(Cmd::Snapshot) => {
+                let (offset, blob) = engine.snapshot();
+                let Some(blob) = blob else {
+                    // A session at its tail cap waits for this snapshot: the viewers' next View starts a new engine.
+                    eprintln!("andromeda-ptyd: viewer engine: libghostty could not encode a snapshot");
+                    publish(Published::Failed);
+                    return;
+                };
+                answer(Answer::Snapshot { offset, blob });
+            }
             Next::Ask(Ask::Encode(seq, input)) => {
                 let result = match &input {
                     Input::Key(ev) => engine.key(ev),

@@ -1644,6 +1644,20 @@ impl FrameViewer {
         }
     }
 
+    /// Acknowledges every frame until a row of the viewer's screen contains `needle`.
+    fn until_shows(&mut self, id: u64, needle: &str, ctx: &str) {
+        self.ack(id);
+        let deadline = Instant::now() + TIMEOUT;
+        while !shows(&self.screen, needle) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.c.try_recv(left) {
+                Some((HolderMsg::Frame { id: i, frame }, _)) if i == id => self.on_frame(id, frame, true, ctx),
+                Some(_) => {}
+                None => panic!("{ctx}: the viewer never showed {needle:?}\nviewer {:?}", self.screen),
+            }
+        }
+    }
+
     /// Acknowledges every frame until the viewer shows `want`.
     fn converge(&mut self, id: u64, want: &andromeda_ptyd::frame::Screen, ctx: &str) {
         self.ack(id);
@@ -2233,5 +2247,114 @@ fn viewers_get_each_ended_command_once() {
     for c in [&mut first, &mut late] {
         assert_eq!(next_commands(c, &mut skip, &mut Vec::new()), Some(vec![(4, 1)]));
         assert_eq!(next_commands(c, &mut skip, &mut Vec::new()), None);
+    }
+}
+
+fn shows(screen: &andromeda_ptyd::frame::Screen, needle: &str) -> bool {
+    screen.lines.iter().any(|l| l.runs.iter().map(|r| r.text.as_str()).collect::<String>().contains(needle))
+}
+
+/// A phone tab: the client that sent SpawnView views the new session (no fd) and gets the 80x24 grid it asked for.
+fn spawn_view(path: &Path, argv: &[&str]) -> (u64, FrameViewer) {
+    let mut c = connect_v3(path);
+    let size = WinSize { cols: 80, rows: 24, xpixel: 0, ypixel: 0 };
+    c.send(ClientMsg::SpawnView {
+        req: 3,
+        size,
+        cwd: String::new(),
+        argv: argv.iter().map(|s| s.to_string()).collect(),
+        env: vec!["PATH=/usr/bin:/bin".into()],
+    });
+    let (HolderMsg::SpawnedView { req: 3, id }, None) = c.recv() else { panic!("no SpawnedView") };
+    match c.recv().0 {
+        HolderMsg::Viewing { id: i, size: s, .. } => assert_eq!((i, s), (id, size)),
+        other => panic!("expected Viewing, got {other:?}"),
+    }
+    (id, FrameViewer { c, screen: Default::default(), applied: 0, unacked: None })
+}
+
+/// A session a viewer spawned takes its input with no window; a window that attaches it later gets its output.
+#[test]
+fn a_spawned_viewer_types_into_its_session_and_a_window_attaches_it_later() {
+    let (_d, path) = start(Config::default());
+    let (id, mut viewer) = spawn_view(&path, &["sh"]);
+    // The echo shows the quotes; only the command's output reads "hi".
+    viewer.c.send(ClientMsg::Input { id, bytes: b"echo h''i\r".to_vec() });
+    viewer.until_shows(id, "hi", "viewer");
+    let mut window = TestClient::connect(&path);
+    window.send(ClientMsg::Attach { id });
+    let (HolderMsg::Attached { id: i, offset: 0, tail, .. }, Some(_fd)) = window.recv() else {
+        panic!("the window did not attach")
+    };
+    assert_eq!(i, id);
+    assert!(contains(&tail, "hi\r\n"), "tail {:?}", String::from_utf8_lossy(&tail));
+    viewer.c.send(ClientMsg::Close { id });
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        match viewer.c.try_recv(deadline.saturating_duration_since(Instant::now())).map(|m| m.0) {
+            Some(HolderMsg::Exited { id: i, .. }) if i == id => break,
+            Some(_) => {}
+            None => panic!("a viewer's Close did not end the session"),
+        }
+    }
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        match window.try_recv(deadline.saturating_duration_since(Instant::now())).map(|m| m.0) {
+            Some(HolderMsg::Exited { id: i, .. }) if i == id => break,
+            Some(_) => {}
+            None => panic!("the window never heard that the viewer closed its session"),
+        }
+    }
+}
+
+/// With no window, the viewer engine encodes the snapshots, so the child never blocks at the tail cap; a window
+/// that attaches later restores the screen from that snapshot and a tail within the cap.
+#[test]
+fn a_viewed_session_without_a_window_runs_past_the_tail_cap() {
+    use andromeda_ptyd::engine::Engine;
+    let cap = 64 << 10;
+    let (dir, path) = start(Config { tail_cap: cap, snapshot_at: 16 << 10, ..Config::default() });
+    let done = dir.path().join("done");
+    let script = format!("head -c 1000000 /dev/zero | tr '\\0' a; echo; echo THE-END; touch {}; exec cat", done.display());
+    let (id, mut viewer) = spawn_view(&path, &["sh", "-c", &script]);
+    let deadline = Instant::now() + TIMEOUT;
+    while !done.exists() {
+        assert!(Instant::now() < deadline, "the child blocked at the tail cap");
+        viewer.pump(id, true, "flood");
+    }
+    viewer.until_shows(id, "THE-END", "flood");
+    let mut window = TestClient::connect(&path);
+    window.send(ClientMsg::Attach { id });
+    let (HolderMsg::Attached { offset, snapshot, tail, .. }, Some(fd)) = window.recv() else {
+        panic!("the window did not attach")
+    };
+    assert!(offset > 0 && !snapshot.is_empty(), "no engine snapshot (offset {offset})");
+    assert!(tail.len() <= cap, "tail {} over the cap", tail.len());
+    let mut restored = Engine::start(&snapshot, pty_size(&fd), &tail, [], offset, || false).unwrap();
+    assert!(shows(restored.screen(), "THE-END"), "the window's restore lacks the last output");
+}
+
+/// A windowless session blocks at its tail cap while no one views it; a viewer that comes back frees it.
+#[test]
+fn a_windowless_session_blocked_at_the_tail_cap_runs_again_when_a_viewer_returns() {
+    let cap = 64 << 10;
+    let (dir, path) = start(Config { tail_cap: cap, snapshot_at: 16 << 10, ..Config::default() });
+    let done = dir.path().join("done");
+    let go = dir.path().join("go");
+    let script = format!(
+        "while [ ! -e {} ]; do sleep 0.01; done; head -c 1000000 /dev/zero | tr '\\0' a; touch {}; exec cat",
+        go.display(),
+        done.display()
+    );
+    let (id, mut viewer) = spawn_view(&path, &["sh", "-c", &script]);
+    viewer.c.send(ClientMsg::Unview { id });
+    barrier(&mut viewer.c);
+    std::fs::write(&go, b"").unwrap();
+    assert!(!wait_for(|| done.exists(), Duration::from_secs(1)), "the child was not blocked");
+    let mut back = FrameViewer::join(&path, id);
+    let deadline = Instant::now() + TIMEOUT;
+    while !done.exists() {
+        assert!(Instant::now() < deadline, "the child stayed blocked after the viewer came back");
+        back.pump(id, true, "back");
     }
 }

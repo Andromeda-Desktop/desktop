@@ -35,12 +35,20 @@ as linkd. The code in `src/proto.rs` and `src/frame.rs` is the source; this file
   holder refuses the window's take and answers `SizeChanged`. The holder records each size at its output offset, so
   viewers reflow at the same byte.
 - A viewer (`View`) gets no fd and no raw bytes. It gets screen frames, sends input as events, and reads scrollback
-  with `History`.
+  with `History`. A viewer can start a session with `SpawnView` (a phone tab) and end one with `Close`.
+- While no window holds a viewed session, the holder's screen engine encodes a snapshot each time the tail reaches
+  its cap, so the child does not stop there. That snapshot has no images and at most 10 MB of scrollback; until the
+  tail is full, the window's last snapshot stays. With no window and no viewer, the child stops at the tail cap until
+  a client comes.
 - A watcher (`Watch`) gets `Workspaces` now and after each change, and `CommandDone` (version 3) when a command ends.
   The holder drops a watcher whose queue is full; it reconnects and gets a new table.
 
 ## Viewer flow
 
+0. `SpawnView {req, size, cwd, argv, env}` starts a session at `size` with no window. The holder answers
+   `SpawnedView {req, id}` (no fd), then step 1 follows as after `View`; or `SpawnFailed {req, message}`. The
+   session runs detached: it keeps running when the viewer leaves, and a window can `Attach` it. When the first
+   view fails, the holder hangs up the new session.
 1. `View {id}`. The holder answers `Viewing {id, size, owner}`, or `ViewFailed {id}` when the session has no live
    pty. `ViewFailed` can also come after `Viewing` when the session's screen engine fails; the view ends then.
 2. Frames: the holder sends `Frame {id, seq, base, ...}`. `base` 0 means every row; else the rows that changed since
@@ -90,7 +98,7 @@ same terminator; the window must not answer it.
 | 1 | Spawn | u32 req, size, str cwd, strs argv, strs env | 1 |
 | 2 | Attach | u64 id | 1 |
 | 3 | Snapshot | u64 id, u64 offset, bytes blob: the terminal state after every byte before `offset` | 1 |
-| 4 | Close | u64 id: the holder hangs up the child | 1 |
+| 4 | Close | u64 id: the holder hangs up the child; from a viewer (since 3) the window gets `Exited` | 1 |
 | 5 | List | (empty): the holder answers `Orphans` | 1 |
 | 6 | Watch | (empty) | 2 |
 | 7 | PutWorkspace | u32 req, u64 id (0: new), str name, str root, str symbol | 2 |
@@ -107,6 +115,7 @@ same terminator; the window must not answer it.
 | 34 | Key | u64 id, u16 key, u16 mods, u8 action, str text | 3 |
 | 35 | Mouse | u64 id, u8 action, u8 button, u16 mods, f32 x, f32 y | 3 |
 | 36 | Paste | u64 id, bytes text, u8 force | 3 |
+| 41 | SpawnView | as Spawn | 3 |
 
 - Key: `key` is a libghostty-vt 1.0.1 `GhosttyKey` (W3C code numbering), `mods` its `GhosttyMods` bits; `action`
   0 release, 1 press, 2 repeat; `text` the unmodified character, empty for keys without one. An unknown key or
@@ -140,6 +149,7 @@ same terminator; the window must not answer it.
 | 38 | PasteUnsafe | u64 id | 3 |
 | 39 | CommandDone | u64 id, i32 exit, u64 duration_ms | 3 |
 | 40 | Commands | u64 id, list of (u64 n, u8 has prompt, u64 prompt, i32 exit, u64 duration_ms) | 3 |
+| 42 | SpawnedView | u32 req, u64 id; no fd | 3 |
 
 - Attached: restore `snapshot` (empty: a fresh terminal), then parse `tail`, which starts at `offset`.
 - Workspaces: `seq` grows by one per message; a client drops an older one. A workspace is u64 id, str name, str
