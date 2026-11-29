@@ -12,8 +12,8 @@
 use crate::frame::{self, Color, Cursor, Line, Run, RunKind, Style};
 
 pub const MAX_FRAME: usize = 64 << 20;
-/// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `TakeSize`, `Frame`,
-/// `FrameAck`).
+/// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `Key`, `Mouse`, `Paste`,
+/// `TakeSize`, `Frame`, `FrameAck`, `History`).
 pub const VERSION: u32 = 3;
 
 /// The most bytes one `Input` carries.
@@ -55,7 +55,7 @@ pub struct WinSize {
     pub ypixel: u16,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ClientMsg {
     /// Joins session `id` as a viewer; the holder answers `Viewing` or `ViewFailed`. A `ViewFailed` after `Viewing`
     /// (the viewers' engine failed) ends the view.
@@ -128,6 +128,40 @@ pub enum ClientMsg {
     FrameAck {
         id: u64,
         seq: u64,
+    },
+    /// A viewer asks for `count` scrollback rows from row `from` (0: the oldest); the answer is `History`.
+    History {
+        id: u64,
+        from: u64,
+        count: u32,
+    },
+    /// A viewer's key, encoded with the session's modes. `key` is a libghostty-vt 1.0.1 `GhosttyKey` (W3C code
+    /// numbering); `mods` its `GhosttyMods` bits; `action` 0 release, 1 press, 2 repeat; `text` the unmodified
+    /// character, empty for keys without one. An unknown key or action is dropped.
+    Key {
+        id: u64,
+        key: u16,
+        mods: u16,
+        action: u8,
+        text: String,
+    },
+    /// A viewer's mouse event at cell position (`x`, `y`), fractions within a cell allowed; `action` 0 press,
+    /// 1 release, 2 motion; `button` 0 none, 1 left, 2 right, 3 middle, 4-11 the rest (4 and 5: wheel). Sent to the
+    /// pty only while the program tracks the mouse.
+    Mouse {
+        id: u64,
+        action: u8,
+        button: u8,
+        mods: u16,
+        x: f32,
+        y: f32,
+    },
+    /// A viewer's paste, bracketed when the program asks for it. Text with a newline or an end-of-paste sequence
+    /// is unsafe: without `force` the holder answers `PasteUnsafe` and sends nothing.
+    Paste {
+        id: u64,
+        text: Vec<u8>,
+        force: bool,
     },
 }
 
@@ -233,6 +267,18 @@ pub enum HolderMsg {
         id: u64,
         frame: frame::Frame,
     },
+    /// The answer to `History`: scrollback rows from `from`, `total` rows exist now. Fewer rows than asked at the
+    /// end of the scrollback; output since the request can shift the rows.
+    History {
+        id: u64,
+        from: u64,
+        total: u64,
+        lines: Vec<Line>,
+    },
+    /// A `Paste` without `force` was unsafe; nothing was sent.
+    PasteUnsafe {
+        id: u64,
+    },
 }
 
 mod tag {
@@ -268,6 +314,12 @@ mod tag {
     pub const INPUT_DROPPED: u8 = 30;
     pub const FRAME_ACK: u8 = 31;
     pub const FRAME: u8 = 32;
+    pub const HISTORY: u8 = 33;
+    pub const KEY: u8 = 34;
+    pub const MOUSE: u8 = 35;
+    pub const PASTE: u8 = 36;
+    pub const HISTORY_ROWS: u8 = 37;
+    pub const PASTE_UNSAFE: u8 = 38;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -305,6 +357,31 @@ impl Writer {
         self.0.extend_from_slice(&v.to_le_bytes());
         self
     }
+    fn f32(&mut self, v: f32) -> &mut Self {
+        self.u32(v.to_bits())
+    }
+
+    fn line(&mut self, line: &Line) -> &mut Self {
+        self.u32(line.len() as u32);
+        for run in line {
+            for color in [run.style.fg, run.style.bg, run.style.underline] {
+                match color {
+                    Color::Default => self.u8(0),
+                    Color::Palette(i) => self.u8(1).u8(i),
+                    Color::Rgb(r, g, b) => self.u8(2).u8(r).u8(g).u8(b),
+                };
+            }
+            let kind = match run.kind {
+                RunKind::Narrow => 0,
+                RunKind::Wide => 1,
+                RunKind::Cluster => 2,
+                RunKind::WideCluster => 3,
+            };
+            self.u16(run.style.flags).u8(kind).str(&run.text);
+        }
+        self
+    }
+
     fn u64(&mut self, v: u64) -> &mut Self {
         self.0.extend_from_slice(&v.to_le_bytes());
         self
@@ -370,6 +447,15 @@ impl Reader<'_> {
             2 => Color::Rgb(self.u8()?, self.u8()?, self.u8()?),
             t => return Err(DecodeError::BadValue(t)),
         })
+    }
+
+    fn f32(&mut self) -> Result<f32, DecodeError> {
+        Ok(f32::from_bits(self.u32()?))
+    }
+
+    fn line(&mut self) -> Result<Line, DecodeError> {
+        let runs = self.u32()?;
+        (0..runs).map(|_| self.run()).collect()
     }
 
     fn run(&mut self) -> Result<Run, DecodeError> {
@@ -445,6 +531,16 @@ impl ClientMsg {
             ClientMsg::List => Writer::new(tag::LIST).finish(),
             ClientMsg::Detach { id } => Writer::new(tag::DETACH).u64(*id).finish(),
             ClientMsg::FrameAck { id, seq } => Writer::new(tag::FRAME_ACK).u64(*id).u64(*seq).finish(),
+            ClientMsg::History { id, from, count } => Writer::new(tag::HISTORY).u64(*id).u64(*from).u32(*count).finish(),
+            ClientMsg::Key { id, key, mods, action, text } => {
+                Writer::new(tag::KEY).u64(*id).u16(*key).u16(*mods).u8(*action).str(text).finish()
+            }
+            ClientMsg::Mouse { id, action, button, mods, x, y } => {
+                Writer::new(tag::MOUSE).u64(*id).u8(*action).u8(*button).u16(*mods).f32(*x).f32(*y).finish()
+            }
+            ClientMsg::Paste { id, text, force } => {
+                Writer::new(tag::PASTE).u64(*id).bytes(text).u8(u8::from(*force)).finish()
+            }
             ClientMsg::Watch => Writer::new(tag::WATCH).finish(),
             ClientMsg::Hello { version } => Writer::new(tag::HELLO).u32(*version).finish(),
             ClientMsg::View { id } => Writer::new(tag::VIEW).u64(*id).finish(),
@@ -496,6 +592,17 @@ impl ClientMsg {
             tag::LIST => ClientMsg::List,
             tag::DETACH => ClientMsg::Detach { id: r.u64()? },
             tag::FRAME_ACK => ClientMsg::FrameAck { id: r.u64()?, seq: r.u64()? },
+            tag::HISTORY => ClientMsg::History { id: r.u64()?, from: r.u64()?, count: r.u32()? },
+            tag::KEY => ClientMsg::Key { id: r.u64()?, key: r.u16()?, mods: r.u16()?, action: r.u8()?, text: r.str()? },
+            tag::MOUSE => ClientMsg::Mouse {
+                id: r.u64()?,
+                action: r.u8()?,
+                button: r.u8()?,
+                mods: r.u16()?,
+                x: r.f32()?,
+                y: r.f32()?,
+            },
+            tag::PASTE => ClientMsg::Paste { id: r.u64()?, text: r.bytes()?, force: r.u8()? != 0 },
             tag::WATCH => ClientMsg::Watch,
             tag::HELLO => ClientMsg::Hello {
                 version: if payload.is_empty() { 2 } else { r.u32()? },
@@ -617,26 +724,19 @@ impl HolderMsg {
                 w.u16(c.x).u16(c.y).u8(u8::from(c.visible)).u8(c.shape).str(&frame.title).u8(u8::from(frame.alt));
                 w.u32(frame.lines.len() as u32);
                 for (y, line) in &frame.lines {
-                    w.u16(*y).u32(line.len() as u32);
-                    for run in line {
-                        for color in [run.style.fg, run.style.bg, run.style.underline] {
-                            match color {
-                                Color::Default => w.u8(0),
-                                Color::Palette(i) => w.u8(1).u8(i),
-                                Color::Rgb(r, g, b) => w.u8(2).u8(r).u8(g).u8(b),
-                            };
-                        }
-                        let kind = match run.kind {
-                            RunKind::Narrow => 0,
-                            RunKind::Wide => 1,
-                            RunKind::Cluster => 2,
-                            RunKind::WideCluster => 3,
-                        };
-                        w.u16(run.style.flags).u8(kind).str(&run.text);
-                    }
+                    w.u16(*y).line(line);
                 }
                 w.finish()
             }
+            HolderMsg::History { id, from, total, lines } => {
+                let mut w = Writer::new(tag::HISTORY_ROWS);
+                w.u64(*id).u64(*from).u64(*total).u32(lines.len() as u32);
+                for line in lines {
+                    w.line(line);
+                }
+                w.finish()
+            }
+            HolderMsg::PasteUnsafe { id } => Writer::new(tag::PASTE_UNSAFE).u64(*id).finish(),
         }
     }
 
@@ -703,13 +803,18 @@ impl HolderMsg {
                 let lines = (0..n)
                     .map(|_| {
                         let y = r.u16()?;
-                        let runs = r.u32()?;
-                        let line = (0..runs).map(|_| r.run()).collect::<Result<Line, DecodeError>>()?;
-                        Ok((y, line))
+                        Ok((y, r.line()?))
                     })
                     .collect::<Result<_, DecodeError>>()?;
                 HolderMsg::Frame { id, frame: frame::Frame { seq, base, cols, rows, cursor, title, alt, lines } }
             }
+            tag::HISTORY_ROWS => {
+                let (id, from, total) = (r.u64()?, r.u64()?, r.u64()?);
+                let n = r.u32()?;
+                let lines = (0..n).map(|_| r.line()).collect::<Result<_, _>>()?;
+                HolderMsg::History { id, from, total, lines }
+            }
+            tag::PASTE_UNSAFE => HolderMsg::PasteUnsafe { id: r.u64()? },
             tag::WORKSPACES => {
                 let seq = r.u64()?;
                 let n = r.u32()? as usize;
