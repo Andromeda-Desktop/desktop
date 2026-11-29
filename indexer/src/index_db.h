@@ -19,7 +19,7 @@ namespace andromeda::index {
     std::string name;
     std::int64_t mtime = 0; // nanoseconds since the epoch
     std::int64_t size = 0;
-    bool isDir = false;
+    EntryType type = EntryType::File;
   };
 
   struct Child {
@@ -58,12 +58,15 @@ namespace andromeda::index {
     void begin();
     void commit();
     // Inserts a row with a known id into a bulk database.
-    void insert(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, bool isDir);
+    void insert(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size,
+                EntryType type);
     // Ends a bulk build: switches the file to WAL for normal use.
     void finishBulk();
     // Live updates: add a new entry and return its id; change size and time of an entry.
-    std::int64_t add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, bool isDir);
+    std::int64_t add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type);
     void update(std::int64_t id, std::int64_t mtime, std::int64_t size);
+    // Makes a folder a Repo or a plain Folder again.
+    void setType(std::int64_t id, EntryType type);
     [[nodiscard]] std::vector<Child> children(std::int64_t parent) const;
     // Every indexed folder with its absolute path, roots first.
     [[nodiscard]] std::vector<Folder> folders() const;
@@ -117,7 +120,10 @@ namespace andromeda::index {
 
     [[nodiscard]] std::string pathOf(std::int64_t id) const;
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
-    void appendName(std::int64_t id, std::string_view name, std::int64_t mtime, bool isDir) const;
+    void appendName(std::int64_t id, std::string_view name, std::int64_t mtime, EntryType type) const;
+    // Marks the folders that hold .git as repos, in an index written before repos had their own type. False when the
+    // marks were not stored.
+    bool markRepos();
 
     sqlite3* m_db = nullptr;
     sqlite3_stmt* m_insert = nullptr;

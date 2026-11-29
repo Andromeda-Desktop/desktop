@@ -25,7 +25,7 @@ namespace andromeda::index {
       std::string name;
       std::int64_t mtime;
       std::int64_t size;
-      bool isDir;
+      EntryType type;
     };
 
     struct Job {
@@ -95,9 +95,20 @@ namespace andromeda::index {
       void readFolder(const Job& job, std::vector<Row>& rows, std::vector<Job>& children) {
         std::vector<DiskEntry> entries;
         const FolderRead read = andromeda::index::readFolder(job.path, job.root, m_device, entries);
-        if (read != FolderRead::Ok) {
-          m_skipped.fetch_add(read == FolderRead::Skipped ? 1 : 0);
-          return;
+        switch (read) {
+          case FolderRead::Ok:
+            break;
+          case FolderRead::Repo: {
+            const std::lock_guard lock(m_rowsMutex);
+            m_repos.push_back(job.id);
+            m_skipped.fetch_add(1);
+            return;
+          }
+          case FolderRead::Skipped:
+            m_skipped.fetch_add(1);
+            return;
+          case FolderRead::Missing:
+            return;
         }
         m_folders.fetch_add(1);
         for (DiskEntry& entry : entries) {
@@ -107,7 +118,8 @@ namespace andromeda::index {
           } else {
             m_files.fetch_add(1);
           }
-          rows.push_back({id, job.id, std::move(entry.name), entry.mtime, entry.size, entry.isDir});
+          rows.push_back({id, job.id, std::move(entry.name), entry.mtime, entry.size,
+                          entry.isDir ? EntryType::Folder : EntryType::File});
         }
       }
 
@@ -138,11 +150,17 @@ namespace andromeda::index {
           const auto t = Clock::now();
           m_db.begin();
           for (const Row& row : batch) {
-            m_db.insert(row.id, row.parent, row.name, row.mtime, row.size, row.isDir);
+            m_db.insert(row.id, row.parent, row.name, row.mtime, row.size, row.type);
           }
           m_db.commit();
           dbUs += std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t).count();
         }
+        // A repo's own row comes from its parent's read, which may be written after the repo's read: types go last.
+        m_db.begin();
+        for (const std::int64_t id : m_repos) {
+          m_db.setType(id, EntryType::Repo);
+        }
+        m_db.commit();
         m_stats.files = m_files.load();
         m_stats.folders = m_folders.load();
         m_stats.skippedFolders = m_skipped.load();
@@ -165,6 +183,7 @@ namespace andromeda::index {
       std::mutex m_rowsMutex;
       std::condition_variable m_rowsCv;
       std::deque<std::vector<Row>> m_batches;
+      std::vector<std::int64_t> m_repos;
       unsigned m_finished = 0;
     };
   } // namespace
@@ -177,7 +196,7 @@ namespace andromeda::index {
     stat(root.c_str(), &rootStat);
     ParallelCrawl walk(db, stats, rootStat.st_dev);
     const std::int64_t rootId = walk.newId();
-    db.insert(rootId, 0, root.string(), mtimeOf(root.string()), 0, true);
+    db.insert(rootId, 0, root.string(), mtimeOf(root.string()), 0, EntryType::Folder);
     walk.push({root.string(), rootId, true});
     walk.run();
     stats.walkMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();

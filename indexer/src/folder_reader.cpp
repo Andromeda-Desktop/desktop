@@ -30,9 +30,12 @@ namespace andromeda::index {
       if (name == "." || name == "..") {
         continue;
       }
-      if (skipMarkerName(name) && !isRoot) {
+      if (!isRoot && skipMarkerName(name)) {
+        // One probe instead of reading on: a cache or build folder can hold 100k entries.
+        const std::string repo(kRepoMarker);
+        const bool isRepo = name == kRepoMarker || faccessat(fd, repo.c_str(), F_OK, AT_SYMLINK_NOFOLLOW) == 0;
         closedir(stream);
-        return FolderRead::Skipped;
+        return isRepo ? FolderRead::Repo : FolderRead::Skipped;
       }
       if (!hiddenName(name)) {
         names.emplace_back(name);

@@ -23,7 +23,7 @@
 #include "offline_map.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/input.h"
-#include "terminal.h"
+#include "system/open_terminal_here.h"
 #include "service_menus.h"
 #include "view_store.h"
 #include "network_page.h"
@@ -2301,7 +2301,7 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                                break;
                              case NewWindow: m_app.openWindow(place.path); break;
                              case Terminal:
-                               if (openTerminalIn(place.path).empty()) {
+                               if (!openTerminalIn(place.path)) {
                                  showToast(i18n::tr("files.toast.no-terminal"), false);
                                }
                                break;
@@ -2792,7 +2792,7 @@ bool FilesWindow::terminalFocused() const { return m_terminalOpen && m_terminal 
 void FilesWindow::openTerminalHere() {
   const auto paths = selectedPaths();
   const fs::path dir = paths.size() == 1 && isDir(paths.front()) ? paths.front() : location();
-  if (openTerminalIn(dir).empty()) {
+  if (!openTerminalIn(dir)) {
     showToast(i18n::tr("files.toast.no-terminal"), false);
   }
 }

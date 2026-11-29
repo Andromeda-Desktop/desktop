@@ -44,19 +44,35 @@ namespace andromeda::index {
     };
 
     constexpr std::pair<std::string_view, FileKind> kKindWords[] = {
-        {"folder", FileKind::Folder}, {"pdf", FileKind::Pdf},   {"image", FileKind::Image},
+        {"folder", FileKind::Folder}, {"repo", FileKind::Repo},   {"pdf", FileKind::Pdf},   {"image", FileKind::Image},
         {"video", FileKind::Video},   {"audio", FileKind::Audio}, {"doc", FileKind::Doc},
         {"sheet", FileKind::Sheet},   {"slides", FileKind::Slides},
     };
   } // namespace
 
-  FileKind fileKind(std::string_view name, bool isDir) {
-    if (isDir) {
-      return FileKind::Folder;
+  FileKind fileKind(std::string_view name, EntryType type) {
+    switch (type) {
+      case EntryType::Folder:
+        return FileKind::Folder;
+      case EntryType::Repo:
+        return FileKind::Repo;
+      case EntryType::File:
+        break;
     }
     const std::string ext = extensionOf(name);
     const auto* it = std::ranges::find(kKindOf, ext, &std::pair<std::string_view, FileKind>::first);
     return it != std::end(kKindOf) ? it->second : FileKind::Other;
+  }
+
+  EntryType entryTypeOf(int stored) {
+    switch (stored) {
+      case 0:
+        return EntryType::File;
+      case 2:
+        return EntryType::Repo;
+      default:
+        return EntryType::Folder;
+    }
   }
 
   std::optional<FileKind> parseKind(std::string_view word) {

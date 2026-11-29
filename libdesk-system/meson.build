@@ -73,6 +73,7 @@ _sources = files(
   'src/dbus/bluetooth/bluetooth_service.cpp',
   'src/dbus/bluetooth/bluetooth_uuid_names.cpp',
   'src/system/index_client.cpp',
+  'src/system/open_terminal_here.cpp',
   'src/system/rfkill_helper.cpp',
   'src/dbus/service_notice.cpp',
   'src/core/process/process.cpp',

@@ -14,4 +14,7 @@ namespace andromeda::index {
   // markers).
   [[nodiscard]] bool skipMarkerName(std::string_view name);
 
+  // The marker that makes a skipped folder a repository (EntryType::Repo).
+  inline constexpr std::string_view kRepoMarker = ".git";
+
 } // namespace andromeda::index

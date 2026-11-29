@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Launcher Files section end to end: andromeda-index serves a private home; a file written after the daemon started
 # is found from the launcher by a word inside within 5 s and by name within 1 s of the write, and Enter opens it with
-# its default app. Artifacts in $OUT
+# its default app. A Git checkout is found by name as a repo row, and Enter opens a terminal there. Artifacts in $OUT
 # (default ./artifacts/launcher-files).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/launcher-files}
@@ -17,9 +17,13 @@ chmod +x "$RUNTIME/open-file"
 printf '[Desktop Entry]\nType=Application\nName=E2E Open\nExec=%s %%f\nMimeType=text/plain;\n' "$RUNTIME/open-file" \
   > "$home/.local/share/applications/e2e-open.desktop"
 printf '[Default Applications]\ntext/plain=e2e-open.desktop\n' > "$home/.config/mimeapps.list"
+# A test andromeda-terminal records the folder it was opened in.
+mkdir -p "$RUNTIME/bin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" > "%s/terminal-dir"\n' "$RUNTIME" > "$RUNTIME/bin/andromeda-terminal"
+chmod +x "$RUNTIME/bin/andromeda-terminal"
 
 export ANDROMEDA_LOG_LEVEL=debug INDEX
-with_noctalia '
+BEFORE_NOCTALIA='export PATH="$RUNTIME/bin:$PATH"' with_noctalia '
   WAIT_S=5
   "$INDEX" serve > "$OUT/index.log" 2>&1 &
   wait_for "the index daemon did not start" eval "grep -q watching \"$OUT/index.log\""
@@ -54,5 +58,17 @@ with_noctalia '
   wtype -k Return
   wait_for "Enter did not open the file" eval "[[ -s \"$RUNTIME/opened\" ]]"
   [[ $(cat "$RUNTIME/opened") == "$file" ]] || { echo "FAIL: opened $(cat "$RUNTIME/opened")"; exit 1; }
+  "$NOCTALIA" msg panel-close > /dev/null
+
+  # The checkout moves in whole, so the index never sees it as a plain folder first.
+  repo=$HOME/Documents/wombat-repo
+  mkdir -p "$RUNTIME/stage/wombat-repo/.git"
+  : > "$RUNTIME/stage/wombat-repo/.git/HEAD"
+  mv "$RUNTIME/stage/wombat-repo" "$repo"
+  written=$(date +%s%N)
+  find_file wombat-repo 5000000000
+  wtype -k Return
+  wait_for "Enter did not open a terminal in the repo" eval "[[ -s \"$RUNTIME/terminal-dir\" ]]"
+  [[ $(cat "$RUNTIME/terminal-dir") == "$repo" ]] || { echo "FAIL: terminal in $(cat "$RUNTIME/terminal-dir")"; exit 1; }
 '
 echo "PASS; artifacts: $OUT"

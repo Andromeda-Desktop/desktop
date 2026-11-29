@@ -4,6 +4,8 @@
 #include "index_db.h"
 #include "query_server.h"
 
+#include <sqlite3.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -61,6 +63,8 @@ int main() {
   touch(root / "code/crate/target/CACHEDIR.TAG");
   touch(root / "code/crate/target/cargo-notice.txt");
   touch(root / ".git/HEAD");
+  touch(root / "code/cached-repo/CACHEDIR.TAG");
+  touch(root / "code/cached-repo/.git/HEAD");
 
   {
     IndexDb db(root / "state/index.db", true);
@@ -108,6 +112,15 @@ int main() {
           "kind filters a text query");
     check(server.answer("query 20 kind:folder notes").find("/notes\t") != std::string::npos, "kind:folder finds folders");
     check(server.answer("query 20 kind:nope report") == "\n", "an unknown kind answers nothing");
+    const std::string repos = server.answer("query 20 kind:repo");
+    check(repos.find((root / "code/repo").string() + "\t") != std::string::npos, "a folder holding .git is a repo");
+    check(repos.find("/cached-repo\t") != std::string::npos, "a repo marker wins over a skip marker");
+    check(repos.find("/target\t") == std::string::npos && repos.find("\td\t") == std::string::npos,
+          "kind:repo lists only repos");
+    check(server.answer("query 20 kind:folder repo").find((root / "code/repo").string() + "\t") != std::string::npos,
+          "kind:folder still lists repos");
+    const std::string repoByName = server.answer("query 20 cached-repo");
+    check(repoByName.find("\tr\tn\n") != std::string::npos, "a repo found by name carries kind r");
 
     const auto rows = db.queryNames("report", 10);
     check(!rows.empty() && rows.front().name == "Report", "exact name ranks first");
@@ -115,9 +128,9 @@ int main() {
     // A deleted newest entry frees its id for the next add(); the old name must not come back with it.
     const auto docs = db.idOf((root / "Documents").string());
     check(docs.has_value(), "folder id is found");
-    const std::int64_t swap = db.add(*docs, "zz-swap-file.tmp", 1, 0, false);
+    const std::int64_t swap = db.add(*docs, "zz-swap-file.tmp", 1, 0, EntryType::File);
     db.removeTree(swap);
-    const std::int64_t fresh = db.add(*docs, "zz-fresh-notes.txt", 2, 0, false);
+    const std::int64_t fresh = db.add(*docs, "zz-fresh-notes.txt", 2, 0, EntryType::File);
     db.update(fresh, 3, 0);
     check(db.queryNames("zz-swap", 10).empty(), "a removed name does not come back on id reuse");
     check(found(db, "zz-fresh", "zz-fresh-notes.txt"), "an entry added after a removal is found");
@@ -126,6 +139,38 @@ int main() {
     check(!found(db, "draft", "report-draft.txt"), "removed file is gone");
     db.removeTree((root / "Documents").string());
     check(!found(db, "quart", "Quarterly Report.pdf"), "removed tree is gone");
+  }
+
+  // An index written before repos had their own type (version 2) marks them on open.
+  {
+    sqlite3* raw = nullptr;
+    sqlite3_open((root / "state/index.db").c_str(), &raw);
+    sqlite3_exec(raw, "UPDATE files SET is_dir = 1 WHERE is_dir = 2; PRAGMA user_version = 2;", nullptr, nullptr, nullptr);
+    sqlite3_close(raw);
+    const IndexDb db(root / "state/index.db");
+    const auto repos = db.queryNames("repo", 50, FileKind::Repo);
+    check(std::ranges::any_of(repos, [](const FileRow& r) { return r.name == "repo" && r.type == EntryType::Repo; }),
+          "an old index marks its repos on open");
+    check(std::ranges::none_of(db.queryNames("code", 50, FileKind::Repo), [](const FileRow& r) { return r.name == "code"; }),
+          "a folder with rows below it is not a repo");
+  }
+
+  // A root that is a checkout with only hidden entries has no rows below it, and is still no repo after the upgrade.
+  {
+    const fs::path dots = root / "dotfiles";
+    touch(dots / ".git/HEAD");
+    touch(dots / ".bashrc");
+    {
+      IndexDb bulk(root / "state/dots.db", true);
+      crawl(bulk, dots);
+      bulk.finishBulk();
+    }
+    sqlite3* raw = nullptr;
+    sqlite3_open((root / "state/dots.db").c_str(), &raw);
+    sqlite3_exec(raw, "PRAGMA user_version = 2;", nullptr, nullptr, nullptr);
+    sqlite3_close(raw);
+    const IndexDb db(root / "state/dots.db");
+    check(db.queryNames("dotfiles", 50, FileKind::Repo).empty(), "the root is no repo after the upgrade");
   }
 
   // The content worker pauses only for a discharging battery under the limit.

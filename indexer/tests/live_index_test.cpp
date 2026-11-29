@@ -42,6 +42,15 @@ namespace {
     return false;
   }
 
+  bool isRepo(const IndexDb& db, const std::string& name) {
+    for (const FileRow& row : db.queryNames(name, 50, FileKind::Repo)) {
+      if (row.name == name && row.type == EntryType::Repo) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Reads events until 100 ms pass without one (at most 1 s), then applies them.
   void settle(LiveIndex& live, int fd) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
@@ -115,6 +124,10 @@ int main() {
   write(root / "Documents/repo/.git/HEAD");
   settle(live, fd);
   check(!found(db, "code-file", "code-file.c"), "a folder that becomes a git checkout is emptied");
+  check(isRepo(db, "repo"), "a folder that becomes a git checkout is a repo");
+  fs::remove_all(root / "Documents/repo/.git");
+  settle(live, fd);
+  check(!isRepo(db, "repo") && found(db, "code-file", "code-file.c"), "a checkout without .git is a plain folder again");
 
   fs::remove_all(root);
   std::printf(g_failures == 0 ? "PASS\n" : "%d failures\n", g_failures);
