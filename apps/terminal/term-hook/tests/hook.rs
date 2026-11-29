@@ -1,0 +1,155 @@
+//! The hook as Claude runs it: inside a ptyd session, with an event on stdin; a viewer sees the chat and answers.
+use andromeda_ptyd::holder::{Config, Holder};
+use andromeda_ptyd::proto::{AskState, ChatBody, ClientMsg, HolderMsg, VERSION, WinSize, split_frame};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+struct Viewer {
+    stream: UnixStream,
+    buf: Vec<u8>,
+}
+
+impl Viewer {
+    fn send(&mut self, msg: ClientMsg) {
+        self.stream.write_all(&msg.encode()).unwrap();
+    }
+
+    fn recv(&mut self, deadline: Instant) -> HolderMsg {
+        loop {
+            if let Some((tag, payload, used)) = split_frame(&self.buf).unwrap() {
+                let msg = HolderMsg::decode_for(tag, payload, VERSION).unwrap();
+                self.buf.drain(..used);
+                return msg;
+            }
+            let left = deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+            self.stream.set_read_timeout(Some(left)).unwrap();
+            let mut chunk = [0u8; 65536];
+            let n = self.stream.read(&mut chunk).expect("no message before the deadline");
+            assert!(n > 0, "the holder hung up");
+            self.buf.extend_from_slice(&chunk[..n]);
+        }
+    }
+}
+
+struct Setup {
+    dir: tempfile::TempDir,
+    viewer: Viewer,
+    id: u64,
+    items: BTreeMap<u64, ChatBody>,
+}
+
+/// Starts a holder at `$XDG_RUNTIME_DIR/andromeda/ptyd-1.sock` and spawns `script` as a viewer; `$H` is the hook,
+/// `$F` the fixtures folder, and the current folder the temporary folder.
+fn setup(script: &str) -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("andromeda")).unwrap();
+    let listener = UnixListener::bind(dir.path().join("andromeda/ptyd-1.sock")).unwrap();
+    let config = Config { idle_exit: None, ..Config::default() };
+    std::thread::spawn(move || Holder::new(listener, config).unwrap().run().unwrap());
+    let stream = UnixStream::connect(dir.path().join("andromeda/ptyd-1.sock")).unwrap();
+    let mut viewer = Viewer { stream, buf: Vec::new() };
+    let deadline = Instant::now() + TIMEOUT;
+    viewer.send(ClientMsg::Hello { version: VERSION });
+    while !matches!(viewer.recv(deadline), HolderMsg::Version { .. }) {}
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    viewer.send(ClientMsg::SpawnView {
+        req: 1,
+        size: WinSize { cols: 80, rows: 24, xpixel: 0, ypixel: 0 },
+        cwd: dir.path().to_string_lossy().into_owned(),
+        // The trailing sleep keeps sh, which has the session's tty, as the hook's parent.
+        argv: vec!["sh".into(), "-c".into(), format!("{script}; sleep 30")],
+        env: vec![
+            "PATH=/usr/bin:/bin".into(),
+            format!("XDG_RUNTIME_DIR={}", dir.path().display()),
+            format!("H={}", env!("CARGO_BIN_EXE_andromeda-term-hook")),
+            format!("F={fixtures}"),
+        ],
+    });
+    let id = loop {
+        match viewer.recv(deadline) {
+            HolderMsg::SpawnedView { id, .. } => break id,
+            HolderMsg::SpawnFailed { .. } => panic!("spawn failed"),
+            _ => {}
+        }
+    };
+    Setup { dir, viewer, id, items: BTreeMap::new() }
+}
+
+impl Setup {
+    /// Reads until `done` holds for the chat items; acks frames so chat rounds go on.
+    fn until(&mut self, what: &str, done: impl Fn(&BTreeMap<u64, ChatBody>) -> bool) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !done(&self.items) {
+            assert!(Instant::now() < deadline, "{what}: not seen; items {:?}", self.items);
+            match self.viewer.recv(deadline) {
+                HolderMsg::Frame { id, frame } if id == self.id => {
+                    self.viewer.send(ClientMsg::FrameAck { id, seq: frame.seq });
+                }
+                HolderMsg::Chat { id, items } if id == self.id => {
+                    self.items.extend(items.into_iter().map(|i| (i.n, i.body)));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn open_ask(&self) -> Option<u64> {
+        self.items.iter().find_map(|(n, b)| matches!(b, ChatBody::Ask { state: AskState::Open, .. }).then_some(*n))
+    }
+
+    /// Waits for the script to write `done` and returns the hook's exit code and stdout.
+    fn result(&self) -> (String, String) {
+        let path = |name: &str| -> PathBuf { self.dir.path().join(name) };
+        let deadline = Instant::now() + TIMEOUT;
+        while !path("done").exists() {
+            assert!(Instant::now() < deadline, "the hook did not exit");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap().trim().to_string();
+        (read(&path("rc")), read(&path("out")))
+    }
+}
+
+fn suggestion(n: usize) -> serde_json::Value {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/permission_request.json"));
+    serde_json::from_str::<serde_json::Value>(&text.unwrap()).unwrap()["permission_suggestions"][n].clone()
+}
+
+const ASK: &str = r#""$H" < "$F/permission_request.json" > out; echo $? > rc; touch done"#;
+
+/// A viewer picks the first suggestion on the ask: Claude gets allow with that permission update.
+#[test]
+fn a_viewer_answer_reaches_claude_as_the_decision() {
+    let mut s = setup(&format!(r#""$H" < "$F/pre_tool_use.json"; {ASK}"#));
+    s.until("open ask", |items| {
+        let tool = items.values().any(|b| matches!(b, ChatBody::Tool { object, .. } if object == "touch probe-file"));
+        tool && items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Open, .. }))
+    });
+    let n = s.open_ask().unwrap();
+    s.viewer.send(ClientMsg::AnswerAsk { id: s.id, n, choice: 1 });
+    let (rc, out) = s.result();
+    assert_eq!(rc, "0");
+    let out: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let decision = &out["hookSpecificOutput"]["decision"];
+    assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
+    assert_eq!(decision["behavior"], "allow");
+    assert_eq!(decision["updatedPermissions"], serde_json::json!([suggestion(0)]));
+}
+
+/// The tool ends while the hook waits (the user answered in the terminal): the hook exits 0 and prints nothing, so
+/// Claude keeps the terminal's answer.
+#[test]
+fn an_ask_answered_in_the_terminal_ends_the_hook_silently() {
+    let mut s = setup(&format!(
+        r#""$H" < "$F/pre_tool_use.json"; ({ASK}) & while [ ! -e go ]; do sleep 0.01; done; "$H" < "$F/post_tool_use.json""#
+    ));
+    s.until("open ask", |items| items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Open, .. })));
+    std::fs::write(s.dir.path().join("go"), "").unwrap();
+    s.until("settled ask", |items| items.values().any(|b| matches!(b, ChatBody::Ask { state: AskState::Elsewhere, .. })));
+    assert_eq!(s.result(), ("0".into(), String::new()));
+}

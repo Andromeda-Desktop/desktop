@@ -1,0 +1,9 @@
+{
+ "session_id": "fa02b442-9c58-4417-8504-a43d56a19ef3",
+ "transcript_path": "/home/user/.claude/projects/-data-desktop--agent-scratch-hook-probe-work/fa02b442-9c58-4417-8504-a43d56a19ef3.jsonl",
+ "cwd": "/data/desktop/.agent/scratch/hook-probe/work",
+ "prompt_id": "7e948537-41fa-408e-8830-0cea89be96c4",
+ "permission_mode": "default",
+ "hook_event_name": "UserPromptSubmit",
+ "prompt": "First write the word ALPHA as a sentence to me. Then use the Bash tool to run exactly: touch probe-file. Then write the word OMEGA."
+}

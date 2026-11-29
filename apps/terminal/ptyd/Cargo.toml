@@ -17,6 +17,3 @@ tempfile = "3.27.0"
 [lints.rust]
 unsafe_code = "deny"
 
-[profile.release]
-lto = "thin"
-panic = "abort"

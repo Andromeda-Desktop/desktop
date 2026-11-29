@@ -1,0 +1,19 @@
+[package]
+name = "andromeda-term-hook"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Claude Code hook: posts the agent's chat to its Andromeda Terminal session (ptyd)"
+
+[dependencies]
+andromeda-ptyd = { path = "../ptyd" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints.rust]
+unsafe_code = "deny"
+

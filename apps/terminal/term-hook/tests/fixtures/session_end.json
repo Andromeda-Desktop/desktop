@@ -1,0 +1,8 @@
+{
+ "session_id": "fa02b442-9c58-4417-8504-a43d56a19ef3",
+ "transcript_path": "/home/user/.claude/projects/-data-desktop--agent-scratch-hook-probe-work/fa02b442-9c58-4417-8504-a43d56a19ef3.jsonl",
+ "cwd": "/data/desktop/.agent/scratch/hook-probe/work",
+ "prompt_id": "fda0a410-5f3d-4397-bd60-404ddce4512a",
+ "hook_event_name": "SessionEnd",
+ "reason": "prompt_input_exit"
+}
