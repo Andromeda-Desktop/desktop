@@ -64,6 +64,9 @@ public:
   void setRadius(float radius);
   [[nodiscard]] float radius() const noexcept;
   void setRadii(const Radii& radii);
+  // With radii, the fill paints only the padding ring, outside the content box whose corners take radii (it replaces
+  // the radius): a see-through child then does not lie on the fill. nullopt fills the whole rect again.
+  void setFillPaddingRing(std::optional<Radii> radii);
   void setBorder(const ColorSpec& color, float width);
   // Explicit fixed color.
   void setBorder(const Color& color, float width);
@@ -139,11 +142,13 @@ public:
 private:
   void setExplicitSize(bool width, bool height);
   void ensureBackground();
+  void applyPaddingRing();
   void applyPalette();
   void applyElevation();
   LayoutSize runLayout(Renderer& renderer, const LayoutConstraints& constraints, bool arrangeChildren);
 
   RectNode* m_background = nullptr;
+  std::optional<Radii> m_paddingRing;
   Node* m_cover = nullptr;
   const Tokens::Elevation* m_elevation = nullptr;
   float m_elevationScale = 1.0F;
