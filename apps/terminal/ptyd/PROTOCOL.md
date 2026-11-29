@@ -55,7 +55,15 @@ as linkd. The code in `src/proto.rs` and `src/frame.rs` is the source; this file
 5. `TakeSize {id, size}` makes the viewer the size owner and resizes the pty. All clients of the session get
    `SizeChanged {id, size, owner}`. The size goes back to the window when the owning viewer leaves; the window then
    sends its own size.
-6. At the end of the session the viewer gets a last full frame, then `Exited {id, status}`. `Unview {id}` or a
+6. Ended commands: `Commands {id, list}` holds the session's kept commands (the last 100) after `View`, then each
+   new one, each once, at most once per frame round; acks do not hold them back. `n` counts the session's ended
+   commands from 1. `prompt` is the stream offset of the OSC 133 A of the prompt the command was typed at (none
+   when no A came since the last command); a frame or History line whose `command` equals it is that prompt's
+   row. A row names the newest prompt drawn on it (a repaint replaces the name). A prompt row with no entry is an
+   empty prompt or the running command (`Workspaces` shows Running). An entry has no row when its row is gone
+   (trimmed), drawn in the alternate screen, or older than the viewer's screen engine. A viewer whose queue is
+   full gets its commands in a later round.
+7. At the end of the session the viewer gets its last commands and a last full frame, then `Exited {id, status}`. `Unview {id}` or a
    closed connection ends the view.
 
 ## Commands
@@ -131,6 +139,7 @@ same terminator; the window must not answer it.
 | 37 | History | u64 id, u64 from, u64 total, list of line | 3 |
 | 38 | PasteUnsafe | u64 id | 3 |
 | 39 | CommandDone | u64 id, i32 exit, u64 duration_ms | 3 |
+| 40 | Commands | u64 id, list of (u64 n, u8 has prompt, u64 prompt, i32 exit, u64 duration_ms) | 3 |
 
 - Attached: restore `snapshot` (empty: a fresh terminal), then parse `tail`, which starts at `offset`.
 - Workspaces: `seq` grows by one per message; a client drops an older one. A workspace is u64 id, str name, str
@@ -151,8 +160,8 @@ same terminator; the window must not answer it.
 | cursor | u16 x, u16 y, u8 visible, u8 shape (0 bar, 1 block, 2 underline, 3 hollow block) |
 | title, alt | str title, u8 alt (alternate screen) |
 | rows | list of (u16 y, line) |
-| line | u8 row flags, list of run; the runs cover the row from column 0, cells after the last run are blank in the default style |
-| row flags | bit 0 wrap: the row's text goes on in the next row (a soft wrap); bits 1-2 prompt: 0 none, 1 first row of a prompt, 2 later prompt row (OSC 133); other bits 0 |
+| line | u8 row flags, u64 command (only with flag bit 3), list of run; the runs cover the row from column 0, cells after the last run are blank in the default style |
+| row flags | bit 0 wrap: the row's text goes on in the next row (a soft wrap); bits 1-2 prompt: 0 none, 1 first row of a prompt, 2 later prompt row (OSC 133); bit 3: a prompt starts on this row, `command` (its OSC 133 A offset) follows; other bits 0 |
 | run | color fg, color bg, color underline, u16 flags, u8 kind, u8 semantic, str text |
 | semantic | what OSC 133 marks the cells as: 0 output, 1 input (typed at a prompt), 2 prompt |
 | color | u8 tag: 0 default; 1 palette + u8 index; 2 rgb + u8 r, g, b |

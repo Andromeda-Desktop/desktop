@@ -14,7 +14,8 @@ use crate::frame::{self, Color, Cursor, Line, RowPrompt, Run, RunKind, Semantic,
 
 pub const MAX_FRAME: usize = 64 << 20;
 /// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `Key`, `Mouse`, `Paste`,
-/// `TakeSize`, `Frame`, `FrameAck`, `History`), `CommandDone`, and `min` in `Version`.
+/// `TakeSize`, `Frame`, `FrameAck`, `History`, `Commands`), `CommandDone`, program status on `Workspaces`, and `min`
+/// in `Version`.
 pub const VERSION: u32 = 3;
 /// The oldest client version this holder serves: a client that never sends `Hello` counts as 2.
 pub const MIN_VERSION: u32 = 2;
@@ -296,6 +297,21 @@ pub enum HolderMsg {
         exit: i32,
         duration_ms: u64,
     },
+    /// To viewers of session `id`: ended commands, oldest first, that this viewer has not got yet.
+    Commands {
+        id: u64,
+        list: Vec<CommandEntry>,
+    },
+}
+
+/// An ended command: `n` counts the session's ended commands from 1; `prompt` is the stream offset of the OSC 133 A
+/// of the prompt it was typed at (None: no prompt mark since the last command), which a `Line` names as `command`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandEntry {
+    pub n: u64,
+    pub prompt: Option<u64>,
+    pub exit: i32,
+    pub duration_ms: u64,
 }
 
 mod tag {
@@ -338,6 +354,7 @@ mod tag {
     pub const HISTORY_ROWS: u8 = 37;
     pub const PASTE_UNSAFE: u8 = 38;
     pub const COMMAND_DONE: u8 = 39;
+    pub const COMMANDS: u8 = 40;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -385,7 +402,11 @@ impl Writer {
             RowPrompt::Prompt => 1,
             RowPrompt::Continuation => 2,
         };
-        self.u8(u8::from(line.wrap) | prompt << 1).u32(line.runs.len() as u32);
+        self.u8(u8::from(line.wrap) | prompt << 1 | u8::from(line.command.is_some()) << 3);
+        if let Some(start) = line.command {
+            self.u64(start);
+        }
+        self.u32(line.runs.len() as u32);
         for run in &line.runs {
             for color in [run.style.fg, run.style.bg, run.style.underline] {
                 match color {
@@ -489,8 +510,9 @@ impl Reader<'_> {
             2 => RowPrompt::Continuation,
             _ => return Err(DecodeError::BadValue(flags)),
         };
+        let command = if flags & 8 != 0 { Some(self.u64()?) } else { None };
         let runs = self.u32()?;
-        Ok(Line { wrap: flags & 1 != 0, prompt, runs: (0..runs).map(|_| self.run()).collect::<Result<_, _>>()? })
+        Ok(Line { wrap: flags & 1 != 0, prompt, runs: (0..runs).map(|_| self.run()).collect::<Result<_, _>>()?, command })
     }
 
     fn run(&mut self) -> Result<Run, DecodeError> {
@@ -789,6 +811,14 @@ impl HolderMsg {
             HolderMsg::CommandDone { id, exit, duration_ms } => {
                 Writer::new(tag::COMMAND_DONE).u64(*id).u32(*exit as u32).u64(*duration_ms).finish()
             }
+            HolderMsg::Commands { id, list } => {
+                let mut w = Writer::new(tag::COMMANDS);
+                w.u64(*id).u32(list.len() as u32);
+                for c in list {
+                    w.u64(c.n).u8(u8::from(c.prompt.is_some())).u64(c.prompt.unwrap_or(0)).u32(c.exit as u32).u64(c.duration_ms);
+                }
+                w.finish()
+            }
         }
     }
 
@@ -876,6 +906,22 @@ impl HolderMsg {
             }
             tag::PASTE_UNSAFE => HolderMsg::PasteUnsafe { id: r.u64()? },
             tag::COMMAND_DONE => HolderMsg::CommandDone { id: r.u64()?, exit: r.u32()? as i32, duration_ms: r.u64()? },
+            tag::COMMANDS => {
+                let id = r.u64()?;
+                let n = r.u32()? as usize;
+                let list = (0..n)
+                    .map(|_| {
+                        let n = r.u64()?;
+                        let prompt = match (r.u8()?, r.u64()?) {
+                            (0, _) => None,
+                            (1, at) => Some(at),
+                            (t, _) => return Err(DecodeError::BadValue(t)),
+                        };
+                        Ok(CommandEntry { n, prompt, exit: r.u32()? as i32, duration_ms: r.u64()? })
+                    })
+                    .collect::<Result<_, DecodeError>>()?;
+                HolderMsg::Commands { id, list }
+            }
             tag::WORKSPACES => {
                 let seq = r.u64()?;
                 let n = r.u32()? as usize;
@@ -988,9 +1034,14 @@ mod tests {
     fn lines_keep_wraps_shell_marks_and_semantics_on_the_wire() {
         let run = |semantic, text: &str| Run { style: Style::default(), kind: RunKind::Narrow, semantic, text: text.into() };
         let lines = vec![
-            Line { wrap: false, prompt: RowPrompt::Prompt, runs: vec![run(Semantic::Prompt, "$ "), run(Semantic::Input, "ls")] },
-            Line { wrap: true, prompt: RowPrompt::Continuation, runs: vec![run(Semantic::Output, "a")] },
-            Line { wrap: true, prompt: RowPrompt::None, runs: vec![] },
+            Line {
+                wrap: false,
+                prompt: RowPrompt::Prompt,
+                runs: vec![run(Semantic::Prompt, "$ "), run(Semantic::Input, "ls")],
+                command: Some(1 << 40),
+            },
+            Line { wrap: true, prompt: RowPrompt::Continuation, runs: vec![run(Semantic::Output, "a")], command: None },
+            Line { wrap: true, prompt: RowPrompt::None, runs: vec![], command: None },
         ];
         let msg = HolderMsg::History { id: 7, from: 3, total: 9, lines };
         let bytes = msg.encode();

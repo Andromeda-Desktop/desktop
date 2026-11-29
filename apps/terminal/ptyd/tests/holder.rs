@@ -6,10 +6,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use andromeda_ptyd::holder::{Config, Holder, Mark, MarkParser};
+use andromeda_ptyd::holder::{Config, Holder};
+use andromeda_ptyd::marks::{Mark, MarkParser};
 use andromeda_ptyd::status::{Kind, Report, State, Status, Terminator};
 use andromeda_ptyd::proto::{
-    ClientMsg, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
+    ClientMsg, CommandEntry, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
     split_frame,
 };
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
@@ -1692,7 +1693,7 @@ fn random_viewer_frame_sequences_reach_the_output_screen() {
         let mut window = TestClient::connect(&path);
         let (id, fd) = window.spawn(&["sh", "-c", "stty raw -echo; echo ready; exec cat"]);
         let mut seen = window.read_until(id, 0, Vec::new(), |s| contains(s, "ready\n"));
-        let mut reference = Engine::start(&[], pty_size(&fd), &seen, [], || false).unwrap();
+        let mut reference = Engine::start(&[], pty_size(&fd), &seen, [], 0, || false).unwrap();
         let (mut fed, mut total) = (seen.len(), seen.len());
         let mut viewers: Vec<FrameViewer> = Vec::new();
         for step in 0..80 {
@@ -2124,9 +2125,10 @@ fn marks_do_not_depend_on_chunk_cuts() {
     .concat();
     let marks = |cuts: usize| {
         let mut parser = MarkParser::default();
-        let mut got = Vec::new();
+        let (mut got, mut base) = (Vec::new(), 0);
         for chunk in stream.as_bytes().chunks(cuts) {
-            parser.feed(chunk, |m| got.push(m));
+            parser.feed(chunk, |i, m| got.push((base + i, m)));
+            base += chunk.len();
         }
         got
     };
@@ -2142,8 +2144,12 @@ fn marks_do_not_depend_on_chunk_cuts() {
         Mark::Status(Report::Set { id: String::new(), status: Status { state: State::Done, app: None, title: None, msg: None } }, Terminator::Bel),
         Mark::Reset,
     ];
-    for cuts in [1, 2, 3, 7, 64, 4096, stream.len()] {
-        assert_eq!(marks(cuts), want, "chunks of {cuts}");
+    let whole = marks(stream.len());
+    assert_eq!(whole.iter().map(|(_, m)| m.clone()).collect::<Vec<_>>(), want);
+    // Each mark's position is the byte that completes it: the C of the first mark.
+    assert_eq!(whole[0].0, "\x1b]133;".len());
+    for cuts in [1, 2, 3, 7, 64, 4096] {
+        assert_eq!(marks(cuts), whole, "chunks of {cuts}");
     }
 }
 
@@ -2171,4 +2177,61 @@ fn status_floods_are_paced() {
     }
     let allowed = 3 + started.elapsed().as_millis() / 100;
     assert!(tables <= allowed, "{tables} tables in {:?}", started.elapsed());
+}
+
+/// The next `Commands` (as (n, exit) pairs) or `Exited` (None) for a viewer that never acks its frames; `rows`
+/// gets the command start each frame row names.
+fn next_commands(c: &mut TestClient, rows: &mut Vec<u64>, starts: &mut Vec<u64>) -> Option<Vec<(u64, i32)>> {
+    loop {
+        match c.recv().0 {
+            HolderMsg::Commands { list, .. } => {
+                starts.extend(list.iter().filter_map(|c| c.prompt));
+                return Some(list.iter().map(|&CommandEntry { n, exit, .. }| (n, exit)).collect());
+            }
+            HolderMsg::Frame { frame, .. } => rows.extend(frame.lines.iter().filter_map(|(_, l)| l.command)),
+            HolderMsg::Exited { .. } => return None,
+            _ => {}
+        }
+    }
+}
+
+/// A viewer gets every ended command once, numbered: the kept ones when it starts viewing, then each new one, the
+/// last ones before `Exited`; frames it never acks do not hold them back. Each entry's prompt is the one its prompt
+/// row names in the viewer's frame (shells send C after the newline, so the row of C is not the prompt row).
+#[test]
+fn viewers_get_each_ended_command_once() {
+    let (_d, path) = start(Config::default());
+    let mut window = TestClient::connect(&path);
+    let (id, _fd) = window.spawn(&[
+        "sh",
+        "-c",
+        concat!(
+            r"printf '\033]133;A\007$ a\r\n\033]133;C\007\033]133;D;3\007\033]133;A\007$ b\r\n\033]133;C\007\033]133;D\007TWO'; read -r x; ",
+            r"printf '\033]133;C\007\033]133;D;7\007'; read -r y; printf '\033]133;C\007\033]133;D;1\007'; exit 0",
+        ),
+    ]);
+    window.read_until(id, 0, Vec::new(), |b| contains(b, "TWO"));
+    let (mut rows, mut starts, mut skip) = (Vec::new(), Vec::new(), Vec::new());
+    let mut first = connect_v3(&path);
+    first.send(ClientMsg::View { id });
+    assert_eq!(next_commands(&mut first, &mut rows, &mut starts), Some(vec![(1, 3), (2, 0)]));
+    // The first frame names both start rows, whether it came before or after the list.
+    let deadline = Instant::now() + TIMEOUT;
+    while rows.len() < 2 {
+        assert!(Instant::now() < deadline, "rows name {rows:?}");
+        if let Some((HolderMsg::Frame { frame, .. }, _)) = first.try_recv(Duration::from_millis(100)) {
+            rows.extend(frame.lines.iter().filter_map(|(_, l)| l.command));
+        }
+    }
+    assert_eq!(rows, starts, "the rows name other starts than the entries");
+    first.send(ClientMsg::Input { id, bytes: b"\n".to_vec() });
+    assert_eq!(next_commands(&mut first, &mut skip, &mut Vec::new()), Some(vec![(3, 7)]));
+    let mut late = connect_v3(&path);
+    late.send(ClientMsg::View { id });
+    assert_eq!(next_commands(&mut late, &mut skip, &mut Vec::new()), Some(vec![(1, 3), (2, 0), (3, 7)]));
+    late.send(ClientMsg::Input { id, bytes: b"\n".to_vec() });
+    for c in [&mut first, &mut late] {
+        assert_eq!(next_commands(c, &mut skip, &mut Vec::new()), Some(vec![(4, 1)]));
+        assert_eq!(next_commands(c, &mut skip, &mut Vec::new()), None);
+    }
 }

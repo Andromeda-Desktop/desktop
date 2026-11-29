@@ -81,6 +81,8 @@ pub struct Line {
     pub wrap: bool,
     pub prompt: RowPrompt,
     pub runs: Vec<Run>,
+    /// The stream offset of the OSC 133 A of the prompt on this row (`CommandEntry::prompt`); the newest on a row.
+    pub command: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -189,7 +191,7 @@ mod tests {
             })
             .collect();
         let prompt = [RowPrompt::None, RowPrompt::Prompt, RowPrompt::Continuation][r.below(3) as usize];
-        Line { wrap: r.below(2) == 0, prompt, runs }
+        Line { wrap: r.below(2) == 0, prompt, runs, command: (r.below(3) == 0).then(|| r.below(4)) }
     }
 
     fn screen(r: &mut Rng, prev: &Screen) -> Screen {

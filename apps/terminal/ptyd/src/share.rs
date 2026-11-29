@@ -25,6 +25,8 @@ pub enum Sync {
 struct Viewer {
     client: ClientId,
     sync: Sync,
+    /// How many of the session's ended commands this viewer got.
+    delivered: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +63,8 @@ pub struct Share<E> {
     stale: bool,
     /// The last frame number given out.
     seq: u64,
+    /// How many commands of the session ended; numbers run from 1, so this is also the newest.
+    ended: u64,
 }
 
 impl<E> Default for Share<E> {
@@ -71,6 +75,7 @@ impl<E> Default for Share<E> {
             engine: None,
             stale: false,
             seq: 0,
+            ended: 0,
         }
     }
 }
@@ -109,9 +114,26 @@ impl<E> Share<E> {
         self.stale |= self.engine.is_some();
     }
 
-    /// True when `frames` may have a frame to send.
+    /// True when `frames` may have a frame to send, or `command_sends` has commands.
     pub fn wants_frames(&self) -> bool {
         self.stale && self.viewers.iter().any(|v| matches!(v.sync, Sync::Idle { .. }))
+            || self.viewers.iter().any(|v| v.delivered < self.ended)
+    }
+
+    /// `ended` commands of the session have ended.
+    pub fn set_ended(&mut self, ended: u64) {
+        self.ended = ended;
+    }
+
+    /// Each `ready` viewer that lacks ended commands, with how many it has; each then has them all. A viewer that is
+    /// not ready keeps its count and gets them in a later round.
+    pub fn command_sends(&mut self, ready: impl Fn(ClientId) -> bool) -> Vec<(ClientId, u64)> {
+        let ended = self.ended;
+        self.viewers
+            .iter_mut()
+            .filter(|v| v.delivered < ended && ready(v.client))
+            .map(|v| (v.client, std::mem::replace(&mut v.delivered, ended)))
+            .collect()
     }
 
     /// The viewer applied frame `seq`. False (and no change) for any other frame than the one in flight.
@@ -141,7 +163,7 @@ impl<E> Share<E> {
                 None => return Viewed::NoEngine,
             }
         }
-        self.viewers.push(Viewer { client, sync: Sync::Idle { acked: None } });
+        self.viewers.push(Viewer { client, sync: Sync::Idle { acked: None }, delivered: 0 });
         self.stale = true;
         Viewed::Added
     }
@@ -315,10 +337,11 @@ mod tests {
         }
     }
 
-    /// Seeded joins, leaves, engine starts, screen changes, frame rounds and acks (right and wrong) over 3 viewers
-    /// that apply what they get. After each frame round every viewer has a frame in flight or shows the newest
-    /// screen; a starting engine sends nothing and wants no round; a viewer always shows the screen of the frame it
-    /// last applied; no round sends while `wants_frames` is false.
+    /// Seeded joins, leaves, engine starts, screen changes, command ends, frame rounds and acks (right and wrong) over
+    /// 3 viewers that apply what they get. After each frame round every viewer has a frame in flight or shows the
+    /// newest screen, and every viewer that was not stalled has every ended command exactly once since it joined; a
+    /// starting engine sends no frame and wants no frame round; a viewer always shows the screen of the frame it last applied; no
+    /// round sends while `wants_frames` is false.
     #[test]
     fn every_viewer_reaches_the_newest_screen_one_frame_at_a_time() {
         for seed in 1..=300u64 {
@@ -333,16 +356,18 @@ mod tests {
             let mut shown: [Option<(u64, Screen)>; 3] = Default::default();
             let mut inbox: [Vec<Frame>; 3] = Default::default();
             let mut title = 0u32;
+            let (mut ended, mut got) = (0u64, [0u64; 3]);
             for step in 0..120 {
                 let ctx = format!("seed {seed} step {step}");
                 let c = (next() % 3) as usize;
                 let id = c as ClientId + 1;
-                match next() % 6 {
+                match next() % 7 {
                     0 => {
                         if s.view(id, || Some(Stub(None))) == Viewed::Added
                         {
                             shown[c] = None;
                             inbox[c].clear();
+                            got[c] = 0;
                         }
                     }
                     1 => {
@@ -360,7 +385,17 @@ mod tests {
                     3 => {
                         let wanted = s.wants_frames();
                         let frames = s.frames();
-                        assert!(wanted || frames.is_empty(), "{ctx}: frames while nothing was wanted");
+                        let stalled = (next() % 2) as ClientId + 1;
+                        let commands = s.command_sends(|v| v != stalled);
+                        assert!(wanted || frames.is_empty() && commands.is_empty(), "{ctx}: a send while nothing was wanted");
+                        for (to, had) in commands {
+                            let i = (to - 1) as usize;
+                            assert_eq!(had, got[i], "{ctx}: viewer {to} would get commands twice or miss some");
+                            got[i] = ended;
+                        }
+                        for v in s.viewers.iter().filter(|v| v.client != stalled) {
+                            assert_eq!(got[(v.client - 1) as usize], ended, "{ctx}: viewer {} lacks commands", v.client);
+                        }
                         let starting = s.engine.as_ref().is_some_and(|e| e.0.is_none());
                         assert!(!starting || frames.is_empty(), "{ctx}: frames from a starting engine");
                         for (to, f) in frames {
@@ -368,7 +403,7 @@ mod tests {
                             assert!(inbox[i].is_empty(), "{ctx}: a second frame in flight");
                             inbox[i].push(f);
                         }
-                        assert!(!starting || !s.wants_frames(), "{ctx}: a starting engine wants frame rounds");
+                        assert!(!starting || !s.stale, "{ctx}: a starting engine wants frame rounds");
                         let newest = s.engine.as_ref().and_then(|e| e.0.clone());
                         for v in s.viewers.iter().filter(|_| !starting) {
                             match &v.sync {
@@ -389,6 +424,10 @@ mod tests {
                             shown[c] = Some((f.seq, screen));
                             assert!(s.ack(id, f.seq), "{ctx}: the ack of the frame in flight was refused");
                         }
+                    }
+                    5 => {
+                        ended += 1;
+                        s.set_ended(ended);
                     }
                     _ => {
                         let before = s.clone();

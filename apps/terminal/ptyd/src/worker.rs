@@ -108,8 +108,8 @@ pub struct Worker {
 
 impl Worker {
     /// Starts the engine from the stored output on a new thread (`Engine::start`); `phase` tells when it is ready or
-    /// failed. None when no thread or pipe.
-    pub fn start(snapshot: Vec<u8>, size: WinSize, tail: Vec<u8>, resizes: Vec<(usize, WinSize)>) -> Option<Self> {
+    /// failed. `at` is the stream offset of the tail. None when no thread or pipe.
+    pub fn start(snapshot: Vec<u8>, size: WinSize, tail: Vec<u8>, at: u64, resizes: Vec<(usize, WinSize)>) -> Option<Self> {
         let (wake, wake_tx) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK).ok()?;
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue::default()),
@@ -122,7 +122,7 @@ impl Worker {
         let start_len = tail.len();
         std::thread::Builder::new()
             .name("ptyd-engine".into())
-            .spawn(move || run(&worker, &wake_tx, &snapshot, size, &tail, resizes))
+            .spawn(move || run(&worker, &wake_tx, &snapshot, size, &tail, at, resizes))
             .ok()?;
         Some(Self { shared, wake, start_len, screen: Screen::default() })
     }
@@ -240,7 +240,15 @@ impl Drop for FailOnUnwind<'_> {
     }
 }
 
-fn run(shared: &Shared, wake: &OwnedFd, snapshot: &[u8], size: WinSize, tail: &[u8], resizes: Vec<(usize, WinSize)>) {
+fn run(
+    shared: &Shared,
+    wake: &OwnedFd,
+    snapshot: &[u8],
+    size: WinSize,
+    tail: &[u8],
+    at: u64,
+    resizes: Vec<(usize, WinSize)>,
+) {
     let _guard = FailOnUnwind { shared, wake };
     let quit = || shared.quit.load(Ordering::Relaxed);
     let publish = |p: Published| {
@@ -261,7 +269,7 @@ fn run(shared: &Shared, wake: &OwnedFd, snapshot: &[u8], size: WinSize, tail: &[
     };
     // Under CPU contention the window and holder go first (the nice value is per thread on Linux).
     let _ = rustix::process::setpriority_process(Some(rustix::thread::gettid()), 10);
-    let Some(mut engine) = Engine::start(snapshot, size, tail, resizes, quit) else {
+    let Some(mut engine) = Engine::start(snapshot, size, tail, resizes, at, quit) else {
         eprintln!("andromeda-ptyd: no viewer engine: libghostty could not allocate a terminal");
         publish(Published::Failed);
         return;
