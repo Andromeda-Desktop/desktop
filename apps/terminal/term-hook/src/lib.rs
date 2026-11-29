@@ -10,6 +10,8 @@ pub enum Agent {
     Claude,
     Codex,
     Agy,
+    /// A long-lived child of the opencode plugin (data/opencode-andromeda.js): NDJSON events on stdin.
+    Opencode,
 }
 
 impl Agent {
@@ -18,6 +20,7 @@ impl Agent {
             "claude" => Some(Agent::Claude),
             "codex" => Some(Agent::Codex),
             "agy" => Some(Agent::Agy),
+            "opencode" => Some(Agent::Opencode),
             _ => None,
         }
     }
@@ -32,21 +35,81 @@ pub enum Action {
     Ask { post: ChatPost, suggestions: Vec<Value> },
 }
 
+/// One line from the opencode plugin.
+#[derive(Debug, PartialEq)]
+pub enum Line {
+    Post(ChatPost),
+    /// A permission ask `id`; choices Yes, Always (when `always` has patterns), No.
+    Ask { id: String, post: ChatPost, always: bool },
+    /// Ask `id` was answered in the TUI.
+    AskEnd { id: String },
+}
+
+/// None for a line that is not one of the plugin's events.
+pub fn opencode_line(v: &Value) -> Option<Line> {
+    let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let post = match v.get("event").and_then(Value::as_str)? {
+        "user" => ChatPost::User { text: s("text")? },
+        "text" => ChatPost::Text { key: s("key")?, delta: s("delta")?, done: false },
+        "text_done" => ChatPost::Text { key: s("key")?, delta: String::new(), done: true },
+        "tool_start" => ChatPost::ToolStart { key: s("key")?, tool: s("tool")?, object: s("object").unwrap_or_default() },
+        "tool_end" => ChatPost::ToolEnd {
+            key: s("key")?,
+            ok: v.get("ok").and_then(Value::as_bool)?,
+            duration_ms: v.get("duration_ms").and_then(Value::as_u64).unwrap_or(0),
+        },
+        "turn_end" => ChatPost::TurnEnd,
+        "ask_end" => return Some(Line::AskEnd { id: s("id")? }),
+        "ask" => {
+            let always: Vec<&str> = v.get("always").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            let mut choices = vec!["Yes".to_string()];
+            if !always.is_empty() {
+                choices.push(format!("Always allow {}", always.join(", ")));
+            }
+            choices.push("No".into());
+            let post = ChatPost::Ask {
+                tool: s("tool")?,
+                object: s("object").unwrap_or_default(),
+                detail: s("detail").unwrap_or_default(),
+                choices,
+            };
+            return Some(Line::Ask { id: s("id")?, post, always: !always.is_empty() });
+        }
+        _ => return None,
+    };
+    Some(Line::Post(post))
+}
+
+/// opencode's reply for a viewer's choice on an ask from `opencode_line`.
+pub fn opencode_reply(choice: u32, always: bool) -> Option<&'static str> {
+    match (choice, always) {
+        (0, _) => Some("once"),
+        (1, true) => Some("always"),
+        (1, false) | (2, true) => Some("reject"),
+        _ => None,
+    }
+}
+
 pub fn map(agent: Agent, event: &Value) -> Action {
     let s = |k: &str| event.get(k).and_then(Value::as_str);
     let one = |post| Action::Posts(vec![post]);
     let none = || Action::Posts(Vec::new());
-    if agent == Agent::Agy {
-        return match s("hookEventName") {
-            Some("PreInvocation") if event.get("invocationNum").and_then(Value::as_u64) == Some(0) => {
-                match s("lastUserInput") {
-                    Some(text) => one(ChatPost::User { text: text.into() }),
-                    None => none(),
+    match agent {
+        Agent::Claude | Agent::Codex => {}
+        // The plugin sends lines (opencode_line), not hook events.
+        Agent::Opencode => return none(),
+        Agent::Agy => {
+            return match s("hookEventName") {
+                Some("PreInvocation") if event.get("invocationNum").and_then(Value::as_u64) == Some(0) => {
+                    match s("lastUserInput") {
+                        Some(text) => one(ChatPost::User { text: text.into() }),
+                        None => none(),
+                    }
                 }
-            }
-            Some("Stop") if event.get("fullyIdle").and_then(Value::as_bool) == Some(true) => one(ChatPost::TurnEnd),
-            _ => none(),
-        };
+                Some("Stop") if event.get("fullyIdle").and_then(Value::as_bool) == Some(true) => one(ChatPost::TurnEnd),
+                _ => none(),
+            };
+        }
     }
     let Some(name) = s("hook_event_name") else { return none() };
     let tool = s("tool_name").unwrap_or_default();
@@ -243,6 +306,26 @@ mod tests {
         let text = ChatPost::Text { key: "stop-t1".into(), delta: "OMEGA".into(), done: true };
         assert_eq!(map(Agent::Codex, &stop), Action::Posts(vec![text, ChatPost::TurnEnd]));
         assert_eq!(single(map(Agent::Claude, &stop)), ChatPost::TurnEnd);
+    }
+
+    /// Each opencode choice maps to its reply, with and without an Always choice.
+    #[test]
+    fn opencode_asks_reply_by_choice() {
+        let ask = |always: Value| {
+            let v = json!({ "event": "ask", "id": "per_1", "tool": "bash", "object": "touch x", "always": always });
+            match opencode_line(&v) {
+                Some(Line::Ask { post: ChatPost::Ask { choices, .. }, always, .. }) => (choices, always),
+                other => panic!("no ask: {other:?}"),
+            }
+        };
+        let (choices, always) = ask(json!(["touch *"]));
+        assert_eq!(choices, ["Yes", "Always allow touch *", "No"]);
+        let replies: Vec<_> = (0..4).map(|c| opencode_reply(c, always)).collect();
+        assert_eq!(replies, [Some("once"), Some("always"), Some("reject"), None]);
+        let (choices, always) = ask(json!([]));
+        assert_eq!(choices, ["Yes", "No"]);
+        let replies: Vec<_> = (0..3).map(|c| opencode_reply(c, always)).collect();
+        assert_eq!(replies, [Some("once"), Some("reject"), None]);
     }
 
     #[test]

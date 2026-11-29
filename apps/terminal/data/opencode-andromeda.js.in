@@ -1,0 +1,153 @@
+// Andromeda Terminal chat for opencode: sends this opencode's events to andromeda-term-hook, which posts them to the
+// ptyd session's chat, and answers permission asks that a phone viewer picks. Event shapes as in opencode 1.19.5.
+// Never await a server call inside `event`: opencode waits for the hook, and the call waits for opencode.
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+
+export const AndromedaTerminal = async ({ client, directory }) => {
+  if (!process.env.ANDROMEDA_TERM_SESSION) return {};
+  // The TUI owns the terminal, so the hook's stderr cannot go there.
+  const child = spawn("@hook@", ["--agent", "opencode"], { stdio: ["pipe", "pipe", "ignore"] });
+  let alive = true;
+  child.on("error", () => (alive = false));
+  child.on("exit", () => (alive = false));
+  child.stdin.on("error", () => (alive = false));
+  const send = (o) => alive && child.stdin.write(JSON.stringify(o) + "\n");
+
+  // Per-session state; a session's entries go at its session.idle (asks stay until answered).
+  const roles = new Map(); // messageID -> { role, sessionID }
+  const texts = new Map(); // open assistant text partID -> { sent: characters, sessionID }
+  const done = new Map(); // ended assistant text partID -> sessionID: later updates of it are not new text
+  const tools = new Map(); // callID -> { tool, object, started, sessionID }
+  const asks = new Map(); // permission id -> sessionID
+  const children = new Set(); // subagent sessionIDs: only their asks reach the chat
+  const forget = (sessionID) => {
+    for (const map of [roles, texts, tools]) for (const [k, v] of map) if (v.sessionID === sessionID) map.delete(k);
+    for (const [k, v] of done) if (v === sessionID) done.delete(k);
+  };
+  const log = (message) =>
+    client.app.log({ body: { service: "andromeda-terminal", level: "error", message } }).catch(() => {});
+
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    let answer;
+    try {
+      answer = JSON.parse(line);
+    } catch {
+      return;
+    }
+    const sessionID = asks.get(answer.ask);
+    if (!sessionID) return;
+    // Outside `event`, so the call may wait. On failure the ask stays: the TUI can still answer it.
+    client
+      .postSessionIdPermissionsPermissionId({
+        path: { id: sessionID, permissionID: answer.ask },
+        query: { directory },
+        body: { response: answer.reply },
+      })
+      .then((r) => (r.error ? log(`permission reply failed: ${JSON.stringify(r.error)}`) : asks.delete(answer.ask)))
+      .catch((e) => log(`permission reply failed: ${e}`));
+  });
+
+  const objectOf = (tool, input = {}) => {
+    const key = { bash: "command", read: "filePath", edit: "filePath", write: "filePath", grep: "pattern", glob: "pattern", webfetch: "url" }[tool];
+    return typeof input[key] === "string" ? input[key] : JSON.stringify(input);
+  };
+  const start = (callID) => {
+    const t = tools.get(callID);
+    if (t && !t.started) {
+      t.started = true;
+      send({ event: "tool_start", key: callID, tool: t.tool, object: t.object });
+    }
+  };
+  // opencode trims or rewrites a text at its end: only text past what was sent goes out.
+  const text = (part, ended) => {
+    const t = texts.get(part.id);
+    const full = part.text ?? "";
+    if (full.length > t.sent) send({ event: "text", key: part.id, delta: full.slice(t.sent) });
+    t.sent = Math.max(t.sent, full.length);
+    if (ended) {
+      send({ event: "text_done", key: part.id });
+      texts.delete(part.id);
+      done.set(part.id, part.sessionID);
+    }
+  };
+
+  return {
+    dispose: async () => child.stdin.end(),
+    "chat.message": async (input, output) => {
+      if (children.has(input.sessionID)) return;
+      const prompt = output.parts.filter((p) => p.type === "text" && !p.synthetic).map((p) => p.text).join("\n");
+      if (prompt) send({ event: "user", text: prompt });
+    },
+    event: async ({ event }) => {
+      const p = event.properties ?? {};
+      if (event.type === "session.created" || event.type === "session.updated") {
+        if (p.info?.parentID) children.add(p.info.id);
+        return;
+      }
+      if (event.type === "session.deleted") {
+        children.delete(p.info?.id);
+        return;
+      }
+      const asking = event.type === "permission.asked" || event.type === "permission.replied";
+      if (!asking && children.has(p.sessionID ?? p.part?.sessionID ?? p.info?.sessionID)) return;
+      switch (event.type) {
+        case "message.updated":
+          roles.set(p.info.id, { role: p.info.role, sessionID: p.info.sessionID });
+          break;
+        case "message.part.delta": {
+          const t = texts.get(p.partID);
+          if (p.field === "text" && t) {
+            send({ event: "text", key: p.partID, delta: p.delta });
+            t.sent += p.delta.length;
+          }
+          break;
+        }
+        case "message.part.updated": {
+          const part = p.part;
+          if (part.type === "text" && roles.get(part.messageID)?.role === "assistant" && !part.synthetic) {
+            if (done.has(part.id)) break;
+            if (!texts.has(part.id)) texts.set(part.id, { sent: 0, sessionID: part.sessionID });
+            text(part, part.time?.end !== undefined);
+          } else if (part.type === "tool") {
+            const status = part.state?.status;
+            if (!tools.has(part.callID))
+              tools.set(part.callID, { tool: part.tool, object: "", started: false, sessionID: part.sessionID });
+            const t = tools.get(part.callID);
+            if (!t.started) t.object = objectOf(part.tool, part.state?.input);
+            if (status !== "pending") start(part.callID);
+            if (status === "completed" || status === "error") {
+              const time = part.state.time ?? {};
+              const duration = time.end && time.start ? Math.max(0, time.end - time.start) : 0;
+              send({ event: "tool_end", key: part.callID, ok: status === "completed", duration_ms: duration });
+              tools.delete(part.callID);
+            }
+          }
+          break;
+        }
+        case "permission.asked": {
+          const callID = p.tool?.callID;
+          start(callID);
+          const t = tools.get(callID);
+          asks.set(p.id, p.sessionID);
+          send({
+            event: "ask",
+            id: p.id,
+            tool: t?.tool ?? p.permission,
+            object: t?.object ?? (p.patterns ?? []).join(" "),
+            detail: JSON.stringify(p.metadata ?? {}, null, 2),
+            always: p.always ?? [],
+          });
+          break;
+        }
+        case "permission.replied":
+          if (asks.delete(p.requestID)) send({ event: "ask_end", id: p.requestID });
+          break;
+        case "session.idle":
+          send({ event: "turn_end" });
+          forget(p.sessionID);
+          break;
+      }
+    },
+  };
+};
