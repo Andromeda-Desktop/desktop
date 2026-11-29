@@ -118,14 +118,7 @@ namespace term {
         [this, &window] { return workspace_bar::unheldIn(m_workspaces.workspaces(), m_windowWorkspaces.workspaceOf(&window)); });
     m_windows[&window]->setWorkspaceBar(
         [this, &window] {
-          std::vector<workspace_bar::Window> shown;
-          std::uint64_t here = 0;
-          for (const auto& [app, terminal] : m_windows) {
-            shown.push_back({.id = terminal->windowId(), .workspace = m_windowWorkspaces.workspaceOf(app), .name = terminal->windowName()});
-            if (app == &window) here = terminal->windowId();
-          }
-          std::ranges::sort(shown, {}, &workspace_bar::Window::id);
-          return workspace_bar::barFor(m_workspaces.workspaces(), shown, here);
+          return workspace_bar::barFor(m_workspaces.workspaces(), barWindows(), m_windows.at(&window)->windowId());
         },
         [this, &window](std::uint64_t id) {
           for (const auto& [app, terminal] : m_windows) {
@@ -179,15 +172,25 @@ namespace term {
     saveLayouts();
   }
 
+  std::vector<workspace_bar::Window> TerminalApp::barWindows() const {
+    std::vector<workspace_bar::Window> shown;
+    for (const auto& [app, terminal] : m_windows) {
+      shown.push_back({.id = terminal->windowId(), .workspace = m_windowWorkspaces.workspaceOf(app), .name = terminal->windowName()});
+    }
+    std::ranges::sort(shown, {}, &workspace_bar::Window::id);
+    return shown;
+  }
+
   void TerminalApp::workspacesChanged() {
     // The holder's workspace name follows its window's name, so the CLI lists what the bar shows.
-    for (const auto& [window, terminal] : m_windows) {
-      const auto id = m_windowWorkspaces.workspaceOf(window);
+    const auto shown = barWindows();
+    const auto names = workspace_bar::workspaceNames(shown);
+    for (std::size_t i = 0; i < shown.size(); ++i) {
       const auto& table = m_workspaces.workspaces().workspaces;
-      const auto it = id ? std::ranges::find(table, *id, &holder::WorkspaceInfo::id) : table.end();
-      if (std::string name = terminal->windowName(); it != table.end() && it->name != name) {
+      const auto it = shown[i].workspace ? std::ranges::find(table, *shown[i].workspace, &holder::WorkspaceInfo::id) : table.end();
+      if (it != table.end() && it->name != names[i]) {
         holder::WorkspaceInfo renamed = *it;
-        renamed.name = std::move(name);
+        renamed.name = names[i];
         (void)m_workspaces.put(renamed, [](std::uint32_t, std::optional<std::uint64_t>) {});
       }
     }

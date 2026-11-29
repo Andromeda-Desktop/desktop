@@ -38,6 +38,16 @@ namespace term::workspace_bar {
     return out;
   }
 
+  std::vector<std::string> workspaceNames(const std::vector<Window>& windows) {
+    std::vector<std::string> names;
+    for (std::size_t i = 0; i < windows.size(); ++i) {
+      const bool taken = std::ranges::any_of(windows.begin(), windows.begin() + static_cast<std::ptrdiff_t>(i),
+                                             [&](const Window& w) { return w.name == windows[i].name; });
+      names.push_back(taken ? std::format("{} {}", windows[i].name, i + 1) : windows[i].name);
+    }
+    return names;
+  }
+
   std::string tooltip(const Item& item) {
     if (item.failed > 0) return std::format("{} · {} failed", item.name, item.failed);
     if (item.running > 0) return std::format("{} · {} running", item.name, item.running);
