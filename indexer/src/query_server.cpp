@@ -22,6 +22,18 @@ namespace andromeda::index {
     constexpr std::string_view kKindPrefix = "kind:";
     constexpr int kFirstPassedFd = 3; // SD_LISTEN_FDS_START
 
+    char typeLetter(EntryType type) {
+      switch (type) {
+        case EntryType::File:
+          return 'f';
+        case EntryType::Folder:
+          return 'd';
+        case EntryType::Repo:
+          return 'r';
+      }
+      return 'f';
+    }
+
     int passedSocket() {
       const char* pid = std::getenv("LISTEN_PID");
       const char* count = std::getenv("LISTEN_FDS");
@@ -148,11 +160,11 @@ namespace andromeda::index {
     // Three letters match words in nearly every document: noise that costs ~8 ms per query.
     const bool searchText = std::ranges::count_if(text, [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; })
         >= kMinTextQuery;
-    const bool kindHasText = kind != FileKind::Folder && kind != FileKind::Video;
+    const bool kindHasText = kind != FileKind::Folder && kind != FileKind::Repo && kind != FileKind::Video;
     std::vector<FileRow> content =
         searchText && kindHasText ? m_db.queryContent(text, kind == FileKind::Any ? limit : kMaxLimit, named) : std::vector<FileRow>{};
     if (kind != FileKind::Any) {
-      std::erase_if(content, [kind](const FileRow& row) { return fileKind(row.name, row.isDir) != kind; });
+      std::erase_if(content, [kind](const FileRow& row) { return !kindMatches(fileKind(row.name, row.type), kind); });
     }
     // Names first; up to kContentRows rows stay free for files that match by their text.
     names.resize(std::min(names.size(), static_cast<std::size_t>(limit) - std::min(content.size(), kContentRows)));
@@ -167,7 +179,9 @@ namespace andromeda::index {
       out += std::to_string(row.mtime);
       out += '\t';
       out += std::to_string(row.size);
-      out += row.isDir ? "\td\t" : "\tf\t";
+      out += '\t';
+      out += typeLetter(row.type);
+      out += '\t';
       out += match;
       out += '\n';
     };

@@ -9,12 +9,14 @@
 #include "dbus/preview/quick_look_client.h"
 #include "net/uri.h"
 #include "net/url_open.h"
+#include "system/open_terminal_here.h"
 #include "util/string_utils.h"
 
 #include <glib.h>
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -51,17 +53,46 @@ namespace {
     return folder;
   }
 
-  // One row for a path: name, "~/folder", a file or folder glyph, and the picture when it is one (thumbnails come later).
-  LauncherResult fileResult(const std::string& path, bool folder) {
+  enum class PathKind : std::uint8_t { File, Folder, Repo };
+
+  // A repo row opens a terminal there; the others open with their default app.
+  constexpr std::string_view kRepoPresentation = "repo";
+
+  // The kind letter of an index row (indexer/src/query_server.h); an unknown letter is a file.
+  PathKind pathKindOf(char letter) {
+    switch (letter) {
+      case 'd':
+        return PathKind::Folder;
+      case 'r':
+        return PathKind::Repo;
+      default:
+        return PathKind::File;
+    }
+  }
+
+  // One row for a path: name, "~/folder", its glyph, and the picture when it is one (thumbnails come later).
+  LauncherResult fileResult(const std::string& path, PathKind kind) {
     LauncherResult r;
     r.id = path;
     r.title = std::filesystem::path(path).filename().string();
     r.subtitle = displayFolder(path);
-    r.glyphName = folder ? "folder" : "file";
-    r.presentation = folder ? "folder" : "file";
-    if (!folder && isImage(path)) {
-      r.iconPath = path;
-      r.presentation = "file-image";
+    switch (kind) {
+      case PathKind::File:
+        r.glyphName = "file";
+        r.presentation = "file";
+        if (isImage(path)) {
+          r.iconPath = path;
+          r.presentation = "file-image";
+        }
+        break;
+      case PathKind::Folder:
+        r.glyphName = "folder";
+        r.presentation = "folder";
+        break;
+      case PathKind::Repo:
+        r.glyphName = "git-branch";
+        r.presentation = kRepoPresentation;
+        break;
     }
     return r;
   }
@@ -240,7 +271,7 @@ void FilesProvider::loadRecentFiles() const {
         }
         m_results.clear();
         for (const auto& [path, folder] : recent) {
-          LauncherResult r = fileResult(path, folder);
+          LauncherResult r = fileResult(path, folder ? PathKind::Folder : PathKind::File);
           r.category = i18n::tr("launcher.pill.recent");
           m_results.push_back(std::move(r));
         }
@@ -304,15 +335,14 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
   m_results.clear();
   std::vector<std::int64_t> mtimes;
   for (const std::string_view row : rows) {
-    // path \t mtime_ns \t size \t f|d \t n|c (name or text match)
+    // path \t mtime_ns \t size \t f|d|r \t n|c (name or text match)
     const std::size_t tab = row.find('\t');
-    if (tab == std::string_view::npos || row.size() < 4 || row[row.size() - 2] != '\t') {
+    if (tab == std::string_view::npos || row.size() < 4 || row[row.size() - 2] != '\t' || row[row.size() - 4] != '\t') {
       continue;
     }
     const std::string path(row.substr(0, tab));
-    const bool folder = row.substr(row.size() - 4, 2) == "\td";
     mtimes.push_back(std::atoll(std::string(row.substr(tab + 1)).c_str()));
-    LauncherResult r = fileResult(path, folder);
+    LauncherResult r = fileResult(path, pathKindOf(row[row.size() - 3]));
     r.category = displayName();
     m_results.push_back(std::move(r));
   }
@@ -352,6 +382,10 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
 }
 
 bool FilesProvider::activate(const LauncherResult& result) {
+  // Without a terminal a repo opens as the folder it is.
+  if (result.presentation == kRepoPresentation && openTerminalIn(result.id)) {
+    return true;
+  }
   if (!net::openInBrowser(uri::fileUri(result.id))) {
     kLog.warn("opening {} failed", result.id);
   }

@@ -161,11 +161,14 @@ namespace andromeda::index {
       unwatch(id);
       return;
     }
+    if (path != m_root) {
+      m_db.setType(id, read == FolderRead::Repo ? EntryType::Repo : EntryType::Folder);
+    }
     std::unordered_map<std::string, Child> known;
     for (Child& child : m_db.children(id)) {
       known.emplace(child.name, std::move(child));
     }
-    // A marker that appeared (git init) empties the folder in the index; `entries` is empty then.
+    // A marker that appeared (git init) empties the folder in the index and may make it a Repo; `entries` is empty.
     for (const DiskEntry& entry : entries) {
       const auto it = known.find(entry.name);
       if (it != known.end() && it->second.isDir == entry.isDir) {
@@ -181,7 +184,8 @@ namespace andromeda::index {
         known.erase(it);
       }
       // A new folder: its stored time stays 0 until its own rescan below, so a sweep never skips it.
-      const std::int64_t childId = m_db.add(id, entry.name, entry.isDir ? 0 : entry.mtime, entry.size, entry.isDir);
+      const std::int64_t childId = m_db.add(id, entry.name, entry.isDir ? 0 : entry.mtime, entry.size,
+                                            entry.isDir ? EntryType::Folder : EntryType::File);
       if (entry.isDir) {
         const std::string childPath = join(path, entry.name);
         watch(childId, childPath);
