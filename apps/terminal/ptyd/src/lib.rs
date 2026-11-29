@@ -3,5 +3,6 @@ pub mod frame;
 pub mod holder;
 pub mod proto;
 pub mod share;
+pub mod status;
 mod worker;
 mod os;

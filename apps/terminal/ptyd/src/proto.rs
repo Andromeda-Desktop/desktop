@@ -9,6 +9,7 @@
 //! a client that never sent `Hello` counts as version 2. A viewer (`View`) gets no fd: it sends input and size
 //! through the holder.
 
+use crate::status::{Kind, State, Status};
 use crate::frame::{self, Color, Cursor, Line, RowPrompt, Run, RunKind, Semantic, Style};
 
 pub const MAX_FRAME: usize = 64 << 20;
@@ -194,6 +195,8 @@ pub struct SessionInfo {
     pub program: String,
     pub cwd: String,
     pub command: LastCommand,
+    /// The program's root OSC 7501 record (version 3).
+    pub status: Option<Status>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -674,6 +677,11 @@ impl ClientMsg {
 
 impl HolderMsg {
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_for(VERSION)
+    }
+
+    /// Encodes for a client that said `Hello {version}`.
+    pub fn encode_for(&self, version: u32) -> Vec<u8> {
         match self {
             HolderMsg::Spawned { req, id } => Writer::new(tag::SPAWNED).u32(*req).u64(*id).finish(),
             HolderMsg::SpawnFailed { req, message } => Writer::new(tag::SPAWN_FAILED)
@@ -751,6 +759,9 @@ impl HolderMsg {
                         .str(&s.cwd)
                         .u8(kind)
                         .u32(code as u32);
+                    if version >= 3 {
+                        write_status(&mut w, s.status.as_ref());
+                    }
                 }
                 w.finish()
             }
@@ -782,6 +793,11 @@ impl HolderMsg {
     }
 
     pub fn decode(tag: u8, payload: &[u8]) -> Result<Self, DecodeError> {
+        Self::decode_for(tag, payload, VERSION)
+    }
+
+    /// Decodes for a client whose `Hello {version}` the holder confirmed.
+    pub fn decode_for(tag: u8, payload: &[u8], version: u32) -> Result<Self, DecodeError> {
         let r = &mut Reader(payload);
         Ok(match tag {
             tag::SPAWNED => HolderMsg::Spawned {
@@ -887,6 +903,7 @@ impl HolderMsg {
                             (2, code) => LastCommand::Done(code),
                             (t, _) => return Err(DecodeError::BadTag(t)),
                         };
+                        let status = if version >= 3 { read_status(r)? } else { None };
                         Ok(SessionInfo {
                             id,
                             workspace,
@@ -894,6 +911,7 @@ impl HolderMsg {
                             program,
                             cwd,
                             command,
+                            status,
                         })
                     })
                     .collect::<Result<_, DecodeError>>()?;
@@ -906,6 +924,60 @@ impl HolderMsg {
             t => return Err(DecodeError::BadTag(t)),
         })
     }
+}
+
+
+/// Status: u8 state (0 none, 1 idle, 2 working, 3 blocked, 4 done, 5 error), u8 kind (0 none, 1 permission,
+/// 2 question, 3 auth), u8 progress (255 none), str app, str title, str msg (empty: none).
+fn write_status(w: &mut Writer, status: Option<&Status>) {
+    let Some(st) = status else {
+        w.u8(0).u8(0).u8(255).str("").str("").str("");
+        return;
+    };
+    let (state, kind, progress) = match st.state {
+        State::Idle => (1, None, None),
+        State::Working { progress } => (2, None, progress),
+        State::Blocked { kind, progress } => (3, kind, progress),
+        State::Done => (4, None, None),
+        State::Error => (5, None, None),
+    };
+    let kind = match kind {
+        None => 0,
+        Some(Kind::Permission) => 1,
+        Some(Kind::Question) => 2,
+        Some(Kind::Auth) => 3,
+    };
+    let text = |t: &Option<String>| t.clone().unwrap_or_default();
+    w.u8(state)
+        .u8(kind)
+        .u8(progress.unwrap_or(255))
+        .str(&text(&st.app))
+        .str(&text(&st.title))
+        .str(&text(&st.msg));
+}
+
+fn read_status(r: &mut Reader) -> Result<Option<Status>, DecodeError> {
+    let (state, kind, progress) = (r.u8()?, r.u8()?, r.u8()?);
+    let text = |s: String| (!s.is_empty()).then_some(s);
+    let (app, title, msg) = (text(r.str()?), text(r.str()?), text(r.str()?));
+    let progress = (progress != 255).then_some(progress);
+    let kind = match kind {
+        0 => None,
+        1 => Some(Kind::Permission),
+        2 => Some(Kind::Question),
+        3 => Some(Kind::Auth),
+        t => return Err(DecodeError::BadTag(t)),
+    };
+    let state = match state {
+        0 => return Ok(None),
+        1 => State::Idle,
+        2 => State::Working { progress },
+        3 => State::Blocked { kind, progress },
+        4 => State::Done,
+        5 => State::Error,
+        t => return Err(DecodeError::BadTag(t)),
+    };
+    Ok(Some(Status { state, app, title, msg }))
 }
 
 #[cfg(test)]
@@ -924,5 +996,40 @@ mod tests {
         let bytes = msg.encode();
         let (tag, payload, _) = split_frame(&bytes).unwrap().unwrap();
         assert_eq!(HolderMsg::decode(tag, payload).unwrap(), msg);
+    }
+
+    #[test]
+    fn session_status_crosses_the_wire_for_version_3_only() {
+        let info = |id, status| SessionInfo {
+            id,
+            workspace: 0,
+            attached: false,
+            program: "sh".into(),
+            cwd: "/".into(),
+            command: LastCommand::Done(1),
+            status,
+        };
+        let full = |state| Some(Status { state, app: Some("a".into()), title: Some("t".into()), msg: Some("m".into()) });
+        let states = [
+            State::Idle,
+            State::Working { progress: Some(0) },
+            State::Working { progress: None },
+            State::Blocked { kind: Some(Kind::Auth), progress: Some(100) },
+            State::Blocked { kind: None, progress: None },
+            State::Done,
+            State::Error,
+        ];
+        let mut sessions: Vec<_> = states.into_iter().zip(1..).map(|(s, id)| info(id, full(s))).collect();
+        sessions.push(info(99, None));
+        sessions.push(info(98, Some(Status { state: State::Idle, app: None, title: None, msg: None })));
+        let msg = HolderMsg::Workspaces { seq: 4, workspaces: vec![], sessions };
+        let round = |version| {
+            let bytes = msg.encode_for(version);
+            let (tag, payload, _) = split_frame(&bytes).unwrap().unwrap();
+            HolderMsg::decode_for(tag, payload, version).unwrap()
+        };
+        assert_eq!(round(3), msg);
+        let HolderMsg::Workspaces { sessions, .. } = round(2) else { panic!() };
+        assert!(sessions.iter().all(|s| s.status.is_none() && s.command == LastCommand::Done(1)));
     }
 }
