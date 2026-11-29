@@ -101,13 +101,14 @@ pub enum ClientMsg {
     },
     /// Version 3: starts a session with no window and makes this client its viewer, as `View` does; the holder
     /// answers `SpawnedView` (no fd) and `Viewing`, or `SpawnFailed`. The session runs detached: a window can
-    /// `Attach` it, and it keeps running when the viewer leaves.
+    /// `Attach` it, and it keeps running when the viewer leaves. `workspace` 0 or an unknown id: none.
     SpawnView {
         req: u32,
         size: WinSize,
         cwd: String,
         argv: Vec<String>,
         env: Vec<String>,
+        workspace: u64,
     },
     Attach {
         id: u64,
@@ -752,18 +753,27 @@ pub fn split_frame(buf: &[u8]) -> Result<Option<Frame<'_>>, DecodeError> {
 impl ClientMsg {
     pub fn encode(&self) -> Vec<u8> {
         match self {
-            ClientMsg::Spawn { req, size, cwd, argv, env } | ClientMsg::SpawnView { req, size, cwd, argv, env } => {
-                Writer::new(if matches!(self, ClientMsg::Spawn { .. }) { tag::SPAWN } else { tag::SPAWN_VIEW })
-                    .u32(*req)
-                    .u16(size.cols)
-                    .u16(size.rows)
-                    .u16(size.xpixel)
-                    .u16(size.ypixel)
-                    .bytes(cwd.as_bytes())
-                    .strs(argv)
-                    .strs(env)
-                    .finish()
-            }
+            ClientMsg::Spawn { req, size, cwd, argv, env } => Writer::new(tag::SPAWN)
+                .u32(*req)
+                .u16(size.cols)
+                .u16(size.rows)
+                .u16(size.xpixel)
+                .u16(size.ypixel)
+                .bytes(cwd.as_bytes())
+                .strs(argv)
+                .strs(env)
+                .finish(),
+            ClientMsg::SpawnView { req, size, cwd, argv, env, workspace } => Writer::new(tag::SPAWN_VIEW)
+                .u32(*req)
+                .u16(size.cols)
+                .u16(size.rows)
+                .u16(size.xpixel)
+                .u16(size.ypixel)
+                .bytes(cwd.as_bytes())
+                .strs(argv)
+                .strs(env)
+                .u64(*workspace)
+                .finish(),
             ClientMsg::Attach { id } => Writer::new(tag::ATTACH).u64(*id).finish(),
             ClientMsg::AgentPost { id, post } => Writer::new(tag::AGENT_POST).u64(*id).chat_post(post).finish(),
             ClientMsg::AnswerAsk { id, n, choice } => Writer::new(tag::ANSWER_ASK).u64(*id).u64(*n).u32(*choice).finish(),
@@ -833,6 +843,7 @@ impl ClientMsg {
                 cwd: r.str()?,
                 argv: r.strs()?,
                 env: r.strs()?,
+                workspace: r.u64()?,
             },
             tag::ATTACH => ClientMsg::Attach { id: r.u64()? },
             tag::AGENT_POST => ClientMsg::AgentPost { id: r.u64()?, post: r.chat_post()? },
