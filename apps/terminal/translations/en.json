@@ -149,6 +149,7 @@
   },
   "menu": {
     "open-link": "Open Link",
+    "quick-look": "Quick Look",
     "copy-link": "Copy Link",
     "copy": "Copy",
     "paste": "Paste",

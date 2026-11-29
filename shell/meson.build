@@ -464,7 +464,6 @@ _noctalia_source_paths = [
   'src/launcher/clipboard_provider.cpp',
   'src/launcher/emoji_provider.cpp',
   'src/launcher/files_provider.cpp',
-  'src/launcher/quick_look_client.cpp',
   'src/launcher/math_provider.cpp',
   'src/launcher/panel_catalog.cpp',
   'src/launcher/panel_provider.cpp',

@@ -1,0 +1,36 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+class SessionBus;
+
+namespace sdbus {
+  class IProxy;
+}
+
+// Quick Look through andromeda-preview (org.gnome.NautilusPreviewer2; docs/search.md §5). D-Bus activation starts
+// the previewer on the first call. Calls are async; a failure is logged, not shown.
+class QuickLookClient {
+public:
+  explicit QuickLookClient(SessionBus& bus);
+  ~QuickLookClient();
+  QuickLookClient(const QuickLookClient&) = delete;
+  QuickLookClient& operator=(const QuickLookClient&) = delete;
+
+  // `uri` is a file:// URI; `parentHandle` an xdg-foreign handle, or "" for an unparented preview. With `toggle`, a
+  // call for the file the preview shows closes it. False when the previewer cannot be reached; nothing was sent.
+  bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
+  void close();
+  // The preview's arrow keys: -1 for the previous item, 1 for the next.
+  void setOnSelection(std::function<void(std::int32_t direction)> onSelection);
+
+private:
+  sdbus::IProxy* proxy();
+
+  SessionBus& m_bus;
+  std::unique_ptr<sdbus::IProxy> m_proxy;
+  std::function<void(std::int32_t)> m_onSelection;
+};
