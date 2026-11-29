@@ -9,8 +9,11 @@
 //! a client that never sent `Hello` counts as version 2. A viewer (`View`) gets no fd: it sends input and size
 //! through the holder.
 
+use crate::frame::{self, Color, Cursor, Line, Run, RunKind, Style};
+
 pub const MAX_FRAME: usize = 64 << 20;
-/// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `TakeSize`).
+/// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `TakeSize`, `Frame`,
+/// `FrameAck`).
 pub const VERSION: u32 = 3;
 
 /// The most bytes one `Input` carries.
@@ -120,6 +123,11 @@ pub enum ClientMsg {
         id: u64,
         workspace: u64,
     },
+    /// A viewer applied frame `seq`: the holder sends the next frame as a diff from it.
+    FrameAck {
+        id: u64,
+        seq: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +226,11 @@ pub enum HolderMsg {
     Version {
         version: u32,
     },
+    /// To a viewer: the screen as a diff from frame `frame.base` (0: every row). The next comes after `FrameAck`.
+    Frame {
+        id: u64,
+        frame: frame::Frame,
+    },
 }
 
 mod tag {
@@ -251,6 +264,8 @@ mod tag {
     pub const VIEW_FAILED: u8 = 28;
     pub const SIZE_CHANGED: u8 = 29;
     pub const INPUT_DROPPED: u8 = 30;
+    pub const FRAME_ACK: u8 = 31;
+    pub const FRAME: u8 = 32;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -346,6 +361,28 @@ impl Reader<'_> {
         let n = self.u32()? as usize;
         (0..n).map(|_| self.str()).collect()
     }
+    fn color(&mut self) -> Result<Color, DecodeError> {
+        Ok(match self.u8()? {
+            0 => Color::Default,
+            1 => Color::Palette(self.u8()?),
+            2 => Color::Rgb(self.u8()?, self.u8()?, self.u8()?),
+            t => return Err(DecodeError::BadValue(t)),
+        })
+    }
+
+    fn run(&mut self) -> Result<Run, DecodeError> {
+        let (fg, bg, underline) = (self.color()?, self.color()?, self.color()?);
+        let flags = self.u16()?;
+        let kind = match self.u8()? {
+            0 => RunKind::Narrow,
+            1 => RunKind::Wide,
+            2 => RunKind::Cluster,
+            3 => RunKind::WideCluster,
+            t => return Err(DecodeError::BadValue(t)),
+        };
+        Ok(Run { style: Style { fg, bg, underline, flags }, kind, text: self.str()? })
+    }
+
     fn size(&mut self) -> Result<WinSize, DecodeError> {
         Ok(WinSize {
             cols: self.u16()?,
@@ -405,6 +442,7 @@ impl ClientMsg {
             ClientMsg::Close { id } => Writer::new(tag::CLOSE).u64(*id).finish(),
             ClientMsg::List => Writer::new(tag::LIST).finish(),
             ClientMsg::Detach { id } => Writer::new(tag::DETACH).u64(*id).finish(),
+            ClientMsg::FrameAck { id, seq } => Writer::new(tag::FRAME_ACK).u64(*id).u64(*seq).finish(),
             ClientMsg::Watch => Writer::new(tag::WATCH).finish(),
             ClientMsg::Hello { version } => Writer::new(tag::HELLO).u32(*version).finish(),
             ClientMsg::View { id } => Writer::new(tag::VIEW).u64(*id).finish(),
@@ -455,6 +493,7 @@ impl ClientMsg {
             tag::CLOSE => ClientMsg::Close { id: r.u64()? },
             tag::LIST => ClientMsg::List,
             tag::DETACH => ClientMsg::Detach { id: r.u64()? },
+            tag::FRAME_ACK => ClientMsg::FrameAck { id: r.u64()?, seq: r.u64()? },
             tag::WATCH => ClientMsg::Watch,
             tag::HELLO => ClientMsg::Hello {
                 version: if payload.is_empty() { 2 } else { r.u32()? },
@@ -569,6 +608,33 @@ impl HolderMsg {
                 w.finish()
             }
             HolderMsg::Version { version } => Writer::new(tag::VERSION).u32(*version).finish(),
+            HolderMsg::Frame { id, frame } => {
+                let mut w = Writer::new(tag::FRAME);
+                w.u64(*id).u64(frame.seq).u64(frame.base).u16(frame.cols).u16(frame.rows);
+                let c = frame.cursor;
+                w.u16(c.x).u16(c.y).u8(u8::from(c.visible)).u8(c.shape).str(&frame.title).u8(u8::from(frame.alt));
+                w.u32(frame.lines.len() as u32);
+                for (y, line) in &frame.lines {
+                    w.u16(*y).u32(line.len() as u32);
+                    for run in line {
+                        for color in [run.style.fg, run.style.bg, run.style.underline] {
+                            match color {
+                                Color::Default => w.u8(0),
+                                Color::Palette(i) => w.u8(1).u8(i),
+                                Color::Rgb(r, g, b) => w.u8(2).u8(r).u8(g).u8(b),
+                            };
+                        }
+                        let kind = match run.kind {
+                            RunKind::Narrow => 0,
+                            RunKind::Wide => 1,
+                            RunKind::Cluster => 2,
+                            RunKind::WideCluster => 3,
+                        };
+                        w.u16(run.style.flags).u8(kind).str(&run.text);
+                    }
+                }
+                w.finish()
+            }
         }
     }
 
@@ -626,6 +692,22 @@ impl HolderMsg {
                 id: r.u64()?,
             },
             tag::VERSION => HolderMsg::Version { version: r.u32()? },
+            tag::FRAME => {
+                let id = r.u64()?;
+                let (seq, base, cols, rows) = (r.u64()?, r.u64()?, r.u16()?, r.u16()?);
+                let cursor = Cursor { x: r.u16()?, y: r.u16()?, visible: r.u8()? != 0, shape: r.u8()? };
+                let (title, alt) = (r.str()?, r.u8()? != 0);
+                let n = r.u32()?;
+                let lines = (0..n)
+                    .map(|_| {
+                        let y = r.u16()?;
+                        let runs = r.u32()?;
+                        let line = (0..runs).map(|_| r.run()).collect::<Result<Line, DecodeError>>()?;
+                        Ok((y, line))
+                    })
+                    .collect::<Result<_, DecodeError>>()?;
+                HolderMsg::Frame { id, frame: frame::Frame { seq, base, cols, rows, cursor, title, alt, lines } }
+            }
             tag::WORKSPACES => {
                 let seq = r.u64()?;
                 let n = r.u32()? as usize;

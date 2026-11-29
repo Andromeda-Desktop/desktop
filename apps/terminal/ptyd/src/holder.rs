@@ -17,7 +17,7 @@ use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg}
 use rustix::process::{Pid, Signal};
 
 use crate::os;
-use crate::engine::Engine;
+use crate::worker::Worker;
 use crate::share::{Share, Size, Viewed};
 
 use crate::proto::{
@@ -76,6 +76,8 @@ const RELAUNCH_LIMIT: usize = 3;
 const RELAUNCH_WINDOW: Duration = Duration::from_secs(60);
 /// Shortest gap between two foreground-process checks of one session.
 const FG_INTERVAL: Duration = Duration::from_secs(1);
+/// The shortest time between two frame rounds of one session (60 Hz).
+const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
 type ClientId = u64;
 type SessionId = u64;
@@ -133,7 +135,14 @@ struct Session {
     fg_checked: Option<Instant>,
     /// A foreground check waits for FG_INTERVAL to pass since the last one.
     fg_due: Option<Instant>,
-    share: Share<Engine>,
+    share: Share<Worker>,
+    /// The next frame round waits for this time.
+    frames_at: Instant,
+    /// The pty size at `snapshot_offset`.
+    base_size: WinSize,
+    /// Each later size change, at the read offset of the first output after it: a viewer's engine replays the tail
+    /// at the sizes the output met.
+    sizes: VecDeque<(u64, WinSize)>,
     /// Viewer input not yet written to the pty, at most `MAX_INPUT` bytes.
     input: VecDeque<u8>,
 }
@@ -267,6 +276,30 @@ impl Session {
                 ypixel: w.ws_ypixel,
             })
             .unwrap_or_default()
+    }
+
+    /// Records a pty size change before the output at `read_offset`; the viewers' engine follows it.
+    fn note_size(&mut self) {
+        let size = self.winsize();
+        let last = self.sizes.back().map_or(self.base_size, |&(_, s)| s);
+        if size.cols == 0 || size.rows == 0 || size == last {
+            return;
+        }
+        // Every step counts, also two with no output between: each resize can reflow and scroll.
+        self.sizes.push_back((self.read_offset(), size));
+        if let Some(engine) = self.share.engine() {
+            engine.resize(size);
+        }
+    }
+
+    /// Drops the size changes the snapshot covers.
+    fn trim_sizes(&mut self) {
+        while let Some(&(at, size)) = self.sizes.front()
+            && at <= self.snapshot_offset
+        {
+            self.base_size = size;
+            self.sizes.pop_front();
+        }
     }
 
     fn size_owner_for(&self, client: ClientId) -> SizeOwner {
@@ -412,6 +445,8 @@ enum Event {
     Master(SessionId),
     MasterWritable(SessionId),
     Pidfd(SessionId),
+    /// A viewer engine published a screen.
+    Wake(SessionId),
 }
 
 pub struct Holder {
@@ -518,6 +553,9 @@ impl Holder {
             if self.workspaces_dirty {
                 self.publish();
             }
+            self.send_frames(now);
+            let frames_at =
+                self.sessions.values().filter(|s| s.share.wants_frames()).map(|s| s.frames_at).min();
             let fg_at = self.sessions.values().filter_map(|s| s.fg_due).min();
             let kill_at = self
                 .sessions
@@ -542,7 +580,7 @@ impl Holder {
                     ReadPace::Now => None,
                 })
                 .min();
-            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at]
+            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at, frames_at]
                 .into_iter()
                 .flatten()
                 .min();
@@ -607,6 +645,10 @@ impl Holder {
                 fds.push(PollFd::new(pidfd, PollFlags::IN));
                 kinds.push(Event::Pidfd(*id));
             }
+            if let Some(worker) = s.share.engine_ref() {
+                fds.push(PollFd::from_borrowed_fd(worker.wake_fd(), PollFlags::IN));
+                kinds.push(Event::Wake(*id));
+            }
         }
         let timeout = timeout.map(|d| Timespec {
             tv_sec: d.as_secs() as i64,
@@ -646,6 +688,14 @@ impl Holder {
                 }
             }
             Event::Pidfd(id) => self.reap(id),
+            Event::Wake(id) => {
+                if let Some(s) = self.sessions.get_mut(&id)
+                    && let Some(worker) = s.share.engine()
+                {
+                    worker.take_wake();
+                    s.share.changed();
+                }
+            }
         }
     }
 
@@ -722,6 +772,37 @@ impl Holder {
         ok
     }
 
+    /// One frame round for each session whose viewers may lack its newest screen and whose interval passed.
+    fn send_frames(&mut self, now: Instant) {
+        let mut out = Vec::new();
+        for (id, s) in &mut self.sessions {
+            if s.frames_at <= now && s.share.wants_frames() {
+                let frames = s.share.frames();
+                if !frames.is_empty() {
+                    s.frames_at = now + FRAME_INTERVAL;
+                }
+                out.extend(frames.into_iter().map(|(client, frame)| (client, HolderMsg::Frame { id: *id, frame })));
+            }
+        }
+        for (client, msg) in out {
+            self.send(client, &msg, None);
+        }
+    }
+
+    /// The last screen, then Exited, to every viewer of a session that ends.
+    fn end_viewers(&mut self, id: SessionId, status: i32) {
+        let Some(s) = self.sessions.get_mut(&id) else {
+            return;
+        };
+        let last = s.share.last_frame();
+        for viewer in s.share.end() {
+            if let Some(frame) = &last {
+                self.send(viewer, &HolderMsg::Frame { id, frame: frame.clone() }, None);
+            }
+            self.send(viewer, &HolderMsg::Exited { id, status }, None);
+        }
+    }
+
     fn send(&mut self, client: ClientId, msg: &HolderMsg, fd: Option<OwnedFd>) {
         if let Some(c) = self.clients.get_mut(&client) {
             c.send(msg, fd);
@@ -738,6 +819,7 @@ impl Holder {
                 | ClientMsg::Unview { .. }
                 | ClientMsg::Input { .. }
                 | ClientMsg::TakeSize { .. }
+                | ClientMsg::FrameAck { .. }
         ) {
             self.workspaces_dirty = true;
         }
@@ -772,6 +854,11 @@ impl Holder {
             },
             ClientMsg::Attach { id } => self.attach(client, id),
             ClientMsg::View { id } => self.view(client, id),
+            ClientMsg::FrameAck { id, seq } => {
+                if let Some(s) = self.sessions.get_mut(&id) {
+                    s.share.ack(client, seq);
+                }
+            }
             ClientMsg::Unview { id } => {
                 if self
                     .sessions
@@ -794,6 +881,7 @@ impl Holder {
                     s.tail.drain(..(offset - s.snapshot_offset) as usize);
                     s.snapshot = blob;
                     s.snapshot_offset = offset;
+                    s.trim_sizes();
                 }
             }
             ClientMsg::Close { id } => {
@@ -1035,6 +1123,9 @@ impl Holder {
                 fg_checked: None,
                 fg_due: None,
                 share: Share::default(),
+                frames_at: Instant::now(),
+                base_size: size,
+                sizes: VecDeque::new(),
                 input: VecDeque::new(),
             },
             client_fd,
@@ -1082,8 +1173,9 @@ impl Holder {
             self.send(client, &HolderMsg::ViewFailed { id }, None);
             return;
         };
-        let size = s.winsize();
-        if s.share.view(client, || Engine::start(&s.snapshot, &s.tail, size)) == Viewed::NoEngine {
+        let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
+        let start = || Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), resizes);
+        if s.share.view(client, start) == Viewed::NoEngine {
             self.send(client, &HolderMsg::ViewFailed { id }, None);
             return;
         }
@@ -1145,6 +1237,7 @@ impl Holder {
             return;
         }
         s.share.take_size(to);
+        s.note_size();
         self.send_size(id);
     }
 
@@ -1153,7 +1246,7 @@ impl Holder {
         let Some(s) = self.sessions.get(&id) else {
             return;
         };
-        let mut to: Vec<ClientId> = s.share.viewers().to_vec();
+        let mut to: Vec<ClientId> = s.share.viewers().collect();
         if let Owner::Attached(c) = s.owner {
             to.push(c);
         }
@@ -1180,14 +1273,10 @@ impl Holder {
 
     /// Removes an exited session; its viewers hear `Exited` first.
     fn remove_exited(&mut self, id: SessionId) {
-        let Some(mut s) = self.sessions.remove(&id) else {
-            return;
-        };
-        if let Life::Exited { status } = s.life {
-            for viewer in s.share.end() {
-                self.send(viewer, &HolderMsg::Exited { id, status }, None);
-            }
+        if let Some(Life::Exited { status }) = self.sessions.get(&id).map(|s| &s.life) {
+            self.end_viewers(id, *status);
         }
+        self.sessions.remove(&id);
     }
 
     fn maybe_want_snapshot(&mut self, id: SessionId) {
@@ -1243,14 +1332,17 @@ impl Holder {
                     }
                     s.fg_due = s.fg_checked.map(|at| at + FG_INTERVAL);
                 }
+                // The window sets the size on its own fd: each chunk checks it first.
+                s.note_size();
                 let offset = s.read_offset();
                 s.tail.extend_from_slice(&buf);
-                // The window sets the size on its own fd: the engine follows it before each chunk.
-                if s.share.engine().is_some() {
-                    let size = s.winsize();
-                    if let Some(engine) = s.share.engine() {
-                        engine.resize(size);
-                        engine.write(&buf);
+                if let Some(engine) = s.share.engine() {
+                    engine.write(buf.clone());
+                }
+                if s.share.engine_ref().is_some_and(Worker::full) {
+                    let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
+                    if let Some(w) = Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), resizes) {
+                        s.share.replace_engine(w);
                     }
                 }
                 // Cut in steps of a quarter cap: each cut moves the whole tail.
@@ -1271,6 +1363,7 @@ impl Holder {
                     };
                     s.tail.drain(..cut);
                     s.snapshot_offset += cut as u64;
+                    s.trim_sizes();
                     s.snapshot = Vec::new();
                 }
                 if let Owner::Attached(client) = s.owner {
@@ -1336,9 +1429,7 @@ impl Holder {
         let Life::Exited { status } = s.life else {
             return;
         };
-        for viewer in s.share.end() {
-            self.send(viewer, &HolderMsg::Exited { id, status }, None);
-        }
+        self.end_viewers(id, status);
         let Some(s) = self.sessions.get(&id) else {
             return;
         };
