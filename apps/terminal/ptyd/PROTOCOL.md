@@ -1,7 +1,7 @@
 # andromeda-ptyd protocol
 
 The contract between `andromeda-ptyd` and its clients: the Terminal window, the workspace watcher, and viewers such
-as linkd. The code in `src/proto.rs` and `src/frame.rs` is the source; this file must match it.
+as linkd. The code in `../ptyd-proto/src/proto.rs` and `../ptyd-proto/src/frame.rs` (crate andromeda-ptyd-proto) is the source; this file must match it.
 
 ## Transport
 

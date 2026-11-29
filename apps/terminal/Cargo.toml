@@ -1,6 +1,6 @@
 # ptyd and its adapters share one lockfile, so meson's --locked builds stay in step. agentd keeps its own.
 [workspace]
-members = ["ptyd", "term-hook"]
+members = ["ptyd", "ptyd-proto", "term-hook"]
 exclude = ["agentd"]
 resolver = "3"
 

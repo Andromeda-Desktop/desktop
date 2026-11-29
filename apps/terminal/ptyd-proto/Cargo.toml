@@ -1,0 +1,11 @@
+[package]
+name = "andromeda-ptyd-proto"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Wire types of andromeda-ptyd (Andromeda Terminal's pty holder): frames, status and the client/holder messages; no system or libghostty dependency, so Link can pin it by git rev"
+
+[lints.rust]
+unsafe_code = "deny"

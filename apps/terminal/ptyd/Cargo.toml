@@ -8,6 +8,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+andromeda-ptyd-proto = { path = "../ptyd-proto" }
 libc = "0.2"
 rustix = { version = "1", default-features = false, features = ["std", "fs", "net", "event", "pipe", "process", "pty", "termios", "thread", "time"] }
 
