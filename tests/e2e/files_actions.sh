@@ -5,7 +5,7 @@
 #   - the mouse back button (BTN_SIDE) does not go back,
 #   - Ctrl+L, typing a folder name and Enter do not open that folder,
 #   - Ctrl+H does not show a hidden file,
-#   - Space does not open Quick Look, or a second Space does not close it,
+#   - Space does not open Quick Look (a windowless previewer mock gets ShowFile), or a second Space does not close it,
 #   - Alt+Enter does not open Get Info,
 #   - a middle click on a folder does not open it in a new tab,
 #   - Ctrl+V does not paste the clipboard text into the search field,
@@ -30,6 +30,10 @@ bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork -
 BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
+
+# A windowless previewer: Quick Look reaches a name, and focus stays in Files for the second Space.
+DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
+wait_for "the previewer mock did not start" grep -q ready "$OUT/previewer.out"
 
 LOG=$OUT/files.log
 run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_DATA_HOME="$HOME_DIR/.local/share" \
@@ -85,6 +89,7 @@ m=$(mark); run "$POINTER" 1280 720 move $(at "item note.txt") click 272 > /dev/n
 wait_log "$m" "cursor note.txt selected 1" || fail "a click did not select note.txt"
 m=$(mark); keys tap 57
 wait_log "$m" "quick look show" || fail "Space did not open Quick Look"
+poll_for 5 grep -q "ShowFile file://.*note.txt" "$OUT/previewer.log" || fail "Quick Look did not reach the previewer"
 # The previewer is its own window (NautilusPreviewer): Escape goes to it; in Files a second Space closes it.
 m=$(mark); keys tap 57
 wait_log "$m" "quick look close" || fail "a second Space did not close Quick Look"

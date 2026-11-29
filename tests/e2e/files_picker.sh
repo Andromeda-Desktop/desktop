@@ -3,7 +3,8 @@
 # xdg-desktop-portal routes it to `andromeda-files --picker` (andromeda-files.portal). Fails when:
 #   - the picker window does not map for OpenFile, or the app does not get back the chosen file,
 #   - the "*.txt" filter shows note.png, or the picker does not let the app pick note.txt,
-#   - SaveFile does not return <folder>/<typed name>, or Cancel does not end the dialog as cancelled.
+#   - SaveFile does not return <folder>/<typed name>, or Cancel does not end the dialog as cancelled,
+#   - Space on note.txt does not send ShowFile to the previewer (a windowless mock), or a second Space does not close it.
 # Writes the picker, portal and client logs to $OUT (default ./artifacts/files-picker).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-picker}
@@ -30,6 +31,11 @@ BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 env_all=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config"
   XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CURRENT_DESKTOP=andromeda)
+
+# A windowless previewer: Space in the picker reaches Quick Look, and focus stays in the picker.
+DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
+POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
 
 run "${env_all[@]}" ANDROMEDA_LOG_LEVEL=debug "$FILES" --picker > "$OUT/picker.log" 2>&1 &
 spawn "${env_all[@]}" XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" "$PORTAL" --verbose > "$OUT/portal.log" 2>&1
@@ -74,10 +80,17 @@ client open open "$DOCS"
 select_names 1 "['note.txt']"
 select_names 0 "['note.png']"
 select_names 1 "['note.txt']"
+# Space previews the selected file, as in Files; a second Space closes the preview.
+before=$(wc -l < "$OUT/picker.log")
+keys tap 57
+wait_for "Space in the picker did not open Quick Look" eval "tail -n +$((before + 1)) \"$OUT/picker.log\" | grep -q \"quick look show .*note.txt\""
+wait_for "Quick Look did not reach the previewer" grep -q "ShowFile file://.*note.txt" "$OUT/previewer.log"
+keys tap 57
+wait_for "a second Space did not close Quick Look" eval "tail -n +$((before + 1)) \"$OUT/picker.log\" | grep -q \"quick look close\""
 action picker.accept
 [[ $(result open) == "RESULT $DOCS/note.txt" ]] || fail "OpenFile returned: $(result open)"
 wait_for "the picker window stayed open after Open" unmapped
-echo "PASS open (txt filter hides note.png)"
+echo "PASS open (txt filter hides note.png, Space previews)"
 
 client save save "$DOCS" draft.txt
 action picker.name "[<'report.txt'>]"

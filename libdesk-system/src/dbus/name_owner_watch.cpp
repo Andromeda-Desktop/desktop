@@ -4,8 +4,10 @@
 #include "protocols/bus_names.h"
 
 #include <sdbus-c++/sdbus-c++.h>
+#include <algorithm>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace {
   constexpr Logger kLog("bus-owner");
@@ -62,6 +64,16 @@ bool nameHasOwner(sdbus::IConnection& bus, const std::string& name) {
   bool owned = false;
   daemon->callMethod("NameHasOwner").onInterface(busname::kDaemon).withArguments(name).storeResultsTo(owned);
   return owned;
+}
+
+bool nameReachable(sdbus::IConnection& bus, const std::string& name) {
+  if (nameHasOwner(bus, name)) {
+    return true;
+  }
+  auto daemon = sdbus::createProxy(bus, sdbus::ServiceName{busname::kDaemon}, sdbus::ObjectPath{busname::kDaemonPath});
+  std::vector<std::string> activatable;
+  daemon->callMethod("ListActivatableNames").onInterface(busname::kDaemon).storeResultsTo(activatable);
+  return std::ranges::contains(activatable, name);
 }
 
 NameOwnerWatch::NameOwnerWatch() = default;
