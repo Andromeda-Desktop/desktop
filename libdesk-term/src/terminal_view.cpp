@@ -124,6 +124,12 @@ namespace term {
       return mix(background, (byte(c.r) << 16) | (byte(c.g) << 8) | byte(c.b), c.a);
     }
 
+    // Block elements and powerline shapes (with the Nerd Font extras) join the colours of the cells beside them, so
+    // their ink keeps its exact colour.
+    bool joinsCells(std::uint32_t cp) {
+      return (cp >= 0x2580 && cp <= 0x259F) || (cp >= 0xE0B0 && cp <= 0xE0D7);
+    }
+
     // The grid at alpha over the window glass (in the grid's tone, as AppWindow::chromeTone) over the backdrop that
     // weakens its ink most: black under a light grid.
     std::uint32_t worstBackdrop(std::uint32_t gridBg, float alpha) {
@@ -847,7 +853,7 @@ namespace term {
     // A theme scene: the window's tinted main pane is the grid background.
     const float gridAlpha = backgroundAlpha();
     m_grid->setBackgroundAlpha(gridAlpha);
-    // Every ink keeps 4.5:1 (faint 3:1) over what its cell shows, so 24-bit colours made for another tone stay legible.
+    // Every ink but joinsCells keeps 4.5:1 (faint 3:1) over what its cell shows, so 24-bit colours made for another tone stay legible.
     // A scene is not known here: its own palette is derived for its plane.
     const std::uint32_t backdrop = gridAlpha <= 0.0F ? defaultBg : worstBackdrop(defaultBg, gridAlpha);
     struct Ink {
@@ -985,7 +991,7 @@ namespace term {
           bg = m_selection;
           hasBg = true;
         }
-        cell.fg = legible(fg, hasBg ? bg : backdrop, (flags & GHOSTTY_STYLE_FLAG_FAINT) != 0);
+        cell.fg = joinsCells(cell.codepoint) ? fg : legible(fg, hasBg ? bg : backdrop, (flags & GHOSTTY_STYLE_FLAG_FAINT) != 0);
         cell.bg = bg;
         cell.flags = static_cast<std::uint16_t>(
             (hasBg ? TerminalCell::Background : 0) | ((flags & GHOSTTY_STYLE_FLAG_BOLD) != 0 ? TerminalCell::Bold : 0)
