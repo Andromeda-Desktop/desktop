@@ -13,6 +13,8 @@ namespace sdbus {
 // start, so an owner that came before the match is reported too. Destroying the watch stops every callback.
 // Blocks for one bus round trip; a caller on the main thread prefers NameOwnerWatch::name.
 [[nodiscard]] bool nameHasOwner(sdbus::IConnection& bus, const std::string& name);
+// The name has an owner, or the bus can start one (D-Bus activation). Blocks for up to two bus round trips.
+[[nodiscard]] bool nameReachable(sdbus::IConnection& bus, const std::string& name);
 
 class NameOwnerWatch {
 public:
