@@ -4,12 +4,18 @@
 #include "wlr.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
 namespace andromeda {
 
   class Output;
+
+  // Who asked for an apply. Client: an output-management client (Settings); it saves displays.toml and the layout of
+  // the connected set. Enable: setOutputEnabled; it saves displays.toml. Layout: a saved layout restored on hotplug;
+  // it saves nothing.
+  enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout };
 
   // One output-management apply between its draw and its commit: the draw runs on the render thread, and the commit,
   // rollback and reply run from its kick.
@@ -44,6 +50,7 @@ namespace andromeda {
 
     wlr_output_configuration_v1* config = nullptr;
     bool testOnly = false;
+    OutputApplyOrigin origin = OutputApplyOrigin::Client;
     wlr_backend_output_state* states = nullptr;
     size_t statesLen = 0;
     std::vector<RequestedHead> requested;

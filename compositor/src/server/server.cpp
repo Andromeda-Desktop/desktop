@@ -1234,6 +1234,9 @@ namespace andromeda {
     // Create the manager so apply/test listeners stay wired, but leave heads empty (see updateOutputManagerConfig).
     // Advertising a full configuration on bind currently takes down the desktop shell from this flake.
     m_outputManager = wlr_output_manager_v1_create(m_display);
+    m_displayLayouts =
+        std::make_unique<DisplayLayoutStore>(wl_display_get_event_loop(m_display), DisplayLayoutStore::defaultPath());
+    m_displayLayouts->load();
     m_desktopOutputManager = std::make_unique<DesktopOutputManager>(*this);
     m_desktopSettingsManager = std::make_unique<DesktopSettingsManager>(*this);
     m_desktopShell = std::make_unique<DesktopShell>(*this);
@@ -1390,6 +1393,10 @@ namespace andromeda {
     if (m_suspensionSyncIdle != nullptr) {
       wl_event_source_remove(m_suspensionSyncIdle);
       m_suspensionSyncIdle = nullptr;
+    }
+    if (m_displayLayoutRestoreIdle != nullptr) {
+      wl_event_source_remove(m_displayLayoutRestoreIdle);
+      m_displayLayoutRestoreIdle = nullptr;
     }
     if (m_protocolLogger != nullptr) {
       wl_protocol_logger_destroy(m_protocolLogger);

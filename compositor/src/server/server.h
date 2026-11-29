@@ -18,6 +18,7 @@
 #include "scene/effect_selection.h"
 #include "scene/surface_shadow.h"
 #include "server/focus.h"
+#include "output/display_layouts.h"
 #include "server/output_manager_apply.h"
 #include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
@@ -848,10 +849,14 @@ namespace andromeda {
       Output* output;
       bool enabled;
     };
-    using QueuedOutputConfig = std::variant<wlr_output_configuration_v1*, QueuedOutputEnable>;
+    // A saved layout for the connected set; its heads are built from live state when it starts.
+    struct QueuedOutputLayout {
+      std::vector<SavedOutput> outputs;
+    };
+    using QueuedOutputConfig = std::variant<wlr_output_configuration_v1*, QueuedOutputEnable, QueuedOutputLayout>;
     // False when the configuration fails before its draw; the commit and the client's reply follow the draw's kick.
     bool applyOutputManagerConfig(QueuedOutputConfig config, bool testOnly);
-    bool runOutputManagerConfig(wlr_output_configuration_v1* config, bool testOnly);
+    bool runOutputManagerConfig(wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin);
     // The apply in flight: draws its current step once the GL context is home; false when the states fail to build.
     bool drawOutputApplyStep();
     static void onOutputApplyKick(void* data, bool drawn);
@@ -872,7 +877,13 @@ namespace andromeda {
         size_t pendingLen
     );
     bool commitOutputManagerSceneStates(wlr_backend_output_state* pending, size_t pendingLen);
-    [[nodiscard]] wlr_output_configuration_v1* outputConfigFrom(QueuedOutputConfig config) const;
+    [[nodiscard]] wlr_output_configuration_v1* outputConfigFrom(const QueuedOutputConfig& config) const;
+    [[nodiscard]] static OutputApplyOrigin originOf(const QueuedOutputConfig& config);
+    // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
+    [[nodiscard]] std::optional<std::vector<SavedOutput>> liveDisplayLayout() const;
+    void scheduleDisplayLayoutRestore();
+    static void onDisplayLayoutRestoreIdle(void* data);
+    void restoreDisplayLayout();
     [[nodiscard]] bool initialOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
     void restoreDisplacedViews();
@@ -984,6 +995,8 @@ namespace andromeda {
     uint64_t m_configuredCount = 0;
     std::unique_ptr<OutputManagerApply> m_outputApplyInFlight;
     std::deque<QueuedOutputConfig> m_queuedOutputConfigs;
+    std::unique_ptr<DisplayLayoutStore> m_displayLayouts;
+    wl_event_source* m_displayLayoutRestoreIdle = nullptr;
     // Test IPC: the next output-management commit fails, and the next GPU submit after it stalls this long (ms).
     int m_failNextOutputCommitStallMs = 0;
 
