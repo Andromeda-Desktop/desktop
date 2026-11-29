@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use andromeda_ptyd::holder::{Config, Holder};
 use andromeda_ptyd::proto::{
-    ClientMsg, HolderMsg, LastCommand, SessionInfo, WinSize, WorkspaceInfo, split_frame,
+    ClientMsg, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
+    split_frame,
 };
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
 
@@ -189,7 +190,7 @@ fn wait_for_orphans(c: &mut TestClient) -> Vec<u64> {
 fn hello_answers_the_protocol_version() {
     let (_dir, path) = start(Config::default());
     let mut c = TestClient::connect(&path);
-    c.send(ClientMsg::Hello);
+    c.send(ClientMsg::Hello { version: VERSION });
     assert_eq!(
         c.recv().0,
         HolderMsg::Version {
@@ -1204,4 +1205,308 @@ fn a_detached_session_waits_for_attach_and_starts_no_relaunch() {
     assert!(matches!(b.recv().0, HolderMsg::Orphans { ids } if ids.is_empty()));
     b.send(ClientMsg::Attach { id });
     assert!(matches!(b.recv().0, HolderMsg::Attached { id: i, .. } if i == id));
+}
+
+/// Who sets the size, as the test's model sees it: the window or viewer `0`/`1`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SizeHolder {
+    Window,
+    Viewer(usize),
+}
+
+/// The window is recipient `None`; viewer `i` is `Some(i)`.
+fn size_owner_for(holder: SizeHolder, recipient: Option<usize>) -> SizeOwner {
+    match holder {
+        SizeHolder::Window => SizeOwner::Window,
+        SizeHolder::Viewer(i) if recipient == Some(i) => SizeOwner::You,
+        SizeHolder::Viewer(_) => SizeOwner::Viewer,
+    }
+}
+
+/// Every message the holder sent `c` before it answers a `Hello` sent now.
+fn barrier(c: &mut TestClient) -> Vec<HolderMsg> {
+    c.send(ClientMsg::Hello { version: VERSION });
+    let mut got = Vec::new();
+    loop {
+        match c.recv().0 {
+            HolderMsg::Version { .. } => return got,
+            msg => got.push(msg),
+        }
+    }
+}
+
+/// A client that announced protocol version 3, so the holder sends it `SizeChanged`.
+fn connect_v3(path: &Path) -> TestClient {
+    let mut c = TestClient::connect(path);
+    assert!(barrier(&mut c).is_empty());
+    c
+}
+
+fn sizes_in(msgs: &[HolderMsg]) -> Vec<(WinSize, SizeOwner)> {
+    msgs.iter()
+        .filter_map(|m| match m {
+            HolderMsg::SizeChanged { size, owner, .. } => Some((*size, *owner)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pty_size(fd: &OwnedFd) -> WinSize {
+    let w = rustix::termios::tcgetwinsize(fd).unwrap();
+    WinSize {
+        cols: w.ws_col,
+        rows: w.ws_row,
+        xpixel: w.ws_xpixel,
+        ypixel: w.ws_ypixel,
+    }
+}
+
+/// Seeded random joins, leaves, hang-ups, size takes and input by two viewers and the window of one `cat`
+/// session. After each event: the size owner is the window or a viewing viewer; the pty has the owner's last size;
+/// each party hears each size change once, with the owner as it sees it; viewer input reaches the pty and other
+/// input never does; the window's session never turns orphaned.
+#[test]
+fn random_viewer_sequences_keep_size_and_input_invariants() {
+    let seeds: Vec<u64> = match std::env::var("PTYD_MODEL_SEED") {
+        Ok(s) => vec![s.parse().unwrap()],
+        Err(_) => (1..=4).collect(),
+    };
+    for seed in seeds {
+        eprintln!("PTYD_MODEL_SEED={seed}");
+        let (_d, path) = start(Config::default());
+        let mut window = TestClient::connect(&path);
+        let (id, fd) = window.spawn(&["cat"]);
+        barrier(&mut window);
+        let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+        let mut viewers: [Option<TestClient>; 2] = [None, None];
+        let mut viewing = [false; 2];
+        let mut holder = SizeHolder::Window;
+        let mut size = WinSize {
+            cols: 80,
+            rows: 24,
+            xpixel: 0,
+            ypixel: 0,
+        };
+        let mut seen = Vec::new();
+        let mut forbidden = Vec::new();
+        let mut tokens = 0u32;
+        for step in 0..150 {
+            let i = (next() % 2) as usize;
+            let event = next() % 6;
+            let pick = WinSize {
+                cols: 20 + (next() % 200) as u16,
+                rows: 5 + (next() % 60) as u16,
+                xpixel: 0,
+                ypixel: 0,
+            };
+            let ctx = format!("seed {seed} step {step} event {event} viewer {i}");
+            if viewers[i].is_none() && event != 3 {
+                viewers[i] = Some(connect_v3(&path));
+            }
+            // The window and the other viewers must hear this event's size change after the barrier.
+            let mut size_changed = false;
+            match event {
+                0 => {
+                    let v = viewers[i].as_mut().unwrap();
+                    v.send(ClientMsg::View { id });
+                    viewing[i] = true;
+                    match v.recv().0 {
+                        HolderMsg::Viewing {
+                            id: got,
+                            size: s,
+                            owner,
+                        } => {
+                            assert_eq!(
+                                (got, s, owner),
+                                (id, size, size_owner_for(holder, Some(i))),
+                                "{ctx}"
+                            );
+                        }
+                        other => panic!("{ctx}: expected Viewing, got {other:?}"),
+                    }
+                }
+                1 => {
+                    viewers[i].as_mut().unwrap().send(ClientMsg::Unview { id });
+                    barrier(viewers[i].as_mut().unwrap());
+                    viewing[i] = false;
+                    if holder == SizeHolder::Viewer(i) {
+                        holder = SizeHolder::Window;
+                        size_changed = true;
+                    }
+                }
+                2 => {
+                    let v = viewers[i].as_mut().unwrap();
+                    v.send(ClientMsg::TakeSize { id, size: pick });
+                    let got = barrier(v);
+                    if viewing[i] {
+                        holder = SizeHolder::Viewer(i);
+                        size = pick;
+                        size_changed = true;
+                        assert_eq!(sizes_in(&got), vec![(size, SizeOwner::You)], "{ctx}");
+                    } else {
+                        assert!(
+                            sizes_in(&got).is_empty(),
+                            "{ctx}: a non-viewer took the size"
+                        );
+                    }
+                }
+                3 => {
+                    rustix::termios::tcsetwinsize(
+                        &fd,
+                        rustix::termios::Winsize {
+                            ws_row: pick.rows,
+                            ws_col: pick.cols,
+                            ws_xpixel: 0,
+                            ws_ypixel: 0,
+                        },
+                    )
+                    .unwrap();
+                    window.send(ClientMsg::TakeSize { id, size: pick });
+                    holder = SizeHolder::Window;
+                    size = pick;
+                    size_changed = true;
+                }
+                4 => {
+                    tokens += 1;
+                    let t = token(tokens);
+                    viewers[i].as_mut().unwrap().send(ClientMsg::Input {
+                        id,
+                        bytes: t.clone().into_bytes(),
+                    });
+                    barrier(viewers[i].as_mut().unwrap());
+                    if viewing[i] {
+                        seen = window.read_until(id, 0, seen, |s| contains(s, &t));
+                    } else {
+                        forbidden.push(t);
+                    }
+                }
+                _ => {
+                    viewers[i] = None;
+                    viewing[i] = false;
+                    if holder == SizeHolder::Viewer(i) {
+                        holder = SizeHolder::Window;
+                        // The holder sees a hang-up asynchronously: wait for its word to the window.
+                        let deadline = Instant::now() + TIMEOUT;
+                        loop {
+                            assert!(
+                                Instant::now() < deadline,
+                                "{ctx}: no SizeChanged after the size owner hung up"
+                            );
+                            match window.try_recv(Duration::from_millis(50)).map(|m| m.0) {
+                                Some(HolderMsg::SizeChanged { size: s, owner, .. }) => {
+                                    assert_eq!((s, owner), (size, SizeOwner::Window), "{ctx}");
+                                    break;
+                                }
+                                Some(HolderMsg::Output { bytes, .. }) => {
+                                    seen.extend_from_slice(&bytes)
+                                }
+                                _ => {}
+                            }
+                        }
+                        for (j, v) in viewers.iter_mut().enumerate() {
+                            if let Some(v) = v.as_mut().filter(|_| viewing[j]) {
+                                assert_eq!(
+                                    sizes_in(&barrier(v)),
+                                    vec![(size, SizeOwner::Window)],
+                                    "{ctx}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            let to_window: Vec<HolderMsg> = barrier(&mut window)
+                .into_iter()
+                .filter(|m| match m {
+                    HolderMsg::Output { bytes, .. } => {
+                        seen.extend_from_slice(bytes);
+                        false
+                    }
+                    _ => true,
+                })
+                .collect();
+            let want: Vec<_> = if size_changed {
+                vec![(size, size_owner_for(holder, None))]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                sizes_in(&to_window),
+                want,
+                "{ctx}: size changes heard by the window"
+            );
+            if size_changed {
+                for (j, v) in viewers.iter_mut().enumerate() {
+                    if let Some(v) = v.as_mut().filter(|_| viewing[j] && (event != 2 || j != i)) {
+                        assert_eq!(
+                            sizes_in(&barrier(v)),
+                            vec![(size, size_owner_for(holder, Some(j)))],
+                            "{ctx}"
+                        );
+                    }
+                }
+            }
+            assert_eq!(pty_size(&fd), size, "{ctx}: pty size");
+        }
+        // A last token from a viewer: echo keeps input order, so a forbidden token would show before it.
+        let v = viewers[0].get_or_insert_with(|| TestClient::connect(&path));
+        if !viewing[0] {
+            v.send(ClientMsg::View { id });
+            assert!(matches!(v.recv().0, HolderMsg::Viewing { .. }));
+        }
+        v.send(ClientMsg::Input {
+            id,
+            bytes: b"<end>".to_vec(),
+        });
+        let seen = window.read_until(id, 0, seen, |s| contains(s, "<end>"));
+        for t in &forbidden {
+            assert!(
+                !contains(&seen, t),
+                "seed {seed}: input from a non-viewer reached the pty: {t}"
+            );
+        }
+        window.send(ClientMsg::List);
+        match window.recv().0 {
+            HolderMsg::Orphans { ids } => assert!(ids.is_empty(), "seed {seed}: orphans {ids:?}"),
+            other => panic!("expected Orphans, got {other:?}"),
+        }
+    }
+}
+
+/// A client that never sent `Hello` counts as version 2: it gets no `SizeChanged`, which it could not decode.
+#[test]
+fn a_client_before_version_3_never_hears_size_changed() {
+    let (_d, path) = start(Config::default());
+    let mut window = TestClient::connect(&path);
+    let (id, _fd) = window.spawn(&["cat"]);
+    let mut viewer = connect_v3(&path);
+    viewer.send(ClientMsg::View { id });
+    assert!(matches!(viewer.recv().0, HolderMsg::Viewing { .. }));
+    let size = WinSize {
+        cols: 40,
+        rows: 10,
+        xpixel: 0,
+        ypixel: 0,
+    };
+    viewer.send(ClientMsg::TakeSize { id, size });
+    assert_eq!(
+        sizes_in(&barrier(&mut viewer)),
+        vec![(size, SizeOwner::You)]
+    );
+    viewer.send(ClientMsg::Unview { id });
+    barrier(&mut viewer);
+    window.send(ClientMsg::List);
+    loop {
+        match window.recv().0 {
+            HolderMsg::Orphans { .. } => break,
+            HolderMsg::SizeChanged { .. } => panic!("a version 2 client got SizeChanged"),
+            _ => {}
+        }
+    }
 }

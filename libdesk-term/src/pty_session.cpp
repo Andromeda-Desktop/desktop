@@ -154,10 +154,30 @@ void PtySession::configureTerminal() {
 bool PtySession::spawn(const SpawnOptions& o) {
   if (m_state.load() != SessionState::Idle || o.argv.empty()) return false;
   if (!newTerminal(o.cols, o.rows, o.cellWidthPx, o.cellHeightPx)) return false;
+  {
+    std::lock_guard sizeLock(m_sizeMutex);
+    m_windowGrid = std::uint64_t{o.cols} | std::uint64_t{o.rows} << 16 | std::uint64_t{o.cellWidthPx} << 32 |
+                   std::uint64_t{o.cellHeightPx} << 48;
+  }
   if (!spawnHeld(o) && !spawnLocal(o)) return false;
   start();
   return true;
 }
+
+namespace {
+
+// Tells a holder that knows Hello this client's version, so it sends only messages this client decodes.
+bool hello(int sock, std::uint32_t holderVersion) {
+  if (holderVersion < 2) return true;
+  std::vector<std::uint8_t> buf;
+  int fd = -1;
+  if (!holder::sendAll(sock, holder::encodeHello())) return false;
+  const auto reply = holder::receiveOne(sock, buf, fd);
+  if (fd >= 0) ::close(fd);
+  return reply && std::holds_alternative<holder::Version>(*reply) && buf.empty();
+}
+
+} // namespace
 
 bool PtySession::spawnHeld(const SpawnOptions& o) {
   const int sock = holder::connectSocket();
@@ -168,9 +188,10 @@ bool PtySession::spawnHeld(const SpawnOptions& o) {
   env.insert(env.end(), o.env.begin(), o.env.end());
   const winsize ws = makeWinsize(o.cols, o.rows, o.cellWidthPx, o.cellHeightPx);
   const holder::WinSize size{ws.ws_col, ws.ws_row, ws.ws_xpixel, ws.ws_ypixel};
+  const std::uint32_t version = holder::holderVersion();
   int fd = -1;
   std::optional<holder::Message> reply;
-  if (holder::sendAll(sock, holder::encodeSpawn(1, size, o.cwd, o.argv, env))) {
+  if (hello(sock, version) && holder::sendAll(sock, holder::encodeSpawn(1, size, o.cwd, o.argv, env))) {
     reply = holder::receiveOne(sock, m_sockBuf, fd);
   }
   const auto* spawned = reply ? std::get_if<holder::Spawned>(&*reply) : nullptr;
@@ -181,7 +202,7 @@ bool PtySession::spawnHeld(const SpawnOptions& o) {
     return false;
   }
   m_master = fd;
-  m_link = HeldSession{sock, spawned->id, holder::holderVersion() >= 2};
+  m_link = HeldSession{sock, spawned->id, version >= 2};
   return true;
 }
 
@@ -215,9 +236,12 @@ bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows
   if (m_state.load() != SessionState::Idle) return false;
   const int sock = holder::connectSocket();
   if (sock < 0) return false;
+  const std::uint32_t version = holder::holderVersion();
   int fd = -1;
   std::optional<holder::Message> reply;
-  if (holder::sendAll(sock, holder::encodeAttach(id))) reply = holder::receiveOne(sock, m_sockBuf, fd);
+  if (hello(sock, version) && holder::sendAll(sock, holder::encodeAttach(id))) {
+    reply = holder::receiveOne(sock, m_sockBuf, fd);
+  }
   auto* attached = reply ? std::get_if<holder::Attached>(&*reply) : nullptr;
   if (attached == nullptr) {
     ::close(sock);
@@ -250,8 +274,13 @@ bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows
   m_received = attached->offset + m_tail.size();
   m_replayEnd = m_received;
   m_master = fd;
-  m_link = HeldSession{sock, id, holder::holderVersion() >= 2};
-  if (m_master >= 0) {
+  m_link = HeldSession{sock, id, version >= 2};
+  {
+    std::lock_guard sizeLock(m_sizeMutex);
+    m_windowGrid = std::uint64_t{cols} | std::uint64_t{rows} << 16 | std::uint64_t{cw} << 32 | std::uint64_t{ch} << 48;
+  }
+  // A version-3 holder follows Attached with SizeChanged; the size is applied when that arrives.
+  if (m_master >= 0 && version < 3) {
     const winsize ws = makeWinsize(cols, rows, cw, ch);
     ::ioctl(m_master, TIOCSWINSZ, &ws);
   }
@@ -286,12 +315,41 @@ void PtySession::queueOutbound(std::span<const std::uint8_t> bytes) {
 
 void PtySession::resize(std::uint16_t cols, std::uint16_t rows, std::uint16_t cw, std::uint16_t ch) {
   {
-    UiLock lock(*this);
-    if (m_terminal != nullptr) resizeTerminal(cols, rows, cw, ch);
+    std::lock_guard sizeLock(m_sizeMutex);
+    m_windowGrid = std::uint64_t{cols} | std::uint64_t{rows} << 16 | std::uint64_t{cw} << 32 | std::uint64_t{ch} << 48;
+    if (m_sizeBy == SizeBy::Viewer) return;
+    {
+      UiLock lock(*this);
+      if (m_terminal != nullptr) resizeTerminal(cols, rows, cw, ch);
+    }
+    if (m_master >= 0) {
+      winsize ws = makeWinsize(cols, rows, cw, ch);
+      ::ioctl(m_master, TIOCSWINSZ, &ws);
+    }
   }
-  if (m_master >= 0) {
-    winsize ws = makeWinsize(cols, rows, cw, ch);
-    ::ioctl(m_master, TIOCSWINSZ, &ws);
+  signalWake();
+}
+
+void PtySession::onSizeOwner(bool byViewer, std::uint16_t cols, std::uint16_t rows) {
+  {
+    std::lock_guard sizeLock(m_sizeMutex);
+    m_sizeBy = byViewer ? SizeBy::Viewer : SizeBy::Window;
+    const std::uint64_t g = m_windowGrid;
+    const auto cw = static_cast<std::uint16_t>(g >> 32);
+    const auto ch = static_cast<std::uint16_t>(g >> 48);
+    if (!byViewer) {
+      cols = static_cast<std::uint16_t>(g);
+      rows = static_cast<std::uint16_t>(g >> 16);
+    }
+    if (cols == 0 || rows == 0) return;
+    {
+      std::lock_guard lock(m_termMutex);
+      if (m_terminal != nullptr) resizeTerminal(cols, rows, cw, ch);
+    }
+    if (!byViewer && m_master >= 0) {
+      winsize ws = makeWinsize(cols, rows, cw, ch);
+      ::ioctl(m_master, TIOCSWINSZ, &ws);
+    }
   }
   signalWake();
 }
@@ -350,6 +408,7 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
     std::size_t used = 0;
     std::vector<std::uint8_t> output;
     std::optional<int> exited;
+    std::optional<holder::SizeChanged> sizeOwner;
     bool broken = n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK);
     for (;;) {
       std::optional<holder::Message> msg;
@@ -367,12 +426,15 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
         output.insert(output.end(), o->bytes.begin(), o->bytes.end());
       } else if (std::holds_alternative<holder::WantSnapshot>(*msg)) {
         m_snapshotWanted = true;
+      } else if (auto* c = std::get_if<holder::SizeChanged>(&*msg)) {
+        sizeOwner = *c;
       } else if (auto* e = std::get_if<holder::Exited>(&*msg)) {
         exited = e->status;
       }
     }
     m_sockBuf.erase(m_sockBuf.begin(), m_sockBuf.begin() + static_cast<std::ptrdiff_t>(used));
     parse(output);
+    if (sizeOwner) onSizeOwner(sizeOwner->owner != holder::SizeOwner::Window, sizeOwner->size.cols, sizeOwner->size.rows);
     if (exited) return exited;
     if (broken) return kHolderLostStatus << 8;
   }

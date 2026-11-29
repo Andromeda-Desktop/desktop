@@ -17,9 +17,11 @@ use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg}
 use rustix::process::{Pid, Signal};
 
 use crate::os;
+use crate::share::{Share, Size};
 
 use crate::proto::{
-    ClientMsg, HolderMsg, LastCommand, SessionInfo, WinSize, WorkspaceInfo, split_frame,
+    ClientMsg, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
+    split_frame,
 };
 
 pub struct Config {
@@ -130,6 +132,9 @@ struct Session {
     fg_checked: Option<Instant>,
     /// A foreground check waits for FG_INTERVAL to pass since the last one.
     fg_due: Option<Instant>,
+    share: Share,
+    /// Viewer input not yet written to the pty, at most `MAX_INPUT` bytes.
+    input: VecDeque<u8>,
 }
 
 /// Finds the shell's OSC 133 marks in the output stream: C starts a command, D[;code] ends it.
@@ -251,6 +256,47 @@ impl Session {
         }
     }
 
+    fn winsize(&self) -> WinSize {
+        self.master()
+            .and_then(|m| rustix::termios::tcgetwinsize(m).ok())
+            .map(|w| WinSize {
+                cols: w.ws_col,
+                rows: w.ws_row,
+                xpixel: w.ws_xpixel,
+                ypixel: w.ws_ypixel,
+            })
+            .unwrap_or_default()
+    }
+
+    fn size_owner_for(&self, client: ClientId) -> SizeOwner {
+        match self.share.size() {
+            Size::Window => SizeOwner::Window,
+            Size::Viewer(c) if c == client => SizeOwner::You,
+            Size::Viewer(_) => SizeOwner::Viewer,
+        }
+    }
+
+    /// Writes queued viewer input until the pty would block. Input for a pty that is gone has nowhere to go.
+    fn write_input(&mut self) {
+        let master = match &self.life {
+            Life::Running { master } | Life::ChildGone { master, .. } => master,
+            Life::PtyGone | Life::Exited { .. } => {
+                self.input.clear();
+                return;
+            }
+        };
+        while !self.input.is_empty() {
+            match rustix::io::write(master, self.input.as_slices().0) {
+                Ok(0) | Err(rustix::io::Errno::AGAIN) => break,
+                Ok(n) => {
+                    self.input.drain(..n);
+                }
+                Err(rustix::io::Errno::INTR) => {}
+                Err(_) => self.input.clear(),
+            }
+        }
+    }
+
     fn on_reaped(&mut self, status: i32) {
         self.pidfd = None;
         self.life = match std::mem::replace(&mut self.life, Life::PtyGone) {
@@ -314,6 +360,8 @@ struct Client {
     out: VecDeque<Outgoing>,
     queued: usize,
     watch: bool,
+    /// From its `Hello`; 2 until then. `SizeChanged` goes only to version 3 and up.
+    version: u32,
 }
 
 impl Client {
@@ -361,6 +409,7 @@ enum Event {
     Listener,
     Client(ClientId, PollFlags),
     Master(SessionId),
+    MasterWritable(SessionId),
     Pidfd(SessionId),
 }
 
@@ -549,6 +598,10 @@ impl Holder {
                 fds.push(PollFd::new(master, PollFlags::IN));
                 kinds.push(Event::Master(*id));
             }
+            if let Some(master) = s.master().filter(|_| !s.input.is_empty()) {
+                fds.push(PollFd::new(master, PollFlags::OUT));
+                kinds.push(Event::MasterWritable(*id));
+            }
             if let Some(pidfd) = &s.pidfd {
                 fds.push(PollFd::new(pidfd, PollFlags::IN));
                 kinds.push(Event::Pidfd(*id));
@@ -586,6 +639,11 @@ impl Holder {
             Event::Master(id) => {
                 self.read_master(id);
             }
+            Event::MasterWritable(id) => {
+                if let Some(s) = self.sessions.get_mut(&id) {
+                    s.write_input();
+                }
+            }
             Event::Pidfd(id) => self.reap(id),
         }
     }
@@ -606,6 +664,7 @@ impl Holder {
                     out: VecDeque::new(),
                     queued: 0,
                     watch: false,
+                    version: 2,
                 },
             );
         }
@@ -671,7 +730,13 @@ impl Holder {
     fn on_message(&mut self, client: ClientId, msg: ClientMsg) {
         if !matches!(
             msg,
-            ClientMsg::Snapshot { .. } | ClientMsg::List | ClientMsg::Hello
+            ClientMsg::Snapshot { .. }
+                | ClientMsg::List
+                | ClientMsg::Hello { .. }
+                | ClientMsg::View { .. }
+                | ClientMsg::Unview { .. }
+                | ClientMsg::Input { .. }
+                | ClientMsg::TakeSize { .. }
         ) {
             self.workspaces_dirty = true;
         }
@@ -705,6 +770,18 @@ impl Holder {
                 ),
             },
             ClientMsg::Attach { id } => self.attach(client, id),
+            ClientMsg::View { id } => self.view(client, id),
+            ClientMsg::Unview { id } => {
+                if self
+                    .sessions
+                    .get_mut(&id)
+                    .is_some_and(|s| s.share.unview(client))
+                {
+                    self.send_size(id);
+                }
+            }
+            ClientMsg::Input { id, bytes } => self.input(client, id, bytes),
+            ClientMsg::TakeSize { id, size } => self.take_size(client, id, size),
             ClientMsg::Snapshot { id, offset, blob } => {
                 if let Some(s) = self
                     .sessions
@@ -813,13 +890,18 @@ impl Holder {
                     .collect();
                 self.send(client, &HolderMsg::Orphans { ids }, None);
             }
-            ClientMsg::Hello => self.send(
-                client,
-                &HolderMsg::Version {
-                    version: crate::proto::VERSION,
-                },
-                None,
-            ),
+            ClientMsg::Hello { version } => {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.version = version;
+                }
+                self.send(
+                    client,
+                    &HolderMsg::Version {
+                        version: crate::proto::VERSION,
+                    },
+                    None,
+                );
+            }
         }
     }
 
@@ -951,17 +1033,17 @@ impl Holder {
                 command: LastCommand::None,
                 fg_checked: None,
                 fg_due: None,
+                share: Share::default(),
+                input: VecDeque::new(),
             },
             client_fd,
         ))
     }
 
     fn attach(&mut self, client: ClientId, id: SessionId) {
-        let Some(s) = self
-            .sessions
-            .get_mut(&id)
-            .filter(|s| matches!(s.owner, Owner::Orphaned | Owner::Detached))
-        else {
+        let Some(s) = self.sessions.get_mut(&id).filter(|s| {
+            matches!(s.owner, Owner::Orphaned | Owner::Detached) && !s.share.is_viewer(client)
+        }) else {
             self.send(client, &HolderMsg::AttachFailed { id }, None);
             return;
         };
@@ -983,10 +1065,124 @@ impl Holder {
             _ => None,
         };
         self.send(client, &attached, fd);
+        self.send_size_to(client, id);
         if let Some(exited) = exited {
             self.send(client, &exited, None);
         }
         self.maybe_want_snapshot(id);
+    }
+
+    fn view(&mut self, client: ClientId, id: SessionId) {
+        let Some(s) = self.sessions.get_mut(&id).filter(|s| {
+            !matches!(s.owner, Owner::Attached(c) if c == client)
+                && !matches!(s.owner, Owner::Closing { .. } | Owner::Closed)
+                && matches!(s.life, Life::Running { .. } | Life::ChildGone { .. })
+        }) else {
+            self.send(client, &HolderMsg::ViewFailed { id }, None);
+            return;
+        };
+        s.share.view(client);
+        let viewing = HolderMsg::Viewing {
+            id,
+            size: s.winsize(),
+            owner: s.size_owner_for(client),
+        };
+        self.send(client, &viewing, None);
+    }
+
+    fn input(&mut self, client: ClientId, id: SessionId, bytes: Vec<u8>) {
+        let Some(s) = self
+            .sessions
+            .get_mut(&id)
+            .filter(|s| s.share.is_viewer(client))
+        else {
+            return;
+        };
+        if s.input.len() + bytes.len() > MAX_INPUT {
+            let len = bytes.len() as u32;
+            self.send(client, &HolderMsg::InputDropped { id, len }, None);
+            return;
+        }
+        s.input.extend(bytes);
+        s.write_input();
+    }
+
+    /// A viewer's size goes to the pty here; the fd client sets its own on its fd. A take that cannot apply
+    /// answers the sender with the size and owner as they stay.
+    fn take_size(&mut self, client: ClientId, id: SessionId, size: WinSize) {
+        let Some(s) = self.sessions.get_mut(&id) else {
+            return;
+        };
+        let to = if matches!(s.owner, Owner::Attached(c) if c == client) {
+            Size::Window
+        } else if s.share.is_viewer(client) {
+            Size::Viewer(client)
+        } else {
+            return;
+        };
+        let applied = match to {
+            Size::Window => true,
+            Size::Viewer(_) => s.master().is_some_and(|master| {
+                rustix::termios::tcsetwinsize(
+                    master,
+                    rustix::termios::Winsize {
+                        ws_row: size.rows,
+                        ws_col: size.cols,
+                        ws_xpixel: size.xpixel,
+                        ws_ypixel: size.ypixel,
+                    },
+                )
+                .is_ok()
+            }),
+        };
+        if !applied {
+            self.send_size_to(client, id);
+            return;
+        }
+        s.share.take_size(to);
+        self.send_size(id);
+    }
+
+    /// Tells the fd client and every viewer the pty size and who sets it.
+    fn send_size(&mut self, id: SessionId) {
+        let Some(s) = self.sessions.get(&id) else {
+            return;
+        };
+        let mut to: Vec<ClientId> = s.share.viewers().to_vec();
+        if let Owner::Attached(c) = s.owner {
+            to.push(c);
+        }
+        for c in to {
+            self.send_size_to(c, id);
+        }
+    }
+
+    /// `SizeChanged` as `client` sees it, when its version knows the message.
+    fn send_size_to(&mut self, client: ClientId, id: SessionId) {
+        let Some(s) = self.sessions.get(&id) else {
+            return;
+        };
+        if !self.clients.get(&client).is_some_and(|c| c.version >= 3) {
+            return;
+        }
+        let msg = HolderMsg::SizeChanged {
+            id,
+            size: s.winsize(),
+            owner: s.size_owner_for(client),
+        };
+        self.send(client, &msg, None);
+    }
+
+    /// Removes an exited session; its viewers hear `Exited` first.
+    fn remove_exited(&mut self, id: SessionId) {
+        let Some(mut s) = self.sessions.remove(&id) else {
+            return;
+        };
+        if let Life::Exited { status } = s.life {
+            for viewer in s.share.end() {
+                self.send(viewer, &HolderMsg::Exited { id, status }, None);
+            }
+        }
     }
 
     fn maybe_want_snapshot(&mut self, id: SessionId) {
@@ -1121,16 +1317,22 @@ impl Holder {
     }
 
     fn finish_if_exited(&mut self, id: SessionId) {
-        let Some(s) = self.sessions.get(&id) else {
+        let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
         let Life::Exited { status } = s.life else {
             return;
         };
+        for viewer in s.share.end() {
+            self.send(viewer, &HolderMsg::Exited { id, status }, None);
+        }
+        let Some(s) = self.sessions.get(&id) else {
+            return;
+        };
         match s.owner {
             Owner::Attached(client) => self.send(client, &HolderMsg::Exited { id, status }, None),
             Owner::Orphaned | Owner::Detached | Owner::Closing { .. } | Owner::Closed => {
-                self.sessions.remove(&id);
+                self.remove_exited(id);
             }
         }
     }
@@ -1141,7 +1343,7 @@ impl Holder {
             .get(&id)
             .is_some_and(|s| matches!(s.life, Life::Exited { .. }))
         {
-            self.sessions.remove(&id);
+            self.remove_exited(id);
         }
     }
 
@@ -1162,7 +1364,15 @@ impl Holder {
             }
         }
         for id in exited {
-            self.sessions.remove(&id);
+            self.remove_exited(id);
+        }
+        let size_back: Vec<SessionId> = self
+            .sessions
+            .iter_mut()
+            .filter_map(|(id, s)| s.share.unview(client).then_some(*id))
+            .collect();
+        for id in size_back {
+            self.send_size(id);
         }
         if orphaned_running && self.config.relaunch.is_some() && self.relaunch_at.is_none() {
             self.relaunch_at = Some(Instant::now() + self.config.relaunch_delay);

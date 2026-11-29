@@ -148,6 +148,8 @@ private:
   static void onNotification(GhosttyTerminal, void* self, const GhosttyTerminalDesktopNotification* note);
   bool replaying() const { return m_parsed < m_replayEnd; }
   void resizeTerminal(std::uint16_t cols, std::uint16_t rows, std::uint16_t cw, std::uint16_t ch);
+  // From the holder (IO thread): who sets the pty size now, and that size.
+  void onSizeOwner(bool byViewer, std::uint16_t cols, std::uint16_t rows);
 
   WakeFn m_wake;
   MarkFn m_onMark;
@@ -201,6 +203,12 @@ private:
   std::thread m_io;
 
   std::mutex m_outMutex;
+  // Who sets the pty size of a held session: a viewer's size wins until the holder hands it back.
+  enum class SizeBy : std::uint8_t { Window, Viewer };
+  // Orders resize() against onSizeOwner(), so a window resize never lands after a viewer took the size.
+  std::mutex m_sizeMutex;
+  SizeBy m_sizeBy = SizeBy::Window;           // guarded by m_sizeMutex
+  std::uint64_t m_windowGrid = 0;             // guarded by m_sizeMutex; m_grid's packing: the window's last request
   std::vector<std::uint8_t> m_outbound;
 
   std::atomic<SessionState> m_state{SessionState::Idle};
