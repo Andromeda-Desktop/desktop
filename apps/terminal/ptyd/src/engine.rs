@@ -116,6 +116,8 @@ unsafe extern "C" {
     fn ghostty_snapshot_decoder_set(d: Decoder, opt: i32, value: *const c_void) -> i32;
     fn ghostty_snapshot_decoder_decode(d: Decoder, out: *mut Terminal) -> i32;
     fn ghostty_snapshot_decoder_free(d: Decoder);
+    fn ghostty_snapshot_encode_alloc(t: Terminal, alloc: *const c_void, out: *mut *mut u8, len: *mut usize) -> i32;
+    fn ghostty_free(alloc: *const c_void, ptr: *mut u8, len: usize);
     fn ghostty_terminal_get(t: Terminal, data: i32, out: *mut c_void) -> i32;
     fn ghostty_render_state_new(alloc: *const c_void, out: *mut RenderState) -> i32;
     fn ghostty_render_state_free(s: RenderState);
@@ -649,7 +651,6 @@ impl Engine {
         }
     }
 
-    #[cfg(test)]
     fn handle(&self) -> Terminal {
         self.term.as_ptr()
     }
@@ -767,6 +768,24 @@ impl Engine {
         }
         buf.truncate(n);
         Encoded::Bytes(buf)
+    }
+
+    /// The stream offset of the next output byte, and the terminal state after every byte before it as the window
+    /// encodes it; None when libghostty cannot encode it (no memory).
+    pub fn snapshot(&self) -> (u64, Option<Vec<u8>>) {
+        let (mut ptr, mut len) = (null_mut(), 0);
+        // SAFETY: valid out pointers on a live terminal; libghostty allocated `len` bytes at `ptr` with the default
+        // allocator, freed once copied.
+        let blob = unsafe {
+            if ghostty_snapshot_encode_alloc(self.handle(), null(), &mut ptr, &mut len) != SUCCESS || ptr.is_null() {
+                None
+            } else {
+                let blob = std::slice::from_raw_parts(ptr, len).to_vec();
+                ghostty_free(null(), ptr, len);
+                Some(blob)
+            }
+        };
+        (self.offset, blob)
     }
 
     /// Up to `count` (at most `MAX_HISTORY_ROWS`) scrollback rows from row `from` (0: the oldest), and the number of
@@ -943,7 +962,6 @@ mod tests {
     use std::time::Instant;
 
     unsafe extern "C" {
-        fn ghostty_snapshot_encode_alloc(t: Terminal, alloc: *const c_void, out: *mut *mut u8, len: *mut usize) -> i32;
         fn ghostty_formatter_terminal_new(alloc: *const c_void, out: *mut *mut c_void, t: Terminal) -> i32;
         fn ghostty_formatter_set(f: *mut c_void, opt: i32, value: *const c_void) -> i32;
         fn ghostty_formatter_format_alloc(
@@ -953,7 +971,6 @@ mod tests {
             len: *mut usize,
         ) -> i32;
         fn ghostty_formatter_free(f: *mut c_void);
-        fn ghostty_free(alloc: *const c_void, ptr: *mut u8, len: usize);
         fn ghostty_terminal_get(t: Terminal, data: i32, out: *mut c_void) -> i32;
     }
 
@@ -967,10 +984,7 @@ mod tests {
     }
 
     fn snapshot(e: &Engine) -> Vec<u8> {
-        let (mut ptr, mut len) = (null_mut(), 0);
-        // SAFETY: valid out pointers on a live terminal.
-        assert_eq!(unsafe { ghostty_snapshot_encode_alloc(e.handle(), null(), &mut ptr, &mut len) }, SUCCESS);
-        take(ptr, len)
+        e.snapshot().1.expect("the terminal encodes")
     }
 
     /// Every row with its styles (VT format, untrimmed), plus the cursor.
@@ -1121,7 +1135,8 @@ mod tests {
         println!("full frame 80x40: {} bytes", bytes.len());
     }
 
-    /// Catch-up of a 4 MiB tail (the default snapshot_at): budget 50 ms in a release build.
+    /// Catch-up of a 4 MiB tail (the default snapshot_at): budget 50 ms in a release build. Also times the snapshot
+    /// of the caught-up terminal.
     #[test]
     #[ignore = "measure: cargo test --release -- --ignored --nocapture catch_up"]
     fn catch_up_of_a_4_mib_tail() {
@@ -1138,6 +1153,19 @@ mod tests {
             .collect();
         times.sort_by(f64::total_cmp);
         println!("catch-up 4 MiB: median {:.1} ms, max {:.1} ms", times[10], times[19]);
+        // A windowless session's snapshot runs on the worker after each snapshot_at of output.
+        let e = Engine::start(&[], size(200, 60), &tail, [], 0, || false).unwrap();
+        let mut times: Vec<f64> = (0..20)
+            .map(|_| {
+                let t = Instant::now();
+                let blob = e.snapshot().1.unwrap();
+                assert!(!blob.is_empty());
+                t.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        let len = e.snapshot().1.unwrap().len();
+        println!("snapshot after 4 MiB ({len} bytes): median {:.1} ms, max {:.1} ms", times[10], times[19]);
     }
 }
 

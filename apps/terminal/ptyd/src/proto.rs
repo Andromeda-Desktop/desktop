@@ -87,6 +87,16 @@ pub enum ClientMsg {
         argv: Vec<String>,
         env: Vec<String>,
     },
+    /// Version 3: starts a session with no window and makes this client its viewer, as `View` does; the holder
+    /// answers `SpawnedView` (no fd) and `Viewing`, or `SpawnFailed`. The session runs detached: a window can
+    /// `Attach` it, and it keeps running when the viewer leaves.
+    SpawnView {
+        req: u32,
+        size: WinSize,
+        cwd: String,
+        argv: Vec<String>,
+        env: Vec<String>,
+    },
     Attach {
         id: u64,
     },
@@ -96,7 +106,7 @@ pub enum ClientMsg {
         offset: u64,
         blob: Vec<u8>,
     },
-    /// The user closed the session: the holder hangs up its child.
+    /// The user closed the session: the holder hangs up its child. From the fd client or a viewer.
     Close {
         id: u64,
     },
@@ -302,6 +312,11 @@ pub enum HolderMsg {
         id: u64,
         list: Vec<CommandEntry>,
     },
+    /// The answer to `SpawnView`; it carries no fd.
+    SpawnedView {
+        req: u32,
+        id: u64,
+    },
 }
 
 /// An ended command: `n` counts the session's ended commands from 1; `prompt` is the stream offset of the OSC 133 A
@@ -355,6 +370,8 @@ mod tag {
     pub const PASTE_UNSAFE: u8 = 38;
     pub const COMMAND_DONE: u8 = 39;
     pub const COMMANDS: u8 = 40;
+    pub const SPAWN_VIEW: u8 = 41;
+    pub const SPAWNED_VIEW: u8 = 42;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -568,22 +585,18 @@ pub fn split_frame(buf: &[u8]) -> Result<Option<Frame<'_>>, DecodeError> {
 impl ClientMsg {
     pub fn encode(&self) -> Vec<u8> {
         match self {
-            ClientMsg::Spawn {
-                req,
-                size,
-                cwd,
-                argv,
-                env,
-            } => Writer::new(tag::SPAWN)
-                .u32(*req)
-                .u16(size.cols)
-                .u16(size.rows)
-                .u16(size.xpixel)
-                .u16(size.ypixel)
-                .bytes(cwd.as_bytes())
-                .strs(argv)
-                .strs(env)
-                .finish(),
+            ClientMsg::Spawn { req, size, cwd, argv, env } | ClientMsg::SpawnView { req, size, cwd, argv, env } => {
+                Writer::new(if matches!(self, ClientMsg::Spawn { .. }) { tag::SPAWN } else { tag::SPAWN_VIEW })
+                    .u32(*req)
+                    .u16(size.cols)
+                    .u16(size.rows)
+                    .u16(size.xpixel)
+                    .u16(size.ypixel)
+                    .bytes(cwd.as_bytes())
+                    .strs(argv)
+                    .strs(env)
+                    .finish()
+            }
             ClientMsg::Attach { id } => Writer::new(tag::ATTACH).u64(*id).finish(),
             ClientMsg::Snapshot { id, offset, blob } => Writer::new(tag::SNAPSHOT)
                 .u64(*id)
@@ -639,6 +652,13 @@ impl ClientMsg {
         let r = &mut Reader(payload);
         Ok(match tag {
             tag::SPAWN => ClientMsg::Spawn {
+                req: r.u32()?,
+                size: r.size()?,
+                cwd: r.str()?,
+                argv: r.strs()?,
+                env: r.strs()?,
+            },
+            tag::SPAWN_VIEW => ClientMsg::SpawnView {
                 req: r.u32()?,
                 size: r.size()?,
                 cwd: r.str()?,
@@ -706,6 +726,7 @@ impl HolderMsg {
     pub fn encode_for(&self, version: u32) -> Vec<u8> {
         match self {
             HolderMsg::Spawned { req, id } => Writer::new(tag::SPAWNED).u32(*req).u64(*id).finish(),
+            HolderMsg::SpawnedView { req, id } => Writer::new(tag::SPAWNED_VIEW).u32(*req).u64(*id).finish(),
             HolderMsg::SpawnFailed { req, message } => Writer::new(tag::SPAWN_FAILED)
                 .u32(*req)
                 .bytes(message.as_bytes())
@@ -834,6 +855,7 @@ impl HolderMsg {
                 req: r.u32()?,
                 id: r.u64()?,
             },
+            tag::SPAWNED_VIEW => HolderMsg::SpawnedView { req: r.u32()?, id: r.u64()? },
             tag::SPAWN_FAILED => HolderMsg::SpawnFailed {
                 req: r.u32()?,
                 message: r.str()?,

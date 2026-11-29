@@ -273,6 +273,18 @@ impl Session {
         }
     }
 
+    /// Keeps `blob`, the state after every byte before `offset`, in place of the stored snapshot and the tail it
+    /// covers. An offset outside the tail changes nothing.
+    fn keep_snapshot(&mut self, offset: u64, blob: Vec<u8>) {
+        if offset < self.snapshot_offset || offset > self.read_offset() {
+            return;
+        }
+        self.tail.drain(..(offset - self.snapshot_offset) as usize);
+        self.snapshot = blob;
+        self.snapshot_offset = offset;
+        self.trim_sizes();
+    }
+
     /// Drops the size changes the snapshot covers.
     fn trim_sizes(&mut self) {
         while let Some(&(at, size)) = self.sizes.front()
@@ -850,6 +862,12 @@ impl Holder {
                 for answer in worker.take_answers() {
                     match answer {
                         Answer::Encoded { seq, result } => replies.extend(s.on_encoded(id, seq, result)),
+                        // A window that attached meanwhile keeps its own, fuller snapshot.
+                        Answer::Snapshot { offset, blob } => {
+                            if !matches!(s.owner, Owner::Attached(_)) {
+                                s.keep_snapshot(offset, blob);
+                            }
+                        }
                         Answer::History { client, ask, from, total, lines } => {
                             // Only the client's newest read is answered; an older one it replaced is not.
                             if let Some(i) = s.history_asks.iter().position(|a| a.client == client && a.ask == ask) {
@@ -865,8 +883,11 @@ impl Holder {
                 for (client, msg) in replies {
                     self.send(client, &msg, None);
                 }
-                if phase == Phase::Failed {
-                    self.fail_viewers(id);
+                match phase {
+                    Phase::Failed => self.fail_viewers(id),
+                    // A session paused at its tail cap reads nothing, so a ready engine asks here.
+                    Phase::Ready => self.maybe_want_snapshot(id),
+                    Phase::Starting | Phase::Settled => {}
                 }
             }
             Event::Ending(id) => self.finish_ending(id),
@@ -1090,8 +1111,24 @@ impl Holder {
                     None,
                 ),
             },
+            ClientMsg::SpawnView { req, size, cwd, argv, env } => match self.spawn(size, &cwd, &argv, &env) {
+                // The fd is for a window; the session gets one when a window attaches it.
+                Ok((session, _fd)) => {
+                    let id = self.next_session;
+                    self.next_session += 1;
+                    self.sessions.insert(id, Session { owner: Owner::Detached, ..session });
+                    self.send(client, &HolderMsg::SpawnedView { req, id }, None);
+                    // No one could reach a session whose first view failed.
+                    if !self.view(client, id) {
+                        self.hang_up(id);
+                    }
+                }
+                Err(e) => self.send(client, &HolderMsg::SpawnFailed { req, message: e.to_string() }, None),
+            },
             ClientMsg::Attach { id } => self.attach(client, id),
-            ClientMsg::View { id } => self.view(client, id),
+            ClientMsg::View { id } => {
+                self.view(client, id);
+            }
             ClientMsg::History { id, from, count } => self.history(client, id, from, count),
             ClientMsg::Key { id, key, mods, action, text } => {
                 self.encoded_input(client, id, Input::Key(KeyEvent { key, mods, action, text }));
@@ -1122,21 +1159,23 @@ impl Holder {
                     .sessions
                     .get_mut(&id)
                     .filter(|s| matches!(s.owner, Owner::Attached(c) if c == client))
-                    && offset >= s.snapshot_offset
-                    && offset <= s.read_offset()
                 {
-                    s.tail.drain(..(offset - s.snapshot_offset) as usize);
-                    s.snapshot = blob;
-                    s.snapshot_offset = offset;
-                    s.trim_sizes();
+                    s.keep_snapshot(offset, blob);
                 }
             }
             ClientMsg::Close { id } => {
                 if self
                     .sessions
                     .get(&id)
-                    .is_some_and(|s| matches!(s.owner, Owner::Attached(c) if c == client))
+                    .is_some_and(|s| matches!(s.owner, Owner::Attached(c) if c == client) || s.share.is_viewer(client))
                 {
+                    // A window that did not close it hears the end, as on CloseWorkspace.
+                    if let Some(Owner::Attached(c)) = self.sessions.get(&id).map(|s| &s.owner)
+                        && *c != client
+                    {
+                        let c = *c;
+                        self.send(c, &HolderMsg::Exited { id, status: 1 }, None);
+                    }
                     self.hang_up(id);
                 }
             }
@@ -1426,20 +1465,21 @@ impl Holder {
         self.maybe_want_snapshot(id);
     }
 
-    fn view(&mut self, client: ClientId, id: SessionId) {
+    /// Returns false when it answered ViewFailed.
+    fn view(&mut self, client: ClientId, id: SessionId) -> bool {
         let Some(s) = self.sessions.get_mut(&id).filter(|s| {
             !matches!(s.owner, Owner::Attached(c) if c == client)
                 && !matches!(s.owner, Owner::Closing { .. } | Owner::Closed)
                 && matches!(s.life, Life::Running { .. } | Life::ChildGone { .. })
         }) else {
             self.send(client, &HolderMsg::ViewFailed { id }, None);
-            return;
+            return false;
         };
         let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
         let start = || Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), s.snapshot_offset, resizes);
         if s.share.view(client, start) == Viewed::NoEngine {
             self.send(client, &HolderMsg::ViewFailed { id }, None);
-            return;
+            return false;
         }
         let viewing = HolderMsg::Viewing {
             id,
@@ -1447,6 +1487,7 @@ impl Holder {
             owner: s.size_owner_for(client),
         };
         self.send(client, &viewing, None);
+        true
     }
 
     fn input(&mut self, client: ClientId, id: SessionId, bytes: Vec<u8>) {
@@ -1574,13 +1615,27 @@ impl Holder {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
-        let Owner::Attached(client) = s.owner else {
-            return;
-        };
         let threshold = self.config.snapshot_at as u64;
-        if s.tail.len() as u64 >= threshold && s.read_offset() >= s.want_sent_at + threshold {
-            s.want_sent_at = s.read_offset();
-            self.send(client, &HolderMsg::WantSnapshot { id }, None);
+        match s.owner {
+            Owner::Attached(client) => {
+                if s.tail.len() as u64 >= threshold && s.read_offset() >= s.want_sent_at + threshold {
+                    s.want_sent_at = s.read_offset();
+                    self.send(client, &HolderMsg::WantSnapshot { id }, None);
+                }
+            }
+            // No window keeps the state. At the tail cap the child would stop, so a viewer engine's snapshot
+            // replaces the stored one (a window's has more scrollback and its images: keep it until then).
+            Owner::Orphaned | Owner::Detached => {
+                if s.tail.len() < self.config.tail_cap {
+                    return;
+                }
+                if let Some(worker) = s.share.engine()
+                    && worker.phase() == Phase::Ready
+                {
+                    worker.ask_snapshot();
+                }
+            }
+            Owner::Closing { .. } | Owner::Closed => {}
         }
     }
 
