@@ -2,7 +2,34 @@
 //! viewer gets no fd and works only through the holder. `E` is the viewers' screen engine: it lives exactly while
 //! the session has a viewer, so a session nobody views parses nothing extra.
 
+use crate::frame::{Frame, Screen};
+
 pub type ClientId = u64;
+
+/// The screen a viewer shows; `Engine` in the holder, a stub in tests.
+pub trait Screens {
+    /// The newest screen ready now.
+    fn screen(&mut self) -> &Screen;
+    /// The screen after all output given so far.
+    fn settled(&mut self) -> &Screen {
+        self.screen()
+    }
+}
+
+/// Where one viewer's frames stand. At most one frame is in flight, and the holder keeps at most two screens per
+/// viewer, however slow it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sync {
+    /// `acked`: the frame the viewer last applied and its screen; None before the first.
+    Idle { acked: Option<(u64, Screen)> },
+    InFlight { sent: (u64, Screen) },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Viewer {
+    client: ClientId,
+    sync: Sync,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Size {
@@ -22,10 +49,14 @@ pub enum Viewed {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Share<E> {
-    viewers: Vec<ClientId>,
+    viewers: Vec<Viewer>,
     size: Size,
     /// Some exactly while `viewers` is not empty.
     engine: Option<E>,
+    /// The engine may have changed, or an idle viewer may lack the newest screen, since the last `frames`.
+    stale: bool,
+    /// The last frame number given out.
+    seq: u64,
 }
 
 impl<E> Default for Share<E> {
@@ -34,13 +65,15 @@ impl<E> Default for Share<E> {
             viewers: Vec::new(),
             size: Size::Window,
             engine: None,
+            stale: false,
+            seq: 0,
         }
     }
 }
 
 impl<E> Share<E> {
-    pub fn viewers(&self) -> &[ClientId] {
-        &self.viewers
+    pub fn viewers(&self) -> impl Iterator<Item = ClientId> + '_ {
+        self.viewers.iter().map(|v| v.client)
     }
 
     pub fn size(&self) -> Size {
@@ -48,11 +81,49 @@ impl<E> Share<E> {
     }
 
     pub fn is_viewer(&self, client: ClientId) -> bool {
-        self.viewers.contains(&client)
+        self.viewers.iter().any(|v| v.client == client)
     }
 
     pub fn engine(&mut self) -> Option<&mut E> {
         self.engine.as_mut()
+    }
+
+    pub fn engine_ref(&self) -> Option<&E> {
+        self.engine.as_ref()
+    }
+
+    /// For an engine that fell behind; no change without viewers.
+    pub fn replace_engine(&mut self, engine: E) {
+        if self.engine.is_some() {
+            self.engine = Some(engine);
+            self.stale = true;
+        }
+    }
+
+    /// The engine has a newer screen: the viewers then get frames.
+    pub fn changed(&mut self) {
+        self.stale |= self.engine.is_some();
+    }
+
+    /// True when `frames` may have a frame to send.
+    pub fn wants_frames(&self) -> bool {
+        self.stale && self.viewers.iter().any(|v| matches!(v.sync, Sync::Idle { .. }))
+    }
+
+    /// The viewer applied frame `seq`. False (and no change) for any other frame than the one in flight.
+    pub fn ack(&mut self, client: ClientId, seq: u64) -> bool {
+        let Some(v) = self.viewers.iter_mut().find(|v| v.client == client) else {
+            return false;
+        };
+        match &mut v.sync {
+            Sync::InFlight { sent } if sent.0 == seq => {
+                let sent = std::mem::take(sent);
+                v.sync = Sync::Idle { acked: Some(sent) };
+                self.stale = true;
+                true
+            }
+            Sync::InFlight { .. } | Sync::Idle { .. } => false,
+        }
     }
 
     /// `start` runs only for the first viewer.
@@ -66,13 +137,14 @@ impl<E> Share<E> {
                 None => return Viewed::NoEngine,
             }
         }
-        self.viewers.push(client);
+        self.viewers.push(Viewer { client, sync: Sync::Idle { acked: None } });
+        self.stale = true;
         Viewed::Added
     }
 
     /// True when the size went back to the window because `client` held it.
     pub fn unview(&mut self, client: ClientId) -> bool {
-        self.viewers.retain(|&c| c != client);
+        self.viewers.retain(|v| v.client != client);
         if self.viewers.is_empty() {
             self.engine = None;
         }
@@ -98,7 +170,40 @@ impl<E> Share<E> {
     pub fn end(&mut self) -> Vec<ClientId> {
         self.size = Size::Window;
         self.engine = None;
-        std::mem::take(&mut self.viewers)
+        self.stale = false;
+        std::mem::take(&mut self.viewers).into_iter().map(|v| v.client).collect()
+    }
+}
+
+impl<E: Screens> Share<E> {
+    /// A frame for each idle viewer whose screen is not the newest; each of them then has it in flight.
+    pub fn frames(&mut self) -> Vec<(ClientId, Frame)> {
+        let mut out = Vec::new();
+        let Some(engine) = self.engine.as_mut() else {
+            return out;
+        };
+        self.stale = false;
+        let screen = engine.screen();
+        for v in &mut self.viewers {
+            let Sync::Idle { acked } = &mut v.sync else {
+                continue;
+            };
+            if acked.as_ref().is_some_and(|(_, s)| s == screen) {
+                continue;
+            }
+            self.seq += 1;
+            let frame = screen.diff(acked.as_ref().map(|(n, s)| (*n, s)), self.seq);
+            v.sync = Sync::InFlight { sent: (self.seq, screen.clone()) };
+            out.push((v.client, frame));
+        }
+        out
+    }
+
+    /// The last screen as a full frame, for every viewer before the session's end.
+    pub fn last_frame(&mut self) -> Option<Frame> {
+        let engine = self.engine.as_mut()?;
+        self.seq += 1;
+        Some(engine.settled().diff(None, self.seq))
     }
 }
 
@@ -115,7 +220,7 @@ mod tests {
             !s.viewers.is_empty(),
             "engine without viewers or viewers without one: {s:?}"
         );
-        let mut v = s.viewers.clone();
+        let mut v: Vec<ClientId> = s.viewers().collect();
         v.sort_unstable();
         v.dedup();
         assert_eq!(v.len(), s.viewers.len(), "a viewer twice: {s:?}");
@@ -193,6 +298,101 @@ mod tests {
                     }
                 }
                 stack.push((next, depth + 1));
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Default)]
+    struct Stub(Screen);
+    impl Screens for Stub {
+        fn screen(&mut self) -> &Screen {
+            &self.0
+        }
+    }
+
+    /// Seeded joins, leaves, screen changes, frame rounds and acks (right and wrong) over 3 viewers that apply what
+    /// they get. After each frame round every viewer has a frame in flight or shows the newest screen; a viewer
+    /// always shows the screen of the frame it last applied; no round sends while `wants_frames` is false.
+    #[test]
+    fn every_viewer_reaches_the_newest_screen_one_frame_at_a_time() {
+        for seed in 1..=300u64 {
+            let mut r = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut next = || {
+                r ^= r << 13;
+                r ^= r >> 7;
+                r ^= r << 17;
+                r
+            };
+            let mut s: Share<Stub> = Share::default();
+            let mut shown: [Option<(u64, Screen)>; 3] = Default::default();
+            let mut inbox: [Vec<Frame>; 3] = Default::default();
+            let mut title = 0u32;
+            for step in 0..120 {
+                let ctx = format!("seed {seed} step {step}");
+                let c = (next() % 3) as usize;
+                let id = c as ClientId + 1;
+                match next() % 6 {
+                    0 => {
+                        if s.view(id, || Some(Stub(Screen { rows: 1, lines: vec![vec![]], ..Screen::default() })))
+                            == Viewed::Added
+                        {
+                            shown[c] = None;
+                            inbox[c].clear();
+                        }
+                    }
+                    1 => {
+                        s.unview(id);
+                        inbox[c].clear();
+                    }
+                    2 => {
+                        if let Some(e) = s.engine() {
+                            title += 1;
+                            e.0.title = title.to_string();
+                        }
+                        s.changed();
+                    }
+                    3 => {
+                        let wanted = s.wants_frames();
+                        let frames = s.frames();
+                        assert!(wanted || frames.is_empty(), "{ctx}: frames while nothing was wanted");
+                        for (to, f) in frames {
+                            let i = (to - 1) as usize;
+                            assert!(inbox[i].is_empty(), "{ctx}: a second frame in flight");
+                            inbox[i].push(f);
+                        }
+                        let newest = s.engine.as_ref().map(|e| e.0.clone());
+                        for v in &s.viewers {
+                            match &v.sync {
+                                Sync::InFlight { .. } => {}
+                                Sync::Idle { acked } => assert_eq!(
+                                    acked.as_ref().map(|a| &a.1),
+                                    newest.as_ref(),
+                                    "{ctx}: an idle viewer left behind"
+                                ),
+                            }
+                        }
+                    }
+                    4 => {
+                        if let Some(f) = inbox[c].pop() {
+                            let mut screen = shown[c].as_ref().map(|x| x.1.clone()).unwrap_or_default();
+                            let applied = shown[c].as_ref().map_or(0, |x| x.0);
+                            assert!(screen.apply(&f, applied), "{ctx}: a frame on the wrong base");
+                            shown[c] = Some((f.seq, screen));
+                            assert!(s.ack(id, f.seq), "{ctx}: the ack of the frame in flight was refused");
+                        }
+                    }
+                    _ => {
+                        let before = s.clone();
+                        assert!(!s.ack(id, next() % 4 + s.seq + 1), "{ctx}: an ack of an unsent frame");
+                        assert_eq!(s, before, "{ctx}: a wrong ack changed state");
+                    }
+                }
+                for v in &s.viewers {
+                    let i = (v.client - 1) as usize;
+                    if let (Sync::Idle { acked: Some(a) }, Some(sh)) = (&v.sync, &shown[i]) {
+                        assert_eq!(a, sh, "{ctx}: the holder and viewer {} disagree", v.client);
+                    }
+                }
             }
         }
     }

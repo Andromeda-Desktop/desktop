@@ -1235,6 +1235,16 @@ fn barrier(c: &mut TestClient) -> Vec<HolderMsg> {
     }
 }
 
+/// The next message that is not a frame: a viewer that left and came back can still have frames queued.
+fn recv_past_frames(c: &mut TestClient) -> HolderMsg {
+    loop {
+        match c.recv().0 {
+            HolderMsg::Frame { .. } => {}
+            msg => return msg,
+        }
+    }
+}
+
 /// A client that announced protocol version 3, so the holder sends it `SizeChanged`.
 fn connect_v3(path: &Path) -> TestClient {
     let mut c = TestClient::connect(path);
@@ -1316,7 +1326,7 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
                     let v = viewers[i].as_mut().unwrap();
                     v.send(ClientMsg::View { id });
                     viewing[i] = true;
-                    match v.recv().0 {
+                    match recv_past_frames(v) {
                         HolderMsg::Viewing {
                             id: got,
                             size: s,
@@ -1458,7 +1468,7 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
         let v = viewers[0].get_or_insert_with(|| TestClient::connect(&path));
         if !viewing[0] {
             v.send(ClientMsg::View { id });
-            assert!(matches!(v.recv().0, HolderMsg::Viewing { .. }));
+            assert!(matches!(recv_past_frames(v), HolderMsg::Viewing { .. }));
         }
         v.send(ClientMsg::Input {
             id,
@@ -1512,7 +1522,7 @@ fn a_client_before_version_3_never_hears_size_changed() {
 }
 
 /// The shell exits while the window is detached, so a background job keeps the pty (ChildGone). The window comes
-/// back and closes the session: the viewer hears Exited.
+/// back and closes the session: the viewer gets the last screen as a full frame, then Exited.
 #[test]
 fn a_viewer_hears_exited_when_a_close_removes_a_session_whose_shell_is_gone() {
     let (_d, path) = start(Config::default());
@@ -1523,6 +1533,12 @@ fn a_viewer_hears_exited_when_a_close_removes_a_session_whose_shell_is_gone() {
     let mut viewer = connect_v3(&path);
     viewer.send(ClientMsg::View { id });
     assert!(matches!(viewer.recv().0, HolderMsg::Viewing { .. }));
+    let first = loop {
+        if let HolderMsg::Frame { frame, .. } = viewer.recv().0 {
+            break frame.seq;
+        }
+    };
+    viewer.send(ClientMsg::FrameAck { id, seq: first });
     window.send(ClientMsg::Detach { id });
     barrier(&mut window);
     viewer.send(ClientMsg::Input { id, bytes: b"\n".to_vec() });
@@ -1537,13 +1553,21 @@ fn a_viewer_hears_exited_when_a_close_removes_a_session_whose_shell_is_gone() {
     }
     window.send(ClientMsg::Close { id });
     let deadline = Instant::now() + TIMEOUT;
+    let mut before = None;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match viewer.try_recv(left).map(|m| m.0) {
             Some(HolderMsg::Exited { id: i, .. }) if i == id => break,
-            Some(_) => {}
+            Some(msg) => before = Some(msg),
             None => panic!("the viewer never heard Exited"),
         }
+    }
+    match before {
+        Some(HolderMsg::Frame { frame, .. }) => {
+            assert_eq!(frame.base, 0, "the last frame must be full");
+            assert_ne!(frame.seq, first, "the last frame must be new");
+        }
+        other => panic!("Exited came without a last frame before it: {other:?}"),
     }
 }
 
@@ -1563,4 +1587,253 @@ fn a_refused_take_size_answers_with_the_size_as_it_stays() {
     let size = WinSize { cols: 40, rows: 10, xpixel: 0, ypixel: 0 };
     viewer.send(ClientMsg::TakeSize { id, size });
     assert_eq!(sizes_in(&barrier(&mut viewer)), vec![(WinSize::default(), SizeOwner::Window)]);
+}
+
+struct FrameViewer {
+    c: TestClient,
+    screen: andromeda_ptyd::frame::Screen,
+    applied: u64,
+    /// The frame applied but not acknowledged yet.
+    unacked: Option<u64>,
+}
+
+impl FrameViewer {
+    fn join(path: &Path, id: u64) -> Self {
+        let mut c = connect_v3(path);
+        c.send(ClientMsg::View { id });
+        assert!(matches!(c.recv().0, HolderMsg::Viewing { .. }));
+        FrameViewer { c, screen: Default::default(), applied: 0, unacked: None }
+    }
+
+    fn on_frame(&mut self, id: u64, frame: andromeda_ptyd::frame::Frame, ack: bool, ctx: &str) {
+        assert!(self.unacked.is_none(), "{ctx}: a second frame came before the ack");
+        assert!(self.screen.apply(&frame, self.applied), "{ctx}: frame {} on the wrong base", frame.seq);
+        self.applied = frame.seq;
+        if ack {
+            self.c.send(ClientMsg::FrameAck { id, seq: frame.seq });
+        } else {
+            self.unacked = Some(frame.seq);
+        }
+    }
+
+    fn ack(&mut self, id: u64) {
+        if let Some(seq) = self.unacked.take() {
+            self.c.send(ClientMsg::FrameAck { id, seq });
+        }
+    }
+
+    /// Applies the frames that came; acknowledges each now or leaves it pending.
+    fn pump(&mut self, id: u64, ack: bool, ctx: &str) {
+        while let Some((msg, _)) = self.c.try_recv(Duration::from_millis(1)) {
+            if let HolderMsg::Frame { id: i, frame } = msg
+                && i == id
+            {
+                self.on_frame(id, frame, ack, ctx);
+            }
+        }
+    }
+
+    /// Acknowledges every frame until the viewer shows `want`.
+    fn converge(&mut self, id: u64, want: &andromeda_ptyd::frame::Screen, ctx: &str) {
+        self.ack(id);
+        let deadline = Instant::now() + TIMEOUT;
+        while &self.screen != want {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.c.try_recv(left) {
+                Some((HolderMsg::Frame { id: i, frame }, _)) if i == id => self.on_frame(id, frame, true, ctx),
+                Some(_) => {}
+                None => panic!("{ctx}: the viewer never reached the screen\nviewer {:?}\nwant {want:?}", self.screen),
+            }
+        }
+    }
+}
+
+/// Seeded output, joins, leaves, crashes, held acks, resizes and checks on one raw `cat` session. A viewer never
+/// gets a second frame before it acknowledges the first, each frame applies on the frame before it, and at a
+/// check every viewer reaches the screen of a reference engine fed the window's output.
+#[test]
+fn random_viewer_frame_sequences_reach_the_output_screen() {
+    use andromeda_ptyd::engine::Engine;
+    let pieces: [&[u8]; 9] = [
+        b"line\r\n",
+        b"\x1b[32mgreen\x1b[0m ",
+        b"\x1b[2J\x1b[H",
+        b"\x1b[?1049h",
+        b"\x1b[?1049l",
+        b"\x1b[5;3Hx\x1b[K",
+        "漢字e\u{301}".as_bytes(),
+        b"\x1b]2;title\x07",
+        b"\x1b[?25l",
+    ];
+    let seeds: Vec<u64> = match std::env::var("PTYD_MODEL_SEED") {
+        Ok(s) => vec![s.parse().unwrap()],
+        Err(_) => (1..=4).collect(),
+    };
+    for seed in seeds {
+        eprintln!("PTYD_MODEL_SEED={seed}");
+        let mut r = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut next = move || {
+            r ^= r << 13;
+            r ^= r >> 7;
+            r ^= r << 17;
+            r
+        };
+        let (_d, path) = start(Config::default());
+        let mut window = TestClient::connect(&path);
+        let (id, fd) = window.spawn(&["sh", "-c", "stty raw -echo; echo ready; exec cat"]);
+        let mut seen = window.read_until(id, 0, Vec::new(), |s| contains(s, "ready\n"));
+        let mut reference = Engine::start(&[], pty_size(&fd), &seen, []).unwrap();
+        let (mut fed, mut total) = (seen.len(), seen.len());
+        let mut viewers: Vec<FrameViewer> = Vec::new();
+        for step in 0..80 {
+            let ctx = format!("seed {seed} step {step}");
+            match next() % 8 {
+                0..=2 => {
+                    let p = pieces[(next() % pieces.len() as u64) as usize];
+                    let lines = b"long line\r\n".repeat((next() % 40) as usize);
+                    for bytes in [p, &lines[..]] {
+                        rustix::io::write(&fd, bytes).unwrap();
+                        total += bytes.len();
+                    }
+                }
+                3 if viewers.len() < 3 => viewers.push(FrameViewer::join(&path, id)),
+                4 if !viewers.is_empty() => {
+                    let mut v = viewers.remove((next() % viewers.len() as u64) as usize);
+                    if next() % 2 == 0 {
+                        v.c.send(ClientMsg::Unview { id });
+                        barrier(&mut v.c);
+                    }
+                }
+                5 => {
+                    seen = window.read_until(id, 0, seen, |s| s.len() == total);
+                    reference.write(&seen[fed..]);
+                    fed = seen.len();
+                    let size = WinSize { cols: 20 + (next() % 60) as u16, rows: 5 + (next() % 30) as u16, xpixel: 0, ypixel: 0 };
+                    rustix::termios::tcsetwinsize(
+                        &fd,
+                        rustix::termios::Winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 },
+                    )
+                    .unwrap();
+                    window.send(ClientMsg::TakeSize { id, size });
+                    reference.resize(size);
+                    // The holder reads the pty size when output or a take comes, so it cannot see a size that a
+                    // second resize replaced before either; a program redraws on SIGWINCH, as this byte stands for.
+                    rustix::io::write(&fd, b".").unwrap();
+                    total += 1;
+                }
+                6 => {
+                    seen = window.read_until(id, 0, seen, |s| s.len() == total);
+                    reference.write(&seen[fed..]);
+                    fed = seen.len();
+                    let want = reference.screen().clone();
+                    for v in &mut viewers {
+                        v.converge(id, &want, &ctx);
+                    }
+                }
+                _ => {
+                    for v in &mut viewers {
+                        let ack = next() % 2 == 0;
+                        v.pump(id, ack, &ctx);
+                    }
+                }
+            }
+        }
+        seen = window.read_until(id, 0, seen, |s| s.len() == total);
+        reference.write(&seen[fed..]);
+        let want = reference.screen().clone();
+        for v in &mut viewers {
+            v.converge(id, &want, &format!("seed {seed} end"));
+        }
+    }
+}
+
+/// Output throughput to the window of 64 MB of text, alone and with a viewer that acknowledges every frame. Budget:
+/// the viewer costs the window no throughput that matters (the engine parses in the holder loop).
+#[test]
+#[ignore = "measure: cargo test --release --test holder -- --ignored --nocapture throughput"]
+fn throughput_to_the_window_with_and_without_a_viewer() {
+    for with_viewer in [false, true] {
+        let mut best = f64::MAX;
+        for _ in 0..3 {
+            let (_d, path) = start(Config::default());
+            let mut window = TestClient::connect(&path);
+            let (id, _fd) = window.spawn(&["sh", "-c", "read -r _; yes 'some text in a line that fills it' | head -c 64000000"]);
+            let viewer = with_viewer.then(|| {
+                let mut v = FrameViewer::join(&path, id);
+                std::thread::spawn(move || {
+                    let mut frames = 0u32;
+                    loop {
+                        match v.c.recv().0 {
+                            HolderMsg::Frame { id: i, frame } if i == id => {
+                                v.on_frame(id, frame, true, "throughput");
+                                frames += 1;
+                            }
+                            HolderMsg::Exited { .. } => return frames,
+                            _ => {}
+                        }
+                    }
+                })
+            });
+            let t = Instant::now();
+            rustix::io::write(&_fd, b"go\n").unwrap();
+            let mut got = 0u64;
+            loop {
+                match window.recv().0 {
+                    HolderMsg::Output { bytes, .. } => got += bytes.len() as u64,
+                    HolderMsg::Exited { .. } => break,
+                    HolderMsg::WantSnapshot { .. } => {}
+                    _ => {}
+                }
+            }
+            best = best.min(t.elapsed().as_secs_f64());
+            if let Some(v) = viewer {
+                println!("frames: {}", v.join().unwrap());
+            }
+            assert!(got > 60_000_000, "got {got}");
+        }
+        println!("viewer {with_viewer}: best {:.0} MB/s", 64.0 / best);
+    }
+}
+
+/// After a flood the child prints a last line and exits: the viewer's last frame before Exited shows it exactly when
+/// the window got it (the holder can lose a shell's last output at exit: TASK-term-share, open bugs).
+#[test]
+fn a_viewers_last_frame_shows_the_last_output() {
+    for round in 0..10 {
+        let (_d, path) = start(Config::default());
+        let mut window = TestClient::connect(&path);
+        let script = "read -r _; head -c 3000000 /dev/zero | tr '\\0' x | fold -w 70; echo; echo THE-END";
+        let (id, fd) = window.spawn(&["sh", "-c", script]);
+        let mut viewer = FrameViewer::join(&path, id);
+        let drain = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            loop {
+                match window.recv().0 {
+                    HolderMsg::Output { bytes, .. } => seen.extend_from_slice(&bytes),
+                    HolderMsg::Exited { .. } => return contains(&seen, "THE-END"),
+                    _ => {}
+                }
+            }
+        });
+        rustix::io::write(&fd, b"\n").unwrap();
+        let ctx = format!("round {round}");
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match viewer.c.try_recv(left).map(|m| m.0) {
+                Some(HolderMsg::Frame { frame, .. }) => {
+                    viewer.unacked = None;
+                    viewer.on_frame(id, frame, true, &ctx);
+                }
+                Some(HolderMsg::Exited { .. }) => break,
+                Some(_) => {}
+                None => panic!("{ctx}: no Exited"),
+            }
+        }
+        let window_saw = drain.join().unwrap();
+        let shows = viewer.screen.lines.iter().any(|l| l.iter().any(|r| r.text.contains("THE-END")));
+        let tail: Vec<String> =
+            viewer.screen.lines.iter().rev().take(3).map(|l| l.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(shows, window_saw, "{ctx}: the last frame and the window's output disagree; bottom {tail:?}");
+    }
 }
