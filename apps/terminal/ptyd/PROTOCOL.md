@@ -138,11 +138,16 @@ nothing. Each child gets `ANDROMEDA_TERM_SESSION=<id>`.
 | cursor | u16 x, u16 y, u8 visible, u8 shape (0 bar, 1 block, 2 underline, 3 hollow block) |
 | title, alt | str title, u8 alt (alternate screen) |
 | rows | list of (u16 y, line) |
-| line | list of run; the runs cover the row from column 0, cells after the last run are blank in the default style |
-| run | color fg, color bg, color underline, u16 flags, u8 kind, str text |
+| line | u8 row flags, list of run; the runs cover the row from column 0, cells after the last run are blank in the default style |
+| row flags | bit 0 wrap: the row's text goes on in the next row (a soft wrap); bits 1-2 prompt: 0 none, 1 first row of a prompt, 2 later prompt row (OSC 133); other bits 0 |
+| run | color fg, color bg, color underline, u16 flags, u8 kind, u8 semantic, str text |
+| semantic | what OSC 133 marks the cells as: 0 output, 1 input (typed at a prompt), 2 prompt |
 | color | u8 tag: 0 default; 1 palette + u8 index; 2 rgb + u8 r, g, b |
 | kind | 0 narrow, 1 wide, 2 cluster, 3 wide cluster |
 | flags | bold 1, italic 2, faint 4, blink 8, inverse 16, invisible 32, strikethrough 64, overline 128; underline style in bits 8-10 (0-5) |
+
+History lines use the same line format. A reader at another width joins a row with `wrap` to the next one and
+wraps the text again; a command block starts at a row with prompt 1.
 
 A frame with `base` 0 holds every row and applies to any screen. Any other frame applies only to the screen of
 frame `base`; a viewer that does not have it drops the frame and waits for the next.

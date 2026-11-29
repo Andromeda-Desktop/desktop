@@ -352,7 +352,7 @@ mod tests {
                     2 => {
                         if let Some(e) = s.engine() {
                             title += 1;
-                            let started = Screen { rows: 1, lines: vec![vec![]], ..Screen::default() };
+                            let started = Screen { rows: 1, lines: vec![crate::frame::Line::default()], ..Screen::default() };
                             e.0.get_or_insert(started).title = title.to_string();
                         }
                         s.changed();
