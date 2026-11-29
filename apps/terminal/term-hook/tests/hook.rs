@@ -69,6 +69,7 @@ fn setup(script: &str) -> Setup {
             format!("H={}", env!("CARGO_BIN_EXE_andromeda-term-hook")),
             format!("F={fixtures}"),
         ],
+        workspace: 0,
     });
     let id = loop {
         match viewer.recv(deadline) {

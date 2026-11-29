@@ -599,6 +599,7 @@ struct PendingSpawn {
     cwd: String,
     argv: Vec<String>,
     env: Vec<String>,
+    workspace: u64,
 }
 
 /// An ended session's viewers; the session itself may be gone.
@@ -937,7 +938,7 @@ impl Holder {
                     match launch {
                         Ok(l) => {
                             let (argv, env) = l.complete(p.argv, p.env);
-                            self.spawn_view(p.client, p.req, p.size, &p.cwd, &argv, &env);
+                            self.spawn_view(p.client, p.req, p.size, &p.cwd, &argv, &env, p.workspace);
                         }
                         Err(message) => self.send(p.client, &HolderMsg::SpawnFailed { req: p.req, message }, None),
                     }
@@ -1204,14 +1205,14 @@ impl Holder {
                     None,
                 ),
             },
-            ClientMsg::SpawnView { req, size, cwd, argv, env } => {
+            ClientMsg::SpawnView { req, size, cwd, argv, env, workspace } => {
                 if !argv.is_empty() && !env.is_empty() {
-                    return self.spawn_view(client, req, size, &cwd, &argv, &env);
+                    return self.spawn_view(client, req, size, &cwd, &argv, &env, workspace);
                 }
                 let failed = match &self.config.launch {
                     Some(helper) => self
                         .launches
-                        .start(helper, PendingSpawn { client, req, size, cwd, argv, env })
+                        .start(helper, PendingSpawn { client, req, size, cwd, argv, env, workspace })
                         .err()
                         .map(|(_, message)| message),
                     None => Some("this holder has no default launch".to_string()),
@@ -1411,13 +1412,16 @@ impl Holder {
         self.drop_if_done(id);
     }
 
-    fn spawn_view(&mut self, client: ClientId, req: u32, size: WinSize, cwd: &str, argv: &[String], env: &[String]) {
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_view(&mut self, client: ClientId, req: u32, size: WinSize, cwd: &str, argv: &[String], env: &[String], workspace: u64) {
         match self.spawn(size, cwd, argv, env) {
             // The fd is for a window; the session gets one when a window attaches it.
             Ok((session, _fd)) => {
                 let id = self.next_session;
                 self.next_session += 1;
-                self.sessions.insert(id, Session { owner: Owner::Detached, ..session });
+                // The workspace may have closed while a default launch ran.
+                let workspace = if self.workspaces.contains_key(&workspace) { workspace } else { 0 };
+                self.sessions.insert(id, Session { owner: Owner::Detached, workspace, ..session });
                 self.workspaces_dirty = true;
                 self.send(client, &HolderMsg::SpawnedView { req, id }, None);
                 // No one could reach a session whose first view failed.

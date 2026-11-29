@@ -2277,6 +2277,7 @@ fn spawn_view(path: &Path, argv: &[&str]) -> (u64, FrameViewer) {
         cwd: String::new(),
         argv: argv.iter().map(|s| s.to_string()).collect(),
         env: vec!["PATH=/usr/bin:/bin".into()],
+        workspace: 0,
     });
     let (HolderMsg::SpawnedView { req: 3, id }, None) = c.recv() else { panic!("no SpawnedView") };
     match c.recv().0 {
@@ -2320,6 +2321,45 @@ fn a_spawned_viewer_types_into_its_session_and_a_window_attaches_it_later() {
     }
 }
 
+/// A phone's New tab lands in the workspace it names; an id the holder does not know gives no workspace.
+#[test]
+fn a_spawned_view_joins_the_workspace_it_names() {
+    let (_d, path) = start(Config::default());
+    let mut w = connect_v3(&path);
+    w.send(ClientMsg::Watch);
+    w.send(ClientMsg::PutWorkspace { req: 1, id: 0, name: "a".into(), root: "/tmp".into(), symbol: "folder".into() });
+    let ws = loop {
+        if let (HolderMsg::WorkspacePut { req: 1, id }, _) = w.recv() {
+            break id;
+        }
+    };
+    let mut c = connect_v3(&path);
+    let mut spawn = |workspace: u64, req: u32| {
+        c.send(ClientMsg::SpawnView {
+            req,
+            size: WinSize { cols: 80, rows: 24, xpixel: 0, ypixel: 0 },
+            cwd: String::new(),
+            argv: vec!["sh".into()],
+            env: vec!["PATH=/usr/bin:/bin".into()],
+            workspace,
+        });
+        loop {
+            if let (HolderMsg::SpawnedView { req: r, id }, None) = c.recv()
+                && r == req
+            {
+                break id;
+            }
+        }
+    };
+    let named = spawn(ws, 7);
+    let unknown = spawn(ws + 99, 8);
+    let mut seq = 0;
+    await_table(&mut w, &mut seq, "both spawned sessions have their workspace", |_, sessions| {
+        let of = |id| sessions.iter().find(|s| s.id == id).map(|s| s.workspace);
+        of(named) == Some(ws) && of(unknown) == Some(0)
+    });
+}
+
 /// A fake `andromeda-terminal default-launch`: the shell script body runs only for that argument.
 fn launch_helper(body: &str) -> (tempfile::TempDir, String) {
     use std::os::unix::fs::PermissionsExt;
@@ -2337,6 +2377,7 @@ fn send_spawn_view(c: &mut TestClient, argv: &[&str], env: &[&str]) {
         cwd: String::new(),
         argv: argv.iter().map(|s| s.to_string()).collect(),
         env: env.iter().map(|s| s.to_string()).collect(),
+        workspace: 0,
     });
 }
 
