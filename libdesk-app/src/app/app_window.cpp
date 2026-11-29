@@ -591,6 +591,7 @@ bool AppWindow::open() {
   m_blur.clear(); // a new surface has no blur region yet
   m_surface = display.createToplevel();
   m_surface->setRenderContext(&m_loop.renderContext());
+  m_surface->setGlassBackdrop(m_scene ? Surface::GlassBackdrop::Own : Surface::GlassBackdrop::Compositor);
   m_surface->callOnNextPresent([opened = std::chrono::steady_clock::now()] {
     kLog.info("window first frame {} ms after open",
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - opened).count());
@@ -834,6 +835,9 @@ void AppWindow::applyScene(std::optional<Scene> scene) {
     m_sceneRoot.reset();
   }
   m_scene = std::move(scene);
+  if (m_surface != nullptr) {
+    m_surface->setGlassBackdrop(m_scene ? Surface::GlassBackdrop::Own : Surface::GlassBackdrop::Compositor);
+  }
 }
 
 constexpr auto kSceneStep = std::chrono::milliseconds(33); // 30 scene frames a second
@@ -1208,9 +1212,7 @@ void AppWindow::applySceneFills() {
   const auto fill = [this](float alpha) {
     Color tint = m_scene->surface;
     tint.a = alpha;
-    ColorSpec spec = fixedColorSpec(tint);
-    spec.dense = Style::windowGlassFill().dense;
-    return spec;
+    return fixedColorSpec(tint);
   };
   // Content that backs its own text shows the scene at the light tint; otherwise the pane backs text like the sidebar.
   // A card lies on the frame, which keeps the sidebar tint all around it.
@@ -1226,7 +1228,6 @@ void AppWindow::applySceneFills() {
   }
   if (m_headerNode != nullptr) {
     // Over the light tint the header backs its own text up to the text tint.
-    // The band lies on the pane, which already thickens with the density.
     m_headerNode->setFill(m_sceneContentBacked ? fixedColorSpec(withAlpha(m_scene->surface, sceneTextBacking())) : clearColorSpec());
   }
 }
