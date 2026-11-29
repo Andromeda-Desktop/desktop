@@ -1510,3 +1510,57 @@ fn a_client_before_version_3_never_hears_size_changed() {
         }
     }
 }
+
+/// The shell exits while the window is detached, so a background job keeps the pty (ChildGone). The window comes
+/// back and closes the session: the viewer hears Exited.
+#[test]
+fn a_viewer_hears_exited_when_a_close_removes_a_session_whose_shell_is_gone() {
+    let (_d, path) = start(Config::default());
+    let mut window = TestClient::connect(&path);
+    let (id, _fd) = window.spawn(&["bash", "-c", "set -m; sleep 100 & echo sh=$$; read -r; exit 0"]);
+    let seen = window.read_until(id, 0, Vec::new(), |s| contains(s, "\n"));
+    let sh = String::from_utf8(seen).unwrap().trim().strip_prefix("sh=").unwrap().to_string();
+    let mut viewer = connect_v3(&path);
+    viewer.send(ClientMsg::View { id });
+    assert!(matches!(viewer.recv().0, HolderMsg::Viewing { .. }));
+    window.send(ClientMsg::Detach { id });
+    barrier(&mut window);
+    viewer.send(ClientMsg::Input { id, bytes: b"\n".to_vec() });
+    assert!(wait_for(|| !exists(&sh), TIMEOUT), "shell {sh} not reaped");
+    window.send(ClientMsg::Attach { id });
+    loop {
+        match window.recv().0 {
+            HolderMsg::Attached { .. } => break,
+            HolderMsg::AttachFailed { .. } => panic!("attach failed"),
+            _ => {}
+        }
+    }
+    window.send(ClientMsg::Close { id });
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match viewer.try_recv(left).map(|m| m.0) {
+            Some(HolderMsg::Exited { id: i, .. }) if i == id => break,
+            Some(_) => {}
+            None => panic!("the viewer never heard Exited"),
+        }
+    }
+}
+
+/// A viewer's size take after the window closed the pty (the child still runs) cannot apply: the viewer hears the
+/// size and owner as they stay.
+#[test]
+fn a_refused_take_size_answers_with_the_size_as_it_stays() {
+    let (_d, path) = start(Config { close_grace: Duration::from_secs(30), ..Config::default() });
+    let mut window = TestClient::connect(&path);
+    let (id, _fd) = window.spawn(&["bash", "-c", "trap '' HUP; echo up; exec sleep 100"]);
+    window.read_until(id, 0, Vec::new(), |s| contains(s, "up"));
+    let mut viewer = connect_v3(&path);
+    viewer.send(ClientMsg::View { id });
+    assert!(matches!(viewer.recv().0, HolderMsg::Viewing { .. }));
+    window.send(ClientMsg::Close { id });
+    barrier(&mut window);
+    let size = WinSize { cols: 40, rows: 10, xpixel: 0, ypixel: 0 };
+    viewer.send(ClientMsg::TakeSize { id, size });
+    assert_eq!(sizes_in(&barrier(&mut viewer)), vec![(WinSize::default(), SizeOwner::Window)]);
+}
