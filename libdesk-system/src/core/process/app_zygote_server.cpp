@@ -1,4 +1,5 @@
 #include "core/process/app_zygote.h"
+#include "core/log.h"
 #include "core/sys/sys.h"
 #include "protocols/ipc_channel.h"
 
@@ -84,6 +85,8 @@ namespace process::zygote {
       fail("socket path");
     }
     preload();
+    // A preload that logs starts the log writer; a fork keeps only the calling thread.
+    stopLogWriter();
     const int expectedThreads = g_pangoWorkerFunc != nullptr ? 2 : 1;
     if (threadCount() != expectedThreads) {
       errno = EBUSY;

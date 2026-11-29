@@ -67,6 +67,9 @@ enum class TtyStdio { Keep, Redirect };
 void initLogFile(std::string_view name, TtyStdio stdio = TtyStdio::Keep);
 // Blocks until every queued line is written and the file flushed. Tests and shutdown only, never a frame path.
 void flushLogs();
+// Writes the queued lines, ends the writer thread and writes later lines in place on the calling thread. For a
+// process that must hold no other thread, such as a zygote before it forks.
+void stopLogWriter();
 void setConsoleLogging(bool enabled);
 
 // Replaces the console and log-file output when set (the greeter logs to syslog and its own file).

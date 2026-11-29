@@ -527,6 +527,8 @@ void initLogFile(std::string_view name, TtyStdio stdio) {
   gFileEnabled.store(gLogFile != nullptr, std::memory_order_release);
 }
 
+void stopLogWriter() { stopWriter(); }
+
 void flushLogs() {
   {
     std::unique_lock lock(gQueueMutex);
