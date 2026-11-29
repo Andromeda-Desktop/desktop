@@ -3,6 +3,7 @@
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
+#include <cmath>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <utility>
@@ -55,6 +56,10 @@ namespace andromeda {
           output.position = std::array{(*position)[0].get<int>(), (*position)[1].get<int>()};
         }
       }
+      // The values a client request must pass too: a positive finite scale, a wl_output_transform, a positive size.
+      valid = valid && (!output.scale || (std::isfinite(*output.scale) && *output.scale > 0.0))
+          && (!output.transform || (*output.transform >= 0 && *output.transform <= 7))
+          && (!output.mode || (output.mode->width > 0 && output.mode->height > 0 && output.mode->refreshMHz >= 0));
       return valid && !output.name.empty() ? std::optional(std::move(output)) : std::nullopt;
     }
 

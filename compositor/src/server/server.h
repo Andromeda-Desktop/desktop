@@ -851,6 +851,7 @@ namespace andromeda {
     };
     // A saved layout for the connected set; its heads are built from live state when it starts.
     struct QueuedOutputLayout {
+      std::vector<std::string> names; // sorted: the set it was found for
       std::vector<SavedOutput> outputs;
     };
     using QueuedOutputConfig = std::variant<wlr_output_configuration_v1*, QueuedOutputEnable, QueuedOutputLayout>;

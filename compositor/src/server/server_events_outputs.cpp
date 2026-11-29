@@ -102,6 +102,16 @@ namespace andromeda {
       };
     }
 
+    wlr_output_mode* listedMode(wlr_output& output, const SavedMode& saved) {
+      wlr_output_mode* mode = nullptr;
+      wl_list_for_each(mode, &output.modes, link) {
+        if (mode->width == saved.width && mode->height == saved.height && mode->refresh == saved.refreshMHz) {
+          return mode;
+        }
+      }
+      return nullptr;
+    }
+
     // Sets the keys `saved` holds on a head built from live state. A mode the output does not list is kept as it is,
     // except on an output with no mode list (headless, virtual), which takes it as a custom mode.
     void applySavedHead(wlr_output_head_v1_state& state, wlr_output& output, const SavedOutput& saved) {
@@ -109,16 +119,7 @@ namespace andromeda {
         state.enabled = *saved.enabled;
       }
       if (saved.mode) {
-        wlr_output_mode* mode = nullptr;
-        wlr_output_mode* match = nullptr;
-        wl_list_for_each(mode, &output.modes, link) {
-          if (mode->width == saved.mode->width && mode->height == saved.mode->height
-              && mode->refresh == saved.mode->refreshMHz) {
-            match = mode;
-            break;
-          }
-        }
-        if (match != nullptr) {
+        if (wlr_output_mode* match = listedMode(output, *saved.mode); match != nullptr) {
           state.mode = match;
         } else if (wl_list_empty(&output.modes)) {
           state.mode = nullptr;
@@ -552,8 +553,6 @@ namespace andromeda {
     return nullptr;
   }
 
-  // Deferred to idle: outputs come back one at a time, and a returning one has no workspace group until addOutput is
-  // done with it.
   std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout() const {
     std::vector<SavedOutput> outputs;
     std::vector<std::string> names;
@@ -584,7 +583,9 @@ namespace andromeda {
 
   void Server::restoreDisplayLayout() {
     const std::optional<std::vector<SavedOutput>> live = liveDisplayLayout();
-    if (!live || m_displayLayouts == nullptr) {
+    // A DPMS-off output refuses mode, scale and transform changes: the wake schedules the restore again.
+    if (!live || m_displayLayouts == nullptr
+        || std::ranges::any_of(m_outputs, [](const auto& output) { return output->dpmsOff(); })) {
       return;
     }
     std::vector<std::string> names;
@@ -602,6 +603,18 @@ namespace andromeda {
       for (const std::string& key : documentOutputKeys(configRootPath(), output.name)) {
         dropSavedKey(output, key);
       }
+      // Keys an apply cannot set compare as unchanged: a mirror keeps its place, a display keeps a mode it no longer
+      // lists.
+      const auto target = std::ranges::find_if(m_outputs, [&output](const auto& candidate) {
+        return savedOutputName(candidate->identity()) == output.name;
+      });
+      if ((*target)->mirrorSource() != nullptr) {
+        output.position.reset();
+      }
+      if (wlr_output& wlr = *(*target)->wlr();
+          output.mode && !wl_list_empty(&wlr.modes) && listedMode(wlr, *output.mode) == nullptr) {
+        output.mode.reset();
+      }
       const auto now = std::ranges::find(*live, output.name, &SavedOutput::name);
       SavedOutput unchanged;
       unchanged.name = output.name;
@@ -611,9 +624,12 @@ namespace andromeda {
       return;
     }
     kLog.info("outputs {}: restoring their saved layout", names);
-    applyOutputManagerConfig(QueuedOutputLayout{std::move(wanted)}, false);
+    std::ranges::sort(names);
+    applyOutputManagerConfig(QueuedOutputLayout{.names = std::move(names), .outputs = std::move(wanted)}, false);
   }
 
+  // Deferred to idle: outputs come back one at a time, and a returning one has no workspace group until addOutput is
+  // done with it.
   void Server::scheduleDisplacedViewRestore() {
     if (m_displacedRestoreIdle != nullptr) {
       return;
@@ -1101,6 +1117,9 @@ namespace andromeda {
     for (const auto& output : self->m_outputs) {
       if (output->wlr() == event->output) {
         (void)output->setPowered(event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+        if (event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON) {
+          self->scheduleDisplayLayoutRestore();
+        }
         if (self->m_screenActivity != nullptr) {
           const bool anyOn =
               std::ranges::any_of(self->m_outputs, [](const auto& o) { return o->desktopEnabled() && !o->dpmsOff(); });
@@ -1571,6 +1590,19 @@ namespace andromeda {
 
   // Runs the queue head directly: applyOutputManagerConfig would queue it again behind the others.
   void Server::startQueuedOutputConfig() {
+    // A layout queued for a set that has changed since: that change queued the layout of the new set.
+    std::erase_if(m_queuedOutputConfigs, [this](const QueuedOutputConfig& entry) {
+      const auto* layout = std::get_if<QueuedOutputLayout>(&entry);
+      if (layout == nullptr) {
+        return false;
+      }
+      std::vector<std::string> names;
+      for (const auto& output : m_outputs) {
+        names.push_back(savedOutputName(output->identity()));
+      }
+      std::ranges::sort(names);
+      return names != layout->names;
+    });
     if (!m_queuedOutputConfigs.empty() && m_outputApplyInFlight == nullptr) {
       if (!fx_renderer_context_home(m_renderer)) {
         fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
@@ -1723,7 +1755,7 @@ namespace andromeda {
           );
         }
       }
-      if (apply.origin == OutputApplyOrigin::Client) {
+      if (apply.origin != OutputApplyOrigin::Layout) {
         if (auto layout = liveDisplayLayout()) {
           m_displayLayouts->remember(std::move(*layout));
         }
