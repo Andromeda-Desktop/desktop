@@ -1459,6 +1459,9 @@
       "wallpaper": {
         "title": "Wallpaper"
       },
+      "menu": {
+        "title": "App menu"
+      },
       "window": {
         "title": "Windows"
       },

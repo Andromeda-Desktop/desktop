@@ -1,10 +1,7 @@
 #include "shell/bar/widgets/window_menu_widget.h"
 
-#include "dbus/appmenu/app_menu_registrar.h"
-
+#include "shell/bar/widgets/app_menu_source.h"
 #include "shell/bar/widgets/dbus_menu_client.h"
-#include "shell/bar/widgets/dsk_menu_client.h"
-#include "shell/bar/widgets/gtk_menu_client.h"
 
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
@@ -195,25 +192,8 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
   if (m_menu != nullptr && m_menu->isOpen() && (appId.empty() || appId == m_appId)) {
     return;
   }
-  auto address = m_platform.focusedWindowAppMenu();
-  if (!address.has_value() && m_registrar != nullptr) {
-    if (const std::uint32_t xid = m_platform.focusedWindowX11Id(); xid != 0) {
-      if (auto menu = m_registrar->menuForWindow(xid)) {
-        address = WindowAppMenu{.service = std::move(menu->first), .path = std::move(menu->second)};
-      }
-    }
-  }
-  using Kind = WindowAppMenu::Kind;
-  const bool dsk = address.has_value() && address->kind == Kind::Dsk && !address->windowId.empty();
-  const bool busMenu = address.has_value() && address->kind != Kind::Dsk && m_bus != nullptr
-      && !address->service.empty() && !address->path.empty();
-  std::string menuKey;
-  if (dsk) {
-    menuKey = "dsk\n" + address->windowId + "\n" + std::to_string(address->serial);
-  } else if (busMenu) {
-    menuKey = std::string(address->kind == Kind::Gtk ? "gtk\n" : "dbusmenu\n") + address->service + "\n"
-        + address->path + "\n" + address->applicationPath + "\n" + address->windowPath;
-  }
+  const std::optional<WindowAppMenu> address = focusedAppMenuAddress(m_platform, m_registrar);
+  std::string menuKey = appMenuKey(address, m_bus != nullptr);
   const bool appChanged = appId != m_appId || m_appName.empty();
   const bool menuChanged = menuKey != m_menuKey;
   // An open menu belongs to the app it was opened for: it never acts on the next one.
@@ -233,17 +213,7 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
       m_itemsDirty = true;
       requestUpdate();
     };
-    m_appMenu.reset();
-    if (dsk) {
-      m_appMenu = std::make_shared<DskMenuClient>(m_platform.andromedaRuntime(), address->windowId, address->serial);
-    } else if (busMenu && address->kind == Kind::Gtk) {
-      m_appMenu = std::make_shared<GtkMenuClient>(
-          m_bus->connection(), address->service, address->path, address->applicationPath, address->windowPath,
-          onChanged
-      );
-    } else if (busMenu) {
-      m_appMenu = std::make_shared<DbusMenuClient>(m_bus->connection(), address->service, address->path, onChanged);
-    }
+    m_appMenu = m_menuKey.empty() ? nullptr : ::openAppMenu(*address, m_platform, m_bus, onChanged);
     m_itemsDirty = true;
   }
   // A reload while a menu is open (AboutToShow, org.gtk.Menus Changed) waits for the close: a rebuild closes it.

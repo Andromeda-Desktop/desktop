@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # A GTK 4 window that exports a menubar (org.gtk.Menus over gtk_shell1), for the macOS top-bar menu shots. The rows
-# follow .agent/mockups/desktop-layouts.html section 7. Usage: menu_app.py <title>.
+# follow .agent/mockups/desktop-layouts.html section 7. Each activated action prints "activated <name>".
+# Usage: menu_app.py <title>.
 import sys
 
 import gi
@@ -36,7 +37,9 @@ def on_activate(app):
     for _, sections in MENUS:
         for rows in sections:
             for label, _ in rows:
-                app.add_action(Gio.SimpleAction.new(label.lower().replace(" ", "-"), None))
+                action = Gio.SimpleAction.new(label.lower().replace(" ", "-"), None)
+                action.connect("activate", lambda a, _p: print("activated", a.get_name(), flush=True))
+                app.add_action(action)
     app.set_menubar(bar)
     window = Gtk.ApplicationWindow(application=app, title=sys.argv[1], default_width=640, default_height=400)
     window.set_show_menubar(False)

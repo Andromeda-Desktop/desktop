@@ -67,6 +67,7 @@
 #include "launcher/web_search_provider.h"
 #include "launcher/focus_provider.h"
 #include "launcher/wallpaper_provider.h"
+#include "launcher/menu_provider.h"
 #include "launcher/window_provider.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
@@ -794,6 +795,9 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform));
     launcherPanel->addProvider(std::make_unique<WallpaperProvider>(&m_configService, &m_wayland, &m_themeService));
     launcherPanel->addProvider(std::make_unique<WindowProvider>(&m_compositorPlatform));
+    launcherPanel->addProvider(
+        std::make_unique<MenuProvider>(&m_compositorPlatform, m_bus.get(), m_appMenuRegistrar.get())
+    );
     launcherPanel->addProvider(
         std::make_unique<PanelProvider>(&m_panelManager, controlCenterPanelPtr, &m_configService)
     );
