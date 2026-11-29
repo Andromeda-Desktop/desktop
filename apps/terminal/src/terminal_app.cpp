@@ -114,6 +114,8 @@ namespace term {
       std::ranges::sort(out, {}, &TerminalWindow::windowId);
       return out;
     });
+    m_windows[&window]->setUnheld(
+        [this, &window] { return workspace_bar::unheldIn(m_workspaces.workspaces(), m_windowWorkspaces.workspaceOf(&window)); });
     m_windows[&window]->setWorkspaceBar(
         [this, &window] {
           std::vector<workspace_bar::Window> shown;

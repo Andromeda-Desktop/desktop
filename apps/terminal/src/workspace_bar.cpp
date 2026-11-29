@@ -30,6 +30,14 @@ namespace term::workspace_bar {
     return items;
   }
 
+  std::vector<holder::SessionInfo> unheldIn(const holder::Workspaces& table, std::optional<std::uint64_t> workspace) {
+    std::vector<holder::SessionInfo> out;
+    for (const holder::SessionInfo& session : table.sessions) {
+      if (!session.attached && session.workspace == workspace.value_or(0)) out.push_back(session);
+    }
+    return out;
+  }
+
   std::string tooltip(const Item& item) {
     if (item.failed > 0) return std::format("{} · {} failed", item.name, item.failed);
     if (item.running > 0) return std::format("{} · {} running", item.name, item.running);

@@ -33,6 +33,10 @@ namespace term::workspace_bar {
   // In window order; empty with fewer than 2 windows.
   std::vector<Item> barFor(const holder::Workspaces& table, const std::vector<Window>& windows, std::uint64_t here);
 
+  // Sessions no window holds (a phone's tab, a window closed on purpose) in a window's workspace, in table order;
+  // a window with no workspace (nullopt or 0) gets those in none.
+  std::vector<holder::SessionInfo> unheldIn(const holder::Workspaces& table, std::optional<std::uint64_t> workspace);
+
   // "name · 1 failed"
   std::string tooltip(const Item& item);
 

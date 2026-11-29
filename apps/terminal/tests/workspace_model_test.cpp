@@ -375,7 +375,28 @@ struct Sim {
 
 } // namespace
 
+// Each window lists the sessions no window holds in its own workspace, and only those.
+void checkUnheld() {
+  holder::Workspaces table;
+  table.sessions = {{.id = 1, .workspace = 1, .attached = true},
+                    {.id = 2, .workspace = 1, .attached = false},
+                    {.id = 3, .workspace = 2, .attached = false},
+                    {.id = 4, .workspace = 0, .attached = false},
+                    {.id = 5, .workspace = 0, .attached = true}};
+  const auto ids = [&](std::optional<std::uint64_t> ws) {
+    std::vector<std::uint64_t> out;
+    for (const auto& s : workspace_bar::unheldIn(table, ws)) out.push_back(s.id);
+    return out;
+  };
+  CHECK(ids(1) == std::vector<std::uint64_t>{2});
+  CHECK(ids(2) == std::vector<std::uint64_t>{3});
+  CHECK(ids(0) == std::vector<std::uint64_t>{4});
+  CHECK(ids(std::nullopt) == std::vector<std::uint64_t>{4});
+  CHECK(ids(9).empty());
+}
+
 int main() {
+  checkUnheld();
   for (seed = 1; seed <= 300; ++seed) {
     Sim sim(seed);
     for (int i = 0; i < 200; ++i) {

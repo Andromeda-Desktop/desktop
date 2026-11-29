@@ -261,6 +261,18 @@ namespace term {
         m_groups.push_back({id, group.get()});
         list->addChild(std::move(group));
       }
+      m_unheldRows.clear();
+      for (holder::SessionInfo& held : m_unheld ? m_unheld() : std::vector<holder::SessionInfo>{}) {
+        auto row = std::make_unique<StatusRow>(m_window.uiScale());
+        row->setRail(m_rail);
+        StatusRow::Data data;
+        data.name = shownPath(held.cwd);
+        data.status = held.program;
+        row->setData(data);
+        row->setOnClick([this, id = held.id] { attachHeld(id); });
+        m_unheldRows.emplace_back(std::move(held), row.get());
+        list->addChild(std::move(row));
+      }
       m_rowList = list.get();
       // The rows scroll under the fixed search bar; the gear stays at the bottom.
       auto scroll = ui::scrollView({.state = &m_sidebarScroll, .contentScale = s, .viewportPaddingH = 0.0F,
@@ -752,6 +764,24 @@ namespace term {
     return id;
   }
 
+  // Another window or client may take the session first: then nothing opens, and the next table drops its row.
+  void TerminalWindow::attachHeld(std::uint64_t held) {
+    const std::uint64_t id = s_nextId++;
+    auto view = std::make_unique<TerminalView>(terminalHost(id));
+    TerminalView& ref = *view;
+    ref.setSecureInput(m_keysSecure, m_window.input());
+    m_views.push_back({id, std::move(view)});
+    if (!ref.reattach(held)) {
+      kLog.warn("cannot attach held session {}", held);
+      m_views.pop_back();
+      return;
+    }
+    if (m_joinWorkspace) m_joinWorkspace(held, ref.cwd());
+    apply(session_event::Open{id, SessionKind::Shell, "", ""});
+    apply(session_event::Show{id});
+    focusGrid();
+  }
+
   std::string TerminalWindow::cwdOf(std::uint64_t id) const {
     const auto it = std::ranges::find(m_views, id, &Session::id);
     const auto* view = it != m_views.end() ? dynamic_cast<const TerminalView*>(it->view.get()) : nullptr;
@@ -808,6 +838,13 @@ namespace term {
   }
 
   void TerminalWindow::workspacesChanged() {
+    if (m_unheld) {
+      const std::vector<holder::SessionInfo> now = m_unheld();
+      const auto same = [](const holder::SessionInfo& a, const std::pair<holder::SessionInfo, StatusRow*>& b) {
+        return a.id == b.first.id && a.cwd == b.first.cwd && a.program == b.first.program;
+      };
+      if (!std::ranges::equal(now, m_unheldRows, same)) m_window.requestRebuild();
+    }
     if (m_bar == nullptr || m_bar() == m_shownBar) return;
     m_window.updateInPlace([this](Renderer& renderer) { fillFootBar(renderer); });
   }
@@ -2008,6 +2045,14 @@ namespace term {
     for (const auto& [id, row] : m_rows) {
       const SessionInfo* session = m_sessions.find(id);
       const bool visible = session != nullptr && matches(*session);
+      row->setVisible(visible);
+      row->setParticipatesInLayout(visible);
+    }
+    for (const auto& [held, row] : m_unheldRows) {
+      SessionInfo shown;
+      shown.name = held.program;
+      shown.cwd = held.cwd;
+      const bool visible = matches(shown);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
