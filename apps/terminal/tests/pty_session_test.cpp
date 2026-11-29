@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <signal.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -424,6 +425,55 @@ void watcherFollowsWorkspaceTable() {
 
 } // namespace
 
+// A window resize with no output after it reaches a viewer as SizeChanged: the window tells the holder.
+void windowResizeReachesViewers() {
+  Waker w;
+  PtySession s([&] { w.wake(); });
+  CHECK(s.spawn({.argv = {"sh", "-c", "exec cat"}}));
+  const auto id = s.heldId();
+  CHECK(id.has_value());
+  if (!id) return;
+  const int viewer = holder::connectSocket();
+  CHECK(viewer >= 0);
+  std::vector<std::uint8_t> buf;
+  int fd = -1;
+  CHECK(holder::sendAll(viewer, holder::encodeHello()));
+  CHECK(holder::receiveOne(viewer, buf, fd).has_value());
+  // Reads holder frames until `want` accepts one; false after 5 s.
+  const auto readUntil = [&](auto want) {
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+         std::chrono::steady_clock::now() < until;) {
+      if (buf.size() >= 5) {
+        const std::size_t len = 4 + (buf[0] | buf[1] << 8 | buf[2] << 16 | static_cast<std::size_t>(buf[3]) << 24);
+        if (buf.size() >= len) {
+          const bool done = want(std::span<const std::uint8_t>(buf.data(), len));
+          buf.erase(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(len));
+          if (done) return true;
+          continue;
+        }
+      }
+      pollfd p{viewer, POLLIN, 0};
+      if (::poll(&p, 1, 100) <= 0) continue;
+      std::uint8_t chunk[4096];
+      const ssize_t n = ::recv(viewer, chunk, sizeof chunk, 0);
+      if (n <= 0) return false;
+      buf.insert(buf.end(), chunk, chunk + n);
+    }
+    return false;
+  };
+  CHECK(holder::sendAll(viewer, viewerFrame(23, *id)));
+  CHECK(readUntil([](std::span<const std::uint8_t> f) { return f[4] == 27; }));
+  s.resize(100, 30, 8, 16);
+  const bool seen = readUntil([](std::span<const std::uint8_t> f) {
+    std::optional<holder::Message> msg;
+    if (f[4] != 29 || holder::decode(f, msg) != f.size() || !msg) return false;
+    const auto& c = std::get<holder::SizeChanged>(*msg);
+    return c.size.cols == 100 && c.size.rows == 30 && c.owner == holder::SizeOwner::Window;
+  });
+  CHECK(seen);
+  ::close(viewer);
+}
+
 int main(int argc, char** argv) {
   transitionsKeepInvariants();
   ::setenv("ANDROMEDA_PTYD_SOCKET", "/nonexistent/ptyd.sock", 1);
@@ -452,6 +502,7 @@ int main(int argc, char** argv) {
       CHECK(s.spawn({.argv = {"/bin/true"}}) && s.heldId().has_value());
       detachedSessionOutlivesItsWindow();
       viewerSizeHoldsUntilTheViewerLeaves();
+      windowResizeReachesViewers();
       watcherFollowsWorkspaceTable();
     }
     reattachRestoresScreenMidEscape(snapshotted);

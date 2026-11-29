@@ -116,6 +116,9 @@ private:
     std::uint64_t id;
     // An older holder drops the connection on Detach and relaunches the terminal for the orphan.
     bool detachable;
+    // Protocol 3: only the holder sets the pty size; the window asks with TakeSize, and the holder refuses while a
+    // viewer owns the size, so a late window resize never replaces a viewer's size.
+    bool sendsSizes;
   };
 
   bool newTerminal(std::uint16_t cols, std::uint16_t rows, std::uint16_t cellWidthPx, std::uint16_t cellHeightPx);
@@ -131,6 +134,8 @@ private:
   void finish(std::optional<int> heldStatus);
   // False when the terminal cannot be encoded yet (inside an escape sequence longer than kContinuationBytes).
   bool sendSnapshot(const HeldSession& held);
+  void sendTakeSize(const HeldSession& held);
+  void wantTakeSize();
   void signalWake();
   void flushOutbound();
   void queueOutbound(std::span<const std::uint8_t> bytes);
@@ -217,6 +222,7 @@ private:
   std::atomic<bool> m_renderHeld{false};
   std::atomic<bool> m_stopping{false};
   std::atomic<bool> m_snapshotWanted{false};
+  std::atomic<bool> m_takeSizeWanted{false};
   bool m_snapshotRetry = false; // IO thread: a wanted snapshot failed; try again after the next output
   std::atomic<std::uint64_t> m_bytesRead{0};
   std::atomic<std::uint64_t> m_savedOffset{0};

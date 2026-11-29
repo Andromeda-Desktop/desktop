@@ -132,7 +132,7 @@ struct Session {
     program: String,
     cwd: String,
     marks: MarkParser,
-    command: LastCommand,
+    command: ShellCommand,
     fg_checked: Option<Instant>,
     /// A foreground check waits for FG_INTERVAL to pass since the last one.
     fg_due: Option<Instant>,
@@ -218,9 +218,8 @@ enum MarkState {
 const MARK: &[u8] = b"\x1b]133;";
 
 impl MarkParser {
-    /// Returns the last command change in `bytes`.
-    pub fn feed(&mut self, bytes: &[u8]) -> Option<LastCommand> {
-        let mut found = None;
+    /// Calls `on_mark` for each mark in `bytes`, in order.
+    pub fn feed(&mut self, bytes: &[u8], mut on_mark: impl FnMut(LastCommand)) {
         let mut i = 0;
         while i < bytes.len() {
             if let MarkState::Idle = self.state {
@@ -249,7 +248,7 @@ impl MarkParser {
                 }
                 MarkState::Kind => match b {
                     b'C' => {
-                        found = Some(LastCommand::Running);
+                        on_mark(LastCommand::Running);
                         MarkState::Idle
                     }
                     b'D' => MarkState::Code {
@@ -271,7 +270,7 @@ impl MarkParser {
                     ),
                 },
                 MarkState::Code { value, .. } => {
-                    found = Some(LastCommand::Done(value.unwrap_or(0)));
+                    on_mark(LastCommand::Done(value.unwrap_or(0)));
                     if b == 0x1b {
                         MarkState::Prefix(1)
                     } else {
@@ -281,7 +280,6 @@ impl MarkParser {
             };
             i += 1;
         }
-        found
     }
 }
 
@@ -503,7 +501,11 @@ impl Session {
             attached: matches!(self.owner, Owner::Attached(_)),
             program: self.program.clone(),
             cwd: self.cwd.clone(),
-            command: self.command,
+            command: match self.command {
+                ShellCommand::None => LastCommand::None,
+                ShellCommand::Running { .. } => LastCommand::Running,
+                ShellCommand::Done(code) => LastCommand::Done(code),
+            },
         }
     }
 
@@ -513,6 +515,27 @@ impl Session {
             Life::ChildGone { status, .. } => Life::Exited { status },
             other => other,
         };
+    }
+}
+
+/// The shell's command state from OSC 133 marks; `since` is when the holder read the start mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShellCommand {
+    None,
+    Running { since: Instant },
+    Done(i32),
+}
+
+impl ShellCommand {
+    /// The next state, and the exit code and run time when a running command ended. A start mark while a command
+    /// runs (a nested shell's command) restarts the time, so an end mark reports the command since the last start.
+    fn on_mark(self, mark: LastCommand, now: Instant) -> (ShellCommand, Option<(i32, Duration)>) {
+        match (self, mark) {
+            (_, LastCommand::Running) => (ShellCommand::Running { since: now }, None),
+            (ShellCommand::Running { since }, LastCommand::Done(code)) => (ShellCommand::Done(code), Some((code, now - since))),
+            (_, LastCommand::Done(code)) => (ShellCommand::Done(code), None),
+            (_, LastCommand::None) => (ShellCommand::None, None),
+        }
     }
 }
 
@@ -1226,14 +1249,21 @@ impl Holder {
                     .collect();
                 self.send(client, &HolderMsg::Orphans { ids }, None);
             }
+            ClientMsg::Hello { version } if version < crate::proto::MIN_VERSION => {
+                // The poll loop drops the client at its hang-up.
+                if let Some(c) = self.clients.get(&client) {
+                    let _ = c.stream.shutdown(std::net::Shutdown::Both);
+                }
+            }
             ClientMsg::Hello { version } => {
                 if let Some(c) = self.clients.get_mut(&client) {
-                    c.version = version;
+                    c.version = version.min(crate::proto::VERSION);
                 }
                 self.send(
                     client,
                     &HolderMsg::Version {
                         version: crate::proto::VERSION,
+                        min: crate::proto::MIN_VERSION,
                     },
                     None,
                 );
@@ -1327,6 +1357,7 @@ impl Holder {
                     .filter_map(|kv| kv.split_once('='))
                     .map(|(k, v)| (OsString::from(k), OsString::from_vec(v.into()))),
             )
+            .env("ANDROMEDA_TERM_SESSION", self.next_session.to_string())
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));
@@ -1366,7 +1397,7 @@ impl Holder {
                 program: String::new(),
                 cwd: String::new(),
                 marks: MarkParser::default(),
-                command: LastCommand::None,
+                command: ShellCommand::None,
                 fg_checked: None,
                 fg_due: None,
                 share: Share::default(),
@@ -1482,8 +1513,8 @@ impl Holder {
         }
     }
 
-    /// A viewer's size goes to the pty here; the fd client sets its own on its fd. A take that cannot apply
-    /// answers the sender with the size and owner as they stay.
+    /// The pty size of a version 3 session changes only here. The fd client's take applies only while no viewer
+    /// owns the size. A take that cannot apply answers the sender with the size and owner as they stay.
     fn take_size(&mut self, client: ClientId, id: SessionId, size: WinSize) {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
@@ -1495,9 +1526,12 @@ impl Holder {
         } else {
             return;
         };
-        let applied = match to {
-            Size::Window => true,
-            Size::Viewer(_) => s.master().is_some_and(|master| {
+        let applies = match to {
+            Size::Window => matches!(s.share.size(), Size::Window),
+            Size::Viewer(_) => true,
+        };
+        let applied = applies
+            && s.master().is_some_and(|master| {
                 rustix::termios::tcsetwinsize(
                     master,
                     rustix::termios::Winsize {
@@ -1508,8 +1542,7 @@ impl Holder {
                     },
                 )
                 .is_ok()
-            }),
-        };
+            });
         if !applied {
             self.send_size_to(client, id);
             return;
@@ -1596,12 +1629,25 @@ impl Holder {
                 s.last_read = now;
                 s.pace = rest.map_or(ReadPace::Now, |d| ReadPace::After(now + d));
                 buf.truncate(n);
-                if let Some(command) = s.marks.feed(&buf)
-                    && command != s.command
-                {
-                    s.command = command;
-                    self.workspaces_dirty = true;
-                }
+                let (command, clients, dirty) = (&mut s.command, &mut self.clients, &mut self.workspaces_dirty);
+                let queue_cap = self.config.client_queue_cap;
+                s.marks.feed(&buf, |mark| {
+                    let (next, done) = command.on_mark(mark, now);
+                    *dirty |= next != *command;
+                    *command = next;
+                    if let Some((exit, took)) = done {
+                        let msg = HolderMsg::CommandDone { id, exit, duration_ms: took.as_millis() as u64 };
+                        // The poll loop flushes the queue, and drops a client that fails or that it shut down here.
+                        for c in clients.values_mut().filter(|c| c.watch && c.version >= 3) {
+                            if c.queued >= queue_cap {
+                                // A watcher that stops reading must not grow the queue: it reconnects for a new table.
+                                let _ = c.stream.shutdown(std::net::Shutdown::Both);
+                            } else {
+                                c.send(&msg, None);
+                            }
+                        }
+                    }
+                });
                 // A command that prints nothing after it starts shows up at the check after the last output.
                 if self.clients.values().any(|c| c.watch) && s.fg_due.is_none() {
                     match s.fg_checked {

@@ -49,8 +49,10 @@ struct Exited {
 struct Orphans {
   std::vector<std::uint64_t> ids;
 };
+// The holder speaks min..version; a holder before 3 sends no min, read as version.
 struct Version {
   std::uint32_t version;
+  std::uint32_t min;
 };
 
 // Protocol version this client speaks; sent in Hello, so a holder sends it only messages it knows.
@@ -102,6 +104,8 @@ std::vector<std::uint8_t> encodeAttach(std::uint64_t id);
 // The holder answers Version; one older than Hello hangs up.
 std::vector<std::uint8_t> encodeHello();
 std::vector<std::uint8_t> encodeSnapshot(std::uint64_t id, std::uint64_t offset, std::span<const std::uint8_t> blob);
+// Protocol 3: the window set `size` on its fd; the holder records it at its output offset and tells viewers.
+std::vector<std::uint8_t> encodeTakeSize(std::uint64_t id, WinSize size);
 std::vector<std::uint8_t> encodeClose(std::uint64_t id);
 std::vector<std::uint8_t> encodeList();
 std::vector<std::uint8_t> encodeWatch();

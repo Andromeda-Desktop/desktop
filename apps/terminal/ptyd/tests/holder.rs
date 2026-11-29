@@ -194,7 +194,8 @@ fn hello_answers_the_protocol_version() {
     assert_eq!(
         c.recv().0,
         HolderMsg::Version {
-            version: andromeda_ptyd::proto::VERSION
+            version: andromeda_ptyd::proto::VERSION,
+            min: andromeda_ptyd::proto::MIN_VERSION,
         }
     );
 }
@@ -1321,6 +1322,7 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
             }
             // The window and the other viewers must hear this event's size change after the barrier.
             let mut size_changed = false;
+            let mut refused = false;
             match event {
                 0 => {
                     let v = viewers[i].as_mut().unwrap();
@@ -1366,21 +1368,15 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
                         );
                     }
                 }
+                // The holder sets the pty size; while a viewer owns it, the window's take is refused.
                 3 => {
-                    rustix::termios::tcsetwinsize(
-                        &fd,
-                        rustix::termios::Winsize {
-                            ws_row: pick.rows,
-                            ws_col: pick.cols,
-                            ws_xpixel: 0,
-                            ws_ypixel: 0,
-                        },
-                    )
-                    .unwrap();
                     window.send(ClientMsg::TakeSize { id, size: pick });
-                    holder = SizeHolder::Window;
-                    size = pick;
-                    size_changed = true;
+                    if holder == SizeHolder::Window {
+                        size = pick;
+                        size_changed = true;
+                    } else {
+                        refused = true;
+                    }
                 }
                 4 => {
                     tokens += 1;
@@ -1441,7 +1437,7 @@ fn random_viewer_sequences_keep_size_and_input_invariants() {
                     _ => true,
                 })
                 .collect();
-            let want: Vec<_> = if size_changed {
+            let want: Vec<_> = if size_changed || refused {
                 vec![(size, size_owner_for(holder, None))]
             } else {
                 Vec::new()
@@ -1953,4 +1949,86 @@ fn input_dropped_at_unview_is_reported_and_keeps_its_order() {
         2 => assert!(tail.contains("abc"), "dropped input reached the pty: {tail:?}"),
         n => panic!("{n} InputDropped for 2 inputs: {tail:?}"),
     }
+}
+
+#[test]
+fn child_env_names_its_session() {
+    let (_dir, path) = start(Config::default());
+    let mut c = TestClient::connect(&path);
+    c.spawn(&["sh", "-c", "exec sleep 30"]);
+    let (id, _fd) = c.spawn(&["sh", "-c", r#"printf 'S=%s.' "$ANDROMEDA_TERM_SESSION"; exec sleep 30"#]);
+    let seen = c.read_until(id, 0, Vec::new(), |b| contains(b, "."));
+    assert!(contains(&seen, &format!("S={id}.")), "{:?}", String::from_utf8_lossy(&seen));
+}
+
+/// Each ended command reaches a version 3 watcher with its own run time, also when one output chunk ends one command
+/// and starts the next (D ends with ST here); a watcher before version 3 gets none.
+#[test]
+fn command_done_reports_each_command_with_its_run_time() {
+    let (_dir, path) = start(Config::default());
+    let mut w = connect_v3(&path);
+    w.send(ClientMsg::Watch);
+    let mut old = TestClient::connect(&path);
+    old.send(ClientMsg::Watch);
+    let mut c = TestClient::connect(&path);
+    let (id, _fd) = c.spawn(&[
+        "sh",
+        "-c",
+        concat!(
+            r"printf '\033]133;C\007'; sleep 0.3; printf '\033]133;D;3\033\\\033]133;C\007'; sleep 0.3; ",
+            r"printf '\033]133;D\007\033]133;C\007'; sleep 0.3; printf '\033]133;C\007\033]133;D;5\007\033]133;D;6\007'; exec sleep 30",
+        ),
+    ]);
+    let mut done = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.len() < 3 {
+        assert!(Instant::now() < deadline, "CommandDone so far: {done:?}");
+        if let Some((HolderMsg::CommandDone { id: i, exit, duration_ms }, _)) = w.try_recv(Duration::from_millis(100))
+            && i == id
+        {
+            done.push((exit, duration_ms));
+        }
+    }
+    // A nested start restarts the time: the inner end reports, the outer end has no running command.
+    assert_eq!(done.iter().map(|d| d.0).collect::<Vec<_>>(), [3, 0, 5]);
+    assert!(done[..2].iter().all(|d| d.1 >= 250) && done[2].1 < 250, "run times {done:?}");
+    while let Some((msg, _)) = w.try_recv(Duration::from_millis(200)) {
+        assert!(!matches!(msg, HolderMsg::CommandDone { .. }), "after the nested end: {msg:?}");
+    }
+    while let Some((msg, _)) = old.try_recv(Duration::from_millis(100)) {
+        assert!(!matches!(msg, HolderMsg::CommandDone { .. }), "a version 2 watcher got {msg:?}");
+    }
+}
+
+/// A watcher that stops reading is dropped once its queue is full, so command ends cannot grow the holder's memory.
+#[test]
+fn a_watcher_that_stops_reading_is_dropped() {
+    let (_dir, path) = start(Config { client_queue_cap: 4096, ..Config::default() });
+    let mut w = connect_v3(&path);
+    w.send(ClientMsg::Watch);
+    let mut c = TestClient::connect(&path);
+    let (id, _fd) = c.spawn(&[
+        "sh",
+        "-c",
+        r"i=0; while [ $i -lt 40000 ]; do printf '\033]133;C\007\033]133;D\007'; i=$((i+1)); done; printf END; exec sleep 30",
+    ]);
+    c.read_until(id, 0, Vec::new(), |b| contains(b, "END"));
+    w.stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut chunk = [0u8; 65536];
+    loop {
+        match std::io::Read::read(&mut w.stream, &mut chunk) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) => panic!("the stuck watcher still has its connection: {e}"),
+        }
+    }
+}
+
+#[test]
+fn hello_below_the_oldest_version_ends_the_connection() {
+    let (_dir, path) = start(Config::default());
+    let mut c = TestClient::connect(&path);
+    c.send(ClientMsg::Hello { version: 1 });
+    c.stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(std::io::Read::read(&mut c.stream, &mut [0u8; 64]).unwrap(), 0);
 }

@@ -30,6 +30,7 @@ enum Tag : std::uint8_t {
   kDetach = 20,
   kHello = 21,
   kVersion = 22,
+  kTakeSize = 26,
   kSpawned = 10,
   kSpawnFailed = 11,
   kAttached = 12,
@@ -78,6 +79,7 @@ class Reader {
 public:
   explicit Reader(std::span<const std::uint8_t> s) : m_s(s) {}
   bool ok() const { return m_ok; }
+  bool empty() const { return m_s.empty(); }
   std::uint8_t u8() { return static_cast<std::uint8_t>(get(1)); }
   std::uint16_t u16() { return static_cast<std::uint16_t>(get(2)); }
   std::uint32_t u32() { return static_cast<std::uint32_t>(get(4)); }
@@ -134,6 +136,10 @@ std::vector<std::uint8_t> encodeAttach(std::uint64_t id) { return Writer(kAttach
 
 std::vector<std::uint8_t> encodeSnapshot(std::uint64_t id, std::uint64_t offset, std::span<const std::uint8_t> blob) {
   return Writer(kSnapshot).u64(id).u64(offset).bytes(blob).finish();
+}
+
+std::vector<std::uint8_t> encodeTakeSize(std::uint64_t id, WinSize size) {
+  return Writer(kTakeSize).u64(id).u16(size.cols).u16(size.rows).u16(size.xpixel).u16(size.ypixel).finish();
 }
 
 std::vector<std::uint8_t> encodeClose(std::uint64_t id) { return Writer(kClose).u64(id).finish(); }
@@ -213,9 +219,11 @@ std::optional<std::size_t> decode(std::span<const std::uint8_t> buf, std::option
     out = c;
     break;
   }
-  case kVersion:
-    out = Version{r.u32()};
+  case kVersion: {
+    const std::uint32_t version = r.u32();
+    out = Version{version, r.empty() ? version : r.u32()};
     break;
+  }
   case kOrphans: {
     Orphans o;
     const std::uint32_t n = r.u32();
