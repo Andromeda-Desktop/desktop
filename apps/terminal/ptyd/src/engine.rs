@@ -5,7 +5,7 @@
 use std::ffi::c_void;
 use std::ptr::{NonNull, null, null_mut};
 
-use crate::frame::{Color, Cursor, Line, Run, RunKind, Screen, Style};
+use crate::frame::{Color, Cursor, Line, RowPrompt, Run, RunKind, Screen, Semantic, Style};
 use crate::proto::WinSize;
 
 #[repr(C)]
@@ -85,12 +85,20 @@ const RS_CURSOR_Y: i32 = 16;
 const RS_OPT_DIRTY: i32 = 1;
 const DIRTY_NONE: i32 = 0;
 const DIRTY_FULL: i32 = 2;
+const ROW_RAW: i32 = 2;
 const ROW_CELLS: i32 = 3;
+const ROW_DATA_WRAP: i32 = 1;
+const ROW_DATA_SEMANTIC_PROMPT: i32 = 6;
+const ROW_SEMANTIC_PROMPT: i32 = 1;
+const ROW_SEMANTIC_CONTINUATION: i32 = 2;
 const ROW_OPT_DIRTY: i32 = 1;
 const CELL_RAW: i32 = 1;
 const CELL_STYLE: i32 = 2;
 const CELL_GRAPHEMES: i32 = 4;
 const CELL_DATA_WIDE: i32 = 3;
+const CELL_DATA_SEMANTIC: i32 = 9;
+const CELL_SEMANTIC_INPUT: i32 = 1;
+const CELL_SEMANTIC_PROMPT: i32 = 2;
 const WIDE_WIDE: i32 = 1;
 const WIDE_SPACER_TAIL: i32 = 2;
 const SCREEN_ALTERNATE: i32 = 1;
@@ -122,6 +130,7 @@ unsafe extern "C" {
     fn ghostty_render_state_row_cells_next(c: Cells) -> bool;
     fn ghostty_render_state_row_cells_get(c: Cells, data: i32, out: *mut c_void) -> i32;
     fn ghostty_cell_get(cell: u64, data: i32, out: *mut c_void) -> i32;
+    fn ghostty_row_get(row: u64, data: i32, out: *mut c_void) -> i32;
     fn ghostty_terminal_scroll_viewport(t: Terminal, behavior: ScrollViewport) -> i32;
     fn ghostty_key_encoder_new(alloc: *const c_void, out: *mut Handle) -> i32;
     fn ghostty_key_encoder_free(e: Handle);
@@ -466,7 +475,7 @@ impl Engine {
         if full {
             s.cols = cols;
             s.rows = height;
-            s.lines = vec![Line::new(); usize::from(height)];
+            s.lines = vec![Line::default(); usize::from(height)];
         }
         if dirty == DIRTY_NONE && !full {
             return &self.screen;
@@ -490,10 +499,8 @@ impl Engine {
                 if !more {
                     break;
                 }
-                let mut c = cells;
-                ghostty_render_state_row_get(iter, ROW_CELLS, (&raw mut c).cast());
                 if let Some(line) = s.lines.get_mut(usize::from(y)) {
-                    read_line(c, line);
+                    read_line(iter, cells, line);
                 }
                 ghostty_render_state_row_set(iter, ROW_OPT_DIRTY, (&raw const clean).cast());
             }
@@ -652,10 +659,8 @@ impl Engine {
                 ghostty_render_state_get(state, RS_ROW_ITERATOR, (&raw mut iter).cast());
                 let before = lines.len();
                 while (lines.len() as u64) < end - from && ghostty_render_state_row_iterator_next(iter) {
-                    let mut c = cells;
-                    ghostty_render_state_row_get(iter, ROW_CELLS, (&raw mut c).cast());
-                    let mut line = Line::new();
-                    read_line(c, &mut line);
+                    let mut line = Line::default();
+                    read_line(iter, cells, &mut line);
                     lines.push(line);
                 }
                 if lines.len() == before {
@@ -684,20 +689,37 @@ fn color(c: StyleColor) -> Color {
     }
 }
 
-/// One row's cells as runs; blank default cells at the end are left out.
+/// One row: its flags, and its cells as runs; blank default cells at the end are left out.
 ///
 /// # Safety
-/// `cells` is a live row cells handle positioned before the first cell.
-unsafe fn read_line(cells: Cells, line: &mut Line) {
+/// `iter` is a live row iterator on a row; `cells` a live row cells handle.
+unsafe fn read_line(iter: Rows, cells: Cells, line: &mut Line) {
+    let (mut c, mut row, mut wrap, mut prompt) = (cells, 0u64, false, 0i32);
+    // SAFETY: the out pointers have the types the keys document.
+    unsafe {
+        ghostty_render_state_row_get(iter, ROW_CELLS, (&raw mut c).cast());
+        ghostty_render_state_row_get(iter, ROW_RAW, (&raw mut row).cast());
+        ghostty_row_get(row, ROW_DATA_WRAP, (&raw mut wrap).cast());
+        ghostty_row_get(row, ROW_DATA_SEMANTIC_PROMPT, (&raw mut prompt).cast());
+    }
+    let cells = c;
+    line.wrap = wrap;
+    line.prompt = match prompt {
+        ROW_SEMANTIC_PROMPT => RowPrompt::Prompt,
+        ROW_SEMANTIC_CONTINUATION => RowPrompt::Continuation,
+        _ => RowPrompt::None,
+    };
+    let line = &mut line.runs;
     line.clear();
     let mut cps = [0u32; 32];
     while unsafe { ghostty_render_state_row_cells_next(cells) } {
-        let (mut raw, mut wide, mut gs) = (0u64, 0i32, GStyle { fg: NONE, bg: NONE, underline: NONE, flags: 0, reserved: 0 });
+        let (mut raw, mut wide, mut sem, mut gs) = (0u64, 0i32, 0i32, GStyle { fg: NONE, bg: NONE, underline: NONE, flags: 0, reserved: 0 });
         let mut buf = CodepointBuffer { ptr: cps.as_mut_ptr(), cap: cps.len(), len: 0 };
         // SAFETY: the out pointers have the types the keys document; `buf` points at `cps`.
         unsafe {
             ghostty_render_state_row_cells_get(cells, CELL_RAW, (&raw mut raw).cast());
             ghostty_cell_get(raw, CELL_DATA_WIDE, (&raw mut wide).cast());
+            ghostty_cell_get(raw, CELL_DATA_SEMANTIC, (&raw mut sem).cast());
             if wide == WIDE_SPACER_TAIL {
                 continue;
             }
@@ -713,11 +735,16 @@ unsafe fn read_line(cells: Cells, line: &mut Line) {
             (true, false) => RunKind::Cluster,
             (true, true) => RunKind::WideCluster,
         };
+        let semantic = match sem {
+            CELL_SEMANTIC_INPUT => Semantic::Input,
+            CELL_SEMANTIC_PROMPT => Semantic::Prompt,
+            _ => Semantic::Output,
+        };
         let mergeable = matches!(kind, RunKind::Narrow | RunKind::Wide);
         let run = match line.last_mut() {
-            Some(r) if mergeable && r.kind == kind && r.style == style => r,
+            Some(r) if mergeable && r.kind == kind && r.style == style && r.semantic == semantic => r,
             _ => {
-                line.push(Run { style, kind, text: String::new() });
+                line.push(Run { style, kind, semantic, text: String::new() });
                 line.last_mut().expect("pushed")
             }
         };
@@ -727,7 +754,7 @@ unsafe fn read_line(cells: Cells, line: &mut Line) {
         run.text.extend(cps[..n].iter().map(|&c| char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER)));
     }
     while let Some(last) = line.last_mut() {
-        if last.style != Style::default() || last.kind != RunKind::Narrow {
+        if last.style != Style::default() || last.kind != RunKind::Narrow || last.semantic != Semantic::Output {
             break;
         }
         let kept = last.text.trim_end_matches(' ').len();
@@ -854,13 +881,27 @@ mod tests {
 
     /// Styles, wide cells and a cluster read as runs; blank default cells at the end are left out.
     #[test]
+    fn rows_carry_soft_wraps_and_shell_marks() {
+        let out = "\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b]133;C\x07\r\n0123456789abc\r\nend";
+        let mut e = Engine::start(&[], size(10, 4), out.as_bytes(), [], || false).unwrap();
+        let s = e.screen().clone();
+        let parts = |l: &Line| l.runs.iter().map(|r| (r.semantic, r.text.clone())).collect::<Vec<_>>();
+        assert_eq!(s.lines[0].prompt, RowPrompt::Prompt);
+        assert_eq!(parts(&s.lines[0]), [(Semantic::Prompt, "$ ".into()), (Semantic::Input, "ls".into())]);
+        assert_eq!((s.lines[1].wrap, s.lines[1].prompt), (true, RowPrompt::None));
+        assert_eq!(parts(&s.lines[1]), [(Semantic::Output, "0123456789".into())]);
+        assert_eq!((s.lines[2].wrap, parts(&s.lines[2])), (false, vec![(Semantic::Output, "abc".into())]));
+        assert!(!s.lines[3].wrap);
+    }
+
+    #[test]
     fn a_row_reads_as_styled_runs() {
         let mut e = Engine::start(&[], size(20, 3), "hi\x1b[1;31mred\x1b[0m 漢e\u{301}".as_bytes(), [], || false).unwrap();
         let s = e.screen().clone();
         let red = Style { fg: Color::Palette(1), flags: crate::frame::flag::BOLD, ..Style::default() };
-        let run = |style, kind, text: &str| Run { style, kind, text: text.into() };
+        let run = |style, kind, text: &str| Run { style, kind, semantic: Semantic::Output, text: text.into() };
         assert_eq!(
-            s.lines[0],
+            s.lines[0].runs,
             vec![
                 run(Style::default(), RunKind::Narrow, "hi"),
                 run(red, RunKind::Narrow, "red"),
@@ -870,7 +911,7 @@ mod tests {
             ]
         );
         assert_eq!((s.cols, s.rows, s.lines.len()), (20, 3, 3));
-        assert!(s.lines[1].is_empty());
+        assert_eq!(s.lines[1], Line::default());
         assert_eq!((s.cursor.x, s.cursor.y, s.cursor.visible), (9, 0, true));
     }
 
@@ -1018,7 +1059,7 @@ mod input_tests {
         let out: Vec<u8> = (0..100).flat_map(|i| format!("line {i}\r\n").into_bytes()).collect();
         let mut e = engine(20, 10, &out);
         let before = e.screen().clone();
-        let text = |l: &Line| l.iter().map(|r| r.text.as_str()).collect::<String>();
+        let text = |l: &Line| l.runs.iter().map(|r| r.text.as_str()).collect::<String>();
         let (total, lines) = e.history(0, 25);
         assert_eq!(total, 91, "100 lines and the empty last row on a 10-row screen");
         assert_eq!(lines.iter().map(text).collect::<Vec<_>>(), (0..25).map(|i| format!("line {i}")).collect::<Vec<_>>());

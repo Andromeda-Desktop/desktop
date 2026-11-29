@@ -49,10 +49,39 @@ pub enum RunKind {
 pub struct Run {
     pub style: Style,
     pub kind: RunKind,
+    pub semantic: Semantic,
     pub text: String,
 }
 
-pub type Line = Vec<Run>;
+/// What OSC 133 marks a cell as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Semantic {
+    #[default]
+    Output,
+    /// Typed by the user at a prompt.
+    Input,
+    Prompt,
+}
+
+/// What OSC 133 marks a row as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowPrompt {
+    #[default]
+    None,
+    /// The first row of a prompt.
+    Prompt,
+    /// A later row of a multi-row prompt.
+    Continuation,
+}
+
+/// One row: its runs from column 0, and whether its text goes on in the next row (a soft wrap, so a reader at
+/// another width joins the two).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Line {
+    pub wrap: bool,
+    pub prompt: RowPrompt,
+    pub runs: Vec<Run>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Cursor {
@@ -117,7 +146,7 @@ impl Screen {
             return false;
         }
         if frame.base == 0 || frame.cols != self.cols || frame.rows != self.rows {
-            self.lines = vec![Line::new(); usize::from(frame.rows)];
+            self.lines = vec![Line::default(); usize::from(frame.rows)];
         }
         self.cols = frame.cols;
         self.rows = frame.rows;
@@ -151,13 +180,16 @@ mod tests {
     }
 
     fn line(r: &mut Rng) -> Line {
-        (0..r.below(3))
+        let runs = (0..r.below(3))
             .map(|_| Run {
                 style: Style { fg: Color::Palette(r.below(3) as u8), ..Style::default() },
                 kind: RunKind::Narrow,
+                semantic: [Semantic::Output, Semantic::Input, Semantic::Prompt][r.below(3) as usize],
                 text: ["a", "bc", "def"][r.below(3) as usize].to_string(),
             })
-            .collect()
+            .collect();
+        let prompt = [RowPrompt::None, RowPrompt::Prompt, RowPrompt::Continuation][r.below(3) as usize];
+        Line { wrap: r.below(2) == 0, prompt, runs }
     }
 
     fn screen(r: &mut Rng, prev: &Screen) -> Screen {

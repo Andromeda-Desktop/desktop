@@ -9,7 +9,7 @@
 //! a client that never sent `Hello` counts as version 2. A viewer (`View`) gets no fd: it sends input and size
 //! through the holder.
 
-use crate::frame::{self, Color, Cursor, Line, Run, RunKind, Style};
+use crate::frame::{self, Color, Cursor, Line, RowPrompt, Run, RunKind, Semantic, Style};
 
 pub const MAX_FRAME: usize = 64 << 20;
 /// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `Key`, `Mouse`, `Paste`,
@@ -377,8 +377,13 @@ impl Writer {
     }
 
     fn line(&mut self, line: &Line) -> &mut Self {
-        self.u32(line.len() as u32);
-        for run in line {
+        let prompt = match line.prompt {
+            RowPrompt::None => 0,
+            RowPrompt::Prompt => 1,
+            RowPrompt::Continuation => 2,
+        };
+        self.u8(u8::from(line.wrap) | prompt << 1).u32(line.runs.len() as u32);
+        for run in &line.runs {
             for color in [run.style.fg, run.style.bg, run.style.underline] {
                 match color {
                     Color::Default => self.u8(0),
@@ -392,7 +397,12 @@ impl Writer {
                 RunKind::Cluster => 2,
                 RunKind::WideCluster => 3,
             };
-            self.u16(run.style.flags).u8(kind).str(&run.text);
+            let semantic = match run.semantic {
+                Semantic::Output => 0,
+                Semantic::Input => 1,
+                Semantic::Prompt => 2,
+            };
+            self.u16(run.style.flags).u8(kind).u8(semantic).str(&run.text);
         }
         self
     }
@@ -469,8 +479,15 @@ impl Reader<'_> {
     }
 
     fn line(&mut self) -> Result<Line, DecodeError> {
+        let flags = self.u8()?;
+        let prompt = match flags >> 1 & 3 {
+            0 => RowPrompt::None,
+            1 => RowPrompt::Prompt,
+            2 => RowPrompt::Continuation,
+            _ => return Err(DecodeError::BadValue(flags)),
+        };
         let runs = self.u32()?;
-        (0..runs).map(|_| self.run()).collect()
+        Ok(Line { wrap: flags & 1 != 0, prompt, runs: (0..runs).map(|_| self.run()).collect::<Result<_, _>>()? })
     }
 
     fn run(&mut self) -> Result<Run, DecodeError> {
@@ -483,7 +500,13 @@ impl Reader<'_> {
             3 => RunKind::WideCluster,
             t => return Err(DecodeError::BadValue(t)),
         };
-        Ok(Run { style: Style { fg, bg, underline, flags }, kind, text: self.str()? })
+        let semantic = match self.u8()? {
+            0 => Semantic::Output,
+            1 => Semantic::Input,
+            2 => Semantic::Prompt,
+            t => return Err(DecodeError::BadValue(t)),
+        };
+        Ok(Run { style: Style { fg, bg, underline, flags }, kind, semantic, text: self.str()? })
     }
 
     fn size(&mut self) -> Result<WinSize, DecodeError> {
@@ -882,5 +905,24 @@ impl HolderMsg {
             }
             t => return Err(DecodeError::BadTag(t)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_keep_wraps_shell_marks_and_semantics_on_the_wire() {
+        let run = |semantic, text: &str| Run { style: Style::default(), kind: RunKind::Narrow, semantic, text: text.into() };
+        let lines = vec![
+            Line { wrap: false, prompt: RowPrompt::Prompt, runs: vec![run(Semantic::Prompt, "$ "), run(Semantic::Input, "ls")] },
+            Line { wrap: true, prompt: RowPrompt::Continuation, runs: vec![run(Semantic::Output, "a")] },
+            Line { wrap: true, prompt: RowPrompt::None, runs: vec![] },
+        ];
+        let msg = HolderMsg::History { id: 7, from: 3, total: 9, lines };
+        let bytes = msg.encode();
+        let (tag, payload, _) = split_frame(&bytes).unwrap().unwrap();
+        assert_eq!(HolderMsg::decode(tag, payload).unwrap(), msg);
     }
 }

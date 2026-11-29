@@ -1828,9 +1828,9 @@ fn a_viewers_last_frame_shows_the_last_output() {
             }
         }
         let window_saw = drain.join().unwrap();
-        let shows = viewer.screen.lines.iter().any(|l| l.iter().any(|r| r.text.contains("THE-END")));
+        let shows = viewer.screen.lines.iter().any(|l| l.runs.iter().any(|r| r.text.contains("THE-END")));
         let tail: Vec<String> =
-            viewer.screen.lines.iter().rev().take(3).map(|l| l.iter().map(|r| r.text.as_str()).collect()).collect();
+            viewer.screen.lines.iter().rev().take(3).map(|l| l.runs.iter().map(|r| r.text.as_str()).collect()).collect();
         assert!(window_saw, "{ctx}: the window lost the last output");
         assert!(shows, "{ctx}: the last frame lacks the last output; bottom {tail:?}");
     }
@@ -1908,7 +1908,7 @@ fn viewer_input_keeps_its_order_through_the_engine() {
     }
     assert!(contains(&seen, "abcdef"), "input out of order: {:?}", String::from_utf8_lossy(&seen));
     let (from, lines) = history.unwrap();
-    let text: Vec<String> = lines.iter().map(|l| l.iter().map(|r| r.text.as_str()).collect()).collect();
+    let text: Vec<String> = lines.iter().map(|l| l.runs.iter().map(|r| r.text.as_str()).collect()).collect();
     assert_eq!((from, text), (0, vec!["row0".to_string(), "row1".into(), "row2".into()]));
 }
 
