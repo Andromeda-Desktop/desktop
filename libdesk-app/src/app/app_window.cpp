@@ -1197,8 +1197,7 @@ void AppWindow::setSceneContentBacked(bool backed) {
 }
 
 float AppWindow::sceneTextBacking() const noexcept {
-  // On a card the frame under it already gives the text tint.
-  if (!m_scene || m_scene->tint >= 1.0F || m_config.contentCard) {
+  if (!m_scene || m_scene->tint >= 1.0F) {
     return 0.0F;
   }
   // Two layers of alpha a and b cover 1 - (1 - a)(1 - b).
@@ -1220,8 +1219,11 @@ void AppWindow::applySceneFills() {
   if (m_config.contentCard) {
     m_mainNode->setFill(m_sceneContentBacked ? fill(paneTint) : clearColorSpec());
     if (m_cardFrame != nullptr) {
-      // The ring around the card is the sidebar layer, so the card reads as sitting on it.
+      // The ring around the card is the sidebar layer, so the card reads as sitting on it; under the card the frame
+      // paints nothing, so only the card's own tint lies on the scene.
       m_cardFrame->setFill(fill(m_sceneTextTint));
+      const float r = Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+      m_cardFrame->setFillPaddingRing(Radii{r, r, r, r});
     }
   } else {
     m_mainNode->setFill(fill(paneTint));
@@ -1942,6 +1944,10 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     frame->setPadding(m_cardGap, m_cardGap, m_cardGap, cardLeft);
     frame->setFill(m_scene ? sceneFill(m_sceneTextTint)
                            : glassSidebar() ? sideGlass : colorSpecFromRole(ColorRole::SolidThin));
+    if (m_scene) {
+      const float r = Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+      frame->setFillPaddingRing(Radii{r, r, r, r});
+    }
     m_cardFrame = frame.get();
     frame->addChild(std::move(main));
     body->addChild(std::move(frame));

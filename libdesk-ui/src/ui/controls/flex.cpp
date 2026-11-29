@@ -229,6 +229,7 @@ void Flex::setPadding(float top, float right, float bottom, float left) {
   m_paddingRight = right;
   m_paddingBottom = bottom;
   m_paddingLeft = left;
+  applyPaddingRing();
   markLayoutDirty();
 }
 
@@ -259,6 +260,30 @@ void Flex::setRadius(float radius) {
   style.radius = radius;
   m_background->setStyle(style);
   applyElevation();
+}
+
+void Flex::setFillPaddingRing(std::optional<Radii> radii) {
+  ensureBackground();
+  m_paddingRing = radii;
+  auto style = m_background->style();
+  style.invertFill = radii.has_value();
+  style.logicalInset = {};
+  if (radii) {
+    style.radius = *radii;
+  }
+  m_background->setStyle(style);
+  applyPaddingRing();
+}
+
+void Flex::applyPaddingRing() {
+  if (!m_paddingRing || m_background == nullptr) {
+    return;
+  }
+  const bool mirrored = m_mirrorInRtl && Style::rtl();
+  auto style = m_background->style();
+  style.logicalInset = RectInsets{.left = mirrored ? m_paddingRight : m_paddingLeft, .top = m_paddingTop,
+                                  .right = mirrored ? m_paddingLeft : m_paddingRight, .bottom = m_paddingBottom};
+  m_background->setStyle(style);
 }
 
 float Flex::radius() const noexcept { return m_background != nullptr ? m_background->style().radius.tl : 0.0F; }
