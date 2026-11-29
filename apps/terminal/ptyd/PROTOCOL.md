@@ -31,8 +31,8 @@ as linkd. The code in `../ptyd-proto/src/proto.rs` and `../ptyd-proto/src/frame.
 - The window (fd client) gets the pty master by SCM_RIGHTS in `Spawned` or `Attached`. It writes input on that fd
   and sends `Snapshot` when the holder asks with `WantSnapshot`. A version 2 window sets the size on the fd itself.
 - With version 3 only the holder sets the pty size. The window sends `TakeSize` with its size after each resize,
-  and after a `SizeChanged` with owner `Window` and a size other than its own. While a viewer owns the size, the
-  holder refuses the window's take and answers `SizeChanged`. The holder records each size at its output offset, so
+  and after a `SizeChanged` with owner `Window` and a size other than its own. The window's take always applies:
+  it takes the size back from a viewer (the window sends it on its own key, click, paste or resize). The holder records each size at its output offset, so
   viewers reflow at the same byte.
 - A viewer (`View`) gets no fd and no raw bytes. It gets screen frames, sends input as events, and reads scrollback
   with `History`. A viewer can start a session with `SpawnView` (a phone tab) and end one with `Close`.
@@ -65,8 +65,8 @@ as linkd. The code in `../ptyd-proto/src/proto.rs` and `../ptyd-proto/src/frame.
 4. `History {id, from, count}` returns at most 1000 scrollback rows (row 0 is the oldest). One read per client
    waits; a newer request replaces it.
 5. `TakeSize {id, size}` makes the viewer the size owner and resizes the pty. All clients of the session get
-   `SizeChanged {id, size, owner}`. The size goes back to the window when the owning viewer leaves; the window then
-   sends its own size.
+   `SizeChanged {id, size, owner}`. The size goes back to the window when the owning viewer leaves or sends
+   `ReleaseSize {id}` (from any other client it does nothing); the window then sends its own size.
 6. Ended commands: `Commands {id, list}` holds the session's kept commands (the last 100) after `View`, then each
    new one, each once, at most once per frame round; acks do not hold them back. `n` counts the session's ended
    commands from 1. `prompt` is the stream offset of the OSC 133 A of the prompt the command was typed at (none
@@ -181,6 +181,7 @@ same terminator; the window must not answer it.
 | 45 | AskDone | (empty) | 3 |
 | 47 | Chat | u64 id, list of item | 3 |
 | 48 | Posted | (empty) | 3 |
+| 49 | ReleaseSize | u64 id | 3 |
 
 - post: u8 kind, then 0 User: str text; 1 Text: str key, str delta, u8 done; 2 ToolStart: str key, str tool, str
   object; 3 ToolEnd: str key, u8 ok, u64 duration_ms; 4 Ask: str tool, str object, str detail, strs choices;

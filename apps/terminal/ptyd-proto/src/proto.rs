@@ -74,11 +74,15 @@ pub enum ClientMsg {
         id: u64,
         bytes: Vec<u8>,
     },
-    /// Sets the pty size to `size`. A viewer becomes the size owner. The fd client's take applies only while no
-    /// viewer owns the size; a version 3 fd client never sets the size on its fd.
+    /// Sets the pty size to `size`. A viewer becomes the size owner; the fd client's take always applies and takes
+    /// the size back from a viewer. A version 3 fd client never sets the size on its fd.
     TakeSize {
         id: u64,
         size: WinSize,
+    },
+    /// A viewer that owns the size gives it back to the window; from any other client it does nothing.
+    ReleaseSize {
+        id: u64,
     },
     Spawn {
         req: u32,
@@ -452,6 +456,7 @@ mod tag {
     pub const ANSWER_ASK: u8 = 46;
     pub const CHAT: u8 = 47;
     pub const POSTED: u8 = 48;
+    pub const RELEASE_SIZE: u8 = 49;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -806,6 +811,7 @@ impl ClientMsg {
             ClientMsg::TakeSize { id, size } => {
                 Writer::new(tag::TAKE_SIZE).u64(*id).size(size).finish()
             }
+            ClientMsg::ReleaseSize { id } => Writer::new(tag::RELEASE_SIZE).u64(*id).finish(),
             ClientMsg::PutWorkspace {
                 req,
                 id,
@@ -878,6 +884,7 @@ impl ClientMsg {
                 id: r.u64()?,
                 bytes: r.bytes()?,
             },
+            tag::RELEASE_SIZE => ClientMsg::ReleaseSize { id: r.u64()? },
             tag::TAKE_SIZE => ClientMsg::TakeSize {
                 id: r.u64()?,
                 size: r.size()?,
