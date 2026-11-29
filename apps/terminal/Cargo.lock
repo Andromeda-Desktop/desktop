@@ -6,10 +6,15 @@ version = 4
 name = "andromeda-ptyd"
 version = "0.1.0"
 dependencies = [
+ "andromeda-ptyd-proto",
  "libc",
  "rustix",
  "tempfile",
 ]
+
+[[package]]
+name = "andromeda-ptyd-proto"
+version = "0.1.0"
 
 [[package]]
 name = "andromeda-term-hook"
