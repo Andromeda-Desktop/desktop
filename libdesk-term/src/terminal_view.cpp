@@ -1337,7 +1337,7 @@ namespace term {
       std::size_t written = 0;
       if (ghostty_focus_encode(focused ? GHOSTTY_FOCUS_GAINED : GHOSTTY_FOCUS_LOST, buf, sizeof(buf), &written)
           == GHOSTTY_SUCCESS) {
-        m_session.write({buf, written});
+        m_session.writeReport({buf, written});
       }
     }
     // Runs during scene teardown too: the grid may be gone, so the next frame redraws the cursor.
@@ -2035,6 +2035,7 @@ namespace term {
     if (m_grid == nullptr || m_grid->columns() <= 0 || m_grid->rows() <= 0) {
       return;
     }
+    if (pressed) m_session.reclaimSize();
     const GhosttyMouseButton mouse = button == BTN_LEFT     ? GHOSTTY_MOUSE_BUTTON_LEFT
                                      : button == BTN_MIDDLE ? GHOSTTY_MOUSE_BUTTON_MIDDLE
                                                             : GHOSTTY_MOUSE_BUTTON_RIGHT;
@@ -2564,7 +2565,7 @@ namespace term {
     }
     const auto reply = [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& bytes) {
       if (!alive.expired()) {
-        m_session.write({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
+        m_session.writeReport({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
       }
     };
     std::function<void(int)> activated;

@@ -307,8 +307,21 @@ void PtySession::start() {
 
 void PtySession::write(std::span<const std::uint8_t> bytes) {
   if (bytes.empty() || m_state.load() != SessionState::Running) return;
+  reclaimSize();
+  writeReport(bytes);
+}
+
+void PtySession::writeReport(std::span<const std::uint8_t> bytes) {
+  if (bytes.empty() || m_state.load() != SessionState::Running) return;
   queueOutbound(bytes);
   m_ioWake.signal();
+}
+
+void PtySession::reclaimSize() {
+  std::lock_guard sizeLock(m_sizeMutex);
+  // The holder's SizeChanged turns m_sizeBy back to Window; until then each act asks again (one flag).
+  const auto* held = std::get_if<HeldSession>(&m_link);
+  if (m_sizeBy == SizeBy::Viewer && held != nullptr && held->sendsSizes) wantTakeSize();
 }
 
 void PtySession::queueOutbound(std::span<const std::uint8_t> bytes) {
@@ -319,8 +332,15 @@ void PtySession::queueOutbound(std::span<const std::uint8_t> bytes) {
 void PtySession::resize(std::uint16_t cols, std::uint16_t rows, std::uint16_t cw, std::uint16_t ch) {
   {
     std::lock_guard sizeLock(m_sizeMutex);
-    m_windowGrid = std::uint64_t{cols} | std::uint64_t{rows} << 16 | std::uint64_t{cw} << 32 | std::uint64_t{ch} << 48;
-    if (m_sizeBy == SizeBy::Viewer) return;
+    const std::uint64_t grid =
+        std::uint64_t{cols} | std::uint64_t{rows} << 16 | std::uint64_t{cw} << 32 | std::uint64_t{ch} << 48;
+    const bool changed = grid != m_windowGrid;
+    m_windowGrid = grid;
+    if (m_sizeBy == SizeBy::Viewer) {
+      const auto* held = std::get_if<HeldSession>(&m_link);
+      if (changed && held != nullptr && held->sendsSizes) wantTakeSize();
+      return;
+    }
     {
       UiLock lock(*this);
       if (m_terminal != nullptr) resizeTerminal(cols, rows, cw, ch);
