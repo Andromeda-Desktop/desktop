@@ -33,6 +33,40 @@ mod imp {
             .map(|cred| cred.uid.as_raw())
     }
 
+    /// True when the first process with a controlling terminal, from the peer of `stream` up its parents, has
+    /// terminal `tty` (a pty slave's st_rdev). Claude Code runs hooks with no controlling terminal.
+    pub fn peer_on_tty(stream: &UnixStream, tty: u64) -> bool {
+        let Ok(cred) = rustix::net::sockopt::socket_peercred(stream.as_fd()) else {
+            return false;
+        };
+        let mut pid = cred.pid.as_raw_nonzero().get();
+        // Bounds the walk should a reused pid form a loop.
+        for _ in 0..64 {
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                return false;
+            };
+            // After the last ')': state, ppid, pgrp, session, tty_nr.
+            let Some((_, rest)) = stat.rsplit_once(')') else {
+                return false;
+            };
+            let mut f = rest.split_whitespace();
+            let (Some(Ok(ppid)), Some(Ok(tty_nr))) = (f.nth(1).map(str::parse::<i32>), f.nth(2).map(str::parse::<i64>))
+            else {
+                return false;
+            };
+            if tty_nr != 0 {
+                let tty_nr = tty_nr as u32;
+                let (major, minor) = ((tty_nr >> 8) & 0xfff, (tty_nr & 0xff) | ((tty_nr >> 12) & 0xfff00));
+                return major == rustix::fs::major(tty) && minor == rustix::fs::minor(tty);
+            }
+            if ppid <= 1 {
+                return false;
+            }
+            pid = ppid;
+        }
+        false
+    }
+
     pub fn process_name(pid: i32) -> Option<String> {
         std::fs::read_to_string(format!("/proc/{pid}/comm"))
             .ok()
@@ -139,6 +173,11 @@ mod imp {
         // SAFETY: the fd is a connected Unix socket; uid and gid are valid out pointers.
         let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
         (rc == 0).then_some(uid)
+    }
+
+    /// Agent chat needs the Linux process tree: every post is refused.
+    pub fn peer_on_tty(_stream: &UnixStream, _tty: u64) -> bool {
+        false
     }
 
     pub fn process_name(pid: i32) -> Option<String> {

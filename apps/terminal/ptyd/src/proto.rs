@@ -14,8 +14,8 @@ use crate::frame::{self, Color, Cursor, Line, RowPrompt, Run, RunKind, Semantic,
 
 pub const MAX_FRAME: usize = 64 << 20;
 /// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `Key`, `Mouse`, `Paste`,
-/// `TakeSize`, `Frame`, `FrameAck`, `History`, `Commands`), `CommandDone`, program status on `Workspaces`, and `min`
-/// in `Version`.
+/// `TakeSize`, `Frame`, `FrameAck`, `History`, `Commands`, `SpawnView`), agent chat (`AgentPost`, `Posted`,
+/// `AskAnswer`, `AskDone`, `AnswerAsk`, `Chat`), `CommandDone`, program status on `Workspaces`, and `min` in `Version`.
 pub const VERSION: u32 = 3;
 /// The oldest client version this holder serves: a client that never sends `Hello` counts as 2.
 pub const MIN_VERSION: u32 = 2;
@@ -86,6 +86,18 @@ pub enum ClientMsg {
         cwd: String,
         argv: Vec<String>,
         env: Vec<String>,
+    },
+    /// Version 3: a post to session `id`'s chat from a process on its tty. The holder answers `Posted`, or for an
+    /// `Ask` later `AskAnswer` or `AskDone`.
+    AgentPost {
+        id: u64,
+        post: ChatPost,
+    },
+    /// A viewer picks `choice` on ask item `n`.
+    AnswerAsk {
+        id: u64,
+        n: u64,
+        choice: u32,
     },
     /// Version 3: starts a session with no window and makes this client its viewer, as `View` does; the holder
     /// answers `SpawnedView` (no fd) and `Viewing`, or `SpawnFailed`. The session runs detached: a window can
@@ -312,11 +324,72 @@ pub enum HolderMsg {
         id: u64,
         list: Vec<CommandEntry>,
     },
+    /// To an asker: a viewer picked `choice`.
+    AskAnswer {
+        choice: u32,
+    },
+    /// To an asker: its ask ended without a viewer's answer.
+    AskDone,
+    /// The holder took an `AgentPost` (or refused it: a poster on another tty).
+    Posted,
+    /// To viewers of session `id`: chat items changed since the last `Chat`, oldest first.
+    Chat {
+        id: u64,
+        items: Vec<ChatItem>,
+    },
     /// The answer to `SpawnView`; it carries no fd.
     SpawnedView {
         req: u32,
         id: u64,
     },
+}
+
+/// What an agent adapter posts to a session's chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatPost {
+    /// The user's prompt.
+    User { text: String },
+    /// Agent text; posts with one `key` append to one item.
+    Text { key: String, delta: String, done: bool },
+    /// `object`: what the tool works on (a command, a file, a pattern).
+    ToolStart { key: String, tool: String, object: String },
+    ToolEnd { key: String, ok: bool, duration_ms: u64 },
+    /// A permission ask; the poster waits for `AskAnswer` or `AskDone`.
+    Ask { tool: String, object: String, detail: String, choices: Vec<String> },
+    /// The agent finished its turn.
+    TurnEnd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    Ok,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskState {
+    Open,
+    /// A viewer picked this choice.
+    Answered(u32),
+    /// Answered in the terminal, cancelled, timed out, or the session ended.
+    Elsewhere,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatBody {
+    User { text: String },
+    Text { text: String, done: bool },
+    Tool { tool: String, object: String, state: ToolState, duration_ms: u64 },
+    Ask { tool: String, object: String, detail: String, choices: Vec<String>, state: AskState },
+    TurnEnd,
+}
+
+/// A chat item; an item with a number the viewer has replaces it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatItem {
+    pub n: u64,
+    pub body: ChatBody,
 }
 
 /// An ended command: `n` counts the session's ended commands from 1; `prompt` is the stream offset of the OSC 133 A
@@ -372,6 +445,12 @@ mod tag {
     pub const COMMANDS: u8 = 40;
     pub const SPAWN_VIEW: u8 = 41;
     pub const SPAWNED_VIEW: u8 = 42;
+    pub const AGENT_POST: u8 = 43;
+    pub const ASK_ANSWER: u8 = 44;
+    pub const ASK_DONE: u8 = 45;
+    pub const ANSWER_ASK: u8 = 46;
+    pub const CHAT: u8 = 47;
+    pub const POSTED: u8 = 48;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -446,6 +525,42 @@ impl Writer {
             self.u16(run.style.flags).u8(kind).u8(semantic).str(&run.text);
         }
         self
+    }
+
+    fn chat_post(&mut self, p: &ChatPost) -> &mut Self {
+        match p {
+            ChatPost::User { text } => self.u8(0).str(text),
+            ChatPost::Text { key, delta, done } => self.u8(1).str(key).str(delta).u8(u8::from(*done)),
+            ChatPost::ToolStart { key, tool, object } => self.u8(2).str(key).str(tool).str(object),
+            ChatPost::ToolEnd { key, ok, duration_ms } => self.u8(3).str(key).u8(u8::from(*ok)).u64(*duration_ms),
+            ChatPost::Ask { tool, object, detail, choices } => self.u8(4).str(tool).str(object).str(detail).strs(choices),
+            ChatPost::TurnEnd => self.u8(5),
+        }
+    }
+
+    fn chat_item(&mut self, item: &ChatItem) -> &mut Self {
+        self.u64(item.n);
+        match &item.body {
+            ChatBody::User { text } => self.u8(0).str(text),
+            ChatBody::Text { text, done } => self.u8(1).str(text).u8(u8::from(*done)),
+            ChatBody::Tool { tool, object, state, duration_ms } => {
+                let state = match state {
+                    ToolState::Running => 0,
+                    ToolState::Ok => 1,
+                    ToolState::Failed => 2,
+                };
+                self.u8(2).str(tool).str(object).u8(state).u64(*duration_ms)
+            }
+            ChatBody::Ask { tool, object, detail, choices, state } => {
+                self.u8(3).str(tool).str(object).str(detail).strs(choices);
+                match state {
+                    AskState::Open => self.u8(0).u32(0),
+                    AskState::Answered(choice) => self.u8(1).u32(*choice),
+                    AskState::Elsewhere => self.u8(2).u32(0),
+                }
+            }
+            ChatBody::TurnEnd => self.u8(4),
+        }
     }
 
     fn u64(&mut self, v: u64) -> &mut Self {
@@ -551,6 +666,58 @@ impl Reader<'_> {
         Ok(Run { style: Style { fg, bg, underline, flags }, kind, semantic, text: self.str()? })
     }
 
+    fn flag(&mut self) -> Result<bool, DecodeError> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            v => Err(DecodeError::BadValue(v)),
+        }
+    }
+
+    fn chat_post(&mut self) -> Result<ChatPost, DecodeError> {
+        Ok(match self.u8()? {
+            0 => ChatPost::User { text: self.str()? },
+            1 => ChatPost::Text { key: self.str()?, delta: self.str()?, done: self.flag()? },
+            2 => ChatPost::ToolStart { key: self.str()?, tool: self.str()?, object: self.str()? },
+            3 => ChatPost::ToolEnd { key: self.str()?, ok: self.flag()?, duration_ms: self.u64()? },
+            4 => ChatPost::Ask { tool: self.str()?, object: self.str()?, detail: self.str()?, choices: self.strs()? },
+            5 => ChatPost::TurnEnd,
+            v => return Err(DecodeError::BadValue(v)),
+        })
+    }
+
+    fn chat_item(&mut self) -> Result<ChatItem, DecodeError> {
+        let n = self.u64()?;
+        let body = match self.u8()? {
+            0 => ChatBody::User { text: self.str()? },
+            1 => ChatBody::Text { text: self.str()?, done: self.flag()? },
+            2 => ChatBody::Tool {
+                tool: self.str()?,
+                object: self.str()?,
+                state: match self.u8()? {
+                    0 => ToolState::Running,
+                    1 => ToolState::Ok,
+                    2 => ToolState::Failed,
+                    v => return Err(DecodeError::BadValue(v)),
+                },
+                duration_ms: self.u64()?,
+            },
+            3 => {
+                let (tool, object, detail, choices) = (self.str()?, self.str()?, self.str()?, self.strs()?);
+                let state = match (self.u8()?, self.u32()?) {
+                    (0, _) => AskState::Open,
+                    (1, choice) => AskState::Answered(choice),
+                    (2, _) => AskState::Elsewhere,
+                    (v, _) => return Err(DecodeError::BadValue(v)),
+                };
+                ChatBody::Ask { tool, object, detail, choices, state }
+            }
+            4 => ChatBody::TurnEnd,
+            v => return Err(DecodeError::BadValue(v)),
+        };
+        Ok(ChatItem { n, body })
+    }
+
     fn size(&mut self) -> Result<WinSize, DecodeError> {
         Ok(WinSize {
             cols: self.u16()?,
@@ -598,6 +765,8 @@ impl ClientMsg {
                     .finish()
             }
             ClientMsg::Attach { id } => Writer::new(tag::ATTACH).u64(*id).finish(),
+            ClientMsg::AgentPost { id, post } => Writer::new(tag::AGENT_POST).u64(*id).chat_post(post).finish(),
+            ClientMsg::AnswerAsk { id, n, choice } => Writer::new(tag::ANSWER_ASK).u64(*id).u64(*n).u32(*choice).finish(),
             ClientMsg::Snapshot { id, offset, blob } => Writer::new(tag::SNAPSHOT)
                 .u64(*id)
                 .u64(*offset)
@@ -666,6 +835,8 @@ impl ClientMsg {
                 env: r.strs()?,
             },
             tag::ATTACH => ClientMsg::Attach { id: r.u64()? },
+            tag::AGENT_POST => ClientMsg::AgentPost { id: r.u64()?, post: r.chat_post()? },
+            tag::ANSWER_ASK => ClientMsg::AnswerAsk { id: r.u64()?, n: r.u64()?, choice: r.u32()? },
             tag::SNAPSHOT => ClientMsg::Snapshot {
                 id: r.u64()?,
                 offset: r.u64()?,
@@ -727,6 +898,17 @@ impl HolderMsg {
         match self {
             HolderMsg::Spawned { req, id } => Writer::new(tag::SPAWNED).u32(*req).u64(*id).finish(),
             HolderMsg::SpawnedView { req, id } => Writer::new(tag::SPAWNED_VIEW).u32(*req).u64(*id).finish(),
+            HolderMsg::AskAnswer { choice } => Writer::new(tag::ASK_ANSWER).u32(*choice).finish(),
+            HolderMsg::AskDone => Writer::new(tag::ASK_DONE).finish(),
+            HolderMsg::Posted => Writer::new(tag::POSTED).finish(),
+            HolderMsg::Chat { id, items } => {
+                let mut w = Writer::new(tag::CHAT);
+                w.u64(*id).u32(items.len() as u32);
+                for item in items {
+                    w.chat_item(item);
+                }
+                w.finish()
+            }
             HolderMsg::SpawnFailed { req, message } => Writer::new(tag::SPAWN_FAILED)
                 .u32(*req)
                 .bytes(message.as_bytes())
@@ -856,6 +1038,15 @@ impl HolderMsg {
                 id: r.u64()?,
             },
             tag::SPAWNED_VIEW => HolderMsg::SpawnedView { req: r.u32()?, id: r.u64()? },
+            tag::ASK_ANSWER => HolderMsg::AskAnswer { choice: r.u32()? },
+            tag::ASK_DONE => HolderMsg::AskDone,
+            tag::POSTED => HolderMsg::Posted,
+            tag::CHAT => {
+                let id = r.u64()?;
+                let n = r.u32()? as usize;
+                let items = (0..n).map(|_| r.chat_item()).collect::<Result<_, DecodeError>>()?;
+                HolderMsg::Chat { id, items }
+            }
             tag::SPAWN_FAILED => HolderMsg::SpawnFailed {
                 req: r.u32()?,
                 message: r.str()?,

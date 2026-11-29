@@ -21,9 +21,11 @@ use crate::marks::{Mark, MarkParser};
 use crate::status;
 use crate::engine::{Encoded, KeyEvent, MouseEvent};
 use crate::worker::{Answer, Input, Phase, Worker};
-use crate::share::{Ended, Share, Size, Viewed};
+use crate::chat::{Chat, Effect};
+use crate::share::{Ended, Log, Share, Size, Viewed};
 
 use crate::proto::{
+    ChatPost,
     ClientMsg, CommandEntry, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
     split_frame,
 };
@@ -149,6 +151,9 @@ struct Session {
     /// A foreground check waits for FG_INTERVAL to pass since the last one.
     fg_due: Option<Instant>,
     share: Share<Worker>,
+    chat: Chat,
+    /// The pty slave's st_rdev: only processes on it post to `chat`.
+    tty: u64,
     /// The next frame round waits for this time.
     frames_at: Instant,
     /// The pty size at `snapshot_offset`.
@@ -377,18 +382,28 @@ impl Session {
         (back, self.after_engine_change())
     }
 
-    /// `Commands` for each viewer that lacks ended commands.
-    // Frame acks do not pace `Commands`: a viewer whose queue is at `cap` waits, so a stalled one cannot grow it.
-    fn command_sends(&mut self, id: SessionId, clients: &HashMap<ClientId, Client>, cap: usize) -> Vec<(ClientId, HolderMsg)> {
+    /// `Commands` and `Chat` for each viewer that lacks part of them.
+    // Frame acks do not pace them: a viewer whose queue is at `cap` waits, so a stalled one cannot grow it.
+    fn log_sends(&mut self, id: SessionId, clients: &HashMap<ClientId, Client>, cap: usize) -> Vec<(ClientId, HolderMsg)> {
+        let ready = |c| clients.get(&c).is_some_and(|c: &Client| c.queued < cap);
         let commands = &self.commands;
-        self.share
-            .command_sends(|c| clients.get(&c).is_some_and(|c| c.queued < cap))
+        let mut out: Vec<_> = self
+            .share
+            .log_sends(Log::Commands, ready)
             .into_iter()
             .map(|(client, after)| {
                 let list = commands.iter().filter(|c| c.n > after).copied().collect();
                 (client, HolderMsg::Commands { id, list })
             })
-            .collect()
+            .collect();
+        let chat = &self.chat;
+        out.extend(
+            self.share
+                .log_sends(Log::Chat, ready)
+                .into_iter()
+                .map(|(client, seen)| (client, HolderMsg::Chat { id, items: chat.since(seen) })),
+        );
+        out
     }
 
     fn end_share(&mut self) -> (Ended<Worker>, Dropped) {
@@ -510,6 +525,8 @@ struct Client {
     watch: bool,
     /// From its `Hello`; 2 until then. `SizeChanged` goes only to version 3 and up.
     version: u32,
+    /// The session this connection posted to, and whether it runs on that session's tty (its pid is fixed).
+    posts_to: Option<(SessionId, bool)>,
 }
 
 impl Client {
@@ -910,6 +927,7 @@ impl Holder {
                     out: VecDeque::new(),
                     queued: 0,
                     watch: false,
+                    posts_to: None,
                     version: 2,
                 },
             );
@@ -974,7 +992,7 @@ impl Holder {
         for (id, s) in &mut self.sessions {
             if s.frames_at <= now && s.share.wants_frames() {
                 let frames = s.share.frames();
-                out.extend(s.command_sends(*id, &self.clients, cap));
+                out.extend(s.log_sends(*id, &self.clients, cap));
                 // Also after an empty round: commands held for a full queue retry next round, not in a busy loop.
                 s.frames_at = now + FRAME_INTERVAL;
                 out.extend(frames.into_iter().map(|(client, frame)| (client, HolderMsg::Frame { id: *id, frame })));
@@ -991,8 +1009,12 @@ impl Holder {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
-        let commands = s.command_sends(id, &self.clients, self.config.client_queue_cap);
+        let done = s.chat.end();
+        s.share.set_newest(Log::Chat, s.chat.rev());
+        // The share ends now, so every viewer gets the last logs (the chat is bounded by chat::MAX_BYTES).
+        let commands = s.log_sends(id, &self.clients, usize::MAX);
         let (Ended { viewers, engine, seq }, dropped) = s.end_share();
+        self.chat_effects(done);
         for (client, msg) in commands {
             self.send(client, &msg, None);
         }
@@ -1057,6 +1079,42 @@ impl Holder {
         }
     }
 
+    /// A post from `client` goes into the session's chat only when the client runs on the session's pty; it gets
+    /// `Posted`, and an `Ask` waits for `AskAnswer` or `AskDone` instead.
+    fn agent_post(&mut self, client: ClientId, id: SessionId, post: ChatPost) {
+        let ask = matches!(post, ChatPost::Ask { .. });
+        let on_tty = |c: &mut Client, s: &Session| match c.posts_to {
+            Some((sid, ok)) if sid == id => ok,
+            _ => {
+                let ok = os::peer_on_tty(&c.stream, s.tty);
+                c.posts_to = Some((id, ok));
+                ok
+            }
+        };
+        let effects = match self.sessions.get_mut(&id) {
+            Some(s) if self.clients.get_mut(&client).is_some_and(|c| on_tty(c, s)) => {
+                let effects = s.chat.post(client, post);
+                s.share.set_newest(Log::Chat, s.chat.rev());
+                effects
+            }
+            _ if ask => vec![Effect::AskDone(client)],
+            _ => Vec::new(),
+        };
+        if !ask {
+            self.send(client, &HolderMsg::Posted, None);
+        }
+        self.chat_effects(effects);
+    }
+
+    fn chat_effects(&mut self, effects: Vec<Effect>) {
+        for e in effects {
+            match e {
+                Effect::AskDone(asker) => self.send(asker, &HolderMsg::AskDone, None),
+                Effect::AskAnswer { asker, choice } => self.send(asker, &HolderMsg::AskAnswer { choice }, None),
+            }
+        }
+    }
+
     fn send(&mut self, client: ClientId, msg: &HolderMsg, fd: Option<OwnedFd>) {
         if let Some(c) = self.clients.get_mut(&client) {
             c.send(msg, fd);
@@ -1079,6 +1137,8 @@ impl Holder {
                 | ClientMsg::Key { .. }
                 | ClientMsg::Mouse { .. }
                 | ClientMsg::Paste { .. }
+                | ClientMsg::AgentPost { .. }
+                | ClientMsg::AnswerAsk { .. }
         ) {
             self.workspaces_dirty = true;
         }
@@ -1128,6 +1188,15 @@ impl Holder {
             ClientMsg::Attach { id } => self.attach(client, id),
             ClientMsg::View { id } => {
                 self.view(client, id);
+            }
+            ClientMsg::AgentPost { id, post } => self.agent_post(client, id, post),
+            ClientMsg::AnswerAsk { id, n, choice } => {
+                let Some(s) = self.sessions.get_mut(&id).filter(|s| s.share.is_viewer(client)) else {
+                    return;
+                };
+                let effect = s.chat.answer(n, choice);
+                s.share.set_newest(Log::Chat, s.chat.rev());
+                self.chat_effects(effect.into_iter().collect());
             }
             ClientMsg::History { id, from, count } => self.history(client, id, from, count),
             ClientMsg::Key { id, key, mods, action, text } => {
@@ -1325,6 +1394,7 @@ impl Holder {
             OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
             Mode::empty(),
         )?;
+        let tty = rustix::fs::fstat(&slave)?.st_rdev;
         rustix::termios::tcsetwinsize(
             &slave,
             rustix::termios::Winsize {
@@ -1428,6 +1498,8 @@ impl Holder {
                 input_seq: 0,
                 history_asks: Vec::new(),
                 history_seq: 0,
+                chat: Chat::default(),
+                tty,
             },
             client_fd,
         ))
@@ -1728,7 +1800,7 @@ impl Holder {
                     s.write_input();
                 }
                 if let Some(last) = s.commands.back() {
-                    s.share.set_ended(last.n);
+                    s.share.set_newest(Log::Commands, last.n);
                 }
                 if status_changed && let StatusPublish::Quiet = self.status_publish {
                     self.status_publish = StatusPublish::Due(now.max(self.published_at + STATUS_INTERVAL));
@@ -1875,6 +1947,10 @@ impl Holder {
         self.read_client(client);
         self.clients.remove(&client);
         self.leave_endings(client, None);
+        for s in self.sessions.values_mut() {
+            s.chat.hang_up(client);
+            s.share.set_newest(Log::Chat, s.chat.rev());
+        }
         self.workspaces_dirty = true;
         let mut orphaned_running = false;
         let mut exited = Vec::new();
