@@ -218,6 +218,10 @@ public:
   // The compositor's backdrop density (0..1) of this window's glass: the scene root's ink lift glides to it, and with it
   // every dense fill (ColorSpec::dense) and the label ink. The first value applies at once.
   void setGlassDensity(float density);
+  // Own: the window draws its own backdrop (a theme scene) under its content, so the compositor's density, which
+  // describes the wallpaper, does not apply and the lift is 0.
+  enum class GlassBackdrop : std::uint8_t { Compositor, Own };
+  void setGlassBackdrop(GlassBackdrop backdrop);
   void setRenderContext(RenderContext* ctx);
   void setWallpaperMask(std::optional<WallpaperMaskDrawParams> mask);
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
@@ -308,6 +312,7 @@ private:
   Node* m_sceneRoot = nullptr;
   // Last setGlassDensity value; none before the first.
   std::optional<float> m_glassDensity;
+  GlassBackdrop m_glassBackdrop = GlassBackdrop::Compositor;
   std::uint32_t m_glassLiftAnimation = 0;
   std::optional<WallpaperMaskDrawParams> m_wallpaperMask;
   std::string m_debugName;
