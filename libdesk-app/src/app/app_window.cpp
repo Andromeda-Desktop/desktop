@@ -1534,9 +1534,15 @@ std::unique_ptr<Node> AppWindow::buildWindowButtons() {
         .configure = [](Button& b) { b.setTabStop(false); },
     }));
   };
+  // The desktop's button layout: close, minimize, maximize on the left; minimize, maximize, close on the right.
+  if (Style::windowButtonsLeft()) {
+    add("x", "window.close", true, nullptr);
+  }
   add("minus", "window.minimize", false, nullptr);
   add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
-  add("x", "window.close", true, nullptr);
+  if (!Style::windowButtonsLeft()) {
+    add("x", "window.close", true, nullptr);
+  }
   return buttons;
 }
 
@@ -1560,9 +1566,9 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   header->setDirection(FlexDirection::Horizontal);
   header->setAlign(FlexAlign::Center);
   header->setGap(kHeaderGap * s);
-  // A card's header is its caption: 0 8 0 16 (split mockup .cap).
+  // A card's header is its caption: 0 8 0 16 (split mockup .cap); window buttons on the left take the 8 there.
   if (m_config.contentCard) {
-    header->setPadding(0.0F, kNavInset * s, 0.0F, Tokens::spaceP16 * s);
+    header->setPadding(0.0F, kNavInset * s, 0.0F, (Style::windowButtonsLeft() ? kNavInset : Tokens::spaceP16) * s);
   } else {
     header->setPadding(0.0F, kNavInset * s);
   }
@@ -1570,6 +1576,10 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   header->setMinHeight(headerHeight());
   header->setMaxHeight(headerHeight());
   m_buildingHeader = true;
+  const bool buttonsLeft = Style::windowButtonsLeft();
+  if (buttonsLeft) {
+    header->addChild(buildWindowButtons());
+  }
   if (m_config.navigation) {
     std::size_t slot = 0;
     // Mockup .ib: 32 circles, label_1, disabled label_3.
@@ -1730,7 +1740,9 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
       m_captionMenu(x, y + menu->height());
     });
   }
-  header->addChild(buildWindowButtons());
+  if (!buttonsLeft) {
+    header->addChild(buildWindowButtons());
+  }
   m_buildingHeader = false;
   applyHeaderSearchMode();
   return header;

@@ -38,6 +38,8 @@ public:
 private:
   void read(bool backend);
   void readKeys(bool backend);
+  // org.gnome.desktop.wm.preferences button-layout, which sits outside the theme table: read and followed on its own.
+  void readButtonLayout(bool backend);
   void onSettingChanged(bool backend, const std::string& ns, const std::string& key, const sdbus::Variant& value);
   // Takes a `theme` table and applies it, unless another proxy delivered it or it is not newer than the applied one.
   void takeTable(bool backend, const sdbus::Variant& value);
@@ -71,6 +73,7 @@ private:
   double m_textScale = 1.0;
   double m_cornerRadiusScale = 1.0;
   std::string m_language; // empty: the locale environment
+  bool m_buttonsLeft = false; // window buttons lead the header (button-layout puts close left of the ':')
   // Style::setGlass inputs; the defaults match Style's.
   glass::Settings m_glass;
   bool m_compositorBlur = false;
@@ -88,6 +91,7 @@ private:
     glass::Settings glass;
     bool compositorBlur = false;
     std::string language;
+    bool buttonsLeft = false;
     bool operator==(const Applied&) const = default;
   };
   Applied m_applied; // what windows last built with; the defaults match the startup palette

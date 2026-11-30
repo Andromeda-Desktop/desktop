@@ -23,7 +23,7 @@ class Renderer;
 
 // The content slot of a window that shows one item alone or a split of 2..4 items as cards (design-split): each card
 // has a 40 caption (lead, name, state, the focused card's header accessory, trail; window buttons on the top-right
-// card) over the item's content. Dividers resize panes; a drop preview shows where a dragged item joins; cards travel
+// card, or the top-left one when the desktop puts them on the left) over the item's content. Dividers resize panes; a drop preview shows where a dragged item joins; cards travel
 // from their old rects on the move spring, a new card fades in, a closed card's plate fades out. The app owns which
 // items show and which one has focus.
 class SplitView {
