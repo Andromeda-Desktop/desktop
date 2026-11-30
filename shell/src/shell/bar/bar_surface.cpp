@@ -287,7 +287,7 @@ namespace bar_detail {
     if (instance.scrim == nullptr || instance.sceneRoot == nullptr) {
       return;
     }
-    const bool bare = barIsBare(instance.barConfig);
+    const bool bare = barInkFollowsBackdrop(barIsBare(instance.barConfig), Style::reduceTransparency());
     instance.scrim->setVisible(bare);
     if (!bare) {
       return;
@@ -1315,7 +1315,15 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
       inst->surface->requestRedraw();
     }
   });
-  instance.glassConn = bindIslandTone(instance.sceneRoot, [this, inst = &instance] { applyBarCompositorBlur(*inst); });
+  // A glass change (Reduce Transparency among them) resets the root to the island tone; the palette pass puts a bare
+  // bar's backdrop ink back, or leaves the island tone when the bar now paints its solid body.
+  instance.glassConn = bindIslandTone(instance.sceneRoot, [this, inst = &instance] {
+    applyBackgroundPalette(*inst);
+    applyBarCompositorBlur(*inst);
+    if (inst->surface != nullptr) {
+      inst->surface->requestRedraw();
+    }
+  });
   applyBackgroundPalette(instance);
   if (instance.contentClip != nullptr) {
     instance.contentClip->setPosition(barAreaX, barAreaY);

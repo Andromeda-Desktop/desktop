@@ -36,5 +36,17 @@ int main() {
     std::println(stderr, "bar_ink_test: the two inks must map to different palettes");
     return 1;
   }
+  if (!barInkFollowsBackdrop(true, false)) {
+    std::println(stderr, "bar_ink_test: a bare bar's ink must follow the backdrop");
+    return 1;
+  }
+  if (barInkFollowsBackdrop(true, true)) {
+    std::println(stderr, "bar_ink_test: with Reduce Transparency the ink must follow the solid body, not the backdrop");
+    return 1;
+  }
+  if (barInkFollowsBackdrop(false, false)) {
+    std::println(stderr, "bar_ink_test: a bar with a body keeps its glass tone");
+    return 1;
+  }
   return 0;
 }

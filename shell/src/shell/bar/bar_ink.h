@@ -18,6 +18,13 @@ enum class BarInk : std::uint8_t { Light, Dark };
   return ink;
 }
 
+// Whether a bare bar's ink follows the backdrop under it. Reduce Transparency paints the bar's solid body over the
+// backdrop, so the ink must read on that body (the root's glass tone) instead: dark ink picked from a bright wallpaper
+// was unreadable on the dark solid bar.
+[[nodiscard]] constexpr bool barInkFollowsBackdrop(bool bare, bool reduceTransparency) noexcept {
+  return bare && !reduceTransparency;
+}
+
 // The dark palette carries white ink.
 [[nodiscard]] constexpr PaletteTone barInkTone(BarInk ink) noexcept {
   return ink == BarInk::Light ? PaletteTone::Dark : PaletteTone::Light;
