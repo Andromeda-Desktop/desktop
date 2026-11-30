@@ -85,16 +85,16 @@ namespace term {
   bool FileActions::canQuickLook() const { return m_impl->bus != nullptr; }
 
   std::optional<std::filesystem::path> FileActions::localPath(const std::string& uri) {
-    gchar* host = nullptr;
-    gchar* path = g_filename_from_uri(uri.c_str(), &host, nullptr);
-    std::optional<std::filesystem::path> local;
-    if (path != nullptr
-        && (host == nullptr || std::string_view(host) == "localhost" || std::string_view(host) == g_get_host_name())) {
-      local = std::filesystem::path(path);
+    // OSC 8 links carry the machine's own host name: pathFromFileUri only knows an empty host and "localhost".
+    std::string local = uri;
+    const std::string own = std::string("file://") + g_get_host_name() + "/";
+    if (local.starts_with(own)) {
+      local.erase(7, own.size() - 8);
     }
-    g_free(path);
-    g_free(host);
-    return local;
+    if (auto path = uri::pathFromFileUri(local)) {
+      return std::filesystem::path(*path);
+    }
+    return std::nullopt;
   }
 
   void FileActions::quickLook(const std::filesystem::path& path, const std::string& parentHandle) {
