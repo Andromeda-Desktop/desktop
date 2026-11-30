@@ -65,9 +65,11 @@ with_noctalia '
   "$ANDROMEDA" layers --json > "$OUT/brand-layers.json"
   [[ $("$ANDROMEDA" layers --json | jq "[.[] | select((.namespace == \"noctalia-panel\" or .namespace == \"noctalia-attached-panel\") and .mapped)] | length") -gt 0 ]] \
     || { echo "FAIL: a click on the brand mark opened no menu"; exit 1; }
-  "'"$POINTER"'" 1280 720 tap 1 > /dev/null # Escape
-  # Window menu fallback (board desktop-menus.html A3): a click on the bold app name, right of the brand mark.
+  # Window menu fallback (board desktop-menus.html A3): a click on the bold app name, right of the brand mark. The
+  # brand menu is still open: the app menu replaces it, as on macOS.
   "'"$POINTER"'" 1280 720 move 64 16 click 272 > /dev/null
+  panel_gone() { ! panel_mapped; }
+  WAIT_S=3 wait_for "the brand menu stayed open after a click on the app name" panel_gone
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/window-menu.png"
   "'"$POINTER"'" 1280 720 tap 1 > /dev/null # Escape

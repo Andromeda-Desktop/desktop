@@ -20,10 +20,13 @@ namespace andromeda {
     int y = 0;
   };
 
+  // A float's top edge is where it is grabbed: the server title bar above the origin, or a client-side header at the
+  // origin itself (titleBarHeight 0). Either way it stays at or below the usable top, never under the bar.
   [[nodiscard]] constexpr FloatingPoint
   keepTitleBarReachable(FloatingPoint origin, int titleBarHeight, const wlr_box& usable) {
-    if (titleBarHeight > 0 && origin.y < usable.y + titleBarHeight)
-      origin.y = usable.y + titleBarHeight;
+    const int top = usable.y + std::max(0, titleBarHeight);
+    if (origin.y < top)
+      origin.y = top;
     return origin;
   }
 

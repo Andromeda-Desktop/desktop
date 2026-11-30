@@ -348,7 +348,7 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
     });
   }
   if (instance.dsk != nullptr) {
-    instance.dsk->setBackdropProbe(bare);
+    instance.dsk->setBackdropProbe(barInkFollowsBackdrop(bare, Style::reduceTransparency()));
   }
   instance.compositorTint = false;
   if (instance.dsk == nullptr || !instance.dsk->hasLiquidProperty()) {

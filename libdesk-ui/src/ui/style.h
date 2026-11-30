@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 enum class PaletteTone : std::uint8_t;
 struct ColorSpec;
@@ -158,6 +159,13 @@ namespace Style {
 
   [[nodiscard]] bool closeButtonsEnabled() noexcept;
   void setCloseButtonsEnabled(bool enabled);
+
+  // App window buttons (close, minimize, maximize) lead the header: the desktop's button layout puts close first.
+  [[nodiscard]] bool windowButtonsLeft() noexcept;
+  void setWindowButtonsLeft(bool left) noexcept;
+  // A GNOME button-layout string ("close,minimize,maximize:" or ":minimize,maximize,close"): true when close is on the
+  // left of the ':'.
+  [[nodiscard]] bool buttonLayoutLeft(std::string_view layout) noexcept;
 
   [[nodiscard]] float scaledRadius(float radius, float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusSm(float localScale = 1.0F) noexcept;
