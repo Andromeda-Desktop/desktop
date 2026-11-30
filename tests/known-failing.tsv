@@ -1,0 +1,4 @@
+# Tests that fail for a known reason. tools/quiet.sh prints a failing test listed here as "known" and does not fail the run.
+# One line per test, tab-separated: module, test name as `just test` prints it, kind, since (date), reason.
+# kind: flaky (fails in some runs), env (fails on some machines), broken (fails in every run; delete the line with the fix).
+# The reason of a flaky or env line quotes the failing log line. A line without tabs matches nothing.

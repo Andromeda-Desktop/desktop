@@ -1,13 +1,27 @@
 #!/usr/bin/env bash
 # Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer system link
 #        tools/quiet.sh test <module> [filter] [--force]
+#        tools/quiet.sh check   tests each module that differs from its green record
 # Runs the job with its full output in /tmp/andromeda-{build,test}/<module>.log and prints only a short summary.
+# A linked worktree uses /tmp/andromeda-<worktree>-{build,test}, and a build dir it lacks is set up first.
 # When nothing changed since the last run, prints that run's summary as "cached:" lines; --force reruns.
+# A failing test with a line in tests/known-failing.tsv prints as "known" and does not fail the run.
+# A full test pass on a clean tree makes HEAD the module's green record (refs/green/<module>); a failed run prints a
+# "baseline:" line with what changed since that record.
 # Module "fake" (tests only) runs $QUIET_FAKE with its sources in $QUIET_FAKE_SRC.
 # The parse-* subcommands take a saved log, for tools/tests/quiet_test.sh.
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
+ledger_file=${QUIET_LEDGER:-tests/known-failing.tsv}
+
+# main-tree: the main worktree's root; fails when this tree is the main worktree.
+main_tree() {
+  local common
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  [ "$common" != "$(git rev-parse --absolute-git-dir)" ] && dirname "$common"
+}
+tmp=${QUIET_TMP:-/tmp/andromeda$(main_tree > /dev/null && echo "-${root##*/}")}
 
 # rel <base> <path>: the path relative to the repo root; <base> is the directory the tool printed it from.
 rel() {
@@ -132,11 +146,33 @@ meson_dir() {
   esac
 }
 modules="compositor shell portal files player viewer terminal libdesk-app andromeda-preview indexer system link"
+[ -z "${QUIET_FAKE:-}" ] || modules=fake
+
+# configure <module>: sets up the module's build dir in a tree that has none.
+configure() {
+  local m=$1 dir main vt=libdesk-term/libghostty-vt
+  dir=$(meson_dir "$m") || return 0
+  [ ! -f "$dir/build.ninja" ] || return 0
+  # libghostty-vt's build prefix is not in git; a linked worktree takes the main tree's.
+  if [ ! -d $vt/prefix ] && main=$(main_tree) && [ -d "$main/$vt/prefix" ]; then
+    mkdir -p $vt && cp -a --reflink=auto "$main/$vt/prefix" $vt/
+  fi
+  case $m in
+    compositor | portal) (cd "$m" && just configure debug) ;;
+    shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
+    files) tools/build.sh meson setup "$dir" apps/files --buildtype=debug ;;
+    player | viewer) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dlibdesk-app:shared_app_lib=true ;;
+    terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
+    libdesk-app | indexer) tools/build.sh meson setup "$dir" "$m" ;;
+    andromeda-preview) tools/build.sh meson setup "$dir" "$m" --buildtype=debug ;;
+  esac
+}
 
 # build-step <label> <log> <module> [targets...]: builds the module (no targets = every target) into the log.
 build_step() {
   local label=$1 log=$2 m=$3 dir
   shift 3
+  configure "$m" > "$log" 2>&1 || return 1
   case $m in
     shell) run "$label" "$log" tools/f7.sh "$@" ;;
     system | link) run "$label" "$log" bash -c 'cd "$1" && cargo build --color never' _ "$m" ;;
@@ -154,8 +190,8 @@ build_errors() {
 }
 
 cmd_build() {
-  local m=${1:?module} log=/tmp/andromeda-build/${1}.log base
-  mkdir -p /tmp/andromeda-build
+  local m=${1:?module} log=$tmp-build/${1}.log base
+  mkdir -p "$tmp-build"
   SECONDS=0
   case $m in
     shell) base=shell/build-f7; build_step "build $m" "$log" "$m" andromeda-shell andromeda-shell.so ;;
@@ -173,16 +209,21 @@ cmd_build() {
 }
 
 cmd_test() {
-  local m=${1:?module} filter=${2:-} log=/tmp/andromeda-test/${1}.log dir rc out json
-  mkdir -p /tmp/andromeda-test
+  local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json
+  mkdir -p "$tmp-test"
   SECONDS=0
   # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build every target first.
-  if dir=$(meson_dir "$m") && ! build_step "test $m: build" "/tmp/andromeda-test/$m.build.log" "$m"; then
-    build_errors "/tmp/andromeda-test/$m.build.log" "$dir"
-    echo "test $m: FAILED (build failed) log=/tmp/andromeda-test/$m.build.log"
+  if dir=$(meson_dir "$m") && ! build_step "test $m: build" "$tmp-test/$m.build.log" "$m"; then
+    build_errors "$tmp-test/$m.build.log" "$dir"
+    echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
     return 1
   fi
-  if dir=$(cargo_dir "$m"); then
+  full_run=$([ -z "$filter" ] && echo 1 || echo 0)
+  if [ "$m" = fake ]; then
+    run "test $m" "$log" bash -c "${QUIET_FAKE:?}"
+    report_cargo "$m" "$log" $? .
+    return
+  elif dir=$(cargo_dir "$m"); then
     run "test $m" "$log" bash -c 'cd "$1" && cargo test --color never ${2:+"$2"}' _ "$dir" "$filter"
     report_cargo "$m" "$log" $? "$dir"
     return
@@ -216,15 +257,49 @@ report_cargo() {
   summarize "$m" "$log" "$rc" "$(parse_cargo "$log" "$base")" "$base"
 }
 
-# summarize <module> <log> <rc> <parsed> <base>: failing tests, the errors of a failed run with no failing test, the count.
+# ledger <module> <test>: kind, since and reason (tab-separated) of the test's line in the known-failing ledger; fails with no line.
+ledger() {
+  [ -f "$ledger_file" ] || return 1
+  awk -F'\t' -v m="$1" -v t="$2" '
+    $1 == m && $2 == t && $3 ~ /^(flaky|env|broken)$/ && $5 != "" { print $3 "\t" $4 "\t" $5; found = 1; exit }
+    END { exit !found }' "$ledger_file"
+}
+
+# summarize <module> <log> <rc> <parsed> <base>: failing tests (ledger hits as "known"), the errors of a failed run with no
+# failing test, the count. Result 0 when every failing test has a ledger line.
 summarize() {
-  local m=$1 log=$2 rc=$3 out=$4 base=$5
-  [ "$(wc -l <<< "$out")" -le 1 ] || sed '$d' <<< "$out"
-  if [ "$rc" -ne 0 ] && [[ $(tail -n 1 <<< "$out") == *" 0 failed" ]]; then
+  local m=$1 log=$2 rc=$3 out=$4 base=$5 count line name hit kind since reason failed listed=0 known=0 names=
+  count=$(tail -n 1 <<< "$out")
+  while IFS= read -r line; do
+    listed=$((listed + 1))
+    name=${line%%: *}
+    names+=$name$'\n'
+    if hit=$(ledger "$m" "$name"); then
+      known=$((known + 1))
+      IFS=$'\t' read -r kind since reason <<< "$hit"
+      echo "known ($kind, since $since): $name: $reason"
+    else
+      echo "$line"
+    fi
+  done < <(sed '$d' <<< "$out")
+  if [ "$rc" -ne 0 ] && [[ $count == *" 0 failed" ]]; then
     parse_build "$log" "$base" | grep . || fallback "$log"
   fi
-  echo "test $m: $(tail -n 1 <<< "$out") log=$log"
-  return $((rc != 0))
+  if [ "${full_run:-0}" -eq 1 ] && [ -f "$ledger_file" ]; then
+    awk -F'\t' -v m="$m" -v file="$ledger_file" -v names="$names" '
+      BEGIN { n = split(names, a, "\n"); for (i = 1; i <= n; i++) failing[a[i]] = 1 }
+      $1 == m && $3 == "broken" && !($2 in failing) { print "ledger: " $2 " did not fail: delete its line in " file }
+    ' "$ledger_file"
+  fi
+  failed=${count##*, }
+  failed=${failed% failed}
+  if [ "$known" -eq 0 ]; then
+    echo "test $m: $count log=$log"
+    return $((rc != 0))
+  fi
+  echo "test $m: ${count%%,*}, $((failed - known)) failed, $known known-failing log=$log"
+  # A count above the listed names means a failure this summary could not name.
+  return $((rc != 0 && (known != listed || failed != listed)))
 }
 
 module_dirs() {
@@ -279,6 +354,73 @@ stamp() {
   printf '%s\n%s\n' "$1" "$o" | sha256sum | cut -d' ' -f1
 }
 
+# record-green <module>: with no uncommitted change in the module's dirs, HEAD becomes the module's green record.
+record_green() {
+  local dirs d
+  dirs=$(module_dirs "$1")
+  # shellcheck disable=SC2086 # dirs is a word list
+  set -- "$1" $dirs
+  for d in "${@:2}"; do
+    [ -z "$(git -C "$d" status --porcelain -- . 2> /dev/null)" ] || return 0
+  done
+  git -C "$2" update-ref "refs/green/$1" HEAD 2> /dev/null
+}
+
+# green-of <module>: the commit of the module's green record; fails with none.
+green_of() {
+  local dirs
+  dirs=$(module_dirs "$1")
+  git -C "${dirs%% *}" rev-parse -q --verify "refs/green/$1^{commit}" 2> /dev/null
+}
+
+# uncommitted <module>: the module's files with an uncommitted change.
+uncommitted() {
+  local d
+  for d in $(module_dirs "$1"); do git -C "$d" status --porcelain -- . | cut -c4-; done
+}
+
+# delta <module> <commit>: the module's files that differ from the commit, uncommitted and untracked ones included.
+delta() {
+  local d
+  {
+    for d in $(module_dirs "$1"); do git -C "$d" diff --name-only "$2" -- .; done
+    uncommitted "$1"
+  } | sort -u
+}
+
+# baseline <module>: what differs in the module's dirs from its green record, so a failure needs no rerun on another tree.
+baseline() {
+  local m=$1 d green files commits
+  if ! green=$(green_of "$m"); then
+    echo "baseline: $m has no green record; a full 'just test $m' pass on a clean tree writes one"
+    return
+  fi
+  files=$(delta "$m" "$green")
+  if [ -z "$files" ]; then
+    echo "baseline: $m was green at ${green:0:9} and no file of it differs now: environment or flaky." \
+      "Run it once more with --force; when it passes, add the test to $ledger_file"
+    return
+  fi
+  commits=$(for d in $(module_dirs "$m"); do git -C "$d" log --format=%h "$green..HEAD" -- .; done | awk '!seen[$0]++')
+  echo "baseline: $m was green at ${green:0:9}. Differs now in $(wc -l <<< "$files") files ($(head -n 6 <<< "$files" | xargs));" \
+    "commits since: $(xargs <<< "${commits:-none}"); uncommitted: $(uncommitted "$m" | xargs -r | grep . || echo none)"
+}
+
+# check: tests each module that differs from its green record or has none; a module with no difference is not built.
+cmd_check() {
+  local m green rc=0
+  for m in $modules; do
+    if [ "$m" = link ] && [ ! -e link/.git ]; then
+      echo "test link: skipped (the submodule is not checked out)"
+    elif green=$(green_of "$m") && [ -z "$(delta "$m" "$green")" ]; then
+      echo "test $m: green at ${green:0:9}, no file differs"
+    else
+      cached test "$m" || rc=1
+    fi
+  done
+  return "$rc"
+}
+
 # cached <build|test> <args...>: prints the saved summary when the sources and the build dir did not change since the last
 # run of the same command. --force reruns. Only results 0 and 1 are saved. The outputs are stamped after the run, as the
 # run left them, so a run that rebuilt something still lets the next identical run reuse it.
@@ -291,34 +433,42 @@ cached() {
   m=${args[0]:-}
   dirs=$(module_dirs "$m")
   [ -n "$dirs" ] || { "cmd_$kind" "${args[@]}"; return; }
-  state=/tmp/andromeda-$kind/$m.last
+  state=$tmp-$kind/$m.last
   # shellcheck disable=SC2086 # dirs is a word list
   src=$({
     echo "$kind ${args[*]} ${QUIET_FAKE:-}"
+    [ ! -f "$ledger_file" ] || sha1sum "$ledger_file"
     src_stamp $dirs
   } | sha256sum | cut -d' ' -f1)
   if [ "$force" -eq 0 ] && now=$(stamp "$src" "$m") && [ "$(head -n 1 "$state" 2> /dev/null)" = "$now" ]; then
     tail -n +3 "$state" | sed 's/^/cached: /'
-    return "$(sed -n 2p "$state")"
+    rc=$(sed -n 2p "$state")
+  else
+    mkdir -p "${state%/*}"
+    out=$(mktemp)
+    "cmd_$kind" "${args[@]}" | tee "$out"
+    rc=${PIPESTATUS[0]}
+    rm -f "$state"
+    if [ "$rc" -le 1 ] && now=$(stamp "$src" "$m"); then
+      { echo "$now"; echo "$rc"; grep -v ': still running (' "$out"; } > "$state.tmp" && mv "$state.tmp" "$state"
+    fi
+    rm -f "$out"
   fi
-  mkdir -p "${state%/*}"
-  out=$(mktemp)
-  "cmd_$kind" "${args[@]}" | tee "$out"
-  rc=${PIPESTATUS[0]}
-  rm -f "$state"
-  if [ "$rc" -le 1 ] && now=$(stamp "$src" "$m"); then
-    { echo "$now"; echo "$rc"; grep -v ': still running (' "$out"; } > "$state.tmp" && mv "$state.tmp" "$state"
+  if [ "$rc" -eq 1 ]; then
+    baseline "$m"
+  elif [ "$rc" -eq 0 ] && [ "$kind" = test ] && [ "${#args[@]}" -eq 1 ]; then
+    record_green "$m"
   fi
-  rm -f "$out"
   return "$rc"
 }
 
 case ${1:-} in
   build) cached build "${@:2}" ;;
   test) cached test "${@:2}" ;;
+  check) cmd_check ;;
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;
   report-cargo) report_cargo "$2" "$3" "$4" "$5" ;;
-  *) echo "usage: tools/quiet.sh build|test <module> [filter] [--force]"; exit 2 ;;
+  *) echo "usage: tools/quiet.sh build|test <module> [filter] [--force] | check"; exit 2 ;;
 esac

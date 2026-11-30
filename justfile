@@ -27,7 +27,7 @@ system:
     cd system && cargo build
     system/tests/mock_bus.sh
 
-[doc('Quiet unit tests of one module, built first: failing tests with their first file:line error, then "N passed, M failed". Log in /tmp/andromeda-test. Reuses the last result when nothing changed; --force reruns. No module: build all, then compositor and shell suites.')]
+[doc('Quiet unit tests of one module, built first: failing tests with their first file:line error, then "N passed, M failed". Log in /tmp/andromeda-test. Reuses the last result when nothing changed; --force reruns. A test listed in tests/known-failing.tsv prints as known and does not fail the run. A failed run prints a baseline line: what differs from the last green commit of the module. No module: build all, then compositor and shell suites.')]
 test module="" filter="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -167,7 +167,12 @@ win-check:
 macos-terminal:
     tools/macos/terminal.sh
 
-check: modules core-check test link system
+# The gate a session runs: module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
+check: modules core-check
+    @tools/quiet.sh check
+
+# Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
+check-all: modules core-check test link system
     cd compositor && just check
     just e2e
 
