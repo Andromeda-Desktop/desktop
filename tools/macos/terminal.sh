@@ -14,7 +14,7 @@ tools/build-libghostty.sh macos
 [ -d apps/terminal/build-macos ] || meson setup apps/terminal/build-macos apps/terminal --cross-file "$cross" -Dplatform=macos --buildtype=release
 tools/build.sh ninja -C apps/terminal/build-macos andromeda-terminal
 
-export MACOSX_DEPLOYMENT_TARGET=26.0 SDKROOT=$sdk
+export MACOSX_DEPLOYMENT_TARGET=26.0 SDKROOT=$sdk GHOSTTY_VT_PREFIX=${ghostty_lib%/lib}
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=clang CC_aarch64_apple_darwin=clang CFLAGS_aarch64_apple_darwin="-isysroot $sdk"
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C link-arg=-target -C link-arg=arm64-apple-macos26 -C link-arg=-isysroot -C link-arg=$sdk -C link-arg=-fuse-ld=lld"
 for crate in ptyd agentd; do

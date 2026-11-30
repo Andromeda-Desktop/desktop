@@ -15,6 +15,7 @@ namespace {
   constexpr KeyStage kAll[] = {
       KeyStage::AccessibilityFilter,
       KeyStage::KeyboardMonitor,
+      KeyStage::EditShortcuts,
       KeyStage::Bindings,
       KeyStage::SnippetMatcher,
       KeyStage::InputMethodGrab,
@@ -38,7 +39,7 @@ ANDROMEDA_TEST(everyStageSeesTheEventInDocumentedOrder) {
   }
   KeyEvent event;
   CHECK(pipeline.run(event) == KeyResult::Pass);
-  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5}));
+  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
 }
 
 ANDROMEDA_TEST(consumeStopsLaterStages) {
@@ -49,7 +50,7 @@ ANDROMEDA_TEST(consumeStopsLaterStages) {
   }
   KeyEvent event;
   CHECK(pipeline.run(event) == KeyResult::Consume);
-  CHECK_EQ(seen, (std::vector<int>{0, 1, 2}));
+  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3}));
 }
 
 ANDROMEDA_TEST(replaceHandsTheRewrittenEventToTheNextStage) {
@@ -82,7 +83,7 @@ ANDROMEDA_TEST(syntheticEntryStartsAtInputMethodGrab) {
   }
   KeyEvent event;
   pipeline.runAfterBindings(event);
-  CHECK_EQ(seen, (std::vector<int>{4, 5}));
+  CHECK_EQ(seen, (std::vector<int>{5, 6}));
 }
 
 int main() { return RUN_TESTS(); }
