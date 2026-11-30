@@ -48,8 +48,10 @@ Description: Andromeda system services
 Package: andromeda-power
 Architecture: all
 Depends: ${misc:Depends}, systemd
+Recommends: intel-lpmd
 Description: Andromeda static kernel power policy
- PCIe ASPM, runtime PM, USB autosuspend and HDA power save.
+ PCIe ASPM, runtime PM, USB autosuspend, HDA power save, and Intel lpmd on
+ the CPUs Intel tunes it for.
 
 Package: andromeda-greeter
 Architecture: amd64
