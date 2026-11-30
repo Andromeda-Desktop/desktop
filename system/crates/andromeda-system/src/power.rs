@@ -29,6 +29,8 @@ pub struct PowerData {
     /// Minutes after midnight UTC; -1 until 14 days of plug history.
     pub learned_unplug_min: i32,
     pub charge_limit_supported: bool,
+    /// The last sleep of this boot: unix seconds it ended (0 before one), hardware sleep in % (NaN where unknown).
+    pub last_sleep: (u64, f64),
 }
 
 impl Default for PowerData {
@@ -41,6 +43,7 @@ impl Default for PowerData {
             package_power_w: f64::NAN,
             learned_unplug_min: -1,
             charge_limit_supported: false,
+            last_sleep: (0, f64::NAN),
         }
     }
 }
@@ -131,6 +134,13 @@ impl Power {
     fn charge_limit_supported(&self) -> bool {
         self.data.charge_limit_supported
     }
+
+    /// The last sleep of this boot (`sleep_stats.rs`): unix seconds it ended, 0 before one; and the share of its
+    /// suspend-to-idle time on battery that the platform spent in hardware sleep, in %, NaN where unknown.
+    #[zbus(property)]
+    fn last_sleep(&self) -> (u64, f64) {
+        self.data.last_sleep
+    }
 }
 
 /// Applies `change` and emits `PropertiesChanged` for the fields that differ.
@@ -164,6 +174,10 @@ pub async fn update(conn: &Connection, change: impl FnOnce(&mut PowerData)) -> z
     }
     if old.charge_limit_supported != new.charge_limit_supported {
         power.charge_limit_supported_changed(emitter).await?;
+    }
+    let bits = |(at, pct): (u64, f64)| (at, pct.to_bits());
+    if bits(old.last_sleep) != bits(new.last_sleep) {
+        power.last_sleep_changed(emitter).await?;
     }
     Ok(())
 }

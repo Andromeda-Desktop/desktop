@@ -9,7 +9,8 @@ case $model in
   *) exit 1 ;;
 esac
 [ -e "/etc/intel_lpmd/intel_lpmd_config_F6_M${model##*/}.xml" ] || exit 1
-for t in /sys/class/power_supply/*/type; do
-  [ "$(cat "$t" 2>/dev/null)" = Battery ] && exit 0
+for d in /sys/class/power_supply/*; do
+  # A mouse or headset battery has scope Device.
+  [ "$(cat "$d/type" 2>/dev/null)" = Battery ] && [ "$(cat "$d/scope" 2>/dev/null)" != Device ] && exit 0
 done
 exit 1

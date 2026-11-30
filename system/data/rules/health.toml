@@ -91,3 +91,14 @@ params = { worn_pct = 80, margin_pct = 2 }
 when = "battery.health_pct <= worn_pct"
 clear = "battery.health_pct > worn_pct + margin_pct"
 alert = { urgency = "low", text = "battery_worn" }
+
+# The last suspend-to-idle reached hardware sleep (S0ix) for less than min_pct of its time: a device, a driver or the
+# firmware kept the platform out of its deepest state. Measured by sleep_stats.rs on S0ix platforms only.
+[[rule]]
+id = "power.shallow_sleep"
+scope = "session"
+priority = "automatic"
+params = { min_pct = 80, margin_pct = 5 }
+when = "sleep.hw_sleep_pct < min_pct"
+clear = "sleep.hw_sleep_pct >= min_pct + margin_pct"
+alert = { urgency = "low", text = "sleep_shallow" }

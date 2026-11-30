@@ -53,6 +53,9 @@ const FIELDS: &[(&str, Type)] = &[
     ("session.idle", Type::Bool),
     // HealthPercent of the display battery: full capacity now / design capacity.
     ("battery.health_pct", Type::Num),
+    // From Power `LastSleep`: the share of the last sleep's suspend-to-idle time in hardware sleep (%; on battery,
+    // >= 5 min, S0ix platforms). Absent when that sleep could not measure it or ended before this session part.
+    ("sleep.hw_sleep_pct", Type::Num),
     // This boot and login, and the median of the earlier ones (absent below 5 of them); seconds.
     ("startup.boot_s", Type::Num),
     ("startup.boot_median_s", Type::Num),
@@ -105,7 +108,8 @@ impl Values for Snapshot {
 
 impl Snapshot {
     /// From `org.andromeda.System1.Power`.
-    pub fn set_power(&mut self, props: &Props) {
+    /// `since_s`: unix seconds this session part started; an older sleep was judged by an earlier one.
+    pub fn set_power(&mut self, props: &Props, since_s: u64) {
         self.put("power.on_battery", bus::get::<bool>(props, "OnBattery").map(Value::Bool));
         let profile = bus::get::<String>(props, "Profile").filter(|p| PROFILES.contains(&p.as_str()));
         self.put("power.profile", profile.map(Value::Str));
@@ -113,6 +117,8 @@ impl Snapshot {
         self.put("battery.charge_limit_supported", supported.map(Value::Bool));
         let learned = bus::get::<i32>(props, "LearnedUnplugMin").filter(|m| *m >= 0);
         self.put(LEARNED_UNPLUG, learned.map(|m| Value::Num(m.into())));
+        let last = bus::get::<(u64, f64)>(props, "LastSleep").filter(|(at, pct)| *at >= since_s && !pct.is_nan());
+        self.put("sleep.hw_sleep_pct", last.map(|(_, pct)| Value::Num(pct)));
     }
 
     /// Sets the fields that follow the clock; `now_s` is unix time. Call before each step.
