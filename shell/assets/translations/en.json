@@ -2718,6 +2718,7 @@
       "rule-slow-boot": "Slow startup alert",
       "rule-slow-login": "Slow login alert",
       "rule-battery-worn": "Battery wear alert",
+      "rule-shallow-sleep": "Shallow sleep alert",
       "sot": "Screen on time",
       "sot-since-unplugged": "Since unplugged",
       "sot-since-full": "Since full charge",

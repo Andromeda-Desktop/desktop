@@ -18,6 +18,9 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=-/run/faillock
 StateDirectory=andromeda-system
+# The sleep hook (andromeda-sleep-stats) writes sleep-phases here; the daemon removes it.
+RuntimeDirectory=andromeda-system
+RuntimeDirectoryPreserve=yes
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

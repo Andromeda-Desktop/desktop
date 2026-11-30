@@ -1,0 +1,3 @@
+#!/bin/sh
+# systemd-sleep hook: records battery energy and hardware sleep time around each sleep phase (sleep_stats.rs).
+exec /usr/lib/andromeda/andromeda-system --sleep-hook "$1" "$2"

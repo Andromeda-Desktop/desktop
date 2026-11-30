@@ -90,6 +90,11 @@ fn alert_text(key: &str) -> (&'static str, &'static str) {
         "slow_login" => {
             ("Login is slower", "It took {startup.login_s} s to log in. It usually takes {startup.login_median_s} s.")
         }
+        "sleep_shallow" => (
+            "Sleep used more battery than it should",
+            "The computer reached its deepest sleep for only {sleep.hw_sleep_pct} % of the last sleep. A device or a \
+             driver kept it awake.",
+        ),
         "battery_worn" => {
             ("The battery is worn", "It holds {battery.health_pct} % of its design capacity. Consider a replacement.")
         }
@@ -365,6 +370,7 @@ impl Session {
             "drainer",
             "leaving_home",
             "battery_worn",
+            "sleep_shallow",
             "wakeups",
             "background_cpu",
         ];
@@ -888,6 +894,7 @@ async fn signals(conn: &Connection, sender: Option<&str>, interface: &str, membe
 
 /// One life of the system part: follows its state, steps the rules, and re-places the holds of open episodes.
 async fn follow(system: &Connection, session: &Connection, shared: &Shared) -> Result<()> {
+    let since_s = crate::policy::now_ms() / 1000;
     let gone = bus::vanished(system, NAME);
     let mut power = Remote::new(system, NAME, power::PATH.to_owned(), "org.andromeda.System1.Power").await?;
     // The system part exports the battery once UPower reports it, which can be after this starts.
@@ -911,7 +918,7 @@ async fn follow(system: &Connection, session: &Connection, shared: &Shared) -> R
     let me = system.unique_name().map(ToString::to_string).unwrap_or_default();
     {
         let mut inner = shared.lock().await;
-        inner.state.set_power(&power.props);
+        inner.state.set_power(&power.props, since_s);
         inner.state.set_battery(battery.as_ref().map(|b| &b.props));
         for (remote, set) in extra.iter().zip(EXTRA_SETTERS) {
             set(&mut inner.state, remote.as_ref().map(|r| &r.props));
@@ -943,7 +950,7 @@ async fn follow(system: &Connection, session: &Connection, shared: &Shared) -> R
             result = &mut gone => return result,
             change = power.next() => {
                 change.context("power stream ended")??;
-                shared.lock().await.state.set_power(&power.props);
+                shared.lock().await.state.set_power(&power.props, since_s);
             }
             change = battery_next => {
                 if !matches!(change, Some(Ok(()))) {

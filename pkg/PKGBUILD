@@ -178,6 +178,7 @@ package_andromeda-system-git() {
   install -Dm755 desktop/system/target/release/andromeda-system "$pkgdir/usr/lib/andromeda/andromeda-system"
   # Started on demand by D-Bus activation from the shell or the greeter.
   install -Dm644 desktop/system/data/andromeda-system.service "$pkgdir/usr/lib/systemd/system/andromeda-system.service"
+  install -Dm755 desktop/system/data/andromeda-sleep-stats "$pkgdir/usr/lib/systemd/system-sleep/andromeda-sleep-stats"
   install -Dm644 desktop/system/data/andromeda-system.sysctl "$pkgdir/usr/lib/sysctl.d/50-andromeda-system.conf"
   install -Dm644 desktop/system/data/60-andromeda-devcoredump.rules "$pkgdir/usr/lib/udev/rules.d/60-andromeda-devcoredump.rules"
   install -Dm755 desktop/system/data/andromeda-devcoredump "$pkgdir/usr/lib/andromeda/andromeda-devcoredump"
@@ -441,7 +442,8 @@ package_xdg-desktop-portal-andromeda-git() {
 
 package_andromeda-power-git() {
   pkgdesc='Andromeda static kernel power policy: PCIe ASPM, runtime PM, USB autosuspend, HDA power save, Intel lpmd'
-  depends=(systemd intel-lpmd)
+  depends=(systemd)
+  optdepends=('intel-lpmd: Intel Low Power Mode Daemon on the laptop CPUs Intel tunes it for')
   conflicts=(umbriel-power-git)
   replaces=(umbriel-power-git)
   install -Dm644 desktop/session/power/andromeda-power.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/andromeda-power.conf"

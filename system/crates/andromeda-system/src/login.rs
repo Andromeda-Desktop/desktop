@@ -377,7 +377,11 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
                 Ok(args) => {
                     let start = *args.start();
                     delay.apply(conn, if start { Event::Prepare } else { Event::Resume }).await;
-                    Login::prepare_for_sleep(emitter, start).await
+                    let sent = Login::prepare_for_sleep(emitter, start).await;
+                    if !start {
+                        tokio::spawn(record_sleep(conn.clone()));
+                    }
+                    sent
                 }
                 Err(e) => Err(e),
             },
@@ -661,6 +665,17 @@ impl Login {
         }
         call(conn, path.as_str(), SESSION, "SetBrightness", &(&subsystem, &name, value)).await?;
         Ok(())
+    }
+}
+
+/// Publishes the sleep that just ended as `Power.LastSleep`.
+async fn record_sleep(conn: Connection) {
+    let taken = tokio::task::spawn_blocking(|| crate::sleep_stats::take(&crate::sleep_stats::phases_path())).await;
+    let Ok(Some(r)) = taken else { return };
+    log::info!("{}", crate::sleep_stats::describe(&r));
+    let value = (crate::policy::now_ms() / 1000, r.hw_sleep_pct.unwrap_or(f64::NAN));
+    if let Err(e) = crate::power::update(&conn, |d| d.last_sleep = value).await {
+        log::warn!("LastSleep: {e}");
     }
 }
 

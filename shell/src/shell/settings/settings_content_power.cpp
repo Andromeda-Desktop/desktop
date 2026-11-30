@@ -128,6 +128,9 @@ namespace settings {
       if (id == "battery.worn") {
         return i18n::tr("settings.power.rule-battery-worn");
       }
+      if (id == "power.shallow_sleep") {
+        return i18n::tr("settings.power.rule-shallow-sleep");
+      }
       return i18n::tr("settings.power.rule-other");
     }
 

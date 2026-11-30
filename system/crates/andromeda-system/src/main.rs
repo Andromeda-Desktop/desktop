@@ -29,6 +29,7 @@ mod rules;
 mod sensors;
 mod session;
 mod sleep;
+mod sleep_stats;
 mod startup;
 mod state;
 mod storage;
@@ -43,6 +44,11 @@ use anyhow::Result;
 pub const NAME: &str = "org.andromeda.System1";
 
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--sleep-hook") {
+        // systemd-sleep: `pre|post`; SYSTEMD_SLEEP_ACTION names the phase (suspend-then-hibernate has two).
+        let phase = std::env::args().nth(2).unwrap_or_default();
+        return sleep_stats::hook(&phase, &std::env::var("SYSTEMD_SLEEP_ACTION").unwrap_or_default());
+    }
     let session = std::env::args().nth(1).as_deref() == Some("--session");
     crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| async move {
@@ -62,6 +68,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     let state = std::env::var_os("STATE_DIRECTORY").map_or_else(|| "/var/lib/andromeda-system".into(), PathBuf::from);
     let policy = policy::new(state.join("explain.jsonl"), state.join("knobs.toml"));
     plugs::init(state.join("plugs.jsonl"), policy::now_ms() / 1000);
+    sleep_stats::forget(&sleep_stats::phases_path());
     let (sleep_tx, sleep_rx) = tokio::sync::mpsc::unbounded_channel();
     let conn = zbus::connection::Builder::system()
         .serve_at(manager::PATH, zbus::fdo::ObjectManager)
