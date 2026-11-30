@@ -6,11 +6,14 @@
 # Prints a line every 60 s while it waits, so stall watchdogs do not stop it. Exit = ninja's exit code.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-state=${F7_STATE:-/tmp/f7-build}
+# A linked worktree has its own build-f7, so its queue, lock and last-ok record stay apart from the main tree's.
+wt=
+[ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || wt=-$(basename "$PWD")
+state=${F7_STATE:-/tmp/f7-build$wt}
 mkdir -p "$state"
 # The bash-guard hook reads this file and blocks any other ninja in this dir.
 echo 'tools/f7.sh [targets] (from the repo root)' >shell/build-f7/.shared-build
-lock=${F7_LOCK:-/tmp/build-f7.lock}
+lock=${F7_LOCK:-/tmp/build-f7$wt.lock}
 targets=${*:-all}
 requested=$(date +%s.%N)
 echo "$targets" >>"$state/queue"

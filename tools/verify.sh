@@ -35,6 +35,9 @@ fail() {
   exit 1
 }
 
+# quiet_log <quiet.sh output>: the log path of its summary line.
+quiet_log() { grep -o 'log=[^ ]*' <<< "$1" | tail -n 1 | cut -d= -f2; }
+
 # first_error <log>: the first line that names a failure or a file:line, else the last line.
 first_error() {
   sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$1" | grep -m1 -E '(^|[^A-Za-z])(FAIL|FAILED|Error|error|ERROR|Assertion)|[A-Za-z0-9_./-]+\.[a-z]+:[0-9]+' ||
@@ -42,7 +45,7 @@ first_error() {
 }
 
 out=$(tools/quiet.sh build "$build" | grep -v ': still running (' | sed 's/^cached: //') ||
-  fail "build $build" "$(head -n 1 <<< "$out")" "/tmp/andromeda-build/$build.log"
+  fail "build $build" "$(head -n 1 <<< "$out")" "$(quiet_log "$out")"
 done_parts=("build $build")
 
 # Shell E2E scripts default to shell/build-debug; verify built shell/build-f7, so point them at that binary.
@@ -73,7 +76,7 @@ case $test in
     ;;
   *)
     out=$(tools/quiet.sh test "$build" | grep -v ': still running (' | sed 's/^cached: //') ||
-      fail "test $build" "$(head -n 1 <<< "$out")" "/tmp/andromeda-test/$build.log"
+      fail "test $build" "$(head -n 1 <<< "$out")" "$(quiet_log "$out")"
     done_parts+=("test $build: $(grep -m1 -E '[0-9]+ passed' <<< "$out" || echo ok)")
     ;;
 esac
