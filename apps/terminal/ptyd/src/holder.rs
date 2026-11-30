@@ -1468,7 +1468,7 @@ impl Holder {
             OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
             Mode::empty(),
         )?;
-        let tty = rustix::fs::fstat(&slave)?.st_rdev;
+        let tty = os::tty_id(rustix::fs::fstat(&slave)?.st_rdev);
         rustix::termios::tcsetwinsize(
             &slave,
             rustix::termios::Winsize {
