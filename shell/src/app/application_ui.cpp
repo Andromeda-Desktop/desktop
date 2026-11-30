@@ -1593,6 +1593,10 @@ void Application::initWidgetControllersAndCallbacks() {
         appearance.increaseContrast, appearance.reduceMotion, appearance.accent
     );
     Style::setGlass(appearance.glass, appearance.blurEnabled);
+    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft) {
+      Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);
+      m_settingsWindow.onWindowButtonsChanged();
+    }
     MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
     applyLiveMotion(appearance);
     m_themeService.setLiveAppearance(appearance.accent, appearance.increaseContrast);

@@ -1413,6 +1413,38 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
       .fillWidth = true,
       .configure = [scale](Flex& flex) { flex.setPadding(0.0F, Style::spaceSm * scale); },
   });
+  const auto windowButton = [&](const char* glyph, std::function<void()> onClick) {
+    row->addChild(
+        ui::button({
+            .glyph = glyph,
+            .glyphSize = Tokens::sizeSymbolInline * scale,
+            .variant = ButtonVariant::Default,
+            .minWidth = Tokens::sizeControlS * scale,
+            .minHeight = Tokens::sizeControlS * scale,
+            .padding = 0.0F,
+            .radius = Tokens::sizeControlS * 0.5F * scale,
+            .onClick = std::move(onClick),
+            .configure = [](Button& button) { button.setTabStop(false); },
+        })
+    );
+  };
+  // The desktop's button layout (Settings › Appearance › Title Bar): close, minimize, maximize leading the header, or
+  // minimize, maximize, close ending it.
+  const auto windowButtons = [&](bool left) {
+    if (left && Style::closeButtonsEnabled()) {
+      windowButton("close", [this] { close(); });
+    }
+    windowButton("minus", [this] { m_surface->setMinimized(); });
+    windowButton(m_surface->state().maximized ? "minimize" : "square", [this] {
+      m_surface->setMaximized(!m_surface->state().maximized);
+    });
+    if (!left && Style::closeButtonsEnabled()) {
+      windowButton("close", [this] { close(); });
+    }
+  };
+  if (Style::windowButtonsLeft()) {
+    windowButtons(true);
+  }
   using settings::metrics::SidebarMode;
   const bool stack = m_sidebarMode == SidebarMode::Stack;
   if (stack && !stackShowsPage()) {
@@ -1538,25 +1570,8 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
           .configure = [](Button& button) { button.setTabStop(false); },
       })
   );
-  const auto windowButton = [&](const char* glyph, std::function<void()> onClick) {
-    row->addChild(
-        ui::button({
-            .glyph = glyph,
-            .glyphSize = Tokens::sizeSymbolInline * scale,
-            .variant = ButtonVariant::Default,
-            .minWidth = Tokens::sizeControlS * scale,
-            .minHeight = Tokens::sizeControlS * scale,
-            .padding = 0.0F,
-            .radius = Tokens::sizeControlS * 0.5F * scale,
-            .onClick = std::move(onClick),
-            .configure = [](Button& button) { button.setTabStop(false); },
-        })
-    );
-  };
-  windowButton("minus", [this] { m_surface->setMinimized(); });
-  windowButton(m_surface->state().maximized ? "minimize" : "square", [this] { m_surface->setMaximized(!m_surface->state().maximized); });
-  if (Style::closeButtonsEnabled()) {
-    windowButton("close", [this] { close(); });
+  if (!Style::windowButtonsLeft()) {
+    windowButtons(false);
   }
   return row;
 }

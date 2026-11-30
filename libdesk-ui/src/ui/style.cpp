@@ -17,6 +17,7 @@ namespace {
   bool g_popupShadowsEnabled = true;
   bool g_cardBordersEnabled = true;
   bool g_closeButtonsEnabled = true;
+  bool g_windowButtonsLeft = false;
   glass::Settings g_glass;
   bool g_compositorBlur = false;
 
@@ -126,6 +127,14 @@ namespace Style {
 
   bool closeButtonsEnabled() noexcept { return g_closeButtonsEnabled; }
   void setCloseButtonsEnabled(bool enabled) { g_closeButtonsEnabled = enabled; }
+
+  bool windowButtonsLeft() noexcept { return g_windowButtonsLeft; }
+  void setWindowButtonsLeft(bool left) noexcept { g_windowButtonsLeft = left; }
+
+  bool buttonLayoutLeft(std::string_view layout) noexcept {
+    const std::string_view left = layout.substr(0, layout.find(':'));
+    return layout.find(':') != std::string_view::npos && left.find("close") != std::string_view::npos;
+  }
 
   float scaledRadius(float radius, float localScale) noexcept { return radius * localScale * g_cornerRadiusScale; }
 

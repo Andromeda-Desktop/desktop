@@ -1371,6 +1371,12 @@ void SettingsWindow::onThemeChanged() {
   requestRedraw();
 }
 
+void SettingsWindow::onWindowButtonsChanged() {
+  if (isOpen()) {
+    requestSceneRebuild();
+  }
+}
+
 void SettingsWindow::requestRedraw() {
   if (isOpen()) {
     if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
