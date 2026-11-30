@@ -63,6 +63,10 @@ const FIELDS: &[(&str, Type)] = &[
     ("proc.anon_mb", Type::Num),
     // The process runs in a visible app, or is the desktop or a terminal job while an app is visible.
     ("proc.visible", Type::Bool),
+    // The process runs in an app unit the compositor tracks, or in a terminal job.
+    ("proc.app", Type::Bool),
+    // CPU time since the last sample, in % of one core; absent at the first sample.
+    ("proc.cpu_pct", Type::Num),
     // Least-squares growth of anonymous memory over the last 2 h, and its fit; absent before 1 h of samples.
     ("proc.growth_mb_h", Type::Num),
     ("proc.growth_r2", Type::Num),

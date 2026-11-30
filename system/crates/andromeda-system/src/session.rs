@@ -73,6 +73,10 @@ fn alert_text(key: &str) -> (&'static str, &'static str) {
             ("Storage is almost full", "{free} GB free on {mount}. App caches use {cache} and the Trash uses {trash}.")
         }
         "wakeups" => ("{name} keeps the computer awake", "It woke the CPU {proc.wakeups_s} times a second while idle."),
+        "background_cpu" => (
+            "{name} uses the CPU in the background",
+            "It uses {proc.cpu_pct} % of one core and shows no window. It drains the battery.",
+        ),
         "memory_leak" => (
             "{name} uses more memory over time",
             "It grew {proc.growth_mb_h} MB an hour and uses {proc.anon_mb} MB now.",
@@ -343,7 +347,7 @@ impl Session {
                 .replace("{trash}", &human_bytes(trash))
         };
         let (summary, mut body) = (fill(summary), fill(body));
-        let per_process = ["wakeups", "memory_leak"].contains(&alert.text.as_str());
+        let per_process = ["wakeups", "background_cpu", "memory_leak"].contains(&alert.text.as_str());
         let pid = entry.instance.rsplit_once(' ').and_then(|(_, pid)| pid.parse::<u32>().ok());
         if per_process && pid.is_some_and(procs::is_desktop) {
             body.push_str(" It is part of the desktop: please report it as a bug.");
@@ -355,7 +359,15 @@ impl Session {
             _ => Vec::new(),
         };
         // Power alerts keep the battery symbol; health alerts (crashes, services, memory, startup) a warning sign.
-        let power = ["low_power_plan", "battery_critical", "drainer", "leaving_home", "battery_worn", "wakeups"];
+        let power = [
+            "low_power_plan",
+            "battery_critical",
+            "drainer",
+            "leaving_home",
+            "battery_worn",
+            "wakeups",
+            "background_cpu",
+        ];
         let icon =
             if power.contains(&alert.text.as_str()) { "battery-caution-symbolic" } else { "dialog-warning-symbolic" };
         let urgency: u8 = match alert.urgency.as_str() {
@@ -1066,7 +1078,8 @@ async fn follow_procs(shared: Shared) {
         let (idle, visible) = {
             let inner = shared.lock().await;
             let units = inner.apps.iter().filter(|a| a.1).map(|a| a.0.clone()).collect();
-            (inner.state.value_of("session.idle") == Some(Value::Bool(true)), procs::Visible { units })
+            let apps = inner.apps.iter().map(|a| a.0.clone()).collect();
+            (inner.state.value_of("session.idle") == Some(Value::Bool(true)), procs::Visible { units, apps })
         };
         ticks += 1;
         let due = idle || ticks >= PROCS_EVERY_TICKS;

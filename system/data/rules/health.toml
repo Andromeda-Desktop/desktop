@@ -15,6 +15,21 @@ clear = "proc.wakeups_s < calm_hz"
 dwell = "10m"
 alert = { urgency = "low", text = "wakeups" }
 
+# Names a busy process with no window on screen that apps.drainer cannot see: a windowless app unit, a user service or a
+# system service. Processes of tracked apps and terminal jobs belong to apps.drainer. Samples come each 5 min (each
+# minute while idle); proc.cpu_pct is the mean since the last sample, so `for` spans at least two busy samples.
+[[rule]]
+id = "power.background_cpu"
+scope = "session"
+priority = "automatic"
+per = "process"
+params = { busy_pct = 50, calm_pct = 20 }
+when = "not proc.visible and not proc.app and proc.cpu_pct >= busy_pct"
+for = "5m"
+clear = "proc.cpu_pct < calm_pct"
+dwell = "5m"
+alert = { urgency = "normal", text = "background_cpu" }
+
 # Steady anonymous memory growth over 1 to 2 h (least squares, R² >= 0.9); samples each 5 min.
 [[rule]]
 id = "memory.leak"
