@@ -440,13 +440,18 @@ package_xdg-desktop-portal-andromeda-git() {
 }
 
 package_andromeda-power-git() {
-  pkgdesc='Andromeda static kernel power policy: PCIe ASPM, runtime PM, USB autosuspend, HDA power save'
-  depends=(systemd)
+  pkgdesc='Andromeda static kernel power policy: PCIe ASPM, runtime PM, USB autosuspend, HDA power save, Intel lpmd'
+  depends=(systemd intel-lpmd)
   conflicts=(umbriel-power-git)
   replaces=(umbriel-power-git)
   install -Dm644 desktop/session/power/andromeda-power.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/andromeda-power.conf"
   install -Dm644 desktop/session/power/60-andromeda-power.rules "$pkgdir/usr/lib/udev/rules.d/60-andromeda-power.rules"
   install -Dm644 desktop/session/power/andromeda-power.modprobe "$pkgdir/usr/lib/modprobe.d/andromeda-power.conf"
+  install -Dm755 desktop/session/power/andromeda-lpmd-supported "$pkgdir/usr/lib/andromeda/andromeda-lpmd-supported"
+  install -Dm644 desktop/session/power/intel_lpmd.service.d.conf \
+    "$pkgdir/usr/lib/systemd/system/intel_lpmd.service.d/50-andromeda.conf"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../intel_lpmd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/intel_lpmd.service"
   _pin_depends
 }
 

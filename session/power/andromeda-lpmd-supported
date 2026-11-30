@@ -1,0 +1,15 @@
+#!/bin/sh
+# ExecCondition of intel_lpmd.service: exits 0 only on a laptop whose Intel CPU model has a tuned config from Intel
+# in /etc/intel_lpmd (intel_lpmd_config_F6_M<model>.xml). Other models fall back to the generic config, which tunes
+# nothing and still polls CPU use.
+PATH=/usr/bin
+model=$(awk -F': ' '/^vendor_id/ { v = $2 } /^cpu family/ { f = $2 } /^model\t/ { print v "/" f "/" $2; exit }' /proc/cpuinfo)
+case $model in
+  GenuineIntel/6/*) ;;
+  *) exit 1 ;;
+esac
+[ -e "/etc/intel_lpmd/intel_lpmd_config_F6_M${model##*/}.xml" ] || exit 1
+for t in /sys/class/power_supply/*/type; do
+  [ "$(cat "$t" 2>/dev/null)" = Battery ] && exit 0
+done
+exit 1
