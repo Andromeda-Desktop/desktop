@@ -226,7 +226,15 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
       }
     });
     Caption parts = m_callbacks.caption(card.id);
-    // The window's header is gone in a split: the top left card holds its sidebar button.
+    // The window's header is gone in a split: the top left card holds its sidebar button, and the window buttons when
+    // the desktop puts them on the left.
+    const bool buttonsLeft = Style::windowButtonsLeft();
+    if (buttonsLeft && r.x == 0.0F && r.y == 0.0F) {
+      cap->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP8 * s);
+      auto buttons = m_window.buildWindowButtons();
+      card.buttons = buttons.get();
+      cap->addChild(std::move(buttons));
+    }
     if (r.x == 0.0F && r.y == 0.0F) {
       if (auto toggle = m_window.buildSidebarToggle()) {
         cap->addChild(std::move(toggle));
@@ -260,9 +268,11 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
       if (auto update = m_window.buildUpdateButton(true)) {
         cap->addChild(std::move(update));
       }
-      auto buttons = m_window.buildWindowButtons();
-      card.buttons = buttons.get();
-      cap->addChild(std::move(buttons));
+      if (!buttonsLeft) {
+        auto buttons = m_window.buildWindowButtons();
+        card.buttons = buttons.get();
+        cap->addChild(std::move(buttons));
+      }
     }
     card.captionArea->addChild(std::move(cap));
     box->addChild(std::move(area));
@@ -771,8 +781,9 @@ void SplitView::fitCaptions(Renderer& renderer) {
         : 0.0F;
   };
   for (Card& card : m_cards) {
-    // Padding 16 + 8, the gap before the accessory, then everything beside the name and the state.
-    const float room = card.rect.width - (Tokens::spaceP16 + Tokens::spaceP8) * s - gap - width(card.lead) -
+    // The caption's padding (16 + 8, or 8 + 8 beside left window buttons), the gap before the accessory, then everything
+    // beside the name and the state.
+    const float room = card.rect.width - card.caption->paddingLeft() - card.caption->paddingRight() - gap - width(card.lead) -
         width(card.trail) - width(card.buttons) -
         (card.accessory->children().empty() ? 0.0F : width(card.accessory));
     const float text = std::max(nameMin, room);

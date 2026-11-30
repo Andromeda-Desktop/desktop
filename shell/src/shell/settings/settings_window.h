@@ -140,6 +140,8 @@ public:
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   void onThemeChanged();
+  // Title bar button position changed (Style::windowButtonsLeft): the header moves its window buttons.
+  void onWindowButtonsChanged();
   // Settings › Glass or Reduce Transparency changed: the window glass follows at once.
   void onGlassChanged();
   void setResolvedPalette(const noctalia::theme::GeneratedPalette& generated, std::string_view mode);

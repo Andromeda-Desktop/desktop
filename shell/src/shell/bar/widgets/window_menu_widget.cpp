@@ -10,6 +10,7 @@
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/panel/panel_manager.h"
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"
 #include "ui/builders.h"
@@ -320,6 +321,11 @@ void WindowMenuWidget::openMenu(std::size_t item) {
   m_switchingMenu = m_menu != nullptr && m_menu->isOpen();
   if (m_switchingMenu) {
     m_menu->close();
+  }
+  // Bar surfaces sit in the panel focus-grab whitelist, so a press here never clears the grab: the menu closes an
+  // open panel (the logo's power menu, the control center) itself, as the dock does.
+  if (PanelManager::instance().isOpen()) {
+    PanelManager::instance().closePanel();
   }
   if (m_items[item].menuId >= 0 || m_items[item].menuId == kOverflow) {
     openAppMenu(item);

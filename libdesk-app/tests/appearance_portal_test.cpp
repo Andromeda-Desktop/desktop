@@ -13,6 +13,7 @@
 #include <memory>
 #include <print>
 #include <thread>
+#include <utility>
 
 namespace {
   int g_failures = 0;
@@ -68,6 +69,27 @@ int main() {
   expectCorner(shellBus, appBus, 0.5F, "a live change reaches a running app");
   if (changes == before) {
     std::println(stderr, "appearance_portal_test: a corner scale change did not rebuild the windows");
+    ++g_failures;
+  }
+
+  for (const auto& [layout, left] : {std::pair{"close,minimize,maximize:", true}, std::pair{":minimize,maximize,close", false},
+                                     std::pair{"appmenu:close", false}, std::pair{"close", false}, std::pair{"", false}}) {
+    if (Style::buttonLayoutLeft(layout) != left) {
+      std::println(stderr, "appearance_portal_test: button-layout '{}' read as left {}", layout, !left);
+      ++g_failures;
+    }
+  }
+  const int beforeButtons = changes;
+  portal->setButtonsLeft(true);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [] { return Style::windowButtonsLeft(); }) || changes == beforeButtons) {
+    std::println(stderr, "appearance_portal_test: window buttons on the left did not reach the app or rebuild it");
+    ++g_failures;
+  }
+  portal->setButtonsLeft(false);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [] { return !Style::windowButtonsLeft(); })) {
+    std::println(stderr, "appearance_portal_test: window buttons back on the right did not reach the app");
     ++g_failures;
   }
 

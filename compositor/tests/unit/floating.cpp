@@ -445,7 +445,10 @@ ANDROMEDA_TEST(titleBarRemainsReachableWithoutMovingOtherFloats) {
   const wlr_box usable{-300, 40, 1280, 720};
   CHECK_EQ(andromeda::keepTitleBarReachable({100, 42}, 28, usable).y, 68);
   CHECK_EQ(andromeda::keepTitleBarReachable({100, 150}, 28, usable).y, 150);
-  CHECK_EQ(andromeda::keepTitleBarReachable({100, -100}, 0, usable).y, -100);
+  // A client-side header is the top of the window itself: it may not slide under the bar either.
+  CHECK_EQ(andromeda::keepTitleBarReachable({100, -100}, 0, usable).y, 40);
+  CHECK_EQ(andromeda::keepTitleBarReachable({100, 20}, 0, usable).y, 40);
+  CHECK_EQ(andromeda::keepTitleBarReachable({100, 40}, 0, usable).y, 40);
   CHECK_EQ(andromeda::keepTitleBarReachable({-500, 42}, 28, usable).x, -500);
 }
 
