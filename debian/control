@@ -20,7 +20,7 @@ Description: Andromeda desktop
 
 Package: andromeda-compositor
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, libcap2-bin, xwayland-satellite
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, libcap2-bin, xwayland-satellite, systemd-oomd
 Description: Andromeda Wayland compositor
 
 Package: andromeda-shell
