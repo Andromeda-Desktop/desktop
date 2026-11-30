@@ -9,7 +9,6 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use rustix::pipe::{PipeFlags, pipe_with};
 
 /// The helper gets this long; a hung one is killed and the spawn fails.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -112,7 +111,7 @@ pub struct Launches<T> {
 
 impl<T> Launches<T> {
     pub fn new() -> std::io::Result<Self> {
-        let (wake, wake_tx) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        let (wake, wake_tx) = crate::os::wake_pipe()?;
         let (tx, rx) = channel();
         Ok(Self { wake, wake_tx: std::sync::Arc::new(wake_tx), tx, rx, waiting: HashMap::new(), next: 1 })
     }

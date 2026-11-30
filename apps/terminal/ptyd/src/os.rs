@@ -9,7 +9,13 @@ pub use imp::*;
 #[cfg(target_os = "linux")]
 mod imp {
     use super::*;
+    use rustix::pipe::PipeFlags;
     use rustix::process::{Pid, PidfdFlags};
+
+    /// The tty id of a pty slave from its st_rdev (u64 here).
+    pub fn tty_id(rdev: u64) -> u64 {
+        rdev
+    }
 
     /// Sends never raise SIGPIPE: MSG_NOSIGNAL on each send.
     pub const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::NOSIGNAL;
@@ -25,6 +31,16 @@ mod imp {
 
     pub fn prepare_stream(_stream: &UnixStream) -> std::io::Result<()> {
         Ok(())
+    }
+
+    /// A non-blocking, close-on-exec pipe (read end, write end) to wake a poll loop.
+    pub fn wake_pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
+        Ok(rustix::pipe::pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?)
+    }
+
+    /// Lowers the CPU priority of the calling thread only (the nice value is per thread on Linux).
+    pub fn lower_thread_priority() {
+        let _ = rustix::process::setpriority_process(Some(rustix::thread::gettid()), 10);
     }
 
     pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
@@ -120,6 +136,11 @@ mod imp {
     use super::*;
     use std::os::fd::{AsRawFd, FromRawFd};
 
+    /// The tty id of a pty slave from its st_rdev (i32 here, never negative for a device).
+    pub fn tty_id(rdev: i32) -> u64 {
+        u64::from(rdev.cast_unsigned())
+    }
+
     /// Streams carry SO_NOSIGPIPE (prepare_stream), so sends need no flag.
     pub const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::empty();
     /// SIGUSR2 (31) is the last signal; macOS has no real-time signals.
@@ -165,6 +186,22 @@ mod imp {
     pub fn prepare_stream(stream: &UnixStream) -> std::io::Result<()> {
         rustix::net::sockopt::set_socket_nosigpipe(stream.as_fd(), true)?;
         Ok(())
+    }
+
+    /// A non-blocking, close-on-exec pipe (read end, write end) to wake a poll loop. macOS has no pipe2.
+    pub fn wake_pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
+        let (read, write) = rustix::pipe::pipe()?;
+        for fd in [&read, &write] {
+            rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::CLOEXEC)?;
+            rustix::fs::fcntl_setfl(fd, rustix::fs::OFlags::NONBLOCK)?;
+        }
+        Ok((read, write))
+    }
+
+    /// Lowers the CPU priority of the calling thread only: the utility QoS class (setpriority would hit the process).
+    pub fn lower_thread_priority() {
+        // SAFETY: sets the QoS class of the calling thread; no pointers.
+        unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
     }
 
     pub fn peer_uid(stream: &UnixStream) -> Option<u32> {

@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use rustix::pipe::{PipeFlags, pipe_with};
 
 use crate::engine::{Encoded, Engine, KeyEvent, MouseEvent};
 use crate::frame::{Line, Screen};
@@ -134,7 +133,7 @@ impl Worker {
     /// Starts the engine from the stored output on a new thread (`Engine::start`); `phase` tells when it is ready or
     /// failed. `at` is the stream offset of the tail. None when no thread or pipe.
     pub fn start(snapshot: Vec<u8>, size: WinSize, tail: Vec<u8>, at: u64, resizes: Vec<(usize, WinSize)>) -> Option<Self> {
-        let (wake, wake_tx) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK).ok()?;
+        let (wake, wake_tx) = crate::os::wake_pipe().ok()?;
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue::default()),
             more: Condvar::new(),
@@ -307,7 +306,7 @@ fn run(
         let _ = rustix::io::write(wake, &[1]);
     };
     // Under CPU contention the window and holder go first (the nice value is per thread on Linux).
-    let _ = rustix::process::setpriority_process(Some(rustix::thread::gettid()), 10);
+    crate::os::lower_thread_priority();
     let Some(mut engine) = Engine::start(snapshot, size, tail, resizes, at, quit) else {
         eprintln!("andromeda-ptyd: no viewer engine: libghostty could not allocate a terminal");
         publish(Published::Failed);
