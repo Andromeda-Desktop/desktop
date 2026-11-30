@@ -1,4 +1,4 @@
-//! Process samples for `per = "process"` rules: CPU wakeups per second and anonymous memory growth of every
+//! Process samples for `per = "process"` rules: CPU use, CPU wakeups per second and anonymous memory growth of every
 //! user-space process. `/proc/<pid>/stat`, `status` and `task/*/schedstat` are world-readable, so root daemons count.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -17,6 +17,8 @@ const PF_KTHREAD: u64 = 0x0020_0000;
 
 struct Track {
     start: u64,
+    /// utime + stime, in clock ticks.
+    cpu: u64,
     wakeups: u64,
     at: Instant,
     /// (seconds since the first sample, MiB of anonymous memory).
@@ -24,10 +26,11 @@ struct Track {
     first: Instant,
 }
 
-/// What the user can see: the compositor's visible app units.
+/// What the user can see: the compositor's visible app units, and every app unit it tracks (`apps.drainer` covers them).
 #[derive(Default)]
 pub struct Visible {
     pub units: HashSet<String>,
+    pub apps: HashSet<String>,
 }
 
 /// The systemd unit of a process: the last element of its cgroup v2 path.
@@ -62,20 +65,26 @@ fn shows(unit: Option<&str>, visible: &Visible) -> bool {
     visible.units.contains(unit) || (!visible.units.is_empty() && (is_desktop_unit(unit) || is_terminal_job(unit)))
 }
 
+/// The process runs in an app the compositor tracks, or in a terminal job the user started.
+fn in_app(unit: Option<&str>, visible: &Visible) -> bool {
+    unit.is_some_and(|u| visible.apps.contains(u) || is_terminal_job(u))
+}
+
 #[derive(Default)]
 pub struct Sampler {
     tracks: HashMap<u32, Track>,
     idle: bool,
 }
 
-/// `(comm, flags, starttime)` from `/proc/<pid>/stat`; comm may hold spaces and parentheses.
-pub fn parse_stat(text: &str) -> Option<(String, u64, u64)> {
+/// `(comm, flags, starttime, utime + stime)` from `/proc/<pid>/stat`; comm may hold spaces and parentheses.
+pub fn parse_stat(text: &str) -> Option<(String, u64, u64, u64)> {
     let open = text.find('(')?;
     let close = text.rfind(')')?;
     let comm = text.get(open + 1..close)?.to_owned();
-    // Fields after the comm start at field 3 (state); flags is field 9, starttime field 22.
+    // Fields after the comm start at field 3 (state); flags is field 9, utime 14, stime 15, starttime 22.
     let rest: Vec<&str> = text.get(close + 1..)?.split_whitespace().collect();
-    Some((comm, rest.get(6)?.parse().ok()?, rest.get(19)?.parse().ok()?))
+    let num = |i: usize| rest.get(i)?.parse::<u64>().ok();
+    Some((comm, num(6)?, num(19)?, num(11)? + num(12)?))
 }
 
 /// `RssAnon` of `/proc/<pid>/status`, in kB.
@@ -132,6 +141,8 @@ impl Sampler {
         let both_idle = idle && self.idle;
         self.idle = idle;
         let me = std::process::id();
+        #[allow(clippy::cast_precision_loss)] // 100 on Linux
+        let ticks_s = rustix::param::clock_ticks_per_second() as f64;
         let mut rows = Vec::new();
         let mut seen = Vec::new();
         let Ok(dir) = std::fs::read_dir("/proc") else { return rows };
@@ -141,7 +152,9 @@ impl Sampler {
                 continue;
             }
             let base = entry.path();
-            let Some((comm, flags, start)) = read(&base.join("stat")).and_then(|s| parse_stat(&s)) else { continue };
+            let Some((comm, flags, start, cpu)) = read(&base.join("stat")).and_then(|s| parse_stat(&s)) else {
+                continue;
+            };
             if flags & PF_KTHREAD != 0 {
                 continue;
             }
@@ -152,20 +165,29 @@ impl Sampler {
             seen.push(pid);
             let track = self.tracks.entry(pid).or_insert_with(|| Track {
                 start,
+                cpu,
                 wakeups,
                 at: now,
                 anon: VecDeque::new(),
                 first: now,
             });
             if track.start != start {
-                *track = Track { start, wakeups, at: now, anon: VecDeque::new(), first: now };
+                *track = Track { start, cpu, wakeups, at: now, anon: VecDeque::new(), first: now };
             }
-            let unit = read(&base.join("cgroup"));
+            let cgroup = read(&base.join("cgroup"));
+            let unit = cgroup.as_deref().and_then(unit_of);
             let mut fields = vec![
                 ("proc.anon_mb", Value::Num(anon_mb)),
-                ("proc.visible", Value::Bool(shows(unit.as_deref().and_then(unit_of), visible))),
+                ("proc.visible", Value::Bool(shows(unit, visible))),
+                ("proc.app", Value::Bool(in_app(unit, visible))),
             ];
             let elapsed = now.duration_since(track.at).as_secs_f64();
+            if elapsed > 0.0 {
+                #[allow(clippy::cast_precision_loss)] // clock ticks
+                let busy = cpu.saturating_sub(track.cpu) as f64 / ticks_s;
+                fields.push(("proc.cpu_pct", Value::Num(100.0 * busy / elapsed)));
+            }
+            track.cpu = cpu;
             if both_idle && elapsed > 0.0 {
                 #[allow(clippy::cast_precision_loss)] // a wakeup count
                 let rate = wakeups.saturating_sub(track.wakeups) as f64 / elapsed;
@@ -201,7 +223,7 @@ mod tests {
     #[test]
     fn stat_keeps_a_comm_with_spaces_and_parens() {
         let text = "812 (Web (Content) x) S 1 812 812 0 -1 4194560 10 0 0 0 5 3 0 0 20 0 4 0 12345 100 10";
-        assert_eq!(parse_stat(text), Some(("Web (Content) x".to_owned(), 4_194_560, 12345)));
+        assert_eq!(parse_stat(text), Some(("Web (Content) x".to_owned(), 4_194_560, 12345, 8)));
     }
 
     #[test]
@@ -223,17 +245,54 @@ mod tests {
         let desktop = unit_of("0::/user.slice/user@1000.service/session.slice/andromeda.service\n");
         let daemon = unit_of("0::/user.slice/user@1000.service/app.slice/andromeda-ptyd.service\n");
         let none = Visible::default();
-        let terminal = Visible { units: HashSet::from(["app-andromeda-andromeda\\x2dterminal-18.scope".to_owned()]) };
-        let both = Visible { units: HashSet::from(["app-com.vivaldi.Vivaldi-1935.scope".to_owned()]) };
+        let terminal = Visible {
+            units: HashSet::from(["app-andromeda-andromeda\\x2dterminal-18.scope".to_owned()]),
+            ..Visible::default()
+        };
+        let both =
+            Visible { units: HashSet::from(["app-com.vivaldi.Vivaldi-1935.scope".to_owned()]), ..Visible::default() };
         assert_eq!([browser, job, desktop, daemon].map(|u| shows(u, &none)), [false; 4]);
         assert_eq!([browser, job, desktop, daemon].map(|u| shows(u, &terminal)), [false, true, true, false]);
         assert!(shows(browser, &both));
     }
 
     #[test]
+    fn a_busy_windowless_process_reads_its_cpu_use_outside_any_app() {
+        let mut child = std::process::Command::new("sh").args(["-c", "while :; do :; done"]).spawn().unwrap();
+        let pid = child.id();
+        let ticks = || parse_stat(&read(Path::new(&format!("/proc/{pid}/stat"))).unwrap()).unwrap().3;
+        let visible = Visible::default();
+        let mut sampler = Sampler::default();
+        let start = Instant::now();
+        sampler.sample(false, &visible, start);
+        let from = ticks();
+        while ticks() < from + 50 && start.elapsed() < Duration::from_secs(10) {
+            std::thread::yield_now();
+        }
+        let rows = sampler.sample(false, &visible, Instant::now());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let fields = &rows.iter().find(|(key, _)| key.ends_with(&format!(" {pid}"))).unwrap().1;
+        let value = |name: &str| fields.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone());
+        let Some(Value::Num(cpu)) = value("proc.cpu_pct") else { panic!("no proc.cpu_pct") };
+        assert!(cpu > 50.0, "{cpu}");
+    }
+
+    #[test]
+    fn windowless_units_and_services_are_outside_any_app() {
+        let browser = "0::/user.slice/user@1000.service/app.slice/app-com.vivaldi.Vivaldi-1935.scope\n";
+        let job = "0::/user.slice/user@1000.service/app.slice/app-andromeda-dev.andromeda.Terminal-3531s5.scope\n";
+        let launcher = "0::/user.slice/user@1000.service/app.slice/app-waydroid.com.android.vending@86dc.service\n";
+        let service = "0::/system.slice/waydroid-container.service\n";
+        let tracked =
+            Visible { apps: HashSet::from(["app-com.vivaldi.Vivaldi-1935.scope".to_owned()]), ..Visible::default() };
+        assert_eq!([browser, job, launcher, service].map(|c| in_app(unit_of(c), &tracked)), [true, true, false, false]);
+    }
+
+    #[test]
     fn this_process_reads_as_user_space_with_wakeups() {
         let me = std::process::id();
-        let (_, flags, _) = parse_stat(&read(Path::new(&format!("/proc/{me}/stat"))).unwrap()).unwrap();
+        let (_, flags, _, _) = parse_stat(&read(Path::new(&format!("/proc/{me}/stat"))).unwrap()).unwrap();
         assert_eq!(flags & PF_KTHREAD, 0);
         assert!(wakeups_of(Path::new(&format!("/proc/{me}/task"))) > 0);
     }

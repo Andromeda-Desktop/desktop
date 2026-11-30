@@ -107,6 +107,9 @@ namespace settings {
       if (id == "power.wakeups") {
         return i18n::tr("settings.power.rule-wakeups");
       }
+      if (id == "power.background_cpu") {
+        return i18n::tr("settings.power.rule-background-cpu");
+      }
       if (id == "memory.leak") {
         return i18n::tr("settings.power.rule-memory-leak");
       }
@@ -359,6 +362,9 @@ namespace settings {
       const bool on = entry.event == "started";
       if (entry.rule == "power.wakeups") {
         return on ? "settings.power.event-wakeups-on" : "settings.power.event-wakeups-off";
+      }
+      if (entry.rule == "power.background_cpu") {
+        return on ? "settings.power.event-background-cpu-on" : "settings.power.event-background-cpu-off";
       }
       if (entry.rule == "memory.leak") {
         return on ? "settings.power.event-memory-leak-on" : "settings.power.event-memory-leak-off";
