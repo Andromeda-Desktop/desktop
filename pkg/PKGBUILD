@@ -386,6 +386,10 @@ package_andromeda-compositor-git() {
     install -Dm644 desktop/session/memory/user-system.slice.conf \
       "$pkgdir/usr/lib/systemd/system/$slice.d/andromeda-ui-memory.conf"
   done
+  # app.slice's ManagedOOMMemoryPressure=kill needs systemd-oomd, which neither Arch nor Debian enables.
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants" "$pkgdir/usr/lib/systemd/system/sockets.target.wants"
+  ln -s ../systemd-oomd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/systemd-oomd.service"
+  ln -s ../systemd-oomd.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/systemd-oomd.socket"
   install -Dm644 desktop/compositor/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 desktop/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
   _pin_depends
