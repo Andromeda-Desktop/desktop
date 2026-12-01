@@ -106,7 +106,7 @@ namespace term {
       std::function<void(const Notice& notice, std::function<void(const std::string& token, int button)> clicked,
                          std::function<void()> closed)>
           notify;
-      std::function<void(const std::string& token)> focus; // raise the window that shows this view
+      std::function<void(const std::string& token)> focus; // show this view in its window and raise it (a notice click)
       std::function<void(const std::string& key)> closeNotice; // OSC 99 p=close for a Notice::key
       // A paste with a newline into a program without bracketed paste: run paste after the user agrees.
       std::function<void(const std::string& text, std::function<void()> paste)> confirmPaste;

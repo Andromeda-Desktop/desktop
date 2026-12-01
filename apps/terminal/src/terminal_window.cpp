@@ -557,7 +557,14 @@ namespace term {
                   notice.key.empty() ? std::string{} : std::format("{}/{}", id, notice.key), std::move(clicked),
                   std::move(closed));
             },
-        .focus = [this](const std::string& token) { m_window.activate(token); },
+        // A notice click brings its session into view (tab, split pane or workspace), then raises the window.
+        .focus =
+            [this, id](const std::string& token) {
+              if (m_sessions.find(id) != nullptr) {
+                apply(session_event::Show{id});
+              }
+              m_window.activate(token);
+            },
         .closeNotice = [this, id](const std::string& key) { m_notifier.close(std::format("{}/{}", id, key)); },
         .confirmPaste = [this](const std::string& text, std::function<void()> paste) { askPaste(text, std::move(paste)); },
         .confirmClipboardRead = [this](std::function<void(bool)> decide) { askClipboardRead(std::move(decide)); },
