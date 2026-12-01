@@ -7,11 +7,13 @@
 #include "qos/cpu_topology.h"
 #include "qos/holds.h"
 
+#include <fcntl.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
 
 #include <algorithm>
 #include <cassert>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -71,9 +73,27 @@ namespace andromeda::qos {
     }
 
 
+    // A /proc file of a process that exits after open fails read() with ESRCH; that reads as an absent file.
     std::string readFile(const std::string& path) {
-      std::ifstream stream(path);
-      return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+      const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+      if (fd < 0) {
+        return {};
+      }
+      std::string text;
+      char buffer[4096];
+      for (;;) {
+        const ssize_t count = ::read(fd, buffer, sizeof(buffer));
+        if (count > 0) {
+          text.append(buffer, static_cast<std::size_t>(count));
+        } else if (count == 0) {
+          break;
+        } else if (errno != EINTR) {
+          text.clear();
+          break;
+        }
+      }
+      ::close(fd);
+      return text;
     }
 
     // Field 22 of /proc/<pid>/stat (clock ticks since boot): with the pid it names one process, even after pid reuse.
