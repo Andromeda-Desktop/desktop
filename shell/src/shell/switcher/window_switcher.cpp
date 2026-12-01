@@ -634,7 +634,7 @@ void WindowSwitcher::registerIpc(IpcService& ipc) {
     std::string_view action;
     std::optional<WindowSwitcherScope> scope;
     for (const std::string& word : words) {
-      if (word == "close" || word == "hide" || word == "hold") {
+      if (std::ranges::contains(noctalia::cli::kMsgWindowSwitcherActionChoices, word)) {
         if (!action.empty()) {
           return "error: duplicate window-switcher action\n";
         }
@@ -655,6 +655,23 @@ void WindowSwitcher::registerIpc(IpcService& ipc) {
       }
       return "ok\n";
     }
+    // A swipe steps only the switcher it opened: after Esc or a click, the rest of the swipe does nothing.
+    if (action == "next" || action == "prev") {
+      if (isActive()) {
+        cycleSelection(action == "next" ? 1 : -1);
+      }
+      return "ok\n";
+    }
+    if (action == "commit") {
+      if (isActive()) {
+        activateSelected();
+      }
+      // An empty switcher has nothing to activate.
+      if (isActive()) {
+        beginClose();
+      }
+      return "ok\n";
+    }
     if (m_platform == nullptr) {
       return "error: compositor unavailable\n";
     }
@@ -664,6 +681,14 @@ void WindowSwitcher::registerIpc(IpcService& ipc) {
     }
     if (output == nullptr) {
       return "error: no output available\n";
+    }
+    // A touchpad swipe opens it with no modifier held: the switcher stays open until commit or close.
+    if (action == "open-next" || action == "open-prev") {
+      if (!isActive()) {
+        m_scopeOverride = scope.value_or(WindowSwitcherScope::None);
+      }
+      showWithDirection(output, action == "open-next" ? 1 : -1);
+      return "ok\n";
     }
     m_scopeOverride = scope.value_or(WindowSwitcherScope::None);
     const bool wasActive = isActive();

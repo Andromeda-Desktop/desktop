@@ -304,7 +304,9 @@ namespace noctalia::cli {
       Positional{"connector", {}, {}, false, false, false},
       Positional{"path", {}, {}, true, false, false},
   };
-  inline constexpr std::array<std::string_view, 3> kMsgWindowSwitcherActionChoices{"close", "hide", "hold"};
+  inline constexpr std::array<std::string_view, 8> kMsgWindowSwitcherActionChoices{
+      "close", "hide", "hold", "open-next", "open-prev", "next", "prev", "commit"
+  };
   inline constexpr std::array<std::string_view, 4> kMsgWindowSwitcherScopeChoices{
       "all", "output", "workspace", "current"
   };
@@ -1114,7 +1116,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command wifiToggle{"wifi-toggle", "Toggle Wi-Fi", {}, {}, {}, {}, {}, false};
     inline constexpr Command windowSwitcher{"window-switcher",
-                                            "Open or close the window switcher overlay",
+                                            "Open, step, commit or close the window switcher overlay",
                                             {},
                                             {},
                                             {},

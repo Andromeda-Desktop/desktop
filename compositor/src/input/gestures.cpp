@@ -9,6 +9,7 @@
 #include "layout/scrolling.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/greeter_mode.h"
 #include "server/server.h"
@@ -33,6 +34,9 @@ namespace andromeda {
     constexpr double kPinchDistancePx = kOverviewDistancePx / 0.4;
     // Finger travel before a 4-finger gesture moves the overview at all; less is a resting hand, not a request.
     constexpr double kOverviewDeadZonePx = 12.0;
+    // Finger travel before the window switcher opens, then per selection step; less is a resting hand.
+    constexpr double kAppSwitchOpenPx = 40.0;
+    constexpr double kAppSwitchStepPx = 100.0;
 
     int touchpadGestureDirection(wlr_pointer* pointer) {
       if (const std::optional<bool> naturalSwipe = config().input.touchpad.naturalSwipe) {
@@ -220,6 +224,9 @@ namespace andromeda {
       m_server->dskSurfaces()->cancelSwipe();
       m_state = State::Idle;
       break;
+    case State::AppSwitch:
+      finishAppSwitch(true);
+      break;
     case State::Pending:
     case State::Idle:
       m_state = State::Idle;
@@ -336,7 +343,7 @@ namespace andromeda {
     }
   }
 
-  // Restore layout/slide state without sending any protocol events.
+  // Restore layout/slide state without sending any pointer gesture events; an open window switcher closes.
   // Used when the session locks mid-gesture.
   void Gestures::silentCancel() {
     switch (m_state) {
@@ -358,6 +365,9 @@ namespace andromeda {
     case State::Tracker:
       m_server->dskSurfaces()->cancelSwipe();
       m_state = State::Idle;
+      break;
+    case State::AppSwitch:
+      finishAppSwitch(true);
       break;
     case State::Forward:
     case State::Pending:
@@ -495,6 +505,14 @@ namespace andromeda {
         // Perpendicular to the workspace axis is the strip axis: scroll it.
         Workspace* ws = out->workspaceGroup()->active();
         ScrollingLayout* scrolling = ws != nullptr ? ws->scrollingLayout() : nullptr;
+        if (ws != nullptr && scrolling == nullptr) {
+          // No strip to scroll (floating, dwindle, master): the swipe switches apps, as on Windows.
+          const bool vertical = !horizontalTravel;
+          if (!beginAppSwitch(vertical, vertical ? m_accumY : m_accumX)) {
+            m_state = State::Idle;
+          }
+          return;
+        }
         if (scrolling == nullptr || scrolling->columns().empty()) {
           m_state = State::Idle;
           return;
@@ -573,9 +591,62 @@ namespace andromeda {
       return;
     }
 
+    case State::AppSwitch:
+      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+        finishAppSwitch(true);
+        return;
+      }
+      updateAppSwitch(m_appSwitchVertical ? event->dy : event->dx);
+      return;
+
     case State::Idle:
       return;
     }
+  }
+
+  bool Gestures::beginAppSwitch(bool vertical, double travel) {
+    if (m_server->desktopShell() == nullptr) {
+      return false;
+    }
+    m_appSwitchVertical = vertical;
+    m_appSwitchOpen = false;
+    m_appSwitchTravel = 0;
+    m_state = State::AppSwitch;
+    updateAppSwitch(travel);
+    return true;
+  }
+
+  // With natural swipe, right or down steps to the next app and left or up to the previous one.
+  void Gestures::updateAppSwitch(double travel) {
+    DesktopShell* shell = m_server->desktopShell();
+    if (shell == nullptr) {
+      m_state = State::Idle;
+      return;
+    }
+    m_appSwitchTravel += travel * m_naturalScrollDirection;
+    if (!m_appSwitchOpen) {
+      if (std::abs(m_appSwitchTravel) < kAppSwitchOpenPx) {
+        return;
+      }
+      (void)shell->sendAction(m_appSwitchTravel > 0 ? "window-switcher open-next" : "window-switcher open-prev");
+      m_appSwitchOpen = true;
+      m_appSwitchTravel = 0;
+      return;
+    }
+    while (std::abs(m_appSwitchTravel) >= kAppSwitchStepPx) {
+      const bool next = m_appSwitchTravel > 0;
+      (void)shell->sendAction(next ? "window-switcher next" : "window-switcher prev");
+      m_appSwitchTravel -= next ? kAppSwitchStepPx : -kAppSwitchStepPx;
+    }
+  }
+
+  void Gestures::finishAppSwitch(bool cancelled) {
+    DesktopShell* shell = m_server->desktopShell();
+    if (shell != nullptr && m_appSwitchOpen) {
+      (void)shell->sendAction(cancelled ? "window-switcher close" : "window-switcher commit");
+    }
+    m_appSwitchOpen = false;
+    m_state = State::Idle;
   }
 
   void Gestures::handleSwipeEnd(void* data) {
@@ -624,6 +695,10 @@ namespace andromeda {
 
     case State::Overview:
       finishOverview(event->cancelled, event->time_msec);
+      return;
+
+    case State::AppSwitch:
+      finishAppSwitch(event->cancelled);
       return;
 
     case State::Idle:
