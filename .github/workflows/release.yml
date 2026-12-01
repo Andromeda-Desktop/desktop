@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
+      actions: write
     outputs:
       go: ${{ steps.plan.outputs.go }}
       publish: ${{ steps.plan.outputs.publish }}
