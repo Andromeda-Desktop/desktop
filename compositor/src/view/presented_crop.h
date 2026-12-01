@@ -13,13 +13,20 @@ namespace andromeda {
     return contentSize > 0 ? (tileSize - contentSize) / 2 : 0;
   }
 
-  // Map the visible part of an animated presentation back onto the committed buffer. `content` is the box the view is
-  // drawn at and `clip` its visible part (surface coordinates); `base` is the surface's buffer source box (client
-  // viewport and scale). A scene clip cannot do this: it crops 1:1 and caps at the committed surface size. Returns an
-  // empty box when nothing is left, meaning the buffer should be left alone.
-  [[nodiscard]] constexpr wlr_fbox croppedSourceBox(
-      const wlr_fbox& base, const wlr_box& geometry, const wlr_box& content, const wlr_box& clip, int surfaceWidth,
-      int surfaceHeight
+  // One surface of an animated presentation: its source box and where it is drawn (dest, root surface coordinates).
+  struct PresentedPiece {
+    wlr_fbox src;
+    wlr_fbox dest;
+  };
+
+  // Map a surface of the view's subsurface tree through an animated presentation. `content` is the box the view is drawn
+  // at and `clip` its visible part (surface coordinates). The surface sits at `originX`, `originY` in root surface
+  // coordinates and scales about the geometry origin by content / geometry, so the root and its subsurfaces stay
+  // together; `base` is its buffer source box (client viewport and scale). A scene clip cannot do this: it crops 1:1
+  // and caps at the committed surface size. Empty boxes when nothing of the surface is visible.
+  [[nodiscard]] constexpr PresentedPiece presentedPiece(
+      const wlr_fbox& base, const wlr_box& geometry, const wlr_box& content, const wlr_box& clip, double originX,
+      double originY, int surfaceWidth, int surfaceHeight
   ) {
     if (content.width <= 0
         || content.height <= 0
@@ -32,31 +39,27 @@ namespace andromeda {
     // Surface px per presented px.
     const double fx = static_cast<double>(geometry.width) / content.width;
     const double fy = static_cast<double>(geometry.height) / content.height;
-    // Surface-local region backing the visible presented box.
-    const double sx = geometry.x + (clip.x - geometry.x) * fx;
-    const double sy = geometry.y + (clip.y - geometry.y) * fy;
-    const double sw = clip.width * fx;
-    const double sh = clip.height * fy;
+    // The whole surface, presented.
+    const double dx = geometry.x + (originX - geometry.x) / fx;
+    const double dy = geometry.y + (originY - geometry.y) / fy;
+    const double right = dx + surfaceWidth / fx < clip.x + clip.width ? dx + surfaceWidth / fx : clip.x + clip.width;
+    const double bottom = dy + surfaceHeight / fy < clip.y + clip.height ? dy + surfaceHeight / fy : clip.y + clip.height;
+    const wlr_fbox dest{
+        dx > clip.x ? dx : clip.x,
+        dy > clip.y ? dy : clip.y,
+        right - (dx > clip.x ? dx : clip.x),
+        bottom - (dy > clip.y ? dy : clip.y),
+    };
+    if (dest.width <= 0 || dest.height <= 0) {
+      return {};
+    }
     // Surface -> buffer coordinates (viewport/scale aware).
     const double bx = base.width / surfaceWidth;
     const double by = base.height / surfaceHeight;
-
-    wlr_fbox src{base.x + sx * bx, base.y + sy * by, sw * bx, sh * by};
-    if (src.x < base.x) {
-      src.width -= base.x - src.x;
-      src.x = base.x;
-    }
-    if (src.y < base.y) {
-      src.height -= base.y - src.y;
-      src.y = base.y;
-    }
-    const double maxWidth = base.x + base.width - src.x;
-    const double maxHeight = base.y + base.height - src.y;
-    src.width = src.width < maxWidth ? src.width : maxWidth;
-    src.height = src.height < maxHeight ? src.height : maxHeight;
-    if (src.width <= 0 || src.height <= 0) {
-      return {};
-    }
-    return src;
+    return {
+        .src = {base.x + (dest.x - dx) * fx * bx, base.y + (dest.y - dy) * fy * by, dest.width * fx * bx,
+                dest.height * fy * by},
+        .dest = dest,
+    };
   }
 } // namespace andromeda
