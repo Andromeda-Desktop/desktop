@@ -9,7 +9,7 @@ motion = { deps = [] }
 libdesk-ui = { deps = ["protocol", "motion"] }
 libdesk-system = { deps = ["libdesk-ui", "protocol"] }
 libdesk-app = { deps = ["libdesk-ui", "libdesk-system"] }
-andromeda-preview = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "system"] }
+andromeda-preview = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "system", "protocol"] }
 libdesk-term = { deps = ["libdesk-ui"] }
 apps = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "libdesk-term", "andromeda-preview"] }
 shell = { deps = ["libdesk-ui", "libdesk-system", "protocol", "motion"] }
