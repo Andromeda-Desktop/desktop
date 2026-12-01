@@ -214,6 +214,9 @@ package_andromeda-system-git() {
   install -dm755 "$pkgdir/usr/share/andromeda/migrations"
   install -Dm644 desktop/system/data/andromeda-migrations.hook \
     "$pkgdir/usr/share/libalpm/hooks/andromeda-migrations.hook"
+  install -Dm755 desktop/system/data/andromeda-restart-replaced "$pkgdir/usr/lib/andromeda/andromeda-restart-replaced"
+  install -Dm644 desktop/system/data/andromeda-restart-replaced.hook \
+    "$pkgdir/usr/share/libalpm/hooks/andromeda-restart-replaced.hook"
   install -Dm644 desktop/system/data/andromeda-update-helper.service \
     "$pkgdir/usr/lib/systemd/system/andromeda-update-helper.service"
   install -Dm644 desktop/system/data/andromeda-update-recover.service \

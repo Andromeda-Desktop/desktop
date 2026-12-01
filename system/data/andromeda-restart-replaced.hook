@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/bin/andromeda-*
+Target = usr/lib/andromeda/*
+Target = usr/lib/xdg-desktop-portal-andromeda
+
+[Action]
+Description = Restarting Andromeda background services that run a replaced program...
+When = PostTransaction
+Exec = /usr/lib/andromeda/andromeda-restart-replaced

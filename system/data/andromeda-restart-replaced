@@ -1,0 +1,17 @@
+#!/bin/bash
+# Restarts each logged-in user's Andromeda background services whose program file the package transaction replaced.
+# Only background.slice: session.slice (shell, lock) and app.slice (appd, terminal, ptyd) hold what the user sees.
+set -u
+for dir in /run/user/*/; do
+  user=$(id -nu "$(basename "$dir")" 2> /dev/null) || continue
+  ctl=(systemctl --user --machine="$user@")
+  "${ctl[@]}" daemon-reload 2> /dev/null || continue
+  "${ctl[@]}" list-units --type=service --state=running --no-legend --plain 'andromeda-*' 'xdg-desktop-portal-andromeda*' |
+    while read -r unit _; do
+      [[ $("${ctl[@]}" show -p Slice --value "$unit") == background.slice ]] || continue
+      pid=$("${ctl[@]}" show -p MainPID --value "$unit")
+      [[ $pid != 0 && $(readlink "/proc/$pid/exe") == *" (deleted)" ]] || continue
+      echo ":: restarting $unit of $user: the upgrade replaced its program"
+      "${ctl[@]}" --no-block try-restart "$unit"
+    done
+done
