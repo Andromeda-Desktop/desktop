@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate shell/assets/emoji.json from Unicode emoji-test.txt and CLDR English annotations.
+"""Generate libdesk-ui/assets/emoji.json from Unicode emoji-test.txt and CLDR English annotations.
 
 Usage: gen-emoji.py EMOJI_TEST.txt ANNOTATIONS.json ANNOTATIONS_DERIVED.json FONT.ttf OUT.json
 

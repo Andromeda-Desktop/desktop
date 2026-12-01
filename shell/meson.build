@@ -142,7 +142,9 @@ endif
 
 
 # ── libdesk-ui: the toolkit (ui, render, wayland) shared with the greeter ────────────────────────
-desk_ui_dep = subproject('libdesk-ui', default_options: ['install_toolkit_themes=true']).get_variable('desk_ui_dep')
+_desk_ui_sp = subproject('libdesk-ui', default_options: ['install_toolkit_themes=true'])
+desk_ui_dep = _desk_ui_sp.get_variable('desk_ui_dep')
+_assets_dir = _desk_ui_sp.get_variable('desk_ui_assets_dir')
 
 # ── libdesk-system: D-Bus clients shared with the greeter and apps (M7) ───────────────────────────
 desk_system_dep = subproject('libdesk-system').get_variable('desk_system_dep')
@@ -1162,8 +1164,9 @@ noctalia_calc_module = shared_module('noctalia-calc',
 
 subdir('tools/greeter-apply-appearance')
 
-install_subdir('assets',
-  install_dir: get_option('datadir') / 'noctalia',
+install_subdir(_assets_dir,
+  install_dir: get_option('datadir') / 'noctalia' / 'assets',
+  strip_directory: true,
   exclude_files: ['dev.noctalia.Noctalia.desktop', 'dev.noctalia.Noctalia.Annotator.desktop', 'dev.andromeda.Activity.desktop',
                   'dev.andromeda.Wallpaper.desktop'],
 )
@@ -1177,16 +1180,12 @@ install_data(
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
 )
 install_data(
-  'assets/dev.noctalia.Noctalia.desktop',
-  'assets/dev.noctalia.Noctalia.Annotator.desktop',
-  'assets/dev.andromeda.Activity.desktop',
-  'assets/dev.andromeda.Wallpaper.desktop',
+  _desk_ui_sp.get_variable('desk_ui_asset_desktop_entries'),
   install_dir: get_option('datadir') / 'applications',
 )
 
 install_data(
-  'assets/andromeda.svg',
-  'assets/dev.noctalia.Settings.svg',
+  _desk_ui_sp.get_variable('desk_ui_asset_app_icons'),
   install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
 )
 
@@ -1479,15 +1478,15 @@ if build_tests
     )
     test_args = []
     if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider'
-      test_args = [meson.project_source_root() / 'assets']
+      test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
     elif test_name == 'i18n_supported_languages'
-      test_args = [meson.project_source_root() / 'assets' / 'translations']
+      test_args = [_assets_dir / 'translations']
     elif test_name == 'settings_rows_generated'
       test_args = [
         meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_rows.tsv',
-        meson.project_source_root() / 'assets' / 'translations' / 'en.json',
+        _assets_dir / 'translations' / 'en.json',
         meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_allowed.tsv',
       ]
     endif

@@ -126,7 +126,7 @@ if get_option('devel') and not meson.is_subproject()
     '--generated', _ui_sp_dev.get_variable('_protocol_headers'),
     install_tag: 'devel',
   )
-  install_subdir(meson.current_source_dir() / '../shell/assets', install_dir: _assets_dir, strip_directory: true,
+  install_subdir(_ui_sp_dev.get_variable('desk_ui_assets_dir'), install_dir: _assets_dir, strip_directory: true,
     exclude_files: ['andromeda-wallpaper.png', 'noctalia-wallpaper.png'], install_tag: 'devel')
 endif
 

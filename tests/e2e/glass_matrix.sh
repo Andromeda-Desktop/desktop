@@ -13,7 +13,7 @@ mkdir -p "$OUT/$SCHEME"
 WALLS=$RUNTIME/walls
 mkdir -p "$WALLS"
 magick -size 1280x720 gradient:'#f4f1ea-#d9d2c6' -fill '#ffffff' -draw 'circle 900,200 900,420' -blur 0x30 "$WALLS/light.png"
-cp "$ROOT/shell/assets/andromeda-wallpaper.png" "$WALLS/dark.png"
+cp "$ROOT/libdesk-ui/assets/andromeda-wallpaper.png" "$WALLS/dark.png"
 magick -size 1280x720 -seed 7 plasma:'#ff3b6b-#2b7bff' -blur 0x8 -modulate 100,160 "$WALLS/colour.png"
 seq 1 200 | awk '{printf "%04d  The quick brown fox jumps over the lazy dog %s\n", $1, $1 * 7}' > "$RUNTIME/text.txt"
 

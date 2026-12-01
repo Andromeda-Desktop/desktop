@@ -35,7 +35,7 @@ cp /var/tmp/andromeda-macos-cargo/aarch64-apple-darwin/release/andromeda-{ptyd,a
 tools/macos/bundle-libdesk.sh "$app" "$ghostty_lib" "$macos/andromeda-terminal" "$macos/andromeda-ptyd" "$macos/andromeda-agentd"
 
 mkdir -p "$res/assets" "$res/terminfo"
-rsync -a --exclude '*-wallpaper.png' shell/assets/ "$res/assets/"
+rsync -a --exclude '*-wallpaper.png' libdesk-ui/assets/ "$res/assets/"
 cp -r libdesk-term/data/shell-integration "$res/"
 cp -r apps/terminal/themes "$res/"
 tic -x -o "$res/terminfo" apps/terminal/data/andromeda.terminfo

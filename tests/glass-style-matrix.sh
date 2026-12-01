@@ -33,7 +33,7 @@ export ANDROMEDA_FRAME_LOG=$OUT/frames.log
 WALLDIR=$RUNTIME/walls
 mkdir -p "$WALLDIR"
 magick -size 1280x720 gradient:'#f4f1ea-#d9d2c6' -fill '#ffffff' -draw 'circle 900,200 900,420' -blur 0x30 "$WALLDIR/light.png"
-cp "$ROOT/shell/assets/andromeda-wallpaper.png" "$WALLDIR/dark.png"
+cp "$ROOT/libdesk-ui/assets/andromeda-wallpaper.png" "$WALLDIR/dark.png"
 # Warm beige with sharp diagonal light bands and a lavender corner: the bands show how the bezel bends an edge.
 magick -size 1920x1080 gradient:'#d8c8b8-#8a7a72' \
   \( -size 2400x2400 radial-gradient:'#7a6e8c-none' -geometry +700+0 \) -composite \

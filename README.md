@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="shell/assets/andromeda.svg" width="128" alt="Andromeda logo">
+  <img src="libdesk-ui/assets/andromeda.svg" width="128" alt="Andromeda logo">
 </p>
 
 <h1 align="center">Andromeda</h1>
