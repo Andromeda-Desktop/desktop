@@ -58,6 +58,15 @@ _desk_ui_inc = [
   include_directories('.'),
   include_directories('third_party/wuffs', is_system: true),
 ]
+desk_ui_assets_dir = meson.current_source_dir() / 'assets'
+# The meson sandbox lets another project name these files only as File objects from here.
+desk_ui_asset_desktop_entries = files(
+  'assets/dev.noctalia.Noctalia.desktop',
+  'assets/dev.noctalia.Noctalia.Annotator.desktop',
+  'assets/dev.andromeda.Activity.desktop',
+  'assets/dev.andromeda.Wallpaper.desktop',
+)
+desk_ui_asset_app_icons = files('assets/andromeda.svg', 'assets/dev.noctalia.Settings.svg')
 
 # Windows builds only the event loop core and its tests.
 if is_win32
@@ -453,7 +462,7 @@ desk_ui_lib = static_library('desk_ui',
     # paths::assetsRoot() looks for the installed noctalia asset bundle (fonts, translations).
     '-DNOCTALIA_INSTALL_PREFIX="' + get_option('prefix') + '"',
     '-DNOCTALIA_INSTALL_DATADIR="' + get_option('datadir') + '"',
-    '-DNOCTALIA_SOURCE_ASSETS_DIR="' + (meson.project_source_root() / '..' / 'shell' / 'assets') + '"',
+    '-DNOCTALIA_SOURCE_ASSETS_DIR="' + desk_ui_assets_dir + '"',
   ],
   objcpp_args: ['-std=c++23', '-fobjc-arc', '-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wconversion',
     '-Wshadow'],

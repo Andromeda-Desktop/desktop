@@ -24,8 +24,8 @@ run "$ANDROMEDA" msg config-reload > /dev/null
 H=$RUNTIME/home
 DESK=$H/Desktop
 mkdir -p "$DESK/Inbox" "$H/Docs" "$H/.local/share/applications"
-cp "$ROOT/shell/assets/andromeda-wallpaper.png" "$DESK/beach.png"
-cp "$ROOT/shell/assets/andromeda-wallpaper.png" "$DESK/forest.png"
+cp "$ROOT/libdesk-ui/assets/andromeda-wallpaper.png" "$DESK/beach.png"
+cp "$ROOT/libdesk-ui/assets/andromeda-wallpaper.png" "$DESK/forest.png"
 echo outside > "$H/outside.txt"
 echo report > "$H/Docs/report.txt"
 cat > "$H/.local/share/applications/dropcatch.desktop" <<DESKTOP

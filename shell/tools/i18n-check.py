@@ -3,7 +3,7 @@
 Static i18n checks for noctalia.
 
   1) Missing keys (always on): every i18n::tr / i18n::trp string literal key must exist
-     in assets/translations/en.json. Exit 1 when any are missing.
+     in libdesk-ui/assets/translations/en.json. Exit 1 when any are missing.
 
   2) --unused: catalog entries not referenced anywhere in source. Includes indirect
      usages (.labelKey = "...", titleKey = "..."): any string literal that exactly
@@ -40,8 +40,8 @@ from pathlib import Path
 from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_TRANSLATIONS = ROOT / "assets" / "translations" / "en.json"
 REPO = ROOT.parent
+DEFAULT_TRANSLATIONS = REPO / "libdesk-ui" / "assets" / "translations" / "en.json"
 # Sources that use the shell catalog: the shell and the libdesk toolkit it shares with the apps.
 DEFAULT_SRCS = (ROOT / "src", REPO / "libdesk-ui" / "src", REPO / "libdesk-app" / "src")
 # Module catalogs (i18n::Service::addDomain): domain -> (source root, English catalog); keys are "<domain>.<key>".

@@ -14,7 +14,7 @@ boot_headless 1
 
 fail() { echo "FAIL: $*"; exit 1; }
 mkdir -p "$HOME_DIR"
-PICTURE=$ROOT/shell/assets/andromeda-wallpaper.png
+PICTURE=$ROOT/libdesk-ui/assets/andromeda-wallpaper.png
 ICON=$HOME_DIR/icon.png
 python3 -I - "$ICON" <<'PY2'
 import struct, sys, zlib

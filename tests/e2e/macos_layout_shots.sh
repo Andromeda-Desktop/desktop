@@ -45,7 +45,7 @@ enabled = true
 start_corner = "top_right"
 CONFIG
 mkdir -p "$RUNTIME/home/Desktop/Projects"
-cp "$ROOT/shell/assets/andromeda-wallpaper.png" "$RUNTIME/home/Desktop/Wallpaper photo.png"
+cp "$ROOT/libdesk-ui/assets/andromeda-wallpaper.png" "$RUNTIME/home/Desktop/Wallpaper photo.png"
 
 with_noctalia '
   APP_ID=macos-a FILL_COLOR=0xFFF2F2F6 "'"$UNMAP"'" macos-a 640 400 > "$OUT/client.log" 2>&1 &
