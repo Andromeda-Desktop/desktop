@@ -101,9 +101,7 @@ bool InputArea::activate() {
   PointerData data;
   data.localX = width() * 0.5F;
   data.localY = height() * 0.5F;
-  Node::absolutePosition(this, data.sceneX, data.sceneY);
-  data.sceneX += data.localX;
-  data.sceneY += data.localY;
+  Node::mapToScene(this, data.localX, data.localY, data.sceneX, data.sceneY);
   data.button = BTN_LEFT;
   // Areas that act on release (launcher rows) get a press and a release; others get a click.
   if (!m_onClick) {
@@ -249,9 +247,9 @@ void InputArea::dispatchLeave() {
 void InputArea::dispatchMotion(float localX, float localY) {
   if (m_onMotion) {
     PointerData data{.localX = localX, .localY = localY};
-    Node::absolutePosition(this, data.sceneX, data.sceneY);
-    data.sceneX += localX;
-    data.sceneY += localY;
+    // Through the whole transform: under a scaled root (ui_scale), origin + local would mix scaled and unscaled
+    // units and drift from the press's sceneX, so a click's 1 px wobble read as a drag.
+    Node::mapToScene(this, localX, localY, data.sceneX, data.sceneY);
     m_onMotion(data);
   }
 }
