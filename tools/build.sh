@@ -16,6 +16,8 @@ fi
 if [ "${1:-}" = ninja ] && [[ " $* " != *" -j"* ]]; then set -- ninja -j6 "${@:2}"; fi
 # build.ninja calls bare cc/c++, so the ccache wrappers in PATH cache every build dir with no meson re-setup.
 [ -d /usr/lib/ccache/bin ] && export PATH=/usr/lib/ccache/bin:$PATH
+# Every worktree shares one cache: paths under the tree root hash as relative, the cwd does not. Debug info keeps the path of the tree that compiled first.
+export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$(cd "$(dirname "$0")/.." && pwd)} CCACHE_NOHASHDIR=1
 state=/tmp/desktop-build-state
 mkdir -p "$state"
 asked=$(date +%s%N)
