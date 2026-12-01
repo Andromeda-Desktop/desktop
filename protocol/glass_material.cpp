@@ -90,8 +90,9 @@ namespace glass {
       const float* range = sheet ? kLiquidSheetClarity : kLiquidClarity;
       const float clarity = std::lerp(range[0], range[1], std::clamp(settings.liquidBlur, 0.0F, 1.0F));
       const float level = std::lerp(0.1F, 1.0F, std::clamp(settings.lens, 0.0F, 1.0F));
+      // No sharp lens layer: the bezel bends the blurred backdrop, so the blur reaches the edge with no hard band.
       return {
-          .tint = tint, .level = level, .rim = settings.edgeReflection ? at(settings.lens, 0.4F, 1.0F, 1.0F) : 0.0F, .lens = level, .clarity = clarity,
+          .tint = tint, .level = level, .rim = settings.edgeReflection ? at(settings.lens, 0.4F, 1.0F, 1.0F) : 0.0F, .lens = 0.0F, .clarity = clarity,
           .blurStrength = blurStrength(clarity), .dense = denseLift(kind, settings.style, light && settings.style != Style::Clear)
       };
     }
