@@ -131,7 +131,8 @@ namespace desktop_layout {
           {"tray", "bar_slots", std::int64_t{3}},
           {"notifications", "show_count", true},
       }};
-      static const std::array<WidgetSetting, 2> kMacos{{
+      static const std::array<WidgetSetting, 3> kMacos{{
+          {"status_battery", "show_label", true},
           {"launcher_button", "glyph", std::string_view("search")},
           {"tray", "bar_slots", std::int64_t{5}},
       }};
