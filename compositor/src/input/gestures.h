@@ -47,12 +47,14 @@ namespace andromeda {
     void endPointerScroll(bool cancelled, uint32_t timeMsec);
     // A gesture or pointer scroll is moving compositor content.
     [[nodiscard]] bool movingContent() const {
-      return m_state != State::Idle && m_state != State::Forward && m_state != State::Pending;
+      return m_state != State::Idle && m_state != State::Forward && m_state != State::Pending
+          && m_state != State::AppSwitch;
     }
 
   private:
-    // Tracker: a dsk_tracker_v1 under the pointer owns the swipe.
-    enum class State { Idle, Forward, Pending, Scroll, Switch, Overview, OverviewSelect, Tracker };
+    // Tracker: a dsk_tracker_v1 under the pointer owns the swipe. AppSwitch: the shell's window switcher follows a
+    // 3-finger swipe across the workspace axis where the workspace has no strip.
+    enum class State { Idle, Forward, Pending, Scroll, Switch, Overview, OverviewSelect, Tracker, AppSwitch };
     enum class ScrollSource { None, Swipe, Pointer, OverviewPointer };
 
     static void onSwipeBegin(wl_listener* listener, void* data);
@@ -78,6 +80,11 @@ namespace andromeda {
     void cancelActive();
     void finishScroll(bool cancelled, uint32_t timeMsec);
     void finishSwitch(bool cancelled, uint32_t timeMsec);
+    // The window switcher opens one step toward the travel's sign once the travel passes a dead zone; false without a
+    // shell.
+    [[nodiscard]] bool beginAppSwitch(bool vertical, double travel);
+    void updateAppSwitch(double travel);
+    void finishAppSwitch(bool cancelled);
     void overviewTravel(double along, double across, uint32_t timeMsec);
     void finishOverview(bool cancelled, uint32_t timeMsec);
     [[nodiscard]] double overviewGestureProgress() const;
@@ -123,6 +130,11 @@ namespace andromeda {
     bool m_scrollVertical = false;
     ScrollSource m_scrollSource = ScrollSource::None;
     SwipeTracker m_scrollTracker;
+
+    // AppSwitch state: travel across the workspace axis since the open or the last selection step.
+    bool m_appSwitchVertical = false;
+    bool m_appSwitchOpen = false;
+    double m_appSwitchTravel = 0;
 
     // Switch state (vertical 3-finger).
     WorkspaceGroup* m_switchGroup = nullptr;
