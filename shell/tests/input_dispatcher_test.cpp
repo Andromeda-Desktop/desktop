@@ -2,6 +2,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 
+#include <cmath>
 #include <cstdio>
 #include <linux/input-event-codes.h>
 #include <memory>
@@ -51,6 +52,35 @@ namespace {
 
 int main() {
   bool ok = true;
+
+  {
+    // A scaled root (ui_scale 1.25, as the island has): motion reports the same scene point as the press, so a press
+    // and a motion at one pointer position are no travel (the island read the gap as a swipe and dropped the click).
+    InputDispatcher dispatcher;
+    auto root = std::make_unique<Node>();
+    root->setSize(100.0F, 100.0F);
+    root->setScale(1.25F);
+    auto* area = addArea(*root);
+    area->setPosition(8.0F, 4.0F);
+    InputArea::PointerData pressed;
+    InputArea::PointerData moved;
+    area->setOnPress([&pressed](const InputArea::PointerData& data) {
+      if (data.pressed) {
+        pressed = data;
+      }
+    });
+    area->setOnMotion([&moved](const InputArea::PointerData& data) { moved = data; });
+    dispatcher.setSceneRoot(root.get());
+    dispatcher.pointerEnter(40.0F, 30.0F, 1);
+    (void)dispatcher.pointerButton(40.0F, 30.0F, BTN_LEFT, true, 2, 10, false);
+    dispatcher.pointerMotion(40.0F, 30.0F, 3);
+    ok = expect(
+             pressed.sceneX == 40.0F && pressed.sceneY == 30.0F && std::abs(moved.sceneX - 40.0F) < 0.01F
+                 && std::abs(moved.sceneY - 30.0F) < 0.01F,
+             "under a scaled root, motion sceneX/sceneY match the press at the same pointer position"
+         )
+        && ok;
+  }
 
   {
     InputDispatcher dispatcher;
