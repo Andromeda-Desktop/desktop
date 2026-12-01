@@ -1,1 +1,4 @@
 interest-noawait /usr/share/andromeda/migrations
+interest-noawait /usr/bin
+interest-noawait /usr/lib/andromeda
+interest-noawait /usr/lib/xdg-desktop-portal-andromeda

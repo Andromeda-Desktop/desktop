@@ -6,7 +6,11 @@ case "$1" in
     systemctl start andromeda-update-tonight.timer 2> /dev/null || true
     ;;
   triggered)
-    /usr/lib/andromeda/andromeda-update-helper --run-migrations
+    case " $2 " in *" /usr/share/andromeda/migrations "*) /usr/lib/andromeda/andromeda-update-helper --run-migrations ;; esac
+    case " $2 " in *" /usr/bin "* | *" /usr/lib/andromeda "* | *" /usr/lib/xdg-desktop-portal-andromeda "*)
+      /usr/lib/andromeda/andromeda-restart-replaced
+      ;;
+    esac
     ;;
 esac
 #DEBHELPER#
