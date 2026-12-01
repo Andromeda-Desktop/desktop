@@ -151,42 +151,82 @@ namespace andromeda {
     );
   }
 
+  namespace {
+    // Every surface buffer under `node` of `root`'s subsurface tree, enabled or not: a 1:1 clip may have hidden a
+    // subsurface that the presented scale brings back into view. Popups are not part of it.
+    template <typename F> void forTreeSurfaceBuffers(wlr_scene_node* node, wlr_surface* root, F& apply) {
+      if (node->type == WLR_SCENE_NODE_TREE) {
+        wlr_scene_node* child = nullptr;
+        wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
+          forTreeSurfaceBuffers(child, root, apply);
+        }
+        return;
+      }
+      if (node->type != WLR_SCENE_NODE_BUFFER) {
+        return;
+      }
+      wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(node);
+      wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
+      if (sceneSurface == nullptr) {
+        return;
+      }
+      for (wlr_surface* surface = sceneSurface->surface; surface != root;) {
+        wlr_subsurface* subsurface = wlr_subsurface_try_from_wlr_surface(surface);
+        if (subsurface == nullptr) {
+          return;
+        }
+        surface = subsurface->parent;
+      }
+      apply(buffer, sceneSurface);
+    }
+  } // namespace
+
   // Buffer crop
   void ViewPresentation::applyCrop(
       wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& geometry, const wlr_box& content,
       const wlr_box& surfaceClip
   ) const {
-    struct Ctx {
-      wlr_surface* surface;
-      const wlr_box* geometry;
-      const wlr_box* content;
-      const wlr_box* clip;
-    } ctx{surface, &geometry, &content, &surfaceClip};
-
-    wlr_scene_node_for_each_buffer(
-        &tree->node,
-        [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
-          auto& ctx = *static_cast<Ctx*>(data);
-          wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
-          if (sceneSurface == nullptr || sceneSurface->surface != ctx.surface) {
-            return;
-          }
-          wlr_surface* surface = sceneSurface->surface;
-          wlr_fbox base{};
-          wlr_surface_get_buffer_source_box(surface, &base);
-          // Geometry, content, and clip are in scene units, which differ from surface units when it is drawn scaled.
-          int width = 0;
-          int height = 0;
-          wlr_scene_surface_get_size(sceneSurface, &width, &height);
-          const wlr_fbox src = croppedSourceBox(base, *ctx.geometry, *ctx.content, *ctx.clip, width, height);
-          if (src.width <= 0 || src.height <= 0) {
-            return;
-          }
-          wlr_scene_buffer_set_source_box(buffer, &src);
-          wlr_scene_buffer_set_dest_size(buffer, ctx.clip->width, ctx.clip->height);
-        },
-        &ctx
-    );
+    // The root surface's own tree: subsurface positions are relative to it.
+    wlr_scene_node* rootTree = nullptr;
+    auto findRoot = [&](wlr_scene_buffer* buffer, wlr_scene_surface* sceneSurface) {
+      if (sceneSurface->surface == surface) {
+        rootTree = &buffer->node.parent->node;
+      }
+    };
+    forTreeSurfaceBuffers(&tree->node, surface, findRoot);
+    if (rootTree == nullptr) {
+      return;
+    }
+    int rootX = 0;
+    int rootY = 0;
+    wlr_scene_node_coords(rootTree, &rootX, &rootY);
+    auto apply = [&](wlr_scene_buffer* buffer, wlr_scene_surface* sceneSurface) {
+      wlr_fbox base{};
+      wlr_surface_get_buffer_source_box(sceneSurface->surface, &base);
+      // Geometry, content, and clip are in scene units, which differ from surface units when it is drawn scaled.
+      int width = 0;
+      int height = 0;
+      wlr_scene_surface_get_size(sceneSurface, &width, &height);
+      int x = 0;
+      int y = 0;
+      wlr_scene_node_coords(&buffer->node.parent->node, &x, &y);
+      const PresentedPiece piece =
+          presentedPiece(base, geometry, content, surfaceClip, x - rootX, y - rootY, width, height);
+      if (piece.dest.width <= 0 || piece.dest.height <= 0) {
+        wlr_scene_node_set_enabled(&buffer->node, false);
+        return;
+      }
+      wlr_scene_node_set_enabled(&buffer->node, true);
+      wlr_scene_node_set_position(
+          &buffer->node, static_cast<int>(std::lround(piece.dest.x)) - (x - rootX),
+          static_cast<int>(std::lround(piece.dest.y)) - (y - rootY)
+      );
+      wlr_scene_buffer_set_source_box(buffer, &piece.src);
+      wlr_scene_buffer_set_dest_size(
+          buffer, static_cast<int>(std::lround(piece.dest.width)), static_cast<int>(std::lround(piece.dest.height))
+      );
+    };
+    forTreeSurfaceBuffers(&tree->node, surface, apply);
   }
 
   void ViewPresentation::resetCrop(wlr_scene_tree* tree, wlr_surface* surface) const {

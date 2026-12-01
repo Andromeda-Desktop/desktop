@@ -28,7 +28,7 @@ ANDROMEDA_TEST(cropSelectsTheWholeBufferWhenNothingIsHidden) {
   const wlr_box content{0, 0, 1200, 900};
   const wlr_box clip{0, 0, 1200, 900};
 
-  const wlr_fbox src = andromeda::croppedSourceBox(base, geometry, content, clip, 1200, 900);
+  const wlr_fbox src = andromeda::presentedPiece(base, geometry, content, clip, 0, 0, 1200, 900).src;
 
   CHECK_EQ(static_cast<int>(src.x), 0);
   CHECK_EQ(static_cast<int>(src.y), 0);
@@ -44,7 +44,7 @@ ANDROMEDA_TEST(cropScalesTheSourceByThePresentedShrink) {
   const wlr_box content{0, 0, 600, 450};
   const wlr_box clip{0, 0, 600, 450};
 
-  const wlr_fbox src = andromeda::croppedSourceBox(base, geometry, content, clip, 1200, 900);
+  const wlr_fbox src = andromeda::presentedPiece(base, geometry, content, clip, 0, 0, 1200, 900).src;
 
   CHECK_EQ(static_cast<int>(src.width), 1200);
   CHECK_EQ(static_cast<int>(src.height), 900);
@@ -57,7 +57,7 @@ ANDROMEDA_TEST(cropSelectsOnlyTheVisibleHalf) {
   const wlr_box content{0, 0, 600, 450};
   const wlr_box clip{0, 0, 300, 450};
 
-  const wlr_fbox src = andromeda::croppedSourceBox(base, geometry, content, clip, 1200, 900);
+  const wlr_fbox src = andromeda::presentedPiece(base, geometry, content, clip, 0, 0, 1200, 900).src;
 
   CHECK_EQ(static_cast<int>(src.x), 0);
   CHECK_EQ(static_cast<int>(src.width), 600);
@@ -71,7 +71,7 @@ ANDROMEDA_TEST(cropHonoursTheSurfaceViewport) {
   const wlr_box content{0, 0, 1200, 900};
   const wlr_box clip{0, 0, 600, 900};
 
-  const wlr_fbox src = andromeda::croppedSourceBox(base, geometry, content, clip, 1200, 900);
+  const wlr_fbox src = andromeda::presentedPiece(base, geometry, content, clip, 0, 0, 1200, 900).src;
 
   CHECK_EQ(static_cast<int>(src.width), 1200);
   CHECK_EQ(static_cast<int>(src.height), 1800);
@@ -84,7 +84,7 @@ ANDROMEDA_TEST(cropNeverReachesOutsideTheBuffer) {
   const wlr_box content{0, 0, 1200, 900};
   const wlr_box clip{600, 0, 1200, 900};
 
-  const wlr_fbox src = andromeda::croppedSourceBox(base, geometry, content, clip, 1200, 900);
+  const wlr_fbox src = andromeda::presentedPiece(base, geometry, content, clip, 0, 0, 1200, 900).src;
 
   CHECK(src.x >= base.x);
   CHECK(src.x + src.width <= base.x + base.width);
@@ -97,11 +97,36 @@ ANDROMEDA_TEST(cropIsEmptyForDegenerateInput) {
   const wlr_box clip{0, 0, 100, 100};
 
   // A zero-width presented box would divide by zero.
-  CHECK(andromeda::croppedSourceBox(base, geometry, {0, 0, 0, 900}, clip, 1200, 900).width <= 0);
+  CHECK(andromeda::presentedPiece(base, geometry, {0, 0, 0, 900}, clip, 0, 0, 1200, 900).src.width <= 0);
   // A surface that has committed nothing yet.
-  CHECK(andromeda::croppedSourceBox(base, geometry, {0, 0, 600, 450}, clip, 0, 0).width <= 0);
+  CHECK(andromeda::presentedPiece(base, geometry, {0, 0, 600, 450}, clip, 0, 0, 0, 0).src.width <= 0);
   // A client with no geometry.
-  CHECK(andromeda::croppedSourceBox(base, {0, 0, 0, 0}, {0, 0, 600, 450}, clip, 1200, 900).width <= 0);
+  CHECK(andromeda::presentedPiece(base, {0, 0, 0, 0}, {0, 0, 600, 450}, clip, 0, 0, 1200, 900).src.width <= 0);
+}
+
+ANDROMEDA_TEST(aSubsurfaceScalesWithTheRoot) {
+  // A window shrinking from 1200 to 600 wide is still presented at 900 while its new 600 px buffers arrive: the
+  // root and its background subsurface (at 10,10, 580 wide) both stretch by 1.5, so the background still fills the
+  // root and no backdrop shows beside it.
+  const wlr_box geometry{0, 0, 600, 400};
+  const wlr_box content{0, 0, 900, 400};
+  const wlr_box clip{0, 0, 900, 400};
+
+  const auto root = andromeda::presentedPiece({0, 0, 600, 400}, geometry, content, clip, 0, 0, 600, 400);
+  const auto below = andromeda::presentedPiece({0, 0, 580, 380}, geometry, content, clip, 10, 10, 580, 380);
+
+  CHECK_EQ(static_cast<int>(root.dest.width), 900);
+  CHECK_EQ(static_cast<int>(below.dest.x), 15);
+  CHECK_EQ(static_cast<int>(below.dest.width), 870);
+  CHECK_EQ(static_cast<int>(below.src.width), 580);
+}
+
+ANDROMEDA_TEST(aSubsurfaceOutsideTheClipIsHidden) {
+  const wlr_box geometry{0, 0, 600, 400};
+  const wlr_box content{0, 0, 300, 400};
+  const wlr_box clip{0, 0, 300, 400};
+  // At x 700 it maps to 350, past the 300 wide presented box.
+  CHECK(andromeda::presentedPiece({0, 0, 50, 50}, geometry, content, clip, 700, 0, 50, 50).dest.width <= 0);
 }
 
 int main() { return RUN_TESTS(); }
