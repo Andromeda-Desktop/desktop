@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # dsk_output_manager_v1 display properties: every output reports each property on bind; setting vrr, sdr_white, and
 # the workspace count applies and saves them under the display in displays.toml; the workspace count really changes
-# the output's workspaces; out-of-range and unknown values are refused; an empty value removes the saved key.
+# the output's workspaces; out-of-range and unknown values are refused; an empty value removes the saved key;
+# config_keys lists only the keys config.toml sets, and set_property refuses them.
 set -euo pipefail
 
 readonly DESKTOP=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
@@ -58,4 +59,14 @@ done
 for _ in $(seq 40); do grep -q 'vrr' "$DISPLAYS" || break; sleep 0.1; done
 ! grep -q 'vrr' "$DISPLAYS" || { echo "an empty vrr stayed saved:"; sed 's/^/  | /' "$DISPLAYS"; exit 1; }
 
-echo "properties reported, set, saved to displays.toml, applied to workspaces, refused when invalid, and cleared"
+# config.toml owns vrr; displays.toml still saves sdr_white and workspaces, which config_keys must not list.
+printf '\n[output.%s]\nvrr = "always"\n' "$output" >> "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
+expect_prop config_keys vrr
+if "$DESKTOP" property-set "$output" vrr disabled > /dev/null 2>&1; then
+  echo "a vrr that config.toml sets was accepted"
+  exit 1
+fi
+
+echo "properties reported, set, saved to displays.toml, applied to workspaces, refused when invalid, cleared, and" \
+  "config.toml keys listed and locked"

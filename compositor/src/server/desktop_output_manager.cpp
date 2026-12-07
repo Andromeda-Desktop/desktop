@@ -306,6 +306,11 @@ namespace andromeda {
       const std::string value = property(rule, spec.key);
       dsk_output_manager_v1_send_property(resource, output.wlr()->name, key.c_str(), value.c_str());
     }
+    std::string owned;
+    for (const std::string& key : documentOutputKeys(configRootPath(), savedOutputName(output.identity()))) {
+      owned += owned.empty() ? key : " " + key;
+    }
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "config_keys", owned.c_str());
     const std::string cap = output.refreshCapLimits()
         ? std::format("{} {}", qos::registry().refreshCap, qos::Registry::kRefreshCapReason)
         : std::string();
