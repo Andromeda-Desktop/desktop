@@ -1397,6 +1397,10 @@ namespace andromeda {
       wl_event_source_remove(m_displayLayoutRestoreIdle);
       m_displayLayoutRestoreIdle = nullptr;
     }
+    if (m_lidHoldReconcileIdle != nullptr) {
+      wl_event_source_remove(m_lidHoldReconcileIdle);
+      m_lidHoldReconcileIdle = nullptr;
+    }
     if (m_protocolLogger != nullptr) {
       wl_protocol_logger_destroy(m_protocolLogger);
       m_protocolLogger = nullptr;

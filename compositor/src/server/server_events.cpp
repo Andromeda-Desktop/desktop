@@ -159,6 +159,8 @@ namespace andromeda {
       }
       scheduleDisplacedViewRestore();
       updateOutputManagerConfig();
+      // A changed lid_close takes effect now, not at the next lid event.
+      scheduleLidHoldReconcile();
       // A disabled output must not keep keyboard focus: pull it onto a live one.
       refocus();
       // Scale may have changed; every surface must hear about it or scale-aware

@@ -35,6 +35,9 @@ namespace andromeda {
     Horizontal,
   };
 
+  // What a closed lid does to a built-in panel while another display is on the desktop.
+  enum class LidClose : uint8_t { Disable, Keep };
+
   // Auto: on for a Free (floating) desktop, off elsewhere. Window rules never use it.
   enum class TitleBarMode : uint8_t { On, Negotiated, Forced, Off, Auto };
 
@@ -375,6 +378,8 @@ namespace andromeda {
     // Direction this output's workspaces are arranged along. Scrolling layouts on
     // it scroll perpendicular to this.
     WorkspaceAxis workspaceAxis = WorkspaceAxis::Vertical;
+    // Built-in panels only. Disable takes the panel off the desktop while the lid is closed; nothing is saved.
+    LidClose lidClose = LidClose::Disable;
     struct Layout {
       // Layout mode inherited by workspaces on this output.
       std::optional<LayoutMode> mode;

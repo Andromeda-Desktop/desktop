@@ -19,6 +19,7 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
+#include "output/lid_hold.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
@@ -359,7 +360,7 @@ namespace andromeda {
         if (reported != nullptr && name == reported) {
           return output.get();
         }
-        if (name.starts_with("eDP-") || name.starts_with("LVDS-") || name.starts_with("DSI-")) {
+        if (builtInPanelName(name)) {
           ambiguous = builtin != nullptr;
           builtin = output.get();
         }
@@ -963,6 +964,7 @@ namespace andromeda {
     if (!transition) {
       return;
     }
+    scheduleLidHoldReconcile();
     if (*transition == LidState::Closed) {
       kLog.info("lid closed");
       if (!config().events.lidClose.empty()) {
@@ -975,6 +977,18 @@ namespace andromeda {
       }
     }
   }
+
+#ifdef ANDROMEDA_TEST_IPC
+  void Server::setLidForTest(LidState state) {
+    if (m_testLidSource) {
+      m_lidState.updateSource(*m_testLidSource, state);
+    } else {
+      m_testLidSource = m_lidState.addSource(state);
+    }
+    m_lidState.setReady();
+    scheduleLidStateReconcile();
+  }
+#endif
 
   void Server::addTablet(wlr_input_device* device) {
     auto tablet = std::make_unique<TabletDevice>();

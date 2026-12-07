@@ -352,6 +352,8 @@ namespace andromeda {
     [[nodiscard]] bool animationClockFrozen() const { return m_frozenAnimationClockMsec.has_value(); }
     void emitRendererLostForTest();
     void prepareForSleepForTest(bool sleeping) { onPrepareForSleep(sleeping); }
+    // A lid source driven by `lid-test`, as a lid switch would drive one.
+    void setLidForTest(LidState state);
     [[nodiscard]] bool injectPlaneCursor(std::string_view spec, std::string* error);
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
@@ -596,6 +598,8 @@ namespace andromeda {
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
     bool setOutputEnabled(Output& output, bool enabled);
+    // True while a closed lid holds this built-in panel off the desktop.
+    [[nodiscard]] bool lidHoldsOff(const Output& output);
     // Recompute the mapping for every tablet: focused window, focused output, named output, or full layout. Called at
     // the start of every tablet event so dynamic targets reflect current focus without signal hooks.
     void remapTablets();
@@ -834,6 +838,10 @@ namespace andromeda {
     void scheduleLidStateReconcile();
     void reconcileLidState();
     static void onLidStateReconcileIdle(void* data);
+    // Brings every built-in panel to its policy minus the lid hold (output/lid_hold.h), one apply each.
+    void scheduleLidHoldReconcile();
+    static void onLidHoldReconcileIdle(void* data);
+    void reconcileLidHold();
     void applyTabletConfig(TabletDevice& tablet);
     void applyTabletPadConfig(TabletPadDevice& pad);
     void pairTabletPads();
@@ -859,6 +867,8 @@ namespace andromeda {
     struct QueuedOutputEnable {
       Output* output;
       bool enabled;
+      // The lid hold's own enable: it saves nothing and records no session choice.
+      bool lid = false;
     };
     // A saved layout for the connected set; its heads are built from live state when it starts.
     struct QueuedOutputLayout {
@@ -892,11 +902,14 @@ namespace andromeda {
     [[nodiscard]] wlr_output_configuration_v1* outputConfigFrom(const QueuedOutputConfig& config) const;
     [[nodiscard]] static OutputApplyOrigin originOf(const QueuedOutputConfig& config);
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
-    [[nodiscard]] std::optional<std::vector<SavedOutput>> liveDisplayLayout() const;
+    // A panel the lid holds off is reported as its policy, so the hold never reaches a saved layout.
+    [[nodiscard]] std::optional<std::vector<SavedOutput>> liveDisplayLayout();
     void scheduleDisplayLayoutRestore();
     static void onDisplayLayoutRestoreIdle(void* data);
     void restoreDisplayLayout();
     [[nodiscard]] bool initialOutputEnabled(const Output& output);
+    // On the desktop by config and session choices, ignoring the lid.
+    [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
     void restoreDisplacedViews();
     void refreshDisplacedWorkspace(Workspace& workspace);
@@ -1326,6 +1339,10 @@ namespace andromeda {
     std::unique_ptr<EventPacer> m_ipcLayersPacer;
     std::unique_ptr<EventPacer> m_ipcOutputsPacer;
     wl_event_source* m_lidStateReconcileIdle = nullptr;
+    wl_event_source* m_lidHoldReconcileIdle = nullptr;
+#ifdef ANDROMEDA_TEST_IPC
+    std::optional<LidStateCoordinator::SourceId> m_testLidSource;
+#endif
     wl_event_source* m_displacedRestoreIdle = nullptr;
     wl_event_source* m_suspensionSyncIdle = nullptr;
     // Coalesces renderer-loss notifications until their signal dispatch and

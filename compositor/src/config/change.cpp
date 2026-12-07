@@ -52,7 +52,8 @@ namespace andromeda {
           && lhs.sdrWhite == rhs.sdrWhite
           && lhs.mirror == rhs.mirror
           && lhs.sdrTransfer == rhs.sdrTransfer
-          && lhs.bitDepth == rhs.bitDepth;
+          && lhs.bitDepth == rhs.bitDepth
+          && lhs.lidClose == rhs.lidClose;
     }
 
     bool sameOutputTearingPolicy(const OutputRule* before, const OutputRule* after) {

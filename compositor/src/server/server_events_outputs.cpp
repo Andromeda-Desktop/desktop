@@ -1,6 +1,7 @@
 #include "config/change.h"
 #include "config/config.h"
 #include "config/config_watcher.h"
+#include "config/resolve.h"
 #include "config/store.h"
 #include "core/log.h"
 #include "core/screen_activity_recorder.h"
@@ -19,6 +20,7 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
+#include "output/lid_hold.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
@@ -194,6 +196,7 @@ namespace andromeda {
     updateOutputManagerConfig();
     refreshSurfaceScales();
     scheduleDisplayLayoutRestore();
+    scheduleLidHoldReconcile();
   }
 
   void Server::removeOutput(Output* output) {
@@ -264,6 +267,7 @@ namespace andromeda {
     // Scratchpad and pinned views rehome without going through setWorkspace.
     refreshSurfaceScales();
     scheduleDisplayLayoutRestore();
+    scheduleLidHoldReconcile();
   }
 
   void Server::reassignOutputViews(Output* source, Output* destination, bool joinActive) {
@@ -553,11 +557,14 @@ namespace andromeda {
     return nullptr;
   }
 
-  std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout() const {
+  std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout() {
     std::vector<SavedOutput> outputs;
     std::vector<std::string> names;
     for (const auto& output : m_outputs) {
       outputs.push_back(liveSavedOutput(*output, output->mirrorSource() != nullptr));
+      if (lidHoldsOff(*output)) {
+        outputs.back().enabled = policyOutputEnabled(*output);
+      }
       names.push_back(outputs.back().name);
     }
     if (outputs.empty() || !distinctOutputNames(names)) {
@@ -610,6 +617,9 @@ namespace andromeda {
       });
       if ((*target)->mirrorSource() != nullptr) {
         output.position.reset();
+      }
+      if (lidHoldsOff(**target)) {
+        output.enabled = false;
       }
       if (wlr_output& wlr = *(*target)->wlr();
           output.mode && !wl_list_empty(&wlr.modes) && listedMode(wlr, *output.mode) == nullptr) {
@@ -1191,10 +1201,87 @@ namespace andromeda {
   }
 
   bool Server::initialOutputEnabled(const Output& output) {
+    return !lidHoldsOff(output) && policyOutputEnabled(output);
+  }
+
+  bool Server::policyOutputEnabled(const Output& output) {
+    if (output.mirrorSource() != nullptr) {
+      return false;
+    }
     if (const std::optional<bool> override = m_outputEnableOverrides.resolve(output.identity())) {
       return *override;
     }
     return output.configuredEnabled();
+  }
+
+  bool Server::lidHoldsOff(const Output& output) {
+    if (!builtInPanelName(output.wlr()->name)) {
+      return false;
+    }
+    const bool lidClosed = m_lidState.published() == LidState::Closed;
+    std::vector<LidHoldOutput> outputs;
+    size_t index = m_outputs.size();
+    for (const auto& candidate : m_outputs) {
+      if (candidate.get() == &output) {
+        index = outputs.size();
+      }
+      outputs.push_back(
+          {.builtIn = builtInPanelName(candidate->wlr()->name), .desktopEnabled = candidate->desktopEnabled()}
+      );
+    }
+    // An output still being created is not in m_outputs yet.
+    if (index == m_outputs.size()) {
+      outputs.push_back({.builtIn = true});
+    }
+    const OutputRule* rule = findOutputRule(config(), output.identity());
+    outputs[index].disableOnLid = rule == nullptr || rule->lidClose == LidClose::Disable;
+    return lidHolds(outputs, index, lidClosed);
+  }
+
+  void Server::scheduleLidHoldReconcile() {
+    if (m_lidHoldReconcileIdle != nullptr) {
+      return;
+    }
+    m_lidHoldReconcileIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onLidHoldReconcileIdle, this);
+    if (m_lidHoldReconcileIdle == nullptr) {
+      kLog.error("failed to register lid hold reconciliation idle source");
+    }
+  }
+
+  void Server::onLidHoldReconcileIdle(void* data) {
+    auto* server = static_cast<Server*>(data);
+    server->m_lidHoldReconcileIdle = nullptr;
+    server->reconcileLidHold();
+  }
+
+  void Server::reconcileLidHold() {
+    const bool lidClosed = m_lidState.published() == LidState::Closed;
+    std::vector<LidHoldOutput> outputs;
+    for (const auto& output : m_outputs) {
+      const bool builtIn = builtInPanelName(output->wlr()->name);
+      const OutputRule* rule = findOutputRule(config(), output->identity());
+      outputs.push_back({
+          .builtIn = builtIn,
+          .desktopEnabled = output->desktopEnabled(),
+          .policyEnabled = builtIn && policyOutputEnabled(*output),
+          .disableOnLid = rule == nullptr || rule->lidClose == LidClose::Disable,
+      });
+    }
+    // Each commit schedules the next pass, so one change per pass reaches the settled state.
+    for (size_t i = 0; i < outputs.size(); ++i) {
+      switch (lidHoldAction(outputs, i, lidClosed)) {
+      case LidHoldAction::None:
+        continue;
+      case LidHoldAction::Disable:
+        kLog.info("output '{}': lid closed, taking the panel off the desktop", m_outputs[i]->wlr()->name);
+        (void)applyOutputManagerConfig(QueuedOutputEnable{m_outputs[i].get(), false, true}, false);
+        return;
+      case LidHoldAction::Enable:
+        kLog.info("output '{}': lid hold released, putting the panel back", m_outputs[i]->wlr()->name);
+        (void)applyOutputManagerConfig(QueuedOutputEnable{m_outputs[i].get(), true, true}, false);
+        return;
+      }
+    }
   }
 
   void Server::rememberOutputEnableOverride(const Output& output, bool enabled) {
@@ -1243,7 +1330,7 @@ namespace andromeda {
       }
       return built;
     }
-    const auto [target, enabled] = std::get<QueuedOutputEnable>(config);
+    const auto& [target, enabled, lid] = std::get<QueuedOutputEnable>(config);
     wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
     for (const auto& output : m_outputs) {
       wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
@@ -1256,8 +1343,8 @@ namespace andromeda {
   }
 
   OutputApplyOrigin Server::originOf(const QueuedOutputConfig& config) {
-    if (std::holds_alternative<QueuedOutputEnable>(config)) {
-      return OutputApplyOrigin::Enable;
+    if (const auto* enable = std::get_if<QueuedOutputEnable>(&config)) {
+      return enable->lid ? OutputApplyOrigin::Lid : OutputApplyOrigin::Enable;
     }
     if (std::holds_alternative<QueuedOutputLayout>(config)) {
       return OutputApplyOrigin::Layout;
@@ -1656,7 +1743,11 @@ namespace andromeda {
       // Make logical enablement authoritative before any callback can refresh
       // configured output policy and accidentally revive a disabled head.
       for (const RequestedHead& entry : requested) {
-        rememberOutputEnableOverride(*entry.output, entry.head->state.enabled);
+        // A panel the lid holds off keeps the choice it had: an off head for it is the hold, not the user.
+        const bool heldOff = !entry.head->state.enabled && lidHoldsOff(*entry.output);
+        if (apply.origin != OutputApplyOrigin::Lid && !heldOff) {
+          rememberOutputEnableOverride(*entry.output, entry.head->state.enabled);
+        }
         // Mirrors are reported enabled: enabled keeps the mirror with its new mode, disabled ends it and powers off.
         if (entry.output->mirrorSource() != nullptr) {
           if (entry.head->state.enabled) {
@@ -1723,8 +1814,9 @@ namespace andromeda {
       updateColorPreferences();
       refocus();
       refreshSurfaceScales();
-      // A restored layout saves nothing: displays.toml keeps what the user last applied to each display.
-      if (apply.origin != OutputApplyOrigin::Layout) {
+      // A restored layout and the lid hold save nothing: displays.toml keeps what the user last applied.
+      const bool userApply = apply.origin != OutputApplyOrigin::Layout && apply.origin != OutputApplyOrigin::Lid;
+      if (userApply) {
         std::vector<SavedOutput> saved;
         saved.reserve(requested.size());
         for (const RequestedHead& entry : requested) {
@@ -1759,7 +1851,7 @@ namespace andromeda {
           );
         }
       }
-      if (apply.origin != OutputApplyOrigin::Layout) {
+      if (userApply) {
         if (auto layout = liveDisplayLayout()) {
           m_displayLayouts->remember(std::move(*layout));
         }
@@ -1788,6 +1880,9 @@ namespace andromeda {
 
     if (commitAttempted) {
       updateOutputManagerConfig();
+    }
+    if (ok && !testOnly) {
+      scheduleLidHoldReconcile();
     }
   }
 

@@ -97,6 +97,10 @@ namespace andromeda {
               {{.name = "vertical", .value = WorkspaceAxis::Vertical},
                {.name = "horizontal", .value = WorkspaceAxis::Horizontal}}
           ),
+          registry::choice(
+              "lid_close", &O::lidClose,
+              {{.name = "disable", .value = LidClose::Disable}, {.name = "keep", .value = LidClose::Keep}}
+          ),
           custom<O>(
               "workspaces", KeyDescription("int_or_string_array").withValues({"dynamic"}).withRange(1, kMaxWorkspaces),
               [](const toml::node& node, const std::string& path, O& target, registry::ReadContext&) {

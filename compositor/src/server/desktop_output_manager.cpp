@@ -45,6 +45,7 @@ namespace andromeda {
     constexpr std::array<std::string_view, 3> kVrr = {"disabled", "always", "fullscreen"};
     constexpr std::array<std::string_view, 4> kHdr = {"off", "on", "auto", "fullscreen"};
     constexpr std::array<std::string_view, 2> kAxis = {"vertical", "horizontal"};
+    constexpr std::array<std::string_view, 2> kLidClose = {"disable", "keep"};
 
     // Enumerators and choice arrays share their order.
     std::string property(const OutputRule& rule, std::string_view key) {
@@ -72,6 +73,9 @@ namespace andromeda {
       if (key == "cyclic_workspaces") {
         return rule.cyclicWorkspaces ? "true" : "false";
       }
+      if (key == "lid_close") {
+        return std::string(kLidClose[static_cast<size_t>(rule.lidClose)]);
+      }
       return std::string(kAxis[static_cast<size_t>(rule.workspaceAxis)]);
     }
 
@@ -93,6 +97,7 @@ namespace andromeda {
         PropertySpec{"min_workspaces", PropertyKind::Int, 1, 64},
         PropertySpec{"cyclic_workspaces", PropertyKind::Bool},
         PropertySpec{"workspace_axis", PropertyKind::Choice, 0, 0, kAxis},
+        PropertySpec{"lid_close", PropertyKind::Choice, 0, 0, kLidClose},
     };
 
     std::optional<SavedProperty> parseProperty(const PropertySpec& spec, std::string_view text) {

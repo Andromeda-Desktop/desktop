@@ -1565,7 +1565,8 @@ namespace andromeda {
     m_runtimeSdrWhite.reset();
     const bool previousDesktopEnabled = m_desktopEnabled;
     const bool previousDpmsOff = m_dpmsOff;
-    m_desktopEnabled = configuredEnabled();
+    // A reload keeps a panel the lid holds off where it is.
+    m_desktopEnabled = configuredEnabled() && !m_server->lidHoldsOff(*this);
     if (m_desktopEnabled != previousDesktopEnabled) {
       // Logical disablement subsumes DPMS. A later logical enable must power
       // the connector on instead of reviving it in a stale DPMS-off state.
