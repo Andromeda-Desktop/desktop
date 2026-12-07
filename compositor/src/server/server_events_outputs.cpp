@@ -618,8 +618,13 @@ namespace andromeda {
       if ((*target)->mirrorSource() != nullptr) {
         output.position.reset();
       }
+      // A held panel's saved enable is this set's choice for when the lid opens: record it as one, and let the apply
+      // leave the panel off. liveDisplayLayout reports the panel as its policy, so the two compare like with like.
       if (lidHoldsOff(**target)) {
-        output.enabled = false;
+        if (output.enabled && *output.enabled != policyOutputEnabled(**target)) {
+          rememberOutputEnableOverride(**target, *output.enabled);
+        }
+        output.enabled.reset();
       }
       if (wlr_output& wlr = *(*target)->wlr();
           output.mode && !wl_list_empty(&wlr.modes) && listedMode(wlr, *output.mode) == nullptr) {
@@ -1215,7 +1220,8 @@ namespace andromeda {
   }
 
   bool Server::lidHoldsOff(const Output& output) {
-    if (!builtInPanelName(output.wlr()->name)) {
+    // A panel that mirrors another display is not on the desktop, so there is nothing to hold.
+    if (!builtInPanelName(output.wlr()->name) || output.mirrorSource() != nullptr) {
       return false;
     }
     const bool lidClosed = m_lidState.published() == LidState::Closed;
@@ -1254,8 +1260,7 @@ namespace andromeda {
     server->reconcileLidHold();
   }
 
-  void Server::reconcileLidHold() {
-    const bool lidClosed = m_lidState.published() == LidState::Closed;
+  std::vector<LidHoldOutput> Server::lidHoldOutputs() {
     std::vector<LidHoldOutput> outputs;
     for (const auto& output : m_outputs) {
       const bool builtIn = builtInPanelName(output->wlr()->name);
@@ -1267,6 +1272,17 @@ namespace andromeda {
           .disableOnLid = rule == nullptr || rule->lidClose == LidClose::Disable,
       });
     }
+    return outputs;
+  }
+
+  void Server::reconcileLidHold() {
+    // A queued apply starts from the state its predecessor commits, so the hold decides only when none is pending.
+    // Every finished apply schedules the next pass.
+    if (m_outputApplyInFlight != nullptr || !m_queuedOutputConfigs.empty()) {
+      return;
+    }
+    const bool lidClosed = m_lidState.published() == LidState::Closed;
+    const std::vector<LidHoldOutput> outputs = lidHoldOutputs();
     // Each commit schedules the next pass, so one change per pass reaches the settled state.
     for (size_t i = 0; i < outputs.size(); ++i) {
       switch (lidHoldAction(outputs, i, lidClosed)) {
@@ -1390,6 +1406,7 @@ namespace andromeda {
             .output = output,
             .wasDesktopEnabled = output->desktopEnabled(),
             .wasMirror = output->mirrorSource() != nullptr,
+            .wasLidHeld = lidHoldsOff(*output),
             .live = liveSavedOutput(*output, output->mirrorSource() != nullptr),
         });
       }
@@ -1678,7 +1695,19 @@ namespace andromeda {
   // Runs the queue head directly: applyOutputManagerConfig would queue it again behind the others.
   void Server::startQueuedOutputConfig() {
     // A layout queued for a set that has changed since: that change queued the layout of the new set.
-    std::erase_if(m_queuedOutputConfigs, [this](const QueuedOutputConfig& entry) {
+    // A lid hold queued while the GL context was away, when the state has moved since: the reconcile decides again.
+    const bool lidClosed = m_lidState.published() == LidState::Closed;
+    const std::vector<LidHoldOutput> holds = lidHoldOutputs();
+    bool staleLidHold = false;
+    std::erase_if(m_queuedOutputConfigs, [&](const QueuedOutputConfig& entry) {
+      if (const auto* enable = std::get_if<QueuedOutputEnable>(&entry); enable != nullptr && enable->lid) {
+        const auto target = std::ranges::find(m_outputs, enable->output, &std::unique_ptr<Output>::get);
+        const LidHoldAction wanted = enable->enabled ? LidHoldAction::Enable : LidHoldAction::Disable;
+        const bool stale = target == m_outputs.end()
+            || lidHoldAction(holds, static_cast<size_t>(target - m_outputs.begin()), lidClosed) != wanted;
+        staleLidHold = staleLidHold || stale;
+        return stale;
+      }
       const auto* layout = std::get_if<QueuedOutputLayout>(&entry);
       if (layout == nullptr) {
         return false;
@@ -1690,6 +1719,9 @@ namespace andromeda {
       std::ranges::sort(names);
       return names != layout->names;
     });
+    if (staleLidHold) {
+      scheduleLidHoldReconcile();
+    }
     if (!m_queuedOutputConfigs.empty() && m_outputApplyInFlight == nullptr) {
       if (!fx_renderer_context_home(m_renderer)) {
         fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
@@ -1744,7 +1776,7 @@ namespace andromeda {
       // configured output policy and accidentally revive a disabled head.
       for (const RequestedHead& entry : requested) {
         // A panel the lid holds off keeps the choice it had: an off head for it is the hold, not the user.
-        const bool heldOff = !entry.head->state.enabled && lidHoldsOff(*entry.output);
+        const bool heldOff = !entry.head->state.enabled && entry.wasLidHeld;
         if (apply.origin != OutputApplyOrigin::Lid && !heldOff) {
           rememberOutputEnableOverride(*entry.output, entry.head->state.enabled);
         }
@@ -1881,7 +1913,8 @@ namespace andromeda {
     if (commitAttempted) {
       updateOutputManagerConfig();
     }
-    if (ok && !testOnly) {
+    // A pass skipped while this apply was pending runs now. A failed lid apply does not retry, or it would loop.
+    if (!testOnly && (ok || apply.origin != OutputApplyOrigin::Lid)) {
       scheduleLidHoldReconcile();
     }
   }

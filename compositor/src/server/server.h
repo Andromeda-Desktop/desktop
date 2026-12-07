@@ -126,6 +126,7 @@ namespace andromeda {
   }
   enum class ContentType;
   struct ConfigEffects;
+  struct LidHoldOutput;
 
   enum class ScreenCastCommandKind : uint8_t {
     Clear,
@@ -842,6 +843,8 @@ namespace andromeda {
     void scheduleLidHoldReconcile();
     static void onLidHoldReconcileIdle(void* data);
     void reconcileLidHold();
+    // Every output as the lid hold sees it, in m_outputs order.
+    [[nodiscard]] std::vector<LidHoldOutput> lidHoldOutputs();
     void applyTabletConfig(TabletDevice& tablet);
     void applyTabletPadConfig(TabletPadDevice& pad);
     void pairTabletPads();

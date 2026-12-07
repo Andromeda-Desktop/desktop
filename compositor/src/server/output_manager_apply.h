@@ -25,6 +25,8 @@ namespace andromeda {
       Output* output = nullptr;
       bool wasDesktopEnabled = false;
       bool wasMirror = false;
+      // The lid held this panel off when the apply started, before any head of it was adopted.
+      bool wasLidHeld = false;
       SavedOutput live;
     };
     struct BackendSnapshot {

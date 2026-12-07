@@ -3,7 +3,8 @@
 # A closed lid takes the built-in panel off the desktop while another display is on it, and an open lid puts it
 # back. The hold survives a config reload, a display property save and a full output-management apply, and never
 # reaches displays.toml, the saved layouts or the session's enable choices. With lid_close = "keep", or with no
-# other display, the panel stays on.
+# other display, the panel stays on. Turning the other display off brings the held panel back in any head order, a
+# hotplug back to a matching saved layout restores nothing, and a mirroring panel is never held.
 set -euo pipefail
 
 readonly OUTPUT_MANAGEMENT=${ANDROMEDA_OUTPUT_MANAGEMENT_CLIENT:-./build-debug/tests/output-management-client}
@@ -24,12 +25,16 @@ enabled_is() {
   exit 1
 }
 
-# Long enough for a wrongly queued apply to land: the hold must still be in place after it.
+# The first settle waits for the pending apply; the lid hold pass it schedules runs before the second is read, so the
+# second waits for any apply that pass starts.
+settled() {
+  "$ANDROMEDA" settle > /dev/null
+  "$ANDROMEDA" settle > /dev/null
+}
+
 stays() {
-  for _ in $(seq 10); do
-    enabled_is "$1" "$2" "$3"
-    sleep 0.05
-  done
+  settled
+  enabled_is "$1" "$2" "$3"
 }
 
 nothing_saved_off() {
@@ -62,6 +67,27 @@ stays eDP-9 false "after saving a display property"
 stays eDP-9 false "after an apply of every head"
 nothing_saved_off "while held"
 
+# HEADLESS-1 comes first in the apply, so the panel's off head is read after HEADLESS-1 is already off: it is still the
+# hold, not a user choice, and the panel comes back.
+"$OUTPUT_MANAGEMENT" apply disable HEADLESS-1 > /dev/null
+enabled_is eDP-9 true "HEADLESS-1 turned off while the panel was held"
+"$OUTPUT_MANAGEMENT" apply enable HEADLESS-1 0 0 > /dev/null
+enabled_is eDP-9 false "HEADLESS-1 back on with the lid closed"
+nothing_saved_off "after HEADLESS-1 came back"
+
+# Back to the same set of displays, the saved layout already matches: no restore runs for the held panel.
+settled
+mark=$(wc -l < "$ANDROMEDA_LOG")
+"$ANDROMEDA" output-create HEADLESS-2 > /dev/null
+"$ANDROMEDA" output-destroy HEADLESS-2 > /dev/null
+settled
+if tail -n +"$((mark + 1))" "$ANDROMEDA_LOG" | grep -q "restoring their saved layout"; then
+  echo "a restore ran for a layout the held panel already matches:"
+  tail -n +"$((mark + 1))" "$ANDROMEDA_LOG" | grep -i "output\|lid" | sed 's/^/  | /'
+  exit 1
+fi
+enabled_is eDP-9 false "after the hotplug"
+
 "$ANDROMEDA" lid-test open > /dev/null
 enabled_is eDP-9 true "lid opened"
 nothing_saved_off "after the lid opened"
@@ -90,5 +116,33 @@ enabled_is eDP-9 false "the user turned the panel off"
 "$ANDROMEDA" lid-test closed > /dev/null
 "$ANDROMEDA" lid-test open > /dev/null
 stays eDP-9 false "a lid cycle after the user turned the panel off"
+
+# A panel that mirrors HEADLESS-1 is not on the desktop, so the lid does not hold it: a closed lid and a layout restore
+# keep the mirror and its saved key.
+"$OUTPUT_MANAGEMENT" apply enable eDP-9 1920 0 > /dev/null
+enabled_is eDP-9 true "the panel on again"
+"$DESKTOP" mirror eDP-9 HEADLESS-1
+for _ in $(seq 40); do
+  [[ $("$DESKTOP" state | grep '^eDP-9 ' || true) == "eDP-9 HEADLESS-1" ]] && break
+  sleep 0.1
+done
+mirror=$("$DESKTOP" state | grep '^eDP-9 ' || true)
+[[ $mirror == "eDP-9 HEADLESS-1" ]] || { echo "the panel's mirror did not start: '$mirror'"; exit 1; }
+# A hotplug re-applies the configured mirrors, so the saved key must be in the loaded config first.
+saved_mirror() { grep -A20 '^\[output.eDP-9\]' "$SAVED" | grep -qE "^mirror = ['\"]HEADLESS-1['\"]"; }
+for _ in $(seq 40); do saved_mirror && break; sleep 0.1; done
+"$ANDROMEDA" msg config-reload > /dev/null
+settled
+"$ANDROMEDA" lid-test closed > /dev/null
+"$ANDROMEDA" output-create HEADLESS-2 > /dev/null
+"$ANDROMEDA" output-destroy HEADLESS-2 > /dev/null
+settled
+mirror=$("$DESKTOP" state | grep '^eDP-9 ' || true)
+[[ $mirror == "eDP-9 HEADLESS-1" ]] || { echo "the lid ended the panel's mirror: '$mirror'"; exit 1; }
+if ! saved_mirror; then
+  echo "displays.toml lost the panel's mirror:"
+  sed 's/^/  | /' "$SAVED"
+  exit 1
+fi
 
 echo "the lid holds the built-in panel off without saving the hold"
