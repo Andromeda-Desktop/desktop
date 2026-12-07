@@ -61,6 +61,7 @@
 #include "shell/bar/widgets/weather_widget_definition.h"
 #include "shell/bar/widgets/workspaces_widget.h"
 #include "shell/bar/widgets/workspaces_widget_definition.h"
+#include "time/time_format.h"
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
 
@@ -139,11 +140,18 @@ std::unique_ptr<Widget> WidgetFactory::create(
     bool verticalBar;
   };
 
-  // A clock without its own format follows the Date & Time settings.
+  // A clock without its own format follows the Date & Time settings. One with its own format and
+  // follow_time_format (the layout presets' clocks) keeps its layout but takes the 24-Hour Time switch.
   static constexpr auto clockOptions = [](const ShellConfig& shell, const BuiltinWidgetContext& context) {
     auto options = clockWidgetDefinition().resolve(context.config, context.settingContext);
     if (options.format.empty()) {
       options.format = options.shows == ClockWidget::Shows::Date ? shell.dateFormat : shell.timeFormat;
+    } else if (options.followTimeFormat) {
+      const bool hour24 = formatIs24Hour(shell.timeFormat);
+      options.format = formatWithHourCycle(std::move(options.format), hour24);
+      if (!options.verticalFormat.empty()) {
+        options.verticalFormat = formatWithHourCycle(std::move(options.verticalFormat), hour24);
+      }
     }
     return options;
   };

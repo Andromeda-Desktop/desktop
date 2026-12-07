@@ -15,6 +15,8 @@ public:
   struct Options {
     Shows shows = Shows::Time;
     std::string format; // empty: shell.time_format or shell.date_format, by `shows`
+    // A format of its own takes the hour cycle (12/24 h) of shell.time_format. The layout presets' clocks set it.
+    bool followTimeFormat = false;
     std::string verticalFormat;
     std::string tooltipFormat;
     std::string timezone;
