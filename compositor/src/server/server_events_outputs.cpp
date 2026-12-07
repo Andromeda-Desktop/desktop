@@ -1293,6 +1293,18 @@ namespace andromeda {
         return;
       }
     }
+    std::vector<std::string> held;
+    for (const auto& output : m_outputs) {
+      if (lidHoldsOff(*output)) {
+        held.emplace_back(output->wlr()->name);
+      }
+    }
+    if (held != m_lidHeldReported) {
+      m_lidHeldReported = std::move(held);
+      if (m_desktopOutputManager != nullptr) {
+        m_desktopOutputManager->propertiesChanged();
+      }
+    }
   }
 
   void Server::rememberOutputEnableOverride(const Output& output, bool enabled) {

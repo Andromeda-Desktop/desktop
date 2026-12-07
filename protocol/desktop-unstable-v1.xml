@@ -83,7 +83,9 @@
         active workspace shows a fullscreen window,
         else empty; it is also sent when that changes. The read-only key
         "fullscreen_app" is that window's app id, else empty; it is sent
-        with "fullscreen".
+        with "fullscreen". The read-only key "lid_hold" is "1" while a closed
+        lid holds this built-in panel off the desktop (lid_close = disable),
+        else empty; it is also sent when that changes.
       </description>
       <arg name="target" type="string"/>
       <arg name="key" type="string"/>

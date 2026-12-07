@@ -60,9 +60,22 @@ stays eDP-9 true "lid closed before lid_close is turned on"
 "$ANDROMEDA" lid-test open > /dev/null
 "$DESKTOP" property-set eDP-9 lid_close disable > /dev/null
 
+lid_hold_is() {
+  local got=
+  for _ in $(seq 40); do
+    got=$("$DESKTOP" properties-state | grep '^eDP-9 lid_hold=' | cut -d= -f2- || true)
+    [[ $got == "$1" ]] && return 0
+    sleep 0.1
+  done
+  echo "$2: eDP-9 lid_hold is '$got', expected '$1'"
+  exit 1
+}
+
+lid_hold_is "" "lid open"
 "$ANDROMEDA" lid-test closed > /dev/null
 enabled_is eDP-9 false "lid closed with HEADLESS-1 on"
 enabled_is HEADLESS-1 true "lid closed"
+lid_hold_is 1 "lid closed with HEADLESS-1 on"
 
 "$ANDROMEDA" msg config-reload > /dev/null
 stays eDP-9 false "after a config reload"
@@ -87,6 +100,7 @@ enabled_is eDP-9 false "after the hotplug"
 
 "$ANDROMEDA" lid-test open > /dev/null
 enabled_is eDP-9 true "lid opened"
+lid_hold_is "" "lid opened"
 nothing_saved_off "after the lid opened"
 
 "$ANDROMEDA" lid-test closed > /dev/null

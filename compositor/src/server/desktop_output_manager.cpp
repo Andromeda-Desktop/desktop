@@ -166,7 +166,7 @@ namespace andromeda {
     self->m_resources.push_back(resource);
     for (const auto& output : self->m_server.outputs()) {
       sendState(resource, *output);
-      sendProperties(resource, *output);
+      self->sendProperties(resource, *output);
     }
     dsk_output_manager_v1_send_done(resource);
   }
@@ -315,6 +315,7 @@ namespace andromeda {
         ? std::format("{} {}", qos::registry().refreshCap, qos::Registry::kRefreshCapReason)
         : std::string();
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "refresh_cap", cap.c_str());
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "lid_hold", m_server.lidHoldsOff(output) ? "1" : "");
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "fullscreen", output.fullscreenShown() ? "1" : "");
     dsk_output_manager_v1_send_property(
         resource, output.wlr()->name, "fullscreen_app", output.fullscreenApp().value_or("").c_str()

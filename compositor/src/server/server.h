@@ -1343,6 +1343,8 @@ namespace andromeda {
     std::unique_ptr<EventPacer> m_ipcOutputsPacer;
     wl_event_source* m_lidStateReconcileIdle = nullptr;
     wl_event_source* m_lidHoldReconcileIdle = nullptr;
+    // Names of the panels the lid held off when dsk_output_manager_v1 last reported lid_hold.
+    std::vector<std::string> m_lidHeldReported;
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<LidStateCoordinator::SourceId> m_testLidSource;
 #endif
