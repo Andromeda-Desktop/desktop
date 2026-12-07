@@ -106,5 +106,25 @@ int main() {
   for (const char* fmt : {"", "{:%H:%M}", "%R", "%-I:%M %p", "%x", "%%S", "100%% %H", "%OH:%EM", "%"}) {
     ok = expectEqual(formatShowsSeconds(fmt) ? "seconds" : "minutes", "minutes", fmt) && ok;
   }
+
+  // The macOS and Windows layout clocks keep their own format and take the 24-Hour Time switch.
+  ok = expectEqual(
+           formatWithHourCycle("{:%a %-d %b %H:%M}", false), "{:%a %-d %b %I:%M %p}", "macOS clock to 12 h"
+       )
+      && ok;
+  ok = expectEqual(
+           formatWithHourCycle("{:%H:%M}\n{:%d/%m/%Y}", false), "{:%I:%M %p}\n{:%d/%m/%Y}", "Windows clock to 12 h"
+       )
+      && ok;
+  ok = expectEqual(
+           formatWithHourCycle("{:%a %-d %b %H:%M}", true), "{:%a %-d %b %H:%M}", "macOS clock stays 24 h"
+       )
+      && ok;
+  ok = expectEqual(
+           formatWithHourCycle("{:%I:%M %p}", false), "{:%I:%M %p}", "a 12 h format does not get a second %p"
+       )
+      && ok;
+  ok = expectEqual(formatIs24Hour("{:%I:%M %p}") ? "24" : "12", "12", "12 h shell.time_format") && ok;
+  ok = expectEqual(formatIs24Hour("{:%H:%M}") ? "24" : "12", "24", "default shell.time_format") && ok;
   return ok ? 0 : 1;
 }
