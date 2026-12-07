@@ -59,7 +59,7 @@
         on, auto, fullscreen), "sdr_white" (80 to 1000), "tearing",
         "workspaces" (dynamic or a count from 1 to 64), "min_workspaces",
         "cyclic_workspaces", "workspace_axis" (vertical, horizontal), and
-        "lid_close" (disable, keep; built-in panels only). An
+        "lid_close" (disable, keep; built-in panels only; default keep). An
         empty value removes the saved key. Saved in displays.toml under the
         display's descriptor. Answered by property events and done, or by
         failed.

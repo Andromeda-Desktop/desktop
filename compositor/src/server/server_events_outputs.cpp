@@ -1220,28 +1220,22 @@ namespace andromeda {
   }
 
   bool Server::lidHoldsOff(const Output& output) {
-    // A panel that mirrors another display is not on the desktop, so there is nothing to hold.
-    if (!builtInPanelName(output.wlr()->name) || output.mirrorSource() != nullptr) {
+    if (!builtInPanelName(output.wlr()->name)) {
       return false;
     }
-    const bool lidClosed = m_lidState.published() == LidState::Closed;
-    std::vector<LidHoldOutput> outputs;
-    size_t index = m_outputs.size();
-    for (const auto& candidate : m_outputs) {
-      if (candidate.get() == &output) {
-        index = outputs.size();
-      }
-      outputs.push_back(
-          {.builtIn = builtInPanelName(candidate->wlr()->name), .desktopEnabled = candidate->desktopEnabled()}
-      );
-    }
+    std::vector<LidHoldOutput> outputs = lidHoldOutputs();
+    const auto found = std::ranges::find_if(m_outputs, [&output](const auto& candidate) { return candidate.get() == &output; });
+    const auto index = static_cast<size_t>(found - m_outputs.begin());
     // An output still being created is not in m_outputs yet.
-    if (index == m_outputs.size()) {
-      outputs.push_back({.builtIn = true});
+    if (found == m_outputs.end()) {
+      const OutputRule* rule = findOutputRule(config(), output.identity());
+      outputs.push_back({
+          .builtIn = true,
+          .mirroring = output.mirrorSource() != nullptr,
+          .disableOnLid = rule != nullptr && rule->lidClose == LidClose::Disable,
+      });
     }
-    const OutputRule* rule = findOutputRule(config(), output.identity());
-    outputs[index].disableOnLid = rule == nullptr || rule->lidClose == LidClose::Disable;
-    return lidHolds(outputs, index, lidClosed);
+    return lidHolds(outputs, index, m_lidState.published() == LidState::Closed);
   }
 
   void Server::scheduleLidHoldReconcile() {
@@ -1268,8 +1262,9 @@ namespace andromeda {
       outputs.push_back({
           .builtIn = builtIn,
           .desktopEnabled = output->desktopEnabled(),
+          .mirroring = output->mirrorSource() != nullptr,
           .policyEnabled = builtIn && policyOutputEnabled(*output),
-          .disableOnLid = rule == nullptr || rule->lidClose == LidClose::Disable,
+          .disableOnLid = rule != nullptr && rule->lidClose == LidClose::Disable,
       });
     }
     return outputs;

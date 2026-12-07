@@ -463,7 +463,7 @@ ANDROMEDA_TEST(lidCloseOnlyReconcilesTheLidHold) {
   panel.name = "eDP-1";
   before.outputs.push_back(panel);
   Config after = before;
-  after.outputs.front().lidClose = LidClose::Keep;
+  after.outputs.front().lidClose = LidClose::Disable;
 
   const ConfigEffects effects = ConfigEffects::between(before, after);
   CHECK(effects.lidHold);

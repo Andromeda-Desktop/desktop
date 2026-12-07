@@ -17,15 +17,18 @@ namespace andromeda {
     bool builtIn = false;
     // On the desktop now (a mirror is not).
     bool desktopEnabled = false;
+    // Shows another display's frame: it is not on the desktop, so the lid never holds it.
+    bool mirroring = false;
     // On the desktop by config and session choices, ignoring the lid.
     bool policyEnabled = false;
     // lid_close = "disable".
-    bool disableOnLid = true;
+    bool disableOnLid = false;
   };
 
   enum class LidHoldAction : uint8_t { None, Disable, Enable };
 
-  // A closed lid holds a built-in panel off while a display that is not built in is on the desktop.
+  // A closed lid holds a built-in panel with lid_close = "disable" off while a display that is not built in is on the
+  // desktop. A mirroring panel is never held.
   [[nodiscard]] bool lidHolds(std::span<const LidHoldOutput> outputs, size_t index, bool lidClosed);
 
   // What brings `outputs[index]` to its wanted state: a built-in panel is on exactly when its policy says so and

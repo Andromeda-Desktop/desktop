@@ -68,7 +68,9 @@ ANDROMEDA_TEST(lidHoldSettlesEveryPanelAndExternalCombination) {
 }
 
 ANDROMEDA_TEST(closedLidWithOnlyThePanelKeepsItOn) {
-  const std::array outputs{LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true}};
+  const std::array outputs{
+      LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true, .disableOnLid = true}
+  };
   CHECK(!lidHolds(outputs, 0, true));
   CHECK_EQ(lidHoldAction(outputs, 0, true), LidHoldAction::None);
 }
@@ -76,8 +78,17 @@ ANDROMEDA_TEST(closedLidWithOnlyThePanelKeepsItOn) {
 // A mirror of the panel is not on the desktop, so it does not hold the panel off.
 ANDROMEDA_TEST(aMirrorDoesNotHoldThePanel) {
   const std::array outputs{
-      LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true},
+      LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true, .disableOnLid = true},
       LidHoldOutput{.builtIn = false, .desktopEnabled = false, .policyEnabled = false},
+  };
+  CHECK(!lidHolds(outputs, 0, true));
+}
+
+// A panel that mirrors the external display is not on the desktop, so the lid does not hold it.
+ANDROMEDA_TEST(aMirroringPanelIsNotHeld) {
+  const std::array outputs{
+      LidHoldOutput{.builtIn = true, .mirroring = true, .disableOnLid = true},
+      LidHoldOutput{.builtIn = false, .desktopEnabled = true, .policyEnabled = true},
   };
   CHECK(!lidHolds(outputs, 0, true));
 }
@@ -85,8 +96,8 @@ ANDROMEDA_TEST(aMirrorDoesNotHoldThePanel) {
 // Two built-in panels never hold each other off.
 ANDROMEDA_TEST(aSecondPanelDoesNotHoldTheFirst) {
   const std::array outputs{
-      LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true},
-      LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true},
+      LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true, .disableOnLid = true},
+      LidHoldOutput{.builtIn = true, .desktopEnabled = true, .policyEnabled = true, .disableOnLid = true},
   };
   CHECK(!lidHolds(outputs, 0, true));
   CHECK(!lidHolds(outputs, 1, true));

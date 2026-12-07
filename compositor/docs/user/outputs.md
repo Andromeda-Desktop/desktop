@@ -49,7 +49,7 @@ Andromeda first uses the first remaining enabled output in its internal output o
 | `min_workspaces`                           | int                               | `1`          | Minimum count for a dynamic output.                                                             |
 | `cyclic_workspaces`                        | bool                              | `false`      | Wrap a workspace step around the ends of the inventory.                                         |
 | `workspace_axis`                           | string                            | `"vertical"` | Workspace arrangement axis.                                                                     |
-| `lid_close`                                | string                            | `"disable"`  | Built-in panels: `"disable"` takes the panel off the desktop while the lid is closed, `"keep"`. |
+| `lid_close`                                | string                            | `"keep"`     | Built-in panels: `"disable"` takes the panel off the desktop while the lid is closed, `"keep"` leaves it on. |
 | `layout.scrolling.default_extent_fraction` | float                             | inherited    | Initial scrolling-column extent on this output, 0.1 to 4.0.                                     |
 | `screen_effect`                            | string                            | inherited    | Replace `effects.screen` with a screen preset or pool, or `"off"` to disable it on this output. |
 
@@ -352,16 +352,16 @@ These actions remove and restore the output as part of the desktop layout. Windo
 
 ## Closing the lid
 
-When the lid closes while another display is on the desktop, the built-in panel (`eDP`, `LVDS` or `DSI`) leaves the desktop and its windows move to the other display. When the lid opens, or the last other display goes away, the panel comes back and its windows return. The panel does not come back if you turned it off yourself.
-
-This hold is not saved: `displays.toml`, the saved layouts and the session's enable choices keep what you last chose. Set `lid_close = "keep"` on the panel to keep it on with the lid closed:
+By default the lid changes no display. Turn on **Turn off when the lid is closed** for the built-in panel (`eDP`, `LVDS` or `DSI`) in Settings > Displays, or set `lid_close = "disable"`:
 
 ```toml
 [output.eDP-1]
-lid_close = "keep"
+lid_close = "disable"
 ```
 
-Do not also disable the panel from a `lid_close` [event command](configuration.md#events): an `output-disable` action is a saved choice, and the panel then stays off after the lid opens.
+Then, when the lid closes while another display is on the desktop, the panel leaves the desktop and its windows move to the other display. When the lid opens, or the last other display goes away, the panel comes back and its windows return. A panel that mirrors another display stays as it is.
+
+This hold is not saved: `displays.toml`, the saved layouts and the session's enable choices keep what you last chose. A panel that you turned off before the lid closed stays off when the lid opens. To turn off a panel that the lid holds, open the lid first: while the hold is on, the panel is already off and a disable of it is not recorded. For the same reason, an `output-disable` of the panel from a `lid_close` [event command](configuration.md#events) usually does nothing; use `lid_close = "disable"` instead.
 
 A temporary enable or disable choice survives the output disappearing and returning during the same compositor session. For a monitor with display identity, the choice follows that monitor if it returns on another connector; a different identified monitor on the old connector does not inherit it. Outputs without display identity remain associated with their connector name.
 

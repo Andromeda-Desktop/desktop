@@ -379,7 +379,7 @@ namespace andromeda {
     // it scroll perpendicular to this.
     WorkspaceAxis workspaceAxis = WorkspaceAxis::Vertical;
     // Built-in panels only. Disable takes the panel off the desktop while the lid is closed; nothing is saved.
-    LidClose lidClose = LidClose::Disable;
+    LidClose lidClose = LidClose::Keep;
     struct Layout {
       // Layout mode inherited by workspaces on this output.
       std::optional<LayoutMode> mode;

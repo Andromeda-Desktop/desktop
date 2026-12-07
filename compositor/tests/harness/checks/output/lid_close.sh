@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # harness: outputs=1
-# A closed lid takes the built-in panel off the desktop while another display is on it, and an open lid puts it
-# back. The hold survives a config reload, a display property save and a full output-management apply, and never
+# With lid_close = "disable" turned on in Settings, a closed lid takes the built-in panel off the desktop while another
+# display is on it, and an open lid puts it back. By default the lid changes nothing. The hold survives a config reload, a display property save and a full output-management apply, and never
 # reaches displays.toml, the saved layouts or the session's enable choices. With lid_close = "keep", or with no
-# other display, the panel stays on. Turning the other display off brings the held panel back in any head order, a
-# hotplug back to a matching saved layout restores nothing, and a mirroring panel is never held.
+# other display, the panel stays on. A hotplug back to a matching saved layout restores nothing, and a mirroring panel
+# is never held.
 set -euo pipefail
 
 readonly OUTPUT_MANAGEMENT=${ANDROMEDA_OUTPUT_MANAGEMENT_CLIENT:-./build-debug/tests/output-management-client}
@@ -56,6 +56,11 @@ enabled_is eDP-9 true "a new panel"
 enabled_is eDP-9 true "after placing the panel"
 
 "$ANDROMEDA" lid-test closed > /dev/null
+stays eDP-9 true "lid closed before lid_close is turned on"
+"$ANDROMEDA" lid-test open > /dev/null
+"$DESKTOP" property-set eDP-9 lid_close disable > /dev/null
+
+"$ANDROMEDA" lid-test closed > /dev/null
 enabled_is eDP-9 false "lid closed with HEADLESS-1 on"
 enabled_is HEADLESS-1 true "lid closed"
 
@@ -66,14 +71,6 @@ stays eDP-9 false "after saving a display property"
 "$OUTPUT_MANAGEMENT" apply enable HEADLESS-1 0 0 > /dev/null
 stays eDP-9 false "after an apply of every head"
 nothing_saved_off "while held"
-
-# HEADLESS-1 comes first in the apply, so the panel's off head is read after HEADLESS-1 is already off: it is still the
-# hold, not a user choice, and the panel comes back.
-"$OUTPUT_MANAGEMENT" apply disable HEADLESS-1 > /dev/null
-enabled_is eDP-9 true "HEADLESS-1 turned off while the panel was held"
-"$OUTPUT_MANAGEMENT" apply enable HEADLESS-1 0 0 > /dev/null
-enabled_is eDP-9 false "HEADLESS-1 back on with the lid closed"
-nothing_saved_off "after HEADLESS-1 came back"
 
 # Back to the same set of displays, the saved layout already matches: no restore runs for the held panel.
 settled

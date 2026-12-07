@@ -4,7 +4,7 @@ namespace andromeda {
 
   bool lidHolds(std::span<const LidHoldOutput> outputs, size_t index, bool lidClosed) {
     const LidHoldOutput& panel = outputs[index];
-    if (!lidClosed || !panel.builtIn || !panel.disableOnLid) {
+    if (!lidClosed || !panel.builtIn || !panel.disableOnLid || panel.mirroring) {
       return false;
     }
     for (size_t other = 0; other < outputs.size(); ++other) {
