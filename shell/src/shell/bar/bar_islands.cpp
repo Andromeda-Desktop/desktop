@@ -136,8 +136,7 @@ namespace bar_detail {
 
 namespace {
 
-  // Most dead-zone panel actions follow the pointer. Control Center still opens
-  // anywhere on the horizontal bar, but belongs next to the status controls.
+  // The dead zone has no widget to anchor to, so a panel action anchors at the pointer instead.
   void openPanelAtBarPointer(
       BarInstance& instance, float sx, float sy, CompositorPlatform* platform, std::string_view sourceBarName,
       std::string_view panelId, std::string_view context, bool toggle
@@ -150,36 +149,11 @@ namespace {
 
     float anchorX = sx;
     float anchorY = sy;
-    auto anchorAlign = PanelAnchorAlign::Center;
-    std::optional<std::array<float, 4>> statusIsland;
-    std::optional<std::array<float, 4>> statusIslandOnOutput;
-    const bool horizontal = instance.barConfig.position != "left" && instance.barConfig.position != "right";
-    if (panelId == "control-center" && horizontal) {
-      const Node* island = instance.barConfig.islands ? instance.islands[2] : nullptr;
-      const auto usable = [](const Node* node) {
-        return node != nullptr && node->visible() && node->width() > 0.0F && node->height() > 0.0F;
-      };
-      const Node* status = usable(island) ? island : instance.endSection;
-      if (usable(status)) {
-        Node::absolutePosition(status, anchorX, anchorY);
-        if (status == island) statusIsland = std::array{anchorX, anchorY, status->width(), status->height()};
-        anchorX += status->width();
-        anchorY += status->height() * 0.5F;
-      } else if (instance.surface != nullptr) {
-        anchorX = static_cast<float>(instance.surface->width());
-        anchorY = static_cast<float>(instance.surface->height()) * 0.5F;
-      }
-      anchorAlign = PanelAnchorAlign::End;
-    }
     if (platform != nullptr && instance.output != nullptr) {
       if (const auto* out = platform->findOutputByWl(instance.output); out != nullptr && out->hasUsableGeometry()) {
         const auto [surfaceX, surfaceY] = surfaceOriginForOutputLocal(instance, *out);
         anchorX += surfaceX;
         anchorY += surfaceY;
-        if (statusIsland) {
-          statusIslandOnOutput = std::array{(*statusIsland)[0] + surfaceX, (*statusIsland)[1] + surfaceY,
-                                  (*statusIsland)[2], (*statusIsland)[3]};
-        }
       }
     }
     panelManager.openPanel(
@@ -187,14 +161,10 @@ namespace {
         PanelOpenRequest{
             .output = instance.output,
             .anchorX = anchorX,
-            .anchorAlign = anchorAlign,
             .anchorY = anchorY,
             .hasAnchorPosition = true,
             .context = context,
             .sourceBarName = sourceBarName,
-            .sourceSurface = statusIsland && instance.surface != nullptr ? instance.surface->wlSurface() : nullptr,
-            .sourceRect = statusIsland.value_or(std::array<float, 4>{}),
-            .sourceOutputRect = statusIslandOnOutput,
         }
     );
   }

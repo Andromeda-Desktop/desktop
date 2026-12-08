@@ -1016,9 +1016,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }
   }
 
-  // Horizontal Control Center keeps its right inset when a dock reserves the left edge.
-  if (panelId == "control-center" && !isLeft && !isRight && !useCenterScreenLayout && !useScreenPosition &&
-      !fillWidth && (standaloneAnchor & LayerShellAnchor::Left) != 0) {
+  // A panel in the right half of a horizontal bar keeps its right inset when something reserves the left edge.
+  if (!isLeft && !isRight && !useCenterScreenLayout && !useScreenPosition && !fillWidth
+      && (standaloneAnchor & LayerShellAnchor::Left) != 0) {
     if (const auto margin = shell::panel_edge_placement::rightMargin(
             outputWidth, standaloneMarginLeft, static_cast<std::int32_t>(detachedSurfaceWidth),
             detachedPanelInputRect.x, static_cast<std::int32_t>(panelWidth)
@@ -1268,9 +1268,6 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       const auto desiredX =
           static_cast<std::int32_t>(std::lround(panelLeftFromAnchor(request, static_cast<float>(panelWidth))));
       visualX = alongBar(minX, maxX, centeredX, desiredX);
-      if (panelId == "control-center") {
-        visualX = clampMargin(static_cast<float>(visualX), static_cast<std::int32_t>(panelWidth), outputWidth, screenPadding);
-      }
       visualY = barIsBottom ? barTop - static_cast<std::int32_t>(panelHeight) + panelOverlap : barBottom - panelOverlap;
     }
 
@@ -1373,7 +1370,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       attachedMarginTop = surfaceY - barReserved;
     }
 
-    if (panelId == "control-center" && !barIsVertical) {
+    // Left-anchored margins are output coordinates, but the compositor shifts them past a left reservation: a panel in
+    // the right half anchors right, so it keeps its inset from the right edge.
+    if (!barIsVertical) {
       if (const auto margin = shell::panel_edge_placement::rightMargin(
               outputWidth, surfaceX, static_cast<std::int32_t>(surfaceWidth), visualX,
               static_cast<std::int32_t>(panelWidth)
