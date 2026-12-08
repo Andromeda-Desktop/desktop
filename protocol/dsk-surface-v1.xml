@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="24">
+  <interface name="dsk_surface_manager_v1" version="25">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="24">
+  <interface name="dsk_surface_v1" version="25">
     <description summary="shape, elevation and animations of one surface">
       All requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -368,6 +368,19 @@
       </description>
       <arg name="luminance" type="fixed"/>
     </event>
+    <request name="set_backdrop_probe_rect" since="25">
+      <description summary="limit a probe-only measurement to a rectangle">
+        The rectangle is in surface-local logical coordinates. It narrows the
+        probe when it measures without drawing glass. It never clips drawing
+        or input and does not enable the probe itself. A nonpositive dimension
+        clears the rectangle and restores the default measurement region.
+        Applies with the associated wl_surface.commit.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">
