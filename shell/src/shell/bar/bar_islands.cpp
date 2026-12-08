@@ -14,6 +14,7 @@
 #include "shell/bar/bar.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_internal.h"
+#include "shell/bar/bar_island_press.h"
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
@@ -116,7 +117,6 @@ namespace bar_detail {
       if (island == nullptr || !island->visible() || (only != nullptr && island != only)) {
         continue;
       }
-      // The rest rect, not the pressed one: a sheet opens on release, while the island still springs back.
       float x = island->x();
       float y = island->y();
       if (island->parent() != nullptr) {
@@ -452,7 +452,7 @@ void Bar::pressIslandAt(BarInstance& instance, float sx, float sy) {
     float x = 0.0F;
     float y = 0.0F;
     Node::absolutePosition(island, x, y);
-    if (sx < x || sx >= x + island->width() * island->scaleX() || sy < y || sy >= y + island->height() * island->scaleY()) {
+    if (sx < x || sx >= x + island->width() || sy < y || sy >= y + island->height()) {
       continue;
     }
     if (instance.pressedIsland.has_value() && *instance.pressedIsland != i) {
@@ -471,7 +471,7 @@ void Bar::driveIslandPress(BarInstance& instance, bool pressed) {
   }
   instance.islandPressId = instance.animations.drive(
       instance.islandPressId, instance.islandPress, pressed ? 1.0F : 0.0F,
-      Style::spring(pressed ? Tokens::springPress : Tokens::springRelease),
+      Style::spring(pressed ? Tokens::springPress : Tokens::springFade),
       [this, &instance](float v) { applyIslandPress(instance, v); },
       [&instance] {
         instance.islandPressId = 0;
@@ -488,17 +488,11 @@ void Bar::driveIslandPress(BarInstance& instance, bool pressed) {
 void Bar::applyIslandPress(BarInstance& instance, float press) {
   instance.islandPress = press;
   const std::size_t i = *instance.pressedIsland;
-  Box* island = instance.islands[i];
   const std::array<Flex*, 3> sections{instance.startSection, instance.centerSection, instance.endSection};
-  // P2: 0.96 up to 96 px, 0.98 up to 240 px; a wider island presses by the fill step only.
-  const float size = std::max(island->width(), island->height()) / instance.barConfig.scale;
-  const float depth = size <= 96.0F ? Tokens::motionPressScaleSmall : size <= 240.0F ? Tokens::motionPressScaleMedium : 1.0F;
-  const float s = 1.0F - (1.0F - depth) * press;
-  island->setScale(s);
   if (sections[i] != nullptr) {
-    sections[i]->setScale(s);
+    sections[i]->setOpacity(islandPressContentOpacity(press));
   }
-  syncIslandShapes(instance, false);
+  // Don't resubmit the compositor's glass clip/radius here. Its bright edge should not move with a click.
   if (instance.surface != nullptr) {
     instance.surface->requestRedraw();
   }
@@ -625,22 +619,27 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
   case PointerEvent::Type::Button: {
     if (m_hoveredInstance == nullptr)
       break;
-    m_hoveredInstance->lastPointerSx = static_cast<float>(event.sx);
-    m_hoveredInstance->lastPointerSy = static_cast<float>(event.sy);
+    BarInstance* const hovered = m_hoveredInstance;
     const auto sx = static_cast<float>(event.sx);
     const auto sy = static_cast<float>(event.sy);
-    bool pressed = event.pressed;
-    consumed = m_hoveredInstance->inputDispatcher.pointerButton(
-        sx, sy, event.button, pressed, event.serial, event.time, event.touch
-    );
-    if (pressed) {
-      pressIslandAt(*m_hoveredInstance, sx, sy);
-    } else {
-      driveIslandPress(*m_hoveredInstance, false);
+    hovered->lastPointerSx = sx;
+    hovered->lastPointerSy = sy;
+    const bool pressed = event.pressed;
+    consumed = hovered->inputDispatcher.pointerButton(sx, sy, event.button, pressed, event.serial, event.time, event.touch);
+    // Opening a widget's panel can change which bar is under the pointer during dispatch.
+    if (m_hoveredInstance != hovered) {
+      break;
+    }
+    if (event.button == BTN_LEFT || event.touch) {
+      if (pressed) {
+        pressIslandAt(*hovered, sx, sy);
+      } else {
+        driveIslandPress(*hovered, false);
+      }
     }
     if (pressed
         && !consumed
-        && handleBarDeadZoneButton(*m_hoveredInstance, sx, sy, event.button, m_platform, m_actionDispatcher)) {
+        && handleBarDeadZoneButton(*hovered, sx, sy, event.button, m_platform, m_actionDispatcher)) {
       consumed = true;
     }
 
