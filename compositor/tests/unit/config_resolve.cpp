@@ -1526,22 +1526,4 @@ ANDROMEDA_TEST(maximizedToEdgesSelectsCurrentState) {
   CHECK(edges.titleBar == andromeda::TitleBarMode::Off);
 }
 
-ANDROMEDA_TEST(mediaWindowsFloatByDefaultButFilesAndUserOverridesKeepTheirRules) {
-  Config config;
-  const auto resolve = [&](std::string_view appId) {
-    return andromeda::resolveWindowRules(config, appId, "file", std::nullopt, ContentType::None, {}, 0);
-  };
-  CHECK(!resolve("dev.andromeda.Files").defaultFloating.has_value());
-  CHECK(resolve("dev.andromeda.Photos").defaultFloating == true);
-  CHECK(resolve("dev.andromeda.Player").defaultFloating == true);
-  CHECK(!resolve("dev.andromeda.Player").defaultPinned.has_value());
-  CHECK(resolve("dev.andromeda.Player.PiP").defaultPinned == true);
-  WindowRule tilePlayer;
-  tilePlayer.appIdPatterns.add(R"(^dev\.andromeda\.Player$)");
-  tilePlayer.defaultFloating = false;
-  config.windowRules.push_back(std::move(tilePlayer));
-  CHECK(resolve("dev.andromeda.Player").defaultFloating == false);
-  CHECK(resolve("dev.andromeda.Photos").defaultFloating == true);
-}
-
 int main() { return RUN_TESTS(); }

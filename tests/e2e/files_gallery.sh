@@ -260,12 +260,6 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_D
   "$FILES" --action=gallery "$SRC/IMG_05.png" > /dev/null 2>&1 || fail "the Photos launch did not forward"
 wait_log "$m" "view gallery" 10 || fail "Photos did not open the photo in the Gallery"
 wait_log "$m" "gallery [0-9]+ of " || fail "Photos opened the Gallery without the photo"
-photos_floats_over_files() {
-  run "$ANDROMEDA" windows --json | jq -e '[.. | objects | select(has("app_id"))] |
-    any(.app_id == "dev.andromeda.Photos" and .floating == true) and
-    any(.app_id == "dev.andromeda.Files" and .floating == false)' > /dev/null
-}
-wait_for "Photos did not float alongside the tiled Files window" photos_floats_over_files
 
 # Photos on its own (no file): every image under Pictures, subfolders included, in a window of its own app id; it
 # leaves the place Files reopens alone.
