@@ -1156,12 +1156,15 @@ bool Surface::holdFirstFrame() {
 }
 
 void Surface::render() {
-  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr || !m_renderTarget.isReady()) {
+  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr
+      || (!m_renderTarget.isReady() && !ensureRenderTargetReady())) {
     return;
   }
   if (holdFirstFrame()) {
     return;
   }
+
+  const bool mustCommit = m_beforePresentCallback && m_beforePresentCallback();
 
   const auto now = std::chrono::steady_clock::now();
   const bool callbackInFlight = frameCallbackPending();
@@ -1181,7 +1184,10 @@ void Surface::render() {
   if (!presented && stats != nullptr) {
     stats->dropFrame();
   }
-  if (!presented && frameCallbackPending()) {
+  if (!presented && mustCommit) {
+    // Nothing changed here, but a synchronized subsurface's new buffer applies only with this surface's commit.
+    commitNative();
+  } else if (!presented && frameCallbackPending()) {
     // Nothing changed: keep the current buffer. Commit the callback only when a tick needs it; otherwise the
     // compositor would run an output frame for nothing.
     const bool needsTick = ticks()
@@ -1207,6 +1213,7 @@ void Surface::render() {
     m_firstFrameTimer.stop();
     startup_metrics::recordSurfaceFirstFrame(surfaceTraceName(*this));
   }
+  if ((presented || mustCommit) && m_presentedCallback) m_presentedCallback();
   if (presented && m_nextPresentCallback) {
     std::exchange(m_nextPresentCallback, {})();
   }
