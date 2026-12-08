@@ -3,6 +3,8 @@
 name: e2e
 
 on:
+  push:
+    branches: [dot/ui-visual-16-17]
   workflow_dispatch:
     inputs:
       names:
@@ -17,7 +19,9 @@ concurrency:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 100
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Image
@@ -30,7 +34,7 @@ jobs:
           sudo chmod 666 /dev/udmabuf
       - name: E2E
         env:
-          NAMES: ${{ inputs.names }}
+          NAMES: ${{ inputs.names || 'dot_ui_visual' }}
         # NAMES splits into script names.
         run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 $NAMES
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -41,3 +45,4 @@ jobs:
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/*.log
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-failed.txt
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/artifacts/dot-ui-visual/
