@@ -262,10 +262,57 @@ void slicedSearchPreservesItsBudgetAndQueuesNewContent() {
   ghostty_terminal_free(t);
 }
 
+// At the scrollback limit each new line trims the oldest; a scan must still land, its rows shifted.
+void slicedSearchSurvivesTrimmedHistory() {
+  GhosttyTerminal t = nullptr;
+  ghostty_terminal_new(nullptr, &t, kCols, kRows);
+  const std::size_t scrollback = 64 * 1024;
+  ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback);
+  const auto write = [&](std::string_view text) {
+    ghostty_terminal_vt_write(t, reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+  };
+  const auto total = [&] {
+    GhosttyTerminalScrollbar scroll{};
+    ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scroll);
+    return scroll.total;
+  };
+  // Past the limit, history drops whole pages (here about half of it) at once. Learn the peak row count from one
+  // trim, then stop just short of the next one.
+  std::uint64_t peak = 0;
+  for (int line = 0; line < 100'000 && !(peak > 0 && total() < peak); ++line) {
+    peak = std::max(peak, total());
+    write("aa\r\n");
+  }
+  constexpr std::uint64_t kExtra = 200;
+  while (total() + kExtra / 2 < peak) {
+    write("aa\r\n");
+  }
+  // Every row but the cursor's empty one holds one "aa".
+  const std::size_t scanned = total() - 1;
+  {
+    TerminalFind find;
+    find.setQuery(t, "a+", {.regex = true});
+    find.read(t); // take the snapshot
+    CHECK(find.tick(std::chrono::nanoseconds::zero()));
+    for (std::uint64_t line = 0; line < kExtra; ++line) {
+      write("aa\r\n"); // one trim while the scan runs
+    }
+    settle(find, t);
+    CHECK(!find.needsTextRetry());
+    const std::size_t shifted = find.total();
+    CHECK(shifted > 0 && shifted < scanned); // the hits of trimmed rows are gone, the rest kept
+    find.contentChanged();
+    settle(find, t);
+    CHECK(find.total() == shifted + kExtra);
+  }
+  ghostty_terminal_free(t);
+}
+
 } // namespace
 
 int main() {
   slicedSearchPreservesItsBudgetAndQueuesNewContent();
+  slicedSearchSurvivesTrimmedHistory();
   for (seed = 1; seed <= 40; ++seed) {
     run();
   }

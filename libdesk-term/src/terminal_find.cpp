@@ -246,12 +246,13 @@ namespace term {
       }
     }
     // Check for reflow, a screen switch, or trimmed history before publishing coordinates
-    // computed over multiple frames. Appending rows without dropping old ones is fine.
+    // computed over multiple frames. Appending rows without dropping old ones is fine. The newest row
+    // anchors: the scrollback limit trims whole pages from the top, which can take an older row along.
     GhosttyTerminalScrollbar scroll{};
     ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scroll);
     ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &w.screen);
     ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &w.columns);
-    w.anchorRow = static_cast<std::uint32_t>(scroll.total / 2);
+    w.anchorRow = static_cast<std::uint32_t>(scroll.total > 0 ? scroll.total - 1 : 0);
     const GhosttyPoint anchor{.tag = GHOSTTY_POINT_TAG_SCREEN, .value = {.coordinate = {.x = 0, .y = w.anchorRow}}};
     GhosttyTrackedGridRef ref = nullptr;
     if (ghostty_terminal_grid_ref_track(t, anchor, &ref) == GHOSTTY_SUCCESS) w.anchor.reset(ref);
@@ -315,12 +316,23 @@ namespace term {
       std::uint16_t columns = 0;
       ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
       ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &columns);
-      if (screen != m_textWork->screen || columns != m_textWork->columns
-          || CommandIndex::row(m_textWork->anchor.get(), GHOSTTY_POINT_TAG_SCREEN) != m_textWork->anchorRow) {
+      const auto now = CommandIndex::row(m_textWork->anchor.get(), GHOSTTY_POINT_TAG_SCREEN);
+      // A row trimmed off the top clamps to row 0, so only a nonzero row measures the trim.
+      const bool trimmedOnly = now && *now <= m_textWork->anchorRow && (*now > 0 || m_textWork->anchorRow == 0);
+      if (screen != m_textWork->screen || columns != m_textWork->columns || !trimmedOnly) {
         m_textWork.reset();
         m_textScan = TextScan::Fresh;
         m_textRetry = true;
         return false;
+      }
+      // At the scrollback limit every new line trims the oldest: shift the hits instead of scanning again.
+      if (const std::uint32_t trimmed = m_textWork->anchorRow - *now; trimmed > 0) {
+        auto& hits = m_textWork->hits;
+        std::erase_if(hits, [trimmed](const TextHit& hit) { return hit.startRow < trimmed; });
+        for (TextHit& hit : hits) {
+          hit.startRow -= trimmed;
+          hit.endRow -= trimmed;
+        }
       }
     }
     const auto previous = m_textSel ? std::optional<TextHit>(m_textHits[*m_textSel]) : std::nullopt;
