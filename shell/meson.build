@@ -1242,6 +1242,7 @@ if build_tests
     'speaker_sound',
     'ambient_brightness',
     'bar_ink',
+    'bar_island_press',
     'battery_tone',
     'brightness_schedule',
     'battery_health',
