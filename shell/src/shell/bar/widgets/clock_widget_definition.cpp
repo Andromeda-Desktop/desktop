@@ -29,6 +29,9 @@ const noctalia::bar::WidgetDefinition<ClockWidget::Options>& clockWidgetDefiniti
           field<&Options::format>({
               .key = "format",
           }),
+          field<&Options::followTimeFormat>({
+              .key = "follow_time_format",
+          }),
           field<&Options::verticalFormat>({
               .key = "vertical_format",
           }),

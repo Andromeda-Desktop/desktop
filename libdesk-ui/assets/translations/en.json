@@ -6682,6 +6682,10 @@
           "taskbar-description": "Only highlight the active workspace on the monitor that has keyboard or pointer focus; active workspaces on other monitors use the occupied color and the inactive capsule style",
           "workspaces-description": "Only highlight the active workspace on the monitor that has keyboard or pointer focus; other monitors show their active workspace as occupied instead"
         },
+        "follow-time-format": {
+          "description": "Show the hour in 12 or 24 hour time as set in Settings > Date & Time, even with a format of its own",
+          "label": "Follow 24-Hour Time"
+        },
         "font-family": {
           "description": "Typeface for this widget; leave empty to inherit the bar font",
           "label": "Font Family"
