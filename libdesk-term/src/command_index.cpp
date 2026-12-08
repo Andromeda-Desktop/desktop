@@ -95,16 +95,20 @@ void CommandIndex::prune() {
   // Ghostty clamps a ref whose row scrolled out of a screen without history to the top row, so an older prompt
   // at or below a newer one left the terminal too.
   std::optional<std::uint32_t> below;
-  for (auto it = m_entries.rbegin(); it != m_entries.rend();) {
+  // Compact towards the end to keep the newest of two clamped prompts. Erase once: erasing
+  // from the vector on every expired ref repeatedly moved all of the entries that survived.
+  auto keep = m_entries.end();
+  for (auto it = m_entries.end(); it != m_entries.begin();) {
+    --it;
     const auto p = row(it->prompt.get(), GHOSTTY_POINT_TAG_SCREEN);
     if (!p || (below && *p >= *below)) {
-      it = std::make_reverse_iterator(m_entries.erase(std::next(it).base()));
       ++m_generation;
-    } else {
-      below = p;
-      ++it;
+      continue;
     }
+    below = p;
+    if (--keep != it) *keep = std::move(*it);
   }
+  m_entries.erase(m_entries.begin(), keep);
 }
 
 } // namespace term
