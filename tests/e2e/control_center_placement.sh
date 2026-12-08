@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Empty-space right clicks on a top bar should land at the same status-side
-# position. A reserved left bar must not shove that panel through the right edge.
+# An empty-space right click on a top bar opens Control Center at the click (Open near click on). A reserved left bar
+# must not shove a panel near the right end through the right edge: its surface stays inside the output.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/control-center-placement}
 source "$(dirname "$0")/lib.sh"
@@ -54,19 +54,20 @@ with_noctalia '
   }
   panel_open() { panel >/dev/null; }
   panel_closed() { ! panel_open; }
+  open_at() {
+    "$POINTER" 1280 720 move "$1" "$click_y" click 273 >/dev/null
+    wait_for "right-click at x=$1 did not open Control Center" panel_open
+    panel
+    "$NOCTALIA" msg panel-close control-center >/dev/null
+    wait_for "Control Center did not close" panel_closed
+  }
   wait_for "the test left bar did not reserve space" reserve_left
   click_y=$("$ANDROMEDA" layers --json | jq -er "[.[] | select(.namespace == \"noctalia-bar-main\" and .mapped)][0] | .y + (.h / 2 | floor)")
-  "$POINTER" 1280 720 move 320 "$click_y" click 273 >/dev/null
-  wait_for "right-click did not open Control Center" panel_open
-  first=$(panel)
-  jq -e "(.anchor | index(\"right\")) != null and .x > 640" <<< "$first" > /dev/null ||
-    fail "Control Center did not open by the status-side edge"
-  "$NOCTALIA" msg panel-close control-center >/dev/null
-  wait_for "Control Center did not close" panel_closed
-  "$POINTER" 1280 720 move 696 "$click_y" click 273 >/dev/null
-  wait_for "second right-click did not open Control Center" panel_open
-  second=$(panel)
-  [[ $(jq -r ".x" <<< "$first") == $(jq -r ".x" <<< "$second") ]] ||
-    fail "clicking a different empty bar location moved the panel"
+  middle=$(open_at 700)
+  edge=$(open_at 1150) # the empty bar left of the Control Center button, which ends the bar
+  [[ $(jq -r ".x" <<< "$middle") != $(jq -r ".x" <<< "$edge") ]] ||
+    fail "Control Center ignored Open near click: two click positions gave the same x"
+  overhang=$(jq -r ".x + .w - 1280" <<< "$edge")
+  ((overhang <= 0)) || fail "the left reservation pushed Control Center $overhang px past the right edge: $edge"
 '
-echo "PASS: right clicks open Control Center at the same status-side position"
+echo "PASS: right clicks open Control Center near the click, inside the right edge with a left reservation"
