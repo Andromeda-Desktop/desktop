@@ -100,6 +100,22 @@ namespace {
 
 int main(int argc, char** argv) {
   using enum process::zygote::LaunchResult::Outcome;
+  if (argc == 2 && std::string_view(argv[1]) == "--reject-warmup") {
+    // Simulate a system font or graphics library unexpectedly starting a worker. The guard
+    // must reject the warmup before opening a listener or allowing any fork.
+    std::jthread worker;
+    try {
+      (void)process::zygote::serve("test.reject", [&] {
+        worker = std::jthread([](std::stop_token stop) {
+          while (!stop.stop_requested()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        });
+      }, [](const process::zygote::Request&) { return false; });
+    } catch (const process::zygote::UnsafePreload&) {
+      return 0;
+    }
+    return 1;
+  }
+
   // The server runs in a fresh process, as andromeda-appd does: a forked child's log never starts a writer thread.
   if (argc == 3 && std::string_view(argv[1]) == "--serve") {
     const std::filesystem::path dir = argv[2];
@@ -124,6 +140,20 @@ int main(int argc, char** argv) {
   setenv("XDG_RUNTIME_DIR", dir.c_str(), 1);
   std::ofstream(dir / "fonts") << "sans-serif 18px\n";
   const auto self = std::filesystem::read_symlink("/proc/self/exe");
+  const pid_t reject = fork();
+  if (reject == 0) {
+    alarm(5);
+    execl(self.c_str(), self.c_str(), "--reject-warmup", nullptr);
+    _exit(127);
+  }
+  if (reject > 0) {
+    int status = 0;
+    expect(waitpid(reject, &status, 0) == reject && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+           "zygote must reject unsafe warmup without exiting");
+  } else {
+    expect(false, "could not start unsafe warmup test");
+  }
+
   const pid_t server = fork();
   if (server == 0) {
     execl(self.c_str(), self.c_str(), "--serve", dir.c_str(), nullptr);
