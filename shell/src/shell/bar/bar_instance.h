@@ -123,10 +123,6 @@ struct BarInstance {
   Box* edgeLine = nullptr;
   // Islands mode: one pill per section (start, center, end), in slideRoot coordinates.
   std::array<Box*, 3> islands{};
-  // The island whose contents dim on press: islandPress is 0 at rest to 1 pressed. The glass stays still.
-  std::optional<std::size_t> pressedIsland;
-  float islandPress = 0.0F;
-  AnimationManager::Id islandPressId = 0;
   // Glass recipe of each island: drop shadow below it and the top edge highlight above its fill.
   std::array<Box*, 3> islandShadows{};
   std::optional<RoundedRectStyle> islandShadowStyle;

@@ -14,7 +14,6 @@
 #include "shell/bar/bar.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_internal.h"
-#include "shell/bar/bar_island_press.h"
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
@@ -440,64 +439,6 @@ void Bar::finishSheetTracker(BarInstance& instance, double position) {
   });
 }
 
-void Bar::pressIslandAt(BarInstance& instance, float sx, float sy) {
-  if (!instance.barConfig.islands) {
-    return;
-  }
-  for (std::size_t i = 0; i < instance.islands.size(); ++i) {
-    const Box* island = instance.islands[i];
-    if (island == nullptr || !island->visible()) {
-      continue;
-    }
-    float x = 0.0F;
-    float y = 0.0F;
-    Node::absolutePosition(island, x, y);
-    if (sx < x || sx >= x + island->width() || sy < y || sy >= y + island->height()) {
-      continue;
-    }
-    if (instance.pressedIsland.has_value() && *instance.pressedIsland != i) {
-      instance.animations.cancel(instance.islandPressId);
-      applyIslandPress(instance, 0.0F);
-    }
-    instance.pressedIsland = i;
-    driveIslandPress(instance, true);
-    return;
-  }
-}
-
-void Bar::driveIslandPress(BarInstance& instance, bool pressed) {
-  if (!instance.pressedIsland.has_value()) {
-    return;
-  }
-  instance.islandPressId = instance.animations.drive(
-      instance.islandPressId, instance.islandPress, pressed ? 1.0F : 0.0F,
-      Style::spring(pressed ? Tokens::springPress : Tokens::springFade),
-      [this, &instance](float v) { applyIslandPress(instance, v); },
-      [&instance] {
-        instance.islandPressId = 0;
-        if (instance.islandPress <= 0.0F) {
-          instance.pressedIsland.reset();
-        }
-      }
-  );
-  if (instance.surface != nullptr) {
-    instance.surface->requestRedraw();
-  }
-}
-
-void Bar::applyIslandPress(BarInstance& instance, float press) {
-  instance.islandPress = press;
-  const std::size_t i = *instance.pressedIsland;
-  const std::array<Flex*, 3> sections{instance.startSection, instance.centerSection, instance.endSection};
-  if (sections[i] != nullptr) {
-    sections[i]->setOpacity(islandPressContentOpacity(press));
-  }
-  // Don't resubmit the compositor's glass clip/radius here. Its bright edge should not move with a click.
-  if (instance.surface != nullptr) {
-    instance.surface->requestRedraw();
-  }
-}
-
 bool Bar::onPointerEvent(const PointerEvent& event) {
   bool consumed = false;
   BarInstance* targetInstance = nullptr;
@@ -590,7 +531,6 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
     if (m_hoveredInstance != nullptr) {
       m_hoveredInstance->pointerInside = false;
       m_hoveredInstance->inputDispatcher.pointerLeave();
-      driveIslandPress(*m_hoveredInstance, false);
       updateAccordionExpansion(*m_hoveredInstance, nullptr);
       const bool suppressAutoHide =
           (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*m_hoveredInstance) : false;
@@ -629,13 +569,6 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
     // Opening a widget's panel can change which bar is under the pointer during dispatch.
     if (m_hoveredInstance != hovered) {
       break;
-    }
-    if (event.button == BTN_LEFT || event.touch) {
-      if (pressed) {
-        pressIslandAt(*hovered, sx, sy);
-      } else {
-        driveIslandPress(*hovered, false);
-      }
     }
     if (pressed
         && !consumed
