@@ -434,7 +434,8 @@ private:
   std::unique_ptr<Node> m_sceneRoot;
   Box* m_sceneBase = nullptr;
   Node* m_sceneClip = nullptr;
-  void prepareSceneLayerForPresent();
+  bool prepareSceneLayerForPresent(); // true: the window must commit this frame
+
   void syncSceneLayer(float width, float height, float margin, float radius);
   void sceneTick();
   void wakeScene();
