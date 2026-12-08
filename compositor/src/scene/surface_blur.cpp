@@ -227,6 +227,7 @@ namespace andromeda {
     }
     wlr_scene_blur_set_liquid(m_node, m_liquid);
     wlr_scene_blur_set_rim(m_node, m_rim);
+    wlr_scene_blur_set_soften_lower_rim(m_node, options.softenLowerRim);
     wlr_scene_blur_set_content_scale(m_node, m_contentScale);
     wlr_scene_blur_set_lens(m_node, m_lens);
     wlr_scene_blur_set_tint_mix(m_node, m_tintRgb.data(), m_tintAmount);

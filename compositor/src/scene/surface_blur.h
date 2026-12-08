@@ -45,6 +45,7 @@ namespace andromeda {
     std::optional<bool> optimized;
     // Draws even over an opaque surface (a glass mask sits above the surface content).
     bool always = false;
+    bool softenLowerRim = false;
   };
 
   // The glass material of compositor-drawn glass from the appearance glass settings. The tint

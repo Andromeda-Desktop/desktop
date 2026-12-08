@@ -1255,6 +1255,12 @@ namespace andromeda {
       region = nullptr;
       options.enabled = true;
       options.ignoreAlpha = 0.0F;
+      // Only the top bar's client-defined glass pills use a soft lower rim. The full-width bar has no shape objects.
+      const char* ns = m_layerSurface->namespace_;
+      constexpr auto kTopBarAnchor =
+          ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+      options.softenLowerRim = m_layerSurface->current.anchor == kTopBarAnchor && ns != nullptr
+          && std::string_view(ns).starts_with("noctalia-bar-");
       const ShapeMaterial& first = m_shapeMaterials.front();
       m_glass = first.glass;
       m_blur.setLiquid(m_glass.liquid);
