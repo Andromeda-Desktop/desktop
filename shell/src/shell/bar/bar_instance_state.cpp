@@ -431,9 +431,8 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
       float x = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(island, x, y);
-      // The top-left is already scaled (a pressed island scales about its centre); the size is not. Unrounded: the
-      // compositor draws the glass edge at sub-pixel precision, so a press shrinks it smoothly.
-      clip = {x, y, island->width() * island->scaleX(), island->height() * island->scaleY()};
+      // Unrounded: layout and slide motion may place the glass edge at sub-pixel coordinates.
+      clip = {x, y, island->width(), island->height()};
     }
     // A moved island resends only its own material: the others did not change.
     bool shapeMaterial = material;
