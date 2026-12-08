@@ -8,10 +8,13 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <sdbus-c++/sdbus-c++.h>
+
 #include <chrono>
 #include <cmath>
 #include <memory>
 #include <print>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -153,5 +156,28 @@ int main() {
     ++g_failures;
   }
   expectPureBlack("pure black after a shell restart");
+
+  // A present frontend may filter out button-layout. Read the saved backend value on app startup.
+  restarted.setButtonsLeft(true);
+  restarted.publish();
+  SessionBus frontendBus(sdbus::ServiceName{"org.freedesktop.portal.Desktop"});
+  auto frontend = sdbus::createObject(frontendBus.connection(), sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
+  bool sawButtonLayoutRead = false;
+  frontend->addVTable(sdbus::registerMethod("Read").implementedAs(
+      [&sawButtonLayoutRead](const std::string& ns, const std::string& key) -> sdbus::Variant {
+        if (ns == "org.gnome.desktop.wm.preferences" && key == "button-layout") {
+          sawButtonLayoutRead = true;
+        }
+        throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.portal.Error.NotFound"}, "Setting not exported");
+      })).forInterface("org.freedesktop.portal.Settings");
+  SessionBus freshAppBus;
+  Appearance freshAppearance(freshAppBus, [] {});
+  if (!pumpUntil(restartBus, freshAppBus, [&] {
+        frontendBus.processPendingEvents();
+        return sawButtonLayoutRead && Style::windowButtonsLeft();
+      })) {
+    std::println(stderr, "appearance_portal_test: startup didn't fall back after frontend NotFound for button-layout");
+    ++g_failures;
+  }
   return g_failures == 0 ? 0 : 1;
 }

@@ -107,6 +107,8 @@ namespace term {
                          std::function<void()> closed)>
           notify;
       std::function<void(const std::string& token)> focus; // show this view in its window and raise it (a notice click)
+      // Optional window-only fallback for a notification that outlives its view; must guard the window lifetime.
+      std::function<void(const std::string& token)> focusAfterClose;
       std::function<void(const std::string& key)> closeNotice; // OSC 99 p=close for a Notice::key
       // A paste with a newline into a program without bracketed paste: run paste after the user agrees.
       std::function<void(const std::string& text, std::function<void()> paste)> confirmPaste;
