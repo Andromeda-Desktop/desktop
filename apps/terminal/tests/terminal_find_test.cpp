@@ -6,6 +6,7 @@
 #include <random>
 #include <regex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace term;
@@ -218,9 +219,53 @@ void run() {
   ghostty_terminal_free(t);
 }
 
+void slicedSearchPreservesItsBudgetAndQueuesNewContent() {
+  GhosttyTerminal t = nullptr;
+  ghostty_terminal_new(nullptr, &t, kCols, kRows);
+  const std::size_t scrollback = 1 << 20;
+  ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback);
+  const auto write = [&](std::string_view text) {
+    ghostty_terminal_vt_write(t, reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+  };
+  write("aa\r\nbb\r\naa\r\n");
+  {
+    TerminalFind find;
+    find.setQuery(t, "a+", {.regex = true});
+    find.read(t); // take the snapshot
+    CHECK(find.total() == 0);
+    CHECK(find.tick(std::chrono::nanoseconds::zero())); // one line
+    std::this_thread::sleep_for(std::chrono::milliseconds(300)); // waiting isn't regex work
+    write("aa\r\n");
+    find.contentChanged(); // don't lose output that arrived between slices
+    settle(find, t);
+    CHECK(find.error() == FindError::None);
+    CHECK(find.total() == 3);
+
+    find.setQuery(t, "a+", {.regex = true});
+    find.read(t);
+    CHECK(find.tick(std::chrono::nanoseconds::zero()));
+    find.setQuery(t, "bb", {.matchCase = true});
+    settle(find, t);
+    CHECK(find.total() == 1);
+
+    find.setQuery(t, "a+", {.regex = true});
+    find.read(t);
+    CHECK(find.tick(std::chrono::nanoseconds::zero()));
+    ghostty_terminal_resize(t, kCols - 1, kRows, 8, 16);
+    settle(find, t);
+    CHECK(find.total() == 0);
+    CHECK(find.needsTextRetry());
+    find.contentChanged();
+    settle(find, t);
+    CHECK(find.total() == 3);
+  }
+  ghostty_terminal_free(t);
+}
+
 } // namespace
 
 int main() {
+  slicedSearchPreservesItsBudgetAndQueuesNewContent();
   for (seed = 1; seed <= 40; ++seed) {
     run();
   }
