@@ -40,6 +40,21 @@ namespace {
     return count;
   }
 
+  // The names of the threads besides the main one, so a refused preload says which library started them.
+  std::string otherThreadNames() {
+    std::string names;
+    const std::string self = std::to_string(::getpid());
+    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/task")) {
+      if (entry.path().filename() == self) {
+        continue;
+      }
+      std::string name;
+      std::getline(std::ifstream(entry.path() / "comm"), name);
+      names += (names.empty() ? "" : ", ") + (name.empty() ? entry.path().filename().string() : name);
+    }
+    return names;
+  }
+
   // A package upgrade replaces the zygote or libdesk; a child of the old version would load a newer app library.
   bool selfReplaced() {
     std::error_code ec;
@@ -84,13 +99,13 @@ namespace process::zygote {
       errno = ENAMETOOLONG;
       fail("socket path");
     }
-    preload();
+    if (preload) preload();
     // A preload that logs starts the log writer; a fork keeps only the calling thread.
     stopLogWriter();
     const int expectedThreads = g_pangoWorkerFunc != nullptr ? 2 : 1;
     if (threadCount() != expectedThreads) {
-      errno = EBUSY;
-      fail("preload left threads running");
+      std::fprintf(stderr, "zygote: preload left threads running: %s\n", otherThreadNames().c_str());
+      throw UnsafePreload{};
     }
 
     std::error_code ec;
