@@ -399,6 +399,30 @@ namespace andromeda::ov {
     return deskRect(input, {0, 0, input.width, input.height}, card.workspace, row);
   }
 
+  double thumbClearanceTop(const Placement& placement, double mainTop, const Rect& window) {
+    if (placement.cards.empty() || !placement.plus.has_value() || window.y + window.h <= 0.0
+        || window.x + window.w <= placement.cards.front().rect.x
+        || window.x >= placement.plus->x + placement.plus->w) {
+      return mainTop;
+    }
+    return std::min(mainTop, window.y);
+  }
+
+  double thumbReveal(Style style, const Placement& placement, double mainTop, double ui) {
+    if (style != Style::Spaces || !placement.filter.has_value() || !placement.main.has_value()) {
+      return 1.0;
+    }
+    // The search slot starts immediately below the thumbnails and their names.
+    // Keep the entire strip out of the moving workspace frame, then ease into
+    // view over the next 24 logical px. No independent timer can outrun a swipe.
+    constexpr double kRevealTravel = 24.0;
+    const double settledTop = placement.main->y;
+    const double start = std::min(placement.filter->y, settledTop - 1.0);
+    const double travel = std::min(std::max(1.0, kRevealTravel * ui), settledTop - start);
+    const double t = std::clamp((mainTop - start) / travel, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+  }
+
   double windowOpacity(const WindowPlace& place, bool minimized, double p) {
     p = std::clamp(p, 0.0, 1.0);
     double opacity = 1;

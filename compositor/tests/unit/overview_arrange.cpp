@@ -244,4 +244,50 @@ ANDROMEDA_TEST(placeAtBehindAFlingIsPlain) {
   }
 }
 
+ANDROMEDA_TEST(spacesThumbsOnlyRevealAfterTheMovingFrameClearsTheirStrip) {
+  Input in = sample(Arrangement::Scrolling);
+  const auto revealAt = [&](const Placement& placement, double progress) {
+    return thumbReveal(Style::Spaces, placement, placement.main->y * progress, in.ui);
+  };
+  for (const double ui : {0.75, 1.0, 1.5, 2.0}) {
+    in.ui = ui;
+    const Placement p = place(Style::Spaces, in);
+    const double clearAt = p.filter->y / p.main->y;
+    CHECK(0.0 < clearAt && clearAt < 1.0);
+    CHECK_EQ(revealAt(p, 0.0), 0.0);
+    CHECK_EQ(revealAt(p, clearAt - 0.01), 0.0);
+    const double first = thumbReveal(Style::Spaces, p, p.filter->y + 6.0 * ui, ui);
+    const double later = thumbReveal(Style::Spaces, p, p.filter->y + 18.0 * ui, ui);
+    CHECK(0.0 < first && first < later && later < 1.0);
+    CHECK(!thumbInteractive(Style::Spaces, first));
+    CHECK(thumbInteractive(Style::Spaces, later));
+    CHECK_EQ(revealAt(p, 1.0), 1.0);
+    // Swiping backward or canceling follows the same curve, with no second trigger.
+    CHECK_EQ(thumbReveal(Style::Spaces, p, p.filter->y + 6.0 * ui, ui), first);
+    CHECK_EQ(revealAt(p, 0.0), 0.0);
+  }
+  for (const Style style : {Style::Strip, Style::TaskView}) {
+    CHECK_EQ(thumbReveal(style, place(style, in), 0.0, in.ui), 1.0);
+    CHECK(thumbInteractive(style, 0.0));
+  }
+}
+
+ANDROMEDA_TEST(spacesThumbsWaitForAnOverhangingWindowToo) {
+  const Placement p = place(Style::Spaces, sample(Arrangement::Free));
+  const double mainTop = p.filter->y + 24.0;
+  const double x = p.cards[0].rect.x;
+  const Rect movingWindow{x, p.filter->y - 10, 250.0, 160.0};
+  CHECK_EQ(thumbReveal(Style::Spaces, p, thumbClearanceTop(p, mainTop, movingWindow), 1.0), 0.0);
+  CHECK_EQ(thumbClearanceTop(p, mainTop, {x - 250.0, movingWindow.y, 250.0, 160.0}), mainTop);
+  CHECK_EQ(thumbClearanceTop(p, mainTop, {x, -160.0, 250.0, 160.0}), mainTop);
+}
+
+ANDROMEDA_TEST(spacesThumbsReachFullOpacityOnAConstrainedPlacement) {
+  Placement p = place(Style::Spaces, sample(Arrangement::Free));
+  p.main->y = p.filter->y + 8.0; // less than the normal reveal distance
+  CHECK_EQ(thumbReveal(Style::Spaces, p, p.filter->y, 1.0), 0.0);
+  CHECK_EQ(thumbReveal(Style::Spaces, p, p.filter->y + 4.0, 1.0), 0.5);
+  CHECK_EQ(thumbReveal(Style::Spaces, p, p.main->y, 1.0), 1.0);
+}
+
 int main() { return RUN_TESTS(); }

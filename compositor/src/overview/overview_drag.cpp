@@ -137,7 +137,8 @@ namespace andromeda {
   Workspace* Overview::rowThumbAt(double lx, double ly, wlr_box* outBox) {
     for (const auto& state : m_outputs) {
       WorkspaceGroup* group = state->output->workspaceGroup();
-      if (group == nullptr || !boxContains(state->outputBox, lx, ly)) {
+      if (group == nullptr || !boxContains(state->outputBox, lx, ly)
+          || !ov::thumbInteractive(state->placedStyle, state->thumbAlpha)) {
         continue;
       }
       for (size_t index = 0; index < state->workspaceViews.size(); ++index) {
@@ -493,7 +494,8 @@ namespace andromeda {
   Workspace* Overview::thumbAt(double lx, double ly, wlr_box* outBox) {
     for (const auto& state : m_outputs) {
       WorkspaceGroup* group = state->output->workspaceGroup();
-      if (group == nullptr || !boxContains(state->outputBox, lx, ly)) {
+      if (group == nullptr || !boxContains(state->outputBox, lx, ly)
+          || !ov::thumbInteractive(state->placedStyle, state->thumbAlpha)) {
         continue;
       }
       for (size_t index = 0; index < state->workspaceViews.size(); ++index) {
