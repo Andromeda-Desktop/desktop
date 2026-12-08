@@ -11,6 +11,27 @@ static_assert(term::pasteLineCount("one\r\ntwo\rthree\n") == 3);
 static_assert(term::pasteLineCount("\r\n\r\n") == 2);
 
 int main() {
+  {
+    term::SelectionClicks clicks;
+    if (clicks.press(100, 10, 10) != 1 || clicks.press(290, 17, 11) != 2
+        || clicks.press(480, 18, 12) != 3 || clicks.press(500, 18, 12) != 1) {
+      std::cerr << "a triple click should allow normal drift, then start a fresh sequence\n";
+      return 1;
+    }
+    if (clicks.press(901, 18, 12) != 1 || clicks.press(920, 29, 12) != 1 ||
+        clicks.press(940, 31, 12) != 2) {
+      std::cerr << "a pause or distance should break a click sequence\n";
+      return 1;
+    }
+    clicks.reset();
+    if (clicks.press(0xfffffff0U, 30, 10) != 1 || clicks.press(32, 30, 10) != 2
+        || term::SelectionClicks::dragStarted(4, 3, 3, 3)
+        || !term::SelectionClicks::dragStarted(8, 3, 3, 3)) {
+      std::cerr << "event times wrap and a nudge is not a drag\n";
+      return 1;
+    }
+  }
+
   auto view = std::make_shared<bool>(true);
   int shown = 0;
   int raised = 0;

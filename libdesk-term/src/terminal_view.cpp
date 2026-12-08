@@ -1,5 +1,4 @@
 #include "terminal_view.h"
-#include "terminal_interactions.h"
 #include "core/sys/sys.h"
 #include "protocols/uri.h"
 #include "platform/input_events.h"
@@ -278,6 +277,7 @@ namespace term {
 
   TerminalView::~TerminalView() {
     m_alive.reset();
+    m_wordCopyTimer.stop();
     endDrag();
     if (std::holds_alternative<TerminalFind>(m_find)) {
       m_session.withTerminal([&](GhosttyTerminal) { m_find = FindClosed{}; });
@@ -587,6 +587,8 @@ namespace term {
                                      });
                                      a.setOnFocusLoss([this] {
                                        m_areaFocused = false;
+                                       flushClickCopy();
+                                       m_clicks.reset();
                                        updateFocus();
                                        clearLink(); // Ctrl may come up in another window
                                      });
@@ -611,6 +613,8 @@ namespace term {
                                      a.setOnMotion(
                                          [this](const InputArea::PointerData& d) { pointerMotion(d.localX, d.localY); });
                                      a.setOnCancel([this] {
+                                       m_selectedClick = 0;
+                                       m_clicks.reset();
                                        if (const auto* drag = std::get_if<DragSelecting>(&m_drag); drag != nullptr && drag->moved) {
                                          publishSelection();
                                        }
@@ -2090,7 +2094,13 @@ namespace term {
     const GhosttyMouseButton mouse = button == BTN_LEFT     ? GHOSTTY_MOUSE_BUTTON_LEFT
                                      : button == BTN_MIDDLE ? GHOSTTY_MOUSE_BUTTON_MIDDLE
                                                             : GHOSTTY_MOUSE_BUTTON_RIGHT;
+    if (pressed && button != BTN_LEFT) {
+      flushClickCopy();
+      m_clicks.reset();
+    }
     if (button == BTN_LEFT && pressed && m_link && (modifiers() & KeyMod::Ctrl) != 0) {
+      flushClickCopy();
+      m_clicks.reset();
       if (m_host.openUri) {
         m_host.openUri(m_link->uri);
       }
@@ -2098,6 +2108,8 @@ namespace term {
     }
     if (button == BTN_LEFT && pressed) {
       if (const auto pill = m_context->hitTest(localX, localY)) {
+        flushClickCopy();
+        m_clicks.reset();
         if (pill->pill == ContextRow::Hit::Pill::Branch) {
           if (TextClipboard* clipboard = Input::textClipboard(); clipboard != nullptr) {
             clipboard->setClipboardText(pill->value);
@@ -2120,6 +2132,10 @@ namespace term {
       }
       if (reportMouse(pressed ? GHOSTTY_MOUSE_ACTION_PRESS : GHOSTTY_MOUSE_ACTION_RELEASE, mouse, localX, localY,
                       mods)) {
+        if (pressed && button == BTN_LEFT) {
+          flushClickCopy();
+          m_clicks.reset();
+        }
         return;
       }
       m_buttonsReported &= ~bit;
@@ -2148,14 +2164,10 @@ namespace term {
     }
     if (pressed) {
       const GhosttyPointCoordinate cell = cellAt(localX, localY);
-      // A hand moves a mouse a few pixels between clicks: a same-cell test drops a triple click to a new drag.
-      constexpr float kRepeatDistance = 6.0F;
-      const bool repeat = m_lastClick.count > 0 && time - m_lastClick.time <= 400
-                          && std::abs(localX - m_lastClick.x) <= kRepeatDistance
-                          && std::abs(localY - m_lastClick.y) <= kRepeatDistance;
-      m_lastClick = {
-          .time = time, .cell = cell, .x = localX, .y = localY, .count = repeat ? m_lastClick.count % 3 + 1 : 1};
-      if (m_lastClick.count == 1) {
+      const int count = m_clicks.press(time, localX, localY);
+      m_selectedClick = 0;
+      if (count == 1) {
+        flushClickCopy();
         // Looked up here, not from hover: a tap has no motion before its press.
         auto link = mouseTracking() ? std::nullopt : linkAt(cell);
         m_session.withTerminal([&](GhosttyTerminal t) {
@@ -2166,14 +2178,27 @@ namespace term {
           }
           m_drag = DragSelecting{.anchor = cell,
                                  .anchorRef = TrackedRef(ref),
+                                 .startX = localX,
+                                 .startY = localY,
                                  .link = link ? std::optional(std::move(link->uri)) : std::nullopt};
         });
       } else {
         endDrag();
-        selectAround(cell, m_lastClick.count);
-        publishSelection();
+        // A third press supersedes the word before it can reach either clipboard.
+        m_wordCopyTimer.stop();
+        m_pendingWord.clear();
+        m_selectedClick = selectAround(cell, count) ? count : 0;
       }
       return;
+    }
+    const int selected = std::exchange(m_selectedClick, 0);
+    if (selected == 2) {
+      m_pendingWord = selectionText();
+      if (!m_pendingWord.empty()) {
+        m_wordCopyTimer.start(SelectionClicks::interval, [this] { flushClickCopy(); });
+      }
+    } else if (selected == 3) {
+      publishSelection();
     }
     const auto* drag = std::get_if<DragSelecting>(&m_drag);
     // A click without a drag clears the selection and opens the link it hit.
@@ -2262,10 +2287,14 @@ namespace term {
   void TerminalView::extendDrag(float localX, float localY) {
     auto* drag = std::get_if<DragSelecting>(&m_drag);
     const GhosttyPointCoordinate cell = cellAt(localX, localY);
-    if (!drag->moved && cell.x == drag->anchor.x && cell.y == drag->anchor.y) {
-      return;
+    if (!drag->moved) {
+      if ((cell.x == drag->anchor.x && cell.y == drag->anchor.y)
+          || !SelectionClicks::dragStarted(localX, localY, drag->startX, drag->startY)) {
+        return;
+      }
+      drag->moved = true;
+      m_clicks.reset();
     }
-    drag->moved = true;
     // Alt+drag selects a block (columns), as in kitty, foot and ghostty.
     const bool block = (modifiers() & KeyMod::Alt) != 0;
     const bool set = m_session.withTerminal([&](GhosttyTerminal t) {
@@ -2511,7 +2540,7 @@ namespace term {
     return den > 0.0 ? static_cast<float>(num / den * 1000.0) : 0.0F;
   }
 
-  void TerminalView::selectAround(GhosttyPointCoordinate cell, int count) {
+  bool TerminalView::selectAround(GhosttyPointCoordinate cell, int count) {
     const bool set = m_session.withTerminal([&](GhosttyTerminal t) {
       GhosttyGridRef ref{};
       GhosttySelection selection{};
@@ -2542,6 +2571,7 @@ namespace term {
     if (set) {
       scheduleRedraw(Redraw::All);
     }
+    return set;
   }
 
   std::optional<std::string> TerminalView::linkUnder(float sceneX, float sceneY) {
@@ -2708,6 +2738,10 @@ namespace term {
 
   // The output of the last finished command (OSC 133 C up to the next prompt) goes on the clipboard.
   void TerminalView::copyLastOutput() {
+    m_wordCopyTimer.stop();
+    m_pendingWord.clear();
+    m_selectedClick = 0;
+    m_clicks.reset();
     std::string text = lastOutputText();
     TextClipboard* clipboard = Input::textClipboard();
     if (!text.empty() && clipboard != nullptr) {
@@ -2781,6 +2815,10 @@ namespace term {
   }
 
   void TerminalView::copySelection() {
+    m_wordCopyTimer.stop();
+    m_pendingWord.clear();
+    m_selectedClick = 0;
+    m_clicks.reset();
     TextClipboard* clipboard = Input::textClipboard();
     if (std::string text = selectionText(); !text.empty() && clipboard != nullptr) {
       clipboard->setClipboardText(std::move(text));
@@ -2788,9 +2826,17 @@ namespace term {
   }
 
   // A finished selection always becomes the primary selection; copy-on-select also puts it on the clipboard.
-  void TerminalView::publishSelection() {
+  void TerminalView::publishSelection() { publishSelection(selectionText()); }
+
+  void TerminalView::flushClickCopy() {
+    if (!m_pendingWord.empty()) {
+      m_wordCopyTimer.stop();
+      publishSelection(std::exchange(m_pendingWord, {}));
+    }
+  }
+
+  void TerminalView::publishSelection(std::string text) {
     TextClipboard* clipboard = Input::textClipboard();
-    std::string text = selectionText();
     if (text.empty() || clipboard == nullptr) {
       return;
     }
@@ -2801,6 +2847,8 @@ namespace term {
   }
 
   void TerminalView::paste() {
+    flushClickCopy();
+    m_clicks.reset();
     if (TextClipboard* clipboard = Input::textClipboard(); clipboard != nullptr) {
       clipboard->requestClipboardText([this, alive = std::weak_ptr<bool>(m_alive)](std::optional<std::string> text) {
         if (!alive.expired() && text) {
