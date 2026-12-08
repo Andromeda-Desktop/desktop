@@ -1,4 +1,5 @@
 #include "terminal_window.h"
+#include "terminal_interactions.h"
 
 #include "i18n/i18n.h"
 #include "agent_host.h"
@@ -564,6 +565,12 @@ namespace term {
                 apply(session_event::Show{id});
               }
               m_window.activate(token);
+            },
+        .focusAfterClose =
+            [this, alive](const std::string& token) {
+              if (!alive.expired()) {
+                m_window.activate(token);
+              }
             },
         .closeNotice = [this, id](const std::string& key) { m_notifier.close(std::format("{}/{}", id, key)); },
         .confirmPaste = [this](const std::string& text, std::function<void()> paste) { askPaste(text, std::move(paste)); },
@@ -1750,7 +1757,7 @@ namespace term {
   }
 
   void TerminalWindow::askPaste(const std::string& text, std::function<void()> paste) {
-    const auto lines = std::ranges::count(text, '\n') + (text.ends_with('\n') ? 0 : 1);
+    const auto lines = pasteLineCount(text);
     // Paste is the default, so Enter pastes; Tab reaches Cancel and Escape cancels.
     m_window.presentAlert({.title = lines == 1 ? std::string(i18n::tr("terminal.paste.title-one"))
                                                : i18n::tr("terminal.paste.title-many", "count", lines),
