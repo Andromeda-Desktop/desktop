@@ -1062,6 +1062,10 @@ namespace andromeda {
   void LayerSurface::updateBlur() {
     const wlr_box box{0, 0, m_layerSurface->surface->current.width, m_layerSurface->surface->current.height};
     SurfaceBlurOptions options = blurOptions();
+    // Keep the same reflection through the whole island morph, including OSDs, notification cards and peeks.
+    // Avoid a thin hairline that changes sharply as the clip moves through fractional pixels.
+    const std::string_view name = m_layerSurface->namespace_ != nullptr ? m_layerSurface->namespace_ : "";
+    options.softenRim = name == "noctalia-live-activity" || name == "noctalia-osd" || name == "noctalia-notification";
     // A client blur region (ext-background-effect-v1) turns blur on unless a layer rule turns it off; the blur draws
     // only inside the region.
     std::optional<wlr_box> clip;
@@ -1255,12 +1259,10 @@ namespace andromeda {
       region = nullptr;
       options.enabled = true;
       options.ignoreAlpha = 0.0F;
-      // Only the top bar's client-defined glass pills use a soft rim. The full-width bar has no shape objects.
-      const char* ns = m_layerSurface->namespace_;
+      // Opt the top bar's client-defined pills in too, but not its full-width glass.
       constexpr auto kTopBarAnchor =
           ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-      options.softenRim = m_layerSurface->current.anchor == kTopBarAnchor && ns != nullptr
-          && std::string_view(ns).starts_with("noctalia-bar-");
+      options.softenRim |= m_layerSurface->current.anchor == kTopBarAnchor && name.starts_with("noctalia-bar-");
       const ShapeMaterial& first = m_shapeMaterials.front();
       m_glass = first.glass;
       m_blur.setLiquid(m_glass.liquid);
