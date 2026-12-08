@@ -90,6 +90,25 @@ int main() {
   ok = expect(custom.type == "my_clock", "unknown widget name resolves to its own type") && ok;
   ok = expectStringSetting(custom, "format", "{:%H:%M}") && ok;
 
+  for (const char* name : {"macos_clock", "windows_clock"}) {
+    const auto resolve = [&](const toml::table& entry) {
+      return noctalia::config::readBarWidgetConfig(name, entry, base);
+    };
+    toml::table stock;
+    stock.insert_or_assign("format", std::get<std::string>(base.widgets.at(name).settings.at("format")));
+    ok = expectBoolSetting(resolve(stock), "follow_time_format", true) && ok;
+    ok = expectBoolSetting(resolve(toml::parse("show_label = false\n")), "follow_time_format", true) && ok;
+    const auto saved = resolve(toml::parse("type = 'clock'\nformat = '{:%H:%M:%S}'\n"));
+    ok = expectStringSetting(saved, "format", "{:%H:%M:%S}") && ok;
+    ok = expectBoolSetting(saved, "follow_time_format", false) && ok;
+    ok = expectBoolSetting(resolve(toml::parse("vertical_format = '{:%H}'\n")), "follow_time_format", false) && ok;
+    ok = expectBoolSetting(resolve(toml::parse("vertical_format = ''\n")), "follow_time_format", true) && ok;
+    const auto optedIn = resolve(toml::parse("format = '{:%H:%M:%S}'\nfollow_time_format = true\n"));
+    ok = expectBoolSetting(optedIn, "follow_time_format", true) && ok;
+    const auto optedOut = resolve(toml::parse("follow_time_format = false\n"));
+    ok = expectBoolSetting(optedOut, "follow_time_format", false) && ok;
+  }
+
   const auto layoutParsed = toml::parse(
       "[widget.keyboard_layout]\n"
       "show_label = true\n"

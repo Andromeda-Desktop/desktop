@@ -8,6 +8,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace noctalia::config {
@@ -225,6 +226,25 @@ namespace noctalia::config {
       wc = it->second;
     } else {
       wc.type = name;
+    }
+
+    // Saved built-in clocks with a custom format predate this option. Don't let a new
+    // preset default override their hour cycle unless the saved entry explicitly opts in.
+    if (const auto follow = wc.settings.find("follow_time_format");
+        wc.type == "clock" && follow != wc.settings.end() && entryTable.get("follow_time_format") == nullptr) {
+      const auto overridesFormat = [&](const char* key) {
+        const auto requested = entryTable[key].value<std::string>();
+        if (!requested.has_value()) {
+          return false;
+        }
+        const auto inherited = wc.settings.find(key);
+        const auto* format = inherited == wc.settings.end() ? nullptr : std::get_if<std::string>(&inherited->second);
+        return format == nullptr ? !requested->empty() : *requested != *format;
+      };
+      if (auto* enabled = std::get_if<bool>(&follow->second);
+          enabled != nullptr && *enabled && (overridesFormat("format") || overridesFormat("vertical_format"))) {
+        *enabled = false;
+      }
     }
 
     for (const auto& [key, value] : entryTable) {
