@@ -73,12 +73,12 @@ bool WaylandSubsurface::initialize(wl_surface* parentSurface, wl_output* output)
     wl_subsurface_set_sync(m_subsurface);
   }
 
-  wl_surface_commit(m_parentSurface);
+  if (m_config.desynchronized) wl_surface_commit(m_parentSurface);
 
   setRunning(true);
   onConfigure(m_config.width, m_config.height);
 
-  wl_surface_commit(m_parentSurface);
+  if (m_config.desynchronized) wl_surface_commit(m_parentSurface);
   return true;
 }
 
@@ -92,7 +92,7 @@ void WaylandSubsurface::setPosition(std::int32_t x, std::int32_t y) {
     return;
   }
   wl_subsurface_set_position(m_subsurface, x, y);
-  wl_surface_commit(m_parentSurface);
+  if (m_config.desynchronized) wl_surface_commit(m_parentSurface);
 }
 
 void WaylandSubsurface::resize(std::uint32_t width, std::uint32_t height) {
@@ -109,8 +109,20 @@ void WaylandSubsurface::setStacking(SubsurfaceStacking stacking) {
   }
   m_config.stacking = stacking;
   applyStacking();
-  if (m_parentSurface != nullptr) {
+  if (m_parentSurface != nullptr && m_config.desynchronized) {
     wl_surface_commit(m_parentSurface);
+  }
+}
+
+void WaylandSubsurface::setSynchronized(bool synchronized) {
+  const bool desynchronized = !synchronized;
+  if (m_config.desynchronized == desynchronized) return;
+  m_config.desynchronized = desynchronized;
+  if (m_subsurface == nullptr) return;
+  if (synchronized) {
+    wl_subsurface_set_sync(m_subsurface);
+  } else {
+    wl_subsurface_set_desync(m_subsurface);
   }
 }
 
