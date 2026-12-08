@@ -22,7 +22,7 @@ pids=()
 trap 'kill "${pids[@]}" 2> /dev/null || true' EXIT
 mkfifo "$FIFO"
 exec {control_fd}<> "$FIFO"
-LAYER_DSK_VERSION=25 LAYER_CONTROL=1 "$LAYER_CLIENT" HEADLESS-1 40 <&"$control_fd" > "$LOG" 2>&1 &
+LAYER_DSK_VERSION=25 LAYER_CONTROL=1 "$LAYER_CLIENT" HEADLESS-1 100 <&"$control_fd" > "$LOG" 2>&1 &
 pids+=($!)
 await_lines "$LOG" ready 1
 
@@ -60,34 +60,34 @@ if ! awk -v l="$dark" 'BEGIN { exit !(l < 0.2) }'; then
 fi
 echo "ok: white $bright, black $dark"
 
-# Imitate a bar with glow beyond the actual text strip: the underlying surface is bright
-# in the bleed, but the sampled top strip is black. Moving the probe (not the surface)
-# to the bright block must still allow genuine contrast adaptation.
+# set_backdrop_probe_rect: a white source under the bottom of the surface (y 60..100), black above it. Each step moves
+# only the probe rectangle and must flip the reading, so a value held from an earlier step cannot pass it: the white
+# block reads bright, the black strip above it dark, and a cleared rectangle the whole, mostly black surface. The
+# probe samples the blurred backdrop, so a small block reads below its own white: bright is past the bar's ink flip
+# (tokens ink_flip 0.15) by glass::kAdaptDeadband (0.04), dark is within that deadband of the black reading above.
 layer "dsk-probe off 0"
 layer "color make-source-white FFFFFFFF"
-layer "source bleed 0 25"
+layer "source bleed 0 60"
 await_lines "$LOG" "source-mapped" 1
 layer "color clear-top 00000000"
-layer "dsk-probe-rect ink 0 0 100 12"
-layer "dsk-probe ink-on 1"
-await_lines "$LOG" "dsk-luminance " 3
-ink=$(grep '^dsk-luminance ' "$LOG" | tail -n1 | cut -d' ' -f2)
-if ! awk -v l="$ink" 'BEGIN { exit !(l < 0.2) }'; then
-  echo "a dark strip next to bright bleed reads as luminance $ink, want < 0.2"
-  exit 1
-fi
-layer "dsk-probe-rect bleed-only 0 28 100 12"
-await_lines "$LOG" "dsk-luminance " 4
-bleed=$(grep '^dsk-luminance ' "$LOG" | tail -n1 | cut -d' ' -f2)
-if ! awk -v l="$bleed" 'BEGIN { exit !(l > 0.8) }'; then
-  echo "the white rectangle reads as luminance $bleed, want > 0.8"
-  exit 1
-fi
+layer "dsk-probe-rect white 0 62 100 38"
+layer "dsk-probe white-on 1"
+latest() { grep '^dsk-luminance ' "$LOG" | tail -n1 | cut -d' ' -f2; }
+reads() { awk -v l="$(latest)" -v t="$2" "BEGIN { exit !(l $1 t) }"; }
+expect_reading() {
+  await_until 100 0.05 reads "$1" "$2" || {
+    echo "$3: luminance $(latest), want $1 $2"
+    exit 1
+  }
+}
+expect_reading '>' 0.19 "the probe rectangle on the white block"
+white=$(latest)
+layer "dsk-probe-rect strip 0 0 100 20"
+black=$(awk -v d="$dark" 'BEGIN { print d + 0.04 }')
+expect_reading '<' "$black" "the probe rectangle on the black strip above the white block"
+strip=$(latest)
+layer "dsk-probe-rect white-again 0 62 100 38"
+expect_reading '>' 0.19 "the probe rectangle back on the white block"
 layer "dsk-probe-rect clear-probe 0 0 0 0"
-await_lines "$LOG" "dsk-luminance " 5
-default=$(grep '^dsk-luminance ' "$LOG" | tail -n1 | cut -d' ' -f2)
-if ! awk -v l="$default" 'BEGIN { exit !(l < 0.2) }'; then
-  echo "a cleared probe rectangle should fall back to the full (mostly black) surface, got $default"
-  exit 1
-fi
-echo "ok: confined strip $ink, actual bright backdrop $bleed, cleared $default"
+expect_reading '<' "$black" "a cleared probe rectangle (the whole, mostly black surface)"
+echo "ok: white block $white, black strip $strip, cleared $(latest)"
