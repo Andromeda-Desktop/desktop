@@ -127,6 +127,7 @@ namespace noctalia::config {
     windowsClock.type = "clock";
     windowsClock.settings["format"] = std::string("{:%H:%M}\n{:%d/%m/%Y}");
     windowsClock.settings["stack_style"] = std::string("even");
+    windowsClock.settings["follow_time_format"] = true;
     seed("windows_clock", std::move(windowsClock));
 
     // Desktop Layouts, macOS: the brand menu (session actions under the Andromeda mark), the bold app name, and the
@@ -170,6 +171,7 @@ namespace noctalia::config {
     WidgetConfig macosClock;
     macosClock.type = "clock";
     macosClock.settings["format"] = std::string("{:%a %-d %b %H:%M}");
+    macosClock.settings["follow_time_format"] = true;
     seed("macos_clock", std::move(macosClock));
 
     WidgetConfig activeWindow;
