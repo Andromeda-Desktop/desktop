@@ -1,5 +1,7 @@
 #pragma once
 
+#include "terminal_interactions.h"
+
 #include "content_view.h"
 #include "context_row.h"
 #include "core/shown_timer.h"
@@ -236,6 +238,8 @@ namespace term {
       GhosttyPointCoordinate anchor; // viewport cell where the drag started
       TrackedRef anchorRef;          // the same cell, followed through scrolling; freed under the terminal lock
       bool moved = false;
+      float startX = 0.0F;
+      float startY = 0.0F;
       std::optional<std::string> link; // URI under a single press; a release without a drag opens it
     };
     struct CommandIdle {};
@@ -245,14 +249,6 @@ namespace term {
       std::chrono::steady_clock::time_point lastOutput;
       CommandOutput output = CommandOutput::Active;
     };
-    struct Click {
-      std::uint32_t time = 0; // ms, Wayland event time
-      GhosttyPointCoordinate cell{};
-      float x = 0.0F; // logical px in the terminal area
-      float y = 0.0F;
-      int count = 0; // 1 cell, 2 word, 3 line
-    };
-
     void refresh(bool all);
     // Writes the preedit, underlined, into m_rowBuffer from column x; returns the columns it covers.
     int overlayPreedit(int x, std::uint32_t fg, std::uint32_t bg);
@@ -297,7 +293,7 @@ namespace term {
     // Sends the event to the program when it tracks the mouse; false when it does not.
     bool reportMouse(GhosttyMouseAction action, GhosttyMouseButton button, float localX, float localY,
                      std::uint32_t mods);
-    void selectAround(GhosttyPointCoordinate cell, int count);
+    [[nodiscard]] bool selectAround(GhosttyPointCoordinate cell, int count);
     void selectAll();
     void clearScrollback();
     void resetTerminal();
@@ -337,6 +333,8 @@ namespace term {
     std::string lastOutputText();
     void copySelection();
     void publishSelection();
+    void publishSelection(std::string text);
+    void flushClickCopy();
     void paste();
     void pasteText(std::string text);
     void writePaste(std::string text, bool bracketed);
@@ -385,7 +383,10 @@ namespace term {
     std::uint64_t m_viewRow = 0; // the viewport row ghostty was last scrolled to
     AnimationManager::Id m_scrollAnim = 0;
     std::vector<ScrollSample> m_scrollSamples; // finger positions of the last 100 ms (rulebook 7.7)
-    Click m_lastClick;
+    SelectionClicks m_clicks;
+    int m_selectedClick = 0; // successful word or line selection awaiting release
+    std::string m_pendingWord;
+    Timer m_wordCopyTimer;
     std::variant<CommandIdle, CommandRunning> m_command;
     bool m_marksSeen = false; // once the shell sends OSC 133, its marks alone say what runs
     std::string m_cwd;
