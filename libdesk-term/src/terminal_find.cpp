@@ -1,5 +1,7 @@
 #include "terminal_find.h"
 
+#include "command_index.h"
+
 #include "util/safe_regex.h"
 
 #include <algorithm>
@@ -7,6 +9,27 @@
 
 namespace term {
 
+  struct TerminalFind::TextScanWork {
+    struct Segment {
+      std::uint32_t row;
+      std::size_t at; // offset of the row in its line
+    };
+    std::optional<SafeRegex> regex;
+    TrackedRef anchor;
+    std::uint32_t anchorRow = 0;
+    GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    std::uint16_t columns = 0;
+    std::string rows, lines;
+    std::vector<TextHit> hits;
+    std::vector<Segment> segments;
+    std::size_t rowPos = 0, linePos = 0;
+    std::uint32_t row = 0;
+    std::chrono::steady_clock::time_point pausedAt;
+    FindError error = FindError::None;
+    bool done = false;
+  };
+
+  TerminalFind::TerminalFind() = default;
   TerminalFind::~TerminalFind() { ghostty_search_free(m_search); }
 
   void TerminalFind::setQuery(GhosttyTerminal terminal, std::string_view query, FindOptions options) {
@@ -14,16 +37,20 @@ namespace term {
       return;
     }
     m_error = FindError::None;
+    m_textWork.reset();
+    m_textRetry = false;
+    m_textHits.clear();
+    m_textSel.reset();
+    m_textViewStale = true;
+    m_textReveal = false;
     const bool own = options != FindOptions{} && !query.empty();
     if (own) {
       m_text = TextQuery{.needle = std::string(query), .options = options};
       m_textScan = TextScan::QueryChanged;
-      m_textSel.reset();
       query = {}; // libghostty's search stops
     } else {
       m_text.reset();
-      m_textHits.clear();
-      m_textSel.reset();
+      m_marksStale = true;
     }
     const GhosttyString needle{.ptr = reinterpret_cast<const std::uint8_t*>(query.data()), .len = query.size()};
     ghostty_search_set(m_search, GHOSTTY_SEARCH_OPT_NEEDLE, &needle);
@@ -155,9 +182,12 @@ namespace term {
   }
 
   bool TerminalFind::tick(std::chrono::nanoseconds budget) {
-    if (m_search == nullptr || m_text) {
-      return false;
+    if (m_text) {
+      if (!m_textWork) return m_textScan != TextScan::Fresh;
+      if (!m_textWork->done) tickTextScan(budget);
+      return true; // the next read() either applies results or schedules the next time slice
     }
+    if (m_search == nullptr) return false;
     GhosttySearchStatus status = GHOSTTY_SEARCH_STATUS_COMPLETE;
     const auto until = std::chrono::steady_clock::now() + budget;
     while (ghostty_search_tick(m_search, &status) == GHOSTTY_SUCCESS && status == GHOSTTY_SEARCH_STATUS_RUNNING
@@ -171,7 +201,8 @@ namespace term {
   }
 
   void TerminalFind::contentChanged() {
-    if (m_text && m_textScan == TextScan::Fresh) {
+    m_textRetry = false;
+    if (m_text && m_error != FindError::InvalidPattern && m_textScan == TextScan::Fresh) {
       m_textScan = TextScan::ScreenChanged;
     }
   }
@@ -201,59 +232,68 @@ namespace term {
     }
   } // namespace
 
-  // Plain output without trimming has one line per screen row (a blank cell is one space, a wide cell's spacer
-  // nothing); unwrapped, the rows of a soft-wrapped line are the same bytes joined. Matches run per unwrapped line.
-  void TerminalFind::scanText(GhosttyTerminal t) {
-    const auto previous = m_textSel ? std::optional<TextHit>(m_textHits[*m_textSel]) : std::nullopt;
-    m_textHits.clear();
-    m_textSel.reset();
-    m_textViewStale = true;
-    m_error = FindError::None;
-    std::optional<SafeRegex> regex;
+  void TerminalFind::beginTextScan(GhosttyTerminal t) {
+    m_textWork = std::make_unique<TextScanWork>();
+    auto& w = *m_textWork;
+    m_textScan = TextScan::Fresh;
     if (m_text->options.regex) {
-      regex = SafeRegex::compile(m_text->needle, !m_text->options.matchCase);
-      if (!regex) {
-        m_error = FindError::InvalidPattern;
+      w.regex = SafeRegex::compile(m_text->needle, !m_text->options.matchCase);
+      w.pausedAt = std::chrono::steady_clock::now();
+      if (!w.regex) {
+        w.done = true;
+        w.error = FindError::InvalidPattern;
         return;
       }
     }
-    const std::string rows = formatScreen(t, false);
-    const std::string lines = formatScreen(t, true);
-    struct Segment {
-      std::uint32_t row;
-      std::size_t at; // offset of the row in its line
-    };
-    std::vector<Segment> segments;
-    std::size_t rowPos = 0;
-    std::uint32_t row = 0;
-    for (std::size_t linePos = 0; linePos <= lines.size();) {
-      const std::size_t lineEnd = std::min(lines.find('\n', linePos), lines.size());
-      const std::string_view line(lines.data() + linePos, lineEnd - linePos);
-      segments.clear();
+    // Check for reflow, a screen switch, or trimmed history before publishing coordinates
+    // computed over multiple frames. Appending rows without dropping old ones is fine.
+    GhosttyTerminalScrollbar scroll{};
+    ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scroll);
+    ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &w.screen);
+    ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &w.columns);
+    w.anchorRow = static_cast<std::uint32_t>(scroll.total / 2);
+    const GhosttyPoint anchor{.tag = GHOSTTY_POINT_TAG_SCREEN, .value = {.coordinate = {.x = 0, .y = w.anchorRow}}};
+    GhosttyTrackedGridRef ref = nullptr;
+    if (ghostty_terminal_grid_ref_track(t, anchor, &ref) == GHOSTTY_SUCCESS) w.anchor.reset(ref);
+
+    // Capture both layouts under the same terminal lock. Only the copy is touched by tick().
+    w.rows = formatScreen(t, false);
+    w.lines = formatScreen(t, true);
+  }
+
+  // Without trimming, the rows of a soft-wrapped line contain the same bytes as its unwrapped text.
+  void TerminalFind::tickTextScan(std::chrono::nanoseconds budget) {
+    auto& w = *m_textWork;
+    const auto now = std::chrono::steady_clock::now();
+    if (w.regex) w.regex->excludeIdleTime(now - w.pausedAt);
+    const auto until = now + budget;
+    do {
+      const std::size_t lineEnd = std::min(w.lines.find('\n', w.linePos), w.lines.size());
+      const std::string_view line(w.lines.data() + w.linePos, lineEnd - w.linePos);
+      w.segments.clear();
       std::size_t length = 0;
+      if (w.rowPos > w.rows.size()) break;
       do {
-        const std::size_t rowEnd = std::min(rows.find('\n', rowPos), rows.size());
-        segments.push_back({row++, length});
-        length += rowEnd - rowPos;
-        rowPos = rowEnd + 1;
-      } while (length < line.size() && rowPos <= rows.size());
-      if (length != line.size()) {
-        break; // the two layouts disagree; matches past here would land on the wrong rows
-      }
+        const std::size_t rowEnd = std::min(w.rows.find('\n', w.rowPos), w.rows.size());
+        w.segments.push_back({w.row++, length});
+        length += rowEnd - w.rowPos;
+        w.rowPos = rowEnd + 1;
+      } while (length < line.size() && w.rowPos <= w.rows.size());
+      if (length != line.size()) break; // the layouts disagree; later matches would use the wrong rows
       const auto at = [&](std::size_t offset) {
-        const auto seg = std::ranges::upper_bound(segments, offset, {}, &Segment::at) - 1;
+        const auto seg = std::ranges::upper_bound(w.segments, offset, {}, &TextScanWork::Segment::at) - 1;
         return std::pair{seg->row, static_cast<std::uint32_t>(offset - seg->at)};
       };
       const auto found = [&](std::size_t start, std::size_t end) {
         const auto [startRow, startByte] = at(start);
         const auto [endRow, endByte] = at(end - 1);
-        m_textHits.push_back({.startRow = startRow, .startByte = startByte, .endRow = endRow, .endByte = endByte});
+        w.hits.push_back({.startRow = startRow, .startByte = startByte, .endRow = endRow, .endByte = endByte});
       };
-      if (regex) {
-        if (!regex->forEachMatch(line, found) && regex->exhausted()) {
-          m_error = FindError::TooComplex;
-          m_textHits.clear();
-          return;
+      if (w.regex) {
+        if (!w.regex->forEachMatch(line, found) && w.regex->exhausted()) {
+          w.error = FindError::TooComplex;
+          w.hits.clear();
+          break;
         }
       } else {
         for (std::size_t pos = line.find(m_text->needle); pos != std::string_view::npos;
@@ -261,15 +301,39 @@ namespace term {
           found(pos, pos + m_text->needle.size());
         }
       }
-      if (lineEnd == lines.size()) {
-        break;
+      if (lineEnd == w.lines.size()) break;
+      w.linePos = lineEnd + 1;
+      w.pausedAt = std::chrono::steady_clock::now();
+      if (w.pausedAt >= until) return;
+    } while (true);
+    w.done = true;
+  }
+
+  bool TerminalFind::applyTextScan(GhosttyTerminal t) {
+    if (m_textWork->anchor) {
+      GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+      std::uint16_t columns = 0;
+      ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+      ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &columns);
+      if (screen != m_textWork->screen || columns != m_textWork->columns
+          || CommandIndex::row(m_textWork->anchor.get(), GHOSTTY_POINT_TAG_SCREEN) != m_textWork->anchorRow) {
+        m_textWork.reset();
+        m_textScan = TextScan::Fresh;
+        m_textRetry = true;
+        return false;
       }
-      linePos = lineEnd + 1;
     }
+    const auto previous = m_textSel ? std::optional<TextHit>(m_textHits[*m_textSel]) : std::nullopt;
+    m_textHits = std::move(m_textWork->hits);
+    m_error = m_textWork->error;
+    m_textWork.reset();
+    m_textSel.reset();
+    m_textViewStale = true;
     if (previous && !m_textHits.empty()) {
       const auto it = std::ranges::lower_bound(m_textHits, *previous);
       m_textSel = static_cast<std::size_t>(std::min(it - m_textHits.begin(), std::ssize(m_textHits) - 1));
     }
+    return true;
   }
 
   void TerminalFind::viewportHits(GhosttyTerminal t, const GhosttyTerminalScrollbar& scroll) {
@@ -336,11 +400,8 @@ namespace term {
   }
 
   bool TerminalFind::readText(GhosttyTerminal t) {
-    const bool scan = m_textScan != TextScan::Fresh;
-    if (scan) {
-      scanText(t);
-      m_textScan = TextScan::Fresh;
-    }
+    if (!m_textWork && m_textScan != TextScan::Fresh) beginTextScan(t);
+    const bool scan = m_textWork && m_textWork->done && applyTextScan(t);
     const std::size_t total = m_textHits.size();
     if (m_selectFirst && total > 0) {
       m_textSel = total - 1;
