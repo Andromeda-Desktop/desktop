@@ -135,6 +135,15 @@ namespace andromeda::ov {
   // Where a workspace card starts at open progress 0: a thumb in its own slot (it fades in there), frames and tiles
   // grow from the full output one workspace step away.
   [[nodiscard]] Rect cardDeskRect(const Input& input, const Card& card, double row);
+  // A partly off-screen floating window can lead the main frame's top edge.
+  [[nodiscard]] double thumbClearanceTop(const Placement& placement, double mainTop, const Rect& window);
+  // Spaces reveals its thumbnail strip when its images and name slots are clear.
+  // Other styles keep their existing fade.
+  [[nodiscard]] double thumbReveal(Style style, const Placement& placement, double mainTop, double ui);
+  [[nodiscard]] constexpr bool thumbInteractive(Style style, double alpha) {
+    return style != Style::Spaces || alpha >= 0.5;
+  }
+
   // A window's opacity at open progress `p` in [0, 1]: a minimized window fades in from 0, a window that the
   // placement hides fades out early, an off-screen strip column dims to half.
   [[nodiscard]] double windowOpacity(const WindowPlace& place, bool minimized, double p);

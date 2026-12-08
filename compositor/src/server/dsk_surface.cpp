@@ -10,8 +10,8 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 25;
-    constexpr uint32_t kPropertyCount = 17;
+    constexpr int kVersion = 26;
+    constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 16;
     constexpr uint32_t kElevationCount = 3;
 
@@ -25,6 +25,7 @@ namespace andromeda {
     constexpr int kRotationPropertySince = 22;
     constexpr int kCornersPropertySince = 23;
     constexpr int kGlassPropertySince = 24;
+    constexpr int kSoftRimPropertySince = 26;
 
     bool validProperty(wl_resource* resource, uint32_t property) {
       const int version = wl_resource_get_version(resource);
@@ -38,7 +39,8 @@ namespace andromeda {
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Solo) || version >= kSoloPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Rotation) || version >= kRotationPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Corners) || version >= kCornersPropertySince)
-          && (property != static_cast<uint32_t>(SurfaceMotion::Property::Glass) || version >= kGlassPropertySince);
+          && (property != static_cast<uint32_t>(SurfaceMotion::Property::Glass) || version >= kGlassPropertySince)
+          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince);
     }
 
     SurfaceMotion::Value toValue(int32_t a, int32_t b, int32_t c, int32_t d) {

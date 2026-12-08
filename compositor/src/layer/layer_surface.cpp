@@ -1062,10 +1062,6 @@ namespace andromeda {
   void LayerSurface::updateBlur() {
     const wlr_box box{0, 0, m_layerSurface->surface->current.width, m_layerSurface->surface->current.height};
     SurfaceBlurOptions options = blurOptions();
-    // Keep the same reflection through the whole island morph, including OSDs, notification cards and peeks.
-    // Avoid a thin hairline that changes sharply as the clip moves through fractional pixels.
-    const std::string_view name = m_layerSurface->namespace_ != nullptr ? m_layerSurface->namespace_ : "";
-    options.softenRim = name == "noctalia-live-activity" || name == "noctalia-osd" || name == "noctalia-notification";
     // A client blur region (ext-background-effect-v1) turns blur on unless a layer rule turns it off; the blur draws
     // only inside the region.
     std::optional<wlr_box> clip;
@@ -1089,6 +1085,7 @@ namespace andromeda {
     m_blur.setLiquid(m_glass.liquid);
     m_blur.setClarity(m_glass.clarity);
     m_blur.setRim(m_glass.rim);
+    m_blur.setSoftRim(m_glass.softRim);
     m_blur.setLens(m_glass.lens);
     // Density follows the backdrop of any see-through glass, Frosted without an edge reflection too.
     m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
@@ -1259,15 +1256,12 @@ namespace andromeda {
       region = nullptr;
       options.enabled = true;
       options.ignoreAlpha = 0.0F;
-      // Opt the top bar's client-defined pills in too, but not its full-width glass.
-      constexpr auto kTopBarAnchor =
-          ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-      options.softenRim |= m_layerSurface->current.anchor == kTopBarAnchor && name.starts_with("noctalia-bar-");
       const ShapeMaterial& first = m_shapeMaterials.front();
       m_glass = first.glass;
       m_blur.setLiquid(m_glass.liquid);
       m_blur.setClarity(m_glass.clarity);
       m_blur.setRim(m_glass.rim);
+      m_blur.setSoftRim(m_glass.softRim);
       m_blur.setLens(m_glass.lens);
       m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     } else if (m_rule.blur.value_or(true) && dskClip
@@ -1435,6 +1429,7 @@ namespace andromeda {
       blur.setLiquid(own ? m_shapeMaterials[shape].glass.liquid : m_glass.liquid);
       blur.setClarity(own ? m_shapeMaterials[shape].glass.clarity : m_glass.clarity);
       blur.setRim(own ? m_shapeMaterials[shape].glass.rim : m_glass.rim);
+      blur.setSoftRim(own ? m_shapeMaterials[shape].glass.softRim : m_glass.softRim);
       blur.setLens(own ? m_shapeMaterials[shape].glass.lens : m_glass.lens);
       blur.setFade(m_blurFade);
       m_shapeBlurOpacity[i] = own ? m_shapeMaterials[shape].opacity : 1.0F;

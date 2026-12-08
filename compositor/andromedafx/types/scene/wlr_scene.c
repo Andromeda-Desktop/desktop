@@ -3103,11 +3103,11 @@ void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim) {
   scene_node_update(&blur->node, NULL);
 }
 
-void wlr_scene_blur_set_soften_rim(struct wlr_scene_blur* blur, bool soften) {
-  if (blur->soften_rim == soften) {
+void wlr_scene_blur_set_soft_rim(struct wlr_scene_blur* blur, bool soft) {
+  if (blur->soft_rim == soft) {
     return;
   }
-  blur->soften_rim = soften;
+  blur->soft_rim = soft;
   scene_node_update(&blur->node, NULL);
 }
 
@@ -4920,7 +4920,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .blur_full_strength = blur->full_strength,
         .liquid = blur->liquid,
         .rim = blur->rim,
-        .soft_rim = blur->soften_rim,
+        .soft_rim = blur->soft_rim,
         .lens = blur->lens,
         .vibrancy = {blur->liquid > 0.0f ? scene->glass_vibrancy[0] : 0.0f,
                      blur->liquid > 0.0f ? scene->glass_vibrancy[1] : 0.0f},

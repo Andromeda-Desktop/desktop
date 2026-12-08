@@ -112,9 +112,8 @@ float pointer_near(vec2 p, vec3 light) {
 float rim_edge(float d, float scale, bool soft) {
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
   float glow = smoothstep(0.0, 1.0, 1.0 + (d + 0.5) / (TOKEN_LENS_RIM_FALLOFF * scale));
-  // On small bar pills use one smooth reflection, starting at the same edge as the standard rim.
-  // Do not modulate its width or offset by angle: that would leave a gap or a bump at the joins.
-  return soft ? 0.58 * glow : max(line, 0.5 * glow);
+  // The soft rim is the glow alone, with no width or offset by angle: either would leave a gap or a bump at the joins.
+  return soft ? TOKEN_LENS_SOFT_RIM_GLOW * glow : max(line, 0.5 * glow);
 }
 
 // Top-left key and weaker, opposite fill. Keep the standard two-light response for other glass surfaces.
@@ -126,11 +125,10 @@ float rim_facing(vec2 normal, float near, bool soft) {
   float l = dot(normal, vec2(-0.70710678));
   float keys = rim_key_lighting(l);
   if (soft) {
-    // Model a wider source by averaging the same lighting at its center and ±30 degrees. This softens the bright
-    // peaks and fills the weak corners without increasing the intensity on a straight horizontal or vertical edge.
-    // The rim's distance profile and the pointer glint are independent of the source width.
-    float side = 0.5 * dot(normal, vec2(-0.70710678, 0.70710678));
-    float center = 0.8660254 * l;
+    // A wider source: the same lighting averaged at its centre and TOKEN_LENS_SOFT_RIM_SPREAD degrees either side.
+    float spread = radians(TOKEN_LENS_SOFT_RIM_SPREAD);
+    float side = sin(spread) * dot(normal, vec2(-0.70710678, 0.70710678));
+    float center = cos(spread) * l;
     keys = 0.5 * keys + 0.25 * (rim_key_lighting(center - side) + rim_key_lighting(center + side));
   }
   // Keep the pointer glint from burning a straight edge to white.
