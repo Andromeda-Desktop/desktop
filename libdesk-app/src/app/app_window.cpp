@@ -596,7 +596,7 @@ bool AppWindow::open() {
     kLog.info("window first frame {} ms after open",
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - opened).count());
   });
-  m_surface->setBeforePresentCallback([this] { prepareSceneLayerForPresent(); });
+  m_surface->setBeforePresentCallback([this] { return prepareSceneLayerForPresent(); });
   m_surface->setPresentedCallback([this] {
     if (std::exchange(m_sceneAwaitsParent, false) && m_sceneLayer != nullptr) {
       m_sceneLayer->setSynchronized(false); // ordinary backdrop animation doesn't have to repaint the window
@@ -995,12 +995,12 @@ void AppWindow::syncSceneLayer(float width, float height, float margin, float ra
   if (firstLayerFrame) {
     m_sceneRoot = std::make_unique<Node>();
     m_sceneClip = m_sceneRoot->addChild(std::make_unique<Node>());
-    // The child advertises an opaque region. Keep that promise on image decode
-    // failure and for transparent pixels in an otherwise valid theme image.
-    auto base = ui::box({});
-    m_sceneBase = base.get();
-    m_sceneClip->addChild(std::move(base));
     if (std::holds_alternative<Scene::Picture>(m_scene->backdrop)) {
+      // The child advertises an opaque region. Keep that promise on image decode
+      // failure and for transparent pixels in an otherwise valid theme image.
+      auto base = ui::box({});
+      m_sceneBase = base.get();
+      m_sceneClip->addChild(std::move(base));
       m_scenePicture = static_cast<Image*>(m_sceneClip->addChild(std::make_unique<Image>()));
       m_scenePicture->setFit(ImageFit::Cover);
       m_scenePictureLoadAttempted = false;
@@ -1041,9 +1041,9 @@ void AppWindow::syncSceneLayer(float width, float height, float margin, float ra
   m_sceneRoot->setSize(width, height);
   m_sceneClip->setSize(width, height);
   m_sceneClip->setClipRadii(Radii{radius, radius, radius, radius});
-  m_sceneBase->setSize(width, height);
-  m_sceneBase->setFill(fixedColorSpec(withAlpha(m_scene->surface, 1.0F)));
   if (m_scenePicture != nullptr) {
+    m_sceneBase->setSize(width, height);
+    m_sceneBase->setFill(fixedColorSpec(withAlpha(m_scene->surface, 1.0F)));
     m_scenePicture->setSize(width, height);
   } else {
     m_sceneNode->setSource(std::get<Scene::Shader>(m_scene->backdrop).source);
@@ -1054,8 +1054,8 @@ void AppWindow::syncSceneLayer(float width, float height, float margin, float ra
   if (!m_sceneAwaitsParent) m_sceneLayer->requestRedraw();
 }
 
-void AppWindow::prepareSceneLayerForPresent() {
-  if (!m_sceneAwaitsParent || m_sceneLayer == nullptr) return;
+bool AppWindow::prepareSceneLayerForPresent() {
+  if (!m_sceneAwaitsParent || m_sceneLayer == nullptr) return false;
   auto& context = m_loop.renderContext();
   if (m_scenePicture != nullptr && !m_scenePictureLoadAttempted && context.makeCurrent(m_surface->renderTarget())) {
     // The startup layout can run before EGL is ready. Decode and upload once, at the first
@@ -1071,6 +1071,7 @@ void AppWindow::prepareSceneLayerForPresent() {
   // Commit the child buffer in synchronized mode before the parent swaps. The compositor
   // gets the geometry and both buffers as a unit, not a window with an old or absent scene.
   m_sceneLayer->renderNow();
+  return true;
 }
 
 namespace {
