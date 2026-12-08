@@ -107,17 +107,14 @@ float pointer_near(vec2 p, vec3 light) {
   return exp(-x * x);
 }
 
-// Use the surface normal, not a vertical cut in the box: the highlight softens continuously around the bend.
-float rim_softness(vec2 normal, vec2 down) {
-  return smoothstep(0.15, 0.95, dot(normal, down));
-}
-
 // The specular rim: a TOKEN_LENS_RIM_WIDTH logical px line at the clip edge (1) over a soft glow that eases to 0
 // TOKEN_LENS_RIM_FALLOFF px inside it (0.5 at the edge); d = signed distance, px.
-float rim_edge(float d, float scale, float soft) {
+float rim_edge(float d, float scale, bool soft) {
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
   float glow = smoothstep(0.0, 1.0, 1.0 + (d + 0.5) / (TOKEN_LENS_RIM_FALLOFF * scale));
-  return mix(max(line, 0.5 * glow), 0.5 * glow, soft);
+  // On small bar pills use one smooth reflection, starting at the same edge as the standard rim.
+  // Do not modulate its width or offset by angle: that would leave a gap or a bump at the joins.
+  return soft ? 0.58 * glow : max(line, 0.5 * glow);
 }
 
 // How much a rim pixel at p (outward normal) faces the key lights, y-down, plus the pointer light (near =
@@ -130,16 +127,19 @@ float rim_facing(vec2 normal, float near) {
 
 // How much the rim line of refracting glass (on = 1) darkens a bezel pixel: TOKEN_LENS_RIM_SHADE where no key light
 // faces the edge, none where one does; the pointer light is left out, so its glint stays bright.
-float glass_shade(float on, float d, float scale, vec2 normal, float soft) {
+float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
+  if (soft) {
+    return 0.0;
+  }
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
   float l = dot(normal, vec2(-0.70710678));
   float lit = pow(max(l, 0.0), 2.0) + 0.75 * pow(max(-l, 0.0), 2.0);
-  return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(lit, 1.0)) * (1.0 - soft);
+  return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(lit, 1.0));
 }
 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
 // glow that fills the outer half of the band, lit by rim_facing.
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, float soft) {
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
   return shine * (0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft)) * rim_facing(normal, near);
 }
