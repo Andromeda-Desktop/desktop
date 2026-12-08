@@ -223,6 +223,7 @@ bool DskSurfaceClient::hasRotationProperty() const { return dsk_surface_v1_get_v
 
 bool DskSurfaceClient::hasCornersProperty() const { return dsk_surface_v1_get_version(m_surface) >= 23; }
 bool DskSurfaceClient::hasGlassProperty() const { return dsk_surface_v1_get_version(m_surface) >= 24; }
+bool DskSurfaceClient::hasSoftRimProperty() const { return dsk_surface_v1_get_version(m_surface) >= 26; }
 
 bool DskSurfaceClient::hasStrokeProperty() const { return dsk_surface_v1_get_version(m_surface) >= 7; }
 

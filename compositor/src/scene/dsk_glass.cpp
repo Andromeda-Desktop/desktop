@@ -21,6 +21,7 @@ namespace andromeda {
         .dense = unit(liquid[3]),
         .clarity = unit(blur[0]),
         .tint = {static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2]), unit(tint[3])},
+        .softRim = motion.value(SurfaceMotion::Property::SoftRim)[0] >= 0.5,
     };
   }
 
