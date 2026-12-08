@@ -94,8 +94,8 @@ public:
   // The file at `path` changed: decodes every held size again. The old texture stays until the new one uploads.
   void reload(const std::string& path);
 
-  // Releases one acquire() owner. The texture is unloaded only when the last
-  // owner releases it; a request that has not started yet leaves the queue.
+  // Releases one acquire() owner. A request that has not started yet leaves the queue when the last owner
+  // releases it; the texture and a running decode stay until the next dispatch, for an acquire in the same turn.
   void release(const std::string& path, int targetPx = kDefaultTargetPx);
 
   // Uploads decoded pixmaps to textures. Must run on the main thread with the
@@ -139,6 +139,7 @@ private:
   void notifyPendingUpload();
   void notifyReady(const RequestKey& key, TextureHandle handle);
   void enqueueDecodeIfNeeded(const RequestKey& key, Priority priority = Priority::Visible);
+  void dropUnowned();
 
   struct CacheEntry {
     TextureHandle handle;
@@ -177,6 +178,7 @@ private:
   // Main thread only state.
   TextureManager* m_textureManager = nullptr;
   std::unordered_map<RequestKey, CacheEntry, RequestKeyHash> m_entries;
+  std::unordered_set<RequestKey, RequestKeyHash> m_unowned; // entries at refCount 0: dropped at the next dispatch
   std::unordered_map<std::uint64_t, PendingListener> m_pendingListeners;
   std::unordered_map<std::uint64_t, ReadyListener> m_readyListeners;
   std::uint64_t m_nextListenerId = 1;

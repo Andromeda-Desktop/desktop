@@ -209,21 +209,41 @@ void ThumbnailService::release(const std::string& path, int targetPx) {
     return;
   }
 
-  if (entry.handle.id != 0 && m_textureManager != nullptr) {
-    m_textureManager->unload(entry.handle);
+  {
+    // Queued: its queue copy goes stale and the worker skips it.
+    std::scoped_lock lock(m_queueMutex);
+    if (m_inFlight.contains(key) && !m_running.contains(key)) {
+      m_inFlight.erase(key);
+    }
   }
-  m_entries.erase(it);
-
-  std::scoped_lock lock(m_queueMutex);
-  if (!m_inFlight.contains(key)) {
-    return;
-  }
-  // Queued: its queue copy goes stale and the worker skips it. Running: its result is dropped.
-  if (m_running.contains(key)) {
-    m_canceled.insert(key);
+  // A rebuild releases and acquires again in one loop turn: the texture and a running decode wait for dispatch.
+  m_unowned.insert(key);
+  if (m_wake.valid()) {
+    signalMain();
   } else {
-    m_inFlight.erase(key);
+    dropUnowned(); // no dispatch would come
   }
+}
+
+void ThumbnailService::dropUnowned() {
+  for (const RequestKey& key : m_unowned) {
+    const auto it = m_entries.find(key);
+    if (it == m_entries.end() || it->second.refCount > 0) {
+      continue;
+    }
+    if (it->second.handle.id != 0 && m_textureManager != nullptr) {
+      m_textureManager->unload(it->second.handle);
+    }
+    m_entries.erase(it);
+    std::scoped_lock lock(m_queueMutex);
+    // Running: its result is dropped.
+    if (m_running.contains(key)) {
+      m_canceled.insert(key);
+    } else {
+      m_inFlight.erase(key);
+    }
+  }
+  m_unowned.clear();
 }
 
 void ThumbnailService::enqueueDecodeIfNeeded(const RequestKey& key, Priority priority) {
@@ -301,7 +321,7 @@ bool ThumbnailService::uploadPending(TextureManager& textures) {
     }
 
     auto entryIt = m_entries.find(job.key);
-    if (entryIt == m_entries.end() || entryIt->second.refCount == 0) {
+    if (entryIt == m_entries.end()) {
       continue;
     }
     if (rerun) {
@@ -383,8 +403,16 @@ void ThumbnailService::dispatch(const std::vector<pollfd>& fds, std::size_t star
   }
 
   m_wake.drain();
+  dropUnowned();
 
-  notifyPendingUpload();
+  bool hasResults = false;
+  {
+    std::scoped_lock lock(m_resultMutex);
+    hasResults = !m_results.empty();
+  }
+  if (hasResults) {
+    notifyPendingUpload();
+  }
 }
 
 void ThumbnailService::signalMain() {
