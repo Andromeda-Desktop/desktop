@@ -128,6 +128,7 @@ namespace andromeda {
     }
     return index < state.workspaceViews.size()
         && state.workspaceViews[index].shown
+        && (state.workspaceViews[index].kind != ov::CardKind::Thumb || ov::thumbInteractive(state.placedStyle, state.thumbAlpha))
         && boxContains(state.workspaceViews[index].box, lx, ly);
   }
 
@@ -537,13 +538,43 @@ namespace andromeda {
     const ov::Placement& placement = state.placement;
     const double p = m_progress;
     // Reduced motion (rulebook 7.8) moves nothing: workspace cards change place halfway, while the windows are faded out.
-    const double travel = config().appearance.reduceMotion ? (p < 0.5 ? 0.0 : 1.0) : p;
+    const bool reduceMotion = config().appearance.reduceMotion;
+    const double travel = reduceMotion ? (p < 0.5 ? 0.0 : 1.0) : p;
     const ov::Rect output{0.0, 0.0, in.width, in.height};
     // Every piece goes straight from its desktop rect to its slot on the whole spring, overshoot included. Below 0
     // windows would grow past their desktop size.
-    const double zoom = config().appearance.reduceMotion ? travel : std::max(p, 0.0);
+    const double zoom = reduceMotion ? travel : std::max(p, 0.0);
     const auto travelRect = [zoom](const ov::Rect& start, const ov::Rect& slot) { return ov::lerpRect(start, slot, zoom); };
-    const auto thumbAlpha = static_cast<float>(std::clamp(m_appearOpacity.current(), 0.0, 1.0));
+    const std::optional<ov::Rect> main = placement.main ? std::optional(travelRect(output, *placement.main)) : std::nullopt;
+    // Keep fading continuously with the gesture even when reduced motion snaps
+    // the frame from its desktop to overview position halfway through.
+    double revealTop = main ? main->y : 0.0;
+    if (reduceMotion && placement.main) {
+      revealTop = placement.main->y * std::max(p, 0.0);
+    }
+    const auto desktopWindow = [&](const Card& card, const ov::WindowPlace& place) {
+      const wlr_box& world = card.view->presentedBox();
+      return ov::deskRect(in, ov::edgeRect(localRect(world, outputBox), in.width, in.height), place.workspace, row);
+    };
+    if (style == ov::Style::Spaces && !reduceMotion && p < 1.0 && placement.filter
+        && revealTop > placement.filter->y) {
+      for (size_t k = 0; k < state.cards.size(); ++k) {
+        const Card& card = *state.cards[k];
+        const ov::WindowPlace* place = k < state.placeOf.size() ? state.placeOf[k] : nullptr;
+        if (place == nullptr || !card.grows || &card == dragCard() || !laidOut(card.view)) {
+          continue;
+        }
+        const double opacity = ov::windowOpacity(*place, card.view->minimized(), p) * card.filter.current()
+            * reflowOpacity({.owner = card.view}) * card.view->presentedOpacity();
+        if (opacity >= kHiddenOpacity) {
+          revealTop = ov::thumbClearanceTop(placement, revealTop, travelRect(desktopWindow(card, *place), place->rect));
+        }
+      }
+    }
+    const double reveal = main ? ov::thumbReveal(style, placement, revealTop, in.ui) : 1.0;
+    const double appear = std::clamp(m_appearOpacity.current(), 0.0, 1.0);
+    const auto thumbAlpha = static_cast<float>(appear * reveal);
+    state.thumbAlpha = thumbAlpha;
     const auto toLayout = [&outputBox](ov::Rect rect) {
       rect.x += outputBox.x;
       rect.y += outputBox.y;
@@ -569,7 +600,7 @@ namespace andromeda {
       // riding the zoom made it slide in from the frame.
       ov::Rect rect = card.kind == ov::CardKind::Thumb ? placed : travelRect(ov::cardDeskRect(in, card, row), placed);
       if (card.kind == ov::CardKind::Thumb) {
-        const double grown = (m_appearScale.current() - kAppearScaleIn) / (1.0 - kAppearScaleIn);
+        const double grown = (m_appearScale.current() - kAppearScaleIn) / (1.0 - kAppearScaleIn) * reveal;
         const double s = Tokens::motionOverviewPieceScale + (1.0 - Tokens::motionOverviewPieceScale) * grown;
         rect = {rect.x + rect.w * (1.0 - s) / 2, rect.y + rect.h * (1.0 - s) / 2, rect.w * s, rect.h * s};
       }
@@ -587,11 +618,11 @@ namespace andromeda {
       };
     }
     state.mainBox.reset();
-    if (placement.main.has_value() && placement.mainFit.has_value() && !state.workspaceViews.empty()) {
+    if (main.has_value() && placement.mainFit.has_value() && !state.workspaceViews.empty()) {
       const ov::Fit& fit = *placement.mainFit;
       state.mainWorkspace =
           static_cast<size_t>(std::clamp(std::lround(row), 0L, static_cast<long>(state.workspaceViews.size() - 1)));
-      state.mainBox = layoutBox(ov::lerpRect(output, *placement.main, zoom), outputBox);
+      state.mainBox = layoutBox(*main, outputBox);
       state.mainFit = {1.0 + (fit.s - 1.0) * zoom, outputBox.x + fit.ox * zoom, outputBox.y + fit.oy * zoom};
     }
 
@@ -661,11 +692,12 @@ namespace andromeda {
     for (size_t index = 0; index < state.workspaceBackgrounds.size(); ++index) {
       const WorkspaceBackground& background = state.workspaceBackgrounds[index];
       const WorkspaceView& view = state.workspaceViews[index];
-      wlr_scene_node_set_enabled(&background.tree->node, view.shown);
-      if (!view.shown) {
+      const bool thumb = view.kind == ov::CardKind::Thumb;
+      const bool visible = view.shown && (!thumb || thumbAlpha >= kHiddenOpacity);
+      wlr_scene_node_set_enabled(&background.tree->node, visible);
+      if (!visible) {
         continue;
       }
-      const bool thumb = view.kind == ov::CardKind::Thumb;
       const double z = view.fit.s;
       const wlr_box& full = view.box;
       // A thumb keeps the desktop's corners scaled; a frame rounds from square to r20 as the desktop zooms out.
@@ -750,8 +782,7 @@ namespace andromeda {
         copy.box = layoutBox(rect, outputBox);
         copy.scale = world.width > 0 ? rect.w / world.width : 1.0;
         copy.opacity = static_cast<float>(
-            ov::windowOpacity(*place, card.view->minimized(), 1.0) * std::clamp(m_appearOpacity.current(), 0.0, 1.0) *
-            card.filter.current()
+            ov::windowOpacity(*place, card.view->minimized(), 1.0) * thumbAlpha * card.filter.current()
         );
         copy.cut = place->clip;
       }
@@ -771,9 +802,9 @@ namespace andromeda {
       ov::Rect rect;
       double opacity = 1.0;
       if (growsFromDesk(state, card)) {
-        const ov::Rect desk = ov::deskRect(in, ov::edgeRect(localRect(world, outputBox), in.width, in.height), place->workspace, row);
+        const ov::Rect desk = desktopWindow(card, *place);
         opacity = ov::windowOpacity(*place, card.view->minimized(), p);
-        if (config().appearance.reduceMotion) {
+        if (reduceMotion) {
           // Reduced motion (rulebook 7.8): out at the window over the first half, in at the slot over the second.
           rect = p < 0.5 ? desk : placed;
           opacity *= std::clamp(std::abs(1.0 - 2.0 * p), 0.0, 1.0);
@@ -782,11 +813,11 @@ namespace andromeda {
         }
       } else if (const auto thumbRect = inThumb(*place, placed)) {
         rect = *thumbRect;
-        opacity = ov::windowOpacity(*place, card.view->minimized(), 1.0) * std::clamp(m_appearOpacity.current(), 0.0, 1.0);
+        opacity = ov::windowOpacity(*place, card.view->minimized(), 1.0) * thumbAlpha;
       } else {
         const double s = m_appearScale.current();
         rect = {placed.x + placed.w * (1.0 - s) / 2, placed.y + placed.h * (1.0 - s) / 2, placed.w * s, placed.h * s};
-        opacity = ov::windowOpacity(*place, card.view->minimized(), 1.0) * std::clamp(m_appearOpacity.current(), 0.0, 1.0);
+        opacity = ov::windowOpacity(*place, card.view->minimized(), 1.0) * appear;
       }
       if (&card != dragCard()) {
         card.box = layoutBox(rect, outputBox);
@@ -922,7 +953,8 @@ namespace andromeda {
     state.chrome->update({
         .style = state.placedStyle,
         .progress = m_progress,
-        .thumbAlpha = static_cast<float>(std::clamp(m_appearOpacity.current(), 0.0, 1.0)),
+        .thumbAlpha = state.thumbAlpha,
+        .appearAlpha = static_cast<float>(std::clamp(m_appearOpacity.current(), 0.0, 1.0)),
         .filterAlpha = static_cast<float>(std::clamp(m_filterOpacity.current(), 0.0, 1.0)),
         .output = state.outputBox,
         .usable = state.usableBox,

@@ -71,7 +71,8 @@ namespace andromeda::ov {
   struct ChromeFrame {
     Style style = Style::Spaces;
     double progress = 0;
-    float thumbAlpha = 1.0F; // the workspace thumbs' appear opacity; every label and the window blocks share it
+    float thumbAlpha = 1.0F; // every part of the workspace preview strip shares this opacity
+    float appearAlpha = 1.0F; // the surrounding overview content's appear spring
     float filterAlpha = 0.0F; // the filter field's own fade: 0 with no filter typed
     wlr_box output{}; // layout coordinates
     wlr_box usable{}; // layout coordinates
@@ -206,6 +207,7 @@ namespace andromeda::ov {
     std::vector<Label> m_windowMenuLabels;
     std::vector<wlr_box> m_windowMenuRows;
     std::optional<wlr_box> m_windowMenuBox;
+    bool m_plusInteractive = false;
     std::optional<wlr_box> m_nameBox; // the shown workspace's name
     Frame m_nameRing; // accent ring around that name while it is renamed
   };

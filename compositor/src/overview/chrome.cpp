@@ -166,7 +166,9 @@ namespace andromeda::ov {
 
   bool Chrome::menuContains(double lx, double ly) const { return m_menuBox.has_value() && boxHolds(*m_menuBox, lx, ly); }
 
-  bool Chrome::plusAt(double lx, double ly) const { return m_plus.alpha > 0.0F && boxHolds(m_plus.box, lx, ly); }
+  bool Chrome::plusAt(double lx, double ly) const {
+    return m_plusInteractive && m_plus.tree != nullptr && m_plus.tree->node.enabled && boxHolds(m_plus.box, lx, ly);
+  }
 
   int Chrome::windowMenuRowAt(double lx, double ly) const {
     if (!m_windowMenuBox.has_value()) {
@@ -381,8 +383,13 @@ namespace andromeda::ov {
     const std::array<float, 4> l3 = rgba(scheme.label3);
     const double scale = frame.scale;
     const float shown = static_cast<float>(std::clamp(frame.progress, 0.0, 1.0));
-    // One fade for every label: the thumbs' appear spring, so the overview arrives and leaves as one piece.
-    const float late = frame.thumbAlpha;
+    const float late = frame.appearAlpha;
+    const auto thumbInteractive = [&](CardKind kind) {
+      return kind != CardKind::Thumb || ov::thumbInteractive(frame.style, frame.thumbAlpha);
+    };
+    const auto labelAlpha = [&](CardKind kind) {
+      return frame.style == Style::Spaces && kind == CardKind::Thumb ? frame.thumbAlpha : shown;
+    };
     const int ox = frame.output.x;
     const int oy = frame.output.y;
     const auto px = [](double value) { return static_cast<int>(std::lround(value)); };
@@ -440,14 +447,15 @@ namespace andromeda::ov {
       const bool above = workspace.kind == CardKind::Frame || frame.style == Style::TaskView;
       const int x = workspace.kind == CardKind::Thumb ? card.x + (card.width - label.width) / 2 : card.x;
       const int y = above ? card.y - label.height - u(kNameGap) : card.y + card.height + u(kNameGap);
-      placeLabel(label, x, y, shown);
+      const float alpha = labelAlpha(workspace.kind);
+      placeLabel(label, x, y, alpha);
       const wlr_box box{x, y, label.width, label.height};
       if (chip && shown > 0.5F) {
         m_chips.emplace_back(index, box);
       }
-      if (index == frame.current) {
+      if (index == frame.current && thumbInteractive(workspace.kind)) {
         m_nameBox = box;
-        placeFrame(m_nameRing, box, box.height / 2, 2, {}, colors.accentPrimary, renaming ? shown : 0.0F);
+        placeFrame(m_nameRing, box, box.height / 2, 2, {}, colors.accentPrimary, renaming ? alpha : 0.0F);
       }
     }
     if (!m_nameBox.has_value()) {
@@ -526,9 +534,10 @@ namespace andromeda::ov {
       const wlr_box& card = workspace->card;
       const int x = card.x + (card.width - label.width) / 2;
       const int y = card.y + (card.height - label.height) / 2;
-      placeLabel(label, x, y, late);
-      glass.setEnabled(late > 0.004F);
-      glass.place({x, y, label.width, label.height}, label.height / 2, late);
+      const float alpha = workspace->kind == CardKind::Thumb ? frame.thumbAlpha : late;
+      placeLabel(label, x, y, alpha);
+      glass.setEnabled(alpha > 0.004F);
+      glass.place({x, y, label.width, label.height}, label.height / 2, alpha);
     }
 
     const ChromeWorkspace* chosen = frame.current < frame.workspaces.size() ? &frame.workspaces[frame.current] : nullptr;
@@ -556,11 +565,12 @@ namespace andromeda::ov {
       const int width = 2;
       const wlr_box& card = current->card;
       const wlr_box box{card.x - width, card.y - width, card.width + 2 * width, card.height + 2 * width};
-      placeFrame(m_current, box, u(kPlusRadius) + width, width, {}, l1, shown);
+      placeFrame(m_current, box, u(kPlusRadius) + width, width, {}, l1, labelAlpha(current->kind));
     } else {
       placeFrame(m_current, {}, u(kPlusRadius), 2, {}, {}, 0.0F);
     }
 
+    m_plusInteractive = ov::thumbInteractive(frame.style, frame.thumbAlpha);
     if (placement.plus.has_value()) {
       const Rect& plus = *placement.plus;
       const wlr_box box = rideStrip(plus);
