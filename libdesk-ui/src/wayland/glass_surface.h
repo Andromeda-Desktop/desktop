@@ -59,6 +59,14 @@ void sendIslandGlass(Target& target, const DskSurfaceClient& surface, bool on) {
   setGlassMaterial(target, surface, on && !Style::reduceTransparency() ? &material : nullptr);
 }
 
+// Asks for the soft rim on `target` (`surface` or one of its shapes): one wide edge reflection, no hairline. A compositor
+// before v26 draws the standard rim.
+template <typename Target> void setSoftRim(Target& target, const DskSurfaceClient& surface, bool soft) {
+  if (surface.hasSoftRimProperty()) {
+    target.set(DskSurfaceClient::Property::SoftRim, {soft ? 1.0 : 0.0, 0.0, 0.0, 0.0});
+  }
+}
+
 // The island glass tint value: the material tint where the compositor draws it (`compositorTint`), else 0.
 [[nodiscard]] inline DskSurfaceClient::Value islandGlassTint(bool compositorTint, const Node* node) noexcept {
   return glassTintValue(materialRole(), compositorTint ? Style::islandGlass().tint : 0.0F, node);

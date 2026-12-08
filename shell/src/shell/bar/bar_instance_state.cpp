@@ -56,6 +56,9 @@ namespace {
 
   constexpr std::int32_t kAutoHideTriggerPx = 3;
 
+  // A top bar's pills draw the soft rim, as the live activity island beside them (deviations 2026-12-08).
+  [[nodiscard]] bool islandSoftRim(const BarConfig& cfg) { return cfg.islands && cfg.position == "top"; }
+
   [[nodiscard]] std::vector<InputRect>
   barAutoHideSurfaceInputRegion(const BarConfig& cfg, int surfW, int surfH, bool fullSurface) {
     if (surfW <= 0 || surfH <= 0) {
@@ -450,6 +453,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
       );
       sendIslandGlass(shape, *instance.dsk, true);
       shape.set(DskSurfaceClient::Property::Tint, islandGlassTint(instance.compositorTint, instance.sceneRoot.get()));
+      setSoftRim(shape, *instance.dsk, islandSoftRim(instance.barConfig));
     }
   }
   syncContentRegion(instance);
@@ -662,6 +666,7 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
         .rect = rect,
         .radius = radius,
         .material = material,
+        .softRim = islandSoftRim(instance.barConfig),
         .node = instance.sceneRoot.get(),
         .onDensity = barDensitySink(instance),
     };

@@ -1085,6 +1085,7 @@ namespace andromeda {
     m_blur.setLiquid(m_glass.liquid);
     m_blur.setClarity(m_glass.clarity);
     m_blur.setRim(m_glass.rim);
+    m_blur.setSoftRim(m_glass.softRim);
     m_blur.setLens(m_glass.lens);
     // Density follows the backdrop of any see-through glass, Frosted without an edge reflection too.
     m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
@@ -1260,6 +1261,7 @@ namespace andromeda {
       m_blur.setLiquid(m_glass.liquid);
       m_blur.setClarity(m_glass.clarity);
       m_blur.setRim(m_glass.rim);
+      m_blur.setSoftRim(m_glass.softRim);
       m_blur.setLens(m_glass.lens);
       m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     } else if (m_rule.blur.value_or(true) && dskClip
@@ -1427,6 +1429,7 @@ namespace andromeda {
       blur.setLiquid(own ? m_shapeMaterials[shape].glass.liquid : m_glass.liquid);
       blur.setClarity(own ? m_shapeMaterials[shape].glass.clarity : m_glass.clarity);
       blur.setRim(own ? m_shapeMaterials[shape].glass.rim : m_glass.rim);
+      blur.setSoftRim(own ? m_shapeMaterials[shape].glass.softRim : m_glass.softRim);
       blur.setLens(own ? m_shapeMaterials[shape].glass.lens : m_glass.lens);
       blur.setFade(m_blurFade);
       m_shapeBlurOpacity[i] = own ? m_shapeMaterials[shape].opacity : 1.0F;
