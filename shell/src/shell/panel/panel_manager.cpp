@@ -1,4 +1,6 @@
 #include "shell/panel/panel_manager.h"
+
+#include "shell/panel/panel_edge_placement.h"
 #include "core/input/cursor_shape.h"
 
 #include "compositors/compositor_platform.h"
@@ -1014,6 +1016,19 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }
   }
 
+  // A panel in the right half of a horizontal bar keeps its right inset when something reserves the left edge.
+  if (!isLeft && !isRight && !useCenterScreenLayout && !useScreenPosition && !fillWidth
+      && (standaloneAnchor & LayerShellAnchor::Left) != 0) {
+    if (const auto margin = shell::panel_edge_placement::rightMargin(
+            outputWidth, standaloneMarginLeft, static_cast<std::int32_t>(detachedSurfaceWidth),
+            detachedPanelInputRect.x, static_cast<std::int32_t>(panelWidth)
+        )) {
+      standaloneAnchor = (standaloneAnchor & ~LayerShellAnchor::Left) | LayerShellAnchor::Right;
+      standaloneMarginLeft = 0;
+      standaloneMarginRight = *margin;
+    }
+  }
+
   // A filled axis dual-anchors the surface with a requested size of 0: the
   // compositor assigns the extent, subtracting every exclusive zone on the
   // output (all bars and any third-party client) — the shell never computes
@@ -1353,6 +1368,19 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       attachedMarginLeft = surfaceX - barReserved;
     } else {
       attachedMarginTop = surfaceY - barReserved;
+    }
+
+    // Left-anchored margins are output coordinates, but the compositor shifts them past a left reservation: a panel in
+    // the right half anchors right, so it keeps its inset from the right edge.
+    if (!barIsVertical) {
+      if (const auto margin = shell::panel_edge_placement::rightMargin(
+              outputWidth, surfaceX, static_cast<std::int32_t>(surfaceWidth), visualX,
+              static_cast<std::int32_t>(panelWidth)
+          )) {
+        attachedAnchor = (attachedAnchor & ~LayerShellAnchor::Left) | LayerShellAnchor::Right;
+        attachedMarginLeft = 0;
+        attachedMarginRight = *margin;
+      }
     }
 
     auto attachedConfig = LayerSurfaceConfig{
