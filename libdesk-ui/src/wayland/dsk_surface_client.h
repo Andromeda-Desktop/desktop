@@ -55,6 +55,8 @@ public:
   // Protocol version 21: the compositor measures the backdrop under a surface with no glass (setOnLuminance). Layer-shell
   // surfaces only (another role is a protocol error). False on an older compositor.
   bool setBackdropProbe(bool enabled);
+  // v25: scope probe-only measurement to a local rectangle without changing pixels or input.
+  bool setBackdropProbeRect(const InputRect& rect);
   void set(Property property, const Value& value);
   // Runs from the property's current value; `onDone` fires once when it settles, is retargeted or is cancelled.
   void animate(Property property, Curve curve, const Value& to, DoneCallback onDone = {}, StartedCallback onStarted = {});
@@ -140,6 +142,7 @@ private:
   bool m_hasClip = false;
   std::function<void()> m_onHasClip;
   float m_density = 0.0F;
+  std::optional<std::array<int, 4>> m_backdropProbeRect;
   bool m_backdropProbe = false; // last set_backdrop_probe sent
   std::function<void(float)> m_onDensity;
   std::function<void(uint32_t)> m_onPresence;
