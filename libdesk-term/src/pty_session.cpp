@@ -41,8 +41,8 @@ namespace {
 
 // Bytes the parser feeds the terminal per lock; bounds how long the UI waits for the lock.
 constexpr std::size_t kReadChunk = 64 * 1024;
-// A TUI can get interrupted, wait for input, or exit without ending a synchronized frame.
-constexpr auto kRenderHoldTimeout = std::chrono::milliseconds(150);
+// A TUI can get interrupted, wait for input, or exit without ending a synchronized frame. Ghostty's own reset time.
+constexpr auto kRenderHoldTimeout = std::chrono::milliseconds(1000);
 // The reader stops reading at this backlog, so the kernel blocks the program and Ctrl+C output is not far behind.
 // History limit, as the Ghostty app; the library default keeps a single page.
 constexpr std::size_t kScrollbackBytes = 10'000'000;
