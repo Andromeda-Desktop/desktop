@@ -771,6 +771,10 @@ namespace term {
                    .title = i18n::tr("terminal.prefs.window"),
                    .rows = {{i18n::tr("terminal.prefs.window"), "", [self](float s, float w) { return self->materialTiles(s, w); }, true}},
                    .bare = true});
+    out.push_back({Pane::Main,
+                   i18n::tr("terminal.prefs.sidebar"),
+                   {{i18n::tr("terminal.prefs.floating-sidebar"), i18n::tr("terminal.prefs.floating-sidebar-hint"),
+                     toggle(now.floatingSidebar, [](Settings& x, bool on) { x.floatingSidebar = on; })}}});
     // Text
     {
       std::vector<std::string> fonts{i18n::tr("terminal.prefs.font-default", "name", std::string(Tokens::fontMono).substr(0, std::string(Tokens::fontMono).find(',')))};

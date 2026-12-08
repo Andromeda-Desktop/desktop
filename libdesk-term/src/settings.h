@@ -30,6 +30,7 @@ namespace term {
     CursorShape cursor = CursorShape::Bar; // until the program sets its own (DECSCUSR)
     bool cursorBlink = false;                // until the program sets its own (DECSCUSR, mode 12)
     WindowMaterial material = WindowMaterial::Solid;
+    bool floatingSidebar = false; // overlay the session sidebar and reveal it at the left edge
     bool focusRing = false; // accent ring on the focused split pane
     std::string font;                        // empty: the type token's mono family
     int fontSize = 13;                       // px at ui_scale 1
