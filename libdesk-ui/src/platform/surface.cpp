@@ -1156,12 +1156,15 @@ bool Surface::holdFirstFrame() {
 }
 
 void Surface::render() {
-  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr || !m_renderTarget.isReady()) {
+  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr
+      || (!m_renderTarget.isReady() && !ensureRenderTargetReady())) {
     return;
   }
   if (holdFirstFrame()) {
     return;
   }
+
+  if (m_beforePresentCallback) m_beforePresentCallback();
 
   const auto now = std::chrono::steady_clock::now();
   const bool callbackInFlight = frameCallbackPending();
@@ -1207,6 +1210,7 @@ void Surface::render() {
     m_firstFrameTimer.stop();
     startup_metrics::recordSurfaceFirstFrame(surfaceTraceName(*this));
   }
+  if (presented && m_presentedCallback) m_presentedCallback();
   if (presented && m_nextPresentCallback) {
     std::exchange(m_nextPresentCallback, {})();
   }
