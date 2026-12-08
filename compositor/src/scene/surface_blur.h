@@ -45,7 +45,6 @@ namespace andromeda {
     std::optional<bool> optimized;
     // Draws even over an opaque surface (a glass mask sits above the surface content).
     bool always = false;
-    bool softenRim = false;
   };
 
   // The glass material of compositor-drawn glass from the appearance glass settings. The tint
@@ -93,7 +92,9 @@ namespace andromeda {
     void setClarity(float clarity);
     // Specular rim alone (frosted sheets): no refraction, no lighter blur.
     void setRim(float rim);
-    // Liquid, rim and lens of a glass material.
+    // One wide edge reflection instead of the hairline and its shade (dsk_surface_v1 soft_rim).
+    void setSoftRim(bool soft);
+    // Liquid, rim and lens of a glass material, with the standard rim.
     void setMaterial(const glass::Material& material);
     // Lens strength, 0 to 1 (dsk_surface_v1 liquid [2] since v9).
     void setLens(float lens);
@@ -153,6 +154,7 @@ namespace andromeda {
     float m_liquid = 0.0F;
     float m_clarity = 0.0F;
     float m_rim = 0.0F;
+    bool m_softRim = false;
     float m_lens = 0.0F;
     std::array<float, 3> m_tintRgb{};
     float m_tintAmount = 0.0F;

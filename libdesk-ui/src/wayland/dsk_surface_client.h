@@ -30,8 +30,10 @@ class DskSurfaceClient {
 public:
   // Values match the protocol enums.
   enum class Property : uint32_t {
-    Translate, Scale, Opacity, Clip, Radius, Elevation, Liquid, Stroke, Tint, Join, Fill, FillDense, Blur, Solo, Rotation, Corners, Glass
+    Translate, Scale, Opacity, Clip, Radius, Elevation, Liquid, Stroke, Tint, Join, Fill, FillDense, Blur, Solo, Rotation, Corners, Glass,
+    SoftRim
   };
+  static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::SoftRim) + 1;
   enum class Curve : uint32_t { None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose, SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast };
   // A compositor that binds protocol version < 3 knows only the first seven curves: use the closest one.
   [[nodiscard]] static Curve compatCurve(Curve curve, uint32_t version);
@@ -72,6 +74,8 @@ public:
   [[nodiscard]] bool hasRotationProperty() const;
   // Version 23: a dsk_shape_v1 takes per-corner radii and concave flares (corners), and join c (flares across).
   [[nodiscard]] bool hasCornersProperty() const;
+  // v26: Property::SoftRim a = 1 draws the glass rim as one wide soft reflection (no hairline, no rim shade).
+  [[nodiscard]] bool hasSoftRimProperty() const;
   // v24: Property::Glass turns the surface glass on in its clip with no blur region.
   [[nodiscard]] bool hasGlassProperty() const;
   // Protocol version 7: the compositor draws a 1 px hairline (rgba) inside the clip shape while a clip is set.

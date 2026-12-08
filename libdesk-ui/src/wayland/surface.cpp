@@ -23,7 +23,7 @@
 
 struct WaylandSurface::CardShape {
   std::unique_ptr<DskShapeClient> client;
-  std::array<std::optional<DskSurfaceClient::Value>, 16> sent{};
+  std::array<std::optional<DskSurfaceClient::Value>, DskSurfaceClient::kPropertyCount> sent{};
 
   void set(DskSurfaceClient::Property property, const DskSurfaceClient::Value& value);
 };
@@ -490,6 +490,7 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
       shape.set(DskSurfaceClient::Property::Join, {0.0, 0.0, corners.flareAcross ? 1.0 : 0.0, 0.0});
     }
     setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &card.material);
+    setSoftRim(shape, *m_dsk, card.softRim);
     if (m_dsk->hasTintProperty()) {
       shape.set(
           DskSurfaceClient::Property::Tint,

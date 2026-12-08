@@ -68,6 +68,8 @@ struct GlassCard {
   // Radians clockwise about the centre of `rect`, which stays unrotated.
   float rotation = 0.0F;
   glass::Material material;
+  // One wide soft edge reflection instead of the rim hairline (status overlays).
+  bool softRim = false;
   const Node* node = nullptr;
   std::function<void(float)> onDensity;
 };

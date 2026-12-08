@@ -1913,6 +1913,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   };
   if (inst.dsk != nullptr && inst.dsk->hasLiquidProperty()) {
     sendIslandGlass(*inst.dsk, *inst.dsk, liquid);
+    // One rim style through every face and morph (deviations 2026-12-08).
+    setSoftRim(*inst.dsk, *inst.dsk, true);
     inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
     if (inst.dsk->hasTintProperty()) {
       setTint(*inst.dsk, islandTint(inst, inst.morph.shown()));
@@ -1922,6 +1924,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
            {inst.peekShapes[0].get(), inst.peekShapes[1].get(), inst.pillShape.get(), inst.cardShape.get()}) {
         if (shape != nullptr) {
           sendIslandGlass(*shape, *inst.dsk, liquid);
+          setSoftRim(*shape, *inst.dsk, true);
         }
       }
       if (inst.dsk->hasTintProperty()) {
@@ -2406,7 +2409,9 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     if (shown <= 0.01F) {
       inst.surface->clearGlassCard();
     } else {
-      inst.surface->setGlassCard(GlassCard{.rect = GlassRect::from({ix, iy, iw, ih}), .radius = cur.radius * k});
+      inst.surface->setGlassCard(
+          GlassCard{.rect = GlassRect::from({ix, iy, iw, ih}), .radius = cur.radius * k, .softRim = true}
+      );
     }
   } else {
     std::vector<InputRect> blur = shown <= 0.01F || inst.cardShape != nullptr
