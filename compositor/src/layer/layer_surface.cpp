@@ -1366,6 +1366,23 @@ namespace andromeda {
     }
     if (!probe) {
       m_sentLuminance.reset();
+    } else if (!options.enabled.value_or(false) && state->probeRect && clip) {
+      // Clip the probe without changing the surface's drawing or input. First bound the
+      // client rectangle in local space, using wide arithmetic for the far edges.
+      const wlr_box& requested = *state->probeRect;
+      const int x1 = std::clamp(requested.x, 0, box.width);
+      const int y1 = std::clamp(requested.y, 0, box.height);
+      const int x2 = static_cast<int>(std::clamp<int64_t>(int64_t{requested.x} + requested.width, 0, box.width));
+      const int y2 = static_cast<int>(std::clamp<int64_t>(int64_t{requested.y} + requested.height, 0, box.height));
+      const auto scale = [motionScale](int px) { return static_cast<int>(std::lround(px * motionScale)); };
+      const wlr_box bounded{
+          nodeBox.x + scale(x1), nodeBox.y + scale(y1), scale(x2) - scale(x1), scale(y2) - scale(y1)
+      };
+      wlr_box intersection;
+      if (x1 < x2 && y1 < y2 && wlr_box_intersection(&intersection, &bounded, &*clip)) {
+        clip = intersection;
+        m_nodeArea[0] = intersection.width * intersection.height;
+      }
     }
     m_blur.update(
         m_scene->tree, m_layerSurface->surface, nodeBox, box, corners, clip ? &*clip : nullptr, options, 1.0F, nullptr,

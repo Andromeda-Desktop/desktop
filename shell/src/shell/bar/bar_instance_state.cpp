@@ -348,7 +348,16 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
     });
   }
   if (instance.dsk != nullptr) {
-    instance.dsk->setBackdropProbe(barInkFollowsBackdrop(bare, Style::reduceTransparency()));
+    const bool probe = barInkFollowsBackdrop(bare, Style::reduceTransparency());
+    if (probe && instance.surface != nullptr) {
+      // The visible scrim can extend over a workspace. Only the backdrop directly under
+      // the menu text should choose its contrast, not a window below the bar.
+      instance.dsk->setBackdropProbeRect(barContentInputRegion(
+          instance.barConfig, m_config->config().shell.shadow,
+          static_cast<int>(instance.surface->width()), static_cast<int>(instance.surface->height())
+      ));
+    }
+    instance.dsk->setBackdropProbe(probe);
   }
   instance.compositorTint = false;
   if (instance.dsk == nullptr || !instance.dsk->hasLiquidProperty()) {

@@ -507,6 +507,23 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_backdrop_probe(state.dskSurface, enabled);
+    } else if (action == "dsk-probe-rect") {
+      // dsk-probe-rect <label> <x> <y> <w> <h>: needs LAYER_DSK_VERSION=25.
+      int x = 0, y = 0, width = 0, height = 0;
+      command >> x >> y >> width >> height;
+      if (state.dskManager == nullptr || command.fail()) {
+        state.failed = state.closed = true;
+        return;
+      }
+      if (state.dskSurface == nullptr) {
+        state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+        dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
+      }
+      if (dsk_surface_v1_get_version(state.dskSurface) < DSK_SURFACE_V1_SET_BACKDROP_PROBE_RECT_SINCE_VERSION) {
+        state.failed = state.closed = true;
+        return;
+      }
+      dsk_surface_v1_set_backdrop_probe_rect(state.dskSurface, x, y, width, height);
     } else if (action == "dsk-track") {
       // dsk-track <label> <fingers> <min> <max> <snap>...: a vertical tracker bound to translate.y over min..max.
       if (state.dskManager == nullptr) {
