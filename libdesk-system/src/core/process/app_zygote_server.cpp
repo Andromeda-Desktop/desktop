@@ -84,13 +84,12 @@ namespace process::zygote {
       errno = ENAMETOOLONG;
       fail("socket path");
     }
-    preload();
+    if (preload) preload();
     // A preload that logs starts the log writer; a fork keeps only the calling thread.
     stopLogWriter();
     const int expectedThreads = g_pangoWorkerFunc != nullptr ? 2 : 1;
     if (threadCount() != expectedThreads) {
-      errno = EBUSY;
-      fail("preload left threads running");
+      throw UnsafePreload{};
     }
 
     std::error_code ec;
