@@ -3103,11 +3103,11 @@ void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim) {
   scene_node_update(&blur->node, NULL);
 }
 
-void wlr_scene_blur_set_soften_lower_rim(struct wlr_scene_blur* blur, bool soften) {
-  if (blur->soften_lower_rim == soften) {
+void wlr_scene_blur_set_soften_rim(struct wlr_scene_blur* blur, bool soften) {
+  if (blur->soften_rim == soften) {
     return;
   }
-  blur->soften_lower_rim = soften;
+  blur->soften_rim = soften;
   scene_node_update(&blur->node, NULL);
 }
 
@@ -4891,14 +4891,6 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       mask_src_box = mask->src_box;
     }
 
-    // The shader normals are in render coordinates. Transform layout-down the same way as the glass box.
-    struct wlr_box rim_origin = {.width = 1, .height = 1}, rim_down = rim_origin;
-    if (blur->soften_lower_rim) {
-      rim_down.y = 1;
-      enum wl_output_transform transform = wlr_output_transform_invert(data->transform);
-      wlr_box_transform(&rim_origin, &rim_origin, transform, 2, 2);
-      wlr_box_transform(&rim_down, &rim_down, transform, 2, 2);
-    }
     struct fx_corner_radii blur_corners = blur->corners;
     fx_corner_radii_transform(node_transform, &blur_corners);
 
@@ -4928,7 +4920,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .blur_full_strength = blur->full_strength,
         .liquid = blur->liquid,
         .rim = blur->rim,
-        .soft_rim_down = {rim_down.x - rim_origin.x, rim_down.y - rim_origin.y},
+        .soft_rim = blur->soften_rim,
         .lens = blur->lens,
         .vibrancy = {blur->liquid > 0.0f ? scene->glass_vibrancy[0] : 0.0f,
                      blur->liquid > 0.0f ? scene->glass_vibrancy[1] : 0.0f},
