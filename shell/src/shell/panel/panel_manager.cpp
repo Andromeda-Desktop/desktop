@@ -1,4 +1,6 @@
 #include "shell/panel/panel_manager.h"
+
+#include "shell/panel/panel_edge_placement.h"
 #include "core/input/cursor_shape.h"
 
 #include "compositors/compositor_platform.h"
@@ -1014,6 +1016,19 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }
   }
 
+  // Horizontal Control Center keeps its right inset when a dock reserves the left edge.
+  if (panelId == "control-center" && !isLeft && !isRight && !useCenterScreenLayout && !useScreenPosition &&
+      !fillWidth && (standaloneAnchor & LayerShellAnchor::Left) != 0) {
+    if (const auto margin = shell::panel_edge_placement::rightMargin(
+            outputWidth, standaloneMarginLeft, static_cast<std::int32_t>(detachedSurfaceWidth),
+            detachedPanelInputRect.x, static_cast<std::int32_t>(panelWidth)
+        )) {
+      standaloneAnchor = (standaloneAnchor & ~LayerShellAnchor::Left) | LayerShellAnchor::Right;
+      standaloneMarginLeft = 0;
+      standaloneMarginRight = *margin;
+    }
+  }
+
   // A filled axis dual-anchors the surface with a requested size of 0: the
   // compositor assigns the extent, subtracting every exclusive zone on the
   // output (all bars and any third-party client) — the shell never computes
@@ -1253,6 +1268,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       const auto desiredX =
           static_cast<std::int32_t>(std::lround(panelLeftFromAnchor(request, static_cast<float>(panelWidth))));
       visualX = alongBar(minX, maxX, centeredX, desiredX);
+      if (panelId == "control-center") {
+        visualX = clampMargin(static_cast<float>(visualX), static_cast<std::int32_t>(panelWidth), outputWidth, screenPadding);
+      }
       visualY = barIsBottom ? barTop - static_cast<std::int32_t>(panelHeight) + panelOverlap : barBottom - panelOverlap;
     }
 
@@ -1353,6 +1371,17 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       attachedMarginLeft = surfaceX - barReserved;
     } else {
       attachedMarginTop = surfaceY - barReserved;
+    }
+
+    if (panelId == "control-center" && !barIsVertical) {
+      if (const auto margin = shell::panel_edge_placement::rightMargin(
+              outputWidth, surfaceX, static_cast<std::int32_t>(surfaceWidth), visualX,
+              static_cast<std::int32_t>(panelWidth)
+          )) {
+        attachedAnchor = (attachedAnchor & ~LayerShellAnchor::Left) | LayerShellAnchor::Right;
+        attachedMarginLeft = 0;
+        attachedMarginRight = *margin;
+      }
     }
 
     auto attachedConfig = LayerSurfaceConfig{
