@@ -39,6 +39,7 @@ namespace andromeda {
     struct State {
       SurfaceMotion motion;
       float density = -1.0F; // last dsk_surface_v1.density sent, -1 = none yet
+      std::optional<wlr_box> probeRect; // v25: surface-local, measurement only
       bool probe = false; // dsk_surface_v1.set_backdrop_probe (v21)
       std::optional<Presence> presence; // last dsk_surface_v1.presence sent (v20)
       int version = 0; // dsk_surface_v1 version the client bound
@@ -194,6 +195,7 @@ namespace andromeda {
       std::vector<Op> ops{};
       std::optional<std::optional<std::vector<pixman_box32_t>>> visibleRegion{};
       std::optional<std::optional<std::vector<pixman_box32_t>>> contentRegion{};
+      std::optional<wlr_box> probeRect{}; // empty box explicitly clears the previous rect
       bool glassMaskSet = false;
       wlr_buffer* glassMask = nullptr;
       wlr_box glassMaskBox{};
@@ -215,6 +217,7 @@ namespace andromeda {
       wlr_box pendingGlassMaskBox{};
       std::optional<bool> pendingSecure{};
       std::optional<bool> pendingProbe{};
+      std::optional<wlr_box> pendingProbeRect{};
       // The wl_surface state seq whose application clears current.secure; a cached commit (sync subsurface, fifo,
       // syncobj) applies later, and its old buffer stays on screen until then.
       std::optional<uint32_t> secureClearSeq{};
@@ -251,6 +254,8 @@ namespace andromeda {
     );
     static void handleSetSecure(wl_client* client, wl_resource* resource, uint32_t secure);
     static void handleSetBackdropProbe(wl_client* client, wl_resource* resource, uint32_t enabled);
+    static void handleSetBackdropProbeRect(
+        wl_client* client, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height);
     static void
     handleSet(wl_client* client, wl_resource* resource, uint32_t property, int32_t a, int32_t b, int32_t c, int32_t d);
     static void handleAnimate(

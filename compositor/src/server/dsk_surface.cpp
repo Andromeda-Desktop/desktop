@@ -10,7 +10,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 24;
+    constexpr int kVersion = 25;
     constexpr uint32_t kPropertyCount = 17;
     constexpr uint32_t kCurveCount = 16;
     constexpr uint32_t kElevationCount = 3;
@@ -66,6 +66,7 @@ namespace andromeda {
       .set_content_region = handleSetContentRegion,
       .window_icon = handleWindowIcon,
       .set_backdrop_probe = handleSetBackdropProbe,
+      .set_backdrop_probe_rect = handleSetBackdropProbeRect,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -556,6 +557,14 @@ namespace andromeda {
     state->pendingProbe = enabled != 0;
   }
 
+  void DskSurfaceManager::handleSetBackdropProbeRect(
+      wl_client* /*client*/, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height
+  ) {
+    if (Surface* state = fromResource(resource)) {
+      state->pendingProbeRect = width > 0 && height > 0 ? wlr_box{x, y, width, height} : wlr_box{};
+    }
+  }
+
   void DskSurfaceManager::handleLaunchFrom(
       wl_client* client, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height
   ) {
@@ -748,6 +757,7 @@ namespace andromeda {
          .ops = std::exchange(state->pending, {}),
          .visibleRegion = std::exchange(state->pendingVisibleRegion, std::nullopt),
          .contentRegion = std::exchange(state->pendingContentRegion, std::nullopt),
+         .probeRect = std::exchange(state->pendingProbeRect, std::nullopt),
          .glassMaskSet = std::exchange(state->pendingGlassMaskSet, false),
          .glassMask = std::exchange(state->pendingGlassMask, nullptr),
          .glassMaskBox = state->pendingGlassMaskBox}
@@ -796,6 +806,9 @@ namespace andromeda {
     }
     if (batch.contentRegion) {
       state->current.contentRegion = std::move(*batch.contentRegion);
+    }
+    if (batch.probeRect) {
+      state->current.probeRect = batch.probeRect->width > 0 ? batch.probeRect : std::nullopt;
     }
     if (batch.glassMaskSet) {
       if (state->current.glassMask != nullptr) {

@@ -72,6 +72,18 @@ bool DskSurfaceClient::setBackdropProbe(bool enabled) {
   return true;
 }
 
+bool DskSurfaceClient::setBackdropProbeRect(const InputRect& rect) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_BACKDROP_PROBE_RECT_SINCE_VERSION) {
+    return false;
+  }
+  const std::array values{rect.x, rect.y, rect.width, rect.height};
+  if (m_backdropProbeRect != values) {
+    m_backdropProbeRect = values;
+    dsk_surface_v1_set_backdrop_probe_rect(m_surface, rect.x, rect.y, rect.width, rect.height);
+  }
+  return true;
+}
+
 bool DskSurfaceClient::setVisibleRegion(wl_region* region) {
   if (wl_proxy_get_version(reinterpret_cast<wl_proxy*>(m_surface)) < DSK_SURFACE_V1_SET_VISIBLE_REGION_SINCE_VERSION) {
     return false;
