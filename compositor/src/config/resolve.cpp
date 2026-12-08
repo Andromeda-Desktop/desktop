@@ -276,6 +276,10 @@ namespace andromeda {
     if (appId && std::regex_match(appId->begin(), appId->end(), kZen)) {
       resolved.ignoreOpaqueRegion = true;
     }
+    // Let the media apps open without retiling the Files window behind them.
+    if (appId == "dev.andromeda.Photos" || appId == "dev.andromeda.Player") {
+      resolved.defaultFloating = true;
+    }
     // Built-in rule: the Player's picture-in-picture window floats pinned in the bottom-right corner.
     if (appId == "dev.andromeda.Player.PiP") {
       resolved.defaultFloating = true;
