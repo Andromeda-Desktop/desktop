@@ -142,8 +142,8 @@ void Appearance::readButtonLayout(bool backend) {
           if (take(kWmPreferences, kButtonLayout, unwrap(std::move(raw)))) {
             apply();
           }
-        } else if (!backend && error->getName() != "org.freedesktop.portal.Error.NotFound") {
-          // No portal frontend: ask the shell's backend once.
+        } else if (!backend) {
+          // Ask our backend once if the frontend is absent or doesn't expose this key.
           readButtonLayout(true);
         }
       });

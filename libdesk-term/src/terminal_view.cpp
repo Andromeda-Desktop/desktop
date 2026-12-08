@@ -1,4 +1,5 @@
 #include "terminal_view.h"
+#include "terminal_interactions.h"
 #include "core/sys/sys.h"
 #include "protocols/uri.h"
 #include "platform/input_events.h"
@@ -2631,18 +2632,15 @@ namespace term {
   void TerminalView::notify(const Notice& notice, std::function<void(int)> activated, std::function<void()> closed) {
     m_host.notify(
         notice,
-        [this, alive = std::weak_ptr<bool>(m_alive), focus = notice.focus,
-         activated = std::move(activated)](const std::string& token, int button) {
-          if (alive.expired()) {
-            return;
-          }
-          if (focus && m_host.focus) {
-            m_host.focus(token);
-          }
-          if (activated) {
-            activated(button);
-          }
-        },
+        makeNoticeClickHandler(
+            m_alive, notice.focus,
+            [this](const std::string& token) {
+              // Resolve the current host at click time: the session may have moved to another window.
+              if (m_host.focus) {
+                m_host.focus(token);
+              }
+            },
+            m_host.focusAfterClose, std::move(activated)),
         std::move(closed));
   }
 
