@@ -13,7 +13,8 @@ namespace andromeda {
     // reparented to the unclipped root and hits everywhere.
     for (const auto& state : std::views::reverse(m_outputs)) {
       for (const auto& card : std::views::reverse(state->cards)) {
-        if (card.get() == skip || card->tree == nullptr || !card->tree->node.enabled) {
+        if (card.get() == skip || card->tree == nullptr || !card->tree->node.enabled
+            || (cardInThumb(*card) && !ov::thumbInteractive(state->placedStyle, state->thumbAlpha))) {
           continue;
         }
         wlr_box shown = card->box;
@@ -85,7 +86,8 @@ namespace andromeda {
     const bool strip = configuredStyle() == ov::Style::Strip;
     for (const auto& state : m_outputs) {
       WorkspaceGroup* group = state->output->workspaceGroup();
-      if (group == nullptr || !group->dynamic() || group->workspaceCount() >= kMaxWorkspaces) {
+      if (group == nullptr || !group->dynamic() || group->workspaceCount() >= kMaxWorkspaces
+          || !ov::thumbInteractive(state->placedStyle, state->thumbAlpha)) {
         continue;
       }
       // Gaps run between neighbouring cards along the way the cards step.
@@ -239,6 +241,12 @@ namespace andromeda {
       m_pressWorkspace = nullptr;
       // A tap on another desktop's thumbnail switches the shown desktop and keeps the overview open.
       WorkspaceGroup* thumbGroup = m_pressThumb && workspace != nullptr ? workspace->group() : nullptr;
+      if (thumbGroup != nullptr) {
+        const OutputState* state = stateFor(thumbGroup->output());
+        if (state == nullptr || !ov::thumbInteractive(state->placedStyle, state->thumbAlpha)) {
+          return true;
+        }
+      }
       if (thumbGroup != nullptr && thumbGroup->active() != workspace && thumbGroup->output() != nullptr) {
         thumbGroup->select(workspace);
         if (OutputState* state = stateFor(thumbGroup->output())) {

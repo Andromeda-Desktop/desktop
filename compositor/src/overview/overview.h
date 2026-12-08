@@ -320,6 +320,7 @@ namespace andromeda {
       ov::Fit mainFit{};
       size_t mainWorkspace = 0;
       // Cards step along x (thumb rows, a horizontal strip) rather than y.
+      float thumbAlpha = 0.0F; // visibility of this output's workspace previews
       bool cardsHorizontal = false;
       // The settled placement, recomputed only when its input, the chosen row or the style changes, so an open or
       // close in flight only interpolates. `placeOf[k]` is card k's entry, or null; `thumbOf[k]` its ThumbCopy's.
