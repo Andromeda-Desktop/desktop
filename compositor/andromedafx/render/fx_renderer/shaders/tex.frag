@@ -65,6 +65,7 @@ uniform float clip_radius_bottom_right;
 uniform float liquid;
 // Specular rim alone (0 = off) for frosted shapes: the rim draws at max(liquid, rim), refraction only with liquid.
 uniform float rim;
+uniform vec2 soft_rim_down;
 // Lens (0 = off): the sharp backdrop, displaced by the glass thickness, shows through the rim band over the blur.
 uniform float lens;
 uniform sampler2D lens_tex;
@@ -217,8 +218,9 @@ float liquid_band(vec2 size, float liquid, float scale);
 float lens_shift(float t);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
-float glass_shade(float on, float d, float scale, vec2 normal);
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near);
+float glass_shade(float on, float d, float scale, vec2 normal, float soft);
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, float soft);
+float rim_softness(vec2 normal, vec2 down);
 float pointer_near(vec2 p, vec3 light);
 float smooth_union(float a, float b, float k);
 
@@ -311,8 +313,9 @@ void main() {
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, band, liquid_scale, normal, near);
-      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal);
+      float soft = rim_softness(normal, soft_rim_down);
+      specular = glass_specular(shine, d, band, liquid_scale, normal, near, soft);
+      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft);
     }
   }
   vec4 base = sample_texture(uv);

@@ -181,6 +181,7 @@ struct tex_shader {
     struct shader_corner_radii clip_radius;
     GLint liquid;
     GLint rim;
+    GLint soft_rim_down;
     GLint lens;
     GLint lens_tex;
     GLint liquid_texel;
@@ -293,6 +294,7 @@ struct blur2_composite_shader {
   struct {
     GLint liquid;
     GLint rim;
+    GLint soft_rim_down;
     GLint vibrancy;
     GLint lens;
     GLint lens_tex;

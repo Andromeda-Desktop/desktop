@@ -161,6 +161,7 @@ struct fx_render_texture_options {
   float liquid;
   // Specular rim only, 0 to 1 (frosted shapes); the shader draws the larger of rim and liquid.
   float rim;
+  float soft_rim_down[2]; // layout-down in render coordinates; zero preserves the standard rim
   // Lens strength, 0 to 1: the sharp backdrop shows through the rim band (needs lens_texture).
   float lens;
   // Glass body look before the tint: {saturation gain, dim}; 0 = none. Saturation 1 + gain, brightness 1 - dim.
@@ -254,6 +255,7 @@ struct fx_render_blur_pass_options {
   struct clipped_fregion clipped_region;
   float liquid; // 0 to 1, see fx_render_texture_options.liquid
   float rim;    // 0 to 1, see fx_render_texture_options.rim
+  float soft_rim_down[2];
   float lens;   // 0 to 1, see fx_render_texture_options.lens
   float vibrancy[2]; // see fx_render_texture_options.vibrancy
   float tint_mix[4]; // see fx_render_texture_options.tint_mix
