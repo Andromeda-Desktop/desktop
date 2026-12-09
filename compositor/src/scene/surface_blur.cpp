@@ -151,7 +151,7 @@ namespace andromeda {
   void SurfaceBlur::update(
       wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
       fx_corner_radii corners, const wlr_box* clipBox, const SurfaceBlurOptions& options, float surfaceOpacity,
-      wlr_scene_buffer* maskSource, const pixman_region32_t* clipRegion
+      wlr_scene_buffer* maskSource, const pixman_region32_t* clipRegion, const pixman_region32_t* occlusion
   ) {
     const Config::Appearance::Blur& cfg = config().appearance.blur;
     wlr_box drawBox = nodeBox;
@@ -160,6 +160,13 @@ namespace andromeda {
         if (m_node != nullptr) {
           wlr_scene_node_set_enabled(&m_node->node, false);
         }
+        return;
+      }
+    }
+    if (occlusion != nullptr) {
+      const pixman_box32_t bounds{drawBox.x, drawBox.y, drawBox.x + drawBox.width, drawBox.y + drawBox.height};
+      if (pixman_region32_contains_rectangle(occlusion, &bounds) == PIXMAN_REGION_IN) {
+        hide();
         return;
       }
     }
@@ -307,9 +314,24 @@ namespace andromeda {
       }
       pixman_region32_fini(&flared);
     }
-    wlr_scene_node_set_clip_region(
-        &m_node->node, shape != nullptr || clipRegion != nullptr || flares ? &clip : nullptr
-    );
+    const bool clipped = shape != nullptr || clipRegion != nullptr || flares;
+    if (occlusion != nullptr && pixman_region32_not_empty(occlusion)) {
+      if (!clipped) {
+        pixman_region32_union_rect(&clip, &clip, 0, 0, drawBox.width, drawBox.height);
+      }
+      pixman_region32_t covered;
+      pixman_region32_init(&covered);
+      pixman_region32_copy(&covered, occlusion);
+      pixman_region32_translate(&covered, -drawBox.x, -drawBox.y);
+      pixman_region32_subtract(&clip, &clip, &covered);
+      pixman_region32_fini(&covered);
+      if (!pixman_region32_not_empty(&clip)) {
+        wlr_scene_node_set_enabled(&m_node->node, false);
+      }
+      wlr_scene_node_set_clip_region(&m_node->node, &clip);
+    } else {
+      wlr_scene_node_set_clip_region(&m_node->node, clipped ? &clip : nullptr);
+    }
     pixman_region32_fini(&clip);
   }
 
