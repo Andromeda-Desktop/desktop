@@ -19,6 +19,8 @@ namespace andromeda {
     float clarity = 0.0F;
     // Straight rgba; the compositor draws it over the blur, raised by the density.
     std::array<float, 4> tint{};
+    // dsk_surface_v1.property.soft_rim: one wide edge reflection, no hairline and no rim shade.
+    bool softRim = false;
 
     [[nodiscard]] bool seeThrough() const { return liquid > 0.0F || rim > 0.0F; }
     bool operator==(const DskGlass&) const = default;

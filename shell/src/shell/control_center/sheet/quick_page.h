@@ -132,6 +132,7 @@ private:
   void syncSliders();
   void syncExtras();
   void syncFooter();
+  void sizeFooter(float width);
   void syncMedia(Renderer& renderer);
   void syncPhone();
 
@@ -150,6 +151,9 @@ private:
   std::size_t m_page = 0;
 
   Flex* m_footer = nullptr;
+  Flex* m_footerStatus = nullptr;
+  Flex* m_footerActions = nullptr;
+  float m_footerWidth = 0.0F;
   Button* m_editButton = nullptr;
   Button* m_powerButton = nullptr;
   bool m_editing = false;

@@ -29,4 +29,7 @@ public:
   virtual void setPosition(std::int32_t x, std::int32_t y) = 0;
   virtual void resize(std::uint32_t width, std::uint32_t height) = 0;
   virtual void setStacking(SubsurfaceStacking stacking) = 0;
+  // On Wayland, cache child commits until the parent commits. Position and stacking
+  // changes then also wait for that parent commit instead of committing it themselves.
+  virtual void setSynchronized(bool /*synchronized*/) {}
 };

@@ -10,8 +10,8 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 24;
-    constexpr uint32_t kPropertyCount = 17;
+    constexpr int kVersion = 26;
+    constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 16;
     constexpr uint32_t kElevationCount = 3;
 
@@ -25,6 +25,7 @@ namespace andromeda {
     constexpr int kRotationPropertySince = 22;
     constexpr int kCornersPropertySince = 23;
     constexpr int kGlassPropertySince = 24;
+    constexpr int kSoftRimPropertySince = 26;
 
     bool validProperty(wl_resource* resource, uint32_t property) {
       const int version = wl_resource_get_version(resource);
@@ -38,7 +39,8 @@ namespace andromeda {
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Solo) || version >= kSoloPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Rotation) || version >= kRotationPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Corners) || version >= kCornersPropertySince)
-          && (property != static_cast<uint32_t>(SurfaceMotion::Property::Glass) || version >= kGlassPropertySince);
+          && (property != static_cast<uint32_t>(SurfaceMotion::Property::Glass) || version >= kGlassPropertySince)
+          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince);
     }
 
     SurfaceMotion::Value toValue(int32_t a, int32_t b, int32_t c, int32_t d) {
@@ -66,6 +68,7 @@ namespace andromeda {
       .set_content_region = handleSetContentRegion,
       .window_icon = handleWindowIcon,
       .set_backdrop_probe = handleSetBackdropProbe,
+      .set_backdrop_probe_rect = handleSetBackdropProbeRect,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -556,6 +559,14 @@ namespace andromeda {
     state->pendingProbe = enabled != 0;
   }
 
+  void DskSurfaceManager::handleSetBackdropProbeRect(
+      wl_client* /*client*/, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height
+  ) {
+    if (Surface* state = fromResource(resource)) {
+      state->pendingProbeRect = width > 0 && height > 0 ? wlr_box{x, y, width, height} : wlr_box{};
+    }
+  }
+
   void DskSurfaceManager::handleLaunchFrom(
       wl_client* client, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height
   ) {
@@ -748,6 +759,7 @@ namespace andromeda {
          .ops = std::exchange(state->pending, {}),
          .visibleRegion = std::exchange(state->pendingVisibleRegion, std::nullopt),
          .contentRegion = std::exchange(state->pendingContentRegion, std::nullopt),
+         .probeRect = std::exchange(state->pendingProbeRect, std::nullopt),
          .glassMaskSet = std::exchange(state->pendingGlassMaskSet, false),
          .glassMask = std::exchange(state->pendingGlassMask, nullptr),
          .glassMaskBox = state->pendingGlassMaskBox}
@@ -796,6 +808,9 @@ namespace andromeda {
     }
     if (batch.contentRegion) {
       state->current.contentRegion = std::move(*batch.contentRegion);
+    }
+    if (batch.probeRect) {
+      state->current.probeRect = batch.probeRect->width > 0 ? batch.probeRect : std::nullopt;
     }
     if (batch.glassMaskSet) {
       if (state->current.glassMask != nullptr) {

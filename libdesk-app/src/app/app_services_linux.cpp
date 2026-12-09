@@ -136,6 +136,7 @@ std::vector<std::string> serveAppZygote(
     const std::function<bool(const std::vector<std::string>& argv)>& accept
 ) {
   return process::zygote::serve(name, [&warmup] {
+    if (!warmup) return;
     warmup();
     // Mesa's EGL vendor and its gallium driver: loading and relocating them is ~30 ms of each child's EGL init. Mesa
     // starts no thread on load; serve() checks that. Other vendors are not loaded here.

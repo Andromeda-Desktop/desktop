@@ -3164,7 +3164,8 @@ static bool test_corner_split(struct fixture* fixture) {
 
 // Liquid glass with lens, rim and tint over a gradient; `shaped` gives the glass its own box inside the quad.
 static bool glass_split_case(
-    struct fixture* fixture, bool whole, bool shaped, float liquid, float corner, uint8_t out[GLASS_SIZE * GLASS_SIZE][4]
+    struct fixture* fixture, bool whole, bool shaped, float liquid, float corner, bool soft_rim,
+    uint8_t out[GLASS_SIZE * GLASS_SIZE][4]
 ) {
   static uint8_t backdrop[GLASS_SIZE * GLASS_SIZE * 4], sharp[GLASS_SIZE * GLASS_SIZE * 4];
   for (int y = 0; y < GLASS_SIZE; y++) {
@@ -3200,6 +3201,7 @@ static bool glass_split_case(
         .corners = {.top_left = corner, .top_right = corner, .bottom_left = corner, .bottom_right = corner},
         .liquid = liquid,
         .rim = 0.3f,
+        .soft_rim = soft_rim,
         .lens = 0.6f,
         .tint_mix = {0.1f, 0.2f, 0.3f, 0.25f},
         .lens_texture = lens,
@@ -3229,9 +3231,9 @@ static bool test_glass_split(struct fixture* fixture) {
   static uint8_t whole[GLASS_SIZE * GLASS_SIZE][4], split[GLASS_SIZE * GLASS_SIZE][4], flat[GLASS_SIZE * GLASS_SIZE][4];
   bool ok = true;
   for (int shaped = 0; ok && shaped <= 1; shaped++) {
-    ok &= glass_split_case(fixture, true, shaped, 0.55f, 6, whole)
-        && glass_split_case(fixture, false, shaped, 0.55f, 6, split)
-        && glass_split_case(fixture, true, shaped, 0.0f, 6, flat);
+    ok &= glass_split_case(fixture, true, shaped, 0.55f, 6, false, whole)
+        && glass_split_case(fixture, false, shaped, 0.55f, 6, false, split)
+        && glass_split_case(fixture, true, shaped, 0.0f, 6, false, flat);
     ok &= check(!ok || memcmp(whole, flat, sizeof(whole)) != 0, "the liquid band bends the backdrop");
     for (int i = 0; ok && i < GLASS_SIZE * GLASS_SIZE; i++) {
       if (memcmp(whole[i], split[i], 4) != 0) {
@@ -3245,6 +3247,26 @@ static bool test_glass_split(struct fixture* fixture) {
     }
   }
   return ok;
+}
+
+// A soft rim changes highlights on the upper and lower edges, but not geometry or the interior.
+static bool test_glass_soft_rim(struct fixture* fixture) {
+  static uint8_t standard[GLASS_SIZE * GLASS_SIZE][4], soft[GLASS_SIZE * GLASS_SIZE][4],
+      split[GLASS_SIZE * GLASS_SIZE][4];
+  if (!glass_split_case(fixture, true, true, 0.55f, 6, false, standard)
+      || !glass_split_case(fixture, true, true, 0.55f, 6, true, soft)
+      || !glass_split_case(fixture, false, true, 0.55f, 6, true, split)) {
+    return false;
+  }
+  bool ok = check(memcmp(soft, split, sizeof(split)) == 0, "the corner split preserves the soft rim");
+  bool changed[2] = {false, false};
+  for (size_t i = 0; ok && i < GLASS_SIZE * GLASS_SIZE; ++i) {
+    ok &= check(soft[i][3] == standard[i][3], "the shape is unchanged");
+    changed[i / GLASS_SIZE >= GLASS_SIZE / 2] |= memcmp(soft[i], standard[i], 3) != 0;
+  }
+  const size_t center = GLASS_SIZE / 2 * (GLASS_SIZE + 1);
+  return ok && check(changed[0] && changed[1], "both halves get a softer rim")
+      && check(memcmp(soft[center], standard[center], 4) == 0, "the flat interior is unchanged");
 }
 
 // A 40 x 20 glass shape rotated 45 degrees clockwise about the centre of a 48 x 48 quad: its outline, not the quad or
@@ -3480,8 +3502,8 @@ static bool test_glass_split_full_corners(struct fixture* fixture) {
   static uint8_t whole[GLASS_SIZE * GLASS_SIZE][4], split[GLASS_SIZE * GLASS_SIZE][4];
   bool ok = true;
   for (float corner = 6.0f; ok && corner <= GLASS_SIZE / 2; corner += 0.125f) {
-    ok = glass_split_case(fixture, true, true, 0.55f, corner, whole)
-        && glass_split_case(fixture, false, true, 0.55f, corner, split);
+    ok = glass_split_case(fixture, true, true, 0.55f, corner, false, whole)
+        && glass_split_case(fixture, false, true, 0.55f, corner, false, split);
     if (ok && memcmp(whole, split, sizeof(whole)) != 0) {
       fprintf(stderr, "  corner %.3f: split glass differs from whole\n", corner);
       ok = false;
@@ -3998,6 +4020,8 @@ int main(int argc, char* argv[]) {
     ok = test_corner_split(&fixture);
   } else if (strcmp(argv[1], "glass-split") == 0) {
     ok = test_glass_split(&fixture);
+  } else if (strcmp(argv[1], "glass-soft-rim") == 0) {
+    ok = test_glass_soft_rim(&fixture);
   } else if (strcmp(argv[1], "glass-rotated") == 0) {
     ok = test_glass_rotated(&fixture);
   } else if (strcmp(argv[1], "glass-flare-across") == 0) {

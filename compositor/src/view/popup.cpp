@@ -75,6 +75,7 @@ namespace andromeda {
     m_blur.setLiquid(m_glass.liquid);
     m_blur.setClarity(m_glass.clarity);
     m_blur.setRim(m_glass.rim);
+    m_blur.setSoftRim(m_glass.softRim);
     m_blur.setLens(m_glass.lens);
     m_blur.setBackdropSampling(m_glass.seeThrough() || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     SurfaceBlurOptions shapeOptions = options;

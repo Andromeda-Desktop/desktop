@@ -30,8 +30,10 @@ class DskSurfaceClient {
 public:
   // Values match the protocol enums.
   enum class Property : uint32_t {
-    Translate, Scale, Opacity, Clip, Radius, Elevation, Liquid, Stroke, Tint, Join, Fill, FillDense, Blur, Solo, Rotation, Corners, Glass
+    Translate, Scale, Opacity, Clip, Radius, Elevation, Liquid, Stroke, Tint, Join, Fill, FillDense, Blur, Solo, Rotation, Corners, Glass,
+    SoftRim
   };
+  static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::SoftRim) + 1;
   enum class Curve : uint32_t { None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose, SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast };
   // A compositor that binds protocol version < 3 knows only the first seven curves: use the closest one.
   [[nodiscard]] static Curve compatCurve(Curve curve, uint32_t version);
@@ -55,6 +57,8 @@ public:
   // Protocol version 21: the compositor measures the backdrop under a surface with no glass (setOnLuminance). Layer-shell
   // surfaces only (another role is a protocol error). False on an older compositor.
   bool setBackdropProbe(bool enabled);
+  // v25: scope probe-only measurement to a local rectangle without changing pixels or input.
+  bool setBackdropProbeRect(const InputRect& rect);
   void set(Property property, const Value& value);
   // Runs from the property's current value; `onDone` fires once when it settles, is retargeted or is cancelled.
   void animate(Property property, Curve curve, const Value& to, DoneCallback onDone = {}, StartedCallback onStarted = {});
@@ -70,6 +74,8 @@ public:
   [[nodiscard]] bool hasRotationProperty() const;
   // Version 23: a dsk_shape_v1 takes per-corner radii and concave flares (corners), and join c (flares across).
   [[nodiscard]] bool hasCornersProperty() const;
+  // v26: Property::SoftRim a = 1 draws the glass rim as one wide soft reflection (no hairline, no rim shade).
+  [[nodiscard]] bool hasSoftRimProperty() const;
   // v24: Property::Glass turns the surface glass on in its clip with no blur region.
   [[nodiscard]] bool hasGlassProperty() const;
   // Protocol version 7: the compositor draws a 1 px hairline (rgba) inside the clip shape while a clip is set.
@@ -140,6 +146,7 @@ private:
   bool m_hasClip = false;
   std::function<void()> m_onHasClip;
   float m_density = 0.0F;
+  std::optional<std::array<int, 4>> m_backdropProbeRect;
   bool m_backdropProbe = false; // last set_backdrop_probe sent
   std::function<void(float)> m_onDensity;
   std::function<void(uint32_t)> m_onPresence;

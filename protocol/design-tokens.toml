@@ -250,6 +250,12 @@ rim_falloff = 3.0
 # The rim line darkens the backdrop by up to this fraction where no key light faces it, so the edge reads over a bright
 # backdrop.
 rim_shade = 0.2
+# Soft rim (dsk_surface_v1 soft_rim; the top bar's pills, the live activity island, OSDs): no hairline and no rim shade,
+# only the glow, at this strength (the standard glow peaks at 0.5).
+soft_rim_glow = 0.58
+# The soft rim's key and fill lights are as wide as this, degrees either side of their direction: the bright peaks
+# soften and the weak diagonal curves fill, a straight edge keeps its light.
+soft_rim_spread = 30.0
 # Pointer light added to the rim right at the pointer (the key glint peaks at 1), a Gaussian to 2 % at kPointerLightReach.
 rim_pointer_boost = 0.9
 # Colour fringe: red bends this fraction of the lens shift less, blue more (Apple's lens shows yellow/magenta edges).

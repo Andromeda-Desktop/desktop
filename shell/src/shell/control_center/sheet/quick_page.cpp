@@ -1,4 +1,5 @@
 #include "shell/control_center/sheet/quick_page.h"
+#include "shell/control_center/sheet/quick_footer_layout.h"
 #include "ui/controls/context_menu.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/control_center/sheet/power_menu_page.h"
@@ -1031,10 +1032,13 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
   status->setAlign(FlexAlign::Center);
   status->setGap(Tokens::spaceP8 * s);
   status->setMinHeight(kFooterHeight * s);
+  status->setFlexShrink(1.0F);
+  status->setClipChildren(true);
   status->setPadding(0.0F, Tokens::componentTilePadding * s, 0.0F, Tokens::componentTilePadding * s);
   status->setRadius(footPill);
   status->setGlassPiece(footPill);
   m_footer = footer.get();
+  m_footerStatus = status.get();
 
   const auto makeGlyph = [&](Glyph*& out) {
     auto glyph = std::make_unique<Glyph>();
@@ -1048,9 +1052,13 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
   battery->setDirection(FlexDirection::Horizontal);
   battery->setAlign(FlexAlign::Center);
   battery->setGap(Tokens::spaceP8 * s);
+  battery->setFlexShrink(1.0F);
+  battery->setMinWidth((Tokens::componentRoundIconGlyph + Tokens::spaceP8) * s);
   m_batteryBox = battery.get();
   battery->addChild(makeGlyph(m_batteryGlyph));
   battery->addChild(makeLabel(m_batteryText, Tokens::typeFootnote, s, ColorRole::Label2));
+  m_batteryText->setEllipsize(TextEllipsize::End);
+  m_batteryText->setFlexShrink(1.0F);
   status->addChild(std::move(battery));
 
   m_profile = ShortcutRegistry::create("power_profile", m_services.shortcutServices());
@@ -1068,20 +1076,25 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
       m_profile->onClick();
     }
   });
+  profile->setFlexShrink(1.0F);
   m_profileBox = profile.get();
   profile->addChild(makeLabel(m_profileText, Tokens::typeFootnote, s, ColorRole::Label2));
+  m_profileText->setEllipsize(TextEllipsize::End);
+  m_profileText->setFlexShrink(1.0F);
   status->addChild(std::move(profile));
   footer->addChild(std::move(status));
-  auto spacer = std::make_unique<Flex>();
-  spacer->setFlexGrow(1.0F);
-  footer->addChild(std::move(spacer));
+  auto actions = std::make_unique<Flex>();
+  actions->setDirection(FlexDirection::Horizontal);
+  actions->setAlign(FlexAlign::Center);
+  actions->setJustify(FlexJustify::End);
+  actions->setGap(Tokens::componentSheetGap * s);
+  m_footerActions = actions.get();
 
   const auto iconButton = [&](Button*& out, std::string_view glyph, std::function<void()> click) {
-    Button* unused = nullptr;
     auto b = makeGlyphButton(out, glyph, s, std::move(click), kFooterHeight, ButtonVariant::Ghost);
     b->setRadius(footPill);
     b->setGlassPiece(footPill);
-    footer->addChild(std::move(b));
+    actions->addChild(std::move(b));
   };
   iconButton(m_notificationsButton, "bell", [] { PanelManager::instance().togglePanel("notification-center"); });
   m_notificationsButton->setTooltip(i18n::tr("control-center.tabs.notifications"));
@@ -1125,16 +1138,37 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
   });
   m_powerButton = power;
   power->setTooltip(i18n::tr("control-center.power-menu.title"));
+  footer->addChild(std::move(actions));
   return footer;
 }
 
 // Badge overhang and lift growth (about 7 px), rounded up to the 4 grid.
 float QuickPage::editGridMargin() const { return Tokens::spaceP8 * contentScale(); }
 
+void QuickPage::sizeFooter(float width) {
+  const float s = contentScale();
+  const float gap = Tokens::componentSheetGap * s;
+  const float minStatus = (2.0F * Tokens::componentTilePadding + Tokens::componentRoundIconGlyph
+                           + Tokens::spaceP8) * s;
+  const QuickFooterLayout layout = quickFooterLayout(width, Tokens::componentRoundIconSize * s, gap,
+      m_footerActions->children().size(), minStatus, m_batteryBox->visible() || m_profileBox->visible());
+  m_footerStatus->setVisible(layout.showStatus);
+  m_footer->setJustify(layout.showStatus ? FlexJustify::SpaceBetween : FlexJustify::End);
+  m_footerActions->setWrap(layout.wrapActions);
+  m_footerActions->setFlexGrow(layout.wrapActions ? 1.0F : 0.0F);
+  for (const auto& action : m_footerActions->children()) {
+    auto* button = static_cast<Button*>(action.get());
+    button->setMinWidth(layout.actionWidth);
+    button->setMaxWidth(layout.actionWidth);
+  }
+}
+
 void QuickPage::sizePages(Renderer& renderer, float width) {
   if (m_pager == nullptr || m_pages.empty()) {
     return;
   }
+  m_footerWidth = width;
+  sizeFooter(width);
   m_pageStep = width + 2.0F * Tokens::componentSheetPadding * contentScale();
   m_pager->setPaging(m_pageStep);
   for (Flex* page : m_pages) {
@@ -1363,7 +1397,7 @@ void QuickPage::syncFooter() {
   const bool profile = m_services.powerProfiles != nullptr && !m_services.powerProfiles->activeProfile().empty();
   m_batteryBox->setVisible(battery);
   m_profileBox->setVisible(profile);
-  m_batteryBox->parent()->setVisible(battery || profile);
+  sizeFooter(m_footerWidth);
   m_footer->setVisible(true);
   if (battery) {
     m_batteryGlyph->setGlyph(batteryGlyphName(state->percentage, state->state));
@@ -1382,7 +1416,11 @@ void QuickPage::syncFooter() {
     m_unreadBadge->setPosition(std::round(b * 0.5F + 3.0F * s), std::round(b * 0.5F - 9.0F * s));
   }
   if (profile) {
-    m_profileText->setText(m_profile->displayLabel());
+    const auto label = m_profile->displayLabel();
+    if (m_profileText->text() != label) {
+      m_profileText->setText(label);
+      m_profileBox->setTooltip(label);
+    }
   }
 }
 

@@ -4,17 +4,21 @@
 #include "app/app_services.h"
 #include "app/desk_app.h"
 #include "core/sys/sys.h"
+#include "core/process/app_zygote.h"
 #include "i18n/i18n_service.h"
 #include "render/text/cairo_text_renderer.h"
 
 #include <dlfcn.h>
 #include <glib.h>
 #include <sys/prctl.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -43,19 +47,31 @@ namespace {
 
 } // namespace
 
-int main() {
-  std::vector<std::string> args = serveAppZygote(
-      "appd",
-      [] {
-        CairoTextRenderer::preloadFonts(fontWarmupFiles());
-        i18n::Service::instance().setLanguage({});
-      },
-      [](const std::vector<std::string>& argv) {
-        std::error_code ec;
-        const auto library = appLibrary(argv);
-        return !library.empty() && std::filesystem::is_regular_file(library, ec);
-      }
-  );
+int main(int argc, char** startup) {
+  const bool cold = argc == 2 && std::string_view(startup[1]) == "--no-preload";
+  std::function<void()> warmup;
+  if (!cold) warmup = [] {
+    CairoTextRenderer::preloadFonts(fontWarmupFiles());
+    i18n::Service::instance().setLanguage({});
+  };
+  std::vector<std::string> args;
+  try {
+    args = serveAppZygote("appd", warmup, [](const std::vector<std::string>& request) {
+      std::error_code ec;
+      const auto library = appLibrary(request);
+      return !library.empty() && std::filesystem::is_regular_file(library, ec);
+    });
+  } catch (const process::zygote::UnsafePreload&) {
+    if (cold) {
+      std::fputs("appd: unsafe to fork even without preload; refusing to serve launches\n", stderr);
+      return 1;
+    }
+    std::fputs("appd: preload left unexpected threads; restarting without preload\n", stderr);
+    // A fresh process discards the warmed libraries' state and threads; skipping the guard would not be safe.
+    execl("/proc/self/exe", startup[0], "--no-preload", static_cast<char*>(nullptr));
+    std::perror("appd: restart without preload");
+    return 1;
+  }
 
   const std::string name = std::filesystem::path(args.front()).filename().string();
   prctl(PR_SET_NAME, name.c_str());

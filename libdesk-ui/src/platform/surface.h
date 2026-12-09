@@ -68,6 +68,8 @@ struct GlassCard {
   // Radians clockwise about the centre of `rect`, which stays unrotated.
   float rotation = 0.0F;
   glass::Material material;
+  // One wide soft edge reflection instead of the rim hairline (status overlays).
+  bool softRim = false;
   const Node* node = nullptr;
   std::function<void(float)> onDensity;
 };
@@ -148,6 +150,11 @@ public:
   void setPresenceChangedCallback(PresenceChangedCallback callback) { m_presenceChangedCallback = std::move(callback); }
   // Runs once, after the next render that swaps a new buffer.
   void callOnNextPresent(std::function<void()> callback) { m_nextPresentCallback = std::move(callback); }
+  // Runs with a ready render target, before submitting this surface's frame. True: commit this frame even when the
+  // scene drew nothing new, because a synchronized subsurface waits for that commit.
+  void setBeforePresentCallback(std::function<bool()> callback) { m_beforePresentCallback = std::move(callback); }
+  // Runs after a frame has been submitted, or committed for the before-present callback.
+  void setPresentedCallback(std::function<void()> callback) { m_presentedCallback = std::move(callback); }
   virtual void setInputRegion(const std::vector<InputRect>& rects) = 0;
   virtual void setOpaqueRegion(const std::vector<InputRect>& rects) = 0;
   virtual void setBlurRegion(const std::vector<InputRect>& rects) = 0;
@@ -327,6 +334,8 @@ private:
   PresenceChangedCallback m_presenceChangedCallback;
   SurfacePresence m_presence = SurfacePresence::Shown;
   std::function<void()> m_nextPresentCallback;
+  std::function<bool()> m_beforePresentCallback;
+  std::function<void()> m_presentedCallback;
   bool m_presentedOnce = false;
   // Waiting: no frame yet; Holding: the first frame waits for pending content until m_firstFrameDeadline;
   // Done: a frame presented, or the hold is off.

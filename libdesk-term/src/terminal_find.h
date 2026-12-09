@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,10 +31,10 @@ namespace term {
 
   // Every call except tick() runs under the terminal lock, and so does the destructor.
   // A plain query uses libghostty's incremental search (ASCII case-insensitive); a regex or case-sensitive query
-  // matches the formatted screen text itself.
+  // matches a copy of the formatted screen in time slices outside the terminal lock.
   class TerminalFind {
   public:
-    TerminalFind() = default;
+    TerminalFind();
     ~TerminalFind();
     TerminalFind(TerminalFind&&) = delete;
     TerminalFind& operator=(TerminalFind&&) = delete;
@@ -55,8 +56,9 @@ namespace term {
     [[nodiscard]] std::optional<float> currentMark() const { return m_currentMark; }
     [[nodiscard]] bool hitAt(std::uint32_t row, std::uint16_t col, bool& current) const;
     [[nodiscard]] FindError error() const { return m_error; }
-    // The own matcher runs: it sees new screen text only after contentChanged(), at the next read().
+    // The own matcher takes a new screen snapshot after contentChanged(), when the current scan finishes.
     [[nodiscard]] bool scansText() const { return m_text.has_value(); }
+    [[nodiscard]] bool needsTextRetry() const { return m_textRetry; }
     void contentChanged();
 
   private:
@@ -73,7 +75,11 @@ namespace term {
       FindOptions options;
     };
     bool readText(GhosttyTerminal terminal);
-    void scanText(GhosttyTerminal terminal);
+    struct TextScanWork;
+    void beginTextScan(GhosttyTerminal terminal);
+    void tickTextScan(std::chrono::nanoseconds budget);
+    bool applyTextScan(GhosttyTerminal terminal);
+    std::unique_ptr<TextScanWork> m_textWork;
     void viewportHits(GhosttyTerminal terminal, const GhosttyTerminalScrollbar& scroll);
 
     std::optional<TextQuery> m_text;     // set while the own matcher runs instead of libghostty's search
@@ -81,6 +87,7 @@ namespace term {
     std::optional<std::size_t> m_textSel; // into m_textHits
     enum class TextScan : std::uint8_t { Fresh, ScreenChanged, QueryChanged };
     TextScan m_textScan = TextScan::Fresh;
+    bool m_textRetry = false; // a stale snapshot needs another throttled capture
     bool m_textReveal = false;           // scroll the selection into view at the next read
     bool m_textViewStale = false;        // m_hits must be rebuilt from m_textHits
     std::uint64_t m_textOffset = 0;      // viewport offset m_hits was built for

@@ -118,6 +118,7 @@ float corner_alpha(
 // the meaning of each uniform; v_texcoord addresses the full-size texture, as the tex draw's would.
 uniform float liquid;
 uniform float rim;
+uniform bool soft_rim;
 uniform mat3 vibrancy;
 uniform float lens;
 uniform sampler2D lens_tex;
@@ -150,8 +151,8 @@ float liquid_band(vec2 size, float liquid, float scale);
 float lens_shift(float t);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
-float glass_shade(float on, float d, float scale, vec2 normal);
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near);
+float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft);
 float pointer_near(vec2 p, vec3 light);
 float smooth_union(float a, float b, float k);
 
@@ -243,8 +244,8 @@ void main() {
       lens_weight = lens_cover(t, lens);
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, band, liquid_scale, normal, near);
-      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal);
+      specular = glass_specular(shine, d, band, liquid_scale, normal, near, soft_rim);
+      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
     }
   }
 #endif

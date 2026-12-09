@@ -10,6 +10,7 @@
 #include <ghostty/vt.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -107,10 +108,19 @@ public:
     UiLock lock(*this);
     return f(m_terminal);
   }
+  // For direct changes that can invalidate tracked command rows (reset and scrollback settings).
+  template <typename F> auto withHistoryMutation(F&& f) {
+    UiLock lock(*this);
+    m_commandsDirty = true;
+    return f(m_terminal);
+  }
   // f(terminal, commands) under the terminal lock; entries that left the terminal are gone.
   template <typename F> auto withCommands(F&& f) {
     UiLock lock(*this);
-    m_commands.prune();
+    if (m_commandsDirty) {
+      m_commands.prune();
+      m_commandsDirty = false;
+    }
     return f(m_terminal, m_commands);
   }
 
@@ -147,6 +157,9 @@ private:
   std::optional<int> readLocal(const LocalChild& local);
   void parse(std::span<const std::uint8_t> output);
   void finish(std::optional<int> heldStatus);
+  int renderHoldPollTimeout() const;
+  void releaseExpiredRenderHold();
+  void clearRenderHold(); // under m_termMutex, or before the IO thread starts
   // False when the terminal cannot be encoded yet (inside an escape sequence longer than kContinuationBytes).
   bool sendSnapshot(const HeldSession& held);
   void sendTakeSize(const HeldSession& held);
@@ -192,6 +205,7 @@ private:
     std::unique_lock<std::mutex> lock;
   };
   CommandIndex m_commands; // under m_termMutex
+  bool m_commandsDirty = false; // tracked positions may have changed since the last prune
 
   // Set before the threads start and fixed after.
   std::variant<std::monostate, LocalChild, HeldSession> m_link;
@@ -236,6 +250,8 @@ private:
   std::atomic<int> m_exitStatus{-1};
   std::atomic<bool> m_wakePending{false};
   std::atomic<bool> m_renderHeld{false};
+  using RenderClock = std::chrono::steady_clock;
+  std::atomic<RenderClock::duration::rep> m_renderHoldDeadline{0}; // 0: no deadline
   std::atomic<bool> m_stopping{false};
   std::atomic<bool> m_snapshotWanted{false};
   std::atomic<bool> m_takeSizeWanted{false};

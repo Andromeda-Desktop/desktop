@@ -54,10 +54,13 @@ namespace process::zygote {
   // on a new connection: the zygote serves connections in order, so its answer is final.
   [[nodiscard]] LaunchResult launch(std::string_view appId, const Request& request);
 
+  // The preload left threads that are unsafe to inherit. The caller can exec a fresh process without preload.
+  struct UnsafePreload {};
+
   // Runs preload, then serves launches and status queries on socketPath(appId) forever; a request accept() refuses
   // gets -1, so the caller execs. Returns only in a forked child, with the child's request applied (working dir,
   // activation token, new session). preload must start no thread except the Pango fontconfig worker, which each
-  // child starts again.
+  // child starts again. Throws UnsafePreload before opening the socket if the thread check fails.
   [[nodiscard]] Request serve(
       std::string_view appId, const std::function<void()>& preload, const std::function<bool(const Request&)>& accept
   );

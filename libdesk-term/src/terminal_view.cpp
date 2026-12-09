@@ -1,4 +1,5 @@
 #include "terminal_view.h"
+#include "terminal_interactions.h"
 #include "core/sys/sys.h"
 #include "protocols/uri.h"
 #include "platform/input_events.h"
@@ -383,7 +384,7 @@ namespace term {
 
   void TerminalView::applyTerminalSettings() {
     applyPalette();
-    m_session.withTerminal([&](GhosttyTerminal t) {
+    m_session.withHistoryMutation([&](GhosttyTerminal t) {
       if (t == nullptr) {
         return;
       }
@@ -766,22 +767,22 @@ namespace term {
       setSize(m_width, m_height);
     }
     const Redraw redraw = std::exchange(m_redraw, Redraw::None);
-    if (!m_session.takeWake()) {
-      if (redraw != Redraw::None) {
-        refresh(redraw == Redraw::All);
+    const bool woke = m_session.takeWake();
+    if (woke) {
+      noteCommandOutput();
+      if (m_session.state() == SessionState::Exited && !m_exitReported) {
+        m_exitReported = true;
+        if (m_host.exited) {
+          m_host.exited(m_session.exitStatus().value_or(0));
+        }
       }
+    }
+    // Keep the last complete frame, even on a UI-only redraw. A release or deadline wakes us again.
+    if (m_session.renderHeld()) {
+      m_redraw = std::max(m_redraw, redraw);
       return;
     }
-    noteCommandOutput();
-    if (m_session.state() == SessionState::Exited && !m_exitReported) {
-      m_exitReported = true;
-      if (m_host.exited) {
-        m_host.exited(m_session.exitStatus().value_or(0));
-      }
-    }
-    // Synchronized output (mode 2026): keep the last frame; the release wakes us again.
-    if (m_session.renderHeld()) {
-      m_redraw = redraw;
+    if (!woke && redraw == Redraw::None) {
       return;
     }
     refresh(redraw == Redraw::All);
@@ -823,7 +824,8 @@ namespace term {
       GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
       ghostty_render_state_get(m_state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
       // Rescanning the whole screen text is costly: a changing screen is rescanned at most every kFindRescan.
-      if (dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE && find->scansText() && !m_findRescan.active()) {
+      if ((dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE || find->needsTextRetry())
+          && find->scansText() && !m_findRescan.active()) {
         m_findRescan.start(kFindRescan, [this] {
           if (auto* f = std::get_if<TerminalFind>(&m_find)) {
             m_session.withTerminal([&](GhosttyTerminal) { f->contentChanged(); });
@@ -833,7 +835,7 @@ namespace term {
       }
       // Bounded progress off the lock; the next frame feeds the search again until it completes.
       if (find->tick(std::chrono::milliseconds(2))) {
-        scheduleRedraw(Redraw::All);
+        scheduleRedraw(Redraw::Dirty);
       }
       if (findChanged) {
         m_marksDirty = true;
@@ -2563,7 +2565,7 @@ namespace term {
 
   // A zero limit erases the retained history; the setting's limit applies again right after.
   void TerminalView::clearScrollback() {
-    m_session.withTerminal([](GhosttyTerminal t) {
+    m_session.withHistoryMutation([](GhosttyTerminal t) {
       if (t != nullptr) {
         constexpr std::size_t kNone = 0;
         ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &kNone);
@@ -2575,7 +2577,7 @@ namespace term {
 
   // A full reset (RIS) also drops the palette, cursor and scrollback limit: the settings apply again after it.
   void TerminalView::resetTerminal() {
-    m_session.withTerminal([](GhosttyTerminal t) {
+    m_session.withHistoryMutation([](GhosttyTerminal t) {
       if (t != nullptr) {
         ghostty_terminal_reset(t);
       }
@@ -2631,18 +2633,15 @@ namespace term {
   void TerminalView::notify(const Notice& notice, std::function<void(int)> activated, std::function<void()> closed) {
     m_host.notify(
         notice,
-        [this, alive = std::weak_ptr<bool>(m_alive), focus = notice.focus,
-         activated = std::move(activated)](const std::string& token, int button) {
-          if (alive.expired()) {
-            return;
-          }
-          if (focus && m_host.focus) {
-            m_host.focus(token);
-          }
-          if (activated) {
-            activated(button);
-          }
-        },
+        makeNoticeClickHandler(
+            m_alive, notice.focus,
+            [this](const std::string& token) {
+              // Resolve the current host at click time: the session may have moved to another window.
+              if (m_host.focus) {
+                m_host.focus(token);
+              }
+            },
+            m_host.focusAfterClose, std::move(activated)),
         std::move(closed));
   }
 
