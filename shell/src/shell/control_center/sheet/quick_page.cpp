@@ -114,7 +114,9 @@ namespace {
     }
   };
 
-  // A tile with an edit badge: a remove badge at -4 / -4, or an add badge centred at the right inset.
+  // A tile with an edit badge at its top-left corner: a remove badge overhanging at -4 / -4, an add badge at 0 / 0. The
+  // round tile leaves that corner of its box empty, so both sit on the rim; the add badge stays inside the box because
+  // the gallery has no margin and the first tile of a row touches the clip.
   class BadgedCard : public Flex {
   public:
     Flex* badge = nullptr;
@@ -128,9 +130,8 @@ namespace {
         return;
       }
       const float size = (addMode ? Tokens::componentEditBadgeAdd : Tokens::componentEditBadgeRemove) * scale;
-      const float x = addMode ? width() - Tokens::componentTilePadding * scale - size
-                              : -Tokens::componentEditBadgeInset * scale;
-      const float y = addMode ? (height() - size) * 0.5F : -Tokens::componentEditBadgeInset * scale;
+      const float x = addMode ? 0.0F : -Tokens::componentEditBadgeInset * scale;
+      const float y = x;
       badge->arrange(renderer, LayoutRect{.x = x, .y = y, .width = size, .height = size});
     }
   };
