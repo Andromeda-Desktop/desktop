@@ -445,7 +445,7 @@ controls_gap = 8.0
 
 [component.edit]  # 9.16 edit mode
 badge_remove = 16.0  # label_2 circle at -4 / -4
-badge_add = 20.0     # accent circle, centred at the tile's right inset 12
+badge_add = 20.0     # accent circle at the tile's top-left corner (0 / 0: inside the box, on the round tile's rim)
 badge_inset = 4.0
 drag_scale = 1.04
 
