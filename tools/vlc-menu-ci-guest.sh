@@ -27,7 +27,7 @@ cat > "$scratch/shared/guest.sh" <<'GUEST'
 set -euo pipefail
 cd /mnt/vlc-ci
 trap 'rc=$?; echo "$rc" > /mnt/vlc-ci/out/.guest.done.tmp; mv /mnt/vlc-ci/out/.guest.done.tmp /mnt/vlc-ci/out/guest.done; sync' EXIT
-exec > >(tee out/guest.log) 2>&1
+exec > >(tee -a out/guest.log) 2>&1
 uname -a
 export DEBIAN_FRONTEND=noninteractive
 # A transient mirror sync gave us mismatched index sizes. HTTPS avoids any
@@ -41,8 +41,35 @@ for attempt in 1 2 3 4; do
 done
 apt-get install -y --no-install-recommends curl
 if ! modprobe udmabuf; then
-  apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
-  modprobe udmabuf
+  if [[ -e /var/lib/andromeda-vlc-ci-rebooted ]]; then
+    echo "The upgraded guest kernel still cannot load udmabuf"
+    exit 1
+  fi
+  # Cloud image kernels can be older than the live archive. Install the
+  # complete current generic kernel, then continue under that kernel once.
+  apt-get install -y --no-install-recommends linux-generic
+  find /lib/modules/ -type f -name 'udmabuf.ko*' > out/udmabuf-modules.txt
+  test -s out/udmabuf-modules.txt
+  cat >/etc/systemd/system/andromeda-vlc-ci.service <<'UNIT'
+[Unit]
+Description=Resume the Andromeda VLC CI guest after its kernel upgrade
+After=network-online.target cloud-final.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/mkdir -p /mnt/vlc-ci
+ExecStartPre=/usr/bin/mount -t 9p -o trans=virtio,version=9p2000.L vlc-ci /mnt/vlc-ci
+ExecStart=/usr/bin/bash /mnt/vlc-ci/guest.sh
+TimeoutStartSec=20min
+[Install]
+WantedBy=multi-user.target
+UNIT
+  touch /var/lib/andromeda-vlc-ci-rebooted
+  systemctl enable andromeda-vlc-ci.service
+  trap - EXIT
+  sync
+  systemctl --no-block reboot || { echo 1 > out/guest.done; exit 1; }
+  exit 0
 fi
 test -c /dev/udmabuf
 chmod a+rw /dev/udmabuf
