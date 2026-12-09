@@ -17,6 +17,9 @@ public:
   [[nodiscard]] float reveal() const noexcept { return m_reveal; }
   // On screen or animating; Hiding counts, so a correction during the hide shows the card again.
   [[nodiscard]] bool visible() const noexcept { return m_state != State::Hidden; }
+  [[nodiscard]] bool hasGlass(float width, float height) const noexcept {
+    return visible() && width > 0.0F && height > 0.0F;
+  }
 
   Cmd request() {
     switch (m_state) {
