@@ -121,15 +121,20 @@ float rim_key_lighting(float l) {
   return pow(max(l, 0.0), 2.0) + 0.75 * pow(max(-l, 0.0), 2.0);
 }
 
+// The standard rim's key light: no pixel gets less than TOKEN_LENS_RIM_AMBIENT, so its line runs round every corner.
+float hard_key_lit(float l) {
+  return max(rim_key_lighting(l), TOKEN_LENS_RIM_AMBIENT);
+}
+
 float rim_facing(vec2 normal, float near, bool soft) {
   float l = dot(normal, vec2(-0.70710678));
-  float keys = rim_key_lighting(l);
+  float keys = hard_key_lit(l);
   if (soft) {
     // A wider source: the same lighting averaged at its centre and TOKEN_LENS_SOFT_RIM_SPREAD degrees either side.
     float spread = radians(TOKEN_LENS_SOFT_RIM_SPREAD);
     float side = sin(spread) * dot(normal, vec2(-0.70710678, 0.70710678));
     float center = cos(spread) * l;
-    keys = 0.5 * keys + 0.25 * (rim_key_lighting(center - side) + rim_key_lighting(center + side));
+    keys = 0.5 * rim_key_lighting(l) + 0.25 * (rim_key_lighting(center - side) + rim_key_lighting(center + side));
   }
   // Keep the pointer glint from burning a straight edge to white.
   return min(0.1 + keys + TOKEN_LENS_RIM_POINTER_BOOST * near, 1.2);
@@ -143,7 +148,7 @@ float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
   }
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
   float l = dot(normal, vec2(-0.70710678));
-  float lit = rim_key_lighting(l);
+  float lit = hard_key_lit(l);
   return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(lit, 1.0));
 }
 
