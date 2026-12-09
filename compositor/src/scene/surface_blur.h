@@ -76,12 +76,13 @@ namespace andromeda {
     // to the surface buffers, used only to decide whether an opaque client reveals the blur. maskSource: optional scene
     // buffer to use instead of finding the surface's regular scene buffer. clipRegion: optional exact blur area in
     // surface-local coordinates (a client blur region); the blur draws only inside it. surface may be null for glass with
-    // no surface (options.always, no ignoreAlpha).
+    // no surface (options.always, no ignoreAlpha). occlusion: optionally skip covered pixels in parent coordinates
+    // while keeping the original rounded shape and its specular/refraction coordinates.
     void update(
         wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
         fx_corner_radii corners, const wlr_box* clipBox = nullptr, const SurfaceBlurOptions& options = {},
         float surfaceOpacity = 1.0F, wlr_scene_buffer* maskSource = nullptr,
-        const pixman_region32_t* clipRegion = nullptr
+        const pixman_region32_t* clipRegion = nullptr, const pixman_region32_t* occlusion = nullptr
     );
     // Opacity of the blur effect itself. Keep this independent from surface
     // opacity so compositor opacity matches equivalent client alpha.

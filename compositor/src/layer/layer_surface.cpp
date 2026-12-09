@@ -1,5 +1,6 @@
 #include "layer/layer_surface.h"
 #include "scene/surface_shape.h"
+#include "scene/rounded_glass_coverage.h"
 
 #include "server/background_effect.h"
 
@@ -1125,6 +1126,10 @@ namespace andromeda {
     // Merged glass (kMergeReach): the shapes a group leader draws as one; a member that is not its leader draws nothing.
     std::vector<std::vector<SurfaceBlur::MergedShape>> merges;
     std::vector<bool> mergedAway;
+    const char* ns = m_layerSurface->namespace_;
+    const bool switcher = ns != nullptr && std::string_view(ns) == "noctalia-window-switcher";
+    // Only the switcher publishes an explicit stack of separately rounded cards, rather than a fused island.
+    std::vector<pixman_region32_t> glassOcclusion;
     const int mergeReach = static_cast<int>(std::lround(glass::kMergeReach * motionScale));
     // The first shape drawn by m_shapeBlurs: 1 when m_blur draws shapes[0], 0 when m_blur draws a region.
     std::size_t firstShapeBlur = 1;
@@ -1235,7 +1240,12 @@ namespace andromeda {
         const ShapeMaterial& y = m_shapeMaterials[b];
         return x.glass.liquid > 0.0F && !x.solo && !y.solo && x.glass == y.glass;
       };
-      groupMergedShapes(shapes, shapeClips, motionScale, mergeReach, same, merges, mergedAway);
+      if (switcher) {
+        merges.resize(shapes.size());
+        mergedAway.resize(shapes.size());
+      } else {
+        groupMergedShapes(shapes, shapeClips, motionScale, mergeReach, same, merges, mergedAway);
+      }
       for (std::size_t i = 0; i < shapes.size(); ++i) {
         if (merges[i].size() >= 2) {
           wlr_box bounds = merges[i].front().box;
@@ -1249,6 +1259,30 @@ namespace andromeda {
           }
           shapeClips[i] = bounds;
         }
+      }
+      if (switcher && shapes.size() > 1) {
+        glassOcclusion.resize(shapes.size());
+        pixman_region32_t covered;
+        pixman_region32_init(&covered);
+        for (std::size_t i = shapes.size(); i-- > 0;) {
+          pixman_region32_init(&glassOcclusion[i]);
+          // Output geometry bounds the work; don't rasterise an arbitrarily large client shape off-screen.
+          wlr_box bounds{};
+          if (!wlr_box_intersection(&bounds, &shapeClips[i], &nodeBox)) {
+            continue;
+          }
+          pixman_region32_intersect_rect(&glassOcclusion[i], &covered, bounds.x, bounds.y, bounds.width, bounds.height);
+          const RoundedShape& shape = shapes[i];
+          if (i > 0 && shape.exact && shape.rotation == 0.0) {
+            roundedGlassInterior(
+                *shape.exact, shape.exactRadius * motionScale, Tokens::radiusSmoothing, m_shapeMaterials[i].opacity,
+                bounds, [&covered](int x, int y, int w, int h) {
+                  pixman_region32_union_rect(&covered, &covered, x, y, w, h);
+                }
+            );
+          }
+        }
+        pixman_region32_fini(&covered);
       }
       clip = shapeClips.front();
       corners = merges.front().size() >= 2 ? corner_radii_all(0)
@@ -1388,7 +1422,7 @@ namespace andromeda {
     }
     m_blur.update(
         m_scene->tree, m_layerSurface->surface, nodeBox, box, corners, clip ? &*clip : nullptr, options, 1.0F, nullptr,
-        region
+        region, glassOcclusion.empty() ? nullptr : &glassOcclusion.front()
     );
     // A glass that already samples may see no new sample after the probe turns on: send the value it holds.
     if (probe && !m_sentLuminance && m_density.measured()) {
@@ -1443,8 +1477,11 @@ namespace andromeda {
       blur.update(
           m_scene->tree, m_layerSurface->surface, nodeBox, box,
           merged ? corner_radii_all(0) : shapeCorners(shapes[shape], motionScale, kBlurCornerSlack), &shapeClips[shape],
-          options
+          options, 1.0F, nullptr, nullptr, glassOcclusion.empty() ? nullptr : &glassOcclusion[shape]
       );
+    }
+    for (auto& covered : glassOcclusion) {
+      pixman_region32_fini(&covered);
     }
     // Shapes draw in creation order (dsk_surface_v1.get_shape), the first lowest; a new blur node starts at the bottom.
     wlr_scene_node* below = m_blur.sceneNode();

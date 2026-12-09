@@ -1861,66 +1861,42 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
   // The panel, the tiles and the count pill paint their own tint; the cards carry blur, rim and lens.
   const glass::Material material = Style::islandGlassUntinted();
   std::vector<GlassCard> cards;
-  const auto card = [&cards, &material](const InputRect& rect, float radius) {
-    cards.push_back(GlassCard{.rect = GlassRect::from(rect), .radius = radius, .material = material});
-  };
-  if (layout.boxed && instance.panelBackground != nullptr) {
-    float left = 0.0F;
-    float top = 0.0F;
-    float right = 0.0F;
-    float bottom = 0.0F;
-    Node::transformedBounds(instance.panelBackground, left, top, right, bottom);
-    const int blurX = static_cast<int>(std::floor(left));
-    const int blurY = static_cast<int>(std::floor(top));
-    const int blurW = std::max(1, static_cast<int>(std::ceil(right) - std::floor(left)));
-    const int blurH = std::max(1, static_cast<int>(std::ceil(bottom) - std::floor(top)));
-    card({blurX, blurY, blurW, blurH}, Style::scaledRadiusXl(instance.uiLayoutScale));
-  }
-  // A part that touches a part of a tile in front drops out: its glass would show through the front tile's.
-  struct BlurPart {
-    int x0, y0, x1, y1;
-    std::int32_t z;
-  };
-  std::vector<BlurPart> parts;
-  for (const WindowSwitcherTile* tile : instance.tiles) {
-    if (tile == nullptr || !tile->visible() || tile->opacity() <= kVisibleOpacityThreshold) {
-      continue;
+  const auto card = [&cards, &material](const Node& node, float radius) {
+    float left = 0.0F, top = 0.0F, right = 0.0F, bottom = 0.0F;
+    Node::transformedBounds(&node, left, top, right, bottom);
+    const float width = right - left;
+    const float height = bottom - top;
+    if (width <= 0.0F || height <= 0.0F || node.width() <= 0.0F || node.height() <= 0.0F) {
+      return;
     }
-    for (const Node* part : {static_cast<const Node*>(tile->frame()), static_cast<const Node*>(tile->captionBadge())}) {
-      if (part == nullptr || !part->visible()) {
-        continue;
-      }
-      float left = 0.0F;
-      float top = 0.0F;
-      float right = 0.0F;
-      float bottom = 0.0F;
-      Node::transformedBounds(part, left, top, right, bottom);
-      const int x0 = static_cast<int>(std::floor(left));
-      const int y0 = static_cast<int>(std::floor(top));
-      parts.push_back({x0, y0, std::max(x0 + 1, static_cast<int>(std::ceil(right))),
-                       std::max(y0 + 1, static_cast<int>(std::ceil(bottom))), tile->zIndex()});
-    }
-  }
-  for (const BlurPart& part : parts) {
-    const bool covered = std::ranges::any_of(parts, [&part](const BlurPart& other) {
-      return other.z > part.z && other.x0 <= part.x1 && part.x0 <= other.x1 && other.y0 <= part.y1 && part.y0 <= other.y1;
+    const float cornerScale = std::min(width / node.width(), height / node.height());
+    cards.push_back(GlassCard{
+        .rect = {left, top, width, height}, .radius = radius * cornerScale, .material = material
     });
-    if (covered) {
-      continue;
+  };
+  const float tileRadius = Style::scaledRadiusXl(instance.uiLayoutScale);
+  if (layout.boxed && instance.panelBackground != nullptr) {
+    card(*instance.panelBackground, tileRadius);
+  }
+  // Publish every rounded contour back-to-front. The compositor clips the covered pixels
+  // without turning a partly covered tile into a smaller, differently rounded glass shape.
+  std::vector<const WindowSwitcherTile*> visible;
+  visible.reserve(instance.tiles.size());
+  for (const WindowSwitcherTile* tile : instance.tiles) {
+    if (tile != nullptr && tile->visible() && tile->opacity() > kVisibleOpacityThreshold) {
+      visible.push_back(tile);
     }
-    card({part.x0, part.y0, part.x1 - part.x0, part.y1 - part.y0}, Style::scaledRadiusXl(instance.uiLayoutScale));
+  }
+  std::ranges::stable_sort(visible, {}, [](const WindowSwitcherTile* tile) { return tile->zIndex(); });
+  for (const WindowSwitcherTile* tile : visible) {
+    for (const Node* part : {static_cast<const Node*>(tile->frame()), static_cast<const Node*>(tile->captionBadge())}) {
+      if (part != nullptr && part->visible()) {
+        card(*part, tileRadius);
+      }
+    }
   }
   if (instance.countBackground != nullptr) {
-    float left = 0.0F;
-    float top = 0.0F;
-    float right = 0.0F;
-    float bottom = 0.0F;
-    Node::transformedBounds(instance.countBackground, left, top, right, bottom);
-    const int blurX = static_cast<int>(std::floor(left));
-    const int blurY = static_cast<int>(std::floor(top));
-    const int blurW = std::max(1, static_cast<int>(std::ceil(right) - std::floor(left)));
-    const int blurH = std::max(1, static_cast<int>(std::ceil(bottom) - std::floor(top)));
-    card({blurX, blurY, blurW, blurH}, Style::scaledRadiusMd(instance.uiLayoutScale));
+    card(*instance.countBackground, Style::scaledRadiusMd(instance.uiLayoutScale));
   }
   instance.surface->setGlassCards(cards);
   instance.glass.apply(*instance.surface, GlassSurface::Kind::Shape);
