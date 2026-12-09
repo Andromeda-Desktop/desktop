@@ -220,6 +220,14 @@ PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
   return config;
 }
 
+void TaskbarPreview::releaseInput() {
+  if (m_surface == nullptr) {
+    return;
+  }
+  m_pointerInside = false;
+  m_surface->setInputRegion({});
+}
+
 void TaskbarPreview::close() {
   if (m_surface == nullptr || m_closing) {
     return;
@@ -242,7 +250,7 @@ void TaskbarPreview::closeNow() {
   m_capture->cancelInFlight();
   m_input.setSceneRoot(nullptr);
   m_lens = nullptr;
-  m_card = nullptr;
+  m_cardGlass.reset();
   m_buttonHeld = false;
   // The scene first: its images unload textures through the surface's renderer.
   m_sceneRoot.reset();
@@ -293,12 +301,7 @@ void TaskbarPreview::applyTransform() {
     m_sceneRoot->setOpacity(m_opacity);
   }
   if (m_surface != nullptr) {
-    if (m_sceneRoot != nullptr && m_card != nullptr) {
-      popup_chrome::trackCardGlass(
-          *m_surface, m_drawnChrome, m_request.contentScale, *m_card, *m_sceneRoot, m_scale, m_opacity, m_originX,
-          m_originY
-      );
-    }
+    m_cardGlass.apply(m_scale, m_opacity);
     m_surface->requestRedraw();
   }
 }
@@ -439,11 +442,8 @@ void TaskbarPreview::build() {
   if (Style::popupShadowsEnabled()) {
     (void)popup_chrome::addShadow(*m_sceneRoot, m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s));
   }
-  m_card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
-  m_drawnChrome = m_chrome;
-  popup_chrome::trackCardGlass(
-      *m_surface, m_chrome, s, *m_card, *m_sceneRoot, m_scale, m_opacity, m_originX, m_originY
-  );
+  Box* card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
+  m_cardGlass.build(*m_surface, m_chrome, s, *card, *m_sceneRoot, m_originX, m_originY, m_scale, m_opacity);
 
   m_sceneRoot->addChild(ui::box({
       .out = &m_lens,

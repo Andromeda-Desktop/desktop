@@ -569,16 +569,9 @@ void Dock::refresh() {
     return;
   }
   // A toplevel can disappear with the pointer stationary on the popup. Don't wait for another hover event.
-  if (m_previewInstance != nullptr && m_preview != nullptr && m_preview->isOpen()) {
-    const auto& owner = *m_previewInstance;
-    const auto& models = owner.snapshot.items;
-    const auto model = std::ranges::find(models, m_preview->key(), &shell::dock::DockItemModel::idLower);
-    if (model == models.end()
-        || shell::dock::windowsForDockItem(
-               *m_platform, *model, shell::dock::dockFilterOutput(owner.config, owner.output)
-           ).empty()) {
-      m_preview->close();
-    }
+  if (m_previewInstance != nullptr && m_preview != nullptr && m_preview->isOpen()
+      && m_popupOwnerInstance == nullptr) {
+    updateItemPreview(*m_previewInstance, std::string(m_preview->key()));
   }
 
   for (auto& inst : m_instances) {
@@ -1352,7 +1345,18 @@ void Dock::endDrag(shell::dock::DockInstance& instance, bool commit) {
   });
 }
 
+void Dock::finishPreviewHandoff() {
+  if (!m_pendingPreviewHandoff) {
+    return;
+  }
+  m_pendingPreviewHandoff = false;
+  if (m_preview != nullptr) {
+    m_preview->close();
+  }
+}
+
 void Dock::closeItemMenu() {
+  finishPreviewHandoff();
   shell::dock::DockInstance* owner = m_popupOwnerInstance;
   m_popupOwnerInstance = nullptr;
   m_itemMenu.reset();
@@ -1502,7 +1506,9 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
   m_previewOpenTimer.stop();
   m_previewCloseTimer.stop();
   const bool handoff = m_previewInstance == &instance && m_preview != nullptr && m_preview->isOpen();
-  if (!handoff && m_preview != nullptr) {
+  if (handoff) {
+    m_preview->releaseInput();
+  } else if (m_preview != nullptr) {
     m_preview->close();
   }
 
@@ -1511,6 +1517,7 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
   }
 
   m_popupOwnerInstance = &instance;
+  m_pendingPreviewHandoff = handoff;
 
   auto windows = shell::dock::windowsForDockItem(
       *m_platform, action.windowLookupIdLower, action.windowLookupWmClassLower,
@@ -1553,11 +1560,7 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
             }
           },
       .closeMenu = [this] { closeItemMenu(); },
-      .onFirstPresent = [this, handoff] {
-        if (handoff && m_preview != nullptr) {
-          m_preview->close();
-        }
-      },
+      .onFirstPresent = [this] { finishPreviewHandoff(); },
   };
 
   m_itemMenu = shell::dock::createItemMenu(
@@ -1565,9 +1568,6 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
       callbacks
   );
   if (m_itemMenu == nullptr) {
-    if (handoff && m_preview != nullptr) {
-      m_preview->close(); // configure failed; there will be no first-present callback
-    }
     closeItemMenu();
   }
 }
@@ -1756,14 +1756,27 @@ void Dock::openItemPreview(shell::dock::DockInstance* instance, const std::strin
   const auto& models = instance->snapshot.items;
   const auto model = std::ranges::find(models, idLower, &shell::dock::DockItemModel::idLower);
   const auto index = static_cast<std::size_t>(model - models.begin());
+  if (model != models.end() && index < instance->items.size() && instance->items[index].area != nullptr
+      && instance->inputDispatcher.hoveredArea() != instance->items[index].area) {
+    return; // An expired hover timer must not retarget a newer preview.
+  }
+  updateItemPreview(*instance, idLower);
+}
+
+// Shows, updates or closes the preview of `idLower` on `instance` from its current windows.
+void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string& idLower) {
+  shell::dock::DockInstance* instance = &dock;
+  if (instance->surface == nullptr || m_renderContext == nullptr || m_config == nullptr) {
+    return;
+  }
+  const auto& models = instance->snapshot.items;
+  const auto model = std::ranges::find(models, idLower, &shell::dock::DockItemModel::idLower);
+  const auto index = static_cast<std::size_t>(model - models.begin());
   if (model == models.end() || index >= instance->items.size() || instance->items[index].area == nullptr) {
     if (m_preview != nullptr) {
       m_preview->close();
     }
     return;
-  }
-  if (instance->inputDispatcher.hoveredArea() != instance->items[index].area) {
-    return; // An expired hover timer must not retarget a newer preview.
   }
   auto* layerSurface = m_platform->layerSurfaceFor(instance->surface->wlSurface());
   auto windows = shell::dock::windowsForDockItem(

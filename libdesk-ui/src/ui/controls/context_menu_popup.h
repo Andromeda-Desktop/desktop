@@ -150,8 +150,7 @@ private:
   ContextMenuPopup* m_parentMenu = nullptr;
   bool m_shellLayer = false;
   bool m_trackGlass = false;
-  Box* m_glassCard = nullptr;
-  popup_chrome::Geometry m_glassGeometry;
+  popup_chrome::CardGlass m_cardGlass;
   PaletteTone m_tone = PaletteTone::Scheme;
 
   static ContextMenuPopup* s_openMenu;
