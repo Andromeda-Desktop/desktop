@@ -62,16 +62,24 @@ namespace andromeda {
     const double rotation = shape.value(SurfaceMotion::Property::Rotation)[0];
     const wlr_fbox exact{clip[0], clip[1], clip[2], clip[3]};
     // A rotated shape's box bounds it; the shader draws its outline.
+    const bool precise = state->version >= 27;
+    const auto x = static_cast<int>(std::floor(exact.x));
+    const auto y = static_cast<int>(std::floor(exact.y));
     const wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
-                                        : wlr_box{static_cast<int>(std::lround(clip[0])), static_cast<int>(std::lround(clip[1])),
-                                                  static_cast<int>(std::lround(clip[2])), static_cast<int>(std::lround(clip[3]))};
+        : precise ? wlr_box{x, y, static_cast<int>(std::ceil(exact.x + exact.width)) - x,
+                           static_cast<int>(std::ceil(exact.y + exact.height)) - y}
+                  : wlr_box{static_cast<int>(std::lround(clip[0])), static_cast<int>(std::lround(clip[1])),
+                            static_cast<int>(std::lround(clip[2])), static_cast<int>(std::lround(clip[3]))};
+    const auto cardRadius = static_cast<float>(shape.value(SurfaceMotion::Property::Radius)[0]);
     m_blur.setExactShape(
-        rotation != 0.0 ? std::optional<wlr_fbox>{exact} : std::nullopt,
-        static_cast<float>(shape.value(SurfaceMotion::Property::Radius)[0]), static_cast<float>(rotation)
+        precise || rotation != 0.0 ? std::optional<wlr_fbox>{exact} : std::nullopt, cardRadius,
+        static_cast<float>(rotation)
     );
-    // One px of slack so the blur's antialiased corner sits under the client's.
-    const int radius =
-        rotation != 0.0 ? 0 : static_cast<int>(std::ceil(shape.value(SurfaceMotion::Property::Radius)[0])) + 1;
+    const int radius = precise || rotation != 0.0 ? 0 : static_cast<int>(std::ceil(cardRadius)) + 1;
+    const float alpha = precise
+        ? static_cast<float>(std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0))
+        : 1.0F;
+    m_blur.setAlpha(alpha);
     m_blur.setLiquid(m_glass.liquid);
     m_blur.setClarity(m_glass.clarity);
     m_blur.setRim(m_glass.rim);
@@ -79,7 +87,7 @@ namespace andromeda {
     m_blur.setLens(m_glass.lens);
     m_blur.setBackdropSampling(m_glass.seeThrough() || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     SurfaceBlurOptions shapeOptions = options;
-    shapeOptions.enabled = true;
+    shapeOptions.enabled = alpha > 0.0F;
     shapeOptions.ignoreAlpha = 0.0F;
     const wlr_box& geometry = m_popup->base->geometry;
     m_blur.update(
@@ -239,6 +247,8 @@ namespace andromeda {
       region = nullptr;
     }
     if (!updateShapeGlass(blurOptions)) {
+      m_blur.setAlpha(1.0F);
+      m_blur.setExactShape(std::nullopt, 0.0F);
       m_blur.setMaterial(glassMaterial());
       m_blur.update(
         static_cast<wlr_scene_tree*>(m_popup->base->data), surface, wlr_box{0, 0, geometry.width, geometry.height},

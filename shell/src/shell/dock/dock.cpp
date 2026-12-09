@@ -1485,10 +1485,11 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
   assertDockInitialized(m_platform, m_config, m_renderContext);
 
   closeItemMenu();
-  // The menu replaces the window popover; onItemHover keeps it shut while the menu is open.
+  // Wait for the incoming menu's first submitted frame before fading the preview out.
   m_previewOpenTimer.stop();
   m_previewCloseTimer.stop();
-  if (m_preview != nullptr) {
+  const bool handoff = m_previewInstance == &instance && m_preview != nullptr && m_preview->isOpen();
+  if (!handoff && m_preview != nullptr) {
     m_preview->close();
   }
 
@@ -1539,6 +1540,11 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
             }
           },
       .closeMenu = [this] { closeItemMenu(); },
+      .onFirstPresent = [this, handoff] {
+        if (handoff && m_preview != nullptr) {
+          m_preview->close();
+        }
+      },
   };
 
   m_itemMenu = shell::dock::createItemMenu(
@@ -1546,7 +1552,10 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
       callbacks
   );
   if (m_itemMenu == nullptr) {
-    m_popupOwnerInstance = nullptr;
+    if (handoff && m_preview != nullptr) {
+      m_preview->close(); // configure failed; there will be no first-present callback
+    }
+    closeItemMenu();
   }
 }
 
@@ -1699,8 +1708,8 @@ void Dock::registerIpc(IpcService& ipc) {
 void Dock::onItemHover(shell::dock::DockInstance& instance, InputArea* area) {
   const auto item = std::ranges::find_if(instance.items, [&](const auto& view) { return area != nullptr && view.area == area; });
   const auto index = static_cast<std::size_t>(item - instance.items.begin());
-  if (m_itemMenu != nullptr) {
-    return;
+  if (m_popupOwnerInstance != nullptr) {
+    return; // Also covers the synchronous setup before m_itemMenu is assigned.
   }
   if (item != instance.items.end() && index < instance.snapshot.items.size() && instance.snapshot.items[index].running) {
     m_previewCloseTimer.stop();
@@ -1727,7 +1736,8 @@ void Dock::onItemHover(shell::dock::DockInstance& instance, InputArea* area) {
 
 void Dock::openItemPreview(shell::dock::DockInstance* instance, const std::string& idLower) {
   const bool live = std::ranges::any_of(m_instances, [&](const auto& owned) { return owned.get() == instance; });
-  if (!live || instance->surface == nullptr || m_renderContext == nullptr || m_config == nullptr) {
+  if (!live || m_popupOwnerInstance != nullptr || instance->surface == nullptr || m_renderContext == nullptr
+      || m_config == nullptr) {
     return;
   }
   const auto& models = instance->snapshot.items;

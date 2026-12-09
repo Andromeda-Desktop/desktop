@@ -76,6 +76,7 @@ public:
   [[nodiscard]] bool hasCornersProperty() const;
   // v26: Property::SoftRim a = 1 draws the glass rim as one wide soft reflection (no hairline, no rim shade).
   [[nodiscard]] bool hasSoftRimProperty() const;
+  [[nodiscard]] bool hasPopupGlassMotion() const;
   // v24: Property::Glass turns the surface glass on in its clip with no blur region.
   [[nodiscard]] bool hasGlassProperty() const;
   // Protocol version 7: the compositor draws a 1 px hairline (rgba) inside the clip shape while a clip is set.

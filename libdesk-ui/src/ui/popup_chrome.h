@@ -61,6 +61,11 @@ namespace popup_chrome {
   // A shell popup's card as one compositor glass shape (popover glass, density lifts the ink of `root`). When the
   // compositor draws the tint, `card` drops its own fill. `root` must outlive the surface or be passed again.
   void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root);
+  // Transform the glass with the same scale, pivot and opacity as its content. Old compositors keep the client fill.
+  void trackCardGlass(
+      Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root,
+      float scale, float opacity, float originX, float originY
+  );
   // GlassCard::onDensity that lifts the ink of `root`.
   [[nodiscard]] std::function<void(float)> inkLiftOnDensity(Node& root);
   [[nodiscard]] RectNode* addShadow(

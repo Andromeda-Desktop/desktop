@@ -1,4 +1,5 @@
 #include "ui/popup_chrome.h"
+#include "ui/popup_motion.h"
 
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
@@ -119,6 +120,30 @@ namespace popup_chrome {
         ),
         .radius = Style::scaledMenuRadius(contentScale),
         .material = Style::popoverMaterial(),
+        .node = &root,
+        .onDensity = inkLiftOnDensity(root),
+    });
+    if (compositorTint) {
+      card.setFill(clearColorSpec());
+    }
+  }
+
+  void trackCardGlass(
+      Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root,
+      float scale, float opacity, float originX, float originY
+  ) {
+    if (!surface.supportsPopupGlassMotion()) {
+      return; // The client fill stays visible throughout; an unanimated fallback blur would pop.
+    }
+    const auto frame = popup_motion::glassFrame(
+        {geometry.contentX(), geometry.contentY(), geometry.contentWidth, geometry.contentHeight},
+        Style::scaledMenuRadius(contentScale), scale, opacity, originX, originY
+    );
+    const bool compositorTint = surface.setGlassCard(GlassCard{
+        .rect = {frame.rect.x, frame.rect.y, frame.rect.width, frame.rect.height},
+        .radius = frame.radius,
+        .material = Style::popoverMaterial(),
+        .opacity = frame.opacity,
         .node = &root,
         .onDensity = inkLiftOnDensity(root),
     });

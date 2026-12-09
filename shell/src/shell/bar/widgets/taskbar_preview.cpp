@@ -125,6 +125,9 @@ void TaskbarPreview::open(Request request) {
     popup_chrome::setContentInputRegion(*m_surface, m_chrome);
     requestRebuild();
   } else {
+    // Set the initial transform before configure can build the scene.
+    m_scale = 0.92F;
+    m_opacity = 0.0F;
     m_surface = std::make_unique<PopupSurface>(m_platform.wayland());
     m_surface->setRenderContext(&m_renderContext);
     m_surface->setAnimationManager(&m_animations);
@@ -145,9 +148,7 @@ void TaskbarPreview::open(Request request) {
       return;
     }
     popup_chrome::setContentInputRegion(*m_surface, m_chrome);
-    // Grow (P10) from the button: the first frame is small and clear.
-    m_scale = 0.92F;
-    m_opacity = 0.0F;
+
   }
   m_refresh.stop();
   m_capture->cancelInFlight();
@@ -228,6 +229,8 @@ void TaskbarPreview::close() {
   m_capture->cancelInFlight();
   m_pointerInside = false;
   m_request.key.clear();
+  // During the return fade this surface is visual only, also when a popup is on top of it.
+  m_surface->setInputRegion({});
   driveShown(false);
 }
 
@@ -239,10 +242,11 @@ void TaskbarPreview::closeNow() {
   m_capture->cancelInFlight();
   m_input.setSceneRoot(nullptr);
   m_lens = nullptr;
+  m_card = nullptr;
+  m_buttonHeld = false;
   // The scene first: its images unload textures through the surface's renderer.
   m_sceneRoot.reset();
   m_surface.reset();
-  m_blurShown = false;
   m_cards.clear();
   m_group.clear();
   m_pointerInside = false;
@@ -283,29 +287,18 @@ void TaskbarPreview::driveShown(bool shown) {
   applyTransform();
 }
 
-// The compositor blur cannot follow the node fade, so it shows only while the card is nearly opaque: it joins near
-// the end of the open and goes at the start of the close.
-void TaskbarPreview::syncBlur() {
-  const bool want = !m_closing && m_opacity >= kBlurOpacity;
-  if (m_surface == nullptr || want == m_blurShown) {
-    return;
-  }
-  m_blurShown = want;
-  if (want) {
-    popup_chrome::setCardGlass(*m_surface, m_chrome, m_request.contentScale, *m_card, *m_sceneRoot);
-  } else {
-    m_surface->clearGlassCard();
-    m_card->setGlassFill(glass::Kind::Shape);
-  }
-}
-
 void TaskbarPreview::applyTransform() {
   if (m_sceneRoot != nullptr) {
     m_sceneRoot->setScale(m_scale);
     m_sceneRoot->setOpacity(m_opacity);
   }
-  syncBlur();
   if (m_surface != nullptr) {
+    if (m_sceneRoot != nullptr && m_card != nullptr) {
+      popup_chrome::trackCardGlass(
+          *m_surface, m_drawnChrome, m_request.contentScale, *m_card, *m_sceneRoot, m_scale, m_opacity, m_originX,
+          m_originY
+      );
+    }
     m_surface->requestRedraw();
   }
 }
@@ -437,10 +430,9 @@ void TaskbarPreview::build() {
     const float top = m_chrome.contentY();
     const float w = m_chrome.contentWidth;
     const float h = m_chrome.contentHeight;
-    m_sceneRoot->setTransformOrigin(
-        bar == "left" ? left : bar == "right" ? left + w : left + w * 0.5F,
-        bar == "top" ? top : (bar == "left" || bar == "right") ? top + h * 0.5F : top + h
-    );
+    m_originX = bar == "left" ? left : bar == "right" ? left + w : left + w * 0.5F;
+    m_originY = bar == "top" ? top : (bar == "left" || bar == "right") ? top + h * 0.5F : top + h;
+    m_sceneRoot->setTransformOrigin(m_originX, m_originY);
   }
   m_sceneRoot->setScale(m_scale);
   m_sceneRoot->setOpacity(m_opacity);
@@ -448,8 +440,10 @@ void TaskbarPreview::build() {
     (void)popup_chrome::addShadow(*m_sceneRoot, m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s));
   }
   m_card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
-  m_blurShown = false;
-  syncBlur();
+  m_drawnChrome = m_chrome;
+  popup_chrome::trackCardGlass(
+      *m_surface, m_chrome, s, *m_card, *m_sceneRoot, m_scale, m_opacity, m_originX, m_originY
+  );
 
   m_sceneRoot->addChild(ui::box({
       .out = &m_lens,

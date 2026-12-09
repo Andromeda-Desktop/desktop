@@ -23,6 +23,7 @@ namespace shell::dock {
   struct DockPopup {
     DockPopup();
     ~DockPopup();
+    std::shared_ptr<int> lifetime = std::make_shared<int>(0);
     std::unique_ptr<ContextMenuPopup> menu;
     std::vector<zwlr_foreign_toplevel_handle_v1*> handles;
     std::vector<ToplevelInfo> windows;
@@ -33,6 +34,7 @@ namespace shell::dock {
     std::function<void(const DesktopAction&)> launchAction;
     std::function<void(bool pinned)> setEntryPinned;
     std::function<void()> closeMenu;
+    std::function<void()> onFirstPresent;
   };
 
   struct DockTrashMenuCallbacks {

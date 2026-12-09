@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="26">
+  <interface name="dsk_surface_manager_v1" version="27">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="26">
+  <interface name="dsk_surface_v1" version="27">
     <description summary="shape, elevation and animations of one surface">
       All requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -390,7 +390,8 @@
       are double-buffered on the parent wl_surface commit. translate and scale
       are surface properties: a shape ignores them. Since version 18 a shape's
       opacity multiplies its glass, fill and shadow (before 18 it was ignored);
-      the surface opacity still applies on top. A shape with
+      the surface opacity still applies on top. Popup glass also honors shape
+      opacity and fractional clip geometry from manager version 27. A shape with
       no clip draws nothing. A shape whose dsk_surface_v1 is gone is inert.
     </description>
 
