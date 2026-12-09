@@ -1,4 +1,5 @@
 #include "app/app_window.h"
+#include "app/floating_sidebar.h"
 
 #include <array>
 
@@ -225,19 +226,28 @@ namespace {
   class WindowSelectPopup final : public SelectDropdownPopup {
   public:
     WindowSelectPopup(Display& display, RenderContext& context, std::function<int()> margin,
-                      std::function<void(WindowSelectPopup&)> reparent)
-        : SelectDropdownPopup(display, context), m_margin(std::move(margin)), m_reparent(std::move(reparent)) {}
+                      std::function<void(WindowSelectPopup&)> reparent, std::function<void()> closed)
+        : SelectDropdownPopup(display, context), m_margin(std::move(margin)), m_reparent(std::move(reparent)),
+          m_closed(std::move(closed)) {}
     void openSelectDropdown(const DropdownRequest& request, DropdownCallbacks callbacks) override {
       m_reparent(*this); // the window's current output: the dropdown renders at its scale
       DropdownRequest local = request;
       local.anchorX -= m_margin();
       local.anchorY -= m_margin();
+      // The menu reports its dismissal after its surface is gone, on every close path.
+      callbacks.onDismiss = [dismissed = std::move(callbacks.onDismiss), closed = m_closed] {
+        if (dismissed) {
+          dismissed();
+        }
+        closed();
+      };
       SelectDropdownPopup::openSelectDropdown(local, std::move(callbacks));
     }
 
   private:
     std::function<int()> m_margin;
     std::function<void(WindowSelectPopup&)> m_reparent;
+    std::function<void()> m_closed;
   };
 
   Button::ButtonPalette windowButtonPalette(bool close) {
@@ -376,6 +386,7 @@ void AppWindow::openMoreMenu() {
   }
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(m_loop.display(), m_loop.renderContext());
+    m_menu->setOnDismissed([this] { updateFloatingSidebar(); });
   }
   // One header per group in menu-bar order, then each group's commands in registration order.
   std::vector<const AppCommand*> commands;
@@ -467,6 +478,7 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
   }
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(m_loop.display(), m_loop.renderContext());
+    m_menu->setOnDismissed([this] { updateFloatingSidebar(); });
   }
   m_menu->setOnActivate([this, activated = std::move(activated)](const ContextMenuControlEntry& entry) {
     // The popup is still in its own callback: the command runs after it.
@@ -496,6 +508,10 @@ void AppWindow::openPopover(const Node* anchor, float width, float height,
   }
   if (m_popover == nullptr) {
     m_popover = std::make_unique<AppPopover>(m_loop.display(), m_loop.renderContext());
+    // The popover reports its close while its surface still exists: look again once it is gone.
+    m_popover->setOnClosed([this, alive = std::weak_ptr<bool>(m_alive)] {
+      DeferredCall::callLaterIfAlive(alive, [this] { updateFloatingSidebar(); });
+    });
   }
   float x = 0.0F;
   float y = 0.0F;
@@ -639,6 +655,10 @@ bool AppWindow::open() {
     m_shownTimers.setShown(presence == SurfacePresence::Shown);
     if (presence == SurfacePresence::Shown) {
       wakeScene(); // ends at once when its awake time ran out while hidden
+      updateFloatingSidebar();
+    } else {
+      m_sidebarPointer.reset();
+      m_floatingSidebarTimer.stop();
     }
   });
 
@@ -703,7 +723,11 @@ void AppWindow::close() {
   m_sheetAnim = 0;
   m_sheetMix = 1.0F;
   m_sidebarAnim = 0;
-  m_sidebarMix = m_sidebarVisible ? 1.0F : 0.0F;
+  m_floatingSidebarTimer.stop();
+  m_floatingSidebarShown = m_sidebarFloating && m_floatingSidebarPinned;
+  m_floatingSidebarSuppressReveal = false;
+  m_sidebarPointer.reset();
+  m_sidebarMix = (m_sidebarFloating ? m_floatingSidebarPinned : m_sidebarVisible) ? 1.0F : 0.0F;
   // Nodes unload their textures through the surface's renderer: they go first.
   m_root.reset();
   m_overlay = nullptr;
@@ -715,6 +739,7 @@ void AppWindow::close() {
   m_captionState = nullptr;
   m_navButtons = {};
   m_moreButton = nullptr;
+  m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
   m_bodyNode = nullptr;
@@ -1302,6 +1327,9 @@ void AppWindow::applyMainFill() {
   if (m_bodyNode != nullptr) {
     m_bodyNode->setPaletteTone(chromeTone());
   }
+  if (m_floatingSidebar != nullptr) {
+    m_floatingSidebar->setPaletteTone(chromeTone());
+  }
   // The band's ink follows the plane it sits on, not the system scheme.
   if (m_headerNode != nullptr) {
     m_headerNode->setPaletteTone(m_mainFill ? std::optional(toneOn(resolveColorSpec(*m_mainFill))) : std::nullopt);
@@ -1420,15 +1448,22 @@ void AppWindow::prepareFrame(bool needsLayout) {
     m_surface->requestRedraw();
     return;
   }
-  if (compact != m_compact) {
+  const auto margin = static_cast<float>(m_surface->margin());
+  const float bodyHeight = height - 2.0F * margin;
+  if (compact != m_compact ||
+      (m_floatingSidebar != nullptr && !m_surface->state().resizing &&
+       floatingSidebarHeight(bodyHeight) != m_floatingSidebarBuildHeight)) {
     m_compact = compact;
-    swapSidebar(renderer, height - 2.0F * static_cast<float>(m_surface->margin()));
+    swapSidebar(renderer, bodyHeight);
     needsLayout = true;
   }
   if (needsLayout || m_root->width() != width || m_root->height() != height) {
-    const auto margin = static_cast<float>(m_surface->margin());
     m_root->setSize(width, height);
+    placeFloatingSidebar(bodyHeight, margin);
     for (const auto& child : m_root->children()) {
+      if (child.get() == m_floatingSidebar) {
+        continue;
+      }
       child->setPosition(margin, margin);
       child->setSize(width - 2.0F * margin, height - 2.0F * margin);
     }
@@ -1480,18 +1515,25 @@ void AppWindow::swapSidebar(Renderer& renderer, float height) {
   if (m_sidebarNode == nullptr || m_sidebarList == nullptr || !m_sidebarBuilder) {
     return;
   }
-  const float edgeW = 0.5F * m_uiScale;
+  const float edgeW = m_sidebarFloating ? 0.0F : 0.5F * m_uiScale;
   const float full = (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale;
   const float shown = full * m_sidebarMix;
-  m_sidebarNode->setMinWidth(shown);
-  m_sidebarNode->setMaxWidth(shown);
+  const float panelHeight = m_sidebarFloating ? floatingSidebarHeight(height) : height;
+  const float panelWidth = m_sidebarFloating ? full : shown;
+  m_sidebarNode->setMinWidth(panelWidth);
+  m_sidebarNode->setMaxWidth(panelWidth);
+  if (m_sidebarFloating) {
+    m_floatingSidebarBuildHeight = panelHeight;
+  }
   Flex* old = m_sidebarList;
   auto list = ui::column({.out = &m_sidebarList, .align = FlexAlign::Stretch, .clipChildren = true, .width = full - edgeW});
-  list->addChild(m_sidebarBuilder(renderer, full - edgeW, height));
+  list->addChild(m_sidebarBuilder(renderer, full - edgeW, panelHeight));
   m_sidebarNode->removeChild(old);
   m_sidebarNode->addChild(std::move(list));
   m_sidebarNode->markLayoutDirty();
-  m_contentRect.x = contentLeft(static_cast<float>(m_surface->margin()), shown, m_cardGap);
+  if (!m_sidebarFloating) {
+    m_contentRect.x = contentLeft(static_cast<float>(m_surface->margin()), shown, m_cardGap);
+  }
 }
 
 void AppWindow::refreshNavigation() {
@@ -1884,6 +1926,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_captionState = nullptr;
   m_maximizeButton = nullptr;
   m_navButtons = {};
+  m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
   m_bodyNode = nullptr;
@@ -1905,7 +1948,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
 
   // Responsive (user, 2026-11-08): narrow windows show the sidebar as an icon rail.
   const float sidebarWidth = !m_sidebarBuilder ? 0.0F : (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale;
-  const float sidebarShown = sidebarWidth * m_sidebarMix;
+  const float sidebarShown = floating_sidebar::reservedWidth(m_sidebarFloating, sidebarWidth, m_sidebarMix);
   const bool card = m_config.contentCard && !m_config.transparentContent;
   m_cardGap = card ? Tokens::componentWindowCardGap * m_uiScale : 0.0F;
   // The sidebar's own padding separates it from the card, so the card has no left gap beside a shown sidebar.
@@ -1969,23 +2012,41 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   auto body = ui::row({.out = &m_bodyNode, .align = FlexAlign::Stretch, .width = width, .height = height});
   body->setPaletteTone(chromeTone());
   const ColorSpec sideGlass = sidebarGlass(glassFill);
+  std::unique_ptr<InputArea> floatingSidebar;
   if (sidebarWidth > 0.0F) {
     const ColorSpec sidebarFill = m_scene ? sceneFill(m_sceneTextTint)
                                   : glassSidebar() ? sideGlass : colorSpecFromRole(ColorRole::SolidThin);
-    // Collapsing (setSidebarVisible) narrows this clip; the list inside keeps its width.
-    auto sidebar = ui::row({.out = &m_sidebarNode, .align = FlexAlign::Stretch, .minWidth = sidebarShown,
-                            .maxWidth = sidebarShown, .clipChildren = true, .width = sidebarShown});
-    sidebar->setFill(sidebarFill);
+    const float panelHeight = m_sidebarFloating ? floatingSidebarHeight(height) : height;
+    const float panelWidth = m_sidebarFloating ? sidebarWidth : sidebarShown;
+    // Collapsing a dock narrows its clip; a floating panel animates independently of the window body.
+    auto sidebar = ui::row({.out = &m_sidebarNode, .align = FlexAlign::Stretch, .minWidth = panelWidth,
+                            .maxWidth = panelWidth, .clipChildren = true, .width = panelWidth,
+                            .height = m_sidebarFloating ? panelHeight : 0.0F});
+    // This panel sits *over text* rather than beside it; use an opaque surface for legibility.
+    sidebar->setFill(m_sidebarFloating ? colorSpecFromRole(ColorRole::SolidRegular) : sidebarFill);
     auto list = ui::column({.out = &m_sidebarList, .align = FlexAlign::Stretch, .clipChildren = true, .width = sidebarWidth});
     partStart = std::chrono::steady_clock::now();
-    list->addChild(m_sidebarBuilder(renderer, sidebarWidth, height));
+    list->addChild(m_sidebarBuilder(renderer, sidebarWidth, panelHeight));
     sidebarMs = since(partStart);
     sidebar->addChild(std::move(list));
-    // Fully hidden, it leaves the layout: a 0 min/max width reads as "no limit" and would show it at full width. It is
-    // still built, so the app's handles to its rows stay valid.
-    sidebar->setVisible(sidebarShown > 0.0F);
-    sidebar->setParticipatesInLayout(sidebarShown > 0.0F);
-    body->addChild(std::move(sidebar));
+    if (m_sidebarFloating) {
+      floatingSidebar = ui::inputArea({});
+      m_floatingSidebar = floatingSidebar.get();
+      m_floatingSidebarBuildHeight = panelHeight;
+      floatingSidebar->setPaletteTone(chromeTone());
+      floatingSidebar->setFocusable(false);
+      const float radius = Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+      sidebar->setRadii(Radii{radius, radius, radius, radius});
+      sidebar->setClipRadii(Radii{radius, radius, radius, radius});
+      sidebar->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * m_uiScale);
+      floatingSidebar->addChild(std::move(sidebar));
+      placeFloatingSidebar(height, margin);
+    } else {
+      // Built while hidden so the app's handles to its rows stay valid.
+      sidebar->setVisible(sidebarShown > 0.0F);
+      sidebar->setParticipatesInLayout(sidebarShown > 0.0F);
+      body->addChild(std::move(sidebar));
+    }
     if (concave) {
       // The sidebar tint continues under the main pane, so its rounded corners show the sidebar, not the wallpaper.
       auto under = ui::box({.fill = sidebarFill, .width = edgeRadius, .height = height});
@@ -2018,6 +2079,11 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   const bool square = m_surface->state().maximized || m_surface->state().fullscreen;
   syncSceneLayer(width, height, margin, square ? 0.0F : edgeRadius);
   m_root->addChild(std::move(body));
+  if (floatingSidebar) {
+    // Above the content, below sheets and drag overlays.
+    floatingSidebar->layout(renderer);
+    m_root->addChild(std::move(floatingSidebar));
+  }
   m_sheetCard = nullptr;
   m_sheetShade = nullptr;
   m_sheetScrim = nullptr;
@@ -2039,7 +2105,8 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
         [this] { return m_surface != nullptr ? static_cast<int>(m_surface->margin()) : 0; },
         [this](WindowSelectPopup& popup) {
           popup.setParent(m_surface.get(), m_loop.display().outputForSurface(*m_surface));
-        });
+        },
+        [this] { updateFloatingSidebar(); });
   }
   m_root->setPopupContext(m_select.get());
   m_input.setSceneRoot(m_root.get());
@@ -2100,6 +2167,14 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     return;
   }
   noteSceneActivity();
+  if (m_sidebarFloating && (event.surface == nullptr || event.surface == m_surface.get())) {
+    if (event.type == PointerEvent::Type::Leave || event.touch) {
+      m_sidebarPointer.reset();
+    } else if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion ||
+               event.type == PointerEvent::Type::Button) {
+      m_sidebarPointer = {static_cast<float>(event.sx), static_cast<float>(event.sy)};
+    }
+  }
   if (event.type == PointerEvent::Type::Button) {
     // Counted before any popup takes the event, as a release often lands on a popover opened by the press. Counted,
     // not the last event: left held + right pressed and released is still a held button.
@@ -2151,6 +2226,7 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     m_input.pointerLeave();
     m_loop.display().setCursorShape(event.serial, std::to_underlying(cursorForEdges(edges)));
     m_inResizeBand = true;
+    updateFloatingSidebar();
     return;
   }
   if (edges != 0 && event.type == PointerEvent::Type::Button && event.pressed && event.button == BTN_LEFT) {
@@ -2221,6 +2297,7 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     }
     break;
   }
+  updateFloatingSidebar();
   invalidate();
 }
 
@@ -2255,12 +2332,173 @@ void AppWindow::setStateKey(std::string stateKey) {
   m_config.stateKey = std::move(stateKey);
 }
 
+void AppWindow::setSidebarFloating(bool floating) {
+  if (m_sidebarFloating == floating) {
+    return;
+  }
+  m_floatingSidebarTimer.stop();
+  m_animations.cancel(m_sidebarAnim);
+  m_sidebarAnim = 0;
+  m_sidebarFloating = floating;
+  m_floatingSidebarPinned = floating && m_state.get<bool>(key("sidebar_pinned"), false);
+  m_floatingSidebarShown = m_floatingSidebarPinned;
+  m_floatingSidebarSuppressReveal = false;
+  m_sidebarPointer.reset();
+  m_sidebarMix = (floating ? m_floatingSidebarPinned : m_sidebarVisible) ? 1.0F : 0.0F;
+  requestRebuild();
+}
+
+bool AppWindow::focusInFloatingSidebar() const noexcept {
+  if (m_floatingSidebar == nullptr) {
+    return false;
+  }
+  for (const Node* focus = m_input.focusedArea(); focus != nullptr; focus = focus->parent()) {
+    if (focus == m_floatingSidebar) {
+      return true;
+    }
+  }
+  return false;
+}
+
+float AppWindow::floatingSidebarTop() const noexcept {
+  // Leave the title bar (and its sidebar toggle) accessible, including the first split's caption.
+  const bool caption = m_contentCards || (m_config.header && (m_config.headerWhenFullscreen || !fullscreen()));
+  return m_cardGap + (caption ? headerHeight() : 0.0F);
+}
+
+float AppWindow::floatingSidebarHeight(float bodyHeight) const noexcept {
+  return std::max(0.0F, bodyHeight - floatingSidebarTop() - m_cardGap);
+}
+
+void AppWindow::revealSidebarForFocus() {
+  if (m_sidebarFloating) {
+    m_floatingSidebarTimer.stop();
+    showFloatingSidebar(true);
+  }
+}
+
+void AppWindow::placeFloatingSidebar(float height, float margin) {
+  if (m_floatingSidebar == nullptr) {
+    return;
+  }
+  const float wide = (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale;
+  const float tall = floatingSidebarHeight(height);
+  m_floatingSidebar->setPosition(margin + m_cardGap, margin + floatingSidebarTop());
+  m_floatingSidebar->setSize(wide, tall);
+  m_sidebarNode->setSize(wide, tall);
+  m_floatingSidebar->setClipChildren(true);
+  m_floatingSidebar->setVisible(tall > 0.0F && (m_floatingSidebarShown || m_sidebarMix > 0.0F));
+  m_floatingSidebar->setHitTestVisible(m_floatingSidebarShown);
+  m_floatingSidebar->setOpacity(m_sidebarMix);
+  // A short slide never enters the resize band, even when the regular card gap is zero.
+  m_floatingSidebar->setTranslation(
+      -std::min(m_cardGap, Tokens::componentWindowFloatingSidebarSlide * m_uiScale) * (1.0F - m_sidebarMix), 0.0F);
+}
+
+void AppWindow::updateFloatingSidebar(bool timerFired) {
+  using floating_sidebar::Hover;
+  if (!m_sidebarFloating || m_floatingSidebar == nullptr || m_surface == nullptr || !m_shownTimers.shown()) {
+    return;
+  }
+  const bool menuOpen = (m_menu != nullptr && m_menu->isOpen()) ||
+                        (m_popover != nullptr && m_popover->isOpen()) ||
+                        (m_select != nullptr && m_select->isSelectDropdownOpen());
+  const auto* focused = m_input.focusedArea();
+  const bool editing = m_activated && focusInFloatingSidebar() &&
+                       (focused->textInputClient() != nullptr || InputDispatcher::focusVisible());
+  const bool blocked = m_buttonDown || hasSheet() || menuOpen || editing;
+  bool overPanel = false;
+  bool atEdge = false;
+  if (m_sidebarPointer) {
+    const auto [x, y] = *m_sidebarPointer;
+    const auto margin = static_cast<float>(m_surface->margin());
+    const auto panelTop = m_floatingSidebar->y();
+    const auto panelBottom = panelTop + m_floatingSidebar->height();
+    if (y >= panelTop && y < panelBottom) {
+      atEdge = x >= margin && x < margin + m_cardGap + Tokens::componentWindowFloatingSidebarEdge * m_uiScale;
+      overPanel = x >= margin && x < m_floatingSidebar->x() + m_floatingSidebar->width();
+    }
+  }
+  if (!atEdge) {
+    m_floatingSidebarSuppressReveal = false;
+  }
+  const Hover action = floating_sidebar::decide(m_floatingSidebarShown, m_floatingSidebarPinned, blocked, overPanel,
+                                                atEdge && !m_floatingSidebarSuppressReveal);
+  using floating_sidebar::TimerAction;
+  const auto pending = m_floatingSidebarPendingReveal ? Hover::Reveal : Hover::Hide;
+  switch (floating_sidebar::timerAction(action, pending, m_floatingSidebarTimer.active(), timerFired)) {
+  case TimerAction::Cancel:
+    m_floatingSidebarTimer.stop();
+    break;
+  case TimerAction::Wait:
+    break;
+  case TimerAction::Commit:
+    showFloatingSidebar(action == Hover::Reveal);
+    break;
+  case TimerAction::Restart: {
+    // A change in direction gets its own full delay, not the other direction's leftover time.
+    const bool reveal = action == Hover::Reveal;
+    m_floatingSidebarPendingReveal = reveal;
+    m_floatingSidebarTimer.start(std::chrono::milliseconds{reveal ? Tokens::componentWindowFloatingSidebarShowMs
+                                                                  : Tokens::componentWindowFloatingSidebarHideMs},
+                                 [this] { updateFloatingSidebar(true); });
+    break;
+  }
+  }
+}
+
+void AppWindow::showFloatingSidebar(bool shown) {
+  if (shown == m_floatingSidebarShown) {
+    return;
+  }
+  m_floatingSidebarShown = shown;
+  if (m_surface == nullptr || m_floatingSidebar == nullptr) {
+    m_sidebarMix = shown ? 1.0F : 0.0F;
+    return;
+  }
+  if (!shown && focusInFloatingSidebar()) {
+    m_input.setFocus(nullptr);
+    if (m_contentFocus) {
+      m_contentFocus();
+    }
+  }
+  const auto place = [this] {
+    const auto margin = static_cast<float>(m_surface->margin());
+    placeFloatingSidebar(static_cast<float>(m_surface->height()) - 2.0F * margin, margin);
+    m_surface->requestRedraw();
+  };
+  place();
+  m_sidebarAnim = m_animations.drive(
+      m_sidebarAnim, m_sidebarMix, shown ? 1.0F : 0.0F, Style::spring(Tokens::springPage),
+      [this, place](float v) {
+        m_sidebarMix = std::clamp(v, 0.0F, 1.0F);
+        place();
+      },
+      [this] {
+        m_sidebarAnim = 0;
+        m_input.syncPointerHover();
+      },
+      nullptr, 0.0F, Unit::Opacity, true);
+}
+
 void AppWindow::toggleSidebar() {
+  if (m_sidebarFloating) {
+    setSidebarVisible(!m_floatingSidebarShown);
+    m_state.set(key("sidebar_pinned"), m_floatingSidebarPinned);
+    return;
+  }
   setSidebarVisible(!m_sidebarVisible);
   m_state.set(key("sidebar"), m_sidebarVisible);
 }
 
 void AppWindow::setSidebarVisible(bool visible) {
+  if (m_sidebarFloating) {
+    m_floatingSidebarPinned = visible;
+    m_floatingSidebarSuppressReveal = !visible;
+    m_floatingSidebarTimer.stop();
+    showFloatingSidebar(visible);
+    return;
+  }
   if (visible == m_sidebarVisible) {
     return;
   }
@@ -2541,5 +2779,6 @@ void AppWindow::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   m_input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+  updateFloatingSidebar();
   invalidate();
 }

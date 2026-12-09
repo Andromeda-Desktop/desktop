@@ -24,6 +24,7 @@ Settings randomSettings(std::mt19937& rng) {
   s.cursor = static_cast<CursorShape>(pick(0, 2));
   s.cursorBlink = pick(0, 1) != 0;
   s.material = static_cast<WindowMaterial>(pick(0, 1));
+  s.floatingSidebar = pick(0, 1) != 0;
   s.bell = static_cast<Bell>(pick(0, 2));
   s.font = fonts[pick(0, 4)];
   s.fontSize = pick(SettingsLimits::kFontSizeMin, SettingsLimits::kFontSizeMax);
@@ -46,6 +47,7 @@ Settings randomSettings(std::mt19937& rng) {
 // Values that must be rejected, each with the line it sits on.
 const char* kBad[] = {
     "[appearance]\ntheme = \"Neon Theme\"\n",
+    "[appearance]\nfloating_sidebar = 1\n",
     "[text]\nsize = 200\n",
     "[text]\nsize = \"13\"\n",
     "[terminal]\ncopy_on_select = 1\n",

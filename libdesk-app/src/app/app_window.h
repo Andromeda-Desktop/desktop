@@ -193,11 +193,19 @@ public:
   void dismissSheet();
   // Collapses or restores the sidebar on spring.page (the Files Gallery is full-bleed); the header stays in place.
   void setSidebarVisible(bool visible);
+  // Keep the sidebar out of content layout; reveal from the window edge or pin using the normal toggle.
+  void setSidebarFloating(bool floating);
+  // Search can take focus in a hidden floating sidebar without pinning it open.
+  void revealSidebarForFocus();
+  // Gives the keys to the content when a hiding floating sidebar had them.
+  void setContentFocus(std::function<void()> focus) { m_contentFocus = std::move(focus); }
   // The user's show/hide: this one is saved and restored at the next start.
   void toggleSidebar();
   // The sidebar builds again in place; the content keeps its nodes.
   void rebuildSidebar();
-  [[nodiscard]] bool sidebarVisible() const noexcept { return m_sidebarVisible; }
+  [[nodiscard]] bool sidebarVisible() const noexcept {
+    return m_sidebarFloating ? m_floatingSidebarShown : m_sidebarVisible;
+  }
   // Runs once the sidebar spring of setSidebarVisible comes to rest.
   void setSidebarSettled(std::function<void()> settled) { m_sidebarSettled = std::move(settled); }
   // Asks for a new window size (logical px before ui scale). False when the compositor sizes the window: then the
@@ -383,6 +391,14 @@ private:
   Button* m_maximizeButton = nullptr;
   std::array<Button*, 2> m_navButtons{};
   Button* m_moreButton = nullptr;
+  void updateFloatingSidebar(bool timerFired = false);
+  [[nodiscard]] float floatingSidebarTop() const noexcept;
+  [[nodiscard]] float floatingSidebarHeight(float bodyHeight) const noexcept;
+  void showFloatingSidebar(bool shown);
+  void placeFloatingSidebar(float height, float margin);
+  [[nodiscard]] bool focusInFloatingSidebar() const noexcept;
+  InputArea* m_floatingSidebar = nullptr;
+  float m_floatingSidebarBuildHeight = 0.0F;
   Flex* m_sidebarNode = nullptr;
   Flex* m_sidebarList = nullptr;
   Flex* m_bodyNode = nullptr;
@@ -444,6 +460,14 @@ private:
   std::vector<InputRect> m_blur; // the blur region last sent; empty = none
   void syncBlur();
   bool m_sidebarVisible = true;
+  bool m_sidebarFloating = false;
+  bool m_floatingSidebarShown = false;
+  bool m_floatingSidebarPinned = false;
+  bool m_floatingSidebarSuppressReveal = false; // after manual dismissal, wait for the pointer to leave the edge
+  std::optional<std::pair<float, float>> m_sidebarPointer;
+  Timer m_floatingSidebarTimer;
+  bool m_floatingSidebarPendingReveal = false;
+  std::function<void()> m_contentFocus;
   std::function<void()> m_sidebarSettled;
   std::uint32_t m_sidebarAnim = 0;
   std::unique_ptr<ContextMenuPopup> m_menu;
