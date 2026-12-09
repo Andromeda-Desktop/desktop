@@ -156,7 +156,6 @@ private:
   void updateAccordionExpansion(BarInstance& instance, InputArea* hoveredArea);
   void beginAccordionAnimation(BarInstance& instance, BarCapsuleRun& run, bool expanded);
   void rebuildInstanceContents(BarInstance& instance, const BarConfig& newConfig);
-  [[nodiscard]] BarServices services() const;
   void buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t height);
   void prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout);
   void updateWidgets(BarInstance& instance);
@@ -236,6 +235,8 @@ private:
   ScreenshotService* m_screenshots = nullptr;
   FileWatcher* m_fileWatcher = nullptr;
   scripting::ScriptApiContext* m_scriptApi = nullptr;
+  // Every widget factory, the first and each one a reload builds, gets all of these.
+  std::optional<BarServices> m_services;
   std::unique_ptr<WidgetFactory> m_widgetFactory;
   std::vector<std::unique_ptr<BarInstance>> m_instances;
   std::unordered_set<wl_output*> m_centerIslandHiddenOutputs;

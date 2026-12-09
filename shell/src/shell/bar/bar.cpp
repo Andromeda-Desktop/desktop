@@ -234,7 +234,8 @@ bool Bar::initialize(const BarServices& services) {
   m_screenshots = services.screenshots;
   m_scriptApi = services.scriptApi;
 
-  m_widgetFactory = std::make_unique<WidgetFactory>(services);
+  m_services.emplace(services);
+  m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   m_lastBars = m_config->config().bars;
   m_lastWidgets = m_config->config().widgets;
@@ -259,38 +260,6 @@ bool Bar::initialize(const BarServices& services) {
   );
 
   return true;
-}
-
-BarServices Bar::services() const {
-  return {
-      .platform = *m_platform,
-      .config = *m_config,
-      .notifications = m_notifications,
-      .tray = m_tray,
-      .audio = m_audio,
-      .easyEffects = m_easyEffects,
-      .upower = m_upower,
-      .sysmon = m_sysmon,
-      .powerProfiles = m_powerProfiles,
-      .network = m_network,
-      .modem = m_modem,
-      .idleInhibitor = m_idleInhibitor,
-      .mpris = m_mpris,
-      .audioSpectrum = m_audioSpectrum,
-      .httpClient = m_httpClient,
-      .weather = m_weatherService,
-      .renderContext = m_renderContext,
-      .nightLight = m_nightLight,
-      .theme = m_themeService,
-      .bluetooth = m_bluetooth,
-      .link = m_link,
-      .brightness = m_brightness,
-      .lockKeys = m_lockKeys,
-      .clipboard = m_clipboard,
-      .fileWatcher = m_fileWatcher,
-      .screenshots = m_screenshots,
-      .scriptApi = m_scriptApi,
-  };
 }
 
 void Bar::onSecondTick() {
@@ -338,7 +307,7 @@ void Bar::reload() {
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
   m_lastUiScale = m_config->config().accessibility.uiScale;
   m_lastPlugins = m_config->config().plugins;
-  m_widgetFactory = std::make_unique<WidgetFactory>(services());
+  m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   if (recreateForOrder) {
     kLog.info("bar order changed; recreating layer-shell surfaces");
