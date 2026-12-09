@@ -479,8 +479,10 @@ height = 16.0
 padding_x = 4.0
 overhang = 4.0
 
-[component.bar_scrim]  # a bar with no surface (macOS layout): gradient from the screen edge, alpha at the edge -> half -> 0
+[component.bar_scrim]  # a bar with no surface (macOS layout): gradient from the screen edge, alpha at the edge -> mid -> 0
 height = 56.0
+mid_at = 0.5        # depth fraction of height where the wash reaches its mid alpha
+bright_hold = 0.65  # a bright wash thinner than height follows the full ramp over this fraction of the bar body, then fades to 0
 dark_edge = 0.32    # black, behind white ink over a dark backdrop
 dark_mid = 0.12
 bright_edge = 0.45  # white, behind label_1 ink over a bright backdrop
