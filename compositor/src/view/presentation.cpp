@@ -217,14 +217,9 @@ namespace andromeda {
         return;
       }
       wlr_scene_node_set_enabled(&buffer->node, true);
-      wlr_scene_node_set_position(
-          &buffer->node, static_cast<int>(std::lround(piece.dest.x)) - (x - rootX),
-          static_cast<int>(std::lround(piece.dest.y)) - (y - rootY)
-      );
+      wlr_scene_node_set_position(&buffer->node, piece.dest.x - (x - rootX), piece.dest.y - (y - rootY));
       wlr_scene_buffer_set_source_box(buffer, &piece.src);
-      wlr_scene_buffer_set_dest_size(
-          buffer, static_cast<int>(std::lround(piece.dest.width)), static_cast<int>(std::lround(piece.dest.height))
-      );
+      wlr_scene_buffer_set_dest_size(buffer, piece.dest.width, piece.dest.height);
     };
     forTreeSurfaceBuffers(&tree->node, surface, apply);
   }
