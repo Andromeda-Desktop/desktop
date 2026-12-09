@@ -4,6 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/files/media_info.h"
 #include "core/input/key_modifiers.h"
+#include "core/input/pointer_axis.h"
 #include "core/log.h"
 #include "core/input/cursor_shape.h"
 #include "render/animation/animation_manager.h"
@@ -1738,6 +1739,17 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       a.role = AccessibleRole::List;
       a.name = "Files";
     }
+    // Ctrl+wheel or a Ctrl+touchpad scroll sizes the icons like Ctrl+= / Ctrl+-: up is larger, one step per notch
+    // (a touchpad steps at the rate-capped detent pace). Without Ctrl the grid scrolls.
+    page.icons->scrollView().setAxisFilter([this](const InputArea::PointerData& d) {
+      if (!m_host.modifiers || (m_host.modifiers() & KeyMod::Ctrl) == 0 || d.axis != PointerAxis::Vertical) {
+        return false;
+      }
+      if (d.scrollSteps() != 0.0F) {
+        setIconSize(iconSize() - (d.scrollSteps() * Tokens::spaceP16));
+      }
+      return true;
+    });
 
     auto skeleton = ui::node({.visible = false});
     page.skeleton = skeleton.get();
