@@ -60,6 +60,29 @@ namespace {
     return reveal.state() != State::Holding || reveal.reveal() == 1.0F;
   }
 
+  void testGlassFollowsTheFirstAndLastGeometrySamples() {
+    OsdReveal reveal;
+    TEST_CHECK(!reveal.hasGlass(100.0F, 42.0F));
+    (void)reveal.request();
+    TEST_CHECK(reveal.frame() == Cmd::Show);
+    TEST_CHECK(!reveal.hasGlass(0.0F, 42.0F));
+    TEST_CHECK(!reveal.hasGlass(100.0F, 0.0F));
+    TEST_CHECK(reveal.hasGlass(1.0F, 42.0F));
+    TEST_CHECK(reveal.showSettled() == Cmd::Hold);
+    TEST_CHECK(reveal.holdElapsed() == Cmd::Hide);
+    reveal.setReveal(0.25F);
+    TEST_CHECK(reveal.hasGlass(25.0F, 42.0F));
+    TEST_CHECK(reveal.request() == Cmd::Stop);
+    TEST_CHECK(reveal.frame() == Cmd::Show && reveal.reveal() == 0.25F);
+    TEST_CHECK(reveal.hasGlass(25.0F, 42.0F));
+    TEST_CHECK(reveal.showSettled() == Cmd::Hold);
+    TEST_CHECK(reveal.holdElapsed() == Cmd::Hide);
+    reveal.setReveal(0.0F);
+    TEST_CHECK(!reveal.hasGlass(0.0F, 42.0F));
+    (void)reveal.hideSettled();
+    TEST_CHECK(!reveal.hasGlass(100.0F, 42.0F));
+  }
+
   void testRandomSequencesKeepInvariants() {
     std::mt19937 rng(0x05d1);
     std::uniform_real_distribution<float> frac(0.0F, 1.0F);
@@ -125,6 +148,7 @@ namespace {
 } // namespace
 
 int main() {
+  testGlassFollowsTheFirstAndLastGeometrySamples();
   testRandomSequencesKeepInvariants();
   return 0;
 }

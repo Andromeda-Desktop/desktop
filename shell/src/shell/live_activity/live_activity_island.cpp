@@ -2426,25 +2426,20 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
       inst.sentBlur = std::move(blur);
     }
   }
-  // A morph on the compositor clip takes input at its target box, so the region changes once per morph.
-  const Rect hit = mirrored(inst) ? inst.to : cur;
-  const auto inputRect = [k](const Rect& r) {
-    return InputRect{static_cast<int>(r.x * k), static_cast<int>(r.y * k), std::max(1, static_cast<int>(r.w * k)),
-                     std::max(1, static_cast<int>(r.h * k))};
-  };
   std::vector<InputRect> input;
-  if (shown >= 0.5F && lane) {
-    input.push_back(inputRect(restR));
-    if (inst.morph.shown() != Face::Rest) {
-      // The gap between the pill and its card keeps the hover while the pointer crosses it.
-      const island_lane::Box gap = island_lane::gap(
-          {.x = restR.x, .y = restR.y, .w = restR.w, .h = restR.h}, inst.space.lane == IslandLane::Right
-      );
-      input.push_back(inputRect(Rect{.x = gap.x, .y = gap.y, .w = gap.w, .h = gap.h}));
-      input.push_back(inputRect(hit));
+  if (shown >= 0.5F) {
+    const auto box = [](const Rect& r) { return island_lane::Box{r.x, r.y, r.w, r.h}; };
+    const bool cardOut =
+        inst.morph.shown() != Face::Rest || (!inst.morph.settled() && inst.morph.from() != Face::Rest);
+    for (const auto& b : island_lane::inputBoxes(
+             box(cur), box(inst.to), lane ? std::optional{box(restR)} : std::nullopt, cardOut,
+             inst.space.lane == IslandLane::Right
+         )) {
+      const auto [x, y, w, h] = island_lane::inputPixels(b, k);
+      if (w > 0 && h > 0) {
+        input.push_back(InputRect{x, y, w, h});
+      }
     }
-  } else if (shown >= 0.5F) {
-    input.push_back(inputRect(hit));
   }
   if (input != inst.sentInput) {
     inst.surface->setInputRegion(input);

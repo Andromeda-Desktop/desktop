@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 // The live island in a left or right bar lane (DESIGN.md "Vertical-bar live island"), in layout px.
 namespace island_lane {
@@ -53,6 +55,58 @@ namespace island_lane {
   // The gap between the pill and its card, on the pill's rows: input there keeps the hover while the pointer crosses.
   [[nodiscard]] constexpr Box gap(const Box& pill, bool right) noexcept {
     return {.x = right ? pill.x - kCardGap : pill.x + pill.w, .y = pill.y, .w = kCardGap, .h = pill.h};
+  }
+
+  // Preserve the intentional hover bridge only over the part of the gap that connects the two visible faces.
+  [[nodiscard]] constexpr Box hoverBridge(const Box& pill, const Box& card, bool right) noexcept {
+    const Box strip = gap(pill, right);
+    const float x0 = right ? std::max(strip.x, card.x + card.w) : strip.x;
+    const float x1 = right ? strip.x + strip.w : std::min(strip.x + strip.w, card.x);
+    const float y0 = std::max(strip.y, card.y);
+    const float y1 = std::min(strip.y + strip.h, card.y + card.h);
+    return {x0, y0, std::max(0.0F, x1 - x0), std::max(0.0F, y1 - y0)};
+  }
+
+  struct PixelBox {
+    int x, y, w, h;
+  };
+
+  // Quantize edges, not widths, so adjacent rectangles share a boundary even at fractional UI scales.
+  [[nodiscard]] inline PixelBox inputPixels(const Box& box, float scale) noexcept {
+    const auto pixel = [scale](float v) { return static_cast<int>(std::round(v * scale)); };
+    const int x = pixel(box.x);
+    const int y = pixel(box.y);
+    return {x, y, pixel(box.x + box.w) - x, pixel(box.y + box.h) - y};
+  }
+
+  // The island's input boxes for one frame. `cur` is the drawn frame and `target` its morph target. Both take input, so a
+  // pointer that heads for a growing card or sits on a pill a spring overshoots past stays inside. A lane island
+  // (`pill` set) keeps its pill and the gap to the card while a card is shown or still shrinking (`cardOut`).
+  [[nodiscard]] inline std::vector<Box> inputBoxes(
+      const Box& cur, const Box& target, const std::optional<Box>& pill, bool cardOut, bool right
+  ) {
+    std::vector<Box> boxes;
+    const auto add = [&boxes](const Box& box) {
+      const bool known = std::ranges::any_of(boxes, [&](const Box& b) {
+        return b.x == box.x && b.y == box.y && b.w == box.w && b.h == box.h;
+      });
+      if (box.w > 0.0F && box.h > 0.0F && !known) {
+        boxes.push_back(box);
+      }
+    };
+    if (!pill) {
+      add(cur);
+      add(target);
+      return boxes;
+    }
+    add(*pill);
+    if (cardOut) {
+      add(hoverBridge(*pill, cur, right));
+      add(hoverBridge(*pill, target, right));
+      add(cur);
+      add(target);
+    }
+    return boxes;
   }
 
   [[nodiscard]] constexpr float surfaceWidth(float pad, float pillW, float cardW) noexcept {
