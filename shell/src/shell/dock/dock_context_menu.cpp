@@ -77,7 +77,7 @@ namespace shell::dock {
         std::unique_ptr<DockPopup> menu, CompositorPlatform& platform, ConfigService& config,
         RenderContext& renderContext, Surface* parent, wl_output* output, const DockConfig& dockConfig,
         std::vector<ContextMenuControlEntry> entries, const std::function<void(std::int32_t)>& onActivate,
-        const std::function<void()>& closeMenu
+        const std::function<void()>& closeMenu, std::function<void()> onFirstPresent = {}
     ) {
       if (parent == nullptr) {
         kLog.warn("dock: no dock surface for the item menu");
@@ -118,9 +118,9 @@ namespace shell::dock {
       menu->menu = std::make_unique<ContextMenuPopup>(platform.wayland(), renderContext);
       menu->menu->setShadowConfig(config.config().shell.shadow);
       menu->menu->setOnActivate([onActivate](const ContextMenuControlEntry& e) { onActivate(e.id); });
-      menu->menu->setOnDismissed([closeMenu] {
-        DeferredCall::callLater([closeMenu] {
-          if (closeMenu) {
+      menu->menu->setOnDismissed([closeMenu, lifetime = std::weak_ptr<int>(menu->lifetime)] {
+        DeferredCall::callLater([closeMenu, lifetime] {
+          if (!lifetime.expired() && closeMenu) {
             closeMenu();
           }
         });
@@ -133,8 +133,10 @@ namespace shell::dock {
           .parent = PopupParent{.surface = parent, .output = platform.wayland().outputId(output)},
           .inputSerial = platform.lastInputSerial(),
           .placement = placement,
+          .trackGlass = true,
+          .onFirstPresent = std::move(onFirstPresent),
       });
-      return menu;
+      return menu->menu->isOpen() ? std::move(menu) : nullptr;
     }
   } // namespace
 
@@ -260,7 +262,7 @@ namespace shell::dock {
     };
     return showMenu(
         std::move(menu), platform, config, renderContext, parent, output, dockConfig, entries, onActivate,
-        callbacks.closeMenu
+        callbacks.closeMenu, callbacks.onFirstPresent
     );
   }
 

@@ -437,6 +437,11 @@ void WaylandSurface::CardShape::set(DskSurfaceClient::Property property, const D
   last = value;
 }
 
+bool WaylandSurface::supportsPopupGlassMotion() {
+  DskSurfaceClient* client = dsk();
+  return client != nullptr && client->hasPopupGlassMotion();
+}
+
 bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
   DskSurfaceClient* client = dsk();
   const bool rotated = std::ranges::any_of(cards, [](const GlassCard& card) { return card.rotation != 0.0F; });
@@ -491,6 +496,9 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
     }
     setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &card.material);
     setSoftRim(shape, *m_dsk, card.softRim);
+    if (m_dsk->hasPopupGlassMotion()) {
+      shape.set(DskSurfaceClient::Property::Opacity, {std::clamp(card.opacity, 0.0F, 1.0F), 0.0, 0.0, 0.0});
+    }
     if (m_dsk->hasTintProperty()) {
       shape.set(
           DskSurfaceClient::Property::Tint,

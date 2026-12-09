@@ -36,6 +36,7 @@ public:
   void setOpaque(bool opaque) override;
   void clearBlurRegion() override;
   bool setGlassCards(std::span<const GlassCard> cards) override;
+  bool supportsPopupGlassMotion() override;
   void clearGlassCard() override;
 
   [[nodiscard]] wl_surface* wlSurface() const noexcept { return m_surface; }

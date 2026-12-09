@@ -1283,6 +1283,7 @@ if build_tests
     'config_watch_echo',
     'config_widget',
     'context_menu_popup',
+    'popup_glass_motion',
     'control_center_tiles',
     'dialog_request',
     'cpu_freq',
