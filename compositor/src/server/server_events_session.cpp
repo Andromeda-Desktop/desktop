@@ -325,6 +325,12 @@ namespace andromeda {
     // is what makes unlocking on an empty workspace stay there.
     Output* output = m_lockFocusOutput.empty() ? nullptr : outputFromName(m_lockFocusOutput);
     m_lockFocusOutput.clear();
+    if (View* requested = m_focus.takeUnlockFocus(); requested != nullptr) {
+      focusView(requested, FocusReason::ForeignActivation);
+      if (seatFocusedWindow(*this) != nullptr) {
+        return;
+      }
+    }
     refocus(output);
   }
 

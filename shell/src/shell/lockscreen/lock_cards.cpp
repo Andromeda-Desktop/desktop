@@ -582,6 +582,7 @@ LockCards::Data collectLockCards(
       const std::string app = active->identity;
       data.media = LockCards::Media{
           .busName = active->busName,
+          .desktopEntry = active->desktopEntry,
           .title = active->title,
           .subtitle = artists.empty() ? app : app.empty() ? artists : artists + " · " + app,
           .artUrl = mpris::effectiveArtUrl(*active),

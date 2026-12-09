@@ -336,6 +336,13 @@ void Application::initLockScreenAndSession() {
   );
   m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &m_weatherService, &m_httpClient);
   m_lockScreen.setNoticeProvider([this] { return groupUnseenNotices(m_notificationManager.history()); });
+  m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
+    if (MprisService* service = mpris(); service != nullptr) {
+      media_player_open::openPlayer(
+          *service, &m_compositorPlatform, busName, desktopEntry, media_player_open::Launch::Never
+      );
+    }
+  });
   refreshLockStatus();
   m_wallpaper.setAutomationGate([this] {
     if (m_lockScreen.isActive()) {
@@ -714,8 +721,10 @@ void Application::initPanelManagerAndPanels() {
   });
   auto clipboardPanel = std::make_unique<ClipboardPanel>(&m_clipboardService, &m_configService, &m_asyncTextureCache);
   clipboardPanel->setShowInFilesCallback(
-      [fileManager = std::make_shared<FileManager1>(m_bus.get())](const std::filesystem::path& path) {
-        fileManager->showItem(path);
+      [this, fileManager = std::make_shared<FileManager1>(m_bus.get())](const std::filesystem::path& path) {
+        m_panelManager.requestActivationToken("clipboard", [fileManager, path](const std::string& token) {
+          fileManager->showItem(path, token);
+        });
       }
   );
   clipboardPanel->setActivateCallback([this](const ClipboardEntry& entry) {
@@ -1069,7 +1078,9 @@ void Application::initNotificationAndOsd() {
   );
   m_liveActivity.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
-      media_player_open::openPlayer(*service, &m_compositorPlatform, busName, desktopEntry);
+      media_player_open::openPlayer(
+          *service, &m_compositorPlatform, busName, desktopEntry, media_player_open::Launch::Allowed
+      );
     }
   });
   m_liveActivity.setHoverGate([this] { return !m_panelManager.isOpen(); });

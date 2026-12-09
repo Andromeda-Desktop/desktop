@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene/ssd_frame_geometry.h"
+#include "util/tracked.h"
 
 #include <cstdint>
 #include <optional>
@@ -77,6 +78,9 @@ namespace andromeda {
     // Keyboard *and* pointer clear, for a session lock taking the seat away
     // entirely.
     void clearNormalFocus();
+    // The window the shell asked to focus while the session was locked (the lock screen's media card opens its
+    // player); unlock focuses it instead of the previous focus. Null when none asked or it unmapped.
+    [[nodiscard]] View* takeUnlockFocus();
 
     // The layer surface holding exclusive keyboard focus, if any. While one
     // exists it owns the seat and views only get chrome, not the keyboard.
@@ -96,6 +100,7 @@ namespace andromeda {
     // The last raise decision focusView made. retainCurrentKeyboardFocus replays it, so a focus kept through a
     // popup grab or a seat handoff restacks exactly as the transition that selected the view did.
     bool m_lastRaise = true;
+    Ref<View> m_unlockFocus;
   };
 
   // The pointer output's active workspace: the target of explicit workspace and

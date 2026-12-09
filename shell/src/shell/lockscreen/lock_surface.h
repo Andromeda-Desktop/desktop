@@ -126,6 +126,7 @@ public:
   );
   void setPhoneServices(const LinkPhoneState* link);
   void setNoticeProvider(LockNoticeProvider notices);
+  void setOpenPlayer(LockOpenPlayer openPlayer) { m_openPlayer = std::move(openPlayer); }
   void selectAllPassword();
   void clearPasswordSelection();
   void onThemeChanged();
@@ -278,6 +279,7 @@ private:
   std::string m_declinePending;
   const LinkPhoneState* m_link = nullptr;
   LockNoticeProvider m_notices;
+  LockOpenPlayer m_openPlayer;
   Flex* m_infoRow = nullptr;
   Flex* m_mediaBlock = nullptr;
   Image* m_mediaArt = nullptr;

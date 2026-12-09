@@ -2092,11 +2092,11 @@ namespace control_center {
     text->addChild(ui::label({.text = player->identity, .fontSize = Tokens::typeFootnote.size * s,
                               .color = colorSpecFromRole(ColorRole::Label3), .maxLines = 1, .ellipsize = TextEllipsize::End}));
     head->addChild(std::move(text));
-    // The art and title open the player: its own Raise, else its window, else its desktop entry.
+    // The art and title open the player.
     auto openArea = ui::inputArea({.cursorShape = CursorShape::Pointer});
     openArea->setParticipatesInLayout(false);
     openArea->setOnClick([this, bus, entryId = player->desktopEntry](const InputArea::PointerData&) {
-      media_player_open::openPlayer(*m_mpris, m_platform, bus, entryId);
+      media_player_open::openPlayer(*m_mpris, m_platform, bus, entryId, media_player_open::Launch::Allowed);
       PanelManager::instance().close();
     });
     head->addChild(std::move(openArea));
