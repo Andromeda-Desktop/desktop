@@ -96,4 +96,8 @@ if (( ! $+functions[ssh] )); then
   typeset -g __andromeda_ssh_script="${${(%):-%x}:A:h:h}/andromeda-ssh.sh"
   function ssh { command sh "$__andromeda_ssh_script" "$@" }
 fi
+# cls clears the screen as clear does (the DOS and PowerShell name); a user's own cls command, alias or function stays.
+if (( ! $+commands[cls] && ! $+functions[cls] && ! $+aliases[cls] )); then
+  function cls { command clear "$@" }
+fi
 precmd_functions=(__andromeda_precmd ${precmd_functions:#__andromeda_precmd})

@@ -451,7 +451,7 @@ controls_gap = 8.0
 
 [component.edit]  # 9.16 edit mode
 badge_remove = 16.0  # label_2 circle at -4 / -4
-badge_add = 20.0     # accent circle, centred at the tile's right inset 12
+badge_add = 20.0     # accent circle at the tile's top-left corner (0 / 0: inside the box, on the round tile's rim)
 badge_inset = 4.0
 drag_scale = 1.04
 
@@ -485,7 +485,7 @@ dark_edge = 0.32    # black, behind white ink over a dark backdrop
 dark_mid = 0.12
 bright_edge = 0.45  # white, behind label_1 ink over a bright backdrop
 bright_mid = 0.15
-ink_flip = 0.15    # mean backdrop luminance where white ink (dark scrim) and label_1 ink (bright scrim) tie; glass::kAdaptDeadband each side
+ink_flip = 0.45    # mean backdrop luminance (the probe's, display-encoded: linear^(1/2.2)) where white ink over the dark scrim and label_1 ink over the bright scrim give the same contrast at text height (both ~7:1); glass::kAdaptDeadband each side
 
 [component.button]  # 9.5; small and regular r 8, large and primary capsules
 radius = 8.0

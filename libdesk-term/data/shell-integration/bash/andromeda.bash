@@ -119,6 +119,10 @@ if [[ $- == *i* && -z "${__andromeda_hooked-}" ]]; then
     __andromeda_ssh_script="${BASH_SOURCE[0]%/*}/../andromeda-ssh.sh"
     function ssh { command sh "$__andromeda_ssh_script" "$@"; }
   fi
+  # cls clears the screen as clear does (the DOS and PowerShell name); a user's own cls command, alias or function stays.
+  if [[ -z "$(builtin type -t cls)" ]]; then
+    function cls { command clear "$@"; }
+  fi
   PS0='$(__andromeda_preexec)'"${PS0-}"
   PROMPT_COMMAND="__andromeda_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
 fi

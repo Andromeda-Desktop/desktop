@@ -359,8 +359,10 @@ void BatteryWidget::syncPalette() {
   m_bodyBg->setStyle(style);
   m_fillRect->setFill(foreground);
   m_terminalNub->setFill(foreground);
+  // The percent beside the symbol keeps the bar's ink: a tone colour (charging green) can match a bare bar's backdrop
+  // and vanish. The symbol carries the tone, with the bolt inside it.
   if (m_overlayLabel != nullptr) {
-    m_overlayLabel->setColor(foreground);
+    m_overlayLabel->setColor(normalFg);
   }
   m_overlayGlyph->setColor(foreground);
 }
@@ -475,7 +477,8 @@ void BatteryWidget::syncState(Renderer& renderer) {
     m_fillRect->setVisible(stateGlyph == nullptr);
   } else if (m_displayMode == BatteryDisplayMode::Glyph) {
     const ColorSpec iconColor = toneColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
-    const ColorSpec labelColor = toneColor(widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)));
+    // The icon carries the tone; the percent keeps the ink (see syncPalette).
+    const ColorSpec labelColor = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
 
     if (m_glyph != nullptr) {
       m_glyph->setGlyph(batteryGlyphName(s.percentage, s.state));

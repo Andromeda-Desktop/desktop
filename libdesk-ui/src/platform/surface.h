@@ -353,6 +353,9 @@ private:
   bool m_running = false;
   float m_resolutionScale = 1.0F;
   bool m_configured = false;
+  // A configure was acked since the last commit. The ack (a popup's new position, a toplevel's state) applies only on
+  // a commit, so the next render commits even when it draws nothing new.
+  bool m_configureUncommitted = false;
   bool m_inFrameHandler = false;
   bool m_inPrepareFrame = false;
   bool m_frameWorkQueued = false;

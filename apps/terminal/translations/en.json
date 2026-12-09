@@ -131,7 +131,8 @@
     "secure-entry": "Secure keyboard entry",
     "close-others": "Close other sessions",
     "new-agent": "New {name} session",
-    "menu": "Session menu"
+    "menu": "Session menu",
+    "memory": "Memory usage: {size}"
   },
   "find": {
     "title": "Find",

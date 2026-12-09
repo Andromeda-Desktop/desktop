@@ -61,6 +61,13 @@ if not functions -q ssh
     end
 end
 
+# cls clears the screen as clear does (the DOS and PowerShell name); a user's own cls command or function stays.
+if not type -q cls
+    function cls --wraps clear --description 'Clear the screen'
+        command clear $argv
+    end
+end
+
 # Only the stock prompt becomes the blank row and three blank cells; a user prompt stays.
 # Stock means fish's own prompt (its data dir, or embedded in the binary); a distro or user prompt stays.
 set -l __andromeda_source (functions --details fish_prompt)
