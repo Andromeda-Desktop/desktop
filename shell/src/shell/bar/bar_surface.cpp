@@ -293,24 +293,25 @@ namespace bar_detail {
       return;
     }
     applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink));
-    const bool white = instance.ink == BarInk::Dark;
-    const float edge = white ? Tokens::componentBarScrimBrightEdge : Tokens::componentBarScrimDarkEdge;
-    const float mid = white ? Tokens::componentBarScrimBrightMid : Tokens::componentBarScrimDarkMid;
-    const float tone = white ? 1.0F : 0.0F;
+    const bool bright = instance.ink == BarInk::Dark;
+    const float tone = bright ? 1.0F : 0.0F;
     const bool fromEnd = instance.barConfig.position == "bottom" || instance.barConfig.position == "right";
-    const auto stop = [&](float pos, float alpha) {
-      return GradientStop{fromEnd ? 1.0F - pos : pos, rgba(tone, tone, tone, alpha)};
-    };
-    auto stops = fromEnd ? std::array{stop(1.0F, 0.0F), stop(1.0F, 0.0F), stop(0.5F, mid), stop(0.0F, edge)}
-                         : std::array{stop(0.0F, edge), stop(0.5F, mid), stop(1.0F, 0.0F), stop(1.0F, 0.0F)};
     const bool vertical = instance.barConfig.position == "left" || instance.barConfig.position == "right";
+    const auto [bounds, profile] = bar_scrim::layout(
+        instance.scrimMenu, instance.sceneRoot->width(), instance.sceneRoot->height(), vertical, fromEnd, bright
+    );
+    instance.scrim->setPosition(bounds.x, bounds.y);
+    instance.scrim->setSize(bounds.width, bounds.height);
+    const auto stop = [tone](bar_scrim::Stop value) {
+      return GradientStop{value.at, rgba(tone, tone, tone, value.alpha)};
+    };
     instance.scrim->setStyle(
         RoundedRectStyle{
             .fill = rgba(0.0F, 0.0F, 0.0F, 0.0F),
             .border = rgba(0.0F, 0.0F, 0.0F, 0.0F),
             .fillMode = FillMode::LinearGradient,
             .gradientDirection = vertical ? GradientDirection::Horizontal : GradientDirection::Vertical,
-            .gradientStops = {stops[0], stops[1], stops[2], stops[3]},
+            .gradientStops = {stop(profile[0]), stop(profile[1]), stop(profile[2]), stop(profile[3])},
             .radius = 0.0F,
             .softness = 0.0F,
             .borderWidth = 0.0F,
@@ -1283,14 +1284,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
     );
   }
   if (instance.scrim != nullptr) {
-    const std::string& position = instance.barConfig.position;
-    const float reach = Tokens::componentBarScrimHeight;
-    const bool vertical = position == "left" || position == "right";
-    instance.scrim->setSize(vertical ? std::min(reach, w) : w, vertical ? h : std::min(reach, h));
-    instance.scrim->setPosition(
-        position == "right" ? w - instance.scrim->width() : 0.0F,
-        position == "bottom" ? h - instance.scrim->height() : 0.0F
-    );
+    instance.scrimMenu = {barAreaX, barAreaY, barAreaW, barAreaH};
     applyBareInk(instance);
   }
   if (instance.edgeLine != nullptr) {
