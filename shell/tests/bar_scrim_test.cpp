@@ -85,6 +85,17 @@ int main() {
       }
     }
   }
+  // A bar body one pixel thinner than the full wash looks the same as the full wash.
+  {
+    const float reach = Tokens::componentBarScrimHeight;
+    const auto thinner = bar_scrim::layout({0.0F, 0.0F, 120.0F, reach - 1.0F}, 120.0F, 96.0F, false, false, true);
+    const auto full = bar_scrim::layout({0.0F, 0.0F, 120.0F, reach}, 120.0F, 96.0F, false, false, true);
+    for (float fraction : {0.25F, 0.5F, 0.75F, 0.9F}) {
+      if (std::abs(alphaAt(thinner, fraction * (reach - 1.0F), false) - alphaAt(full, fraction * reach, false)) > 0.01F) {
+        std::abort();
+      }
+    }
+  }
   // Layout has not established a menu body yet; do not fall back to a full-surface white band.
   near(alphaAt(bar_scrim::layout({}, 128.0F, 56.0F, false, false, true), 0.0F, false), 0.0F);
 }
