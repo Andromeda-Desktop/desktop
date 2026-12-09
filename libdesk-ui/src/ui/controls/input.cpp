@@ -61,8 +61,6 @@ namespace {
   constexpr float kPlaceholderAlpha = 0.68F;
   constexpr float kPrimaryPlaceholderAlpha = 0.50F;
   constexpr float kPasswordGlyphScale = 0.82F;
-  constexpr auto kDoubleClickThreshold = std::chrono::milliseconds(400);
-  constexpr float kDoubleClickDistance = 6.0F;
   constexpr std::size_t kUndoStackLimit = 100;
   // Keep in sync with cairo_text_renderer single-texture width clip (GL_MAX_TEXTURE_SIZE).
   constexpr float kMaxLabelRasterWidth = 8192.0F - 64.0F;
@@ -264,30 +262,13 @@ Input::Input() {
         pastePrimaryAt(offset);
         return;
       }
-      const auto now = std::chrono::steady_clock::now();
-      const bool inMultiClickWindow = data.button == BTN_LEFT
-          && m_hasLastPrimaryPress
-          && now - m_lastPrimaryPressTime <= kDoubleClickThreshold
-          && std::abs(data.localX - m_lastPrimaryPressX) <= kDoubleClickDistance
-          && std::abs(data.localY - m_lastPrimaryPressY) <= kDoubleClickDistance;
-
-      if (data.button == BTN_LEFT) {
-        m_primaryClickCount = inMultiClickWindow ? (m_primaryClickCount >= 3 ? 1 : m_primaryClickCount + 1) : 1;
-        m_lastPrimaryPressTime = now;
-        m_lastPrimaryPressX = data.localX;
-        m_lastPrimaryPressY = data.localY;
-        m_hasLastPrimaryPress = true;
-      } else {
-        m_hasLastPrimaryPress = false;
-        m_primaryClickCount = 0;
-      }
-
-      if (data.button == BTN_LEFT && m_primaryClickCount == 2) {
+      const int clicks = m_clicks.press(data.time, data.localX, data.localY);
+      if (clicks == 2) {
         m_pointerSelectGranularity = PointerSelectGranularity::Word;
         selectWordAtByteOffset(offset);
         m_pointerSelectPivotStart = selectionStart();
         m_pointerSelectPivotEnd = selectionEnd();
-      } else if (data.button == BTN_LEFT && m_primaryClickCount == 3) {
+      } else if (clicks == 3) {
         m_pointerSelectGranularity = PointerSelectGranularity::Line;
         selectLineAtByteOffset(offset);
         m_pointerSelectPivotStart = selectionStart();

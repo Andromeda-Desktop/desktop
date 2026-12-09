@@ -9,6 +9,8 @@ static_assert(term::pasteLineCount("one\rtwo\rthree") == 3);
 static_assert(term::pasteLineCount("one\r\ntwo\r\nthree") == 3);
 static_assert(term::pasteLineCount("one\r\ntwo\rthree\n") == 3);
 static_assert(term::pasteLineCount("\r\n\r\n") == 2);
+static_assert(!term::dragStarted(6, 3, 3, 3));
+static_assert(term::dragStarted(8, 3, 3, 3));
 
 int main() {
   auto view = std::make_shared<bool>(true);

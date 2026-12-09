@@ -9,6 +9,13 @@
 
 namespace term {
 
+  // A press becomes a drag selection once the pointer is 4 logical px away: a tap can straddle a cell edge.
+  [[nodiscard]] constexpr bool dragStarted(float x, float y, float startX, float startY) {
+    const float dx = x - startX;
+    const float dy = y - startY;
+    return dx * dx + dy * dy > 16.0F;
+  }
+
   // CR and LF both trigger the paste warning. Count CRLF as one break and don't count a trailing empty line.
   [[nodiscard]] constexpr std::size_t pasteLineCount(std::string_view text) {
     std::size_t lines = 0;
