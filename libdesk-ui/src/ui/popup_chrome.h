@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/shadow_style.h"
+#include "ui/popup_motion.h"
 #include "ui/surface_shadow.h"
 
 #include <cstdint>
@@ -56,12 +57,20 @@ namespace popup_chrome {
 
   void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment) noexcept;
   void setContentInputRegion(Surface& surface, const Geometry& geometry);
-  // An app popup's card as one compositor shape with glass::kBlurOnly, so the window text reads through its fill.
-  void setAppCardGlass(Surface& surface, const Geometry& geometry, float contentScale);
   // A shell popup's card as one compositor glass shape (popover glass, density lifts the ink of `root`). When the
   // compositor draws the tint, `card` drops its own fill. `root` must outlive the surface or be passed again.
   void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root);
-  // A shell popup card's glass that grows and fades with its content (scale about an origin, opacity). Without popup
+  // A popup card's glass at rest: a whole-pixel surface-local rect and its corner radius. A shell layer card takes
+  // the popover glass and lifts its ink by density; an app card takes glass::kBlurOnly under its own fill.
+  struct CardShape {
+    popup_motion::Rect rect;
+    float radius = 0.0F;
+    bool shellLayer = true;
+  };
+  // The menu card of `geometry` (content rect, Style::scaledMenuRadius).
+  [[nodiscard]] CardShape menuCardShape(const Geometry& geometry, float contentScale, bool shellLayer);
+
+  // A popup card's glass that grows and fades with its content (scale about an origin, opacity). Without popup
   // glass motion in the compositor the full-size glass shows while the card is at least kStaticGlassOpacity opaque.
   class CardGlass {
   public:
@@ -70,8 +79,8 @@ namespace popup_chrome {
     // Sets the material once per scene build, then applies the current transform; `card` and `root` live until
     // reset() or the next build.
     void build(
-        Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root, float originX,
-        float originY, float scale, float opacity
+        Surface& surface, const CardShape& shape, Box& card, Node& root, float originX, float originY, float scale,
+        float opacity
     );
     // Per animation frame: sends only geometry and opacity.
     void apply(float scale, float opacity);
@@ -79,12 +88,12 @@ namespace popup_chrome {
 
   private:
     void setFullCard();
+    void clearCard();
 
     Surface* m_surface = nullptr;
     Box* m_card = nullptr;
     Node* m_root = nullptr;
-    Geometry m_geometry;
-    float m_contentScale = 1.0F;
+    CardShape m_shape;
     float m_originX = 0.0F;
     float m_originY = 0.0F;
     bool m_motion = false;
