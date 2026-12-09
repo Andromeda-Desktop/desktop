@@ -15,6 +15,7 @@
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_items.h"
 #include "shell/dock/dock_model.h"
+#include "shell/dock/dock_preview.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -566,6 +567,18 @@ void Dock::refresh() {
 
   if (m_instances.empty()) {
     return;
+  }
+  // A toplevel can disappear with the pointer stationary on the popup. Don't wait for another hover event.
+  if (m_previewInstance != nullptr && m_preview != nullptr && m_preview->isOpen()) {
+    const auto& owner = *m_previewInstance;
+    const auto& models = owner.snapshot.items;
+    const auto model = std::ranges::find(models, m_preview->key(), &shell::dock::DockItemModel::idLower);
+    if (model == models.end()
+        || shell::dock::windowsForDockItem(
+               *m_platform, *model, shell::dock::dockFilterOutput(owner.config, owner.output)
+           ).empty()) {
+      m_preview->close();
+    }
   }
 
   for (auto& inst : m_instances) {
@@ -1736,26 +1749,40 @@ void Dock::onItemHover(shell::dock::DockInstance& instance, InputArea* area) {
 
 void Dock::openItemPreview(shell::dock::DockInstance* instance, const std::string& idLower) {
   const bool live = std::ranges::any_of(m_instances, [&](const auto& owned) { return owned.get() == instance; });
-  if (!live || m_popupOwnerInstance != nullptr || instance->surface == nullptr || m_renderContext == nullptr
+  if (!live || m_popupOwnerInstance != nullptr || !instance->pointerInside || instance->surface == nullptr || m_renderContext == nullptr
       || m_config == nullptr) {
     return;
   }
   const auto& models = instance->snapshot.items;
-  const auto model = std::ranges::find_if(models, [&](const auto& m) { return m.idLower == idLower; });
+  const auto model = std::ranges::find(models, idLower, &shell::dock::DockItemModel::idLower);
   const auto index = static_cast<std::size_t>(model - models.begin());
   if (model == models.end() || index >= instance->items.size() || instance->items[index].area == nullptr) {
+    if (m_preview != nullptr) {
+      m_preview->close();
+    }
     return;
   }
-  const std::string key = "dock|" + idLower;
-  if (m_preview != nullptr && m_preview->isOpen() && m_preview->key() == key) {
-    return;
+  if (instance->inputDispatcher.hoveredArea() != instance->items[index].area) {
+    return; // An expired hover timer must not retarget a newer preview.
   }
   auto* layerSurface = m_platform->layerSurfaceFor(instance->surface->wlSurface());
   auto windows = shell::dock::windowsForDockItem(
       *m_platform, *model, shell::dock::dockFilterOutput(instance->config, instance->output)
   );
-  if (layerSurface == nullptr || windows.empty()) {
+  const bool previewOpen = m_preview != nullptr && m_preview->isOpen();
+  switch (shell::dock::previewAction(
+      layerSurface != nullptr, previewOpen && m_previewInstance == instance && m_preview->key() == idLower,
+      previewOpen ? &m_preview->windows() : nullptr, windows
+  )) {
+  case shell::dock::PreviewAction::Close:
+    if (m_preview != nullptr) {
+      m_preview->close();
+    }
     return;
+  case shell::dock::PreviewAction::Keep:
+    return;
+  case shell::dock::PreviewAction::Show:
+    break;
   }
   m_previewInstance = instance;
   if (m_preview == nullptr) {
@@ -1810,7 +1837,7 @@ void Dock::openItemPreview(shell::dock::DockInstance* instance, const std::strin
                  .width = static_cast<std::int32_t>(std::lround(area.width() - inset.left - inset.right)),
                  .height = static_cast<std::int32_t>(std::lround(area.height() - inset.top - inset.bottom))},
       .barPosition = edge,
-      .key = key,
+      .key = idLower,
       .windows = std::move(windows),
       .icon = {.path = m_iconResolver.resolve(model->entry.icon, kIcon)},
       .describeApp = describe,
