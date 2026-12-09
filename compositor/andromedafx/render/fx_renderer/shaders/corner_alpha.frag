@@ -109,34 +109,49 @@ float pointer_near(vec2 p, vec3 light) {
 
 // The specular rim: a TOKEN_LENS_RIM_WIDTH logical px line at the clip edge (1) over a soft glow that eases to 0
 // TOKEN_LENS_RIM_FALLOFF px inside it (0.5 at the edge); d = signed distance, px.
-float rim_edge(float d, float scale) {
+float rim_edge(float d, float scale, bool soft) {
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
   float glow = smoothstep(0.0, 1.0, 1.0 + (d + 0.5) / (TOKEN_LENS_RIM_FALLOFF * scale));
-  return max(line, 0.5 * glow);
+  // The soft rim is the glow alone, with no width or offset by angle: either would leave a gap or a bump at the joins.
+  return soft ? TOKEN_LENS_SOFT_RIM_GLOW * glow : max(line, 0.5 * glow);
 }
 
-// How much a rim pixel at p (outward normal) faces the key lights, y-down, plus the pointer light (near =
-// pointer_near): the top-left key and a weaker bottom-right fill, so opposite corners shine and the side edges stay dim.
-float rim_facing(vec2 normal, float near) {
+// Top-left key and weaker, opposite fill. Keep the standard two-light response for other glass surfaces.
+float rim_key_lighting(float l) {
+  return pow(max(l, 0.0), 2.0) + 0.75 * pow(max(-l, 0.0), 2.0);
+}
+
+float rim_facing(vec2 normal, float near, bool soft) {
   float l = dot(normal, vec2(-0.70710678));
-  // Capped so the pointer glint brightens the line without burning a straight edge to white.
-  return min(0.1 + pow(max(l, 0.0), 2.0) + 0.75 * pow(max(-l, 0.0), 2.0) + TOKEN_LENS_RIM_POINTER_BOOST * near, 1.2);
+  float keys = rim_key_lighting(l);
+  if (soft) {
+    // A wider source: the same lighting averaged at its centre and TOKEN_LENS_SOFT_RIM_SPREAD degrees either side.
+    float spread = radians(TOKEN_LENS_SOFT_RIM_SPREAD);
+    float side = sin(spread) * dot(normal, vec2(-0.70710678, 0.70710678));
+    float center = cos(spread) * l;
+    keys = 0.5 * keys + 0.25 * (rim_key_lighting(center - side) + rim_key_lighting(center + side));
+  }
+  // Keep the pointer glint from burning a straight edge to white.
+  return min(0.1 + keys + TOKEN_LENS_RIM_POINTER_BOOST * near, 1.2);
 }
 
 // How much the rim line of refracting glass (on = 1) darkens a bezel pixel: TOKEN_LENS_RIM_SHADE where no key light
 // faces the edge, none where one does; the pointer light is left out, so its glint stays bright.
-float glass_shade(float on, float d, float scale, vec2 normal) {
+float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
+  if (soft) {
+    return 0.0;
+  }
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
   float l = dot(normal, vec2(-0.70710678));
-  float lit = pow(max(l, 0.0), 2.0) + 0.75 * pow(max(-l, 0.0), 2.0);
+  float lit = rim_key_lighting(l);
   return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(lit, 1.0));
 }
 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
 // glow that fills the outer half of the band, lit by rim_facing.
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near) {
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
-  return shine * (0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale)) * rim_facing(normal, near);
+  return shine * (0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft)) * rim_facing(normal, near, soft);
 }
 
 #ifdef CORNER_FLARES

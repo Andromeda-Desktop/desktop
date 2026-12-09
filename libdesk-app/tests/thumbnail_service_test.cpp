@@ -152,5 +152,36 @@ int main() {
   }
   expect(reloading.peek("photo").width == 2,
          "a reload during the decode shows the changed file: width " + std::to_string(reloading.peek("photo").width));
+
+  // A window rebuild releases a thumbnail and acquires it again in one loop turn: it keeps its texture, no new decode.
+  int decodes = 0;
+  FakeTextures keptTextures;
+  ThumbnailService kept(
+      [&decodes](const std::string&, int) {
+        ++decodes;
+        return std::optional<thumbnail_pipeline::Pixels>(thumbnail_pipeline::Pixels{.rgba = {1, 2, 3, 255}, .width = 1, .height = 1});
+      },
+      1
+  );
+  const auto turn = [&](int timeoutMs) {
+    std::vector<pollfd> fds;
+    const std::size_t start = kept.addPollFds(fds);
+    ::poll(fds.data(), fds.size(), timeoutMs);
+    kept.dispatch(fds, start);
+    (void)kept.uploadPending(keptTextures);
+  };
+  (void)kept.acquire("photo");
+  const auto keptUntil = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (kept.peek("photo").id.value() == 0 && std::chrono::steady_clock::now() < keptUntil) {
+    turn(100);
+  }
+  kept.release("photo");
+  const TextureHandle again = kept.acquire("photo");
+  turn(0);
+  expect(again.id.value() != 0 && kept.peek("photo").id.value() == again.id.value() && decodes == 1,
+         "a release and acquire in one turn keeps the texture: decodes " + std::to_string(decodes));
+  kept.release("photo");
+  turn(0);
+  expect(kept.peek("photo").id.value() == 0, "a release with no acquire in its turn drops the texture");
   return g_failures == 0 ? 0 : 1;
 }

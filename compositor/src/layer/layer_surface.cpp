@@ -1085,6 +1085,7 @@ namespace andromeda {
     m_blur.setLiquid(m_glass.liquid);
     m_blur.setClarity(m_glass.clarity);
     m_blur.setRim(m_glass.rim);
+    m_blur.setSoftRim(m_glass.softRim);
     m_blur.setLens(m_glass.lens);
     // Density follows the backdrop of any see-through glass, Frosted without an edge reflection too.
     m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
@@ -1260,6 +1261,7 @@ namespace andromeda {
       m_blur.setLiquid(m_glass.liquid);
       m_blur.setClarity(m_glass.clarity);
       m_blur.setRim(m_glass.rim);
+      m_blur.setSoftRim(m_glass.softRim);
       m_blur.setLens(m_glass.lens);
       m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     } else if (m_rule.blur.value_or(true) && dskClip
@@ -1366,6 +1368,23 @@ namespace andromeda {
     }
     if (!probe) {
       m_sentLuminance.reset();
+    } else if (!options.enabled.value_or(false) && state->probeRect && clip) {
+      // Clip the probe without changing the surface's drawing or input. First bound the
+      // client rectangle in local space, using wide arithmetic for the far edges.
+      const wlr_box& requested = *state->probeRect;
+      const int x1 = std::clamp(requested.x, 0, box.width);
+      const int y1 = std::clamp(requested.y, 0, box.height);
+      const int x2 = static_cast<int>(std::clamp<int64_t>(int64_t{requested.x} + requested.width, 0, box.width));
+      const int y2 = static_cast<int>(std::clamp<int64_t>(int64_t{requested.y} + requested.height, 0, box.height));
+      const auto scale = [motionScale](int px) { return static_cast<int>(std::lround(px * motionScale)); };
+      const wlr_box bounded{
+          nodeBox.x + scale(x1), nodeBox.y + scale(y1), scale(x2) - scale(x1), scale(y2) - scale(y1)
+      };
+      wlr_box intersection;
+      if (x1 < x2 && y1 < y2 && wlr_box_intersection(&intersection, &bounded, &*clip)) {
+        clip = intersection;
+        m_nodeArea[0] = intersection.width * intersection.height;
+      }
     }
     m_blur.update(
         m_scene->tree, m_layerSurface->surface, nodeBox, box, corners, clip ? &*clip : nullptr, options, 1.0F, nullptr,
@@ -1410,6 +1429,7 @@ namespace andromeda {
       blur.setLiquid(own ? m_shapeMaterials[shape].glass.liquid : m_glass.liquid);
       blur.setClarity(own ? m_shapeMaterials[shape].glass.clarity : m_glass.clarity);
       blur.setRim(own ? m_shapeMaterials[shape].glass.rim : m_glass.rim);
+      blur.setSoftRim(own ? m_shapeMaterials[shape].glass.softRim : m_glass.softRim);
       blur.setLens(own ? m_shapeMaterials[shape].glass.lens : m_glass.lens);
       blur.setFade(m_blurFade);
       m_shapeBlurOpacity[i] = own ? m_shapeMaterials[shape].opacity : 1.0F;

@@ -27,6 +27,7 @@ namespace ui {
 }
 
 class AppLoop;
+class Box;
 class Button;
 class ContextMenuPopup;
 class CommandTable;
@@ -423,8 +424,18 @@ private:
   // The scene draws on its own subsurface below the window at reduced resolution: its frames repaint only that layer,
   // and the window's own frames stay as cheap as without a scene.
   std::unique_ptr<Subsurface> m_sceneLayer;
+  struct SceneGeometry {
+    float width = 0.0F, height = 0.0F, margin = 0.0F, radius = 0.0F;
+    bool operator==(const SceneGeometry&) const = default;
+  };
+  SceneGeometry m_sceneGeometry;
+  bool m_sceneAwaitsParent = false;
+  bool m_scenePictureLoadAttempted = false;
   std::unique_ptr<Node> m_sceneRoot;
+  Box* m_sceneBase = nullptr;
   Node* m_sceneClip = nullptr;
+  bool prepareSceneLayerForPresent(); // true: the window must commit this frame
+
   void syncSceneLayer(float width, float height, float margin, float radius);
   void sceneTick();
   void wakeScene();

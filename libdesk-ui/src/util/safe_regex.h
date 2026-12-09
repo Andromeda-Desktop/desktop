@@ -23,6 +23,8 @@ public:
   bool forEachMatch(std::string_view text, const std::function<void(std::size_t, std::size_t)>& found) const;
   // ECMAScript replacement syntax ($1, $&, $$); unchanged on no match or a pattern past its limits.
   [[nodiscard]] std::string replace(const std::string& text, const std::string& replacement) const;
+  // Exclude time a time-sliced search spent waiting for its next turn.
+  void excludeIdleTime(std::chrono::steady_clock::duration idle) { m_deadline += idle; }
   // The pattern hit the backtracking limit or used up the budget: the caller says so instead of a partial result.
   [[nodiscard]] bool exhausted() const noexcept { return *m_exhausted; }
 

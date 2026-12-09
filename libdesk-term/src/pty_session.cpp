@@ -41,6 +41,8 @@ namespace {
 
 // Bytes the parser feeds the terminal per lock; bounds how long the UI waits for the lock.
 constexpr std::size_t kReadChunk = 64 * 1024;
+// A TUI can get interrupted, wait for input, or exit without ending a synchronized frame. Ghostty's own reset time.
+constexpr auto kRenderHoldTimeout = std::chrono::milliseconds(1000);
 // The reader stops reading at this backlog, so the kernel blocks the program and Ctrl+C output is not far behind.
 // History limit, as the Ghostty app; the library default keeps a single page.
 constexpr std::size_t kScrollbackBytes = 10'000'000;
@@ -127,6 +129,7 @@ bool PtySession::newTerminal(std::uint16_t cols, std::uint16_t rows, std::uint16
 
 void PtySession::resizeTerminal(std::uint16_t cols, std::uint16_t rows, std::uint16_t cw, std::uint16_t ch) {
   ghostty_terminal_resize(m_terminal, cols, rows, cw, ch);
+  m_commandsDirty = true;
   m_grid = std::uint64_t{cols} | std::uint64_t{rows} << 16 | std::uint64_t{cw} << 32 | std::uint64_t{ch} << 48;
 }
 
@@ -267,6 +270,7 @@ bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows
   if (restored) {
     resizeTerminal(cols, rows, cw, ch);
     configureTerminal();
+    clearRenderHold(); // A snapshot must never leave an inherited hold without a deadline.
   } else if (!newTerminal(cols, rows, cw, ch)) {
     if (fd >= 0) ::close(fd);
     ::close(sock);
@@ -426,10 +430,16 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
     }
     // The socket stays unread during a parse; the holder buffers the output.
     pollfd pfds[3] = {{held.socket, POLLIN, 0}, {wantOut ? m_master : -1, POLLOUT, 0}, {m_ioWake.pollFd(), POLLIN, 0}};
-    if (::poll(pfds, 3, -1) < 0) {
-      if (errno == EINTR) continue;
+    const int ready = ::poll(pfds, 3, renderHoldPollTimeout());
+    if (ready < 0) {
+      if (errno == EINTR) {
+        releaseExpiredRenderHold();
+        continue;
+      }
       return kHolderLostStatus << 8;
     }
+    releaseExpiredRenderHold();
+    if (ready == 0) continue;
     if (pfds[2].revents & POLLIN) {
       m_ioWake.drain();
       if (m_stopping) return std::nullopt;
@@ -490,10 +500,16 @@ std::optional<int> PtySession::readLocal(const LocalChild& local) {
     // The master stays unread during a parse; the kernel pty buffer holds the output, then the program blocks.
     const short events = static_cast<short>(POLLIN | (wantOut ? POLLOUT : 0));
     pollfd fds[3] = {{m_master, events, 0}, {m_ioWake.pollFd(), POLLIN, 0}, {local.exitFd, POLLIN, 0}};
-    if (::poll(fds, 3, -1) < 0) {
-      if (errno == EINTR) continue;
+    const int ready = ::poll(fds, 3, renderHoldPollTimeout());
+    if (ready < 0) {
+      if (errno == EINTR) {
+        releaseExpiredRenderHold();
+        continue;
+      }
       return std::nullopt;
     }
+    releaseExpiredRenderHold();
+    if (ready == 0) continue;
     if (fds[1].revents & POLLIN) {
       m_ioWake.drain();
       if (m_stopping) return std::nullopt;
@@ -559,6 +575,7 @@ void PtySession::sendTakeSize(const HeldSession& held) {
 void PtySession::parse(std::span<const std::uint8_t> output) {
   for (std::size_t at = 0, len = 0; at < output.size(); at += len) {
     len = std::min(kReadChunk, output.size() - at);
+    releaseExpiredRenderHold();
     if (m_parsed < m_replayEnd) len = std::min<std::size_t>(len, m_replayEnd - m_parsed);
     for (int waiting; (waiting = m_uiWaiting.load()) > 0;) m_uiWaiting.wait(waiting);
     const std::span<const std::uint8_t> chunk{output.data() + at, len};
@@ -577,6 +594,7 @@ void PtySession::parse(std::span<const std::uint8_t> output) {
     }
     {
       std::lock_guard lock(m_termMutex);
+      m_commandsDirty = true;
       if (plain) {
         ghostty_terminal_vt_write(m_terminal, chunk.data(), chunk.size());
       } else {
@@ -642,6 +660,10 @@ void PtySession::finish(std::optional<int> heldStatus) {
   } else {
     m_exitStatus = exitCode(heldStatus.value_or(kHolderLostStatus << 8));
   }
+  {
+    std::lock_guard lock(m_termMutex);
+    clearRenderHold();
+  }
   apply(SessionEvent::ChildExited);
   signalWake();
 }
@@ -652,8 +674,36 @@ void PtySession::onWritePty(GhosttyTerminal, void* self, const std::uint8_t* dat
   s->queueOutbound({data, len});
 }
 
+int PtySession::renderHoldPollTimeout() const {
+  const auto deadline = m_renderHoldDeadline.load();
+  if (deadline == 0) return -1;
+  const auto left = RenderClock::duration{deadline} - RenderClock::now().time_since_epoch();
+  return static_cast<int>(std::max(std::chrono::ceil<std::chrono::milliseconds>(left),
+                                   std::chrono::milliseconds::zero()).count());
+}
+
+void PtySession::releaseExpiredRenderHold() {
+  if (renderHoldPollTimeout() != 0) return;
+  {
+    std::lock_guard lock(m_termMutex);
+    // A UI resize or reset may have already ended the hold while we waited.
+    if (renderHoldPollTimeout() != 0) return;
+    clearRenderHold();
+  }
+  signalWake();
+}
+
+void PtySession::clearRenderHold() {
+  // Don't inject an escape sequence into a partially parsed application stream.
+  const GhosttyTerminalModeConfig mode{.mode = GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, .value = false};
+  ghostty_terminal_set(m_terminal, GHOSTTY_TERMINAL_OPT_MODE, &mode);
+  m_renderHoldDeadline = 0;
+  m_renderHeld = false;
+}
+
 void PtySession::onRenderHold(GhosttyTerminal, void* self, bool held) {
   auto* s = static_cast<PtySession*>(self);
+  s->m_renderHoldDeadline = held ? (RenderClock::now() + kRenderHoldTimeout).time_since_epoch().count() : 0;
   s->m_renderHeld = held;
   if (!held) s->signalWake();
 }

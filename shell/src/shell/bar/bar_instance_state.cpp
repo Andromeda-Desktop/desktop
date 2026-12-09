@@ -56,6 +56,9 @@ namespace {
 
   constexpr std::int32_t kAutoHideTriggerPx = 3;
 
+  // A top bar's pills draw the soft rim, as the live activity island beside them (deviations 2026-12-08).
+  [[nodiscard]] bool islandSoftRim(const BarConfig& cfg) { return cfg.islands && cfg.position == "top"; }
+
   [[nodiscard]] std::vector<InputRect>
   barAutoHideSurfaceInputRegion(const BarConfig& cfg, int surfW, int surfH, bool fullSurface) {
     if (surfW <= 0 || surfH <= 0) {
@@ -348,7 +351,16 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
     });
   }
   if (instance.dsk != nullptr) {
-    instance.dsk->setBackdropProbe(barInkFollowsBackdrop(bare, Style::reduceTransparency()));
+    const bool probe = barInkFollowsBackdrop(bare, Style::reduceTransparency());
+    if (probe && instance.surface != nullptr) {
+      // The visible scrim can extend over a workspace. Only the backdrop directly under
+      // the menu text should choose its contrast, not a window below the bar.
+      instance.dsk->setBackdropProbeRect(barContentInputRegion(
+          instance.barConfig, m_config->config().shell.shadow,
+          static_cast<int>(instance.surface->width()), static_cast<int>(instance.surface->height())
+      ));
+    }
+    instance.dsk->setBackdropProbe(probe);
   }
   instance.compositorTint = false;
   if (instance.dsk == nullptr || !instance.dsk->hasLiquidProperty()) {
@@ -422,9 +434,8 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
       float x = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(island, x, y);
-      // The top-left is already scaled (a pressed island scales about its centre); the size is not. Unrounded: the
-      // compositor draws the glass edge at sub-pixel precision, so a press shrinks it smoothly.
-      clip = {x, y, island->width() * island->scaleX(), island->height() * island->scaleY()};
+      // Unrounded: layout and slide motion may place the glass edge at sub-pixel coordinates.
+      clip = {x, y, island->width(), island->height()};
     }
     // A moved island resends only its own material: the others did not change.
     bool shapeMaterial = material;
@@ -442,6 +453,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
       );
       sendIslandGlass(shape, *instance.dsk, true);
       shape.set(DskSurfaceClient::Property::Tint, islandGlassTint(instance.compositorTint, instance.sceneRoot.get()));
+      setSoftRim(shape, *instance.dsk, islandSoftRim(instance.barConfig));
     }
   }
   syncContentRegion(instance);
@@ -654,6 +666,7 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
         .rect = rect,
         .radius = radius,
         .material = material,
+        .softRim = islandSoftRim(instance.barConfig),
         .node = instance.sceneRoot.get(),
         .onDensity = barDensitySink(instance),
     };

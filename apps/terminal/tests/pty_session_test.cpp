@@ -119,6 +119,30 @@ void keyInputReachesProgram() {
   CHECK(screenText(s).find("got:typed") != std::string::npos);
 }
 
+void abandonedRenderHoldWakesAnIdleSession() {
+  Waker w;
+  PtySession s([&] { w.wake(); });
+  const std::string first = "\x1b[?2026hwaiting";
+  CHECK(s.spawn({.argv = {"/bin/bash", "-c", R"(stty -echo
+printf '\e[?2026hwaiting'
+IFS= read -r line
+printf '\e[?2026hgot:%s\e[?2026l' "$line"
+IFS= read -r done
+)"}}));
+  const auto start = std::chrono::steady_clock::now();
+  CHECK(w.waitFor(s, [&] { return s.bytesRead() >= first.size() && !s.renderHeld(); }));
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));
+  CHECK(s.state() == SessionState::Running);
+  CHECK(screenText(s).find("waiting") != std::string::npos);
+  s.withTerminal([](GhosttyTerminal t) {
+    GhosttyTerminalModeConfig mode{.mode = GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, .value = true};
+    CHECK(ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_MODE, &mode) == GHOSTTY_SUCCESS && !mode.value);
+  });
+  const std::string in = "typed\n";
+  s.write({reinterpret_cast<const std::uint8_t*>(in.data()), in.size()});
+  CHECK(w.waitFor(s, [&] { return !s.renderHeld() && screenText(s).find("got:typed") != std::string::npos; }));
+}
+
 std::string vtText(GhosttyTerminal t) {
   GhosttyFormatter f = nullptr;
   ghostty_formatter_terminal_new(nullptr, &f, t);
@@ -316,6 +340,7 @@ void runSessionTests() {
   programEffectsReachTheApp();
   answersDeviceStatusReport();
   keyInputReachesProgram();
+  abandonedRenderHoldWakesAnIdleSession();
 }
 
 // Another client's workspace edit reaches the watcher, and the watcher's own socket never blocks the caller.
@@ -492,6 +517,7 @@ int main(int argc, char** argv) {
   ::setenv("ANDROMEDA_PTYD_SOCKET", "/nonexistent/ptyd.sock", 1);
   runSessionTests();
 
+  if (argc == 2 && std::string_view(argv[1]) == "--local-only") return failures == 0 ? 0 : 1;
   if (argc < 2) {
     std::fprintf(stderr, "FAIL usage: pty_session_test <andromeda-ptyd>\n");
     return 1;

@@ -1,6 +1,7 @@
 // Control center toggle tiles show their service's state; a click on an enabled tile changes that service.
 #include "idle/idle_inhibitor.h"
 #include "notification/notification_manager.h"
+#include "shell/control_center/sheet/quick_footer_layout.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/control_center/shortcut_services.h"
 #include "tests/test_check.h"
@@ -37,9 +38,23 @@ namespace {
     TEST_CHECK(serviceOn() && tile->active());
   }
 
+  void checkQuickFooter() {
+    const auto plan = [](float available, bool hasStatus = true) {
+      return quickFooterLayout(available, 40.0F, 8.0F, 4, 48.0F, hasStatus);
+    };
+    TEST_CHECK(plan(336.0F).showStatus && !plan(336.0F).wrapActions);
+    TEST_CHECK(!plan(336.0F, false).showStatus);
+    TEST_CHECK(plan(240.0F).showStatus && !plan(240.0F).wrapActions);
+    TEST_CHECK(!plan(239.0F).showStatus && !plan(239.0F).wrapActions);
+    TEST_CHECK(!plan(184.0F).showStatus && !plan(184.0F).wrapActions);
+    TEST_CHECK(plan(183.0F).wrapActions && plan(183.0F).actionWidth == 40.0F);
+    TEST_CHECK(plan(32.0F).wrapActions && plan(32.0F).actionWidth == 32.0F);
+  }
+
 } // namespace
 
 int main() {
+  checkQuickFooter();
   // Plugin shortcuts resolve before built-ins; an empty data dir keeps the user's plugins out.
   ::setenv("ANDROMEDA_DATA_HOME", "/nonexistent/control-center-tiles-test", 1);
 

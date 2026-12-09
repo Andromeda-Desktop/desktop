@@ -386,7 +386,9 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
               openArchive(path); // archives open like folders (mockup section 8)
               return;
             }
-            if (m_browser->openInGallery(path)) {
+            // Browsing in Files should survive opening a photo, and Open should
+            // honor the user's default app. Only the Photos window opens inline.
+            if (m_photos && m_browser->openInGallery(path)) {
               return;
             }
             GError* error = nullptr;

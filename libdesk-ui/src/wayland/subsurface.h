@@ -21,6 +21,7 @@ public:
   void setPosition(std::int32_t x, std::int32_t y) override;
   void resize(std::uint32_t width, std::uint32_t height) override;
   void setStacking(SubsurfaceStacking stacking) override;
+  void setSynchronized(bool synchronized) override;
 
 private:
   void applyStacking();
