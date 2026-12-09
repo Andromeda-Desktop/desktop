@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "platform/output_id.h"
 #include "render/animation/animation_manager.h"
+#include "ui/popup_chrome.h"
 #include "ui/tooltip_content.h"
 #include "ui/signal.h"
 
@@ -12,6 +13,7 @@
 #include <string_view>
 #include <unordered_set>
 
+class Box;
 class InputArea;
 class Node;
 class Display;
@@ -65,6 +67,8 @@ private:
   [[nodiscard]] float pendingOutputScale() const;
   void buildScene(const TooltipContent& content, float w, float h, float opacity = 0.0F);
   void prepareFrame(bool needsUpdate, bool needsLayout);
+  void driveFade(bool shown);
+  void applyOpacity(float opacity);
 
   Display* m_display = nullptr;
   std::function<float()> m_uiScale;
@@ -96,6 +100,8 @@ private:
   std::unique_ptr<Popup> m_surface;
   AnimationManager m_animations;
   std::unique_ptr<Node> m_sceneRoot;
+  Box* m_card = nullptr;
+  popup_chrome::CardGlass m_cardGlass;
   AnimationManager::Id m_fadeAnimId = 0;
 
   Signal<>::ScopedConnection m_paletteConn;
