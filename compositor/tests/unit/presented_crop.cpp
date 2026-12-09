@@ -2,6 +2,8 @@
 
 #include "check.h"
 
+#include <cmath>
+
 ANDROMEDA_TEST(fullscreenCentersASmallerBuffer) {
   // A client that has not yet committed the fullscreen size sits centered in the
   // tile rather than pinned to a corner.
@@ -119,6 +121,20 @@ ANDROMEDA_TEST(aSubsurfaceScalesWithTheRoot) {
   CHECK_EQ(static_cast<int>(below.dest.x), 15);
   CHECK_EQ(static_cast<int>(below.dest.width), 870);
   CHECK_EQ(static_cast<int>(below.src.width), 580);
+}
+
+ANDROMEDA_TEST(adjacentSubsurfacesStayJoinedAtAFractionalScale) {
+  // A client that draws in tiles (Chrome's toolbar and page) is presented 1.3x while it redraws: the tile ending at
+  // x 2 and the tile starting there must meet on the same output pixel, or the backdrop shows through the seam.
+  const wlr_box geometry{0, 0, 10, 10};
+  const wlr_box content{0, 0, 13, 13};
+  const wlr_box clip{0, 0, 13, 13};
+
+  const auto left = andromeda::presentedPiece({0, 0, 1, 10}, geometry, content, clip, 1, 0, 1, 10);
+  const auto right = andromeda::presentedPiece({0, 0, 8, 10}, geometry, content, clip, 2, 0, 8, 10);
+
+  CHECK_EQ(std::lround(left.dest.x) + std::lround(left.dest.width), std::lround(right.dest.x));
+  CHECK_EQ(std::lround(right.dest.x) + std::lround(right.dest.width), 13);
 }
 
 ANDROMEDA_TEST(aSubsurfaceOutsideTheClipIsHidden) {
