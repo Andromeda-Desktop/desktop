@@ -46,7 +46,7 @@ public:
 
   // The (service, menu object path) an X11 window registered.
   [[nodiscard]] std::optional<std::pair<std::string, std::string>> menuForWindow(std::uint32_t windowId) const;
-  // The menu of a process that registered exactly one (Qt 5 on Wayland gives no real window id).
+  // The one menu of a process, or of its Flatpak sandbox (Qt 5 on Wayland gives no real window id).
   [[nodiscard]] std::optional<std::pair<std::string, std::string>> menuForProcess(std::int32_t pid) const;
   // Runs after a window's menu is registered or removed.
   void setChangedCallback(std::function<void()> callback) { m_changed = std::move(callback); }
@@ -54,7 +54,8 @@ public:
 private:
   struct Menu {
     std::string path;
-    std::int32_t pid = 0;
+    std::uint32_t pid = 0;
+    std::string instanceId; // the sender's Flatpak sandbox; empty for the host
     int count = 0;
     bool ambiguous = false; // registered with more than one path at once
     std::uint64_t order = 0;

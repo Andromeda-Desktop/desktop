@@ -56,7 +56,7 @@ namespace {
     const Fd info{::openat(root.fd, ".flatpak-info", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)};
     if (info.fd < 0) {
       if (errno == ENOENT) {
-        return BusCaller{};
+        return BusCaller{.pid = pid};
       }
       kLog.debug("pid {}: .flatpak-info not readable: {}", pid, std::strerror(errno));
       return std::nullopt;
@@ -71,7 +71,12 @@ namespace {
     if (!appId.has_value() || appId->empty()) {
       return std::nullopt;
     }
-    return BusCaller{.kind = BusCaller::Kind::Sandboxed, .appId = std::move(*appId)};
+    return BusCaller{
+        .kind = BusCaller::Kind::Sandboxed,
+        .appId = std::move(*appId),
+        .instanceId = keyFileValue(text, "Instance", "instance-id").value_or(std::string{}),
+        .pid = pid,
+    };
   }
 
   std::unique_ptr<sdbus::IProxy> daemonProxy(sdbus::IConnection& bus) {
@@ -110,8 +115,14 @@ std::optional<BusCaller> busCaller(sdbus::IConnection& bus, std::string_view sen
   if (!caller.has_value() || !ipc::running(pidfdHandle.get())) {
     return std::nullopt;
   }
-  caller->pid = pid->second.get<std::uint32_t>();
   return caller;
+}
+
+std::optional<BusCaller> processCaller(std::uint32_t pid) {
+  if (pid == 0) {
+    return std::nullopt;
+  }
+  return sandboxOf(pid);
 }
 
 bool isNameOwner(sdbus::IConnection& bus, std::string_view name, std::string_view sender) {
