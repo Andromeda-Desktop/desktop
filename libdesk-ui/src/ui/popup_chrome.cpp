@@ -97,46 +97,32 @@ namespace popup_chrome {
     surface.setInputRegion({geometry.inputRect()});
   }
 
-  void setAppCardGlass(Surface& surface, const Geometry& geometry, float contentScale) {
-    surface.setGlassCard(GlassCard{
-        .rect = GlassRect::from(
-            {static_cast<int>(std::lround(geometry.contentX())), static_cast<int>(std::lround(geometry.contentY())),
-             static_cast<int>(std::lround(geometry.contentWidth)), static_cast<int>(std::lround(geometry.contentHeight))}
-        ),
-        .radius = Style::scaledMenuRadius(contentScale),
-        .material = glass::kBlurOnly,
-    });
-  }
-
   std::function<void(float)> inkLiftOnDensity(Node& root) {
     return [node = &root](float density) { node->setInkLift(std::round(density * 32.0F) / 32.0F); };
   }
 
-  void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root) {
-    const bool compositorTint = surface.setGlassCard(GlassCard{
-        .rect = GlassRect::from(
-            {static_cast<int>(std::lround(geometry.contentX())), static_cast<int>(std::lround(geometry.contentY())),
-             static_cast<int>(std::lround(geometry.contentWidth)), static_cast<int>(std::lround(geometry.contentHeight))}
-        ),
+  CardShape menuCardShape(const Geometry& geometry, float contentScale, bool shellLayer) {
+    return CardShape{
+        .rect = {std::round(geometry.contentX()), std::round(geometry.contentY()), std::round(geometry.contentWidth),
+                 std::round(geometry.contentHeight)},
         .radius = Style::scaledMenuRadius(contentScale),
-        .material = Style::popoverMaterial(),
-        .node = &root,
-        .onDensity = inkLiftOnDensity(root),
-    });
-    if (compositorTint) {
-      card.setFill(clearColorSpec());
-    }
+        .shellLayer = shellLayer,
+    };
+  }
+
+  void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root) {
+    CardGlass glass;
+    glass.build(surface, menuCardShape(geometry, contentScale, true), card, root, 0.0F, 0.0F, 1.0F, 1.0F);
   }
 
   void CardGlass::build(
-      Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root, float originX,
-      float originY, float scale, float opacity
+      Surface& surface, const CardShape& shape, Box& card, Node& root, float originX, float originY, float scale,
+      float opacity
   ) {
     m_surface = &surface;
     m_card = &card;
     m_root = &root;
-    m_geometry = geometry;
-    m_contentScale = contentScale;
+    m_shape = shape;
     m_originX = originX;
     m_originY = originY;
     m_motion = surface.supportsPopupGlassMotion();
@@ -144,13 +130,31 @@ namespace popup_chrome {
     if (m_motion) {
       setFullCard();
     } else {
-      m_surface->clearGlassCard();
-      m_card->setGlassFill(glass::Kind::Shape);
+      clearCard();
     }
     apply(scale, opacity);
   }
 
-  void CardGlass::setFullCard() { setCardGlass(*m_surface, m_geometry, m_contentScale, *m_card, *m_root); }
+  void CardGlass::setFullCard() {
+    const auto& r = m_shape.rect;
+    const GlassCard card{
+        .rect = GlassRect::from({roundedInt(r.x), roundedInt(r.y), roundedInt(r.width), roundedInt(r.height)}),
+        .radius = m_shape.radius,
+        .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
+        .node = m_shape.shellLayer ? m_root : nullptr,
+        .onDensity = m_shape.shellLayer ? inkLiftOnDensity(*m_root) : std::function<void(float)>{},
+    };
+    if (m_surface->setGlassCard(card) && m_shape.shellLayer) {
+      m_card->setFill(clearColorSpec());
+    }
+  }
+
+  void CardGlass::clearCard() {
+    m_surface->clearGlassCard();
+    if (m_shape.shellLayer) {
+      m_card->setGlassFill(glass::Kind::Shape);
+    }
+  }
 
   void CardGlass::apply(float scale, float opacity) {
     if (m_surface == nullptr) {
@@ -165,24 +169,15 @@ namespace popup_chrome {
       if (want) {
         setFullCard();
       } else {
-        m_surface->clearGlassCard();
-        m_card->setGlassFill(glass::Kind::Shape);
+        clearCard();
       }
       return;
     }
-    // At rest the card keeps setCardGlass's whole-pixel box, so the compositor draws it as a still card.
-    const GlassRect rest = GlassRect::from(
-        {static_cast<int>(std::lround(m_geometry.contentX())), static_cast<int>(std::lround(m_geometry.contentY())),
-         static_cast<int>(std::lround(m_geometry.contentWidth)), static_cast<int>(std::lround(m_geometry.contentHeight))}
-    );
-    const float radius = Style::scaledMenuRadius(m_contentScale);
-    if (scale == 1.0F) {
-      m_surface->moveGlassCard(rest, radius, opacity);
-      return;
-    }
-    const auto frame = popup_motion::glassFrame(
-        {rest.x, rest.y, rest.width, rest.height}, radius, scale, opacity, m_originX, m_originY
-    );
+    // At rest the card keeps its whole-pixel box, so the compositor draws it as a still card.
+    const auto& rest = m_shape.rect;
+    const auto frame = scale == 1.0F
+                           ? popup_motion::Frame{.rect = rest, .radius = m_shape.radius, .opacity = opacity}
+                           : popup_motion::glassFrame(rest, m_shape.radius, scale, opacity, m_originX, m_originY);
     m_surface->moveGlassCard(
         {frame.rect.x, frame.rect.y, frame.rect.width, frame.rect.height}, frame.radius, frame.opacity
     );

@@ -133,7 +133,6 @@ namespace shell::dock {
           .parent = PopupParent{.surface = parent, .output = platform.wayland().outputId(output)},
           .inputSerial = platform.lastInputSerial(),
           .placement = placement,
-          .trackGlass = true,
           .onFirstPresent = std::move(onFirstPresent),
       });
       return menu->menu->isOpen() ? std::move(menu) : nullptr;
