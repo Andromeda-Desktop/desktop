@@ -50,14 +50,6 @@ namespace term {
                             .close = [this](std::uint64_t id) { m_workspaces.close(id); }}) {
     i18n::Service::instance().addDomain("terminal", ANDROMEDA_TRANSLATIONS_DIR);
     KittyImages::installPngDecoder();
-    // The header's sidebar button; the keyboard path is Action::ToggleSidebar, which the user can rebind.
-    commands().add({.id = "view.toggle-sidebar", .label = i18n::tr("terminal.app.show-sidebar"), .group = "View",
-                    .enabled = [this] { return activeWindow() != nullptr; },
-                    .run = [this] {
-                      if (AppWindow* window = activeWindow(); window != nullptr) {
-                        window->toggleSidebar();
-                      }
-                    }});
   }
 
   agent::Host& TerminalApp::agentHost(agent::Kind kind) {
@@ -75,6 +67,14 @@ namespace term {
   TerminalApp::~TerminalApp() { loop().removeSource(&m_workspaces); }
 
   void TerminalApp::startup() {
+    // The header's sidebar button; the keyboard path is Action::ToggleSidebar, which the user can rebind.
+    commands().add({.id = "view.toggle-sidebar", .label = i18n::tr("terminal.app.show-sidebar"), .group = "View",
+                    .enabled = [this] { return activeWindow() != nullptr; },
+                    .run = [this] {
+                      if (AppWindow* window = activeWindow(); window != nullptr) {
+                        window->toggleSidebar();
+                      }
+                    }});
     loop().addSource(&m_thumbnails);
     loop().addSource(&m_workspaces);
     m_workspaces.connect();
