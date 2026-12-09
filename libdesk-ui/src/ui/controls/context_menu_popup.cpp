@@ -63,6 +63,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   const auto chrome =
       popup_chrome::computeGeometry(menuWidth, menuHeight, m_shadowConfig, Style::popupShadowsEnabled());
   m_contentScale = contentScale;
+  m_trackGlass = request.trackGlass;
   m_contentX = chrome.contentX();
   m_contentY = chrome.contentY();
   m_contentWidth = chrome.contentWidth;
@@ -109,6 +110,9 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   m_surface = m_display.createPopup();
   m_surface->setRenderContext(&m_renderContext);
   m_surface->setAnimationManager(&m_animations);
+  if (request.onFirstPresent) {
+    m_surface->callOnNextPresent(std::move(request.onFirstPresent));
+  }
 
   // The anchor corner of the card: Grow starts there and Return goes back to it.
   const auto& attach = resolvedPlacement.chromeAttachment;
@@ -197,7 +201,12 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
       );
     }
     Box* card = popup_chrome::addCardBackground(*self->m_sceneRoot, chrome, contentScale, self->m_shellLayer);
-    if (self->m_surface != nullptr && self->m_shellLayer) {
+    if (self->m_surface != nullptr && self->m_shellLayer && self->m_trackGlass) {
+      self->m_cardGlass.build(
+          *self->m_surface, chrome, contentScale, *card, *self->m_sceneRoot, self->m_originX, self->m_originY,
+          self->m_scale, self->m_opacity
+      );
+    } else if (self->m_surface != nullptr && self->m_shellLayer) {
       popup_chrome::setCardGlass(*self->m_surface, chrome, contentScale, *card, *self->m_sceneRoot);
     } else if (self->m_surface != nullptr) {
       popup_chrome::setAppCardGlass(*self->m_surface, chrome, contentScale);
@@ -324,6 +333,7 @@ void ContextMenuPopup::close() {
   m_menu = nullptr;
   m_scrollView = nullptr;
   m_glassConn.disconnect();
+  m_cardGlass.reset();
   m_sceneRoot.reset();
   m_surface.reset();
   m_pointerParentSurface = nullptr;
@@ -339,6 +349,7 @@ void ContextMenuPopup::applyTransform() {
   if (m_sceneRoot != nullptr) {
     m_sceneRoot->setScale(m_scale);
     m_sceneRoot->setOpacity(m_opacity);
+    m_cardGlass.apply(m_scale, m_opacity);
   }
   if (m_surface != nullptr) {
     m_surface->requestRedraw();
@@ -682,6 +693,7 @@ void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
           .chromeAttachment = {.horizontal = popup_chrome::HorizontalAttachment::Left,
                                .vertical = popup_chrome::VerticalAttachment::Top},
       },
+      .trackGlass = m_trackGlass,
   });
 }
 

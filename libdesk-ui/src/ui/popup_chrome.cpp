@@ -1,4 +1,5 @@
 #include "ui/popup_chrome.h"
+#include "ui/popup_motion.h"
 
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
@@ -125,6 +126,73 @@ namespace popup_chrome {
     if (compositorTint) {
       card.setFill(clearColorSpec());
     }
+  }
+
+  void CardGlass::build(
+      Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root, float originX,
+      float originY, float scale, float opacity
+  ) {
+    m_surface = &surface;
+    m_card = &card;
+    m_root = &root;
+    m_geometry = geometry;
+    m_contentScale = contentScale;
+    m_originX = originX;
+    m_originY = originY;
+    m_motion = surface.supportsPopupGlassMotion();
+    m_staticShown = false;
+    if (m_motion) {
+      setFullCard();
+    } else {
+      m_surface->clearGlassCard();
+      m_card->setGlassFill(glass::Kind::Shape);
+    }
+    apply(scale, opacity);
+  }
+
+  void CardGlass::setFullCard() { setCardGlass(*m_surface, m_geometry, m_contentScale, *m_card, *m_root); }
+
+  void CardGlass::apply(float scale, float opacity) {
+    if (m_surface == nullptr) {
+      return;
+    }
+    if (!m_motion) {
+      const bool want = opacity >= kStaticGlassOpacity;
+      if (want == m_staticShown) {
+        return;
+      }
+      m_staticShown = want;
+      if (want) {
+        setFullCard();
+      } else {
+        m_surface->clearGlassCard();
+        m_card->setGlassFill(glass::Kind::Shape);
+      }
+      return;
+    }
+    // At rest the card keeps setCardGlass's whole-pixel box, so the compositor draws it as a still card.
+    const GlassRect rest = GlassRect::from(
+        {static_cast<int>(std::lround(m_geometry.contentX())), static_cast<int>(std::lround(m_geometry.contentY())),
+         static_cast<int>(std::lround(m_geometry.contentWidth)), static_cast<int>(std::lround(m_geometry.contentHeight))}
+    );
+    const float radius = Style::scaledMenuRadius(m_contentScale);
+    if (scale == 1.0F) {
+      m_surface->moveGlassCard(rest, radius, opacity);
+      return;
+    }
+    const auto frame = popup_motion::glassFrame(
+        {rest.x, rest.y, rest.width, rest.height}, radius, scale, opacity, m_originX, m_originY
+    );
+    m_surface->moveGlassCard(
+        {frame.rect.x, frame.rect.y, frame.rect.width, frame.rect.height}, frame.radius, frame.opacity
+    );
+  }
+
+  void CardGlass::reset() {
+    m_surface = nullptr;
+    m_card = nullptr;
+    m_root = nullptr;
+    m_staticShown = false;
   }
 
   RectNode* addShadow(

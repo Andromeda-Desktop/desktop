@@ -15,6 +15,7 @@
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_items.h"
 #include "shell/dock/dock_model.h"
+#include "shell/dock/dock_preview.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -566,6 +567,11 @@ void Dock::refresh() {
 
   if (m_instances.empty()) {
     return;
+  }
+  // A toplevel can disappear with the pointer stationary on the popup. Don't wait for another hover event.
+  if (m_previewInstance != nullptr && m_preview != nullptr && m_preview->isOpen()
+      && m_popupOwnerInstance == nullptr) {
+    updateItemPreview(*m_previewInstance, std::string(m_preview->key()));
   }
 
   for (auto& inst : m_instances) {
@@ -1339,7 +1345,18 @@ void Dock::endDrag(shell::dock::DockInstance& instance, bool commit) {
   });
 }
 
+void Dock::finishPreviewHandoff() {
+  if (!m_pendingPreviewHandoff) {
+    return;
+  }
+  m_pendingPreviewHandoff = false;
+  if (m_preview != nullptr) {
+    m_preview->close();
+  }
+}
+
 void Dock::closeItemMenu() {
+  finishPreviewHandoff();
   shell::dock::DockInstance* owner = m_popupOwnerInstance;
   m_popupOwnerInstance = nullptr;
   m_itemMenu.reset();
@@ -1485,10 +1502,13 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
   assertDockInitialized(m_platform, m_config, m_renderContext);
 
   closeItemMenu();
-  // The menu replaces the window popover; onItemHover keeps it shut while the menu is open.
+  // Wait for the incoming menu's first submitted frame before fading the preview out.
   m_previewOpenTimer.stop();
   m_previewCloseTimer.stop();
-  if (m_preview != nullptr) {
+  const bool handoff = m_previewInstance == &instance && m_preview != nullptr && m_preview->isOpen();
+  if (handoff) {
+    m_preview->releaseInput();
+  } else if (m_preview != nullptr) {
     m_preview->close();
   }
 
@@ -1497,6 +1517,7 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
   }
 
   m_popupOwnerInstance = &instance;
+  m_pendingPreviewHandoff = handoff;
 
   auto windows = shell::dock::windowsForDockItem(
       *m_platform, action.windowLookupIdLower, action.windowLookupWmClassLower,
@@ -1539,6 +1560,7 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
             }
           },
       .closeMenu = [this] { closeItemMenu(); },
+      .onFirstPresent = [this] { finishPreviewHandoff(); },
   };
 
   m_itemMenu = shell::dock::createItemMenu(
@@ -1546,7 +1568,7 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
       callbacks
   );
   if (m_itemMenu == nullptr) {
-    m_popupOwnerInstance = nullptr;
+    closeItemMenu();
   }
 }
 
@@ -1699,8 +1721,8 @@ void Dock::registerIpc(IpcService& ipc) {
 void Dock::onItemHover(shell::dock::DockInstance& instance, InputArea* area) {
   const auto item = std::ranges::find_if(instance.items, [&](const auto& view) { return area != nullptr && view.area == area; });
   const auto index = static_cast<std::size_t>(item - instance.items.begin());
-  if (m_itemMenu != nullptr) {
-    return;
+  if (m_popupOwnerInstance != nullptr) {
+    return; // Also covers the synchronous setup before m_itemMenu is assigned.
   }
   if (item != instance.items.end() && index < instance.snapshot.items.size() && instance.snapshot.items[index].running) {
     m_previewCloseTimer.stop();
@@ -1727,25 +1749,53 @@ void Dock::onItemHover(shell::dock::DockInstance& instance, InputArea* area) {
 
 void Dock::openItemPreview(shell::dock::DockInstance* instance, const std::string& idLower) {
   const bool live = std::ranges::any_of(m_instances, [&](const auto& owned) { return owned.get() == instance; });
-  if (!live || instance->surface == nullptr || m_renderContext == nullptr || m_config == nullptr) {
+  if (!live || m_popupOwnerInstance != nullptr || !instance->pointerInside || instance->surface == nullptr || m_renderContext == nullptr
+      || m_config == nullptr) {
     return;
   }
   const auto& models = instance->snapshot.items;
-  const auto model = std::ranges::find_if(models, [&](const auto& m) { return m.idLower == idLower; });
+  const auto model = std::ranges::find(models, idLower, &shell::dock::DockItemModel::idLower);
   const auto index = static_cast<std::size_t>(model - models.begin());
-  if (model == models.end() || index >= instance->items.size() || instance->items[index].area == nullptr) {
+  if (model != models.end() && index < instance->items.size() && instance->items[index].area != nullptr
+      && instance->inputDispatcher.hoveredArea() != instance->items[index].area) {
+    return; // An expired hover timer must not retarget a newer preview.
+  }
+  updateItemPreview(*instance, idLower);
+}
+
+// Shows, updates or closes the preview of `idLower` on `instance` from its current windows.
+void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string& idLower) {
+  shell::dock::DockInstance* instance = &dock;
+  if (instance->surface == nullptr || m_renderContext == nullptr || m_config == nullptr) {
     return;
   }
-  const std::string key = "dock|" + idLower;
-  if (m_preview != nullptr && m_preview->isOpen() && m_preview->key() == key) {
+  const auto& models = instance->snapshot.items;
+  const auto model = std::ranges::find(models, idLower, &shell::dock::DockItemModel::idLower);
+  const auto index = static_cast<std::size_t>(model - models.begin());
+  if (model == models.end() || index >= instance->items.size() || instance->items[index].area == nullptr) {
+    if (m_preview != nullptr) {
+      m_preview->close();
+    }
     return;
   }
   auto* layerSurface = m_platform->layerSurfaceFor(instance->surface->wlSurface());
   auto windows = shell::dock::windowsForDockItem(
       *m_platform, *model, shell::dock::dockFilterOutput(instance->config, instance->output)
   );
-  if (layerSurface == nullptr || windows.empty()) {
+  const bool previewOpen = m_preview != nullptr && m_preview->isOpen();
+  switch (shell::dock::previewAction(
+      layerSurface != nullptr, previewOpen && m_previewInstance == instance && m_preview->key() == idLower,
+      previewOpen ? &m_preview->windows() : nullptr, windows
+  )) {
+  case shell::dock::PreviewAction::Close:
+    if (m_preview != nullptr) {
+      m_preview->close();
+    }
     return;
+  case shell::dock::PreviewAction::Keep:
+    return;
+  case shell::dock::PreviewAction::Show:
+    break;
   }
   m_previewInstance = instance;
   if (m_preview == nullptr) {
@@ -1800,7 +1850,7 @@ void Dock::openItemPreview(shell::dock::DockInstance* instance, const std::strin
                  .width = static_cast<std::int32_t>(std::lround(area.width() - inset.left - inset.right)),
                  .height = static_cast<std::int32_t>(std::lround(area.height() - inset.top - inset.bottom))},
       .barPosition = edge,
-      .key = key,
+      .key = idLower,
       .windows = std::move(windows),
       .icon = {.path = m_iconResolver.resolve(model->entry.icon, kIcon)},
       .describeApp = describe,

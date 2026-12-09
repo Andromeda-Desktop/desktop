@@ -225,6 +225,8 @@ bool DskSurfaceClient::hasCornersProperty() const { return dsk_surface_v1_get_ve
 bool DskSurfaceClient::hasGlassProperty() const { return dsk_surface_v1_get_version(m_surface) >= 24; }
 bool DskSurfaceClient::hasSoftRimProperty() const { return dsk_surface_v1_get_version(m_surface) >= 26; }
 
+bool DskSurfaceClient::hasPopupGlassMotion() const { return dsk_surface_v1_get_version(m_surface) >= 27; }
+
 bool DskSurfaceClient::hasStrokeProperty() const { return dsk_surface_v1_get_version(m_surface) >= 7; }
 
 bool DskSurfaceClient::hasTintProperty() const { return dsk_surface_v1_get_version(m_surface) >= 9; }
