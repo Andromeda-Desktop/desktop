@@ -30,7 +30,15 @@ trap 'rc=$?; echo "$rc" > /mnt/vlc-ci/out/.guest.done.tmp; mv /mnt/vlc-ci/out/.g
 exec > >(tee out/guest.log) 2>&1
 uname -a
 export DEBIAN_FRONTEND=noninteractive
-apt-get -o Acquire::Retries=5 update
+# A transient mirror sync gave us mismatched index sizes. HTTPS avoids any
+# stale forwarding cache; refresh failed indexes explicitly before retrying.
+sed -i -E 's@http://([[:alnum:].-]*ubuntu\.com)/ubuntu@https://\1/ubuntu@g' /etc/apt/sources.list.d/ubuntu.sources
+for attempt in 1 2 3 4; do
+  if apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update; then break; fi
+  [ "$attempt" -lt 4 ] || exit 100
+  rm -rf /var/lib/apt/lists/partial/*
+  sleep "$((attempt * 20))"
+done
 apt-get install -y --no-install-recommends curl
 if ! modprobe udmabuf; then
   apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
