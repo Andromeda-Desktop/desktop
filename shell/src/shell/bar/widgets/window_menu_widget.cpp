@@ -95,10 +95,11 @@ namespace {
 
 WindowMenuWidget::WindowMenuWidget(
     wl_output* output, ConfigService& config, CompositorPlatform& platform, RenderContext& renderContext,
-    std::string barPosition, SessionBus* bus, const AppMenuRegistrar* registrar
+    std::string barPosition, SessionBus* bus, AppMenuRegistrar* registrar
 )
     : m_output(output), m_config(config), m_platform(platform), m_renderContext(renderContext),
-      m_barPosition(std::move(barPosition)), m_bus(bus), m_registrar(registrar) {}
+      m_barPosition(std::move(barPosition)), m_bus(bus), m_registrar(registrar),
+      m_registrarLease(registrar != nullptr ? registrar->serve() : AppMenuRegistrar::Lease{}) {}
 
 WindowMenuWidget::~WindowMenuWidget() {
   // The popup closes in its destructor; its dismiss callback must not reach a bar that is being torn down.

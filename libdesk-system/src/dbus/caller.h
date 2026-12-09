@@ -17,6 +17,8 @@ struct BusCaller {
   enum class Kind : std::uint8_t { Host, Sandboxed };
   Kind kind = Kind::Host;
   std::string appId; // Sandboxed only: [Application] name from the app's /.flatpak-info.
+  std::uint32_t pid = 0; // the sender's process, alive at the lookup
+
   bool operator==(const BusCaller&) const = default;
 };
 

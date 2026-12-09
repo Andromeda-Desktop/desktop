@@ -1387,6 +1387,19 @@ std::uint32_t CompositorPlatform::focusedWindowX11Id() const {
   return 0;
 }
 
+std::int32_t CompositorPlatform::focusedWindowPid() const {
+  const auto id = focusedCompositorWindowId();
+  if (m_workspaceMetadataBackend == nullptr || !id.has_value()) {
+    return 0;
+  }
+  for (const auto& row : m_workspaceMetadataBackend->workspaceWindows()) {
+    if (row.windowId == *id) {
+      return row.pid;
+    }
+  }
+  return 0;
+}
+
 std::vector<WindowProcess> CompositorPlatform::windowPids() const {
   std::vector<WindowProcess> result;
   if (m_workspaceMetadataBackend == nullptr) {

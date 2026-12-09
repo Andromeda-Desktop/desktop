@@ -12,7 +12,7 @@ class AppMenuSource;
 class CompositorPlatform;
 class SessionBus;
 
-// The focused window's menu address: what the compositor reports, else the X11 registrar's entry; nullopt for none.
+// The focused window's menu address: the compositor's, else the registrar's for its X11 id or its process.
 [[nodiscard]] std::optional<WindowAppMenu>
 focusedAppMenuAddress(const CompositorPlatform& platform, const AppMenuRegistrar* registrar);
 

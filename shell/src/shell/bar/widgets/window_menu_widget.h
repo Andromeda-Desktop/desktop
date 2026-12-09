@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dbus/appmenu/app_menu_registrar.h"
 #include "shell/bar/widget.h"
 
 #include <cstdint>
@@ -11,7 +12,6 @@ struct ContextMenuControlEntry;
 class Box;
 class AppMenuSource;
 struct DbusMenuNode;
-class AppMenuRegistrar;
 class SessionBus;
 class CompositorPlatform;
 class ConfigService;
@@ -28,7 +28,7 @@ class WindowMenuWidget : public Widget {
 public:
   WindowMenuWidget(
       wl_output* output, ConfigService& config, CompositorPlatform& platform, RenderContext& renderContext,
-      std::string barPosition, SessionBus* bus, const AppMenuRegistrar* registrar = nullptr
+      std::string barPosition, SessionBus* bus, AppMenuRegistrar* registrar = nullptr
   );
   ~WindowMenuWidget() override;
 
@@ -68,6 +68,8 @@ private:
   std::string m_barPosition;
   SessionBus* m_bus = nullptr;
   const AppMenuRegistrar* m_registrar = nullptr;
+  // Apps hand over their menu bars only while a bar shows them.
+  AppMenuRegistrar::Lease m_registrarLease;
   std::vector<Item> m_items;
   // Shared so popup callbacks hold them weakly: a deferred activation never reaches a newer app's client.
   std::shared_ptr<AppMenuSource> m_appMenu;
