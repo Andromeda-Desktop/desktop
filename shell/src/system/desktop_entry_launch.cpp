@@ -7,6 +7,7 @@
 #include "dbus/name_owner_watch.h"
 #include "core/process/process.h"
 #include "system/desktop_entry.h"
+#include "system/launch_context.h"
 #include "system/terminal_launch.h"
 #include "util/file_utils.h"
 
@@ -426,7 +427,7 @@ namespace desktop_entry_launch {
     return PreparedCommand{std::move(args)};
   }
 
-  bool launchDefaultForMimeType(std::string_view mimeType) {
+  bool launchDefaultForMimeType(std::string_view mimeType, const std::string& activationToken) {
     const std::string mimeTypeText(mimeType);
     GAppInfo* appInfo = g_app_info_get_default_for_type(mimeTypeText.c_str(), FALSE);
     if (appInfo == nullptr) {
@@ -435,7 +436,8 @@ namespace desktop_entry_launch {
     }
 
     GError* error = nullptr;
-    const bool launched = g_app_info_launch(appInfo, nullptr, nullptr, &error) == TRUE;
+    const app_launch::Context context = app_launch::context(activationToken);
+    const bool launched = g_app_info_launch(appInfo, nullptr, context.get(), &error) == TRUE;
     if (!launched) {
       if (error != nullptr) {
         kLog.warn("failed to launch default application for MIME type '{}': {}", mimeType, error->message);

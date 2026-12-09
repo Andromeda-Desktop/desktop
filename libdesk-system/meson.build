@@ -35,6 +35,7 @@ _deps = [
   _desk_ui_dep,
   dependency('sdbus-c++'),
   dependency('libsystemd'),
+  dependency('gio-2.0'),
 ]
 
 # Loaded on first use (core/lazy_library.h): compile flags only, plus LAZY_SONAME_<macro> with the soname of the
@@ -73,6 +74,7 @@ _sources = files(
   'src/dbus/bluetooth/bluetooth_service.cpp',
   'src/dbus/bluetooth/bluetooth_uuid_names.cpp',
   'src/system/index_client.cpp',
+  'src/system/launch_context.cpp',
   'src/system/open_terminal_here.cpp',
   'src/system/rfkill_helper.cpp',
   'src/dbus/service_notice.cpp',

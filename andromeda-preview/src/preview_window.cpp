@@ -17,6 +17,7 @@
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 #include "render/core/render_styles.h"
+#include "system/launch_context.h"
 #include "ui/controls/screen_corner.h"
 #include "ui/controls/spinner.h"
 #include "ui/controls/virtual_list_view.h"
@@ -1649,7 +1650,8 @@ namespace preview {
     GFile* file = g_file_new_for_path(m_path.c_str());
     char* uri = g_file_get_uri(file);
     GError* error = nullptr;
-    if (!g_app_info_launch_default_for_uri(uri, nullptr, &error)) {
+    const app_launch::Context context = app_launch::context(m_loop.wayland().requestActivationToken(m_surface->wlSurface()));
+    if (!g_app_info_launch_default_for_uri(uri, context.get(), &error)) {
       kLog.warn("cannot open {}: {}", m_path, error != nullptr ? error->message : "unknown");
       g_clear_error(&error);
     }

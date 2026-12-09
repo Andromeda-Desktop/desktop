@@ -23,6 +23,7 @@
 #include "offline_map.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/input.h"
+#include "system/launch_context.h"
 #include "system/open_terminal_here.h"
 #include "service_menus.h"
 #include "view_store.h"
@@ -329,15 +330,9 @@ namespace {
     return path.is_absolute() ? uri::fileUri(path.string()) : std::string{};
   }
 
-  using LaunchContext = std::unique_ptr<GAppLaunchContext, void (*)(gpointer)>;
-
   // The launched app activates its window with this token; without one the compositor only marks it urgent.
-  LaunchContext launchContext(const WaylandConnection& wayland, wl_surface* surface) {
-    LaunchContext context(g_app_launch_context_new(), g_object_unref);
-    if (const std::string token = wayland.requestActivationToken(surface); !token.empty()) {
-      g_app_launch_context_setenv(context.get(), "XDG_ACTIVATION_TOKEN", token.c_str());
-    }
-    return context;
+  app_launch::Context launchContext(const WaylandConnection& wayland, wl_surface* surface) {
+    return app_launch::context(wayland.requestActivationToken(surface));
   }
 
 
@@ -2303,7 +2298,9 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                                break;
                              case NewWindow: m_app.openWindow(place.path); break;
                              case Terminal:
-                               if (!openTerminalIn(place.path)) {
+                               if (!openTerminalIn(
+                                       place.path, m_app.loop().wayland().requestActivationToken(m_window.wlSurface())
+                                   )) {
                                  showToast(i18n::tr("files.toast.no-terminal"), false);
                                }
                                break;
@@ -2794,7 +2791,7 @@ bool FilesWindow::terminalFocused() const { return m_terminalOpen && m_terminal 
 void FilesWindow::openTerminalHere() {
   const auto paths = selectedPaths();
   const fs::path dir = paths.size() == 1 && isDir(paths.front()) ? paths.front() : location();
-  if (!openTerminalIn(dir)) {
+  if (!openTerminalIn(dir, m_app.loop().wayland().requestActivationToken(m_window.wlSurface()))) {
     showToast(i18n::tr("files.toast.no-terminal"), false);
   }
 }

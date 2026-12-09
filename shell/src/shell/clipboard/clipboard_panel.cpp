@@ -1843,9 +1843,14 @@ void ClipboardPanel::openSelectedImage() {
           kLog.warn("clipboard open image failed: selected image could not be exported");
           return;
         }
-        if (net::openFile(*exportedPath)) {
-          PanelManager::instance().close();
-        }
+        PanelManager::instance().requestActivationToken(
+            "clipboard",
+            [alive, path = std::move(*exportedPath)](const std::string& token) {
+              if (!alive.expired() && net::openFile(path, token)) {
+                PanelManager::instance().close();
+              }
+            }
+        );
       }
   );
 }

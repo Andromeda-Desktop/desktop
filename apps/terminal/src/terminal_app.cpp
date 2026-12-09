@@ -3,6 +3,7 @@
 #include "theme_store.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
+#include "system/launch_context.h"
 #include "i18n/i18n.h"
 
 #include "agent_host.h"
@@ -238,12 +239,7 @@ namespace term {
   }
 
   void TerminalApp::openPath(const std::filesystem::path& path) {
-    std::unique_ptr<GAppLaunchContext, void (*)(gpointer)> context(g_app_launch_context_new(), g_object_unref);
-    if (m_prefsWindow != nullptr) {
-      if (const std::string token = m_prefsWindow->activationToken(); !token.empty()) {
-        g_app_launch_context_setenv(context.get(), "XDG_ACTIVATION_TOKEN", token.c_str());
-      }
-    }
+    const app_launch::Context context = app_launch::context(m_prefsWindow != nullptr ? m_prefsWindow->activationToken() : std::string{});
     GError* error = nullptr;
     const std::string uri = uri::fileUri(path.string());
     if (!g_app_info_launch_default_for_uri(uri.c_str(), context.get(), &error)) {

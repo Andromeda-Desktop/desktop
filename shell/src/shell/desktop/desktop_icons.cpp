@@ -18,6 +18,7 @@
 #include "shell/panel/panel_manager.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
+#include "system/launch_context.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/context_menu.h"
@@ -562,17 +563,32 @@ void DesktopIcons::paste(const std::filesystem::path& dir, std::optional<std::pa
   );
 }
 
+void DesktopIcons::withActivationToken(std::function<void(const std::string&)> use) const {
+  if (m_wayland == nullptr || m_surface == nullptr) {
+    use({});
+    return;
+  }
+  m_wayland->requestActivationTokenAsync(m_surface->wlSurface(), {}, std::move(use));
+}
+
 void DesktopIcons::openWithApp(GAppInfo* app, const std::vector<std::filesystem::path>& paths) {
-  GList* files = nullptr;
-  for (const auto& path : paths) {
-    files = g_list_append(files, g_file_new_for_path(path.c_str()));
-  }
-  GError* error = nullptr;
-  if (!g_app_info_launch(app, files, nullptr, &error)) {
-    kLog.warn("open with {} failed: {}", g_app_info_get_name(app), error != nullptr ? error->message : "");
-    g_clear_error(&error);
-  }
-  g_list_free_full(files, g_object_unref);
+  // The menu drops `app` when it closes, before the token arrives.
+  auto held = std::shared_ptr<GAppInfo>(static_cast<GAppInfo*>(g_object_ref(app)), [](GAppInfo* info) {
+    g_object_unref(info);
+  });
+  withActivationToken([held = std::move(held), paths](const std::string& token) {
+    GList* files = nullptr;
+    for (const auto& path : paths) {
+      files = g_list_append(files, g_file_new_for_path(path.c_str()));
+    }
+    GError* error = nullptr;
+    const app_launch::Context context = app_launch::context(token);
+    if (!g_app_info_launch(held.get(), files, context.get(), &error)) {
+      kLog.warn("open with {} failed: {}", g_app_info_get_name(held.get()), error != nullptr ? error->message : "");
+      g_clear_error(&error);
+    }
+    g_list_free_full(files, g_object_unref);
+  });
 }
 
 void DesktopIcons::showProperties(const std::vector<std::filesystem::path>& paths) {
@@ -1579,15 +1595,17 @@ void DesktopIcons::onCellPress(std::size_t index, bool rightButton) {
 
 void DesktopIcons::activate(const std::vector<std::filesystem::path>& paths) {
   for (const auto& path : paths) {
-    if (path.extension() == ".desktop" && !std::filesystem::is_directory(path)) {
-      if (const auto entry = loadDesktopFile(path); entry.has_value()) {
-        (void)desktop_entry_launch::launchEntry(*entry);
-        continue;
+    withActivationToken([path](const std::string& token) {
+      if (path.extension() == ".desktop" && !std::filesystem::is_directory(path)) {
+        if (const auto entry = loadDesktopFile(path); entry.has_value()) {
+          (void)desktop_entry_launch::launchEntry(*entry, {.activationToken = token});
+          return;
+        }
       }
-    }
-    if (!net::openInBrowser(uri::fileUri(path.native()))) {
-      kLog.warn("opening {} failed", path.string());
-    }
+      if (!net::openInBrowser(uri::fileUri(path.native()), token)) {
+        kLog.warn("opening {} failed", path.string());
+      }
+    });
   }
 }
 
