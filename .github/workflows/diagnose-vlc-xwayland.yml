@@ -15,36 +15,14 @@ concurrency:
 jobs:
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check software compositor device
-        run: |
-          if ! sudo modprobe udmabuf; then
-            sudo apt-get -o Acquire::Retries=5 update -qq
-            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
-            sudo modprobe udmabuf
-          fi
-          test -c /dev/udmabuf
-          sudo chmod a+rw /dev/udmabuf
-      - name: Image
-        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
-      - name: E2E
-        run: UBUNTU_BUILD_CPUS=$(nproc) bash tools/ubuntu-e2e.sh 26.04 vlc_xwayland_menu
-      - name: Diagnostic summary
-        if: always()
-        run: |
-          out="$HOME/.cache/andromeda-ubuntu/e2e-26.04/src"
-          for f in "$out/e2e-logs/vlc_xwayland_menu.log" "$out/artifacts/vlc-xwayland-menu/automatic-calls.txt"; do
-            if [[ -f "$f" ]]; then printf '\n%s\n' "$f"; tail -n 100 "$f"; fi
-          done
+      - name: Boot a stock Ubuntu guest and trace VLC
+        run: bash tools/vlc-menu-ci-guest.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: vlc-xwayland-menu
           retention-days: 7
-          path: |
-            ~/.cache/andromeda-ubuntu/e2e-26.04/src/*.log
-            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-failed.txt
-            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/
-            ~/.cache/andromeda-ubuntu/e2e-26.04/src/artifacts/vlc-xwayland-menu/
+          path: vlc-ci-results/
