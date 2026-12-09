@@ -39,5 +39,13 @@ int main() {
   TEST_CHECK(!owner.empty());
   const auto app = busCaller(*bus, owner);
   TEST_CHECK(app.has_value() && app->kind == BusCaller::Kind::Sandboxed && app->appId == "org.test.Sandboxed");
+  TEST_CHECK(app.has_value() && app->instanceId == SandboxedPeer::instanceId());
+
+  // A process of that sandbox (a Wayland client the compositor names by pid) has the same instance.
+  const auto process = processCaller(app.has_value() ? app->pid : 0);
+  TEST_CHECK(process.has_value() && process->kind == BusCaller::Kind::Sandboxed
+             && process->instanceId == SandboxedPeer::instanceId());
+  const auto host = processCaller(static_cast<std::uint32_t>(::getpid()));
+  TEST_CHECK(host.has_value() && host->kind == BusCaller::Kind::Host && host->instanceId.empty());
   return 0;
 }

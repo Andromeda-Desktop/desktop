@@ -5,6 +5,7 @@
 #include "dbus/caller.h"
 #include "dbus/session_bus.h"
 
+#include <algorithm>
 #include <sdbus-c++/sdbus-c++.h>
 #include <tuple>
 #include <vector>
@@ -49,7 +50,8 @@ AppMenuRegistrar::AppMenuRegistrar(SessionBus& bus) : m_bus(bus) {
                 menu.ambiguous = menu.ambiguous || (menu.count > 0 && menu.path != path);
                 ++menu.count;
                 menu.path = path;
-                menu.pid = caller.has_value() ? static_cast<std::int32_t>(caller->pid) : 0;
+                menu.pid = caller.has_value() ? caller->pid : 0;
+                menu.instanceId = caller.has_value() ? caller->instanceId : std::string{};
                 menu.order = ++m_registrations;
                 m_object->emitSignal("WindowRegistered")
                     .onInterface(kInterface)
@@ -179,9 +181,20 @@ std::optional<std::pair<std::string, std::string>> AppMenuRegistrar::menuForProc
   if (pid <= 0) {
     return std::nullopt;
   }
+  // A Flatpak app reaches the bus through a proxy process: its sandbox instance, not its pid, joins window and menu.
+  std::optional<BusCaller> window;
+  if (std::ranges::any_of(m_menus, [](const auto& entry) { return !entry.second.instanceId.empty(); })) {
+    window = processCaller(static_cast<std::uint32_t>(pid));
+  }
+  const std::string* instance =
+      window.has_value() && window->kind == BusCaller::Kind::Sandboxed && !window->instanceId.empty()
+          ? &window->instanceId
+          : nullptr;
   std::optional<std::pair<std::string, std::string>> found;
   for (const auto& [key, menu] : m_menus) {
-    if (menu.pid != pid) {
+    const bool matches = instance != nullptr ? menu.instanceId == *instance
+                                             : menu.instanceId.empty() && menu.pid == static_cast<std::uint32_t>(pid);
+    if (!matches) {
       continue;
     }
     if (found.has_value() || menu.ambiguous) {

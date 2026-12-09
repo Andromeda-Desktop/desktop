@@ -17,7 +17,8 @@ struct BusCaller {
   enum class Kind : std::uint8_t { Host, Sandboxed };
   Kind kind = Kind::Host;
   std::string appId; // Sandboxed only: [Application] name from the app's /.flatpak-info.
-  std::uint32_t pid = 0; // the sender's process, alive at the lookup
+  std::string instanceId; // Sandboxed only: [Instance] instance-id, one per running sandbox; empty when absent.
+  std::uint32_t pid = 0; // a Flatpak app's bus pid is its bus proxy's; join on instanceId instead
 
   bool operator==(const BusCaller&) const = default;
 };
@@ -25,6 +26,9 @@ struct BusCaller {
 // The identity of unique name `sender`; nullopt when the bus gives no pidfd, the caller runs as another user, the
 // process root cannot be read, or the process exits during the lookup. Blocks for one bus round trip.
 [[nodiscard]] std::optional<BusCaller> busCaller(sdbus::IConnection& bus, std::string_view sender);
+
+// The identity of process `pid` (a Wayland client's, from the compositor); nullopt when its root cannot be read.
+[[nodiscard]] std::optional<BusCaller> processCaller(std::uint32_t pid);
 
 // True when `sender` (a unique name) owns `name` now. Blocks for one bus round trip.
 [[nodiscard]] bool isNameOwner(sdbus::IConnection& bus, std::string_view name, std::string_view sender);
