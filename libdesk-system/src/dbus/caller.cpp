@@ -110,6 +110,7 @@ std::optional<BusCaller> busCaller(sdbus::IConnection& bus, std::string_view sen
   if (!caller.has_value() || !ipc::running(pidfdHandle.get())) {
     return std::nullopt;
   }
+  caller->pid = pid->second.get<std::uint32_t>();
   return caller;
 }
 

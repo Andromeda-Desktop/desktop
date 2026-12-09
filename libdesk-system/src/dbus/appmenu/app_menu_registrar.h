@@ -14,32 +14,63 @@ class SessionBus;
 
 namespace sdbus {
   class IObject;
-  class IProxy;
 }
 
-// Owns com.canonical.AppMenu.Registrar. Chromium and Electron export their menu bar only while this name has an
-// owner; on Wayland they then hand the address to the compositor through org_kde_kwin_appmenu. X11 clients register
-// their window id here instead.
+// Owns com.canonical.AppMenu.Registrar while a lease lives; apps hide their own menu bar while it has an owner.
 class AppMenuRegistrar {
 public:
+  // Keeps the bus name owned while it lives. Move-only; a default one holds nothing.
+  class Lease {
+  public:
+    Lease() = default;
+    Lease(Lease&& other) noexcept : m_registrar(std::exchange(other.m_registrar, nullptr)) {}
+    Lease& operator=(Lease&& other) noexcept;
+    Lease(const Lease&) = delete;
+    Lease& operator=(const Lease&) = delete;
+    ~Lease();
+
+  private:
+    friend class AppMenuRegistrar;
+    explicit Lease(AppMenuRegistrar* registrar) : m_registrar(registrar) {}
+    AppMenuRegistrar* m_registrar = nullptr;
+  };
+
   explicit AppMenuRegistrar(SessionBus& bus);
   ~AppMenuRegistrar();
 
   AppMenuRegistrar(const AppMenuRegistrar&) = delete;
   AppMenuRegistrar& operator=(const AppMenuRegistrar&) = delete;
 
+  // The last lease to go releases the name on the next loop turn.
+  [[nodiscard]] Lease serve();
+
   // The (service, menu object path) an X11 window registered.
   [[nodiscard]] std::optional<std::pair<std::string, std::string>> menuForWindow(std::uint32_t windowId) const;
+  // The menu of a process that registered exactly one (Qt 5 on Wayland gives no real window id).
+  [[nodiscard]] std::optional<std::pair<std::string, std::string>> menuForProcess(std::int32_t pid) const;
   // Runs after a window's menu is registered or removed.
   void setChangedCallback(std::function<void()> callback) { m_changed = std::move(callback); }
 
 private:
+  struct Menu {
+    std::string path;
+    std::int32_t pid = 0;
+    int count = 0;
+    bool ambiguous = false; // registered with more than one path at once
+    std::uint64_t order = 0;
+  };
+
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IObject> m_object;
   NameOwnerWatch m_ownerWatch;
-  // X11 window id -> (service, menu object path).
-  std::map<std::uint32_t, std::pair<std::string, std::string>> m_menus;
+  std::map<std::pair<std::uint32_t, std::string>, Menu> m_menus; // (window id, sender)
+  std::uint64_t m_registrations = 0;
   std::function<void()> m_changed;
+  std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+  int m_leases = 0;
+  bool m_serving = false;
 
+  void releaseLease();
+  void syncName();
   void notifyChanged() const;
 };

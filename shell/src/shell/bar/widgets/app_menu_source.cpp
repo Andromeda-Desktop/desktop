@@ -14,10 +14,11 @@ std::optional<WindowAppMenu>
 focusedAppMenuAddress(const CompositorPlatform& platform, const AppMenuRegistrar* registrar) {
   auto address = platform.focusedWindowAppMenu();
   if (!address.has_value() && registrar != nullptr) {
-    if (const std::uint32_t xid = platform.focusedWindowX11Id(); xid != 0) {
-      if (auto menu = registrar->menuForWindow(xid)) {
-        address = WindowAppMenu{.service = std::move(menu->first), .path = std::move(menu->second)};
-      }
+    // An X11 window matches only its own id; a Wayland window has none, so its process's one menu stands in.
+    const std::uint32_t xid = platform.focusedWindowX11Id();
+    auto menu = xid != 0 ? registrar->menuForWindow(xid) : registrar->menuForProcess(platform.focusedWindowPid());
+    if (menu.has_value()) {
+      address = WindowAppMenu{.service = std::move(menu->first), .path = std::move(menu->second)};
     }
   }
   return address;
