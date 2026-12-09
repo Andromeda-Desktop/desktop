@@ -250,6 +250,9 @@ rim_falloff = 3.0
 # The rim line darkens the backdrop by up to this fraction where no key light faces it, so the edge reads over a bright
 # backdrop.
 rim_shade = 0.2
+# The least key light any standard rim pixel gets: the fill light's level on a straight edge, so the corners between
+# the key and fill lights keep a continuous line and read as curves, not a cut.
+rim_ambient = 0.375
 # Soft rim (dsk_surface_v1 soft_rim; the top bar's pills, the live activity island, OSDs): no hairline and no rim shade,
 # only the glow, at this strength (the standard glow peaks at 0.5).
 soft_rim_glow = 0.58
