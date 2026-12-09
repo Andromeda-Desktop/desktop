@@ -139,7 +139,10 @@ namespace term {
         m_newWindow(std::move(newWindow)), m_preferences(std::move(preferences)),
         m_chooseSaveFile(std::move(chooseSaveFile)), m_split(window, splitCallbacks()) {
     m_joinWorkspace = std::move(joinWorkspace);
+    m_window.setContentFocus([this] { focusGrid(); });
+    m_window.setSidebarFloating(m_settings.settings().floatingSidebar);
     m_settingsChanged = m_settings.changed().connect([this] {
+      m_window.setSidebarFloating(m_settings.settings().floatingSidebar);
       m_window.setMaterial(appMaterial(m_settings.settings().material));
       applyViewSettings();
       if (ContentView* view = shownView(); view != nullptr) {
@@ -1220,6 +1223,9 @@ namespace term {
         }
         return true;
       case Action::SearchSessions:
+        if (m_search != nullptr) {
+          m_window.revealSidebarForFocus();
+        }
         if (m_search != nullptr && m_window.sidebarVisible()) {
           m_window.input().setFocus(m_search->inputArea());
         }
