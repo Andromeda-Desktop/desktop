@@ -44,6 +44,29 @@ namespace {
     TEST_CHECK(rightCard.x >= 0.0F);
   }
 
+  void testHoverBridgeOnlySpansVisibleGapAndRows() {
+    for (const bool right : {false, true}) {
+      const island_lane::Box pill{92.0F, 20.0F, 30.0F, 40.0F};
+      const auto card = island_lane::card(pill, 180.0F, 60.0F, 80.0F, right);
+      TEST_CHECK(island_lane::hoverBridge(pill, pill, right).w == 0.0F);
+      const float x = right ? pill.x - 60.0F - 3.0F : pill.x + pill.w + 3.0F;
+      const island_lane::Box moving{x, 32.0F, 60.0F, 12.0F};
+      const auto partial = island_lane::hoverBridge(pill, moving, right);
+      TEST_CHECK(partial.w == 3.0F && partial.y == 32.0F && partial.h == 12.0F);
+      for (const float scale : {1.0F, 1.25F, 1.5F}) {
+        const auto a = island_lane::inputPixels(pill, scale);
+        const auto b = island_lane::inputPixels(moving, scale);
+        const auto g = island_lane::inputPixels(partial, scale);
+        TEST_CHECK(g.w > 0 && g.h == b.h);
+        TEST_CHECK(right ? b.x + b.w == g.x && g.x + g.w == a.x
+                         : a.x + a.w == g.x && g.x + g.w == b.x);
+      }
+      TEST_CHECK(island_lane::hoverBridge(pill, card, right).w == island_lane::kCardGap);
+      TEST_CHECK(island_lane::hoverBridge(pill, moving, right).w == partial.w); // same frame on reversal
+      TEST_CHECK(island_lane::hoverBridge(pill, pill, right).w == 0.0F);
+    }
+  }
+
   void testGapJoinsPillAndCard() {
     for (const bool right : {false, true}) {
       const auto pill = island_lane::pill(410.0F, 280.0F, 10.0F, 32.0F, 62.0F, right);
@@ -65,5 +88,6 @@ int main() {
   testPillIsCentredInTheLane();
   testCardGrowsSidewaysTopEdgesEqual();
   testGapJoinsPillAndCard();
+  testHoverBridgeOnlySpansVisibleGapAndRows();
   return 0;
 }

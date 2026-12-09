@@ -55,6 +55,28 @@ namespace island_lane {
     return {.x = right ? pill.x - kCardGap : pill.x + pill.w, .y = pill.y, .w = kCardGap, .h = pill.h};
   }
 
+  // Preserve the intentional hover bridge only over the part of the gap that connects the two visible faces.
+  [[nodiscard]] constexpr Box hoverBridge(const Box& pill, const Box& card, bool right) noexcept {
+    const Box strip = gap(pill, right);
+    const float x0 = right ? std::max(strip.x, card.x + card.w) : strip.x;
+    const float x1 = right ? strip.x + strip.w : std::min(strip.x + strip.w, card.x);
+    const float y0 = std::max(strip.y, card.y);
+    const float y1 = std::min(strip.y + strip.h, card.y + card.h);
+    return {x0, y0, std::max(0.0F, x1 - x0), std::max(0.0F, y1 - y0)};
+  }
+
+  struct PixelBox {
+    int x, y, w, h;
+  };
+
+  // Quantize edges, not widths, so adjacent rectangles share a boundary even at fractional UI scales.
+  [[nodiscard]] inline PixelBox inputPixels(const Box& box, float scale) noexcept {
+    const auto pixel = [scale](float v) { return static_cast<int>(std::round(v * scale)); };
+    const int x = pixel(box.x);
+    const int y = pixel(box.y);
+    return {x, y, pixel(box.x + box.w) - x, pixel(box.y + box.h) - y};
+  }
+
   [[nodiscard]] constexpr float surfaceWidth(float pad, float pillW, float cardW) noexcept {
     return pad + pillW + kCardGap + cardW;
   }

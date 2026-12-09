@@ -646,11 +646,6 @@ void OsdOverlay::ensureSurfaces() {
     inst->surface->setPrepareFrameCallback([this, instPtr](bool needsUpdate, bool needsLayout) {
       prepareFrame(*instPtr, needsUpdate, needsLayout);
     });
-    inst->surface->setFrameTickCallback([this, instPtr](float /*deltaMs*/) {
-      if (instPtr->animations.hasActive()) {
-        updateBlurRegion(*instPtr);
-      }
-    });
     inst->surface->setAnimationManager(&inst->animations);
 
     if (!inst->surface->initialize(output.output)) {
@@ -903,15 +898,15 @@ void OsdOverlay::updateBlurRegion(Instance& inst) const {
   if (inst.surface == nullptr || inst.background == nullptr || inst.sceneRoot == nullptr) {
     return;
   }
-  if (!inst.reveal.visible()) {
+  if (!inst.reveal.hasGlass(inst.background->width(), inst.background->height())) {
     inst.surface->clearGlassCard();
     return;
   }
 
   const int rx = static_cast<int>(std::floor(inst.background->x()));
   const int ry = static_cast<int>(std::floor(inst.background->y()));
-  const int rw = std::max(1, static_cast<int>(std::ceil(inst.background->width())));
-  const int rh = std::max(1, static_cast<int>(std::ceil(inst.background->height())));
+  const int rw = static_cast<int>(std::ceil(inst.background->width()));
+  const int rh = static_cast<int>(std::ceil(inst.background->height()));
   const float radius = osdCardRadius(inst.background->width(), inst.background->height(), inst.uiLayoutScale);
   glass::Material material = Style::islandGlass();
   material.tint = osdBackgroundOpacity(m_config);
@@ -981,6 +976,8 @@ void OsdOverlay::applyReveal(Instance& inst, float reveal) {
     break;
   }
   }
+  // Publish the clip alongside the scene geometry, including the final spring sample when no timer remains.
+  updateBlurRegion(inst);
 }
 
 void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
