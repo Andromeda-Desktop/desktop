@@ -1,4 +1,5 @@
 #include "terminal_view.h"
+#include "terminal_interactions.h"
 #include "core/sys/sys.h"
 #include "protocols/uri.h"
 #include "platform/input_events.h"
@@ -587,7 +588,7 @@ namespace term {
                                      });
                                      a.setOnFocusLoss([this] {
                                        m_areaFocused = false;
-                                       flushClickCopy();
+                                       flushWordCopy();
                                        m_clicks.reset();
                                        updateFocus();
                                        clearLink(); // Ctrl may come up in another window
@@ -613,7 +614,7 @@ namespace term {
                                      a.setOnMotion(
                                          [this](const InputArea::PointerData& d) { pointerMotion(d.localX, d.localY); });
                                      a.setOnCancel([this] {
-                                       m_selectedClick = 0;
+                                       flushWordCopy();
                                        m_clicks.reset();
                                        if (const auto* drag = std::get_if<DragSelecting>(&m_drag); drag != nullptr && drag->moved) {
                                          publishSelection();
@@ -2095,11 +2096,11 @@ namespace term {
                                      : button == BTN_MIDDLE ? GHOSTTY_MOUSE_BUTTON_MIDDLE
                                                             : GHOSTTY_MOUSE_BUTTON_RIGHT;
     if (pressed && button != BTN_LEFT) {
-      flushClickCopy();
+      flushWordCopy();
       m_clicks.reset();
     }
     if (button == BTN_LEFT && pressed && m_link && (modifiers() & KeyMod::Ctrl) != 0) {
-      flushClickCopy();
+      flushWordCopy();
       m_clicks.reset();
       if (m_host.openUri) {
         m_host.openUri(m_link->uri);
@@ -2108,7 +2109,7 @@ namespace term {
     }
     if (button == BTN_LEFT && pressed) {
       if (const auto pill = m_context->hitTest(localX, localY)) {
-        flushClickCopy();
+        flushWordCopy();
         m_clicks.reset();
         if (pill->pill == ContextRow::Hit::Pill::Branch) {
           if (TextClipboard* clipboard = Input::textClipboard(); clipboard != nullptr) {
@@ -2133,7 +2134,7 @@ namespace term {
       if (reportMouse(pressed ? GHOSTTY_MOUSE_ACTION_PRESS : GHOSTTY_MOUSE_ACTION_RELEASE, mouse, localX, localY,
                       mods)) {
         if (pressed && button == BTN_LEFT) {
-          flushClickCopy();
+          flushWordCopy();
           m_clicks.reset();
         }
         return;
@@ -2165,9 +2166,8 @@ namespace term {
     if (pressed) {
       const GhosttyPointCoordinate cell = cellAt(localX, localY);
       const int count = m_clicks.press(time, localX, localY);
-      m_selectedClick = 0;
       if (count == 1) {
-        flushClickCopy();
+        flushWordCopy();
         // Looked up here, not from hover: a tap has no motion before its press.
         auto link = mouseTracking() ? std::nullopt : linkAt(cell);
         m_session.withTerminal([&](GhosttyTerminal t) {
@@ -2184,21 +2184,18 @@ namespace term {
         });
       } else {
         endDrag();
-        // A third press supersedes the word before it can reach either clipboard.
-        m_wordCopyTimer.stop();
-        m_pendingWord.clear();
-        m_selectedClick = selectAround(cell, count) ? count : 0;
+        if (!selectAround(cell, count)) {
+          flushWordCopy();
+        } else if (count == 2) {
+          publishWord();
+        } else {
+          publishSelection();
+        }
       }
       return;
     }
-    const int selected = std::exchange(m_selectedClick, 0);
-    if (selected == 2) {
-      m_pendingWord = selectionText();
-      if (!m_pendingWord.empty()) {
-        m_wordCopyTimer.start(SelectionClicks::interval, [this] { flushClickCopy(); });
-      }
-    } else if (selected == 3) {
-      publishSelection();
+    if (!m_wordCopy.empty()) {
+      m_wordCopyTimer.start(std::chrono::milliseconds(MultiClick::kIntervalMs), [this] { flushWordCopy(); });
     }
     const auto* drag = std::get_if<DragSelecting>(&m_drag);
     // A click without a drag clears the selection and opens the link it hit.
@@ -2288,8 +2285,11 @@ namespace term {
     auto* drag = std::get_if<DragSelecting>(&m_drag);
     const GhosttyPointCoordinate cell = cellAt(localX, localY);
     if (!drag->moved) {
-      if ((cell.x == drag->anchor.x && cell.y == drag->anchor.y)
-          || !SelectionClicks::dragStarted(localX, localY, drag->startX, drag->startY)) {
+      if (cell.x == drag->anchor.x && cell.y == drag->anchor.y) {
+        return;
+      }
+      drag->link.reset(); // a press that reached another cell opens no link on release
+      if (!dragStarted(localX, localY, drag->startX, drag->startY)) {
         return;
       }
       drag->moved = true;
@@ -2738,10 +2738,7 @@ namespace term {
 
   // The output of the last finished command (OSC 133 C up to the next prompt) goes on the clipboard.
   void TerminalView::copyLastOutput() {
-    m_wordCopyTimer.stop();
-    m_pendingWord.clear();
-    m_selectedClick = 0;
-    m_clicks.reset();
+    dropWordCopy();
     std::string text = lastOutputText();
     TextClipboard* clipboard = Input::textClipboard();
     if (!text.empty() && clipboard != nullptr) {
@@ -2815,10 +2812,7 @@ namespace term {
   }
 
   void TerminalView::copySelection() {
-    m_wordCopyTimer.stop();
-    m_pendingWord.clear();
-    m_selectedClick = 0;
-    m_clicks.reset();
+    dropWordCopy();
     TextClipboard* clipboard = Input::textClipboard();
     if (std::string text = selectionText(); !text.empty() && clipboard != nullptr) {
       clipboard->setClipboardText(std::move(text));
@@ -2826,17 +2820,10 @@ namespace term {
   }
 
   // A finished selection always becomes the primary selection; copy-on-select also puts it on the clipboard.
-  void TerminalView::publishSelection() { publishSelection(selectionText()); }
-
-  void TerminalView::flushClickCopy() {
-    if (!m_pendingWord.empty()) {
-      m_wordCopyTimer.stop();
-      publishSelection(std::exchange(m_pendingWord, {}));
-    }
-  }
-
-  void TerminalView::publishSelection(std::string text) {
+  void TerminalView::publishSelection() {
+    dropWordCopy();
     TextClipboard* clipboard = Input::textClipboard();
+    std::string text = selectionText();
     if (text.empty() || clipboard == nullptr) {
       return;
     }
@@ -2846,8 +2833,37 @@ namespace term {
     clipboard->setPrimaryText(std::move(text));
   }
 
+  // A double-clicked word becomes the primary selection at once; its clipboard copy waits until no triple click can
+  // replace it, so a triple click puts only the line on the clipboard.
+  void TerminalView::publishWord() {
+    dropWordCopy();
+    TextClipboard* clipboard = Input::textClipboard();
+    std::string text = selectionText();
+    if (text.empty() || clipboard == nullptr) {
+      return;
+    }
+    clipboard->setPrimaryText(text);
+    if (m_settings.copyOnSelect) {
+      m_wordCopy = std::move(text);
+    }
+  }
+
+  void TerminalView::flushWordCopy() {
+    m_wordCopyTimer.stop();
+    std::string word = std::exchange(m_wordCopy, {});
+    TextClipboard* clipboard = Input::textClipboard();
+    if (!word.empty() && clipboard != nullptr && selectionText() == word) {
+      clipboard->setClipboardText(std::move(word));
+    }
+  }
+
+  void TerminalView::dropWordCopy() {
+    m_wordCopyTimer.stop();
+    m_wordCopy.clear();
+  }
+
   void TerminalView::paste() {
-    flushClickCopy();
+    flushWordCopy();
     m_clicks.reset();
     if (TextClipboard* clipboard = Input::textClipboard(); clipboard != nullptr) {
       clipboard->requestClipboardText([this, alive = std::weak_ptr<bool>(m_alive)](std::optional<std::string> text) {

@@ -1,8 +1,6 @@
 #pragma once
 
-#include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -11,40 +9,12 @@
 
 namespace term {
 
-  class SelectionClicks {
-  public:
-    static constexpr std::chrono::milliseconds interval{400};
-
-    // Use logical pixels, not cell identity: tiny taps can straddle a cell edge.
-    [[nodiscard]] int press(std::uint32_t time, float x, float y) {
-      const bool repeat = m_count > 0 && m_count < 3 && time - m_time <= static_cast<std::uint32_t>(interval.count())
-                          && within(x, y, m_x, m_y, 10.0F);
-      if (!repeat) {
-        m_x = x;
-        m_y = y;
-      }
-      m_time = time;
-      return m_count = repeat ? m_count + 1 : 1;
-    }
-
-    [[nodiscard]] static bool dragStarted(float x, float y, float startX, float startY) {
-      return !within(x, y, startX, startY, 4.0F);
-    }
-
-    void reset() { m_count = 0; }
-
-  private:
-    [[nodiscard]] static bool within(float x, float y, float a, float b, float radius) {
-      const float dx = x - a, dy = y - b;
-      return dx * dx + dy * dy <= radius * radius;
-    }
-
-    std::uint32_t m_time = 0;
-    float m_x = 0.0F;
-    float m_y = 0.0F;
-    int m_count = 0;
-  };
-
+  // A press becomes a drag selection once the pointer is 4 logical px away: a tap can straddle a cell edge.
+  [[nodiscard]] constexpr bool dragStarted(float x, float y, float startX, float startY) {
+    const float dx = x - startX;
+    const float dy = y - startY;
+    return dx * dx + dy * dy > 16.0F;
+  }
 
   // CR and LF both trigger the paste warning. Count CRLF as one break and don't count a trailing empty line.
   [[nodiscard]] constexpr std::size_t pasteLineCount(std::string_view text) {

@@ -1339,6 +1339,7 @@ if build_tests
     'input_dispatcher',
     'input_password_mode',
     'input_readline_shortcuts',
+    'multi_click',
     'dmenu_exec',
     'emoji_provider',
     'ipc_service',

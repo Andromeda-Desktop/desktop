@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
+#include "ui/controls/multi_click.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
 #include "ui/style.h"
@@ -302,12 +303,7 @@ private:
   float m_minLayoutWidth = 0.0F;
   float m_contentLeadSlack = 0.0F;
   TextAlign m_textAlign = TextAlign::Start;
-  std::chrono::steady_clock::time_point m_lastPrimaryPressTime;
-  float m_lastPrimaryPressX = 0.0F;
-  float m_lastPrimaryPressY = 0.0F;
-  bool m_hasLastPrimaryPress = false;
-  // 1 = caret/char drag, 2 = word, 3 = line (resets outside the multi-click window).
-  int m_primaryClickCount = 0;
+  MultiClick m_clicks;
   enum class PointerSelectGranularity : std::uint8_t { Character, Word, Line };
   PointerSelectGranularity m_pointerSelectGranularity = PointerSelectGranularity::Character;
   // Bounds of the unit selected on the multi-click that started the drag; motion
