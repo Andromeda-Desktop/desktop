@@ -24,9 +24,17 @@ mkdir -p "$H/.local/share"
 for dir in applications icons flatpak; do
   [[ -e ~/.local/share/$dir ]] && ln -s ~/.local/share/$dir "$H/.local/share/$dir"
 done
+# The terminal inside the nested desktop: the dev Andromeda Terminal when built (it is single-instance, so it must be the
+# first one on the nested bus), else foot, else the installed Andromeda Terminal. NESTED_TERMINAL picks another.
+DEV_TERMINAL=$ROOT/apps/terminal/build/andromeda-terminal
+TERMINAL=${NESTED_TERMINAL:-$([[ -x $DEV_TERMINAL ]] && echo "$DEV_TERMINAL" || command -v foot || command -v andromeda-terminal || true)}
+[[ -n $TERMINAL ]] || { echo "no terminal to open inside the nested desktop (foot or andromeda-terminal)" >&2; exit 1; }
 # The user's compositor config without its autostart (the shell starts below). The compositor reads settings.toml
 # beside its -c config, so the glass style and sliders need a copy there too.
-sed -e '/^autostart *=/d' ~/.config/andromeda/config.toml > "$RUNTIME/andromeda.toml"
+# With no config of the user's, the packaged default (the one the session compositor falls back to).
+USER_CONFIG=~/.config/andromeda/config.toml
+[[ -f $USER_CONFIG ]] || USER_CONFIG=/usr/share/andromeda/config.toml
+sed -e '/^autostart *=/d' "$USER_CONFIG" > "$RUNTIME/andromeda.toml"
 cp ~/.config/andromeda/settings.toml "$RUNTIME/" 2>/dev/null || true
 
 headless_compositor "$RUNTIME" 1 "$RUNTIME/andromeda.toml" -uDBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY="$PARENT" \
@@ -37,6 +45,6 @@ env -u DISPLAY -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACH
   XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-0 ANDROMEDA_SOCKET="$RUNTIME/andromeda-wayland-0.sock" \
   ANDROMEDA_DEV_TOKENS="$ROOT/protocol/design-tokens.toml" NOCTALIA="$NOCTALIA" LOG="$RUNTIME/noctalia.log" \
   PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR" PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native" \
-  dbus-run-session -- bash -c '"$NOCTALIA" > "$LOG" 2>&1 & sleep 2; foot & wait' &
+  TERMINAL="$TERMINAL" dbus-run-session -- bash -c '"$NOCTALIA" > "$LOG" 2>&1 & sleep 2; "$TERMINAL" & wait' &
 echo "nested desktop: logs in $RUNTIME (andromeda.log); Ctrl+C ends it"
 wait %1
