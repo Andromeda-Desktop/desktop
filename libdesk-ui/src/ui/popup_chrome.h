@@ -61,11 +61,35 @@ namespace popup_chrome {
   // A shell popup's card as one compositor glass shape (popover glass, density lifts the ink of `root`). When the
   // compositor draws the tint, `card` drops its own fill. `root` must outlive the surface or be passed again.
   void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root);
-  // Transform the glass with the same scale, pivot and opacity as its content. Old compositors keep the client fill.
-  void trackCardGlass(
-      Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root,
-      float scale, float opacity, float originX, float originY
-  );
+  // A shell popup card's glass that grows and fades with its content (scale about an origin, opacity). Without popup
+  // glass motion in the compositor the full-size glass shows while the card is at least kStaticGlassOpacity opaque.
+  class CardGlass {
+  public:
+    static constexpr float kStaticGlassOpacity = 0.9F;
+
+    // Sets the material once per scene build, then applies the current transform; `card` and `root` live until
+    // reset() or the next build.
+    void build(
+        Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root, float originX,
+        float originY, float scale, float opacity
+    );
+    // Per animation frame: sends only geometry and opacity.
+    void apply(float scale, float opacity);
+    void reset();
+
+  private:
+    void setFullCard();
+
+    Surface* m_surface = nullptr;
+    Box* m_card = nullptr;
+    Node* m_root = nullptr;
+    Geometry m_geometry;
+    float m_contentScale = 1.0F;
+    float m_originX = 0.0F;
+    float m_originY = 0.0F;
+    bool m_motion = false;
+    bool m_staticShown = false;
+  };
   // GlassCard::onDensity that lifts the ink of `root`.
   [[nodiscard]] std::function<void(float)> inkLiftOnDensity(Node& root);
   [[nodiscard]] RectNode* addShadow(

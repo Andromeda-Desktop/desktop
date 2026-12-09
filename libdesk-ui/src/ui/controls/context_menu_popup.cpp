@@ -64,7 +64,6 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
       popup_chrome::computeGeometry(menuWidth, menuHeight, m_shadowConfig, Style::popupShadowsEnabled());
   m_contentScale = contentScale;
   m_trackGlass = request.trackGlass;
-  m_glassGeometry = chrome;
   m_contentX = chrome.contentX();
   m_contentY = chrome.contentY();
   m_contentWidth = chrome.contentWidth;
@@ -202,11 +201,10 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
       );
     }
     Box* card = popup_chrome::addCardBackground(*self->m_sceneRoot, chrome, contentScale, self->m_shellLayer);
-    self->m_glassCard = card;
     if (self->m_surface != nullptr && self->m_shellLayer && self->m_trackGlass) {
-      popup_chrome::trackCardGlass(
-          *self->m_surface, chrome, contentScale, *card, *self->m_sceneRoot, self->m_scale, self->m_opacity,
-          self->m_originX, self->m_originY
+      self->m_cardGlass.build(
+          *self->m_surface, chrome, contentScale, *card, *self->m_sceneRoot, self->m_originX, self->m_originY,
+          self->m_scale, self->m_opacity
       );
     } else if (self->m_surface != nullptr && self->m_shellLayer) {
       popup_chrome::setCardGlass(*self->m_surface, chrome, contentScale, *card, *self->m_sceneRoot);
@@ -335,7 +333,7 @@ void ContextMenuPopup::close() {
   m_menu = nullptr;
   m_scrollView = nullptr;
   m_glassConn.disconnect();
-  m_glassCard = nullptr;
+  m_cardGlass.reset();
   m_sceneRoot.reset();
   m_surface.reset();
   m_pointerParentSurface = nullptr;
@@ -351,11 +349,7 @@ void ContextMenuPopup::applyTransform() {
   if (m_sceneRoot != nullptr) {
     m_sceneRoot->setScale(m_scale);
     m_sceneRoot->setOpacity(m_opacity);
-    if (m_surface != nullptr && m_shellLayer && m_trackGlass && m_glassCard != nullptr) {
-      popup_chrome::trackCardGlass(
-          *m_surface, m_glassGeometry, m_contentScale, *m_glassCard, *m_sceneRoot, m_scale, m_opacity, m_originX, m_originY
-      );
-    }
+    m_cardGlass.apply(m_scale, m_opacity);
   }
   if (m_surface != nullptr) {
     m_surface->requestRedraw();
@@ -699,6 +693,7 @@ void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
           .chromeAttachment = {.horizontal = popup_chrome::HorizontalAttachment::Left,
                                .vertical = popup_chrome::VerticalAttachment::Top},
       },
+      .trackGlass = m_trackGlass,
   });
 }
 

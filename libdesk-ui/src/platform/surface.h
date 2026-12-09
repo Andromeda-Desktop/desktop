@@ -167,6 +167,8 @@ public:
   // disappear. Returns true when the compositor draws the material tint, so the client paints no fill.
   virtual bool setGlassCards(std::span<const GlassCard> cards);
   virtual bool supportsPopupGlassMotion() { return false; }
+  // Moves and fades the one card of setGlassCard without sending its material again (popup glass motion only).
+  virtual void moveGlassCard(const GlassRect& /*rect*/, float /*radius*/, float /*opacity*/) {}
   bool setGlassCard(const GlassCard& card) { return setGlassCards({&card, 1}); }
   virtual void clearGlassCard() { clearBlurRegion(); }
   // Renders at this fraction of the output resolution, for a backdrop that is soft anyway. Needs viewport scaling;

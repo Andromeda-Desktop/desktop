@@ -61,8 +61,12 @@ namespace andromeda {
     const auto& clip = shape.value(SurfaceMotion::Property::Clip);
     const double rotation = shape.value(SurfaceMotion::Property::Rotation)[0];
     const wlr_fbox exact{clip[0], clip[1], clip[2], clip[3]};
+    const bool motion = state->version >= 27;
+    const double opacity = motion ? std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0) : 1.0;
+    const bool pixelAligned = std::ranges::all_of(clip, [](double v) { return v == std::round(v); });
+    // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
+    const bool precise = motion && (opacity < 1.0 || !pixelAligned);
     // A rotated shape's box bounds it; the shader draws its outline.
-    const bool precise = state->version >= 27;
     const auto x = static_cast<int>(std::floor(exact.x));
     const auto y = static_cast<int>(std::floor(exact.y));
     const wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
@@ -76,9 +80,7 @@ namespace andromeda {
         static_cast<float>(rotation)
     );
     const int radius = precise || rotation != 0.0 ? 0 : static_cast<int>(std::ceil(cardRadius)) + 1;
-    const float alpha = precise
-        ? static_cast<float>(std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0))
-        : 1.0F;
+    const auto alpha = static_cast<float>(opacity);
     m_blur.setAlpha(alpha);
     m_blur.setLiquid(m_glass.liquid);
     m_blur.setClarity(m_glass.clarity);

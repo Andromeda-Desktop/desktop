@@ -61,6 +61,8 @@ public:
   void close();
   // No animation: for teardown, when the parent surface goes away.
   void closeNow();
+  // Stays on screen but takes no more input, while a popup opening over it draws its first frame.
+  void releaseInput();
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && !m_closing; }
   [[nodiscard]] const std::string& key() const noexcept { return m_request.key; }
   [[nodiscard]] const std::vector<ToplevelInfo>& windows() const noexcept { return m_request.windows; }
@@ -110,7 +112,6 @@ private:
   std::unique_ptr<Node> m_sceneRoot;
   Signal<>::ScopedConnection m_glassConn;
   popup_chrome::Geometry m_chrome;
-  popup_chrome::Geometry m_drawnChrome;
   InputDispatcher m_input;
   Request m_request;
   std::vector<Card> m_cards;
@@ -139,7 +140,7 @@ private:
   float m_lensRight = 0.0F;
   float m_lensOpacity = 1.0F;
   bool m_closing = false;
-  Box* m_card = nullptr;
+  popup_chrome::CardGlass m_cardGlass;
   Box* m_lens = nullptr;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

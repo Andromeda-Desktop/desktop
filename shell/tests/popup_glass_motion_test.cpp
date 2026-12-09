@@ -15,7 +15,7 @@ namespace {
   static_assert(bottom.rect.y + bottom.rect.height == 104.0F);
   static_assert(top.opacity == 0.1F && right.opacity == 0.75F && bottom.opacity == 0.95F);
 
-  // A fade with reduced motion starts at full size, and never jumps at the old 0.9 blur threshold.
+  // A fade with reduced motion keeps the full size at every opacity.
   constexpr auto fade = glassFrame(kCard, 10.0F, 1.0F, 0.899F, 92.0F, 104.0F);
   static_assert(fade.rect.x == 12.0F && fade.rect.y == 24.0F && fade.rect.width == 160.0F);
   static_assert(fade.radius == 10.0F && fade.opacity == 0.899F);
