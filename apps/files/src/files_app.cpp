@@ -608,8 +608,30 @@ void FilesApp::activate(const std::string& activationToken) {
   if (m_service && !m_hadWindow) { // the activation start itself; the request that started us opens the window
     return;
   }
-  if (!m_picker) {
-    DeskApp::activate(activationToken);
+  if (m_picker) {
+    return;
+  }
+  // Photos windows share this process but are another app: activating Files raises a Files window or opens one.
+  const AppWindow* active = activeWindow();
+  AppWindow* target = nullptr;
+  for (const auto& [window, files] : m_windows) {
+    if (!window->isOpen() || files->isPicker() || files->isPhotos()) {
+      continue;
+    }
+    if (window == active) {
+      target = window;
+      break;
+    }
+    if (target == nullptr || window->focusOrder() > target->focusOrder()) {
+      target = window;
+    }
+  }
+  if (target == nullptr) {
+    openWindow({});
+    target = windows().back().get();
+  }
+  if (target->isOpen()) {
+    target->activate(activationToken);
   }
 }
 
