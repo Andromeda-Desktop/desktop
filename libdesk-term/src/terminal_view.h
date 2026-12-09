@@ -1,7 +1,5 @@
 #pragma once
 
-#include "terminal_interactions.h"
-
 #include "content_view.h"
 #include "context_row.h"
 #include "core/shown_timer.h"
@@ -20,6 +18,7 @@
 #include "render/scene/terminal_grid_node.h"
 #include "design_tokens.h"
 #include "ui/text_input_client.h"
+#include "ui/controls/multi_click.h"
 #include "ui/tooltip_content.h"
 
 #include <array>
@@ -333,8 +332,9 @@ namespace term {
     std::string lastOutputText();
     void copySelection();
     void publishSelection();
-    void publishSelection(std::string text);
-    void flushClickCopy();
+    void publishWord();
+    void flushWordCopy();
+    void dropWordCopy();
     void paste();
     void pasteText(std::string text);
     void writePaste(std::string text, bool bracketed);
@@ -383,9 +383,8 @@ namespace term {
     std::uint64_t m_viewRow = 0; // the viewport row ghostty was last scrolled to
     AnimationManager::Id m_scrollAnim = 0;
     std::vector<ScrollSample> m_scrollSamples; // finger positions of the last 100 ms (rulebook 7.7)
-    SelectionClicks m_clicks;
-    int m_selectedClick = 0; // successful word or line selection awaiting release
-    std::string m_pendingWord;
+    MultiClick m_clicks;
+    std::string m_wordCopy; // a double-clicked word waiting for copy-on-select until no triple click can follow
     Timer m_wordCopyTimer;
     std::variant<CommandIdle, CommandRunning> m_command;
     bool m_marksSeen = false; // once the shell sends OSC 133, its marks alone say what runs
