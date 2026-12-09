@@ -59,6 +59,10 @@ public:
   void setRail(bool rail);
   // A row that never has a status line (Settings in a status list): compact one-line height 32, not 48.
   void setOneLine(bool oneLine);
+  // The pointer entered the row: the time to fetch what the tooltip detail shows.
+  void setOnHover(std::function<void()> callback) { m_onHover = std::move(callback); }
+  // A second tooltip line under the name (a session's memory use); with one the row always has a tooltip.
+  void setTooltipDetail(std::string detail);
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -68,6 +72,7 @@ private:
   void applyState();
   [[nodiscard]] bool hot() const;
   void placeArea();
+  void updateTooltip();
   void endRename(std::optional<std::string> name);
   enum class Mode : std::uint8_t { Display, Renaming };
 
@@ -95,4 +100,6 @@ private:
   Flex* m_actions = nullptr;
   std::vector<Button*> m_actionButtons;
   std::function<void()> m_onClick;
+  std::function<void()> m_onHover;
+  std::string m_tooltipDetail;
 };

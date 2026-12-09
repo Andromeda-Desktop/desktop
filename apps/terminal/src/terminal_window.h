@@ -339,6 +339,9 @@ namespace term {
     [[nodiscard]] StatusRow::Data rowData(const SessionInfo& session) const;
     void refreshRows();
     [[nodiscard]] std::unique_ptr<StatusRow> makeRow(std::uint64_t id);
+    // On a row hover: the session's memory use, measured off the UI thread, becomes the row's tooltip detail.
+    void sampleMemory(std::uint64_t id);
+    std::unordered_set<std::uint64_t> m_memorySampling; // sessions with a measure running
     [[nodiscard]] bool matches(const SessionInfo& session) const;
     void setFilter(const std::string& text);
     void applyFilter();

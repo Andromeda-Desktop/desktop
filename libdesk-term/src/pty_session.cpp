@@ -755,4 +755,12 @@ bool PtySession::foregroundJob() const {
   return group > 0 && session > 0 && group != session;
 }
 
+std::optional<pid_t> PtySession::sessionId() const {
+  if (m_master < 0) {
+    return std::nullopt;
+  }
+  const pid_t session = ::tcgetsid(m_master);
+  return session > 0 ? std::optional<pid_t>(session) : std::nullopt;
+}
+
 } // namespace term
