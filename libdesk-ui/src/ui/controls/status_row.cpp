@@ -63,9 +63,17 @@ StatusRow::StatusRow(float scale) : m_scale(scale) {
     applyState();
     if (m_onHover) {
       m_onHover();
+      m_hoverRefresh.startRepeating(kHoverRefresh, [this] {
+        if (m_onHover) {
+          m_onHover();
+        }
+      });
     }
   });
-  area->setOnLeave([this] { applyState(); });
+  area->setOnLeave([this] {
+    m_hoverRefresh.stop();
+    applyState();
+  });
   area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
   area->setOnPress([this](const InputArea::PointerData& data) {
     if (data.button != BTN_LEFT || !m_onDrag) {
@@ -280,11 +288,11 @@ void StatusRow::updateTooltip() {
   if (m_area == nullptr) {
     return;
   }
-  // The name when it does not show whole (rail, cut); with a detail, always the name over the detail.
+  // The name when it does not show whole (rail, cut) or a detail is fetched on hover; with a detail, the name over it.
   std::string tooltip;
   if (!m_tooltipDetail.empty()) {
     tooltip = m_data.name.empty() ? m_tooltipDetail : m_data.name + "\n" + m_tooltipDetail;
-  } else if (m_rail || m_name->ellipsized()) {
+  } else if (m_rail || m_name->ellipsized() || m_onHover) {
     tooltip = m_data.name;
   }
   // Set only on a change: a new tooltip while hovered restarts the shown one.
