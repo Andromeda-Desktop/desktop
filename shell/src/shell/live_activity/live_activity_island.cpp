@@ -2426,24 +2426,20 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
       inst.sentBlur = std::move(blur);
     }
   }
-  // Use the geometry drawn this frame, including during a mirrored spring or a reversal, not its destination.
-  const island_lane::Box hit{cur.x, cur.y, cur.w, cur.h};
   std::vector<InputRect> input;
-  const auto addInput = [&](const island_lane::Box& box) {
-    const auto [x, y, w, h] = island_lane::inputPixels(box, k);
-    if (w > 0 && h > 0) {
-      input.push_back(InputRect{x, y, w, h});
+  if (shown >= 0.5F) {
+    const auto box = [](const Rect& r) { return island_lane::Box{r.x, r.y, r.w, r.h}; };
+    const bool cardOut =
+        inst.morph.shown() != Face::Rest || (!inst.morph.settled() && inst.morph.from() != Face::Rest);
+    for (const auto& b : island_lane::inputBoxes(
+             box(cur), box(inst.to), lane ? std::optional{box(restR)} : std::nullopt, cardOut,
+             inst.space.lane == IslandLane::Right
+         )) {
+      const auto [x, y, w, h] = island_lane::inputPixels(b, k);
+      if (w > 0 && h > 0) {
+        input.push_back(InputRect{x, y, w, h});
+      }
     }
-  };
-  if (shown >= 0.5F && lane) {
-    const island_lane::Box pill{restR.x, restR.y, restR.w, restR.h};
-    addInput(pill);
-    if (inst.morph.shown() != Face::Rest || (!inst.morph.settled() && inst.morph.from() != Face::Rest)) {
-      addInput(island_lane::hoverBridge(pill, hit, inst.space.lane == IslandLane::Right));
-      addInput(hit);
-    }
-  } else if (shown >= 0.5F) {
-    addInput(hit);
   }
   if (input != inst.sentInput) {
     inst.surface->setInputRegion(input);

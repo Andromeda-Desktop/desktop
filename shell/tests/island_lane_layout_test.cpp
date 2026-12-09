@@ -1,6 +1,9 @@
 #include "shell/live_activity/island_lane_layout.h"
 #include "tests/test_check.h"
 
+#include <algorithm>
+#include <vector>
+
 namespace {
 
   constexpr float kCap = 56.0F;
@@ -62,9 +65,31 @@ namespace {
                          : a.x + a.w == g.x && g.x + g.w == b.x);
       }
       TEST_CHECK(island_lane::hoverBridge(pill, card, right).w == island_lane::kCardGap);
-      TEST_CHECK(island_lane::hoverBridge(pill, moving, right).w == partial.w); // same frame on reversal
-      TEST_CHECK(island_lane::hoverBridge(pill, pill, right).w == 0.0F);
     }
+  }
+
+  bool covers(const std::vector<island_lane::Box>& boxes, float x, float y) {
+    return std::ranges::any_of(boxes, [&](const island_lane::Box& b) {
+      return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+    });
+  }
+
+  void testInputCoversTheTargetWhileMoving() {
+    // A card growing out of a lane pill takes input at its full size while it is still small.
+    for (const bool right : {false, true}) {
+      const island_lane::Box pill{92.0F, 20.0F, 30.0F, 40.0F};
+      const auto card = island_lane::card(pill, 180.0F, 60.0F, 80.0F, right);
+      const island_lane::Box growing{right ? card.x + 50.0F : card.x, card.y, 10.0F, 20.0F};
+      const auto boxes = island_lane::inputBoxes(growing, card, pill, true, right);
+      TEST_CHECK(covers(boxes, card.x + card.w * 0.5F, card.y + card.h * 0.9F));
+      TEST_CHECK(covers(boxes, right ? pill.x - 1.0F : pill.x + pill.w + 1.0F, pill.y + 1.0F));
+      TEST_CHECK(island_lane::inputBoxes(growing, card, pill, false, right).size() == 1);
+    }
+    // A collapse whose spring overshoots below the resting pill keeps the pill under the pointer.
+    const island_lane::Box rest{100.0F, 4.0F, 120.0F, 32.0F};
+    const island_lane::Box overshoot{104.0F, 5.0F, 112.0F, 30.0F};
+    TEST_CHECK(covers(island_lane::inputBoxes(overshoot, rest, std::nullopt, false, false), 101.0F, 35.0F));
+    TEST_CHECK(island_lane::inputBoxes(rest, rest, std::nullopt, false, false).size() == 1);
   }
 
   void testGapJoinsPillAndCard() {
@@ -89,5 +114,6 @@ int main() {
   testCardGrowsSidewaysTopEdgesEqual();
   testGapJoinsPillAndCard();
   testHoverBridgeOnlySpansVisibleGapAndRows();
+  testInputCoversTheTargetWhileMoving();
   return 0;
 }

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 // The live island in a left or right bar lane (DESIGN.md "Vertical-bar live island"), in layout px.
 namespace island_lane {
@@ -75,6 +77,36 @@ namespace island_lane {
     const int x = pixel(box.x);
     const int y = pixel(box.y);
     return {x, y, pixel(box.x + box.w) - x, pixel(box.y + box.h) - y};
+  }
+
+  // The island's input boxes for one frame. `cur` is the drawn frame and `target` its morph target. Both take input, so a
+  // pointer that heads for a growing card or sits on a pill a spring overshoots past stays inside. A lane island
+  // (`pill` set) keeps its pill and the gap to the card while a card is shown or still shrinking (`cardOut`).
+  [[nodiscard]] inline std::vector<Box> inputBoxes(
+      const Box& cur, const Box& target, const std::optional<Box>& pill, bool cardOut, bool right
+  ) {
+    std::vector<Box> boxes;
+    const auto add = [&boxes](const Box& box) {
+      const bool known = std::ranges::any_of(boxes, [&](const Box& b) {
+        return b.x == box.x && b.y == box.y && b.w == box.w && b.h == box.h;
+      });
+      if (box.w > 0.0F && box.h > 0.0F && !known) {
+        boxes.push_back(box);
+      }
+    };
+    if (!pill) {
+      add(cur);
+      add(target);
+      return boxes;
+    }
+    add(*pill);
+    if (cardOut) {
+      add(hoverBridge(*pill, cur, right));
+      add(hoverBridge(*pill, target, right));
+      add(cur);
+      add(target);
+    }
+    return boxes;
   }
 
   [[nodiscard]] constexpr float surfaceWidth(float pad, float pillW, float cardW) noexcept {
