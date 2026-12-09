@@ -57,6 +57,9 @@ struct ContextMenuPopupRequest {
   std::optional<ContextMenuPopupPlacement> placement = std::nullopt;
   // Grow from the anchor (P10). False when a menu bar switches menus while tracking: they swap at once, as on macOS.
   bool grow = true;
+  // Track dock menu glass on the same fade and scale as its contents.
+  bool trackGlass = false;
+  std::function<void()> onFirstPresent;
 };
 
 class ContextMenuPopup {
@@ -146,6 +149,8 @@ private:
   std::size_t m_childIndex = static_cast<std::size_t>(-1);
   ContextMenuPopup* m_parentMenu = nullptr;
   bool m_shellLayer = false;
+  bool m_trackGlass = false;
+  popup_chrome::CardGlass m_cardGlass;
   PaletteTone m_tone = PaletteTone::Scheme;
 
   static ContextMenuPopup* s_openMenu;

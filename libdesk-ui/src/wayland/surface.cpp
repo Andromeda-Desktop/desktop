@@ -437,6 +437,23 @@ void WaylandSurface::CardShape::set(DskSurfaceClient::Property property, const D
   last = value;
 }
 
+bool WaylandSurface::supportsPopupGlassMotion() {
+  DskSurfaceClient* client = dsk();
+  return client != nullptr && client->hasPopupGlassMotion();
+}
+
+void WaylandSurface::moveGlassCard(const GlassRect& rect, float radius, float opacity) {
+  if (m_cardMode != CardMode::Shapes || m_cardShapes.empty() || m_dsk == nullptr || !m_dsk->hasPopupGlassMotion()) {
+    return;
+  }
+  CardShape& shape = m_cardShapes.front();
+  const double w = rect.width;
+  const double h = rect.height;
+  shape.set(DskSurfaceClient::Property::Clip, {rect.x, rect.y, w, h});
+  shape.set(DskSurfaceClient::Property::Radius, {std::min({static_cast<double>(radius), w * 0.5, h * 0.5}), 0.0, 0.0, 0.0});
+  shape.set(DskSurfaceClient::Property::Opacity, {std::clamp(opacity, 0.0F, 1.0F), 0.0, 0.0, 0.0});
+}
+
 bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
   DskSurfaceClient* client = dsk();
   const bool rotated = std::ranges::any_of(cards, [](const GlassCard& card) { return card.rotation != 0.0F; });
@@ -491,6 +508,9 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
     }
     setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &card.material);
     setSoftRim(shape, *m_dsk, card.softRim);
+    if (m_dsk->hasPopupGlassMotion()) {
+      shape.set(DskSurfaceClient::Property::Opacity, {std::clamp(card.opacity, 0.0F, 1.0F), 0.0, 0.0, 0.0});
+    }
     if (m_dsk->hasTintProperty()) {
       shape.set(
           DskSurfaceClient::Property::Tint,

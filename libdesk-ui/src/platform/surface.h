@@ -70,6 +70,7 @@ struct GlassCard {
   glass::Material material;
   // One wide soft edge reflection instead of the rim hairline (status overlays).
   bool softRim = false;
+  float opacity = 1.0F; // multiplies blur, tint and reflection together
   const Node* node = nullptr;
   std::function<void(float)> onDensity;
 };
@@ -165,6 +166,9 @@ public:
   // rounded rects. With reduce transparency a shape gets no material. Cards from an earlier call that this one omits
   // disappear. Returns true when the compositor draws the material tint, so the client paints no fill.
   virtual bool setGlassCards(std::span<const GlassCard> cards);
+  virtual bool supportsPopupGlassMotion() { return false; }
+  // Moves and fades the one card of setGlassCard without sending its material again (popup glass motion only).
+  virtual void moveGlassCard(const GlassRect& /*rect*/, float /*radius*/, float /*opacity*/) {}
   bool setGlassCard(const GlassCard& card) { return setGlassCards({&card, 1}); }
   virtual void clearGlassCard() { clearBlurRegion(); }
   // Renders at this fraction of the output resolution, for a backdrop that is soft anyway. Needs viewport scaling;

@@ -126,7 +126,11 @@ private:
   // Window previews on hover (board desktop-menus.html B), shared with the taskbar.
   void onItemHover(shell::dock::DockInstance& instance, InputArea* area);
   void openItemPreview(shell::dock::DockInstance* instance, const std::string& idLower);
+  void updateItemPreview(shell::dock::DockInstance& instance, const std::string& idLower);
+  // Closes a preview kept up under an opening item menu: at the menu's first frame or when the menu goes first.
+  void finishPreviewHandoff();
   std::unique_ptr<TaskbarPreview> m_preview;
+  bool m_pendingPreviewHandoff = false;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
   Signal<>::ScopedConnection m_appIconColorizeConn;
