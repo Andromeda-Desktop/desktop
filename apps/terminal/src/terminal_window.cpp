@@ -14,10 +14,13 @@
 #include "link_finder.h"
 #include "protocols/xdg_dirs.h"
 #include "shell_integration.h"
+#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "time/time_format.h"
+#include "session_memory.h"
+#include "ui/files/file_format.h"
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "core/input/pointer_axis.h"
@@ -1348,6 +1351,7 @@ namespace term {
       focusGrid();
     });
     row->setOnSecondaryClick([this, id](float x, float y) { openRowMenu(id, x, y); });
+    row->setOnHover([this, id] { sampleMemory(id); });
     row->setOnDrag([this, id](StatusRow::DragPhase phase, float x, float y) { rowDrag(id, phase, x, y); });
     std::vector<StatusRow::Action> actions;
     if (m_sessions.splitOf(id) != nullptr) {
@@ -1356,6 +1360,26 @@ namespace term {
     actions.push_back({.glyph = "close", .tooltip = i18n::tr("terminal.common.close"), .onClick = [this, id] { askClose({id}); }});
     row->setActions(std::move(actions));
     return row;
+  }
+
+  void TerminalWindow::sampleMemory(std::uint64_t id) {
+    TerminalView* view = terminalOf(id);
+    const std::optional<pid_t> session = view != nullptr ? view->session().sessionId() : std::nullopt;
+    if (!session || !m_memorySampling.insert(id).second) {
+      return;
+    }
+    // Every process of the shell's session together, as a browser's tab tooltip shows its tab's memory.
+    BlockingPool::instance().run<std::optional<std::uint64_t>>(
+        m_alive, [sid = *session] { return sessionMemory(sid); },
+        [this, id](std::optional<std::uint64_t> bytes) {
+          m_memorySampling.erase(id);
+          const auto it = std::ranges::find(m_rows, id, &std::pair<std::uint64_t, StatusRow*>::first);
+          if (it == m_rows.end()) {
+            return;
+          }
+          it->second->setTooltipDetail(bytes ? i18n::tr("terminal.session.memory", "size", formatFileSize(*bytes))
+                                             : std::string());
+        });
   }
 
   bool TerminalWindow::canJoinShown(std::uint64_t id) const {

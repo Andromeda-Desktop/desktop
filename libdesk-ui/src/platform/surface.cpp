@@ -333,6 +333,7 @@ void Surface::onConfigure(std::uint32_t width, std::uint32_t height) {
   m_width = width;
   m_height = height;
   m_configured = true;
+  m_configureUncommitted = true;
   traceSurfaceEvent(*this, "configure");
 
   const float resizeMs = elapsedMs([this] {
@@ -1184,8 +1185,12 @@ void Surface::render() {
   if (!presented && stats != nullptr) {
     stats->dropFrame();
   }
+  // A present commits; else an acked configure still needs one: the buffer drawn before the configure arrived (a
+  // tooltip's new text) would otherwise show at the old position until something else redraws.
+  const bool configureUncommitted = std::exchange(m_configureUncommitted, false) && !presented;
   if (!presented && mustCommit) {
-    // Nothing changed here, but a synchronized subsurface's new buffer applies only with this surface's commit.
+    // Nothing changed here, but a synchronized subsurface's new buffer applies only with this surface's commit (which
+    // also carries an acked configure).
     commitNative();
   } else if (!presented && frameCallbackPending()) {
     // Nothing changed: keep the current buffer. Commit the callback only when a tick needs it; otherwise the
@@ -1194,11 +1199,13 @@ void Surface::render() {
         && (m_frameCallbackShouldTick
             || m_frameTickPending
             || (m_animationManager != nullptr && m_animationManager->hasActive()));
-    if (needsTick || callbackInFlight) {
+    if (needsTick || callbackInFlight || configureUncommitted) {
       commitNative();
     } else {
       cancelFrameCallback();
     }
+  } else if (configureUncommitted) {
+    commitNative();
   }
   if (stats != nullptr) {
     stats->addCpu(renderMs);

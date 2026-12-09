@@ -59,8 +59,21 @@ StatusRow::StatusRow(float scale) : m_scale(scale) {
   addChild(ui::label({.out = &m_time, .fontSize = Tokens::typeFootnote.size * s, .fontFeatures = std::string("tnum"),
                       .maxLines = 1}));
   auto area = ui::inputArea({.participatesInLayout = false});
-  area->setOnEnter([this](const InputArea::PointerData& /*data*/) { applyState(); });
-  area->setOnLeave([this] { applyState(); });
+  area->setOnEnter([this](const InputArea::PointerData& /*data*/) {
+    applyState();
+    if (m_onHover) {
+      m_onHover();
+      m_hoverRefresh.startRepeating(kHoverRefresh, [this] {
+        if (m_onHover) {
+          m_onHover();
+        }
+      });
+    }
+  });
+  area->setOnLeave([this] {
+    m_hoverRefresh.stop();
+    applyState();
+  });
   area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
   area->setOnPress([this](const InputArea::PointerData& data) {
     if (data.button != BTN_LEFT || !m_onDrag) {
@@ -260,14 +273,32 @@ void StatusRow::placeArea() {
   if (m_area != nullptr) {
     m_area->setPosition(0.0F, 0.0F);
     m_area->setSize(width(), height());
-    // Set only on a change: a new tooltip while hovered restarts the shown one.
-    std::string tooltip = m_rail || m_name->ellipsized() ? m_data.name : std::string();
-    const TooltipContent current = m_area->tooltipContent();
-    const auto* shown = std::get_if<std::string>(&current);
-    if (shown != nullptr ? *shown != tooltip : !tooltip.empty()) {
-      m_area->setTooltip(std::move(tooltip));
-    }
+    updateTooltip();
   }
   m_shadow->setPosition(0.0F, Tokens::elevationE1.keyY * m_scale);
   m_shadow->setSize(width(), height());
+}
+
+void StatusRow::setTooltipDetail(std::string detail) {
+  m_tooltipDetail = std::move(detail);
+  updateTooltip();
+}
+
+void StatusRow::updateTooltip() {
+  if (m_area == nullptr) {
+    return;
+  }
+  // The name when it does not show whole (rail, cut) or a detail is fetched on hover; with a detail, the name over it.
+  std::string tooltip;
+  if (!m_tooltipDetail.empty()) {
+    tooltip = m_data.name.empty() ? m_tooltipDetail : m_data.name + "\n" + m_tooltipDetail;
+  } else if (m_rail || m_name->ellipsized() || m_onHover) {
+    tooltip = m_data.name;
+  }
+  // Set only on a change: a new tooltip while hovered restarts the shown one.
+  const TooltipContent current = m_area->tooltipContent();
+  const auto* shown = std::get_if<std::string>(&current);
+  if (shown != nullptr ? *shown != tooltip : !tooltip.empty()) {
+    m_area->setTooltip(std::move(tooltip));
+  }
 }

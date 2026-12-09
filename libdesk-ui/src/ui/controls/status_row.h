@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "ui/controls/flex.h"
 
 #include <cstdint>
@@ -59,6 +60,16 @@ public:
   void setRail(bool rail);
   // A row that never has a status line (Settings in a status list): compact one-line height 32, not 48.
   void setOneLine(bool oneLine);
+  // The pointer entered the row, and every kHoverRefresh while it stays: the time to fetch what the tooltip detail
+  // shows (a live value, as a session's memory). A row with one always has a tooltip
+  // (its name until the detail comes): the tooltip manager tracks only an area that has a tooltip when the pointer
+  // enters, so a detail that arrives after the enter would otherwise show only on the next hover.
+  void setOnHover(std::function<void()> callback) {
+    m_onHover = std::move(callback);
+    updateTooltip();
+  }
+  // A second tooltip line under the name (a session's memory use); with one the row always has a tooltip.
+  void setTooltipDetail(std::string detail);
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -68,6 +79,7 @@ private:
   void applyState();
   [[nodiscard]] bool hot() const;
   void placeArea();
+  void updateTooltip();
   void endRename(std::optional<std::string> name);
   enum class Mode : std::uint8_t { Display, Renaming };
 
@@ -95,4 +107,8 @@ private:
   Flex* m_actions = nullptr;
   std::vector<Button*> m_actionButtons;
   std::function<void()> m_onClick;
+  std::function<void()> m_onHover;
+  static constexpr std::chrono::milliseconds kHoverRefresh{2000};
+  Timer m_hoverRefresh; // repeats m_onHover while the pointer stays on the row
+  std::string m_tooltipDetail;
 };

@@ -52,6 +52,8 @@ public:
   using WakeFn = std::function<void()>;
   // A process group other than the shell's session holds the terminal: a job runs in the foreground.
   [[nodiscard]] bool foregroundJob() const;
+  // The pty's session id: the shell's pid, held or local; nullopt when the pty is gone. Its processes share it.
+  [[nodiscard]] std::optional<pid_t> sessionId() const;
   using MarkFn = std::function<void(const CommandMark&)>;
   // IO thread, under the terminal lock; once until bellHandled(), so a burst of BEL rings once.
   using BellFn = std::function<void()>;
