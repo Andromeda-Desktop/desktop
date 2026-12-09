@@ -1127,9 +1127,21 @@ namespace andromeda {
     std::vector<std::vector<SurfaceBlur::MergedShape>> merges;
     std::vector<bool> mergedAway;
     const char* ns = m_layerSurface->namespace_;
-    const bool switcher = ns != nullptr && std::string_view(ns) == "noctalia-window-switcher";
-    // Only the switcher publishes an explicit stack of separately rounded cards, rather than a fused island.
+    // The switcher's cards are a stack of separate rounded glasses: they never merge, and a card hides the glass under it.
+    const bool switcher = ns != nullptr && std::string_view(ns) == kWindowSwitcherNamespace;
     std::vector<pixman_region32_t> glassOcclusion;
+    // A card's weight in the surface density: the part the cards above leave visible.
+    const auto uncoveredArea = [&glassOcclusion](int area, std::size_t shape) {
+      if (shape >= glassOcclusion.size()) {
+        return area;
+      }
+      int nrects = 0;
+      const pixman_box32_t* rects = pixman_region32_rectangles(&glassOcclusion[shape], &nrects);
+      for (int r = 0; r < nrects; ++r) {
+        area -= (rects[r].x2 - rects[r].x1) * (rects[r].y2 - rects[r].y1);
+      }
+      return std::max(0, area);
+    };
     const int mergeReach = static_cast<int>(std::lround(glass::kMergeReach * motionScale));
     // The first shape drawn by m_shapeBlurs: 1 when m_blur draws shapes[0], 0 when m_blur draws a region.
     std::size_t firstShapeBlur = 1;
@@ -1264,6 +1276,7 @@ namespace andromeda {
         glassOcclusion.resize(shapes.size());
         pixman_region32_t covered;
         pixman_region32_init(&covered);
+        std::vector<pixman_box32_t> bands;
         for (std::size_t i = shapes.size(); i-- > 0;) {
           pixman_region32_init(&glassOcclusion[i]);
           // Output geometry bounds the work; don't rasterise an arbitrarily large client shape off-screen.
@@ -1274,12 +1287,15 @@ namespace andromeda {
           pixman_region32_intersect_rect(&glassOcclusion[i], &covered, bounds.x, bounds.y, bounds.width, bounds.height);
           const RoundedShape& shape = shapes[i];
           if (i > 0 && shape.exact && shape.rotation == 0.0) {
+            bands.clear();
             roundedGlassInterior(
                 *shape.exact, shape.exactRadius * motionScale, Tokens::radiusSmoothing, m_shapeMaterials[i].opacity,
-                bounds, [&covered](int x, int y, int w, int h) {
-                  pixman_region32_union_rect(&covered, &covered, x, y, w, h);
-                }
+                bounds, [&bands](int x, int y, int w, int h) { bands.push_back({x, y, x + w, y + h}); }
             );
+            pixman_region32_t card;
+            pixman_region32_init_rects(&card, bands.data(), static_cast<int>(bands.size()));
+            pixman_region32_union(&covered, &covered, &card);
+            pixman_region32_fini(&card);
           }
         }
         pixman_region32_fini(&covered);
@@ -1379,6 +1395,12 @@ namespace andromeda {
     m_nodeLuminance.resize(m_nodeArea.size());
     m_nodeArea[0] = clip ? sampledArea(firstShapeBlur == 1 && !shapes.empty() ? &shapes.front() : nullptr, *clip)
                          : nodeBox.width * nodeBox.height;
+    if (firstShapeBlur == 1) {
+      m_nodeArea[0] = uncoveredArea(m_nodeArea[0], 0);
+      if (m_nodeArea[0] == 0) {
+        m_nodeLuminance[0].reset();
+      }
+    }
     m_blurOpacity = firstShapeBlur == 1 && !m_shapeMaterials.empty() ? m_shapeMaterials.front().opacity : 1.0F;
     m_blur.setAlpha(m_glassAlpha * m_blurOpacity);
     m_blur.setMerge(merges.empty() ? std::vector<SurfaceBlur::MergedShape>{} : merges.front(), mergeReach);
@@ -1453,8 +1475,8 @@ namespace andromeda {
       const float tintAlpha = material != nullptr ? material->glass.tint[3] : m_glass.tint[3];
       const bool sampling = liquid > 0.0F || rim > 0.0F || (tintAlpha > 0.0F && tintAlpha < 1.0F);
       blur.setBackdropSampling(sampling);
-      m_nodeArea[i + 1] = sampling ? sampledArea(&shapes[shape], shapeClips[shape]) : 0;
-      if (!sampling) {
+      m_nodeArea[i + 1] = sampling ? uncoveredArea(sampledArea(&shapes[shape], shapeClips[shape]), shape) : 0;
+      if (m_nodeArea[i + 1] == 0) {
         m_nodeLuminance[i + 1].reset();
       }
       const bool merged = shape < merges.size() && merges[shape].size() >= 2;

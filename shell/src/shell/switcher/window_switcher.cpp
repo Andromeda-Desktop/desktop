@@ -1878,8 +1878,7 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
   if (layout.boxed && instance.panelBackground != nullptr) {
     card(*instance.panelBackground, tileRadius);
   }
-  // Publish every rounded contour back-to-front. The compositor clips the covered pixels
-  // without turning a partly covered tile into a smaller, differently rounded glass shape.
+  // Every card keeps its own rounded glass, back to front; the compositor hides the covered part.
   std::vector<const WindowSwitcherTile*> visible;
   visible.reserve(instance.tiles.size());
   for (const WindowSwitcherTile* tile : instance.tiles) {
