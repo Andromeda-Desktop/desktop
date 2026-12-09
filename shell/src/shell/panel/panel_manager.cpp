@@ -2385,6 +2385,20 @@ PanelManager::popupParentContextForPanel(std::string_view panelId) const noexcep
   return fallbackPopupParentContext();
 }
 
+void PanelManager::requestActivationToken(
+    std::string_view panelId, std::function<void(const std::string& token)> done
+) const {
+  if (m_platform == nullptr) {
+    done({});
+    return;
+  }
+  wl_surface* surface = nullptr;
+  if (const auto context = popupParentContextForPanel(panelId); context.has_value()) {
+    surface = WaylandSurface::wlOf(context->surface);
+  }
+  m_platform->requestActivationTokenAsync(surface, {}, std::move(done));
+}
+
 bool PanelManager::onKeyboardEvent(const KeyboardEvent& event) {
   if (m_persistentHost.onKeyboardEvent(event)) {
     return true;

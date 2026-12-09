@@ -2,6 +2,7 @@
 #include "core/input/pointer_axis.h"
 
 #include "calendar/calendar_service.h"
+#include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
@@ -354,7 +355,16 @@ void DesktopCalendarWidget::rebuildCalendar() {
             requestLayout();
           },
       .onDateRightClicked =
-          [](calendar_view::Date) { (void)desktop_entry_launch::launchDefaultForMimeType("text/calendar"); },
+          [platform = m_platform](calendar_view::Date) {
+            auto launch = [](const std::string& token) {
+              (void)desktop_entry_launch::launchDefaultForMimeType("text/calendar", token);
+            };
+            if (platform == nullptr) {
+              launch({});
+              return;
+            }
+            platform->requestActivationTokenAsync(platform->lastPointerSurface(), {}, std::move(launch));
+          },
   });
 }
 

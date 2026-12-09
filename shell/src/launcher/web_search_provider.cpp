@@ -142,11 +142,7 @@ bool WebSearchProvider::activate(const LauncherResult& result) {
   if (m_platform == nullptr || !m_platform->hasXdgActivation()) {
     return net::openInBrowser(url);
   }
-  wl_surface* surface = nullptr;
-  if (auto context = PanelManager::instance().popupParentContextForPanel("launcher"); context.has_value()) {
-    surface = WaylandSurface::wlOf(context->surface);
-  }
-  m_platform->requestActivationTokenAsync(surface, {}, [url = std::move(url)](std::string token) {
+  PanelManager::instance().requestActivationToken("launcher", [url = std::move(url)](const std::string& token) {
     (void)net::openInBrowser(url, token);
   });
   return true;

@@ -16,6 +16,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
+#include "system/launch_context.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
 #include "i18n/i18n.h"
@@ -573,10 +574,7 @@ namespace viewer {
       kLog.info("link not opened: {}", uri);
       return;
     }
-    std::unique_ptr<GAppLaunchContext, void (*)(gpointer)> context(g_app_launch_context_new(), g_object_unref);
-    if (const std::string token = m_loop.wayland().requestActivationToken(m_window.wlSurface()); !token.empty()) {
-      g_app_launch_context_setenv(context.get(), "XDG_ACTIVATION_TOKEN", token.c_str());
-    }
+    const app_launch::Context context = app_launch::context(m_loop.wayland().requestActivationToken(m_window.wlSurface()));
     GError* error = nullptr;
     if (!g_app_info_launch_default_for_uri(uri.c_str(), context.get(), &error)) {
       kLog.warn("open {}: {}", uri, error != nullptr ? error->message : "?");

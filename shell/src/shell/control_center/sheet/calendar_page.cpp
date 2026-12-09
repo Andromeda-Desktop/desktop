@@ -2,6 +2,7 @@
 #include "core/input/pointer_axis.h"
 
 #include "calendar/calendar_service.h"
+#include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
@@ -797,10 +798,19 @@ void CalendarPage::rebuild() {
             }
           },
       .onDateRightClicked =
-          [](calendar_view::Date) {
-            if (desktop_entry_launch::launchDefaultForMimeType("text/calendar")) {
-              PanelManager::instance().closePanel();
+          [platform = m_platform](calendar_view::Date) {
+            // The panel closes once the calendar app started, if it is still the one that was clicked.
+            auto launch = [panelId = PanelManager::instance().activePanelId()](const std::string& token) {
+              if (desktop_entry_launch::launchDefaultForMimeType("text/calendar", token)
+                  && PanelManager::instance().isOpenPanel(panelId)) {
+                PanelManager::instance().closePanel();
+              }
+            };
+            if (platform == nullptr) {
+              launch({});
+              return;
             }
+            platform->requestActivationTokenAsync(platform->lastPointerSurface(), {}, std::move(launch));
           },
   });
 

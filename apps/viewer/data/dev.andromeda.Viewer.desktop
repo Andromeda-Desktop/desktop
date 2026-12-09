@@ -6,5 +6,6 @@ Exec=andromeda-viewer %U
 Icon=dev.andromeda.Viewer
 Terminal=false
 DBusActivatable=true
+StartupNotify=true
 Categories=Graphics;Viewer;Office;
 MimeType=application/pdf;

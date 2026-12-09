@@ -9,6 +9,7 @@
 #include "dbus/preview/quick_look_client.h"
 #include "net/uri.h"
 #include "net/url_open.h"
+#include "shell/panel/panel_manager.h"
 #include "system/open_terminal_here.h"
 #include "util/string_utils.h"
 
@@ -382,17 +383,25 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
 }
 
 bool FilesProvider::activate(const LauncherResult& result) {
-  // Without a terminal a repo opens as the folder it is.
-  if (result.presentation == kRepoPresentation && openTerminalIn(result.id)) {
-    return true;
-  }
-  if (!net::openInBrowser(uri::fileUri(result.id))) {
-    kLog.warn("opening {} failed", result.id);
-  }
+  PanelManager::instance().requestActivationToken("launcher", [id = result.id, repo = result.presentation == kRepoPresentation](const std::string& token) {
+    // Without a terminal a repo opens as the folder it is.
+    if (repo && openTerminalIn(id, token)) {
+      return;
+    }
+    if (!net::openInBrowser(uri::fileUri(id), token)) {
+      kLog.warn("opening {} failed", id);
+    }
+  });
   return true;
 }
 
-void FilesProvider::reveal(const LauncherResult& result) const { m_fileManager.showItem(result.id); }
+void FilesProvider::reveal(const LauncherResult& result) const {
+  PanelManager::instance().requestActivationToken("launcher", [this, id = result.id, alive = std::weak_ptr<char>(m_alive)](const std::string& token) {
+    if (!alive.expired()) {
+      m_fileManager.showItem(id, token);
+    }
+  });
+}
 
 void FilesProvider::quickLook(const LauncherResult& result) const {
   if (m_bus == nullptr) {

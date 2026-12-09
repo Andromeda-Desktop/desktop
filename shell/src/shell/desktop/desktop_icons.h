@@ -13,6 +13,7 @@
 #include <utility>
 #include <filesystem>
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -125,6 +126,8 @@ private:
   void copyToClipboard(const std::vector<std::filesystem::path>& paths, bool cut);
   void paste(const std::filesystem::path& dir, std::optional<std::pair<float, float>> at);
   void openWithApp(GAppInfo* app, const std::vector<std::filesystem::path>& paths);
+  // Runs `use` with an activation token from the desktop surface, so the opened app's window comes to the front.
+  void withActivationToken(std::function<void(const std::string&)> use) const;
   void showProperties(const std::vector<std::filesystem::path>& paths);
   [[nodiscard]] static std::vector<std::filesystem::path> urisToPaths(const std::string& uriList);
   // The files the selection stands for: a selected stack gives all its members.
