@@ -366,14 +366,14 @@ void TooltipManager::scheduleRetargetPopup() {
       showPopup();
       return;
     }
-    if (m_fadeAnimId != 0) {
-      m_animations.cancel(m_fadeAnimId);
-      m_fadeAnimId = 0;
-    }
-    if (m_state == State::FadingOut) {
+    const bool reversingFade = m_state == State::FadingOut;
+    if (reversingFade) {
       m_state = State::Showing;
     }
     refreshPopupContent();
+    if (reversingFade && m_state == State::Showing) {
+      driveFade(true);
+    }
     scheduleProviderRefresh();
   });
 }
@@ -509,23 +509,7 @@ void TooltipManager::dismissPopup() {
       return;
     }
     m_state = State::FadingOut;
-    m_fadeAnimId = m_animations.drive(
-        m_fadeAnimId, m_sceneRoot->opacity(), 0.0F, Style::spring(Tokens::springFadeOut),
-        [this](float v) {
-          if (m_sceneRoot != nullptr) {
-            m_sceneRoot->setOpacity(v);
-            m_sceneRoot->markPaintDirty();
-          }
-        },
-        [this] {
-          m_fadeAnimId = 0;
-          scheduleDestroyPopup();
-        },
-        this, 0.0F, Unit::Progress
-    );
-    if (m_surface != nullptr) {
-      m_surface->requestRedraw();
-    }
+    driveFade(false);
     break;
   case State::FadingOut:
   case State::Idle:
@@ -562,6 +546,8 @@ void TooltipManager::destroyPopup() {
   m_animations.cancelAll();
   m_fadeAnimId = 0;
   m_paletteConn = {};
+  m_cardGlass.reset();
+  m_card = nullptr;
   m_sceneRoot.reset();
   if (m_surface != nullptr) {
     m_surface->setDismissedCallback(nullptr);
@@ -638,12 +624,17 @@ void TooltipManager::refreshPopupContent() {
   m_surface->repositionAnchor(anchorConfig, false);
 
   m_renderContext->makeCurrent(m_surface->renderTarget());
-  m_sceneRoot.reset();
+  const bool firstFrame = m_sceneRoot == nullptr;
+  const float opacity = firstFrame ? 0.0F : m_sceneRoot->opacity();
   {
     UiPhaseScope layoutPhase(UiPhase::Layout);
-    buildScene(m_pendingContent, static_cast<float>(contentW), static_cast<float>(contentH), 1.0F);
+    buildScene(m_pendingContent, static_cast<float>(contentW), static_cast<float>(contentH), opacity);
   }
-  m_surface->requestRedraw();
+  if (firstFrame) {
+    driveFade(true);
+  } else {
+    m_surface->requestRedraw();
+  }
 }
 
 void TooltipManager::scheduleProviderRefresh() {
@@ -732,16 +723,14 @@ void TooltipManager::buildScene(const TooltipContent& content, float w, float h,
   const bool shellLayer = m_activeParent == nullptr || m_activeParent->isShellLayer();
   m_sceneRoot->setPaletteTone(shellLayer ? glassTone(glass::Kind::Shape) : PaletteTone::Scheme);
   m_sceneRoot->setSize(w, h);
-  m_sceneRoot->setOpacity(opacity);
   m_sceneRoot->setHitTestVisible(false);
   m_surface->setSceneRoot(m_sceneRoot.get());
 
   const float scale = m_uiScale ? std::max(0.1F, m_uiScale()) : 1.0F;
   const float radius = Style::scaledRadius(Tokens::componentTooltipRadius, scale);
-  Box* card = nullptr;
   m_sceneRoot->addChild(
       ui::box({
-          .out = &card,
+          .out = &m_card,
           .radius = radius,
           .width = w,
           .height = h,
@@ -752,22 +741,14 @@ void TooltipManager::buildScene(const TooltipContent& content, float w, float h,
               },
       })
   );
-  const InputRect rect{0, 0, static_cast<int>(std::lround(w)), static_cast<int>(std::lround(h))};
-  if (shellLayer) {
-    if (m_surface->setGlassCard(GlassCard{
-            .rect = GlassRect::from(rect),
-            .radius = radius,
-            .material = Style::popoverMaterial(),
-            .node = m_sceneRoot.get(),
-            .onDensity = popup_chrome::inkLiftOnDensity(*m_sceneRoot),
-        })) {
-      card->setFill(clearColorSpec());
-    }
-  } else {
-    m_surface->setGlassCard(
-        GlassCard{.rect = GlassRect::from(rect), .radius = radius, .material = glass::kBlurOnly}
-    );
-  }
+  m_sceneRoot->setOpacity(opacity);
+  m_cardGlass.build(
+      *m_surface,
+      popup_chrome::CardShape{
+          .rect = {0.0F, 0.0F, std::round(w), std::round(h)}, .radius = radius, .shellLayer = shellLayer
+      },
+      *m_card, *m_sceneRoot, 0.0F, 0.0F, 1.0F, opacity
+  );
 
   const float maxContentWidth = kMaxContentWidth * scale;
   const float fontSize = Style::fontSizeCaption * scale;
@@ -890,15 +871,34 @@ void TooltipManager::prepareFrame(bool /*needsUpdate*/, bool /*needsLayout*/) {
     UiPhaseScope layoutPhase(UiPhase::Layout);
     buildScene(m_pendingContent, w, h);
 
-    m_fadeAnimId = m_animations.drive(
-        m_fadeAnimId, 0.0F, 1.0F, Style::spring(Tokens::springFade),
-        [this](float v) {
-          if (m_sceneRoot != nullptr) {
-            m_sceneRoot->setOpacity(v);
-            m_sceneRoot->markPaintDirty();
-          }
-        },
-        [this] { m_fadeAnimId = 0; }, this, 0.0F, Unit::Progress
-    );
+    driveFade(true);
   }
+}
+
+void TooltipManager::driveFade(bool shown) {
+  if (m_sceneRoot == nullptr || m_surface == nullptr) {
+    return;
+  }
+  m_fadeAnimId = m_animations.drive(
+      m_fadeAnimId, m_sceneRoot->opacity(), shown ? 1.0F : 0.0F,
+      Style::spring(shown ? Tokens::springFade : Tokens::springFadeOut),
+      [this](float opacity) { applyOpacity(opacity); },
+      [this, shown] {
+        m_fadeAnimId = 0;
+        if (!shown) {
+          scheduleDestroyPopup();
+        }
+      },
+      this, 0.0F, Unit::Progress
+  );
+  m_surface->requestRedraw();
+}
+
+void TooltipManager::applyOpacity(float opacity) {
+  if (m_sceneRoot == nullptr || m_card == nullptr || m_surface == nullptr) {
+    return;
+  }
+  m_sceneRoot->setOpacity(opacity);
+  m_sceneRoot->markPaintDirty();
+  m_cardGlass.apply(1.0F, opacity);
 }
