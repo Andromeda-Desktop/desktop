@@ -136,6 +136,7 @@ namespace term {
         m_newWindow(std::move(newWindow)), m_preferences(std::move(preferences)),
         m_chooseSaveFile(std::move(chooseSaveFile)), m_split(window, splitCallbacks()) {
     m_joinWorkspace = std::move(joinWorkspace);
+    m_window.setContentFocus([this] { focusGrid(); });
     m_window.setSidebarFloating(m_settings.settings().floatingSidebar);
     m_settingsChanged = m_settings.changed().connect([this] {
       m_window.setSidebarFloating(m_settings.settings().floatingSidebar);

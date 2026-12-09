@@ -60,10 +60,6 @@ namespace {
 
   // Rulebook §9.12 app header.
   constexpr float kHeaderHeight = 48.0F;
-  // A sliver along the inside edge (outside the compositor's resize band) starts a deliberate reveal.
-  constexpr float kFloatingSidebarEdge = 8.0F;
-  constexpr auto kFloatingSidebarShowDelay = std::chrono::milliseconds(140);
-  constexpr auto kFloatingSidebarHideDelay = std::chrono::milliseconds(240);
   constexpr float kCompactWidth = 760.0F; // logical px of window body under which the sidebar is a rail
   constexpr float kRailWidth = 56.0F;
   constexpr float kNavButton = 32.0F;
@@ -230,19 +226,28 @@ namespace {
   class WindowSelectPopup final : public SelectDropdownPopup {
   public:
     WindowSelectPopup(Display& display, RenderContext& context, std::function<int()> margin,
-                      std::function<void(WindowSelectPopup&)> reparent)
-        : SelectDropdownPopup(display, context), m_margin(std::move(margin)), m_reparent(std::move(reparent)) {}
+                      std::function<void(WindowSelectPopup&)> reparent, std::function<void()> closed)
+        : SelectDropdownPopup(display, context), m_margin(std::move(margin)), m_reparent(std::move(reparent)),
+          m_closed(std::move(closed)) {}
     void openSelectDropdown(const DropdownRequest& request, DropdownCallbacks callbacks) override {
       m_reparent(*this); // the window's current output: the dropdown renders at its scale
       DropdownRequest local = request;
       local.anchorX -= m_margin();
       local.anchorY -= m_margin();
+      // The menu reports its dismissal after its surface is gone, on every close path.
+      callbacks.onDismiss = [dismissed = std::move(callbacks.onDismiss), closed = m_closed] {
+        if (dismissed) {
+          dismissed();
+        }
+        closed();
+      };
       SelectDropdownPopup::openSelectDropdown(local, std::move(callbacks));
     }
 
   private:
     std::function<int()> m_margin;
     std::function<void(WindowSelectPopup&)> m_reparent;
+    std::function<void()> m_closed;
   };
 
   Button::ButtonPalette windowButtonPalette(bool close) {
@@ -503,7 +508,10 @@ void AppWindow::openPopover(const Node* anchor, float width, float height,
   }
   if (m_popover == nullptr) {
     m_popover = std::make_unique<AppPopover>(m_loop.display(), m_loop.renderContext());
-    m_popover->setOnClosed([this] { updateFloatingSidebar(); });
+    // The popover reports its close while its surface still exists: look again once it is gone.
+    m_popover->setOnClosed([this, alive = std::weak_ptr<bool>(m_alive)] {
+      DeferredCall::callLaterIfAlive(alive, [this] { updateFloatingSidebar(); });
+    });
   }
   float x = 0.0F;
   float y = 0.0F;
@@ -716,11 +724,10 @@ void AppWindow::close() {
   m_sheetMix = 1.0F;
   m_sidebarAnim = 0;
   m_floatingSidebarTimer.stop();
-  m_floatingSidebarShown = false;
-  m_floatingSidebarPinned = false;
+  m_floatingSidebarShown = m_sidebarFloating && m_floatingSidebarPinned;
   m_floatingSidebarSuppressReveal = false;
   m_sidebarPointer.reset();
-  m_sidebarMix = !m_sidebarFloating && m_sidebarVisible ? 1.0F : 0.0F;
+  m_sidebarMix = (m_sidebarFloating ? m_floatingSidebarPinned : m_sidebarVisible) ? 1.0F : 0.0F;
   // Nodes unload their textures through the surface's renderer: they go first.
   m_root.reset();
   m_overlay = nullptr;
@@ -2098,7 +2105,8 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
         [this] { return m_surface != nullptr ? static_cast<int>(m_surface->margin()) : 0; },
         [this](WindowSelectPopup& popup) {
           popup.setParent(m_surface.get(), m_loop.display().outputForSurface(*m_surface));
-        });
+        },
+        [this] { updateFloatingSidebar(); });
   }
   m_root->setPopupContext(m_select.get());
   m_input.setSceneRoot(m_root.get());
@@ -2332,11 +2340,11 @@ void AppWindow::setSidebarFloating(bool floating) {
   m_animations.cancel(m_sidebarAnim);
   m_sidebarAnim = 0;
   m_sidebarFloating = floating;
-  m_floatingSidebarPinned = false;
-  m_floatingSidebarShown = false;
+  m_floatingSidebarPinned = floating && m_state.get<bool>(key("sidebar_pinned"), false);
+  m_floatingSidebarShown = m_floatingSidebarPinned;
   m_floatingSidebarSuppressReveal = false;
   m_sidebarPointer.reset();
-  m_sidebarMix = !floating && m_sidebarVisible ? 1.0F : 0.0F;
+  m_sidebarMix = (floating ? m_floatingSidebarPinned : m_sidebarVisible) ? 1.0F : 0.0F;
   requestRebuild();
 }
 
@@ -2383,7 +2391,8 @@ void AppWindow::placeFloatingSidebar(float height, float margin) {
   m_floatingSidebar->setHitTestVisible(m_floatingSidebarShown);
   m_floatingSidebar->setOpacity(m_sidebarMix);
   // A short slide never enters the resize band, even when the regular card gap is zero.
-  m_floatingSidebar->setTranslation(-std::min(m_cardGap, 8.0F * m_uiScale) * (1.0F - m_sidebarMix), 0.0F);
+  m_floatingSidebar->setTranslation(
+      -std::min(m_cardGap, Tokens::componentWindowFloatingSidebarSlide * m_uiScale) * (1.0F - m_sidebarMix), 0.0F);
 }
 
 void AppWindow::updateFloatingSidebar(bool timerFired) {
@@ -2406,7 +2415,7 @@ void AppWindow::updateFloatingSidebar(bool timerFired) {
     const auto panelTop = m_floatingSidebar->y();
     const auto panelBottom = panelTop + m_floatingSidebar->height();
     if (y >= panelTop && y < panelBottom) {
-      atEdge = x >= margin && x < margin + m_cardGap + kFloatingSidebarEdge * m_uiScale;
+      atEdge = x >= margin && x < margin + m_cardGap + Tokens::componentWindowFloatingSidebarEdge * m_uiScale;
       overPanel = x >= margin && x < m_floatingSidebar->x() + m_floatingSidebar->width();
     }
   }
@@ -2430,7 +2439,8 @@ void AppWindow::updateFloatingSidebar(bool timerFired) {
     // A change in direction gets its own full delay, not the other direction's leftover time.
     const bool reveal = action == Hover::Reveal;
     m_floatingSidebarPendingReveal = reveal;
-    m_floatingSidebarTimer.start(reveal ? kFloatingSidebarShowDelay : kFloatingSidebarHideDelay,
+    m_floatingSidebarTimer.start(std::chrono::milliseconds{reveal ? Tokens::componentWindowFloatingSidebarShowMs
+                                                                  : Tokens::componentWindowFloatingSidebarHideMs},
                                  [this] { updateFloatingSidebar(true); });
     break;
   }
@@ -2448,6 +2458,9 @@ void AppWindow::showFloatingSidebar(bool shown) {
   }
   if (!shown && focusInFloatingSidebar()) {
     m_input.setFocus(nullptr);
+    if (m_contentFocus) {
+      m_contentFocus();
+    }
   }
   const auto place = [this] {
     const auto margin = static_cast<float>(m_surface->margin());
@@ -2465,12 +2478,13 @@ void AppWindow::showFloatingSidebar(bool shown) {
         m_sidebarAnim = 0;
         m_input.syncPointerHover();
       },
-      nullptr, 0.0F, Threshold::px(8.0F * m_uiScale), true);
+      nullptr, 0.0F, Unit::Opacity, true);
 }
 
 void AppWindow::toggleSidebar() {
   if (m_sidebarFloating) {
-    setSidebarVisible(!m_floatingSidebarPinned);
+    setSidebarVisible(!m_floatingSidebarShown);
+    m_state.set(key("sidebar_pinned"), m_floatingSidebarPinned);
     return;
   }
   setSidebarVisible(!m_sidebarVisible);
@@ -2482,9 +2496,6 @@ void AppWindow::setSidebarVisible(bool visible) {
     m_floatingSidebarPinned = visible;
     m_floatingSidebarSuppressReveal = !visible;
     m_floatingSidebarTimer.stop();
-    if (!visible && focusInFloatingSidebar()) {
-      m_input.setFocus(nullptr);
-    }
     showFloatingSidebar(visible);
     return;
   }

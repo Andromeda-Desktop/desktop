@@ -197,6 +197,8 @@ public:
   void setSidebarFloating(bool floating);
   // Search can take focus in a hidden floating sidebar without pinning it open.
   void revealSidebarForFocus();
+  // Gives the keys to the content when a hiding floating sidebar had them.
+  void setContentFocus(std::function<void()> focus) { m_contentFocus = std::move(focus); }
   // The user's show/hide: this one is saved and restored at the next start.
   void toggleSidebar();
   // The sidebar builds again in place; the content keeps its nodes.
@@ -465,6 +467,7 @@ private:
   std::optional<std::pair<float, float>> m_sidebarPointer;
   Timer m_floatingSidebarTimer;
   bool m_floatingSidebarPendingReveal = false;
+  std::function<void()> m_contentFocus;
   std::function<void()> m_sidebarSettled;
   std::uint32_t m_sidebarAnim = 0;
   std::unique_ptr<ContextMenuPopup> m_menu;
