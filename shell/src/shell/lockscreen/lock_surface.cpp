@@ -1143,7 +1143,8 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     if (m_locked && pressed) {
       wakeGlance();
       if (andromeda != nullptr && m_mpris != nullptr && m_cards.data().media.has_value()) {
-        const std::string& bus = m_cards.data().media->busName;
+        const LockCards::Media& media = *m_cards.data().media;
+        const std::string& bus = media.busName;
         switch (m_cards.hitTest(x, y)) {
         case LockCards::Control::Previous:
           (void)m_mpris->previous(bus);
@@ -1155,8 +1156,9 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
           (void)m_mpris->next(bus);
           break;
         case LockCards::Control::OpenPlayer:
-          // The player's window comes up under the lock, so it is in front after unlock.
-          (void)m_mpris->raise(bus);
+          if (m_openPlayer) {
+            m_openPlayer(bus, media.desktopEntry);
+          }
           break;
         case LockCards::Control::None:
           break;

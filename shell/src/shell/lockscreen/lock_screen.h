@@ -69,6 +69,7 @@ public:
   void setRemote(LockClient* client);
   [[nodiscard]] bool remote() const noexcept;
   void setNoticeProvider(LockNoticeProvider notices);
+  void setOpenPlayer(LockOpenPlayer openPlayer);
   // Wall-clock ms of each rejected password since the last unlock; clears it.
   [[nodiscard]] std::vector<std::int64_t> takeRejectedWhileLocked() { return std::exchange(m_rejectedAt, {}); }
   // relock: the compositor already holds the secure blank, so the lock runs even with the lock screen turned off.
@@ -279,6 +280,7 @@ private:
   // Decline pressed on the call card: declined after the next successful unlock if that call still rings.
   std::string m_pendingDecline;
   LockNoticeProvider m_notices;
+  LockOpenPlayer m_openPlayer;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;
   // CLOCK_BOOTTIME millis when the lock flow started, 0 once grace is revoked; grace expires gracePeriodSeconds after it.

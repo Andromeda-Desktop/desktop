@@ -31,25 +31,27 @@ namespace media_player_open {
 
   } // namespace
 
-  void openPlayer(MprisService& mpris, CompositorPlatform* platform, const std::string& busName, const std::string& desktopEntry) {
-    if (mpris.raise(busName)) {
-      return;
-    }
+  void openPlayer(
+      MprisService& mpris, CompositorPlatform* platform, const std::string& busName, const std::string& desktopEntry,
+      Launch launch
+  ) {
     // Chromium browsers send no DesktopEntry; their bus name holds the app name.
     const std::string hint = desktopEntry.empty() ? busNameApp(busName) : desktopEntry;
-    if (hint.empty()) {
-      return;
-    }
-    const auto entry = app_identity::findDesktopEntry(hint, desktopEntries());
-    const std::string id = lower(entry.has_value() ? entry->id : hint);
-    const std::string wmClass = lower(entry.has_value() && !entry->startupWmClass.empty() ? entry->startupWmClass : id);
-    if (platform != nullptr) {
+    const auto entry = hint.empty() ? std::nullopt : app_identity::findDesktopEntry(hint, desktopEntries());
+    // The shell focuses the window itself: a player's own Raise has no user input behind it, so the compositor only
+    // marks it urgent.
+    if (platform != nullptr && !hint.empty()) {
+      const std::string id = lower(entry.has_value() ? entry->id : hint);
+      const std::string wmClass = lower(entry.has_value() && !entry->startupWmClass.empty() ? entry->startupWmClass : id);
       if (const auto windows = platform->windowsForApp(id, wmClass); !windows.empty()) {
         platform->activateToplevelInfo(windows.back());
         return;
       }
     }
-    if (entry.has_value()) {
+    if (mpris.raise(busName)) {
+      return;
+    }
+    if (entry.has_value() && launch == Launch::Allowed) {
       (void)desktop_entry_launch::launchEntry(*entry, {.dbusActivatable = entry->dbusActivatable, .dbusAppId = entry->id});
     }
   }

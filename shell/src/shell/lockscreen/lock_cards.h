@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,12 +21,16 @@ class Node;
 class RectNode;
 class Renderer;
 
+// Brings the media card's player to the front (busName, desktopEntry); the compositor holds it until unlock.
+using LockOpenPlayer = std::function<void(const std::string& busName, const std::string& desktopEntry)>;
+
 // Rulebook 9.15 cards and widgets on the lock screen: the media card, the chips row (Centered), the card column
 // (Glance) and the small-widget row (Split), in the slots that placeAuth() returns. Draws and hit-tests only.
 class LockCards {
 public:
   struct Media {
     std::string busName;
+    std::string desktopEntry;
     std::string title;
     // "artist · app"
     std::string subtitle;

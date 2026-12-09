@@ -7,7 +7,14 @@ class MprisService;
 
 namespace media_player_open {
 
-  // Brings the player forward: its own MPRIS Raise, else its window, else a launch of its desktop entry.
-  void openPlayer(MprisService& mpris, CompositorPlatform* platform, const std::string& busName, const std::string& desktopEntry);
+  // Never: the lock screen, which must not start programs behind the lock.
+  enum class Launch : bool { Allowed, Never };
+
+  // Brings the player forward: the shell focuses its window, else its own MPRIS Raise, else (when allowed) a launch of
+  // its desktop entry.
+  void openPlayer(
+      MprisService& mpris, CompositorPlatform* platform, const std::string& busName, const std::string& desktopEntry,
+      Launch launch
+  );
 
 } // namespace media_player_open

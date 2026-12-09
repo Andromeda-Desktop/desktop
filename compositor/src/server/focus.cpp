@@ -53,7 +53,13 @@ namespace andromeda {
   } // namespace
 
   void FocusManager::focusView(View* view, FocusReason reason) {
-    if (view == nullptr || m_server.sessionLocked()) {
+    if (view == nullptr) {
+      return;
+    }
+    if (m_server.sessionLocked()) {
+      if (reason == FocusReason::ForeignActivation) {
+        m_unlockFocus = view;
+      }
       return;
     }
     // Focus policy (workspace, MRU, reveal) belongs to the window that holds the placement; the keyboard goes to the
@@ -431,6 +437,12 @@ namespace andromeda {
     // the same teardown as clearKeyboardFocus.
     m_server.cursor()->clearPointerFocusOverridingGrab();
     clearKeyboardFocus();
+  }
+
+  View* FocusManager::takeUnlockFocus() {
+    View* view = m_unlockFocus.get();
+    m_unlockFocus.reset();
+    return view;
   }
 
   std::optional<SsdFrameHit> FocusManager::ssdFrameAt(double lx, double ly) const {
