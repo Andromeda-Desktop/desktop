@@ -404,6 +404,7 @@ void WaylandSeat::handlePointerButton(
   self->m_lastSerial = serial;
   if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
     self->m_lastPressSerial = serial;
+    self->m_activationSerial = serial;
   }
   self->m_lastInputSource = InputSource::Pointer;
   self->m_pendingPointerEvents.push_back(
@@ -567,6 +568,7 @@ void WaylandSeat::handleTouchDown(
   self->m_hasPointerPosition = true;
   self->m_lastSerial = serial;
   self->m_lastPressSerial = serial;
+  self->m_activationSerial = serial;
   self->m_lastInputSource = InputSource::Touch;
   self->m_pendingTouchEvents.push_back(
       PointerEvent{
@@ -805,6 +807,9 @@ void WaylandSeat::handleKeyboardKey(
 ) {
   auto* self = static_cast<WaylandSeat*>(data);
   self->m_lastSerial = serial;
+  if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+    self->m_activationSerial = serial;
+  }
   self->m_lastInputSource = InputSource::Keyboard;
   if (self->m_xkbState == nullptr || !self->m_keyboardEventCallback) {
     return;
