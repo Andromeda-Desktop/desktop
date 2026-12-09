@@ -64,8 +64,6 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("server");
-    // shell/src/shell/switcher/window_switcher.cpp creates it on open and destroys it on close.
-    constexpr std::string_view kWindowSwitcherNamespace = "noctalia-window-switcher";
   } // namespace
 
   void Server::onNewLayerSurface(wl_listener* listener, void* data) {

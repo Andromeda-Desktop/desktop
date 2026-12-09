@@ -5,9 +5,7 @@
 
 namespace andromeda {
 
-  // Emit the fully-covered interior in logical pixel bands. A circle with the shader's effective
-  // radius is inside its superellipse; an extra logical pixel leaves the antialiased edge to blend.
-  // The calculation is clipped before rasterising and visits only the rounded ends row by row.
+  // Emits the pixel bands inside a rounded glass card's antialiased edge, within `clip`.
   template <typename Rect, typename Bounds, typename Emit>
   void roundedGlassInterior(const Rect& rect, double radius, double smoothing, float opacity, const Bounds& clip,
                             Emit emit) {
