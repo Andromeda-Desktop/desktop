@@ -86,7 +86,7 @@ void PlayerApp::startup() {
         MprisServer::Actions{
             .raise = [this] {
               if (m_window != nullptr) {
-                m_window->activate({});
+                m_window->activate(m_window->activationToken());
               }
             },
             .quit = [this] { quit(0); },

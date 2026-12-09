@@ -602,10 +602,17 @@ namespace andromeda {
     watch->server = this;
     watch->createdAt = std::chrono::steady_clock::now();
     watch->compositorIssued = compositorIssued;
-    // wlroots has checked that the seat serial went to this client. Without a surface (shell dock and taskbar
-    // launches), only the seat's latest click counts: an old serial must not steal focus.
-    const bool latestClick = token->seat != nullptr && token->seat->pointer_state.grab_serial == token->serial;
-    watch->inputBacked = !compositorIssued && token->seat != nullptr && (token->surface != nullptr || latestClick);
+    // wlroots has checked that the seat serial went to this client, not that it is recent. The seat's latest click or
+    // touch counts; any other serial only from the client that holds the keyboard (a key in the focused window), so a
+    // background client cannot steal focus with a serial it got long ago.
+    const bool latestClick = token->seat != nullptr
+        && token->serial != 0
+        && (token->seat->pointer_state.grab_serial == token->serial
+            || token->seat->touch_state.grab_serial == token->serial);
+    const bool fromKeyboardFocus = token->seat != nullptr
+        && token->serial != 0
+        && sameWaylandClient(token->seat->keyboard_state.focused_surface, token->surface);
+    watch->inputBacked = !compositorIssued && (latestClick || fromKeyboardFocus);
     watch->pointerBacked = watch->inputBacked && latestClick;
     if (const char* tokenName = wlr_xdg_activation_token_v1_get_name(token)) {
       watch->tokenName = tokenName;

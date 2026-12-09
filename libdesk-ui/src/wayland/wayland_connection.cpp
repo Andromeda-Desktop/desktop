@@ -1035,7 +1035,7 @@ std::string WaylandConnection::requestActivationToken(wl_surface* surface, const
   };
 
   xdg_activation_token_v1_add_listener(token, &tokenListener, &tokenData);
-  xdg_activation_token_v1_set_serial(token, m_seatHandler.lastSerial(), m_seatHandler.seat());
+  xdg_activation_token_v1_set_serial(token, m_seatHandler.activationSerial(), m_seatHandler.seat());
   if (surface != nullptr) {
     xdg_activation_token_v1_set_surface(token, surface);
   }
@@ -1067,7 +1067,7 @@ void WaylandConnection::requestTokenAsync(
   };
   xdg_activation_token_v1_add_listener(token, &tokenListener, new Done(std::move(done)));
   if (inputBacked) {
-    xdg_activation_token_v1_set_serial(token, m_seatHandler.lastSerial(), m_seatHandler.seat());
+    xdg_activation_token_v1_set_serial(token, m_seatHandler.activationSerial(), m_seatHandler.seat());
   }
   if (surface != nullptr) {
     xdg_activation_token_v1_set_surface(token, surface);
