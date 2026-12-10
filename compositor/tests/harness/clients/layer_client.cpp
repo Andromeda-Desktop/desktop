@@ -5,7 +5,8 @@
 // a bar opening a menu: the first left press switches the layer to on-demand and opens a grabbing xdg_popup.
 // `popup-on-release` batches the release until the pointer frame and anchors its menu at the last valid position.
 // LAYER_CONTROL enables stdin commands: frames LABEL COUNT, color LABEL AARRGGBB, child-color LABEL AARRGGBB,
-// child-move LABEL X Y, margins LABEL TOP RIGHT BOTTOM LEFT, popup LABEL X, and dsk-launch-from LABEL X Y W H. Each
+// child-move LABEL X Y, margins LABEL TOP RIGHT BOTTOM LEFT, popup LABEL X, popup-fade LABEL SERIAL CURVE, and
+// dsk-launch-from LABEL X Y W H. Each
 // prints done after its frame callbacks arrive.
 // LAYER_NAMESPACE sets the layer surface namespace. `token-on-click` behaves like the shell dock: each left press
 // requests an xdg-activation token with that press serial and no surface, and prints `token NAME`.
@@ -39,6 +40,19 @@
 #include <vector>
 
 namespace {
+
+  constexpr int kPopupSize = 80;
+
+  const dsk_shape_v1_listener kPopupShapeListener = {
+      .started = [](void* /*data*/, dsk_shape_v1* /*shape*/, uint32_t serial, uint32_t /*time*/) {
+        std::println("popup-shape-started {}", serial);
+        std::fflush(stdout);
+      },
+      .done = [](void* /*data*/, dsk_shape_v1* /*shape*/, uint32_t serial, uint32_t reason) {
+        std::println("popup-shape-done {} {}", serial, reason);
+        std::fflush(stdout);
+      },
+  };
 
   const dsk_surface_v1_listener kDskSurfaceListener = {
       .started = [](void* /*data*/, dsk_surface_v1* /*surface*/, uint32_t serial,
@@ -587,6 +601,24 @@ namespace {
       } else {
         openPopup(state, std::nullopt, x, 0);
       }
+    } else if (action == "popup-fade") {
+      // popup-fade <label> <serial> <curve>: the mapped popup's glass shape fades in from opacity 0 (needs
+      // LAYER_DSK_VERSION=27); prints "popup-shape-started <serial>" and "popup-shape-done <serial> <reason>".
+      uint32_t serial = 0;
+      uint32_t curve = 0;
+      command >> serial >> curve;
+      if (state.dskManager == nullptr || !state.popupMapped || command.fail()) {
+        command.setstate(std::ios::failbit);
+      } else {
+        dsk_surface_v1* surface = dsk_surface_manager_v1_get_surface(state.dskManager, state.popupSurface);
+        dsk_shape_v1* shape = dsk_surface_v1_get_shape(surface);
+        dsk_shape_v1_add_listener(shape, &kPopupShapeListener, nullptr);
+        const wl_fixed_t size = wl_fixed_from_int(kPopupSize);
+        dsk_shape_v1_set(shape, DSK_SURFACE_V1_PROPERTY_CLIP, 0, 0, size, size);
+        dsk_shape_v1_set(shape, DSK_SURFACE_V1_PROPERTY_OPACITY, 0, 0, 0, 0);
+        dsk_shape_v1_animate(shape, serial, DSK_SURFACE_V1_PROPERTY_OPACITY, curve, wl_fixed_from_int(1), 0, 0, 0);
+        wl_surface_commit(state.popupSurface);
+      }
     } else if (action == "margins") {
       int top = 0;
       int right = 0;
@@ -696,8 +728,6 @@ namespace {
   }
   void keyboardModifiers(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {}
   void keyboardRepeatInfo(void*, wl_keyboard*, int32_t, int32_t) {}
-
-  constexpr int kPopupSize = 80;
 
   void popupSurfaceConfigure(void* data, xdg_surface* xdgSurface, uint32_t serial) {
     auto& state = *static_cast<State*>(data);
