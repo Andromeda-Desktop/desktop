@@ -479,6 +479,7 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
         sizeOwner = *c;
       } else if (auto* e = std::get_if<holder::Exited>(&*msg)) {
         exited = e->status;
+        m_outOfMemory = e->outOfMemory;
       }
     }
     m_sockBuf.erase(m_sockBuf.begin(), m_sockBuf.begin() + static_cast<std::ptrdiff_t>(used));

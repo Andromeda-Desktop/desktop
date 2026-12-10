@@ -1,6 +1,7 @@
 #pragma once
 
 #include "command_index.h"
+#include "holder_client.h"
 #include "osc1337.h"
 #include "osc66.h"
 #include "sixel.h"
@@ -126,6 +127,8 @@ public:
 
   SessionState state() const { return m_state.load(); }
   std::optional<int> exitStatus() const;
+  // Once Exited: set when systemd-oomd killed the session's programs (held sessions only).
+  const std::optional<holder::OutOfMemory>& outOfMemory() const { return m_outOfMemory; }
   std::uint64_t bytesRead() const { return m_bytesRead.load(); }
   // Output offset of the last snapshot sent to the holder: a reattach replays only the output after it.
   std::uint64_t savedOffset() const { return m_savedOffset.load(); }
@@ -248,6 +251,7 @@ private:
 
   std::atomic<SessionState> m_state{SessionState::Idle};
   std::atomic<int> m_exitStatus{-1};
+  std::optional<holder::OutOfMemory> m_outOfMemory; // IO thread before Exited; read only after it
   std::atomic<bool> m_wakePending{false};
   std::atomic<bool> m_renderHeld{false};
   using RenderClock = std::chrono::steady_clock;

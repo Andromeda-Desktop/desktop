@@ -27,7 +27,7 @@ use crate::share::{Ended, Log, Share, Size, Viewed};
 
 use crate::proto::{
     ChatPost,
-    ClientMsg, CommandEntry, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
+    ClientMsg, CommandEntry, ExitCause, HolderMsg, LastCommand, MAX_INPUT, SessionInfo, SizeOwner, WinSize, WorkspaceInfo,
     split_frame,
 };
 
@@ -85,6 +85,9 @@ const RELAUNCH_LIMIT: usize = 3;
 const RELAUNCH_WINDOW: Duration = Duration::from_secs(60);
 /// Shortest gap between two foreground-process checks of one session.
 const FG_INTERVAL: Duration = Duration::from_secs(1);
+/// Lookups of a new session's scope back off from MIN to MAX while systemd-run waits for its unit.
+const SCOPE_WAIT_MIN: Duration = Duration::from_millis(5);
+const SCOPE_WAIT_MAX: Duration = Duration::from_millis(200);
 /// The shortest time between two frame rounds of one session (60 Hz).
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 /// Program status changes send a table at most this often.
@@ -125,11 +128,22 @@ enum Life {
     },
 }
 
+/// The session's systemd scope folder, read for an oomd kill when the child is reaped.
+enum ScopeDir {
+    None,
+    /// systemd-run moves the child into `unit` before it execs the program; looked up again at `at`.
+    Pending { unit: String, at: Instant, wait: Duration },
+    Open(OwnedFd),
+}
+
 struct Session {
     child: Child,
     /// Polls readable when the child exits (os::exit_watch); None once the child is reaped.
     pidfd: Option<OwnedFd>,
     life: Life,
+    scope: ScopeDir,
+    /// Set when the child is reaped.
+    cause: ExitCause,
     owner: Owner,
     snapshot: Vec<u8>,
     snapshot_offset: u64,
@@ -444,8 +458,38 @@ impl Session {
         }
     }
 
+    fn scope_due(&self) -> Option<Instant> {
+        match self.scope {
+            ScopeDir::Pending { at, .. } => Some(at),
+            _ => None,
+        }
+    }
+
+    /// Opens the scope folder once the child is in its unit; gives up once the child has left systemd-run
+    /// (it moves before it execs), so a quiet program is found too and a failed move costs no more lookups.
+    fn find_scope(&mut self, now: Instant) {
+        let ScopeDir::Pending { unit, wait, .. } = &self.scope else { return };
+        let pid = self.child.id();
+        let execed = os::process_name(pid as i32).is_none_or(|name| name != "systemd-run");
+        self.scope = match os::scope_dir(pid, unit) {
+            Some(dir) => ScopeDir::Open(dir),
+            None if execed => ScopeDir::None,
+            None => ScopeDir::Pending {
+                unit: unit.clone(),
+                at: now + *wait,
+                wait: (*wait * 2).min(SCOPE_WAIT_MAX),
+            },
+        };
+    }
+
     fn on_reaped(&mut self, status: i32) {
         self.pidfd = None;
+        if let ScopeDir::Open(dir) = &self.scope
+            && let Some(processes) = os::oomd_kill(dir)
+        {
+            self.cause = ExitCause::OutOfMemory { processes, program: self.program.clone() };
+        }
+        self.scope = ScopeDir::None;
         self.life = match std::mem::replace(&mut self.life, Life::PtyGone) {
             Life::Running { master } => Life::ChildGone { master, status },
             Life::PtyGone => Life::Exited { status },
@@ -615,6 +659,7 @@ struct PendingSpawn {
 struct Ending {
     id: SessionId,
     status: i32,
+    cause: ExitCause,
     viewers: Vec<ClientId>,
     seq: u64,
     worker: Worker,
@@ -751,6 +796,9 @@ impl Holder {
                 if s.fg_due.is_some_and(|at| at <= now) && s.refresh_fg(now) {
                     self.workspaces_dirty = true;
                 }
+                if s.scope_due().is_some_and(|at| at <= now) {
+                    s.find_scope(now);
+                }
             }
             self.publish_due(now);
             self.send_frames(now);
@@ -784,7 +832,8 @@ impl Holder {
                 StatusPublish::Due(at) => Some(at),
                 StatusPublish::Quiet => None,
             };
-            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at, frames_at, status_at]
+            let scope_at = self.sessions.values().filter_map(Session::scope_due).min();
+            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at, frames_at, status_at, scope_at]
                 .into_iter()
                 .flatten()
                 .min();
@@ -1055,6 +1104,7 @@ impl Holder {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
+        let cause = s.cause.clone();
         let done = s.chat.end();
         s.share.set_newest(Log::Chat, s.chat.rev());
         // The share ends now, so every viewer gets the last logs (the chat is bounded by chat::MAX_BYTES).
@@ -1069,7 +1119,7 @@ impl Holder {
             return;
         };
         worker.settle();
-        self.endings.push(Ending { id, status, viewers, seq, worker });
+        self.endings.push(Ending { id, status, cause, viewers, seq, worker });
         self.finish_ending(id);
     }
 
@@ -1093,13 +1143,14 @@ impl Holder {
             Phase::Settled => e.worker.settled(),
             Phase::Failed => None,
         };
-        let Ending { status, viewers, seq, .. } = self.endings.swap_remove(i);
+        let Ending { status, cause, viewers, seq, .. } = self.endings.swap_remove(i);
         let frame = last.map(|screen| screen.diff(None, seq));
+        let exited = HolderMsg::Exited { id, status, cause };
         for viewer in viewers {
             if let Some(frame) = &frame {
                 self.send(viewer, &HolderMsg::Frame { id, frame: frame.clone() }, None);
             }
-            self.send(viewer, &HolderMsg::Exited { id, status }, None);
+            self.send(viewer, &exited, None);
         }
     }
 
@@ -1296,7 +1347,7 @@ impl Holder {
                         && *c != client
                     {
                         let c = *c;
-                        self.send(c, &HolderMsg::Exited { id, status: 1 }, None);
+                        self.send(c, &HolderMsg::Exited { id, status: 1, cause: ExitCause::Normal }, None);
                     }
                     self.hang_up(id);
                 }
@@ -1365,7 +1416,7 @@ impl Holder {
                     if let Some(Owner::Attached(c)) = self.sessions.get(&sid).map(|s| &s.owner) {
                         // Raw wait status of a child killed by SIGHUP.
                         let c = *c;
-                        self.send(c, &HolderMsg::Exited { id: sid, status: 1 }, None);
+                        self.send(c, &HolderMsg::Exited { id: sid, status: 1, cause: ExitCause::Normal }, None);
                     }
                     self.hang_up(sid);
                 }
@@ -1481,9 +1532,14 @@ impl Holder {
         rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC)?;
         rustix::fs::fcntl_setfl(&master, OFlags::NONBLOCK)?;
 
+        let unit = self
+            .config
+            .scope
+            .as_ref()
+            .map(|prefix| format!("{prefix}-{}s{}.scope", std::process::id(), self.next_session));
         // systemd-run --scope execs the program in this process, so the child pid, session and tty stay the same.
-        let mut cmd = match &self.config.scope {
-            Some(prefix) => {
+        let mut cmd = match &unit {
+            Some(unit) => {
                 let mut cmd = Command::new("systemd-run");
                 cmd.args([
                     "--user",
@@ -1496,11 +1552,7 @@ impl Holder {
                     "--property=CPUWeight=50",
                     "--property=IOWeight=50",
                 ])
-                .arg(format!(
-                    "--unit={prefix}-{}s{}.scope",
-                    std::process::id(),
-                    self.next_session
-                ))
+                .arg(format!("--unit={unit}"))
                 .arg("--")
                 .args(argv);
                 cmd
@@ -1545,6 +1597,12 @@ impl Holder {
                 child,
                 pidfd: Some(pidfd),
                 life: Life::Running { master },
+                scope: unit.map_or(ScopeDir::None, |unit| ScopeDir::Pending {
+                    unit,
+                    at: Instant::now() + SCOPE_WAIT_MIN,
+                    wait: SCOPE_WAIT_MIN * 2,
+                }),
+                cause: ExitCause::Normal,
                 owner: Owner::Orphaned,
                 snapshot: Vec::new(),
                 snapshot_offset: 0,
@@ -1600,7 +1658,7 @@ impl Holder {
             tail: s.tail.clone(),
         };
         let exited = match s.life {
-            Life::Exited { status } => Some(HolderMsg::Exited { id, status }),
+            Life::Exited { status } => Some(HolderMsg::Exited { id, status, cause: s.cause.clone() }),
             _ => None,
         };
         self.send(client, &attached, fd);
@@ -1998,7 +2056,10 @@ impl Holder {
             return;
         };
         match s.owner {
-            Owner::Attached(client) => self.send(client, &HolderMsg::Exited { id, status }, None),
+            Owner::Attached(client) => {
+                let cause = s.cause.clone();
+                self.send(client, &HolderMsg::Exited { id, status, cause }, None);
+            }
             Owner::Orphaned | Owner::Detached | Owner::Closing { .. } | Owner::Closed => {
                 self.remove_exited(id);
             }

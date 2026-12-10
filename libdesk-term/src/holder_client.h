@@ -42,9 +42,15 @@ struct Output {
 struct WantSnapshot {
   std::uint64_t id;
 };
+// systemd-oomd killed the session's programs: how many, and the one in the foreground then.
+struct OutOfMemory {
+  std::uint32_t processes;
+  std::string program;
+};
 struct Exited {
   std::uint64_t id;
   int status; // raw wait status
+  std::optional<OutOfMemory> outOfMemory; // version 4
 };
 struct Orphans {
   std::vector<std::uint64_t> ids;
@@ -56,7 +62,7 @@ struct Version {
 };
 
 // Protocol version this client speaks; sent in Hello, so a holder sends it only messages it knows.
-inline constexpr std::uint32_t kClientVersion = 3;
+inline constexpr std::uint32_t kClientVersion = 4;
 
 // Who sets the pty size. Under You or Viewer this client must not set it on its fd.
 enum class SizeOwner : std::uint8_t { Window, You, Viewer };

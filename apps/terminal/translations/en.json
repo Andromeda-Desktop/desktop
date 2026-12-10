@@ -102,7 +102,10 @@
     "line-count": "{lines} lines for {names} names: keep one line per name"
   },
   "view": {
-    "sized-for-phone": "Sized for phone"
+    "sized-for-phone": "Sized for phone",
+    "stopped-out-of-memory": "Stopped: the system ran out of memory",
+    "stopped-processes": "{count} process",
+    "stopped-processes-plural": "{count} processes"
   },
   "window": {
     "settings-error-line": "{name}, line {line}: {message}. The last good settings stay in use.",

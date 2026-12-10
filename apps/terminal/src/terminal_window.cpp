@@ -541,7 +541,11 @@ namespace term {
         .thumbnails = &m_thumbnails,
         // exited runs inside the view's frame(): the view is destroyed later.
         .exited =
-            [this, id, alive](int status) {
+            [this, id, alive](int status, bool outOfMemory) {
+              // The view says the system stopped it for memory; the user closes it after reading its output.
+              if (outOfMemory) {
+                return;
+              }
               // A logout kills the shells with the app: the session stays in the layout a restore reopens.
               const bool killed = status == 128 + SIGHUP || status == 128 + SIGTERM || status == 128 + SIGKILL;
               DeferredCall::callLater([this, id, alive, killed] {

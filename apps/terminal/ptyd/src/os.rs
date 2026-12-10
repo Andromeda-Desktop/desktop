@@ -95,6 +95,30 @@ mod imp {
             .map(|p| p.to_string_lossy().into_owned())
     }
 
+    /// The cgroup folder of `pid` once it is in the systemd unit `unit`; None while it is elsewhere or gone.
+    pub fn scope_dir(pid: u32, unit: &str) -> Option<OwnedFd> {
+        let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+        let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
+        if path.rsplit('/').next() != Some(unit) {
+            return None;
+        }
+        use rustix::fs::{Mode, OFlags};
+        rustix::fs::open(format!("/sys/fs/cgroup{path}"), OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
+            .ok()
+    }
+
+    /// Some(processes killed) when systemd-oomd killed the cgroup `dir`: it sets `user.oomd_ooms` before a kill and
+    /// `user.oomd_kill` to the count. Both stay readable through `dir` after the cgroup is removed.
+    pub fn oomd_kill(dir: &OwnedFd) -> Option<u32> {
+        let xattr = |name: &str| {
+            let mut buf = [0u8; 32];
+            let n = rustix::fs::fgetxattr(dir, name, &mut buf).ok()?;
+            std::str::from_utf8(&buf[..n]).ok()?.trim_end_matches('\0').trim().parse::<u64>().ok()
+        };
+        xattr("user.oomd_ooms").filter(|&n| n > 0)?;
+        Some(xattr("user.oomd_kill").map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
+    }
+
     /// Every process of session sid except its leader.
     pub fn session_processes(sid: u32) -> Vec<i32> {
         let Ok(dir) = std::fs::read_dir("/proc") else {
@@ -210,6 +234,15 @@ mod imp {
         // SAFETY: the fd is a connected Unix socket; uid and gid are valid out pointers.
         let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
         (rc == 0).then_some(uid)
+    }
+
+    /// No cgroups: no session is ever marked killed for memory.
+    pub fn scope_dir(_pid: u32, _unit: &str) -> Option<OwnedFd> {
+        None
+    }
+
+    pub fn oomd_kill(_dir: &OwnedFd) -> Option<u32> {
+        None
     }
 
     /// Agent chat needs the Linux process tree: every post is refused.

@@ -16,7 +16,8 @@ pub const MAX_FRAME: usize = 64 << 20;
 /// 2: `Hello`, `Detach` and the workspace messages. 3: viewers (`View`, `Unview`, `Input`, `Key`, `Mouse`, `Paste`,
 /// `TakeSize`, `Frame`, `FrameAck`, `History`, `Commands`, `SpawnView`), agent chat (`AgentPost`, `Posted`,
 /// `AskAnswer`, `AskDone`, `AnswerAsk`, `Chat`), `CommandDone`, program status on `Workspaces`, and `min` in `Version`.
-pub const VERSION: u32 = 3;
+/// 4: the cause in `Exited`.
+pub const VERSION: u32 = 4;
 /// The oldest client version this holder serves: a client that never sends `Hello` counts as 2.
 pub const MIN_VERSION: u32 = 2;
 
@@ -227,6 +228,15 @@ pub struct SessionInfo {
     pub status: Option<Status>,
 }
 
+/// Why a session's programs ended.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ExitCause {
+    #[default]
+    Normal,
+    /// systemd-oomd killed the session's scope: `processes` it killed, `program` in the foreground then.
+    OutOfMemory { processes: u32, program: String },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HolderMsg {
     Viewing {
@@ -276,10 +286,11 @@ pub enum HolderMsg {
     WantSnapshot {
         id: u64,
     },
-    /// `status` is the raw wait status.
+    /// `status` is the raw wait status; `cause` reaches clients of version 4 and up (older ones read `Normal`).
     Exited {
         id: u64,
         status: i32,
+        cause: ExitCause,
     },
     Orphans {
         ids: Vec<u64>,
@@ -963,10 +974,20 @@ impl HolderMsg {
             HolderMsg::InputDropped { id, len } => {
                 Writer::new(tag::INPUT_DROPPED).u64(*id).u32(*len).finish()
             }
-            HolderMsg::Exited { id, status } => Writer::new(tag::EXITED)
-                .u64(*id)
-                .u32(*status as u32)
-                .finish(),
+            HolderMsg::Exited { id, status, cause } => {
+                let mut w = Writer::new(tag::EXITED);
+                w.u64(*id).u32(*status as u32);
+                match cause {
+                    _ if version < 4 => {}
+                    ExitCause::Normal => {
+                        w.u8(0);
+                    }
+                    ExitCause::OutOfMemory { processes, program } => {
+                        w.u8(1).u32(*processes).str(program);
+                    }
+                }
+                w.finish()
+            }
             HolderMsg::Orphans { ids } => {
                 let mut w = Writer::new(tag::ORPHANS);
                 w.u32(ids.len() as u32);
@@ -1100,6 +1121,11 @@ impl HolderMsg {
             tag::EXITED => HolderMsg::Exited {
                 id: r.u64()?,
                 status: r.u32()? as i32,
+                cause: match if r.0.is_empty() { 0 } else { r.u8()? } {
+                    0 => ExitCause::Normal,
+                    1 => ExitCause::OutOfMemory { processes: r.u32()?, program: r.str()? },
+                    other => return Err(DecodeError::BadValue(other)),
+                },
             },
             tag::ORPHANS => {
                 let n = r.u32()? as usize;

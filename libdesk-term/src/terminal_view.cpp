@@ -540,8 +540,9 @@ namespace term {
     applyPalette();
     auto grid = std::make_unique<TerminalGridNode>();
     m_grid = grid.get();
-    m_viewerPill = nullptr; // it lived in the old grid; the next frame() places one on this grid
-    m_viewerPillGrid.reset();
+    m_pill = nullptr; // it lived in the old grid; the next frame() places one on this grid
+    m_pillGrid.reset();
+    m_pillStopped = false;
     m_grid->setAccessible({.role = AccessibleRole::Terminal, .name = "Terminal", .text = std::string()});
     setGridFont();
     m_images = std::make_unique<KittyImages>(*m_grid);
@@ -669,7 +670,7 @@ namespace term {
     }
     m_width = width;
     m_height = height;
-    placeViewerPill();
+    placePill();
     const float inset = (kInset + padding()) * m_uiScale;
     const int cols = std::max(2, static_cast<int>((width - 2.0F * inset) / m_grid->cellWidth()));
     const int rows = std::max(1, static_cast<int>((height - (kTopInset + kBottomInset + 2.0F * padding()) * m_uiScale) / m_grid->cellHeight()));
@@ -685,20 +686,23 @@ namespace term {
     refresh(true);
   }
 
-  void TerminalView::syncViewerPill() {
+  void TerminalView::syncPill() {
     if (m_grid == nullptr || m_renderer == nullptr) {
       return;
     }
-    const std::optional<PtySession::ViewerGrid> viewer = m_session.viewerGrid();
-    if (viewer == m_viewerPillGrid) {
+    // A session stopped for memory says so; a running one shows a size a viewer holds.
+    const bool stopped = m_exitReported && m_session.outOfMemory().has_value();
+    const std::optional<PtySession::ViewerGrid> viewer = stopped ? std::nullopt : m_session.viewerGrid();
+    if (viewer == m_pillGrid && stopped == m_pillStopped) {
       return;
     }
-    m_viewerPillGrid = viewer;
-    if (m_viewerPill != nullptr) {
-      m_grid->removeChild(m_viewerPill);
-      m_viewerPill = nullptr;
+    m_pillGrid = viewer;
+    m_pillStopped = stopped;
+    if (m_pill != nullptr) {
+      m_grid->removeChild(m_pill);
+      m_pill = nullptr;
     }
-    if (!viewer) {
+    if (!viewer && !stopped) {
       return;
     }
     const float s = m_uiScale;
@@ -707,26 +711,41 @@ namespace term {
                          .fill = colorSpecFromRole(ColorRole::SolidRegular), .radius = h / 2.0F,
                          .border = colorSpecFromRole(ColorRole::Stroke), .borderWidth = 0.5F * s, .height = h});
     pill->setZIndex(0); // above the text
-    pill->addChild(ui::glyph({.glyph = std::string("device-mobile"), .glyphSize = Tokens::sizeSymbol * s,
-                              .color = colorSpecFromRole(ColorRole::Label2)}));
-    pill->addChild(ui::label({.text = i18n::tr("terminal.view.sized-for-phone"), .fontSize = Tokens::typeFootnote.size * s,
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
-    pill->addChild(ui::label({.text = std::format("{} × {}", viewer->cols, viewer->rows),
-                              .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2),
-                              .maxLines = 1}));
+    const auto add = [&](std::string glyph, ColorRole glyphColor, std::string text, std::string detail) {
+      pill->addChild(ui::glyph({.glyph = std::move(glyph), .glyphSize = Tokens::sizeSymbol * s,
+                                .color = colorSpecFromRole(glyphColor)}));
+      pill->addChild(ui::label({.text = std::move(text), .fontSize = Tokens::typeFootnote.size * s,
+                                .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
+      if (!detail.empty()) {
+        pill->addChild(ui::label({.text = std::move(detail), .fontSize = Tokens::typeFootnote.size * s,
+                                  .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+      }
+    };
+    if (stopped) {
+      const holder::OutOfMemory& oom = *m_session.outOfMemory();
+      // oomd may not say how many processes it stopped (0), and the program name can be unknown.
+      std::string detail = oom.program;
+      if (oom.processes > 0) {
+        const std::string count = i18n::trp("terminal.view.stopped-processes", static_cast<long>(oom.processes));
+        detail = detail.empty() ? count : std::format("{} · {}", detail, count);
+      }
+      add("alert-triangle", ColorRole::Warning, i18n::tr("terminal.view.stopped-out-of-memory"), std::move(detail));
+    } else {
+      add("device-mobile", ColorRole::Label2, i18n::tr("terminal.view.sized-for-phone"),
+          std::format("{} × {}", viewer->cols, viewer->rows));
+    }
     // The grid does not arrange its children, and a layout request from the frame tick does not reach the window.
-    m_viewerPill = m_grid->addChild(std::move(pill));
-    m_viewerPill->layout(*m_renderer);
-    placeViewerPill();
+    m_pill = m_grid->addChild(std::move(pill));
+    m_pill->layout(*m_renderer);
+    placePill();
   }
 
-  void TerminalView::placeViewerPill() {
-    if (m_viewerPill == nullptr) {
+  void TerminalView::placePill() {
+    if (m_pill == nullptr) {
       return;
     }
     const float inset = Tokens::spaceP16 * m_uiScale;
-    m_viewerPill->setPosition(std::round(m_width - m_viewerPill->width() - inset),
-                              std::round(m_height - m_viewerPill->height() - inset));
+    m_pill->setPosition(std::round(m_width - m_pill->width() - inset), std::round(m_height - m_pill->height() - inset));
   }
 
   void TerminalView::setDeviceScale(float deviceScale) {
@@ -743,7 +762,7 @@ namespace term {
         }
       }
     } applyContext{*this};
-    syncViewerPill();
+    syncPill();
     if (m_grid != nullptr) {
       commitAtlas();
       // The window measures the scene when it builds, after the settings reached this view.
@@ -777,8 +796,9 @@ namespace term {
       noteCommandOutput();
       if (m_session.state() == SessionState::Exited && !m_exitReported) {
         m_exitReported = true;
+        syncPill();
         if (m_host.exited) {
-          m_host.exited(m_session.exitStatus().value_or(0));
+          m_host.exited(m_session.exitStatus().value_or(0), m_session.outOfMemory().has_value());
         }
       }
     }

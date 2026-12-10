@@ -10,7 +10,7 @@ use andromeda_ptyd::holder::{Config, Holder};
 use andromeda_ptyd::marks::{Mark, MarkParser};
 use andromeda_ptyd::status::{Kind, Report, State, Status, Terminator};
 use andromeda_ptyd::proto::{
-    AskState, ChatBody, ChatPost, ClientMsg, CommandEntry, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
+    AskState, ChatBody, ChatPost, ClientMsg, CommandEntry, ExitCause, HolderMsg, LastCommand, SessionInfo, SizeOwner, VERSION, WinSize, WorkspaceInfo,
     split_frame,
 };
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
@@ -236,12 +236,88 @@ fn spawn_streams_output_then_exit_status() {
     let status = loop {
         match c.recv().0 {
             HolderMsg::Output { bytes, .. } => seen.extend_from_slice(&bytes),
-            HolderMsg::Exited { id: i, status } if i == id => break status,
+            HolderMsg::Exited { id: i, status, .. } if i == id => break status,
             _ => {}
         }
     };
     assert!(contains(&seen, "hello"));
     assert_eq!(status, 3 << 8);
+}
+
+/// Kills a session that never printed, by its scope, as systemd-oomd does (marked with its xattrs first when
+/// `marked`); returns the cause the window hears. None when this machine has no usable systemd user manager.
+#[cfg(target_os = "linux")]
+fn kill_scope(marked: bool) -> Option<ExitCause> {
+    let systemctl = |args: &[&str]| std::process::Command::new("systemctl").arg("--user").args(args).output();
+    let state = systemctl(&["is-system-running"]).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    if !state.as_deref().is_ok_and(|s| s == "running" || s == "degraded") {
+        eprintln!("skipped: no running systemd user manager");
+        return None;
+    }
+    let prefix = format!("ptyd-test-{}", if marked { "oom" } else { "kill" });
+    let (_dir, path) = start(Config { scope: Some(prefix.clone()), ..Config::default() });
+    let mut c = TestClient::connect(&path);
+    c.send(ClientMsg::Hello { version: VERSION });
+    assert!(matches!(c.recv().0, HolderMsg::Version { .. }));
+    let mut env = vec!["PATH=/usr/bin:/bin".to_string()];
+    env.extend(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].iter().filter_map(|k| Some(format!("{k}={}", std::env::var(k).ok()?))));
+    c.send(ClientMsg::Spawn {
+        req: 7,
+        size: WinSize { cols: 80, rows: 24, xpixel: 0, ypixel: 0 },
+        cwd: String::new(),
+        argv: ["sleep", "30"].map(String::from).to_vec(),
+        env,
+    });
+    let (HolderMsg::Spawned { id, .. }, Some(_fd)) = c.recv() else {
+        panic!("no Spawned");
+    };
+    let unit = format!("{prefix}-{}s{id}.scope", std::process::id());
+    // The holder runs in this process: it has found the scope once one of our fds is its folder.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let cgroup = loop {
+        let held = std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|e| std::fs::read_link(e.ok()?.path()).ok())
+            .find(|p| p.starts_with("/sys/fs/cgroup") && p.file_name().is_some_and(|n| n.to_str() == Some(unit.as_str())));
+        if let Some(path) = held {
+            break path;
+        }
+        assert!(Instant::now() < deadline, "the holder never opened {unit}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    if marked {
+        for (name, value) in [("user.oomd_ooms", b"1"), ("user.oomd_kill", b"2")] {
+            if let Err(e) = rustix::fs::setxattr(&cgroup, name, value, rustix::fs::XattrFlags::empty()) {
+                eprintln!("skipped: cgroup xattrs not writable here ({e})");
+                return None;
+            }
+        }
+    }
+    assert!(systemctl(&["kill", "--signal=SIGKILL", &unit]).unwrap().status.success());
+    loop {
+        if let HolderMsg::Exited { id: i, status, cause } = c.recv().0
+            && i == id
+        {
+            assert_eq!(status, libc::SIGKILL);
+            return Some(cause);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_session_killed_by_systemd_oomd_exits_out_of_memory() {
+    if let Some(cause) = kill_scope(true) {
+        assert!(matches!(cause, ExitCause::OutOfMemory { processes: 2, .. }), "{cause:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_session_killed_otherwise_exits_normally() {
+    if let Some(cause) = kill_scope(false) {
+        assert_eq!(cause, ExitCause::Normal);
+    }
 }
 
 #[test]
@@ -261,7 +337,7 @@ fn child_gets_default_signals_when_the_holder_ignores_them() {
     let status = loop {
         match c.recv().0 {
             HolderMsg::Output { bytes, .. } => seen.extend_from_slice(&bytes),
-            HolderMsg::Exited { id: i, status } if i == id => break status,
+            HolderMsg::Exited { id: i, status, .. } if i == id => break status,
             _ => {}
         }
     };

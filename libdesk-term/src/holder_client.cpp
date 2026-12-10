@@ -202,8 +202,17 @@ std::optional<std::size_t> decode(std::span<const std::uint8_t> buf, std::option
   }
   case kWantSnapshot: out = WantSnapshot{r.u64()}; break;
   case kExited: {
-    auto id = r.u64();
-    out = Exited{id, static_cast<int>(r.u32())};
+    Exited e{r.u64(), static_cast<int>(r.u32()), std::nullopt};
+    switch (r.empty() ? 0 : r.u8()) {
+    case 0: break;
+    case 1: {
+      const std::uint32_t processes = r.u32();
+      e.outOfMemory = OutOfMemory{processes, r.str()};
+      break;
+    }
+    default: return std::nullopt;
+    }
+    out = std::move(e);
     break;
   }
   case kSizeChanged: {

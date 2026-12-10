@@ -31,6 +31,8 @@ _desk_app_dep = _desk_app_sp.get_variable('desk_app_dep')
 _preview_media_dep = subproject('andromeda-preview').get_variable('preview_media_dep')
 _gio_unix_dep = dependency('gio-unix-2.0') # GUnixMountMonitor, GDesktopAppInfo
 add_project_arguments('-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"', language: 'cpp')
+# The terminal pane's strings: Andromeda Terminal (a dependency of the package) installs that catalog.
+add_project_arguments('-DANDROMEDA_TERMINAL_TRANSLATIONS_DIR="' + meson.current_source_dir() / '..' / 'terminal' / 'translations' + '"', language: 'cpp')
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 _files_lib = static_library('files_core',

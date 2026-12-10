@@ -70,8 +70,11 @@ bool TerminalPane::addSplit(const fs::path& dir, std::size_t at) {
       },
       // Runs inside the view's frame(): removing the split there would free the view under its caller.
       .exited =
-          [this, alive, id](int /*status*/) {
-            kLog.info("terminal shell exited");
+          [this, alive, id](int /*status*/, bool outOfMemory) {
+            kLog.info("terminal shell exited{}", outOfMemory ? ": out of memory" : "");
+            if (outOfMemory) {
+              return;
+            }
             DeferredCall::callLater([this, alive, id] {
               if (!alive.expired()) {
                 removeSplit(id);

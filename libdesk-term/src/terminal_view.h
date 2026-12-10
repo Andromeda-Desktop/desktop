@@ -99,7 +99,8 @@ namespace term {
       std::function<TextureManager*()> textures;
       // Image thumbnails for the link hover preview; null shows text only.
       ThumbnailService* thumbnails = nullptr;
-      std::function<void(int status)> exited;
+      // outOfMemory: systemd-oomd stopped the programs; the view shows why, so the host keeps it open.
+      std::function<void(int status, bool outOfMemory)> exited;
       // Current keyboard modifiers (KeyMod bits): pointer events carry none.
       std::function<std::uint32_t()> modifiers;
       // Post a desktop notification: a long command finished while the grid had no focus (OSC 133), or the
@@ -178,8 +179,9 @@ namespace term {
       m_dragScroll.stop(); // it reads the grid; the next drag motion past an edge starts it again
       m_dragScrollRows = 0.0F;
       m_context.reset(); // it holds the freed grid; frame() applies its pending rows before the next build
-      m_viewerPill = nullptr;
-      m_viewerPillGrid.reset();
+      m_pill = nullptr;
+      m_pillGrid.reset();
+      m_pillStopped = false;
       m_grid = nullptr;
       m_area = nullptr;
       m_linkAnchor = nullptr;
@@ -489,11 +491,13 @@ namespace term {
     Node* m_findLayer = nullptr; // moves with the grid origin
     RectNode* m_findRing = nullptr;
     RectNode* m_bellFlash = nullptr; // the bell line along the title band's bottom edge
-    // "Sized for phone" while a viewer holds the pty size: a grid child above the text, so the grid keeps its rows.
-    Node* m_viewerPill = nullptr;
-    std::optional<PtySession::ViewerGrid> m_viewerPillGrid; // what m_viewerPill shows
-    void syncViewerPill();
-    void placeViewerPill();
+    // A grid child above the text, so the grid keeps its rows: "Sized for phone" while a viewer holds the pty size,
+    // "Stopped: out of memory" once systemd-oomd killed the session's programs.
+    Node* m_pill = nullptr;
+    std::optional<PtySession::ViewerGrid> m_pillGrid; // the viewer size m_pill shows
+    bool m_pillStopped = false;                       // m_pill shows the memory stop
+    void syncPill();
+    void placePill();
     AnimationManager::Id m_bellAnim = 0;
     std::chrono::steady_clock::time_point m_lastBell;
     void updateMarks();
