@@ -41,8 +41,11 @@ namespace andromeda {
   }
 
   Output* Popup::parentOutput() const {
-    const LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent);
-    return layer != nullptr ? layer->output() : nullptr;
+    if (const LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent)) {
+      return layer->output();
+    }
+    const View* view = View::fromSurface(m_popup->parent);
+    return view != nullptr ? view->currentOutput() : nullptr;
   }
 
   const DskSurfaceManager::State* Popup::glassState() const {
@@ -122,11 +125,30 @@ namespace andromeda {
   }
 
   bool Popup::tickAnimations(double nowMsec) {
-    if (!m_density.tick(nowMsec)) {
+    // dsk_shape_v1 animations (an opacity fade the client hands over) move the glass between commits.
+    if (const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
+        dsk != nullptr && glassState() != nullptr && dsk->tick(m_popup->base->surface, static_cast<uint32_t>(nowMsec))) {
+      updateGlass();
+    }
+    if (m_density.tick(nowMsec)) {
+      densityChanged(false);
+    }
+    return hasActiveAnimations();
+  }
+
+  bool Popup::hasActiveAnimations() const {
+    if (m_density.animating()) {
+      return true;
+    }
+    const DskSurfaceManager::State* state = glassState();
+    if (state == nullptr) {
       return false;
     }
-    densityChanged(false);
-    return m_density.animating();
+    // Loops never settle: they get frames only while the popup shows (dsk_shape_v1.loop).
+    const bool shows = m_popup->base->surface->mapped;
+    return std::ranges::any_of(state->shapes, [shows](const SurfaceMotion* shape) {
+      return shape->settling() || (shows && shape->looping());
+    });
   }
 
   Popup::Popup(wlr_xdg_popup* popup, wlr_scene_tree* parentTree, wlr_scene_tree* captureTree, Server* server)
@@ -228,6 +250,25 @@ namespace andromeda {
   }
 
   void Popup::handleCommit() {
+    updateGlass();
+    // A shape animation applied on this commit runs in the frame loop.
+    if (Output* out = hasActiveAnimations() ? parentOutput() : nullptr) {
+      out->requestFrame();
+    }
+    if (!m_popup->base->initial_commit) {
+      return;
+    }
+
+    // New popups miss the parent's map/workspace-time scale notify; tell them the parent's output scale before the
+    // first configure so scale-aware clients size and map input correctly from frame one.
+    if (Output* output = parentOutput()) {
+      wlr_xdg_surface_for_each_surface(m_popup->base, &Output::notifySurfaceScaleIter, output);
+    }
+
+    unconstrain();
+  }
+
+  void Popup::updateGlass() {
     const wlr_box& geometry = m_popup->base->geometry;
     SurfaceBlurOptions blurOptions;
     const pixman_region32_t* region = nullptr;
@@ -257,23 +298,6 @@ namespace andromeda {
           geometry, corner_radii_none(), nullptr, blurOptions, 1.0F, nullptr, region
       );
     }
-    if (!m_popup->base->initial_commit) {
-      return;
-    }
-
-    // New popups miss the parent's map/workspace-time scale notify; tell them the parent's output scale before the
-    // first configure so scale-aware clients size and map input correctly from frame one.
-    Output* output = nullptr;
-    if (LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent)) {
-      output = layer->output();
-    } else if (View* view = View::fromSurface(m_popup->parent)) {
-      output = view->currentOutput();
-    }
-    if (output != nullptr) {
-      wlr_xdg_surface_for_each_surface(m_popup->base, &Output::notifySurfaceScaleIter, output);
-    }
-
-    unconstrain();
   }
 
   void Popup::unconstrain() {

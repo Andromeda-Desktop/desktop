@@ -36,7 +36,7 @@ namespace andromeda {
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
     bool tickAnimations(double nowMsec) override;
-    [[nodiscard]] bool hasActiveAnimations() const override { return m_density.animating(); }
+    [[nodiscard]] bool hasActiveAnimations() const override;
     [[nodiscard]] bool animatesOn(const Output* output) const override { return parentOutput() == output; }
 
   private:
@@ -53,6 +53,8 @@ namespace andromeda {
     [[nodiscard]] const DskSurfaceManager::State* glassState() const;
     // Draws the declared shape; false when the popup declares none.
     bool updateShapeGlass(const SurfaceBlurOptions& options);
+    // Draws the shape glass, else the client blur region.
+    void updateGlass();
     int pollBackdrop();
     void densityChanged(bool glides);
     void handleCommit();
