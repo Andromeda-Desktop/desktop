@@ -8,6 +8,7 @@ Wants=pipewire-pulse.service
 Slice=background.slice
 ExecStart=/usr/bin/andromeda-audio-park
 Restart=on-failure
+RestartSec=5s
 
 [Install]
 WantedBy=andromeda-session.target
