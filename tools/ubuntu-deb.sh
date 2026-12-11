@@ -102,7 +102,13 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
     for try in 1 2 3; do cargo fetch --locked --manifest-path "$(dirname "$lock")/Cargo.toml" > /dev/null 2>> /o/fetch.log && break
       [ $try = 3 ] && { echo "cargo fetch failed: $lock" | tee -a /o/build.log; exit 11; }; sleep 5; done
   done
-  dpkg-buildpackage -b -nc -us -uc 2>&1 | tee /o/build.log || exit 11
+  # The stats count this build only: how many compiles the cache served, and its size at the end.
+  ccache --zero-stats > /dev/null
+  dpkg-buildpackage -b -nc -us -uc 2>&1 | tee /o/build.log
+  built=$?
+  echo "ccache:"
+  ccache --show-stats --verbose | tee /o/ccache-stats.log
+  [ "$built" = 0 ] || exit 11
   # A unit release: the other debs are empty.
   if [ -n "$ONLY_DEBS" ]; then
     for deb in /o/*.deb; do name=$(basename "$deb"); case " $ONLY_DEBS " in *" ${name%%_*} "*) ;; *) rm "$deb" ;; esac; done
