@@ -8,6 +8,7 @@
 #include "render/programs/countdown_ring_program.h"
 #include "render/programs/effect_program.h"
 #include "render/programs/fancy_audio_visualizer_program.h"
+#include "render/programs/fingerprint_program.h"
 #include "render/programs/glyph_program.h"
 #include "render/programs/graph_program.h"
 #include "render/programs/terminal_grid_program.h"
@@ -87,6 +88,10 @@ public:
   ) override;
   void drawCountdownRing(
       float surfaceWidth, float surfaceHeight, float width, float height, const CountdownRingStyle& style,
+      const Mat3& transform
+  ) override;
+  void drawFingerprint(
+      float surfaceWidth, float surfaceHeight, float width, float height, const FingerprintStyle& style,
       const Mat3& transform
   ) override;
   void drawScreenCorner(
@@ -169,6 +174,7 @@ private:
   GlyphProgram m_glyphProgram;
   SpinnerProgram m_spinnerProgram;
   CountdownRingProgram m_countdownRingProgram;
+  FingerprintProgram m_fingerprintProgram;
   ScreenCornerProgram m_screenCornerProgram;
   AudioSpectrumProgram m_audioSpectrumProgram;
   FancyAudioVisualizerProgram m_fancyAudioVisualizerProgram;

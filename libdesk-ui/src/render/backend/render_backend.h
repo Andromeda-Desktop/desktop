@@ -201,6 +201,10 @@ public:
       float surfaceWidth, float surfaceHeight, float width, float height, const CountdownRingStyle& style,
       const Mat3& transform
   ) = 0;
+  virtual void drawFingerprint(
+      float surfaceWidth, float surfaceHeight, float width, float height, const FingerprintStyle& style,
+      const Mat3& transform
+  ) = 0;
   virtual void drawScreenCorner(
       float surfaceWidth, float surfaceHeight, float width, float height, const ScreenCornerStyle& style,
       const Mat3& transform

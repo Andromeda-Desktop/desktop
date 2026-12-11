@@ -1018,6 +1018,16 @@ void GlesRenderBackend::drawCountdownRing(
   m_countdownRingProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
 }
 
+void GlesRenderBackend::drawFingerprint(
+    float surfaceWidth, float surfaceHeight, float width, float height, const FingerprintStyle& style,
+    const Mat3& transform
+) {
+  flushBatches();
+  gpuMark(GpuSplitTimer::kOtherDraw);
+  m_fingerprintProgram.ensureInitialized();
+  m_fingerprintProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
+}
+
 void GlesRenderBackend::drawScreenCorner(
     float surfaceWidth, float surfaceHeight, float width, float height, const ScreenCornerStyle& style,
     const Mat3& transform
@@ -1184,6 +1194,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_glyphProgram.destroy();
   m_spinnerProgram.destroy();
   m_countdownRingProgram.destroy();
+  m_fingerprintProgram.destroy();
   m_screenCornerProgram.destroy();
   m_audioSpectrumProgram.destroy();
   m_fancyAudioVisualizerProgram.destroy();
@@ -1209,6 +1220,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_glyphProgram.abandon();
   m_spinnerProgram.abandon();
   m_countdownRingProgram.abandon();
+  m_fingerprintProgram.abandon();
   m_screenCornerProgram.abandon();
   m_audioSpectrumProgram.abandon();
   m_fancyAudioVisualizerProgram.abandon();

@@ -62,10 +62,6 @@ namespace settings {
     std::vector<std::string> faces;
     // fprintd finger ids ("right-index-finger").
     std::vector<std::string> fingers;
-    // 0 none, 1 face, 2 finger.
-    int enrolling = 0;
-    float enrollProgress = 0.0F;
-    std::string enrollPrompt;
     // The last add, rename or remove error; empty when it worked.
     std::string status;
     bool faceUnlock = false;
@@ -82,9 +78,9 @@ namespace settings {
     std::function<void(std::string)> openDetail;
     std::function<void()> back;
     std::function<void(std::vector<std::string> path, bool value)> setBool;
+    // Open the enrollment sheet (Settings window) and start the enrollment.
     std::function<void()> addFace;
     std::function<void()> addFinger;
-    std::function<void()> cancelEnroll;
     std::function<void(std::string name)> removeFace;
     std::function<void(std::string from, std::string to)> renameFace;
     std::function<void(std::string finger)> removeFinger;

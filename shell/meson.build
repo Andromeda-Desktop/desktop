@@ -653,6 +653,7 @@ _noctalia_source_paths = [
   'src/shell/desktop_layout/desktop_layout.cpp',
   'src/shell/setup_wizard/setup_wizard_panel.cpp',
   'src/shell/settings/bar_widget_editor.cpp',
+  'src/shell/settings/biometric_enroll_sheet.cpp',
   'src/shell/settings/color_spec_picker.cpp',
   'src/shell/settings/config_export_dialog_modal.cpp',
   'src/shell/settings/settings_content.cpp',
