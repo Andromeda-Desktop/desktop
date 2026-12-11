@@ -595,6 +595,15 @@ void SplitView::applyCellRects(const std::vector<PaneRect>& rects) {
   }
 }
 
+void SplitView::resize(float width, float height) {
+  if (m_slot == nullptr || (width == m_width && height == m_height)) {
+    return;
+  }
+  m_width = width;
+  m_height = height;
+  relayout(!dragging());
+}
+
 void SplitView::relayout(bool settle) {
   if (m_cards.empty()) {
     return;

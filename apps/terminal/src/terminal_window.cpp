@@ -170,6 +170,7 @@ namespace term {
       m_contentSlot = slot.get();
       m_contentWidth = width;
       m_contentHeight = height - bannerH;
+      m_bannerHeight = bannerH;
       fillSlot(renderer);
       registerDropTarget();
       if (invalid == nullptr) {
@@ -464,21 +465,18 @@ namespace term {
         }
       }
     });
+    // A window size change keeps the scene: the slot's size moves to the split (its cards settle their views) or to
+    // the view that shows alone.
     m_window.setLayoutCallback([this] {
-      if (!m_split.split()) {
-        const AppWindow::Rect rect = m_window.contentRect();
-        if (ContentView* view = shownView(); view != nullptr) {
-          view->setSize(rect.width, rect.height);
-        }
+      const AppWindow::Rect rect = m_window.contentRect();
+      m_contentWidth = rect.width;
+      m_contentHeight = std::max(0.0F, rect.height - m_bannerHeight);
+      m_split.resize(m_contentWidth, m_contentHeight);
+      if (m_split.split()) {
         return;
       }
-      if (m_split.dragging()) {
-        return;
-      }
-      for (const auto& [id, r] : m_split.contentRects()) {
-        if (const auto it = std::ranges::find(m_views, id, &Session::id); it != m_views.end()) {
-          it->view->setSize(r.width, r.height);
-        }
+      if (ContentView* view = shownView(); view != nullptr) {
+        view->setSize(m_contentWidth, m_contentHeight);
       }
     });
     // A divider drag resizes the cards per frame; the views (and their PTYs) resize once, on release.
