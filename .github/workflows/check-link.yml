@@ -63,13 +63,17 @@ jobs:
         working-directory: link
         run: cargo build
       - name: Tests
+        # Every test runs, so one failure does not hide the next; the step fails at the end, naming each that failed.
         run: |
+          failed=()
           for test in link/tests/e2e/{link_pair,link_share,link_status,link_files,link_firewall,link_bluetooth,link_hotspot,link_wifi_direct,link_tailnet} \
             tests/e2e/quickshare_daemon; do
             echo "::group::$test"
-            bash "$test.sh"
+            bash "$test.sh" || failed+=("$test")
             echo "::endgroup::"
           done
+          for test in "${failed[@]}"; do echo "::error::$test failed"; done
+          [[ ${#failed[@]} == 0 ]]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
