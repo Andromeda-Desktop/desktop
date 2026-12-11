@@ -21,6 +21,7 @@ jobs:
   desktop:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
+    timeout-minutes: 120
     steps:
       - name: Dependencies
         run: pacman -Syu --noconfirm --needed git just ccache zstd
@@ -53,13 +54,16 @@ jobs:
       - name: Core owners
         run: just core-check
       - name: Build
+        id: build
         run: just build
       # The repo's caches share 10 GiB: trim to 1.2G (least recently used first) so the release caches survive.
+      # Trim and save only when Build ran: a run cancelled or stopped before it holds an empty .ccache, and saving that
+      # as the newest key would make the next run start cold.
       - name: Trim ccache
-        if: always()
+        if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.build.outcome)
         run: ccache --max-size=1.2G --cleanup > /dev/null
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always()
+        if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.build.outcome)
         with:
           path: .ccache
           key: ccache-arch-${{ github.run_id }}
