@@ -19,6 +19,7 @@ on:
       - libdesk-ui/**
       - libdesk-app/**
       - libdesk-term/**
+      - libdesk-system/**
       - tools/macos/**
       - tools/build-libghostty.sh
       - system/crates/andromeda-app-updater/**
@@ -29,6 +30,12 @@ jobs:
   terminal:
     runs-on: macos-26
     timeout-minutes: 60
+    # macOS arm64 runners are scarce: a burst of merges queued one job per push, and jobs that waited 15 minutes without
+    # a runner failed. A newer push to a branch now cancels the job before it, as the other checks do. A release's call
+    # (a tag push or release.yml) gets a group of its own and is never cancelled.
+    concurrency:
+      group: check-macos-${{ github.event_name }}-${{ github.ref }}-${{ inputs.tag }}
+      cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
     env:
       CI: "1"
     steps:
