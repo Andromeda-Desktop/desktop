@@ -6,6 +6,16 @@
 
 <p align="center">A calm, glass desktop for Linux, with your phone built in.</p>
 
+<p align="center">
+  <img src="docs/screenshots/hero.jpg" alt="Andromeda desktop with the glass Settings window">
+</p>
+
+| | |
+| --- | --- |
+| ![Search](docs/screenshots/search.jpg) **Search:** apps, files, clipboard and emoji from one box | ![Overview](docs/screenshots/overview.jpg) **Overview:** every workspace at a glance |
+| ![macOS layout](docs/screenshots/macos-layout.jpg) **macOS layout:** menu bar at the top | ![Windows layout](docs/screenshots/windows-layout.jpg) **Windows layout:** taskbar and Start menu |
+| ![Light mode](docs/screenshots/light-mode.jpg) **Light and dark:** one switch, every app follows | ![Wallpapers](docs/screenshots/wallpapers.jpg) **Calendar and wallpapers:** glass panels over your wallpaper |
+
 ---
 
 Andromeda is a complete Wayland desktop. The compositor, shell, apps and phone link are designed together, so every
