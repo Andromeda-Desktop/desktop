@@ -24,6 +24,7 @@ concurrency:
 # long as the slower of the two, not their sum.
 # A cache is saved only when the step that fills it ran: a run cancelled before that step would save an empty
 # directory as the newest key, and every later restore (here and in release-apps/release-ubuntu) would start cold.
+# Only main saves: the repo's caches share 10 GiB, and a dispatch on another branch would evict main's.
 jobs:
   desktop-ubuntu:
     runs-on: ubuntu-latest
@@ -42,11 +43,14 @@ jobs:
             ~/.cache/andromeda-ubuntu/build-26.04/target
           key: ubuntu-26.04-build-${{ github.run_id }}
           restore-keys: ubuntu-26.04-build-
+      # mold links the debug builds in seconds; the debs keep the linker of the release build.
       - name: Build
         id: build
+        env:
+          UBUNTU_BUILD_LINKER: mold
         run: tools/ubuntu-build.sh 26.04
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.build.outcome)
+        if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.build.outcome)
         with:
           path: |
             ~/.cache/andromeda-ubuntu/build-26.04/ccache
@@ -92,7 +96,7 @@ jobs:
         if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
         run: tools/ubuntu-deb.sh --trim-cache 26.04
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
+        if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-26.04
           key: ccache-deb-26.04-${{ github.run_id }}

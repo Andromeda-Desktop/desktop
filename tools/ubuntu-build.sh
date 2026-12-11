@@ -32,17 +32,26 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   libqalculate-dev libqrencode-dev libsodium-dev libwebp-dev libxml2-dev libcups2-dev libmd4c-dev \
   libmpv-dev nlohmann-json3-dev libpolkit-agent-1-dev libpolkit-gobject-1-dev libpoppler-glib-dev libsndfile1-dev \
   libsqlite3-dev libtomlplusplus-dev libcrypt-dev libglycin-2-dev libpam0g-dev \
-  libalpm-dev libdbus-1-dev libssl-dev
+  libalpm-dev libdbus-1-dev libssl-dev mold
 EOF
 # UBUNTU_IMAGE_ONLY=1: only the image, for tools/ubuntu-e2e.sh (the e2e workflow).
 [ -z "${UBUNTU_IMAGE_ONLY:-}" ] || exit 0
+
+# UBUNTU_BUILD_LINKER=mold (CI): meson links with it (CC_LD, CXX_LD); the default is the compiler's ld.
+ld_env=()
+[ -z "${UBUNTU_BUILD_LINKER:-}" ] || ld_env=(-e "CC_LD=$UBUNTU_BUILD_LINKER" -e "CXX_LD=$UBUNTU_BUILD_LINKER")
+ccache_run() {
+  docker run --rm --user "$(id -u):$(id -g)" -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache "$@"
+}
+# The stats count this build only: how many compiles the cache served, and its size at the end.
+ccache_run --zero-stats > /dev/null || true
 
 failed=0
 run() {
   local name=$1
   shift
   if docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-    -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache -v "$OUT/cargo:/tmp/.cargo" -v "$OUT/target:/target" -e CARGO_TARGET_DIR=/target "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
+    -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache -v "$OUT/cargo:/tmp/.cargo" -v "$OUT/target:/target" -e CARGO_TARGET_DIR=/target "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
     echo "PASS $name"
   else
     failed=1
@@ -62,4 +71,6 @@ for proj in andromeda-preview indexer; do
   run "$proj" "meson setup --prefix=/usr /tmp/b $proj && ninja -C /tmp/b"
 done
 run system "cd system && cargo build --release --offline 2>/dev/null || cargo build --release"
+echo "ccache:"
+ccache_run --show-stats --verbose || true
 exit "$failed"
