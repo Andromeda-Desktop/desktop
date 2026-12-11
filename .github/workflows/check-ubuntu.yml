@@ -79,6 +79,9 @@ jobs:
     timeout-minutes: 200
     env:
       UBUNTU_BUILD_CPUS: 4
+      # No debug info and no fat LTO objects: the check's compiles differ from a release's, so they keep their own
+      # cache, small enough to stay whole beside the others in the repo's 10 GiB.
+      UBUNTU_DEB_CHECK: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,8 +89,8 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-26.04
-          key: ccache-deb-26.04-${{ github.run_id }}
-          restore-keys: ccache-deb-26.04-
+          key: ccache-deb-check-26.04-${{ github.run_id }}
+          restore-keys: ccache-deb-check-26.04-
       - name: Packages
         id: packages
         run: |
@@ -101,7 +104,7 @@ jobs:
         if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-26.04
-          key: ccache-deb-26.04-${{ github.run_id }}
+          key: ccache-deb-check-26.04-${{ github.run_id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
