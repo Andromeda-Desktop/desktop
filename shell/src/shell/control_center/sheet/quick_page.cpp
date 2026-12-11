@@ -1523,7 +1523,7 @@ void QuickPage::syncPhone() {
     append(std::format("{}%", status->battery));
   }
   if (const std::uint32_t unread = m_services.link->notificationCount(phone->id); phone->connected && unread > 0) {
-    append(i18n::tr("control-center.quick.notifications", "count", unread));
+    append(i18n::trp("control-center.quick.notifications", unread));
   }
   m_phoneStatus->setText(line);
 }
