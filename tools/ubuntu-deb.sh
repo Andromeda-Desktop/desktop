@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Usage: [DEB_VERSION=x.y.z] [ANDROMEDA_APP=libdesk] tools/ubuntu-deb.sh [--clean | --trim-cache] [ubuntu-version | debian-suite]
-# --trim-cache only trims the CI ccache to 1.5G and gives the caches back to the user: a CI step runs it under always(),
-# so a cancelled build saves no untrimmed cache.
+# Usage: [DEB_VERSION=x.y.z] [ANDROMEDA_APP=libdesk] [UBUNTU_DEB_CHECK=1] tools/ubuntu-deb.sh [--clean | --trim-cache] [ubuntu-version | debian-suite]
+# UBUNTU_DEB_CHECK=1 (check-ubuntu): no debug info and no fat LTO objects (debian/rules), so its ccache stays small.
+# --trim-cache only trims the CI ccache to UBUNTU_DEB_CCACHE_SIZE (default 1.5G) and gives the caches back to the
+# user: a CI step runs it under always(), so a cancelled build saves no untrimmed cache.
 # Builds the Ubuntu or Debian (a suite name, e.g. testing) .deb packages (debian/) from the working tree in a container, then installs them with apt to
 # prove their dependencies resolve. Incremental: the copied tree, the meson build dirs and the cargo target dir stay
 # in the output dir, so a rerun compiles only what changed. --clean builds from nothing (CI, releases).
@@ -24,13 +25,13 @@ IMAGE=andromeda-deb:${BASE/:/-}
 # ccache lives beside OUT, so --clean keeps it.
 CCACHE=$(dirname "$OUT")/ccache-deb-$VERSION
 # In CI the repo's caches share 10 GiB: no limit while building (a trim mid-build would drop entries this build has
-# not reached yet), then a trim to 1.5G after it, least recently used first.
+# not reached yet), then a trim to UBUNTU_DEB_CCACHE_SIZE after it, least recently used first.
 [[ -z ${CI:-} ]] || ((TRIM)) || { mkdir -p "$CCACHE" && echo 'max_size = 0' > "$CCACHE/ccache.conf"; }
 # Crate downloads persist across runs, so a build needs the network only for new crates.
 CARGO_CACHE=$(dirname "$OUT")/cargo-deb-$VERSION
 trim_cache() {
   [[ -z ${CI:-} ]] || ! docker image inspect "$IMAGE" > /dev/null 2>&1 \
-    || docker run --rm -v "$CCACHE:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache --max-size=1.5G --cleanup > /dev/null
+    || docker run --rm -v "$CCACHE:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache --max-size="${UBUNTU_DEB_CCACHE_SIZE:-1.5G}" --cleanup > /dev/null
   mkdir -p "$OUT" "$CCACHE" "$CARGO_CACHE"
   docker run --rm -v "$OUT:/o" -v "$CCACHE:/ccache" -v "$CARGO_CACHE:/cargo" "$BASE" chown -R "$(id -u):$(id -g)" /o /ccache /cargo
 }
@@ -92,7 +93,7 @@ status=0
 # -nc: no pre-clean, so debian/build (meson dirs) and system/target (cargo) survive; dh_prep still clears each
 # package's staging dir before the install step.
 # Host network: on the default bridge, DNS inside the container failed mid-build in three runs.
-docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$CCACHE:/ccache" -v "$CARGO_CACHE:/cargo" -e CCACHE_DIR=/ccache -e CARGO_HOME=/cargo -e CARGO_NET_RETRY=10 -e ANDROMEDA_APP="${ANDROMEDA_APP:-}" -e ANDROMEDA_CORE="${ANDROMEDA_CORE:-}" -e ANDROMEDA_ONLY="${ANDROMEDA_ONLY:-}" -e ONLY_DEBS="$ONLY_DEBS" -e ANDROMEDA_VERSION="${DEB_VERSION:-}" -e LINK_REPO="$LINK_REPO" -w /o/src "$IMAGE" bash -c '
+docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$CCACHE:/ccache" -v "$CARGO_CACHE:/cargo" -e CCACHE_DIR=/ccache -e CARGO_HOME=/cargo -e CARGO_NET_RETRY=10 -e DEB_CHECK="${UBUNTU_DEB_CHECK:-}" -e ANDROMEDA_APP="${ANDROMEDA_APP:-}" -e ANDROMEDA_CORE="${ANDROMEDA_CORE:-}" -e ANDROMEDA_ONLY="${ANDROMEDA_ONLY:-}" -e ONLY_DEBS="$ONLY_DEBS" -e ANDROMEDA_VERSION="${DEB_VERSION:-}" -e LINK_REPO="$LINK_REPO" -w /o/src "$IMAGE" bash -c '
   # A kept build stamp would make dh skip the build step, and cargo with it. A kept debian/files lists the
   # artifacts of the last build, and dpkg-genchanges fails when their version differs.
   rm -f debian/debhelper-build-stamp debian/files

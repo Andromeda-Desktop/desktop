@@ -1,6 +1,14 @@
 #!/usr/bin/make -f
 # Ubuntu packages. Build and install steps live in pkg/deb-build.sh, which reuses the PKGBUILD's package_*() functions.
+# A CI check (DEB_CHECK=1, from tools/ubuntu-deb.sh) builds without debug info and without dpkg's fat LTO objects,
+# which only double each object; meson's -Db_lto still links every binary with LTO. Releases keep the full flags.
+ifneq ($(DEB_CHECK),)
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
+export DEB_CFLAGS_MAINT_APPEND = -g0
+export DEB_CXXFLAGS_MAINT_APPEND = -g0
+else
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+endif
 
 %:
 	dh $@ --with installsysusers

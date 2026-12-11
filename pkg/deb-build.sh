@@ -33,6 +33,8 @@ app_dirs=()
 
 case ${1:-} in
   build)
+    # The flags dpkg-buildpackage exported, which meson takes: a cache that misses shows whether they changed.
+    echo "build flags: CFLAGS=${CFLAGS:-} CXXFLAGS=${CXXFLAGS:-} LDFLAGS=${LDFLAGS:-}"
     # Ubuntu has no zig 0.17: the script fetches the pinned one.
     [[ -n ${ANDROMEDA_CORE:-} ]] || ! _needs_libghostty || desktop/tools/build-libghostty.sh
     if [[ -n ${ANDROMEDA_APP:-} ]]; then
