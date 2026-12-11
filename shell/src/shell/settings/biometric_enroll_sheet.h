@@ -2,6 +2,7 @@
 
 #include "platform/popup.h"
 #include "ui/dialogs/dialog_popup_host.h"
+#include "ui/signal.h"
 
 #include <cstdint>
 #include <functional>
@@ -33,7 +34,7 @@ namespace settings {
   };
 
   // Settings › Privacy and Security: the sheet over the window while a face or fingerprint enrolls. It is a popup
-  // surface with compositor glass (the liquid material of sheets), not an in-window modal, so the window shows through
+  // surface with compositor glass (the shell popover glass), not an in-window modal, so the window shows through
   // it blurred. A fingerprint fills ridge by ridge with each accepted touch, shakes on a rejected one and glows when it
   // is stored; a face fills a ring around the face glyph. It ends on Done, or on Try Again after a failure.
   class BiometricEnrollSheet final : public DialogPopupHost {
@@ -76,6 +77,7 @@ namespace settings {
     std::string m_prompt;
     std::string m_failure;
 
+    Signal<>::ScopedConnection m_glassConn;
     Flex* m_root = nullptr;
     Fingerprint* m_fingerprint = nullptr;
     CountdownRing* m_ring = nullptr;

@@ -14,6 +14,7 @@
 #include "ui/controls/label.h"
 #include "ui/popup_chrome.h"
 #include "ui/style.h"
+#include "wayland/glass_surface.h"
 
 #include <algorithm>
 #include <utility>
@@ -192,15 +193,16 @@ namespace settings {
     applyPhase(/*refocus=*/false);
   }
 
-  // The card as one compositor glass shape with the sheet material (blur, tint and the liquid rim), like the other
-  // shell sheets. When the compositor draws the tint, the card drops its own fill; without dsk shapes the surface
+  // The card as one compositor glass shape with the shell popover glass in the island tone, like the other shell
+  // popup cards. When the compositor draws the tint, the card drops its own fill; without dsk shapes the surface
   // falls back to a blur region and the card keeps its glass-tinted fill.
   void BiometricEnrollSheet::applyGlass() {
     if (m_surface == nullptr || m_bgNode == nullptr || m_sceneRoot == nullptr) {
       return;
     }
     const float radius = Style::scaledRadius(Tokens::componentDialogRadius);
-    m_bgNode->setGlassFill(glass::Kind::Sheet);
+    m_glassConn = bindIslandTone(m_sceneRoot);
+    m_bgNode->setGlassFill(glass::Kind::Shape);
     m_bgNode->setBorder(colorSpecFromRole(ColorRole::Stroke), Style::borderWidth);
     m_bgNode->setRadius(radius);
     const bool compositorTint = m_surface->setGlassCard(GlassCard{
@@ -211,7 +213,7 @@ namespace settings {
             .height = m_chrome.contentHeight,
         },
         .radius = radius,
-        .material = Style::glassMaterial(glass::Kind::Sheet),
+        .material = Style::popoverMaterial(),
         .node = m_sceneRoot.get(),
         .onDensity = popup_chrome::inkLiftOnDensity(*m_sceneRoot),
     });
