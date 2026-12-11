@@ -157,6 +157,8 @@ configure() {
   if [ ! -d $vt/prefix ] && main=$(main_tree) && [ -d "$main/$vt/prefix" ]; then
     mkdir -p $vt && cp -a --reflink=auto "$main/$vt/prefix" $vt/
   fi
+  # A new build dir links with mold when it is installed, as tools/module.just does for debug dirs.
+  [[ -n ${CC_LD:-} ]] || ! command -v mold > /dev/null || export CC_LD=mold CXX_LD=mold
   case $m in
     compositor | portal) (cd "$m" && just configure debug) ;;
     shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
