@@ -3,7 +3,7 @@
 #include "theme_store.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
-#include "system/launch_context.h"
+#include "app_launch.h"
 #include "i18n/i18n.h"
 
 #include "agent_host.h"
