@@ -82,6 +82,8 @@ jobs:
       # No debug info and no fat LTO objects: the check's compiles differ from a release's, so they keep their own
       # cache, small enough to stay whole beside the others in the repo's 10 GiB.
       UBUNTU_DEB_CHECK: "1"
+      # Its whole cache: a cold build fills 1.6 GiB (run 48796856018).
+      UBUNTU_DEB_CCACHE_SIZE: 2G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
