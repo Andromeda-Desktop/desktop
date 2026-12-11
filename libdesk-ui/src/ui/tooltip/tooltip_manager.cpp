@@ -423,11 +423,13 @@ void TooltipManager::syncAnchor(InputArea* area) {
 }
 
 void TooltipManager::showPopup() {
+  // A held area is being clicked or dragged: its tooltip waits for the next hover.
   if (m_display == nullptr
       || m_renderContext == nullptr
       || m_pendingParent == nullptr
       || m_pendingOutput == OutputId::None
-      || m_pendingArea == nullptr) {
+      || m_pendingArea == nullptr
+      || m_pendingArea->pressed()) {
     m_state = State::Idle;
     return;
   }
