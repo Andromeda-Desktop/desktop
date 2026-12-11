@@ -34,6 +34,22 @@ namespace andromeda {
     return std::max(32, titleBarHeight + borderInset + 5);
   }
 
+  [[nodiscard]] inline std::optional<std::array<int, 2>>
+  fitFloatingOpeningContent(int width, int height, int bar, int border, const wlr_box& frameArea) {
+    const int availableWidth = frameArea.width - 2 * border;
+    const int availableHeight = frameArea.height - bar - 2 * border;
+    if (width <= 0 || height <= 0 || availableWidth <= 0 || availableHeight <= 0
+        || (width <= availableWidth && height <= availableHeight)) {
+      return std::nullopt;
+    }
+    const double scale =
+        std::min(static_cast<double>(availableWidth) / width, static_cast<double>(availableHeight) / height);
+    return std::array{
+        std::clamp(static_cast<int>(width * scale), 1, availableWidth),
+        std::clamp(static_cast<int>(height * scale), 1, availableHeight),
+    };
+  }
+
   // Coordinates describe complete frames. Taken frames are ordered from front to back, so a hidden corner does not
   // displace a new window merely because it covers an already obscured window.
   [[nodiscard]] inline FloatingPoint cascadeOrigin(
