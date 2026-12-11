@@ -3269,6 +3269,55 @@ static bool test_glass_soft_rim(struct fixture* fixture) {
       && check(memcmp(soft[center], standard[center], 4) == 0, "the flat interior is unchanged");
 }
 
+// A fading popup's exact blur keeps its rounded corners at whole-pixel and sub-pixel sizes, on both blur paths.
+static bool test_popup_blur_exact_corners(struct fixture* fixture) {
+  static const float black[4] = {0, 0, 0, 1};
+  static const struct wlr_fbox cards[] = {
+      {.width = 14, .height = 14},
+      {.x = 0.45, .y = 0.15, .width = 13.50, .height = 13.75},
+  };
+  static const int corners[4][2] = {{1, 1}, {14, 1}, {1, 14}, {14, 14}};
+  bool ok = true;
+  for (int split = 0; ok && split <= 1; split++) {
+    for (int glass = 0; ok && glass <= 1; glass++) {
+      for (size_t i = 0; ok && i < sizeof(cards) / sizeof(cards[0]); i++) {
+        struct wlr_scene* scene = wlr_scene_create();
+        struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+        wlr_scene_set_blur_data(scene, 1, 1, 0, 1.5f, 1, 1);
+        wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, black);
+        struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, 14, 14);
+        wlr_scene_node_set_position(&blur->node, 1, 1);
+        wlr_scene_blur_set_alpha(blur, 0.6f);
+        wlr_scene_blur_set_rim(blur, glass ? 0.3f : 0.0f);
+        wlr_scene_blur_set_liquid_shape_exact(blur, &cards[i], 6.0f, 0.0f);
+        fx_renderer_split_blur_composite_for_test(fixture->renderer, split != 0);
+        struct wlr_output_state state;
+        struct wlr_buffer* rendered = fixture_render_scene(fixture, output, &state);
+        fx_renderer_split_blur_composite_for_test(fixture->renderer, false);
+        ok &= check(rendered != NULL, "exact popup blur renders");
+        if (rendered != NULL) {
+          uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+          ok &= check(read_buffer(fixture, rendered, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, pixels), "pixel readback");
+          if (ok) {
+            ok &= check(pixels[8 * TEST_WIDTH + 8][0] > 20, "the blur paints the centre");
+            for (size_t c = 0; c < 4; c++) {
+              const int index = corners[c][1] * TEST_WIDTH + corners[c][0];
+              ok &= check(pixels[index][0] <= 1, "the backdrop remains unmodified outside the rounded outline");
+            }
+          }
+          wlr_buffer_unlock(rendered);
+        }
+        if (!ok) {
+          fprintf(stderr, "  exact popup: split %d, glass %d, geometry %zu\n", split, glass, i);
+        }
+        wlr_output_state_finish(&state);
+        wlr_scene_node_destroy(&scene->tree.node);
+      }
+    }
+  }
+  return ok;
+}
+
 // A 40 x 20 glass shape rotated 45 degrees clockwise about the centre of a 48 x 48 quad: its outline, not the quad or
 // the unrotated box, is the coverage.
 static bool test_glass_rotated(struct fixture* fixture) {
@@ -4022,6 +4071,8 @@ int main(int argc, char* argv[]) {
     ok = test_glass_split(&fixture);
   } else if (strcmp(argv[1], "glass-soft-rim") == 0) {
     ok = test_glass_soft_rim(&fixture);
+  } else if (strcmp(argv[1], "popup-blur-exact-corners") == 0) {
+    ok = test_popup_blur_exact_corners(&fixture);
   } else if (strcmp(argv[1], "glass-rotated") == 0) {
     ok = test_glass_rotated(&fixture);
   } else if (strcmp(argv[1], "glass-flare-across") == 0) {

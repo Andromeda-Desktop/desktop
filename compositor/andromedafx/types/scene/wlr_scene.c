@@ -4935,6 +4935,9 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .liquid_scale = data->scale * blur->content_scale,
     };
     if (blur->liquid_exact.width > 0.0 && !wlr_box_empty(&blur_options.liquid_box)) {
+      // Without corners of its own, the quad is clipped only by the exact outline.
+      blur_options.liquid_exact_clip = blur_options.liquid_rotation == 0.0f
+          && blur->liquid_radius > 0.0f && fx_corner_radii_is_empty(&blur->corners);
       const struct wlr_box* box = &blur_options.liquid_box;
       const struct wlr_fbox exact = node_fbox_to_render(x, y, blur->liquid_exact, data);
       blur_options.liquid_frac[0] = (float)(exact.x - box->x);
