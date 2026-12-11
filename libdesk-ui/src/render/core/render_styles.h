@@ -166,6 +166,16 @@ struct CountdownRingStyle {
   float progress = 1.0F;
 };
 
+// Fingerprint ridges: `track` where not yet filled, `fill` where filled; progress 0..1 fills the ridges in order.
+struct FingerprintStyle {
+  Color track{};
+  Color fill{};
+  float stroke = 6.0F;
+  float progress = 0.0F;
+  // 0..1: a soft halo around the filled ridges (the enrollment succeeded).
+  float glow = 0.0F;
+};
+
 enum class ScreenCornerPosition : std::uint8_t {
   TopLeft,
   TopRight,

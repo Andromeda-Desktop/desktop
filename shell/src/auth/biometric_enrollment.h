@@ -49,6 +49,10 @@ public:
   // 0..1 progress of the running enrollment and its current prompt (translated).
   [[nodiscard]] float progress() const noexcept { return m_progress; }
   [[nodiscard]] const std::string& prompt() const noexcept { return m_prompt; }
+  // Touches the reader rejected in the running enrollment: a change means "shake".
+  [[nodiscard]] int rejections() const noexcept { return m_rejections; }
+  // Why the last enrollment failed (translated), when the daemon said; empty = no reason given.
+  [[nodiscard]] const std::string& failure() const noexcept { return m_failure; }
 
   // A face name not in `faces()`: "Face", then "Face 2", "Face 3", ...
   [[nodiscard]] std::string nextFaceName() const;
@@ -83,6 +87,8 @@ private:
   std::string m_prompt;
   int m_fingerStages = 0;
   int m_fingerPassed = 0;
+  int m_rejections = 0;
+  std::string m_failure;
   bool m_faceClaimed = false;
   bool m_fingerClaimed = false;
   // A reply can arrive after this object is gone.

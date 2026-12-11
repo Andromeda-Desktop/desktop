@@ -11,6 +11,7 @@
 #include "scripting/plugin_file_cache.h"
 #include "scripting/plugin_manager.h"
 #include "shell/settings/speaker_sound.h"
+#include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/settings_content_problems.h"
 #include "shell/settings/settings_content_shortcuts.h"
@@ -332,6 +333,8 @@ private:
   void addPrivacyContent(float scale);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
   void authorizeBiometrics(std::function<void()> then);
+  // The enrollment sheet over the Face Unlock or Fingerprint page; start the enrollment only when it opened.
+  bool openEnrollSheet(bool face, float scale);
   void addPowerContent(float scale);
   void addWorkspacesContent(float scale);
   void addAboutContent(float scale);
@@ -633,6 +636,8 @@ private:
   bool m_localeNamesRequested = false;
   bool m_userDeleteBusy = false;
   std::unique_ptr<BiometricEnrollment> m_enroll;
+  // After m_enroll: it closes first, and its close stops a running enrollment.
+  std::unique_ptr<settings::BiometricEnrollSheet> m_enrollSheet;
   std::unique_ptr<SensorAvailability> m_sensors;
   std::pair<bool, bool> m_biometricPresence{false, false}; // face, fingerprint at the last registry build
   std::string m_privacyStatus;

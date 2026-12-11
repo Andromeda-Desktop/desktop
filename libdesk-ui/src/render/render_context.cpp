@@ -15,6 +15,7 @@
 #include "render/scene/countdown_ring_node.h"
 #include "render/scene/effect_node.h"
 #include "render/scene/fancy_audio_visualizer_node.h"
+#include "render/scene/fingerprint_node.h"
 #include "render/scene/glyph_node.h"
 #include "render/scene/graph_node.h"
 #include "render/scene/image_node.h"
@@ -1094,6 +1095,14 @@ void RenderContext::drawNodeSelf(
     auto style = ring->style();
     style.color.a *= effectiveOpacity;
     m_backend->drawCountdownRing(sw, sh, node->width(), node->height(), style, worldTransform);
+    break;
+  }
+  case NodeType::Fingerprint: {
+    const auto* fingerprint = static_cast<const FingerprintNode*>(node);
+    auto style = fingerprint->style();
+    style.track.a *= effectiveOpacity;
+    style.fill.a *= effectiveOpacity;
+    m_backend->drawFingerprint(sw, sh, node->width(), node->height(), style, worldTransform);
     break;
   }
   case NodeType::ScreenCorner: {

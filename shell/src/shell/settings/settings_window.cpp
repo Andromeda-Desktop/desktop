@@ -333,6 +333,9 @@ bool SettingsWindow::ownsKeyboardSurface(wl_surface* surface) const noexcept {
   if (m_searchPickerPopup != nullptr && WaylandSurface::wlOf(m_searchPickerPopup->surface()) == surface) {
     return true;
   }
+  if (m_enrollSheet != nullptr && WaylandSurface::wlOf(m_enrollSheet->surface()) == surface) {
+    return true;
+  }
   return m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()
       && WaylandSurface::wlOf(m_selectPopup->surface()) == surface;
 }
@@ -741,6 +744,11 @@ void SettingsWindow::destroyWindow() {
     m_widgetAddPopup->close();
     m_widgetAddPopup.reset();
   }
+  // Before the window surface goes: an xdg_popup must not outlive its parent. Its close stops the enrollment.
+  if (m_enrollSheet != nullptr) {
+    m_enrollSheet->close();
+    m_enrollSheet.reset();
+  }
   if (m_searchPickerPopup != nullptr) {
     m_searchPickerPopup->close();
     m_searchPickerPopup.reset();
@@ -1127,6 +1135,16 @@ bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
     m_widgetAddPopup->close();
     return true;
   }
+  if (m_enrollSheet != nullptr && m_enrollSheet->onPointerEvent(event)) {
+    return true;
+  }
+  // The enrollment sheet is modal: a click on the window under it does nothing.
+  if (m_enrollSheet != nullptr
+      && m_enrollSheet->isOpen()
+      && event.type == PointerEvent::Type::Button
+      && event.pressed) {
+    return true;
+  }
   if (m_searchPickerPopup != nullptr && m_searchPickerPopup->onPointerEvent(event)) {
     return true;
   }
@@ -1241,6 +1259,12 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       return;
     }
     m_widgetAddPopup->onKeyboardEvent(event);
+    return;
+  }
+
+  // The sheet takes the keys while it is open (Escape cancels it there).
+  if (m_enrollSheet != nullptr && m_enrollSheet->isOpen() && !m_enrollSheet->isInitializing()) {
+    m_enrollSheet->onKeyboardEvent(event);
     return;
   }
 

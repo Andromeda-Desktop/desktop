@@ -133,39 +133,81 @@ namespace {
 
 } // namespace
 
+namespace {
+
+  // fprintd's own enroll and delete action: Ubuntu's fprintd asks for it (auth_self_keep), some distros allow it.
+  constexpr auto kFprintEnrollAction = "net.reactivated.fprint.device.enroll";
+
+  struct PolkitAnswer {
+    bool authorized = false;
+    // Not authorized yet, but would be after the user authenticates.
+    bool challenge = false;
+    std::string error;
+  };
+
+  // polkit CheckAuthorization for this process; `interactive` lets polkit show its password dialog.
+  void checkAuthorization(
+      SystemBus& bus, const char* action, bool interactive, std::function<void(PolkitAnswer)> done
+  ) {
+    dbus::callInteractive(
+        bus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+        "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization",
+        [action, interactive](sd_bus_message* m) {
+          return sd_bus_message_append(
+              m, "(sa{sv})sa{ss}us", "unix-process", 2, "pid", "u", static_cast<std::uint32_t>(getpid()),
+              "start-time", "t", static_cast<std::uint64_t>(processStartTime()), action, 0,
+              static_cast<std::uint32_t>(interactive ? 1 : 0), ""
+          );
+        },
+        [done = std::move(done)](sd_bus_message* result, std::string error) {
+          PolkitAnswer answer{.error = std::move(error)};
+          if (result != nullptr && sd_bus_message_enter_container(result, 'r', "bba{ss}") >= 0) {
+            int authorized = 0;
+            int challenge = 0;
+            if (sd_bus_message_read(result, "bb", &authorized, &challenge) >= 0) {
+              answer.authorized = authorized != 0;
+              answer.challenge = challenge != 0;
+            }
+          }
+          done(std::move(answer));
+        }
+    );
+  }
+
+} // namespace
+
+// One password prompt per change. When fprintd asks for its own action, Settings asks for that one: polkit keeps the
+// grant for this process, so fprintd's own check passes without a second prompt. When fprintd allows the change
+// without a password, Settings still asks for org.andromeda.biometrics.manage.
 void SettingsWindow::authorizeBiometrics(std::function<void()> then) {
   if (m_systemBus == nullptr) {
     return;
   }
-  constexpr std::uint32_t kAllowUserInteraction = 1;
-  dbus::callInteractive(
-      *m_systemBus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
-      "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization",
-      [](sd_bus_message* m) {
-        return sd_bus_message_append(
-            m, "(sa{sv})sa{ss}us", "unix-process", 2, "pid", "u", static_cast<std::uint32_t>(getpid()), "start-time",
-            "t", static_cast<std::uint64_t>(processStartTime()), kBiometricsAction, 0, kAllowUserInteraction, ""
-        );
-      },
-      [this, alive = std::weak_ptr<void>(m_aliveGuard), then = std::move(then)](sd_bus_message* result, std::string error) {
-        if (alive.expired()) {
+  const std::weak_ptr<void> alive = m_aliveGuard;
+  auto finish = [this, alive, then = std::move(then)](PolkitAnswer answer) {
+    if (alive.expired()) {
+      return;
+    }
+    if (!answer.authorized) {
+      m_privacyStatus = answer.error.empty() ? i18n::tr("settings.privacy.not-allowed") : answer.error;
+      if (m_enrollSheet != nullptr) {
+        m_enrollSheet->close();
+      }
+      if (isOpen()) {
+        requestContentRebuild();
+      }
+      return;
+    }
+    then();
+  };
+  checkAuthorization(
+      *m_systemBus, kFprintEnrollAction, /*interactive=*/false,
+      [this, alive, finish = std::move(finish)](PolkitAnswer fprint) mutable {
+        if (alive.expired() || m_systemBus == nullptr) {
           return;
         }
-        int authorized = 0;
-        if (result != nullptr && sd_bus_message_enter_container(result, 'r', "bba{ss}") < 0) {
-          result = nullptr;
-        }
-        if (result != nullptr) {
-          sd_bus_message_read(result, "b", &authorized);
-        }
-        if (authorized == 0) {
-          m_privacyStatus = error.empty() ? i18n::tr("settings.privacy.not-allowed") : error;
-          if (isOpen()) {
-            requestContentRebuild();
-          }
-          return;
-        }
-        then();
+        const char* action = fprint.challenge ? kFprintEnrollAction : kBiometricsAction;
+        checkAuthorization(*m_systemBus, action, /*interactive=*/true, std::move(finish));
       }
   );
 }
@@ -258,6 +300,9 @@ void SettingsWindow::ensureEnrollment() {
     if (!isOpen()) {
       return;
     }
+    if (m_enrollSheet != nullptr) {
+      m_enrollSheet->sync(*m_enroll);
+    }
     // A sensor found or lost changes which Lock Screen rows exist.
     const std::pair present{m_enroll->facePresent(), m_enroll->fingerPresent()};
     const bool presenceChanged = std::exchange(m_biometricPresence, present) != present;
@@ -268,9 +313,54 @@ void SettingsWindow::ensureEnrollment() {
     }
   });
   m_enroll->setFinishedCallback([this](BiometricEnrollment::Method /*method*/, bool ok) {
+    // The sheet shows the outcome; the page notes a failure only when the sheet is gone.
+    if (m_enrollSheet != nullptr && m_enrollSheet->isOpen()) {
+      m_enrollSheet->finished(ok, m_enroll->failure());
+      return;
+    }
     m_privacyStatus = ok ? std::string{} : i18n::tr("settings.privacy.enroll-failed");
   });
   m_enroll->probe();
+}
+
+bool SettingsWindow::openEnrollSheet(bool face, float scale) {
+  if (m_enroll == nullptr || m_wayland == nullptr || m_renderContext == nullptr || m_surface == nullptr
+      || m_config == nullptr) {
+    return false;
+  }
+  if (m_enrollSheet == nullptr) {
+    m_enrollSheet = std::make_unique<settings::BiometricEnrollSheet>();
+    m_enrollSheet->initialize(*m_wayland, *m_config, *m_renderContext);
+  }
+  const auto method = face ? BiometricEnrollment::Method::Face : BiometricEnrollment::Method::Finger;
+  m_enrollSheet->open(settings::BiometricEnrollSheetRequest{
+      .parent =
+          PopupParent{
+              .surface = m_surface.get(),
+              .output = m_wayland->outputId(m_output),
+              .serial = m_wayland->lastInputSerial(),
+              .width = m_surface->width(),
+              .height = m_surface->height(),
+          },
+      .face = face,
+      .scale = scale,
+      // No rebuild: the page does not show the enrollment, and leavePrivacy closes the sheet mid-rebuild.
+      .cancel =
+          [this] {
+            if (m_enroll != nullptr) {
+              m_enroll->stop();
+            }
+          },
+      .retry =
+          [this, method] {
+            if (method == BiometricEnrollment::Method::Face) {
+              m_enroll->start(method);
+            } else {
+              authorizeBiometrics([this, method] { m_enroll->start(method); });
+            }
+          },
+  });
+  return m_enrollSheet->isOpen();
 }
 
 void SettingsWindow::ensureSensors() {
@@ -293,6 +383,9 @@ void SettingsWindow::leavePrivacy() {
     }
   }
   m_trustedApps.load = settings::TrustedAppsView::Load::NotLoaded;
+  if (m_enrollSheet != nullptr) {
+    m_enrollSheet->close();
+  }
   if (m_enroll != nullptr && m_enroll->enrolling() != BiometricEnrollment::Method::None) {
     m_enroll->stop();
   }
@@ -348,7 +441,6 @@ void SettingsWindow::addPrivacyContent(float scale) {
         }
     );
   };
-  const auto enrolling = enroll == nullptr ? BiometricEnrollment::Method::None : enroll->enrolling();
   settings::addSettingsPrivacy(
       *m_contentContainer,
       settings::SettingsPrivacyContext{
@@ -360,11 +452,6 @@ void SettingsWindow::addPrivacyContent(float scale) {
           .fprintdMissing = enroll != nullptr && enroll->fprintdMissing(),
           .faces = enroll != nullptr ? enroll->faces() : std::vector<std::string>{},
           .fingers = enroll != nullptr ? enroll->fingers() : std::vector<std::string>{},
-          .enrolling = enrolling == BiometricEnrollment::Method::Face ? 1
-                       : enrolling == BiometricEnrollment::Method::Finger ? 2
-                                                                          : 0,
-          .enrollProgress = enroll != nullptr ? enroll->progress() : 0.0F,
-          .enrollPrompt = enroll != nullptr ? enroll->prompt() : std::string{},
           .status = m_privacyStatus,
           .faceUnlock = lock.face,
           .faceOnRequest = lock.faceOnRequest,
@@ -431,19 +518,21 @@ void SettingsWindow::addPrivacyContent(float scale) {
           .setBool = [this](std::vector<std::string> path, bool value) { setSettingOverride(std::move(path), value); },
           // gazed asks polkit itself (com.gundulabs.gaze.manage-faces) before it stores a face.
           .addFace =
-              [this, enroll] {
+              [this, enroll, scale] {
                 m_privacyStatus.clear();
-                enroll->start(BiometricEnrollment::Method::Face);
+                if (openEnrollSheet(/*face=*/true, scale)) {
+                  enroll->start(BiometricEnrollment::Method::Face);
+                }
               },
           .addFinger =
-              [this, enroll] {
+              [this, enroll, scale] {
                 m_privacyStatus.clear();
-                authorizeBiometrics([enroll] { enroll->start(BiometricEnrollment::Method::Finger); });
+                authorizeBiometrics([this, enroll, scale] {
+                  if (openEnrollSheet(/*face=*/false, scale)) {
+                    enroll->start(BiometricEnrollment::Method::Finger);
+                  }
+                });
               },
-          .cancelEnroll = [this, enroll] {
-            enroll->stop();
-            requestContentRebuild();
-          },
           .removeFace =
               [enroll, done, confirmRemove](std::string name) {
                 confirmRemove(name, [enroll, done, name] { enroll->removeFace(name, done); });

@@ -63,6 +63,34 @@ namespace {
 
   void ignoreReply(std::optional<sdbus::Error> /*error*/) {}
 
+  // fprintd's retry results (the scan did not count; enrollment goes on).
+  std::string fingerRetryPrompt(const std::string& result) {
+    if (result == "enroll-finger-not-centered") {
+      return i18n::tr("setup-wizard.finger-center");
+    }
+    if (result == "enroll-swipe-too-short") {
+      return i18n::tr("setup-wizard.finger-swipe-short");
+    }
+    if (result == "enroll-remove-and-retry") {
+      return i18n::tr("setup-wizard.finger-lift");
+    }
+    return i18n::tr("setup-wizard.finger-retry");
+  }
+
+  // fprintd's final results other than enroll-completed.
+  std::string fingerFailure(const std::string& result) {
+    if (result == "enroll-duplicate") {
+      return i18n::tr("setup-wizard.finger-duplicate");
+    }
+    if (result == "enroll-data-full") {
+      return i18n::tr("setup-wizard.finger-full");
+    }
+    if (result == "enroll-disconnected") {
+      return i18n::tr("setup-wizard.finger-disconnected");
+    }
+    return {};
+  }
+
 } // namespace
 
 BiometricEnrollment::BiometricEnrollment(SystemBus* bus, std::string user) : m_bus(bus), m_user(std::move(user)) {}
@@ -188,8 +216,11 @@ void BiometricEnrollment::probeFinger() {
                                      ? static_cast<float>(m_fingerPassed) / static_cast<float>(m_fingerStages)
                                      : 0.0F;
                     m_prompt = i18n::tr("setup-wizard.finger-again");
+                  } else if (done) {
+                    m_failure = fingerFailure(result);
                   } else {
-                    m_prompt = i18n::tr("setup-wizard.finger-retry");
+                    ++m_rejections;
+                    m_prompt = fingerRetryPrompt(result);
                   }
                   if (done) {
                     finish(false);
@@ -234,6 +265,8 @@ void BiometricEnrollment::start(Method method, const std::string& name) {
   m_enrolling = method;
   m_progress = 0.0F;
   m_fingerPassed = 0;
+  m_rejections = 0;
+  m_failure.clear();
   m_prompt = i18n::tr(method == Method::Face ? "setup-wizard.face-turn" : "setup-wizard.finger-place");
   changed();
 
