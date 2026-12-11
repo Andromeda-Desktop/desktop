@@ -101,7 +101,8 @@ configure_file(
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
 )
 
-# The Rust helper builds with cargo into this build dir and installs next to the other Andromeda helpers.
+# The Rust helper builds with cargo into this build dir (or CARGO_TARGET_DIR, which the Ubuntu check sets so every
+# project shares one cached target) and installs next to the other Andromeda helpers.
 cargo = find_program('cargo')
 _cargo_profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 helper_bin = custom_target('andromeda-preview-helper',
@@ -109,7 +110,7 @@ helper_bin = custom_target('andromeda-preview-helper',
   build_always_stale: true,
   console: true,
   command: [
-    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$(realpath "$3")" --target-dir "$4" && cp "$4/$5/andromeda-preview-helper" "$6"',
+    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$(realpath "$3")" --target-dir "${CARGO_TARGET_DIR:-$4}" && cp "${CARGO_TARGET_DIR:-$4}/$5/andromeda-preview-helper" "$6"',
     '_', cargo, _cargo_profile == 'release' ? '--release' : '--profile=dev',
     meson.current_source_dir() / 'helper' / 'Cargo.toml', meson.current_build_dir() / 'cargo-target', _cargo_profile,
     '@OUTPUT@',
@@ -123,7 +124,7 @@ thumbnailer_bin = custom_target('andromeda-thumbnailer',
   build_always_stale: true,
   console: true,
   command: [
-    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$(realpath "$3")" --target-dir "$4" && cp "$4/$5/andromeda-thumbnailer" "$6"',
+    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$(realpath "$3")" --target-dir "${CARGO_TARGET_DIR:-$4}" && cp "${CARGO_TARGET_DIR:-$4}/$5/andromeda-thumbnailer" "$6"',
     '_', cargo, _cargo_profile == 'release' ? '--release' : '--profile=dev',
     meson.current_source_dir() / 'thumbnailer' / 'Cargo.toml', meson.current_build_dir() / 'cargo-target', _cargo_profile,
     '@OUTPUT@',
