@@ -33,7 +33,7 @@ extract_exe = custom_target('andromeda-index-extract',
   build_always_stale: true,
   console: true,
   command: [
-    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$3" --target-dir "$4" && cp "$4/$5/andromeda-index-extract" "$6"',
+    'sh', '-c', '"$1" build --quiet --locked $2 --manifest-path "$3" --target-dir "${CARGO_TARGET_DIR:-$4}" && cp "${CARGO_TARGET_DIR:-$4}/$5/andromeda-index-extract" "$6"',
     '_', cargo, _cargo_profile == 'release' ? '--release' : '--profile=dev',
     meson.current_source_dir() / 'extract' / 'Cargo.toml', meson.current_build_dir() / 'cargo-target', _cargo_profile,
     '@OUTPUT@',

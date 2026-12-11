@@ -51,7 +51,7 @@ run() {
   local name=$1
   shift
   if docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-    -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache -v "$OUT/cargo:/tmp/.cargo" -v "$OUT/target:/target" -e CARGO_TARGET_DIR=/target "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
+    -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache -v "$OUT/cargo:/tmp/.cargo" -v "$OUT/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
     echo "PASS $name"
   else
     failed=1
@@ -63,7 +63,12 @@ run compositor "meson setup --prefix=/usr -Dtests=disabled --force-fallback-for=
 run shell "meson setup --prefix=/usr /tmp/b shell && ninja -C /tmp/b"
 run portal "meson setup --prefix=/usr /tmp/b portal && ninja -C /tmp/b"
 # Files and Terminal link libdesk-term's libghostty-vt prefix; Ubuntu has no zig 0.17, the script fetches the pinned one.
+# The zig build takes minutes: a prefix kept from the last build is reused while its stamp (version, features,
+# patches) matches, and the script rebuilds it when not. It is kept beside the cargo output, which CI caches.
+[ ! -f "$OUT/target/libghostty-vt/.version" ] || cp -a "$OUT/target/libghostty-vt" "$OUT/src/libdesk-term/"
 run libghostty tools/build-libghostty.sh
+[ ! -f "$OUT/src/libdesk-term/libghostty-vt/.version" ] ||
+  { rm -rf "$OUT/target/libghostty-vt" && cp -a "$OUT/src/libdesk-term/libghostty-vt" "$OUT/target/"; }
 for app in files viewer player terminal; do
   run "app-$app" "meson setup --prefix=/usr /tmp/b apps/$app && ninja -C /tmp/b"
 done
@@ -73,4 +78,5 @@ done
 run system "cd system && cargo build --release --offline 2>/dev/null || cargo build --release"
 echo "ccache:"
 ccache_run --show-stats --verbose || true
+echo "kept for the next build: $(du -sh "$OUT/ccache" "$OUT/target" "$OUT/cargo" 2> /dev/null | tr '\n\t' '  ')"
 exit "$failed"
