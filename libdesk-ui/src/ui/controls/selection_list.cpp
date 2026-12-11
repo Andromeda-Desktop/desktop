@@ -63,42 +63,54 @@ void SelectionList::place() {
   const float bottom = top + (m_selected == m_inserting ? std::max(m_insertHeight, m_selected->height())
                                                          : m_selected->height());
   AnimationManager* animations = animationManager();
+  const bool travelling = m_topMoving || m_bottomMoving;
   if (std::exchange(m_pendingTravel, false) && animations != nullptr) {
-    const bool down = top > m_top;
-    const float fromTop = m_top;
-    const float fromBottom = m_bottom;
-    const float span = std::abs(top - fromTop);
-    m_travelling = true;
-    // Moving down, the bottom edge leads; moving up, the top edge leads.
-    const auto& topSpring = Style::spring(down ? Tokens::springTrail : Tokens::springSnap);
-    const auto& bottomSpring = Style::spring(down ? Tokens::springSnap : Tokens::springTrail);
-    m_topAnim = animations->drive(m_topAnim, fromTop, top, topSpring, [this, fromTop, span](float v) {
-      m_top = v;
-      if (m_onCross && span > 0.0F && std::abs(v - fromTop) >= span * 0.5F) {
-        std::exchange(m_onCross, {})();
-      }
-      apply();
-    }, [this] {
-      m_travelling = false;
-      if (m_onCross) {
-        std::exchange(m_onCross, {})();
-      }
-    }, this, 0.0F, Unit::Px);
-    m_bottomAnim = animations->drive(m_bottomAnim, fromBottom, bottom, bottomSpring, [this](float v) {
-      m_bottom = v;
-      apply();
-    }, {}, this, 0.0F, Unit::Px);
-    if (m_topAnim == 0) { // motion off: the springs jumped
-      m_top = top;
-      m_bottom = bottom;
-      m_travelling = false;
-    }
-  } else if (!m_travelling) {
+    m_travelFrom = m_top;
+    travel(*animations, top, bottom);
+  } else if (travelling && animations != nullptr && (top != m_travelTop || bottom != m_travelBottom)) {
+    // The selected child moved under the travel (a row above it opened or closed): the springs aim at where it is now.
+    travel(*animations, top, bottom);
+  } else if (!travelling) {
     m_top = top;
     m_bottom = bottom;
   }
   m_tint->setVisible(true);
   apply();
+}
+
+void SelectionList::travel(AnimationManager& animations, float top, float bottom) {
+  m_travelTop = top;
+  m_travelBottom = bottom;
+  const float fromTop = m_travelFrom;
+  const bool down = top > fromTop;
+  const float span = std::abs(top - fromTop);
+  m_topMoving = true;
+  m_bottomMoving = true;
+  // Moving down, the bottom edge leads; moving up, the top edge leads.
+  const auto& topSpring = Style::spring(down ? Tokens::springTrail : Tokens::springSnap);
+  const auto& bottomSpring = Style::spring(down ? Tokens::springSnap : Tokens::springTrail);
+  m_topAnim = animations.drive(m_topAnim, m_top, top, topSpring, [this, fromTop, span](float v) {
+    m_top = v;
+    if (m_onCross && span > 0.0F && std::abs(v - fromTop) >= span * 0.5F) {
+      std::exchange(m_onCross, {})();
+    }
+    apply();
+  }, [this] {
+    m_topMoving = false;
+    if (m_onCross) {
+      std::exchange(m_onCross, {})();
+    }
+  }, this, 0.0F, Unit::Px);
+  m_bottomAnim = animations.drive(m_bottomAnim, m_bottom, bottom, bottomSpring, [this](float v) {
+    m_bottom = v;
+    apply();
+  }, [this] { m_bottomMoving = false; }, this, 0.0F, Unit::Px);
+  if (m_topAnim == 0) { // motion off: the springs jumped
+    m_top = top;
+    m_bottom = bottom;
+    m_topMoving = false;
+    m_bottomMoving = false;
+  }
 }
 
 void SelectionList::apply() {
