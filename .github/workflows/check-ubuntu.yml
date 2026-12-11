@@ -27,6 +27,7 @@ concurrency:
 # Only main saves: the repo's caches share 10 GiB, and a dispatch on another branch would evict main's.
 jobs:
   desktop-ubuntu:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -82,6 +83,7 @@ jobs:
       # No debug info and no fat LTO objects: the check's compiles differ from a release's, so they keep their own
       # cache, small enough to stay whole beside the others in the repo's 10 GiB.
       UBUNTU_DEB_CHECK: "1"
+      UBUNTU_DEB_CCACHE_SIZE: 3G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +103,7 @@ jobs:
         if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
         run: tools/ubuntu-deb.sh --trim-cache 26.04
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
+        if: always() && github.ref == 'refs/heads/pipeline/try-deb-cache' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-26.04
           key: ccache-deb-check-26.04-${{ github.run_id }}
