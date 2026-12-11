@@ -40,6 +40,9 @@ EOF
 # UBUNTU_BUILD_LINKER=mold (CI): meson links with it (CC_LD, CXX_LD); the default is the compiler's ld.
 ld_env=()
 [ -z "${UBUNTU_BUILD_LINKER:-}" ] || ld_env=(-e "CC_LD=$UBUNTU_BUILD_LINKER" -e "CXX_LD=$UBUNTU_BUILD_LINKER")
+# UBUNTU_BUILD_DEBUG_INFO=0 (CI): no debug info in C, C++ or Rust (-g0 after meson's -g). Same code and checks, but the
+# objects, and the compiler cache that keeps them, are a fraction of the size.
+[ "${UBUNTU_BUILD_DEBUG_INFO:-1}" != 0 ] || ld_env+=(-e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CARGO_PROFILE_DEV_DEBUG=0)
 ccache_run() {
   docker run --rm --user "$(id -u):$(id -g)" -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache "$@"
 }
