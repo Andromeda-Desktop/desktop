@@ -43,11 +43,13 @@ jobs:
             ~/.cache/andromeda-ubuntu/build-26.04/target
           key: ubuntu-26.04-build-${{ github.run_id }}
           restore-keys: ubuntu-26.04-build-
-      # mold links the debug builds in seconds; the debs keep the linker of the release build.
+      # mold links the debug builds in seconds, and without debug info the cache holds the whole build in a third of the
+      # space. The debs keep the linker and flags of the release build.
       - name: Build
         id: build
         env:
           UBUNTU_BUILD_LINKER: mold
+          UBUNTU_BUILD_DEBUG_INFO: "0"
         run: tools/ubuntu-build.sh 26.04
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.build.outcome)
