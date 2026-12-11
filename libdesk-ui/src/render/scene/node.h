@@ -37,6 +37,7 @@ enum class NodeType : std::uint8_t {
   TextureShader,
   Galaxy,
   RenderProxy,
+  Fingerprint,
 };
 
 enum class NodeInvalidation : std::uint8_t {

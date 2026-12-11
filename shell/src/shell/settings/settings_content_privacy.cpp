@@ -65,25 +65,6 @@ namespace settings {
       content.addChild(std::move(r));
     }
 
-    // The running enrollment: prompt, progress and Cancel, in place of the list.
-    void addEnrollCard(Flex& content, const SettingsPrivacyContext& ctx) {
-      const float scale = ctx.scale;
-      Flex* card = addCard(content, scale);
-      auto r = row(scale);
-      r->addChild(title(ctx.enrollPrompt, scale));
-      r->addChild(plainButton(i18n::tr("common.actions.cancel"), ButtonVariant::Default, scale, ctx.cancelEnroll));
-      card->addChild(std::move(r));
-      auto bar = row(scale);
-      bar->addChild(ui::progressBar({
-          .fill = colorSpecFromRole(ColorRole::Accent),
-          .track = colorSpecFromRole(ColorRole::Fill2),
-          .progress = ctx.enrollProgress,
-          .height = Style::sliderTrackHeight * scale,
-          .flexGrow = 1.0F,
-      }));
-      card->addChild(std::move(bar));
-    }
-
     void addFacePage(Flex& content, const SettingsPrivacyContext& ctx) {
       const float scale = ctx.scale;
       if (!ctx.facePresent) {
@@ -91,25 +72,21 @@ namespace settings {
         return;
       }
       Flex& section = addHeader(content, i18n::tr("settings.privacy.faces"), nullptr, scale);
-      if (ctx.enrolling == 1) {
-        addEnrollCard(section, ctx);
-      } else {
-        Flex* card = addCard(section, scale);
-        for (const auto& face : ctx.faces) {
-          auto r = row(scale);
-          r->setGap(Style::spaceMd * scale);
-          r->addChild(symbol("face-id", Style::fontSizeBody * scale, ColorRole::Label2));
-          r->addChild(title(face, scale));
-          r->addChild(plainButton(i18n::tr("settings.privacy.rename"), ButtonVariant::Default, scale,
-                                  [open = ctx.openDetail, face] { open("privacy:" + face + "\trename"); }));
-          r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                  [remove = ctx.removeFace, face] { remove(face); }));
-          card->addChild(std::move(r));
-        }
-        auto add = row(scale);
-        add->addChild(plainButton(i18n::tr("settings.privacy.add-face"), ButtonVariant::Default, scale, ctx.addFace));
-        card->addChild(std::move(add));
+      Flex* card = addCard(section, scale);
+      for (const auto& face : ctx.faces) {
+        auto r = row(scale);
+        r->setGap(Style::spaceMd * scale);
+        r->addChild(symbol("face-id", Style::fontSizeBody * scale, ColorRole::Label2));
+        r->addChild(title(face, scale));
+        r->addChild(plainButton(i18n::tr("settings.privacy.rename"), ButtonVariant::Default, scale,
+                                [open = ctx.openDetail, face] { open("privacy:" + face + "\trename"); }));
+        r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
+                                [remove = ctx.removeFace, face] { remove(face); }));
+        card->addChild(std::move(r));
       }
+      auto add = row(scale);
+      add->addChild(plainButton(i18n::tr("settings.privacy.add-face"), ButtonVariant::Default, scale, ctx.addFace));
+      card->addChild(std::move(add));
       addStatus(content, ctx);
 
       Flex* use = addSection(content, i18n::tr("settings.privacy.face-use-for"), nullptr, scale);
@@ -134,25 +111,19 @@ namespace settings {
         return;
       }
       Flex& section = addHeader(content, i18n::tr("settings.privacy.fingers"), nullptr, scale);
-      if (ctx.enrolling == 2) {
-        addEnrollCard(section, ctx);
-      } else {
-        Flex* card = addCard(section, scale);
-        for (const auto& finger : ctx.fingers) {
-          auto r = row(scale);
-          r->setGap(Style::spaceMd * scale);
-          r->addChild(symbol("fingerprint", Style::fontSizeBody * scale, ColorRole::Label2));
-          r->addChild(title(BiometricEnrollment::fingerLabel(finger), scale));
-          r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                  [remove = ctx.removeFinger, finger] { remove(finger); }));
-          card->addChild(std::move(r));
-        }
-        auto add = row(scale);
-        add->addChild(
-            plainButton(i18n::tr("settings.privacy.add-finger"), ButtonVariant::Default, scale, ctx.addFinger)
-        );
-        card->addChild(std::move(add));
+      Flex* card = addCard(section, scale);
+      for (const auto& finger : ctx.fingers) {
+        auto r = row(scale);
+        r->setGap(Style::spaceMd * scale);
+        r->addChild(symbol("fingerprint", Style::fontSizeBody * scale, ColorRole::Label2));
+        r->addChild(title(BiometricEnrollment::fingerLabel(finger), scale));
+        r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
+                                [remove = ctx.removeFinger, finger] { remove(finger); }));
+        card->addChild(std::move(r));
       }
+      auto add = row(scale);
+      add->addChild(plainButton(i18n::tr("settings.privacy.add-finger"), ButtonVariant::Default, scale, ctx.addFinger));
+      card->addChild(std::move(add));
       addStatus(content, ctx);
 
       Flex* use = addSection(content, i18n::tr("settings.privacy.finger-use-for"), nullptr, scale);

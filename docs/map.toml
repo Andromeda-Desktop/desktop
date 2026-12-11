@@ -503,9 +503,9 @@ build = "shell"
 
 [[feature]]
 name = "settings page: privacy"
-keywords = ["privacy", "settings privacy", "permissions", "camera", "microphone", "location"]
+keywords = ["privacy", "settings privacy", "permissions", "camera", "microphone", "location", "fingerprint enrollment", "face enrollment"]
 module = "shell"
-entry = ["shell/src/shell/settings/settings_content_privacy.cpp", "shell/src/shell/settings/settings_window_privacy.cpp"]
+entry = ["shell/src/shell/settings/settings_content_privacy.cpp", "shell/src/shell/settings/settings_window_privacy.cpp", "shell/src/shell/settings/biometric_enroll_sheet.cpp", "libdesk-ui/src/ui/controls/fingerprint.cpp"]
 test = "tests/e2e/settings_privacy.sh"
 build = "shell"
 
