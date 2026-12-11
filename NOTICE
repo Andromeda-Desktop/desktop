@@ -14,4 +14,5 @@ Third-party code keeps its own license: compositor/andromedafx (MIT, from scenef
 (fzy MIT; wuffs Apache-2.0 OR MIT), shell/third_party (luau MIT; material_color_utilities
 Apache-2.0), and the LGPL-2.1-or-later interface files in portal/data/interfaces and compositor/protocols/kde-appmenu.xml.
 
-Contributions need a signed Contributor License Agreement: see CLA.md.
+Contributions are accepted under GPL-3.0-or-later. Sign off each commit (git commit -s) to certify the Developer
+Certificate of Origin: https://developercertificate.org
