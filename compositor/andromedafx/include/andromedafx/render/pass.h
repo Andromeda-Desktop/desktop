@@ -177,6 +177,8 @@ struct fx_render_texture_options {
   struct wlr_box liquid_box;
   // Render px added to liquid_box x, y, width, height in the shader: a sub-pixel shape.
   float liquid_frac[4];
+  // The exact liquid outline clips coverage, also at whole-pixel coordinates.
+  bool liquid_exact_clip;
   float liquid_radius;
   // Radians clockwise of the liquid shape about its centre; liquid_box bounds the rotated shape.
   float liquid_rotation;
@@ -261,6 +263,7 @@ struct fx_render_blur_pass_options {
   float tint_mix[4]; // see fx_render_texture_options.tint_mix
   struct wlr_box liquid_box;
   float liquid_frac[4]; // see fx_render_texture_options.liquid_frac
+  bool liquid_exact_clip; // see fx_render_texture_options.liquid_exact_clip
   float liquid_radius;
   float liquid_rotation; // see fx_render_texture_options.liquid_rotation
   bool flare_across;     // see fx_render_texture_options.flare_across

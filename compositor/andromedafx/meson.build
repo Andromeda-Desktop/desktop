@@ -355,6 +355,7 @@ if build_tests
     'glass-split',
     'glass-soft-rim',
     'glass-split-full-corners',
+    'popup-blur-exact-corners',
     'glass-rotated',
     'glass-rotated-probe',
     'glass-flare-across',

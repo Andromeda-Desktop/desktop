@@ -2033,6 +2033,7 @@ render_texture_corner_split(struct fx_gles_render_pass* pass, const struct fx_re
       || fx_corner_fradii_is_empty(corners)
       || corners_flared(corners)
       || clipped_fregion_is_valid(&fx_options->clipped_region)
+      || fx_options->liquid_exact_clip
       || fx_options->liquid > 0.0f
       || fx_options->rim > 0.0f
       || fx_options->merge.count >= 2
@@ -2093,6 +2094,7 @@ render_texture_glass_split(struct fx_gles_render_pass* pass, const struct fx_ren
       || corners_flared(&fx_options->corners)
       || clipped_fregion_is_valid(&fx_options->clipped_region)
       || fx_options->merge.count >= 2
+      || fx_options->liquid_exact_clip
       // The plain part of a rotated shape's bounds is not inside the shape.
       || fx_options->liquid_rotation != 0.0f) {
     return false;
@@ -2168,6 +2170,14 @@ render_texture_glass_split(struct fx_gles_render_pass* pass, const struct fx_ren
   return split;
 }
 
+// The quad takes the exact liquid outline when the caller asks, or when a sub-pixel unrotated shape fills it.
+static bool liquid_outline_clips(
+    bool exact_clip, const struct wlr_box* shape, const struct wlr_box* quad, const float frac[4], float rotation
+) {
+  return exact_clip || (rotation == 0.0f && wlr_box_equal(shape, quad)
+      && (frac[0] != 0.0f || frac[1] != 0.0f || frac[2] != 0.0f || frac[3] != 0.0f));
+}
+
 void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
   if (render_texture_corner_split(pass, fx_options) || render_texture_glass_split(pass, fx_options)) {
     return;
@@ -2180,6 +2190,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
 
   bool use_effects = !fx_corner_fradii_is_empty(&fx_options->corners)
       || clipped_fregion_is_valid(&fx_options->clipped_region)
+      || fx_options->liquid_exact_clip
       || fx_options->liquid > 0.0f
       || fx_options->rim > 0.0f
       || fx_options->liquid_rotation != 0.0f;
@@ -2379,18 +2390,18 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
 
   if (use_effects) {
     struct fx_corner_fradii corners = fx_options->corners;
-    // A sub-pixel shape that fills its quad: the quad's own edge and corners take the exact shape.
     const float* frac = fx_options->liquid_frac;
-    // A rotated shape's quad is its bounds; the shader cuts the outline.
-    const bool exact = (frac[0] != 0.0f || frac[1] != 0.0f || frac[2] != 0.0f || frac[3] != 0.0f)
-        && fx_options->liquid_rotation == 0.0f && wlr_box_equal(&fx_options->liquid_box, clip_box);
+    const bool exact = liquid_outline_clips(
+        fx_options->liquid_exact_clip, &fx_options->liquid_box, clip_box, frac, fx_options->liquid_rotation
+    );
+    const struct wlr_box* outline = exact ? &fx_options->liquid_box : clip_box;
     if (exact) {
       corners = (struct fx_corner_fradii){
           fx_options->liquid_radius, fx_options->liquid_radius, fx_options->liquid_radius, fx_options->liquid_radius};
     }
-    glUniform2f(shader->effects.size, clip_box->width + (exact ? frac[2] : 0.0f),
-                clip_box->height + (exact ? frac[3] : 0.0f));
-    glUniform2f(shader->effects.position, clip_box->x + (exact ? frac[0] : 0.0f), clip_box->y + (exact ? frac[1] : 0.0f));
+    glUniform2f(shader->effects.size, outline->width + (exact ? frac[2] : 0.0f),
+                outline->height + (exact ? frac[3] : 0.0f));
+    glUniform2f(shader->effects.position, outline->x + (exact ? frac[0] : 0.0f), outline->y + (exact ? frac[1] : 0.0f));
     uniform_corner_radii_set(&shader->effects.radius, &corners);
     if (shader->effects.flare_across >= 0) {
       glUniform1i(shader->effects.flare_across, fx_options->flare_across);
@@ -3409,7 +3420,7 @@ static void render_blur_composite(
 
   const bool effects = blur_data_should_parameters_blur_effects(blur_data);
   // The glass variants always carry the corner uniforms, as the tex draw they replace does.
-  const bool corners = glass
+  const bool corners = glass || fx_options->liquid_exact_clip
       || !fx_corner_fradii_is_empty(&tex_options->corners) || clipped_fregion_is_valid(&fx_options->clipped_region);
   const bool flares = corners_flared(&tex_options->corners);
   struct blur2_composite_shader* shader = glass
@@ -3478,16 +3489,16 @@ static void render_blur_composite(
   // The full-resolution level would share the half-resolution level's format.
   glUniform1i(shader->clamp_level, level->drm_format != DRM_FORMAT_ABGR16161616F);
   if (corners) {
-    // A sub-pixel shape that fills its quad: the quad's own edge and corners take the exact shape.
     const float* frac = fx_options->liquid_frac;
-    // A rotated shape's quad is its bounds; the shader cuts the outline.
-    const bool exact = (frac[0] != 0.0f || frac[1] != 0.0f || frac[2] != 0.0f || frac[3] != 0.0f)
-        && fx_options->liquid_rotation == 0.0f && wlr_box_equal(&fx_options->liquid_box, clip_box);
+    const bool exact = liquid_outline_clips(
+        fx_options->liquid_exact_clip, &fx_options->liquid_box, clip_box, frac, fx_options->liquid_rotation
+    );
+    const struct wlr_box* outline = exact ? &fx_options->liquid_box : clip_box;
     const float r = fx_options->liquid_radius;
     const struct fx_corner_fradii exact_corners = {r, r, r, r};
-    glUniform2f(shader->corners.size, clip_box->width + (exact ? frac[2] : 0.0f),
-                clip_box->height + (exact ? frac[3] : 0.0f));
-    glUniform2f(shader->corners.position, clip_box->x + (exact ? frac[0] : 0.0f), clip_box->y + (exact ? frac[1] : 0.0f));
+    glUniform2f(shader->corners.size, outline->width + (exact ? frac[2] : 0.0f),
+                outline->height + (exact ? frac[3] : 0.0f));
+    glUniform2f(shader->corners.position, outline->x + (exact ? frac[0] : 0.0f), outline->y + (exact ? frac[1] : 0.0f));
     uniform_corner_radii_set(&shader->corners.radius, exact ? &exact_corners : &tex_options->corners);
     if (shader->corners.flare_across >= 0) {
       glUniform1i(shader->corners.flare_across, fx_options->flare_across);
@@ -3822,6 +3833,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     memcpy(tex_options->tint_mix, fx_options->tint_mix, sizeof(tex_options->tint_mix));
     tex_options->liquid_box = fx_options->liquid_box;
     memcpy(tex_options->liquid_frac, fx_options->liquid_frac, sizeof(tex_options->liquid_frac));
+    tex_options->liquid_exact_clip = fx_options->liquid_exact_clip;
     tex_options->liquid_radius = fx_options->liquid_radius;
     tex_options->liquid_rotation = fx_options->liquid_rotation;
     tex_options->flare_across = fx_options->flare_across;
