@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Usage: tools/build.sh <command...>   e.g. tools/build.sh just build, tools/build.sh ninja -C shell/build-debug
-# Runs heavy builds and tests machine-wide in two slots (P-cores 0-5, E-cores 6-11; 12-15 stay free for the desktop and
-# the sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory pressure, not
-# the terminal hosting the sessions. ninja runs 6 jobs per slot unless the caller passes -j.
+# Runs heavy builds and tests machine-wide in two slots on cores 0-11 (12-15 stay free for the desktop and the
+# sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory pressure, not the
+# terminal hosting the sessions. Builds run at normal priority (user, 2026-12-11: idle priority let any busy program
+# stall them). A build that finds the other slot free takes all 12 cores: ninja runs 12 jobs, with more memory; one
+# that shares runs 6. A caller's own -j wins.
 # Sessions share build dirs: a `-C <dir>` command also holds a lock on that dir, so two ninjas never run in one dir, and
 # a caller whose identical command was run and passed after it asked exits 0 at once (that run covered its request).
 # --close keeps the locks off child processes, so an orphaned test helper cannot hold them.
@@ -12,8 +14,9 @@ set -uo pipefail
 if [ -n "${DESKTOP_BUILD_LOCKED:-}" ] || [ -n "${CI:-}" ]; then
   exec "$@"
 fi
-# A slot runs one cc1plus per core (user, 2026-11-19: 12 cores, 32 GB RAM; cores 12-15 stay free for the UI).
-if [ "${1:-}" = ninja ] && [[ " $* " != *" -j"* ]]; then set -- ninja -j6 "${@:2}"; fi
+# One cc1plus per core (user, 2026-11-19: 12 cores, 32 GB RAM; cores 12-15 stay free for the UI).
+add_jobs=0
+if [ "${1:-}" = ninja ] && [[ " $* " != *" -j"* ]]; then add_jobs=1; fi
 # build.ninja calls bare cc/c++, so the ccache wrappers in PATH cache every build dir with no meson re-setup.
 [ -d /usr/lib/ccache/bin ] && export PATH=/usr/lib/ccache/bin:$PATH
 # Every worktree shares one cache: paths under the tree root hash as relative, the cwd does not. Debug info keeps the path of the tree that compiled first.
@@ -48,9 +51,17 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
   while :; do
     for s in 0 1; do
       started=$(date +%s%N)
+      # Alone: the whole 12 cores and room for 12 compiles. Sharing: half of each, so two builds fit in 32 GB.
+      if flock -n "/tmp/desktop-build.$((1 - s)).lock" true 2> /dev/null; then
+        jobs=12 high=16G max=20G
+      else
+        jobs=6 high=10G max=12G
+      fi
+      cmd=("$@")
+      ((add_jobs)) && cmd=(ninja "-j$jobs" "${@:2}")
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
-        systemd-run --user --scope --quiet --collect -p CPUWeight=idle -p IOWeight=1 -p MemoryHigh=10G -p MemoryMax=12G -p MemorySwapMax=4G \
-        --setenv=DESKTOP_BUILD_LOCKED=1 taskset -c "${cores[$s]}" nice -n 19 "$@"
+        systemd-run --user --scope --quiet --collect -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
+        --setenv=DESKTOP_BUILD_LOCKED=1 taskset -c "${cores[$s]}" "${cmd[@]}"
       rc=$?
       if [ "$rc" -ne 75 ]; then
         echo "$started $rc" > "$state/$key"
