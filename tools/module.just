@@ -8,6 +8,10 @@ _meson-setup m wipe *args:
     #!/usr/bin/env bash
     set -euo pipefail
     dir="build-$1"
+    # Debug and asan dirs link with mold when it is installed (each test binary relinks in a fraction of the time);
+    # release keeps the system linker for its LTO link. Meson reads CC_LD at setup only, so an existing dir keeps its
+    # linker until it is removed and set up again.
+    if [[ $1 != release && -z ${CC_LD:-} ]] && command -v mold > /dev/null; then export CC_LD=mold CXX_LD=mold; fi
     shift 2
     if [[ ! -d "$dir" ]]; then
         ../tools/build.sh meson setup "$dir" "$@"
