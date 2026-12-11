@@ -344,21 +344,30 @@ namespace andromeda {
         && !m_initialRules.defaultFloatingHeightPx
         && !scheduledFullscreen()
         && !scheduledMaximized();
+    wlr_box frameArea = usable;
     if (automatic) {
-      const auto [width, height] = floatingSize();
-      const wlr_box area = floatingMarginArea(usable);
-      const int availableHeight = std::max(1, area.height - titleBarHeight());
-      if (width > 0 && height > 0 && (width > area.width || height > availableHeight)) {
-        const double scale =
-            std::min(static_cast<double>(area.width) / width, static_cast<double>(availableHeight) / height);
-        const SizeHints hints = sizeHints();
-        placementSize = std::array{
-            clampWidth(static_cast<int>(width * scale), hints), clampHeight(static_cast<int>(height * scale), hints)
+      const auto& layout = m_workspace->layoutConfig();
+      // floatingMarginArea pads for a content box; frameArea holds the whole frame, so only the gap insets it.
+      const wlr_box inside = applyLayoutStruts(usable, layout.struts);
+      const int pad = layout.gap;
+      const int border = borderInset();
+      const int bar = titleBarHeight();
+      if (inside.width - 2 * pad > 2 * border && inside.height - 2 * pad > bar + 2 * border) {
+        frameArea = {
+            .x = inside.x + pad,
+            .y = inside.y + pad,
+            .width = inside.width - 2 * pad,
+            .height = inside.height - 2 * pad,
         };
+      }
+      const auto [width, height] = floatingSize();
+      if (const auto fitted = fitFloatingOpeningContent(width, height, bar, border, frameArea)) {
+        const SizeHints hints = sizeHints();
+        placementSize = std::array{clampWidth((*fitted)[0], hints), clampHeight((*fitted)[1], hints)};
         requestFloatingSize((*placementSize)[0], (*placementSize)[1]);
       }
     }
-    std::optional<FloatingPoint> origin = getFloatingPosition(usable, position, placementSize);
+    std::optional<FloatingPoint> origin = getFloatingPosition(frameArea, position, placementSize);
     if (!origin) {
       return;
     }
@@ -403,7 +412,7 @@ namespace andromeda {
       }
       const auto [width, height] = placementSize.value_or(floatingSize());
       const FloatingPoint frame = cascadeOrigin(
-          {.x = origin->x - border, .y = origin->y - bar - border}, taken, step, usable, width + 2 * border,
+          {.x = origin->x - border, .y = origin->y - bar - border}, taken, step, frameArea, width + 2 * border,
           height + bar + 2 * border
       );
       origin = {.x = frame.x + border, .y = frame.y + bar + border};

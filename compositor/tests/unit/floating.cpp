@@ -504,4 +504,28 @@ ANDROMEDA_TEST(cascadeStepClearsTheDecoratedTitleBar) {
   CHECK_EQ(andromeda::floatingCascadeStep(0, 2), 32);
 }
 
+ANDROMEDA_TEST(openingContentFitsBetweenTheTitleBarAndTheBorders) {
+  const wlr_box area{8, 48, 1264, 664};
+  const auto fitted = andromeda::fitFloatingOpeningContent(1600, 900, 28, 12, area);
+  CHECK(fitted.has_value());
+  CHECK_EQ((*fitted)[0], 1088);
+  CHECK_EQ((*fitted)[1], 612);
+}
+
+ANDROMEDA_TEST(openingContentKeepsItsSizeWhenTheFrameAlreadyFits) {
+  CHECK(!andromeda::fitFloatingOpeningContent(1240, 612, 28, 12, {8, 48, 1264, 664}));
+}
+
+ANDROMEDA_TEST(openingContentFitDoesNotRoundANarrowDimensionToZero) {
+  const auto fitted = andromeda::fitFloatingOpeningContent(1, 900, 28, 12, {8, 48, 1264, 664});
+  CHECK(fitted.has_value());
+  CHECK_EQ((*fitted)[0], 1);
+  CHECK_EQ((*fitted)[1], 612);
+}
+
+ANDROMEDA_TEST(openingContentFitLeavesUnusableAreasAlone) {
+  CHECK(!andromeda::fitFloatingOpeningContent(200, 200, 28, 12, {0, 0, 48, 48}));
+  CHECK(!andromeda::fitFloatingOpeningContent(0, 200, 0, 0, kUsable));
+}
+
 int main() { return RUN_TESTS(); }
