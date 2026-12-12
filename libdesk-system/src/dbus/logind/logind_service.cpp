@@ -141,6 +141,8 @@ void LogindService::setSessionLockedHint(bool locked) {
   }
   if (m_sessionProxy == nullptr) {
     m_pendingLockedHint = locked;
+    // A lookup that failed earlier is tried again here; one still running applies the hint when it lands.
+    ensureSessionLockMonitor();
     return;
   }
   m_sessionProxy->callMethodAsync("SetLockedHint")
