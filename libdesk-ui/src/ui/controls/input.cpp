@@ -1885,6 +1885,7 @@ void Input::clearFromButton() {
   if (m_value.empty()) {
     return;
   }
+  removePreeditText(); // the undo snapshot holds committed text only
   pushUndoSnapshot(EditCoalesceKind::Discrete);
   util::secureWipe(m_value);
   m_cursorPos = 0;
