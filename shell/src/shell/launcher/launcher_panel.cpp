@@ -999,35 +999,31 @@ void LauncherPanel::animateResultsTransition() {
   if (animations == nullptr) {
     m_ui.resultsViewport->setOpacity(1.0F);
     m_ui.resultsViewport->setScale(1.0F);
-    m_resultsTransitionActive = false;
+    m_ui.resultsViewport->setTranslation(0.0F, 0.0F);
     return;
   }
 
   animations->cancelForOwner(m_ui.resultsViewport);
-  if (m_resultsTransitionActive) {
-    m_ui.resultsViewport->setPosition(m_resultsTransitionBaseX, m_ui.resultsViewport->y());
-  }
   constexpr float startOpacity = 0.78F;
   Flex* const viewport = m_ui.resultsViewport;
   const float visualDirection = transition == ResultsTransition::NavigationForward ? 1.0F : -1.0F;
   const float direction = Style::rtl() ? -visualDirection : visualDirection;
   const float travel = std::min(viewport->width() * 0.12F, 72.0F * contentScale());
-  m_resultsTransitionBaseX = viewport->x();
-  m_resultsTransitionActive = true;
   viewport->setOpacity(startOpacity);
   viewport->setScale(1.0F);
-  viewport->setPosition(m_resultsTransitionBaseX + direction * travel, viewport->y());
+  // The slide is a translation over the laid-out place: a mode change mid-slide moves the place (the Apps category
+  // list comes and goes), and the slide must end where layout puts the list now.
+  viewport->setTranslation(direction * travel, 0.0F);
   animations->animateSpring(
       0.0F, 1.0F, Style::spring(Tokens::springPage),
-      [this, viewport, direction, travel](float progress) {
+      [viewport, direction, travel](float progress) {
         viewport->setOpacity(startOpacity + (1.0F - startOpacity) * progress);
-        viewport->setPosition(m_resultsTransitionBaseX + direction * travel * (1.0F - progress), viewport->y());
+        viewport->setTranslation(direction * travel * (1.0F - progress), 0.0F);
       },
-      [this, viewport] {
+      [viewport] {
         viewport->setOpacity(1.0F);
         viewport->setScale(1.0F);
-        viewport->setPosition(m_resultsTransitionBaseX, viewport->y());
-        m_resultsTransitionActive = false;
+        viewport->setTranslation(0.0F, 0.0F);
       },
       viewport
   , 0.0F, Unit::Progress);
@@ -1224,12 +1220,14 @@ void LauncherPanel::onClose() {
   m_applyDefaultViewPending = false;
   m_syncingLauncherNavigation = false;
   m_pendingResultsTransition = ResultsTransition::None;
-  m_resultsTransitionActive = false;
-  m_resultsTransitionBaseX = 0.0F;
   m_selectedIndex = 0;
   m_usingAppGrid = false;
   m_launcherRowHeight = 0.0F;
 
+  if (m_ui.resultsViewport != nullptr) {
+    m_ui.resultsViewport->setTranslation(0.0F, 0.0F);
+    m_ui.resultsViewport->setOpacity(1.0F);
+  }
   if (m_ui.grid != nullptr) {
     m_ui.grid->setAdapter(nullptr);
   }
