@@ -21,6 +21,7 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 #include "view/size_hints.h"
+#include "view/snap_flyout.h"
 #include "view/view_internal.h"
 // clang-format off
 #include <algorithm>
@@ -663,6 +664,10 @@ namespace andromeda {
     }
     if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
       overview->onViewUnmapped(this, animateClose);
+    }
+    // The flyout's view reference clears below; left open it would keep the sheet and its keys with no window.
+    if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && flyout->active() && flyout->view() == this) {
+      flyout->close(false);
     }
     // Replacement focus can hide the closing tab. Capture while its current visibility still decides eligibility.
     const CloseSnapshotId snapshot = animateClose ? beginCloseAnimation() : kInvalidCloseSnapshot;
