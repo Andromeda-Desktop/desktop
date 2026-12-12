@@ -21,7 +21,8 @@ namespace editor {
     void open(const std::vector<std::string>& uris, const std::string& token) override;
     AppWindow& createWindow() override;
     void windowClosed(AppWindow&) override;
-    void choose(bool save);
+    void choose(bool save, Tab target = {}, Done done = {});
+    void askClose(Tab page, std::function<void(Session::Answer)> respond);
     void saveActive();
     void conflict(Tab page, Path path, std::optional<Version> latest);
     void redraw();

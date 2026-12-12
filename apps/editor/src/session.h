@@ -7,9 +7,12 @@
 #include <map>
 
 namespace editor {
+  using Done=std::function<void(bool saved)>;
+
   struct Page {
     Path path, journal, conflictPath, requested;
-    bool explicitlySaved=false, closePending=false;
+    bool explicitlySaved=false, closePending=false, discarded=false, writing=false;
+    Done settled;
     std::optional<Version> external;
     std::shared_ptr<desk::text::Document> comparison;
     Version original;
@@ -32,7 +35,7 @@ namespace editor {
     Timer outlineTimer;
     bool indexing=false;
     std::uint64_t symbolVersion=0;
-    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; };
+    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; };
     std::optional<Save> pending;
     Timer debounce;
     [[nodiscard]] Draft capture() const { return {path, original, view, buffer->text(), bom, ending, sequence, split, split && secondary, split ? other : Selection{},encoding}; }
@@ -91,9 +94,14 @@ namespace editor {
     void create();
     void focus(Tab tab);
     void edit(const Tab& tab);
-    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false);
+    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {});
     void close(const Tab& tab);
+    void requestClose(const Tab& tab);
+    bool requestExit();
     bool allowExit();
+    enum class Answer { Save, Discard, Cancel };
+    std::function<void(Tab, std::function<void(Answer)>)> confirm;
+    std::function<void(Tab, Done)> chooseSave;
     std::function<void()> redraw, update, finish;
     std::function<void(Tab, Path, std::optional<Version>)> conflict;
     std::string warning;
@@ -105,6 +113,11 @@ namespace editor {
     void flush(const Tab& tab);
     void erase(const Tab& tab);
     void drain();
+    void release();
+    void ask(const Tab& tab, std::function<void()> next);
+    void afterWrite(const Tab& tab, std::function<void()> then);
+    void discard(const Tab& tab);
+    void continueExit();
     bool contains(const Tab& tab) const;
     void saveView();
     Path m_folder;
@@ -114,6 +127,6 @@ namespace editor {
     WaitRequest* m_wait=nullptr;
     std::vector<Tab> m_tabs;
     Tab m_active;
-    bool m_exit = false;
+    bool m_exit = false, m_released = false;
   };
 }

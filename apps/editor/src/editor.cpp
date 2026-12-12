@@ -67,7 +67,9 @@ namespace editor {
       if (key.sym==XKB_KEY_F9) return commands().run("view.toggle-sidebar");
       return false;
     });
-    w.setCloseGuard([this] { remember(); return m_session->allowExit(); });
+    m_session->confirm = [this](Tab t, auto respond) { askClose(std::move(t), std::move(respond)); };
+    m_session->chooseSave = [this](Tab t, Done done) { choose(true, std::move(t), std::move(done)); };
+    w.setCloseGuard([this] { remember(); return m_session->requestExit(); });
     w.setContentBuilder([this](Renderer&, float width, float height) { return content(width, height); });
     w.setSidebarBuilder([this](Renderer&, float width, float height) { return sidebar(width, height); });
     w.setHeaderAccessoryBuilder([this] { return tools(m_window->uiScale()); });
@@ -158,21 +160,28 @@ namespace editor {
     m_window->requestRebuild();
   }
 
-  void Editor::choose(bool save) {
-    if (!m_window) return;
+  void Editor::choose(bool save, Tab target, Done done) {
+    if (!m_window) {
+      if (done) done(false);
+      return;
+    }
     remember();
-    auto t = m_session->active();
+    auto t = target ? target : m_session->active();
     if (save && !t) return;
-    m_window->exportHandle([this, weak = std::weak_ptr<Session>(m_session), t, save](const std::string& parent) {
+    m_window->exportHandle([this, weak = std::weak_ptr<Session>(m_session), t, save, done](const std::string& parent) {
       if (weak.expired()) return;
-      auto picked = [weak, t, save](std::optional<Path> path) {
-        if (auto session = weak.lock(); path && session) {
-          if (save) {
-            if (t->path == *path) session->write(t, *path, t->original);
-            else session->write(t, *path, std::nullopt, true);
-          }
-          else session->open(*path);
+      auto picked = [weak, t, save, done](std::optional<Path> path) {
+        auto session = weak.lock();
+        if (!session) return;
+        if (!path) {
+          if (done) done(false);
+          return;
         }
+        if (save) {
+          if (t->path == *path) session->write(t, *path, t->original, false, done);
+          else session->write(t, *path, std::nullopt, true, done);
+        }
+        else session->open(*path);
       };
       if (save) m_chooser->saveFile(parent, "Save as", t->path.empty() ? "Untitled.txt" : t->title(), picked);
       else m_chooser->openFile(parent, "Open file", picked);
@@ -185,6 +194,24 @@ namespace editor {
       if (t->readOnly || t->path.empty()) choose(true);
       else m_session->write(t, t->path, t->original);
     }
+  }
+
+  void Editor::askClose(Tab page, std::function<void(Session::Answer)> respond) {
+    if (!m_window) return;
+    using Answer = Session::Answer;
+    const auto reply = [this, respond = std::move(respond)](Answer answer) {
+      return [this, respond, answer] {
+        m_window->dismissSheet();
+        respond(answer);
+      };
+    };
+    m_window->presentAlert({.title="Save changes to “" + page->title() + "”?", .titleEllipsize=TextEllipsize::Middle,
+      .body=m_wait ? "Closing without saving cancels this edit for the program waiting for it."
+                   : "Your changes are lost if you close without saving.",
+      .buttons={{"Save", ButtonVariant::Primary, reply(Answer::Save)},
+                {"Don’t Save", ButtonVariant::Destructive, reply(Answer::Discard)},
+                {"Cancel", ButtonVariant::Default, reply(Answer::Cancel)}}},
+      reply(Answer::Cancel));
   }
 
   void Editor::conflict(Tab page, Path path, std::optional<Version> latest) {
@@ -230,7 +257,7 @@ namespace editor {
     },false);
     add("file.save","Save","File",'s',ctrl,[this]{ saveActive(); });
     add("file.save-as","Save as…","File",'s',ctrl|shift,[this]{ choose(true); });
-    add("file.close","Close document","File",'w',ctrl,[this]{ remember(); m_session->close(m_session->active()); });
+    add("file.close","Close document","File",'w',ctrl,[this]{ remember(); m_session->requestClose(m_session->active()); });
     add("view.toggle-sidebar","Toggle sidebar","View",XKB_KEY_F9,0,[this]{ m_window->toggleSidebar(); },false);
     add("view.next","Next document","View",XKB_KEY_Tab,ctrl,[this] {
       remember();

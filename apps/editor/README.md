@@ -51,6 +51,9 @@ It does not require a running editor, a daemon, or an extra socket.
 
 * Press **Ctrl+S** on each requested file, then **Ctrl+W** to close it.
   Saving alone does not release Git. The last requested tab closes the window.
+  Closing a tab or the window with unsaved text asks Save, Don't Save or
+  Cancel: Save writes the file and closes as above, Don't Save closes without
+  saving (status 1), Cancel keeps the tab and the caller waiting.
 * **0** means every target was explicitly saved and closed cleanly and its
   saved version was still on disk at the final check. Explicitly saving an
   unchanged, prefilled message counts as accepting it.

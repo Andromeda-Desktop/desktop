@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <thread>
 #include <fstream>
 #include <iostream>
@@ -37,6 +38,8 @@ namespace {
     auto session=std::make_shared<Session>(statePath/"drafts",store);
     bool finished=false;
     session->finish=[&]{finished=true;};
+    std::function<void(Session::Answer)> respond;
+    session->confirm=[&](Session::Tab,auto reply){ check(!respond,"one prompt at a time"); respond=std::move(reply); };
     session->startWait(*request);
     const auto* count=std::getenv("EXPECTED_TABS");
     const auto expected=count ? std::strtoul(count,nullptr,10) : 1UL;
@@ -46,7 +49,14 @@ namespace {
       if (!std::getline(std::cin,op)) break;
       auto tab=session->active();
       check(bool(tab),"no current wait tab");
-      if (op.starts_with("text ")) {
+      if (op.starts_with("answer ")) {
+        check(bool(respond),"no prompt to answer");
+        const auto choice=op.substr(7);
+        const auto reply=std::exchange(respond,{});
+        reply(choice=="save" ? Session::Answer::Save : choice=="discard" ? Session::Answer::Discard : Session::Answer::Cancel);
+        until([&]{return finished || !tab->saving;});
+      } else if (op=="prompt") check(bool(respond),"closing a modified tab asks first");
+      else if (op.starts_with("text ")) {
         check(tab->buffer->replace({0,tab->buffer->text().size()},op.substr(5),tab->view),"replace waiting text");
         session->edit(tab);
       } else if (op=="save" || op=="save-close" || op=="save-as" || op=="conflict") {
@@ -56,8 +66,8 @@ namespace {
         until([&]{return !tab->saving;});
         if (op=="conflict") check(!tab->conflictPath.empty(),"changed file requires confirmation");
         else check(tab->explicitlySaved && !tab->modified,"save reached disk");
-      } else if (op=="close") session->close(tab);
-      else if (op=="window") { if (session->allowExit()) finished=true; }
+      } else if (op=="close") session->requestClose(tab);
+      else if (op=="window") { if (session->requestExit()) finished=true; }
       else check(false,"unrecognized test command");
     }
     check(!store.dirty() && !std::filesystem::exists(statePath),"wait mode does not save recovery state");
@@ -179,6 +189,120 @@ int main(int argc, char** argv) {
     bool done=false;
     session->finish=[&]{done=true;};
     if (!session->allowExit()) until([&]{return done;});
+    return 0;
+  }
+  const std::string_view mode(argv[1]);
+  if (mode=="close-cancel" || mode=="close-discard" || mode=="close-save" || mode=="close-window") {
+    const auto dir=file.parent_path();
+    const auto journals=dir/"drafts";
+    Session::Tab asked;
+    std::function<void(Session::Answer)> respond;
+    Done chosen;
+    session->confirm=[&](Session::Tab tab,auto reply){ check(!respond,"one prompt at a time"); asked=std::move(tab); respond=std::move(reply); };
+    session->chooseSave=[&](Session::Tab,Done done){ chosen=std::move(done); };
+    bool finished=false;
+    session->finish=[&]{finished=true;};
+    const auto answer=[&](Session::Answer choice) {
+      check(bool(respond),"a prompt is waiting");
+      auto reply=std::exchange(respond,{});
+      asked.reset();
+      reply(choice);
+    };
+    const auto edited=[&](const Path& path,const char* text) {
+      session->open(path);
+      until([&]{return session->active() && session->active()->path==path;});
+      const auto tab=session->active();
+      check(tab->buffer->replace({0,0},text,tab->view),"edit the tab");
+      session->edit(tab);
+      until([&]{return tab->persisted==tab->sequence && !tab->saving;});
+      return tab;
+    };
+    const auto text=[](const Path& path) { return load(path)->text; };
+
+    if (mode=="close-cancel") {
+      const auto tab=edited(file,"kept ");
+      check(drafts(journals).size()==1,"the edit has a journal");
+      session->requestClose(tab);
+      check(asked==tab && session->tabs().size()==1,"closing a modified tab asks first");
+      answer(Session::Answer::Cancel);
+      check(session->tabs().size()==1 && tab->modified && !tab->closePending && drafts(journals).size()==1,
+            "Cancel keeps the tab and its draft");
+      check(!session->requestExit() && asked==tab && !finished,"closing the window asks too");
+      answer(Session::Answer::Cancel);
+      check(!finished && session->tabs().size()==1 && drafts(journals).size()==1,"Cancel keeps the window open");
+      return 0;
+    }
+    if (mode=="close-discard") {
+      std::ofstream(dir/"next.md")<<"clean";
+      const auto tab=edited(file,"dropped ");
+      const auto journal=tab->journal;
+      session->open(dir/"next.md");
+      until([&]{return session->tabs().size()==2;});
+      session->requestClose(session->tabs()[1]);
+      check(!respond && session->tabs().size()==1,"an unmodified tab closes without asking");
+      session->requestClose(tab);
+      check(asked==tab,"a modified tab asks");
+      answer(Session::Answer::Discard);
+      until([&]{return session->tabs().empty() && drafts(journals).empty();});
+      check(!std::filesystem::exists(journal) && text(file)=="original","Don't Save removes the draft and leaves the file");
+      check(session->allowExit() && state.flush(),"persist the session without the tab");
+      return 0;
+    }
+    if (mode=="close-save") {
+      const auto tab=edited(file,"saved ");
+      session->requestClose(tab);
+      answer(Session::Answer::Save);
+      until([&]{return session->tabs().empty() && drafts(journals).empty();});
+      check(text(file)=="saved original","Save writes the file, then closes the tab and drops its draft");
+
+      session->create();
+      const auto draft=session->active();
+      check(draft->buffer->replace({0,0},"untitled",draft->view),"type into a new draft");
+      session->edit(draft);
+      until([&]{return draft->persisted==draft->sequence && !draft->saving;});
+      session->requestClose(draft);
+      answer(Session::Answer::Save);
+      check(bool(chosen) && session->tabs().size()==1,"an untitled draft asks for a file");
+      std::exchange(chosen,{})(false);
+      check(session->tabs().size()==1 && draft->modified,"a cancelled chooser keeps the tab");
+
+      session->requestClose(draft);
+      answer(Session::Answer::Save);
+      session->write(draft,dir/"missing"/"x.txt",std::nullopt,true,std::exchange(chosen,{}));
+      until([&]{return !draft->saving;});
+      check(session->tabs().size()==1 && draft->modified && !draft->closePending && (!draft->notice.empty() || !draft->conflictPath.empty()),"a failed save keeps the tab");
+
+      session->requestClose(draft);
+      answer(Session::Answer::Save);
+      session->write(draft,dir/"new.txt",std::nullopt,true,std::exchange(chosen,{}));
+      until([&]{return session->tabs().empty();});
+      check(text(dir/"new.txt")=="untitled","the chosen file is written before the tab closes");
+      until([&]{return drafts(journals).empty();});
+      return 0;
+    }
+    std::ofstream(dir/"b.txt")<<"bee";
+    const auto first=edited(file,"one ");
+    const auto second=edited(dir/"b.txt","two ");
+    check(!session->requestExit() && asked==first,"the window asks about each modified tab in order");
+    answer(Session::Answer::Discard);
+    check(asked==second && !finished,"the next modified tab asks after an answer");
+    answer(Session::Answer::Save);
+    until([&]{return finished;});
+    check(text(file)=="original" && text(dir/"b.txt")=="two bee" && drafts(journals).empty(),
+          "the window closes once every answer is given");
+    return 0;
+  }
+  if (mode=="discarded" || mode=="kept") {
+    bool restored=false;
+    session->redraw=[&]{restored=true;};
+    session->restore();
+    until([&]{return restored;});
+    if (mode=="discarded") {
+      check(session->tabs().empty() && drafts(file.parent_path()/"drafts").empty(),"a discarded draft does not come back");
+      return 0;
+    }
+    check(session->tabs().size()==1 && session->tabs()[0]->modified &&
+          session->tabs()[0]->buffer->text().read()=="kept original","a kept draft comes back");
     return 0;
   }
   if (std::string_view(argv[1])=="unreadable") {

@@ -113,7 +113,7 @@ namespace editor {
             .color=colorSpecFromRole(tab->failed ? ColorRole::DangerText : ColorRole::Label2), .maxLines=1}));
         row->addChild(std::move(body));
         row->addChild(ui::button({.glyph="x", .variant=ButtonVariant::Ghost, .tooltip="Close document",
-                                  .onClick=[this,tab]{ remember(); m_session->close(tab); }}));
+                                  .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}));
         rows->addChild(std::move(row));
       }
     } else if (m_sidebar == 1) {
