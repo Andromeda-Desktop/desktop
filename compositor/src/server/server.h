@@ -4,6 +4,7 @@
 #include "core/animation.h"
 #include "core/application_scope.h"
 #include "core/dirty.h"
+#include "core/screencast_consent.h"
 #include "core/session_activity.h"
 #include "layer/layer_shell_permissions.h"
 #include "input/keyboard_layout.h"
@@ -352,6 +353,9 @@ namespace andromeda {
     void emitRendererLostForTest();
     void prepareForSleepForTest(bool sleeping) { onPrepareForSleep(sleeping); }
     [[nodiscard]] bool injectPlaneCursor(std::string_view spec, std::string* error);
+    // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
+    // virtual keyboard's. The first call attaches that keyboard.
+    void injectSeatKeyForTest(uint32_t keycode, bool pressed);
 #endif
     [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
@@ -632,6 +636,10 @@ namespace andromeda {
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
     void readyForSleepIfLocked();
     void unlockSession();
+    // Whether the session's phase takes a lock client's unlock: a restart lock or a suspend refuses it.
+    [[nodiscard]] bool sessionUnlockAllowed() const {
+      return nextActivity(m_activity, SessionEvent::Unlock).has_value();
+    }
     void raiseLockTree();
     void updateLockBlank();
     void updateBackdrop();
@@ -707,6 +715,9 @@ namespace andromeda {
     friend class Output;
 
     bool requestScreenCastCommand(ScreenCastCommandKind kind, std::string value, std::string* error);
+    // Moves the share's consent; the pending command lives only while the consent is Asking.
+    void applyScreenCastConsent(ScreenCastConsentEvent event);
+    void publishScreenCastCommand(ScreenCastCommand command);
 
     static void
     onProtocolMessage(void* data, wl_protocol_logger_type direction, const wl_protocol_logger_message* message);
@@ -1148,12 +1159,15 @@ namespace andromeda {
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;
-    std::optional<ScreenCastCommand> m_pendingScreenCastCommand;
-    bool m_screenCastActive = false;
-    bool m_screenCastDynamicConfirmed = false;
+    std::optional<ScreenCastCommand> m_pendingScreenCastCommand; // set only while m_screenCastConsent is Asking
+    ScreenCastConsent m_screenCastConsent = ScreenCastConsent::NoShare;
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<uint64_t> m_frozenAnimationClockMsec;
     int64_t m_animationClockOffsetMsec = 0;
+    struct SeatKeyboardForTestDeleter {
+      void operator()(wlr_keyboard* keyboard) const;
+    };
+    std::unique_ptr<wlr_keyboard, SeatKeyboardForTestDeleter> m_seatKeyboardForTest;
 #endif
     wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;

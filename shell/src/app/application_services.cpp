@@ -2121,10 +2121,14 @@ void Application::applyRuleDoNotDisturb() {
   m_notificationManager.setDoNotDisturb(true, "rule");
 }
 
-// Ends a trigger or lock-screen Focus; a held rule takes over in the same change, so DND never drops in between.
+// Ends a timed, trigger or lock-screen Focus. A hold that still wants Do Not Disturb (a held rule, the lock screen
+// while locked) takes over in the same change, so DND never drops in between and the end never reads as the user
+// turning it off.
 void Application::endAutomaticFocus() {
   if (m_ruleDnd == RuleDnd::Held) {
     (void)m_notificationManager.startFocus("dnd", std::nullopt, "rule");
+  } else if (m_lockScreen.isActive() && m_configService.config().lockscreen.dnd) {
+    (void)m_notificationManager.startFocus("dnd", std::nullopt, "lockscreen");
   } else {
     m_notificationManager.endFocus();
   }
@@ -2185,7 +2189,7 @@ void Application::syncAmbientLight() {
 // Only built-in panels follow the sensor: it sits in the lid, away from an external monitor's room light.
 // While the idle dim holds, the levels stay; the low-power step stays 0.1 below the ambient level.
 void Application::applyAmbientLight(double lux) {
-  if (m_brightnessService == nullptr || m_idleDimHeld) {
+  if (m_brightnessService == nullptr || idleDimHeld()) {
     return;
   }
   constexpr float kStep = 0.1F;
@@ -2234,7 +2238,7 @@ void Application::applyBrightnessSchedule() {
   }
   const auto at = day_night_schedule::evaluate(location, lat, lon);
   auto delay = brightness_schedule::nextDelay(at, config.brightness.scheduledDay, config.brightness.scheduledNight);
-  if (!m_idleDimHeld) {
+  if (!idleDimHeld()) {
     const std::vector<BrightnessDisplay> displays = m_brightnessService->displays();
     for (const auto& d : displays) {
       const bool builtIn = d.id.starts_with("eDP") || d.id.starts_with("LVDS") || d.id.starts_with("DSI");
@@ -2270,7 +2274,7 @@ void Application::syncPresenceSettings() {
 
 void Application::applyPresence(const PresenceWatch::Effects& effects) {
   if (effects.dimChanged) {
-    applyIdleDim(m_presenceWatch.dimmed(), true);
+    applyIdleDim(IdleDimSource::Presence, m_presenceWatch.dimmed());
   }
   if (effects.lock && m_configService.isLockScreenEnabled()) {
     (void)m_sessionActionRunner.lock();
@@ -2308,35 +2312,44 @@ void Application::syncPresenceClaim() {
   }
 }
 
-// The idle "dim" behavior fades each display to half its brightness (deep: to the floor, 0.05) and fades it back on
-// input, unless the user moved the brightness meanwhile (a move ends the fade).
-void Application::applyIdleDim(bool dim, bool deep) {
-  if (m_brightnessService == nullptr || dim == m_idleDimHeld) {
+// The idle "dim" behavior fades each display to half its brightness (presence finding nobody: to the floor, 0.05)
+// and fades it back on input, unless the user moved the brightness meanwhile (a move ends the fade). Moving between
+// half and the floor keeps each display's own level to come back to.
+void Application::applyIdleDim(IdleDimSource source, bool dim) {
+  (source == IdleDimSource::Presence ? m_idleDimSources.presence : m_idleDimSources.idle) = dim;
+  const idle_dim::Level next = m_idleDimSources.level();
+  if (m_brightnessService == nullptr || next == m_idleDimLevel) {
     return;
   }
-  m_idleDimHeld = dim;
-  constexpr float kFloor = 0.05F;
+  const idle_dim::Level previous = std::exchange(m_idleDimLevel, next);
   constexpr auto kDimFade = std::chrono::milliseconds(1500);
   constexpr auto kUndimFade = std::chrono::milliseconds(400);
   m_brightnessOsd.suppressFor(std::chrono::seconds(2));
   for (const auto& d : m_brightnessService->displays()) {
-    if (dim) {
-      if (d.controllable && d.brightness > kFloor) {
-        const float to = deep ? kFloor : std::max(kFloor, d.brightness * 0.5F);
+    if (previous == idle_dim::Level::None) {
+      if (d.controllable && d.brightness > idle_dim::kFloor) {
+        const float to = idle_dim::target(next, d.brightness);
         m_idleDimmed[d.id] = {.from = d.brightness, .to = to};
         m_brightnessService->fadeBrightness(d.id, to, kDimFade);
       }
-    } else if (const auto it = m_idleDimmed.find(d.id); it != m_idleDimmed.end()
-               && (m_brightnessService->fading(d.id) || std::abs(d.brightness - it->second.to) < 0.02F)) {
-      m_brightnessService->fadeBrightness(d.id, it->second.from, kUndimFade);
+      continue;
     }
+    const auto it = m_idleDimmed.find(d.id);
+    // A display the user moved since the dim keeps the level they chose.
+    if (it == m_idleDimmed.end()
+        || !(m_brightnessService->fading(d.id) || std::abs(d.brightness - it->second.to) < 0.02F)) {
+      continue;
+    }
+    it->second.to = idle_dim::target(next, it->second.from);
+    const bool deeper = next == idle_dim::Level::Deep;
+    m_brightnessService->fadeBrightness(d.id, it->second.to, deeper ? kDimFade : kUndimFade);
   }
-  if (!dim) {
+  if (next == idle_dim::Level::None) {
     m_idleDimmed.clear();
   }
   // applyAmbientLight ignores readings while dimmed, so the sensor sleeps too.
   if (m_ambientLight != nullptr) {
-    m_ambientLight->setPaused(dim);
+    m_ambientLight->setPaused(next != idle_dim::Level::None);
   }
 }
 

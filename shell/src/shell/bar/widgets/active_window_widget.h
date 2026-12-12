@@ -11,6 +11,7 @@
 #include <utility>
 
 class Image;
+class Glyph;
 class Label;
 class Renderer;
 class InputArea;
@@ -49,9 +50,13 @@ public:
 
   void create() override;
 
-private:
+protected:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
+  void setWidthLimit(float limit) { m_widthLimit = limit; }
+  void addMenuChevron();
+
+private:
   void applyTitleScrollMode(bool titleVisible);
   void syncWidgetVisibility(bool showWidget);
   void syncState(Renderer& renderer);
@@ -77,6 +82,8 @@ private:
   InputArea* m_area = nullptr;
   Image* m_icon = nullptr;
   Label* m_title = nullptr;
+  Glyph* m_chevron = nullptr;
+  float m_widthLimit = 0.0F;
 
   IconResolver m_iconResolver;
   std::unordered_map<std::string, std::string> m_appIcons;

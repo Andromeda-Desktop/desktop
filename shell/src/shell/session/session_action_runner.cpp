@@ -343,6 +343,10 @@ void SessionActionRunner::runQueued(
 ) const {
   if (m_powerRun == PowerRun::Running) {
     kLog.info("{}: another power action runs, ignored", action);
+    // The caller waits on the outcome; a request that never runs has failed (deferred, like a failed run).
+    if (failed) {
+      DeferredCall::callLaterIfAlive(m_aliveGuard, std::move(failed));
+    }
     return;
   }
   m_powerRun = PowerRun::Running;

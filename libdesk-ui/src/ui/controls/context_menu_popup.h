@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "ui/shadow_style.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
@@ -73,6 +74,9 @@ public:
   void setOnDismissed(std::function<void()> callback);
   // Left (-1) / Right (+1) while open, for menu bars that move to the next menu; runs after the key handler returns.
   void setOnNavigate(std::function<void(int)> callback);
+  using SubmenuReady = std::function<void(std::vector<ContextMenuControlEntry>)>;
+  using SubmenuLoader = std::function<void(std::int32_t, SubmenuReady)>;
+  void setSubmenuLoader(SubmenuLoader load, std::function<void(std::int32_t)> closed);
   void setShadowConfig(const ShadowStyle& shadow);
 
   bool onPointerEvent(const PointerEvent& event);
@@ -108,6 +112,8 @@ private:
   void restoreParentKeyboardInteractivity();
   // Opens the children of row `index` in a nested grab popup beside the row; closes any other submenu first.
   // A submenu opened from the keyboard highlights its first enabled row, so Enter can pick it.
+  [[nodiscard]] bool canOpenSubmenu(std::size_t index) const;
+  void showSubmenu(std::size_t index, bool fromKeyboard, const std::vector<ContextMenuControlEntry>& children);
   void openSubmenu(std::size_t index, bool fromKeyboard = false);
   void closeSubmenu();
   void ensureHighlightedVisible();
@@ -143,6 +149,9 @@ private:
   float m_contentY = 0.0F;
   float m_contentWidth = 0.0F;
   OutputId m_output = OutputId::None;
+  SubmenuLoader m_loadSubmenu;
+  std::function<void(std::int32_t)> m_submenuClosed;
+  LatestRequest m_childRequest;
   std::unique_ptr<ContextMenuPopup> m_child;
   std::size_t m_childIndex = static_cast<std::size_t>(-1);
   ContextMenuPopup* m_parentMenu = nullptr;

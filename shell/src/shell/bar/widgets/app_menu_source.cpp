@@ -45,7 +45,8 @@ std::string appMenuKey(const std::optional<WindowAppMenu>& address, bool hasBus)
 }
 
 std::shared_ptr<AppMenuSource> openAppMenu(
-    const WindowAppMenu& address, const CompositorPlatform& platform, SessionBus* bus, std::function<void()> onChanged
+    const WindowAppMenu& address, const CompositorPlatform& platform, SessionBus* bus, std::function<void()> onChanged,
+    DbusMenuClient::Depth depth
 ) {
   using Kind = WindowAppMenu::Kind;
   switch (address.kind) {
@@ -57,7 +58,7 @@ std::shared_ptr<AppMenuSource> openAppMenu(
           std::move(onChanged)
       );
     case Kind::DbusMenu:
-      return std::make_shared<DbusMenuClient>(bus->connection(), address.service, address.path, std::move(onChanged));
+      return std::make_shared<DbusMenuClient>(bus->connection(), address.service, address.path, std::move(onChanged), depth);
   }
   return nullptr;
 }

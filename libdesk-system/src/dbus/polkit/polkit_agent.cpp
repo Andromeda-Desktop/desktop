@@ -7,6 +7,7 @@
 #include "protocols/ipc_channel.h"
 #include "util/secure_wipe.h"
 #include "dbus/name_owner_watch.h"
+#include "dbus/polkit/polkit_helper_turn.h"
 
 #include <algorithm>
 #include <array>
@@ -449,12 +450,10 @@ struct PolkitAgent::Impl {
   std::uint64_t conversationSerial = 0;
   // A PAM module that hangs after an answer (as SM-004 on the lock screen) must not hold the dialog forever.
   static constexpr std::chrono::seconds kAnswerTimeout{60};
-  std::optional<std::chrono::steady_clock::time_point> answerDeadline;
-  // A FAILURE before any answer would restart the helper in a loop; only an answered attempt retries.
-  bool answered = false;
+  // The running helper's turn; reset with every helper start.
+  PolkitHelperAttempt attempt;
   std::string activeUser;
 
-  bool responseRequired = false;
   bool responseVisible = false;
   std::string inputPrompt;
   std::string supplementaryMessage;
@@ -590,15 +589,20 @@ struct PolkitAgent::Impl {
     }
   }
 
-  void clearConversationState() {
-    answerDeadline.reset();
+  // What belongs to one helper: its turn and the prompt it shows. The message under the prompt is kept, so a retry
+  // can say why it restarted.
+  void resetAttempt() {
+    attempt = {};
     face = PolkitFaceState::None;
     faceConfirm = false;
     faceConfirmIsPrompt = false;
     faceOnRequest = false;
-    responseRequired = false;
     responseVisible = false;
     inputPrompt.clear();
+  }
+
+  void clearConversationState() {
+    resetAttempt();
     supplementaryMessage.clear();
     supplementaryError = false;
   }
@@ -606,8 +610,8 @@ struct PolkitAgent::Impl {
   void stopConversation() {
     conversation.reset();
     ++conversationSerial;
-    answered = false;
     activeUser.clear();
+    resetAttempt();
   }
 
   // errorName null: the user authenticated. BeginAuthentication replies only here, when the attempt ends.
@@ -753,7 +757,7 @@ struct PolkitAgent::Impl {
       faceConfirmIsPrompt = true;
       inputPrompt = i18n::tr("auth.face.verified-confirm");
       responseVisible = false;
-      responseRequired = true;
+      attempt.prompt();
       emitStateChanged();
       return;
     }
@@ -762,13 +766,13 @@ struct PolkitAgent::Impl {
     if (faceOnRequest) {
       inputPrompt = i18n::tr("auth.polkit.password-or-face");
       responseVisible = false;
-      responseRequired = true;
+      attempt.prompt();
       emitStateChanged();
       return;
     }
     inputPrompt = prompt.empty() ? i18n::tr("auth.polkit.default-message") : prompt;
     responseVisible = echoOn;
-    responseRequired = true;
+    attempt.prompt();
     emitStateChanged();
   }
 
@@ -801,7 +805,11 @@ struct PolkitAgent::Impl {
     emitStateChanged();
   }
 
+  // Callers check that a prompt is open, so the answer always moves the attempt to Verifying.
   void sendAnswer(std::string_view answer) {
+    if (!attempt.answer(std::chrono::steady_clock::now(), kAnswerTimeout)) {
+      return;
+    }
     std::string line;
     line.reserve(answer.size() + 1);
     line.append(answer);
@@ -809,27 +817,27 @@ struct PolkitAgent::Impl {
     // A failed send shows up as the helper closing its end, which dispatch() handles.
     conversation->send(line);
     util::secureWipe(line);
-    answered = true;
-    answerDeadline = std::chrono::steady_clock::now() + kAnswerTimeout;
   }
 
   // Until the helper answers a sent response; -1 otherwise.
   [[nodiscard]] int answerTimeoutMs() const {
-    if (conversation == nullptr || !answerDeadline || responseRequired) {
+    if (conversation == nullptr) {
       return -1;
     }
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(*answerDeadline - std::chrono::steady_clock::now());
-    return static_cast<int>(std::max<std::int64_t>(left.count(), 0));
+    const auto left = attempt.answerTimeLeft(std::chrono::steady_clock::now());
+    if (!left) {
+      return -1;
+    }
+    return static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(*left).count());
   }
 
   void confirmFace() {
-    if (pending == nullptr || conversation == nullptr || !responseRequired || !faceConfirm) {
+    if (pending == nullptr || conversation == nullptr || !attempt.prompting() || !faceConfirm) {
       return;
     }
     faceConfirm = false;
     faceConfirmIsPrompt = false;
     sendAnswer(kGazeConfirmed);
-    responseRequired = false;
     inputPrompt.clear();
     supplementaryMessage = i18n::tr("auth.polkit.authenticating");
     supplementaryError = false;
@@ -845,26 +853,21 @@ struct PolkitAgent::Impl {
       clearPending(nullptr, {});
       return;
     }
-    if (!answered) {
+    if (!attempt.answered) {
       kLog.warn("polkit helper failed before any answer for \"{}\"", pending->actionId);
       clearPending(kErrorFailed, "Authentication failed");
       return;
     }
 
-    responseRequired = false;
-    responseVisible = false;
-    face = PolkitFaceState::None;
-    faceConfirm = false;
-    faceConfirmIsPrompt = false;
-    inputPrompt.clear();
+    // A wrong password restarts the helper as a fresh attempt; only the message says why.
     supplementaryMessage = i18n::tr("auth.polkit.invalid-password");
     supplementaryError = true;
-    emitStateChanged();
-
     if (!startConversation()) {
       kLog.warn("polkit session restart failed for action \"{}\"", pending->actionId);
       clearPending(kErrorFailed, "Failed to restart authentication session");
+      return;
     }
+    emitStateChanged();
   }
 
   void cancelFromAuthority(const std::string& cookie) {
@@ -875,7 +878,7 @@ struct PolkitAgent::Impl {
   }
 
   void submitResponse(const std::string& response) {
-    if (pending == nullptr || conversation == nullptr || !responseRequired) {
+    if (pending == nullptr || conversation == nullptr || !attempt.prompting()) {
       return;
     }
     // Empty responses make pam_unix report "conversation failed" / "auth could not identify password"; only the
@@ -887,7 +890,6 @@ struct PolkitAgent::Impl {
     sendAnswer(response);
     faceConfirm = false;
     faceConfirmIsPrompt = false;
-    responseRequired = false;
     inputPrompt.clear();
     supplementaryMessage = i18n::tr("auth.polkit.authenticating");
     supplementaryError = false;
@@ -1029,7 +1031,7 @@ bool PolkitAgent::hasPendingRequest() const noexcept { return m_impl->pending !=
 
 PolkitRequest PolkitAgent::pendingRequest() const { return m_impl->pendingRequest(); }
 
-bool PolkitAgent::isResponseRequired() const noexcept { return m_impl->responseRequired; }
+bool PolkitAgent::isResponseRequired() const noexcept { return m_impl->attempt.prompting(); }
 
 bool PolkitAgent::responseVisible() const noexcept { return m_impl->responseVisible; }
 
@@ -1041,8 +1043,10 @@ bool PolkitAgent::supplementaryIsError() const noexcept { return m_impl->supplem
 
 PolkitFaceState PolkitAgent::faceState() const noexcept { return m_impl->face; }
 
-bool PolkitAgent::faceConfirmPending() const noexcept { return m_impl->faceConfirm && m_impl->responseRequired; }
+bool PolkitAgent::faceConfirmPending() const noexcept { return m_impl->faceConfirm && m_impl->attempt.prompting(); }
 
 bool PolkitAgent::faceConfirmIsPrompt() const noexcept { return m_impl->faceConfirmIsPrompt; }
 
-bool PolkitAgent::faceOnRequestPending() const noexcept { return m_impl->faceOnRequest && m_impl->responseRequired; }
+bool PolkitAgent::faceOnRequestPending() const noexcept {
+  return m_impl->faceOnRequest && m_impl->attempt.prompting();
+}

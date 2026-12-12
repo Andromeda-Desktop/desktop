@@ -3,14 +3,63 @@
 #include "core/log.h"
 #include "mpv_lib.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <vector>
 
 namespace {
   constexpr Logger kLog("mpv");
 
-  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVoConfigured, kAlbumArt, kSubId, kSubLang, kSubTitle, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof };
+  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVoConfigured, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof, kSeekable };
+
+  std::vector<MpvPlayer::Track> readTracks(const mpv_node* node) {
+    std::vector<MpvPlayer::Track> tracks;
+    if (node == nullptr || node->format != MPV_FORMAT_NODE_ARRAY) {
+      return tracks;
+    }
+    const auto& list = *node->u.list;
+    for (int i = 0; i < list.num; ++i) {
+      if (list.values[i].format != MPV_FORMAT_NODE_MAP) {
+        continue;
+      }
+      const auto& fields = *list.values[i].u.list;
+      MpvPlayer::Track track{};
+      std::string_view type;
+      std::string_view filename;
+      for (int j = 0; j < fields.num; ++j) {
+        const std::string_view key = fields.keys[j];
+        const auto& value = fields.values[j];
+        if (value.format == MPV_FORMAT_STRING) {
+          if (key == "type") {
+            type = value.u.string;
+          } else if (key == "lang") {
+            track.language = value.u.string;
+          } else if (key == "title") {
+            track.title = value.u.string;
+          } else if (key == "external-filename") {
+            filename = value.u.string;
+          }
+        } else if (value.format == MPV_FORMAT_INT64 && key == "id") {
+          track.id = value.u.int64;
+        } else if (value.format == MPV_FORMAT_FLAG && key == "selected") {
+          track.selected = value.u.flag != 0;
+        } else if (value.format == MPV_FORMAT_FLAG && key == "external") {
+          track.external = value.u.flag != 0;
+        }
+      }
+      if (track.id <= 0 || (type != "sub" && type != "audio")) {
+        continue;
+      }
+      track.kind = type == "sub" ? MpvPlayer::TrackKind::Subtitle : MpvPlayer::TrackKind::Audio;
+      if (track.external && !filename.empty()) {
+        track.title = std::filesystem::path(filename).filename().string();
+      }
+      tracks.push_back(std::move(track));
+    }
+    return tracks;
+  }
 } // namespace
 
 MpvPlayer::MpvPlayer() = default;
@@ -102,11 +151,11 @@ bool MpvPlayer::initialize() {
       {kPause, {"pause", MPV_FORMAT_FLAG}},          {kIdle, {"idle-active", MPV_FORMAT_FLAG}},
       {kWidth, {"width", MPV_FORMAT_INT64}},           {kVoConfigured, {"vo-configured", MPV_FORMAT_FLAG}},
       {kAlbumArt, {"current-tracks/video/albumart", MPV_FORMAT_FLAG}},
-      {kSubId, {"sid", MPV_FORMAT_STRING}},           {kSubLang, {"current-tracks/sub/lang", MPV_FORMAT_STRING}},
-      {kSubTitle, {"current-tracks/sub/title", MPV_FORMAT_STRING}}, {kTracks, {"track-list/count", MPV_FORMAT_INT64}},
+      {kTracks, {"track-list", MPV_FORMAT_NODE}},
       {kQueuePos, {"playlist-pos", MPV_FORMAT_INT64}},  {kQueueCount, {"playlist-count", MPV_FORMAT_INT64}},
       {kHeight, {"height", MPV_FORMAT_INT64}},       {kVolume, {"volume", MPV_FORMAT_DOUBLE}},
       {kMute, {"mute", MPV_FORMAT_FLAG}},            {kEof, {"eof-reached", MPV_FORMAT_FLAG}},
+      {kSeekable, {"seekable", MPV_FORMAT_FLAG}},
   };
   for (const auto& [id, prop] : props) {
     m_lib->observeProperty(m_mpv, id, prop.first, prop.second);
@@ -141,9 +190,18 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       onProperty(event->reply_userdata, *static_cast<const mpv_event_property*>(event->data));
       changed = true;
       break;
+    case MPV_EVENT_COMMAND_REPLY:
+      if (m_seekPending && m_seekRequest.current({event->reply_userdata})) {
+        m_seekAccepted = event->error >= 0;
+        if (!m_seekAccepted) {
+          m_seekPending = false;
+          changed = true;
+        }
+      }
+      break;
     case MPV_EVENT_PLAYBACK_RESTART:
-      // A file start is a restart too; only a requested seek is an MPRIS Seeked.
-      if (m_seekPending) {
+      // A restart before the newest seek's reply can belong to a previous seek or the file start.
+      if (m_seekPending && m_seekAccepted) {
         m_seekPending = false;
         seeked = true;
         double pos = 0.0;
@@ -153,12 +211,12 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       }
       changed = true;
       break;
-    case MPV_EVENT_FILE_LOADED:
-      // track-list/count may not change between files; the track types can.
-      countSubtitles();
+    case MPV_EVENT_START_FILE:
+      m_state.media.advance();
       changed = true;
       break;
     case MPV_EVENT_END_FILE:
+      m_seekPending = false;
       if (const auto* end = static_cast<const mpv_event_end_file*>(event->data); end->reason == MPV_END_FILE_REASON_ERROR) {
         kLog.warn("playback failed: {}", m_lib->errorString(end->error));
       }
@@ -195,48 +253,57 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kAlbumArt:
     m_albumArt = flag();
     break;
-  case kSubId: m_subId = str(); break;
-  case kSubLang: m_subLang = str(); break;
-  case kSubTitle: m_subTitle = str(); break;
-  case kTracks: countSubtitles(); break;
+  case kTracks: {
+    m_state.tracks = readTracks(has ? static_cast<mpv_node*>(p.data) : nullptr);
+    const auto selected = std::ranges::find_if(m_state.tracks, [](const Track& t) {
+      return t.kind == TrackKind::Subtitle && t.selected;
+    });
+    if (selected == m_state.tracks.end()) {
+      kLog.debug("subtitles off");
+    } else {
+      kLog.debug("subtitles {}", selected->id);
+    }
+    break;
+  }
   case kQueuePos: m_state.queuePos = has ? i64() : -1; break;
   case kQueueCount: m_state.queueCount = i64(); break;
   case kHeight: m_state.height = i64(); break;
   case kVolume: m_state.volume = dbl(); break;
   case kMute: m_state.muted = flag(); break;
   case kEof: m_state.eof = flag(); break;
+  case kSeekable:
+    m_state.seekable = flag();
+    if (!m_state.seekable) {
+      m_seekPending = false; // mpv drops a seek on a stream it cannot seek and sends no restart
+    }
+    break;
   default: break;
   }
   // A configured output that is not a cover picture: a video track plays.
   m_state.hasVideo = m_voConfigured && !m_albumArt;
-  const bool subOn = !m_subId.empty() && m_subId != "no";
-  const std::string label = !subOn ? std::string() : !m_subLang.empty() ? m_subLang : !m_subTitle.empty() ? m_subTitle : m_subId;
-  if (id == kSubId || id == kSubLang || id == kSubTitle) {
-    if (label != m_state.subtitle) {
-      kLog.debug("subtitles {}", label.empty() ? "off" : label);
-    }
-  }
-  m_state.subtitle = label;
-}
-
-void MpvPlayer::countSubtitles() {
-  std::int64_t count = 0;
-  m_lib->getProperty(m_mpv, "track-list/count", MPV_FORMAT_INT64, &count);
-  int subs = 0;
-  for (std::int64_t i = 0; i < count; ++i) {
-    char* type = nullptr;
-    const std::string name = std::format("track-list/{}/type", i);
-    if (m_lib->getProperty(m_mpv, name.c_str(), MPV_FORMAT_STRING, &type) >= 0 && type != nullptr) {
-      subs += std::string_view(type) == "sub" ? 1 : 0;
-      m_lib->free(type);
-    }
-  }
-  m_state.subtitleTracks = subs;
 }
 
 void MpvPlayer::cycleSubtitles() {
-  if (m_mpv != nullptr && m_state.subtitleTracks > 0) {
+  if (m_mpv != nullptr && std::ranges::contains(m_state.tracks, TrackKind::Subtitle, &Track::kind)) {
     command({"cycle", "sid"});
+  }
+}
+
+void MpvPlayer::selectTrack(TrackKind kind, std::int64_t id) {
+  if (m_mpv == nullptr || m_state.idle) {
+    return;
+  }
+  if (kind == TrackKind::Subtitle && id == 0) {
+    command({"set", "sid", "no"});
+  } else if (std::ranges::any_of(m_state.tracks, [=](const Track& t) { return t.kind == kind && t.id == id; })) {
+    const std::string value = std::to_string(id);
+    command({"set", kind == TrackKind::Audio ? "aid" : "sid", value.c_str()});
+  }
+}
+
+void MpvPlayer::addSubtitle(const std::string& path) {
+  if (m_mpv != nullptr && !m_state.idle && !path.empty()) {
+    command({"sub-add", path.c_str(), "select"});
   }
 }
 
@@ -246,12 +313,14 @@ void MpvPlayer::toggleMute() {
   }
 }
 
-void MpvPlayer::command(std::initializer_list<const char*> args) {
+bool MpvPlayer::command(std::initializer_list<const char*> args, std::uint64_t request) {
   std::vector<const char*> argv(args);
   argv.push_back(nullptr);
-  if (const int err = m_lib->commandAsync(m_mpv, 0, argv.data()); err < 0) {
+  if (const int err = m_lib->commandAsync(m_mpv, request, argv.data()); err < 0) {
     kLog.warn("mpv {}: {}", argv.front(), m_lib->errorString(err));
+    return false;
   }
+  return true;
 }
 
 void MpvPlayer::load(const std::string& path, double startSeconds) {
@@ -296,9 +365,9 @@ void MpvPlayer::next() {
 void MpvPlayer::previous() {
   if (m_mpv != nullptr) {
     // Like every player: past the first seconds, Previous restarts the track.
-    if (m_state.position > 3.0 || m_state.queuePos <= 0) {
+    if (m_state.seekable && (m_state.position > 3.0 || m_state.queuePos <= 0)) {
       seekTo(0.0);
-    } else {
+    } else if (m_state.queuePos > 0) {
       command({"playlist-prev"});
     }
   }
@@ -312,21 +381,17 @@ void MpvPlayer::setPaused(bool paused) {
   m_lib->setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &flag);
 }
 
-void MpvPlayer::seekTo(double seconds) {
-  if (m_mpv != nullptr) {
+void MpvPlayer::seek(double seconds, const char* mode) {
+  if (m_mpv != nullptr && m_state.seekable) {
     const std::string value = std::format("{:.3f}", seconds);
-    m_seekPending = true;
-    command({"seek", value.c_str(), "absolute+exact"});
+    m_seekAccepted = false;
+    m_seekPending = command({"seek", value.c_str(), mode}, m_seekRequest.begin().id);
   }
 }
 
-void MpvPlayer::seekBy(double seconds) {
-  if (m_mpv != nullptr) {
-    const std::string value = std::format("{:.3f}", seconds);
-    m_seekPending = true;
-    command({"seek", value.c_str(), "relative"});
-  }
-}
+void MpvPlayer::seekTo(double seconds) { seek(seconds, "absolute+exact"); }
+
+void MpvPlayer::seekBy(double seconds) { seek(seconds, "relative"); }
 
 void MpvPlayer::setVolume(double volume) {
   if (m_mpv != nullptr) {

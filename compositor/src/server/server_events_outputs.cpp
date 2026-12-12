@@ -1623,6 +1623,10 @@ namespace andromeda {
       fx_renderer_cancel_kick(m_renderer, onOutputApplyKick, this);
       const std::unique_ptr<OutputManagerApply> apply = std::move(m_outputApplyInFlight);
       endStepDraw(*apply);
+      if (apply->commitAttempted) {
+        // Nothing restores the rest: the outputs keep whatever the commit or restore step reached.
+        kLog.warn("an output change cut short an output-management apply; outputs may hold a partial configuration");
+      }
       apply->ok = false;
       completeOutputManagerApply(*apply);
     }

@@ -190,6 +190,7 @@ namespace andromeda {
     m_unmap.link.next = nullptr;
     m_destroy.link.next = nullptr;
     m_outputCommit.link.next = nullptr;
+    m_commit.link.next = nullptr;
     if (m_lockSurface != nullptr && m_lockSurface->data == this) {
       m_lockSurface->data = nullptr;
     }
@@ -244,9 +245,9 @@ namespace andromeda {
     }
   }
 
-  bool SessionLock::presenting() const { return !m_unlocked && m_phase == Phase::Presenting; }
+  bool SessionLock::presenting() const { return m_phase == Phase::Presenting; }
 
-  bool SessionLock::locked() const { return !m_unlocked && m_phase == Phase::Locked; }
+  bool SessionLock::locked() const { return m_phase == Phase::Locked; }
 
   void SessionLock::start() {
     m_deadline = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDeadline, this);
@@ -384,6 +385,7 @@ namespace andromeda {
       self->sendLocked(true);
       break;
     case Phase::Locked:
+    case Phase::Unlocked:
       break;
     }
     return 0;
@@ -396,7 +398,12 @@ namespace andromeda {
   }
 
   void SessionLock::handleUnlock() {
-    m_unlocked = true;
+    if (!m_server->sessionUnlockAllowed()) {
+      // The client destroys the lock next; removeSessionLock then keeps the session locked and asks for a relock.
+      kLog.warn("session unlock refused in this session phase; the session stays locked");
+      return;
+    }
+    m_phase = Phase::Unlocked;
     kLog.info("session unlocked");
     m_server->unlockSession();
   }
@@ -414,7 +421,7 @@ namespace andromeda {
     m_lock = nullptr;
     m_surfaces.clear();
 
-    const bool unlocked = m_unlocked;
+    const bool unlocked = m_phase == Phase::Unlocked;
     Server* server = m_server;
     if (!unlocked) {
       if (server->sessionLocked()) {
@@ -509,7 +516,7 @@ namespace andromeda {
 
   void SessionLock::focusMappedSurface() {
     // Surface destruction can arrive after unlock restored desktop focus.
-    if (m_unlocked) {
+    if (m_phase == Phase::Unlocked) {
       return;
     }
     const auto surface = std::ranges::find_if(m_surfaces, [this](const std::unique_ptr<LockSurface>& entry) {
