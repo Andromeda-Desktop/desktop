@@ -135,7 +135,7 @@ Read from the code on 2026-12-12; confirm before you edit.
 ## Batch B
 - Ready: the Shelf (hold files across apps, drag recent files out) and text previews in the details pane, the Open
   dialog and Quick Look, in `shelf/README.md` with its mockup.
-- Ready: B2 below, Super+E opens a floating Files window.
+- Built by the lead, not for Astra: B2 below, Super+E opens a floating Files window.
 
 ### B2. Super+E opens Files floating (maintainer, 2026-12-12)
 The maintainer: "Super+E to open Files floating ... but don't force Photos or Player to float". For a press while
@@ -149,29 +149,13 @@ one" and "toggle one floating window".
 - Mod+E runs `shell:default-app-open files` (`compositor/examples/config.toml:164`), so it opens whatever file
   manager is set in Settings > Default Apps.
 
-**What to build:**
-- Only the launch from Mod+E floats. Files opened from the dock, the launcher or a folder link tiles as today. No
-  window rule by app id: a rule would float every Files window.
-- **Mechanism.** The compositor already records per-launch placement on the activation token (`ActivationTokenWatch`,
-  `compositor/src/server/server.h:933`: workspace, output, scratchpad; set in `trackActivationToken`,
-  `compositor/src/server/server_events_toplevels.cpp:600`; consumed at first map through `View::consumeLaunchActivation`).
-  - Add floating as one more launch placement.
-  - The keybind takes it as an option (for example `{ action = "shell:default-app-open files", float = true }`).
-  - The compositor issues the token for that key press with floating set and hands it to the shell action. The shell
-    launches with that `XDG_ACTIVATION_TOKEN`. The window floats on its first map.
-  - A token that expires unused floats nothing.
-  - Any app set as the file manager gets the same behaviour, because the placement rides on the launch, not on the
-    app.
-- **Placement and size.**
-  - The window is centred on the output under the pointer.
-  - Size: the window's saved floating size if it has one, else Files' first size from A10 (60% x 70% of the work
-    area, clamped).
-  - A second press opens another window, offset by 32 down and right so it does not hide the first exactly.
-- **Not changed:** Super+E on the lock screen does nothing; in the overview it closes the overview first, like other
-  app launches.
-- **Check:**
-  - harness check: Mod+E maps a floating Files at the output centre; launching Files from the dock in the same
-    session tiles;
-  - unit test on the token placement: expired or consumed tokens float nothing.
+**Built by the lead (branch `super-e-float`), not part of Astra's work:**
+- Mod+E runs `shell:default-app-open files --floating`. The shell marks the launch's activation token with
+  `dsk_shell_v1.float_launch` (protocol v8); the first window that claims the token opens floating, centred, at its
+  own size. Files from the dock, the launcher or a folder link tiles as before.
+- libdesk apps activate the launch token before their first commit, so the first configure is already floating.
+- Every new floating window, on every layout, now shifts 32 px down and right when it would cover another (maintainer
+  pick 2026-12-12), so a second Super+E does not hide the first.
+- Not done: a third-party file manager that activates only after it maps does not float.
 - Waiting: the file dialog opening in Home. The app's own remembered folder exists, but a caller's `current_folder`
   wins; it waits for a recorded real call to decide the rule.
