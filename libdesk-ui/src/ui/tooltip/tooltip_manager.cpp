@@ -445,7 +445,7 @@ void TooltipManager::showPopup() {
 
   m_surface = m_display->createPopup();
   m_surface->setRenderContext(m_renderContext);
-  m_surface->setDismissedCallback([this] { scheduleDestroyPopup(); });
+  m_surface->setDismissedCallback([this] { handlePopupDismissed(); });
 
   const bool initialized =
       m_surface->initialize(PopupParent{.surface = m_pendingParent, .output = m_pendingOutput}, config);
@@ -515,6 +515,18 @@ void TooltipManager::dismissPopup() {
   case State::Idle:
     break;
   }
+}
+
+void TooltipManager::handlePopupDismissed() {
+  // The compositor has already taken the popup down. Until the queued destroy runs, treat it as a finished fade-out
+  // (FadingOut with no fade running and a destroy queued), so nothing refreshes or retargets the dismissed surface.
+  m_refreshTimer.stop();
+  m_animations.cancelAll();
+  m_fadeAnimId = 0;
+  if (m_state == State::Showing) {
+    m_state = State::FadingOut;
+  }
+  scheduleDestroyPopup();
 }
 
 void TooltipManager::scheduleDestroyPopup() {
@@ -588,8 +600,10 @@ void TooltipManager::refreshFromArea(InputArea* area) {
     if (m_fadeAnimId != 0) {
       scheduleRetargetPopup();
     } else {
-      // Fade finished and the surface teardown is queued; show again once it completes.
+      // Fade finished (or the compositor dismissed the popup); show again once the teardown completes. The teardown
+      // is normally queued already; scheduling is a no-op then.
       m_showAfterDestroy = true;
+      scheduleDestroyPopup();
     }
     break;
   }
