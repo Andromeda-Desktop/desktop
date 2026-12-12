@@ -1246,6 +1246,7 @@ if build_tests
     'bar_scrim',
     'battery_tone',
     'brightness_schedule',
+    'idle_dim',
     'battery_health',
     'battery_hook_state',
     'battery_warning_threshold',
