@@ -965,27 +965,44 @@ void RenderContext::renderNode(
   const bool rounded = roundClip && !childrenClipped
                        && (roundClip->tl > 0.0F || roundClip->tr > 0.0F || roundClip->br > 0.0F || roundClip->bl > 0.0F)
                        && passesReachCorners();
-  RenderScissor area{};
-  if (rounded) {
-    // Stencil work covers only where children can draw: the clip box within the repaint passes.
-    area = scissorForClip(sw, sh, bw, bh, childClipLeft, childClipTop, childClipRight, childClipBottom);
-    if (m_passCount > 0) {
-      RenderScissor passes = m_passes[0].scissor;
-      for (std::size_t i = 1; i < m_passCount; ++i) {
-        const RenderScissor& s = m_passes[i].scissor;
-        const std::int32_t x0 = std::min(passes.x, s.x);
-        const std::int32_t y0 = std::min(passes.y, s.y);
-        passes = {.x = x0, .y = y0, .width = std::max(passes.x + passes.width, s.x + s.width) - x0,
-                  .height = std::max(passes.y + passes.height, s.y + s.height) - y0};
-      }
-      area = intersectScissors(area, passes);
+  if (!rounded) {
+    drawChildren(kMinZ, kMaxZ);
+    return;
+  }
+  const RenderScissor box = scissorForClip(sw, sh, bw, bh, childClipLeft, childClipTop, childClipRight, childClipBottom);
+  std::array<RenderScissor, DamageRegion::kMaxRects> areas;
+  std::size_t count = 0;
+  RenderScissor bounds{};
+  std::int64_t pixels = 0;
+  for (const RepaintPass& pass : passes) {
+    const auto s = intersectScissors(box, pass.scissor);
+    if (s.width == 0 || s.height == 0) {
+      continue;
     }
-    m_backend->pushRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, area, ++m_roundedClipDepth);
+    if (count == 0) {
+      bounds = s;
+    } else {
+      const auto x = std::min(bounds.x, s.x);
+      const auto y = std::min(bounds.y, s.y);
+      bounds = {.x = x, .y = y, .width = std::max(bounds.x + bounds.width, s.x + s.width) - x,
+                .height = std::max(bounds.y + bounds.height, s.y + s.height) - y};
+    }
+    pixels += static_cast<std::int64_t>(s.width) * s.height;
+    areas[count++] = s;
   }
+  if (passes.empty()) {
+    areas[count++] = box;
+  } else if (count == 0) {
+    return;
+  } else if (count > 1 && pixels * static_cast<std::int64_t>(count) >= static_cast<std::int64_t>(bounds.width) * bounds.height) {
+    // Split only if the reduction in covered pixels outweighs the extra stencil draws.
+    areas[0] = bounds;
+    count = 1;
+  }
+  const std::span<const RenderScissor> masks{areas.data(), count};
+  m_backend->pushRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, masks, ++m_roundedClipDepth);
   drawChildren(kMinZ, kMaxZ);
-  if (rounded) {
-    m_backend->popRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, area, m_roundedClipDepth--);
-  }
+  m_backend->popRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, masks, m_roundedClipDepth--);
 }
 
 void RenderContext::drawNodeSelf(
