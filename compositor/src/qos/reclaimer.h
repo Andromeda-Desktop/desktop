@@ -41,7 +41,7 @@ namespace andromeda::qos {
       // Counts cancellations; a pass compares it with the value it started with between its chunks.
       std::shared_ptr<std::atomic<std::uint64_t>> cancelled = std::make_shared<std::atomic<std::uint64_t>>(0);
     };
-    void onSample(const std::string& unit, const ReclaimResult& status, const ReclaimSample& sample);
+    void onSample(const std::string& unit, bool valid, const ReclaimSample& sample);
     void startPass(const std::string& unit, std::uint64_t bytes);
 
     ReclaimPlan m_plan;

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 // The OS calls of the shared log and file writer (log.cpp, async_file_writer.cpp): os_posix.cpp, os_windows.cpp.
@@ -39,7 +40,8 @@ namespace andromeda::os {
   [[nodiscard]] bool exchangeExisting(const std::filesystem::path& a, const std::filesystem::path& b);
   // Removes a temporary that no writer holds.
   void removeIfUnheld(const std::filesystem::path& temporary);
-  // Writes value to an existing file (a kernel attribute), never creating it.
-  [[nodiscard]] bool writeExisting(const std::filesystem::path& path, std::string_view value);
+  // Writes value to an existing file (a kernel attribute), never creating it. Empty on success, else the OS error
+  // (errno on POSIX, GetLastError on Windows) of the open or the write.
+  [[nodiscard]] std::error_code writeExisting(const std::filesystem::path& path, std::string_view value);
 
 } // namespace andromeda::os

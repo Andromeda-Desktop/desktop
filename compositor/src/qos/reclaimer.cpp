@@ -1,15 +1,15 @@
 #include "qos/reclaimer.h"
 
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
+#include "qos/file_text.h"
 
 #include <algorithm>
-#include <cerrno>
 #include <charconv>
 #include <string_view>
-#include <utility>
-
-#include <fcntl.h>
+#include <system_error>
 #include <unistd.h>
+#include <utility>
 
 namespace andromeda::qos {
 
@@ -17,43 +17,19 @@ namespace andromeda::qos {
 
     constexpr Logger kLog("qos");
     constexpr std::uint64_t kChunkBytes = 64ULL << 20; // a focus change stops a pass within one chunk
-    constexpr int kInterruptedRetries = 3;
     constexpr std::uint64_t kMiB = 1ULL << 20;
 
     struct Sampled {
-      ReclaimEnd status = ReclaimEnd::Done; // Done: the sample is valid
+      bool valid = false;
       ReclaimSample sample;
     };
 
-    ReclaimEnd endOf(int error) {
-      // A removed cgroup answers open with ENOENT and a read or write on an open file with ENODEV.
-      if (error == ENOENT || error == ENODEV) {
+    // A removed cgroup answers the write with ENOENT (open) or ENODEV (an open file); the write retries EINTR itself.
+    ReclaimEnd endOf(const std::error_code& error) {
+      if (error == std::errc::no_such_file_or_directory || error == std::errc::no_such_device) {
         return ReclaimEnd::Missing;
       }
-      return error == EAGAIN ? ReclaimEnd::NothingCold : ReclaimEnd::Failed;
-    }
-
-    // The whole file in `text`; 0 or the errno.
-    int readFile(const std::string& path, std::string& text) {
-      const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-      if (fd < 0) {
-        return errno;
-      }
-      char buffer[4096];
-      int error = 0;
-      for (;;) {
-        const ssize_t count = ::read(fd, buffer, sizeof(buffer));
-        if (count > 0) {
-          text.append(buffer, static_cast<std::size_t>(count));
-        } else if (count == 0) {
-          break;
-        } else if (errno != EINTR) {
-          error = errno;
-          break;
-        }
-      }
-      ::close(fd);
-      return error;
+      return error == std::errc::resource_unavailable_try_again ? ReclaimEnd::NothingCold : ReclaimEnd::Failed;
     }
 
     std::optional<std::uint64_t> number(std::string_view text) {
@@ -76,63 +52,32 @@ namespace andromeda::qos {
       return 0;
     }
 
-    // memory.current in bytes; 0 or the errno in `error`.
-    std::uint64_t memoryCurrent(const std::string& dir, int& error) {
-      std::string text;
-      error = readFile(dir + "/memory.current", text);
-      return error == 0 ? number(std::string_view(text).substr(0, text.find('\n'))).value_or(0) : 0;
+    // memory.current in bytes; nullopt when the file cannot be read (a gone cgroup shows on the write instead).
+    std::optional<std::uint64_t> memoryCurrent(const std::string& dir) {
+      const std::string text = readFile(dir + "/memory.current");
+      return number(std::string_view(text).substr(0, text.find('\n')));
     }
 
     Sampled readSample(const std::string& dir) {
       Sampled out;
-      int error = 0;
-      out.sample.currentBytes = memoryCurrent(dir, error);
-      std::string stat;
-      if (error == 0) {
-        error = readFile(dir + "/memory.stat", stat);
-      }
-      if (error != 0) {
-        out.status = error == ENOENT || error == ENODEV ? ReclaimEnd::Missing : ReclaimEnd::Failed;
+      const std::optional<std::uint64_t> current = memoryCurrent(dir);
+      const std::string stat = readFile(dir + "/memory.stat");
+      if (!current || stat.empty()) {
         return out;
       }
       // The kernel counts pages.
       const auto pageBytes = static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+      out.valid = true;
+      out.sample.currentBytes = *current;
       out.sample.refaultBytes = (statValue(stat, "workingset_refault_anon") + statValue(stat, "workingset_refault_file")) * pageBytes;
       return out;
-    }
-
-    // Asks the kernel to reclaim `bytes` from the cgroup: 0 or the errno.
-    int writeReclaim(const std::string& dir, std::uint64_t bytes) {
-      const int fd = ::open((dir + "/memory.reclaim").c_str(), O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
-      if (fd < 0) {
-        return errno;
-      }
-      const std::string text = std::to_string(bytes);
-      int error = 0;
-      for (int tries = 0; tries <= kInterruptedRetries; ++tries) {
-        // The kernel reports a short reclaim as EAGAIN and a signal as EINTR.
-        if (::write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size())) {
-          error = 0;
-          break;
-        }
-        error = errno;
-        if (error != EINTR) {
-          break;
-        }
-      }
-      ::close(fd);
-      return error;
     }
 
     ReclaimResult reclaimPass(
         const std::string& dir, std::uint64_t bytes, const std::shared_ptr<std::atomic<std::uint64_t>>& cancelled,
         std::uint64_t generation
     ) {
-      int error = 0;
-      const std::uint64_t before = memoryCurrent(dir, error);
-      if (error != 0) {
-        return {.end = endOf(error), .reclaimedBytes = 0};
-      }
+      const std::optional<std::uint64_t> before = memoryCurrent(dir);
       ReclaimEnd end = ReclaimEnd::Done;
       for (std::uint64_t left = bytes; left > 0;) {
         if (cancelled->load(std::memory_order_acquire) != generation) {
@@ -140,14 +85,14 @@ namespace andromeda::qos {
           break;
         }
         const std::uint64_t chunk = std::min(left, kChunkBytes);
-        if (const int written = writeReclaim(dir, chunk); written != 0) {
+        if (const std::error_code written = writeKernelAttribute(dir + "/memory.reclaim", std::to_string(chunk))) {
           end = endOf(written);
           break;
         }
         left -= chunk;
       }
-      const std::uint64_t after = memoryCurrent(dir, error);
-      return {.end = end, .reclaimedBytes = error == 0 && before > after ? before - after : 0};
+      const std::optional<std::uint64_t> after = memoryCurrent(dir);
+      return {.end = end, .reclaimedBytes = before && after && *before > *after ? *before - *after : 0};
     }
 
   } // namespace
@@ -179,7 +124,7 @@ namespace andromeda::qos {
     for (const std::string& unit : m_plan.take(nowMs)) {
       m_worker.post<Sampled>(
           [dir = m_targets.at(unit).dir] { return readSample(dir); },
-          [this, unit](Sampled out) { onSample(unit, {.end = out.status, .reclaimedBytes = 0}, out.sample); }
+          [this, unit](Sampled out) { onSample(unit, out.valid, out.sample); }
       );
     }
     return m_plan.nextDueMs();
@@ -194,11 +139,11 @@ namespace andromeda::qos {
     }
   }
 
-  void Reclaimer::onSample(const std::string& unit, const ReclaimResult& status, const ReclaimSample& sample) {
+  void Reclaimer::onSample(const std::string& unit, bool valid, const ReclaimSample& sample) {
     const std::uint64_t now = m_clock();
-    if (status.end != ReclaimEnd::Done) {
-      kLog.debug("reclaim of {}: no memory sample ({})", unit, status.end == ReclaimEnd::Missing ? "gone" : "unreadable");
-      m_plan.finished(unit, status, now);
+    if (!valid) {
+      kLog.debug("reclaim of {}: memory files unreadable", unit);
+      m_plan.finished(unit, {.end = ReclaimEnd::Failed, .reclaimedBytes = 0}, now);
     } else if (const auto bytes = m_plan.sampled(unit, sample, now)) {
       startPass(unit, *bytes);
     }

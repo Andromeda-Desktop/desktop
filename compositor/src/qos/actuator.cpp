@@ -24,7 +24,7 @@ namespace andromeda::qos {
       if (cgroupDir.empty()) {
         return;
       }
-      if (!writeKernelAttribute(cgroupDir + "/cgroup.freeze", "0")) {
+      if (writeKernelAttribute(cgroupDir + "/cgroup.freeze", "0")) {
         kLog.debug("thaw of {} failed", cgroupDir);
       }
     }

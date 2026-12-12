@@ -145,14 +145,16 @@ namespace andromeda::os {
     ::close(fd);
   }
 
-  bool writeExisting(const std::filesystem::path& path, std::string_view value) {
+  std::error_code writeExisting(const std::filesystem::path& path, std::string_view value) {
     const int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) {
-      return false;
+      return {errno, std::system_category()};
     }
+    errno = 0;
     const bool ok = writeAll(fd, value);
+    const int error = errno != 0 ? errno : EIO;
     ::close(fd);
-    return ok;
+    return ok ? std::error_code{} : std::error_code{error, std::system_category()};
   }
 
 } // namespace andromeda::os

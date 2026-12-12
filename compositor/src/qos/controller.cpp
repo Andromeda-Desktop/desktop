@@ -5,6 +5,7 @@
 #include "core/systemd_units.h"
 #include "qos/actuation.h"
 #include "qos/cpu_topology.h"
+#include "qos/file_text.h"
 #include "qos/holds.h"
 
 #include <fcntl.h>
@@ -82,30 +83,6 @@ namespace andromeda::qos {
         out += (out.empty() ? "" : ",") + std::to_string(cpu);
       }
       return out.empty() ? "none" : out;
-    }
-
-
-    // A /proc file of a process that exits after open fails read() with ESRCH; that reads as an absent file.
-    std::string readFile(const std::string& path) {
-      const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-      if (fd < 0) {
-        return {};
-      }
-      std::string text;
-      char buffer[4096];
-      for (;;) {
-        const ssize_t count = ::read(fd, buffer, sizeof(buffer));
-        if (count > 0) {
-          text.append(buffer, static_cast<std::size_t>(count));
-        } else if (count == 0) {
-          break;
-        } else if (errno != EINTR) {
-          text.clear();
-          break;
-        }
-      }
-      ::close(fd);
-      return text;
     }
 
     // Field 22 of /proc/<pid>/stat (clock ticks since boot): with the pid it names one process, even after pid reuse.
