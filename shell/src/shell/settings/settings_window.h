@@ -333,7 +333,10 @@ private:
   void addUsersContent(float scale);
   void addPrivacyContent(float scale);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
-  void authorizeBiometrics(std::function<void()> then);
+  // With `enrollTicket` (from m_enrollAuth) the answer, allowed or denied, is dropped once the ticket is stale.
+  void authorizeBiometrics(
+      std::function<void()> then, std::optional<LatestRequest::Ticket> enrollTicket = std::nullopt
+  );
   // The enrollment sheet over the Face Unlock or Fingerprint page; start the enrollment only when it opened.
   bool openEnrollSheet(bool face, float scale);
   void addPowerContent(float scale);
@@ -636,6 +639,9 @@ private:
   std::unique_ptr<BiometricEnrollment> m_enroll;
   // After m_enroll: it closes first, and its close stops a running enrollment.
   std::unique_ptr<settings::BiometricEnrollSheet> m_enrollSheet;
+  // A fingerprint enrollment waiting on polkit. A newer Add or Try Again, closing the sheet and leaving the page
+  // cancel it, so a late answer opens no sheet and starts no enrollment.
+  LatestRequest m_enrollAuth;
   std::unique_ptr<SensorAvailability> m_sensors;
   std::pair<bool, bool> m_biometricPresence{false, false}; // face, fingerprint at the last registry build
   std::string m_privacyStatus;

@@ -1129,6 +1129,7 @@ void SettingsWindow::clearTransientSettingsState() {
   if (m_actionsMenuPopup != nullptr && m_actionsMenuPopup->isOpen()) {
     m_actionsMenuPopup->close();
   }
+  m_enrollAuth.cancel();
   if (m_enrollSheet != nullptr && m_enrollSheet->isOpen()) {
     m_enrollSheet->close();
   }
