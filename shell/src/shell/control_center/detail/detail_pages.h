@@ -31,6 +31,7 @@ class NmHotspot;
 class NotificationManager;
 class PipeWireService;
 class PowerProfilesService;
+class ProgressBar;
 class Toggle;
 class UPowerService;
 
@@ -114,6 +115,24 @@ namespace control_center {
     [[nodiscard]] std::vector<FooterButton> footerButtons() override;
     void addEffectsRows(Flex& card, EffectsList list);
 
+    struct Switch {
+      std::uint32_t target = 0;
+      std::string name;
+      Timer timer;
+    };
+    struct Device {
+      std::uint32_t id;
+      bool input;
+      bool current;
+      ChoiceIndicator indicator;
+    };
+    void switchDevice(std::uint32_t id, bool input);
+    void sync() override;
+    void releaseControls() override;
+
+    std::vector<Device> m_devices;
+    Switch m_output;
+    Switch m_input;
     PipeWireService* m_audio = nullptr;
     EasyEffectsService* m_effects = nullptr;
     EffectsList m_openEffects = EffectsList::None;
@@ -124,12 +143,31 @@ namespace control_center {
   class PowerDetailPage final : public DetailPage {
   public:
     PowerDetailPage(PowerProfilesService* profiles, UPowerService* upower) : m_profiles(profiles), m_upower(upower) {}
+    [[nodiscard]] std::string headerTitle() const override;
 
   private:
     [[nodiscard]] std::string structureKey() const override;
     void build() override;
     [[nodiscard]] std::vector<FooterButton> footerButtons() override;
 
+    void buildBattery();
+    void sync() override;
+    void releaseControls() override;
+
+    struct Mode {
+      std::string name;
+      ChoiceIndicator indicator;
+    };
+    std::vector<Mode> m_modes;
+    struct Summary {
+      Glyph* icon = nullptr;
+      Label* level = nullptr;
+      Label* state = nullptr;
+      Label* time = nullptr;
+      ProgressBar* gauge = nullptr;
+      Label* rateTitle = nullptr;
+      Label* rate = nullptr;
+    } m_summary;
     PowerProfilesService* m_profiles = nullptr;
     UPowerService* m_upower = nullptr;
   };

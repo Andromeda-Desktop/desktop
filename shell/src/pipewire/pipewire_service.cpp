@@ -2382,6 +2382,19 @@ void PipeWireService::setDefaultSource(std::uint32_t id) { setDefaultNode(id, "d
 void PipeWireService::setProgramOutputVolume(std::uint32_t id, float volume) { setNodeVolume(id, volume); }
 void PipeWireService::setProgramOutputMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
 
+bool PipeWireService::requestDefaultDevice(std::uint32_t id) {
+  const auto it = m_nodes.find(id);
+  if (it == m_nodes.end() || (it->second->mediaClass != "Audio/Sink" && it->second->mediaClass != "Audio/Source")) {
+    return false;
+  }
+  if (m_wpMixer == nullptr) {
+    kLog.warn("unable to set the default audio device - WirePlumber unavailable");
+    return false;
+  }
+  m_wpMixer->setDefaultNode(id);
+  return true;
+}
+
 void PipeWireService::setDefaultNode(std::uint32_t id, const char* key) {
   const auto it = m_nodes.find(id);
   if (it == m_nodes.end() || key == nullptr) {

@@ -5,6 +5,7 @@
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
+#include "shell/battery_duration.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -41,29 +42,11 @@ namespace {
   // lands just short of a full minute from pushing the refresh out to two.
   constexpr auto kTooltipForceRefreshInterval = std::chrono::seconds(59);
 
-
-  std::string formatCompactDuration(std::int64_t seconds) {
-    const auto hours = seconds / 3600;
-    const auto minutes = (seconds % 3600) / 60;
-    std::string hourText = i18n::tr("time.units.hour-compact", "count", hours);
-    std::string minuteText = i18n::tr("time.units.minute-compact", "count", minutes);
-    if (hours > 0 && minutes > 0) {
-      return i18n::tr("time.duration.two-parts", "first", hourText, "second", minuteText);
-    }
-    if (hours > 0) {
-      return hourText;
-    }
-    if (minutes > 0) {
-      return minuteText;
-    }
-    return i18n::tr("time.duration.less-than-minute");
-  }
-
   // The graphic body has room for about four narrow characters, so durations of an hour or more use a clock-style
   // "2:54" instead of "2h 54m"; shorter ones keep the compact "53m" form.
   std::string formatGraphicDuration(std::int64_t seconds) {
     if (seconds < 3600) {
-      return formatCompactDuration(seconds);
+      return shell::compactBatteryDuration(seconds);
     }
     return std::format("{}:{:02}", seconds / 3600, (seconds % 3600) / 60);
   }
@@ -105,10 +88,10 @@ std::string BatteryWidget::buildLabelText(int pct, const UPowerState& state) con
   case BatteryLabelContent::Time: {
     const bool graphic = m_displayMode == BatteryDisplayMode::Graphic;
     if (state.state == BatteryState::Discharging && state.timeToEmpty > 0) {
-      return graphic ? formatGraphicDuration(state.timeToEmpty) : formatCompactDuration(state.timeToEmpty);
+      return graphic ? formatGraphicDuration(state.timeToEmpty) : shell::compactBatteryDuration(state.timeToEmpty);
     }
     if (state.state == BatteryState::Charging && state.timeToFull > 0) {
-      return graphic ? formatGraphicDuration(state.timeToFull) : formatCompactDuration(state.timeToFull);
+      return graphic ? formatGraphicDuration(state.timeToFull) : shell::compactBatteryDuration(state.timeToFull);
     }
     break;
   }

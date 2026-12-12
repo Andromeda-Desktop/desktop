@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dbus/name_owner_watch.h"
+#include "dbus/power/profile_request.h"
 
 #include "core/latest_request.h"
 
@@ -58,8 +59,11 @@ public:
   /// An automatic System1 hold on power.profile (empty releases it): rule holds merge with it lowest power first, and
   /// the user's next profile choice ends it. Not a user choice, so it never undoes a rule episode.
   void holdProfile(std::string profile, std::string reason);
-  /// The profile of the last change the daemon refused; empty after the next change starts.
-  [[nodiscard]] const std::string& failedProfile() const noexcept { return m_failedProfile; }
+  /// Actual daemon value, distinct from the optimistic target used by quick cycling.
+  [[nodiscard]] const std::string& confirmedProfile() const noexcept { return m_request.confirmed(); }
+  [[nodiscard]] const std::string& pendingProfile() const noexcept { return m_request.pending(); }
+  /// The profile of the last unconfirmed change; empty after the next change starts.
+  [[nodiscard]] const std::string& failedProfile() const noexcept { return m_request.failed(); }
   /// Step through profiles in canonical power order, wrapping at the ends.
   /// direction >= 0 moves toward performance, direction < 0 toward power-saver.
   /// Returns false when no active profile is known and UPower returned no profile list,
@@ -68,8 +72,8 @@ public:
 
 private:
   [[nodiscard]] PowerProfilesChangeOrigin consumeActiveProfileChangeOrigin(std::string_view profile);
-  void reportFailure(const std::string& profile);
-  void emitChangedIfNeeded(PowerProfilesState next, bool stateSnapshot);
+  void reportFailure();
+  void emitChangedIfNeeded(PowerProfilesState next, bool stateSnapshot, bool forceNotify = false);
   void sendHold();
 
   SystemBus& m_bus;
@@ -77,7 +81,7 @@ private:
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
   PowerProfilesState m_state;
   std::optional<std::string> m_pendingLocalActiveProfile;
-  std::string m_failedProfile;
+  ProfileRequest m_request;
   ChangeCallback m_changeCallback;
   struct ProfileHold {
     std::string profile;

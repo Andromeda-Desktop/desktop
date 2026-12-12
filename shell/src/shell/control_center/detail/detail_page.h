@@ -23,6 +23,21 @@ class Slider;
 
 namespace control_center {
 
+  // A choice whose status may change without replacing its focusable row.
+  struct ChoiceIndicator {
+    Flex* badge = nullptr;
+    Glyph* icon = nullptr;
+    Glyph* check = nullptr;
+    Label* status = nullptr;
+
+    void update(bool selected, std::string_view message, bool error = false);
+
+  private:
+    bool m_initialized = false;
+    bool m_selected = false;
+    bool m_error = false;
+  };
+
   // One row of a grouped card (rulebook 9.7): symbol, title, optional second line, trailing value and symbols.
   struct DetailRow {
     std::string glyph;
@@ -33,6 +48,7 @@ namespace control_center {
     // A 24 round avatar before the title: the pixels, else the first icon name or file that resolves; none when neither does.
     std::shared_ptr<const NotificationImageData> avatarImage;
     std::vector<std::string> avatarIcons;
+    ChoiceIndicator* indicator = nullptr;
     bool selected = false; // lens
     bool enabled = true;
     std::function<void()> onClick;
@@ -50,6 +66,8 @@ namespace control_center {
     std::string glyph;
     std::vector<std::string> iconCandidates;
     std::string title;
+    std::string subtitle;
+    bool compact = false;
     std::function<std::optional<float>()> value; // live level 0..1
     std::function<void(float)> onChange;
   };
@@ -96,6 +114,8 @@ namespace control_center {
     void addBlock(std::unique_ptr<Node> node);
     // A section header over a fill_1 card; returns the card.
     Flex* addGroup(std::string_view header = {});
+    // Inset material on the detail sheet, not another compositor surface.
+    Flex* addDeviceGroup(std::string_view header = {});
     // A group whose header row ends in a small plain button (Clear).
     Flex* addGroup(std::string_view header, std::string_view action, std::function<void()> onAction);
     void addGroupFooter(Flex& card, std::string_view text);

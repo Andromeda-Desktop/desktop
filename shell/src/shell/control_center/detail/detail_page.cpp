@@ -1,3 +1,4 @@
+#include "shell/control_center/device_card.h"
 #include "shell/control_center/detail/detail_page.h"
 
 #include "i18n/i18n.h"
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <utility>
 
 namespace control_center {
@@ -292,6 +294,28 @@ namespace control_center {
     return raw;
   }
 
+  Flex* DetailPage::addDeviceGroup(std::string_view header) {
+    Flex* card = addGroup(header);
+    card->setRadius(deviceCardRadius(contentScale()));
+    card->setFill(colorSpecFromRole(ColorRole::Fill1));
+    return card;
+  }
+
+  void ChoiceIndicator::update(bool selected, std::string_view message, bool error) {
+    if (m_initialized && selected == m_selected && error == m_error && status->text() == message) {
+      return;
+    }
+    m_initialized = true;
+    m_selected = selected;
+    m_error = error;
+    badge->setFill(selected ? colorSpecFromRole(ColorRole::Accent) : clearColorSpec());
+    icon->setColor(colorSpecFromRole(selected ? ColorRole::OnAccent : ColorRole::Label2));
+    check->setVisible(selected);
+    status->setText(std::string(message));
+    status->setColor(colorSpecFromRole(error ? ColorRole::DangerText : ColorRole::Label2));
+    status->setVisible(!message.empty());
+  }
+
   void DetailPage::bindImage(Image* image, std::vector<std::string> candidates, int decodePx,
                              std::shared_ptr<const NotificationImageData> raw) {
     m_icons.push_back({.image = image, .candidates = std::move(candidates), .raw = std::move(raw), .px = decodePx});
@@ -375,7 +399,7 @@ namespace control_center {
       frame->addChild(std::move(image));
       button->addChild(std::move(frame));
       reserve += Tokens::spaceP24 + Tokens::spaceP8;
-    } else if (!row.glyph.empty() && row.selected) {
+    } else if (!row.glyph.empty() && (row.selected || row.indicator != nullptr)) {
       // The current item is marked by an accent round icon, not a row fill (rulebook 9.16).
       const float box = Tokens::spaceP24 * s;
       auto badge = std::make_unique<Flex>();
@@ -385,7 +409,12 @@ namespace control_center {
       badge->setMinHeight(box);
       badge->setRadius(box * 0.5F);
       badge->setFill(colorSpecFromRole(ColorRole::Accent));
-      badge->addChild(glyph(row.glyph, Tokens::sizeSymbol * 0.75F * s, ColorRole::OnAccent));
+      auto symbol = glyph(row.glyph, Tokens::sizeSymbol * 0.75F * s, ColorRole::OnAccent);
+      if (row.indicator != nullptr) {
+        row.indicator->badge = badge.get();
+        row.indicator->icon = symbol.get();
+      }
+      badge->addChild(std::move(symbol));
       button->addChild(std::move(badge));
       reserve += Tokens::spaceP24 + Tokens::spaceP8;
     } else if (!row.glyph.empty()) {
@@ -396,6 +425,7 @@ namespace control_center {
     text->setDirection(FlexDirection::Vertical);
     text->setAlign(FlexAlign::Start);
     text->setFlexGrow(1.0F);
+    text->setFlexShrink(1.0F);
     Label* title = nullptr;
     text->addChild(label(title, Tokens::typeBody, s, row.enabled ? ColorRole::Label1 : ColorRole::Label3, row.title));
     Label* second = nullptr;
@@ -404,6 +434,17 @@ namespace control_center {
     }
     button->addChild(std::move(text));
     float trailingWidth = 0.0F;
+    if (row.indicator != nullptr) {
+      auto check = glyph("check", Tokens::sizeSymbol * s, ColorRole::Label2);
+      row.indicator->check = check.get();
+      button->addChild(std::move(check));
+      auto value = label(row.indicator->status, Tokens::typeFootnote, s, ColorRole::Label2, {});
+      const float cap = Tokens::sizeRow * 3;
+      value->setMaxWidth(cap * s);
+      button->addChild(std::move(value));
+      row.indicator->update(row.selected, {});
+      trailingWidth += Tokens::sizeSymbol + Tokens::spaceP8;
+    }
     if (!row.trailing.empty()) {
       Label* value = nullptr;
       button->addChild(label(value, Tokens::typeBody, s, ColorRole::Label2, row.trailing));
@@ -469,14 +510,14 @@ namespace control_center {
 
   void DetailPage::addSliderRow(Flex& card, const DetailSliderRow& row) {
     const float s = contentScale();
-    if (m_rowCard == &card) {
+    if (!row.compact && m_rowCard == &card) {
       addSeparator(card);
     }
     m_rowCard = &card;
     auto cell = std::make_unique<Flex>();
     cell->setDirection(FlexDirection::Vertical);
     cell->setAlign(FlexAlign::Stretch);
-    cell->setMinHeight(Tokens::sizeRowTwo * s);
+    cell->setMinHeight((row.compact ? Tokens::sizeRow : Tokens::sizeRowTwo) * s);
     cell->setPadding(Tokens::spaceP4 * s, Tokens::componentListRowInset * s, Tokens::spaceP4 * s,
                      Tokens::componentListRowInset * s);
 
@@ -508,11 +549,18 @@ namespace control_center {
       top->addChild(glyph(row.glyph, Tokens::sizeSymbol * s, ColorRole::Label2));
       reserve += Tokens::sizeSymbol + Tokens::spaceP8;
     }
-    Label* title = nullptr;
-    top->addChild(label(title, Tokens::typeBody, s, ColorRole::Label1, row.title));
-    m_ellipsized.push_back({.label = title, .reserve = reserve * s});
-    cell->addChild(std::move(top));
+    if (!row.compact) {
+      Label* title = nullptr;
+      top->addChild(label(title, Tokens::typeBody, s, ColorRole::Label1, row.title));
+      m_ellipsized.push_back({.label = title, .reserve = reserve * s});
+      cell->addChild(std::move(top));
+    }
 
+    if (!row.subtitle.empty()) {
+      Label* route = nullptr;
+      cell->addChild(label(route, Tokens::typeFootnote, s, ColorRole::Label2, row.subtitle));
+      m_ellipsized.push_back({.label = route, .reserve = reserve * s});
+    }
     auto slider = std::make_unique<Slider>();
     slider->setRange(0.0, 1.0);
     slider->setStep(0.01);
@@ -533,7 +581,18 @@ namespace control_center {
       }
       m_sliders.push_back({.slider = raw, .value = row.value});
     }
-    cell->addChild(std::move(slider));
+    if (row.compact) {
+      slider->setFlexGrow(1.0F);
+      top->addChild(std::move(slider));
+      Label* level = nullptr;
+      top->addChild(label(level, Tokens::typeFootnote, s, ColorRole::Label2, {}));
+      const auto show = [raw, level] { level->setText(std::format("{}%", std::lround(raw->value() * 100))); };
+      raw->setOnLevelChanged(show);
+      show();
+      cell->addChild(std::move(top));
+    } else {
+      cell->addChild(std::move(slider));
+    }
     card.addChild(std::move(cell));
   }
 

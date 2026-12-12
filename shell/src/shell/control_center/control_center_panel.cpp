@@ -313,6 +313,9 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
     layoutTab(m_tabTransition->outgoing);
   }
   layoutTab(m_activeTab);
+  // Update precedes layout. A newly shown header still has the quick page's
+  // zero-width title there, and a quiet page may never get a second update.
+  runTitleMove();
 }
 
 void ControlCenterPanel::doUpdate(Renderer& renderer) {
@@ -323,7 +326,6 @@ void ControlCenterPanel::doUpdate(Renderer& renderer) {
   if (m_tabs[activeIdx] != nullptr) {
     m_tabs[activeIdx]->update(renderer);
   }
-  runTitleMove();
 }
 
 void ControlCenterPanel::onFrameTick(float deltaMs) {
