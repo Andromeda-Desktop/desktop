@@ -405,6 +405,9 @@ void SettingsWindow::addPrivacyContent(float scale) {
   }
   if (m_permissions == nullptr && m_sessionBus != nullptr) {
     m_permissions = std::make_unique<AppPermissions>(*m_sessionBus);
+  }
+  // The Services page creates m_permissions too, without the access tables: their own state says whether they loaded.
+  if (m_permissions != nullptr && m_access.empty()) {
     loadAppAccess();
   }
   if (m_globalShortcuts.load == gs::Load::Loading) {
