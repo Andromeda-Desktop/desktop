@@ -250,6 +250,34 @@ int main() {
   }
 
   {
+    // A setter that destroys another animation's target (its node's destructor cancels) stops that animation's
+    // setter at once, and a setter that starts animations leaves the rest of the tick intact.
+    AnimationManager manager;
+    const desk::motion::SpringConfig spring{.damping = 1.0, .stiffness = 100.0};
+    int ownerB = 0;
+    int bAfterCancel = 0;
+    bool bCancelled = false;
+    int cSteps = 0;
+    manager.animateSpring(0.0F, 1.0F, spring, [&](float) {
+      if (!bCancelled) {
+        bCancelled = true;
+        manager.cancelForOwner(&ownerB);
+        for (int i = 0; i < 64; ++i) {
+          manager.animateSpring(0.0F, 1.0F, spring, [](float) {});
+        }
+      }
+    });
+    manager.animateSpring(0.0F, 1.0F, spring, [&](float) { bAfterCancel += bCancelled ? 1 : 0; }, {}, &ownerB);
+    manager.animateSpring(0.0F, 1.0F, spring, [&cSteps](float) { ++cSteps; });
+    const auto t0 = std::chrono::steady_clock::now();
+    manager.tickAt(t0 + std::chrono::milliseconds(16));
+    manager.tickAt(t0 + std::chrono::milliseconds(32));
+    ok &= check(bAfterCancel == 0, "a cancelled animation's setter ran after a setter cancelled it");
+    ok &= check(cSteps == 2, "a setter's cancel or start skipped another animation's step");
+    manager.cancelAll();
+  }
+
+  {
     // A stall counts as 50 ms: one huge step does not jump to the target.
     AnimationManager manager;
     const desk::motion::SpringConfig spring{.damping = 1.0, .stiffness = 100.0};

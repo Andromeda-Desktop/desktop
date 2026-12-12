@@ -37,6 +37,20 @@ namespace {
   }
 } // namespace
 
+template <typename Pred> void AnimationManager::drop(Pred pred) {
+  if (m_walking == 0) {
+    std::erase_if(m_animations, pred);
+    return;
+  }
+  // A setter's cancel (a destroyed node's) must not shift the list the tick walks; the walk's end erases it.
+  for (auto& entry : m_animations) {
+    if (pred(entry)) {
+      entry.cancelled = true;
+      entry.animation.finished = true;
+    }
+  }
+}
+
 MotionTraceLabel::MotionTraceLabel(std::string_view label) : m_previous(std::exchange(g_traceLabel, std::string(label))) {}
 
 MotionTraceLabel::~MotionTraceLabel() { g_traceLabel = std::move(m_previous); }
@@ -188,7 +202,7 @@ AnimationManager::Id AnimationManager::animateSpatial(
 }
 
 void AnimationManager::cancelRunning(Id id) {
-  std::erase_if(m_animations, [id](const Entry& e) { return e.id == id && !e.animation.finished; });
+  drop([id](const Entry& e) { return e.id == id && !e.animation.finished; });
 }
 
 AnimationManager::Id AnimationManager::drive(
@@ -310,7 +324,7 @@ void AnimationManager::cancel(Id id) {
       cb.cancelled = cb.cancelled || cb.id == id;
     }
   }
-  std::erase_if(m_animations, [id](const Entry& e) { return e.id == id; });
+  drop([id](const Entry& e) { return e.id == id; });
 }
 
 void AnimationManager::cancelAll() {
@@ -319,7 +333,7 @@ void AnimationManager::cancelAll() {
       cb.cancelled = true;
     }
   }
-  m_animations.clear();
+  drop([](const Entry&) { return true; });
 }
 
 void AnimationManager::reduceMotion() {
@@ -352,59 +366,77 @@ void AnimationManager::cancelForOwner(const void* owner) {
       cb.cancelled = cb.cancelled || cb.owner == owner;
     }
   }
-  std::erase_if(m_animations, [owner](const Entry& e) { return e.owner == owner; });
+  drop([owner](const Entry& e) { return e.owner == owner; });
 }
 
 void AnimationManager::tick(float /*deltaMs*/) { tickAt(std::chrono::steady_clock::now()); }
 
+void AnimationManager::runSetter(std::size_t index, float value) {
+  // Runs from a local: an animate() in the setter may reallocate the list under the stored callable.
+  std::function<void(float)> setter = std::exchange(m_animations[index].animation.setter, nullptr);
+  if (!setter) {
+    return;
+  }
+  setter(value);
+  if (auto& stored = m_animations[index].animation.setter; !stored) {
+    stored = std::move(setter);
+  }
+}
+
 void AnimationManager::tickAt(std::chrono::steady_clock::time_point now) {
   now = std::max(now, m_lastTick);
   m_lastTick = now;
-  // Collect completed callbacks separately — onComplete may call animate()
-  // which would push_back and invalidate iterators during iteration.
+  // Callbacks run after the walk. Setters run during it and may start or cancel animations, so the walk goes by
+  // index, re-reads its entry after each setter, and a cancel there marks the callbacks already collected.
   std::vector<Pending> completedCallbacks;
   std::vector<Pending> gateCallbacks;
+  m_dispatchLists.push_back(&gateCallbacks);
+  m_dispatchLists.push_back(&completedCallbacks);
+  ++m_walking;
 
-  for (auto& entry : m_animations) {
-    auto& anim = entry.animation;
-    if (anim.finished) {
+  for (std::size_t i = 0; i < m_animations.size(); ++i) {
+    if (m_animations[i].animation.finished) {
       continue;
     }
+    auto* anim = &m_animations[i].animation;
 
     constexpr float kMaxStepMs = 50.0F;
     // The first tick advances at most one frame, so a surface mapped late still starts near the start value.
     constexpr float kFirstStepMs = 1000.0F / 60.0F;
-    float stepMs = std::clamp(std::chrono::duration<float, std::milli>(now - anim.lastStep).count(), 0.0F,
-                              anim.stepped ? kMaxStepMs : kFirstStepMs);
-    anim.stepped = true;
-    anim.lastStep = now;
+    float stepMs = std::clamp(std::chrono::duration<float, std::milli>(now - anim->lastStep).count(), 0.0F,
+                              anim->stepped ? kMaxStepMs : kFirstStepMs);
+    anim->stepped = true;
+    anim->lastStep = now;
 
-    if (anim.spring) {
-      if (anim.delayMs > 0.0F) {
-        anim.delayMs -= stepMs;
-        if (anim.delayMs > 0.0F) {
+    if (anim->spring) {
+      if (anim->delayMs > 0.0F) {
+        anim->delayMs -= stepMs;
+        if (anim->delayMs > 0.0F) {
           continue;
         }
         stepMs = 0.0F;
-        anim.delayMs = 0.0F;
+        anim->delayMs = 0.0F;
       }
-      const float value = static_cast<float>(anim.spring->step(stepMs * MotionService::instance().speed() / 1000.0F));
-      anim.finished = anim.spring->settled();
-      if (anim.setter) {
-        anim.setter(anim.clamp01 ? std::clamp(value, 0.0F, 1.0F) : value);
+      const float value = static_cast<float>(anim->spring->step(stepMs * MotionService::instance().speed() / 1000.0F));
+      anim->finished = anim->spring->settled();
+      runSetter(i, anim->clamp01 ? std::clamp(value, 0.0F, 1.0F) : value);
+      Entry& entry = m_animations[i];
+      anim = &entry.animation;
+      if (entry.cancelled) {
+        continue;
       }
-      if (anim.onGate) {
-        const float travel = anim.endValue - anim.startValue;
-        const float progress = std::fabs(travel) > 1e-6F ? (value - anim.startValue) / travel : 1.0F;
-        if (anim.finished || progress >= anim.gateFraction) {
-          gateCallbacks.push_back({entry.id, entry.owner, std::move(anim.onGate)});
-          anim.onGate = nullptr;
+      if (anim->onGate) {
+        const float travel = anim->endValue - anim->startValue;
+        const float progress = std::fabs(travel) > 1e-6F ? (value - anim->startValue) / travel : 1.0F;
+        if (anim->finished || progress >= anim->gateFraction) {
+          gateCallbacks.push_back({entry.id, entry.owner, std::move(anim->onGate)});
+          anim->onGate = nullptr;
         }
       }
-      if (anim.finished && anim.onComplete) {
-        completedCallbacks.push_back({entry.id, entry.owner, std::move(anim.onComplete)});
+      if (anim->finished && anim->onComplete) {
+        completedCallbacks.push_back({entry.id, entry.owner, std::move(anim->onComplete)});
       }
-      if (g_trace && anim.finished && !entry.traceLabel.empty()) {
+      if (g_trace && anim->finished && !entry.traceLabel.empty()) {
         kTraceLog.info(
             "settle {} {:.0f}", entry.traceLabel,
             std::chrono::duration<float, std::milli>(now - entry.traceStart).count()
@@ -413,27 +445,29 @@ void AnimationManager::tickAt(std::chrono::steady_clock::time_point now) {
       continue;
     }
 
-    anim.elapsedMs += stepMs;
-    float t = anim.durationMs > 0.0F ? anim.elapsedMs / anim.durationMs : 1.0F;
+    anim->elapsedMs += stepMs;
+    float t = anim->durationMs > 0.0F ? anim->elapsedMs / anim->durationMs : 1.0F;
 
     if (t >= 1.0F) {
       t = 1.0F;
-      anim.finished = true;
+      anim->finished = true;
     }
 
-    float easedT = applyEasing(anim.easing, t);
-    float value = anim.startValue + (anim.endValue - anim.startValue) * easedT;
-
-    if (anim.setter) {
-      anim.setter(value);
-    }
-
-    if (anim.finished && anim.onComplete) {
-      completedCallbacks.push_back({entry.id, entry.owner, std::move(anim.onComplete)});
+    const float easedT = applyEasing(anim->easing, t);
+    runSetter(i, anim->startValue + (anim->endValue - anim->startValue) * easedT);
+    Entry& entry = m_animations[i];
+    anim = &entry.animation;
+    if (!entry.cancelled && anim->finished && anim->onComplete) {
+      completedCallbacks.push_back({entry.id, entry.owner, std::move(anim->onComplete)});
     }
   }
 
-  std::erase_if(m_animations, [](const Entry& e) { return e.animation.finished; });
+  --m_walking;
+  std::erase(m_dispatchLists, &completedCallbacks);
+  std::erase(m_dispatchLists, &gateCallbacks);
+  if (m_walking == 0) {
+    std::erase_if(m_animations, [](const Entry& e) { return e.animation.finished; });
+  }
 
   // A cancel from a callback marks the matching callbacks still pending in this list (and in outer ticks).
   std::vector<Pending> pending = std::move(gateCallbacks);
