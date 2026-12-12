@@ -1,0 +1,73 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace desk::text {
+  struct Viewport {
+    std::size_t first = 0;
+    float scroll = 0;
+    bool operator==(const Viewport&) const = default;
+  };
+  struct Piece;
+  struct Selection {
+    std::size_t anchor = 0;
+    std::size_t caret = 0;
+    [[nodiscard]] std::size_t start() const { return std::min(anchor, caret); }
+    [[nodiscard]] std::size_t end() const { return std::max(anchor, caret); }
+    bool operator==(const Selection&) const = default;
+  };
+
+  // Immutable UTF-8 text. Views keep byte positions; AT-SPI addresses Unicode characters.
+  class Snapshot {
+  public:
+    explicit Snapshot(std::string utf8 = {});
+    [[nodiscard]] std::size_t size() const;
+    [[nodiscard]] std::size_t lines() const;
+    [[nodiscard]] std::size_t lineAt(std::size_t byte) const;
+    [[nodiscard]] std::size_t lineStart(std::size_t line) const;
+    [[nodiscard]] std::size_t characterAt(std::size_t byte) const;
+    [[nodiscard]] std::size_t byteAt(std::size_t character) const;
+    [[nodiscard]] bool boundary(std::size_t byte) const;
+    [[nodiscard]] std::string read(std::size_t start = 0, std::size_t count = std::string::npos) const;
+    bool operator==(const Snapshot&) const = default;
+
+  private:
+    friend class Document;
+    std::shared_ptr<const Piece> m_root;
+  };
+
+  class Document {
+  public:
+    explicit Document(std::string utf8 = {}) : m_text(std::move(utf8)) {}
+    explicit Document(Snapshot snapshot) : m_text(std::move(snapshot)) {}
+    [[nodiscard]] const Snapshot& text() const { return m_text; }
+    [[nodiscard]] std::uint64_t revision() const { return m_revision; }
+    bool replace(Selection range, std::string_view utf8, Selection& view);
+    bool replaceMany(std::vector<Selection>& ranges, std::string_view utf8, Selection& view);
+    // Project a second view's byte positions across exactly the last transaction (including undo).
+    [[nodiscard]] Selection rebase(Selection previous) const;
+    bool undo(Selection& view);
+    bool redo(Selection& view);
+
+  private:
+    struct Change { Selection before, after; };
+    struct Entry {
+      Snapshot text;
+      Selection view;
+      std::vector<Change> changes;
+    };
+    bool m_reverse=false;
+    bool restore(std::deque<Entry>& source, std::deque<Entry>& target, Selection& view);
+
+    Snapshot m_text;
+    std::deque<Entry> m_undo, m_redo;
+    std::uint64_t m_revision = 0;
+  };
+}

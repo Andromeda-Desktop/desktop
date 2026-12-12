@@ -1,0 +1,167 @@
+#include "ui/text/document_input.h"
+
+#include "render/scene/accessible.h"
+#include "core/input/key_modifiers.h"
+#include "core/input/key_symbols.h"
+#include "render/scene/input_area.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+
+using desk::text::Document;
+using desk::text::DocumentInput;
+using desk::text::Selection;
+using desk::text::Snapshot;
+
+namespace {
+  void check(bool result, const char* what) {
+    if (!result) {
+      std::fprintf(stderr, "FAIL: %s\n", what);
+      std::exit(1);
+    }
+  }
+
+  void indexing() {
+    std::string expected(8191, 'x');
+    expected += "好\n🙂\n";
+    Document doc(expected);
+    const auto original = doc.text();
+    check(original.lines() == 3 && original.lineStart(1) == 8195 && original.lineStart(2) == expected.size(), "line offsets");
+    check(original.characterAt(8199) == 8194 && original.byteAt(8194) == 8199, "unicode offsets");
+    Selection view{8194,8191};
+    check(!doc.replace({8192,8194}, "a", view) && !doc.replace(view, "\xc0\x80", view), "invalid slices");
+    check(doc.replace(view, "new\nline", view) && doc.text().lines() == 4, "replace selection");
+    check(doc.undo(view) && view == Selection{8194,8191} && doc.text() == original, "undo restores selection");
+    check(doc.redo(view) && view.caret == 8199 && doc.revision() == 3, "redo");
+    check(doc.undo(view) && doc.replace(view, "why", view) && !doc.redo(view), "fork history");
+    check(original.read() == expected, "snapshot for background writer");
+  }
+
+  void differential() {
+    std::mt19937 rng(4812);
+    std::string expected;
+    Document doc;
+    Selection cursor;
+    for (int i = 0; i < 5000; ++i) {
+      const auto pos = rng() % (expected.size() + 1);
+      const auto len = std::min<std::size_t>(rng() % 4, expected.size() - pos);
+      std::string insert(rng() % 14, i % 8 ? 'x' : '\n');
+      doc.replace({pos, pos + len}, insert, cursor);
+      expected.replace(pos, len, insert);
+      const auto& text = doc.text();
+      check(text.size() == expected.size() && text.read(pos, 32) == expected.substr(pos, 32), "splice and slice");
+      check(text.lineAt(pos) == static_cast<std::size_t>(std::count(expected.begin(), expected.begin() + pos, '\n')),
+            "prefix line count");
+      const auto last = pos ? expected.rfind('\n', pos - 1) : std::string::npos;
+      check(text.lineStart(text.lineAt(pos)) == last + 1, "line start");
+    }
+    check(doc.text().read() == expected, "random edit sequence");
+  }
+
+  void inputMethod() {
+    auto doc = std::make_shared<Document>("first\nworld");
+    DocumentInput input(doc, {11,6});
+    std::size_t calls = 0;
+    input.onEdit([&] { ++calls; });
+    input.textInputApplyEdit({.preeditText = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2, .hasPreedit = true});
+    check(input.value() == "first\nni" && doc->text().read() == "first\nworld" && !calls, "preedit is temporary");
+    check(input.textInputState().surroundingText == "first\nworld", "preedit surrounding");
+    input.textInputResetPreedit();
+    check(input.value() == "first\nworld" && input.selection() == Selection{11,6}, "cancel restores selection");
+    input.textInputApplyEdit({.preeditText = "nihao", .hasPreedit = true});
+    input.textInputApplyEdit({.commitText = "你好", .hasCommitText = true, .hasPreedit = true});
+    check(doc->text().read() == "first\n你好" && calls == 1, "commit once");
+    check(input.accessible()->caretOffset == 8 && input.accessible()->text == "first\n你好", "accessible offsets");
+    input.textInputApplyEdit({.deleteBeforeLength = 3, .hasDelete = true});
+    check(doc->text().read() == "first\n你" && calls == 2, "delete surrounding");
+    check(input.history(false) && input.history(false) && input.value() == "first\nworld", "undo across preedit");
+    DocumentInput locked(doc, {}, true);
+    locked.textInputApplyEdit({.commitText = "no", .hasCommitText = true});
+    check(doc->text().read() == "first\nworld", "read only");
+    std::weak_ptr<Document> lifetime = doc;
+    doc.reset();
+    input.textInputApplyEdit({.commitText = "x", .hasCommitText = true});
+    check(!lifetime.expired() && lifetime.lock()->text().read() == "first\nx", "view outlives owner");
+  }
+
+  void occurrences() {
+    auto doc=std::make_shared<Document>("first first first");
+    DocumentInput field(doc,{1,1});
+    check(field.selectNext() && field.selection()==Selection{0,5},"first word");
+    check(field.selectNext() && field.selection()==Selection{6,11},"next selection");
+    field.textInputApplyEdit({.commitText="你好",.hasCommitText=true});
+    check(doc->text().read()=="你好 你好 first","replace two occurrences as one transaction");
+    field.textInputApplyEdit({.commitText="!",.hasCommitText=true});
+    check(doc->text().read()=="你好! 你好! first","extra carets persist");
+    check(field.history(false) && doc->text().read()=="你好 你好 first","undo both carets");
+    check(field.history(false) && doc->text().read()=="first first first","undo both replacements");
+    std::vector<Selection> invalid{{0,5},{4,8}};
+    Selection cursor{};
+    check(!doc->replaceMany(invalid,"bad",cursor) && doc->text().read()=="first first first","atomic refusal");
+  }
+
+  void splitPositions() {
+    Document document("first second third");
+    Selection first{}, other{18,13};
+    std::vector<Selection> ranges{{0,5},{6,12}};
+    check(document.replaceMany(ranges,"你",first),"two simultaneous replacements");
+    other=document.rebase(other);
+    check(other==Selection{13,8} && document.text().read(other.start(),5)=="third","other view follows both edits");
+    check(document.undo(first) && document.rebase(other)==Selection{18,13},"undo reprojects second view");
+    check(document.redo(first) && document.rebase({18,13})==other,"redo reprojects second view");
+    check(document.replace({0,0},"🙂",first) && document.rebase(other)==Selection{17,12},"insert before peer selection");
+  }
+
+  void acrossPages() {
+    const auto left=std::string(10000,'a');
+    const auto right=std::string(20000,'b');
+    const auto source=left+"你好"+right;
+    auto doc=std::make_shared<Document>(source);
+    DocumentInput input(doc,{10000,10000});
+    input.inputArea()->dispatchKey(XKB_KEY_End,0,KeyMod::Ctrl|KeyMod::Shift,true);
+    check(input.selection()==Selection{10000,source.size()} && input.selectedText()=="你好"+right,
+          "shift-end keeps offscreen Unicode anchor");
+    input.textInputApplyEdit({.commitText="!",.hasCommitText=true});
+    check(doc->text().read()==left+"!","typing replaces the entire cross-page selection");
+    check(input.history(false) && input.selection()==Selection{10000,source.size()},"undo restores full selection");
+    input.reveal({source.size()-3,0});
+    check(input.selectedText()==source.substr(0,source.size()-3),"reverse selection extends past page");
+    input.inputArea()->dispatchKey(XKB_KEY_Delete,0,0,true);
+    check(doc->text().read()=="bbb","reverse cross-page deletion");
+    check(input.history(false) && doc->text().read()==source,"undo reverse deletion");
+    input.reveal({0,8192},desk::text::Viewport{0,62});
+    check(input.viewport()==desk::text::Viewport{0,62},"pending viewport restore");
+    input.inputArea()->dispatchKey(XKB_KEY_Right,0,KeyMod::Shift,true);
+    check(input.selection()==Selection{0,8193},"extend Shift+Right across a shaped page");
+    input.inputArea()->dispatchKey(XKB_KEY_Left,0,0,true);
+    check(input.selection()==Selection{0,0},"collapse to true anchor");
+  }
+
+  void large() {
+    const std::string body(1000000, 'm');
+    auto doc = std::make_shared<Document>(body);
+    DocumentInput input(doc, {999999,999999});
+    check(input.value().size() <= 8192, "bounded unbroken line");
+    input.textInputApplyEdit({.commitText = "终", .hasCommitText = true});
+    check(doc->text().read(999999) == "终m", "edit end of long line");
+    input.reveal({0,0});
+    input.textInputApplyEdit({.commitText = "a\n", .hasCommitText = true});
+    check(doc->text().lineStart(1) == 2 && doc->text().read(1000001) == "终m", "move viewport");
+    check(input.history(false) && input.history(false) && doc->text().read() == body, "undo across pages");
+    input.inputArea()->dispatchKey('a','a',KeyMod::Ctrl,true);
+    input.textInputApplyEdit({.commitText="replacement",.hasCommitText=true});
+    check(doc->text().read()=="replacement","select all replaces entire document, not visible page");
+    check(input.history(false) && doc->text().read()==body,"undo large selection");
+  }
+}
+
+int main() {
+  indexing();
+  differential();
+  inputMethod();
+  large();
+  occurrences();
+  acrossPages();
+  splitPositions();
+}

@@ -1,0 +1,397 @@
+#include "editor.h"
+#include <utility>
+
+#include "core/deferred_call.h"
+#include "core/input/key_modifiers.h"
+#include "core/input/key_symbols.h"
+#include "protocols/uri.h"
+#include "platform/input_events.h"
+#include "ui/builders.h"
+#include "ui/controls/alert.h"
+#include "ui/controls/markdown_view.h"
+#include "ui/style.h"
+#include "util/safe_regex.h"
+
+#include <charconv>
+#include <glib.h>
+
+namespace editor {
+  namespace {
+    std::string isolatedId() {
+      const std::unique_ptr<gchar,decltype(&g_free)> uuid(g_uuid_string_random(),g_free);
+      return std::string(Editor::id)+".Wait_"+uuid.get();
+    }
+  }
+
+  Editor::Editor(WaitRequest* wait)
+      : DeskApp({.id=wait ? isolatedId() : id,
+                 .name="Text Editor",.singleInstance=wait==nullptr}),m_wait(wait) {}
+
+  void Editor::startup() {
+    m_chooser = std::make_unique<desk::FileChooser>(bus());
+    setupCommands();
+  }
+
+  AppWindow& Editor::createWindow() {
+    if (m_window) return *m_window;
+    auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=760, .minHeight=480,
+                         .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
+                         .contentCard=true, .moreMenu=true, .sidebarToggle=true, .contentFollowsSize=true});
+    m_window = &w;
+    w.setMainFill(colorSpecFromRole(ColorRole::View));
+    m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state());
+    m_session->redraw = [this] { redraw(); };
+    m_session->update = [this] { update(); };
+    m_session->outlineChanged=[this] {
+      if (!m_window) return;
+      if (m_panel==Panel::Quick && m_query.starts_with('@')) { remember(); redraw(); }
+      else if (m_sidebar==2) m_window->rebuildSidebar();
+    };
+    m_session->finish = [this] { m_window->finishClose(); };
+    m_session->conflict = [this](Tab t, Path path, auto version) { conflict(t, path, version); };
+    w.setFirstKeyHandler([this](const KeyboardEvent& key) {
+      if (!key.pressed || key.preedit) return false;
+      if (key.sym==XKB_KEY_Escape) {
+        if (m_panel!=Panel::None) return commands().run("view.dismiss");
+        for (auto* focus=static_cast<Node*>(m_window->input().focusedArea()); focus; focus=focus->parent()) {
+          if (focus==m_chip) {
+            auto* field=m_secondary && m_second ? m_second : m_primary;
+            if (field) m_window->input().setFocus(field->inputArea());
+            return true;
+          }
+        }
+      }
+      if (key.sym==XKB_KEY_F9) return commands().run("view.toggle-sidebar");
+      return false;
+    });
+    w.setCloseGuard([this] { remember(); return m_session->allowExit(); });
+    w.setContentBuilder([this](Renderer&, float width, float height) { return content(width, height); });
+    w.setSidebarBuilder([this](Renderer&, float width, float height) { return sidebar(width, height); });
+    w.setHeaderAccessoryBuilder([this] { return tools(m_window->uiScale()); });
+    w.setSidebarSettled([this] { m_window->requestRebuild(); });
+    w.setLayoutCallback([this] {
+      layoutChip();
+      if (!m_focus) return;
+      m_focus = false;
+      if (std::exchange(m_focusMetadata,false) && m_position && m_chip && m_chip->visible()) {
+        m_window->input().setKeyboardFocus(m_position->inputArea());
+        return;
+      }
+      if (auto* field=m_prompt ? m_prompt : m_secondary && m_second ? m_second : m_primary) m_window->input().setFocus(field->inputArea());
+    });
+    if (m_wait) m_session->startWait(*m_wait);
+    else m_session->restore();
+    return w;
+  }
+
+  void Editor::windowClosed(AppWindow&) {
+    m_previewDelay.stop(); m_chipDelay.stop(); m_position=nullptr; m_lastStatus.clear();
+    m_built.reset();
+    m_session.reset();
+    m_window = nullptr;
+    m_primary = m_second = nullptr;
+    m_prompt = nullptr;
+    m_chip = nullptr;
+    m_preview = nullptr;
+  }
+
+  void Editor::rememberPane(const Tab& page,desk::text::DocumentInput* input,bool second) {
+    if (!page || page!=m_built || !input || input->composing() || !m_session) return;
+    if (m_linePreview && second==m_secondary) return;
+    const auto view=input->selection();
+    if (!page->buffer->text().boundary(view.caret) || !page->buffer->text().boundary(view.anchor)) return;
+    auto& stored=second ? page->other : page->view;
+    auto& viewport=second ? page->otherViewport : page->viewport;
+    if (stored!=view || viewport!=input->viewport()) {
+      stored=view;
+      viewport=input->viewport();
+      m_session->viewChanged();
+    }
+  }
+
+  void Editor::remember() {
+    rememberPane(m_built,m_primary,false);
+    rememberPane(m_built,m_second,true);
+  }
+
+  void Editor::open(const std::vector<std::string>& uris, const std::string& token) {
+    const bool fresh = !m_window;
+    auto& w = createWindow();
+    remember();
+    for (const auto& target : uris) {
+      const Path path = target.contains("://") ? Path(uri::pathFromFileUri(target).value_or("")) : std::filesystem::absolute(target);
+      if (!path.empty()) m_session->open(path);
+    }
+    if (fresh) w.open();
+    w.activate(token);
+  }
+
+  void Editor::update() {
+    if (!m_window) return;
+    const auto t = m_session->active();
+    m_window->setTitle(t ? t->title() : info().name);
+    if (!m_wait && t && !t->path.empty() && !t->modified && t->path!=m_lastFile) {
+      m_lastFile=t->path;
+      auto recent=state().get("/recent",std::vector<std::string>{});
+      std::erase(recent,t->path.string());
+      recent.insert(recent.begin(),t->path.string());
+      if (recent.size()>10) recent.resize(10);
+      state().set("/recent",recent);
+    }
+    if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
+                                 .state=t->status(), .danger=t->failed});
+    else m_window->setCaption({});
+    const auto status=t ? t->status() : std::string{};
+    if (m_lastStatus != status) {
+      m_lastStatus=status;
+      DeferredCall::callLaterIfAlive(m_session,[this]{ if (m_window) m_window->rebuildSidebar(); });
+    }
+  }
+
+  void Editor::redraw() {
+    if (!m_window) return;
+    update();
+    m_window->requestRebuild();
+  }
+
+  void Editor::choose(bool save) {
+    if (!m_window) return;
+    remember();
+    auto t = m_session->active();
+    if (save && !t) return;
+    m_window->exportHandle([this, weak = std::weak_ptr<Session>(m_session), t, save](const std::string& parent) {
+      if (weak.expired()) return;
+      auto picked = [weak, t, save](std::optional<Path> path) {
+        if (auto session = weak.lock(); path && session) {
+          if (save) session->write(t, *path, t->path == *path ? std::optional(t->original) : std::nullopt);
+          else session->open(*path);
+        }
+      };
+      if (save) m_chooser->saveFile(parent, "Save as", t->path.empty() ? "Untitled.txt" : t->title(), picked);
+      else m_chooser->openFile(parent, "Open file", picked);
+    });
+  }
+
+  void Editor::saveActive() {
+    remember();
+    if (auto t = m_session->active()) {
+      if (t->readOnly || t->path.empty()) choose(true);
+      else m_session->write(t, t->path, t->original);
+    }
+  }
+
+  void Editor::conflict(Tab page, Path path, std::optional<Version> latest) {
+    m_session->focus(page);
+    if (!latest) {
+      page->notice = "File deleted on disk. Your edits are still here.";
+      redraw();
+      return;
+    }
+    if (!page->comparison) {
+      page->notice="File changed on disk. Compare both copies before replacing it.";
+      redraw();
+      return;
+    }
+    m_window->presentAlert({.title="Replace the newer file?", .body=path.filename().string() + " changed on disk. Replacing it will remove those edits.",
+      .buttons={{"Cancel", ButtonVariant::Default, [this] { m_window->dismissSheet(); }},
+                {"Save as…", ButtonVariant::Default, [this] { m_window->dismissSheet(); choose(true); }},
+                {"Replace file", ButtonVariant::Destructive, [this, page, path, latest] {
+                   m_window->dismissSheet();
+                   m_session->write(page, path, latest);
+                }}}, .scale=m_window->uiScale()}, [] {});
+  }
+
+  void Editor::setupCommands() {
+    const auto add = [this](const char* name, const char* label, const char* group, std::uint32_t sym,
+                             std::uint32_t modifiers, std::function<void()> run, bool document = true) {
+      commands().add({.id=name, .label=label, .group=group,
+        .shortcut=sym ? std::optional<KeyChord>{{sym,modifiers}} : std::nullopt,
+        .enabled=[this, document] { return m_session && (!document || m_session->active()); }, .run=std::move(run)});
+    };
+    constexpr auto ctrl = KeyMod::Ctrl, shift = KeyMod::Shift;
+    add("window.close","Close window","Window",0,0,[this]{ closeWindow(*m_window); },false);
+    if (!m_wait) add("file.new","New draft","File",'n',ctrl,[this]{ remember(); m_session->create(); },false);
+    if (!m_wait) add("file.open","Open…","File",'o',ctrl,[this]{ choose(false); },false);
+    if (!m_wait) add("file.project","Choose project folder…","File",0,0,[this] {
+      remember();
+      m_window->exportHandle([this,weak=std::weak_ptr<Session>(m_session)](const std::string& parent) {
+        if (weak.expired() || !m_chooser) return;
+        m_chooser->chooseFolder(parent,"Choose project folder",[weak](std::optional<Path> root){
+          if (const auto session=weak.lock(); session && root) session->chooseProject(*root);
+        });
+      });
+    },false);
+    add("file.save","Save","File",'s',ctrl,[this]{ saveActive(); });
+    add("file.save-as","Save as…","File",'s',ctrl|shift,[this]{ choose(true); });
+    add("file.close","Close document","File",'w',ctrl,[this]{ remember(); m_session->close(m_session->active()); });
+    add("view.toggle-sidebar","Toggle sidebar","View",XKB_KEY_F9,0,[this]{ m_window->toggleSidebar(); },false);
+    add("view.next","Next document","View",XKB_KEY_Tab,ctrl,[this] {
+      remember();
+      const auto& tabs = m_session->tabs();
+      auto next = std::ranges::find(tabs, m_session->active());
+      if (next != tabs.end() && ++next != tabs.end()) m_session->focus(*next);
+      else m_session->focus(tabs.front());
+    });
+    add("view.split","Split view","View",0,0,[this] {
+      remember();
+      auto t = m_session->active();
+      t->comparison.reset();
+      if (t->split && t->secondary) {
+        std::swap(t->view,t->other);
+        std::swap(t->viewport,t->otherViewport);
+      }
+      t->secondary=false;
+      t->split = !t->split;
+      t->preview = false;
+      m_session->viewChanged();
+      redraw();
+    });
+    add("view.preview","Markdown preview","View",0,0,[this] {
+      remember();
+      auto t = m_session->active();
+      t->comparison.reset();
+      if (t->split && t->secondary) {
+        t->view=t->other;
+        t->viewport=t->otherViewport;
+      }
+      t->preview = !t->preview;
+      t->secondary=t->split=false;
+      m_session->viewChanged();
+      redraw();
+    });
+    add("edit.undo","Undo","Edit",'z',ctrl,[this]{ if (auto* input = m_secondary && m_second ? m_second : m_primary) input->history(false); });
+    add("edit.redo","Redo","Edit",'z',ctrl|shift,[this]{ if (auto* input = m_secondary && m_second ? m_second : m_primary) input->history(true); });
+    add("edit.find","Find","Edit",'f',ctrl,[this]{ show(Panel::Find,m_query); });
+    add("edit.replace","Replace","Edit",'h',ctrl,[this]{ show(Panel::Replace,m_query); });
+    add("edit.next-occurrence","Select next occurrence","Edit",'d',ctrl,[this]{
+      if (auto* input=m_secondary && m_second ? m_second : m_primary) input->selectNext();
+    });
+    add("edit.comment","Toggle line comment","Edit",XKB_KEY_slash,ctrl,[this]{ changeLine(0); });
+    add("edit.up","Move line up","Edit",XKB_KEY_Up,KeyMod::Alt,[this]{ changeLine(-1); });
+    add("edit.down","Move line down","Edit",XKB_KEY_Down,KeyMod::Alt,[this]{ changeLine(1); });
+    add("go.line","Go to line…","Go",'g',ctrl,[this]{ show(Panel::Quick,":"); });
+    add("go.quick","Quick open…","Go",'p',ctrl,[this]{ show(Panel::Quick); },false);
+    add("go.commands","Command palette","Go",'p',ctrl|shift,[this]{ show(Panel::Commands); },false);
+    add("view.metadata","Focus document properties","View",0,0,[this]{
+      m_chipDelay.stop();
+      m_focusMetadata = true;
+      show(Panel::None);
+    });
+    add("view.shortcuts","Keyboard shortcuts","View",0,0,[this]{ show(Panel::Keys); },false);
+    add("view.dismiss","Dismiss","View",XKB_KEY_Escape,0,[this]{
+      if (m_panel!=Panel::None) show(Panel::None);
+      else if (auto* input=m_secondary && m_second ? m_second : m_primary) input->clearMatches();
+    },false);
+  }
+
+  void Editor::changeLine(int direction) {
+    remember();
+    auto t = m_session->active();
+    if (!t || t->readOnly) return;
+    const auto& doc = t->buffer->text();
+    auto& view=t->activeView();
+    const auto line=doc.lineAt(view.caret);
+    auto a = doc.lineStart(line), b = doc.lineStart(line+1);
+    auto edited = doc.read(a,b-a);
+    if (!direction) {
+      const std::string marker = t->language == "Python" ? "# " : "// ";
+      edited = edited.starts_with(marker) ? edited.substr(marker.size()) : marker + edited;
+    } else {
+      if ((direction < 0 && line == 0) || (direction > 0 && line+1 == doc.lines())) return;
+      const auto start = direction < 0 ? doc.lineStart(line-1) : b;
+      const auto end = direction < 0 ? a : doc.lineStart(line+2);
+      std::string adjacent = doc.read(start, end-start);
+      auto& last = direction < 0 ? edited : adjacent;
+      auto& first = direction < 0 ? adjacent : edited;
+      if (!last.ends_with('\n') && first.ends_with('\n')) { last += '\n'; first.pop_back(); }
+      edited = last + first;
+      a = std::min(a,start);
+      b = std::max(b,end);
+    }
+    if (t->buffer->replace({a,b},edited,view)) {
+      view={a,a};
+      t->activeViewport().reset();
+      t->rebasePeer();
+      m_session->edit(t);
+      redraw();
+    }
+  }
+
+  void Editor::show(Panel panel, std::string query) {
+    remember();
+    m_panel = panel;
+    m_query = std::move(query);
+    redraw();
+  }
+
+  void Editor::find(bool reverse, bool replace, bool all) {
+    auto page = m_session->active();
+    if (!page || m_query.empty() || !m_primary || (replace && page->readOnly)) return;
+    remember();
+    std::string pattern = m_query;
+    if (!m_regex) {
+      auto* escaped = g_regex_escape_string(pattern.c_str(), -1);
+      pattern = escaped;
+      g_free(escaped);
+    }
+    if (m_word) pattern = "\\b(?:" + pattern + ")\\b";
+    auto re = SafeRegex::compile(pattern,!m_case);
+    if (!re) { page->notice = "Invalid regular expression"; redraw(); return; }
+    const auto text = page->buffer->text().read();
+    Selection first, next, last;
+    bool matched = false;
+    std::vector<Selection> matches;
+    constexpr std::size_t kMaxEdits=10000;
+    auto& focused=page->activeView();
+    const auto selected=focused;
+    const bool ok = re->forEachMatch(text,[&](auto a, auto b) {
+      if (!matched) first = {a,b};
+      if (reverse ? b <= selected.start() : a >= selected.end() && !next.end()) next = {a,b};
+      if (selected.start() == a && selected.end() == b && replace && !all) next = {a,b};
+      if (all && replace && matches.size()<=kMaxEdits) matches.push_back({a,b});
+      last = {a,b};
+      matched = true;
+    });
+    if (!ok || !matched) { page->notice = ok ? "No matches" : "Search exceeded its limit"; redraw(); return; }
+    if (!next.end()) next = reverse ? last : first;
+    if (replace) {
+      if (matches.size()>kMaxEdits) { page->notice="Replace exceeded 10,000 edits. Narrow the search."; redraw(); return; }
+      // Preserve the independent pane's offsets between matches. Treating Replace All as a
+      // single whole-buffer edit would land every inactive selection at end-of-file.
+      if (all ? page->buffer->replaceMany(matches,m_replacement,focused)
+              : page->buffer->replace(next,m_replacement,focused)) {
+        page->rebasePeer();
+        m_session->edit(page);
+      }
+    } else focused=next;
+    page->activeViewport().reset();
+    if (m_second && page->secondary) {
+      m_second->reveal(focused);
+      if (replace) m_primary->reveal(page->view,page->viewport);
+    } else {
+      m_primary->reveal(focused);
+      if (m_second && replace) m_second->reveal(page->other,page->otherViewport);
+    }
+    m_window->invalidate();
+  }
+
+  std::optional<std::size_t> Editor::lineTarget(const Tab& t) const {
+    if (!t || m_panel!=Panel::Quick || !m_query.starts_with(':')) return {};
+    std::size_t line=0;
+    const auto* end=m_query.data()+m_query.size();
+    const auto parsed=std::from_chars(m_query.data()+1,end,line);
+    if (parsed.ec!=std::errc{} || parsed.ptr!=end || !line || line>t->buffer->text().lines()) return {};
+    return t->buffer->text().lineStart(line-1);
+  }
+
+  void Editor::jump() {
+    auto t=m_session->active();
+    const auto target=lineTarget(t);
+    if (!target) return;
+    m_panel=Panel::None;
+    t->activeView()={*target,*target};
+    t->activeViewport().reset();
+    m_session->viewChanged();
+    redraw();
+  }
+}

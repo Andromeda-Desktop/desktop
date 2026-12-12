@@ -1,0 +1,766 @@
+#include "session.h"
+
+#include <cmath>
+#include <cstdio>
+#include <glib.h>
+#include "core/blocking_pool.h"
+
+#include "protocols/async_file_writer.h"
+
+namespace editor {
+  namespace {
+    std::string language(const Path& path) {
+      const auto ext = path.extension();
+      if (ext == ".md" || ext == ".markdown") return "Markdown";
+      if (ext == ".cpp" || ext == ".hpp" || ext == ".cc") return "C++";
+      if (ext == ".c" || ext == ".h") return "C";
+      if (ext == ".py") return "Python";
+      if (ext == ".rs") return "Rust";
+      if (ext == ".log") return "Log";
+      return "Plain text";
+    }
+
+    using Tab=Session::Tab;
+    using Json=nlohmann::json;
+    using Viewport=desk::text::Viewport;
+    Page::Symbols outline(const Snapshot& text) {
+      constexpr std::size_t maxBytes=1'000'000, maxSymbols=512;
+      auto count=std::min(text.size(),maxBytes);
+      while (!text.boundary(count)) --count;
+      const auto raw=text.read(0,count);
+      const std::string_view source(raw);
+      Page::Symbols found;
+      for (std::size_t off=0;off<source.size() && found.size()<maxSymbols;) {
+        const auto end=source.find('\n',off);
+        if (end==std::string_view::npos && count!=text.size()) break;
+        auto line=source.substr(off,end-off);
+        const auto first=line.find_first_not_of(" \t");
+        if (first!=std::string_view::npos && line.size()-first<=256) {
+          line.remove_prefix(first);
+          const auto hashes=line.find_first_not_of('#');
+          if ((hashes>0 && hashes<=6 && hashes<line.size() && line[hashes]==' ') ||
+              line.starts_with("class ") || line.starts_with("def ") || line.starts_with("async def ") ||
+              line.starts_with("fn ") || line.starts_with("struct ") || line.starts_with("function ") ||
+              (line.contains('(') && line.ends_with('{'))) found.emplace_back(line,off+first);
+        }
+        if (end==std::string_view::npos) break;
+        off=end+1;
+      }
+      return found;
+    }
+
+    void indexDocument(const Tab& page, std::string raw) {
+      page->buffer=std::make_shared<desk::text::Document>(std::move(raw));
+      page->symbols=outline(page->buffer->text());
+      page->symbolVersion=page->buffer->revision();
+    }
+
+    bool projectPath(const Path& root,const Path& path) {
+      if (!root.is_absolute() || root==root.root_path() || root!=root.lexically_normal() || path!=path.lexically_normal()) return false;
+      const auto rel=path.lexically_relative(root);
+      if (rel.empty() || rel.is_absolute()) return false;
+      for (const auto& part : rel) if (part.string().starts_with('.')) return false;
+      return true;
+    }
+
+    bool resolved(const Path& path) {
+      std::error_code ec;
+      const auto target=std::filesystem::canonical(path,ec);
+      return !ec && target==path;
+    }
+
+    bool projectFiles(Session::Project& result,const std::weak_ptr<Session::Project>& token) {
+      constexpr std::size_t maxEntries=4096,maxFiles=512;
+      const auto& root=result.root;
+      if (!root.is_absolute() || root==root.root_path() || !resolved(root)) return false;
+      std::error_code ec;
+      std::size_t seen=0;
+      for (auto it=std::filesystem::recursive_directory_iterator(root,ec);
+           !ec && it!=std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (token.expired()) return false;
+        if (++seen>maxEntries) { result.limited=true; break; }
+        const auto& path=it->path();
+        if (it->is_symlink(ec) || !projectPath(root,path)) { it.disable_recursion_pending(); continue; }
+        if (it->is_directory(ec)) {
+          if (it.depth()>=8) { it.disable_recursion_pending(); result.limited=true; }
+        } else if (it->is_regular_file(ec)) {
+          if (result.files.size()==maxFiles) { result.limited=true; break; }
+          result.files.push_back(path);
+        }
+      }
+      std::sort(result.files.begin(),result.files.end());
+      return !ec && resolved(root);
+    }
+
+    Json position(Selection view,std::optional<Viewport> frame) {
+      Json item={{"anchor",view.anchor},{"caret",view.caret}};
+      if (frame && std::isfinite(frame->scroll) && frame->scroll>=0) {
+        item["first"]=frame->first;
+        item["scroll"]=frame->scroll;
+      }
+      return item;
+    }
+
+    void restorePosition(const Json& source,const Snapshot& buffer,Selection& view,
+                         std::optional<Viewport>& frame) {
+      const Selection selected{source.at("anchor").get<std::size_t>(),source.at("caret").get<std::size_t>()};
+      if (!buffer.boundary(selected.anchor) || !buffer.boundary(selected.caret)) return;
+      view=selected;
+      if (source.contains("first") && source.contains("scroll")) {
+        Viewport restored{source.at("first").get<std::size_t>(),source.at("scroll").get<float>()};
+        if (buffer.boundary(restored.first) && restored.first<=selected.caret &&
+            std::isfinite(restored.scroll) && restored.scroll>=0) frame=restored;
+      }
+    }
+  }
+
+  void Page::rebasePeer() {
+    if (!split) return;
+    auto& target=secondary ? view : other;
+    target=buffer->rebase(target);
+    auto& frame=secondary ? viewport : otherViewport;
+    if (frame && frame->first) frame->first=buffer->rebase({frame->first,frame->first}).caret;
+  }
+
+  std::optional<WaitRequest> WaitRequest::parse(int argc,char* argv[]) {
+    WaitRequest request;
+    bool literal=false;
+    for (int i=2;i<argc;++i) {
+      const std::string_view arg(argv[i]);
+      if (!literal && arg=="--") { literal=true; continue; }
+      if (arg.empty() || (!literal && arg.starts_with('-')) || !g_utf8_validate(argv[i],-1,nullptr)) return {};
+      std::error_code ec;
+      const auto path=std::filesystem::absolute(argv[i],ec);
+      if (ec || path.filename().empty() || path.filename()=="." || path.filename()=="..") return {};
+      const auto parent=std::filesystem::canonical(path.parent_path(),ec);
+      if (ec || !std::filesystem::is_directory(parent,ec)) return {};
+      request.m_targets.try_emplace(parent/path.filename());
+    }
+    if (request.m_targets.empty()) return {};
+    return request;
+  }
+
+  bool WaitRequest::complete(const Path& path,const Page* page) {
+    auto& target=m_targets.at(path);
+    if (!target.closed && page && page->explicitlySaved && !page->modified && !page->saving &&
+        !page->failed && page->path==path && page->conflictPath.empty()) target.saved=page->original;
+    target.closed=true;
+    return std::ranges::all_of(m_targets,[](const auto& item) { return item.second.closed; });
+  }
+
+  int WaitRequest::status() const {
+    for (const auto& [path,target]:m_targets) {
+      if (!target.closed || !target.saved || version(path)!=*target.saved) return 1;
+    }
+    return m_targets.empty() ? 2 : 0;
+  }
+
+  void Session::startWait(WaitRequest& wait) {
+    m_wait=&wait;
+    for (const auto& item:wait.m_targets) open(item.first);
+  }
+
+  std::string Page::status() const {
+    if (!requested.empty()) {
+      if (saving) return "Saving…";
+      if (modified || !explicitlySaved || path!=requested) return "Save to accept";
+    }
+    if (failed) return "Draft not saved";
+    if (readOnly) return "Read-only";
+    if (!modified) return path.empty() ? "New draft" : "Saved";
+    return persisted == sequence ? "Draft saved" : "Saving draft…";
+  }
+
+  bool Session::contains(const Tab& tab) const {
+    return std::find(m_tabs.begin(), m_tabs.end(), tab) != m_tabs.end();
+  }
+
+  void Session::focus(Tab tab) {
+    if (!contains(tab)) return;
+    m_active = std::move(tab);
+    warning.clear();
+    viewChanged();
+    if (redraw) redraw();
+  }
+
+  void Session::create() {
+    if (m_wait) return;
+    auto tab = std::make_shared<Page>();
+    tab->journal = draftPath(m_folder);
+    m_tabs.push_back(tab);
+    focus(tab);
+  }
+
+  void Session::viewChanged() {
+    if (m_restoring || m_wait) return;
+    m_viewTimer.start(std::chrono::milliseconds(200),[self=weak_from_this()] {
+      if (auto s=self.lock()) s->saveView();
+    });
+  }
+
+  void Session::saveView() {
+    if (m_restoring || m_wait) return;
+    m_viewTimer.stop();
+    Json views=Json::array();
+    for (const auto& t : m_tabs) {
+      if (t->path.empty() && !t->modified) continue;
+      views.push_back({{"path",t->path.string()},{"active",t==m_active},{"chunk",t->chunk},
+                       {"tag",t->original.tag},{"identity",t->original.identity},{"digest",t->original.digest},
+                       {"split",t->split},{"secondary",t->secondary},{"preview",t->preview},
+                       {"indent",t->indent},{"prose",t->proseFont},{"language",t->language},
+                       {"dirty",t->modified},{"sequence",t->sequence},{"journal",t->journal.filename().string()},
+                       {"primary",position(t->view,t->viewport)},{"other",position(t->other,t->otherViewport)}});
+    }
+    // The existing app state store owns durability and retries for the index. Never persist text here.
+    m_store.set("/editor/views",std::move(views));
+  }
+
+  void Session::restore() {
+    if (m_restoring) return;
+    m_restoring=true;
+    const auto views=m_store.get("/editor/views",Json::array());
+    auto restored=std::make_shared<std::vector<Tab>>();
+    auto active=std::make_shared<Tab>();
+    andromeda::runFileOpAsync([folder=m_folder,views,restored,active] {
+      bool ok=views.is_array();
+      std::vector<Tab> recovered;
+      for (const auto& journal : drafts(folder)) {
+        auto draft=recover(journal);
+        if (!draft) {ok=false;continue;}
+        auto t=std::make_shared<Page>();
+        t->journal=journal;
+        t->path=draft->path;
+        t->original=draft->original;
+        t->language=language(t->path);
+        t->bom=draft->bom;
+        t->encoding=draft->encoding;
+        t->ending=draft->ending;
+        t->view=draft->selection;
+        t->split=draft->split;
+        t->secondary=draft->secondary;
+        t->other=draft->other;
+        t->sequence=t->persisted=draft->sequence;
+        t->buffer=std::make_shared<desk::text::Document>(std::move(draft->text));
+        t->symbols=outline(t->buffer->text());
+        t->symbolVersion=t->buffer->revision();
+        t->modified=true;
+        t->notice="Draft recovered. The original file is unchanged.";
+        recovered.push_back(t);
+      }
+      auto budget=2*kEditableBytes;
+      if (views.is_array()) for (const auto& entry : views) {
+        if (restored->size()>=64) {ok=false;break;}
+        try {
+          const Path path=entry.at("path").get<std::string>();
+          if (!path.empty() && (!path.is_absolute() || path.string().find('\0')!=std::string::npos)) {
+            ok=false;
+            continue;
+          }
+          Tab tab;
+          if (entry.value("dirty",false)) {
+            // Never accept a path in state as a journal location. Only match a scanned, verified private draft.
+            const auto journal=entry.at("journal").get<std::string>();
+            const auto it=std::ranges::find_if(recovered,[&](const auto& t){return t && t->journal.filename()==journal && t->path==path;});
+            if (it==recovered.end()) continue;
+            tab=*it;
+            *it=nullptr;
+            restored->push_back(tab);
+            if (entry.value("active",false)) *active=tab;
+            // The index and private journal are flushed independently. A stale index
+            // must not overwrite either selection from a newer, acknowledged journal.
+            if (entry.value("sequence",std::uint64_t{})!=tab->sequence) continue;
+          } else {
+            if (path.empty() || std::ranges::any_of(recovered,[&](const auto& t){return t && t->path==path;}) ||
+                std::ranges::any_of(*restored,[&](const auto& t){return t->path==path;})) continue;
+            const auto chunk=entry.value("chunk",std::uintmax_t{0});
+            auto raw=load(path,chunk);
+            if (!raw || raw->text.size()>budget) {ok=false;continue;}
+            budget-=raw->text.size();
+            tab=std::make_shared<Page>();
+            tab->journal=draftPath(folder);
+            tab->path=path;
+            tab->original=raw->version;
+            tab->chunk=chunk;
+            tab->readOnly=raw->readOnly;
+            tab->ending=raw->ending;
+            tab->bom=raw->bom;
+            tab->encoding=raw->encoding;
+            tab->language=language(path);
+            indexDocument(tab,std::move(raw->text));
+            restored->push_back(tab);
+            if (entry.value("active",false)) *active=tab;
+            if (tab->original.identity!=entry.value("identity","") || tab->original.digest!=entry.value("digest","") ||
+                tab->original.tag!=entry.value("tag","")) {
+              tab->notice="File changed since the last session. Opened the current disk copy.";
+              continue;
+            }
+          }
+          tab->split=entry.value("split",false);
+          tab->secondary=tab->split && entry.value("secondary",false);
+          tab->preview=!tab->split && entry.value("preview",false);
+          tab->proseFont=entry.value("prose",false);
+          tab->language=entry.value("language",tab->language);
+          tab->indent=std::clamp(entry.value("indent",2),0,8);
+          restorePosition(entry.at("primary"),tab->buffer->text(),tab->view,tab->viewport);
+          restorePosition(entry.at("other"),tab->buffer->text(),tab->other,tab->otherViewport);
+        } catch (const Json::exception&) {ok=false;}
+      }
+      for (auto& t:recovered) if (t) restored->push_back(std::move(t));
+      return ok;
+    },[self=weak_from_this(),restored,active](bool ok){
+      if (auto s=self.lock()) {
+        s->m_restoring=false;
+        for (auto& tab:*restored) s->m_tabs.push_back(std::move(tab));
+        if (!s->m_active && !s->m_tabs.empty()) s->m_active=*active ? *active : s->m_tabs.front();
+        if (!ok) s->warning="Some session files could not be restored. Drafts were not removed.";
+        if (s->redraw) s->redraw();
+      }
+    });
+  }
+
+  void Session::chooseProject(Path root) {
+    reviewPlan.reset();
+    project=std::make_shared<Project>();
+    project->root=root;
+    const std::weak_ptr<Project> token=project;
+    BlockingPool::instance().run<Project>(token,[root=std::move(root),token] {
+      Project found{.root=root};
+      if (!projectFiles(found,token)) found.root.clear();
+      found.pending=false;
+      return found;
+    },[self=weak_from_this(),token](Project found){
+      const auto s=self.lock();
+      if (!s || token.lock()!=s->project) return;
+      if (found.root.empty()) {
+        s->project.reset();
+        s->warning="Choose a readable local folder without symbolic links in its path.";
+      } else *s->project=std::move(found);
+      if (s->redraw) s->redraw();
+    });
+    if (redraw) redraw();
+  }
+
+  void Session::gotoSymbol(const Tab& page,std::uint64_t revision,std::size_t offset) {
+    if (!page || page!=m_active || page->buffer->revision()!=revision ||
+        page->symbolVersion!=revision || !page->buffer->text().boundary(offset)) return;
+    page->activeView()={offset,offset};
+    page->activeViewport().reset();
+    viewChanged();
+    if (redraw) redraw();
+  }
+
+  void Session::queueOutline(const Tab& page) {
+    page->outlineTimer.start(std::chrono::milliseconds(200),[self=weak_from_this(),weak=std::weak_ptr<Page>(page)]{
+      const auto s=self.lock();
+      const auto t=weak.lock();
+      if (!s || !t || !s->contains(t) || t->indexing) return;
+      const auto revision=t->buffer->revision();
+      if (revision==t->symbolVersion) return;
+      t->indexing=true;
+      BlockingPool::instance().run<Page::Symbols>(weak,[text=t->buffer->text()]{return outline(text);},
+          [self,weak,revision](Page::Symbols symbols) {
+        const auto owner=self.lock();
+        const auto doc=weak.lock();
+        if (!owner || !doc || !owner->contains(doc)) return;
+        doc->indexing=false;
+        if (doc->buffer->revision()!=revision) {
+          if (!doc->outlineTimer.active()) owner->queueOutline(doc);
+          return;
+        }
+        doc->symbolVersion=revision;
+        doc->symbols=std::move(symbols);
+        if (owner->m_active==doc && owner->outlineChanged) owner->outlineChanged();
+      });
+    });
+  }
+
+  void Session::open(Path path, std::uintmax_t chunk, Tab into, std::optional<Path> projectRoot,
+                     std::optional<std::uintmax_t> byte) {
+    if (m_wait) {
+      const auto it=m_wait->m_targets.find(path);
+      if (it==m_wait->m_targets.end() || std::exchange(it->second.started,true)) return;
+    }
+    auto result = std::make_shared<Result<Loaded>>();
+    auto data = std::make_shared<Page>();
+    andromeda::runFileOpAsync([path, chunk, result, data,projectRoot,byte,waiting=m_wait!=nullptr] {
+      if (projectRoot && (!projectPath(*projectRoot,path) || !resolved(path))) {
+        *result=std::unexpected(Failure::Denied);
+        return false;
+      }
+      *result = load(path, chunk,byte);
+      if (waiting && !*result && result->error()==Failure::Missing) *result=Loaded{};
+      if (waiting && *result && (**result).readOnly) *result=std::unexpected(Failure::Denied);
+      if (!*result) return false;
+      auto& raw = (**result).text;
+      indexDocument(data,std::move(raw));
+      return true;
+    }, [self = weak_from_this(), path, into, result, data,projectRoot](bool ok) {
+      auto s = self.lock();
+      if (!s || (projectRoot && (!s->project || s->project->root!=*projectRoot)) || (into && (!s->contains(into) || !into->readOnly || s->m_active!=into))) return;
+      if (!into) {
+        for (const auto& page : s->m_tabs) {
+          if (page->path == path) {
+            s->focus(page);
+            return;
+          }
+        }
+      }
+      if (!ok) {
+        s->warning = result->error() == Failure::Invalid ? "Unsupported or malformed text encoding" : "Could not open " + path.filename().string();
+        if (s->m_wait) {
+          std::fprintf(stderr,"andromeda-editor: %s\n",s->warning.c_str());
+          if (s->m_wait->complete(path,nullptr) && s->finish) s->finish();
+        }
+        if (s->redraw) s->redraw();
+        return;
+      }
+      auto tab = into ? into : data;
+      Loaded& loaded = **result;
+      if (into && (into->original != loaded.version || path!=into->path)) {
+        s->warning="The file changed on disk. Reopen it before switching chunks.";
+        if (s->redraw) s->redraw();
+        return;
+      }
+      tab->path = path;
+      if (s->m_wait) tab->requested=path;
+      else if (!into) tab->journal = draftPath(s->m_folder);
+      tab->original = loaded.version;
+      if (into) {
+        tab->buffer = std::move(data->buffer);
+        tab->symbols = std::move(data->symbols);
+        tab->symbolVersion=data->symbolVersion;
+        tab->other={};
+      }
+      tab->readOnly = loaded.readOnly;
+      tab->bom = loaded.bom;
+      tab->encoding = loaded.encoding;
+      tab->ending = loaded.ending;
+      tab->language = language(path);
+      tab->view = {};
+      tab->activeView()={loaded.cursor,loaded.cursor};
+      tab->viewport.reset();
+      tab->otherViewport.reset();
+      tab->chunk = loaded.offset/kChunkBytes;
+      if (!into) s->m_tabs.push_back(tab);
+      s->focus(tab);
+    });
+  }
+
+  void Session::edit(const Tab& tab) {
+    if (!contains(tab) || tab->readOnly) return;
+    viewChanged();
+    ++tab->sequence;
+    if (tab->buffer->revision()!=tab->symbolVersion) queueOutline(tab);
+    tab->modified = true;
+    tab->failed = false;
+    if (tab->conflictPath.empty()) tab->notice.clear();
+    if (!m_wait) tab->debounce.start(std::chrono::milliseconds(350), [self = weak_from_this(), page = std::weak_ptr<Page>(tab)] {
+      if (const auto s = self.lock()) if (const auto p = page.lock()) s->flush(p);
+    });
+    if (update) update();
+  }
+
+  void Session::flush(const Tab& tab) {
+    if (m_wait || tab->saving || !tab->modified || tab->persisted == tab->sequence) return;
+    tab->debounce.stop();
+    tab->saving = true;
+    const auto rev = tab->sequence;
+    andromeda::runFileOpAsync([id = tab->journal, draft = tab->capture()] {
+      try { return checkpoint(id, draft); } catch (const std::exception&) { return false; }
+    }, [self = weak_from_this(), tab, rev](bool ok) {
+      auto s = self.lock();
+      if (!s) return;
+      tab->saving = false;
+      if (ok) tab->persisted = rev;
+      tab->failed = !ok;
+      if (auto queued=std::exchange(tab->pending,{})) {
+        s->write(tab,std::move(queued->path),std::move(queued->prior));
+        return;
+      }
+      if (!ok) {
+        s->m_exit = false;
+        s->m_closing.reset();
+        tab->notice = "The draft could not be saved. Save a copy before closing.";
+        if (s->redraw) s->redraw();
+      } else {
+        if (tab->sequence != rev) s->flush(tab);
+        if (s->update) s->update();
+        s->drain();
+      }
+    });
+  }
+
+  void Session::write(const Tab& tab, Path path, std::optional<Version> prior) {
+    if (!contains(tab) || path.empty() || (tab->readOnly && path == tab->path)) return;
+    if (tab->original.bytes>kEditableBytes) {
+      tab->notice="Saving only the visible chunk would omit the rest of the file.";
+      if (redraw) redraw();
+      return;
+    }
+    if (tab->saving) {
+      tab->pending=Page::Save{std::move(path),std::move(prior)};
+      return;
+    }
+    if (m_wait && path==tab->requested && prior && prior->tag.empty()) prior.reset();
+    const auto rev = tab->sequence;
+    tab->debounce.stop();
+    tab->saving = true;
+    auto result = std::make_shared<Result<Version>>();
+    auto current = std::make_shared<std::optional<Version>>();
+    auto retained=std::make_shared<Path>();
+    andromeda::runFileOpAsync([path, prior, draft = tab->capture(), result, current,retained] {
+      *result = save(path, draft, prior,retained.get());
+      if (!*result) *current = version(path).value_or(Version{});
+      return result->has_value();
+    }, [self = weak_from_this(), tab, path, rev, result, current,retained](bool ok) {
+      auto s = self.lock();
+      if (!s) return;
+      tab->saving = false;
+      if (ok) {
+        tab->path = path;
+        tab->explicitlySaved=true;
+        tab->language = language(path);
+        tab->original = **result;
+        tab->readOnly = false;
+        tab->modified = rev != tab->sequence;
+        tab->failed = false;
+        tab->notice.clear();
+        tab->conflictPath.clear();
+        tab->external.reset();
+        tab->comparison.reset();
+        if (!tab->modified && !s->m_wait) {
+          tab->persisted = rev;
+          // Never let an old cleanup retire the first checkpoint after a successful save.
+          auto retired=std::exchange(tab->journal,draftPath(s->m_folder));
+          andromeda::runFileOpAsync([id = std::move(retired)] {
+            std::error_code ec;
+            std::filesystem::remove(id, ec);
+            return !ec;
+          });
+        }
+      } else {
+        s->m_closing.reset();
+        tab->closePending=false;
+        tab->explicitlySaved=false;
+        s->m_exit = false;
+        const auto error = result->error();
+        if (error == Failure::Changed || error == Failure::Missing) {
+          if (tab->conflictPath!=path || tab->external!=*current) tab->comparison.reset();
+          tab->conflictPath=path;
+          tab->external=error==Failure::Changed ? *current : std::nullopt;
+          if (s->conflict) s->conflict(tab, path, error == Failure::Changed ? *current : std::nullopt);
+        } else if (error==Failure::Retained) {
+          tab->notice="Concurrent save. Check both the document and the retained copy: "+retained->string();
+        } else if (error==Failure::Invalid) tab->notice="Cannot encode the document within the supported file size and format.";
+        else tab->notice = "Could not save the file. Try Save as…";
+      }
+      if (auto queued=std::exchange(tab->pending,{}); ok && queued) {
+        if (queued->path==path) queued->prior=tab->original;
+        s->write(tab,std::move(queued->path),std::move(queued->prior));
+      } else if (tab->modified) s->flush(tab);
+      s->viewChanged();
+      if (s->redraw) s->redraw();
+      s->drain();
+    });
+  }
+
+  void Session::compare(const Tab& tab) {
+    if (!contains(tab) || tab->conflictPath.empty() || !tab->external) return;
+    const Path path=tab->conflictPath;
+    const auto expected=*tab->external;
+    auto out=std::make_shared<std::shared_ptr<desk::text::Document>>();
+    andromeda::runFileOpAsync([path,expected,out] {
+      if (expected.bytes>kEditableBytes) return false;
+      auto loaded=load(path);
+      if (!loaded || loaded->version!=expected) return false;
+      *out=std::make_shared<desk::text::Document>(std::move(loaded->text));
+      return true;
+    }, [self=weak_from_this(),tab,path,expected,out](bool ok) {
+      const auto s=self.lock();
+      if (!s || !s->contains(tab) || tab->external!=expected || tab->conflictPath!=path) return;
+      if (ok) {
+        tab->comparison=std::move(*out);
+        if (tab->split && tab->secondary) {
+          tab->view=tab->other;
+          tab->viewport=tab->otherViewport;
+        }
+        tab->secondary=tab->split=tab->preview=false;
+        s->viewChanged();
+        tab->notice="Your edits on the left. Disk copy on the right.";
+      } else tab->notice="Disk copy unavailable or changed again. Save a copy instead.";
+      if (s->redraw) s->redraw();
+    });
+  }
+
+  // Snapshot each open buffer on the UI thread. A folder preview never re-reads a file over
+  // unsaved changes, never follows links and never writes to the files being searched.
+  void Session::review(std::string query, std::string replacement, bool folder) {
+    if (query.empty() || (folder && (!project || project->pending || project->limited))) {
+      reviewPlan.reset();
+      return;
+    }
+    const auto work=std::make_shared<Review>();
+    work->query=std::move(query);
+    work->replacement=std::move(replacement);
+    work->folder=folder;
+    reviewPlan=std::make_shared<Review>(*work);
+    const std::weak_ptr<Review> token=reviewPlan;
+    const auto dir=folder ? project->root : Path{};
+    const auto candidates=folder ? project->files : std::vector<Path>{};
+    std::vector<Match> open;
+    std::vector<Path> paths;
+    for (const auto& tab : m_tabs) {
+      if (folder && !std::binary_search(candidates.begin(),candidates.end(),tab->path)) continue;
+      paths.push_back(tab->path);
+      if (tab->readOnly) { ++work->skipped; continue; }
+      open.push_back({tab,tab->path,tab->buffer->text(),{},true});
+    }
+    BlockingPool::instance().run<bool>(token,[work,token,dir,candidates,paths=std::move(paths),open=std::move(open)]() mutable {
+      // Bound preview memory even for a single huge log or a folder of generated files.
+      constexpr std::size_t maxHits=10000;
+      std::size_t budget=kEditableBytes;
+      const auto scan=[&](Match file) {
+        if (file.before.size()>budget) { ++work->skipped; return; }
+        budget-=file.before.size();
+        const auto text=file.before.read();
+        for (std::size_t start=0;;) {
+          auto i=text.find(work->query,start);
+          if (i==std::string::npos) break;
+          if (work->count==maxHits || work->replacement.size()>(kEditableBytes/(work->count+1))) {
+            work->overLimit=true;
+            return;
+          }
+          ++work->count;
+          start=i+work->query.size();
+          file.hits.push_back({i,start});
+        }
+        if (!file.hits.empty()) work->files.push_back(std::move(file));
+      };
+      for (auto& file : open) {
+        if (token.expired() || work->overLimit) return false;
+        scan(std::move(file));
+      }
+      if (!work->folder) return true;
+      for (const auto& path : candidates) {
+        if (token.expired() || work->overLimit) return false;
+        std::error_code ec;
+        if (std::ranges::find(paths,path)!=paths.end()) continue;
+        if (!projectPath(dir,path) || !resolved(path) || std::filesystem::file_size(path,ec)>budget || ec) {
+          ++work->skipped;
+          continue;
+        }
+        auto loaded=load(path);
+        if (!loaded || loaded->readOnly) { ++work->skipped; continue; }
+        auto tab=std::make_shared<Page>();
+        tab->path=path;
+        tab->original=loaded->version;
+        tab->ending=loaded->ending;
+        tab->bom=loaded->bom;
+        tab->encoding=loaded->encoding;
+        tab->language=language(path);
+        indexDocument(tab,std::move(loaded->text));
+        scan({tab,path,tab->buffer->text(),{},false});
+      }
+      return resolved(dir);
+    },[self=weak_from_this(),work,token](bool ok) {
+      auto s=self.lock();
+      if (!s || token.expired() || s->reviewPlan!=token.lock()) return;
+      if (!ok) work->overLimit=true;
+      work->pending=false;
+      s->reviewPlan=work;
+      if (s->redraw) s->redraw();
+    });
+    if (redraw) redraw();
+  }
+
+  void Session::selectMatch(std::size_t file,std::size_t hit) {
+    if (!reviewPlan || reviewPlan->pending || file>=reviewPlan->files.size()) return;
+    auto& entry=reviewPlan->files[file];
+    if (hit>=entry.hits.size() || entry.tab->buffer->text()!=entry.before) return;
+    if (!entry.opened) {
+      if (std::ranges::any_of(m_tabs,[&](const auto& t){return t->path==entry.path;})) return;
+      entry.tab->journal=draftPath(m_folder);
+      m_tabs.push_back(entry.tab);
+      entry.opened=true;
+    }
+    entry.tab->activeView()=entry.hits[hit];
+    entry.tab->activeViewport().reset();
+    focus(entry.tab);
+  }
+
+  bool Session::applyReview() {
+    if (!reviewPlan || reviewPlan->pending || reviewPlan->overLimit || !reviewPlan->count) return false;
+    // Validate the whole preview before the first edit. Each change is undoable, and every
+    // disk write still needs the user's Save command and a current file version.
+    for (const auto& entry : reviewPlan->files) {
+      if (entry.tab->readOnly || entry.tab->path!=entry.path || entry.tab->buffer->text()!=entry.before ||
+          (entry.opened ? !contains(entry.tab) :
+           std::ranges::any_of(m_tabs,[&](const auto& t){return t->path==entry.path;}))) {
+        warning="Documents changed. Review replacements again.";
+        reviewPlan.reset();
+        if (redraw) redraw();
+        return false;
+      }
+    }
+    auto plan=std::exchange(reviewPlan,{});
+    for (auto& entry : plan->files) {
+      auto& tab=entry.tab;
+      if (!entry.opened) {
+        tab->journal=draftPath(m_folder);
+        m_tabs.push_back(tab);
+      }
+      if (tab->buffer->replaceMany(entry.hits,plan->replacement,tab->activeView())) {
+        tab->activeViewport().reset();
+        tab->rebasePeer();
+        edit(tab);
+      }
+    }
+    warning.clear();
+    viewChanged();
+    if (redraw) redraw();
+    return true;
+  }
+
+  void Session::erase(const Tab& tab) {
+    std::erase(m_tabs, tab);
+    if (m_wait && m_wait->complete(tab->requested,tab.get()) && finish) finish();
+    if (m_active == tab) m_active = m_tabs.empty() ? nullptr : m_tabs.back();
+    viewChanged();
+    if (redraw) redraw();
+  }
+
+  void Session::close(const Tab& tab) {
+    if (!contains(tab)) return;
+    if (m_wait) tab->closePending=true;
+    else m_closing = tab;
+    flush(tab);
+    drain();
+  }
+
+  bool Session::allowExit() {
+    m_exit = true;
+    for (const auto& tab : m_tabs) flush(tab);
+    for (const auto& tab : m_tabs) if (tab->saving) return false;
+    m_exit = false;
+    if (m_wait) for (const auto& tab:m_tabs) m_wait->complete(tab->requested,tab.get());
+    saveView();
+    return true;
+  }
+
+  void Session::drain() {
+    if (m_wait && !m_exit) {
+      const auto ready=std::ranges::find_if(m_tabs,[](const auto& t){return t->closePending && !t->saving;});
+      if (ready!=m_tabs.end()) {
+        const auto tab=*ready;
+        erase(tab);
+      }
+    }
+    if (m_closing && !m_closing->saving) {
+      const auto tab = std::exchange(m_closing, {});
+      erase(tab);
+    }
+    if (!m_exit) return;
+    for (const auto& tab : m_tabs) if (tab->saving) return;
+    if (allowExit() && finish) finish();
+  }
+}

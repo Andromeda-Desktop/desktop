@@ -1,0 +1,119 @@
+#pragma once
+
+#include "core/timer_manager.h"
+#include "app/state_store.h"
+#include "storage.h"
+
+#include <map>
+
+namespace editor {
+  struct Page {
+    Path path, journal, conflictPath, requested;
+    bool explicitlySaved=false, closePending=false;
+    std::optional<Version> external;
+    std::shared_ptr<desk::text::Document> comparison;
+    Version original;
+    Encoding encoding=Encoding::Utf8;
+    std::shared_ptr<desk::text::Document> buffer = std::make_shared<desk::text::Document>();
+    Selection view, other;
+    std::optional<desk::text::Viewport> viewport, otherViewport;
+    bool secondary=false;
+    Selection& activeView() { return secondary && split ? other : view; }
+    std::optional<desk::text::Viewport>& activeViewport() { return secondary && split ? otherViewport : viewport; }
+    void rebasePeer();
+    std::string ending = "LF", language = "Plain text", notice;
+    std::uint64_t sequence = 0, persisted = 0;
+    std::uintmax_t chunk = 0;
+    bool modified = false, readOnly = false, bom = false, saving = false, failed = false;
+    bool preview = false, split = false, proseFont = false;
+    int indent = 2;
+    using Symbols=std::vector<std::pair<std::string,std::size_t>>;
+    Symbols symbols;
+    Timer outlineTimer;
+    bool indexing=false;
+    std::uint64_t symbolVersion=0;
+    struct Save { Path path; std::optional<Version> prior; };
+    std::optional<Save> pending;
+    Timer debounce;
+    [[nodiscard]] Draft capture() const { return {path, original, view, buffer->text(), bom, ending, sequence, split, split && secondary, split ? other : Selection{},encoding}; }
+    [[nodiscard]] std::string title() const { return path.empty() ? "Untitled" : path.filename().string(); }
+    [[nodiscard]] std::string status() const;
+  };
+
+  class WaitRequest {
+  public:
+    static std::optional<WaitRequest> parse(int argc, char* argv[]);
+    [[nodiscard]] int status() const;
+
+  private:
+    friend class Session;
+    struct Target { bool started=false, closed=false; std::optional<Version> saved; };
+    std::map<Path,Target> m_targets;
+    bool complete(const Path& path, const Page* page);
+  };
+
+  class Session : public std::enable_shared_from_this<Session> {
+  public:
+    using Tab = std::shared_ptr<Page>;
+    Session(Path directory,StateStore& state) : m_folder(std::move(directory)),m_store(state) {}
+    void viewChanged();
+    void restore();
+    void startWait(WaitRequest& wait);
+    struct Project {
+      Path root;
+      std::vector<Path> files;
+      bool pending=true, limited=false;
+    };
+    std::shared_ptr<Project> project;
+    void chooseProject(Path root);
+    void open(Path path, std::uintmax_t chunk = 0, Tab into = {}, std::optional<Path> projectRoot = {},
+              std::optional<std::uintmax_t> byte = {});
+    void gotoSymbol(const Tab& page,std::uint64_t revision,std::size_t offset);
+    std::function<void()> outlineChanged;
+    struct Match {
+      Tab tab;
+      Path path;
+      Snapshot before;
+      std::vector<Selection> hits;
+      bool opened = false;
+    };
+    struct Review {
+      std::string query, replacement;
+      std::vector<Match> files;
+      std::size_t skipped = 0, count = 0;
+      bool folder = false, pending = true, overLimit = false;
+    };
+    void review(std::string query, std::string replacement, bool folder);
+    bool applyReview();
+    void selectMatch(std::size_t file, std::size_t hit);
+    void compare(const Tab& tab);
+    std::shared_ptr<Review> reviewPlan;
+    void create();
+    void focus(Tab tab);
+    void edit(const Tab& tab);
+    void write(const Tab& tab, Path path, std::optional<Version> prior);
+    void close(const Tab& tab);
+    bool allowExit();
+    std::function<void()> redraw, update, finish;
+    std::function<void(Tab, Path, std::optional<Version>)> conflict;
+    std::string warning;
+    [[nodiscard]] const std::vector<Tab>& tabs() const { return m_tabs; }
+    [[nodiscard]] Tab active() const { return m_active; }
+
+  private:
+    void queueOutline(const Tab& page);
+    void flush(const Tab& tab);
+    void erase(const Tab& tab);
+    void drain();
+    bool contains(const Tab& tab) const;
+    void saveView();
+    Path m_folder;
+    StateStore& m_store;
+    Timer m_viewTimer;
+    bool m_restoring=false;
+    WaitRequest* m_wait=nullptr;
+    std::vector<Tab> m_tabs;
+    Tab m_active, m_closing;
+    bool m_exit = false;
+  };
+}

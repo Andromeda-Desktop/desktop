@@ -75,6 +75,10 @@ namespace andromeda::os {
   }
 
   // DeleteFileW fails while a writer holds the file open without delete sharing.
+  bool exchangeExisting(const std::filesystem::path&, const std::filesystem::path&) {
+    return false; // no two-way atomic swap: a conditional writer must fail closed
+  }
+
   void removeIfUnheld(const std::filesystem::path& temporary) { DeleteFileW(temporary.c_str()); }
 
   bool writeExisting(const std::filesystem::path& path, std::string_view value) {
