@@ -246,9 +246,11 @@ namespace andromeda {
       return;
     }
     const std::string name = savedOutputName(output->identity());
-    const ConfigOwnedOutput owned = configOwnedOutput(configRootOutputTables(), output->identity());
+    const ConfigOwnedOutput owned = configOwnedOutput(config(), configRootOutputTables(), output->identity());
     if (owned.sets(key)) {
-      reject(std::format("[output.{}] {} is set in {}", owned.tables.front(), key, configRootPath().filename().string()));
+      reject(
+          std::format("[output.{}] {} is set in {}", owned.tables.front(), key, configRootPath().filename().string())
+      );
       return;
     }
     // config.toml's min_workspaces needs dynamic workspaces; a saved count or name list would break the merged table.
@@ -306,7 +308,7 @@ namespace andromeda {
       const std::string value = property(rule, spec.key);
       dsk_output_manager_v1_send_property(resource, output.wlr()->name, key.c_str(), value.c_str());
     }
-    const ConfigOwnedOutput owned = configOwnedOutput(configRootOutputTables(), output.identity());
+    const ConfigOwnedOutput owned = configOwnedOutput(config(), configRootOutputTables(), output.identity());
     std::string keys;
     for (const std::string& key : owned.keys) {
       keys += keys.empty() ? key : " " + key;

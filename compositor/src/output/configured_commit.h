@@ -130,6 +130,14 @@ namespace andromeda {
       return run;
     }
 
+    // The connector went off outside a configured commit, so no frame event comes: a run that waited for the flip
+    // waits for the render-thread kick instead.
+    void noFlipComes() {
+      if (auto* waiting = std::get_if<Queued>(&m_state); waiting != nullptr) {
+        waiting->wait = ConfiguredWait::Render;
+      }
+    }
+
     // Enters the frame handler; returns false (and changes nothing) when already in it. A queued run is then due.
     [[nodiscard]] bool beginFrame() {
       if (inFrame()) {

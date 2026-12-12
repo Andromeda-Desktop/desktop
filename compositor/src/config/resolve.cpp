@@ -218,10 +218,16 @@ namespace andromeda {
     return matchingOutputRule(config, identity);
   }
 
-  ConfigOwnedOutput configOwnedOutput(std::span<const RootOutputTable> tables, const OutputIdentity& identity) {
+  ConfigOwnedOutput configOwnedOutput(
+      const Config& config, std::span<const RootOutputTable> tables, const OutputIdentity& identity
+  ) {
     ConfigOwnedOutput owned;
+    const OutputRule* rule = matchingOutputRule(config, identity);
+    if (rule == nullptr) {
+      return owned;
+    }
     for (const RootOutputTable& table : tables) {
-      if (outputNameMatch(identity, table.name) == OutputNameMatch::None) {
+      if (!outputNamesEqual(table.name, rule->name)) {
         continue;
       }
       owned.tables.push_back(table.name);

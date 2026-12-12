@@ -1642,6 +1642,10 @@ namespace andromeda {
         "output '{}': {} by output management, power {}", m_output->name, desktopEnabled() ? "enabled" : "disabled",
         m_output->enabled ? "on" : "off"
     );
+    if (!m_output->enabled) {
+      m_configuredCommit.noFlipComes();
+      resumeConfiguredRun();
+    }
     if (SessionLock* lock = m_server->sessionLock()) {
       lock->handleOutputStateChanged(*this);
     }

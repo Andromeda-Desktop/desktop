@@ -622,7 +622,7 @@ namespace andromeda {
         return savedOutputName(candidate->identity()) == output.name;
       });
       // config.toml wins over every saved display state.
-      for (const std::string& key : configOwnedOutput(configRootOutputTables(), (*target)->identity()).keys) {
+      for (const std::string& key : configOwnedOutput(config(), configRootOutputTables(), (*target)->identity()).keys) {
         dropSavedKey(output, key);
       }
       // Keys an apply cannot set compare as unchanged: a mirror keeps its place, a display keeps a mode it no longer
@@ -1825,7 +1825,8 @@ namespace andromeda {
           }
           entry.output->setMirrorSource(nullptr, /*applyState=*/false);
           if (const std::string name = savedOutputName(entry.output->identity());
-              configOwnedOutput(configRootOutputTables(), entry.output->identity()).sets("mirror")) {
+              configOwnedOutput(andromeda::config(), configRootOutputTables(), entry.output->identity())
+                  .sets("mirror")) {
             kLog.info(
                 "output '{}': {} sets mirror; not saving it to displays.toml", name,
                 configRootPath().filename().string()
@@ -1892,7 +1893,8 @@ namespace andromeda {
               entry.live, requestedSavedOutput(entry.head->state, entry.live.name, entry.wasMirror)
           );
           std::vector<std::string> owned;
-          for (const std::string& key : configOwnedOutput(configRootOutputTables(), entry.output->identity()).keys) {
+          for (const std::string& key :
+               configOwnedOutput(andromeda::config(), configRootOutputTables(), entry.output->identity()).keys) {
             const SavedOutput before = changed;
             dropSavedKey(changed, key);
             if (before != changed) {
