@@ -84,20 +84,9 @@ make_config() {
   printf '\n[output.HEADLESS-1]\nmode = "%s"\nscale = %s\n' "$BENCH_MODE" "${BENCH_SCALE:-1}" >> "$dst"
 }
 
-energy() { cat "$RAPL" 2>/dev/null || echo 0; }
+source "$ROOT/tests/glass-metrics.sh" || exit 1
 cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat" 2>/dev/null || echo 0; }
 rss_kb() { awk '/^VmRSS/ {print $2}' "/proc/$1/status" 2>/dev/null || echo 0; }
-
-# Frame count and p50 p99 max (ms) of frame log column $4 for lines with start time in [from, to). Column 13 is the
-# frame's own GPU execution (the budget); column 4 runs from the end of CPU recording to the end of the GPU, so it
-# also holds the submit hand-off and time queued behind other GPU work.
-frame_stats() {
-  awk -v from="$2" -v to="$3" -v c="$4" '$1 >= from && $1 < to && $c >= 0 {print $c}' "$1" | sort -n | awk '
-    {v[NR] = $1} END {
-      if (NR == 0) {print "0 0 0 0"; exit}
-      p50 = v[int(NR * 0.50) > 0 ? int(NR * 0.50) : 1]; p99 = v[int(NR * 0.99) > 0 ? int(NR * 0.99) : 1]
-      printf "%d %.3f %.3f %.3f\n", NR, p50 / 1e6, p99 / 1e6, v[NR] / 1e6}'
-}
 
 # CLOCK_MONOTONIC, the clock of the frame log.
 mono_ns() { python3 -c 'import time; print(time.monotonic_ns())'; }
@@ -142,11 +131,11 @@ run_mode() {
   scenario() {
     local name=$1; shift
     selected "$name" || return 0
-    local t0 e0 c0; t0=$(mono_ns); e0=$(energy); c0=$(cpu_ticks "$comp")
+    local t0 e0 c0; t0=$(mono_ns); e0=$(glass_energy); c0=$(cpu_ticks "$comp")
     "$@"
-    local t1 e1 c1; t1=$(mono_ns); e1=$(energy); c1=$(cpu_ticks "$comp")
+    local t1 e1 c1; t1=$(mono_ns); e1=$(glass_energy); c1=$(cpu_ticks "$comp")
     local secs; secs=$(awk -v a="$t0" -v b="$t1" 'BEGIN {printf "%.2f", (b - a) / 1e9}')
-    local watts; watts=$(awk -v a="$e0" -v b="$e1" -v s="$secs" 'BEGIN {printf "%.2f", (b - a) / 1e6 / s}')
+    local watts; watts=$(glass_watts "$e0" "$e1" "$t0" "$t1")
     local cpu; cpu=$(awk -v a="$c0" -v b="$c1" -v s="$secs" -v hz="$(getconf CLK_TCK)" 'BEGIN {printf "%.1f", (b - a) / hz / s * 100}')
     echo "$name $t0 $t1 $secs $watts $cpu $(rss_kb "$comp")" >> "$dir/scenarios.txt"
   }
@@ -234,16 +223,21 @@ done
 
 # Report: per scenario and mode. Budget: 25 % of a 60 Hz frame on the target GPU, scaled to this GPU.
 budget=$(awk -v s="$BUDGET_SCALE" 'BEGIN {printf "%.3f", 16.667 * 0.25 / s}')
-printf '%-16s %-8s %7s %8s %8s %8s %8s %7s %6s %8s\n' scenario mode frames p50ms p99ms maxms sub99ms watts cpu% rssMB
+printf '%-16s %-8s %7s %8s %8s %8s %8s %7s %6s %8s %7s %7s\n' scenario mode frames p50ms p99ms maxms sub99ms watts cpu% rssMB execN subN
 for name in idle cc_over_motion open_close window_open_close launcher_typing worst workspace_switch overview_open; do
   [[ -z ${SCENARIOS:-} || " $SCENARIOS " == *" $name "* ]] || continue
   for mode in "${MODES[@]}"; do
     line=$(awk -v n="$name" '$1 == n' "$OUT/$mode/scenarios.txt")
     read -r _ t0 t1 _ watts cpu rss <<< "$line"
-    read -r frames p50 p99 max <<< "$(frame_stats "$OUT/$mode/frames.log" "$t0" "$t1" 13)"
-    read -r _ _ sub99 _ <<< "$(frame_stats "$OUT/$mode/frames.log" "$t0" "$t1" 4)"
-    printf '%-16s %-8s %7s %8s %8s %8s %8s %7s %6s %8.1f\n' "$name" "$mode" "$frames" "$p50" "$p99" "$max" "$sub99" "$watts" "$cpu" \
-      "$(awk -v k="$rss" 'BEGIN {print k / 1024}')"
+    read -r frames _ sub99 _ _ _ p50 p99 max _ sub_n _ exec_n < <(
+      glass_frames "$OUT/$mode/frames.log" "$t0" "$t1") || exit 1
+    printf '%-16s %-8s %7s %8s %8s %8s %8s %7s %6s %8.1f %7s %7s\n' "$name" "$mode" "$frames" "$p50" "$p99" "$max" "$sub99" "$watts" "$cpu" \
+      "$(awk -v k="$rss" 'BEGIN {print k / 1024}')" "$exec_n" "$sub_n"
+    if [[ $name == idle ]]; then
+      ((frames == 0)) || echo "unexpected idle frames: $mode ($frames)" >&2
+    elif ((exec_n == 0)); then
+      echo "no valid GPU execution samples: $name $mode ($frames frames)" >&2
+    fi
   done
 done
 echo "budget: own GPU p99 <= ${budget} ms (25 % of 16.7 ms, BUDGET_SCALE=$BUDGET_SCALE); idle frames must be 0"
@@ -252,11 +246,10 @@ echo "output: $BENCH_MODE"
 [[ $LOWEND == 1 ]] && echo "low end: gpu $gpu_mhz MHz, cpu ${LOW_CPUS[*]} at $((cpu_khz / 1000)) MHz, 200 % quota"
 [[ -s $OUT/${MODES[0]}/gpu.json ]] || echo "gpu busy: n/a (grant once: sudo setcap cap_perfmon+ep /usr/bin/intel_gpu_top)"
 # Power is reported, not budgeted (CLAUDE.md glass rendering plan): warn when a mode draws > 10 % more than off.
-if [[ -s $OUT/off/scenarios.txt ]]; then
+# Only this invocation's off mode is a valid reference, not a previous run in OUT.
+if [[ " ${MODES[*]} " == *" off "* && -s $OUT/off/scenarios.txt ]]; then
   for mode in "${MODES[@]}"; do
     [[ $mode == off ]] && continue
-    awk -v m="$mode" 'NR == FNR {w[$1] = $5; next} w[$1] > 0 && $5 > w[$1] * 1.10 {
-      printf "power warning: %s %s %.2f W vs off %.2f W (+%.0f %%)\n", $1, m, $5, w[$1], ($5 / w[$1] - 1) * 100}' \
-      "$OUT/off/scenarios.txt" "$OUT/$mode/scenarios.txt"
+    glass_compare_power "$mode" "$OUT/off/scenarios.txt" "$OUT/$mode/scenarios.txt"
   done
 fi
