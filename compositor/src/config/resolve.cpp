@@ -283,6 +283,9 @@ namespace andromeda {
       resolved.defaultPosition = WindowPosition{.x = 16, .y = 16, .anchor = WindowPositionAnchor::BottomRight};
       resolved.titleBar = TitleBarMode::Off;
     }
+    if (appId == "dev.andromeda.Calculator") {
+      resolved.defaultFloating = true;
+    }
     if (appId) {
       resolved.qos = builtInQos(*appId);
     }

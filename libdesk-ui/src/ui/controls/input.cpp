@@ -1019,7 +1019,8 @@ void Input::rebuildCursorStops(Renderer& renderer) {
 
 void Input::recomputeContentLeadSlack(Renderer& renderer, float width, bool showClearButton) {
   m_contentLeadSlack = 0.0F;
-  if (multiline() || (m_textAlign != TextAlign::Center && !Style::rtl() && !valueLaidOutRtl())) {
+  const bool alignRight = m_textAlign == TextAlign::End ? !Style::rtl() : Style::rtl() || valueLaidOutRtl();
+  if (multiline() || (m_textAlign != TextAlign::Center && !alignRight)) {
     return;
   }
 
