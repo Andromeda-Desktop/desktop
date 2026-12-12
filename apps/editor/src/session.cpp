@@ -20,6 +20,12 @@ namespace editor {
       return "Plain text";
     }
 
+    Done both(Done first,Done second) {
+      if (!first) return second;
+      if (!second) return first;
+      return [first=std::move(first),second=std::move(second)](bool saved) { first(saved); second(saved); };
+    }
+
     using Tab=Session::Tab;
     using Json=nlohmann::json;
     using Viewport=desk::text::Viewport;
@@ -428,7 +434,7 @@ namespace editor {
         s->warning = result->error() == Failure::Invalid ? "Unsupported or malformed text encoding" : "Could not open " + path.filename().string();
         if (s->m_wait) {
           std::fprintf(stderr,"andromeda-editor: %s\n",s->warning.c_str());
-          if (s->m_wait->complete(path,nullptr) && s->finish) s->finish();
+          if (s->m_wait->complete(path,nullptr)) s->release();
         }
         if (s->redraw) s->redraw();
         return;
@@ -480,7 +486,7 @@ namespace editor {
   }
 
   void Session::flush(const Tab& tab) {
-    if (m_wait || tab->saving || !tab->modified || tab->persisted == tab->sequence) return;
+    if (m_wait || tab->saving || tab->discarded || !tab->modified || tab->persisted == tab->sequence) return;
     tab->debounce.stop();
     tab->saving = true;
     const auto rev = tab->sequence;
@@ -493,10 +499,10 @@ namespace editor {
       if (ok) tab->persisted = rev;
       tab->failed = !ok;
       if (auto queued=std::exchange(tab->pending,{})) {
-        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite);
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done));
         return;
       }
-      if (!ok) {
+      if (!ok && !tab->discarded) {
         s->m_exit = false;
         tab->closePending=false;
         tab->notice = "The draft could not be saved. Save a copy before closing.";
@@ -509,21 +515,28 @@ namespace editor {
     });
   }
 
-  void Session::write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite) {
-    if (!contains(tab) || path.empty() || (tab->readOnly && path == tab->path)) return;
+  void Session::write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite, Done done) {
+    if (!contains(tab) || tab->discarded || path.empty() || (tab->readOnly && path == tab->path)) {
+      if (done) done(false);
+      return;
+    }
     if (tab->original.bytes>kEditableBytes) {
       tab->notice="Saving only the visible chunk would omit the rest of the file.";
       if (redraw) redraw();
+      if (done) done(false);
       return;
     }
     if (tab->saving) {
-      tab->pending=Page::Save{std::move(path),std::move(prior),overwrite};
+      if (tab->pending) done=both(std::move(tab->pending->done),std::move(done));
+      tab->pending=Page::Save{std::move(path),std::move(prior),overwrite,std::move(done)};
       return;
     }
     if (m_wait && path==tab->requested && prior && prior->tag.empty()) prior.reset();
     const auto rev = tab->sequence;
     tab->debounce.stop();
     tab->saving = true;
+    tab->writing = true;
+    tab->settled = std::move(done);
     auto result = std::make_shared<Result<Version>>();
     auto current = std::make_shared<std::optional<Version>>();
     auto retained=std::make_shared<Path>();
@@ -535,6 +548,8 @@ namespace editor {
       auto s = self.lock();
       if (!s) return;
       tab->saving = false;
+      tab->writing = false;
+      auto finished = std::exchange(tab->settled,{});
       if (ok) {
         tab->path = path;
         tab->explicitlySaved=true;
@@ -572,12 +587,17 @@ namespace editor {
         } else if (error==Failure::Invalid) tab->notice="Cannot encode the document within the supported file size and format.";
         else tab->notice = "Could not save the file. Try Save as…";
       }
-      if (auto queued=std::exchange(tab->pending,{}); ok && queued) {
+      auto queued=std::exchange(tab->pending,{});
+      if (ok && queued) {
         if (queued->path==path) queued->prior=tab->original;
-        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite);
-      } else if (tab->modified) s->flush(tab);
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done));
+      } else {
+        if (queued) finished=both(std::move(finished),std::move(queued->done));
+        if (tab->modified) s->flush(tab);
+      }
       s->viewChanged();
       if (s->redraw) s->redraw();
+      if (finished) finished(ok && !tab->modified);
       s->drain();
     });
   }
@@ -741,10 +761,23 @@ namespace editor {
 
   void Session::erase(const Tab& tab) {
     std::erase(m_tabs, tab);
-    if (m_wait && m_wait->complete(tab->requested,tab.get()) && finish) finish();
+    if (tab->discarded && !tab->journal.empty()) {
+      andromeda::runFileOpAsync([id = tab->journal] {
+        std::error_code ec;
+        std::filesystem::remove(id, ec);
+        return !ec;
+      });
+    }
+    if (m_wait && m_wait->complete(tab->requested,tab.get())) release();
     if (m_active == tab) m_active = m_tabs.empty() ? nullptr : m_tabs.back();
     viewChanged();
     if (redraw) redraw();
+  }
+
+  void Session::release() {
+    if (m_released || !finish) return;
+    m_released = true;
+    finish();
   }
 
   void Session::close(const Tab& tab) {
@@ -752,6 +785,72 @@ namespace editor {
     tab->closePending=true;
     flush(tab);
     drain();
+  }
+
+  void Session::afterWrite(const Tab& tab, std::function<void()> then) {
+    if (!tab->writing) {
+      then();
+      return;
+    }
+    tab->settled=both(std::move(tab->settled),[then=std::move(then)](bool) { then(); });
+  }
+
+  void Session::discard(const Tab& tab) {
+    tab->discarded=true;
+    tab->debounce.stop();
+    if (auto queued=std::exchange(tab->pending,{}); queued && queued->done) queued->done(false);
+    close(tab);
+  }
+
+  void Session::ask(const Tab& tab, std::function<void()> next) {
+    focus(tab);
+    confirm(tab,[self=weak_from_this(),tab,next=std::move(next)](Answer answer) {
+      const auto asked=self.lock();
+      if (!asked || answer==Answer::Cancel) return;
+      asked->afterWrite(tab,[self,tab,next,answer] {
+        const auto idle=self.lock();
+        if (!idle || !idle->contains(tab)) return;
+        if (answer==Answer::Discard) {
+          idle->discard(tab);
+          if (next) next();
+          return;
+        }
+        const Done saved=[self,tab,next](bool ok) {
+          const auto owner=self.lock();
+          if (!owner || !ok || !owner->contains(tab)) return;
+          owner->close(tab);
+          if (next) next();
+        };
+        if (tab->path.empty() || tab->readOnly) idle->chooseSave(tab,saved);
+        else idle->write(tab,tab->path,tab->original,false,saved);
+      });
+    });
+  }
+
+  void Session::requestClose(const Tab& tab) {
+    if (!contains(tab)) return;
+    afterWrite(tab,[self=weak_from_this(),tab] {
+      const auto s=self.lock();
+      if (!s || !s->contains(tab)) return;
+      if (tab->modified && !tab->discarded) s->ask(tab,{});
+      else s->close(tab);
+    });
+  }
+
+  bool Session::requestExit() {
+    for (const auto& tab:m_tabs) {
+      if (!tab->writing) continue;
+      afterWrite(tab,[self=weak_from_this()] { if (const auto s=self.lock()) s->continueExit(); });
+      return false;
+    }
+    const auto it=std::ranges::find_if(m_tabs,[](const auto& t){return t->modified && !t->discarded;});
+    if (it==m_tabs.end()) return allowExit();
+    ask(*it,[self=weak_from_this()] { if (const auto s=self.lock()) s->continueExit(); });
+    return false;
+  }
+
+  void Session::continueExit() {
+    if (requestExit()) release();
   }
 
   bool Session::allowExit() {
@@ -772,6 +871,6 @@ namespace editor {
     }
     if (!m_exit) return;
     for (const auto& tab : m_tabs) if (tab->saving) return;
-    if (allowExit() && finish) finish();
+    if (allowExit()) release();
   }
 }

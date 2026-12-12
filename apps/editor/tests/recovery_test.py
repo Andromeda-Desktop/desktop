@@ -36,6 +36,21 @@ for check in ("project","outline","closes","unreadable"):
     with TemporaryDirectory() as folder:
         run([sys.argv[1],check,folder],check=True,timeout=12)
 
+for check in ("close-save","close-window"):
+    with TemporaryDirectory() as folder:
+        Path(folder, "original.txt").write_bytes(b"original")
+        run([sys.argv[1],check,folder],check=True,timeout=12)
+
+with TemporaryDirectory() as folder:
+    Path(folder, "original.txt").write_bytes(b"original")
+    run([sys.argv[1],"close-cancel",folder],check=True,timeout=12)
+    run([sys.argv[1],"kept",folder],check=True,timeout=12)
+
+with TemporaryDirectory() as folder:
+    Path(folder, "original.txt").write_bytes(b"original")
+    run([sys.argv[1],"close-discard",folder],check=True,timeout=12)
+    run([sys.argv[1],"discarded",folder],check=True,timeout=12)
+
 # Exercise the production session and writer, not a substitute "touch the file" editor.
 
 @contextmanager
@@ -68,10 +83,25 @@ with TemporaryDirectory() as folder:
     path.write_bytes(b"existing")
     with waiting(folder,path.name) as (send,_):
         send("close",1)
-    with waiting(folder,path.name) as (send,_):
+    with waiting(folder,path.name) as (send,child):
         send("text cancelled")
-        send("window",1)
+        send("window")
+        send("prompt")
+        if child.poll() is not None: raise RuntimeError("closing the window did not wait for an answer")
+        send("answer cancel")
+        send("close")
+        send("prompt")
+        send("answer cancel")
+        send("window")
+        send("answer discard",1)
     if path.read_bytes()!=b"existing": raise RuntimeError("cancel wrote a draft to disk")
+    with waiting(folder,path.name) as (send,_):
+        send("text accepted")
+        send("close")
+        send("prompt")
+        send("answer save",0)
+    if path.read_bytes()!=b"accepted": raise RuntimeError("Save did not write the message")
+    path.write_bytes(b"existing")
     with waiting(folder,path.name,"./"+path.name) as (send,_):
         send("save")
         send("window",0)
@@ -81,7 +111,8 @@ with TemporaryDirectory() as folder:
     with waiting(folder,path.name) as (send,_):
         send("save")
         send("text unsaved")
-        send("close",1)
+        send("close")
+        send("answer discard",1)
     with waiting(folder,path.name) as (send,_):
         send("save")
         path.write_bytes(b"outside")
@@ -92,7 +123,8 @@ with TemporaryDirectory() as folder:
         first("save-close",0)
         if b.poll() is not None: raise RuntimeError("one request released another")
         second("conflict")
-        second("close",1)
+        second("close")
+        second("answer discard",1)
     if path.read_bytes()!=b"first": raise RuntimeError("stale writer overwrote the first edit")
     with waiting(folder,"--","-file",path.name,count=2) as (send,_):
         send("save-close")
