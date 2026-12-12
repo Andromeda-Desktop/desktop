@@ -436,6 +436,13 @@ void FileModel::onWatch(DirectoryWatcher::Event event, const std::string& name, 
     }
     break;
   case DirectoryWatcher::Event::Gone:
+    // A listing still in flight read the folder before it went; its result must not bring back Ready rows.
+    ++m_generation;
+    m_listing = false;
+    if (m_statJob != nullptr) {
+      m_statJob->cancelled = true;
+      m_statJob.reset();
+    }
     m_flush.stop();
     m_pending.clear();
     m_watcher.unwatch(m_watch);
