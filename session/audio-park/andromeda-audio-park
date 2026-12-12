@@ -10,6 +10,13 @@ declare -A home pinned
 
 log() { echo "$*" >&2; }
 
+for command in pactl parec; do
+  if ! command -v "$command" > /dev/null; then
+    log "Audio parking disabled: $command is unavailable."
+    exit 0
+  fi
+done
+
 # silent SOURCE: no non-zero sample on SOURCE for SILENCE seconds. Real sound shows at once; silence costs the wait.
 silent() {
   local n
@@ -73,6 +80,11 @@ unpark() {
 trap 'unpark; kill $(jobs -p) 2> /dev/null; exit 0' TERM INT
 # Only sink and stream events: each pactl call below is a client event, and waking on those loops forever.
 coproc EVENTS { pactl subscribe | exec grep --line-buffered -E "on (sink|sink-input) "; }
+# Bash unsets EVENTS when the subscription exits. Keep a descriptor that can still report EOF.
+subscription_ended() { log "Audio event subscription ended; retry required."; exit 1; }
+if [[ -z ${EVENTS[0]:-} ]] || ! { exec {event_fd}<&"${EVENTS[0]:-}"; } 2>/dev/null; then
+  subscription_ended
+fi
 
 while :; do
   work=0
@@ -87,6 +99,8 @@ while :; do
   fi
   [[ -z $park_id ]] || unpark
   # A playing sink is looked at again after SILENCE seconds; otherwise only a change in the audio graph wakes this.
-  if ((work)); then read -r -t "$SILENCE" _ <&"${EVENTS[0]}"; else read -r _ <&"${EVENTS[0]}" || exit 1; fi
-  while read -r -t 0.2 _ <&"${EVENTS[0]}"; do :; done
+  read_timeout=()
+  if ((work)); then read_timeout=(-t "$SILENCE"); fi
+  read -r -u "$event_fd" "${read_timeout[@]}" _ || (( $? > 128 )) || subscription_ended
+  while read -r -u "$event_fd" -t 0.2 _; do :; done
 done
