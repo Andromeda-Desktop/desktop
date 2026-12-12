@@ -387,6 +387,9 @@ std::optional<LayerPopupParentContext> SettingsWindow::topmostPopupParentContext
         m_widgetAddPopup->height()
     );
   }
+  if (m_enrollSheet != nullptr && m_enrollSheet->isOpen()) {
+    return makeContext(m_enrollSheet->surface(), m_enrollSheet->width(), m_enrollSheet->height());
+  }
   return makeContext(m_surface.get(), m_surface->width(), m_surface->height());
 }
 
@@ -434,6 +437,9 @@ std::optional<LayerPopupParentContext> SettingsWindow::popupParentContextForSurf
         m_searchPickerPopup->surface(), m_searchPickerPopup->width(),
         m_searchPickerPopup->height()
     );
+  }
+  if (m_enrollSheet != nullptr && surface == m_enrollSheet->surface()) {
+    return makeContext(m_enrollSheet->surface(), m_enrollSheet->width(), m_enrollSheet->height());
   }
   if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen() && surface == m_selectPopup->surface()) {
     return makeContext(
@@ -1118,6 +1124,14 @@ void SettingsWindow::clearTransientSettingsState() {
   if (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen()) {
     m_searchPickerPopup->close();
   }
+  // The remaining overlays belong to the page that opened them; closing the enrollment sheet stops its enrollment.
+  dismissOpenSelectDropdown();
+  if (m_actionsMenuPopup != nullptr && m_actionsMenuPopup->isOpen()) {
+    m_actionsMenuPopup->close();
+  }
+  if (m_enrollSheet != nullptr && m_enrollSheet->isOpen()) {
+    m_enrollSheet->close();
+  }
 }
 
 bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
@@ -1252,6 +1266,15 @@ bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
 void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
   if (!isOpen()) {
     return;
+  }
+
+  // An overlay inside its opening roundtrip takes no keys yet, and they are not the page's either.
+  for (const DialogPopupHost* overlay : {static_cast<const DialogPopupHost*>(m_widgetAddPopup.get()),
+                                         static_cast<const DialogPopupHost*>(m_enrollSheet.get()),
+                                         static_cast<const DialogPopupHost*>(m_searchPickerPopup.get())}) {
+    if (overlay != nullptr && overlay->isOpen() && overlay->isInitializing()) {
+      return;
+    }
   }
 
   if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen() && !m_widgetAddPopup->isInitializing()) {

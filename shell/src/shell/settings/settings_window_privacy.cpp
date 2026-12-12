@@ -329,6 +329,14 @@ bool SettingsWindow::openEnrollSheet(bool face, float scale) {
       || m_config == nullptr) {
     return false;
   }
+  // A fingerprint sheet opens after a polkit prompt, so other overlays may have opened since the Add press.
+  if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
+    m_widgetAddPopup->close();
+  }
+  if (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen()) {
+    m_searchPickerPopup->close();
+  }
+  dismissOpenSelectDropdown();
   if (m_enrollSheet == nullptr) {
     m_enrollSheet = std::make_unique<settings::BiometricEnrollSheet>();
     m_enrollSheet->initialize(*m_wayland, *m_config, *m_renderContext);
