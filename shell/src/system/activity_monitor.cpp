@@ -207,6 +207,7 @@ std::string ActivityMonitor::dumpJson() const {
         {"started_usec", row.startedUsec},
         {"cpu_percent", row.cpuPercent},
         {"memory_bytes", row.memoryBytes},
+        {"swap_bytes", row.swapBytes},
         {"io_read_bps", row.ioReadBytesPerSec},
         {"io_write_bps", row.ioWriteBytesPerSec},
         {"memory_pressure", row.memoryPressure},

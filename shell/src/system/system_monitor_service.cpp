@@ -12,6 +12,8 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -1437,9 +1439,16 @@ void SystemMonitorService::samplingLoop() {
         std::scoped_lock lock{m_statsMutex};
         m_latest.ramTotalMb = memKb->totalKb / 1024;
         m_latest.ramUsedMb = memKb->usedKb / 1024;
+        m_latest.cachedMb = memKb->cachedKb / 1024;
         if (memKb->totalKb > 0) {
           m_latest.ramUsagePercent = 100.0 * static_cast<double>(memKb->usedKb) / static_cast<double>(memKb->totalKb);
         }
+      }
+      const auto zramBytes = readZramUsedBytes();
+      {
+        std::scoped_lock lock{m_statsMutex};
+        m_latest.zramAvailable = zramBytes.has_value();
+        m_latest.zramUsedMb = zramBytes.value_or(0) / (1024 * 1024);
       }
       nextMemory = now + memoryInterval;
       statsTouched = true;
@@ -1662,6 +1671,7 @@ std::optional<SystemMonitorService::MemData> SystemMonitorService::readMemoryKb(
 
   std::uint64_t totalKb = 0;
   std::uint64_t availableKb = 0;
+  std::uint64_t cachedKb = 0;
   std::uint64_t swapTotalKb = 0;
   std::uint64_t swapFreeKb = 0;
 
@@ -1670,6 +1680,8 @@ std::optional<SystemMonitorService::MemData> SystemMonitorService::readMemoryKb(
       totalKb = value_kb;
     } else if (key == "MemAvailable:") {
       availableKb = value_kb;
+    } else if (key == "Active(file):" || key == "Inactive(file):") {
+      cachedKb += value_kb; // file pages the kernel can drop; Cached: also counts tmpfs and shared memory
     } else if (key == "SwapTotal:") {
       swapTotalKb = value_kb;
     } else if (key == "SwapFree:") {
@@ -1692,9 +1704,52 @@ std::optional<SystemMonitorService::MemData> SystemMonitorService::readMemoryKb(
   MemData data;
   data.totalKb = totalKb;
   data.usedKb = totalKb - availableKb;
+  data.cachedKb = cachedKb;
   data.swapTotalKb = swapTotalKb;
   data.swapUsedKb = swapTotalKb > swapFreeKb ? swapTotalKb - swapFreeKb : 0;
   return data;
+}
+
+std::optional<std::uint64_t> parseMmStatMemUsedTotal(std::string_view mmStat) {
+  constexpr int kMemUsedTotalField = 2; // orig_data_size compr_data_size mem_used_total ...
+  std::size_t pos = 0;
+  for (int field = 0;; ++field) {
+    while (pos < mmStat.size() && std::isspace(static_cast<unsigned char>(mmStat[pos])) != 0) {
+      ++pos;
+    }
+    std::size_t end = pos;
+    while (end < mmStat.size() && std::isspace(static_cast<unsigned char>(mmStat[end])) == 0) {
+      ++end;
+    }
+    if (end == pos) {
+      return std::nullopt;
+    }
+    if (field == kMemUsedTotalField) {
+      std::uint64_t value = 0;
+      const auto [ptr, ec] = std::from_chars(mmStat.data() + pos, mmStat.data() + end, value);
+      if (ec != std::errc{} || ptr != mmStat.data() + end) {
+        return std::nullopt;
+      }
+      return value;
+    }
+    pos = end;
+  }
+}
+
+std::optional<std::uint64_t> SystemMonitorService::readZramUsedBytes() {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  std::optional<std::uint64_t> total;
+  for (const auto& entry : fs::directory_iterator{"/sys/block", ec}) {
+    if (!entry.path().filename().string().starts_with("zram")) {
+      continue;
+    }
+    const auto mmStat = FileUtils::readSmallTextFile(entry.path() / "mm_stat");
+    if (const auto used = mmStat.has_value() ? parseMmStatMemUsedTotal(*mmStat) : std::nullopt; used.has_value()) {
+      total = total.value_or(0) + *used;
+    }
+  }
+  return total;
 }
 
 std::optional<double> SystemMonitorService::readCpuTempCelsius(const SystemConfig::MonitorConfig& config) {

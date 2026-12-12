@@ -17,9 +17,11 @@ namespace {
 
   const std::string kUser = "/user.slice/user-1000.slice/user@1000.service";
 
-  void writeCgroup(const fs::path& root, const std::string& group, std::uint64_t cpuUsec, std::uint64_t memory, double memPressure = 0.0) {
+  void writeCgroup(const fs::path& root, const std::string& group, std::uint64_t cpuUsec, std::uint64_t memory, double memPressure = 0.0,
+                   std::uint64_t swap = 0) {
     const fs::path dir = root / group.substr(1);
     fs::create_directories(dir);
+    std::ofstream(dir / "memory.swap.current") << swap << "\n";
     std::ofstream(dir / "cpu.stat") << "usage_usec " << cpuUsec << "\nuser_usec 1\nsystem_usec 2\n";
     const std::uint64_t pageCache = 1000ULL * 1024 * 1024;
     std::ofstream(dir / "memory.current") << memory + pageCache << "\n";
@@ -72,6 +74,8 @@ int main() {
     writeCgroup(root, u.controlGroup, 0, 10 * mb);
   }
   writeCgroup(root, units[2].controlGroup, 0, 480 * mb, 4.0);
+  writeCgroup(root, units[0].controlGroup, 0, 10 * mb, 0.0, 30 * mb);
+  writeCgroup(root, units[1].controlGroup, 0, 10 * mb, 0.0, 12 * mb);
 
   // A windowless unit whose first process a windowed unit started joins that unit's row.
   const std::string launcher = unitForPid(::getppid());
@@ -102,6 +106,8 @@ int main() {
   const ActivityRow* zen = row(service, "zen-browser");
   TEST_CHECK(zen != nullptr && zen->units.size() == 2 && zen->hasWindow && zen->memoryBytes == 20 * mb);
   TEST_CHECK(zen->startedUsec == 200);
+  TEST_CHECK(zen->swapBytes == 42 * mb); // the row's units add up
+  TEST_CHECK(row(service, "opencode.service")->swapBytes == 0);
   const ActivityRow* foot = row(service, "foot");
   TEST_CHECK(foot != nullptr && foot->appId == "foot" && foot->hasWindow && foot->units.front() == "app-andromeda-1835-17.scope");
   const ActivityRow* opencode = row(service, "opencode.service");

@@ -10,6 +10,7 @@ struct CgroupSample {
   bool valid = false;
   std::uint64_t cpuUsageUsec = 0;
   std::uint64_t memoryBytes = 0;
+  std::uint64_t swapBytes = 0; // memory.swap.current: the cgroup's memory that sits in swap (0 without swap accounting)
   std::uint64_t threads = 0; // pids.current: tasks, so threads, in the cgroup
   std::uint64_t ioReadBytes = 0;
   std::uint64_t ioWriteBytes = 0;

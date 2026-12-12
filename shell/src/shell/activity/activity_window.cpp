@@ -753,6 +753,7 @@ std::string ActivityWindow::structureKey() const {
       static_cast<int>(m_confirm), containersAvailable()
   );
   key += std::format("|e{}", m_monitor->efficiencyVersion());
+  key += m_sysmon != nullptr && m_sysmon->latest().zramAvailable ? "|zram" : "";
   if (const Inspection* shown = m_details != nullptr ? m_details->inspection(m_selectedKey) : nullptr; shown != nullptr) {
     // Lists rebuild when their entries change; thread CPU numbers update in place.
     key += std::format("|i{}", shown->files.size());
@@ -775,6 +776,7 @@ std::string ActivityWindow::structureKey() const {
     key += history != nullptr && history->cpuPercent.size() > 1 ? "|graph" : "|nograph";
     key += history != nullptr && !history->longMemoryMb.empty() ? "|long" : "";
     key += isFrozen(*row) ? "|frozen" : "";
+    key += row->swapBytes > 0 ? "|swap" : "";
     const Limits limits = limitsOf(*row);
     key += std::format("|l{}{}", limits.cpu, limits.memory);
     if (const auto* state = rowState(row->key); state != nullptr) {

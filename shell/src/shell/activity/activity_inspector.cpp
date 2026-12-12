@@ -222,6 +222,9 @@ void ActivityWindow::addOverview(Flex& details, const ActivityRow& row, float sc
       m_liveText.push_back({value, live(std::move(textOf))});
     };
     fact(i18n::tr("activity.column-memory"), [](const ActivityRow& r) { return memoryText(r.memoryBytes); });
+    if (row.swapBytes > 0) {
+      fact(i18n::tr("activity.fact-in-swap"), [](const ActivityRow& r) { return memoryText(r.swapBytes); });
+    }
     fact(i18n::tr("activity.column-energy"), [this](const ActivityRow& r) {
       return std::format("{} · GPU {:.0f} %", energyText(energyBars(r.cpuPercent, gpuOf(r))), gpuOf(r));
     });

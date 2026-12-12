@@ -950,17 +950,18 @@ std::unique_ptr<Flex> ActivityWindow::buildStrip(float width, float scale) {
     cells = {
         {i18n::tr("activity.grid-physical"), [last, mb] { return mb(last().ramTotalMb); }},
         {i18n::tr("activity.grid-used"), [last, mb] { return mb(last().ramUsedMb); }},
+        {i18n::tr("activity.grid-cached"), [last, mb] { return mb(last().cachedMb); }},
         {i18n::tr("activity.grid-app-memory"),
          [rowsSum] {
            return memoryText(static_cast<std::uint64_t>(rowsSum([](const ActivityRow& r) {
              return static_cast<double>(r.memoryBytes);
            })));
          }},
-        {i18n::tr("activity.grid-swap"), [last, mb] { return mb(last().swapUsedMb); }},
-        {i18n::tr("activity.grid-swap-size"), [last, mb] { return mb(last().swapTotalMb); }},
-        {i18n::tr("activity.column-pressure"),
-         [this] { return percentText(m_pressureHistory.empty() ? 0.0 : m_pressureHistory.back()); }},
     };
+    if (last().zramAvailable) {
+      cells.push_back({i18n::tr("activity.grid-compressed"), [last, mb] { return mb(last().zramUsedMb); }});
+    }
+    cells.push_back({i18n::tr("activity.grid-swap"), [last, mb] { return mb(last().swapUsedMb); }});
     break;
   }
   case Pane::Energy:
