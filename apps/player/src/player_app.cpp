@@ -11,25 +11,31 @@
 #include "mpris_server.h"
 #include "music_library.h"
 #include "render/backend/render_backend.h"
+#include "render/core/texture_manager.h"
 #include "ui/controls/scroll_view.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
+#include "ui/controls/box.h"
 #include "ui/controls/button.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
 #include "ui/controls/slider.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "video_surface.h"
 #include "wayland/toplevel_surface.h"
 #include "wayland/wayland_connection.h"
 
-#include <cmath>
 #include <algorithm>
-#include <random>
+#include <array>
+#include <cmath>
 #include <format>
+#include <limits>
+#include <random>
 #include <glib.h>
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -37,7 +43,6 @@
 namespace {
   constexpr Logger kLog("player");
   constexpr float kAlbumTile = 160.0F;
-  constexpr auto kControlsTimeout = std::chrono::milliseconds(2500);
   constexpr std::uint32_t kDoubleClickMs = 400;
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
   constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
@@ -172,7 +177,11 @@ AppWindow& PlayerApp::createWindow() {
   m_window = &window;
   updateSidebar();
   window.setContentBuilder([this](Renderer& renderer, float width, float height) { return buildContent(renderer, width, height); });
-  window.setLayoutCallback([this] { placeVideo(); });
+  window.setLayoutCallback([this] {
+    placeVideo();
+    syncCapsuleGlass();
+    syncCaptionPosition();
+  });
   return window;
 }
 
@@ -234,8 +243,8 @@ void PlayerApp::togglePip() {
       .appId = info().id + ".PiP",
       .title = i18n::tr("player.pip.title"),
       .stateKey = "pip",
-      .width = 400,
-      .height = 225,
+      .width = static_cast<std::uint32_t>(Tokens::componentPlayerPipWidth),
+      .height = static_cast<std::uint32_t>(Tokens::componentPlayerPipHeight),
       .minWidth = 192,
       .minHeight = 108,
       .transparentContent = true,
@@ -243,7 +252,13 @@ void PlayerApp::togglePip() {
       .contentFollowsSize = true,
   });
   resetControls();
+  previewAt(std::nullopt);
   m_pip = &pip;
+  if (!m_mpv.state().paused) {
+    m_controlsVisible = false;
+    m_controlsMix = 0.0F;
+  }
+  m_mpv.setSubtitleCeiling();
   pip.setContentBuilder([this](Renderer& /*renderer*/, float width, float height) { return buildPipContent(width, height); });
   pip.setLayoutCallback([this] { placeVideo(); });
   if (!pip.open()) {
@@ -255,7 +270,6 @@ void PlayerApp::togglePip() {
     m_video.reset();
   }
   kLog.debug("picture in picture on");
-  showControls();
   if (m_window != nullptr) {
     m_window->requestRebuild();
   }
@@ -263,39 +277,103 @@ void PlayerApp::togglePip() {
 }
 
 std::unique_ptr<Node> PlayerApp::buildPipContent(float width, float height) {
-  const float s = m_pip->uiScale();
-  const MpvPlayer::State& st = m_mpv.state();
-  auto area = ui::inputArea({});
-  area->setSize(width, height);
-  area->setOnPress([this, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
-    if (!data.pressed || data.button != BTN_LEFT) {
+  const auto& st = m_mpv.state();
+  const float s = std::min({m_pip->uiScale(), width / (Tokens::sizeControlL * 3.0F + Tokens::spaceP8 * 4.0F),
+                            height / (Tokens::sizeControlL + Tokens::sizeControlM + Tokens::spaceP8 * 3.0F + Tokens::spaceP12)});
+  auto area = ui::inputArea({.width = width, .height = height});
+  struct Press {
+    std::uint32_t serial = 0;
+    float x = 0.0F;
+    float y = 0.0F;
+    bool moved = false;
+  };
+  auto press = std::make_shared<Press>();
+  area->setOnPress([press](const InputArea::PointerData& data) {
+    if (data.button == BTN_LEFT && data.pressed) {
+      *press = {.serial = data.serial, .x = data.localX, .y = data.localY};
+    }
+  });
+  area->setOnCancel([press] { *press = {}; });
+  area->setOnEnter([this](const auto&) { showControls(); });
+  area->setOnMotion([this, press, s, input = area.get()](const InputArea::PointerData& data) {
+    if (input->pressed() && !press->moved && press->serial != 0
+        && std::hypot(data.localX - press->x, data.localY - press->y) > Tokens::spaceP4 * s) {
+      press->moved = true;
+      m_pip->beginMove(press->serial);
       return;
     }
-    // Double-click returns to the window; a single click toggles pause.
+    showControls();
+  });
+  area->setOnClick([this, press, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
+    if (data.button != BTN_LEFT || press->moved) {
+      return;
+    }
     if (last != 0 && data.time - last < kDoubleClickMs) {
       last = 0;
       m_mpv.togglePause();
-      DeferredCall::callLaterIfAlive(m_alive, [this] { togglePip(); });
+      commands().run("view.pip");
       return;
     }
     last = data.time;
     m_mpv.togglePause();
   });
-  area->setOnMotion([this](const InputArea::PointerData&) { showControls(); });
-  {
-    auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * s, .padding = Style::spaceXs * s,
-                        .opacity = m_controlsMix, .visible = m_controlsVisible});
-    m_pipControls = row.get();
-    row->addChild(ui::node({.flexGrow = 1.0F}));
-    row->addChild(ui::button({.out = &m_pipPlayButton, .glyph = std::string(st.paused || st.eof ? "player-play" : "player-pause"), .glyphSize = 16.0F * s,
-                              .variant = ButtonVariant::Secondary, .onClick = [this] { m_mpv.togglePause(); }}));
-    row->addChild(ui::button({.glyph = std::string("picture-in-picture-off"), .glyphSize = 16.0F * s,
-                              .variant = ButtonVariant::Secondary,
-                              .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { togglePip(); }); }}));
-    row->setSize(width, 40.0F * s);
-    area->addChild(std::move(row));
-  }
+
+  auto controls = ui::node({.out = &m_pipControls, .width = width, .height = height,
+                            .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
+  controls->setPaletteTone(glassTone(glass::Kind::Shape));
+  const float side = Tokens::sizeControlL * s;
+  const float small = Tokens::sizeControlM * s;
+  const float gap = Tokens::spaceP8 * s;
+  const auto button = [&](Button** out, const char* glyph, const char* label, float x, float y, float size,
+                          std::function<void()> action) {
+    auto base = ui::box({.radius = size / 2.0F, .width = size, .height = size});
+    base->setGlassFill(glass::Kind::Shape);
+    base->setPosition(x, y);
+    controls->addChild(std::move(base));
+    auto control = ui::button({.out = out, .glyph = glyph, .glyphSize = (size == small ? Tokens::sizeSymbol : Tokens::sizeSymbolL) * s,
+                               .controlHeight = size, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr(label),
+                               .minWidth = size, .maxWidth = size, .padding = 0.0F, .radius = size / 2.0F,
+                               .width = size, .height = size, .onClick = std::move(action)});
+    control->setPosition(x, y);
+    controls->addChild(std::move(control));
+  };
+  button(nullptr, "x", "player.pip.close", gap, gap, small, [this] {
+    m_mpv.setPaused(true);
+    commands().run("view.pip");
+  });
+  button(nullptr, "picture-in-picture-off", "player.pip.restore", small + gap * 2.0F, gap, small,
+         [this] { commands().run("view.pip"); });
+  const float x = (width - side) * 0.5F;
+  const float y = std::max((height - side) * 0.5F, small + gap + Tokens::spaceP4 * s);
+  button(nullptr, "rewind-backward-10", "player.commands.player-back", x - side - gap, y, side,
+         [this] { commands().run("player.back"); });
+  button(&m_pipPlayButton, st.paused || st.eof ? "player-play-filled" : "player-pause-filled",
+         "player.commands.player-play-pause", x, y, side, [this] { m_mpv.togglePause(); });
+  button(nullptr, "rewind-forward-10", "player.commands.player-forward", x + side + gap, y, side,
+         [this] { commands().run("player.forward"); });
+  const float inset = Tokens::spaceP12 * s;
+  auto progress = std::make_unique<ProgressBar>();
+  m_pipProgress = progress.get();
+  progress->setPosition(inset, height - inset - Tokens::spaceP4 * s);
+  progress->setSize(width - 2.0F * inset, Tokens::spaceP4 * s);
+  progress->setFill(colorSpecFromRole(ColorRole::Label1));
+  progress->setTrack(colorSpecFromRole(ColorRole::Fill2));
+  progress->setRadius(Tokens::spaceP2 * s);
+  controls->addChild(std::move(progress));
+  area->addChild(std::move(controls));
+  updatePipProgress();
   return area;
+}
+
+void PlayerApp::updatePipProgress() {
+  if (m_pipProgress == nullptr || !m_controlsVisible) {
+    return;
+  }
+  const auto& st = m_mpv.state();
+  m_pipSecond = static_cast<std::int64_t>(st.position);
+  m_pipDuration = st.duration;
+  m_pipProgress->setVisible(st.duration > 0.0);
+  m_pipProgress->setProgress(st.duration > 0.0 ? static_cast<float>(st.position / st.duration) : 0.0F);
 }
 
 void PlayerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
@@ -459,13 +537,17 @@ void PlayerApp::onPlayerChanged(bool seeked) {
     showControls();
     const auto* glyph = s.paused || s.eof ? "player-play" : "player-pause";
     if (m_playButton != nullptr) {
-      m_playButton->setGlyph(glyph);
+      m_playButton->setGlyph(m_immersive ? std::string(glyph) + "-filled" : glyph);
       m_window->invalidate();
     }
     if (m_pipPlayButton != nullptr) {
-      m_pipPlayButton->setGlyph(glyph);
+      m_pipPlayButton->setGlyph(std::string(glyph) + "-filled");
       m_pip->invalidate();
     }
+  }
+  if (m_immersive) {
+    syncTimeline();
+    updateCapsule();
   }
   if (seeked) {
     m_shownSecond = -1;
@@ -476,6 +558,15 @@ void PlayerApp::onPlayerChanged(bool seeked) {
 void PlayerApp::updateTransport() {
   const MpvPlayer::State& s = m_mpv.state();
   const auto second = static_cast<std::int64_t>(s.position);
+  if (m_pipProgress != nullptr && m_controlsVisible && !m_mpv.seekPending()
+      && (second != m_pipSecond || s.duration != m_pipDuration)) {
+    updatePipProgress();
+    m_pip->invalidate();
+  }
+  if (m_window != nullptr && m_seek != nullptr && m_seek->enabled() != s.canSeek()) {
+    m_seek->setEnabled(s.canSeek());
+    m_window->invalidate();
+  }
   // Text and slider move once per second: no relayout per video frame.
   if (m_window == nullptr || m_seek == nullptr || m_seek->dragging() || m_mpv.seekPending()
       || (second == m_shownSecond && s.duration == m_shownDuration)) {
@@ -485,9 +576,8 @@ void PlayerApp::updateTransport() {
   m_shownDuration = s.duration;
   if (m_time != nullptr) {
     m_time->setText(clock(s.position));
-    m_remaining->setText("-" + clock(s.duration - s.position));
+    m_remaining->setText(m_immersive ? "/ " + clock(s.duration) : "-" + clock(s.duration - s.position));
   }
-  m_seek->setEnabled(s.duration > 0.0);
   m_seek->setValue(s.duration > 0.0 ? s.position / s.duration : 0.0);
   m_window->invalidate();
 }
@@ -534,6 +624,91 @@ void PlayerApp::placeVideo() {
                        std::max(1, scale));
 }
 
+void PlayerApp::showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick) {
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::mapToScene(&anchor, 0.0F, 0.0F, x, y);
+  if (m_window == videoHost()) {
+    showControls();
+  }
+  m_window->openContextMenu(std::move(entries), x, y,
+      [this, pick = std::move(pick), ticket = m_mpv.state().media.ticket()](std::int32_t id) {
+        if (m_window != nullptr && m_mpv.state().media.current(ticket) && !m_mpv.state().idle) {
+          pick(id);
+        }
+      });
+}
+
+void PlayerApp::openChapters() {
+  const auto& st = m_mpv.state();
+  if (m_window == nullptr || m_chaptersButton == nullptr || !st.canSeek() || st.chapters.empty()) {
+    return;
+  }
+  std::vector<ContextMenuControlEntry> entries;
+  std::vector<double> times;
+  for (std::size_t i = 0; i < st.chapters.size(); ++i) {
+    const auto& chapter = st.chapters[i];
+    const bool current = chapter.start <= st.position && (i + 1 == st.chapters.size() || st.chapters[i + 1].start > st.position);
+    times.push_back(chapter.start);
+    entries.push_back({.id = static_cast<std::int32_t>(i),
+                       .label = chapter.title.empty() ? i18n::tr("player.transport.chapter", "number", i + 1) : chapter.title,
+                       .shortcut = clock(chapter.start), .checkmark = true, .toggleState = current ? 1 : 0});
+  }
+  showMenu(*m_chaptersButton, std::move(entries), [this, times = std::move(times)](std::int32_t id) {
+    if (m_mpv.state().canSeek() && id >= 0 && static_cast<std::size_t>(id) < times.size()) {
+      m_mpv.seekTo(times[static_cast<std::size_t>(id)]);
+    }
+  });
+}
+
+void PlayerApp::openPlayback() {
+  const auto& st = m_mpv.state();
+  if (m_window == nullptr || m_moreButton == nullptr || st.idle) {
+    return;
+  }
+  static constexpr std::array rates{MpvPlayer::kMinRate, 0.75, 1.0, 1.25, 1.5, 1.75, MpvPlayer::kMaxRate};
+  constexpr std::int32_t repeatOff = -1;
+  constexpr std::int32_t repeatOne = -2;
+  const auto off = i18n::tr("player.subtitles-off");
+  const auto one = i18n::tr("player.transport.one");
+  std::vector<ContextMenuControlEntry> entries{{.label = i18n::tr("player.menu.playback"), .header = true}};
+  std::vector<ContextMenuControlEntry> speeds;
+  for (double speed : rates) {
+    speeds.push_back({.id = static_cast<std::int32_t>(speeds.size()), .label = std::format("{}×", speed),
+                      .checkmark = true, .toggleState = st.speed == speed ? 1 : 0});
+  }
+  entries.push_back({.label = i18n::tr("player.transport.speed"), .shortcut = std::format("{}×", st.speed),
+                     .hasSubmenu = true, .children = std::move(speeds), .glyph = "clock"});
+  entries.push_back({.label = i18n::tr("player.transport.repeat"), .shortcut = st.repeat ? one : off, .hasSubmenu = true,
+                     .children = {{.id = repeatOff, .label = off, .checkmark = true, .toggleState = st.repeat ? 0 : 1},
+                                  {.id = repeatOne, .label = one, .checkmark = true, .toggleState = st.repeat ? 1 : 0}},
+                     .glyph = "repeat"});
+  std::vector<std::string> outputs;
+  if (!st.outputs.empty()) {
+    entries.push_back({.separator = true});
+    entries.push_back({.label = i18n::tr("player.transport.output"), .header = true});
+    for (const auto& output : st.outputs) {
+      entries.push_back({.id = static_cast<std::int32_t>(rates.size() + outputs.size()),
+                         .label = output.id == "auto" ? i18n::tr("player.transport.default")
+                              : output.description.empty() ? output.id : output.description,
+                         .checkmark = true, .toggleState = output.id == st.output ? 1 : 0});
+      outputs.push_back(output.id);
+    }
+  }
+  showMenu(*m_moreButton, std::move(entries), [this, outputs = std::move(outputs)](std::int32_t id) {
+    if (id == repeatOff || id == repeatOne) {
+      m_mpv.setRepeat(id == repeatOne);
+    } else if (id >= 0) {
+      const auto index = static_cast<std::size_t>(id);
+      if (index < rates.size()) {
+        m_mpv.setSpeed(rates[index]);
+      } else if (index - rates.size() < outputs.size()) {
+        m_mpv.setOutput(outputs[index - rates.size()]);
+      }
+    }
+  });
+}
+
 void PlayerApp::openTracks() {
   const auto& state = m_mpv.state();
   if (m_window == nullptr || m_tracksButton == nullptr || state.idle) {
@@ -571,17 +746,8 @@ void PlayerApp::openTracks() {
     append(Kind::Audio, false);
     append(Kind::Audio, true);
   }
-  float x = 0.0F;
-  float y = 0.0F;
-  Node::mapToScene(m_tracksButton, 0.0F, 0.0F, x, y);
-  if (m_window == videoHost()) {
-    showControls();
-  }
-  m_window->openContextMenu(std::move(entries), x, y,
-      [this, choices = std::move(choices), ticket = state.media.ticket()](std::int32_t id) {
-        if (m_window == nullptr || !m_mpv.state().media.current(ticket) || m_mpv.state().idle) {
-          return;
-        }
+  showMenu(*m_tracksButton, std::move(entries),
+      [this, choices = std::move(choices)](std::int32_t id) {
         if (id == kAdd) {
           chooseSubtitle();
         } else if (id == kOff) {
@@ -620,15 +786,31 @@ void PlayerApp::forgetControls(AppWindow& window) {
   }
   if (&window == m_pip) {
     m_pipControls = nullptr;
+    m_pipProgress = nullptr;
     m_pipPlayButton = nullptr;
   } else if (&window == m_window) {
-    m_time = m_remaining = nullptr;
-    m_seek = nullptr;
-    m_controlsBar = nullptr;
-    m_playButton = m_nextButton = m_tracksButton = nullptr;
+    clearTransport();
+    m_mpv.setSubtitleCeiling();
     m_choosingSubtitle = false;
     m_chooser.reset();
   }
+}
+
+void PlayerApp::clearTransport() {
+  m_cue = nullptr;
+  m_cueImage = nullptr;
+  m_cueText = nullptr;
+  previewAt(std::nullopt);
+  m_timelineDuration = -1.0;
+  m_bufferPixel = -1;
+  m_immersive = false;
+  m_capsuleFill = nullptr;
+  m_time = m_remaining = m_volumeText = nullptr;
+  m_seek = m_volumeSlider = nullptr;
+  m_controlsBar = nullptr;
+  m_playButton = m_nextButton = m_tracksButton = nullptr;
+  m_chaptersButton = m_moreButton = m_volumeButton = nullptr;
+  m_shownSecond = -1;
 }
 
 void PlayerApp::resetControls() {
@@ -649,18 +831,28 @@ void PlayerApp::showControls() {
   if (!m_controlsVisible) {
     fadeControls(*host, true);
   }
-  if ((host != m_pip && !host->fullscreen()) || m_mpv.state().paused || m_mpv.state().idle) {
+  if ((host != m_pip && !host->fullscreen() && !m_immersive) || m_mpv.state().paused || m_mpv.state().idle) {
     m_hideControls.stop();
     return;
   }
-  m_hideControls.start(kControlsTimeout, [this, host] {
-    if (host != videoHost() || m_mpv.state().paused || m_mpv.state().idle || (host != m_pip && !host->fullscreen())) {
+  m_hideControls.start(std::chrono::milliseconds(Tokens::componentPlayerControlsHideMs), [this, host] {
+    if (host != videoHost() || m_mpv.state().paused || m_mpv.state().idle || (host != m_pip && !host->fullscreen() && !m_immersive)) {
       return;
     }
     if (host == m_window && (m_choosingSubtitle || (m_seek != nullptr && m_seek->dragging()))) {
       return;
     }
-    if (host->contextMenuOpen()) {
+    const auto overControls = [bar = host == m_pip ? m_pipControls : m_controlsBar](const Node* node) {
+      for (; node != nullptr; node = node->parent()) {
+        if (node == bar) {
+          return true;
+        }
+      }
+      return false;
+    };
+    if (host->contextMenuOpen() || overControls(host->input().hoveredArea())
+        || (InputDispatcher::focusVisible() && overControls(host->input().focusedArea()))
+        || (host == m_window && m_volumeSlider != nullptr && m_volumeSlider->dragging())) {
       showControls();
       return;
     }
@@ -670,6 +862,13 @@ void PlayerApp::showControls() {
 
 void PlayerApp::fadeControls(AppWindow& host, bool in) {
   m_controlsVisible = in;
+  if (!in) {
+    previewAt(std::nullopt);
+  } else {
+    syncCaptionPosition();
+    syncTimeline();
+    updatePipProgress();
+  }
   auto* target = &host;
   m_controlsAnim = host.animations().drive(
       m_controlsAnim, m_controlsMix, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springFadeOut),
@@ -678,10 +877,16 @@ void PlayerApp::fadeControls(AppWindow& host, bool in) {
         if (Node* bar = target == m_pip ? m_pipControls : m_controlsBar) {
           bar->setVisible(m_controlsVisible || v > 0.0F);
           bar->setOpacity(v);
+          if (target == m_window && m_immersive) {
+            syncCapsuleGlass(true);
+          }
         }
         target->invalidate();
       },
-      [this] { m_controlsAnim = 0; });
+      [this] {
+        m_controlsAnim = 0;
+        syncCaptionPosition();
+      });
   host.invalidate();
 }
 
@@ -1089,15 +1294,303 @@ std::unique_ptr<Node> PlayerApp::buildNowPlaying(Renderer& renderer, float s) {
   return panel;
 }
 
+std::unique_ptr<Slider> PlayerApp::buildSeek(float scale, bool compact) {
+  const auto& st = m_mpv.state();
+  auto seek = ui::slider({
+      .out = &m_seek,
+      .minValue = 0.0,
+      .maxValue = 1.0,
+      .step = 0.0,
+      .value = st.duration > 0.0 ? st.position / st.duration : 0.0,
+      .enabled = st.canSeek(),
+      .onDragEnd = [this] {
+        if (m_seek != nullptr && m_mpv.state().canSeek()) {
+          m_shownSecond = -1;
+          m_mpv.seekTo(m_seek->value() * m_mpv.state().duration);
+        }
+        showControls();
+      },
+  });
+  if (compact) {
+    seek->setFlexGrow(1.0F);
+  } else {
+    seek->setTrackHeight(Tokens::spaceP4 * scale);
+    seek->setThumbSize(Tokens::spaceP12 * scale);
+    seek->setControlHeight(Tokens::spaceP16 * scale);
+    seek->setColors(ColorRole::Label1, ColorRole::Fill3);
+  }
+  return seek;
+}
+
+void PlayerApp::syncTimeline() {
+  const auto& st = m_mpv.state();
+  if (m_previewSecond >= 0 && (!st.canSeek() || !st.media.current(m_previewMedia))) {
+    previewAt(std::nullopt);
+  }
+  if (m_seek == nullptr || !m_immersive) {
+    return;
+  }
+  if (m_timelineDuration != st.duration || m_chapterRevision != st.chapterRevision) {
+    if (m_previewSecond >= 0) {
+      previewAt(std::nullopt);
+    }
+    m_timelineDuration = st.duration;
+    m_chapterRevision = st.chapterRevision;
+    std::vector<float> cuts;
+    if (st.duration > 0.0) {
+      cuts.reserve(st.chapters.size());
+      for (const auto& chapter : st.chapters) {
+        cuts.push_back(static_cast<float>(chapter.start / st.duration));
+      }
+    }
+    m_seek->setSections(std::move(cuts), Tokens::spaceP4 * m_window->uiScale());
+    m_window->invalidate();
+  }
+  if (!m_controlsVisible || m_seek->dragging() || m_mpv.seekPending()) {
+    return;
+  }
+  const double fraction = st.duration > 0.0 ? std::clamp(st.cachedUntil / st.duration, 0.0, 1.0) : 0.0;
+  const auto end = static_cast<int>(std::round(fraction * m_seek->width()));
+  if (m_bufferPixel != end) {
+    m_bufferPixel = end;
+    m_seek->setBuffered(static_cast<float>(fraction));
+    m_window->invalidate();
+  }
+}
+
+void PlayerApp::previewAt(std::optional<double> position) {
+  const auto& st = m_mpv.state();
+  if (!position || !st.canSeek() || m_cue == nullptr || m_window == nullptr || m_pip != nullptr || !m_controlsVisible) {
+    m_previewDelay.stop();
+    m_preview.cancel();
+    m_previewQueued = false;
+    m_previewSecond = -1;
+    if (m_cue != nullptr && m_cue->visible() && m_window != nullptr) {
+      m_cue->setVisible(false);
+      m_window->invalidate();
+    }
+    return;
+  }
+  const float s = m_window->uiScale();
+  const float t = static_cast<float>(Style::rtl() ? 1.0 - *position : *position);
+  const float x = m_seek->x() + t * m_seek->width() - m_cue->width() * 0.5F;
+  m_cue->setPosition(std::clamp(x, 0.0F, m_controlsBar->width() - m_cue->width()), -m_cue->height() - Tokens::spaceP20 * s);
+  m_cue->setVisible(true);
+  m_window->invalidate();
+  const double seconds = *position * st.duration;
+  const auto second = static_cast<int>(std::clamp(seconds, 0.0, static_cast<double>(std::numeric_limits<int>::max())));
+  if (m_previewSecond == second && st.media.current(m_previewMedia)) {
+    return;
+  }
+  m_previewSecond = second;
+  m_previewMedia = st.media.ticket();
+  m_preview.cancel();
+  m_previewDelay.stop();
+  m_previewQueued = false;
+  m_cueImage->setVisible(false);
+  const auto it = std::ranges::upper_bound(st.chapters, seconds, {}, &MpvPlayer::Chapter::start);
+  std::string text = clock(seconds);
+  if (it != st.chapters.begin() && !std::prev(it)->title.empty()) {
+    text += " · " + std::prev(it)->title;
+  }
+  m_cueText->setText(text);
+  if (!st.path.starts_with('/') || st.width <= 0 || st.height <= 0 || st.width > 3840 || st.height > 3840
+      || st.width * st.height > 3840 * 2160 || seconds >= st.duration || m_cue->y() + m_controlsBar->y() < 0.0F) {
+    return;
+  }
+  m_previewDelay.start(std::chrono::milliseconds(Tokens::motionLoadingDelayMs), [this] {
+    m_previewQueued = true;
+    requestThumbnail();
+  });
+}
+
+void PlayerApp::requestThumbnail() {
+  const auto& st = m_mpv.state();
+  if (!m_previewQueued || m_previewBusy || m_previewSecond < 0 || !st.media.current(m_previewMedia)
+      || m_cueImage == nullptr || !m_controlsVisible || m_pip != nullptr) {
+    return;
+  }
+  m_previewBusy = true;
+  m_previewQueued = false;
+  const auto ticket = m_preview.begin();
+  const int width = static_cast<int>(std::round(Tokens::componentPlayerPreviewWidth));
+  const int height = static_cast<int>(std::round(Tokens::componentPlayerPreviewHeight));
+  BlockingPool::instance().run<std::vector<std::uint8_t>>(
+      m_alive,
+      [path = st.path, second = m_previewSecond, width, height] { return MpvPlayer::preview(path, second, width, height); },
+      [this, ticket, width, height](std::vector<std::uint8_t> pixels) {
+        m_previewBusy = false;
+        if (!pixels.empty() && m_window != nullptr && m_cueImage != nullptr && m_preview.current(ticket)
+            && m_mpv.state().media.current(m_previewMedia) && m_controlsVisible && m_pip == nullptr) {
+          m_window->updateInPlace([&](Renderer& renderer) {
+            m_cueImage->setVisible(m_cueImage->setSourceRaw(
+                renderer, pixels.data(), pixels.size(), width, height, width * 4, PixmapFormat::RGBA));
+          });
+        }
+        requestThumbnail();
+      });
+}
+
+void PlayerApp::syncCaptionPosition() {
+  if (m_immersive && m_window != nullptr && m_pip == nullptr && m_controlsBar != nullptr
+      && (m_controlsVisible || m_controlsMix > 0.0F)) {
+    const float height = m_window->contentRect().height;
+    if (height > 0.0F) {
+      const float above = m_controlsBar->y() - Tokens::spaceP8 * m_window->uiScale();
+      m_mpv.setSubtitleCeiling(static_cast<int>(std::floor(100.0F * above / height)));
+      return;
+    }
+  }
+  m_mpv.setSubtitleCeiling();
+}
+
+void PlayerApp::syncCapsuleGlass(bool moving) {
+  auto* surface = m_window != nullptr ? m_window->surface() : nullptr;
+  if (surface == nullptr) {
+    return;
+  }
+  if (m_capsuleFill == nullptr || m_pip != nullptr || Style::reduceTransparency() || !surface->supportsPopupGlassMotion()) {
+    if (!moving) {
+      surface->clearGlassCard();
+      if (m_capsuleFill != nullptr) {
+        m_capsuleFill->setVisible(true);
+      }
+    }
+    return;
+  }
+  // The same spring drives content and compositor glass. Older compositors keep the in-scene tint instead.
+  GlassRect rect{.width = m_controlsBar->width(), .height = m_controlsBar->height()};
+  Node::mapToScene(m_controlsBar, 0.0F, 0.0F, rect.x, rect.y);
+  const float radius = Style::scaledRadius(Tokens::radiusR16, m_window->uiScale());
+  if (moving) {
+    surface->moveGlassCard(rect, radius, m_controlsMix);
+    return;
+  }
+  const bool tinted = surface->setGlassCard(GlassCard{
+      .rect = rect, .radius = radius, .material = Style::islandGlass(), .softRim = true,
+      .opacity = m_controlsMix, .node = m_controlsBar});
+  m_capsuleFill->setVisible(!tinted);
+}
+
+void PlayerApp::updateCapsule() {
+  const auto& st = m_mpv.state();
+  bool changed = false;
+  const bool hasChapters = st.canSeek() && !st.chapters.empty();
+  if (m_chaptersButton->enabled() != hasChapters) {
+    m_chaptersButton->setEnabled(hasChapters);
+    changed = true;
+  }
+  if (!m_volumeSlider->dragging() && std::round(st.volume) != m_volumeSlider->value()) {
+    m_volumeSlider->setValue(st.volume);
+    changed = true;
+  }
+  if (m_volumeButton->glyph()->setGlyph(st.muted || st.volume <= 0.0 ? "volume-off" : "volume") || changed) {
+    m_window->invalidate();
+  }
+}
+
+std::unique_ptr<Node> PlayerApp::buildCapsule(float scale, float width, float height) {
+  const auto& st = m_mpv.state();
+  const float w = Tokens::componentPlayerCapsuleWidth * scale;
+  const float button = Tokens::sizeControlM * scale;
+  const float inset = Tokens::spaceP12 * scale;
+  const float pad = Tokens::spaceP8 * scale;
+  const float gap = Tokens::spaceP4 * scale;
+  const float scrub = Tokens::spaceP16 * scale;
+  const float h = 2.0F * pad + scrub + gap + button;
+  const float text = Tokens::typeFootnote.size * scale;
+  auto capsule = ui::inputArea({.x = (width - w) / 2.0F, .y = height - Tokens::spaceP24 * scale - h,
+                                 .width = w, .height = h, .opacity = m_controlsMix,
+                                 .visible = m_controlsVisible || m_controlsMix > 0.0F,
+                                 .onMotion = [this](const auto&) { showControls(); }});
+  m_controlsBar = capsule.get();
+  capsule->setPaletteTone(glassTone(glass::Kind::Shape));
+  capsule->addChild(ui::box({.out = &m_capsuleFill, .radius = Style::scaledRadius(Tokens::radiusR16, scale), .width = w, .height = h,
+                             .configure = [](Box& box) { box.setGlassFill(glass::Kind::Shape); }}));
+  auto seek = buildSeek(scale, false);
+  seek->setSize(w - 2.0F * inset, scrub);
+  seek->setPosition(inset, pad);
+  syncTimeline();
+  seek->setOnPreview([this](std::optional<double> value) { previewAt(value); });
+  capsule->addChild(std::move(seek));
+  const float iw = Tokens::componentPlayerPreviewWidth * scale;
+  const float ih = Tokens::componentPlayerPreviewHeight * scale;
+  const float labelHeight = Tokens::sizeControlS * scale;
+  auto cue = ui::node({.out = &m_cue, .width = iw, .height = ih + gap + labelHeight, .visible = false, .hitTestVisible = false});
+  auto image = std::make_unique<Image>();
+  m_cueImage = image.get();
+  image->setSize(iw, ih);
+  image->setRadius(Style::scaledRadius(Tokens::radiusR8, scale));
+  image->setVisible(false);
+  cue->addChild(std::move(image));
+  auto caption = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .paddingH = pad,
+                           .fill = colorSpecFromRole(materialRole(), Style::islandGlass().tint),
+                           .radius = Style::scaledRadius(Tokens::radiusR8, scale), .width = iw, .height = labelHeight});
+  caption->setPosition(0.0F, ih + gap);
+  caption->addChild(ui::label({.out = &m_cueText, .fontSize = text, .fontFeatures = "tnum", .maxWidth = iw - pad * 2.0F,
+                                .maxLines = 1, .textAlign = TextAlign::Center, .ellipsize = TextEllipsize::End}));
+  cue->addChild(std::move(caption));
+  capsule->addChild(std::move(cue));
+  auto row = ui::row({.align = FlexAlign::Center, .gap = gap, .width = w - 2.0F * inset, .height = button});
+  row->setPosition(inset, pad + scrub + gap);
+  const auto add = [&](Button** out, const char* glyph, std::string tooltip, std::function<void()> action,
+                       std::string label = {}, bool enabled = true) {
+    const bool named = !label.empty();
+    row->addChild(ui::button({.out = out, .text = named ? std::optional(std::move(label)) : std::nullopt, .glyph = glyph,
+                              .fontSize = text, .glyphSize = Tokens::sizeSymbolL * scale, .controlHeight = button,
+                              .enabled = enabled, .variant = ButtonVariant::Ghost, .tooltip = std::move(tooltip),
+                              .minWidth = button, .paddingV = 0.0F, .paddingH = named ? pad : 0.0F, .gap = gap,
+                              .radius = button / 2.0F, .height = button, .onClick = std::move(action)}));
+  };
+  add(nullptr, "rewind-backward-10", i18n::tr("player.commands.player-back"), [this] { commands().run("player.back"); });
+  add(&m_playButton, st.paused || st.eof ? "player-play-filled" : "player-pause-filled",
+      i18n::tr("player.commands.player-play-pause"), [this] { commands().run("player.play-pause"); });
+  add(nullptr, "rewind-forward-10", i18n::tr("player.commands.player-forward"), [this] { commands().run("player.forward"); });
+  row->addChild(ui::node({.width = gap}));
+  row->addChild(ui::label({.out = &m_time, .text = clock(st.position), .fontSize = text, .fontFeatures = "tnum"}));
+  row->addChild(ui::label({.out = &m_remaining, .text = "/ " + clock(st.duration), .fontSize = text, .fontFeatures = "tnum",
+                           .color = colorSpecFromRole(ColorRole::Label2)}));
+  row->addChild(ui::node({.flexGrow = 1.0F}));
+  add(&m_volumeButton, st.muted || st.volume <= 0.0 ? "volume-off" : "volume", i18n::tr("player.commands.player-mute"),
+      [this] { commands().run("player.mute"); });
+  row->addChild(ui::slider({
+      .out = &m_volumeSlider, .minValue = 0.0, .maxValue = 130.0, .step = 1.0, .value = st.volume,
+      .trackHeight = gap, .thumbSize = inset, .controlHeight = button, .wheelAdjustEnabled = true,
+      .width = Tokens::componentPlayerVolumeWidth * scale,
+      .onValueChanged = [this](double value) {
+        if (m_volumeText != nullptr) {
+          m_volumeText->setText(std::format("{:.0f}%", value));
+        }
+      },
+      .onDragEnd = [this] {
+        if (m_volumeSlider != nullptr) {
+          m_mpv.setVolume(m_volumeSlider->value());
+        }
+        showControls();
+      },
+      .configure = [](Slider& slider) { slider.setColors(ColorRole::Label1, ColorRole::Fill3); },
+  }));
+  row->addChild(ui::label({.out = &m_volumeText, .text = std::format("{:.0f}%", st.volume),
+                           .fontSize = text, .fontFeatures = "tnum", .width = Tokens::sizeControlL * scale}));
+  row->addChild(ui::node({.flexGrow = 1.0F}));
+  add(&m_tracksButton, "badge-cc", i18n::tr("player.tracks.title"), [this] { openTracks(); }, i18n::tr("player.transport.tracks"));
+  add(&m_chaptersButton, "list", i18n::tr("player.transport.chapters"), [this] { openChapters(); }, {}, st.canSeek() && !st.chapters.empty());
+  add(&m_moreButton, "adjustments", i18n::tr("player.transport.more"), [this] { openPlayback(); });
+  add(nullptr, "picture-in-picture", i18n::tr("player.commands.view-pip"), [this] { commands().run("view.pip"); });
+  add(nullptr, m_window->fullscreen() ? "minimize" : "maximize", i18n::tr("player.commands.view-fullscreen"),
+      [this] { commands().run("view.fullscreen"); });
+  capsule->addChild(std::move(row));
+  return capsule;
+}
+
 std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, float height) {
   const float s = m_window->uiScale();
   const MpvPlayer::State& st = m_mpv.state();
-  m_time = m_remaining = nullptr;
-  m_seek = nullptr;
-  m_shownSecond = -1;
-  m_playButton = m_nextButton = m_tracksButton = nullptr;
+  clearTransport();
+  m_immersive = !st.idle && st.hasVideo && m_pip == nullptr
+      && width >= (Tokens::componentPlayerCapsuleWidth + Tokens::spaceP24) * s;
   if (m_pip == nullptr) {
-    if (!m_window->fullscreen()) {
+    if (!m_window->fullscreen() && !m_immersive) {
       resetControls();
     } else if (m_controlsVisible && !m_hideControls.active()) {
       showControls();
@@ -1160,6 +1653,10 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
     return content;
   }
 
+  if (m_immersive) {
+    content->addChild(buildCapsule(s, width, height));
+    return content;
+  }
   auto bar = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s, .paddingH = Style::spaceMd * s,
                       .clipChildren = true, .width = width, .height = barHeight});
   m_controlsBar = bar.get();
@@ -1193,22 +1690,7 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
     bar->addChild(ui::label({.out = &m_time, .text = clock(st.position), .fontSize = Style::fontSizeCaption * s,
                              .color = colorSpecFromRole(ColorRole::Label2), .width = Tokens::sizeRowTwo * s, .textAlign = TextAlign::End}));
   }
-  bar->addChild(ui::slider({
-      .out = &m_seek,
-      .minValue = 0.0,
-      .maxValue = 1.0,
-      .step = 0.0,
-      .value = st.duration > 0.0 ? st.position / st.duration : 0.0,
-      .enabled = st.duration > 0.0,
-      .flexGrow = 1.0F,
-      .onDragEnd = [this] {
-        if (m_seek != nullptr && m_mpv.state().duration > 0.0) {
-          m_shownSecond = -1;
-          m_mpv.seekTo(m_seek->value() * m_mpv.state().duration);
-        }
-        showControls();
-      },
-  }));
+  bar->addChild(buildSeek(s, true));
   if (showTimes) {
     bar->addChild(ui::label({.out = &m_remaining, .text = "-" + clock(st.duration - st.position),
                              .fontSize = Style::fontSizeCaption * s, .color = colorSpecFromRole(ColorRole::Label2),

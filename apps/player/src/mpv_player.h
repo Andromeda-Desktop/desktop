@@ -27,11 +27,25 @@ public:
     bool external;
   };
 
+  struct Chapter {
+    double start = 0.0;
+    std::string title;
+  };
+  struct Output {
+    std::string id;
+    std::string description;
+  };
+  static constexpr double kMinRate = 0.5;
+  static constexpr double kMaxRate = 2.0;
+
   struct State {
     std::string path;
     std::string title;
     double duration = 0.0; // seconds; 0 until known
     double position = 0.0;
+    double cachedUntil = 0.0;
+    bool seekable = false;
+    [[nodiscard]] bool canSeek() const { return !idle && duration > 0.0 && seekable; }
     bool paused = true;
     bool idle = true;      // nothing loaded
     bool hasVideo = false;
@@ -44,6 +58,12 @@ public:
     std::int64_t queueCount = 0;
     RequestEpoch media;
     std::vector<Track> tracks;
+    std::vector<Chapter> chapters;
+    std::uint64_t chapterRevision = 0;
+    std::vector<Output> outputs;
+    std::string output;
+    double speed = 1.0;
+    bool repeat = false;
   };
 
   MpvPlayer();
@@ -75,6 +95,12 @@ public:
   void selectTrack(TrackKind kind, std::int64_t id);
   void addSubtitle(const std::string& path);
   void toggleMute();
+  void setSpeed(double speed);
+  void setRepeat(bool repeat);
+  void setOutput(const std::string& id);
+  void setSubtitleCeiling(int percent = 150);
+  // A paused, local-only software frame on a worker, independent of the playing handle.
+  [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
   [[nodiscard]] const State& state() const noexcept { return m_state; }
   // After any property change; `seeked` is true for a seek the user or MPRIS made (MPRIS Seeked).
@@ -95,6 +121,10 @@ private:
   sys::WakeFd m_wake;
   bool m_voConfigured = false;
   bool m_albumArt = false;
+  bool m_hasCaptions = false;
+  int m_subtitleCeiling = 150;
+  double m_captionBase = -1.0;
+  double m_captionRequested = -1.0;
   LatestRequest m_seekRequest;
   bool m_seekPending = false;
   bool m_seekAccepted = false;

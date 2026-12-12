@@ -44,6 +44,8 @@ private:
   std::string m_lastTitle;
   double m_lastDuration = 0.0;
   double m_lastVolume = -1.0;
+  double m_lastRate = 1.0;
+  bool m_lastCanSeek = false;
   std::uint64_t m_track = 0;
   std::int64_t m_lastQueuePos = -2;
   std::int64_t m_lastQueueCount = -1;
