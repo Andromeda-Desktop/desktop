@@ -117,6 +117,6 @@ Steps:
    (two processes; `--no-one-instance`), Audio and Subtitle actions reach the right window, stale menus drop.
 
 ## C. New system apps (user pick 2026-12-12), after A and B
-Calculator, Text Editor, Clock / Calendar. Each starts with a mockup and a user pick (`docs/design/rulebook.md`
+Calculator, Text Editor (own brief: `docs/briefs/text-editor/README.md`), Clock / Calendar. Each starts with a mockup and a user pick (`docs/design/rulebook.md`
 is the only design source). Text Editor scope and the text-engine plan: `docs/apps.md` §6 (P9, P10). Every app
 spec has a `Perf:` block before code; every libdesk app starts through the `andromeda-appd` zygote.
