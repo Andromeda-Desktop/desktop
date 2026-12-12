@@ -2,6 +2,7 @@
 
 #include "content_view.h"
 #include "context_row.h"
+#include "osc52_grant.h"
 #include "core/shown_timer.h"
 #include "core/timer_manager.h"
 #include "pty_session.h"
@@ -349,9 +350,8 @@ namespace term {
     // answers from the cache, which the UI thread fills on Allow, on each clipboard change and on window activation (a
     // primary selection from another app sends no change).
     struct ClipboardGrant {
-      enum class State : std::uint8_t { Undecided, Asking, Allowed, Denied };
       std::mutex mutex;
-      State state = State::Undecided;
+      Osc52Grant state = Osc52Grant::Undecided; // changed only through nextOsc52Grant
       std::string clipboard;
       std::string primary;
     };
