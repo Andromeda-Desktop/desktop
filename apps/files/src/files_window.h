@@ -239,6 +239,7 @@ public:
   void groupBy(FileGroupBy group); // Tags first asks the tag index for a fresh walk
   void reload();
   void resolveConflict(FileOpsClient::Resolution resolution);
+  void askConflict(const FileOpsClient::Job& job);
   void showConflict(const FileOpsClient::Job& job);
   void closeConflict();
   void toggleApplyToAll() { m_applyToAll = !m_applyToAll; }
@@ -424,6 +425,8 @@ private:
   void quickLook(const std::filesystem::path& path, bool toggle);
   std::optional<std::string> m_conflictJob;
   std::uint64_t m_conflictShownIndex = 0; // the k of the conflict the sheet shows
+  // Per job, the k of the last question this window closed: its State can read "conflict" until the daemon moves on.
+  std::map<std::string, std::uint64_t> m_conflictClosed;
   bool m_applyToAll = false;
   std::string m_toast;
   bool m_toastUndo = false;
