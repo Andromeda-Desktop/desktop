@@ -1262,10 +1262,10 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
   case IdleActionKind::ScreenOn:
     return setOutputPower(true);
   case IdleActionKind::Dim:
-    applyIdleDim(true);
+    applyIdleDim(IdleDimSource::Idle, true);
     return true;
   case IdleActionKind::Undim:
-    applyIdleDim(false);
+    applyIdleDim(IdleDimSource::Idle, false);
     return true;
   case IdleActionKind::Suspend:
     m_sessionActionRunner.requestSuspend();

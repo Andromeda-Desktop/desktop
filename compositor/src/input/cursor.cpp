@@ -598,6 +598,36 @@ namespace andromeda {
     return nullptr;
   }
 
+  bool Cursor::grabDependsOn(const View* view) const {
+    if (view == nullptr) {
+      return false;
+    }
+    const Workspace* workspace = view->workspace();
+    const auto onWorkspace = [workspace](const Workspace* other) { return other != nullptr && other == workspace; };
+    if (const auto* grab = std::get_if<MoveGrab>(&m_grab)) {
+      return grab->view == view
+          || grab->drop.view == view
+          || onWorkspace(grab->sourceWorkspace)
+          || onWorkspace(grab->drop.workspace)
+          || (grab->view != nullptr && onWorkspace(grab->view->workspace()));
+    }
+    if (const auto* grab = std::get_if<FloatingResizeGrab>(&m_grab)) {
+      return grab->view == view;
+    }
+    if (const auto* grab = std::get_if<TiledResizeGrab>(&m_grab)) {
+      return grab->view == view
+          || onWorkspace(grab->workspace)
+          || (grab->view != nullptr && onWorkspace(grab->view->workspace()));
+    }
+    if (const auto* grab = std::get_if<PendingResizeGrab>(&m_grab)) {
+      return grab->view == view
+          || onWorkspace(grab->workspace)
+          || (grab->view != nullptr && onWorkspace(grab->view->workspace()));
+    }
+    // A scroll drag names no workspace of its own: any unmap may change the strip under it.
+    return std::holds_alternative<ScrollDragGrab>(m_grab);
+  }
+
   bool Cursor::isDraggingView(const View* view) const {
     if (view == nullptr) {
       return false;
@@ -965,6 +995,10 @@ namespace andromeda {
       if (m_server->physicalInputDevice(&event->pointer->base)) {
         capture->captureButton(event->time_msec, event->button, event->state == WL_POINTER_BUTTON_STATE_PRESSED);
       }
+      // The capture took the release a swallowed press waited for.
+      if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+        std::erase(m_swallowedButtons, event->button);
+      }
       return;
     }
     m_buttonFromTouchpad = isTouchpad(event->pointer);
@@ -1057,7 +1091,11 @@ namespace andromeda {
 
   void Cursor::dispatchButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state) {
     if (m_trackerDrag && m_trackerDrag->claimed) {
-      // The claimed drag swallows every button until the left one comes up.
+      // The claimed drag swallows every button until the left one comes up. A release it takes is the one a
+      // swallowed press waited for; left on the list it would swallow the next, unrelated release.
+      if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
+        std::erase(m_swallowedButtons, button);
+      }
       if (state == WL_POINTER_BUTTON_STATE_RELEASED && button == BTN_LEFT) {
         m_server->dskSurfaces()->endSwipe(timeMsec);
         m_trackerDrag.reset();
@@ -2296,6 +2334,8 @@ namespace andromeda {
     View* view = grab->view;
     if (grab->physics) {
       view->endDragPhysics();
+      // Ended here: resetMode, which every path below reaches, must not end it a second time.
+      grab->physics = false;
     }
     // Where the drag left the window. Read before the state change: becoming
     // floating re-places the window at its remembered origin, immediately when

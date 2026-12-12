@@ -85,6 +85,9 @@ namespace settings {
     void addJoinRow(Flex& card, const AccessPointInfo& ap, const SettingsWifiContext& ctx) {
       const float scale = ctx.scale;
       const bool enterprise = ap.isEnterprise();
+      if (ctx.joinRowShown) {
+        ctx.joinRowShown();
+      }
       // 802.1X: PEAP with MSCHAPv2 inside and the system CA store, the eduroam and Windows-domain default.
       auto join = [network = ctx.network, ap, enterprise, identity = ctx.identity, close = ctx.setJoinSsid,
                    fail = ctx.setJoinError](const std::string& secret) {

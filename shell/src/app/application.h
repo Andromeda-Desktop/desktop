@@ -89,6 +89,7 @@
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/gamma_service.h"
+#include "system/idle_dim.h"
 #include "system/location_service.h"
 #include "system/lock_keys_service.h"
 #include "system/screen_time_service.h"
@@ -439,10 +440,14 @@ private:
     float to = 0.0F;
   };
   std::map<std::string, IdleDim> m_idleDimmed;
-  // The idle dim holds even when no display was above the floor (m_idleDimmed empty).
-  bool m_idleDimHeld = false;
-  // deep: nobody is at the screen (presence), so it dims to the floor instead of half.
-  void applyIdleDim(bool dim, bool deep = false);
+  // Who holds the idle dim and how far. It holds even when no display was above the floor (m_idleDimmed empty).
+  idle_dim::Sources m_idleDimSources;
+  idle_dim::Level m_idleDimLevel = idle_dim::Level::None;
+  [[nodiscard]] bool idleDimHeld() const noexcept { return m_idleDimLevel != idle_dim::Level::None; }
+  // One source (the idle manager's Dim action, or presence finding nobody at the screen) takes or releases its hold;
+  // the displays move to the deeper of the two holds.
+  enum class IdleDimSource : std::uint8_t { Idle, Presence };
+  void applyIdleDim(IdleDimSource source, bool dim);
   IdleInhibitor m_idleInhibitor;
   IdleManager m_idleManager;
   PluginIdleWatches m_pluginIdleWatches;

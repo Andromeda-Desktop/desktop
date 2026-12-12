@@ -1,5 +1,6 @@
 #include "config/config_service.h"
 #include "dbus/mpris/mpris_service.h"
+#include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
@@ -261,9 +262,19 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
               constexpr auto kTestTimeout = std::chrono::seconds(10);
               const bool started = process::runShell(
                   command,
-                  process::RunCallbacks{.onExit = [show](process::RunResult result) {
-                    show(static_cast<bool>(result), result.timedOut ? -1 : result.exitCode);
-                  }},
+                  process::RunCallbacks{
+                      .onExit =
+                          [show, alive = std::weak_ptr<void>(m_aliveGuard)](process::RunResult result) {
+                            // Runs on the process worker thread: the sheet and its open flag belong to the main loop.
+                            const bool ok = static_cast<bool>(result);
+                            const int code = result.timedOut ? -1 : result.exitCode;
+                            DeferredCall::callLater([show, alive, ok, code] {
+                              if (!alive.expired()) {
+                                show(ok, code);
+                              }
+                            });
+                          }
+                  },
                   process::RunOptions{.timeout = kTestTimeout,
                                       .env = sampleHookEnv(kHookKinds[draft->hook].value)}
               );

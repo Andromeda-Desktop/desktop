@@ -1882,6 +1882,8 @@ void PanelManager::destroyPanel() {
   m_glassDarkAnimation = 0;
   m_scaleFrom.reset();
   m_morphExtend = false;
+  // Settled belongs to this panel's island morph; the next panel may open with the scale, pieces or a fade.
+  m_morphSettled = false;
   m_morphClipRunning = false;
   m_cardClipRunning = false;
   m_sheetSource.reset();

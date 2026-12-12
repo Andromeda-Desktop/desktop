@@ -638,7 +638,9 @@ namespace {
         if (menu == nullptr || menu->root() == nullptr) {
           continue;
         }
-        const float center = sectionWidth(instance.centerWidgets, nullptr);
+        const float center = instance.barConfig.islands
+            ? (Tokens::componentIslandCenterRestWidth + 2.0F * Tokens::spaceChromeGap) * instance.barConfig.scale
+            : sectionWidth(instance.centerWidgets, nullptr);
         const float edge = center > 0.0F ? (barAreaW - center) * 0.5F : barAreaW - sectionWidth(instance.endWidgets, nullptr);
         menu->setMenuSpace(std::max(1.0F, edge - sectionWidth(instance.startWidgets, menu) - 2.0F * padding));
         menu->layout(renderer, barAreaW, barAreaH);

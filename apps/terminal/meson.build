@@ -107,6 +107,9 @@ test('settings', executable('settings_test', 'tests/settings_test.cpp',
 test('terminal_interactions', executable('terminal_interactions_test', 'tests/terminal_interactions_test.cpp',
   dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
 
+test('osc52_grant', executable('osc52_grant_test', 'tests/osc52_grant_test.cpp',
+  dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
+
 test('osc66', executable('osc66_test', 'tests/osc66_test.cpp',
   dependencies: _core_dep, cpp_args: _warnings))
 

@@ -82,4 +82,12 @@ ANDROMEDA_TEST(randomEventSequencesKeepTheSessionInvariants) {
   }
 }
 
+// SessionLock::handleUnlock asks this before it calls itself unlocked: a lock client's unlock in a restart lock or in
+// suspend is refused, and the lock object keeps reporting the session as locked.
+ANDROMEDA_TEST(aLockClientUnlockIsTakenOnlyFromLocked) {
+  CHECK(nextActivity(SessionActivity::Locked, SessionEvent::Unlock).has_value());
+  CHECK(!nextActivity(SessionActivity::RestartLocked, SessionEvent::Unlock).has_value());
+  CHECK(!nextActivity(SessionActivity::SleepingLocked, SessionEvent::Unlock).has_value());
+}
+
 int main() { return RUN_TESTS(); }
