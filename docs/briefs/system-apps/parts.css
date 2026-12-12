@@ -1,0 +1,183 @@
+/* Shipped shell parts for mockups. Values = docs/design/tokens.css (generated from protocol/design-tokens.toml,
+   which the shell reads), checked against live captures of the control center and Settings.
+   A mockup imports this file and adds layout only. Radius set B (user 2026-11-08): windows, dialogs, popovers, menus 12;
+   cards and cells 8; thumbnails 4; control-center sheet 28 and island shapes keep their own radii;
+   buttons and fields inside sheets and alerts are capsules. Focus ring only with .kbd on an ancestor. */
+@import url(../../design/tokens.css);
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: var(--type-body); letter-spacing: var(--type-body-tracking); -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum", "cv11"; background: #f4f4f6; color: #141418; }
+.light, .dark { color: var(--label-1); }
+.light { --wall-img: url(../../../libdesk-ui/assets/andromeda-wallpaper.png); --blur: blur(24px) saturate(1.8) brightness(1.05); }
+.dark { --wall-img: url(../../../libdesk-ui/assets/andromeda-wallpaper.png); --blur: blur(24px) saturate(1.6) brightness(.95) contrast(.95); }
+
+/* Page scaffolding (documentation, not product UI). */
+.doc { padding: 40px 48px 24px; max-width: 1280px; }
+.doc h1 { font: 600 28px/36px var(--font-family); letter-spacing: -.02em; }
+.doc p { font: 400 13px/20px var(--font-family); color: #6b6b76; margin-top: 6px; }
+section { padding: 32px 48px; border-top: 1px solid #e6e6ea; }
+section h2 { font: 600 20px/28px var(--font-family); letter-spacing: -.016em; color: #141418; }
+section .src { font: 400 13px/20px var(--font-family); color: #6b6b76; max-width: 1180px; margin: 4px 0 16px; }
+.row2 { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+.cap { font: 500 12px/16px var(--font-family); color: #6b6b76; margin-top: 8px; }
+
+/* Desktop backdrop: the shipped wallpaper, real window renders, the live bar. */
+.desk { position: relative; overflow: hidden; border-radius: 16px; background: #0b1530 var(--wall-img) center/cover; }
+.light .desk { background-color: #c9d6ee; }
+.desk .bgwin { position: absolute; border-radius: 12px; background: center top / cover no-repeat; box-shadow: var(--shadow-e2); }
+.desk .dim { position: absolute; inset: 0; backdrop-filter: blur(24px) brightness(.55); }
+.light .desk .dim { backdrop-filter: blur(24px) brightness(.9); }
+.bar { position: absolute; left: 8px; right: 8px; top: 4px; height: 32px; display: flex; align-items: center; gap: 8px; }
+.island { height: 32px; border-radius: 16px; padding: 0 12px; display: flex; align-items: center; gap: 8px;
+  background: var(--tint-regular); backdrop-filter: var(--blur); box-shadow: inset 0 0 0 .5px var(--edge), var(--shadow-e2);
+  font: 600 12px/16px var(--font-family); color: var(--label-1); white-space: nowrap; }
+.island.c { margin: 0 auto; width: 160px; justify-content: center; }
+.island .i { width: 16px; height: 16px; }
+
+/* Symbols: 24 viewBox line icons, stroke 1.75. */
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; }
+svg.i12 { width: 12px; height: 12px; } svg.i20 { width: 20px; height: 20px; } svg.i32 { width: 32px; height: 32px; stroke-width: 1.5; }
+
+/* 9.3 Control center sheet: thick glass, r 28, p 12, g 8, E3, hairline edge. */
+.sheet { position: absolute; width: 360px; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--sheet-tint); backdrop-filter: var(--blur);
+  box-shadow: inset 0 0 0 .5px var(--edge), 0 0 0 .5px var(--stroke), var(--shadow-e3); }
+/* Sheet tint at the default glass slider (glass_material.h Sheet): light 0.34 densified halfway to 0.84 over a dark
+   backdrop (the galaxy wallpaper) = 0.59; dark 0.66. */
+.light { --sheet-tint: rgba(255,255,255,.59); } .dark { --sheet-tint: rgba(32,32,36,.72); }
+.grid2 { display: grid; grid-template-columns: 164px 164px; gap: 8px; }
+.span2 { grid-column: 1 / -1; }
+
+/* Glass card (connectivity card, detail lists): glass_card + 0.5 px glass_card_edge, r 16 (R7 28 - 12). */
+.gcard { border-radius: 16px; background: var(--glass-card); box-shadow: inset 0 0 0 .5px var(--glass-card-edge); }
+
+/* 9.3 tile: 56 high, r 16, p 12, g 12; round icon 32 with symbol 16; title headline, subtitle footnote label_2. */
+.tile { height: 56px; border-radius: 16px; padding: 0 12px; display: flex; align-items: center; gap: 12px;
+  background: var(--glass-card); box-shadow: inset 0 0 0 .5px var(--glass-card-edge); min-width: 0; }
+.tile.hover { background: var(--fill-2); }
+.tile.off { opacity: .38; }
+.ri { width: 32px; height: 32px; border-radius: 16px; flex: none; display: flex; align-items: center; justify-content: center;
+  background: var(--fill-2); color: var(--label-1); }
+.ri.on { background: var(--accent); color: var(--on-accent); }
+.ri.danger { background: var(--danger); color: #fff; }
+.tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+/* Live text renders a little wider than Chrome's Inter: +0.01em tracking matches the live widths. */
+.tx b { font: 600 13px/16px var(--font-family); letter-spacing: .01em; letter-spacing: var(--type-headline-tracking); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx small { font: 500 12px/16px var(--font-family); color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trail { color: var(--label-2); display: flex; align-items: center; gap: 8px; }
+.key { height: 20px; min-width: 20px; padding: 0 4px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--separator);
+  font: 500 11px/20px var(--font-family); color: var(--label-2); text-align: center; }
+
+/* Rows in a glass card, as the live connectivity card (quick_tab.cpp makeToggleRow): card p 12, rows 48 high (live 46, off the grid),
+   round icon 32, no separators. */
+.gcard.rows { padding: 12px; }
+.crow { height: 48px; display: flex; align-items: center; gap: 12px; }
+
+/* Slider pill 9.3: 48 high, r 16, track slider_track, level slider_fill, symbol and value inset 16. */
+.slider { height: 48px; border-radius: 16px; background: var(--slider-track); position: relative; overflow: hidden;
+  display: flex; align-items: center; padding: 0 16px; gap: 12px; }
+.slider i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--slider-fill); }
+.slider > * { position: relative; }
+.slider .v { margin-left: auto; font: 500 12px/16px var(--font-family); color: var(--label-2); }
+
+/* Page dots and footer icon buttons. */
+.dots { height: 16px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--label-3); }
+.dots i.on { background: var(--label-1); }
+.foot { height: 32px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; color: var(--label-1); }
+.ib { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--label-1); }
+.ib.hover { background: var(--fill-3); }
+
+/* Detail header inside the sheet: 48 high, back button 32 round, title title-3 centred; 12 to the body. */
+.dhead { height: 48px; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.dhead b { flex: 1; text-align: center; font: var(--type-title3); margin-right: 40px; }
+
+/* Buttons. Inside sheets and alerts every button is a capsule (r = h / 2). */
+.btn { height: 32px; border-radius: 16px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font: 500 13px/16px var(--font-family); background: var(--fill-2); color: var(--label-1); white-space: nowrap; min-width: 64px; }
+.btn.l { height: 40px; border-radius: 20px; padding: 0 20px; }
+.btn.s { height: 24px; border-radius: 12px; padding: 0 10px; font: 500 12px/16px var(--font-family); min-width: 48px; }
+.btn.pri { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.dst { background: var(--danger); color: #fff; font-weight: 600; }
+.btn.plain { background: none; }
+.kbd .foc { box-shadow: 0 0 0 2px var(--window), 0 0 0 4px var(--accent); }
+
+/* Field (capsule inside sheets and alerts), toggle, checkbox. */
+.fld { height: 32px; border-radius: 16px; padding: 0 12px; display: flex; align-items: center; gap: 8px;
+  background: var(--fill-1); box-shadow: inset 0 0 0 1px var(--separator); color: var(--label-3); }
+.tog { width: 40px; height: 24px; border-radius: 12px; background: var(--fill-2); position: relative; flex: none; }
+.tog::after { content: ""; position: absolute; left: 2px; top: 2px; width: 20px; height: 20px; border-radius: 10px; background: #fff; box-shadow: var(--shadow-e1); }
+.tog.on { background: var(--accent); } .tog.on::after { left: 18px; }
+.chk { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--label-3); flex: none; display: flex; align-items: center; justify-content: center; }
+.chk.on { background: var(--accent); box-shadow: none; color: #fff; }
+.checkrow { display: flex; align-items: center; gap: 8px; font: var(--type-body); }
+
+/* Avatar and progress. */
+.av { width: 32px; height: 32px; border-radius: 16px; flex: none; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #7a72ff, #4b42d6); color: #fff; font: 600 13px/16px var(--font-family); }
+.av.l { width: 40px; height: 40px; border-radius: 20px; font-size: 15px; }
+.prog { height: 4px; border-radius: 2px; background: var(--fill-2); overflow: hidden; }
+.prog i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+
+/* 9.10 alert as settings_alert.cpp: w 320, r 24, p 24, solid popover, E4, over the scrim.
+   Title title-3, body label_2, 24 above the buttons, 2 equal capsules g 8, 3+ stacked.
+   Code differs: its Default (Cancel) alert button is r 8; mockups use capsules per the radius rule. */
+.alert { position: absolute; width: 320px; border-radius: 12px; padding: 24px; display: flex; flex-direction: column;
+  background: var(--popover); box-shadow: 0 0 0 .5px var(--stroke), var(--shadow-e4); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.alert.wide { width: 480px; }
+.alert .aic { width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center;
+  background: var(--fill-2); color: var(--label-1); margin-bottom: 16px; }
+.alert h3 { font: var(--type-title3); letter-spacing: var(--type-title3-tracking); }
+.alert p { font: var(--type-paragraph); color: var(--label-2); margin-top: 8px; }
+.alert .body { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+.alert .acts { display: flex; gap: 8px; margin-top: 24px; }
+.alert .acts .btn { flex: 1; }
+.alert .acts.stack { flex-direction: column; }
+.alert .acts.trail { justify-content: flex-end; } .alert .acts.trail .btn { flex: none; }
+
+/* Settings window parts (settings_selection_style.h): card r 12, p 4 / 16, 0.5 stroke; rows 40 / 56; sidebar row 32 r 8. */
+.scard { border-radius: 8px; padding: 4px 16px; background: var(--card); box-shadow: inset 0 0 0 .5px var(--stroke); }
+.srow { min-height: 40px; display: flex; align-items: center; gap: 8px; position: relative; }
+.srow.two { min-height: 56px; }
+.srow + .srow::before { content: ""; position: absolute; top: 0; left: 0; right: -16px; height: 1px; background: var(--separator); }
+.scap { font: 600 12px/16px var(--font-family); color: var(--label-2); padding: 0 16px; margin: 24px 0 8px; }
+.side-row { height: 32px; border-radius: 8px; padding: 0 8px; display: flex; align-items: center; gap: 8px; }
+.side-row.sel { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.dark .side-row.sel { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+
+/* App window: glass over the desktop, r 12 (radius set B, user 2026-11-08), edge, E3; no column fills. */
+.win { position: absolute; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--tint-thick); backdrop-filter: var(--blur);
+  box-shadow: inset 0 0 0 .5px var(--edge), 0 0 0 .5px var(--stroke), var(--shadow-e3); color: var(--label-1); }
+.wbar { height: 52px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px; }
+.wbar .ttl { display: flex; flex-direction: column; min-width: 0; }
+.wbar .ttl b { font: 600 15px/20px var(--font-family); } .wbar .ttl small { font: 500 12px/16px var(--font-family); color: var(--label-2); }
+.wclose { width: 24px; height: 24px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--fill-2); color: var(--label-2); flex: none; }
+/* Window search field: h 32, r 8 (rulebook 9.6; windows keep r 8, sheets use capsules). */
+.wsearch { height: 32px; border-radius: 8px; padding: 0 8px; display: flex; align-items: center; gap: 8px; width: 200px;
+  background: var(--fill-1); color: var(--label-3); font: 400 13px/16px var(--font-family); }
+/* Segmented: h 32 capsule track fill_1, inset 2, segments h 28, current = lens. */
+.seg { height: 32px; border-radius: 16px; background: var(--fill-1); display: inline-flex; padding: 2px; gap: 2px; flex: none; }
+.seg span { height: 28px; border-radius: 14px; padding: 0 12px; display: flex; align-items: center; font: 500 13px/16px var(--font-family); color: var(--label-2); }
+.seg span.on { background: var(--lens); color: var(--label-1); box-shadow: inset 0 0 0 .5px var(--lens-edge), var(--shadow-e1); }
+/* Window buttons: r 8 (rulebook 9.5), h 24 / 32, fill_2 + 1 px stroke as Settings plainButton. */
+.wbtn { height: 24px; border-radius: 8px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; flex: none;
+  background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--stroke); font: 500 13px/16px var(--font-family); color: var(--label-1); white-space: nowrap; }
+.wbtn.m { height: 32px; padding: 0 12px; }
+.wbtn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+/* Table 9.7: header h 32 footnote 500 label_2 + separator; rows h 32; numbers tabular right; selection accent 24 / 32 % r 8. */
+.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font: 400 13px/16px var(--font-family); }
+.tbl th { height: 32px; font: 500 12px/16px var(--font-family); color: var(--label-2); text-align: right; padding: 0 12px; box-shadow: inset 0 -1px 0 var(--separator); white-space: nowrap; }
+.tbl th:first-child, .tbl td:first-child { text-align: left; }
+.tbl th.sort { color: var(--label-1); }
+.tbl td { height: 32px; padding: 0 12px; text-align: right; white-space: nowrap; color: var(--label-1); }
+.tbl td.mut { color: var(--label-2); }
+.tbl tr.sel td { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.dark .tbl tr.sel td { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.tbl tr.sel td:first-child { border-radius: 8px 0 0 8px; } .tbl tr.sel td:last-child { border-radius: 0 8px 8px 0; }
+.nm { display: flex; align-items: center; gap: 8px; }
+.nm .cnt { color: var(--label-3); font-size: 12px; }
+.tw { width: 16px; color: var(--label-3); display: inline-flex; justify-content: center; flex: none; }

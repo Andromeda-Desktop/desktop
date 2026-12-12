@@ -1,0 +1,419 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>Text editor (D8) — 3 structures + region options</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 28px; background: #d4d4d4;
+  font: 12px/1.4 system-ui, sans-serif; color: #222;
+}
+h1 { font-size: 18px; margin: 0 0 4px; }
+.sub { margin: 0 0 20px; color: #444; max-width: 1100px; }
+.row3 { display: flex; gap: 28px; align-items: flex-start; }
+.opt { width: 960px; flex: none; }
+.opt h2 { font-size: 17px; margin: 0 0 4px; }
+.cap { margin: 0 0 12px; color: #3a3a3a; min-height: 36px; }
+/* Planes as grey steps: chrome (#bdbdbd), window/sidebar (#aeaeae), panel (#dedede), item (#f3f3f3) */
+.win {
+  width: 960px; height: 900px; background: #aeaeae;
+  border-radius: 12px; padding: 8px; display: flex; gap: 8px;
+  position: relative; overflow: hidden; border: 1px solid #8a8a8a;
+}
+.win.col { flex-direction: column; }
+.body-split { flex: 1; display: flex; gap: 8px; min-height: 0; }
+.side {
+  width: 220px; flex: none; background: #bdbdbd; border-radius: 10px;
+  padding: 10px 8px; display: flex; flex-direction: column; gap: 6px;
+}
+.card {
+  flex: 1; background: #dedede; border-radius: 12px; border: 1px solid #9c9c9c;
+  display: flex; flex-direction: column; overflow: hidden; position: relative;
+}
+.caption {
+  height: 40px; flex: none; background: #cfcfcf; border-bottom: 1px solid #a6a6a6;
+  display: flex; align-items: center; gap: 6px; padding: 0 10px;
+}
+.caption.tall { height: 46px; }
+.pill {
+  background: #f3f3f3; border: 1px solid #9a9a9a; border-radius: 999px;
+  padding: 3px 9px; font-size: 11px; white-space: nowrap;
+}
+.pill.dark { background: #bcbcbc; }
+.tab {
+  background: #cfcfcf; border: 1px solid #9d9d9d; border-radius: 7px;
+  padding: 4px 10px; font-size: 11px; white-space: nowrap;
+}
+.tab.on { background: #f3f3f3; font-weight: 600; }
+.seg {
+  display: flex; background: #ababab; border-radius: 7px; padding: 2px; gap: 2px;
+}
+.seg span { flex: 1; text-align: center; padding: 3px 6px; border-radius: 5px; font-size: 11px; }
+.seg .on { background: #f3f3f3; font-weight: 600; }
+.fld {
+  background: #ececec; border: 1px solid #999; border-radius: 999px;
+  padding: 5px 10px; color: #555; font-size: 11px;
+}
+.grp { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #444; margin: 6px 4px 2px; }
+.item {
+  background: #cfcfcf; border-radius: 7px; padding: 5px 8px;
+  display: flex; justify-content: space-between; align-items: center; font-size: 11px;
+}
+.item.on { background: #f3f3f3; font-weight: 600; border: 1px solid #999; }
+.grow { flex: 1; }
+.banner {
+  background: #ececec; border-bottom: 1px solid #9e9e9e;
+  padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.stage { flex: 1; display: flex; min-height: 0; position: relative; }
+.editor {
+  flex: 1; background: #f3f3f3; display: flex; position: relative; padding: 12px; gap: 10px;
+}
+.gutter {
+  width: 44px; flex: none; background: #e3e3e3; border-radius: 6px;
+  padding: 8px 6px; color: #555; text-align: right; font-family: monospace; font-size: 11px;
+}
+.lines { flex: 1; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+.box {
+  background: #e5e5e5; border: 1px dashed #7f7f7f; border-radius: 6px;
+  padding: 8px 10px; color: #333;
+}
+.preview {
+  width: 44%; flex: none; background: #e7e7e7; border-left: 1px solid #a8a8a8;
+  padding: 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.minimap {
+  width: 56px; flex: none; background: #e6e6e6; border-left: 1px solid #b0b0b0;
+  padding: 8px 6px; font-size: 10px; color: #555; text-align: center;
+}
+.float-find {
+  position: absolute; top: 10px; right: 12px; background: #dcdcdc;
+  border: 1px solid #777; border-radius: 16px; padding: 6px 8px;
+  display: flex; align-items: center; gap: 6px; box-shadow: 0 3px 10px #0002;
+}
+.float-chip {
+  position: absolute; right: 12px; bottom: 12px; background: #dcdcdc;
+  border: 1px solid #888; border-radius: 999px; padding: 4px 10px; font-size: 11px;
+}
+.dock-pal {
+  position: absolute; left: 10px; right: 10px; bottom: 10px;
+  background: #d8d8d8; border: 1px solid #777; border-radius: 10px;
+  padding: 8px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 4px 12px #0002;
+}
+.sbar {
+  height: 28px; flex: none; background: #cfcfcf; border-top: 1px solid #a6a6a6;
+  padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font-size: 11px;
+}
+.note {
+  border-left: 3px solid #666; background: #e2e2e2; padding: 4px 8px;
+  font-style: italic; font-size: 11px; color: #2b2b2b; margin: 2px 0;
+}
+.fold {
+  position: absolute; left: 0; right: 0; top: 600px;
+  border-top: 2px dashed #b00; pointer-events: none; z-index: 20;
+}
+.fold span {
+  position: absolute; right: 10px; top: -18px; background: #d4d4d4;
+  padding: 1px 6px; color: #b00; font-weight: 700; font-size: 11px; border-radius: 4px;
+}
+.split-grid { flex: 1; display: flex; gap: 8px; min-height: 0; }
+.split-grid .card { flex: 1; }
+
+/* Region options section */
+.regions { margin-top: 34px; border-top: 2px solid #9f9f9f; padding-top: 20px; }
+.regions h2 { font-size: 16px; margin: 0 0 12px; }
+.reg-grid { display: flex; gap: 28px; flex-wrap: wrap; }
+.reg-group { width: 1450px; background: #c8c8c8; border-radius: 10px; padding: 14px; border: 1px solid #999; }
+.reg-group h3 { margin: 0 0 10px; font-size: 14px; }
+.reg-row { display: flex; gap: 14px; }
+.snip { flex: 1; min-width: 0; background: #dedede; border: 1px solid #888; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.snip b { font-size: 12px; }
+.snip p { margin: 0; font-size: 11px; color: #444; }
+.snip .float-find, .snip .banner, .snip .sbar, .snip .caption { flex-wrap: wrap; height: auto; min-height: 36px; }
+</style>
+</head>
+<body>
+<h1>D8 Text editor — 3 structures + region alternatives</h1>
+<p class="sub">Scope: follow (Andromeda rulebook §1–§9 &amp; Document apps §8: glass window, 240 px sidebar, 40 px caption, r 16 content card, bottom-docked pane commands). Below-the-fold area in each wireframe shows overflow states (Markdown preview, recovery/chunked large-file banners, command palette). Fold marks the 800 px main height (scaled 3:4 → 600 px).</p>
+
+<div class="row3">
+
+  <!-- STRUCTURE A -->
+  <div class="opt">
+    <h2>A · Viewer Twin (Sidebar-led, single canvas card)</h2>
+    <p class="cap"><b>Leads:</b> the left glass sidebar (open docs, drafts, folder, outline) and a single distraction-free text card. Zero tab strip; mirrors Viewer and Terminal chrome 1:1.</p>
+    <div class="win">
+      <div class="side">
+        <div class="fld">Search / Filter · Ctrl+F</div>
+        <div class="grp">Open &amp; Drafts · 4 rows</div>
+        <div class="item on"><span>editor_view.cpp · Draft</span><span>●</span></div>
+        <div class="item"><span>README.md · saved</span><span></span></div>
+        <div class="item"><span>server.log · 140 MB RO</span><span>🔒</span></div>
+        <div class="seg">
+          <span class="on">Folder</span><span>Outline</span><span>Search</span>
+        </div>
+        <div class="grp">src/ · tree · 12 rows</div>
+        <div class="item"><span>▾ src/ · text_engine.cpp</span><span></span></div>
+        <div class="item"><span>  piece_table.h</span><span></span></div>
+        <div class="note">Outline tab → tree-sitter symbols; Search tab → match hits across doc/folder</div>
+        <div class="grow"></div>
+        <div class="note">F9 collapses sidebar; Ctrl+O / Ctrl+F reopens it to search</div>
+      </div>
+
+      <div class="card">
+        <div class="caption">
+          <span class="pill">Sidebar · F9</span>
+          <span class="pill"><b>editor_view.cpp</b> · Unsaved draft</span>
+          <span class="grow"></span>
+          <span class="pill">Preview (if .md)</span>
+          <span class="pill">Find</span>
+          <span class="pill">● ● ●</span>
+        </div>
+        <div class="banner">
+          <span><b>Recovery / Large-file banner slot</b> · "Unsaved draft recovered from crash" OR "140 MB file · read-only by chunks"</span>
+          <span class="pill">Restore / Discard · Edit Copy</span>
+        </div>
+        <div class="stage">
+          <div class="editor">
+            <div class="gutter">1<br>2<br>3<br>...</div>
+            <div class="lines">
+              <div class="box"><b>Editing canvas · tree-sitter syntax · piece table</b><br>Sample: `int main() { return runEditor(); }` · line highlight, selection, preedit</div>
+              <div class="note">Ctrl+F / Ctrl+H → opens Find/Replace (region choice F1/F2/F3)</div>
+              <div class="note">Hover or cursor move → optional bottom-right metadata chip (M1/M2/M3)</div>
+              <div class="box" style="margin-top:210px"><b>Below-fold canvas continuation + state triggers</b><br>Scrolls through full document or chunk window (&gt;100 MB jump-to-offset bar)</div>
+            </div>
+            <div class="float-chip">Ln 42, Col 18 · C++ · UTF-8 · 2 sp</div>
+          </div>
+          <div class="preview">
+            <b>Markdown preview (50% split)</b>
+            <div class="box">Shown only when Preview toggle is active on `.md` files · synced scroll</div>
+          </div>
+        </div>
+        <div class="dock-pal">
+          <div class="item on"><span>▸ Goto / Command Palette (Ctrl+P / Ctrl+Shift+P) · docked to pane bottom (§8)</span><span>⏎</span></div>
+          <div class="fld">Type filename, @symbol, :line, or &gt;command…</div>
+        </div>
+      </div>
+      <div class="fold"><span>fold · 800 px viewport</span></div>
+    </div>
+  </div>
+
+  <!-- STRUCTURE B -->
+  <div class="opt">
+    <h2>B · Tabbed Canvas (Canvas-led, tabs in caption)</h2>
+    <p class="cap"><b>Leads:</b> the full-width writing canvas with open files as compact tabs inside the caption bar (GNOME Text Editor style). Sidebar stays closed by default and opens on demand.</p>
+    <div class="win">
+      <div class="side" style="width:185px; opacity:.85">
+        <div class="note"><b>Optional drawer (closed by default)</b> · opens via F9 or folder open</div>
+        <div class="fld">Filter files &amp; drafts…</div>
+        <div class="grp">Drafts &amp; Recent · 6 rows</div>
+        <div class="item on"><span>Untitled Draft 2</span><span>●</span></div>
+        <div class="item"><span>notes.md</span><span></span></div>
+        <div class="grp">Project Folder</div>
+        <div class="item"><span>docs/apps.md</span><span></span></div>
+        <div class="seg"><span class="on">Files</span><span>Outline</span></div>
+      </div>
+
+      <div class="card">
+        <div class="caption tall">
+          <span class="pill">Sidebar</span>
+          <span class="pill">+ New</span>
+          <span class="tab on">editor_view.cpp ● ×</span>
+          <span class="tab">README.md</span>
+          <span class="tab">notes.txt</span>
+          <span class="grow"></span>
+          <span class="pill">Preview</span>
+          <span class="pill">More</span>
+          <span class="pill">● ● ●</span>
+        </div>
+        <div class="banner">
+          <span><b>Autosave &amp; Draft status strip</b> · only appears for crash recovery or &gt;100 MB read-only chunked view</span>
+          <span class="pill">Keep Draft / Save As…</span>
+        </div>
+        <div class="stage">
+          <div class="editor">
+            <div class="gutter">1<br>2<br>3<br>...</div>
+            <div class="lines" style="padding-top:50px">
+              <div class="box"><b>Primary writing &amp; code canvas · 65–75 ch prose measure option for .md/.txt</b><br>Sample: `# Release notes — Andromeda Desktop` · centered prose or full-width code</div>
+              <div class="note">Tab click switches file; middle-click or × closes (silent draft save, no modal)</div>
+              <div class="note">Ctrl+P / Ctrl+Shift+P → pane-bottom palette or centered quick-open</div>
+              <div class="box" style="margin-top:210px"><b>Below-fold document body</b><br>Chunk pager appears at bottom only for &gt;100 MB files ("Chunk 1 of 14 · 0–10 MB")</div>
+            </div>
+            <div class="float-find">
+              <span class="fld" style="width:150px">Find: renderLoop</span>
+              <span class="pill">3 / 18</span>
+              <span class="pill">Aa .*</span>
+              <span class="pill">▾ Replace</span>
+            </div>
+            <div class="float-chip">Ln 12, Col 4 · Markdown · 1,240 words</div>
+          </div>
+          <div class="preview">
+            <b>Markdown preview (toggle)</b>
+            <div class="box">Rendered prose + code blocks · side-by-side split inside canvas card</div>
+          </div>
+        </div>
+        <div class="dock-pal">
+          <div class="item on"><span>▸ Quick Open / Commands · docked at pane bottom</span><span>Ctrl+P</span></div>
+          <div class="fld">Jump to file, line, or action…</div>
+        </div>
+      </div>
+      <div class="fold"><span>fold · 800 px viewport</span></div>
+    </div>
+  </div>
+
+  <!-- STRUCTURE C -->
+  <div class="opt">
+    <h2>C · Split Workbench (Pane-led, multi-card stage)</h2>
+    <p class="cap"><b>Leads:</b> side-by-side split editor cards (Terminal Split View model: r 16 cards with 8 px gaps) plus a persistent folder sidebar, minimap, and explicit status footer per pane.</p>
+    <div class="win">
+      <div class="side">
+        <div class="fld">Filter project · Ctrl+Shift+F</div>
+        <div class="grp">Open Editors · 4 rows</div>
+        <div class="item on"><span>1 · piece_table.cpp ●</span><span>Pane 1</span></div>
+        <div class="item"><span>2 · piece_table.h</span><span>Pane 2</span></div>
+        <div class="grp">Folder Tree · 18 rows</div>
+        <div class="item"><span>▾ libdesk-ui/text/</span><span></span></div>
+        <div class="item"><span>  line_layout.cpp</span><span></span></div>
+        <div class="grp">Outline · current pane</div>
+        <div class="item"><span>ƒ insertSpan(pos, str)</span><span>L48</span></div>
+        <div class="note">Click file → opens in focused pane; drag/split icon opens second card</div>
+      </div>
+
+      <div class="split-grid">
+        <!-- Pane 1 -->
+        <div class="card">
+          <div class="caption">
+            <span class="pill">Sidebar</span>
+            <span class="tab on">piece_table.cpp ●</span>
+            <span class="tab">notes.md</span>
+            <span class="grow"></span>
+            <span class="pill">Split</span>
+            <span class="pill">● ● ●</span>
+          </div>
+          <div class="banner">
+            <span><b>Focused pane · Recovery / RO notice</b></span>
+            <span class="pill">Recover</span>
+          </div>
+          <div class="stage">
+            <div class="editor">
+              <div class="gutter">45<br>46<br>47</div>
+              <div class="lines">
+                <div class="box"><b>Focused editor pane · 1.5 px accent ring</b><br>Sample: `void PieceTable::insert(size_t pos)`</div>
+                <div class="note">Active pane receives Ctrl+F, Ctrl+P, and Split commands</div>
+                <div class="box" style="margin-top:230px"><b>Below-fold pane content</b><br>Independent scroll &amp; selection per pane</div>
+              </div>
+            </div>
+            <div class="minimap">Minimap<br>48 px<br>overview<br>band</div>
+          </div>
+          <div class="sbar">
+            <span>Ln 48, Col 22 · C++</span>
+            <span>UTF-8 · LF · 2 spaces</span>
+          </div>
+        </div>
+
+        <!-- Pane 2 -->
+        <div class="card">
+          <div class="caption">
+            <span class="tab on">piece_table.h</span>
+            <span class="grow"></span>
+            <span class="pill">Preview</span>
+            <span class="pill">×</span>
+          </div>
+          <div class="stage">
+            <div class="editor">
+              <div class="gutter">1<br>2<br>3</div>
+              <div class="lines">
+                <div class="box"><b>Second split pane (code, header, or Markdown preview)</b><br>Sample: `struct Piece { uint32_t off, len; };`</div>
+                <div class="note">Each pane holds its own doc or synced `.md` preview</div>
+                <div class="box" style="margin-top:250px"><b>Below-fold split pane</b><br>Shares 1:1 grid height with Pane 1</div>
+              </div>
+            </div>
+          </div>
+          <div class="sbar">
+            <span>Ln 12, Col 1 · Header</span>
+            <span>Read-only off · UTF-8</span>
+          </div>
+        </div>
+      </div>
+      <div class="fold"><span>fold · 800 px viewport</span></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- REGION OPTIONS -->
+<div class="regions">
+  <h2>Region alternatives (can mix with any structure)</h2>
+  <div class="reg-grid">
+
+    <div class="reg-group">
+      <h3>Region 1 · Find &amp; Replace (Ctrl+F / Ctrl+H)</h3>
+      <div class="reg-row">
+        <div class="snip">
+          <b>F1 · Floating top-right glass capsule</b>
+          <div class="float-find" style="position:static; box-shadow:none;">
+            <span class="fld" style="flex:1">Find text…</span>
+            <span class="pill">3 / 18</span>
+            <span class="pill">Aa</span><span class="pill">W</span><span class="pill">.*</span>
+            <span class="pill">▾ Replace</span><span class="pill">×</span>
+          </div>
+          <p>Floats over top-right canvas; zero layout shift. Replace expands a second row inside the capsule.</p>
+        </div>
+        <div class="snip">
+          <b>F2 · Docked strip below caption</b>
+          <div class="banner" style="border:1px solid #999; border-radius:8px; padding:6px;">
+            <span class="fld" style="width:140px">Find…</span>
+            <span class="fld" style="width:140px">Replace…</span>
+            <span class="pill">Aa W .*</span>
+            <span class="pill">3/18</span>
+            <span class="pill">Replace All</span>
+          </div>
+          <p>Full-width 40 px bar above text; never covers the top lines of code.</p>
+        </div>
+        <div class="snip">
+          <b>F3 · Pane-bottom find panel (like Terminal palette)</b>
+          <div class="sbar" style="border:1px solid #888; border-radius:8px; height:auto; padding:6px; gap:6px;">
+            <span class="fld" style="flex:1">Find…</span>
+            <span class="fld" style="flex:1">Replace…</span>
+            <span class="pill">Aa W .*</span>
+            <span class="pill">Prev / Next</span>
+          </div>
+          <p>Consistent with rulebook §8 bottom-docked pane commands; shows match list above on demand.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="reg-group">
+      <h3>Region 2 · Cursor, Language &amp; Encoding Metadata</h3>
+      <div class="reg-row">
+        <div class="snip">
+          <b>M1 · Auto-hiding bottom-right glass chip</b>
+          <div style="display:flex; justify-content:flex-end; background:#f3f3f3; padding:12px; border-radius:8px;">
+            <span class="pill">Ln 42, Col 18 · C++ · UTF-8 · 2 sp</span>
+          </div>
+          <p>Appears on cursor move or hover, fades away while typing. Zero permanent chrome.</p>
+        </div>
+        <div class="snip">
+          <b>M2 · Thin 28 px bottom status strip</b>
+          <div class="sbar" style="border:1px solid #999; border-radius:8px;">
+            <span>Ln 42, Col 18 · 1,240 words</span>
+            <span>Spaces: 2 · UTF-8 · LF · C++ ▾</span>
+          </div>
+          <p>Always visible inside each card; click any item to change indent, encoding, or syntax.</p>
+        </div>
+        <div class="snip">
+          <b>M3 · Caption trailing badge</b>
+          <div class="caption" style="border:1px solid #999; border-radius:8px;">
+            <span class="pill"><b>main.cpp</b></span>
+            <span class="grow"></span>
+            <span class="pill">Ln 42:18 · C++ ▾</span>
+            <span class="pill">Find</span>
+          </div>
+          <p>Zero bottom chrome at all; click the badge for encoding, line endings, and indent popover.</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>
