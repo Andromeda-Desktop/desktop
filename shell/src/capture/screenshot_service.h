@@ -7,6 +7,7 @@
 #include "capture/screenshot_region_overlay.h"
 #include "capture/toplevel_thumbnail_capture.h"
 #include "config/config_types.h"
+#include "core/latest_request.h"
 
 #include <cstdint>
 #include <expected>
@@ -241,7 +242,7 @@ private:
   std::vector<PendingCapture> m_captureQueue;
   std::unique_ptr<AllOutputsBatch> m_allOutputsBatch;
   std::unique_ptr<GlobalRegionBatch> m_globalRegionBatch;
-  std::uint64_t m_batchGeneration = 0;
+  RequestEpoch m_batchEpoch;
   OutputOptions m_regionOutputOptions{};
   std::function<void(std::optional<LogicalRect>)> m_regionPick;
   RenderContext* m_regionRenderContext = nullptr;

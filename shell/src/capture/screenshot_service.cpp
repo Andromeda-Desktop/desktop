@@ -1776,8 +1776,8 @@ void ScreenshotService::onGlobalRegionFrameCaptured(
           .image = std::move(*image),
       }
   );
-  DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_batchGeneration] {
-    if (generation == m_batchGeneration) {
+  DeferredCall::callLaterIfAlive(m_alive, [this, ticket = m_batchEpoch.ticket()] {
+    if (m_batchEpoch.current(ticket)) {
       startNextGlobalRegionCapture();
     }
   });
@@ -1827,7 +1827,7 @@ void ScreenshotService::cancelGlobalRegionBatch() {
   // Both batch kinds are cancelled through here, so a step deferred by an older batch never
   // advances the one that replaced it.
   m_globalRegionBatch.reset();
-  ++m_batchGeneration;
+  m_batchEpoch.advance();
 }
 
 void ScreenshotService::deliverFrozenRegion(LogicalRect region, wl_output* output, const OutputOptions& options) {
@@ -2017,8 +2017,8 @@ void ScreenshotService::onAllOutputsFrameCaptured(
   }
 
   m_allOutputsBatch->frames.push_back(capture::FrozenScreenshot{.output = output, .image = std::move(*image)});
-  DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_batchGeneration] {
-    if (generation == m_batchGeneration) {
+  DeferredCall::callLaterIfAlive(m_alive, [this, ticket = m_batchEpoch.ticket()] {
+    if (m_batchEpoch.current(ticket)) {
       startNextAllOutputsCapture();
     }
   });
