@@ -68,11 +68,11 @@ public:
   void disableScissor() override;
   void pushRoundedClip(
       float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-      RenderScissor area, int depth
+      std::span<const RenderScissor> areas, int depth
   ) override;
   void popRoundedClip(
       float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-      RenderScissor area, int depth
+      std::span<const RenderScissor> areas, int depth
   ) override;
   void drawRect(
       float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
