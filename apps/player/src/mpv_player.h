@@ -38,6 +38,11 @@ public:
   static constexpr double kMinRate = 0.5;
   static constexpr double kMaxRate = 2.0;
 
+  struct SeekRange {
+    double start;
+    double end;
+    [[nodiscard]] bool contains(double time) const { return start <= time && time <= end; }
+  };
   struct State {
     std::string path;
     std::string title;
@@ -45,7 +50,13 @@ public:
     double position = 0.0;
     double cachedUntil = 0.0;
     bool seekable = false;
-    [[nodiscard]] bool canSeek() const { return !idle && duration > 0.0 && seekable; }
+    bool partiallySeekable = false;
+    std::vector<SeekRange> seekRanges;
+    [[nodiscard]] bool fullSeek() const { return seekable && !partiallySeekable; }
+    [[nodiscard]] bool canSeek() const { return !idle && (fullSeek() ? duration > 0.0 : !seekRanges.empty()); }
+    [[nodiscard]] bool canScrub() const { return canSeek() && duration > 0.0; }
+    [[nodiscard]] bool canSeekTo(double time) const;
+    [[nodiscard]] double bufferedUntil() const;
     bool paused = true;
     bool idle = true;      // nothing loaded
     bool hasVideo = false;
@@ -74,7 +85,9 @@ public:
 
   // Loads libmpv and creates the core; false when libmpv is missing. vo=libmpv: frames go to a render context.
   bool initialize();
-  [[nodiscard]] bool seekPending() const noexcept { return m_seekPending; }
+  [[nodiscard]] bool seekPending() const noexcept {
+    return m_seekPhase == SeekPhase::Requested || m_seekPhase == SeekPhase::CacheRequested || m_seekPhase == SeekPhase::Restart;
+  }
   [[nodiscard]] bool ready() const noexcept { return m_mpv != nullptr; }
   [[nodiscard]] mpv_handle* handle() const noexcept { return m_mpv; }
   [[nodiscard]] const MpvLib* lib() const noexcept { return m_lib; }
@@ -112,7 +125,9 @@ protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
 
 private:
-  void seek(double seconds, const char* mode);
+  enum class SeekPhase { Idle, Requested, CacheRequested, CacheAccepted, Restart };
+  void seek(double seconds, bool relative);
+  void clearSeekState();
   void onProperty(std::uint64_t id, const mpv_event_property& property);
   bool command(std::initializer_list<const char*> args, std::uint64_t request = 0);
 
@@ -126,8 +141,7 @@ private:
   double m_captionBase = -1.0;
   double m_captionRequested = -1.0;
   LatestRequest m_seekRequest;
-  bool m_seekPending = false;
-  bool m_seekAccepted = false;
+  SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;
   std::function<void(bool)> m_onChanged;
 };

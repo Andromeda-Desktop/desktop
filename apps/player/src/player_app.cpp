@@ -563,18 +563,18 @@ void PlayerApp::updateTransport() {
     updatePipProgress();
     m_pip->invalidate();
   }
-  if (m_window != nullptr && m_seek != nullptr && m_seek->enabled() != s.canSeek()) {
-    m_seek->setEnabled(s.canSeek());
+  if (m_window != nullptr && m_seek != nullptr && m_seek->enabled() != s.canScrub()) {
+    m_seek->setEnabled(s.canScrub());
     m_window->invalidate();
   }
   // Text and slider move once per second: no relayout per video frame.
   if (m_window == nullptr || m_seek == nullptr || m_seek->dragging() || m_mpv.seekPending()
-      || (second == m_shownSecond && s.duration == m_shownDuration && s.seekable == m_shownSeekable)) {
+      || (second == m_shownSecond && s.duration == m_shownDuration && s.canScrub() == m_shownSeekable)) {
     return;
   }
   m_shownSecond = second;
   m_shownDuration = s.duration;
-  m_shownSeekable = s.seekable;
+  m_shownSeekable = s.canScrub();
   if (m_time != nullptr) {
     m_time->setText(clock(s.position));
     m_remaining->setText(m_immersive ? "/ " + clock(s.duration) : "-" + clock(s.duration - s.position));
@@ -653,7 +653,8 @@ void PlayerApp::openChapters() {
     times.push_back(chapter.start);
     entries.push_back({.id = static_cast<std::int32_t>(i),
                        .label = chapter.title.empty() ? i18n::tr("player.transport.chapter", "number", i + 1) : chapter.title,
-                       .shortcut = clock(chapter.start), .checkmark = true, .toggleState = current ? 1 : 0});
+                       .shortcut = clock(chapter.start), .enabled = st.canSeekTo(chapter.start),
+                       .checkmark = true, .toggleState = current ? 1 : 0});
   }
   showMenu(*m_chaptersButton, std::move(entries), [this, times = std::move(times)](std::int32_t id) {
     if (m_mpv.state().canSeek() && id >= 0 && static_cast<std::size_t>(id) < times.size()) {
@@ -1319,11 +1320,12 @@ std::unique_ptr<Slider> PlayerApp::buildSeek(float scale, bool compact) {
       .maxValue = 1.0,
       .step = 0.0,
       .value = st.duration > 0.0 ? st.position / st.duration : 0.0,
-      .enabled = st.canSeek(),
+      .enabled = st.canScrub(),
       .onDragEnd = [this] {
-        if (m_seek != nullptr && m_mpv.state().canSeek()) {
+        if (m_seek != nullptr && m_mpv.state().canScrub()) {
           m_shownSecond = -1;
           m_mpv.seekTo(m_seek->value() * m_mpv.state().duration);
+          updateTransport();
         }
         showControls();
       },
@@ -1341,7 +1343,7 @@ std::unique_ptr<Slider> PlayerApp::buildSeek(float scale, bool compact) {
 
 void PlayerApp::syncTimeline() {
   const auto& st = m_mpv.state();
-  if (m_previewSecond >= 0 && (!st.canSeek() || !st.media.current(m_previewMedia))) {
+  if (m_previewSecond >= 0 && (!st.canScrub() || !st.media.current(m_previewMedia))) {
     previewAt(std::nullopt);
   }
   if (m_seek == nullptr || !m_immersive) {
@@ -1366,7 +1368,7 @@ void PlayerApp::syncTimeline() {
   if (!m_controlsVisible || m_seek->dragging() || m_mpv.seekPending()) {
     return;
   }
-  const double fraction = st.duration > 0.0 ? std::clamp(st.cachedUntil / st.duration, 0.0, 1.0) : 0.0;
+  const double fraction = st.duration > 0.0 ? std::clamp(st.bufferedUntil() / st.duration, 0.0, 1.0) : 0.0;
   const auto end = static_cast<int>(std::round(fraction * m_seek->width()));
   if (m_bufferPixel != end) {
     m_bufferPixel = end;
@@ -1377,7 +1379,8 @@ void PlayerApp::syncTimeline() {
 
 void PlayerApp::previewAt(std::optional<double> position) {
   const auto& st = m_mpv.state();
-  if (!position || !st.canSeek() || m_cue == nullptr || m_window == nullptr || m_pip != nullptr || !m_controlsVisible) {
+  if (!position || !st.canScrub() || !st.canSeekTo(*position * st.duration) || m_cue == nullptr || m_window == nullptr
+      || m_pip != nullptr || !m_controlsVisible) {
     m_previewDelay.stop();
     m_preview.cancel();
     m_previewQueued = false;
