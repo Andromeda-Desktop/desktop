@@ -175,7 +175,7 @@ void InputArea::clearTooltip() {
   notifyTooltipChanged();
 }
 
-void InputArea::requestTooltipRefresh() { notifyTooltipChanged(); }
+void InputArea::requestTooltipRefresh(bool rebound) { notifyTooltipChanged(rebound); }
 
 void InputArea::setTooltipChangedCallback(TooltipChangedCallback callback) {
   m_tooltipChangedCallback = std::move(callback);
@@ -198,10 +198,10 @@ TooltipContent InputArea::tooltipContent() const {
   return m_tooltipContent;
 }
 
-void InputArea::notifyTooltipChanged() {
+void InputArea::notifyTooltipChanged(bool rebound) {
   onTooltipChanged();
   if (m_hovered && m_tooltipChangedCallback) {
-    m_tooltipChangedCallback(this);
+    m_tooltipChangedCallback(this, rebound);
   }
 }
 void InputArea::setFocusable(bool focusable) {

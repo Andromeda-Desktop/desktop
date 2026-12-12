@@ -61,6 +61,7 @@ public:
   void pointerLeave();
   void pointerMotion(float x, float y, std::uint32_t serial);
   void syncPointerHover();
+  void forgetHover(InputArea* area);
   // Returns true if the event was consumed by a scene widget
   bool pointerButton(
       float x, float y, std::uint32_t button, bool pressed, std::uint32_t serial, std::uint32_t time, bool touch

@@ -42,6 +42,7 @@ public:
   void restoreBarTooltipsForPanel(std::string_view panelId);
 
 private:
+  friend class TooltipManagerTestAccess;
   TooltipManager() = default;
 
   enum class State { Idle, Pending, Showing, FadingOut };
@@ -59,7 +60,7 @@ private:
   void scheduleDestroyPopup();
   void destroyPopup();
   [[nodiscard]] bool canRetargetPopup() const;
-  void refreshFromArea(InputArea* area);
+  void refreshFromArea(InputArea* area, bool rebound = false);
   void refreshPopupContent();
   void scheduleProviderRefresh();
   Size measureContent(Renderer& renderer, const TooltipContent& content);

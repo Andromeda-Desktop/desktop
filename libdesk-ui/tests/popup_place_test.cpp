@@ -1,4 +1,5 @@
 #include "platform/popup_place.h"
+#include "ui/controls/context_menu_popup.h"
 
 #include <cstdio>
 #include <random>
@@ -70,5 +71,21 @@ int main() {
       check(box.y == anchorBottom, "a menu stays below its anchor unless flipping makes it fit", c, box);
     }
   }
+  const auto p = ContextMenuPopup::pointerPlacement();
+  const auto at = ContextMenuPopup::pointerAnchor(950, 500);
+  PopupSurfaceConfig pointer{
+      .anchorX = at.x, .anchorY = at.y, .anchorWidth = at.width, .anchorHeight = at.height,
+      .width = 160, .height = 80, .anchor = p.anchor, .gravity = p.gravity,
+      .constraintAdjustment = PopupConstraint::FlipX | PopupConstraint::FlipY | PopupConstraint::SlideX | PopupConstraint::SlideY,
+      .offsetX = p.offsetX, .offsetY = p.offsetY,
+  };
+  auto box = placePopup(pointer, 0, 0, bounds);
+  check(box.x == 950 && box.y == 500, "top-left at pointer", pointer, box);
+  pointer.anchorX = ContextMenuPopup::pointerAnchor(1900, 500).x;
+  box = placePopup(pointer, 0, 0, bounds);
+  check(box.x + box.width <= 1900 && box.y == 500, "flip at right edge", pointer, box);
+  pointer.anchorY = ContextMenuPopup::pointerAnchor(1900, 1060).y;
+  box = placePopup(pointer, 0, 0, bounds);
+  check(box.x + box.width <= 1900 && box.y + box.height <= 1060, "flip at bottom edge", pointer, box);
   return g_failures == 0 ? 0 : 1;
 }

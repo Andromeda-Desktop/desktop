@@ -17,6 +17,9 @@ if [[ ${SCALE:-1} == 2 ]]; then
   printf '\n[output.HEADLESS-1]\nmode = "2560x1440@60"\nscale = 2\n' >> "$RUNTIME/andromeda.toml"
 fi
 
+# A tiled configure dictates the window size; test the size the preview itself requests.
+printf '\n[[window_rule]]\nmatch.app_id = "^andromeda-preview$"\ndefault_floating = true\n' >> "$RUNTIME/andromeda.toml"
+run "$ANDROMEDA" msg config-reload > /dev/null
 # The previewer plays sound on the host PipeWire.
 ln -s "$XDG_RUNTIME_DIR/pipewire-0" "$RUNTIME/pipewire-0"
 mkdir -p "$RUNTIME/files"
@@ -76,6 +79,16 @@ with_noctalia '
     call ShowFile "file://$RUNTIME/files/sample.$kind" "" false
     wait_for "no preview window for $kind" eval "(( \$(previews) == 1 ))"
     wait_for "$kind was not decoded and shown" eval "(( \$(shown \"$what\") >= 1 ))"
+    if [[ $kind == png || $kind == pdf ]]; then
+      dims=$("$ANDROMEDA" windows --json | jq -r "[.[] | select(.app_id == \"andromeda-preview\")][0] | [.w, .h] | @tsv")
+      if [[ $kind == png ]]; then
+        read -r w h <<< "$dims"
+        (( w * 5 >= h * 6 )) || { echo "FAIL: landscape photo opened in ${w}x${h}"; exit 1; }
+        first_dims=$dims
+      else
+        [[ $dims == "$first_dims" ]] || { echo "FAIL: navigating to a PDF resized Quick Look"; exit 1; }
+      fi
+    fi
     grim "$OUT/preview-$kind.png"
     if [[ $kind == mp4 ]]; then
       wtype k

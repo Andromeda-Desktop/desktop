@@ -65,6 +65,17 @@ public:
   ContextMenuPopup(Display& display, RenderContext& renderContext);
   ~ContextMenuPopup();
 
+  [[nodiscard]] static constexpr ContextMenuPopupPlacement pointerPlacement() noexcept {
+    return {.anchor = PopupAnchor::BottomRight,
+            .gravity = PopupGravity::BottomRight,
+            .chromeAttachment = {.horizontal = popup_chrome::HorizontalAttachment::Left,
+                                 .vertical = popup_chrome::VerticalAttachment::Top}};
+  }
+
+  [[nodiscard]] static constexpr PopupAnchorRect pointerAnchor(std::int32_t x, std::int32_t y) noexcept {
+    return {.x = x - 1, .y = y - 1, .width = 1, .height = 1};
+  }
+
   void open(ContextMenuPopupRequest request);
   void close();
   [[nodiscard]] bool isOpen() const noexcept;

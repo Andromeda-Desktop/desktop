@@ -32,8 +32,8 @@ public:
 
   // The pane's root, 280 wide; the content follows update() in place, with no window rebuild.
   [[nodiscard]] std::unique_ptr<Node> build(float scale);
-  void update(const std::filesystem::path& folder, std::vector<std::filesystem::path> selection);
-
+  void update(const std::filesystem::path& folder, std::vector<std::filesystem::path> selection, bool showHidden);
+  void detach() { m_root = nullptr; }
 
 private:
   // What the pane shows, read off the UI thread: stat, folder count and free space, media header, tags.
@@ -44,6 +44,7 @@ private:
   ThumbnailService* m_thumbnails;
   Actions m_actions;
   Flex* m_root = nullptr;
+  bool m_showHidden = false;
   float m_scale = 1.0F;
   std::filesystem::path m_folder;
   std::vector<std::filesystem::path> m_selection;

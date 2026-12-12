@@ -998,6 +998,11 @@ namespace andromeda {
       const bool tiledEdges = wantTiled || config().appearance.preferNoCsd;
       setTiledState(tiledEdges ? WLR_EDGE_TOP | WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT : 0);
 
+      const wlr_box usable = openingUsableArea(targetOutput);
+      constexpr int kConfigureBoundsSince = 4; // xdg-shell configure_bounds; wlroots asserts the version
+      if (!wantFullscreen && m_toplevel != nullptr && wl_resource_get_version(m_toplevel->resource) >= kConfigureBoundsSince) {
+        wlr_xdg_toplevel_set_bounds(m_toplevel, usable.width, usable.height);
+      }
       if (wantFullscreen) {
         // An X11 client can request fullscreen before its first buffer. The request event is too early to configure,
         // but the role preserves it in requested state for us to honor now.
@@ -1011,8 +1016,6 @@ namespace andromeda {
           configureSize(fullArea.width, fullArea.height);
         }
       } else if (wantTiled) {
-        const wlr_box usable = openingUsableArea(targetOutput);
-
         // No workspace yet (no output, or none active): fall back to a throwaway layout built from the global config,
         // so the sizing rule stays the layout's either way.
         const ResolvedLayoutConfig globalConfig =
@@ -1062,10 +1065,6 @@ namespace andromeda {
         const int height = (initial.height > 0 && !wantMaximizeToEdges)
             ? std::min(clampHeight(initial.height, hints), usable.height)
             : initial.height;
-        constexpr int kConfigureBoundsSince = 4; // xdg-shell configure_bounds; wlroots asserts the version
-        if (m_toplevel != nullptr && wl_resource_get_version(m_toplevel->resource) >= kConfigureBoundsSince) {
-          wlr_xdg_toplevel_set_bounds(m_toplevel, usable.width, usable.height);
-        }
         configureSize(width, height);
         if (wantMaximized) {
           setMaximizedState(true);
@@ -1080,11 +1079,9 @@ namespace andromeda {
       } else {
         const SizeHints hints = sizeHints();
         if (wantMaximized) {
-          const wlr_box usable = openingUsableArea(targetOutput);
           requestFloatingSize(usable.width, usable.height);
           setMaximizedState(true);
         } else {
-          const wlr_box usable = openingUsableArea(targetOutput);
           int requestedWidth = 0;
           int requestedHeight = 0;
           if (rule.defaultFloatingWidthPx) {

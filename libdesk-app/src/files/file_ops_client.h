@@ -53,6 +53,8 @@ public:
   // jobPath empty on error.
   using Started = std::function<void(const std::string& jobPath, const std::string& error)>;
   using JobChanged = std::function<void(const Job& job)>;
+  using StartFailed = std::function<void(const std::string& reason, std::function<void()> retry)>;
+  void setStartFailedCallback(StartFailed callback) { m_onStartFailed = std::move(callback); }
   struct ArchiveEntry {
     std::filesystem::path path; // relative inside the archive
     std::string kind;           // file, dir, link
@@ -145,6 +147,7 @@ private:
   std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_jobProxies;
   std::map<std::string, Job> m_jobs;
   JobChanged m_onJobChanged;
+  StartFailed m_onStartFailed;
   std::function<void(const std::string&)> m_onJobRemoved;
   // Job path -> who waits for its end (checksum results), called once it has settled.
   std::map<std::string, std::function<void(const Job&)>> m_finishWaiters;

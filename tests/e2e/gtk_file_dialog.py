@@ -29,6 +29,7 @@ def activate(application):
     window = Gtk.ApplicationWindow(application=application, title="file dialog test")
     window.present()
     dialog = Gtk.FileDialog(initial_folder=Gio.File.new_for_path(folder))
+    dialog.set_accept_label("_Open" if mode == "open" else "_Save")
     text = Gtk.FileFilter(name="Text")
     text.add_pattern("*.txt")
     everything = Gtk.FileFilter(name="All files")

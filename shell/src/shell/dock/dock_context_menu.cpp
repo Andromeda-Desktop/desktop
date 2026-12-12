@@ -10,7 +10,6 @@
 #include "system/desktop_entry.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
-#include "ui/popup_chrome.h"
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
 #include "compositors/wayland_toplevels.h"
@@ -39,28 +38,6 @@ namespace shell::dock {
       return window.exactIdentity && !window.identifier.empty();
     }
 
-    popup_chrome::Attachment popupAttachmentForDockPosition(bool isBottom, bool isTop, bool isRight) {
-      if (isBottom) {
-        return popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Center,
-            .vertical = popup_chrome::VerticalAttachment::Bottom
-        };
-      }
-      if (isTop) {
-        return popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Center, .vertical = popup_chrome::VerticalAttachment::Top
-        };
-      }
-      if (isRight) {
-        return popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Right,
-            .vertical = popup_chrome::VerticalAttachment::Center
-        };
-      }
-      return popup_chrome::Attachment{
-          .horizontal = popup_chrome::HorizontalAttachment::Left, .vertical = popup_chrome::VerticalAttachment::Center
-      };
-    }
 
   } // namespace
 
@@ -75,7 +52,7 @@ namespace shell::dock {
     // Shows `entries` as a dock popup menu at the pointer; `onActivate` gets the chosen entry id, then the menu closes.
     std::unique_ptr<DockPopup> showMenu(
         std::unique_ptr<DockPopup> menu, CompositorPlatform& platform, ConfigService& config,
-        RenderContext& renderContext, Surface* parent, wl_output* output, const DockConfig& dockConfig,
+        RenderContext& renderContext, Surface* parent, wl_output* output,
         std::vector<ContextMenuControlEntry> entries, const std::function<void(std::int32_t)>& onActivate,
         const std::function<void()>& closeMenu, std::function<void()> onFirstPresent = {}
     ) {
@@ -83,37 +60,8 @@ namespace shell::dock {
         kLog.warn("dock: no dock surface for the item menu");
         return nullptr;
       }
-      const DockEdge edge = dockConfig.position;
-      const bool isBottom = edge == DockEdge::Bottom;
-      const bool isTop = edge == DockEdge::Top;
-      const bool isRight = edge == DockEdge::Right;
-      // Clearance past the icon/tooltip; chrome Bottom attachment folds bleed into offset.
-      const std::int32_t kGap = std::max(2, static_cast<std::int32_t>(Style::spaceLg + Style::spaceMd));
-      ContextMenuPopupPlacement placement{
-          .chromeAttachment = popupAttachmentForDockPosition(isBottom, isTop, isRight),
-      };
-      if (isBottom) {
-        placement.anchor = PopupAnchor::Top;
-        placement.gravity = PopupGravity::Top;
-        placement.offsetY = -kGap;
-      } else if (isTop) {
-        placement.anchor = PopupAnchor::Bottom;
-        placement.gravity = PopupGravity::Bottom;
-        placement.offsetY = kGap;
-      } else if (isRight) {
-        placement.anchor = PopupAnchor::Left;
-        placement.gravity = PopupGravity::Left;
-        placement.offsetX = -kGap;
-      } else {
-        placement.anchor = PopupAnchor::Right;
-        placement.gravity = PopupGravity::Right;
-        placement.offsetX = kGap;
-      }
-
-      // Pointer-centred cell (tray-style); panel-face anchors miss hover-zoom padding.
       const auto ptrX = static_cast<std::int32_t>(platform.lastPointerX());
       const auto ptrY = static_cast<std::int32_t>(platform.lastPointerY());
-      const std::int32_t halfCell = std::max(1, dockConfig.iconSize / 2);
 
       menu->menu = std::make_unique<ContextMenuPopup>(platform.wayland(), renderContext);
       menu->menu->setShadowConfig(config.config().shell.shadow);
@@ -129,10 +77,10 @@ namespace shell::dock {
           .entries = std::move(entries),
           .minMenuWidth = kMenuWidth,
           .maxMenuWidth = Style::menuAutoMaxWidth,
-          .anchor = PopupAnchorRect{.x = ptrX - halfCell, .y = ptrY - halfCell, .width = 2 * halfCell, .height = 2 * halfCell},
+          .anchor = ContextMenuPopup::pointerAnchor(ptrX, ptrY),
           .parent = PopupParent{.surface = parent, .output = platform.wayland().outputId(output)},
           .inputSerial = platform.lastInputSerial(),
-          .placement = placement,
+          .placement = ContextMenuPopup::pointerPlacement(),
           .onFirstPresent = std::move(onFirstPresent),
       });
       return menu->menu->isOpen() ? std::move(menu) : nullptr;
@@ -260,14 +208,14 @@ namespace shell::dock {
       }
     };
     return showMenu(
-        std::move(menu), platform, config, renderContext, parent, output, dockConfig, entries, onActivate,
+        std::move(menu), platform, config, renderContext, parent, output, entries, onActivate,
         callbacks.closeMenu, callbacks.onFirstPresent
     );
   }
 
   std::unique_ptr<DockPopup> createTrashMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockConfig& dockConfig,
+      Surface* parent, wl_output* output, const DockConfig&,
       const DockTrashMenuCallbacks& callbacks
   ) {
     const std::vector<ContextMenuControlEntry> entries{
@@ -283,7 +231,7 @@ namespace shell::dock {
       }
     };
     return showMenu(
-        std::make_unique<DockPopup>(), platform, config, renderContext, parent, output, dockConfig,
+        std::make_unique<DockPopup>(), platform, config, renderContext, parent, output,
         entries, onActivate, callbacks.closeMenu
     );
   }

@@ -11,6 +11,7 @@
 #include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "core/files/file_info.h"
+#include "core/files/media_info.h"
 #include "ui/controls/image.h"
 #include "ui/controls/progress_bar.h"
 #include "ui/controls/scroll_view.h"
@@ -31,6 +32,7 @@
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
+#include <utility>
 #include <chrono>
 #include <thread>
 #include <cstdio>
@@ -359,11 +361,41 @@ namespace preview {
       return;
     }
     load(path);
-    if (!isOpen()) {
-      openSurface(windowHandle);
-    } else {
+    if (m_surface) {
       m_surface->setParentWindow(windowHandle);
       invalidate();
+      return;
+    }
+    if (!m_failed && (m_kind == FileKind::Image || m_kind == FileKind::Pdf || m_kind == FileKind::Video)) {
+      m_pendingOpen = windowHandle;
+      if (m_kind != FileKind::Pdf) {
+        BlockingPool::instance().run([this, path, generation = m_generation, live = m_live,
+                                      alive = std::weak_ptr<const void>(m_alive), image = m_kind == FileKind::Image] {
+          if (live->load() != generation) {
+            return;
+          }
+          const auto size = image ? readImageSize(path) : readMediaInfo(path).size;
+          if (size && size->first > 0 && size->second > 0) {
+            DeferredCall::callLaterIfAlive(alive, [this, generation, size] {
+              if (generation == m_generation) {
+                finishOpening(*size);
+              }
+            });
+          }
+        });
+      }
+      m_firstSizeTimer.start(std::chrono::milliseconds(600), [this] { finishOpening(); });
+    } else {
+      m_pendingOpen.reset();
+      m_firstSizeTimer.stop();
+      openSurface(windowHandle);
+    }
+  }
+
+  void PreviewWindow::finishOpening(Dimensions media) {
+    if (auto handle = std::exchange(m_pendingOpen, std::nullopt)) {
+      m_firstSizeTimer.stop();
+      openSurface(*handle, media);
     }
   }
 
@@ -413,6 +445,7 @@ namespace preview {
         if (!m_failed) {
           m_shownNote = std::format("shown image {}x{}", m_image.width, m_image.height);
         }
+        finishOpening({m_image.width, m_image.height});
         invalidate();
       });
       break;
@@ -626,6 +659,7 @@ namespace preview {
       if (reply.msg.c > 0 && reply.msg.d > 0) {
         m_pageAspect = static_cast<float>(reply.msg.d) / static_cast<float>(reply.msg.c);
       }
+      finishOpening({reply.msg.c, reply.msg.d});
       m_pages.resize(std::min<std::uint32_t>(reply.msg.b, 10000));
       m_loading = false;
       requestPage(0);
@@ -680,8 +714,12 @@ namespace preview {
       constexpr std::uint32_t kFlagAudio = 2;
       const bool video = (reply.msg.e & kFlagVideo) != 0;
       const bool audio = (reply.msg.e & kFlagAudio) != 0;
-      if (reply.msg.op != op::InfoReply || !(video || audio) || !m_surface) {
+      if (reply.msg.op != op::InfoReply || !(video || audio)) {
         helperFailed();
+        return;
+      }
+      finishOpening(video ? Dimensions{reply.msg.b, reply.msg.c} : Dimensions{});
+      if (!m_surface) {
         return;
       }
       m_durationMs = reply.msg.d;
@@ -1044,6 +1082,7 @@ namespace preview {
     });
     m_loading = false;
     m_failed = true;
+    finishOpening();
     invalidate();
   }
 
@@ -1131,7 +1170,7 @@ namespace preview {
     return {static_cast<std::uint32_t>(size.first), static_cast<std::uint32_t>(size.second)};
   }
 
-  void PreviewWindow::openSurface(const std::string& windowHandle) {
+  void PreviewWindow::openSurface(const std::string& windowHandle, Dimensions media) {
     m_surface = std::make_unique<ToplevelSurface>(m_loop.wayland());
     m_surface->setRenderContext(&m_loop.renderContext());
     m_surface->setAnimationManager(&m_animations);
@@ -1147,7 +1186,38 @@ namespace preview {
     if (output == nullptr && !m_loop.wayland().outputs().empty()) {
       output = m_loop.wayland().outputs().front().output;
     }
-    const auto [width, height] = windowSizeFor(m_loop.wayland().findOutputByWl(output));
+    const auto* display = m_loop.wayland().findOutputByWl(output);
+    const auto sized = [media, kind = m_kind](std::uint32_t workWidth, std::uint32_t workHeight) -> Dimensions {
+      if (media.first == 0 || media.second == 0 || workWidth == 0 || workHeight == 0) {
+        return {};
+      }
+      constexpr std::uint32_t minWindowWidth = 480;
+      constexpr std::uint32_t minWindowHeight = 360;
+      const float outerW = static_cast<float>(workWidth) * 0.8F;
+      const float outerH = static_cast<float>(workHeight) * 0.8F;
+      const float padding = kind == FileKind::Video ? 0.0F : 2.0F * Style::spaceLg;
+      const float horizontal = padding + 2.0F * Tokens::spaceP16
+          + (kind == FileKind::Pdf ? kStripWidth + Tokens::spaceP8 : 0.0F);
+      const float vertical = padding + 2.0F * kHeaderHeight
+          + (kind == FileKind::Video ? Tokens::spaceP24 + Tokens::spaceP8 : 0.0F);
+      const auto sourceW = static_cast<float>(media.first);
+      const auto sourceH = static_cast<float>(media.second);
+      const float bodyW = kind == FileKind::Pdf ? std::min(kDocumentWidth, outerW - horizontal) : outerW - horizontal;
+      const float factor = std::max(0.0F, std::min(bodyW / sourceW, (outerH - vertical) / sourceH));
+      const auto constrain = [](float value, float limit, std::uint32_t minimum) {
+        return static_cast<std::uint32_t>(std::max(1.0F, std::min(limit, std::max(static_cast<float>(minimum), std::round(value)))));
+      };
+      return {constrain(sourceW * factor + horizontal, outerW, minWindowWidth),
+              constrain(sourceH * factor + vertical, outerH, minWindowHeight)};
+    };
+    auto [width, height] = windowSizeFor(display);
+    if (display != nullptr && display->hasUsableGeometry()) {
+      if (const auto [w, h] = sized(static_cast<std::uint32_t>(display->effectiveLogicalWidth()),
+                                   static_cast<std::uint32_t>(display->effectiveLogicalHeight())); w > 0 && h > 0) {
+        width = w;
+        height = h;
+      }
+    }
     const ToplevelSurfaceConfig config{
         .width = width,
         .height = height,
@@ -1155,6 +1225,8 @@ namespace preview {
         .minHeight = 200,
         .title = baseName(m_path),
         .appId = "andromeda-preview",
+        .parentWindow = windowHandle,
+        .sizeFromBounds = sized,
     };
     if (!m_surface->initialize(output, config)) {
       kLog.warn("cannot create the preview window");
@@ -1167,19 +1239,22 @@ namespace preview {
       }
       return;
     }
-    m_surface->setParentWindow(windowHandle);
     m_dirty = true;
   }
 
   void PreviewWindow::close() {
-    if (!m_surface) {
+    if (!isOpen()) {
       return;
     }
+    m_pendingOpen.reset();
+    m_firstSizeTimer.stop();
     m_live->store(++m_generation);
     dropHelper();
     m_input.pointerLeave();
     m_input.setSceneRoot(nullptr);
-    m_surface->setSceneRoot(nullptr);
+    if (m_surface) {
+      m_surface->setSceneRoot(nullptr);
+    }
     m_scroll = nullptr;
     m_pageImages.clear();
     m_pendingUploads.clear();

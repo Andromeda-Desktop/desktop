@@ -124,6 +124,28 @@ private:
 };
 
 namespace {
+  class DetailsStrip final : public Flex {
+  public:
+    void setOverlay(Node* overlay, float width) {
+      m_overlay = overlay;
+      m_width = width;
+      overlay->setParticipatesInLayout(false);
+      overlay->setZIndex(1);
+    }
+
+  protected:
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      Flex::doArrange(renderer, rect);
+      if (m_overlay != nullptr) {
+        m_overlay->arrange(renderer, LayoutRect{.x = rect.width - m_width, .y = 0.0F, .width = m_width, .height = rect.height});
+      }
+    }
+
+  private:
+    Node* m_overlay = nullptr;
+    float m_width = 0.0F;
+  };
+
   std::unique_ptr<SlideClip> slideClip(FlexDirection direction, float width, float height) {
     auto clip = std::make_unique<SlideClip>();
     clip->setDirection(direction);
@@ -313,7 +335,6 @@ namespace {
     }
     return text;
   }
-  constexpr float kDetailsMinWidth = 560.0F; // FILES-UI-SPEC §10 Narrow: the pane closes below this
   constexpr float kTerminalMinView = 160.0F; // logical px of file view kept above the terminal pane
   constexpr std::size_t kRecentsMax = 200; // recently-used.xbel from other tools can hold thousands
   bool isDir(const fs::path& path) {
@@ -368,6 +389,7 @@ namespace {
 
 FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bool photos)
     : m_app(app), m_window(window), m_photos(photos) {
+  m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
   FileBrowser::Host host{
       .invalidate = [this] { m_window.invalidate(); },
       .rebuild = [this] { m_window.requestRebuild(); },
@@ -488,7 +510,31 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
           [this](Flex& row, float s) {
             m_pillAnchor = nullptr;
             m_pillRing = nullptr;
+            // Mockup .ib.fill: a 32 circle, fill_1 while the pane shows.
+            const Button::ButtonStateColors off{.bg = clearColorSpec(), .border = clearColorSpec(),
+                                                .label = colorSpecFromRole(ColorRole::Label1)};
+            Button::ButtonStateColors on = off;
+            on.bg = colorSpecFromRole(ColorRole::Fill1);
+            Button::ButtonStateColors pressed = off;
+            pressed.bg = colorSpecFromRole(ColorRole::Fill2);
+            const auto addDetailsButton = [&] {
+              const Button::ButtonStateColors& rest = (m_detailsOpen || m_detailsOverlay) ? on : off;
+              row.addChild(ui::button({
+                  .glyph = std::string("info-circle"),
+                  .glyphSize = Tokens::sizeSymbol * s,
+                  .variant = ButtonVariant::Ghost,
+                  .customPalette = Button::ButtonPalette{.normal = rest, .hover = on, .pressed = pressed, .disabled = off},
+                  .tooltip = i18n::tr("files.window.details-tip"),
+                  .radius = Tokens::sizeControlM * s / 2.0F,
+                  .width = Tokens::sizeControlM * s,
+                  .height = Tokens::sizeControlM * s,
+                  .onClick = [this] { toggleDetails(); },
+              }));
+            };
             if (m_picker.has_value()) {
+              if (m_picker->request.kind == PickerPortal::Request::Kind::Open) {
+                addDetailsButton();
+              }
               return;
             }
             if (const auto jobs = pillJobs(); !jobs.empty()) {
@@ -503,14 +549,8 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
                   },
                   &m_pillAnchor, &m_pillRing));
             }
-            // Mockup .ib.fill: a 32 circle, fill_1 while the pane shows.
-            const Button::ButtonStateColors off{.bg = clearColorSpec(), .border = clearColorSpec(),
-                                                .label = colorSpecFromRole(ColorRole::Label1)};
-            Button::ButtonStateColors on = off;
-            on.bg = colorSpecFromRole(ColorRole::Fill1);
-            Button::ButtonStateColors pressed = off;
-            pressed.bg = colorSpecFromRole(ColorRole::Fill2);
-            // Mockup order: split, then info.
+            // Host buttons collapse from the end. Keep the pane toggle reachable while it yields.
+            addDetailsButton();
             row.addChild(ui::button({
                 .glyph = std::string("layout-columns"),
                 .glyphSize = Tokens::sizeSymbol * s,
@@ -561,18 +601,6 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
                 .height = Tokens::sizeControlM * s,
                 .onClick = [this] { toggleTerminal(); },
             }));
-            const Button::ButtonStateColors& rest = m_detailsOpen ? on : off;
-            row.addChild(ui::button({
-                .glyph = std::string("info-circle"),
-                .glyphSize = Tokens::sizeSymbol * s,
-                .variant = ButtonVariant::Ghost,
-                .customPalette = Button::ButtonPalette{.normal = rest, .hover = on, .pressed = pressed, .disabled = off},
-                .tooltip = i18n::tr("files.window.details-tip"),
-                .radius = Tokens::sizeControlM * s / 2.0F,
-                .width = Tokens::sizeControlM * s,
-                .height = Tokens::sizeControlM * s,
-                .onClick = [this] { toggleDetails(); },
-            }));
           },
   };
   m_host = std::move(host);
@@ -602,6 +630,11 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
   m_window.setTitleClick([this] { openPathField(""); });
   // The terminal pane takes every key while it has focus, before the window's shortcuts (as Andromeda Terminal).
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
+    if (event.pressed && !event.preedit && event.sym == XKB_KEY_Escape && m_detailsOverlay) {
+      m_detailsOverlay = false;
+      m_window.requestRebuild();
+      return true;
+    }
     return m_terminalOpen && m_terminal != nullptr && m_terminal->key(event);
   });
   m_window.setKeyHandler([this](const KeyboardEvent& event) {
@@ -968,8 +1001,12 @@ void FilesWindow::newFolder() {
   for (int n = 2; fs::exists(location() / name, ec); ++n) {
     name = i18n::tr("files.window.new-folder-numbered", "n", n);
   }
-  m_browser->renameWhenListed(name);
-  startJob("create", 1, [&](FileOpsClient& ops, auto done) { ops.newFolder(location(), name, done); });
+  startJob("create", 1, [&](FileOpsClient& ops, auto done) { ops.newFolder(location(), name, done); },
+           [this, folder = location(), name](const std::string&) {
+             if (folder == location()) {
+               m_browser->renameWhenListed(name);
+             }
+           });
 }
 
 std::vector<fs::path> FilesWindow::templates() {
@@ -1025,7 +1062,26 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
     return buildSaveCompact(s);
   }
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  if (m_detailsOpen && !m_picker.has_value() && width >= kDetailsMinWidth * s) {
+  const float paneWidth = DetailsPane::kPaneWidth * s;
+  const bool allowsDetails = canShowDetails();
+  m_detailsFits = width - paneWidth >= Tokens::componentFilesDetailsMinBrowseWidth * s;
+  if (m_detailsFits) {
+    m_detailsOverlay = false;
+  }
+  const bool docked = allowsDetails && m_detailsFits && m_detailsOpen;
+  const bool showDetails = docked || (allowsDetails && !m_detailsFits && m_detailsOverlay);
+  if (allowsDetails) {
+    kLog.debug("details pane {} mode {} preference {}", showDetails ? "on" : "off",
+               docked ? "docked" : showDetails ? "overlay" : "hidden", m_detailsOpen);
+  }
+  m_detailsClip = nullptr;
+  if (!m_detailsMeasured) {
+    m_detailsMix = m_detailsTarget = showDetails ? 1.0F : 0.0F;
+    m_detailsMeasured = true;
+  } else if (m_detailsTarget != (showDetails ? 1.0F : 0.0F)) {
+    animateDetails(showDetails ? 1.0F : 0.0F);
+  }
+  if (allowsDetails && (showDetails || m_detailsMix > 0.0F)) {
     if (m_details == nullptr) {
       m_details = std::make_unique<DetailsPane>(&m_app.thumbnails(), DetailsPane::Actions{
                                                                           .open = [this] { openSelection(); },
@@ -1036,21 +1092,31 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
                                                                           .changed = [this] { m_window.invalidate(); },
                                                                       });
     }
-    auto split = ui::row({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
+    auto split = std::make_unique<DetailsStrip>();
+    split->setDirection(FlexDirection::Horizontal);
+    split->setAlign(FlexAlign::Stretch);
+    split->setFlexGrow(1.0F);
     auto browser = buildPanes(s);
     browser->setFlexGrow(1.0F);
     split->addChild(std::move(browser));
-    // The pane slides in and out from the right edge (toggleDetails) inside a clip of its full width.
-    const float paneWidth = DetailsPane::kPaneWidth * s;
-    auto clip = slideClip(FlexDirection::Horizontal, paneWidth, 0.0F);
-    clip->addChild(m_details->build(s));
-    clip->setSlide(paneWidth * (1.0F - m_detailsMix), 0.0F);
+    const float shownWidth = std::min(paneWidth, width);
+    auto clip = slideClip(FlexDirection::Horizontal, shownWidth, 0.0F);
+    auto pane = m_details->build(s);
+    if (!docked) {
+      static_cast<Flex&>(*pane).setFill(colorSpecFromRole(ColorRole::Popover));
+      split->setOverlay(clip.get(), shownWidth);
+    }
+    clip->addChild(std::move(pane));
+    clip->setSlide(shownWidth * (1.0F - m_detailsMix), 0.0F);
+    m_detailsSlideWidth = shownWidth;
     m_detailsClip = clip.get();
     split->addChild(std::move(clip));
-    m_details->update(location(), selectedPaths());
+    m_details->update(location(), selectedPaths(), m_browser->showHidden());
     content->addChild(std::move(split));
   } else {
-    m_detailsClip = nullptr;
+    if (m_details) {
+      m_details->detach();
+    }
     content->addChild(buildPanes(s));
   }
   if ((m_terminalOpen || m_terminalAnim != 0) && m_terminal != nullptr && !m_picker.has_value()) {
@@ -1083,18 +1149,29 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
                           .radius = h / 2.0F, .maxWidth = width - Tokens::spaceP32 * s, .height = h,
                           .participatesInLayout = false});
     toast->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP16 * s);
+    float available = width - (Tokens::spaceP32 + Tokens::spaceP16 + Tokens::spaceP8) * s;
+    std::unique_ptr<Button> action;
+    if (m_toastAction) {
+      action = ui::button({.text = m_toastActionLabel, .variant = ButtonVariant::Default,
+                           .radius = Tokens::sizeControlS * s / 2.0F, .height = Tokens::sizeControlS * s,
+                           .onClick = [this] {
+                             if (auto invoke = std::exchange(m_toastAction, {})) {
+                               invoke();
+                             }
+                           }});
+      available -= action->measure(renderer, {}).width + Tokens::spaceP12 * s;
+    }
     toast->addChild(ui::label({
         .text = m_toast,
         .fontSize = Style::fontSizeBody * s,
         .fontWeight = FontWeight::Medium,
         .color = colorSpecFromRole(ColorRole::Label1),
+        .maxWidth = std::max(1.0F, available),
         .maxLines = 1,
         .ellipsize = TextEllipsize::End,
     }));
-    if (m_toastUndo) {
-      toast->addChild(ui::button({.text = i18n::tr("files.window.undo"), .variant = ButtonVariant::Default,
-                                  .radius = Tokens::sizeControlS * s / 2.0F, .height = Tokens::sizeControlS * s,
-                                  .onClick = [this] { undo(); }}));
+    if (action) {
+      toast->addChild(std::move(action));
     }
     toast->layout(renderer);
     toast->setPosition(std::round((width - toast->width()) / 2.0F), std::round(height - (Tokens::spaceP40 + Tokens::spaceP4) * s - h));
@@ -1273,8 +1350,8 @@ void FilesWindow::onBrowserChanged() {
   if (m_compareOn && (m_panes[1] == nullptr || m_comparedDirs != std::pair{m_panes[0]->location(), m_panes[1]->location()})) {
     refreshCompare();
   }
-  if (m_details != nullptr && m_detailsOpen) {
-    m_details->update(location(), selectedPaths());
+  if (m_details != nullptr && m_detailsClip != nullptr) {
+    m_details->update(location(), selectedPaths(), m_browser->showHidden());
     m_window.invalidate();
   }
 }
@@ -1325,33 +1402,33 @@ void FilesWindow::reopenPlace(const std::string& place) {
 }
 
 void FilesWindow::toggleDetails() {
-  const bool open = m_detailsAnim != 0 ? m_detailsTarget == 0.0F : !m_detailsOpen;
-  kLog.debug("details pane {}", open ? "on" : "off");
-  m_detailsTarget = open ? 1.0F : 0.0F;
-  if (open && !m_detailsOpen) {
-    m_detailsOpen = true;
-    m_detailsMix = 0.0F;
-    m_window.requestRebuild();
+  if (!m_detailsFits) {
+    m_detailsOverlay = !m_detailsOverlay;
+  } else {
+    m_detailsOpen = !m_detailsOpen;
+    m_app.state().set(m_detailsKey, m_detailsOpen);
   }
+  m_window.requestRebuild();
+}
+
+void FilesWindow::animateDetails(float target) {
+  m_detailsTarget = target;
   m_detailsAnim = m_window.animations().drive(
-      m_detailsAnim, m_detailsMix, m_detailsTarget, Style::spring(Tokens::springMove),
+      m_detailsAnim, m_detailsMix, target, Style::spring(Tokens::springMove),
       [this](float v) {
         m_detailsMix = std::clamp(v, 0.0F, 1.0F);
         if (m_detailsClip != nullptr) {
-          m_detailsClip->setSlide(DetailsPane::kPaneWidth * m_window.uiScale() * (1.0F - m_detailsMix), 0.0F);
+          m_detailsClip->setSlide(m_detailsSlideWidth * (1.0F - m_detailsMix), 0.0F);
         }
         m_window.invalidate();
       },
       [this] {
         m_detailsAnim = 0;
         if (m_detailsTarget == 0.0F) {
-          m_detailsOpen = false; // out of the layout once closed
-          m_detailsMix = 1.0F;
           m_window.requestRebuild();
         }
       },
       nullptr);
-  m_window.invalidate();
 }
 
 void FilesWindow::searchAnswered(const std::string& text, const std::vector<std::shared_ptr<const FileInfo>>& rows) {
@@ -2036,7 +2113,7 @@ void FilesWindow::togglePin() {
   m_app.refreshPlaces();
 }
 
-void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY) {
+void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, AppWindow::ContextMenuOrigin origin) {
   if (index >= m_browser->rows().size()) {
     return;
   }
@@ -2060,7 +2137,7 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY) {
       if (!alive.expired() && id > 0) {
         m_app.commands().run(id == 1 ? "edit.copy-location" : "file.open-terminal");
       }
-    });
+    }, origin);
     return;
   }
   CommandTable& commands = m_app.commands();
@@ -2175,7 +2252,7 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY) {
                              if (id > 0 && static_cast<std::size_t>(id) <= ids.size()) {
                                runMenuCommand(ids[static_cast<std::size_t>(id) - 1], paths);
                              }
-                           });
+                           }, origin);
 }
 
 void FilesWindow::runMenuCommand(const std::string& command, const std::vector<fs::path>& paths) {
@@ -2257,7 +2334,7 @@ void FilesWindow::showShareMenu(float sceneX, float sceneY) {
                              if (!alive.expired() && id > 0 && static_cast<std::size_t>(id) <= ids.size()) {
                                runMenuCommand(ids[static_cast<std::size_t>(id) - 1], paths);
                              }
-                           });
+                           }, AppWindow::ContextMenuOrigin::Button);
 }
 
 void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY) {
@@ -3106,7 +3183,7 @@ void FilesWindow::galleryAction(std::string_view action, float sceneX, float sce
     const auto& rows = m_browser->rows();
     const auto hit = std::ranges::find_if(rows, [&](const auto& r) { return m_browser->pathOf(*r) == photo; });
     if (hit != rows.end()) {
-      showItemMenu(static_cast<std::size_t>(hit - rows.begin()), sceneX, sceneY);
+      showItemMenu(static_cast<std::size_t>(hit - rows.begin()), sceneX, sceneY, AppWindow::ContextMenuOrigin::Button);
     }
   }
   m_browser->refreshGallery();
@@ -4125,14 +4202,12 @@ void FilesWindow::startJob(const char* verb, std::size_t count, std::function<vo
     return;
   }
   showToast(i18n::tr((std::string("files.job.progress-") + verb).c_str(), "items", noun(count)), false);
-  start(*ops, [this, alive = std::weak_ptr<bool>(m_alive), verb = std::string(verb), started = std::move(started),
-               refused = std::move(refused)](const std::string& job,
-                                                                                       const std::string& error) {
+  start(*ops, [this, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
+               refused = std::move(refused)](const std::string& job, const std::string&) {
     if (alive.expired()) {
       return;
     }
     if (job.empty()) {
-      showToast(i18n::tr(("files.job.failed-" + verb).c_str(), "error", error), false);
       if (refused) {
         refused();
       }
@@ -4692,12 +4767,22 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
   }
 }
 
-void FilesWindow::showToast(std::string text, bool undo) {
+void FilesWindow::showOperationError(const std::string& reason, std::function<void()> retry) {
+  showToast(i18n::tr("files.job.start-failed", "error", reason), false, std::move(retry));
+}
+
+void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry) {
   m_toast = std::move(text);
-  m_toastUndo = undo;
+  if (undo) {
+    m_toastAction = [this] { this->undo(); };
+    m_toastActionLabel = i18n::tr("files.window.undo");
+  } else {
+    m_toastAction = std::move(retry);
+    m_toastActionLabel = i18n::tr("files.getinfo.retry");
+  }
   m_toastTimer.start(kToastTime, [this] {
     m_toast.clear();
-    m_toastUndo = false;
+    m_toastAction = {};
     rebuild();
   });
   rebuild();

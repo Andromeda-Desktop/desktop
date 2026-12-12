@@ -96,6 +96,7 @@ private:
   void sendMinSize();
   std::uint32_t m_windowWidth = 0;
   std::uint32_t m_windowHeight = 0;
+  decltype(ToplevelSurfaceConfig::sizeFromBounds) m_sizeFromBounds;
   std::uint32_t m_pendingWidth = 0;
   std::uint32_t m_pendingHeight = 0;
   std::int32_t m_lastToplevelWidth = 0;

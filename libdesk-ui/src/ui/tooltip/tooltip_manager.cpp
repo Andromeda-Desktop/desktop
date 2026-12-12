@@ -248,6 +248,7 @@ void TooltipManager::initialize(Display& display, std::function<float()> uiScale
 }
 
 void TooltipManager::forceDestroy() {
+  m_alive = std::make_shared<int>(0);
   m_showTimer.stop();
   m_refreshTimer.stop();
   m_pendingArea = nullptr;
@@ -307,9 +308,13 @@ void TooltipManager::restoreBarTooltipsForPanel(std::string_view panelId) {
 }
 
 void TooltipManager::handleHoverChange(InputArea* area) {
+  if (m_pendingArea == nullptr) {
+    // An unrelated hover must not revive the fading tooltip during a scene rebuild.
+    m_state = State::Pending;
+  }
   const bool sameArea = area == m_pendingArea;
   m_pendingArea = area;
-  area->setTooltipChangedCallback([this](InputArea* changedArea) { refreshFromArea(changedArea); });
+  area->setTooltipChangedCallback([this](InputArea* changedArea, bool rebound) { refreshFromArea(changedArea, rebound); });
 
   switch (m_state) {
   case State::Idle:
@@ -354,7 +359,7 @@ void TooltipManager::scheduleRetargetPopup() {
   m_retargetQueued = true;
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     m_retargetQueued = false;
-    if (m_pendingArea == nullptr) {
+    if (m_pendingArea == nullptr || m_state == State::Pending) {
       return;
     }
     // The fade ended and its destroy is queued behind this call: reviving now would leave the destroy to remove it.
@@ -389,7 +394,7 @@ void TooltipManager::scheduleReshow() {
   // is lost or destroyed, so a non-null value here is a live area.
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     m_reshowQueued = false;
-    if (m_pendingArea == nullptr) {
+    if (m_pendingArea == nullptr || m_state == State::Pending) {
       return;
     }
     if (m_surface == nullptr && m_state == State::Idle) {
@@ -421,6 +426,11 @@ void TooltipManager::showPopup() {
       || m_pendingOutput == OutputId::None
       || m_pendingArea == nullptr) {
     m_state = State::Idle;
+    return;
+  }
+
+  if (!m_pendingArea->hovered()) {
+    dismissPopup();
     return;
   }
 
@@ -534,7 +544,7 @@ void TooltipManager::scheduleDestroyPopup() {
     }
     m_showAfterDestroy = false;
     DeferredCall::callLaterIfAlive(m_alive, [this] {
-      if (m_pendingArea != nullptr) {
+      if (m_pendingArea != nullptr && m_state != State::Pending) {
         showPopup();
       }
     });
@@ -556,10 +566,11 @@ void TooltipManager::destroyPopup() {
   m_surface.reset();
   m_activeParent = nullptr;
   m_activeOutput = OutputId::None;
-  m_state = State::Idle;
+  m_builtArea = nullptr;
+  m_state = m_showTimer.active() ? State::Pending : State::Idle;
 }
 
-void TooltipManager::refreshFromArea(InputArea* area) {
+void TooltipManager::refreshFromArea(InputArea* area, bool rebound) {
   if (area == nullptr || area != m_pendingArea || !area->hovered()) {
     return;
   }
@@ -569,7 +580,18 @@ void TooltipManager::refreshFromArea(InputArea* area) {
     return;
   }
 
-  m_pendingContent = area->tooltipContent();
+  auto content = area->tooltipContent();
+  if (rebound) {
+    if (content != m_pendingContent) {
+      dismissPopup();
+      m_pendingContent = std::move(content);
+      m_pendingArea = area;
+      m_state = State::Pending;
+      m_showTimer.start(showDelay(), [this] { showPopup(); });
+    }
+    return;
+  }
+  m_pendingContent = std::move(content);
   switch (m_state) {
   case State::Pending:
     break;
@@ -867,7 +889,7 @@ void TooltipManager::prepareFrame(bool /*needsUpdate*/, bool /*needsLayout*/) {
   const auto w = static_cast<float>(width);
   const auto h = static_cast<float>(height);
 
-  if (m_sceneRoot == nullptr) {
+  if (m_sceneRoot == nullptr && m_state == State::Showing && m_pendingArea != nullptr) {
     UiPhaseScope layoutPhase(UiPhase::Layout);
     buildScene(m_pendingContent, w, h);
 

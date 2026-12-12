@@ -9,6 +9,7 @@
 #include <gio/gio.h>
 #include <glib.h>
 #include <sdbus-c++/sdbus-c++.h>
+#include <string_view>
 
 namespace {
   constexpr Logger kLog("picker");
@@ -30,6 +31,20 @@ namespace {
       out.pop_back();
     }
     return out;
+  }
+
+  std::string unmarkedLabel(std::string_view label) {
+    std::string text;
+    text.reserve(label.size());
+    for (std::size_t i = 0; i < label.size(); ++i) {
+      if (label[i] != '_') {
+        text.push_back(label[i]);
+      } else if (i + 1 < label.size() && label[i + 1] == '_') {
+        text.push_back('_');
+        ++i;
+      }
+    }
+    return text;
   }
 
   template <typename T> std::optional<T> option(const Options& options, const char* key) {
@@ -82,7 +97,7 @@ PickerPortal::PickerPortal(SessionBus& bus, RequestHandler onRequest, CloseHandl
       r.appId = std::move(appId);
       r.parentWindow = std::move(parent);
       r.title = std::move(title);
-      r.acceptLabel = option<std::string>(options, "accept_label").value_or("");
+      r.acceptLabel = unmarkedLabel(option<std::string>(options, "accept_label").value_or(""));
       r.multiple = kind == Request::Kind::Open && option<bool>(options, "multiple").value_or(false);
       r.directory = option<bool>(options, "directory").value_or(false) || kind == Request::Kind::SaveFiles;
       for (const FilterStruct& f : option<std::vector<FilterStruct>>(options, "filters").value_or({})) {

@@ -2,6 +2,7 @@
 
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
+#include "core/files/directory_scanner.h"
 #include "core/files/file_info.h"
 #include "core/files/media_info.h"
 #include "core/log.h"
@@ -9,6 +10,7 @@
 #include "i18n/i18n.h"
 #include "portal_sheets.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "tags.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -75,7 +77,8 @@ struct DetailsPane::Facts {
   std::vector<fs::path> selection;
   std::optional<FileInfo> info; // the selected item, or the folder
   std::uint64_t total = 0;      // several selected: their file bytes
-  std::size_t count = 0;        // a folder: its entries
+  std::size_t count = 0;
+  std::size_t visibleCount = 0;
   std::optional<std::uint64_t> free;
   MediaInfo media;
   std::int64_t born = 0;
@@ -99,6 +102,7 @@ struct DetailsPane::Facts {
       std::error_code ec;
       for (auto it = fs::directory_iterator(path, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
         ++f.count;
+        f.visibleCount += !DirectoryScanner::isHiddenName(it->path().filename().native());
       }
       if (struct statvfs v{}; f.selection.empty() && ::statvfs(path.c_str(), &v) == 0) {
         f.free = static_cast<std::uint64_t>(v.f_bavail) * v.f_frsize;
@@ -127,21 +131,25 @@ std::unique_ptr<Node> DetailsPane::build(float scale) {
   m_scale = scale;
   // The 0.5 px sep hairline on the left edge (mockup .info border-left), then the content column.
   auto pane = ui::row({.align = FlexAlign::Stretch});
-  pane->addChild(ui::column({.fill = colorSpecFromRole(ColorRole::Separator), .width = std::max(1.0F, 0.5F * scale)}));
+  const float separator = std::max(1.0F, 0.5F * scale);
+  pane->addChild(ui::column({.fill = colorSpecFromRole(ColorRole::Separator), .width = separator}));
   auto root = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale, .padding = Tokens::spaceP16 * scale,
-                          .width = kPaneWidth * scale});
+                          .width = kPaneWidth * scale - separator});
   m_root = static_cast<Flex*>(pane->addChild(std::move(root)));
   fill();
   return pane;
 }
 
-void DetailsPane::update(const fs::path& folder, std::vector<fs::path> selection) {
-  if (folder == m_folder && selection == m_selection) {
-    return;
+void DetailsPane::update(const fs::path& folder, std::vector<fs::path> selection, bool showHidden) {
+  const bool hiddenChanged = m_showHidden != showHidden;
+  m_showHidden = showHidden;
+  if (folder != m_folder || selection != m_selection) {
+    m_folder = folder;
+    m_selection = std::move(selection);
+    read();
+  } else if (hiddenChanged) {
+    fill();
   }
-  m_folder = folder;
-  m_selection = std::move(selection);
-  read();
 }
 
 void DetailsPane::read() {
@@ -224,11 +232,16 @@ void DetailsPane::fill() {
     const auto& info = f.info;
     preview(path, info);
     auto names = ui::column({.align = FlexAlign::Stretch});
-    names->addChild(text(info ? info->displayName() : path.filename().string(), Tokens::typeTitle3.size * s,
-                         FontWeight::SemiBold, ColorRole::Label1, 2));
+    const std::string name = info ? info->displayName() : path.filename().string();
+    auto nameLabel = text(fileNameWrapMarkup(name, info && !info->isDir), Tokens::typeTitle3.size * s,
+                          FontWeight::SemiBold, ColorRole::Label1, 4);
+    nameLabel->setUseMarkup(true);
+    nameLabel->accessibleState().name = name;
+    names->addChild(std::move(nameLabel));
     std::string detail = info ? fileKindLabel(*info) : std::string();
     if (info && info->isDir) {
-      detail += std::format(" · {} item{}", f.count, f.count == 1 ? "" : "s");
+      const auto count = m_showHidden ? f.count : f.visibleCount;
+      detail += std::format(" · {} item{}", count, count == 1 ? "" : "s");
       if (f.free) {
         detail += std::format(" · {} free", formatFileSize(*f.free));
       }

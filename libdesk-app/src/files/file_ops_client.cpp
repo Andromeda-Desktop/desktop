@@ -100,21 +100,37 @@ const FileOpsClient::Job* FileOpsClient::job(const std::string& path) const {
 
 void FileOpsClient::start(const char* method, std::function<void(sdbus::AsyncMethodInvoker&)> args, Started done) {
   std::weak_ptr<bool> alive = m_alive;
+  const auto failed = [this, alive, method, args, done](const sdbus::Error& error) {
+    kLog.warn("{} failed: {}", method, error.getMessage());
+    if (m_onStartFailed) {
+      const auto& name = error.getName();
+      std::function<void()> retry;
+      // A timeout cannot say the daemon did not begin the operation.
+      if (name == "org.freedesktop.DBus.Error.ServiceUnknown" || name == "org.freedesktop.DBus.Error.NameHasNoOwner") {
+        retry = [this, alive, method, args, done] {
+          if (!alive.expired()) {
+            start(method, args, done);
+          }
+        };
+      }
+      m_onStartFailed(error.getMessage(), std::move(retry));
+    }
+    if (done) {
+      done({}, error.getMessage());
+    }
+  };
   try {
     auto call = m_manager->callMethodAsync(method);
     call.onInterface(kInterface);
     args(call);
-    call.uponReplyInvoke([this, alive, done = std::move(done), method](
+    call.uponReplyInvoke([this, alive, failed, done = std::move(done)](
                              std::optional<sdbus::Error> error, sdbus::ObjectPath job
                          ) {
       if (alive.expired()) {
         return;
       }
       if (error.has_value()) {
-        kLog.warn("{} failed: {}", method, error->getMessage());
-        if (done) {
-          done({}, error->getMessage());
-        }
+        failed(*error);
         return;
       }
       track(job);
@@ -123,22 +139,20 @@ void FileOpsClient::start(const char* method, std::function<void(sdbus::AsyncMet
       }
     });
   } catch (const sdbus::Error& e) {
-    if (done) {
-      done({}, e.getMessage());
-    }
+    failed(e);
   }
 }
 
 void FileOpsClient::copy(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done) {
-  start("Copy", [&](auto& c) { c.withArguments(bytesList(sources), bytes(destDir)); }, std::move(done));
+  start("Copy", [=](auto& c) { c.withArguments(bytesList(sources), bytes(destDir)); }, std::move(done));
 }
 
 void FileOpsClient::move(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done) {
-  start("Move", [&](auto& c) { c.withArguments(bytesList(sources), bytes(destDir)); }, std::move(done));
+  start("Move", [=](auto& c) { c.withArguments(bytesList(sources), bytes(destDir)); }, std::move(done));
 }
 
 void FileOpsClient::rename(const std::filesystem::path& path, const std::string& name, Started done) {
-  start("Rename", [&](auto& c) { c.withArguments(bytes(path), name); }, std::move(done));
+  start("Rename", [=](auto& c) { c.withArguments(bytes(path), name); }, std::move(done));
 }
 
 void FileOpsClient::renameMany(const std::vector<std::pair<std::filesystem::path, std::string>>& items, Started done) {
@@ -146,15 +160,15 @@ void FileOpsClient::renameMany(const std::vector<std::pair<std::filesystem::path
   for (const auto& [path, name] : items) {
     args.emplace_back(bytes(path), name);
   }
-  start("RenameMany", [&](auto& c) { c.withArguments(args); }, std::move(done));
+  start("RenameMany", [=](auto& c) { c.withArguments(args); }, std::move(done));
 }
 
 void FileOpsClient::newFolder(const std::filesystem::path& destDir, const std::string& name, Started done) {
-  start("NewFolder", [&](auto& c) { c.withArguments(bytes(destDir), name); }, std::move(done));
+  start("NewFolder", [=](auto& c) { c.withArguments(bytes(destDir), name); }, std::move(done));
 }
 
 void FileOpsClient::link(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done) {
-  start("Link", [&](auto& c) { c.withArguments(bytesList(sources), bytes(destDir)); }, std::move(done));
+  start("Link", [=](auto& c) { c.withArguments(bytesList(sources), bytes(destDir)); }, std::move(done));
 }
 
 void FileOpsClient::listArchive(const std::filesystem::path& archive, ArchiveListed done) {
@@ -190,43 +204,43 @@ void FileOpsClient::listArchive(const std::filesystem::path& archive, ArchiveLis
 
 void FileOpsClient::extract(const std::filesystem::path& archive, const std::vector<std::filesystem::path>& innerPaths,
                             const std::filesystem::path& destDir, const std::string& password, Started done) {
-  start("Extract", [&](auto& c) { c.withArguments(bytes(archive), bytesList(innerPaths), bytes(destDir), password); },
+  start("Extract", [=](auto& c) { c.withArguments(bytes(archive), bytesList(innerPaths), bytes(destDir), password); },
         std::move(done));
 }
 
 void FileOpsClient::compress(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& archive,
                              const std::string& format, const std::string& password, std::uint64_t volumeSize, Started done) {
-  start("Compress", [&](auto& c) { c.withArguments(bytesList(sources), bytes(archive), format, password, volumeSize); },
+  start("Compress", [=](auto& c) { c.withArguments(bytesList(sources), bytes(archive), format, password, volumeSize); },
         std::move(done));
 }
 
 void FileOpsClient::setPermissions(const std::vector<std::filesystem::path>& targets, std::uint32_t mode,
                                    std::uint32_t mask, bool recursive, Started done) {
-  start("SetPermissions", [&](auto& c) { c.withArguments(bytesList(targets), mode, mask, recursive); }, std::move(done));
+  start("SetPermissions", [=](auto& c) { c.withArguments(bytesList(targets), mode, mask, recursive); }, std::move(done));
 }
 
 void FileOpsClient::setOwner(const std::vector<std::filesystem::path>& targets, std::optional<std::uint32_t> uid,
                              std::optional<std::uint32_t> gid, bool recursive, Started done) {
   // The daemon reads UINT32_MAX (chown's -1) as "keep".
   constexpr std::uint32_t keep = UINT32_MAX;
-  start("SetOwner", [&](auto& c) { c.withArguments(bytesList(targets), uid.value_or(keep), gid.value_or(keep), recursive); },
+  start("SetOwner", [=](auto& c) { c.withArguments(bytesList(targets), uid.value_or(keep), gid.value_or(keep), recursive); },
         std::move(done));
 }
 
 void FileOpsClient::setTags(const std::vector<std::filesystem::path>& targets, const std::vector<std::string>& tags,
                             const std::string& mode, Started done) {
-  start("SetTags", [&](auto& c) { c.withArguments(bytesList(targets), tags, mode); }, std::move(done));
+  start("SetTags", [=](auto& c) { c.withArguments(bytesList(targets), tags, mode); }, std::move(done));
 }
 
 void FileOpsClient::checksum(const std::filesystem::path& path, const std::string& algorithm, Started started,
                              std::function<void(const std::string& hex, const std::string& error)> finished) {
-  startWithResult("Checksum", [&](auto& c) { c.withArguments(bytes(path), algorithm); }, std::move(started),
+  startWithResult("Checksum", [=](auto& c) { c.withArguments(bytes(path), algorithm); }, std::move(started),
                   std::move(finished));
 }
 
 void FileOpsClient::storageScan(const std::filesystem::path& root, bool fresh, Started started,
                                 std::function<void(const std::string& json, const std::string& error)> finished) {
-  startWithResult("StorageScan", [&](auto& c) { c.withArguments(bytes(root), fresh); }, std::move(started),
+  startWithResult("StorageScan", [=](auto& c) { c.withArguments(bytes(root), fresh); }, std::move(started),
                   std::move(finished));
 }
 
@@ -287,11 +301,11 @@ void FileOpsClient::startWithResult(const char* method, std::function<void(sdbus
 }
 
 void FileOpsClient::trash(const std::vector<std::filesystem::path>& sources, Started done) {
-  start("Trash", [&](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
+  start("Trash", [=](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
 }
 
 void FileOpsClient::remove(const std::vector<std::filesystem::path>& sources, Started done) {
-  start("Delete", [&](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
+  start("Delete", [=](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
 }
 
 void FileOpsClient::restore(const std::vector<std::pair<std::filesystem::path, std::string>>& items, Started done) {
@@ -299,11 +313,11 @@ void FileOpsClient::restore(const std::vector<std::pair<std::filesystem::path, s
   for (const auto& [dir, name] : items) {
     args.emplace_back(bytes(dir), name);
   }
-  start("Restore", [&](auto& c) { c.withArguments(args); }, std::move(done));
+  start("Restore", [=](auto& c) { c.withArguments(args); }, std::move(done));
 }
 
 void FileOpsClient::undo(const std::string& jobPath, Started done) {
-  start("Undo", [&](auto& c) { c.withArguments(sdbus::ObjectPath{jobPath}); }, std::move(done));
+  start("Undo", [=](auto& c) { c.withArguments(sdbus::ObjectPath{jobPath}); }, std::move(done));
 }
 
 void FileOpsClient::cancel(const std::string& jobPath) {

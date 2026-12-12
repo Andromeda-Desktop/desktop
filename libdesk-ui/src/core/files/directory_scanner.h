@@ -39,9 +39,10 @@ public:
   // that also accept vector art.
   [[nodiscard]] static std::vector<std::string> imageExtensionFilter(bool includeSvg);
 
+  [[nodiscard]] static bool isHiddenName(std::string_view name);
+
 private:
   [[nodiscard]] static bool
   matchesExtension(const std::filesystem::path& path, const std::vector<std::string>& extensions);
-  [[nodiscard]] static bool isHiddenName(std::string_view name);
   [[nodiscard]] static std::string normalizeExtension(std::string_view extension);
 };

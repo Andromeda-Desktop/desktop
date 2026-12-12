@@ -472,7 +472,7 @@ bool AppWindow::openTextMenu(Input& input, float sceneX, float sceneY) {
 }
 
 void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
-                                std::function<void(std::int32_t id)> activated) {
+                                std::function<void(std::int32_t id)> activated, ContextMenuOrigin origin) {
   if (m_surface == nullptr || entries.empty()) {
     return;
   }
@@ -490,14 +490,17 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
   });
   const auto margin = static_cast<float>(m_surface->margin());
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
+  const auto x = static_cast<std::int32_t>(sceneX - margin);
+  const auto y = static_cast<std::int32_t>(sceneY - margin);
+  const bool pointer = origin == ContextMenuOrigin::Pointer;
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
       .minMenuWidth = kContextMenuMinWidth * m_uiScale,
       .contentScale = m_uiScale,
       .maxVisible = 24,
-      .anchor = PopupAnchorRect{.x = static_cast<std::int32_t>(sceneX - margin),
-                                .y = static_cast<std::int32_t>(sceneY - margin), .width = 1, .height = 1},
+      .anchor = pointer ? ContextMenuPopup::pointerAnchor(x, y) : PopupAnchorRect{.x = x, .y = y},
       .parent = PopupParent{.surface = m_surface.get()},
+      .placement = pointer ? std::optional{ContextMenuPopup::pointerPlacement()} : std::nullopt,
   });
 }
 
@@ -517,6 +520,7 @@ void AppWindow::openPopover(const Node* anchor, float width, float height,
   float y = 0.0F;
   Node::absolutePosition(anchor, x, y);
   const auto margin = static_cast<float>(m_surface->margin());
+  TooltipManager::instance().forceDestroy();
   m_popover->open({.parent = m_surface.get(),
                    .serial = m_loop.display().lastInputSerial(),
                    .anchorX = static_cast<std::int32_t>(x - margin), .anchorY = static_cast<std::int32_t>(y - margin),
@@ -600,8 +604,26 @@ bool AppWindow::open() {
   const bool fixed = m_config.fixedSize;
   const std::uint32_t minW = scaled(fixed ? m_config.width : m_config.minWidth);
   const std::uint32_t minH = scaled(fixed ? m_config.height : m_config.minHeight);
-  const auto width = fixed ? minW : std::max(minW, m_state.get<std::uint32_t>(key("width"), scaled(m_config.width)));
-  const auto height = fixed ? minH : std::max(minH, m_state.get<std::uint32_t>(key("height"), scaled(m_config.height)));
+  const auto savedW = fixed ? 0 : m_state.get<std::uint32_t>(key("width"), 0);
+  const auto savedH = fixed ? 0 : m_state.get<std::uint32_t>(key("height"), 0);
+  const auto firstW = savedW == 0 && !fixed ? m_config.firstWidth : FirstSizeAxis{};
+  const auto firstH = savedH == 0 && !fixed ? m_config.firstHeight : FirstSizeAxis{};
+  const auto fromBounds = [scaled](FirstSizeAxis axis, std::uint32_t limit) {
+    if (axis.fraction <= 0.0F || limit == 0) {
+      return std::uint32_t{0};
+    }
+    const auto preferred = static_cast<std::uint32_t>(std::lround(static_cast<float>(limit) * std::min(1.0F, axis.fraction)));
+    const auto minimum = scaled(axis.minimum);
+    const auto maximum = axis.maximum ? scaled(axis.maximum) : limit;
+    return std::min(limit, std::clamp(preferred, minimum, std::max(minimum, maximum)));
+  };
+  const auto out = display.outputInfo(output);
+  const auto outW = out ? static_cast<std::uint32_t>(std::max(0, out->logicalWidth)) : 0;
+  const auto outH = out ? static_cast<std::uint32_t>(std::max(0, out->logicalHeight)) : 0;
+  const auto defaultW = fromBounds(firstW, outW);
+  const auto defaultH = fromBounds(firstH, outH);
+  const auto width = fixed ? minW : std::max(minW, savedW ? savedW : defaultW ? defaultW : scaled(m_config.width));
+  const auto height = fixed ? minH : std::max(minH, savedH ? savedH : defaultH ? defaultH : scaled(m_config.height));
   const bool maximized = !fixed && m_state.get<bool>(key("maximized"), false);
 
   m_blur.clear(); // a new surface has no blur region yet
@@ -673,13 +695,16 @@ bool AppWindow::open() {
       .appId = m_config.appId.c_str(),
       .maximized = maximized,
       .resizeMargin = static_cast<std::uint32_t>(std::lround(kResizeBand * m_uiScale)),
+      .parentWindow = m_config.parentWindow,
+      .sizeFromBounds = [firstW, firstH, fromBounds](std::uint32_t maxW, std::uint32_t maxH) {
+        return std::pair{fromBounds(firstW, maxW), fromBounds(firstH, maxH)};
+      },
   };
   if (!m_surface->initialize(output, cfg)) {
     kLog.warn("failed to create the {} toplevel", m_config.appId);
     m_surface.reset();
     return false;
   }
-  m_surface->setParentWindow(m_config.parentWindow);
   m_shownTimers.setShown(m_surface->presence() == SurfacePresence::Shown);
   syncMenuBar();
   m_input.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
@@ -691,8 +716,7 @@ bool AppWindow::open() {
     if (m_surface == nullptr) {
       return;
     }
-    // No tooltip over an open menu, popover or dropdown.
-    if ((m_menu != nullptr && m_menu->isOpen()) || (m_popover != nullptr && m_popover->isOpen()) ||
+    if (m_buttonDown || (m_menu != nullptr && m_menu->isOpen()) || (m_popover != nullptr && m_popover->isOpen()) ||
         (m_select != nullptr && m_select->isSelectDropdownOpen())) {
       next = nullptr;
     }
@@ -2180,6 +2204,9 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     // not the last event: left held + right pressed and released is still a held button.
     m_buttonsHeld = std::max(0, m_buttonsHeld + (event.pressed ? 1 : -1));
     m_buttonDown = m_buttonsHeld > 0;
+    if (event.pressed) {
+      TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
+    }
     if (!event.pressed && (m_rebuild || m_sheetAttach || m_sheetDetach)) {
       m_surface->requestLayout();
     }
