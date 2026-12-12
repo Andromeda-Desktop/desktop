@@ -332,6 +332,7 @@ public:
   void prepareFirstFrame() { prepareFrame(true); }
 
 private:
+  void dispatchPointerEvent(const PointerEvent& event);
   void attachSheet(Renderer& renderer, float width, float height, float margin);
   void detachSheet();
   void prepareFrame(bool needsLayout);
