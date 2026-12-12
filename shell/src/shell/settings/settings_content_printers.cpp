@@ -299,7 +299,7 @@ namespace settings {
         r->addChild(nameAndStatus(f.label, nullptr, nullptr, f.uri, false, scale));
         if (!busy) {
           r->addChild(plainButton(i18n::tr("settings.printers.add"), ButtonVariant::Default, scale,
-                                  [model, f] { model->add(f); }));
+                                  [model, f] { (void)model->add(f); }));
         }
         card->addChild(std::move(r));
       }
@@ -361,7 +361,7 @@ namespace settings {
                                 false, scale));
       if (adding->error) {
         r->addChild(plainButton(i18n::tr("settings.printers.retry"), ButtonVariant::Default, scale,
-                                [model, f = adding->printer] { model->add(f); }));
+                                [model, f = adding->printer] { (void)model->add(f); }));
       } else {
         r->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
       }

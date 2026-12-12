@@ -64,7 +64,11 @@ void SettingsWindow::openPrinterAddressSheet() {
         m_editorSheetModal->setStatusMessage(error->message, true);
         return;
       }
-      m_printers->add(std::get<FoundPrinter>(std::move(result)));
+      // "Add by Address" stays available while a found printer is being added, and the model runs one add at a time.
+      if (!m_printers->add(std::get<FoundPrinter>(std::move(result)))) {
+        m_editorSheetModal->setStatusMessage(i18n::tr("settings.printers.add-busy"), true);
+        return;
+      }
       m_editorSheetModal->close();
     });
   };
