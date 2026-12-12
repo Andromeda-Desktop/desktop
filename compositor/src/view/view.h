@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <sys/types.h>
+#include <variant>
 #include <vector>
 #include <wayland-server-core.h>
 
@@ -63,6 +64,12 @@ namespace andromeda {
   struct DisplacedWorkspace;
   struct SizeHints;
   struct XwaylandRegion;
+
+  // A float that opened maximized has no box from before: it returns to the size its client picks, placed as a new
+  // float.
+  struct ClientSizedRestore {};
+  // What a float returns to when it leaves maximize or a snap.
+  using FloatRestore = std::variant<wlr_box, ClientSizedRestore>;
 
   class View : public SceneNode, public Animatable, public Trackable {
   public:
@@ -534,6 +541,9 @@ namespace andromeda {
     // box: the caller assigns its own size next. Floating windows only; tiled
     // windows clear their full-width state through the layout.
     void dropMaximizedForResize();
+    void restoreFloat(const FloatRestore& restore, bool animate);
+    // The floating size a window rule gives, 0 on an axis the rule leaves to the client.
+    [[nodiscard]] std::array<int, 2> ruleFloatingSize(const ResolvedWindowRule& rule, const wlr_box& usable) const;
     // Detach from the scrolling layout (float) or re-insert as a tiled column.
     // `Detached` re-tiles without inserting into the layout, for a caller that
     // places the window itself (an interactive drag drops it at its own target).
@@ -1181,7 +1191,7 @@ namespace andromeda {
     std::optional<wlr_box> m_dockIconBox;
     // Changed only through transitionPlacement.
     Placement m_placement;
-    std::optional<wlr_box> m_snapRestoreBox;
+    std::optional<FloatRestore> m_snapRestore;
     wlr_box m_snappedBox{};
     std::optional<wlr_box> m_fullscreenRestoreBox;
     // The toplevel's fullscreen state as of its last commit, so the commit that leaves fullscreen can be detected.
@@ -1221,8 +1231,9 @@ namespace andromeda {
     float m_dragOpacity = 1.0F;
     float m_overviewOpacity = 1.0F;
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
-    bool m_hasMaximizeRestoreBox = false;
-    wlr_box m_maximizeRestoreBox{};
+    std::optional<FloatRestore> m_maximizeRestore;
+    // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.
+    bool m_placeWhenClientSized = false;
     // The box a maximized float was last placed in, so a refit acts only when its settings moved it.
     wlr_box m_floatingMaximizedBox{};
     FloatingGeometry m_floating;

@@ -807,7 +807,7 @@ namespace andromeda {
     m_lastAloneDelta = {};
     m_aloneSavedWidthFrac.reset();
     m_aloneOpeningSeed = AloneSeed::None;
-    m_hasMaximizeRestoreBox = false;
+    m_maximizeRestore.reset();
     clearFloatingSizeRequest();
     m_pendingFloatingWidthPx.reset();
     m_pendingFloatingHeightPx.reset();
@@ -1084,7 +1084,6 @@ namespace andromeda {
         m_pendingFloatingHeight = rule.defaultFloatingHeight;
         m_pendingFloatingPosition = rule.defaultPosition;
       } else {
-        const SizeHints hints = sizeHints();
         if (wantMaximized) {
           // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
           const int titleBar =
@@ -1094,20 +1093,10 @@ namespace andromeda {
               : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);
           configureSize(box.width, box.height);
           setMaximizedState(true);
+          m_maximizeRestore = ClientSizedRestore{};
         } else {
-          int requestedWidth = 0;
-          int requestedHeight = 0;
-          if (rule.defaultFloatingWidthPx) {
-            requestedWidth = clampWidth(*rule.defaultFloatingWidthPx, hints);
-          } else if (rule.defaultFloatingWidth && usable.width > 0) {
-            requestedWidth = clampWidth(floatingFractionSize(*rule.defaultFloatingWidth, usable.width), hints);
-          }
-          if (rule.defaultFloatingHeightPx) {
-            requestedHeight = clampHeight(*rule.defaultFloatingHeightPx, hints);
-          } else if (rule.defaultFloatingHeight && usable.height > 0) {
-            requestedHeight = clampHeight(floatingFractionSize(*rule.defaultFloatingHeight, usable.height), hints);
-          }
-          requestFloatingSize(requestedWidth, requestedHeight);
+          const auto [width, height] = ruleFloatingSize(rule, usable);
+          requestFloatingSize(width, height);
         }
 
         // Keep the configured unit until the window first enters the scrolling layout.
