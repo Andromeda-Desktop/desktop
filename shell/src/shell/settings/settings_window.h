@@ -353,6 +353,8 @@ private:
   void editDisplay(OutputHeadConfig config);
   void applyDisplays(std::vector<OutputHeadConfig> config, bool confirm);
   void finishDisplayConfirm(bool keep);
+  // A confirmation outlives the window only until it and its revert are over; then the Displays binding goes.
+  void releaseDisplaysAfterClose();
   void maybeOpenPendingEditor();
   void applyPendingContentScrollTarget(float margin);
   void scrollFocusedAreaIntoView(class InputArea* area);
