@@ -6,7 +6,8 @@ HEADLESS_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) # canonical: -
 # RUNTIME as XDG_RUNTIME_DIR, OUTPUTS headless outputs and CONFIG; binaries under the repo, /usr/bin and RUNTIME (test
 # helpers built there) are trusted. Run it in the background (`headless_compositor ... &`):
 # the backgrounded subshell execs, so $! is the compositor (or WRAPPER, which must exec it). The caller redirects its
-# output. Later VAR=VALUE items override the defaults (WLR_BACKENDS=wayland for a nested run).
+# output. The compositor runs in its own dev-headless-* user scope unless the caller is already in one (DESKTOP_SCOPED)
+# or CI is set. Later VAR=VALUE items override the defaults (WLR_BACKENDS=wayland for a nested run).
 headless_compositor() {
   local runtime=$1 outputs=$2 config=$3
   shift 3
@@ -20,7 +21,7 @@ headless_compositor() {
     shift
   done
   # A private state dir: a test compositor never reads or writes the user's saved layouts or shortcut grants.
-  exec env "${unset[@]}" XDG_RUNTIME_DIR="$runtime" XDG_STATE_HOME="$runtime/xdg-state" WLR_BACKENDS=headless \
+  exec "$HEADLESS_ROOT/tools/scope.sh" headless env "${unset[@]}" XDG_RUNTIME_DIR="$runtime" XDG_STATE_HOME="$runtime/xdg-state" WLR_BACKENDS=headless \
     WLR_LIBINPUT_NO_DEVICES=1 \
     WLR_HEADLESS_OUTPUTS="$outputs" "${assign[@]}" "${wrapper[@]}" \
     "${ANDROMEDA:?}" -c "$config" --trust-binary "$HEADLESS_ROOT/" --trust-binary /usr/bin/ --trust-binary "$runtime/"

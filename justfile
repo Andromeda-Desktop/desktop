@@ -9,22 +9,22 @@ build module="" force="":
     (cd shell && ../tools/build.sh just build)
     (cd portal && ../tools/build.sh just build)
     [ -e link/.git ] || git submodule update --init link
-    (cd link && cargo build)
-    (cd system && cargo build)
+    (cd link && ../tools/build.sh cargo build)
+    (cd system && ../tools/build.sh cargo build)
 
 # Link's gate: format, pedantic clippy, the proto tests, and the supply-chain policy.
 link:
     cd link && cargo fmt --check
-    cd link && cargo clippy --all-targets -- -D warnings
-    cd link && cargo test
+    cd link && ../tools/build.sh cargo clippy --all-targets -- -D warnings
+    cd link && ../tools/build.sh cargo test
     cd link && cargo deny check
 
 # andromeda-system's gate: format, pedantic clippy, unit tests, and the daemon against the power mock on a test bus.
 system:
     cd system && cargo fmt --check
-    cd system && cargo clippy --all-targets -- -D warnings
-    cd system && cargo test
-    cd system && cargo build
+    cd system && ../tools/build.sh cargo clippy --all-targets -- -D warnings
+    cd system && ../tools/build.sh cargo test
+    cd system && ../tools/build.sh cargo build
     system/tests/mock_bus.sh
 
 [doc('Quiet unit tests of one module, built first: failing tests with their first file:line error, then "N passed, M failed". Log in /tmp/andromeda-test. Reuses the last result when nothing changed; --force reruns. A test listed in tests/known-failing.tsv prints as known and does not fail the run. A failed run prints a baseline line: what differs from the last green commit of the module. No module: build all, then compositor and shell suites.')]
@@ -112,7 +112,7 @@ e2e-run +scripts:
       n=$(basename "$t" .sh); if grep -qx "$n" tests/e2e/helpers.txt; then echo "skip $n: a helper, not a test"; continue; fi
       sed -i "/^$n\$/d" "$d/failed.txt"
       # Exit 77: the machine lacks a tool or device the test needs; its last line says which.
-      bash "$t" > "$d/$n.log" 2>&1; rc=$?
+      tools/scope.sh "e2e-$n" bash "$t" > "$d/$n.log" 2>&1; rc=$?
       case $rc in
         0) echo "pass $n" ;;
         77) echo "skip $n: $(tail -n 1 "$d/$n.log")" ;;

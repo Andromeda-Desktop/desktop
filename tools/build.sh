@@ -60,7 +60,7 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
       cmd=("$@")
       ((add_jobs)) && cmd=(ninja "-j$jobs" "${@:2}")
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
-        systemd-run --user --scope --quiet --collect -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
+        systemd-run --user --scope --quiet --collect --description="build: ${*:1:3}" -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
         --setenv=DESKTOP_BUILD_LOCKED=1 taskset -c "${cores[$s]}" "${cmd[@]}"
       rc=$?
       if [ "$rc" -ne 75 ]; then
