@@ -293,7 +293,8 @@ void KeybindRecorder::exitRecording(bool /*commit*/) {
     recordingObserver()(false);
   }
   m_pendingModifiers = 0;
-  applyVisualState(VisualState::Idle);
+  // A commit or a rejected chord ends recording with the area still focused; only a focus loss leaves it idle.
+  applyVisualState(m_inputArea->focused() ? VisualState::Focused : VisualState::Idle);
   refreshLabel();
 }
 
