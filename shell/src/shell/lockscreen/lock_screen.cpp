@@ -907,8 +907,9 @@ void LockScreen::prepareForSleep() {
     return;
   }
   resetGracePeriod();
-  // Nobody sees the enter transition before sleep; waiting for it holds the suspend for its full length.
-  if (!isReadyForSleep()) {
+  // Nobody sees the enter transition before sleep; waiting for it holds the suspend for its full length. With no lock
+  // held or on its way there is nothing to suppress: the flag would only strip the transition from the next lock.
+  if (!isReadyForSleep() && m_lifecycle.lockAhead()) {
     suppressEntryTransition();
   }
   if (isReadyForSleep()) {
@@ -1711,7 +1712,8 @@ void LockScreen::clearInstances() { m_instances.clear(); }
 void LockScreen::updatePromptOnSurfaces() {
   const LockSurface::AuthExtras extras{
       .passwordOnly = passwordOnly(),
-      .rejected = m_lastRejected,
+      // The shake belongs to the password error that set it, not to a later status or the next lock.
+      .rejected = m_statusKind == StatusKind::PasswordError && m_lastRejected,
       .face = m_face != nullptr && faceEnabled() && m_face->available(),
       .faceOnRequest = faceOnRequest(),
       .fingerprint = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available(),
