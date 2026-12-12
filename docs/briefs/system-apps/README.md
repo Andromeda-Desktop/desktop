@@ -1,7 +1,7 @@
 # Brief: system apps rework (Player, global app menu, new system apps)
 
-For an agent working in this repo. Written 2026-12-12 from the user's feedback. Read the root `CLAUDE.md` and the
-module `AGENTS.md`/`CLAUDE.md` files first: their rules win over this brief (build through `just`, one owner per
+For an agent working in this repo. Written 2026-12-12 from the user's feedback. Read `docs/briefs/rules.txt` first (the repo rules; CLAUDE.md and
+docs/*.md are not on GitHub): they win over this brief (build through `just`, one owner per
 concern, UI values only from tokens, mockup before UI code, no push or release without the user's go).
 
 Three tracks. Keep A and B in separate branches and PRs; the user asked for them to be tracked apart.
@@ -57,7 +57,7 @@ User's words: "Playback feels laggy. Check where the lag comes from before chang
   - the subtitle menu lists embedded tracks, `.srt` files next to the video and "Add Subtitle File…", then the
     audio tracks.
   - PiP is a window above all others, 320 × 180, r 12, with controls on hover; drag it to a corner.
-- Order (CLAUDE.md): mockup, spec, build, then a 1:1 screenshot compare with the mockup crop before commit. Glass
+- Order (rules.txt): mockup, spec, build, then a 1:1 screenshot compare with the mockup crop before commit. Glass
   and sizes come from `protocol/glass_material.h` and `protocol/design-tokens.toml` only; it must work at any
   `ui_scale`. Show the user the mockup before building.
 - Older gaps to fold in: chapters, speed (MPRIS Rate fixed at 1.0), repeat, visible volume, audio output picker.
@@ -117,6 +117,6 @@ Steps:
    (two processes; `--no-one-instance`), Audio and Subtitle actions reach the right window, stale menus drop.
 
 ## C. New system apps (user pick 2026-12-12), after A and B
-Calculator, Text Editor (own brief: `docs/briefs/text-editor/README.md`), Clock / Calendar. Each starts with a mockup and a user pick (`docs/design/rulebook.md`
-is the only design source). Text Editor scope and the text-engine plan: `docs/apps.md` §6 (P9, P10). Every app
+Calculator, Text Editor (own brief: `docs/briefs/text-editor/README.md`), Clock / Calendar. Each starts with a mockup and a user pick (`docs/design/rulebook.html`
+is the only design source). Text Editor scope and the text-engine plan: rules.txt (docs/apps.md §6) (P9, P10). Every app
 spec has a `Perf:` block before code; every libdesk app starts through the `andromeda-appd` zygote.

@@ -1,0 +1,48 @@
+Repo rules for an agent working from GitHub (the repo's CLAUDE.md, AGENTS.md and docs/*.md are not published:
+.gitignore keeps only README.md of all Markdown). Copied from the maintainer's CLAUDE.md, 2026-12-12.
+
+Work
+- Commands live in the justfiles: run `just --list` (root and link/) before guessing one. `just build|test <module>`.
+- Run every meson/ninja build through tools/build.sh or tools/f7.sh; reuse the build dirs; one ninja per dir.
+- Full E2E runs on GitHub only (`just e2e-ci [names]`); locally run one script: `just e2e-one <name>`.
+- Monorepo: core + apps/. Apps use only libdesk-app, preview and D-Bus API; core never depends on apps.
+- One owner per concern: before you add a helper, component, loop, cache, watcher or perf rule, find its owner
+  (`just where <word>`) and extend it. `just core-check` blocks copies.
+- Fix the root cause; put new behaviour on every parallel path. No drive-by refactors.
+- No comments by default; one present-tense line only for what the code cannot say.
+- Tests only for behaviour a user or caller depends on; a new test must fail with the change reverted.
+
+Design and UI
+- docs/design/rulebook.html is the only design source; every mockup passes `just design-check`.
+- UI work order: mockup, spec, build, then a 1:1 screenshot compare with the mockup crop before commit; compare
+  headless or in `just dev-nested`.
+- UI must adapt to any ui_scale and corner_radius_scale; a defect at one scale is a bug.
+- UI values come only from protocol/glass_material.h (shell surfaces: island glass) and
+  protocol/design-tokens.toml. Theme tokens are read at use, never copied into a static.
+- Every app spec has a "Perf:" block (worst-case data) before code. No per-frame work while idle; looping
+  animations run in the compositor frame loop, not on app timers.
+- Meet frame budgets by doing less GPU/CPU work, never by raising clocks or power; measure GPU frame time before and
+  after.
+- Every libdesk app starts through the andromeda-appd zygote, with a normal start as fallback.
+
+Process
+- Never push to main, tag or release. Work on a branch and open a PR; the maintainer merges.
+- Design choices that change what users see (layout, a menu's place, a new screen) go to the maintainer as a
+  mockup with options before code.
+- Commit messages: what changed for the user, why, what was rejected, and what verified it.
+- Licence GPL-3.0-or-later; sign off commits (DCO, `git commit -s`). Never copy LGPL code.
+
+docs/apps.md (not published), the parts the briefs cite
+- Player (§5): libmpv opened with dlopen on first play, VA-API decode with zero-copy interop into GL, drawn by the
+  libmpv render API into its own desynchronized subsurface with an opaque XRGB8888 EGL buffer, so the compositor
+  can put fullscreen video on direct scanout or an overlay plane. It renders only on mpv's update callback: no
+  wakeups while paused. MPRIS, subtitles, audio track, picture in picture, playback speed, resume position per
+  file. Idle inhibit while playing video in front, never for audio alone.
+- Text editor (§6): build our own. It needs a multi-line text engine in libdesk-ui: a piece table, line layout
+  with shaping, selection, undo, text-input-v3 preedit and the a11y text interfaces. The same engine serves
+  Settings, the launcher's long fields and the Viewer's PDF forms. Scope: plain text and code, syntax colours
+  (tree-sitter), find and replace, autosave and recovery, files over 100 MB opened read-only by chunks.
+- Build order (§8): P9 libdesk-ui text engine (unit tests; E2E: Pinyin preedit in a multi-line field).
+  P10 Text editor app on the engine (E2E: edit, autosave, kill, recover the unsaved text).
+- Default apps (§7): session/applications/andromeda-mimeapps.list sets folders -> Files, images -> Photos,
+  PDF -> Viewer, audio and video -> Player, text -> Text Editor (once it ships).

@@ -1,13 +1,13 @@
 # Brief: Andromeda Text Editor (D8), and a better UI/UX than the first mockup
 
-For an agent working in this repo. Written 2026-12-12. Read the root `CLAUDE.md` and module `AGENTS.md` files
-first; their rules win. The user picked this app on 2026-12-12 to replace GNOME Text Editor as the default for
+For an agent working in this repo. Written 2026-12-12. Read `docs/briefs/rules.txt` first (the repo rules;
+CLAUDE.md and docs/*.md are not on GitHub); they win. The user picked this app on 2026-12-12 to replace GNOME Text Editor as the default for
 text. Calculator and Clock / Calendar come later (`docs/briefs/system-apps/README.md` §C).
 
 ## Goal
 A first-party text and code editor on libdesk-ui, opened from Files, Terminal and the launcher, that looks and
 behaves like part of Andromeda, never loses an edit, and stays fast on large files. Scope and engine plan:
-`docs/apps.md` §6 (steps P9 text engine, P10 app).
+rules.txt (docs/apps.md §6) (steps P9 text engine, P10 app).
 
 ## What exists
 - Direction A "Calm" (user, 2026-11-08): GNOME Text Editor / TextEdit shape: tabs in the header, floating status
@@ -39,18 +39,18 @@ let them pick before code. Problems seen in its renders (`shots/page-top.png`):
    `:` line), command palette (Ctrl+Shift+P), recovery after a crash, file changed on disk, external delete, large
    file chunk bar, permission denied with "Edit as administrator", a split of two views, and the 760 px width.
 8. Keyboard-first: every command lives in the app's command table (menu, shortcuts, launcher actions, a11y),
-   standard shortcuts (`.agent` keybind rules apply: Ctrl+S, Ctrl+Shift+S, Ctrl+W, Ctrl+Tab, Ctrl+F, Ctrl+H,
+   standard shortcuts (Ctrl+S, Ctrl+Shift+S, Ctrl+W, Ctrl+Tab, Ctrl+F, Ctrl+H,
    Ctrl+G, Ctrl+/, Alt+Up/Down move line, multi-cursor with Ctrl+D).
 9. Never ask "Save before closing?" for drafts: unsaved buffers persist as drafts and come back on the next start
    (GNOME Text Editor drafts, Sublime hot exit). Ask only for files whose save would overwrite a newer disk copy.
 
-References for workflow (shape only; the look comes from `docs/design/rulebook.md` and tokens): GNOME Text
+References for workflow (shape only; the look comes from `docs/design/rulebook.html` and tokens): GNOME Text
 Editor (drafts, session restore), Sublime Text (Goto Anything, hot exit, large files), Kate (split views,
 sessions, folder search), macOS TextEdit (calm canvas), Zed (fast quick open).
 
 ## Rules that apply
 - UI work order: mockup, spec, build, then a 1:1 screenshot compare with the mockup crop before commit.
-- Every mockup passes `just design-check`; gaps go in `docs/design/deviations.md`.
+- Every mockup passes `just design-check`.
 - UI values come only from `protocol/glass_material.h` and `protocol/design-tokens.toml`; it must work at any
   `ui_scale` and `corner_radius_scale`.
 - The app spec has a `Perf:` block before code (worst-case data, rulebook §16): typing latency on a 1 MB file, open
@@ -69,4 +69,4 @@ sessions, folder search), macOS TextEdit (calm canvas), Zed (fast quick open).
 3. P10 the app: open/save, drafts and recovery, find/replace, quick open, palette, tree-sitter colours, large
    files read-only by chunks, Markdown preview.
 4. Default app for `text/plain` and code types in `session/applications/andromeda-mimeapps.list`.
-5. Check: edit, autosave, kill the app, restart: the unsaved text comes back (docs/apps.md §8 P10).
+5. Check: edit, autosave, kill the app, restart: the unsaved text comes back (rules.txt, P10).
