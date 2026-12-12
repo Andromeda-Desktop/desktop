@@ -2121,10 +2121,14 @@ void Application::applyRuleDoNotDisturb() {
   m_notificationManager.setDoNotDisturb(true, "rule");
 }
 
-// Ends a trigger or lock-screen Focus; a held rule takes over in the same change, so DND never drops in between.
+// Ends a timed, trigger or lock-screen Focus. A hold that still wants Do Not Disturb (a held rule, the lock screen
+// while locked) takes over in the same change, so DND never drops in between and the end never reads as the user
+// turning it off.
 void Application::endAutomaticFocus() {
   if (m_ruleDnd == RuleDnd::Held) {
     (void)m_notificationManager.startFocus("dnd", std::nullopt, "rule");
+  } else if (m_lockScreen.isActive() && m_configService.config().lockscreen.dnd) {
+    (void)m_notificationManager.startFocus("dnd", std::nullopt, "lockscreen");
   } else {
     m_notificationManager.endFocus();
   }

@@ -210,6 +210,9 @@ public:
   void onSystemResumed();
   void setFocusEndedCallback(FocusEndedCallback callback) { m_focusEndedCallback = std::move(callback); }
   void setFocusChangedCallback(std::function<void()> callback) { m_focus.setChangedCallback(std::move(callback)); }
+  // Runs instead of endFocus when a timed Focus reaches its end (its timer, or found past it on resume), so the owner
+  // can hand Do Not Disturb to a hold that still wants it in the same change. Without one the Focus just ends.
+  void setFocusExpiredHandler(std::function<void()> handler) { m_focusExpiredHandler = std::move(handler); }
   void setScreenShared(bool shared) noexcept { m_screenShared = shared; }
   // Focus filter hide_badges: no unread badge for an app the Focus on now holds.
   void setHideHeldBadges(bool hide) noexcept { m_hideHeldBadges = hide; }
@@ -326,6 +329,8 @@ private:
 
   focus::FocusService m_focus;
   Timer m_focusEndTimer;
+  std::function<void()> m_focusExpiredHandler;
+  void expireFocus();
   std::string m_lastFocusId = "dnd";
   bool m_screenShared = false;
   bool m_hideHeldBadges = false;
