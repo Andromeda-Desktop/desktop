@@ -270,6 +270,10 @@ void TrayMenu::toggleForItem(const std::string& itemId, float contentScale) {
     close();
     return;
   }
+  if (m_visible) {
+    // Another item's menu is open: close it fully (closed event, submenus, popup anchored to that item) first.
+    close();
+  }
 
   // popup_done fires on press; setOnClick fires on release. By the time we get here
   // the menu is already closed (m_visible = false) even though the user is closing it.
