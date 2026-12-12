@@ -372,6 +372,11 @@ namespace settings {
       if (entry.rule == "memory.leak") {
         return on ? "settings.power.event-memory-leak-on" : "settings.power.event-memory-leak-off";
       }
+      if (entry.rule == "memory.guard") {
+        return on                       ? "settings.power.event-memory-guard-paused"
+            : entry.note == "stopped" ? "settings.power.event-memory-guard-stopped"
+                                      : "settings.power.event-memory-guard-resumed";
+      }
       return nullptr;
     }
 
