@@ -843,12 +843,13 @@ TextInputState Input::textInputState() const {
 void Input::textInputApplyEdit(const TextInputEdit& edit) {
   clampEditState();
 
+  // The preedit was never committed: strip it before the undo snapshot, or Undo would restore it as typed text.
+  bool displayChanged = removePreeditText();
+
   const bool permanentEdit = edit.hasDelete || edit.hasCommitText;
   if (permanentEdit) {
     pushUndoSnapshot(EditCoalesceKind::Discrete);
   }
-
-  bool displayChanged = removePreeditText();
   bool permanentChanged = false;
   std::optional<std::string> permanentValue;
 
@@ -1844,6 +1845,7 @@ void Input::clearFromButton() {
   if (m_value.empty()) {
     return;
   }
+  removePreeditText(); // the undo snapshot holds committed text only
   pushUndoSnapshot(EditCoalesceKind::Discrete);
   util::secureWipe(m_value);
   m_cursorPos = 0;
