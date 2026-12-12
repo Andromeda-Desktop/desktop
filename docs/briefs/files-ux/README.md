@@ -134,7 +134,6 @@ Read from the code on 2026-12-12; confirm before you edit.
 
 ## Not in this batch (batch B, waits for the maintainer's design pick)
 - Text, Markdown, CSV and code previews show only the kind icon (Finder, Dolphin and Explorer show the first lines).
-- Search with no results offers no wider scope.
 - The file dialog opening in Home: the app's own remembered folder exists, but a caller's `current_folder` wins;
   waits for a recorded real call to decide the rule.
 - A floating drop shelf and recent-files drag source.
