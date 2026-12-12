@@ -77,7 +77,10 @@ private:
   void stopGeoclue();
   void onGeoclueLocation(const std::string& path);
   void startAddressGeocode();
-  void handleResponse(const std::filesystem::path& path, bool autoLocated, bool success, LatestRequest::Ticket ticket);
+  void handleResponse(
+      const std::filesystem::path& path, bool autoLocated, bool success, LatestRequest::Ticket ticket,
+      const std::string& address
+  );
   void clearResolved();
   void scheduleRetryAfterFailure();
   void loadCache();
