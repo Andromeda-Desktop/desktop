@@ -132,8 +132,8 @@ Read from the code on 2026-12-12; confirm before you edit.
 - A8 pane: the count is `apps/files/src/details_pane.cpp:100-102` (every directory entry), shown at :238; the name's
   2-line limit is :227-228.
 
-## Not in this batch (batch B, waits for the maintainer's design pick)
-- Text, Markdown, CSV and code previews show only the kind icon (Finder, Dolphin and Explorer show the first lines).
-- The file dialog opening in Home: the app's own remembered folder exists, but a caller's `current_folder` wins;
-  waits for a recorded real call to decide the rule.
-- A floating drop shelf and recent-files drag source.
+## Batch B
+- Ready: the Shelf (hold files across apps, drag recent files out) and text previews in the details pane, the Open
+  dialog and Quick Look, in `shelf/README.md` with its mockup.
+- Waiting: the file dialog opening in Home. The app's own remembered folder exists, but a caller's `current_folder`
+  wins; it waits for a recorded real call to decide the rule.

@@ -1,0 +1,131 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>Drop shelf + recent files: 3 directions</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px; background: #d4d4d4; font: 12px/1.4 system-ui, sans-serif; color: #222; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.sub { margin: 0 0 20px; color: #444; max-width: 1500px; }
+.opt { margin: 0 0 34px; }
+.opt h2 { font-size: 17px; margin: 0 0 4px; }
+.cap { margin: 0 0 12px; color: #3a3a3a; max-width: 1500px; }
+.row { display: flex; gap: 22px; align-items: flex-start; }
+.fr { width: 480px; flex: none; }
+.lbl { font-size: 11px; color: #555; margin: 0 0 6px; font-weight: 600; }
+.scr { position: relative; width: 480px; height: 300px; background: #b9b9b9; border-radius: 10px; border: 1px solid #8a8a8a; overflow: hidden; }
+.bar { position: absolute; left: 0; right: 0; top: 0; height: 18px; background: #9d9d9d; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 9px; color: #333; }
+.bar .isl { background: #cfcfcf; border-radius: 999px; padding: 1px 8px; }
+.bar .isl.on { background: #f3f3f3; outline: 2px solid #555; }
+.win { position: absolute; background: #dedede; border: 1px solid #9c9c9c; border-radius: 8px; overflow: hidden; }
+.win .t { height: 16px; background: #cfcfcf; font-size: 9px; padding: 2px 6px; color: #444; }
+.cells { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+.f { width: 34px; height: 40px; background: #f3f3f3; border: 1px solid #a5a5a5; border-radius: 4px; font-size: 7px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; color: #555; }
+.f.img { background: linear-gradient(160deg,#9aa 0,#778 100%); color: #fff; }
+.f.sm { width: 26px; height: 30px; }
+.ghost { position: absolute; width: 34px; height: 40px; background: #f3f3f3; border: 2px dashed #444; border-radius: 4px; opacity: .85; }
+.cur { position: absolute; width: 0; height: 0; border-left: 7px solid #111; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transform: rotate(-40deg); }
+.dock { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; height: 34px; background: #9d9d9d; border-radius: 12px; display: flex; gap: 6px; padding: 5px 8px; align-items: center; }
+.dock i { width: 24px; height: 24px; background: #cfcfcf; border-radius: 7px; display: block; }
+.dock .sep { width: 1px; height: 22px; background: #777; border-radius: 0; }
+.dock .stack { background: #f3f3f3; position: relative; outline: 1px solid #777; }
+.dock .stack.dash { background: transparent; outline: 2px dashed #555; }
+.dock .stack b { position: absolute; right: -4px; top: -4px; background: #555; color: #fff; font-size: 8px; border-radius: 999px; padding: 0 4px; }
+.shelf { position: absolute; background: #f3f3f3; border: 1px solid #777; border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.25); padding: 8px; }
+.drop { border: 2px dashed #666; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #555; font-size: 10px; text-align: center; }
+.pill { position: absolute; background: #f3f3f3; border: 1px solid #777; border-radius: 999px; box-shadow: 0 3px 10px rgba(0,0,0,.2); display: flex; align-items: center; gap: 4px; padding: 3px 6px; font-size: 9px; }
+.tabs { display: flex; gap: 3px; background: #d6d6d6; border-radius: 7px; padding: 2px; margin-bottom: 6px; font-size: 9px; }
+.tabs span { padding: 2px 7px; border-radius: 5px; }
+.tabs .on { background: #fff; font-weight: 700; }
+.hd { font-size: 9px; font-weight: 700; color: #444; margin: 2px 0 4px; display: flex; justify-content: space-between; }
+.hd em { font-style: normal; font-weight: 400; color: #666; }
+.search { background: #e2e2e2; border-radius: 6px; font-size: 9px; color: #666; padding: 3px 7px; margin-bottom: 6px; }
+.note { position: absolute; font-size: 9px; color: #222; background: #fff8; border-radius: 4px; padding: 1px 4px; }
+.pick { display: inline-block; background: #555; color: #fff; border-radius: 999px; padding: 1px 8px; font-size: 11px; margin-left: 6px; }
+</style></head><body>
+<h1>Drop shelf + recent files: three directions</h1>
+<p class="sub">You asked for "Both": recent files and Downloads you can drag out into any app, and a shelf that holds files you drop on it while you switch apps. Each direction is shown in three moments: while you drag a file, at rest holding files, and opened. Grey boxes are rough structure, not the look.</p>
+
+<div class="opt">
+  <h2>A · Drag shelf <span class="pick">my pick</span></h2>
+  <p class="cap">Nothing on screen until you drag a file: a shelf slides in at the edge nearest the pointer and takes the drop. While it holds files it shrinks to a small pill at the screen edge; click or hover it to open the shelf with Recents and Downloads beside what you parked. A shortcut (Super+.) opens it any time to drag a recent file out. Works in every layout, with or without a dock.</p>
+  <div class="row">
+    <div class="fr"><div class="lbl">1 · Dragging a file from Files</div><div class="scr">
+      <div class="bar"><span>Files</span></div>
+      <div class="win" style="left:20px;top:30px;width:260px;height:200px"><div class="t">Downloads</div><div class="cells"><div class="f img">IMG</div><div class="f">pdf</div><div class="f">zip</div><div class="f">mp3</div><div class="f img">png</div></div></div>
+      <div class="ghost" style="left:330px;top:120px"></div><div class="cur" style="left:340px;top:150px"></div>
+      <div class="shelf" style="right:10px;top:70px;width:110px;height:170px;padding:8px"><div class="drop" style="height:100%">Drop here<br>to hold</div></div>
+      <div class="note" style="right:124px;top:60px">slides in on drag start</div>
+    </div></div>
+    <div class="fr"><div class="lbl">2 · Holding 3 files, working in another app</div><div class="scr">
+      <div class="bar"><span>Mail</span></div>
+      <div class="win" style="left:20px;top:30px;width:380px;height:250px"><div class="t">New message</div></div>
+      <div class="pill" style="right:-2px;top:120px;flex-direction:column;border-radius:12px 0 0 12px;padding:6px 5px"><div class="f sm img"></div><b>3</b></div>
+      <div class="note" style="right:30px;top:104px">pill at the edge</div>
+    </div></div>
+    <div class="fr"><div class="lbl">3 · Opened (click the pill or Super+.)</div><div class="scr">
+      <div class="bar"><span>Mail</span></div>
+      <div class="win" style="left:20px;top:30px;width:280px;height:250px"><div class="t">New message</div></div>
+      <div class="shelf" style="right:10px;top:28px;width:200px;height:262px">
+        <div class="hd">Shelf <em>drag all · clear</em></div>
+        <div class="cells" style="padding:0 0 6px"><div class="f sm img"></div><div class="f sm">pdf</div><div class="f sm">doc</div></div>
+        <div class="tabs"><span class="on">Recent</span><span>Downloads</span><span>Screenshots</span></div>
+        <div class="search">Search recent files</div>
+        <div class="cells" style="padding:0"><div class="f sm img"></div><div class="f sm">pdf</div><div class="f sm img"></div><div class="f sm">zip</div><div class="f sm">md</div><div class="f sm img"></div><div class="f sm">csv</div><div class="f sm">mp3</div></div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+<div class="opt">
+  <h2>B · Dock stacks</h2>
+  <p class="cap">Two stacks at the end of the dock: Downloads (or Recents) fans out into a grid you drag from, and a Shelf stack takes drops and shows a count. Always visible and easy to find, but only where the dock is shown: hidden-dock and dockless layouts need another way in.</p>
+  <div class="row">
+    <div class="fr"><div class="lbl">1 · Dragging a file onto the Shelf stack</div><div class="scr">
+      <div class="bar"><span>Files</span></div>
+      <div class="win" style="left:20px;top:30px;width:300px;height:190px"><div class="t">Downloads</div><div class="cells"><div class="f img">IMG</div><div class="f">pdf</div><div class="f">zip</div></div></div>
+      <div class="dock"><i></i><i></i><i></i><i></i><i class="sep"></i><i class="stack"></i><i class="stack dash"></i></div>
+      <div class="ghost" style="left:290px;top:228px"></div><div class="cur" style="left:300px;top:258px"></div>
+      <div class="note" style="left:300px;top:226px">Shelf stack</div>
+    </div></div>
+    <div class="fr"><div class="lbl">2 · Holding files</div><div class="scr">
+      <div class="bar"><span>Mail</span></div>
+      <div class="win" style="left:20px;top:30px;width:440px;height:200px"><div class="t">New message</div></div>
+      <div class="dock"><i></i><i></i><i></i><i></i><i class="sep"></i><i class="stack"></i><i class="stack"><b>3</b></i></div>
+    </div></div>
+    <div class="fr"><div class="lbl">3 · Downloads stack opened</div><div class="scr">
+      <div class="bar"><span>Mail</span></div>
+      <div class="shelf" style="left:160px;top:60px;width:240px;height:186px">
+        <div class="hd">Downloads <em>Open in Files</em></div>
+        <div class="cells" style="padding:0"><div class="f img"></div><div class="f">pdf</div><div class="f">zip</div><div class="f img"></div><div class="f">mp3</div><div class="f">tar</div><div class="f img"></div><div class="f">doc</div></div>
+      </div>
+      <div class="dock"><i></i><i></i><i></i><i></i><i class="sep"></i><i class="stack" style="outline:2px solid #222"></i><i class="stack"><b>3</b></i></div>
+    </div></div>
+  </div>
+</div>
+
+<div class="opt">
+  <h2>C · Top-bar files island</h2>
+  <p class="cap">A small files island on the top bar, next to the clipboard: drag a file onto it (it grows into a drop zone while you drag), click it for a popover with Shelf, Recent and Downloads, like the clipboard panel. One fixed place to look, but a long way to drag from the bottom of a tall screen.</p>
+  <div class="row">
+    <div class="fr"><div class="lbl">1 · Dragging: the island grows into a drop zone</div><div class="scr">
+      <div class="bar"><span>Files</span><span style="flex:1"></span><span class="isl">clipboard</span><span class="isl on">files</span><span>12:40</span></div>
+      <div class="shelf" style="right:40px;top:22px;width:150px;height:60px;padding:6px"><div class="drop" style="height:100%">Drop to hold</div></div>
+      <div class="win" style="left:20px;top:40px;width:240px;height:200px"><div class="t">Downloads</div><div class="cells"><div class="f img">IMG</div><div class="f">pdf</div></div></div>
+      <div class="ghost" style="left:300px;top:90px"></div><div class="cur" style="left:310px;top:120px"></div>
+    </div></div>
+    <div class="fr"><div class="lbl">2 · Holding files</div><div class="scr">
+      <div class="bar"><span>Mail</span><span style="flex:1"></span><span class="isl">clipboard</span><span class="isl">files · 3</span><span>12:40</span></div>
+      <div class="win" style="left:20px;top:30px;width:440px;height:250px"><div class="t">New message</div></div>
+    </div></div>
+    <div class="fr"><div class="lbl">3 · Popover</div><div class="scr">
+      <div class="bar"><span>Mail</span><span style="flex:1"></span><span class="isl">clipboard</span><span class="isl on">files · 3</span><span>12:40</span></div>
+      <div class="win" style="left:20px;top:30px;width:200px;height:250px"><div class="t">New message</div></div>
+      <div class="shelf" style="right:30px;top:22px;width:220px;height:268px">
+        <div class="tabs"><span class="on">Shelf 3</span><span>Recent</span><span>Downloads</span></div>
+        <div class="cells" style="padding:0"><div class="f img"></div><div class="f">pdf</div><div class="f">doc</div></div>
+        <div class="hd" style="margin-top:8px">Recent <em>see all</em></div>
+        <div class="cells" style="padding:0"><div class="f sm img"></div><div class="f sm">pdf</div><div class="f sm">zip</div><div class="f sm img"></div><div class="f sm">md</div></div>
+      </div>
+    </div></div>
+  </div>
+</div>
+</body></html>
