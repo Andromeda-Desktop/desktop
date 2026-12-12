@@ -504,14 +504,27 @@ namespace settings {
         }
       }));
       footer->addChild(ui::spacer());
-      footer->addChild(makeButton(i18n::tr("settings.shortcuts.cancel"), ButtonVariant::Ghost, scale, [draft, rebuild = ctx.requestRebuild]() {
-        *draft = ShortcutDraft{.category = draft->category, .pressMode = draft->pressMode, .query = draft->query};
-        rebuild();
-      }));
+      // Closing the form ends a chord capture it started; otherwise the next chord typed is swallowed and lands in
+      // the next add form.
+      const bool recordingDraftChord = ctx.recordingRow == kDraftChordRow;
+      footer->addChild(makeButton(
+          i18n::tr("settings.shortcuts.cancel"), ButtonVariant::Ghost, scale,
+          [draft, recordingDraftChord, cancel = ctx.cancelRecording, rebuild = ctx.requestRebuild]() {
+            if (recordingDraftChord) {
+              cancel();
+            }
+            *draft = ShortcutDraft{.category = draft->category, .pressMode = draft->pressMode, .query = draft->query};
+            rebuild();
+          }
+      ));
       const bool complete = !draft->addAction.empty() && !draft->chord.empty();
       footer->addChild(makeButton(
           i18n::tr("settings.shortcuts.add"), ButtonVariant::Primary, scale,
-          [draft, bindFn = ctx.bind, rebuild = ctx.requestRebuild]() {
+          [draft, recordingDraftChord, cancel = ctx.cancelRecording, bindFn = ctx.bind,
+           rebuild = ctx.requestRebuild]() {
+            if (recordingDraftChord) {
+              cancel();
+            }
             bindFn(draft->chord, draft->addAction);
             *draft = ShortcutDraft{.category = draft->category, .pressMode = draft->pressMode, .query = draft->query};
             rebuild();
