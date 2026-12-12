@@ -336,6 +336,28 @@ int main() {
     manager.cancelAll();
   }
 
+  {
+    // Slow frames (a busy machine) drop frames but keep time: a 1 s tween at 10 fps ends after 1 s.
+    AnimationManager manager;
+    const auto f0 = std::chrono::steady_clock::now();
+    manager.tickAt(f0);
+    float value = 0.0F;
+    bool completed = false;
+    manager.animateTimer(
+        0.0F, 1000.0F, 1000.0F, Easing::Linear, [&value](float v) { value = v; }, [&completed] { completed = true; }
+    );
+    manager.tickAt(f0 + std::chrono::milliseconds(16));
+    for (int i = 1; i <= 5; ++i) {
+      manager.tickAt(f0 + std::chrono::milliseconds(16 + (100 * i)));
+    }
+    ok &= check(std::fabs(value - 516.0F) < 0.5F, "slow frames played the tween in slow motion");
+    for (int i = 6; i <= 10; ++i) {
+      manager.tickAt(f0 + std::chrono::milliseconds(16 + (100 * i)));
+    }
+    ok &= check(completed && std::fabs(value - 1000.0F) < 0.5F, "a 1 s tween at 10 fps did not end after 1 s");
+    manager.cancelAll();
+  }
+
   resetMotion();
   return ok ? 0 : 1;
 }

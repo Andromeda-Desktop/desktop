@@ -4,6 +4,7 @@
 #include "dbus/mpris/mpris_art.h"
 #include "dbus/mpris/mpris_service.h"
 #include "i18n/i18n.h"
+#include "motion/desk_motion.h"
 #include "net/http_client.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -227,10 +228,10 @@ bool MediaWidget::needsFrameTick() const {
 void MediaWidget::onFrameTick(float deltaMs) {
   constexpr float kRotationsPerSecond = 0.1F;
   constexpr float kTwoPi = 2.0F * std::numbers::pi_v<float>;
-  // The first tick after a pause carries the whole idle gap; clamp it so resuming does not jump the artwork.
-  constexpr float kMaxStepMs = 50.0F;
+  // The first tick after a pause carries the whole idle gap, which counts as a stall (rulebook 7.9).
+  const auto stepMs = static_cast<float>(desk::motion::frameStepMs(deltaMs));
 
-  m_artRotation += (kTwoPi * kRotationsPerSecond) * (std::min(deltaMs, kMaxStepMs) / 1000.0F);
+  m_artRotation += (kTwoPi * kRotationsPerSecond) * (stepMs / 1000.0F);
   if (m_artRotation >= kTwoPi) {
     m_artRotation -= kTwoPi;
   }

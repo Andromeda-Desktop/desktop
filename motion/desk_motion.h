@@ -82,6 +82,14 @@ namespace desk::motion {
   [[nodiscard]] constexpr double projectedDistance(double velocityPerMs, double rate) {
     return velocityPerMs * rate / (1.0 - rate);
   }
+  // Rulebook 7.9: how far one frame advances motion, ms: the real gap since the last frame, so a slow frame drops
+  // frames and the motion still ends on time; a gap over kStallGapMs (a hidden, frozen or newly mapped surface) is a
+  // stall and advances kStallStepMs.
+  inline constexpr double kStallGapMs = 250.0;
+  inline constexpr double kStallStepMs = 50.0;
+  [[nodiscard]] constexpr double frameStepMs(double gapMs) {
+    return gapMs > kStallGapMs ? kStallStepMs : (gapMs > 0.0 ? gapMs : 0.0);
+  }
 
   // Standalone math and evaluation functions
   [[nodiscard]] double solveCubicBezier(double x1, double y1, double x2, double y2, double x);

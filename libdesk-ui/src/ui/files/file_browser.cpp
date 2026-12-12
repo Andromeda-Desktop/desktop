@@ -7,6 +7,7 @@
 #include "core/input/pointer_axis.h"
 #include "core/log.h"
 #include "core/input/cursor_shape.h"
+#include "motion/desk_motion.h"
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
@@ -4766,9 +4767,10 @@ void FileBrowser::updateEdgeScroll(float sceneX, float sceneY) {
         m_edgeScroll.stop();
         return;
       }
-      // The timer fires late under load: scroll by the time that passed, at most 50 ms after a stall.
+      // The timer fires late under load: scroll by the time that passed (rulebook 7.9).
       const auto now = std::chrono::steady_clock::now();
-      const float dt = std::min(std::chrono::duration<float>(now - m_edgeLast).count(), 0.05F);
+      const double gapMs = std::chrono::duration<double, std::milli>(now - m_edgeLast).count();
+      const auto dt = static_cast<float>(desk::motion::frameStepMs(gapMs) / 1000.0);
       m_edgeLast = now;
       g->scrollView().scrollBy(m_edgeSpeed * dt);
       if (m_host.invalidate) {

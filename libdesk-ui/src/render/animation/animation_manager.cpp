@@ -400,11 +400,10 @@ void AnimationManager::tickAt(std::chrono::steady_clock::time_point now) {
     }
     auto* anim = &m_animations[i].animation;
 
-    constexpr float kMaxStepMs = 50.0F;
     // The first tick advances at most one frame, so a surface mapped late still starts near the start value.
     constexpr float kFirstStepMs = 1000.0F / 60.0F;
-    float stepMs = std::clamp(std::chrono::duration<float, std::milli>(now - anim->lastStep).count(), 0.0F,
-                              anim->stepped ? kMaxStepMs : kFirstStepMs);
+    const float gapMs = std::max(std::chrono::duration<float, std::milli>(now - anim->lastStep).count(), 0.0F);
+    float stepMs = !anim->stepped ? std::min(gapMs, kFirstStepMs) : static_cast<float>(desk::motion::frameStepMs(gapMs));
     anim->stepped = true;
     anim->lastStep = now;
 
