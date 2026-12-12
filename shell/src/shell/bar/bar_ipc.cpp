@@ -328,6 +328,7 @@ std::string Bar::setBarAutoHideIpc(std::string_view args) {
     instance.autoHideDelayTimer.stop();
     instance.animations.cancelForOwner(instance.slideRoot);
 
+    const bool wasAutoHide = instance.barConfig.autoHide;
     instance.barConfig.autoHide = enabled;
     instance.barConfig.smartAutoHide = smart;
 
@@ -346,8 +347,10 @@ std::string Bar::setBarAutoHideIpc(std::string_view args) {
       return;
     }
 
-    if (instance.barConfig.autoHide && instance.hideOpacity < 0.999F) {
+    // A hidden auto-hide bar slides in first and turns auto-hide off once shown; until then it stays an auto-hide bar.
+    if (wasAutoHide && instance.hideOpacity < 0.999F) {
       const float current = instance.hideOpacity;
+      instance.barConfig.autoHide = true;
       instance.autoHideDisablePending = true;
       const auto settled = [this, inst = &instance, applySurfaceSpec] {
         inst->autoHideDisablePending = false;

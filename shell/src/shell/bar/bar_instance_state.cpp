@@ -546,7 +546,9 @@ void Bar::revealAutoHideBar(BarInstance& instance) {
   };
 
   constexpr float kSettledThreshold = 0.999F;
-  if (current >= kSettledThreshold) {
+  // hideOpacity stays 1 while a compositor hide slides the bar out: that bar is not shown, and the reveal must retarget
+  // the slide, or the hide finishes with the pointer inside and the attached panel never hears the bar settle.
+  if (current >= kSettledThreshold && !instance.compositorSliding) {
     const int surfW = static_cast<int>(instance.surface->width());
     const int surfH = static_cast<int>(instance.surface->height());
     instance.clickThroughInputRegion.reset();
