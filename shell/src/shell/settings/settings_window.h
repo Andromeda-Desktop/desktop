@@ -655,6 +655,8 @@ private:
   [[nodiscard]] std::unique_ptr<Node> appIcon(const DesktopEntry& entry, float size);
   // Leaving the page or closing the window: a running enroll releases the camera or reader, typed passwords go.
   void leavePrivacy();
+  // Ends the Global Shortcuts page's edit and the compositor chord capture behind it.
+  void leaveGlobalShortcuts();
   void ensureEnrollment();
   void ensureSensors();
   void changePassword();

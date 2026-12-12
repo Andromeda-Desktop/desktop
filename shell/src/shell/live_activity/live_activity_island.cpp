@@ -414,6 +414,12 @@ void LiveActivityIsland::apply(Queue::Step step) {
     syncPeeks(*inst);
     inst->surface->requestLayout();
   }
+  // Enter and leave only fire when the pointer moves: a banner that starts under a resting pointer pauses here.
+  if (step.banner == Queue::TimerCmd::Start) {
+    for (auto& inst : m_instances) {
+      syncBannerHover(*inst);
+    }
+  }
 }
 
 void LiveActivityIsland::startBannerTimer(std::chrono::milliseconds delay) {
@@ -2701,7 +2707,12 @@ bool LiveActivityIsland::bannerScroll(Instance& inst, const InputArea::PointerDa
 
 // Hovering the banner shows its close button and pauses its timeout; leaving resumes it with the time it had left.
 void LiveActivityIsland::setBannerHover(Instance& inst, bool hover) {
-  const bool shown = hover && inst.morph.shown() == Face::Banner;
+  inst.pointerOver = hover;
+  syncBannerHover(inst);
+}
+
+void LiveActivityIsland::syncBannerHover(Instance& inst) {
+  const bool shown = inst.pointerOver && inst.morph.shown() == Face::Banner;
   if (std::exchange(inst.bannerHover, shown) != shown && inst.bannerClose != nullptr) {
     Node* close = inst.bannerClose;
     Node* time = inst.bannerTime;
@@ -2721,7 +2732,17 @@ void LiveActivityIsland::setBannerHover(Instance& inst, bool hover) {
   const bool anyHover = std::ranges::any_of(m_instances, [](const auto& i) { return i->bannerHover; });
   // The notification's own expiry would close the banner too: it pauses with the island's timeout.
   if (anyHover && m_banner.has_value() && m_bannerTimer.active()) {
+    // A newer banner replaced the paused one under the pointer: the old notification's own expiry goes on.
+    if (m_bannerPausedFor.has_value() && m_bannerPausedFor->id != m_banner->id) {
+      if (m_notifications != nullptr && m_bannerPausedFor->notificationMs.has_value()) {
+        m_notifications->resumeExpiry(m_bannerPausedFor->id, *m_bannerPausedFor->notificationMs);
+      }
+      m_bannerPausedFor.reset();
+    }
     m_bannerTimer.stop();
+    if (m_bannerPausedFor.has_value()) {
+      return;
+    }
     const auto left =
         std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
     m_bannerPausedFor = BannerPause{

@@ -28,6 +28,9 @@ namespace andromeda {
     // Settle every compositor-owned gesture before a layout change replaces the
     // objects and axes it captured. Client-forwarded gestures are left alone.
     void cancelForLayoutChange();
+    // Sends a cancelled end for every gesture a client saw begin (swipe, pinch, hold) while its surface still has the
+    // pointer. The session lock calls it before focus leaves: the handlers drop every later event while locked.
+    void endClientGestures();
     // Ends an in-flight workspace swipe without settling its slide, for the overview to finish on the filmstrip.
     // `target` is where a release would land, the starting workspace when it would snap back; `offset` is the swipe's
     // position relative to it in rows. `group` is null when no swipe was in flight.
@@ -68,6 +71,10 @@ namespace andromeda {
 
     void scheduleTrackerFrames() const;
     bool m_trackerPinch = false; // a dsk_tracker_v1 pinch tracker owns the running pinch
+    // A client was sent a pinch or hold begin and is owed its end. Only these forward updates and ends, so a pinch the
+    // compositor took (overview) never leaks its tail to a client that never saw it begin.
+    bool m_clientPinch = false;
+    bool m_clientHold = false;
     void handleSwipeBegin(void* data);
     void handleSwipeUpdate(void* data);
     void handleSwipeEnd(void* data);

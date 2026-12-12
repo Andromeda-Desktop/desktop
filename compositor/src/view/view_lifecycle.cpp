@@ -775,9 +775,11 @@ namespace andromeda {
       m_server->cursor()->refocusAfterSceneChange();
     }
     // Detaching a browser's last tab can unmap the origin while a different
-    // toplevel is being carried by that same data drag.
+    // toplevel is being carried by that same data drag. Any other grab ends
+    // only when it holds this window or its workspace's layout.
     const View* carried = m_server->cursor()->toplevelDragView();
-    if (!m_server->cursor()->isPassthrough() && (carried == nullptr || carried == this)) {
+    if (!m_server->cursor()->isPassthrough()
+        && (carried == this || (carried == nullptr && m_server->cursor()->grabDependsOn(this)))) {
       m_server->cursor()->resetMode();
     }
     m_initialTitleRulesSettled = false;

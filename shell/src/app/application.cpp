@@ -250,6 +250,8 @@ Application::Application()
 
   // The active Focus survives a shell restart (docs/focus.md §3); one whose end time passed meanwhile is dropped. A
   // rule's Focus (Presenting) is not saved: its rule starts it again.
+  // A timed Focus that runs out hands Do Not Disturb to a hold that still wants it (rule, lock screen).
+  m_notificationManager.setFocusExpiredHandler([this] { endAutomaticFocus(); });
   m_notificationManager.setFocusChangedCallback([this] {
     if (m_ruleDnd == RuleDnd::Held && !m_notificationManager.doNotDisturb()) {
       m_ruleDnd = RuleDnd::UserCleared;

@@ -157,6 +157,20 @@ namespace andromeda {
     m_state = State::Idle;
   }
 
+  void Gestures::endClientGestures() {
+    wlr_seat* seat = m_server->seat()->wlr();
+    if (m_state == State::Forward) {
+      wlr_pointer_gestures_v1_send_swipe_end(m_server->pointerGestures(), seat, 0, true);
+      m_state = State::Idle;
+    }
+    if (std::exchange(m_clientPinch, false)) {
+      wlr_pointer_gestures_v1_send_pinch_end(m_server->pointerGestures(), seat, 0, true);
+    }
+    if (std::exchange(m_clientHold, false)) {
+      wlr_pointer_gestures_v1_send_hold_end(m_server->pointerGestures(), seat, 0, true);
+    }
+  }
+
   Gestures::SwitchPick Gestures::pickSwitchForOverview() {
     if (m_state != State::Switch) {
       return {};
@@ -956,6 +970,7 @@ namespace andromeda {
       m_overviewBeginMsec = event->time_msec;
       return;
     }
+    m_clientPinch = true;
     wlr_pointer_gestures_v1_send_pinch_begin(
         m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->fingers
     );
@@ -987,6 +1002,9 @@ namespace andromeda {
       overviewTravel(travel, 0.0, event->time_msec);
       return;
     }
+    if (!m_clientPinch) {
+      return;
+    }
     wlr_pointer_gestures_v1_send_pinch_update(
         m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->dx, event->dy, event->scale,
         event->rotation
@@ -1010,7 +1028,7 @@ namespace andromeda {
       }
       return;
     }
-    if (m_server->sessionLocked()) {
+    if (!std::exchange(m_clientPinch, false) || m_server->sessionLocked()) {
       return;
     }
     wlr_pointer_gestures_v1_send_pinch_end(
@@ -1032,6 +1050,7 @@ namespace andromeda {
         overview != nullptr && event->fingers >= 3 && m_state == State::Idle && overview->zoomAnimating()) {
       static_cast<void>(overview->gestureGrab(&m_holdOverviewHeading, &m_holdCaughtOverview));
     }
+    m_clientHold = true;
     wlr_pointer_gestures_v1_send_hold_begin(
         m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->fingers
     );
@@ -1042,7 +1061,7 @@ namespace andromeda {
     m_server->notifyIdleActivity();
     // A swipe that starts now catches the motion again where it is.
     resumeCaughtOverview(m_holdCaughtOverview, m_holdOverviewHeading);
-    if (m_server->sessionLocked()) {
+    if (!std::exchange(m_clientHold, false) || m_server->sessionLocked()) {
       return;
     }
     wlr_pointer_gestures_v1_send_hold_end(

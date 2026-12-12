@@ -879,6 +879,9 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
         const std::string& token = request->target;
         const auto& options = request->options;
         if (token == "all" || token == "*") {
+          if (overlayBusy()) {
+            return "error: a screenshot overlay is already active\n";
+          }
           captureAllOutputs(options);
           return "ok\n";
         }
@@ -1773,7 +1776,11 @@ void ScreenshotService::onGlobalRegionFrameCaptured(
           .image = std::move(*image),
       }
   );
-  DeferredCall::callLaterIfAlive(m_alive, [this] { startNextGlobalRegionCapture(); });
+  DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_batchGeneration] {
+    if (generation == m_batchGeneration) {
+      startNextGlobalRegionCapture();
+    }
+  });
 }
 
 void ScreenshotService::finishGlobalRegionBatch() {
@@ -1816,7 +1823,12 @@ void ScreenshotService::finishGlobalRegionBatch() {
   deliverCaptureResult(std::move(*composed), batch.options, destPath);
 }
 
-void ScreenshotService::cancelGlobalRegionBatch() { m_globalRegionBatch.reset(); }
+void ScreenshotService::cancelGlobalRegionBatch() {
+  // Both batch kinds are cancelled through here, so a step deferred by an older batch never
+  // advances the one that replaced it.
+  m_globalRegionBatch.reset();
+  ++m_batchGeneration;
+}
 
 void ScreenshotService::deliverFrozenRegion(LogicalRect region, wl_output* output, const OutputOptions& options) {
   auto* frozen = findFrozenScreenshot(m_frozenScreenshots, output);
@@ -1917,8 +1929,10 @@ void ScreenshotService::startNextQueuedCapture() {
 }
 
 void ScreenshotService::captureAllOutputs(const OutputOptions& options) {
-  if (m_annotationOverlay != nullptr && m_annotationOverlay->isActive()) {
-    notifyError("An annotation overlay is already active");
+  // A frozen region capture owns the capture queue until it finishes; cancelling its frame below
+  // would drop the completion and leave the freeze stuck, so refuse instead.
+  if (overlayBusy()) {
+    notifyError("A screenshot overlay is already active");
     return;
   }
   cancelAllOutputsBatch();
@@ -2003,7 +2017,11 @@ void ScreenshotService::onAllOutputsFrameCaptured(
   }
 
   m_allOutputsBatch->frames.push_back(capture::FrozenScreenshot{.output = output, .image = std::move(*image)});
-  DeferredCall::callLaterIfAlive(m_alive, [this] { startNextAllOutputsCapture(); });
+  DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_batchGeneration] {
+    if (generation == m_batchGeneration) {
+      startNextAllOutputsCapture();
+    }
+  });
 }
 
 void ScreenshotService::finishAllOutputsBatch() {
