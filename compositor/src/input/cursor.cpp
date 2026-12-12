@@ -1292,6 +1292,9 @@ namespace andromeda {
       if (button == BTN_MIDDLE && m_buttonFromTouchpad) {
         return;
       }
+      if (!overview->interactive()) {
+        holdCloseButton(button, pressed);
+      }
       overview->handleButton(button, pressed, m_cursor->x, m_cursor->y, timeMsec, ov::HoldSource::pointer());
       return;
     }
@@ -1518,6 +1521,46 @@ namespace andromeda {
         // A press on an override-redirect X11 menu leaves the keyboard with the menu.
         m_server->refocusExplicit(m_server->outputAt(m_cursor->x, m_cursor->y));
       }
+    }
+  }
+
+  void Cursor::holdCloseButton(uint32_t button, bool pressed) {
+    if (pressed) {
+      m_closeHeldPresses.push_back(CloseHeldPress{.button = button});
+      return;
+    }
+    const auto held = std::ranges::find_if(m_closeHeldPresses, [button](const CloseHeldPress& press) {
+      return press.button == button && !press.released;
+    });
+    if (held != m_closeHeldPresses.end()) {
+      held->released = true;
+    }
+  }
+
+  void Cursor::dropCloseHeldInput() {
+    m_closeHeldPresses.clear();
+    m_closeHeldTouch.reset();
+  }
+
+  void Cursor::deliverCloseHeldInput() {
+    const std::vector<CloseHeldPress> presses = std::exchange(m_closeHeldPresses, {});
+    const std::optional<CloseHeldTouch> touch = std::exchange(m_closeHeldTouch, std::nullopt);
+    if (m_server->sessionLocked()) {
+      return;
+    }
+    const uint32_t timeMsec = monotonicMsec();
+    for (const CloseHeldPress& press : presses) {
+      processButton(timeMsec, press.button, WL_POINTER_BUTTON_STATE_PRESSED);
+      if (press.released) {
+        processButton(timeMsec, press.button, WL_POINTER_BUTTON_STATE_RELEASED);
+      }
+    }
+    if (touch) {
+      touchDown(timeMsec, touch->touchId, touch->lastX, touch->lastY);
+      if (touch->up) {
+        touchUp(timeMsec, touch->touchId);
+      }
+      handleTouchFrame();
     }
   }
 

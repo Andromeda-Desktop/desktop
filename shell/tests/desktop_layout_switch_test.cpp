@@ -7,6 +7,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "shell/settings/settings_registry.h"
 #include "util/file_utils.h"
 
 #include <cstdint>
@@ -89,26 +90,62 @@ namespace {
     );
   }
 
+  std::string glassState(const std::map<std::string, std::string>& compositor) {
+    const auto get = [&](const std::string& key) -> std::string {
+      const auto it = compositor.find(key);
+      return it != compositor.end() ? it->second : std::string("-");
+    };
+    return std::format("{}/{}", get("appearance.glass_style"), get("appearance.glass"));
+  }
+
   // Settings › Desktop Layout: compositor keys go over IPC, so only the shell's own keys reach the config here.
-  void pick(ConfigService& config, std::string_view preset) {
-    const desktop_layout::Snapshot now = desktop_layout::snapshot(config.config(), nullptr);
+  void pick(ConfigService& config, std::string_view preset, std::map<std::string, std::string>& compositor) {
+    desktop_layout::Snapshot now = desktop_layout::snapshot(config.config(), nullptr);
+    for (const std::string_view key : {"appearance.glass_style", "appearance.glass"}) {
+      if (const auto it = compositor.find(std::string(key)); it != compositor.end()) {
+        now.glass.emplace_back(it->first, it->second);
+      }
+    }
     std::vector<desktop_layout::Write> writes;
+    std::vector<std::pair<std::string, std::string>> compositorWrites;
     for (auto& write : desktop_layout::writes(preset, now)) {
-      if (write.first.front() != "andromeda") {
+      if (const auto key = settings::compositorSettingKey(write.first)) {
+        compositorWrites.emplace_back(*key, settings::compositorSettingText(write.second));
+      } else {
         writes.push_back(std::move(write));
       }
     }
     std::vector<desktop_layout::Path> clears;
+    std::vector<std::string> compositorClears;
     for (auto& path : desktop_layout::clears(preset, now)) {
-      if (path.front() != "andromeda") {
+      if (const auto key = settings::compositorSettingKey(path)) {
+        compositorClears.push_back(*key);
+      } else {
         clears.push_back(std::move(path));
       }
     }
+    const auto stashes = desktop_layout::stash(preset, now);
+    std::vector<std::pair<std::string, std::string>> restoredCompositor;
+    for (const OverrideStash& s : stashes) {
+      if (s.op == OverrideStash::Op::Restore) {
+        for (const auto& [path, value] : config.stashedOutside(s)) {
+          if (const auto key = settings::compositorSettingKey(path)) {
+            restoredCompositor.emplace_back(*key, value);
+          }
+        }
+      }
+    }
     bool changed = false;
-    const auto stash = desktop_layout::stash(preset, now);
-    expect(
-        config.mutateOverrides(writes, clears, &changed, stash ? &*stash : nullptr), std::format("{} commit", preset)
-    );
+    expect(config.mutateOverrides(writes, clears, &changed, stashes), std::format("{} commit", preset));
+    for (const std::string& key : compositorClears) {
+      compositor.erase(key);
+    }
+    for (const auto& [key, value] : compositorWrites) {
+      compositor.insert_or_assign(key, value);
+    }
+    for (const auto& [key, value] : restoredCompositor) {
+      compositor.insert_or_assign(key, value);
+    }
   }
 
 } // namespace
@@ -133,8 +170,9 @@ int main() {
     for (const std::string_view preset : desktop_layout::kPresets) {
       resetState(root);
       ConfigService config;
+      std::map<std::string, std::string> compositor;
       expect(config.setOverrides(own), "own bar writes");
-      pick(config, preset);
+      pick(config, preset, compositor);
       expected[std::string(preset)] = barState(config.config());
     }
   }
@@ -145,32 +183,81 @@ int main() {
       for (const std::string_view c : presets) {
         resetState(root);
         ConfigService config;
+        std::map<std::string, std::string> compositor{
+            {"appearance.glass_style", "liquid"},
+            {"appearance.glass", "0.35"},
+        };
         expect(config.setOverrides(own), "own bar writes");
         std::string history;
         for (const std::string_view preset : {a, b, c}) {
-          pick(config, preset);
+          pick(config, preset, compositor);
           history += std::string(history.empty() ? "" : " > ") + std::string(preset);
           const std::string got = barState(config.config());
           expect(
               got == expected[std::string(preset)],
               std::format("after {}\n  got  {}\n  want {}", history, got, expected[std::string(preset)])
           );
+          const std::string wantGlass = preset == "windows" ? "frosted/0.84" : "liquid/0.35";
+          const std::string gotGlass = glassState(compositor);
+          expect(
+              gotGlass == wantGlass,
+              std::format("after {} glass\n  got  {}\n  want {}", history, gotGlass, wantGlass)
+          );
+          expect(
+              !config.hasOverride({"andromeda", "appearance", "glass_style"})
+                  && !config.hasOverride({"andromeda", "appearance", "glass"}),
+              std::format("after {} outside paths stayed out of overrides", history)
+          );
         }
       }
     }
+  }
+
+  // A user with no own glass: leaving Windows leaves both keys absent.
+  for (const std::string_view preset : presets) {
+    if (preset == "windows") {
+      continue;
+    }
+    resetState(root);
+    ConfigService config;
+    std::map<std::string, std::string> compositor;
+    expect(config.setOverrides(own), "own bar writes");
+    pick(config, "windows", compositor);
+    expect(glassState(compositor) == "frosted/0.84", "no own glass: windows sets frosted/0.84");
+    pick(config, preset, compositor);
+    expect(
+        !compositor.contains("appearance.glass_style") && !compositor.contains("appearance.glass"),
+        std::format("no own glass: windows > {} clears both keys", preset)
+    );
+  }
+
+  // Only one glass key customized: leaving Windows restores that key and leaves the other absent.
+  {
+    resetState(root);
+    ConfigService config;
+    std::map<std::string, std::string> compositor{{"appearance.glass_style", "liquid"}};
+    expect(config.setOverrides(own), "own bar writes");
+    pick(config, "windows", compositor);
+    expect(glassState(compositor) == "frosted/0.84", "partial own glass: windows sets frosted/0.84");
+    pick(config, "andromeda", compositor);
+    expect(
+        glassState(compositor) == "liquid/-",
+        std::format("partial own glass: windows > andromeda got {}", glassState(compositor))
+    );
   }
 
   // A Windows bar saved before the row gained task_view is still the Windows layout, and picks from it stay pure.
   for (const std::string_view preset : presets) {
     resetState(root);
     ConfigService config;
+    std::map<std::string, std::string> compositor;
     expect(config.setOverrides(own), "own bar writes");
-    pick(config, "windows");
+    pick(config, "windows", compositor);
     expect(
         config.setOverrides({{{"bar", "default", "center"}, std::vector<std::string>{"start", "windows_taskbar"}}}),
         "old windows row"
     );
-    pick(config, preset);
+    pick(config, preset, compositor);
     const std::string got = barState(config.config());
     expect(
         got == expected[std::string(preset)],
@@ -191,8 +278,9 @@ int main() {
     for (const std::string_view preset : presets) {
       resetState(root);
       ConfigService config;
+      std::map<std::string, std::string> compositor;
       expect(config.setOverrides(own), "own bar writes");
-      pick(config, from);
+      pick(config, from, compositor);
       std::vector<desktop_layout::Write> v1;
       for (const auto& [name, write] : v1Rows) {
         if (name == from) {
@@ -200,7 +288,7 @@ int main() {
         }
       }
       expect(config.setOverrides(v1), std::format("v1 {} row", from));
-      pick(config, preset);
+      pick(config, preset, compositor);
       const std::string got = barState(config.config());
       expect(
           got == expected[std::string(preset)],

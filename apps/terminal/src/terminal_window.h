@@ -394,6 +394,7 @@ namespace term {
     Node* m_contentSlot = nullptr; // holds the visible views' nodes
     float m_contentWidth = 0.0F;
     float m_contentHeight = 0.0F;
+    float m_bannerHeight = 0.0F; // the broken-settings line above the slot; 0 without it
     void fillSlot(Renderer& renderer);
     // One card per pane while a split shows, each with its caption over the pane's view.
     using PaneRect = ui::PaneRect;

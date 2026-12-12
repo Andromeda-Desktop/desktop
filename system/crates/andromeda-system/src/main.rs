@@ -11,7 +11,9 @@ mod drives;
 mod engine;
 mod explain;
 mod expr;
+mod guard;
 mod holds;
+mod jobs;
 mod kbd_backlight;
 mod knobs;
 mod login;
@@ -53,10 +55,8 @@ fn main() -> Result<()> {
     crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| async move {
         if session {
-            tokio::select! {
-                result = Box::pin(session::run()) => result,
-                () = shutdown.cancelled() => Ok(()),
-            }
+            // It ends on `shutdown` itself, after the memory guard resumes a job it holds.
+            Box::pin(session::run(shutdown)).await
         } else {
             serve(shutdown).await
         }

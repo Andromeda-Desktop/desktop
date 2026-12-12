@@ -1374,28 +1374,56 @@ void FilesWindow::rememberPlace() {
   if (m_app.state().get<std::string>("/files/last_place", "") != place) {
     m_app.state().set("/files/last_place", std::move(place));
   }
-  // Open tabs come back too (Finder, Dolphin): their folders and the current one.
-  nlohmann::json tabs = nlohmann::json::array();
-  if (m_browser->tabCount() > 1) {
-    for (const fs::path& folder : m_browser->tabFolders()) {
-      tabs.push_back(folder.string());
+  // Open tabs come back too (Finder, Dolphin): their folders, Back and Forward history, and the current one.
+  const auto paths = [](const std::vector<fs::path>& folders) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const fs::path& folder : folders) {
+      out.push_back(folder.string());
     }
+    return out;
+  };
+  nlohmann::json tabs = nlohmann::json::array();
+  for (const FileBrowser::SavedTab& tab : m_browser->savedTabs()) {
+    tabs.push_back({{"folder", tab.folder.string()}, {"back", paths(tab.back)}, {"forward", paths(tab.forward)}});
   }
-  const nlohmann::json saved = {{"folders", tabs}, {"current", m_browser->currentTab()}};
+  const nlohmann::json saved = {{"tabs", tabs}, {"current", m_browser->currentTab()}};
   if (m_app.state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) != saved) {
     m_app.state().set("/files/tabs", saved);
   }
 }
 
 void FilesWindow::restoreTabs(const nlohmann::json& saved) {
-  if (!saved.is_object() || !saved.contains("folders") || !saved["folders"].is_array() || saved["folders"].size() < 2) {
+  if (!saved.is_object()) {
     return;
   }
-  std::vector<fs::path> folders;
-  for (const auto& f : saved["folders"]) {
-    folders.emplace_back(f.is_string() ? f.get<std::string>() : std::string());
+  const auto paths = [](const nlohmann::json& list) {
+    std::vector<fs::path> out;
+    if (list.is_array()) {
+      for (const auto& p : list) {
+        if (p.is_string() && p.get<std::string>().starts_with('/')) {
+          out.emplace_back(p.get<std::string>());
+        }
+      }
+    }
+    return out;
+  };
+  std::vector<FileBrowser::SavedTab> tabs;
+  if (const auto it = saved.find("tabs"); it != saved.end() && it->is_array()) {
+    for (const auto& t : *it) {
+      if (t.is_object()) {
+        tabs.push_back({.folder = t.value("folder", std::string()),
+                        .back = paths(t.value("back", nlohmann::json())),
+                        .forward = paths(t.value("forward", nlohmann::json()))});
+      }
+    }
+  } else if (const auto old = saved.find("folders"); old != saved.end() && old->is_array()) {
+    for (const auto& f : *old) { // saved before history was kept: folders only
+      tabs.push_back({.folder = f.is_string() ? f.get<std::string>() : std::string(), .back = {}, .forward = {}});
+    }
   }
-  m_browser->restoreTabs(folders, saved.value("current", std::size_t{0}));
+  if (!tabs.empty()) {
+    m_browser->restoreTabs(tabs, saved.value("current", std::size_t{0}));
+  }
 }
 
 void FilesWindow::reopenPlace(const std::string& place) {

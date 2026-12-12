@@ -1399,6 +1399,7 @@ namespace andromeda {
     }
     m_fingerProgress.reset();
     m_server->cursor()->resetWheelAccumulation();
+    m_server->cursor()->dropCloseHeldInput();
     // A close releases any navigation mid-gesture. Input events carry monotonic milliseconds, so the release sample
     // shares their clock and bleeds the speed of fingers that came to rest before the close.
     endNavigation(false, monotonicMsec(), m_navigationSource);
@@ -1448,6 +1449,7 @@ namespace andromeda {
     m_pendingFocus = nullptr;
     teardown();
     restoreFocus(nullptr);
+    m_server->cursor()->dropCloseHeldInput();
   }
 
   void Overview::startAnimation(double target, bool closing, std::optional<double> release) {
@@ -1801,6 +1803,7 @@ namespace andromeda {
       }
     }
     restoreFocus(focus);
+    m_server->cursor()->deliverCloseHeldInput();
   }
 
   void Overview::restoreFocus(View* focus) {

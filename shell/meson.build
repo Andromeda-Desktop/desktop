@@ -1390,6 +1390,7 @@ if build_tests
     'pipe_io',
     'pipewire_error',
     'andromeda_audio_provider',
+    'andromeda_physical_displays',
     'andromeda_workspace_slide',
     'privacy_capture_classification',
     'plugin_bindings',

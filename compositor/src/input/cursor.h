@@ -259,6 +259,10 @@ namespace andromeda {
     // (overview drag). nullptr restores the client cursor.
     void overrideCursor(const char* name) { setCompositorCursor(name); }
     [[nodiscard]] bool compositorOwnsCursor() const { return m_compositorOwnsCursor; }
+    // Presses and one touch point that arrive while the overview zooms back in wait for the close to land, then reach
+    // what is under the pointer or finger at that moment. A press released during the close arrives as a click.
+    void deliverCloseHeldInput();
+    void dropCloseHeldInput();
 #ifdef ANDROMEDA_TEST_IPC
     struct RenderedCursorStateForTest {
       uint32_t textureWidth = 0;
@@ -504,6 +508,21 @@ namespace andromeda {
       double lastY = 0.0;
     };
     std::optional<OverviewTouch> m_overviewTouch;
+    struct CloseHeldPress {
+      uint32_t button = 0;
+      bool released = false;
+    };
+    std::vector<CloseHeldPress> m_closeHeldPresses;
+    struct CloseHeldTouch {
+      int32_t touchId = 0;
+      double lastX = 0.0;
+      double lastY = 0.0;
+      bool up = false;
+    };
+    std::optional<CloseHeldTouch> m_closeHeldTouch;
+    void holdCloseButton(uint32_t button, bool pressed);
+    void touchDown(uint32_t timeMsec, int32_t touchId, double lx, double ly);
+    void touchUp(uint32_t timeMsec, int32_t touchId);
     static constexpr double kTrackerDragSlop = 8.0;
     // Returns true when the tracker drag owns this motion.
     bool processTrackerDragMotion(uint32_t timeMsec, double oldX, double oldY);

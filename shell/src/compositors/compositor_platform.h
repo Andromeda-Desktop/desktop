@@ -212,6 +212,9 @@ public:
   // True when the compositor reports outputs and every one is off.
   [[nodiscard]] bool allOutputsOff() const;
   void setOutputPowerOffPending(bool pending) noexcept { m_outputPowerOffPending = pending; }
+  // True when this session runs on the physical displays (the compositor's DRM backend), asked of the compositor each
+  // time. False for headless, nested and agent sessions, and when no compositor answers.
+  [[nodiscard]] bool drivesPhysicalDisplays() const;
   [[nodiscard]] bool shouldSuppressLockTransition() const;
   void setOutputPowerChangeCallback(const ChangeCallback& callback);
   // Runs while the removed wl_output is still bound, before the output change callback.

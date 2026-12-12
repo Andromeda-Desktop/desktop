@@ -1350,6 +1350,10 @@ namespace greeter {
         && (process::resolvePrivilegeEscalator().has_value() || hasPrivilegeCommandOverride(greeterSync));
   }
 
+  bool sessionOwnsDisplays(const CompositorPlatform* platform) {
+    return platform != nullptr && platform->drivesPhysicalDisplays();
+  }
+
   bool syncAppearanceToGreeterAsync(
       const ConfigService& configService, std::string_view resolvedThemeMode, SyncLaunched onLaunched,
       SyncCompletion onComplete, const CompositorPlatform* platform, const bool logindOnSystemBus
@@ -1435,6 +1439,9 @@ namespace greeter {
           }
           if (!appearanceSyncAvailable(config.config().shell.greeterSync)) {
             return "error: noctalia greeter is not installed\n";
+          }
+          if (!sessionOwnsDisplays(platform)) {
+            return std::string{kNeedsPhysicalSessionError};
           }
           const bool logind = logindOnSystemBus != nullptr && logindOnSystemBus();
           // A socket caller gets the staging result; an in-process caller (a keybind) only starts the sync.

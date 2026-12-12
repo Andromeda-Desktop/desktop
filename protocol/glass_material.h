@@ -87,7 +87,7 @@ namespace glass {
 
   // The Glass settings (appearance.glass_style and the sliders of each style). Each style keeps its own tint and blur.
   struct Settings {
-    Style style = Style::Tinted;
+    Style style = Style::Liquid;
     // Frosted Tint (appearance.glass): 0 Clear, kTintedLevel Tinted, 1 Frosted.
     float tint = 0.35F;
     // Frosted Blur (appearance.frost): 0 the lightest blur, kTintedLevel Tinted, 1 full size.

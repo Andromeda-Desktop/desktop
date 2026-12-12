@@ -2061,12 +2061,26 @@ void FileBrowser::newTab() {
   refreshTabs();
 }
 
-std::vector<fs::path> FileBrowser::tabFolders() const {
-  std::vector<fs::path> out;
+std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
+  const auto folders = [](const std::vector<HistoryEntry>& history) {
+    std::vector<fs::path> out;
+    for (const HistoryEntry& entry : history) {
+      if (!entry.listing.has_value() && !entry.path.empty()) {
+        out.push_back(entry.path);
+      }
+    }
+    out.erase(out.begin(), out.end() - static_cast<std::ptrdiff_t>(std::min(out.size(), kSavedHistory)));
+    return out;
+  };
+  std::vector<SavedTab> out;
   out.reserve(m_tabs.size());
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
-    const HistoryEntry& entry = i == m_tab ? current() : m_tabs[i].entry;
-    out.push_back(entry.listing.has_value() ? fs::path() : entry.path);
+    const bool open = i == m_tab;
+    const HistoryEntry& entry = open ? current() : m_tabs[i].entry;
+    std::vector<fs::path> forward = folders(open ? m_forward : m_tabs[i].forward);
+    out.push_back({.folder = entry.listing.has_value() ? fs::path() : entry.path,
+                   .back = folders(open ? m_back : m_tabs[i].back),
+                   .forward = std::move(forward)});
   }
   return out;
 }
@@ -2081,20 +2095,33 @@ std::vector<std::string> FileBrowser::tabListingIds() const {
   return out;
 }
 
-void FileBrowser::restoreTabs(const std::vector<fs::path>& folders, std::size_t current) {
+void FileBrowser::restoreTabs(const std::vector<SavedTab>& tabs, std::size_t current) {
+  const auto entries = [](const std::vector<fs::path>& folders) {
+    std::vector<HistoryEntry> out;
+    out.reserve(folders.size());
+    for (const fs::path& folder : folders) {
+      out.push_back({.path = folder});
+    }
+    return out;
+  };
   std::error_code ec;
   std::size_t shown = 0;
-  for (std::size_t i = 0; i < folders.size(); ++i) {
-    if (folders[i].empty() || !fs::is_directory(folders[i], ec)) {
-      continue;
-    }
-    // The first tab exists already (opened on the last place, which is the current tab's folder).
+  for (std::size_t i = 0; i < tabs.size(); ++i) {
+    const bool folder = !tabs[i].folder.empty() && fs::is_directory(tabs[i].folder, ec);
+    // The first tab exists already (opened on the last place, which is the current tab's folder); a missing folder
+    // or a listing (Recents) keeps where the window opened.
     if (i > 0) {
+      if (!folder) {
+        continue;
+      }
       newTab();
-      jump(folders[i]);
-    } else if (folders[0] != location()) {
-      jump(folders[0]);
+      jump(tabs[i].folder);
+    } else if (folder && tabs[0].folder != location()) {
+      jump(tabs[0].folder);
     }
+    // History folders are not checked here (a network mount can stall); Back to a gone folder shows its error.
+    m_back = entries(tabs[i].back);
+    m_forward = entries(tabs[i].forward);
     if (i <= current) {
       shown = m_tab;
     }

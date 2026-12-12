@@ -39,6 +39,7 @@ protected:
 
 private:
   void place();
+  void travel(AnimationManager& animations, float top, float bottom);
   void apply();
 
   float m_scale;
@@ -49,7 +50,11 @@ private:
   float m_insertHeight = 0.0F;
   float m_top = 0.0F;
   float m_bottom = 0.0F;
-  bool m_travelling = false;
+  float m_travelFrom = 0.0F; // the travel's start and target edges
+  float m_travelTop = 0.0F;
+  float m_travelBottom = 0.0F;
+  bool m_topMoving = false;
+  bool m_bottomMoving = false;
   bool m_pendingTravel = false;
   std::function<void()> m_onCross;
   AnimationManager::Id m_topAnim = 0;

@@ -4,6 +4,8 @@
 #include "system/desktop_entry.h"
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 class ConfigService;
@@ -28,9 +30,12 @@ public:
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
 
   bool activate(const LauncherResult& result) override;
+  [[nodiscard]] bool opensWindow(const LauncherResult& result) const override;
 
 private:
   void refreshEntriesIfNeeded() const;
+  // The running app id of a plain open (no desktop action) whose app has a window open.
+  [[nodiscard]] std::optional<std::string> openAppId(const LauncherResult& result) const;
 
   ConfigService* m_config = nullptr;
   CompositorPlatform* m_platform = nullptr;

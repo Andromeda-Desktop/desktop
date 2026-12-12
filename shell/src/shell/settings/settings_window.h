@@ -394,7 +394,7 @@ private:
   void clearSettingOverrides(std::vector<std::vector<std::string>> paths);
   void mutateSettingOverrides(
       std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides,
-      std::vector<std::vector<std::string>> clears, std::optional<OverrideStash> stash
+      std::vector<std::vector<std::string>> clears, std::vector<OverrideStash> stashes
   );
   // Reverts a bar lane to the config file, including the capsule groups that lane holds.
   void resetBarLane(std::vector<std::string> lanePath);

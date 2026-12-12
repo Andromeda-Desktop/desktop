@@ -36,4 +36,8 @@ namespace compositors::andromeda {
 
   [[nodiscard]] bool setOutputPower(AndromedaRuntime& runtime, bool on);
 
+  // True when the compositor reports an output on the DRM backend; false for a headless, nested or agent session, for
+  // a compositor that predates the field, and when it gives no reply.
+  [[nodiscard]] bool drivesPhysicalDisplays(const AndromedaRuntime& runtime);
+
 } // namespace compositors::andromeda

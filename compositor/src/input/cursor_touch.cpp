@@ -53,7 +53,10 @@ namespace andromeda {
     double lx = 0;
     double ly = 0;
     wlr_cursor_absolute_to_layout_coords(m_cursor, &event->touch->base, event->x, event->y, &lx, &ly);
+    touchDown(event->time_msec, event->touch_id, lx, ly);
+  }
 
+  void Cursor::touchDown(uint32_t timeMsec, int32_t touchId, double lx, double ly) {
     double sx = 0;
     double sy = 0;
     wlr_surface* surface = nullptr;
@@ -65,8 +68,10 @@ namespace andromeda {
     if (Overview* overview = m_server->overview();
         overview != nullptr && overview->active() && !m_server->sessionLocked() && !overviewPassthroughLayer(layer)) {
       if (overview->interactive() && !m_overviewTouch) {
-        m_overviewTouch = OverviewTouch{.touchId = event->touch_id, .lastX = lx, .lastY = ly};
-        overview->handleButton(BTN_LEFT, true, lx, ly, event->time_msec, ov::HoldSource::touch(event->touch_id));
+        m_overviewTouch = OverviewTouch{.touchId = touchId, .lastX = lx, .lastY = ly};
+        overview->handleButton(BTN_LEFT, true, lx, ly, timeMsec, ov::HoldSource::touch(touchId));
+      } else if (!overview->interactive() && !m_closeHeldTouch) {
+        m_closeHeldTouch = CloseHeldTouch{.touchId = touchId, .lastX = lx, .lastY = ly};
       }
       return;
     }
@@ -91,7 +96,7 @@ namespace andromeda {
     if (surface != nullptr && !m_trackerTouch && !m_server->sessionLocked() && m_server->dskSurfaces() != nullptr) {
       if (const std::optional<bool> horizontal = m_server->dskSurfaces()->dragAxisHorizontal(surface, sx, sy)) {
         m_trackerTouch = TrackerTouch{
-            .touchId = event->touch_id,
+            .touchId = touchId,
             .drag = {.surface = surface, .sx = sx, .sy = sy, .startX = lx, .startY = ly, .horizontal = *horizontal},
             .lastX = lx,
             .lastY = ly,
@@ -113,33 +118,39 @@ namespace andromeda {
           m_server->focusView(view, FocusReason::PointerPress);
         }
       }
-      wlr_seat_touch_notify_down(m_server->seat()->wlr(), surface, event->time_msec, event->touch_id, sx, sy);
+      wlr_seat_touch_notify_down(m_server->seat()->wlr(), surface, timeMsec, touchId, sx, sy);
     }
   }
 
   void Cursor::handleTouchUp(void* data) {
     auto* event = static_cast<wlr_touch_up_event*>(data);
     m_server->notifyIdleActivity();
-    if (m_overviewTouch && m_overviewTouch->touchId == event->touch_id) {
+    touchUp(event->time_msec, event->touch_id);
+  }
+
+  void Cursor::touchUp(uint32_t timeMsec, int32_t touchId) {
+    if (m_overviewTouch && m_overviewTouch->touchId == touchId) {
       const OverviewTouch touch = *m_overviewTouch;
       m_overviewTouch.reset();
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->handleButton(
-            BTN_LEFT, false, touch.lastX, touch.lastY, event->time_msec, ov::HoldSource::touch(touch.touchId)
-        );
+        overview->handleButton(BTN_LEFT, false, touch.lastX, touch.lastY, timeMsec, ov::HoldSource::touch(touchId));
       }
       return;
     }
-    if (m_trackerTouch && m_trackerTouch->touchId == event->touch_id) {
+    if (m_closeHeldTouch && m_closeHeldTouch->touchId == touchId) {
+      m_closeHeldTouch->up = true;
+      return;
+    }
+    if (m_trackerTouch && m_trackerTouch->touchId == touchId) {
       const bool claimed = m_trackerTouch->drag.claimed;
       m_trackerTouch.reset();
       if (claimed) {
         // The client already got a cancel for this point.
-        m_server->dskSurfaces()->endSwipe(event->time_msec);
+        m_server->dskSurfaces()->endSwipe(timeMsec);
         return;
       }
     }
-    wlr_seat_touch_notify_up(m_server->seat()->wlr(), event->time_msec, event->touch_id);
+    wlr_seat_touch_notify_up(m_server->seat()->wlr(), timeMsec, touchId);
   }
 
   void Cursor::handleTouchMotion(void* data) {
@@ -154,6 +165,14 @@ namespace andromeda {
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
         overview->handleMotion(
             m_overviewTouch->lastX, m_overviewTouch->lastY, event->time_msec, ov::HoldSource::touch(event->touch_id)
+        );
+      }
+      return;
+    }
+    if (m_closeHeldTouch && m_closeHeldTouch->touchId == event->touch_id) {
+      if (!m_closeHeldTouch->up) {
+        wlr_cursor_absolute_to_layout_coords(
+            m_cursor, &event->touch->base, event->x, event->y, &m_closeHeldTouch->lastX, &m_closeHeldTouch->lastY
         );
       }
       return;
@@ -200,6 +219,9 @@ namespace andromeda {
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
         overview->cancelDrag(ov::HoldSource::touch(event->touch_id));
       }
+    }
+    if (m_closeHeldTouch && m_closeHeldTouch->touchId == event->touch_id) {
+      m_closeHeldTouch.reset();
     }
     if (m_trackerTouch && m_trackerTouch->drag.claimed) {
       m_server->dskSurfaces()->cancelSwipe();

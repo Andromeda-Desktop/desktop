@@ -37,7 +37,7 @@ first_workspace=$(active_workspace HEADLESS-1)
 await_outputs "
   length == 2
   and ([.[] | select(.focused)] | length == 1)
-  and all(.[]; .enabled and .powered and (.hdr_active | not)
+  and all(.[]; .enabled and .powered and .physical == false and (.hdr_active | not)
     and .usable_area == {x: .position.x, y: .position.y, width: .logical_size.width, height: .logical_size.height})
   and (.[] | select(.name == \"HEADLESS-1\") | .active_workspace == \"$first_workspace\")
 " "the initial outputs lack focus, power, workspace, or area state"

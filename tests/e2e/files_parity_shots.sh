@@ -114,6 +114,9 @@ with_noctalia '
   HOME="$H" XDG_STATE_HOME="$H/.local/state" "$INDEX" serve > "$OUT/index.log" 2>&1 &
   INDEX_PID=$!
   wait_for "the index daemon did not start" grep -q watching "$OUT/index.log"
+  # The mockup sections draw the window without the details pane; §2 opens it with Alt+P.
+  mkdir -p "$H/.local/state/andromeda/dev.andromeda.Files"
+  echo '{"files":{"show_details":false}}' > "$H/.local/state/andromeda/dev.andromeda.Files/state.json"
   HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_STATE_HOME="$H/.local/state" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug \
     DESK_FILES_GEOMETRY=1 "$FILES" "$P" > "$OUT/files.log" 2>&1 &
   WAIT_S=5 wait_for "Files drew no first frame" grep -q "first frame" "$OUT/files.log"

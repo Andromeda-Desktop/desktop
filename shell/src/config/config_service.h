@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -205,8 +206,12 @@ public:
   // validation and raises a config-error notification.
   bool mutateOverrides(
       const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& overrides,
-      const std::vector<std::vector<std::string>>& clearPaths, bool* changed, const OverrideStash* stash = nullptr
+      const std::vector<std::vector<std::string>>& clearPaths, bool* changed,
+      std::span<const OverrideStash> stashes = {}
   );
+  // Outside values saved under `stash.owner` at `stash.outside` paths (string nodes only), for Restore stashes.
+  [[nodiscard]] std::vector<std::pair<std::vector<std::string>, std::string>>
+  stashedOutside(const OverrideStash& stash) const;
   bool clearOverride(const std::vector<std::string>& path);
   // Moves [shell.animation] out of the overrides file to the compositor; call it on every compositor settings batch.
   // The first batch sends each non-default value through `set` (key, value). The section goes once a batch shows every

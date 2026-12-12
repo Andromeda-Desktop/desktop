@@ -135,7 +135,7 @@ namespace settings {
     // Paths a grouped commit also takes back to their defaults (tile pickers only).
     std::function<std::vector<std::vector<std::string>>(std::string_view selectedValue)> groupedClears;
     // The user's values a grouped commit keeps across it (tile pickers only).
-    std::function<std::optional<OverrideStash>(std::string_view selectedValue)> groupedStash;
+    std::function<std::vector<OverrideStash>(std::string_view selectedValue)> groupedStash;
   };
 
   struct SearchPickerSetting {

@@ -5,8 +5,11 @@
 #include "mpv_lib.h"
 #include "mpv_player.h"
 #include "render/gl_shared_context.h"
+#include "viewporter-client-protocol.h"
 #include "wayland/wayland_connection.h"
 
+#include <algorithm>
+#include <cmath>
 #include <wayland-client.h>
 #include <wayland-egl.h>
 
@@ -132,6 +135,9 @@ void VideoSurface::attach(wl_surface* parent) {
   wl_region* empty = wl_compositor_create_region(m_wayland.compositor());
   wl_surface_set_input_region(m_surface, empty);
   wl_region_destroy(empty);
+  if (m_wayland.viewporter() != nullptr) {
+    m_viewport = wp_viewporter_get_viewport(m_wayland.viewporter(), m_surface);
+  }
 
   m_window = wl_egl_window_create(m_surface, 16, 16);
 }
@@ -158,6 +164,10 @@ void VideoSurface::detach() {
     wl_egl_window_destroy(m_window);
     m_window = nullptr;
   }
+  if (m_viewport != nullptr) {
+    wp_viewport_destroy(m_viewport);
+    m_viewport = nullptr;
+  }
   if (m_subsurface != nullptr) {
     wl_subsurface_destroy(m_subsurface);
     m_subsurface = nullptr;
@@ -167,6 +177,7 @@ void VideoSurface::detach() {
     m_surface = nullptr;
   }
   m_width = m_height = 0;
+  m_bufferWidth = m_bufferHeight = 0;
 }
 
 bool VideoSurface::reparent(wl_surface* parent) {
@@ -196,18 +207,32 @@ void VideoSurface::onMpvUpdate(void* data) {
   });
 }
 
-void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, std::int32_t scale) {
+void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float scale) {
   if (m_subsurface == nullptr) {
     return;
   }
   wl_subsurface_set_position(m_subsurface, x, y);
-  kLog.debug("video at {},{} {}x{} scale {}", x, y, width, height, scale);
+  scale = std::max(1.0F, scale);
+  kLog.debug("video at {},{} {}x{} scale {:.3f}", x, y, width, height, scale);
   if (width != m_width || height != m_height || scale != m_scale) {
     m_width = width;
     m_height = height;
     m_scale = scale;
-    wl_egl_window_resize(m_window, width * scale, height * scale, 0, 0);
-    wl_surface_set_buffer_scale(m_surface, scale);
+    if (m_viewport != nullptr) {
+      // One buffer pixel per output pixel at a fractional scale; the viewport maps it onto the logical rectangle.
+      m_bufferWidth = std::max(1, static_cast<std::int32_t>(std::lround(static_cast<float>(width) * scale)));
+      m_bufferHeight = std::max(1, static_cast<std::int32_t>(std::lround(static_cast<float>(height) * scale)));
+      wl_surface_set_buffer_scale(m_surface, 1);
+      if (width > 0 && height > 0) {
+        wp_viewport_set_destination(m_viewport, width, height);
+      }
+    } else {
+      const auto whole = static_cast<std::int32_t>(std::ceil(scale));
+      m_bufferWidth = std::max(1, width * whole);
+      m_bufferHeight = std::max(1, height * whole);
+      wl_surface_set_buffer_scale(m_surface, whole);
+    }
+    wl_egl_window_resize(m_window, m_bufferWidth, m_bufferHeight, 0, 0);
     wl_region* opaque = wl_compositor_create_region(m_wayland.compositor());
     wl_region_add(opaque, 0, 0, width, height);
     wl_surface_set_opaque_region(m_surface, opaque);
@@ -243,11 +268,14 @@ void VideoSurface::render() {
   const EGLDisplay display = m_gl.display();
   const CurrentContextScope restore(display);
   eglMakeCurrent(display, m_eglSurface, m_eglSurface, m_context);
-  mpv_opengl_fbo fbo{.fbo = 0, .w = m_width * m_scale, .h = m_height * m_scale, .internal_format = 0};
+  mpv_opengl_fbo fbo{.fbo = 0, .w = m_bufferWidth, .h = m_bufferHeight, .internal_format = 0};
   int flip = 1;
+  // The loop must never sleep in mpv: with video-timing-offset 0 (mpv_player.cpp) the frame is due when it arrives.
+  int block = 0;
   mpv_render_param params[] = {
       {MPV_RENDER_PARAM_OPENGL_FBO, &fbo},
       {MPV_RENDER_PARAM_FLIP_Y, &flip},
+      {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
       {MPV_RENDER_PARAM_INVALID, nullptr},
   };
   lib.render(m_render, params);
