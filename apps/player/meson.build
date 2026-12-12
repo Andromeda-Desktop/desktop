@@ -79,4 +79,8 @@ if find_program('ffmpeg', required: false).found()
     include_directories: include_directories('src'), link_with: _player_app,
     dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
   test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
+  _seekable_test = executable('seekable_test', 'tests/seekable_test.cpp',
+    include_directories: include_directories('src'), link_with: _player_app,
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+  test('seekable', find_program('tests/seekable.sh'), args: [_seekable_test])
 endif

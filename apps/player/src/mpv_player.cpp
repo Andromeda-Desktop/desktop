@@ -12,7 +12,7 @@
 namespace {
   constexpr Logger kLog("mpv");
 
-  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVoConfigured, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof };
+  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVoConfigured, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof, kSeekable };
 
   std::vector<MpvPlayer::Track> readTracks(const mpv_node* node) {
     std::vector<MpvPlayer::Track> tracks;
@@ -155,6 +155,7 @@ bool MpvPlayer::initialize() {
       {kQueuePos, {"playlist-pos", MPV_FORMAT_INT64}},  {kQueueCount, {"playlist-count", MPV_FORMAT_INT64}},
       {kHeight, {"height", MPV_FORMAT_INT64}},       {kVolume, {"volume", MPV_FORMAT_DOUBLE}},
       {kMute, {"mute", MPV_FORMAT_FLAG}},            {kEof, {"eof-reached", MPV_FORMAT_FLAG}},
+      {kSeekable, {"seekable", MPV_FORMAT_FLAG}},
   };
   for (const auto& [id, prop] : props) {
     m_lib->observeProperty(m_mpv, id, prop.first, prop.second);
@@ -270,6 +271,12 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kVolume: m_state.volume = dbl(); break;
   case kMute: m_state.muted = flag(); break;
   case kEof: m_state.eof = flag(); break;
+  case kSeekable:
+    m_state.seekable = flag();
+    if (!m_state.seekable) {
+      m_seekPending = false; // mpv drops a seek on a stream it cannot seek and sends no restart
+    }
+    break;
   default: break;
   }
   // A configured output that is not a cover picture: a video track plays.
@@ -358,9 +365,9 @@ void MpvPlayer::next() {
 void MpvPlayer::previous() {
   if (m_mpv != nullptr) {
     // Like every player: past the first seconds, Previous restarts the track.
-    if (m_state.position > 3.0 || m_state.queuePos <= 0) {
+    if (m_state.seekable && (m_state.position > 3.0 || m_state.queuePos <= 0)) {
       seekTo(0.0);
-    } else {
+    } else if (m_state.queuePos > 0) {
       command({"playlist-prev"});
     }
   }
@@ -375,7 +382,7 @@ void MpvPlayer::setPaused(bool paused) {
 }
 
 void MpvPlayer::seek(double seconds, const char* mode) {
-  if (m_mpv != nullptr) {
+  if (m_mpv != nullptr && m_state.seekable) {
     const std::string value = std::format("{:.3f}", seconds);
     m_seekAccepted = false;
     m_seekPending = command({"seek", value.c_str(), mode}, m_seekRequest.begin().id);

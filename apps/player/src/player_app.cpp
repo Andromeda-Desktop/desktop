@@ -478,16 +478,17 @@ void PlayerApp::updateTransport() {
   const auto second = static_cast<std::int64_t>(s.position);
   // Text and slider move once per second: no relayout per video frame.
   if (m_window == nullptr || m_seek == nullptr || m_seek->dragging() || m_mpv.seekPending()
-      || (second == m_shownSecond && s.duration == m_shownDuration)) {
+      || (second == m_shownSecond && s.duration == m_shownDuration && s.seekable == m_shownSeekable)) {
     return;
   }
   m_shownSecond = second;
   m_shownDuration = s.duration;
+  m_shownSeekable = s.seekable;
   if (m_time != nullptr) {
     m_time->setText(clock(s.position));
     m_remaining->setText("-" + clock(s.duration - s.position));
   }
-  m_seek->setEnabled(s.duration > 0.0);
+  m_seek->setEnabled(s.duration > 0.0 && s.seekable);
   m_seek->setValue(s.duration > 0.0 ? s.position / s.duration : 0.0);
   m_window->invalidate();
 }
@@ -670,6 +671,7 @@ void PlayerApp::showControls() {
 
 void PlayerApp::fadeControls(AppWindow& host, bool in) {
   m_controlsVisible = in;
+  refitPane(host);
   auto* target = &host;
   m_controlsAnim = host.animations().drive(
       m_controlsAnim, m_controlsMix, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springFadeOut),
@@ -681,8 +683,25 @@ void PlayerApp::fadeControls(AppWindow& host, bool in) {
         }
         target->invalidate();
       },
-      [this] { m_controlsAnim = 0; });
+      [this, target] {
+        m_controlsAnim = 0;
+        refitPane(*target);
+      });
   host.invalidate();
+}
+
+bool PlayerApp::paneReservesBar() const {
+  const MpvPlayer::State& st = m_mpv.state();
+  if (st.idle || (st.hasVideo && m_pip == nullptr)) {
+    return false;
+  }
+  return m_pip != nullptr || m_controlsVisible || m_controlsMix > 0.0F;
+}
+
+void PlayerApp::refitPane(AppWindow& host) {
+  if (&host == m_window && paneReservesBar() != m_paneReservesBar) {
+    host.requestRebuild();
+  }
 }
 
 bool PlayerApp::libraryShown() const {
@@ -1105,7 +1124,8 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
   }
   auto content = ui::node({.width = width, .height = height});
   const float barHeight = Tokens::sizeRowTwo * s;
-  const float paneHeight = st.idle || (st.hasVideo && m_pip == nullptr) ? height : std::max(0.0F, height - barHeight);
+  m_paneReservesBar = paneReservesBar();
+  const float paneHeight = m_paneReservesBar ? std::max(0.0F, height - barHeight) : height;
 
   // The video area: click toggles pause, double-click toggles full screen, motion shows the controls.
   auto area = ui::inputArea({});
@@ -1199,10 +1219,10 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
       .maxValue = 1.0,
       .step = 0.0,
       .value = st.duration > 0.0 ? st.position / st.duration : 0.0,
-      .enabled = st.duration > 0.0,
+      .enabled = st.duration > 0.0 && st.seekable,
       .flexGrow = 1.0F,
       .onDragEnd = [this] {
-        if (m_seek != nullptr && m_mpv.state().duration > 0.0) {
+        if (m_seek != nullptr && m_mpv.state().duration > 0.0 && m_mpv.state().seekable) {
           m_shownSecond = -1;
           m_mpv.seekTo(m_seek->value() * m_mpv.state().duration);
         }

@@ -40,6 +40,7 @@ public:
     double volume = 100.0;
     bool muted = false;
     bool eof = false;
+    bool seekable = false; // mpv's `seekable`: a seek on a file that is not would never be answered by a restart
     std::int64_t queuePos = -1; // index in mpv's playlist
     std::int64_t queueCount = 0;
     RequestEpoch media;

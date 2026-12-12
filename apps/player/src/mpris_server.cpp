@@ -110,7 +110,7 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerProperty("CanGoPrevious").withGetter([this] { return !m_player.state().idle; }),
           sdbus::registerProperty("CanPlay").withGetter(loaded),
           sdbus::registerProperty("CanPause").withGetter(loaded),
-          sdbus::registerProperty("CanSeek").withGetter([this] { return m_player.state().duration > 0.0; }),
+          sdbus::registerProperty("CanSeek").withGetter([this] { return canSeek(); }),
           sdbus::registerProperty("CanControl").withGetter([] { return true; })
       )
       .forInterface(kPlayer);
@@ -122,6 +122,8 @@ MprisServer::~MprisServer() = default;
 sdbus::ObjectPath MprisServer::trackId() const {
   return sdbus::ObjectPath{std::format("/dev/andromeda/Player/track/{}", m_track)};
 }
+
+bool MprisServer::canSeek() const { return m_player.state().duration > 0.0 && m_player.state().seekable; }
 
 std::string MprisServer::status() const {
   const MpvPlayer::State& s = m_player.state();
@@ -148,6 +150,9 @@ void MprisServer::update(bool seeked) {
     m_lastTitle = s.title;
     m_lastDuration = s.duration;
     changed.emplace_back("Metadata");
+  }
+  if (const bool now = canSeek(); now != m_lastCanSeek) {
+    m_lastCanSeek = now;
     changed.emplace_back("CanSeek");
   }
   if (s.queuePos != m_lastQueuePos || s.queueCount != m_lastQueueCount) {

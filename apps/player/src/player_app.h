@@ -107,6 +107,10 @@ private:
   float m_controlsMix = 1.0F;    // its opacity, on spring.fade / spring.fade_out
   AnimationManager::Id m_controlsAnim = 0;
   void fadeControls(AppWindow& host, bool in);
+  // Audio-only panes give the bar's strip back while it is hidden; a rebuild follows only when that changes.
+  [[nodiscard]] bool paneReservesBar() const;
+  void refitPane(AppWindow& host);
+  bool m_paneReservesBar = true;
   AppWindow* m_pip = nullptr; // the picture-in-picture window while the video is in it
   zwp_idle_inhibitor_v1* m_inhibitor = nullptr;
   std::string m_pending;           // a file opened before the window exists
@@ -115,6 +119,7 @@ private:
   std::int64_t m_savedAtSecond = -1;
   std::int64_t m_shownSecond = -1;
   double m_shownDuration = 0.0;
+  bool m_shownSeekable = false;
   bool m_lastPaused = true;
   bool m_lastEof = false;
   bool m_lastQueued = false;
