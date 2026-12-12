@@ -3517,12 +3517,15 @@ void FilesWindow::askFormat() {
   m_formatType = 0;
   m_formatError.clear();
   m_formatBusy = false;
+  // Lives as long as the window keeps this sheet's builder: a sheet that replaces it (a job's conflict) ends it.
+  auto shown = std::make_shared<bool>(true);
+  m_formatSheet = shown;
   static const std::map<std::string, std::string> kLabels{{"exfat", "files.fs.exfat"},
                                                           {"vfat", "files.fs.vfat"},
                                                           {"ntfs", "files.fs.ntfs"},
                                                           {"ext4", "files.fs.ext4"}};
   m_window.presentSheet(
-      [this, device, types](float s) {
+      [this, device, types, shown](float s) {
         auto sheet = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s,
                                  .padding = Tokens::componentDialogPadding * s,
                                  .width = Tokens::componentDialogWidth * s});
@@ -3579,9 +3582,13 @@ void FilesWindow::eraseDrive() {
                    m_formatBusy = false;
                    if (error.empty()) {
                      m_formatDevice.clear();
-                     m_window.dismissSheet();
+                     if (!m_formatSheet.expired()) {
+                       m_window.dismissSheet();
+                     }
                      showToast(i18n::tr("files.erase.done", "name", m_formatName), false);
                      refreshPlaces();
+                   } else if (m_formatSheet.expired()) {
+                     showToast(error, false); // the sheet that would show it was replaced
                    } else {
                      m_formatError = error;
                      m_window.requestRebuild();

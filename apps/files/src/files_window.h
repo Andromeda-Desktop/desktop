@@ -376,6 +376,7 @@ private:
   std::shared_ptr<class VaultSheet> m_vaultSheet;
   std::string m_formatName;
   std::string m_formatDevice; // set while the Format sheet is open
+  std::weak_ptr<bool> m_formatSheet; // expires once the Format sheet is dismissed or replaced
   std::vector<std::string> m_formatTypes;
   std::size_t m_formatType = 0;
   std::string m_formatError;
