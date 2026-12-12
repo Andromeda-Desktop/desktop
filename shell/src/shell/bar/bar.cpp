@@ -1190,8 +1190,12 @@ bool Bar::isAttachedPanelBarSettled(wl_output* output, std::string_view barName)
   if (instance == nullptr || !barSupportsSlideBehavior(instance->barConfig)) {
     return true;
   }
+  return barSettledShown(*instance);
+}
+
+bool Bar::barSettledShown(const BarInstance& instance) noexcept {
   constexpr float kSettledThreshold = 0.999F;
-  return !instance->compositorSliding && instance->hideOpacity >= kSettledThreshold;
+  return !instance.compositorSliding && instance.hideOpacity >= kSettledThreshold;
 }
 
 void Bar::revealAutoHideForAttachedPanel(wl_output* output, std::string_view barName) {

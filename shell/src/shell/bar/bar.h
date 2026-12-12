@@ -174,6 +174,8 @@ private:
   [[nodiscard]] bool shouldReserveExclusiveZone(const BarInstance& instance) const noexcept;
   [[nodiscard]] bool barContentVisuallyShown(const BarInstance& instance) const noexcept;
   void revealAutoHideBar(BarInstance& instance);
+  // Shown and at rest: a compositor slide still running, hide or reveal, makes it not settled.
+  [[nodiscard]] static bool barSettledShown(const BarInstance& instance) noexcept;
   // `auto` rests on Top; other values name the layer.
   [[nodiscard]] static LayerShellLayer restingBarLayer(const BarConfig& config);
   [[nodiscard]] static LayerShellLayer effectiveBarLayer(const BarInstance& instance);

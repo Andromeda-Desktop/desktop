@@ -4,12 +4,15 @@
 #include "shell/settings/settings_window.h"
 
 #include <utility>
+#include <variant>
 
 void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   clearTransientSettingsState();
-  // A chord capture belongs to the Shortcuts row that asked for it. The page's leave handler does not run when the
-  // entry is a search, More options or a detail view, so every navigation cancels it here.
-  if (m_compositorSettings != nullptr && m_compositorSettings->capturing()) {
+  // A chord capture belongs to the page row that asked for it, and that page's state must end with it. The page's
+  // leave handler does not run when the entry is a search, More options or a detail view, so every navigation ends it.
+  if (std::holds_alternative<settings::global_shortcuts::Recording>(m_globalShortcuts.edit)) {
+    leaveGlobalShortcuts();
+  } else if (!m_recordingShortcutRow.empty() && m_compositorSettings != nullptr && m_compositorSettings->capturing()) {
     m_compositorSettings->cancelCapture();
   }
   m_recordingShortcutRow.clear();

@@ -348,7 +348,7 @@ std::string Bar::setBarAutoHideIpc(std::string_view args) {
     }
 
     // A hidden auto-hide bar slides in first and turns auto-hide off once shown; until then it stays an auto-hide bar.
-    if (wasAutoHide && instance.hideOpacity < 0.999F) {
+    if (wasAutoHide && !barSettledShown(instance)) {
       const float current = instance.hideOpacity;
       instance.barConfig.autoHide = true;
       instance.autoHideDisablePending = true;

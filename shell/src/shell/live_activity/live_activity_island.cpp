@@ -2740,6 +2740,9 @@ void LiveActivityIsland::syncBannerHover(Instance& inst) {
       m_bannerPausedFor.reset();
     }
     m_bannerTimer.stop();
+    if (m_bannerPausedFor.has_value()) {
+      return;
+    }
     const auto left =
         std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
     m_bannerPausedFor = BannerPause{

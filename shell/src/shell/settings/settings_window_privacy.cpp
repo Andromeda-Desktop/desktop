@@ -376,13 +376,17 @@ void SettingsWindow::ensureSensors() {
   });
 }
 
-void SettingsWindow::leavePrivacy() {
-  // Runs on every rebuild of another page, so it must not request a rebuild itself.
+void SettingsWindow::leaveGlobalShortcuts() {
   for (const gs::Action& action : m_globalShortcuts.handle(gs::Leave{})) {
     if (std::holds_alternative<gs::CancelCapture>(action) && m_compositorSettings != nullptr) {
       m_compositorSettings->cancelCapture();
     }
   }
+}
+
+void SettingsWindow::leavePrivacy() {
+  // Runs on every rebuild of another page, so it must not request a rebuild itself.
+  leaveGlobalShortcuts();
   m_trustedApps.load = settings::TrustedAppsView::Load::NotLoaded;
   if (m_enrollSheet != nullptr) {
     m_enrollSheet->close();
