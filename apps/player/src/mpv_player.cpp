@@ -17,7 +17,7 @@ namespace {
   constexpr Logger kLog("mpv");
 
   enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVoConfigured, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
-                                  kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kCachedUntil };
+                                  kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache };
 
   template <typename T, typename Read>
   std::vector<T> readList(const mpv_node* node, Read read) {
@@ -48,6 +48,31 @@ namespace {
     return items;
   }
 
+  void readCache(MpvPlayer::State& state, const mpv_node* node) {
+    state.cachedUntil = 0.0;
+    state.seekRanges.clear();
+    if (!node || node->format != MPV_FORMAT_NODE_MAP) {
+      return;
+    }
+    const auto& map = *node->u.list;
+    for (int i = 0; i < map.num; ++i) {
+      const std::string_view key = map.keys[i];
+      const auto& value = map.values[i];
+      if (key == "cache-end" && value.format == MPV_FORMAT_DOUBLE && std::isfinite(value.u.double_)) {
+        state.cachedUntil = value.u.double_;
+      } else if (key == "seekable-ranges") {
+        state.seekRanges = readList<MpvPlayer::SeekRange>(&value, [](auto& ranges, const auto& field, const auto&) {
+          const auto* start = field("start", MPV_FORMAT_DOUBLE);
+          const auto* end = field("end", MPV_FORMAT_DOUBLE);
+          if (start && end && std::isfinite(start->u.double_) && std::isfinite(end->u.double_)
+              && end->u.double_ > start->u.double_ && end->u.double_ > 0.0) {
+            ranges.push_back({start->u.double_, end->u.double_});
+          }
+        });
+      }
+    }
+  }
+
   std::vector<MpvPlayer::Track> readTracks(const mpv_node* node) {
     return readList<MpvPlayer::Track>(node, [](auto& tracks, const auto& field, const auto& text) {
       const auto* id = field("id", MPV_FORMAT_INT64);
@@ -66,6 +91,26 @@ namespace {
     });
   }
 } // namespace
+
+bool MpvPlayer::State::canSeekTo(double time) const {
+  if (idle || !std::isfinite(time)) {
+    return false;
+  }
+  return fullSeek() || (time >= 0.0 && std::ranges::any_of(seekRanges, [time](const auto& r) { return r.contains(time); }));
+}
+
+double MpvPlayer::State::bufferedUntil() const {
+  if (fullSeek()) {
+    return cachedUntil;
+  }
+  double end = 0.0;
+  for (const auto& range : seekRanges) {
+    if (range.contains(position)) {
+      end = std::max(end, range.end);
+    }
+  }
+  return end;
+}
 
 MpvPlayer::MpvPlayer() = default;
 
@@ -156,7 +201,8 @@ bool MpvPlayer::initialize() {
   const std::pair<std::uint64_t, std::pair<const char*, mpv_format>> props[] = {
       {kPath, {"path", MPV_FORMAT_STRING}},          {kTitle, {"media-title", MPV_FORMAT_STRING}},
       {kDuration, {"duration", MPV_FORMAT_DOUBLE}},  {kPosition, {"time-pos", MPV_FORMAT_DOUBLE}},
-      {kSeekable, {"seekable", MPV_FORMAT_FLAG}},   {kCachedUntil, {"demuxer-cache-time", MPV_FORMAT_DOUBLE}},
+      {kSeekable, {"seekable", MPV_FORMAT_FLAG}},   {kPartial, {"partially-seekable", MPV_FORMAT_FLAG}},
+      {kCache, {"demuxer-cache-state", MPV_FORMAT_NODE}},
       {kPause, {"pause", MPV_FORMAT_FLAG}},          {kIdle, {"idle-active", MPV_FORMAT_FLAG}},
       {kWidth, {"width", MPV_FORMAT_INT64}},           {kVoConfigured, {"vo-configured", MPV_FORMAT_FLAG}},
       {kAlbumArt, {"current-tracks/video/albumart", MPV_FORMAT_FLAG}},
@@ -201,18 +247,27 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       changed = true;
       break;
     case MPV_EVENT_COMMAND_REPLY:
-      if (m_seekPending && m_seekRequest.current({event->reply_userdata})) {
-        m_seekAccepted = event->error >= 0;
-        if (!m_seekAccepted) {
-          m_seekPending = false;
+      if (m_seekRequest.current({event->reply_userdata})) {
+        if (event->error < 0) {
+          m_seekPhase = SeekPhase::Idle;
+          changed = true;
+        } else if (m_seekPhase == SeekPhase::Requested) {
+          m_seekPhase = SeekPhase::Restart;
+        } else if (m_seekPhase == SeekPhase::CacheRequested) {
+          m_seekPhase = SeekPhase::CacheAccepted;
           changed = true;
         }
       }
       break;
+    case MPV_EVENT_SEEK:
+      // A cache miss can reply success without a seek or a restart. Only the seek event may hold the clock.
+      if (m_seekPhase == SeekPhase::CacheAccepted) {
+        m_seekPhase = SeekPhase::Restart;
+      }
+      break;
     case MPV_EVENT_PLAYBACK_RESTART:
-      // A restart before the newest seek's reply can belong to a previous seek or the file start.
-      if (m_seekPending && m_seekAccepted) {
-        m_seekPending = false;
+      if (m_seekPhase == SeekPhase::Restart) {
+        m_seekPhase = SeekPhase::Idle;
         seeked = true;
         double pos = 0.0;
         if (m_lib->getProperty(m_mpv, "time-pos", MPV_FORMAT_DOUBLE, &pos) >= 0) {
@@ -221,12 +276,17 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       }
       changed = true;
       break;
+    case MPV_EVENT_QUEUE_OVERFLOW:
+      clearSeekState();
+      changed = true;
+      break;
     case MPV_EVENT_START_FILE:
+      clearSeekState();
       m_state.media.advance();
       changed = true;
       break;
     case MPV_EVENT_END_FILE:
-      m_seekPending = false;
+      clearSeekState();
       if (const auto* end = static_cast<const mpv_event_end_file*>(event->data); end->reason == MPV_END_FILE_REASON_ERROR) {
         kLog.warn("playback failed: {}", m_lib->errorString(end->error));
       }
@@ -252,9 +312,16 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kTitle: m_state.title = str(); break;
   case kDuration: m_state.duration = std::isfinite(dbl()) ? dbl() : 0.0; break;
   case kPosition: m_state.position = dbl(); break;
-  case kCachedUntil: m_state.cachedUntil = has && std::isfinite(dbl()) ? dbl() : 0.0; break;
+  case kCache:
+    readCache(m_state, has && p.format == MPV_FORMAT_NODE ? static_cast<mpv_node*>(p.data) : nullptr);
+    break;
   case kPause: m_state.paused = flag(); break;
-  case kIdle: m_state.idle = flag(); break;
+  case kIdle:
+    m_state.idle = flag();
+    if (m_state.idle) {
+      clearSeekState();
+    }
+    break;
   case kWidth:
     m_state.width = i64();
     break;
@@ -312,11 +379,12 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kMute: m_state.muted = flag(); break;
   case kEof: m_state.eof = flag(); break;
   case kSeekable:
-    m_state.seekable = flag();
-    if (!m_state.seekable) {
-      m_seekPending = false; // mpv drops a seek on a stream it cannot seek and sends no restart
+    if (m_state.seekable && !flag()) {
+      m_seekPhase = SeekPhase::Idle;
     }
+    m_state.seekable = flag();
     break;
+  case kPartial: m_state.partiallySeekable = flag(); break;
   default: break;
   }
   // A configured output that is not a cover picture: a video track plays.
@@ -475,6 +543,7 @@ void MpvPlayer::load(const std::string& path, double startSeconds) {
   if (!initialize()) {
     return;
   }
+  clearSeekState();
   m_state.eof = false;
   const std::string options = startSeconds > 0.0 ? std::format("start={:.3f}", startSeconds) : std::string();
   // mpv 0.38 (client API 2.3) added <index> before <options>; older cores read "-1" as the options.
@@ -490,6 +559,7 @@ void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, 
   if (paths.empty() || !initialize()) {
     return;
   }
+  clearSeekState();
   m_state.eof = false;
   m_lib->setPropertyString(m_mpv, "replaygain", albumGain ? "album" : "track");
   // The whole list goes in, so Previous reaches the tracks before `start`; then playback jumps to `start`.
@@ -513,7 +583,7 @@ void MpvPlayer::next() {
 void MpvPlayer::previous() {
   if (m_mpv != nullptr) {
     // Like every player: past the first seconds, Previous restarts the track.
-    if (m_state.seekable && (m_state.position > 3.0 || m_state.queuePos <= 0)) {
+    if (m_state.canSeekTo(0.0) && (m_state.position > 3.0 || m_state.queuePos <= 0)) {
       seekTo(0.0);
     } else if (m_state.queuePos > 0) {
       command({"playlist-prev"});
@@ -529,17 +599,31 @@ void MpvPlayer::setPaused(bool paused) {
   m_lib->setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &flag);
 }
 
-void MpvPlayer::seek(double seconds, const char* mode) {
-  if (m_mpv != nullptr && m_state.seekable) {
-    const std::string value = std::format("{:.3f}", seconds);
-    m_seekAccepted = false;
-    m_seekPending = command({"seek", value.c_str(), mode}, m_seekRequest.begin().id);
+void MpvPlayer::clearSeekState() {
+  m_seekRequest.cancel();
+  m_seekPhase = SeekPhase::Idle;
+  m_state.seekRanges.clear();
+  m_state.cachedUntil = 0.0;
+}
+
+void MpvPlayer::seek(double seconds, bool relative) {
+  const double target = relative ? m_state.position + seconds : seconds;
+  if (!m_mpv || !m_state.canSeekTo(target)) {
+    return;
+  }
+  const bool unrestricted = m_state.fullSeek();
+  const bool byOffset = unrestricted && relative;
+  const auto value = unrestricted ? std::format("{:.3f}", seconds) : std::format("{}", target);
+  if (command({"seek", value.c_str(), byOffset ? "relative" : "absolute+exact"}, m_seekRequest.begin().id)) {
+    m_seekPhase = unrestricted ? SeekPhase::Requested : SeekPhase::CacheRequested;
+  } else {
+    m_seekPhase = SeekPhase::Idle;
   }
 }
 
-void MpvPlayer::seekTo(double seconds) { seek(seconds, "absolute+exact"); }
+void MpvPlayer::seekTo(double seconds) { seek(seconds, false); }
 
-void MpvPlayer::seekBy(double seconds) { seek(seconds, "relative"); }
+void MpvPlayer::seekBy(double seconds) { seek(seconds, true); }
 
 void MpvPlayer::setVolume(double volume) {
   if (m_mpv != nullptr) {

@@ -74,7 +74,8 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
               .implementedAs([this](const sdbus::ObjectPath& track, std::int64_t position) {
                 // The spec ignores a stale track id or a position outside the track.
                 const double seconds = static_cast<double>(position) / 1e6;
-                if (track == trackId() && seconds >= 0.0 && seconds <= m_player.state().duration) {
+                const auto& state = m_player.state();
+                if (track == trackId() && seconds >= 0.0 && state.canSeek() && (state.duration <= 0.0 || seconds <= state.duration)) {
                   m_player.seekTo(seconds);
                 }
               }),
