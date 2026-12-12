@@ -53,6 +53,27 @@ namespace {
     expect(stats.sampledAtWall <= std::chrono::system_clock::now(), "sample wall time should not be in the future");
   }
 
+  void testFreshSampleAfterReopen() {
+    SystemConfig::MonitorConfig config;
+    config.cpuPollSeconds = 60.0F;
+    config.gpuPollSeconds = config.memoryPollSeconds = config.networkPollSeconds = config.diskPollSeconds = 0.0F;
+    SystemMonitorService monitor(config);
+    monitor.retainSampling();
+    testSampleTimestamp(monitor);
+    const auto previous = monitor.latest().sampledAt;
+    monitor.releaseSampling();
+
+    // Reopening after the worker parks must not wait for the previous window's 60 s poll.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    monitor.retainSampling();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (monitor.latest().sampledAt == previous && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    expect(monitor.latest().sampledAt > previous, "reopening a monitor should immediately refresh stale statistics");
+    monitor.releaseSampling();
+  }
+
 } // namespace
 
 int main() {
@@ -67,5 +88,6 @@ int main() {
   monitor.retainSampling();
   testDiskSnapshot(monitor);
   testSampleTimestamp(monitor);
+  testFreshSampleAfterReopen();
   return g_failures == 0 ? 0 : 1;
 }

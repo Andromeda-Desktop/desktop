@@ -1049,8 +1049,14 @@ void SystemMonitorService::retainSampling() {
 }
 
 void SystemMonitorService::releaseSampling() {
-  std::scoped_lock wakeLock{m_wakeMutex};
-  --m_samplingRefs;
+  {
+    std::scoped_lock wakeLock{m_wakeMutex};
+    if (--m_samplingRefs != 0) {
+      return;
+    }
+    m_wakeGeneration.fetch_add(1, std::memory_order_relaxed);
+  }
+  m_wakeCv.notify_one();
 }
 
 void SystemMonitorService::touchSampling() {
@@ -1621,14 +1627,20 @@ void SystemMonitorService::samplingLoop() {
     considerWake(historyEnabled, nextHistory);
 
     std::unique_lock wakeLock{m_wakeMutex};
-    // Decided under m_wakeMutex, which retainSampling() and touchSampling() take before checking m_running.
-    if (m_samplingRefs == 0 && Clock::now() >= m_samplingLeaseEnd) {
+    // A release can land during a sample or while parked on a long metric deadline.
+    const auto wanted = [this]() { return m_samplingRefs > 0 || Clock::now() < m_samplingLeaseEnd; };
+    if (wanted()) {
+      considerWake(m_samplingRefs == 0, m_samplingLeaseEnd);
+      m_wakeCv.wait_until(wakeLock, nextWake, [this, wakeGeneration]() {
+        return !m_running.load() || m_wakeGeneration.load() != wakeGeneration;
+      });
+    }
+    if (!wanted()) {
       m_running = false;
+      wakeLock.unlock();
+      releaseGpuReaders();
       return;
     }
-    m_wakeCv.wait_until(wakeLock, nextWake, [this, wakeGeneration]() {
-      return !m_running.load() || m_wakeGeneration.load() != wakeGeneration;
-    });
   }
 }
 
