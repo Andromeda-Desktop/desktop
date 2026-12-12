@@ -1461,6 +1461,7 @@ if build_tests
     'widget_action',
     'widget_definition',
     'widget_settings_schema',
+    'wifi_join_form',
     'window_minimize_state',
     'window_switcher_membership',
     'window_switcher_mode',

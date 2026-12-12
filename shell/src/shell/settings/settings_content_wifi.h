@@ -25,6 +25,8 @@ namespace settings {
     std::function<void(std::string)> setPassword;
     std::function<void(std::string)> setIdentity;
     std::function<void(std::string)> setJoinError;
+    // Called when the build draws the password row for joinSsid.
+    std::function<void()> joinRowShown;
     std::function<void()> back;
   };
 
