@@ -3,6 +3,7 @@
 //   desktop-client mirror TARGET SOURCE      exit 1 and print the reason if the compositor rejects it
 //   desktop-client clear TARGET
 //   desktop-client properties-state          print "TARGET KEY=VALUE" per output and display property
+//   desktop-client properties-watch          print as properties-state, then every later property event, until killed
 //   desktop-client property-set TARGET KEY VALUE  exit 1 and print the reason if the compositor rejects it
 //   desktop-client settings-state            print "KEY=VALUE" per managed setting, with " customized" when the
 //                                            settings file holds it
@@ -74,6 +75,7 @@ namespace {
   void onProperty(void* data, dsk_output_manager_v1*, const char* target, const char* key, const char* value) {
     if (static_cast<State*>(data)->printProperties) {
       std::println("{} {}={}", target, key, value);
+      std::fflush(stdout);
     }
   }
   const dsk_output_manager_v1_listener kManager = {
@@ -245,6 +247,7 @@ int main(int argc, char** argv) {
       && !(command == "mirror" && argc == 4)
       && !(command == "clear" && argc == 3)
       && !(command == "properties-state" && argc == 2)
+      && !(command == "properties-watch" && argc == 2)
       && !(command == "property-set" && argc == 5)
       && !(command == "settings-state" && argc == 2)
       && !(command == "settings-set" && argc == 4)
@@ -257,7 +260,7 @@ int main(int argc, char** argv) {
       && !(command == "shell-events" && argc == 2)) {
     std::println(
         stderr,
-        "usage: desktop-client state | mirror TARGET SOURCE | clear TARGET | properties-state | property-set TARGET KEY "
+        "usage: desktop-client state | mirror TARGET SOURCE | clear TARGET | properties-state | properties-watch | property-set TARGET KEY "
         "VALUE | settings-state | settings-set KEY VALUE | keybinds-state | keybind-set CHORD ACTION | chord-capture | shell-events"
     );
     return 2;
@@ -269,7 +272,7 @@ int main(int argc, char** argv) {
   }
   State state;
   state.print = command == "state";
-  state.printProperties = command == "properties-state";
+  state.printProperties = command == "properties-state" || command == "properties-watch";
   state.printInput = command == "settings-state" || command == "settings-watch";
   state.printKeybinds = command == "keybinds-state";
   state.printDone = command == "settings-watch";
@@ -453,6 +456,11 @@ int main(int argc, char** argv) {
     return 1;
   }
   while (!state.done && wl_display_dispatch(display) >= 0) {
+  }
+  if (command == "properties-watch") {
+    while (wl_display_dispatch(display) >= 0) {
+    }
+    return 0;
   }
   if (command == "mirror") {
     dsk_output_manager_v1_set_mirror(state.manager, argv[2], argv[3]);
