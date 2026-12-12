@@ -36,6 +36,23 @@ namespace {
 
 } // namespace
 
+struct Slider::Sections final : Node {
+  struct Segment {
+    RectNode* track;
+    RectNode* buffered;
+    RectNode* played;
+  };
+  std::vector<float> cuts;
+  std::vector<Segment> parts;
+  std::function<void(std::optional<double>)> preview;
+  float gap = 0.0F;
+  float end = 0.0F;
+};
+
+struct Slider::Track final : RectNode {
+  Sections* sections = nullptr;
+};
+
 Slider::Slider() {
   setAccessible({.role = AccessibleRole::Slider});
   accessibleState().setValue = [this](double value) {
@@ -44,8 +61,8 @@ Slider::Slider() {
       m_onDragEnd();
     }
   };
-  auto track = std::make_unique<RectNode>();
-  m_track = static_cast<RectNode*>(addChild(std::move(track)));
+  auto track = std::make_unique<Track>();
+  m_track = static_cast<Track*>(addChild(std::move(track)));
 
   auto fill = std::make_unique<RectNode>();
   m_fill = static_cast<RectNode*>(addChild(std::move(fill)));
@@ -54,11 +71,14 @@ Slider::Slider() {
   m_thumb = static_cast<RectNode*>(addChild(std::move(thumb)));
 
   auto area = std::make_unique<InputArea>();
-  area->setOnEnter([this](const InputArea::PointerData& /*data*/) {
+  area->setOnEnter([this](const InputArea::PointerData& data) {
+    preview(data.localX);
     applyVisualState();
     markPaintDirty();
   });
+  area->setOnCancel([this] { endPreview(); });
   area->setOnLeave([this] {
+    endPreview();
     applyVisualState();
     markPaintDirty();
   });
@@ -79,6 +99,7 @@ Slider::Slider() {
     markPaintDirty();
   });
   area->setOnMotion([this](const InputArea::PointerData& data) {
+    preview(data.localX);
     if (!m_enabled || m_inputArea == nullptr || !m_inputArea->pressed()) {
       return;
     }
@@ -219,6 +240,9 @@ void Slider::setEnabled(bool enabled) {
     return;
   }
   m_enabled = enabled;
+  if (!enabled) {
+    endPreview();
+  }
   applyVisualState();
   markPaintDirty();
 }
@@ -316,18 +340,113 @@ void Slider::updateGeometry() {
 
   m_inputArea->setPosition(0.0F, 0.0F);
   m_inputArea->setFrameSize(widthPx, heightPx);
+  updateSections();
 }
 
-void Slider::updateFromLocalX(float x) {
+double Slider::valueAt(float x) const {
   const float widthPx = width() > 0.0F ? width() : Style::sliderDefaultWidth;
   const float trackX = m_filled ? 0.0F : Style::sliderHorizontalPadding;
   const float trackW = std::max(0.0F, widthPx - trackX * 2.0F);
   if (trackW <= 0.0F) {
-    return;
+    return m_value;
   }
   const double raw = static_cast<double>(std::clamp((x - trackX) / trackW, 0.0F, 1.0F));
   const double t = Style::rtl() ? 1.0 - raw : raw;
-  setValue(m_min + t * (m_max - m_min));
+  return m_min + t * (m_max - m_min);
+}
+
+void Slider::updateFromLocalX(float x) { setValue(valueAt(x)); }
+
+void Slider::setSections(std::vector<float> cuts, float gap) {
+  if (m_track->sections == nullptr) {
+    m_track->sections = static_cast<Sections*>(insertChildAt(2, std::make_unique<Sections>()));
+    m_track->setVisible(false);
+    m_fill->setVisible(false);
+  }
+  std::erase_if(cuts, [](float p) { return !(p > 0.0F && p < 1.0F); });
+  std::ranges::sort(cuts);
+  m_track->sections->cuts = std::move(cuts);
+  m_track->sections->gap = std::max(gap, 0.0F);
+  updateGeometry();
+  markPaintDirty();
+}
+
+void Slider::setBuffered(float end) {
+  if (m_track->sections != nullptr && m_track->sections->end != end) {
+    m_track->sections->end = std::clamp(end, 0.0F, 1.0F);
+    updateSections();
+    markPaintDirty();
+  }
+}
+
+void Slider::setOnPreview(std::function<void(std::optional<double>)> callback) {
+  if (m_track->sections == nullptr) {
+    setSections({}, 0.0F);
+  }
+  m_track->sections->preview = std::move(callback);
+}
+
+void Slider::preview(float x) {
+  if (m_enabled && m_track->sections && m_track->sections->preview) {
+    m_track->sections->preview(valueAt(x));
+  }
+}
+
+void Slider::endPreview() {
+  if (m_track->sections && m_track->sections->preview) {
+    m_track->sections->preview(std::nullopt);
+  }
+}
+
+void Slider::updateSections() {
+  if (m_track->sections == nullptr) {
+    return;
+  }
+  auto& section = *m_track->sections;
+  const float w = m_track->width();
+  const float h = m_track->height();
+  const bool rtl = Style::rtl();
+  const float gap = section.gap;
+  const float played = normalizedValue() * w;
+  const float cached = section.end * w;
+  section.setPosition(m_track->x(), m_track->y());
+  section.setSize(w, h);
+  std::size_t count = 0;
+  float start = 0.0F;
+  auto buffered = m_fill->style();
+  buffered.fill.a *= Style::disabledOutlineAlpha;
+  const auto draw = [&](float end) {
+    if (section.parts.size() == count) {
+      auto add = [&] { return static_cast<RectNode*>(section.addChild(std::make_unique<RectNode>())); };
+      section.parts.push_back({add(), add(), add()});
+    }
+    auto& part = section.parts[count++];
+    const auto span = [&](RectNode& node, float left, float right, const RoundedRectStyle& style) {
+      node.setVisible(right > left);
+      if (right > left) {
+        node.setPosition(rtl ? w - right : left, 0.0F);
+        node.setFrameSize(right - left, h);
+        node.setStyle(style);
+      }
+    };
+    span(*part.track, start, end, m_track->style());
+    span(*part.buffered, std::max(start, played), std::min(end, cached), buffered);
+    span(*part.played, start, std::min(end, played), m_fill->style());
+    start = end + gap;
+  };
+  for (const float cut : section.cuts) {
+    const float end = cut * w - gap * 0.5F;
+    if (end >= start + h && end + gap + h <= w) {
+      draw(end);
+    }
+  }
+  draw(w);
+  for (; count < section.parts.size(); ++count) {
+    auto& part = section.parts[count];
+    part.track->setVisible(false);
+    part.buffered->setVisible(false);
+    part.played->setVisible(false);
+  }
 }
 
 void Slider::applyVisualState() {
@@ -384,6 +503,7 @@ void Slider::applyVisualState() {
   thumbStyle.border = thumbBorder;
   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
   m_thumb->setStyle(thumbStyle);
+  updateSections();
 }
 
 float Slider::normalizedValue() const noexcept {
