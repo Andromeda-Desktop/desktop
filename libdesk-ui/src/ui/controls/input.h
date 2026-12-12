@@ -93,6 +93,8 @@ public:
   void selectAll();
   // Byte offsets into value(), clamped; the caret ends at `end`.
   void selectRange(std::size_t start, std::size_t end);
+  [[nodiscard]] std::size_t selectionAnchor() const noexcept { return m_selectionAnchor; }
+  [[nodiscard]] bool composing() const noexcept { return m_preeditLen != 0; }
   [[nodiscard]] std::size_t caret() const noexcept { return m_cursorPos; }
   void moveCaretLeft(bool shift = false);
   void moveCaretRight(bool shift = false);
@@ -107,6 +109,8 @@ public:
   static void setPasswordMaskStyle(PasswordMaskStyle style) noexcept;
   /// Readline-style editing shortcuts for every Input (Ctrl+A moves to the start instead of selecting all).
   static void setReadlineShortcutsEnabled(bool enabled) noexcept;
+  // Reserve scroll range under a trailing overlay without reducing the drawing or pointer viewport.
+  void setBottomRightClearance(float right,float bottom);
   void clearSelection();
   [[nodiscard]] bool hasSelection() const noexcept;
 
@@ -120,7 +124,31 @@ public:
   void textInputActivated(TextInputService& service) override;
   void textInputDeactivated(TextInputService& service) override;
 
+protected:
+  // Document views decorate the existing shaped label only. Selection, IME and AT-SPI always use plain bytes.
+  virtual std::string displayMarkup(std::string_view) { return {}; }
+  virtual void viewportChanged() {}
+  virtual bool scrollBeyondPage(bool) { return false; }
+  virtual void pointerSelectionStarted() {}
+  virtual bool extendPastPage(bool) { return false; }
+  virtual std::string selectedText() const { return m_value.substr(selectionStart(),selectionEnd()-selectionStart()); }
+  [[nodiscard]] float verticalScroll() const { return m_restoreScroll.value_or(m_scrollOffsetY); }
+  void restoreVerticalScroll(float y) { m_restoreScroll=y; markLayoutDirty(); }
+  void refreshDecorations();
+  [[nodiscard]] std::optional<TextCursorStop> visibleStop(std::size_t byte) const;
+  void revealCursorAfterLayout() {
+    // A same-page find changes the selection but not the value; setValue then skips relayout.
+    // Reveal immediately if the current stops are usable, and after shaping on a new page.
+    if (multilineStopsValid()) requestCaretUpdate();
+    m_restoreScroll.reset();
+    m_revealOnLayout=true;
+    markLayoutDirty();
+  }
+
 private:
+  float m_coveredRight=0.0F, m_coveredBottom=0.0F;
+  bool m_revealOnLayout=false;
+  std::optional<float> m_restoreScroll;
   void publishPrimary();
   void pastePrimaryAt(std::size_t offset);
   enum class EditCoalesceKind : std::uint8_t {
@@ -242,6 +270,8 @@ private:
   std::size_t m_selectionAnchor = 0;
   std::size_t m_preeditStart = 0;
   std::size_t m_preeditLen = 0;
+  std::string m_preeditSelection;
+  bool m_preeditBackward = false;
   std::vector<EditSnapshot> m_undoStack;
   std::vector<EditSnapshot> m_redoStack;
   EditCoalesceKind m_lastEditCoalesceKind = EditCoalesceKind::None;

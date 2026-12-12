@@ -1,0 +1,261 @@
+#include "ui/text/document_input.h"
+
+#include "core/input/key_symbols.h"
+#include "core/input/key_modifiers.h"
+
+#include <stdexcept>
+#include <cmath>
+#include <glib.h>
+#include "core/text_clipboard.h"
+
+namespace desk::text {
+  namespace {
+    constexpr std::size_t kPageBytes = 8192;
+    constexpr std::size_t kPageLines = 120;
+  }
+
+  DocumentInput::DocumentInput(std::shared_ptr<Document> document, Selection view, bool readOnly)
+      : m_document(std::move(document)), m_readOnly(readOnly) {
+    if (!m_document) throw std::invalid_argument("Missing document");
+    setLines(Lines::Wrap);
+    setFrameVisible(false);
+    setClearButtonEnabled(false);
+    setOnChange([this](const std::string& text) { changed(text); });
+    setOnKeyEvent([this](auto sym, auto mods) { return key(sym, mods); });
+    reveal(view);
+  }
+
+  void DocumentInput::reveal(Selection view,std::optional<Viewport> restore) {
+    const auto& text = m_document->text();
+    if (!text.boundary(view.caret)) view.caret = text.size();
+    if (!text.boundary(view.anchor)) view.anchor = view.caret;
+    const auto line = text.lineAt(view.caret);
+    m_start = text.lineStart(line > kPageLines / 3 ? line - kPageLines / 3 : 0);
+    if (view.caret - m_start > kPageBytes / 2) {
+      m_start = view.caret - kPageBytes / 2;
+      while (!text.boundary(m_start)) ++m_start;
+    }
+    if (restore && (!text.boundary(restore->first) || restore->first>view.caret ||
+        view.caret-restore->first>kPageBytes || !std::isfinite(restore->scroll) || restore->scroll<0)) restore.reset();
+    if (restore) m_start=restore->first;
+    auto end = std::min(text.lineStart(line + kPageLines), m_start + kPageBytes);
+    while (!text.boundary(end)) --end;
+    m_page = text.read(m_start, end - m_start);
+    m_loaded = m_document->revision();
+    const auto localAnchor=std::clamp(view.anchor,m_start,end);
+    m_before=view;
+    m_anchor.reset();
+    setValue(m_page);
+    if (localAnchor!=view.anchor) m_anchor=view.anchor;
+    selectRange(localAnchor-m_start,view.caret-m_start);
+    if (restore) restoreVerticalScroll(restore->scroll);
+    else revealCursorAfterLayout();
+  }
+
+  std::string DocumentInput::displayMarkup(std::string_view text) {
+    if (text!=m_page || m_matches.size()<2) return m_markup ? m_markup(text) : std::string{};
+    std::size_t offset=0;
+    std::string result;
+    const auto append=[&](std::size_t end){
+      if (end<=offset) return;
+      std::unique_ptr<gchar, decltype(&g_free)> escaped(
+        g_markup_escape_text(text.data()+offset,static_cast<gssize>(end-offset)),g_free);
+      result+=escaped.get();
+      offset=end;
+    };
+    for (const auto& match : m_matches) {
+      if (match.start()<m_start || match.end()>m_start+text.size() || match.start()==match.end()) continue;
+      append(match.start()-m_start);
+      result+="<u>";
+      append(match.end()-m_start);
+      result+="</u>";
+    }
+    append(text.size());
+    return result;
+  }
+
+  bool DocumentInput::selectNext() {
+    if (composing() || m_readOnly || m_loaded!=m_document->revision()) return false;
+    const auto& text=m_document->text();
+    auto view=selection();
+    if (m_matches.empty() || m_matches.back()!=view) m_matches.clear();
+    if (view.start()==view.end()) {
+      auto pos=caret();
+      const auto word=[&](std::size_t i){
+        const auto code=g_utf8_get_char(m_page.data()+i);
+        return code=='_' || g_unichar_isalnum(code);
+      };
+      while (pos>0) {
+        const auto prev=static_cast<std::size_t>(g_utf8_prev_char(m_page.data()+pos)-m_page.data());
+        if (!word(prev)) break;
+        pos=prev;
+      }
+      const auto start=pos;
+      while (pos<m_page.size() && word(pos)) pos=static_cast<std::size_t>(g_utf8_next_char(m_page.data()+pos)-m_page.data());
+      if (start==pos) return false;
+      m_matches.clear();
+      reveal({m_start+start,m_start+pos});
+      return true;
+    }
+    if (m_matches.empty()) m_matches.push_back(view);
+    const auto key=text.read(view.start(),view.end()-view.start());
+    for (auto start=view.end(); start<text.size(); start+=kPageBytes) {
+      const auto fragment=text.read(start,kPageBytes+key.size()-1);
+      const auto i=fragment.find(key);
+      if (i==std::string::npos) continue;
+      m_matches.push_back({start+i,start+i+key.size()});
+      reveal(m_matches.back());
+      refreshDecorations();
+      return true;
+    }
+    return false;
+  }
+
+  bool DocumentInput::scrollBeyondPage(bool down) {
+    if (composing() || hasSelection()) return false;
+    const auto& text=m_document->text();
+    const auto end=m_start+m_page.size();
+    if ((down && end==text.size()) || (!down && !m_start)) return false;
+    const auto pos=down ? end : m_start;
+    reveal({pos,pos});
+    return true;
+  }
+
+  Selection DocumentInput::selection() const {
+    if (composing()) return m_before;
+    const auto anchor=m_start+selectionAnchor();
+    const auto outside=m_anchor && std::clamp(*m_anchor,m_start,m_start+m_page.size())==anchor;
+    return {outside ? *m_anchor : anchor,m_start+caret()};
+  }
+
+  std::string DocumentInput::selectedText() const {
+    const auto range=selection();
+    return m_document->text().read(range.start(),range.end()-range.start());
+  }
+
+  bool DocumentInput::extendPastPage(bool forward) {
+    if (composing() || m_document->revision()!=m_loaded) return false;
+    const auto& text=m_document->text();
+    const auto view=selection();
+    auto pos=view.caret;
+    if (forward) {
+      if (pos==text.size()) return false;
+      do ++pos; while (!text.boundary(pos));
+    } else {
+      if (!pos) return false;
+      do --pos; while (!text.boundary(pos));
+    }
+    reveal({view.anchor,pos});
+    return true;
+  }
+
+  void DocumentInput::textInputApplyEdit(const TextInputEdit& edit) {
+    if (m_readOnly) return;
+    if (!composing()) m_before = selection();
+    Input::textInputApplyEdit(edit);
+  }
+
+  void DocumentInput::changed(std::string_view next) {
+    if (m_readOnly || m_loaded != m_document->revision()) {
+      reveal(m_before);
+      return;
+    }
+    const auto& text = m_document->text();
+    if (m_anchor && (m_before.start()<m_start || m_before.end()>m_start+m_page.size())) {
+      // Input edits just its shaped page; extend the same operation to the off-page anchor.
+      const auto left=std::max(m_start,m_before.start())-m_start;
+      const auto right=std::min(m_start+m_page.size(),m_before.end())-m_start;
+      const auto tail=m_page.size()-right;
+      m_matches.clear();
+      const bool edited=next.size()>=left+tail && next.starts_with(std::string_view(m_page).substr(0,left)) &&
+          next.ends_with(std::string_view(m_page).substr(right)) &&
+          m_document->replace(m_before,next.substr(left,next.size()-left-tail),m_before);
+      reveal(m_before);
+      if (edited && m_changed) m_changed();
+      return;
+    }
+    m_anchor.reset();
+    if (m_matches.size()>1 && m_matches.back()==m_before && m_before.start()>=m_start &&
+        m_before.end()<=m_start+m_page.size()) {
+      const auto a=m_before.start()-m_start;
+      const auto b=m_before.end()-m_start;
+      const auto tail=m_page.size()-b;
+      if (next.size()>=a+tail && next.starts_with(std::string_view(m_page).substr(0,a)) &&
+          next.ends_with(std::string_view(m_page).substr(b)) &&
+          m_document->replaceMany(m_matches,next.substr(a,next.size()-a-tail),m_before)) {
+        reveal(m_before);
+        if (m_changed) m_changed();
+        return;
+      }
+    }
+    m_matches.clear();
+    std::size_t prefix = 0, suffix = 0;
+    const auto n = std::min(m_page.size(), next.size());
+    while (prefix < n && m_page[prefix] == next[prefix]) ++prefix;
+    while (prefix && !text.boundary(m_start + prefix)) --prefix;
+    while (suffix < n - prefix && m_page[m_page.size()-suffix-1] == next[next.size()-suffix-1]) ++suffix;
+    while (suffix && !text.boundary(m_start + m_page.size() - suffix)) --suffix;
+    const Selection range{m_start + prefix, m_start + m_page.size() - suffix};
+    if (!m_document->replace(range, next.substr(prefix, next.size() - prefix - suffix), m_before)) {
+      if (m_page != next) reveal(m_before);
+      return;
+    }
+    m_loaded = m_document->revision();
+    m_page = next;
+    m_before = selection();
+    if (m_page.size() > kPageBytes * 2 && !composing()) reveal(m_before);
+    if (m_changed) m_changed();
+  }
+
+  bool DocumentInput::history(bool redo) {
+    if (m_readOnly) return false;
+    m_matches.clear();
+    textInputResetPreedit();
+    auto current = selection();
+    if (!(redo ? m_document->redo(current) : m_document->undo(current))) return false;
+    reveal(current);
+    if (m_changed) m_changed();
+    return true;
+  }
+
+  bool DocumentInput::key(std::uint32_t sym, std::uint32_t mods) {
+    m_before = selection();
+    if (m_command && m_command(sym, mods)) return true;
+    const bool ctrl = (mods & KeyMod::Ctrl) != 0;
+    const bool shift = (mods & KeyMod::Shift) != 0;
+    if (ctrl && (sym=='a' || sym=='A') && m_page.size()!=m_document->text().size()) {
+      m_matches.clear();
+      reveal({0,m_document->text().size()});
+      return true;
+    }
+    if (m_anchor && !shift && (KeySymbol::isLeft(sym) || KeySymbol::isRight(sym))) {
+      const auto target=KeySymbol::isLeft(sym) ? m_before.start() : m_before.end();
+      reveal({target,target});
+      return true;
+    }
+    if (m_anchor && !shift && (KeySymbol::isUp(sym) || KeySymbol::isDown(sym) || KeySymbol::isHome(sym) ||
+        KeySymbol::isEnd(sym) || KeySymbol::isPageUp(sym) || KeySymbol::isPageDown(sym))) m_anchor.reset();
+    if (ctrl && (sym == 'z' || sym == 'Z' || sym == 'y' || sym == 'Y')) {
+      history(shift || sym == 'y' || sym == 'Y');
+      return true;
+    }
+    const auto& text = m_document->text();
+    if (ctrl && (KeySymbol::isHome(sym) || KeySymbol::isEnd(sym))) {
+      const auto target = KeySymbol::isHome(sym) ? 0 : text.size();
+      reveal({shift ? m_before.anchor : target, target});
+      return true;
+    }
+    if (!composing() && shift && ((caret()==0 && KeySymbol::isLeft(sym)) ||
+        (caret()==m_page.size() && KeySymbol::isRight(sym)))) return extendPastPage(KeySymbol::isRight(sym));
+    if (!composing() && (!hasSelection() || shift) &&
+        ((caret() == 0 && m_start && (KeySymbol::isUp(sym) || KeySymbol::isLeft(sym) || KeySymbol::isBackspace(sym)))
+         || (caret() == m_page.size() && m_before.caret < text.size() &&
+             (KeySymbol::isDown(sym) || KeySymbol::isRight(sym) || KeySymbol::isDelete(sym))))) {
+      reveal(m_before);
+    }
+    if (!m_readOnly) return false;
+    return !(KeySymbol::isLeft(sym) || KeySymbol::isRight(sym) || KeySymbol::isUp(sym) || KeySymbol::isDown(sym)
+             || KeySymbol::isHome(sym) || KeySymbol::isEnd(sym) || KeySymbol::isPageUp(sym)
+             || KeySymbol::isPageDown(sym) || (ctrl && (sym == 'c' || sym == 'a')));
+  }
+}

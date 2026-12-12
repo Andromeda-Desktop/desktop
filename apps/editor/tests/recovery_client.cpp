@@ -1,0 +1,270 @@
+#include "core/deferred_call.h"
+#include "session.h"
+#include "ui/text/document_input.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+#include <fstream>
+#include <iostream>
+
+using namespace editor;
+using namespace std::chrono_literals;
+
+namespace {
+  void check(bool ok, const char* message) {
+    if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
+  }
+
+  template<class Predicate>
+  void until(Predicate done) {
+    const auto timeout=std::chrono::steady_clock::now()+8s;
+    while (!done()) {
+      check(std::chrono::steady_clock::now()<timeout,"writer completion timed out");
+      TimerManager::instance().tick();
+      for (auto& call : DeferredCall::takePending()) call();
+      std::this_thread::sleep_for(2ms);
+    }
+  }
+
+  int waitClient(int argc,char* argv[]) {
+    auto request=WaitRequest::parse(argc,argv);
+    if (!request) return 2;
+    const auto statePath=std::filesystem::current_path()/".wait-test-state";
+    StateStore store(statePath);
+    auto session=std::make_shared<Session>(statePath/"drafts",store);
+    bool finished=false;
+    session->finish=[&]{finished=true;};
+    session->startWait(*request);
+    const auto* count=std::getenv("EXPECTED_TABS");
+    const auto expected=count ? std::strtoul(count,nullptr,10) : 1UL;
+    until([&]{return finished || session->tabs().size()==expected;});
+    for (std::string op;!finished;) {
+      std::cout<<"ready\n"<<std::flush;
+      if (!std::getline(std::cin,op)) break;
+      auto tab=session->active();
+      check(bool(tab),"no current wait tab");
+      if (op.starts_with("text ")) {
+        check(tab->buffer->replace({0,tab->buffer->text().size()},op.substr(5),tab->view),"replace waiting text");
+        session->edit(tab);
+      } else if (op=="save" || op=="save-close" || op=="save-as" || op=="conflict") {
+        if (op=="save-as") session->write(tab,tab->path.string()+".copy",{});
+        else session->write(tab,tab->path,tab->original);
+        if (op=="save-close") session->close(tab);
+        until([&]{return !tab->saving;});
+        if (op=="conflict") check(!tab->conflictPath.empty(),"changed file requires confirmation");
+        else check(tab->explicitlySaved && !tab->modified,"save reached disk");
+      } else if (op=="close") session->close(tab);
+      else if (op=="window") { if (session->allowExit()) finished=true; }
+      else check(false,"unrecognized test command");
+    }
+    check(!store.dirty() && !std::filesystem::exists(statePath),"wait mode does not save recovery state");
+    return request->status();
+  }
+}
+
+// Isolate the process boundary at the same real input, session, timer and async file writer as the app.
+// No compositor or synthetic sleeps in lieu of the writer acknowledgement.
+int main(int argc, char** argv) {
+  if (argc>=2 && std::string_view(argv[1])=="--wait") return waitClient(argc,argv);
+  if (argc!=3) return 2;
+  StateStore state(Path(argv[2])/"state.json");
+  state.load();
+  auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state);
+  const auto file=Path(argv[2])/"original.txt";
+  if (std::string_view(argv[1])=="outline") {
+    session->create();
+    const auto doc=session->active();
+    const std::string source="# Old\n    def old():\n";
+    check(doc->buffer->replace({},source,doc->view),"populate outline");
+    session->edit(doc);
+    until([&]{return doc->symbolVersion==doc->buffer->revision();});
+    check(doc->symbols.size()==2 && doc->symbols[1].second==10,"indented symbol offsets");
+    const auto stale=doc->symbolVersion;
+    const std::string renamed="## Renamed\n   async def new():\n";
+    check(doc->buffer->replace({0,source.size()},renamed,doc->view),"rename symbols");
+    session->edit(doc);
+    doc->split=doc->secondary=true;
+    doc->view={6,3};
+    doc->other={1,2};
+    session->gotoSymbol(doc,stale,10);
+    check(doc->other==Selection{1,2},"reject stale outline callbacks");
+    until([&]{return doc->symbolVersion==doc->buffer->revision();});
+    check(doc->symbols.size()==2 && doc->symbols.front().first=="## Renamed" &&
+          doc->symbols.back().first=="async def new():" && doc->symbols.back().second==14,
+          "edited symbols replace the old offset map");
+    check(doc->other==Selection{1,2} && doc->view==Selection{6,3},"indexing preserves both selections");
+    session->gotoSymbol(doc,doc->symbolVersion,14);
+    check(doc->other==Selection{14,14} && doc->view==Selection{6,3},"symbol opens in focused split");
+    const auto bulk=std::string(1'000'000,'a')+"\n# outside budget\n";
+    check(doc->buffer->replace({0,renamed.size()},bulk,doc->other),"large edit");
+    session->edit(doc);
+    until([&]{return doc->symbolVersion==doc->buffer->revision();});
+    check(doc->symbols.empty(),"worker respects source budget");
+    bool done=false;
+    session->finish=[&]{done=true;};
+    if (!session->allowExit()) until([&]{return done;});
+    return 0;
+  }
+  if (std::string_view(argv[1])=="project") {
+    const auto dir=file.parent_path(), root=dir/"project", sub=root/"src";
+    const auto outside=dir/"external";
+    std::filesystem::create_directories(sub);
+    std::filesystem::create_directories(outside);
+    std::ofstream(file)<<"needle in an unrelated open tab";
+    std::ofstream(outside/"link.txt")<<"needle outside";
+    std::ofstream(sub/"link.txt")<<"needle within";
+    std::ofstream(root/"top.txt")<<"needle at root";
+    std::ofstream(root/".private")<<"needle hidden";
+    std::filesystem::create_directory_symlink(outside,root/"outside");
+    std::filesystem::create_symlink(file,root/"indirect");
+    session->open(file);
+    until([&]{return !!session->active();});
+    session->review("needle","applied",true);
+    check(!session->reviewPlan,"no implicit folder search");
+    session->chooseProject(root/"outside");
+    until([&]{return !session->project || !session->project->pending;});
+    check(!session->project,"symlink root rejected");
+    session->chooseProject(root);
+    until([&]{return session->project && !session->project->pending;});
+    check(session->project->files==std::vector<Path>{sub/"link.txt",root/"top.txt"},"project excludes hidden files and symlink targets");
+    session->review("needle","applied",true);
+    until([&]{return !session->reviewPlan->pending;});
+    check(session->reviewPlan->count==2 && session->applyReview(),"nested files included; unrelated open document excluded");
+    check(session->tabs().size()==3 && session->tabs()[1]->buffer->text().read()=="applied within" &&
+          load(sub/"link.txt")->text=="needle within" && load(root/"top.txt")->text=="needle at root" &&
+          load(outside/"link.txt")->text=="needle outside" && !session->tabs()[0]->modified,"project replacement is drafts only");
+    const auto temporary=root/"tmp";
+    std::filesystem::create_directory(temporary);
+    std::ofstream(temporary/"link.txt")<<"needle in temporary file";
+    session->chooseProject(root);
+    until([&]{return session->project && !session->project->pending;});
+    std::filesystem::rename(temporary,root/"renamed");
+    std::filesystem::create_directory_symlink(outside,temporary);
+    session->review("needle","applied",true);
+    until([&]{return !session->reviewPlan->pending;});
+    check(!session->reviewPlan->count && session->reviewPlan->skipped==1,"reject retargeted ancestor before reading");
+    for (int i=0;i<515;++i) std::ofstream(root/std::to_string(i))<<"needle";
+    session->chooseProject(root);
+    until([&]{return session->project && !session->project->pending;});
+    check(session->project->limited && session->project->files.size()==512,"bounded project index");
+    session->review("needle","applied",true);
+    check(!session->reviewPlan,"no partial folder replacement on oversized project");
+    bool done=false;
+    session->finish=[&]{done=true;};
+    if (!session->allowExit()) until([&]{return done;});
+    return 0;
+  }
+  if (std::string_view(argv[1])=="save-views") {
+    session->open(file);
+    until([&]{return !!session->active();});
+    const auto first=session->active();
+    first->view={5,2};
+    first->viewport=desk::text::Viewport{0,94};
+    first->split=first->secondary=true;
+    first->other={7,8};
+    first->otherViewport=desk::text::Viewport{1,32};
+    session->open(file.parent_path()/"next.md");
+    until([&]{return session->tabs().size()==2;});
+    session->active()->view={6,6};
+    session->focus(first);
+    check(session->allowExit() && state.flush(),"save clean session on exit");
+    return 0;
+  }
+  if (std::string_view(argv[1])=="restore-views") {
+    session->restore();
+    until([&]{return session->tabs().size()==2;});
+    const auto first=session->tabs().front();
+    check(session->active()==first && first->path==file && first->view==Selection{5,2},"preserve active saved tab order and reverse selection");
+    check(first->split && first->secondary && first->other==Selection{7,8} &&
+          first->viewport==desk::text::Viewport{0,94} && first->otherViewport==desk::text::Viewport{1,32},
+          "independent split focus, selections and viewports");
+    const auto second=session->tabs()[1];
+    check(second->view==Selection{} && !second->modified && second->buffer->text().read()=="new" &&
+          !second->notice.empty(),"load latest disk bytes instead of stale selection for changed file");
+    check(drafts(file.parent_path()/"drafts").empty(),"clean session metadata is not a text autosave");
+    return 0;
+  }
+  if (std::string_view(argv[1])=="edit") {
+    session->open(file);
+    until([&]{return !!session->active();});
+    const auto t=session->active();
+    desk::text::DocumentInput input(t->buffer,{8,8});
+    t->split=t->secondary=true;
+    t->view={6,2};
+    input.onEdit([&]{ t->other=input.selection(); session->edit(t); });
+    input.textInputApplyEdit({.commitText="\n你好",.hasCommitText=true});
+    check(t->modified && t->status()=="Saving draft…","edit not marked safe before acknowledgement");
+    until([&]{ return t->saving; });
+    check(state.flush(),"stale metadata persisted before final edit");
+    input.textInputApplyEdit({.commitText="!",.hasCommitText=true});
+    until([&]{ return !t->saving && t->status()=="Draft saved"; });
+    std::puts("checkpoint");
+    std::fflush(stdout);
+    for (;;) std::this_thread::sleep_for(1s);
+  }
+  if (std::string_view(argv[1])=="conflict") {
+    session->open(file);
+    until([&]{return !!session->active();});
+    const auto t=session->active();
+    check(t->buffer->replace({0,8},"edited",t->view),"edit the first file");
+    session->edit(t);
+    const auto adjacent=file.parent_path()/"other.txt";
+    std::ofstream(adjacent)<<"edited sample";
+    session->review("edited","proposed",false);
+    until([&]{return !session->reviewPlan->pending;});
+    check(session->reviewPlan->files.size()==1,"scope: open buffers only");
+    session->chooseProject(file.parent_path());
+    until([&]{return session->project && !session->project->pending;});
+    session->review("edited","proposed",true);
+    until([&]{return !session->reviewPlan->pending;});
+    check(session->reviewPlan->count==2,"folder includes unsaved buffer and unopened sibling");
+    check(t->buffer->replace({6,6},"!",t->view),"change after preview");
+    session->edit(t);
+    check(!session->applyReview() && session->tabs().size()==1,"reject stale preview before mutating documents");
+    session->review("edited","proposed",true);
+    until([&]{return !session->reviewPlan->pending;});
+    check(session->applyReview() && session->tabs().size()==2,"apply approved search scope to drafts");
+    check(t->buffer->text().read()=="proposed!" && session->tabs()[1]->buffer->text().read()=="proposed sample" &&
+        load(file)->text=="original" && load(adjacent)->text=="edited sample","no search writes to disk");
+    std::ofstream(file)<<"newer disk version";
+    session->write(t,file,t->original);
+    until([&]{return !t->saving;});
+    check(t->external.has_value() && load(file)->text=="newer disk version","no silent overwrite");
+    session->compare(t);
+    until([&]{return !!t->comparison;});
+    check(t->comparison->text().read()=="newer disk version" && t->buffer->text().read()=="proposed!",
+          "keep both versions to compare");
+    const auto approved=t->external;
+    std::ofstream(file)<<"changed again";
+    session->write(t,file,approved);
+    until([&]{return !t->saving;});
+    check(t->external!=approved && !t->comparison && load(file)->text=="changed again","recheck even after approval");
+    std::filesystem::remove(file);
+    session->write(t,file,t->original);
+    until([&]{return !t->saving;});
+    check(!t->external && t->conflictPath==file && !std::filesystem::exists(file),"deleted files stay deleted");
+    session->write(t,file,std::nullopt);
+    until([&]{return !t->saving;});
+    check(!t->modified && t->conflictPath.empty() && load(file)->text=="proposed!","explicit recreation only");
+    bool closed=false;
+    session->finish=[&]{closed=true;};
+    if (!session->allowExit()) until([&]{return closed;});
+    return 0;
+  }
+  session->restore();
+  until([&]{return !!session->active();});
+  const auto t=session->active();
+  check(t->path==file && t->modified && t->status()=="Draft saved" && t->view==Selection{6,2} &&
+        t->secondary && t->split && t->other==Selection{16,16},
+        "newer journal, not stale app metadata, owns both selections and split focus");
+  check(t->buffer->text().read()=="original\n你好!","latest revision survived");
+  check(load(file)->text=="original","disk file untouched");
+  bool finished=false;
+  session->finish=[&]{ finished=true; };
+  check(t->buffer->replace({16,16},"?",t->other),"edit during recovery");
+  session->edit(t);
+  check(!session->allowExit(),"close waits on a pending draft");
+  until([&]{return finished;});
+  check(recover(t->journal)->text.read()=="original\n你好!?","close flushed latest edit");
+}

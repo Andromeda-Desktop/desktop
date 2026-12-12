@@ -348,6 +348,8 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/grid_view.cpp',
   'src/ui/controls/image.cpp',
   'src/ui/controls/input.cpp',
+  'src/ui/text/document.cpp',
+  'src/ui/text/document_input.cpp',
   'src/ui/controls/label.cpp',
   'src/ui/controls/list_editor.cpp',
   'src/ui/controls/reorder_controller.cpp',
@@ -481,6 +483,7 @@ desk_ui_dep = declare_dependency(
 if is_wayland and not meson.is_subproject()
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
+  test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('popup_place', executable('popup_place_test', 'tests/popup_place_test.cpp', dependencies: desk_ui_dep))
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))

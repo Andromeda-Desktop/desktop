@@ -1,0 +1,124 @@
+Andromeda Text Editor · Viewer Twin
+Design contract | D8 | 12 December 2026
+
+Decision
+A, Viewer Twin, with F1 (Find/Replace capsule) and M1 (transient status chip).
+The reference is editor-review.html (29 states, light/dark, 1280×800 and 760×560).
+Open, Folder, Outline and Search replace one another in a single sidebar. F9 collapses
+it. B is not an extra switcher. Keep the window’s ordered document IDs, focus and
+per-view cursor/viewport separate from the sidebar so that B can reuse them later.
+Two views may point to the same document. Only their cursor, selections, viewport,
+folds and wrap are local. History, draft identity, encoding and disk version are shared.
+
+Surface
+Use libdesk-app document chrome, no extra line at the rounded card, caption tools
+and controls at the configured edge. Follow rulebook §§2,5,8,9,11: 240 sidebar,
+8 inset, concentric 24/16 radii, 40 caption at 1×, theme roles read at use, scale
+with ui_scale and corner_radius_scale, focus visible by keyboard, accessible names
+and roles. Honor reduced motion, contrast, opaque fallback and light/dark changes.
+Show Saved, Saving draft, Draft saved, Read-only or a persistent write error in the
+title and document row. A shield means durable draft, never unsaved RAM. No dirty
+dot as sole information. Empty window: recent files, New draft, Open. Show current
+line, line number, selection, edits, and syntax using token colours. Mono for code
+and plain text; wrap plain text at 72 columns. Markdown can opt into the UI font;
+wrap prose at 68 characters or viewport width and use remaining room for preview.
+At narrow widths collapse inactive tools, never duplicate document navigation.
+
+Editing
+The command table is the sole command/shortcut source for menus, keyboard,
+launcher, palette and accessibility. New/Open, Ctrl+S, Ctrl+Shift+S, Ctrl+W,
+Ctrl+Tab, Ctrl+F/H/G, Ctrl+/, Alt+Up/Down, Ctrl+D (extend to next occurrence),
+Ctrl+P (file, @symbol, :line), Ctrl+Shift+P (commands), F9, undo/redo and clipboard.
+Escape dismisses the topmost transient and returns focus. Find is local by default;
+case, word, regex and replace share F1. Reveal the current hit below the capsule,
+including first line and after reversal. Search across open files/folder only from
+the sidebar; preview proposed changes before applying. No writes to disk by Replace.
+M1: Ln/Col, language, indentation, encoding and EOL open separate pickers. Suppress
+while typing or when it would cover the caret. Two panes scroll independently.
+
+P9 · libdesk-ui
+Extend the existing Input/renderer/TextInputClient/a11y contracts, not another
+platform service. Keep an immutable UTF-8 original and append-only edit spans with
+indexed newline counts. Do not duplicate complete document snapshots on each key.
+Positions in bytes internally, no mid-scalar edits. Map characters explicitly for
+AT-SPI; visual clusters and bidi positions must come from the renderer’s shaping.
+Separate logical lines and wrapped display runs. Keep selection direction and
+transactional undo/redo; edits following undo invalidate redo, not saved state.
+Preedit is transient; commit replaces the selection once; reset cancels only the
+composition. Exercise Pinyin across lines including deletion around the cursor.
+The shared layer has no filesystem or Linux dependencies and no editor policy.
+
+P10 · storage and recovery
+Normal local files ≤100 MB open editable if authorized. Above that, expose bounded
+10 MB read-only chunks with offset, range, previous and next; align UTF-8 boundaries.
+Fail closed on unsupported encoding, binary data, unreadable or shortened input.
+Keep the original EOL and BOM on save. Never infer write access from successful open.
+Edit as administrator must use a desktop-authorized file service, never elevate the
+editor or send a path to a shell. If unavailable, explain and offer Save a copy.
+A changed disk version offers Compare / Save as; require explicit confirmation for
+overwriting the newer version and recheck on save. Deleted paths offer Recreate /
+Save as, never silently recreate. Save As to an existing path follows the same rule.
+Persist draft identity separately from the original path; distinct untitled documents
+must not collide. Private state only; atomically replace a complete draft containing
+original path/version, text, cursor and revision. Corruption, I/O failure and stale
+worker completions must not delete a good draft or mark newer edits safe. Debounce
+dirty writes; flush on close. Keep a failed draft open, not a Save before closing
+modal. Never write the user’s disk file just because the app exits or restarts.
+Open restored drafts first; after a crash show “Draft recovered”. A successful
+explicit save retires only that draft revision. Test edit → durable draft → kill
+→ restart with original untouched; also test conflict, deletion and write failure.
+
+Integration
+DeskApp with dev.andromeda.TextEditor, single-instance Open/Activate, libdesk-app
+commands/chooser, andromeda-appd shared module and direct launcher fallback.
+Register .desktop, D-Bus service, appd, package and build targets together. Switch
+session MIME defaults only with a launchable editor. Incremental tree-sitter colours
+and safe Markdown preview are app concerns, never UI-library dependencies.
+
+Perf:
+The published rulebook ends with §15 and points to §16 without publishing the
+numeric table. These are proposed acceptance targets, not measured results.
+Use release builds, same hardware, warm and cold cache separately. Record CPU,
+GPU, resolution, scale, median, p95 and peak RSS, distinguishing event → paint from
+event → presented frame. Compare against the previous build at 1× and 1.25×.
+• 1 MB UTF-8 text and code, 1,000 edits beginning/middle/end with undo and a long
+  unbroken line: p95 mutation <1 ms, input to present ≤1 refresh plus compositor;
+  no whole-document copies per keystroke. Incremental highlighting ≤2 ms p95 on
+  the UI thread; move or cancel heavier work and drop stale revisions.
+• 100 MB (many short lines and a single line): first editable viewport ≤1 s on a
+  warm local SSD, incremental peak RSS ≤250 MB; do not shape the whole document.
+• 2 GB: first read-only chunk ≤250 ms warm; incremental peak RSS ≤64 MB and bounded
+  across 100 random jumps including the final partial chunk; no file-size allocation.
+• No per-frame idle work. Measure GPU frame time before/after while scrolling,
+  selecting and resizing. Target p95 under 16.67 ms at 60 Hz, 8.33 ms at 120 Hz.
+  Never raise power or clocks. Record missing hardware measurements explicitly.
+
+Gates
+just design-check on the reference, engine behavioral tests, Pinyin IME and AT-SPI
+verification, save/restart and large-file checks, module/core/design lint, macOS
+portable build, and a 1:1 native screenshot comparison before any UI commit. Use
+only tools/build.sh or tools/f7.sh for Meson/Ninja, one build per directory. Local
+E2E runs one scenario; suites run on GitHub. No PR, merge or release at this gate.
+
+Interoperability: external editor
+Run andromeda-editor --wait [--] FILE... for Git or another caller that checks
+the editor exit status. Each request uses one dedicated process, without claiming
+the ordinary instance name, restoring prior views, or touching ordinary drafts and
+recents. It starts from the current file on disk, not the contents of another
+editor window. The first explicit save to a missing path uses create-if-absent.
+For each requested tab press Ctrl+S, then Ctrl+W. A clean close after an explicit
+save to each original path returns 0. An unsaved close, Save As elsewhere, lost
+session or changed target returns nonzero. A draft is never a successful save;
+there is no draft recovery in this temporary edit session. In particular, closing
+a prefilled commit message without saving cancels the operation. Closing cannot
+undo any explicit writes that already happened. Normal editor startup and D-Bus
+forwarding do not participate in this mode.
+
+Files: use UTF-8 (with or without BOM) or BOM-marked UTF-16 LE/BE. Preserve
+LF/CRLF/lone CR and whether the final newline exists. Keep mixed endings as
+literal bytes when editing and refuse implicit conversion. Reject malformed
+text and NUL content. Do not guess legacy code pages or replace invalid bytes.
+
+Perf: use the existing asynchronous file worker; no process polling or per-frame
+work. The wait client checks final versions after closing, outside the UI loop.
+A requested file above the editable limit is rejected, not truncated.
