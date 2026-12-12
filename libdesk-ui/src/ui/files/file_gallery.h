@@ -84,6 +84,7 @@ public:
   FileGallery(float scale, ThumbnailService* thumbnails, AnimationManager& animations, Host host,
               std::shared_ptr<State> state);
   ~FileGallery() override;
+  [[nodiscard]] Label* nameNode() const noexcept { return m_name; }
   FileGallery(const FileGallery&) = delete;
   FileGallery& operator=(const FileGallery&) = delete;
 

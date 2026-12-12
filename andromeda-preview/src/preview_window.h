@@ -14,6 +14,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,7 @@ namespace preview {
     // Shows `path` (a local file). A second ShowFile for the shown file with closeIfShown closes the window.
     void show(const std::string& path, const std::string& windowHandle, bool closeIfShown);
     void close();
-    [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr; }
+    [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr || m_pendingOpen.has_value(); }
 
   private:
     struct Page {
@@ -82,7 +83,9 @@ namespace preview {
     void uploadPendingPages(Renderer& renderer);
     void helperFailed();
     void requestPage(std::size_t index);
-    void openSurface(const std::string& windowHandle);
+    using Dimensions = std::pair<std::uint32_t, std::uint32_t>;
+    void finishOpening(Dimensions media = {});
+    void openSurface(const std::string& windowHandle, Dimensions media = {});
     void prepareFrame(bool needsLayout);
     void buildScene(Renderer& renderer, float width, float height);
     [[nodiscard]] std::unique_ptr<Node> buildBody(Renderer& renderer, float width);
@@ -167,6 +170,8 @@ namespace preview {
     bool m_loading = false;
     bool m_spinner = false; // a load still running after 200 ms shows the spinner
     Timer m_spinnerTimer;
+    Timer m_firstSizeTimer;
+    std::optional<std::string> m_pendingOpen;
     bool m_failed = false;
     std::string m_shownNote;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);

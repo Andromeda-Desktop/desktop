@@ -1923,11 +1923,15 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       m_ui->columnsNode->setZIndex(2);
       m_columns->setViewportHeight(h);
       m_ui->columnsNode->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h});
-      m_columns->afterLayout();
+      m_columns->afterLayout(m_rename && m_rename->focusPending);
     }
     if (m_rename.has_value()) {
       placeRenameField();
       m_ui->renameBox->layout(renderer);
+      if (m_rename->focusPending && m_ui->renameBox->visible() && m_host.focus) {
+        m_rename->focusPending = false;
+        m_host.focus(m_ui->renameField->inputArea());
+      }
     }
     logGeometry();
   };
@@ -3734,9 +3738,10 @@ void FileBrowser::setCursor(std::size_t index, bool scroll) {
     return;
   }
   m_cursor = m_rows[index]->name;
-  Page& page = m_ui->cur();
-  if (scroll && page.icons != nullptr) {
-    activeGrid()->scrollToIndex(index);
+  if (scroll) {
+    if (VirtualGridView* grid = activeGrid()) {
+      grid->scrollToIndex(index);
+    }
   }
   rebindPages();
 }
@@ -4854,10 +4859,9 @@ void FileBrowser::startRename(std::size_t index, bool all) {
   } else {
     field.selectRange(0, dot);
   }
-  ui.renameBox->setVisible(true);
-  if (m_host.focus) {
-    m_host.focus(field.inputArea());
-  }
+  // The grid resolves scrollToIndex during arrange, before the stage positions and focuses the editor.
+  ui.renameBox->setVisible(false);
+  ui.stage->markLayoutDirty();
   kLog.debug("rename {}", info.displayName());
   if (m_host.invalidate) {
     m_host.invalidate();
@@ -4867,16 +4871,17 @@ void FileBrowser::startRename(std::size_t index, bool all) {
 void FileBrowser::placeRenameField() {
   Ui& ui = *m_ui;
   const auto index = m_rename.has_value() ? indexOf(m_rename->name) : std::nullopt;
-  Page& page = ui.cur();
+  const bool gallery = m_options.view == View::Gallery;
   VirtualGridView* grid = activeGrid();
-  Node* cell = index.has_value() && grid != nullptr ? grid->nodeForIndex(*index) : nullptr;
-  if (cell == nullptr || ui.stage == nullptr) {
+  Node* cell = gallery ? static_cast<Node*>(ui.gallery->nameNode())
+                       : index && grid ? grid->nodeForIndex(*index) : nullptr;
+  if (!index || cell == nullptr || ui.stage == nullptr || cell->width() <= 0.0F || cell->height() <= 0.0F) {
     ui.renameBox->setVisible(false);
     return;
   }
   const float s = ui.scale;
-  Node* name = m_options.view == View::Icons ? static_cast<FileIconCell*>(cell)->nameNode()
-                                             : static_cast<FileListRow*>(cell)->nameNode();
+  Node* name = gallery ? cell : m_options.view == View::Icons ? static_cast<FileIconCell*>(cell)->nameNode()
+                                                               : static_cast<FileListRow*>(cell)->nameNode();
   float sx = 0.0F;
   float sy = 0.0F;
   float x = 0.0F;
@@ -4898,11 +4903,13 @@ void FileBrowser::placeRenameField() {
     left = x - Tokens::spaceP4 * s;
     width = std::max(name->width(), Tokens::componentFilesNameMin * s) + Tokens::spaceP8 * s;
   }
+  width = std::min(width, ui.stageWidth);
   left = std::clamp(left, 0.0F, std::max(0.0F, ui.stageWidth - width));
+  const float height = fieldH + (ui.renameError->visible() ? Tokens::spaceP32 * s : 0.0F);
   const float top = m_options.view == View::Icons ? y - Tokens::spaceP2 * s : cy + (cell->height() - fieldH) / 2.0F;
   ui.renameBox->setVisible(true);
-  ui.renameBox->setPosition(std::round(left), std::round(top));
-  ui.renameBox->setSize(width, fieldH + (ui.renameError->visible() ? Tokens::spaceP32 * s : 0.0F));
+  ui.renameBox->setPosition(std::round(left), std::round(std::clamp(top, 0.0F, std::max(0.0F, ui.stage->height() - height))));
+  ui.renameBox->setSize(width, height);
   ui.renameField->setMinLayoutWidth(width);
 }
 

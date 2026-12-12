@@ -43,7 +43,7 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_D
   DESK_FILES_GEOMETRY=1 "$FILES" "$HOME_DIR" > "$LOG" 2>&1 &
 mark() { wc -l < "$LOG"; }
 action() { DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$APP" -o /dev/andromeda/Files \
-  -m org.freedesktop.Application.ActivateAction "$1" "${2:-[]}" '{}' > /dev/null; }
+  -m org.freedesktop.Application.ActivateAction "$1" "@av ${2:-[]}" '@a{sv} {}' > /dev/null; }
 win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"${WIN_APP:-$APP}\")][0] // empty"; }
 wait_log 0 "first frame at" 10 || fail "the window drew no first frame"
 wait_log 0 "listed [0-9]+ in" 10 || fail "the folder did not list"
@@ -85,7 +85,16 @@ shoot() { # view, width
   run grim "$OUT/$1-$2.png"
 }
 
-for w in 1440 1024 800 640 480; do
+state=$HOME_DIR/.local/state/andromeda/dev.andromeda.Files/state.json
+for pair in 1440:docked 1024:hidden 1440:docked; do
+  m=$(mark)
+  width "${pair%:*}"
+  wait_log "$m" "details pane .* mode ${pair#*:} preference true" || fail "the pane did not follow $pair"
+  if [[ -e $state ]]; then
+    jq -e '.files.show_details != false' "$state" > /dev/null || fail "resize disabled the pane"
+  fi
+done
+for w in 1024 1440 800 640 480; do
   m=$(mark)
   width "$w"
   shoot icons "$w"

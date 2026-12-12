@@ -54,6 +54,12 @@ public:
   // Glass: sidebar and content are glass over the blur; GlassSidebar and GlassContent make only that part glass.
   enum class Material : std::uint8_t { Solid, Glass, GlassSidebar, GlassContent };
 
+  struct FirstSizeAxis {
+    float fraction = 0.0F;
+    std::uint32_t minimum = 0;
+    std::uint32_t maximum = 0;
+  };
+
   struct Config {
     std::string appId;
     std::string title;
@@ -78,6 +84,8 @@ public:
     // The content builder lays out for the width and height it gets: a size change rebuilds the scene, once an
     // interactive resize ends.
     bool contentFollowsSize = false;
+    FirstSizeAxis firstWidth;
+    FirstSizeAxis firstHeight;
   };
 
   // Builds the content under the header; called on open, on requestRebuild(), when the scale changes and, with
@@ -274,8 +282,9 @@ public:
   void moveDragGhost(float sceneX, float sceneY);
   void clearDragGhost();
   // A context menu at a point in window (scene) coordinates; `activated` gets the entry id, after the menu closed.
+  enum class ContextMenuOrigin : std::uint8_t { Pointer, Button };
   void openContextMenu(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
-                       std::function<void(std::int32_t id)> activated);
+                       std::function<void(std::int32_t id)> activated, ContextMenuOrigin origin = ContextMenuOrigin::Pointer);
   // A popover at `side` of `anchor` (a node of this window), `width` x `height` logical px before ui scale.
   void openPopover(const Node* anchor, float width, float height, std::function<std::unique_ptr<Node>(float scale)> content,
                    AppPopover::Side side = AppPopover::Side::Below);

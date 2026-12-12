@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/app_window.h"
 #include "core/latest_request.h"
 #include "vault_sheet.h"
 
@@ -38,7 +39,6 @@
 #include "core/timer_manager.h"
 
 class AppChooserSheet;
-class AppWindow;
 class Node;
 class QuickLookClient;
 class Renderer;
@@ -126,7 +126,8 @@ public:
   // The pane shows (F4), not only kept with its session while hidden.
   [[nodiscard]] bool terminalShown() const { return m_terminalOpen && m_terminal != nullptr; }
   void copyLocation(); // the selected paths, else the folder, as text on the clipboard
-  void showItemMenu(std::size_t index, float sceneX, float sceneY); // right click on an item (mockup §4)
+  void showItemMenu(std::size_t index, float sceneX, float sceneY,
+                    AppWindow::ContextMenuOrigin origin = AppWindow::ContextMenuOrigin::Pointer); // right click on an item (mockup §4)
   // A menu row id: share.device:<id>, share.email, open.app:<desktop id>, or a command id.
   void runMenuCommand(const std::string& command, const std::vector<std::filesystem::path>& paths);
   [[nodiscard]] struct ContextMenuControlEntry shareEntry(std::vector<std::string>& ids);
@@ -135,7 +136,11 @@ public:
   void showBackgroundMenu(float sceneX, float sceneY);              // right click on empty view space
   void showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY); // right click on a sidebar row
   void copyPaths(const std::vector<std::filesystem::path>& paths);
+  void showOperationError(const std::string& reason, std::function<void()> retry);
   [[nodiscard]] bool detailsOpen() const noexcept { return m_detailsOpen; }
+  [[nodiscard]] bool canShowDetails() const noexcept {
+    return !m_photos && (!m_picker || m_picker->request.kind == PickerPortal::Request::Kind::Open);
+  }
   [[nodiscard]] bool canOpenWith() const;
   [[nodiscard]] AppChooserSheet* openWithSheet() const noexcept { return m_openWith.get(); }
   void launchWith(const std::string& id, const std::vector<std::filesystem::path>& paths);
@@ -269,7 +274,7 @@ private:
   // `started` gets the job path once the daemon accepted it; `refused` runs when it did not.
   void startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
                 std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {});
-  void showToast(std::string text, bool undo);
+  void showToast(std::string text, bool undo, std::function<void()> retry = {});
   void onBrowserChanged();
   void syncAdmin(); // the helper serves the admin folder shown; it ends when no tab shows one
   void openAdmin(const std::filesystem::path& dir);
@@ -382,7 +387,13 @@ private:
   std::shared_ptr<class AppChooserSheet> m_openWith;
   std::shared_ptr<class ConflictSheet> m_conflict;
   std::unique_ptr<class DetailsPane> m_details;
-  bool m_detailsOpen = false;
+  bool m_detailsOpen = true;
+  bool m_detailsFits = false;
+  bool m_detailsMeasured = false;
+  bool m_detailsOverlay = false;
+  float m_detailsSlideWidth = 0.0F;
+  std::string_view m_detailsKey = "/files/show_details";
+  void animateDetails(float target);
   float m_detailsMix = 1.0F;    // the shown share of the details pane (slide)
   float m_detailsTarget = 1.0F;
   AnimationManager::Id m_detailsAnim = 0;
@@ -426,7 +437,8 @@ private:
   std::uint64_t m_conflictShownIndex = 0; // the k of the conflict the sheet shows
   bool m_applyToAll = false;
   std::string m_toast;
-  bool m_toastUndo = false;
+  std::function<void()> m_toastAction;
+  std::string m_toastActionLabel;
   Timer m_toastTimer;
   // Job pill (FILES-UI-SPEC §14): this window's unfinished jobs older than kPillDelay.
   static constexpr auto kPillDelay = std::chrono::milliseconds(500);

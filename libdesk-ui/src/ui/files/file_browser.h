@@ -520,6 +520,7 @@ private:
     std::string name; // FileInfo::name of the row
     std::string error;
     std::string text;    // the field text, kept across content rebuilds
+    bool focusPending = true;
     bool edited = false; // typed into: a rebuild keeps the text, not the stem selection
     bool busy = false;
   };

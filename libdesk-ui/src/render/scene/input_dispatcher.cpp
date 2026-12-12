@@ -97,15 +97,7 @@ void InputDispatcher::setSceneRoot(Node* root) {
   }
   if (root != m_sceneRoot) {
     cancelPointerCapture();
-    if (m_hoveredArea != nullptr) {
-      auto* old = m_hoveredArea;
-      old->dispatchLeave();
-      m_hoveredArea = nullptr;
-      if (m_hoverChangeCallback) {
-        m_hoverChangeCallback(old, nullptr);
-      }
-      updateCursor(m_lastSerial);
-    }
+    forgetHover(m_hoveredArea);
   }
   if (root == nullptr && m_focusedArea != nullptr) {
     clearTextInputFocus(m_focusedArea);
@@ -347,6 +339,18 @@ bool InputDispatcher::pointerButton(
     setFocus(nullptr);
   }
   return false;
+}
+
+void InputDispatcher::forgetHover(InputArea* area) {
+  if (area == nullptr || area != m_hoveredArea) {
+    return;
+  }
+  m_hoveredArea = nullptr;
+  area->dispatchLeave();
+  if (m_hoverChangeCallback) {
+    m_hoverChangeCallback(area, nullptr);
+  }
+  updateCursor(m_lastSerial);
 }
 
 void InputDispatcher::syncPointerHover() {

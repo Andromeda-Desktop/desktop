@@ -465,10 +465,11 @@ void PluginPanel::openContextMenu(scripting::ScriptContextMenuRequest request) {
           .maxMenuWidth = Style::menuAutoMaxWidth * contentScale(),
           .contentScale = contentScale(),
           .maxVisible = request.maxVisible,
-          .anchor = PopupAnchorRect{.x = anchorX, .y = anchorY, .width = 1, .height = 1},
+          .anchor = ContextMenuPopup::pointerAnchor(anchorX, anchorY),
           .parent = PopupParent{.surface = parent->surface, .output = parent->output},
           .pointerParentSurface = parent->surface,
           .inputSerial = request.pointer.serial,
+          .placement = ContextMenuPopup::pointerPlacement(),
       }
   );
   if (m_contextMenuPopup->isOpen()) {

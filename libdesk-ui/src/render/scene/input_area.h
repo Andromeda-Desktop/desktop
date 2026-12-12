@@ -88,7 +88,7 @@ public:
   using VoidCallback = std::function<void()>;
   using DestroyCallback = std::function<void(InputArea*)>;
   using TooltipProvider = std::function<TooltipContent()>;
-  using TooltipChangedCallback = std::function<void(InputArea*)>;
+  using TooltipChangedCallback = std::function<void(InputArea*, bool rebound)>;
 
   InputArea();
   ~InputArea() override;
@@ -195,7 +195,7 @@ public:
   void setTooltip(std::vector<TooltipRow> rows);
   void setTooltipProvider(TooltipProvider provider, std::chrono::milliseconds refreshInterval = {});
   void clearTooltip();
-  void requestTooltipRefresh();
+  void requestTooltipRefresh(bool rebound = false);
   void setTooltipChangedCallback(TooltipChangedCallback callback);
   void setTooltipPlacement(TooltipPlacement placement);
   void setTooltipAnchorInsets(TooltipAnchorInsets insets);
@@ -247,7 +247,7 @@ protected:
   virtual void onTooltipChanged() {}
 
 private:
-  void notifyTooltipChanged();
+  void notifyTooltipChanged(bool rebound = false);
   void resetScrollAccumulators() noexcept;
 
   struct DestructionObserver {

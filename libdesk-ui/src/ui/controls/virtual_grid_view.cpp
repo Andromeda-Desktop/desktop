@@ -1,6 +1,7 @@
 #include "ui/controls/virtual_grid_view.h"
 
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
 #include "ui/controls/scroll_view.h"
@@ -11,6 +12,16 @@
 #include "core/input/input_codes.h"
 #include <memory>
 #include <utility>
+
+namespace {
+  void forgetItemHover(InputArea* area) {
+    if (area != nullptr && area->hovered()) {
+      if (auto* input = InputDispatcher::owning(area)) {
+        input->forgetHover(area);
+      }
+    }
+  }
+} // namespace
 
 // Internal canvas that reports a virtual size set externally and never moves
 // its children during its own layout pass — VirtualGridView positions pool
@@ -740,6 +751,10 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         tile->setSize(cellW, cellH);
 
         InputArea* tooltipArea = m_poolTooltipAreas[slot];
+        if (tooltipArea->hovered() && (tooltipArea->x() != x || tooltipArea->y() != y ||
+                                       (m_slotBoundIndex[slot] && m_slotBoundIndex[slot] != logicalIndex))) {
+          forgetItemHover(tooltipArea);
+        }
         tooltipArea->setPosition(x, y);
         tooltipArea->setFrameSize(cellW, cellH);
         tooltipArea->setVisible(true);
@@ -754,6 +769,9 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         if (dirty) {
           m_adapter->bindTile(*tile, logicalIndex, selected, hovered);
           m_slotBoundIndex[slot] = logicalIndex;
+          if (tooltipArea->hovered()) {
+            tooltipArea->requestTooltipRefresh(true);
+          }
           m_slotBoundSelected[slot] = selected;
           m_slotBoundHovered[slot] = hovered;
         }
@@ -777,6 +795,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
       m_pool[slot]->setVisible(false);
       m_slotBoundIndex[slot].reset();
       if (slot < m_poolTooltipAreas.size() && m_poolTooltipAreas[slot] != nullptr) {
+        forgetItemHover(m_poolTooltipAreas[slot]);
         m_poolTooltipAreas[slot]->setVisible(false);
       }
       m_slotBoundOverlayHovered[slot] = false;
@@ -845,6 +864,11 @@ LayoutSize VirtualGridView::doMeasure(Renderer& /*renderer*/, const LayoutConstr
 void VirtualGridView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
 
 void VirtualGridView::onScrollChanged(float /*offset*/) {
+  if (m_hoveredIndex) {
+    for (auto* area : m_poolTooltipAreas) {
+      forgetItemHover(area);
+    }
+  }
   if (m_adapterPointerCapture && m_adapter != nullptr) {
     m_adapter->onPointerCancel();
     m_adapterPointerCapture = false;

@@ -113,6 +113,14 @@ void FilesApp::startup() {
   if (bus() != nullptr) {
     m_fileOps = std::make_unique<FileOpsClient>(*bus());
     m_fileOps->setJobChangedCallback([this](const FileOpsClient::Job& job) { onJobChanged(job); });
+    m_fileOps->setStartFailedCallback([this](const std::string& reason, std::function<void()> retry) {
+      if (FilesWindow* window = activeFilesWindow(); window != nullptr && !window->isPicker()) {
+        window->showOperationError(reason, std::move(retry));
+      } else if (m_notifier != nullptr) {
+        m_notifier->notify({.body = i18n::tr("files.job.start-failed", "error", reason)}, {},
+                           [this](const std::string& token, int) { activate(token); });
+      }
+    });
     m_notifier = std::make_unique<AppNotifier>(*this);
   } else {
     kLog.warn("no session bus: file operations are off");
@@ -231,13 +239,14 @@ void FilesApp::openPicker(std::uint64_t id, const PickerPortal::Request& request
       .appId = info().id,
       .title = title,
       .stateKey = save ? "picker-save" : "picker",
-      .width = save ? kSaveWidth : FilesWindow::kPickerWidth,
-      .height = save ? kSaveHeight : FilesWindow::kPickerHeight,
+      .width = save ? kSaveWidth : static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenWidth),
+      .height = save ? kSaveHeight : static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenHeight),
       .minWidth = save ? kSaveWidth : 480,
       .minHeight = save ? kSaveHeight : 320,
       .navigation = true,
       .sidebarWidth = 200.0F,
       .parentWindow = request.parentWindow,
+      .contentFollowsSize = true,
   });
   std::error_code ec;
   const fs::path folder = !request.currentFolder.empty() && fs::is_directory(request.currentFolder, ec)
@@ -519,6 +528,13 @@ AppWindow& FilesApp::createWindow() {
       .navigation = true,
       .sidebarWidth = 240.0F,
       .moreMenu = true,
+      .contentFollowsSize = true,
+      .firstWidth = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstWidthFraction,
+                     .minimum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMinWidth),
+                     .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxWidth)},
+      .firstHeight = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstHeightFraction,
+                      .minimum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMinHeight),
+                      .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxHeight)},
   });
   const bool plainLaunch = m_nextLocation.empty() && !m_picker;
   std::string last = plainLaunch ? state().get<std::string>("/files/last_place", "") : "";
@@ -1029,7 +1045,7 @@ void FilesApp::addCommands() {
        [](FilesWindow& w) { w.stepIconSize(-1); }},
       {"view.zoom-reset", i18n::tr("files.commands.view-zoom-reset"), "View", chord(XKB_KEY_0, KeyMod::Ctrl), always,
        [](FilesWindow& w) { w.stepIconSize(0); }},
-      {"view.details", i18n::tr("files.commands.view-details"), "View", chord(XKB_KEY_p, KeyMod::Alt), [](const FilesWindow& w) { return !w.isPicker(); },
+      {"view.details", i18n::tr("files.commands.view-details"), "View", chord(XKB_KEY_p, KeyMod::Alt), [](const FilesWindow& w) { return w.canShowDetails(); },
        [](FilesWindow& w) { w.toggleDetails(); }},
       // Ctrl+(Shift+)Tab lives in FileBrowser::onKey (pickers have no commands); these entries put the tabs in the More menu.
       {"file.new-tab", i18n::tr("files.commands.file-new-tab"), "File", chord(XKB_KEY_t, KeyMod::Ctrl), [](const FilesWindow& w) { return !w.isPicker(); },

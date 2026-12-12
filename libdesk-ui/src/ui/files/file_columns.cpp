@@ -381,7 +381,20 @@ void FileColumns::setViewportHeight(float height) {
   }
 }
 
-void FileColumns::afterLayout() {
+void FileColumns::afterLayout(bool revealCurrent) {
+  if (revealCurrent && m_scroll != nullptr && currentGrid() != nullptr) {
+    m_scrollPending = false;
+    m_animations.cancel(m_scrollAnim);
+    m_scrollAnim = 0;
+    VirtualGridView* grid = currentGrid();
+    float x, y, left, top;
+    Node::mapToScene(grid, 0.0F, 0.0F, x, y);
+    if (Node::mapFromScene(m_scroll, x, y, left, top)) {
+      const float right = std::max(0.0F, m_scroll->width() - grid->width());
+      m_scroll->setScrollOffset(m_scroll->scrollOffset() + left - std::clamp(left, 0.0F, right));
+    }
+    return;
+  }
   if (!m_scrollPending || m_scroll == nullptr) {
     return;
   }
