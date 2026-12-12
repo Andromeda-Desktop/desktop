@@ -9,7 +9,9 @@ namespace {
 
 std::optional<SafeRegex> SafeRegex::compile(const std::string& pattern, bool caseless) {
   GError* error = nullptr;
-  GRegex* regex = g_regex_new(pattern.c_str(), static_cast<GRegexCompileFlags>(caseless ? G_REGEX_CASELESS : 0),
+  // G_REGEX_OPTIMIZE is PCRE2's JIT: without it a caseless scan of 1 MiB costs about 340 ms of CPU, past the budget.
+  GRegex* regex = g_regex_new(pattern.c_str(),
+                              static_cast<GRegexCompileFlags>((caseless ? G_REGEX_CASELESS : 0) | G_REGEX_OPTIMIZE),
                               static_cast<GRegexMatchFlags>(0), &error);
   if (regex == nullptr) {
     g_clear_error(&error);
