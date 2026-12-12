@@ -111,7 +111,7 @@ namespace settings {
     // Sets and clears in one commit; a set wins over a clear of the same path, a restored stash over both.
     std::function<void(
         std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>, std::vector<std::vector<std::string>>,
-        std::optional<OverrideStash>
+        std::vector<OverrideStash>
     )>
         mutateOverrides;
     std::function<void(std::vector<std::string>)> resetBarLane;

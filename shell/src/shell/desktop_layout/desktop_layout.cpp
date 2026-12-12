@@ -403,6 +403,11 @@ namespace desktop_layout {
           now.workspaceModes.push_back(key);
         }
       }
+      for (const std::string_view key : {"appearance.glass_style", "appearance.glass"}) {
+        if (compositor->customized(key)) {
+          now.glass.emplace_back(std::string(key), compositor->value(key));
+        }
+      }
     }
     return now;
   }
@@ -510,20 +515,39 @@ namespace desktop_layout {
     return out;
   }
 
-  std::optional<OverrideStash> stash(std::string_view preset, const Snapshot& now) {
+  std::vector<OverrideStash> stash(std::string_view preset, const Snapshot& now) {
     if (find(preset) == nullptr || now.bars.empty()) {
-      return std::nullopt;
+      return {};
     }
-    const bool inRow = currentRow(now.bars.front()) != nullptr;
+    std::vector<OverrideStash> out;
+    const BarRow* row = currentRow(now.bars.front());
+    const bool inRow = row != nullptr;
     const bool toRow = rowFor(preset) != nullptr;
-    if (inRow == toRow) {
-      return std::nullopt;
+    if (inRow != toRow) {
+      out.push_back(OverrideStash{
+          .op = toRow ? OverrideStash::Op::Save : OverrideStash::Op::Restore,
+          .owner = "desktop_layout",
+          .paths = rowPaths(now.bars.front().name),
+      });
     }
-    return OverrideStash{
-        .op = toRow ? OverrideStash::Op::Save : OverrideStash::Op::Restore,
-        .owner = "desktop_layout",
-        .paths = rowPaths(now.bars.front().name),
-    };
+    const bool inWindows = row == rowFor("windows");
+    const bool toWindows = preset == "windows";
+    if (inWindows != toWindows) {
+      OverrideStash glass{
+          .op = toWindows ? OverrideStash::Op::Save : OverrideStash::Op::Restore,
+          .owner = "desktop_layout_glass",
+      };
+      if (toWindows) {
+        for (const auto& [key, value] : now.glass) {
+          glass.outside.emplace_back(settings::compositorSettingPath(key), value);
+        }
+      } else {
+        glass.outside.emplace_back(settings::compositorSettingPath("appearance.glass_style"), std::string{});
+        glass.outside.emplace_back(settings::compositorSettingPath("appearance.glass"), std::string{});
+      }
+      out.push_back(std::move(glass));
+    }
+    return out;
   }
 
   bool apply(std::string_view preset, ConfigService& config, SettingsControl* compositor) {
@@ -533,8 +557,8 @@ namespace desktop_layout {
       return false;
     }
     std::vector<Path> shellClears = clears(preset, now);
-    const std::optional<OverrideStash> saved = stash(preset, now);
-    // Compositor clears go first, so a set of the same key wins.
+    const std::vector<OverrideStash> stashes = stash(preset, now);
+    // Compositor clears go first, then writes, then restored values so they win.
     std::vector<std::pair<std::string, std::string>> compositorWrites;
     for (const Path& path : shellClears) {
       if (const auto key = settings::compositorSettingKey(path)) {
@@ -549,7 +573,16 @@ namespace desktop_layout {
       }
       return key.has_value();
     });
-    if (!config.mutateOverrides(shellWrites, shellClears, nullptr, saved ? &*saved : nullptr)) {
+    for (const OverrideStash& s : stashes) {
+      if (s.op == OverrideStash::Op::Restore) {
+        for (const auto& [path, value] : config.stashedOutside(s)) {
+          if (const auto key = settings::compositorSettingKey(path)) {
+            compositorWrites.emplace_back(*key, value);
+          }
+        }
+      }
+    }
+    if (!config.mutateOverrides(shellWrites, shellClears, nullptr, stashes)) {
       return false;
     }
     if (compositor != nullptr) {

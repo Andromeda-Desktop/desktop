@@ -1832,7 +1832,7 @@ bool ConfigService::setOverrides(
 
 bool ConfigService::mutateOverrides(
     const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& overrides,
-    const std::vector<std::vector<std::string>>& clearPaths, bool* changed, const OverrideStash* stash
+    const std::vector<std::vector<std::string>>& clearPaths, bool* changed, std::span<const OverrideStash> stashes
 ) {
   if (changed != nullptr) {
     *changed = false;
@@ -1865,7 +1865,7 @@ bool ConfigService::mutateOverrides(
       }
     }
     bool ownChanged = false;
-    if (!mutateOverrides(ownSets, ownClears, &ownChanged, stash)) {
+    if (!mutateOverrides(ownSets, ownClears, &ownChanged, stashes)) {
       return false;
     }
     const bool themeChanged = themeEdit && themeEdit->changed;
@@ -1881,8 +1881,8 @@ bool ConfigService::mutateOverrides(
   }
 
   if (deferWhileOverridesUnsettled([this, overrides, clearPaths,
-                                    kept = stash != nullptr ? std::optional(*stash) : std::nullopt] {
-        mutateOverrides(overrides, clearPaths, nullptr, kept ? &*kept : nullptr);
+                                    kept = std::vector<OverrideStash>(stashes.begin(), stashes.end())] {
+        mutateOverrides(overrides, clearPaths, nullptr, kept);
       })) {
     return true;
   }
@@ -1930,24 +1930,67 @@ bool ConfigService::mutateOverrides(
   }
 
   // Save copies the values the commit replaces; Restore puts saved values back over the commit's own.
-  toml::table saved;
+  struct PendingStateSave {
+    std::string owner;
+    toml::table table;
+  };
+  std::vector<PendingStateSave> stateSaves;
+  std::vector<std::string> stateClears;
   bool restored = false;
-  if (stash != nullptr) {
-    const toml::table* kept = stash->op == OverrideStash::Op::Restore ? m_stateStore.ownerTable(stash->owner) : nullptr;
-    for (const auto& path : stash->paths) {
-      if (path.empty()) {
-        return false;
-      }
-      if (stash->op == OverrideStash::Op::Save) {
+  for (const OverrideStash& stash : stashes) {
+    if (stash.op == OverrideStash::Op::Save) {
+      toml::table saved;
+      for (const auto& path : stash.paths) {
+        if (path.empty()) {
+          return false;
+        }
         copyOverrideNode(m_overridesTable, saved, path);
-      } else if (kept != nullptr) {
-        restored = copyOverrideNode(*kept, next, path) || restored;
       }
+      for (const auto& [path, value] : stash.outside) {
+        if (path.empty()) {
+          return false;
+        }
+        toml::table* table = &saved;
+        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+          table = ensureTable(*table, path[i]);
+          if (table == nullptr) {
+            return false;
+          }
+        }
+        table->insert_or_assign(path.back(), value);
+      }
+      stateSaves.push_back(PendingStateSave{.owner = stash.owner, .table = std::move(saved)});
+    } else {
+      const toml::table* kept = m_stateStore.ownerTable(stash.owner);
+      for (const auto& path : stash.paths) {
+        if (path.empty()) {
+          return false;
+        }
+        if (kept != nullptr) {
+          restored = copyOverrideNode(*kept, next, path) || restored;
+        }
+      }
+      for (const auto& [path, _] : stash.outside) {
+        if (path.empty()) {
+          return false;
+        }
+      }
+      stateClears.push_back(stash.owner);
     }
   }
 
+  const auto applyStateStashes = [&] {
+    for (auto& save : stateSaves) {
+      m_stateStore.setOwnerTable(save.owner, std::move(save.table));
+    }
+    for (const auto& owner : stateClears) {
+      m_stateStore.clearOwner(owner);
+    }
+  };
+
   if (overrides.empty() && !anyCleared && !restored) {
     m_lastMutationError.clear();
+    applyStateStashes();
     return true;
   }
 
@@ -1958,14 +2001,30 @@ bool ConfigService::mutateOverrides(
   if (!commitOverrideTable(std::move(next), changed)) {
     return false;
   }
-  if (stash != nullptr) {
-    if (stash->op == OverrideStash::Op::Save) {
-      m_stateStore.setOwnerTable(stash->owner, std::move(saved));
-    } else {
-      m_stateStore.clearOwner(stash->owner);
+  applyStateStashes();
+  return true;
+}
+
+std::vector<std::pair<std::vector<std::string>, std::string>>
+ConfigService::stashedOutside(const OverrideStash& stash) const {
+  if (stash.op != OverrideStash::Op::Restore) {
+    return {};
+  }
+  const toml::table* kept = m_stateStore.ownerTable(stash.owner);
+  if (kept == nullptr) {
+    return {};
+  }
+  std::vector<std::pair<std::vector<std::string>, std::string>> out;
+  for (const auto& [path, _] : stash.outside) {
+    if (path.empty()) {
+      continue;
+    }
+    const toml::node* node = findOverrideNode(*kept, path);
+    if (const auto* text = node != nullptr ? node->as_string() : nullptr) {
+      out.emplace_back(path, text->get());
     }
   }
-  return true;
+  return out;
 }
 
 bool ConfigService::commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known) {
