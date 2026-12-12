@@ -1,16 +1,16 @@
 pkgbase=desktop-git
 pkgname=(andromeda andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
   andromeda-power-git andromeda-greeter-git andromeda-system-git andromeda-greetd andromeda-preview-git
-  andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-terminal-git andromeda-libdesk-git)
-# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator (app release CI) builds only that release unit. libdesk is libdesk
+  andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-terminal-git andromeda-libdesk-git)
+# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator|editor (app release CI) builds only that release unit. libdesk is libdesk
 # with every app that links it; one app alone depends on the libdesk ABI already published. The preview releases with
 # the core.
 _app_units=()
 if [[ -n ${ANDROMEDA_APP:-} ]]; then
   case $ANDROMEDA_APP in
-    libdesk) _app_units=(files terminal player viewer calculator)
+    libdesk) _app_units=(files terminal player viewer calculator editor)
       pkgname=(andromeda-libdesk-git andromeda-files-git andromeda-terminal-git andromeda-player-git andromeda-viewer-git
-        andromeda-calculator-git) ;;
+        andromeda-calculator-git andromeda-editor-git) ;;
     *) _app_units=("$ANDROMEDA_APP") pkgname=(andromeda-$ANDROMEDA_APP-git) ;;
   esac
 fi
@@ -18,7 +18,7 @@ fi
 _needs_libghostty() { [[ -z ${ANDROMEDA_APP:-} || " ${_app_units[*]} " == *" files "* || " ${_app_units[*]} " == *" terminal "* ]]; }
 # ANDROMEDA_CORE=1 (core release CI): no app packages; the apps release on their own tags (release-apps).
 if [[ -n ${ANDROMEDA_CORE:-} ]]; then
-  for _app in files player viewer calculator terminal libdesk; do pkgname=(${pkgname[@]/andromeda-$_app-git}); done
+  for _app in files player viewer calculator editor terminal libdesk; do pkgname=(${pkgname[@]/andromeda-$_app-git}); done
 fi
 # ANDROMEDA_ONLY="compositor shell" (a unit release, or a test install of changed parts): builds and packages only
 # those units.
@@ -29,7 +29,7 @@ if [[ -n ${ANDROMEDA_ONLY:-} ]]; then
   pkgname=()
   for _part in $ANDROMEDA_ONLY; do pkgname+=("${_unit_pkg[$_part]:?unknown unit $_part}"); done
 fi
-_apps=(files viewer player calculator terminal)
+_apps=(files viewer player calculator editor terminal)
 [[ -z ${ANDROMEDA_CORE:-} ]] || _apps=()
 # Epoch keeps the monorepo revision newer than the per-fork versions it replaces.
 epoch=1
@@ -252,7 +252,7 @@ package_andromeda() {
   # Everything the desktop offers works out of the box; the power policy changes kernel defaults, so it stays opt-in.
   depends=(andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
     andromeda-greeter-git andromeda-preview-git andromeda-files-git andromeda-player-git andromeda-viewer-git
-    andromeda-calculator-git andromeda-terminal-git andromeda-link andromeda-link-window gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse sqlite
+    andromeda-calculator-git andromeda-editor-git andromeda-terminal-git andromeda-link andromeda-link-window gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse sqlite
     poppler-glib glycin sdbus-cpp mpv ffmpeg)
   optdepends=('andromeda-power-git: laptop power saving (PCIe ASPM, runtime PM, USB autosuspend); can upset some devices')
   backup=(etc/mpv/mpv.conf)
@@ -353,6 +353,14 @@ package_andromeda-calculator-git() {
   pkgdesc='Andromeda Calculator: calculator with live preview, history and the launcher math'
   depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi")
   meson install --no-rebuild -C build-calculator --destdir "$pkgdir" --skip-subprojects
+  _pin_depends
+}
+
+package_andromeda-editor-git() {
+  _check_libdesk_abi || return 1
+  pkgdesc='Andromeda Text Editor: text and code editor with drafts that survive a crash'
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi")
+  meson install --no-rebuild -C build-editor --destdir "$pkgdir" --skip-subprojects
   _pin_depends
 }
 

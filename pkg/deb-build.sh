@@ -22,11 +22,11 @@ arch-meson() {
 source "$root/pkg/PKGBUILD"
 cd "$srcdir"
 
-# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator (app release CI): build and stage only that release unit
+# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator|editor (app release CI): build and stage only that release unit
 # (PKGBUILD's _app_units; libdesk is libdesk with every app). dpkg-buildpackage still writes every package of
 # debian/control; the other debs stay empty and unpublished.
 # ANDROMEDA_CORE=1 (core release CI): no apps; they release on their own tags. Their debs stay empty and unpublished.
-apps=(files viewer player calculator terminal)
+apps=(files viewer player calculator editor terminal)
 [[ -z ${ANDROMEDA_CORE:-} ]] || apps=()
 app_dirs=()
 [[ -z ${ANDROMEDA_APP:-} ]] || app_dirs=("${_app_units[@]}")
@@ -92,6 +92,7 @@ case ${1:-} in
       [andromeda-player-git]=andromeda-player
       [andromeda-viewer-git]=andromeda-viewer
       [andromeda-calculator-git]=andromeda-calculator
+      [andromeda-editor-git]=andromeda-editor
       [andromeda-terminal-git]=andromeda-terminal
       [andromeda-libdesk-git]=andromeda-libdesk
     )
@@ -99,7 +100,7 @@ case ${1:-} in
       declare -A debs=()
       for fn in "${pkgname[@]}"; do debs[$fn]=${fn%-git}; done
     fi
-    [[ -z ${ANDROMEDA_CORE:-} ]] || unset 'debs[andromeda-files-git]' 'debs[andromeda-player-git]' 'debs[andromeda-viewer-git]' 'debs[andromeda-calculator-git]' 'debs[andromeda-terminal-git]' 'debs[andromeda-libdesk-git]'
+    [[ -z ${ANDROMEDA_CORE:-} ]] || unset 'debs[andromeda-files-git]' 'debs[andromeda-player-git]' 'debs[andromeda-viewer-git]' 'debs[andromeda-calculator-git]' 'debs[andromeda-editor-git]' 'debs[andromeda-terminal-git]' 'debs[andromeda-libdesk-git]'
     if [[ -n ${ANDROMEDA_ONLY:-} ]]; then
       declare -A wanted=()
       for fn in "${pkgname[@]}"; do wanted[$fn]=${debs[$fn]}; done
