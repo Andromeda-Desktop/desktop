@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -215,8 +216,22 @@ void WaylandTextInputService::onKeyboardFocusSurface(wl_surface* surface, bool e
     m_keyboardFocusSurface = nullptr;
   }
 
-  if (m_activeClient != nullptr && entered && activeSurfaceAcceptsTextInput()) {
-    enableActive(TextInputChangeCause::Other);
+  if (m_activeClient == nullptr) {
+    return;
+  }
+  if (activeSurfaceAcceptsTextInput()) {
+    if (entered) {
+      enableActive(TextInputChangeCause::Other);
+    }
+    return;
+  }
+  // Keyboard focus took away what let the client use text input (its own surface, or the parent of a popup). The
+  // compositor ignores text-input requests until the next enter, so the enable no longer holds: the next focus
+  // must send a new one instead of committing into a text input the compositor considers inactive.
+  if (m_enabled) {
+    m_enabled = false;
+    m_pendingEdit = {};
+    m_activeClient->textInputResetPreedit();
   }
 }
 
@@ -240,7 +255,10 @@ void WaylandTextInputService::handleEnter(wl_surface* surface) {
   m_enteredSurface = surface;
   m_pendingEdit = {};
   m_lastCommittedState.reset();
-  if (m_activeClient != nullptr && m_activeSurface == surface) {
+  // Each enter needs its own enable: one sent before it (keyboard focus can arrive first) was ignored.
+  m_enabled = false;
+  // enableActive checks that this surface lets the client in: its own surface, or a popup parent with focus.
+  if (m_activeClient != nullptr) {
     enableActive(TextInputChangeCause::Other);
   }
 }
@@ -250,9 +268,10 @@ void WaylandTextInputService::handleLeave(wl_surface* surface) {
     return;
   }
   m_enteredSurface = nullptr;
-  m_enabled = false;
+  const bool wasEnabled = std::exchange(m_enabled, false);
   m_pendingEdit = {};
-  if (m_activeClient != nullptr && m_activeSurface == surface) {
+  // A popup client is enabled through its parent's focus, so its preedit goes with the parent's leave too.
+  if (m_activeClient != nullptr && (wasEnabled || m_activeSurface == surface)) {
     m_activeClient->textInputResetPreedit();
   }
 }
