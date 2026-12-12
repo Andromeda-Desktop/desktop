@@ -1869,7 +1869,13 @@ namespace andromeda {
     m_hoverView = nullptr;
     m_closeHover = false;
     m_menu.reset();
+    // forceClose comes here without beginClose: an open window menu would come back with the next presentation,
+    // still naming the old output and rows and blocking the close shortcut.
+    m_windowMenu.reset();
     m_rename.reset();
+    // The closed event above already went out; the debug timing belongs to the gesture that opened this one.
+    m_overviewEventPending = false;
+    m_gestureOpenedAt.reset();
     m_dragSourceWorkspace = nullptr;
     m_dragSourceWidth.reset();
     m_drop = {};

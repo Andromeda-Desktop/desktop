@@ -42,6 +42,9 @@ namespace andromeda {
     void hide();
     [[nodiscard]] bool visible() const { return m_tree != nullptr; }
     [[nodiscard]] Kind kind() const { return m_kind; }
+    // Every other kind asks the user's consent for a client, which a virtual keyboard can send itself; only the
+    // session quit is the user's own action, and on-screen keyboards are virtual.
+    [[nodiscard]] bool acceptsVirtualKeyboard() const { return m_kind == Kind::SessionQuit; }
     [[nodiscard]] bool canRemember() const {
       return m_kind == Kind::LayerShell
           || ((m_kind == Kind::InputCapture || m_kind == Kind::RemoteInput)

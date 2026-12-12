@@ -167,6 +167,9 @@ namespace andromeda {
     [[nodiscard]] bool canCaptureInput() const;
     void setInputCaptured(bool captured);
     [[nodiscard]] View* grabbedView() const;
+    // True when the grab holds `view` or layout state of its workspace, so unmapping `view` must end the grab. A grab
+    // on another window and workspace (a floating resize, a move elsewhere) goes on.
+    [[nodiscard]] bool grabDependsOn(const View* view) const;
     // True while `view` is under an interactive move and spans outputs
     // unclipped. Layout code must not re-clip it during the drag.
     [[nodiscard]] bool isDraggingView(const View* view) const;

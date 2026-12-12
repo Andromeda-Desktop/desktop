@@ -1,5 +1,6 @@
 #include "auth/biometric_enrollment.h"
 #include "auth/password_changer.h"
+#include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "config/config_service.h"
@@ -375,13 +376,17 @@ void SettingsWindow::ensureSensors() {
   });
 }
 
-void SettingsWindow::leavePrivacy() {
-  // Runs on every rebuild of another page, so it must not request a rebuild itself.
+void SettingsWindow::leaveGlobalShortcuts() {
   for (const gs::Action& action : m_globalShortcuts.handle(gs::Leave{})) {
     if (std::holds_alternative<gs::CancelCapture>(action) && m_compositorSettings != nullptr) {
       m_compositorSettings->cancelCapture();
     }
   }
+}
+
+void SettingsWindow::leavePrivacy() {
+  // Runs on every rebuild of another page, so it must not request a rebuild itself.
+  leaveGlobalShortcuts();
   m_trustedApps.load = settings::TrustedAppsView::Load::NotLoaded;
   if (m_enrollSheet != nullptr) {
     m_enrollSheet->close();
@@ -405,6 +410,9 @@ void SettingsWindow::addPrivacyContent(float scale) {
   }
   if (m_permissions == nullptr && m_sessionBus != nullptr) {
     m_permissions = std::make_unique<AppPermissions>(*m_sessionBus);
+  }
+  // The Services page creates m_permissions too, without the access tables: their own state says whether they loaded.
+  if (m_permissions != nullptr && m_access.empty()) {
     loadAppAccess();
   }
   if (m_globalShortcuts.load == gs::Load::Loading) {
@@ -465,13 +473,16 @@ void SettingsWindow::addPrivacyContent(float scale) {
                     process::RunCallbacks{
                         .onExit =
                             [this, alive = std::weak_ptr<void>(m_aliveGuard)](const process::RunResult& result) {
-                              if (alive.expired()) {
-                                return;
-                              }
-                              m_privacyStatus = result ? std::string{} : i18n::tr("settings.privacy.change-failed");
-                              if (isOpen()) {
-                                requestContentRebuild();
-                              }
+                              // Runs on the process worker thread: the status and the rebuild belong to the main loop.
+                              DeferredCall::callLater([this, alive, ok = static_cast<bool>(result)] {
+                                if (alive.expired()) {
+                                  return;
+                                }
+                                m_privacyStatus = ok ? std::string{} : i18n::tr("settings.privacy.change-failed");
+                                if (isOpen()) {
+                                  requestContentRebuild();
+                                }
+                              });
                             },
                     }
                 );
@@ -489,13 +500,16 @@ void SettingsWindow::addPrivacyContent(float scale) {
                     process::RunCallbacks{
                         .onExit =
                             [this, alive = std::weak_ptr<void>(m_aliveGuard)](const process::RunResult& result) {
-                              if (alive.expired()) {
-                                return;
-                              }
-                              m_privacyStatus = result ? std::string{} : i18n::tr("settings.privacy.change-failed");
-                              if (isOpen()) {
-                                requestContentRebuild();
-                              }
+                              // Runs on the process worker thread: the status and the rebuild belong to the main loop.
+                              DeferredCall::callLater([this, alive, ok = static_cast<bool>(result)] {
+                                if (alive.expired()) {
+                                  return;
+                                }
+                                m_privacyStatus = ok ? std::string{} : i18n::tr("settings.privacy.change-failed");
+                                if (isOpen()) {
+                                  requestContentRebuild();
+                                }
+                              });
                             },
                     }
                 );

@@ -569,11 +569,12 @@ void PlayerApp::updateTransport() {
   }
   // Text and slider move once per second: no relayout per video frame.
   if (m_window == nullptr || m_seek == nullptr || m_seek->dragging() || m_mpv.seekPending()
-      || (second == m_shownSecond && s.duration == m_shownDuration)) {
+      || (second == m_shownSecond && s.duration == m_shownDuration && s.seekable == m_shownSeekable)) {
     return;
   }
   m_shownSecond = second;
   m_shownDuration = s.duration;
+  m_shownSeekable = s.seekable;
   if (m_time != nullptr) {
     m_time->setText(clock(s.position));
     m_remaining->setText(m_immersive ? "/ " + clock(s.duration) : "-" + clock(s.duration - s.position));
@@ -862,6 +863,7 @@ void PlayerApp::showControls() {
 
 void PlayerApp::fadeControls(AppWindow& host, bool in) {
   m_controlsVisible = in;
+  refitPane(host);
   if (!in) {
     previewAt(std::nullopt);
   } else {
@@ -883,11 +885,26 @@ void PlayerApp::fadeControls(AppWindow& host, bool in) {
         }
         target->invalidate();
       },
-      [this] {
+      [this, target] {
         m_controlsAnim = 0;
         syncCaptionPosition();
+        refitPane(*target);
       });
   host.invalidate();
+}
+
+bool PlayerApp::paneReservesBar() const {
+  const MpvPlayer::State& st = m_mpv.state();
+  if (st.idle || (st.hasVideo && m_pip == nullptr)) {
+    return false;
+  }
+  return m_pip != nullptr || m_controlsVisible || m_controlsMix > 0.0F;
+}
+
+void PlayerApp::refitPane(AppWindow& host) {
+  if (&host == m_window && paneReservesBar() != m_paneReservesBar) {
+    host.requestRebuild();
+  }
 }
 
 bool PlayerApp::libraryShown() const {
@@ -1598,7 +1615,8 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
   }
   auto content = ui::node({.width = width, .height = height});
   const float barHeight = Tokens::sizeRowTwo * s;
-  const float paneHeight = st.idle || (st.hasVideo && m_pip == nullptr) ? height : std::max(0.0F, height - barHeight);
+  m_paneReservesBar = paneReservesBar();
+  const float paneHeight = m_paneReservesBar ? std::max(0.0F, height - barHeight) : height;
 
   // The video area: click toggles pause, double-click toggles full screen, motion shows the controls.
   auto area = ui::inputArea({});

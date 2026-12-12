@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -723,6 +724,35 @@ namespace andromeda {
       return ptr.get() == device;
     });
   }
+
+#ifdef ANDROMEDA_TEST_IPC
+  namespace {
+    constexpr wlr_keyboard_impl kSeatKeyboardForTestImpl{.name = "harness seat keyboard", .led_update = nullptr};
+  } // namespace
+
+  void Server::SeatKeyboardForTestDeleter::operator()(wlr_keyboard* keyboard) const {
+    wlr_keyboard_finish(keyboard);
+    delete keyboard;
+  }
+
+  void Server::injectSeatKeyForTest(uint32_t keycode, bool pressed) {
+    if (m_seatKeyboardForTest == nullptr) {
+      m_seatKeyboardForTest.reset(new wlr_keyboard{});
+      wlr_keyboard_init(m_seatKeyboardForTest.get(), &kSeatKeyboardForTestImpl, "harness seat keyboard");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_seatKeyboardForTest->base);
+    }
+    wlr_keyboard_key_event event{
+        .time_msec = static_cast<uint32_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                .count()
+        ),
+        .keycode = keycode,
+        .update_state = true,
+        .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED,
+    };
+    wlr_keyboard_notify_key(m_seatKeyboardForTest.get(), &event);
+  }
+#endif
 
   void Server::addKeyboard(wlr_input_device* device) {
     wlr_seat* seat = m_seat->wlr();

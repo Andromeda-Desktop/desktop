@@ -138,11 +138,12 @@ namespace andromeda {
       // a currently disconnected monitor.
       m_outputEnableOverrides.clear();
       applyConfiguredMirrors();
-      m_deferOutputManagerConfig = true;
+      // An output-management apply may hold the suppression across its restore steps: the reload must not end it.
+      const bool applyDeferred = std::exchange(m_deferOutputManagerConfig, true);
       for (const auto& output : m_outputs) {
         (void)output->applyOutputState();
       }
-      m_deferOutputManagerConfig = false;
+      m_deferOutputManagerConfig = applyDeferred;
       for (const auto& output : m_outputs) {
         if (output->desktopEnabled()) {
           continue;

@@ -26,9 +26,7 @@ ActiveWindowWidget::ActiveWindowWidget(ConfigService& config, CompositorPlatform
       m_minWidth(static_cast<float>(options.minWidth)), m_iconSize(static_cast<float>(options.iconSize)),
       m_titleScrollMode(options.titleScrollMode), m_displayMode(options.displayMode),
       m_showEmptyLabel(options.showEmptyLabel), m_iconGap(options.iconGap), m_appName(options.appName),
-      m_leadingInset(options.leadingInset) {
-  buildDesktopIconIndex();
-}
+      m_leadingInset(options.leadingInset) {}
 
 ActiveWindowWidget::~ActiveWindowWidget() {
   if (m_animations != nullptr) {
@@ -37,7 +35,17 @@ ActiveWindowWidget::~ActiveWindowWidget() {
   }
 }
 
+void ActiveWindowWidget::addMenuChevron() {
+  m_area->addChild(ui::glyph({
+      .out = &m_chevron,
+      .glyph = "chevron-down",
+      .glyphSize = Tokens::sizeSymbolInline * m_contentScale,
+      .color = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)),
+  }));
+}
+
 void ActiveWindowWidget::create() {
+  buildDesktopIconIndex();
   auto rootNode = ui::inputArea({});
   rootNode->setOnEnter([this](const InputArea::PointerData&) {
     applyTitleScrollMode(m_title != nullptr && m_title->visible());
@@ -102,7 +110,8 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
   const bool showingEmptyPlaceholder = m_lastEmptyState && m_showEmptyLabel;
   const bool isVertical = containerHeight > containerWidth;
   const float iconSize = m_iconSize * m_contentScale;
-  const float maxLength = std::max(0.0F, m_maxWidth * m_contentScale);
+  const float available = m_maxWidth * m_contentScale;
+  const float maxLength = m_widthLimit > 0.0F ? std::min(m_widthLimit, available) : available;
   const float minLength = std::clamp(m_minWidth * m_contentScale, 0.0F, maxLength);
   m_icon->setSize(iconSize, iconSize);
 
@@ -110,6 +119,9 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
 
   if (isVertical && !showingEmptyPlaceholder) {
     m_title->setVisible(false);
+    if (m_chevron != nullptr) {
+      m_chevron->setVisible(false);
+    }
     applyTitleScrollMode(false);
     m_icon->setVisible(true);
     m_icon->setPosition(0.0F, 0.0F);
@@ -122,9 +134,19 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
     m_icon->setVisible(showIcon);
     m_title->setVisible(showTitle);
     applyTitleScrollMode(showTitle);
+    float tail = 0.0F;
+    if (m_chevron != nullptr) {
+      m_chevron->setColor(widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)));
+      m_chevron->measure(renderer);
+      tail = m_chevron->width() + Style::spaceXs * m_contentScale;
+      m_chevron->setVisible(showTitle && maxLength > iconSize + m_iconGap + 2.0F * tail);
+      if (!m_chevron->visible()) {
+        tail = 0.0F;
+      }
+    }
     const float spacing = showIcon && showTitle ? m_iconGap : 0.0F;
     const float iconWidth = showIcon ? m_icon->width() : 0.0F;
-    const float labelMaxWidth = showTitle ? std::max(0.0F, maxLength - iconWidth - spacing) : 0.0F;
+    const float labelMaxWidth = showTitle ? std::max(0.0F, maxLength - iconWidth - spacing - tail) : 0.0F;
     m_title->setMaxWidth(labelMaxWidth);
     m_title->measure(renderer);
 
@@ -139,7 +161,11 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
     m_title->setPosition(lead + (showIcon ? m_icon->width() + spacing : 0.0F), labelY);
 
     const float contentWidth = showTitle ? m_title->x() + m_title->width() - lead : iconWidth;
-    const float target = std::clamp(contentWidth, minLength, maxLength) + m_leadingInset;
+    if (m_chevron != nullptr && m_chevron->visible()) {
+      m_chevron->setPosition(lead + contentWidth + Style::spaceXs * m_contentScale,
+                             std::round((contentHeight - m_chevron->height()) * 0.5F));
+    }
+    const float target = std::clamp(contentWidth + tail, minLength, maxLength) + m_leadingInset;
     const auto [gapsShown, gapsHidden] = gapsBeside();
     m_targetContent = target;
     if (m_animations == nullptr || (m_shownWidth <= 0.0F && !m_fromHidden && m_widthAnimId == 0)) {

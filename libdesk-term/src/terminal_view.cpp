@@ -203,7 +203,7 @@ namespace term {
                 // A read right after the program's own write, in the same output, must see it: the UI-thread refresh
                 // comes too late.
                 const std::scoped_lock lock(grant->mutex);
-                if (grant->state == ClipboardGrant::State::Allowed) {
+                if (grant->state == Osc52Grant::Allowed) {
                   (primary ? grant->primary : grant->clipboard) = text;
                 }
               }
@@ -221,30 +221,33 @@ namespace term {
             },
             .clipboardRead = [this, alive = std::weak_ptr<bool>(m_alive),
                               grant = m_clipboardGrant](bool primary) -> std::optional<std::string> {
-              using State = ClipboardGrant::State;
               const std::scoped_lock lock(grant->mutex);
-              if (grant->state == State::Allowed) {
+              if (grant->state == Osc52Grant::Allowed) {
                 return primary ? grant->primary : grant->clipboard;
               }
-              if (grant->state == State::Undecided) {
-                grant->state = State::Asking;
-                kLog.debug("osc 52 read: asking");
-                DeferredCall::callLater([this, alive, grant] {
-                  if (alive.expired() || !m_host.confirmClipboardRead) {
-                    return;
-                  }
-                  m_host.confirmClipboardRead([this, alive, grant](bool allow) {
-                    {
-                      const std::scoped_lock decided(grant->mutex);
-                      grant->state = allow ? State::Allowed : State::Denied;
-                      kLog.debug("osc 52 read: {}", allow ? "allowed" : "denied");
-                    }
-                    if (allow && !alive.expired()) {
-                      refreshClipboardCache();
-                    }
-                  });
-                });
+              const Osc52Grant before = grant->state;
+              grant->state = nextOsc52Grant(before, Osc52GrantEvent::Read);
+              if (before != Osc52Grant::Undecided) {
+                return std::nullopt;
               }
+              kLog.debug("osc 52 read: asking");
+              DeferredCall::callLater([this, alive, grant] {
+                const auto decide = [grant](Osc52GrantEvent event) {
+                  const std::scoped_lock decided(grant->mutex);
+                  grant->state = nextOsc52Grant(grant->state, event);
+                  kLog.debug("osc 52 read: {}", grant->state == Osc52Grant::Allowed ? "allowed" : "denied");
+                };
+                if (alive.expired() || !m_host.confirmClipboardRead) {
+                  decide(Osc52GrantEvent::NoAsker);
+                  return;
+                }
+                m_host.confirmClipboardRead([this, alive, decide](bool allow) {
+                  decide(allow ? Osc52GrantEvent::Allow : Osc52GrantEvent::Deny);
+                  if (allow && !alive.expired()) {
+                    refreshClipboardCache();
+                  }
+                });
+              });
               return std::nullopt;
             },
             .notify = [this, alive = std::weak_ptr<bool>(m_alive)](Notice notice) {
@@ -1295,7 +1298,7 @@ namespace term {
   void TerminalView::refreshClipboardCache() {
     TextClipboard* clipboard = Input::textClipboard();
     const std::scoped_lock lock(m_clipboardGrant->mutex);
-    if (clipboard == nullptr || m_clipboardGrant->state != ClipboardGrant::State::Allowed) {
+    if (clipboard == nullptr || m_clipboardGrant->state != Osc52Grant::Allowed) {
       return;
     }
     m_clipboardGrant->clipboard = clipboard->clipboardText().value_or("");

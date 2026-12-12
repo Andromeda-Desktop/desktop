@@ -13,7 +13,7 @@ Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-composit
  andromeda-shell (>= ${binary:Version}), xdg-desktop-portal-andromeda (>= ${binary:Version}),
  andromeda-greeter (>= ${binary:Version}), andromeda-system (>= ${binary:Version}), andromeda-link, andromeda-link-window,
  andromeda-preview (>= ${binary:Version}), andromeda-files, andromeda-player, andromeda-viewer, andromeda-terminal,
- gnome-keyring, libpam-gnome-keyring, scrcpy, adb, pipewire-pulse
+ gnome-keyring, libpam-gnome-keyring, scrcpy, adb, pipewire-pulse, pulseaudio-utils
 Suggests: andromeda-power
 Description: Andromeda desktop
  The Andromeda compositor, Noctalia shell, portal, greeter, system services and apps.
