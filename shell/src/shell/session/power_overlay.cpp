@@ -213,6 +213,10 @@ void PowerOverlay::registerIpc(IpcService& ipc) {
       if (m_mode != Mode::Choices && action == m_endAction) {
         return "ok\n";
       }
+      // Once the end runs, its action is fixed: a new end would only be undone when the running one hides the overlay.
+      if (m_mode == Mode::Ending) {
+        return "error: power-overlay is already ending the session with " + m_endAction + "\n";
+      }
       beginEnd(action);
       return "ok\n";
     }
@@ -331,6 +335,7 @@ void PowerOverlay::hideSurface() {
   m_input.setSceneRoot(nullptr);
   m_animations.cancelAll();
   m_holdAnim = 0;
+  m_holdFade = 0;
   m_holding = false;
   m_countLabel = nullptr;
   m_level = nullptr;
@@ -533,6 +538,10 @@ void PowerOverlay::pick(std::size_t index) {
   const std::string action = kChoices[index].action;
   if (action == "reboot" || action == "shutdown" || action == "logout") {
     DeferredCall::callLaterIfAlive(m_aliveToken, [this, action] {
+      // A key repeat queues several picks: only the first, while the choices still show, starts the end.
+      if (m_mode != Mode::Choices || !isActive()) {
+        return;
+      }
       // A block inhibitor (pacman, firmware) would refuse the action after every window closed: wait for it instead.
       if (m_guard != nullptr && !m_guard->blockers().empty()) {
         m_guard->queue(action);
@@ -544,7 +553,11 @@ void PowerOverlay::pick(std::size_t index) {
     return;
   }
   // Deferred: running it here would free the clicked area inside its own click handler.
-  DeferredCall::callLaterIfAlive(m_aliveToken, [this, index] { run(kChoices[index].action); });
+  DeferredCall::callLaterIfAlive(m_aliveToken, [this, index] {
+    if (m_mode == Mode::Choices && isActive()) {
+      run(kChoices[index].action);
+    }
+  });
 }
 
 void PowerOverlay::run(const char* action) {
@@ -573,7 +586,7 @@ void PowerOverlay::startHold() {
       [this] {
         m_holdAnim = 0;
         // The screen fades out, then the machine powers off.
-        m_animations.animateSpring(
+        m_holdFade = m_animations.animateSpring(
             1.0F, 0.0F,
             Style::spring(Tokens::springFade),
             [this](float v) {
@@ -581,7 +594,15 @@ void PowerOverlay::startHold() {
                 m_root->setOpacity(v);
               }
             },
-            [this] { DeferredCall::callLaterIfAlive(m_aliveToken, [this] { run("shutdown"); }); }
+            [this] {
+              m_holdFade = 0;
+              DeferredCall::callLaterIfAlive(m_aliveToken, [this] {
+                // A session end that began after the fade owns the overlay now.
+                if (m_mode == Mode::Choices) {
+                  run("shutdown");
+                }
+              });
+            }
         );
       }
   );
@@ -717,6 +738,10 @@ void PowerOverlay::setMode(Mode mode) {
   if (m_holdAnim != 0) {
     m_animations.cancel(m_holdAnim);
     m_holdAnim = 0;
+  }
+  if (m_holdFade != 0) {
+    m_animations.cancel(m_holdFade);
+    m_holdFade = 0;
   }
   m_holding = false;
   m_input.setSceneRoot(nullptr);
