@@ -527,6 +527,8 @@ private:
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
   std::vector<OutputHeadConfig> m_displayRevertTo;
+  // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they are.
+  std::vector<std::string> m_displayRevertHeld;
   Timer m_displayConfirmTimer;
   int m_displayConfirmSecondsLeft = 0;
   // The countdown text of the Keep/Revert bar, updated in place: a content rebuild would drop a Keep press in progress.

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -139,11 +140,22 @@ namespace settings {
       return false;
     }
 
-    std::unique_ptr<Flex> makeLockLine(const OutputHead& head, float scale) {
+    // The config.toml table that sets this display's locked keys, as written in the file. config_tables lists one per
+    // line; an EDID descriptor name needs TOML quotes.
+    std::string lockTable(const SettingsDisplaysContext& ctx, const OutputHead& head) {
+      const std::string tables = property(ctx, head, "config_tables");
+      std::string name = tables.empty() ? head.name : tables.substr(0, tables.find('\n'));
+      const bool bare = std::ranges::all_of(name, [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '-';
+      });
+      return bare ? name : "\"" + name + "\"";
+    }
+
+    std::unique_ptr<Flex> makeLockLine(const SettingsDisplaysContext& ctx, const OutputHead& head, float scale) {
       return ui::row(
           {.align = FlexAlign::Center, .gap = Style::spaceXs * scale},
           ui::glyph({.glyph = "lock", .glyphSize = 12.0F * scale, .color = colorSpecFromRole(ColorRole::Label2)}),
-          makeSettingSubtitleLabel(i18n::tr("settings.displays.locked", "name", head.name), scale)
+          makeSettingSubtitleLabel(i18n::tr("settings.displays.locked", "name", lockTable(ctx, head)), scale)
       );
     }
 
@@ -184,7 +196,7 @@ namespace settings {
       if (!isLocked) {
         return SettingsControlFactory::makeRow(title, std::move(control), ctx.scale, subtitle);
       }
-      return SettingsControlFactory::makeRow(title, std::move(control), ctx.scale, makeLockLine(head, ctx.scale));
+      return SettingsControlFactory::makeRow(title, std::move(control), ctx.scale, makeLockLine(ctx, head, ctx.scale));
     }
 
     void addModeRows(
@@ -348,7 +360,7 @@ namespace settings {
           std::move(strip)
       );
       if (scaleLocked) {
-        column->addChild(makeLockLine(head, scale));
+        column->addChild(makeLockLine(ctx, head, scale));
       }
       body.addChild(std::move(column));
     }
@@ -960,24 +972,27 @@ namespace settings {
         return displayLogicalSize(heads[i], sized);
       };
       for (std::size_t i = 0; i < heads.size() && i < ctx.edits.size(); ++i) {
-        if (mirrorSourceOf(ctx, heads[i].name) != nullptr) {
-          continue;
-        }
-        // A held panel keeps its place on the canvas, so the user sees where it comes back.
-        if (lidHeld(ctx, heads[i])) {
-          const auto [w, h] = offSize(i);
-          if (w > 0 && h > 0) {
-            rects.push_back({i, ctx.edits[i].x, ctx.edits[i].y, w, h, false});
-            tags[i] = i18n::tr("settings.displays.tag-lid");
-          }
-          continue;
-        }
-        if (!ctx.edits[i].enabled) {
+        if (mirrorSourceOf(ctx, heads[i].name) != nullptr || lidHeld(ctx, heads[i]) || !ctx.edits[i].enabled) {
           continue;
         }
         const auto [w, h] = displayLogicalSize(heads[i], ctx.edits[i]);
         if (w > 0 && h > 0) {
           rects.push_back({i, ctx.edits[i].x, ctx.edits[i].y, w, h, true});
+        }
+      }
+      // A held panel keeps its place on the canvas, so the user sees where it comes back. A head that was off since
+      // Settings bound has no position (0,0): when that place covers a display on the desktop, it joins the off row.
+      std::vector<bool> heldPlaced(heads.size(), false);
+      for (std::size_t i = 0; i < heads.size() && i < ctx.edits.size(); ++i) {
+        if (mirrorSourceOf(ctx, heads[i].name) != nullptr || !lidHeld(ctx, heads[i])) {
+          continue;
+        }
+        tags[i] = i18n::tr("settings.displays.tag-lid");
+        const auto [w, h] = offSize(i);
+        const LayoutRect held{i, ctx.edits[i].x, ctx.edits[i].y, w, h, false};
+        if (w > 0 && h > 0 && !overlapsAny(rects, held, held.x, held.y)) {
+          rects.push_back(held);
+          heldPlaced[i] = true;
         }
       }
       if (rects.empty()) {
@@ -998,7 +1013,7 @@ namespace settings {
       int nextX = maxX + gap;
       for (std::size_t i = 0; i < heads.size() && i < ctx.edits.size(); ++i) {
         const std::string* source = mirrorSourceOf(ctx, heads[i].name);
-        if ((ctx.edits[i].enabled && source == nullptr) || lidHeld(ctx, heads[i])) {
+        if ((ctx.edits[i].enabled && source == nullptr) || heldPlaced[i]) {
           continue;
         }
         const auto [w, h] = source != nullptr ? displayLogicalSize(heads[i], ctx.edits[i]) : offSize(i);
@@ -1006,7 +1021,9 @@ namespace settings {
           continue;
         }
         rects.push_back({i, nextX, minY, w, h, false});
-        if (source == nullptr) {
+        if (lidHeld(ctx, heads[i])) {
+          // Keeps its lid tag.
+        } else if (source == nullptr) {
           tags[i] = i18n::tr("settings.displays.off");
         } else {
           const auto it = std::ranges::find(heads, *source, &OutputHead::name);

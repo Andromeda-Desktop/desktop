@@ -150,10 +150,18 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
     return;
   }
   std::vector<OutputHeadConfig> previous = currentDisplayConfigs(*m_outputManagement);
+  std::vector<std::string> held;
+  for (const OutputHeadConfig& head : previous) {
+    if (m_mirrorControl != nullptr && m_mirrorControl->property(head.name, "lid_hold") == "1") {
+      held.push_back(head.name);
+    }
+  }
   const bool sent = m_outputManagement->apply(
-      config, /*testOnly=*/false, [this, previous = std::move(previous), confirm](OutputApplyResult result) mutable {
+      config, /*testOnly=*/false,
+      [this, previous = std::move(previous), held = std::move(held), confirm](OutputApplyResult result) mutable {
         if (result == OutputApplyResult::Succeeded && confirm) {
           m_displayRevertTo = std::move(previous);
+          m_displayRevertHeld = std::move(held);
           m_displayConfirmSecondsLeft = kDisplayConfirmSeconds;
           m_displayConfirmTimer.startRepeating(std::chrono::seconds(1), [this]() {
             if (--m_displayConfirmSecondsLeft <= 0) {
@@ -187,9 +195,20 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
   m_displayConfirmTimer.stop();
   m_displayConfirmSecondsLeft = 0;
   if (!keep) {
-    applyDisplays(std::exchange(m_displayRevertTo, {}), /*confirm=*/false);
+    std::vector<OutputHeadConfig> revert = std::exchange(m_displayRevertTo, {});
+    if (m_outputManagement != nullptr) {
+      const std::vector<OutputHeadConfig> current = currentDisplayConfigs(*m_outputManagement);
+      for (OutputHeadConfig& head : revert) {
+        const auto now = std::ranges::find(current, head.name, &OutputHeadConfig::name);
+        if (now != current.end() && std::ranges::contains(m_displayRevertHeld, head.name)) {
+          head = *now;
+        }
+      }
+    }
+    applyDisplays(std::move(revert), /*confirm=*/false);
     m_displayNote = i18n::tr("settings.displays.reverted");
   }
   m_displayRevertTo.clear();
+  m_displayRevertHeld.clear();
   requestContentRebuild();
 }
