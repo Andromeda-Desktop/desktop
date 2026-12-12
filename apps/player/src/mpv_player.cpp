@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -367,8 +368,11 @@ std::vector<std::uint8_t> MpvPlayer::preview(const std::string& path, int second
       {"audio-file-auto", "no"}, {"osc", "no"}, {"pause", "yes"}, {"vo", "libmpv"},
       {"vd-lavc-threads", "1"}, {"demuxer-readahead-secs", "0"}, {"cache", "no"},
   };
+  // These options exist only in builds with scripting; without scripting there is nothing to turn off.
+  constexpr std::string_view scriptingOptions[] = {"load-scripts", "ytdl", "osc"};
   for (const auto& [name, value] : options) {
-    if (lib->setOptionString(handle.get(), name, value) < 0) {
+    const int err = lib->setOptionString(handle.get(), name, value);
+    if (err < 0 && !(err == MPV_ERROR_OPTION_NOT_FOUND && std::ranges::contains(scriptingOptions, std::string_view(name)))) {
       return {};
     }
   }

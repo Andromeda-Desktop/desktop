@@ -1559,10 +1559,18 @@ std::unique_ptr<Node> PlayerApp::buildCapsule(float scale, float width, float he
                               .minWidth = button, .paddingV = 0.0F, .paddingH = named ? pad : 0.0F, .gap = gap,
                               .radius = button / 2.0F, .height = button, .onClick = std::move(action)}));
   };
+  const bool queue = st.queueCount > 1;
+  if (queue) {
+    add(nullptr, "player-skip-back", i18n::tr("player.commands.player-previous"), [this] { commands().run("player.previous"); });
+  }
   add(nullptr, "rewind-backward-10", i18n::tr("player.commands.player-back"), [this] { commands().run("player.back"); });
   add(&m_playButton, st.paused || st.eof ? "player-play-filled" : "player-pause-filled",
       i18n::tr("player.commands.player-play-pause"), [this] { commands().run("player.play-pause"); });
   add(nullptr, "rewind-forward-10", i18n::tr("player.commands.player-forward"), [this] { commands().run("player.forward"); });
+  if (queue) {
+    add(&m_nextButton, "player-skip-forward", i18n::tr("player.commands.player-next"), [this] { commands().run("player.next"); }, {},
+        st.queuePos + 1 < st.queueCount);
+  }
   row->addChild(ui::node({.width = gap}));
   row->addChild(ui::label({.out = &m_time, .text = clock(st.position), .fontSize = text, .fontFeatures = "tnum"}));
   row->addChild(ui::label({.out = &m_remaining, .text = "/ " + clock(st.duration), .fontSize = text, .fontFeatures = "tnum",
