@@ -180,6 +180,13 @@ void PlayerApp::windowClosed(AppWindow& window) {
   }
   // The inhibitor and the video belong to the closing surface; they move to the window that stays, if any.
   releaseInhibitor();
+  if (&window == m_controlsAnimHost) {
+    if (m_controlsAnim != 0) {
+      window.animations().cancel(m_controlsAnim); // its manager goes with the window: the completion would never run
+      m_controlsAnim = 0;
+    }
+    m_controlsAnimHost = nullptr;
+  }
   if (&window == m_pip) {
     m_pip = nullptr;
   } else {
@@ -538,7 +545,13 @@ void PlayerApp::fadeControls(AppWindow& host, bool in) {
   if (in && m_controlsAnim == 0 && m_controlsMix >= 1.0F) {
     return;
   }
+  if (m_controlsAnim != 0 && m_controlsAnimHost != &host) {
+    // The host changed mid-fade: that id means nothing to this window's manager, and the old fade must not finish.
+    m_controlsAnimHost->animations().cancel(m_controlsAnim);
+    m_controlsAnim = 0;
+  }
   AppWindow* target = &host;
+  m_controlsAnimHost = &host;
   m_controlsAnim = host.animations().drive(
       m_controlsAnim, m_controlsMix, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springFadeOut),
       [this, target](float v) {
