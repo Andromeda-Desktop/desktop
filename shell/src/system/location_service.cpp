@@ -278,6 +278,7 @@ void LocationService::startGeoclueClient(const sdbus::ObjectPath& clientPath) {
       .uponReplyInvoke([this](std::optional<sdbus::Error> error) {
         if (error.has_value()) {
           kLog.warn("GeoClue refused to locate: {}", error->what());
+          m_requestKind = RequestKind::None;
           m_error = i18n::tr("location.errors.ip-geolocation-failed");
           scheduleRetryAfterFailure();
           notifyChanged();
@@ -287,6 +288,10 @@ void LocationService::startGeoclueClient(const sdbus::ObjectPath& clientPath) {
 
 void LocationService::stopGeoclue() {
   m_geoclueManager.reset();
+  // Neither a cancelled GetClient nor a dropped client answers any more.
+  if (m_requestKind == RequestKind::Geolocate) {
+    m_requestKind = RequestKind::None;
+  }
   if (m_geoclueClient == nullptr) {
     return;
   }
@@ -378,18 +383,25 @@ void LocationService::startAddressGeocode() {
       "https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + uri::encodeComponent(m_config.address);
   const LatestRequest::Ticket ticket = m_request.begin();
   m_requestKind = RequestKind::GeocodeAddress;
-  m_httpClient.download(url, path, [this, path, ticket](bool success) {
-    handleResponse(path, false, success, ticket);
+  m_httpClient.download(url, path, [this, path, ticket, address = m_config.address](bool success) {
+    handleResponse(path, false, success, ticket, address);
   });
 }
 
 void LocationService::handleResponse(
-    const std::filesystem::path& path, bool autoLocated, bool success, LatestRequest::Ticket ticket
+    const std::filesystem::path& path, bool autoLocated, bool success, LatestRequest::Ticket ticket,
+    const std::string& address
 ) {
   if (!m_request.current(ticket)) {
     return;
   }
   m_requestKind = RequestKind::None;
+  // The address changed while this lookup ran: its answer is for the old address and would be stored as the new
+  // one's (which tick then never looks up), so drop it and look up the current address.
+  if (!autoLocated && address != m_config.address) {
+    requestRefresh();
+    return;
+  }
 
   if (!success) {
     m_error = autoLocated ? i18n::tr("location.errors.ip-geolocation-failed")
