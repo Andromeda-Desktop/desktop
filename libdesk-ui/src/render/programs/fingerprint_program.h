@@ -7,9 +7,10 @@
 
 struct FingerprintStyle;
 
-// Draws a fingerprint whorl as ridge arcs (signed distance, antialiased). Each ridge segment fills from its start to
-// its end; segments fill in turn, the core first, so progress 0..1 draws the print part by part. Glow 0..1 haloes the
-// filled ridges.
+// Draws an enrollment figure (FingerprintStyle::figure) as ellipse arcs (signed distance, antialiased): a fingerprint
+// whorl, or a face in a ring of scan dashes. Each arc fills from its start to its end and the arcs fill in turn (the
+// print from its core outward; the scan ring, then the face), so progress 0..1 draws the figure part by part. Glow
+// 0..1 haloes the filled arcs.
 class FingerprintProgram {
 public:
   FingerprintProgram() = default;
@@ -37,7 +38,8 @@ private:
   GLint m_strokeLocation = -1;
   GLint m_progressLocation = -1;
   GLint m_glowLocation = -1;
-  GLint m_segmentsLocation = -1;
+  GLint m_shapesLocation = -1;
+  GLint m_spansLocation = -1;
   GLint m_segmentCountLocation = -1;
   GLint m_transformLocation = -1;
 };

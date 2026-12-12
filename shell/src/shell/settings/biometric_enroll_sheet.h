@@ -11,7 +11,6 @@
 
 class BiometricEnrollment;
 class Button;
-class CountdownRing;
 class Display;
 class Fingerprint;
 class Flex;
@@ -35,8 +34,9 @@ namespace settings {
 
   // Settings › Privacy and Security: the sheet over the window while a face or fingerprint enrolls. It is a popup
   // surface with compositor glass (the shell popover glass), not an in-window modal, so the window shows through
-  // it blurred. A fingerprint fills ridge by ridge with each accepted touch, shakes on a rejected one and glows when it
-  // is stored; a face fills a ring around the face glyph. It ends on Done, or on Try Again after a failure.
+  // it blurred. The drawing fills part by part, shakes on a rejection or a failure and glows when it is stored: a
+  // fingerprint ridge by ridge with each accepted touch, a face by the dashes of its scan ring and then the face
+  // itself. It ends on Done, or on Try Again after a failure.
   class BiometricEnrollSheet final : public DialogPopupHost {
   public:
     BiometricEnrollSheet() = default;
@@ -62,7 +62,6 @@ namespace settings {
   private:
     enum class Phase : std::uint8_t { Running, Done, Failed };
 
-    [[nodiscard]] std::unique_ptr<Node> buildFaceVisual();
     void applyGlass();
     // Headline, prompt and buttons for m_phase; refocus moves keyboard focus to the phase's main button.
     void applyPhase(bool refocus);
@@ -79,8 +78,8 @@ namespace settings {
 
     Signal<>::ScopedConnection m_glassConn;
     Flex* m_root = nullptr;
-    Fingerprint* m_fingerprint = nullptr;
-    CountdownRing* m_ring = nullptr;
+    // The drawn fingerprint or face.
+    Fingerprint* m_figure = nullptr;
     Label* m_headline = nullptr;
     Label* m_promptLabel = nullptr;
     Button* m_cancelButton = nullptr;

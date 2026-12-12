@@ -166,13 +166,18 @@ struct CountdownRingStyle {
   float progress = 1.0F;
 };
 
-// Fingerprint ridges: `track` where not yet filled, `fill` where filled; progress 0..1 fills the ridges in order.
+// What a FingerprintNode draws: a fingerprint whorl, or a face in a ring of scan dashes.
+enum class BiometricFigure : std::uint8_t { Fingerprint, Face };
+
+// An enrollment figure drawn as arcs: `track` where not yet filled, `fill` where filled; progress 0..1 fills the arcs
+// in order.
 struct FingerprintStyle {
+  BiometricFigure figure = BiometricFigure::Fingerprint;
   Color track{};
   Color fill{};
   float stroke = 6.0F;
   float progress = 0.0F;
-  // 0..1: a soft halo around the filled ridges (the enrollment succeeded).
+  // 0..1: a soft halo around the filled arcs (the enrollment succeeded).
   float glow = 0.0F;
 };
 

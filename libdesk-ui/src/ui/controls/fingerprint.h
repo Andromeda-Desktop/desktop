@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/core/render_styles.h"
 #include "render/scene/node.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
@@ -8,13 +9,16 @@
 
 class FingerprintNode;
 
-// A fingerprint drawing that fills ridge by ridge as enrollment progresses (the Android enrollment look).
-// setProgress eases to the new value on a spring; reject() shakes it and tints the unfilled ridges red for a moment;
-// celebrate() makes the finished print glow. Leave a margin of about a tenth of the size around it for the glow.
+// An enrollment drawing that fills part by part as enrollment progresses (the Android enrollment look): a fingerprint
+// that fills ridge by ridge, or with setFigure(BiometricFigure::Face) a face whose scan ring fills dash by dash before
+// the face itself. setProgress eases to the new value on a spring; reject() shakes it and tints the unfilled parts red
+// for a moment; celebrate() makes the finished drawing glow. Leave a margin of about a tenth of the size around it for
+// the glow.
 class Fingerprint : public Node {
 public:
   Fingerprint();
 
+  void setFigure(BiometricFigure figure);
   void setFingerprintSize(float size);
   void setStroke(float stroke);
   // 0..1. Animated from the shown value; a lower value (a restart) jumps.

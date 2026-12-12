@@ -49,6 +49,8 @@ Fingerprint::Fingerprint() {
   syncGeometry();
 }
 
+void Fingerprint::setFigure(BiometricFigure figure) { m_node->setFigure(figure); }
+
 void Fingerprint::setFingerprintSize(float size) {
   m_size = std::max(16.0F, size);
   m_node->setStroke(m_size * kStrokeShare);
