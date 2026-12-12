@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+Comment=Write and edit text, source files and Markdown
+Exec=andromeda-editor %U
+Icon=accessories-text-editor
+Terminal=false
+DBusActivatable=true
+StartupNotify=true
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/css;text/html;text/x-c;text/x-c++src;text/x-c++hdr;text/x-java;text/x-go;text/x-csrc;text/x-chdr;text/x-python;text/x-rust;text/x-shellscript;application/json;application/xml;
