@@ -744,6 +744,17 @@ void SettingsWindow::destroyWindow() {
   m_sidebarScrollView = nullptr;
   m_sidebarNav = nullptr;
   m_actionsMenuButton = nullptr;
+  // Handlers test these to decide whether the UI exists; the scene they point into goes below.
+  m_settingsSearchInput = nullptr;
+  m_panelBackground = nullptr;
+  m_sidebarNode = nullptr;
+  m_soundOutputSlider = nullptr;
+  m_soundInputSlider = nullptr;
+  m_soundProgramSliders.clear();
+  m_moreIndex = nullptr;
+  m_moreIndexScroll = nullptr;
+  m_moreIndexRows.clear();
+  m_sessionActionSummaryLabels.clear();
   if (m_actionsMenuPopup != nullptr) {
     m_actionsMenuPopup->close();
     m_actionsMenuPopup.reset();
