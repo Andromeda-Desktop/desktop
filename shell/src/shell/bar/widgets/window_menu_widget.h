@@ -19,6 +19,8 @@ class CompositorPlatform;
 class ConfigService;
 class ContextMenuPopup;
 class InputArea;
+class Glyph;
+class Surface;
 class Label;
 class RenderContext;
 struct wl_output;
@@ -34,6 +36,10 @@ public:
   // The width the menus may fill before the next bar section; 0 keeps the half-bar default.
   void setMenuSpace(float width) { m_menuSpace = width; }
 
+  void attachToBar(Surface& surface, bool task);
+  [[nodiscard]] bool attached() const { return m_barSurface != nullptr; }
+  [[nodiscard]] bool toggleAttached(bool keyboard);
+  [[nodiscard]] bool holdsAnchor() const;
   void create() override;
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event) override;
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return m_island; }
@@ -51,6 +57,7 @@ private:
     bool hidden = false;
   };
   [[nodiscard]] const DbusMenuNode* appMenuRoot() const;
+  [[nodiscard]] bool bindingIsCurrent(bool allowGrab) const;
   void rebuildItems();
   void openAppMenu(std::size_t item);
   void showAppMenu(std::size_t item, std::vector<ContextMenuControlEntry> entries, std::optional<std::int32_t> topId);
@@ -69,6 +76,11 @@ private:
   SessionBus* m_bus = nullptr;
   const AppMenuRegistrar* m_registrar = nullptr;
   bool m_island = false;
+  Surface* m_barSurface = nullptr;
+  Glyph* m_arrow = nullptr;
+  Box* m_divider = nullptr;
+  bool m_task = false;
+  bool m_keyboardOpen = false;
   LatestRequest m_pending;
   std::vector<Item> m_items;
   // Shared so popup callbacks hold them weakly: a deferred activation never reaches a newer app's client.

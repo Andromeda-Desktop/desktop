@@ -20,6 +20,7 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
+#include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/panel/panel_manager.h"
@@ -341,6 +342,34 @@ void Bar::populateWidgets(BarInstance& instance) {
   createWidgets(instance.barConfig.startWidgets, instance.startWidgets);
   createWidgets(instance.barConfig.centerWidgets, instance.centerWidgets);
   createWidgets(instance.barConfig.endWidgets, instance.endWidgets);
+
+  const auto& bar = instance.barConfig;
+  if (!bar.islands && (bar.position == "top" || bar.position == "bottom") && instance.surface && m_renderContext
+      && m_services) {
+    const auto makeArrow = [&](const Widget& owner, bool task) {
+      auto menu = std::make_unique<WindowMenuWidget>(
+          instance.output, *m_config, *m_platform, *m_renderContext, bar.position, m_services->bus, m_services->appMenuRegistrar
+      );
+      menu->setConfigName("app_menu_trigger");
+      menu->setContentScale(owner.contentScale());
+      menu->setWidgetIconColor(owner.widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
+      menu->attachToBar(*instance.surface, task);
+      return menu;
+    };
+    const BarConfig defaults;
+    if (bar.startWidgets == defaults.startWidgets && bar.centerWidgets == defaults.centerWidgets
+        && bar.endWidgets == defaults.endWidgets && !instance.startWidgets.empty()
+        && instance.startWidgets.front()->configName() == "active_window") {
+      auto menu = makeArrow(*instance.startWidgets.front(), false);
+      instance.startWidgets.insert(instance.startWidgets.begin() + 1, std::move(menu));
+    }
+    for (const auto& widget : instance.centerWidgets) {
+      if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->configName() == "windows_taskbar") {
+        tasks->setAppMenu(makeArrow(*tasks, true));
+        break;
+      }
+    }
+  }
 
 #ifndef NDEBUG
   // Prepend a red "debug" pill to the end section if running a debug build

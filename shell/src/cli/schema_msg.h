@@ -438,6 +438,7 @@ namespace noctalia::cli {
         {},
         false
     };
+    inline constexpr Command appMenu{"app-menu", "Open the focused window's app menu", {}, {}, {}, {}, {}, false};
     inline constexpr Command barShow{"bar-show", "Show one or all bars", {}, {}, {}, kMsgBarShowPositionals, {}, false};
     inline constexpr Command barToggle{
         "bar-toggle", "Toggle visibility for one or all bars", {}, {}, {}, kMsgBarTogglePositionals, {}, false
@@ -1177,6 +1178,7 @@ namespace noctalia::cli {
       msg::barHide,
       msg::barLayerSet,
       msg::barReserveToggle,
+      msg::appMenu,
       msg::barShow,
       msg::barToggle,
       msg::bluetoothDisable,

@@ -71,7 +71,8 @@ namespace {
     node.checkmark = toggle == "checkmark";
     node.radio = toggle == "radio";
     node.toggleState = get<std::int32_t>(props, "toggle-state").value_or(-1);
-    node.shortcut = shortcutText(get<std::vector<std::vector<std::string>>>(props, "shortcut").value_or({}));
+    using Shortcuts = std::vector<std::vector<std::string>>;
+    node.shortcut = shortcutText(get<Shortcuts>(props, "shortcut").value_or(Shortcuts{}));
     for (const sdbus::Variant& child : std::get<2>(layout)) {
       if (child.containsValueOfType<Layout>()) {
         node.children.push_back(decode(child.get<Layout>()));

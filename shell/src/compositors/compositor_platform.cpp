@@ -1365,43 +1365,15 @@ CompositorPlatform::snapGroupFor(const std::vector<ToplevelInfo>& windows) const
   return members;
 }
 
-std::optional<WindowAppMenu> CompositorPlatform::focusedWindowAppMenu() const {
-  const auto id = focusedCompositorWindowId();
-  if (m_workspaceMetadataBackend == nullptr || !id.has_value()) {
-    return std::nullopt;
-  }
-  for (const auto& row : m_workspaceMetadataBackend->workspaceWindows()) {
-    if (row.windowId == *id) {
-      return row.appMenu;
+std::optional<WorkspaceWindow> CompositorPlatform::menuWindow(std::string_view windowId) const {
+  if (m_workspaceMetadataBackend != nullptr && !windowId.empty()) {
+    for (const auto& row : m_workspaceMetadataBackend->workspaceWindows()) {
+      if (row.windowId == windowId) {
+        return row;
+      }
     }
   }
   return std::nullopt;
-}
-
-std::uint32_t CompositorPlatform::focusedWindowX11Id() const {
-  const auto id = focusedCompositorWindowId();
-  if (m_workspaceMetadataBackend == nullptr || !id.has_value()) {
-    return 0;
-  }
-  for (const auto& row : m_workspaceMetadataBackend->workspaceWindows()) {
-    if (row.windowId == *id) {
-      return row.x11WindowId;
-    }
-  }
-  return 0;
-}
-
-std::int32_t CompositorPlatform::focusedWindowPid() const {
-  const auto id = focusedCompositorWindowId();
-  if (m_workspaceMetadataBackend == nullptr || !id.has_value()) {
-    return 0;
-  }
-  for (const auto& row : m_workspaceMetadataBackend->workspaceWindows()) {
-    if (row.windowId == *id) {
-      return row.pid;
-    }
-  }
-  return 0;
 }
 
 std::vector<WindowProcess> CompositorPlatform::windowPids() const {

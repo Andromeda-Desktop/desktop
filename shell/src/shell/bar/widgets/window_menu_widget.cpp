@@ -8,6 +8,7 @@
 #include "config/config_service.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
@@ -17,6 +18,7 @@
 #include "ui/controls/box.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
+#include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -100,7 +102,82 @@ void WindowMenuWidget::cancelPendingOpen() {
   }
 }
 
+void WindowMenuWidget::attachToBar(Surface& surface, bool task) {
+  m_barSurface = &surface;
+  m_task = task;
+}
+
+bool WindowMenuWidget::holdsAnchor() const {
+  return attached() && m_menu && m_menu->isOpen() && !m_platform.focusedCompositorWindowId();
+}
+
+bool WindowMenuWidget::bindingIsCurrent(bool allowGrab) const {
+  const auto focus = m_platform.focusedCompositorWindowId();
+  if (m_menuKey.empty() || (focus ? *focus != m_windowId : !allowGrab)) {
+    return false;
+  }
+  const auto window = m_platform.menuWindow(m_windowId);
+  if (!window || (window->minimizeState && window->minimizeState->minimized)) {
+    return false;
+  }
+  const auto address = windowAppMenuAddress(window, m_registrar, AppMenuMatch::ExactWindow);
+  return appMenuKey(address, m_bus != nullptr) == m_menuKey;
+}
+
+bool WindowMenuWidget::toggleAttached(bool keyboard) {
+  if (!attached() || root() == nullptr || !root()->visible()) {
+    return false;
+  }
+  if (m_menu != nullptr && m_menu->isOpen()) {
+    m_menu->close();
+    return true;
+  }
+  if (!bindingIsCurrent(false)) {
+    requestUpdate();
+    return false;
+  }
+  m_keyboardOpen = keyboard;
+  openMenu(0);
+  m_keyboardOpen = false;
+  return m_menu != nullptr && m_menu->isOpen();
+}
+
 void WindowMenuWidget::create() {
+  if (attached()) {
+    m_items.clear();
+    m_itemsDirty = true;
+    auto area = ui::inputArea({
+        .acceptedButtons = InputArea::buttonMask({BTN_LEFT}),
+        .onEnter = [this](const InputArea::PointerData&) {
+          m_items.front().hovered = true;
+          syncFills();
+        },
+        .onLeave = [this] {
+          m_items.front().hovered = false;
+          syncFills();
+        },
+        .onPress = [this](const InputArea::PointerData& data) {
+          if (data.pressed && data.button == BTN_LEFT) {
+            (void)toggleAttached(false);
+          }
+        },
+    });
+    m_items.push_back({.area = area.get(), .menuId = kOverflow});
+    area->addChild(ui::box({.out = &m_items.front().fill, .fill = colorSpecFromRole(ColorRole::Fill1), .visible = false}));
+    if (m_task) {
+      area->addChild(ui::box({.out = &m_divider, .fill = colorSpecFromRole(ColorRole::Stroke)}));
+      m_divider->setHitTestVisible(false);
+    }
+    area->addChild(ui::glyph({
+        .out = &m_arrow,
+        .glyph = m_barPosition == "bottom" ? "chevron-up" : "chevron-down",
+        .glyphSize = Tokens::sizeSymbol * m_contentScale,
+    }));
+    area->setVisible(false);
+    area->setParticipatesInLayout(false);
+    setRoot(std::move(area));
+    return;
+  }
   if (!m_island) {
     setRoot(ui::inputArea({}));
     return;
@@ -129,12 +206,23 @@ void WindowMenuWidget::rebuildItems() {
   if (m_menu != nullptr && m_menu->isOpen()) {
     m_menu->close();
   }
-  if (m_island) {
+  if (m_island || attached()) {
     const auto* menuRoot = appMenuRoot();
     const bool hasMenus = menuRoot != nullptr && std::ranges::any_of(menuRoot->children, [](const auto& top) {
       return top.visible && !top.separator && !top.label.empty();
     });
-    m_items.front().menuId = hasMenus ? kOverflow : -1;
+    if (attached()) {
+      const bool show = hasMenus && !m_windowId.empty();
+      rootNode->setVisible(show);
+      rootNode->setParticipatesInLayout(show);
+      const auto name = (m_appName.empty() ? std::string{} : m_appName + " · ") + i18n::tr("launcher.providers.menu.title");
+      m_items.front().area->setTooltipProvider([this, name]() -> TooltipContent {
+        return m_openItem == 0 ? TooltipContent{} : TooltipContent{name};
+      });
+      rootNode->setAccessible({.role = AccessibleRole::Button, .name = name, .expandable = true, .actionName = "press"});
+    } else {
+      m_items.front().menuId = hasMenus ? kOverflow : -1;
+    }
     m_itemsDirty = false;
     return;
   }
@@ -206,15 +294,22 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
   std::string appId = current.has_value() ? current->appId : std::string{};
   const auto windowId = m_platform.focusedCompositorWindowId().value_or("");
   const bool open = m_menu != nullptr && m_menu->isOpen();
-  if (open && (windowId.empty() || appId.empty()) && m_platform.extHandleForCompositorWindowId(m_windowId) != nullptr) {
+  // A popup keyboard grab clears activation, but not the original window's exact menu binding.
+  if (holdsAnchor() && bindingIsCurrent(true)) {
+    return;
+  }
+  if (!attached() && open && (windowId.empty() || appId.empty())
+      && m_platform.extHandleForCompositorWindowId(m_windowId) != nullptr) {
     return;
   }
   if (m_island) {
     ActiveWindowWidget::doUpdate(renderer);
   }
-  const std::optional<WindowAppMenu> address = focusedAppMenuAddress(m_platform, m_registrar);
+  const auto address = attached()
+      ? windowAppMenuAddress(m_platform.menuWindow(windowId), m_registrar, AppMenuMatch::ExactWindow)
+      : focusedAppMenuAddress(m_platform, m_registrar);
   std::string menuKey = appMenuKey(address, m_bus != nullptr);
-  const bool appChanged = appId != m_appId || m_appName.empty();
+  const bool appChanged = appId != m_appId || (m_appName.empty() && !attached());
   const bool windowChanged = windowId != m_windowId;
   const bool menuChanged = menuKey != m_menuKey;
   if (appChanged || windowChanged || menuChanged) {
@@ -233,7 +328,7 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
     m_appName = entry.has_value() && !entry->name.empty() ? entry->name : m_appId;
     m_itemsDirty = true;
   }
-  if (menuChanged) {
+  if (menuChanged || (attached() && windowChanged)) {
     m_menuKey = std::move(menuKey);
     // The menus load async: the name and Window show at once, the menus replace Window when they arrive.
     const auto onChanged = [this] {
@@ -251,7 +346,7 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
     return;
   }
   rebuildItems();
-  if (m_island) {
+  if (m_island || attached()) {
     return;
   }
   if (auto* node = root(); node != nullptr) {
@@ -262,6 +357,25 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
 }
 
 void WindowMenuWidget::doLayout(Renderer& renderer, float containerWidth, float containerHeight) {
+  if (attached()) {
+    m_islandHeight = containerHeight;
+    const float h = (m_task ? Tokens::sizeControlL : Tokens::sizeControlS) * m_contentScale;
+    const float w = (m_task ? Tokens::componentMenuItem : Tokens::sizeControlS) * m_contentScale;
+    const float r = (m_task ? Tokens::componentButtonRadius : Tokens::radiusR12) * m_contentScale;
+    if (m_divider) {
+      const float line = Tokens::sizeSymbol * m_contentScale;
+      m_divider->setSize(Style::borderWidth * m_contentScale, line);
+      m_divider->setPosition(0.0F, (h - line) * 0.5F);
+    }
+    root()->setFrameSize(w, h);
+    m_items.front().fill->setSize(w, h);
+    m_items.front().fill->setRadius(r);
+    m_arrow->measure(renderer);
+    m_arrow->setPosition(std::round((w - m_arrow->width()) * 0.5F), std::round((h - m_arrow->height()) * 0.5F));
+    m_arrow->setColor(m_openItem == 0 ? colorSpecFromRole(ColorRole::Accent)
+                                     : widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
+    return;
+  }
   if (m_island) {
     if (m_menu != nullptr && m_menu->isOpen() && !m_platform.activeToplevel()) {
       return;
@@ -335,6 +449,9 @@ void WindowMenuWidget::syncFills() {
       continue;
     }
     const bool open = m_openItem == i && m_menu != nullptr && m_menu->isOpen();
+    if (attached() && root()->accessible() && root()->accessible()->expanded != open) {
+      root()->accessibleState().expanded = open;
+    }
     item.fill->setVisible(open || item.hovered);
     item.fill->setFill(colorSpecFromRole(open ? ColorRole::Fill2 : ColorRole::Fill1));
   }
@@ -466,16 +583,19 @@ void WindowMenuWidget::openMenu(std::size_t item) {
 
 void WindowMenuWidget::openAppMenu(std::size_t item) {
   const auto* menuRoot = appMenuRoot();
-  if (menuRoot == nullptr || m_platform.layerSurfaceFor(m_platform.lastPointerSurface()) == nullptr) {
+  if (menuRoot == nullptr || (!attached() && m_platform.layerSurfaceFor(m_platform.lastPointerSurface()) == nullptr)) {
     return;
   }
   const auto id = m_items[item].menuId;
   if (id == kOverflow) {
     std::vector<ContextMenuControlEntry> entries;
+    if (attached() && !m_appName.empty()) {
+      entries.push_back({.label = m_appName, .enabled = false, .header = true});
+    }
     for (std::size_t i = 0; i < menuRoot->children.size(); ++i) {
       const auto& top = menuRoot->children[i];
       if (top.visible && !top.separator && !top.label.empty()
-          && (m_island || std::ranges::any_of(m_items, [i](const Item& row) {
+          && (m_island || attached() || std::ranges::any_of(m_items, [i](const Item& row) {
                 return row.hidden && row.menuId == static_cast<std::int32_t>(i);
               }))) {
         entries.push_back(menuRow(top));
@@ -543,8 +663,8 @@ void WindowMenuWidget::showAppMenu(
     syncFills();
     requestUpdate();
   });
-  m_menu->setOnActivate([source](const ContextMenuControlEntry& entry) {
-    if (const auto client = source.lock()) {
+  m_menu->setOnActivate([this, source](const ContextMenuControlEntry& entry) {
+    if (const auto client = source.lock(); client && (!attached() || (client == m_appMenu && bindingIsCurrent(true)))) {
       client->activate(entry.id);
     }
   });
@@ -556,7 +676,7 @@ void WindowMenuWidget::showAppMenu(
 
 bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuControlEntry> entries) {
   const Item& menuItem = m_items[index];
-  Surface* pointerSurface = m_platform.wayland().pointerSurface();
+  Surface* pointerSurface = attached() ? m_barSurface : m_platform.wayland().pointerSurface();
   if (m_platform.layerSurfaceFor(WaylandSurface::wlOf(pointerSurface)) == nullptr || menuItem.area == nullptr) {
     return false;
   }
@@ -566,17 +686,30 @@ bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
   const bool bottom = m_barPosition == "bottom";
   const float height = std::max(menuItem.area->height(), m_islandHeight);
   absY -= (height - menuItem.area->height()) * 0.5F;
-  const float spacing = m_island ? Tokens::spaceChromeGap : Style::spaceXs;
+  const float spacing = m_task ? Tokens::spaceP12 : (m_island || attached()) ? Tokens::spaceChromeGap : Style::spaceXs;
   const auto gap = static_cast<std::int32_t>(std::lround(spacing * m_contentScale));
   // Set before open(): its first roundtrip can deliver the press's release, whose hover refresh must see this item
   // as the open one, or onEnter reopens the menu and destroys the popup being created.
   m_openItem = index;
+  if (attached()) {
+    menuItem.area->requestTooltipRefresh();
+  }
+  auto initial = static_cast<std::size_t>(-1);
+  if (m_keyboardOpen) {
+    const auto first = std::ranges::find_if(entries, [](const auto& row) {
+      return row.enabled && !row.separator && !row.header;
+    });
+    if (first != entries.end()) {
+      initial = static_cast<std::size_t>(first - entries.begin());
+    }
+  }
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
-      .minMenuWidth = (m_island ? Tokens::componentMenuMinWidth : kMenuWidth) * m_contentScale,
+      .minMenuWidth = ((m_island || attached()) ? Tokens::componentMenuMinWidth : kMenuWidth) * m_contentScale,
       .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
       .contentScale = m_contentScale,
       .maxVisible = 32,
+      .initialHighlight = initial,
       .anchor =
           PopupAnchorRect{
               .x = static_cast<std::int32_t>(std::lround(absX)),
@@ -588,12 +721,15 @@ bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
       // macOS menus drop from the item's leading edge.
       .placement =
           ContextMenuPopupPlacement{
-              .anchor = bottom ? PopupAnchor::TopLeft : PopupAnchor::BottomLeft,
-              .gravity = bottom ? PopupGravity::TopRight : PopupGravity::BottomRight,
+              .anchor = attached() ? (bottom ? PopupAnchor::Top : PopupAnchor::Bottom)
+                                   : (bottom ? PopupAnchor::TopLeft : PopupAnchor::BottomLeft),
+              .gravity = attached() ? (bottom ? PopupGravity::Top : PopupGravity::Bottom)
+                                    : (bottom ? PopupGravity::TopRight : PopupGravity::BottomRight),
               .offsetY = bottom ? -gap : gap,
               .chromeAttachment =
                   popup_chrome::Attachment{
-                      .horizontal = popup_chrome::HorizontalAttachment::Left,
+                      .horizontal = attached() ? popup_chrome::HorizontalAttachment::Center
+                                               : popup_chrome::HorizontalAttachment::Left,
                       .vertical = bottom ? popup_chrome::VerticalAttachment::Bottom : popup_chrome::VerticalAttachment::Top,
                   },
           },
@@ -602,6 +738,11 @@ bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
   if (!m_menu->isOpen()) {
     m_openItem = static_cast<std::size_t>(-1);
     return false;
+  }
+  if (attached()) {
+    syncFills();
+    requestUpdate();
+    return true;
   }
   if (m_island) {
     return true;
