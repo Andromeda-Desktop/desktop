@@ -1232,7 +1232,7 @@ namespace andromeda {
     void setLaunchFrom(wlr_surface* surface, const wlr_box& box);
     void dropLaunchFrom();
     void beginLaunchFeedback(const std::string& token, const std::string& appId);
-    std::optional<wlr_box> finishLaunchFeedback(const std::optional<std::string>& token);
+    std::optional<wlr_box> finishLaunchFeedback(const std::string& token);
     std::unique_ptr<SystemdUnits> m_systemdUnits;
     std::unique_ptr<CpuBoost> m_cpuBoost;
     std::unique_ptr<qos::Controller> m_qos;
