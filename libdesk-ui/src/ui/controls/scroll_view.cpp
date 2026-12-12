@@ -77,6 +77,8 @@ ScrollView::ScrollView() {
   viewportArea->setOnLeave([this] {
     releaseDrag();
   });
+  // A cancelled capture ends the drag like a release; otherwise a later leave would settle from this drag's start.
+  viewportArea->setOnCancel([this] { releaseDrag(); });
   viewportArea->setOnMotion([this](const InputArea::PointerData& data) {
     if (m_viewportArea == nullptr || !m_viewportArea->pressed() || !scrollable()) {
       return;
