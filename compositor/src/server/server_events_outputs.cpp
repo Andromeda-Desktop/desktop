@@ -146,6 +146,18 @@ namespace andromeda {
     }
 
     SavedOutput requestedSavedOutput(const wlr_output_head_v1_state& state, const std::string& name, bool mirror) {
+      // wlroots zero-fills a disable_head request: it asks for nothing but the head off.
+      if (!state.enabled) {
+        return {
+            .name = name,
+            .enabled = false,
+            .mode = std::nullopt,
+            .position = std::nullopt,
+            .scale = std::nullopt,
+            .transform = std::nullopt,
+            .adaptiveSync = std::nullopt,
+        };
+      }
       return {
           .name = name,
           .enabled = state.enabled,
