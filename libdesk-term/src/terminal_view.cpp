@@ -618,6 +618,7 @@ namespace term {
                                      a.setOnMotion(
                                          [this](const InputArea::PointerData& d) { pointerMotion(d.localX, d.localY); });
                                      a.setOnCancel([this] {
+                                       releaseReportedButtons();
                                        flushWordCopy();
                                        m_clicks.reset();
                                        if (const auto* drag = std::get_if<DragSelecting>(&m_drag); drag != nullptr && drag->moved) {
@@ -2239,6 +2240,21 @@ namespace term {
     if (std::holds_alternative<DragSelecting>(m_drag)) {
       m_session.withTerminal([&](GhosttyTerminal) { m_drag = DragIdle{}; });
     }
+  }
+
+  void TerminalView::releaseReportedButtons() {
+    for (const GhosttyMouseButton b :
+         {GHOSTTY_MOUSE_BUTTON_LEFT, GHOSTTY_MOUSE_BUTTON_MIDDLE, GHOSTTY_MOUSE_BUTTON_RIGHT}) {
+      const std::uint32_t bit = 1U << b;
+      if ((m_buttonsReported & bit) == 0) {
+        continue;
+      }
+      m_buttonsReported &= ~bit;
+      if (m_grid != nullptr && m_grid->columns() > 0 && m_grid->rows() > 0) {
+        (void)reportMouse(GHOSTTY_MOUSE_ACTION_RELEASE, b, m_pointerX, m_pointerY, modifiers());
+      }
+    }
+    m_buttonsReported = 0;
   }
 
   float TerminalView::dragOvershoot() const {
