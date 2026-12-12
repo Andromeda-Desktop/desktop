@@ -781,6 +781,7 @@ namespace andromeda {
     void emitIpcLayersEvent();
     void emitIpcOutputsEvent();
     static void onLayerKeyboardFocusChange(wl_listener* listener, void* data);
+    static void onDataControlFocusChange(wl_listener* listener, void* data);
     static void onDisplacedRestoreIdle(void* data);
     static void onSuspensionSyncIdle(void* data);
 
@@ -968,6 +969,8 @@ namespace andromeda {
     wlr_output_layout* m_outputLayout = nullptr;
     wlr_scene* m_scene = nullptr;
     wlr_content_type_manager_v1* m_contentTypeManager = nullptr;
+    wlr_ext_data_control_manager_v1* m_extDataControlManager = nullptr;
+    wlr_data_control_manager_v1* m_dataControlManager = nullptr;
     wlr_security_context_manager_v1* m_securityContextManager = nullptr;
     EffectRegistry m_effects;
     EffectSelection m_effectSelection;
@@ -1383,6 +1386,7 @@ namespace andromeda {
     wl_listener m_padKeyboardFocusChange{};
     // The IPC layer listing reports which layer surface holds the keyboard.
     wl_listener m_layerKeyboardFocusChange{};
+    wl_listener m_dataControlFocusChange{};
 
     std::unique_ptr<KeyboardLeds> m_keyboardLeds;
     std::vector<std::unique_ptr<ShortcutsInhibitorWatch>> m_shortcutsInhibitors;

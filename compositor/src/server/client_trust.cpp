@@ -19,7 +19,7 @@ namespace andromeda {
       kWindowControl = 1U << 3,
       kCapture = 1U << 4,
       kScreencopy = 1U << 5,
-      kClipboard = 1U << 6,
+      kClipboard = 1U << 6, // data-control always allowed, rule CB1 (a); no hidden global
       kInjectInput = 1U << 7,
       kInputCapture = 1U << 8,
       kOutputControl = 1U << 9,
@@ -31,7 +31,7 @@ namespace andromeda {
       uint16_t kind;
     };
 
-    constexpr std::array<Privileged, 20> kPrivileged{{
+    constexpr std::array<Privileged, 18> kPrivileged{{
         {"dsk_shell_v1", kShell},
         {"dsk_settings_manager_v1", kShell},
         {"ext_session_lock_manager_v1", kLock},
@@ -42,8 +42,6 @@ namespace andromeda {
         {"ext_foreign_toplevel_image_capture_source_manager_v1", kCapture},
         {"zwlr_screencopy_manager_v1", kScreencopy},
         {"zwlr_export_dmabuf_manager_v1", kScreencopy},
-        {"zwlr_data_control_manager_v1", kClipboard},
-        {"ext_data_control_manager_v1", kClipboard},
         {"zwp_virtual_keyboard_manager_v1", kInjectInput},
         {"zwlr_virtual_pointer_manager_v1", kInjectInput},
         {"andromeda_input_capture_manager_v1", kInputCapture},
@@ -100,6 +98,14 @@ namespace andromeda {
   bool grantAllows(Grant grant, std::string_view interface) {
     const Privileged* privileged = find(interface);
     return privileged == nullptr || (kindsOf(grant) & privileged->kind) != 0;
+  }
+
+  bool dataControlGlobal(std::string_view interface) {
+    return interface == "zwlr_data_control_manager_v1" || interface == "ext_data_control_manager_v1";
+  }
+
+  bool dataControlAllowed(Grant grant, std::string_view appGroup, std::string_view focusedAppGroup) {
+    return (kindsOf(grant) & kClipboard) != 0 || (!appGroup.empty() && appGroup == focusedAppGroup);
   }
 
   Grant grantFor(const TrustInputs& in) {

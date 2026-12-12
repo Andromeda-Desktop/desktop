@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cstring>
@@ -61,6 +62,85 @@ namespace andromeda {
       lineStart = lineEnd + 1;
     }
     return std::string(unit);
+  }
+
+  namespace {
+
+    int hexValue(char c) {
+      if (c >= '0' && c <= '9') {
+        return c - '0';
+      }
+      if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+      }
+      if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+      }
+      return -1;
+    }
+
+    std::string unescapeUnitName(std::string_view name) {
+      std::string out;
+      out.reserve(name.size());
+      for (size_t i = 0; i < name.size(); ++i) {
+        if (name[i] == '\\' && i + 3 < name.size() && name[i + 1] == 'x') {
+          const int hi = hexValue(name[i + 2]);
+          const int lo = hexValue(name[i + 3]);
+          if (hi >= 0 && lo >= 0) {
+            out += static_cast<char>((hi << 4) | lo);
+            i += 3;
+            continue;
+          }
+        }
+        out += name[i];
+      }
+      return out;
+    }
+
+    // The AppID is the last dash-separated part of at most two: an AppID's own dashes are escaped as \x2d.
+    std::string lastPartAsAppId(std::string_view rest) {
+      const size_t dash = rest.find('-');
+      if (dash != std::string_view::npos && rest.find('-', dash + 1) != std::string_view::npos) {
+        return {};
+      }
+      const std::string_view last = dash == std::string_view::npos ? rest : rest.substr(dash + 1);
+      const bool allDigits =
+          !last.empty() && std::ranges::all_of(last, [](unsigned char c) { return std::isdigit(c) != 0; });
+      return last.empty() || allDigits ? std::string{} : unescapeUnitName(last);
+    }
+
+  } // namespace
+
+  std::string appIdFromSystemdUnit(std::string_view unit) {
+    if (unit.ends_with(".service")) {
+      unit.remove_suffix(8);
+      if (const size_t at = unit.find('@'); at != std::string_view::npos) {
+        unit = unit.substr(0, at);
+      }
+      if (unit.starts_with("app-")) {
+        return lastPartAsAppId(unit.substr(4));
+      }
+      if (unit.starts_with("dbus-")) {
+        const size_t dash = unit.find('-', 5);
+        return dash == std::string_view::npos ? std::string{} : lastPartAsAppId(unit.substr(dash + 1));
+      }
+      return {};
+    }
+    if (unit.ends_with(".scope")) {
+      unit.remove_suffix(6);
+      const size_t dash = unit.rfind('-');
+      if (dash == std::string_view::npos) {
+        return {};
+      }
+      unit = unit.substr(0, dash);
+      if (unit.starts_with("app-")) {
+        return lastPartAsAppId(unit.substr(4));
+      }
+      if (unit.starts_with("flatpak-")) {
+        return lastPartAsAppId(unit.substr(8));
+      }
+    }
+    return {};
   }
 
   std::string currentSystemdUnit() {
