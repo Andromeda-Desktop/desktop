@@ -94,7 +94,6 @@ libxcrypt_dep       = dependency('libxcrypt')
 pipewire_dep        = dependency('libpipewire-0.3', include_type: 'system')
 wireplumber_dep     = dependency('wireplumber-0.5', include_type: 'system')
 curl_dep            = dependency('libcurl')
-libqalculate_dep    = dependency('libqalculate')
 libxml2_dep         = dependency('libxml-2.0')
 md4c_dep            = dependency('md4c')
 nlohmann_dep        = dependency('nlohmann_json')
@@ -147,7 +146,9 @@ desk_ui_dep = _desk_ui_sp.get_variable('desk_ui_dep')
 _assets_dir = _desk_ui_sp.get_variable('desk_ui_assets_dir')
 
 # ── libdesk-system: D-Bus clients shared with the greeter and apps (M7) ───────────────────────────
-desk_system_dep = subproject('libdesk-system').get_variable('desk_system_dep')
+_desk_system = subproject('libdesk-system', default_options: ['calculator=enabled'])
+desk_system_dep = _desk_system.get_variable('desk_system_dep')
+noctalia_calc_module = _desk_system.get_variable('noctalia_calc_module')
 
 # ── Vendored: Material Color Utilities (Google) ───────────────────────────────
 # Upstream uses #include "cpp/..." prefixes, so the include root is the
@@ -468,6 +469,7 @@ _noctalia_source_paths = [
   'src/launcher/files_provider.cpp',
   'src/launcher/menu_provider.cpp',
   'src/launcher/math_provider.cpp',
+  'src/calculator/calculator_service.cpp',
   'src/launcher/panel_catalog.cpp',
   'src/launcher/panel_provider.cpp',
   'src/launcher/plugin_launcher_provider.cpp',
@@ -1149,18 +1151,6 @@ askpass_exe = executable('andromeda-askpass',
   sources: files('src/askpass/askpass_main.cpp', 'protocols/ipc_channel.cpp'),
   cpp_args: _noctalia_cpp_args,
   install: true,
-)
-
-# libqalculate and its library tree load on the first calculator use, not at shell start.
-noctalia_calc_module = shared_module('noctalia-calc',
-  sources: files('src/launcher/calc_engine.cpp'),
-  dependencies: [libqalculate_dep],
-  include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
-  name_prefix: '',
-  gnu_symbol_visibility: 'hidden',
-  install: true,
-  install_dir: get_option('libdir') / 'noctalia',
 )
 
 subdir('tools/greeter-apply-appearance')

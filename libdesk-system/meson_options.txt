@@ -1,0 +1,1 @@
+option('calculator', type: 'feature', value: 'disabled', description: 'Build the shell session calculator engine module')
