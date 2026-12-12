@@ -442,7 +442,11 @@ namespace term::agent {
       std::get<Request>(m_entries[index]).answer = "cancelled";
     }
     m_pending.clear();
-    m_queued.clear();
+    // Text sent to start (or restart) the agent never reached it: it stays queued for the next start instead of
+    // being lost with this one.
+    if (m_phase != Phase::Starting) {
+      m_queued.clear();
+    }
     m_promptId.reset();
     m_compacting = false;
     endTurnTime();
