@@ -166,7 +166,7 @@ struct CountdownRingStyle {
   float progress = 1.0F;
 };
 
-// What a FingerprintNode draws: a fingerprint whorl, or a face in a ring of scan dashes.
+// What a FingerprintNode draws: a fingerprint whorl, or the features of a face in a ring of scan dashes.
 enum class BiometricFigure : std::uint8_t { Fingerprint, Face };
 
 // An enrollment figure drawn as arcs: `track` where not yet filled, `fill` where filled; progress 0..1 fills the arcs

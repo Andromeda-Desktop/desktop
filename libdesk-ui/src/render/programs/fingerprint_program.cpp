@@ -48,18 +48,17 @@ namespace {
     const float start = turn > 180.0F ? turn - 360.0F : turn;
     return {.centerX = 0.0F, .centerY = 0.0F, .axisX = 0.92F, .axisY = 0.92F, .startDeg = start, .endDeg = start + 18.0F};
   }
-  // A face inside a ring of scan dashes. The ring fills dash by dash as the scan goes on, then the face itself: the
-  // head, the eyes, the nose and the mouth.
-  constexpr std::array<Arc, 17> kFaceArcs{{
+  // The features of a face inside a ring of scan dashes; the ring stands for the head. The ring fills dash by dash as
+  // the scan goes on, then the face itself: the eyes, the nose and the mouth.
+  constexpr std::array<Arc, 16> kFaceArcs{{
       scanDash(0), scanDash(1), scanDash(2), scanDash(3), scanDash(4),  scanDash(5),
       scanDash(6), scanDash(7), scanDash(8), scanDash(9), scanDash(10), scanDash(11),
-      {.centerX = 0.0F, .centerY = -0.02F, .axisX = 0.5F, .axisY = 0.62F, .startDeg = -180.0F, .endDeg = 180.0F},
-      // The eyes: ellipses narrower than the stroke, so each draws as a filled upright pill.
-      {.centerX = -0.19F, .centerY = -0.1F, .axisX = 0.012F, .axisY = 0.035F, .startDeg = -180.0F, .endDeg = 180.0F},
-      {.centerX = 0.19F, .centerY = -0.1F, .axisX = 0.012F, .axisY = 0.035F, .startDeg = -180.0F, .endDeg = 180.0F},
+      // The eyes: upright strokes, each a short arc of a wide circle (near straight) at x = -0.3 and 0.3.
+      {.centerX = -0.9F, .centerY = -0.32F, .axisX = 0.6F, .axisY = 0.6F, .startDeg = 81.5F, .endDeg = 98.5F},
+      {.centerX = 0.9F, .centerY = -0.32F, .axisX = 0.6F, .axisY = 0.6F, .startDeg = -98.5F, .endDeg = -81.5F},
       // The nose: down the bridge and hooked back at the tip.
-      {.centerX = -0.035F, .centerY = 0.03F, .axisX = 0.045F, .axisY = 0.13F, .startDeg = 40.0F, .endDeg = 215.0F},
-      {.centerX = 0.0F, .centerY = 0.16F, .axisX = 0.24F, .axisY = 0.2F, .startDeg = 125.0F, .endDeg = 235.0F},
+      {.centerX = -0.07F, .centerY = -0.1F, .axisX = 0.09F, .axisY = 0.28F, .startDeg = 38.0F, .endDeg = 212.0F},
+      {.centerX = 0.0F, .centerY = 0.12F, .axisX = 0.44F, .axisY = 0.3F, .startDeg = 122.0F, .endDeg = 238.0F},
   }};
 
   constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
