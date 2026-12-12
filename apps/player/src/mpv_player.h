@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
 
@@ -16,6 +17,16 @@ struct mpv_event_property;
 // keeps a snapshot of the observed properties.
 class MpvPlayer final : public PollSource {
 public:
+  enum class TrackKind { Audio, Subtitle };
+  struct Track {
+    TrackKind kind;
+    std::int64_t id;
+    std::string language;
+    std::string title;
+    bool selected;
+    bool external;
+  };
+
   struct State {
     std::string path;
     std::string title;
@@ -31,8 +42,8 @@ public:
     bool eof = false;
     std::int64_t queuePos = -1; // index in mpv's playlist
     std::int64_t queueCount = 0;
-    int subtitleTracks = 0;
-    std::string subtitle; // the shown track's language or title; empty when off
+    RequestEpoch media;
+    std::vector<Track> tracks;
   };
 
   MpvPlayer();
@@ -43,6 +54,7 @@ public:
 
   // Loads libmpv and creates the core; false when libmpv is missing. vo=libmpv: frames go to a render context.
   bool initialize();
+  [[nodiscard]] bool seekPending() const noexcept { return m_seekPending; }
   [[nodiscard]] bool ready() const noexcept { return m_mpv != nullptr; }
   [[nodiscard]] mpv_handle* handle() const noexcept { return m_mpv; }
   [[nodiscard]] const MpvLib* lib() const noexcept { return m_lib; }
@@ -60,6 +72,8 @@ public:
   void stop();
   // Off -> each subtitle track -> off.
   void cycleSubtitles();
+  void selectTrack(TrackKind kind, std::int64_t id);
+  void addSubtitle(const std::string& path);
   void toggleMute();
 
   [[nodiscard]] const State& state() const noexcept { return m_state; }
@@ -72,19 +86,18 @@ protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
 
 private:
+  void seek(double seconds, const char* mode);
   void onProperty(std::uint64_t id, const mpv_event_property& property);
-  void command(std::initializer_list<const char*> args);
+  bool command(std::initializer_list<const char*> args, std::uint64_t request = 0);
 
   const MpvLib* m_lib = nullptr;
   mpv_handle* m_mpv = nullptr;
   sys::WakeFd m_wake;
   bool m_voConfigured = false;
   bool m_albumArt = false;
+  LatestRequest m_seekRequest;
   bool m_seekPending = false;
-  std::string m_subId;
-  std::string m_subLang;
-  std::string m_subTitle;
-  void countSubtitles();
+  bool m_seekAccepted = false;
   State m_state;
   std::function<void(bool)> m_onChanged;
 };

@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 
+namespace desk { class FileChooser; }
 class Button;
 class Renderer;
 class Label;
@@ -69,6 +70,10 @@ private:
   void saveResume();
   void updateInhibit();
   void placeVideo();
+  void openTracks();
+  void chooseSubtitle();
+  void forgetControls(AppWindow& window);
+  void resetControls();
   void showControls();
   void updateTransport();
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float width, float height);
@@ -91,7 +96,14 @@ private:
   bool m_lastHasVideo = false;
   std::string m_nowPlayingPath;
   bool m_volumeRestored = false;
-  Node* m_controlsBar = nullptr; // the playback bar of the current scene
+  Node* m_controlsBar = nullptr;
+  Node* m_pipControls = nullptr;
+  std::unique_ptr<desk::FileChooser> m_chooser;
+  bool m_choosingSubtitle = false;
+  Button* m_tracksButton = nullptr;
+  Button* m_nextButton = nullptr;
+  Button* m_playButton = nullptr;
+  Button* m_pipPlayButton = nullptr;
   float m_controlsMix = 1.0F;    // its opacity, on spring.fade / spring.fade_out
   AnimationManager::Id m_controlsAnim = 0;
   void fadeControls(AppWindow& host, bool in);
@@ -102,7 +114,10 @@ private:
   Timer m_hideControls;
   std::int64_t m_savedAtSecond = -1;
   std::int64_t m_shownSecond = -1;
+  double m_shownDuration = 0.0;
   bool m_lastPaused = true;
+  bool m_lastEof = false;
+  bool m_lastQueued = false;
   bool m_lastIdle = true;
   int m_inhibitInputs = -1;
   struct Resume {

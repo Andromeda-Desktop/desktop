@@ -276,6 +276,7 @@ public:
   // A context menu at a point in window (scene) coordinates; `activated` gets the entry id, after the menu closed.
   void openContextMenu(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t id)> activated);
+  [[nodiscard]] bool contextMenuOpen() const noexcept;
   // A popover at `side` of `anchor` (a node of this window), `width` x `height` logical px before ui scale.
   void openPopover(const Node* anchor, float width, float height, std::function<std::unique_ptr<Node>(float scale)> content,
                    AppPopover::Side side = AppPopover::Side::Below);

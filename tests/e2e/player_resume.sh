@@ -57,6 +57,14 @@ mpris_call() {
 start_player first
 echo "PASS MPRIS Playing"
 wait_for "idle was not inhibited while video plays" logged first "idle inhibited"
+w=$(win)
+x=$(jq '.x + (.w * 0.7 | floor)' <<< "$w")
+y=$(jq '.y + .h - 28' <<< "$w")
+# Keep the button down across a full playback tick: release seeks to the pointer, not to the old position.
+run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 move "$((x - 120))" "$y" press 272 \
+  move "$x" "$y" pause 1400 release 272 > /dev/null
+wait_for "held seek thumb did not land at the dragged position" position_between 41 54
+echo "PASS drag across playback tick"
 action seek "[<'30'>]"
 wait_for "MPRIS Position did not reach 30 s after the seek" position_between 30 40
 mpris_call org.mpris.MediaPlayer2.Player.Pause

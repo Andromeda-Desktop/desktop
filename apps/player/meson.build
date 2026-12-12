@@ -73,3 +73,10 @@ configure_file(
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
 )
 install_data('data/icons/dev.andromeda.Player.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
+
+if find_program('ffmpeg', required: false).found()
+  _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
+    include_directories: include_directories('src'), link_with: _player_app,
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+  test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
+endif
