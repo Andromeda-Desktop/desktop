@@ -140,6 +140,7 @@ private:
   void bumpUserActivity() noexcept;
   void emitPinch(PinchEvent event);
   void destroyPinch();
+  void restorePointerFocus() noexcept;
 
   using SteadyClock = std::chrono::steady_clock;
 
@@ -174,6 +175,11 @@ private:
   double m_lastPointerX = 0.0;
   double m_lastPointerY = 0.0;
   bool m_hasPointerPosition = false;
+  // The wl_pointer's own focus. The m_lastPointer* fields above also follow touch contacts (touch is emulated as a
+  // pointer); these do not, so pointer events keep their surface and the last* fields fall back to them on touch up.
+  wl_surface* m_pointerSurface = nullptr;
+  double m_pointerX = 0.0;
+  double m_pointerY = 0.0;
   wl_surface* m_lastKeyboardSurface = nullptr;
 
   // Touch

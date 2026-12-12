@@ -125,6 +125,15 @@ void WaylandSeat::emitPinch(PinchEvent event) {
   m_pinchEventCallback(event);
 }
 
+void WaylandSeat::restorePointerFocus() noexcept {
+  m_lastPointerSurface = m_pointerSurface;
+  m_hasPointerPosition = m_pointerSurface != nullptr;
+  if (m_hasPointerPosition) {
+    m_lastPointerX = m_pointerX;
+    m_lastPointerY = m_pointerY;
+  }
+}
+
 void WaylandSeat::destroyPinch() {
   if (m_pinch != nullptr) {
     zwp_pointer_gesture_pinch_v1_destroy(m_pinch);
@@ -203,6 +212,12 @@ void WaylandSeat::forgetSurface(wl_surface* surface) noexcept {
     m_lastCursorShapeSerial = 0;
     m_hasPointerPosition = false;
   }
+  if (m_pointerSurface == surface) {
+    m_pointerSurface = nullptr;
+  }
+  if (m_pinchSurface == surface) {
+    m_pinchSurface = nullptr;
+  }
   if (m_lastKeyboardSurface == surface) {
     m_lastKeyboardSurface = nullptr;
     m_repeatActive = false;
@@ -265,6 +280,7 @@ void WaylandSeat::cleanup() {
   m_pinchSurface = nullptr;
   m_pendingPointerEvents.clear();
   m_lastPointerSurface = nullptr;
+  m_pointerSurface = nullptr;
   m_pointerEnterSerial = 0;
   m_lastKeyboardSurface = nullptr;
 }
@@ -307,6 +323,7 @@ void WaylandSeat::handleSeatCapabilities(void* data, wl_seat* seat, std::uint32_
     self->destroyPinch();
     wl_pointer_destroy(self->m_pointer);
     self->m_pointer = nullptr;
+    self->m_pointerSurface = nullptr;
     kLog.info("pointer: released");
   }
 
@@ -317,6 +334,8 @@ void WaylandSeat::handleSeatCapabilities(void* data, wl_seat* seat, std::uint32_
     wl_touch_add_listener(self->m_touch, &kTouchListener, self);
     kLog.info("touch: bound");
   } else if (!hasTouch && self->m_touch != nullptr) {
+    // A contact still down never gets its up; release it the way a compositor cancel would.
+    handleTouchCancel(self, self->m_touch);
     wl_touch_destroy(self->m_touch);
     self->m_touch = nullptr;
     self->m_activeTouchId = -1;
@@ -339,6 +358,9 @@ void WaylandSeat::handlePointerEnter(
   self->m_lastPointerX = wl_fixed_to_double(sx);
   self->m_lastPointerY = wl_fixed_to_double(sy);
   self->m_hasPointerPosition = true;
+  self->m_pointerSurface = surface;
+  self->m_pointerX = self->m_lastPointerX;
+  self->m_pointerY = self->m_lastPointerY;
   self->m_pendingPointerEvents.push_back(
       PointerEvent{
           .type = PointerEvent::Type::Enter,
@@ -363,6 +385,9 @@ void WaylandSeat::handlePointerLeave(void* data, wl_pointer* /*pointer*/, std::u
   self->m_lastSerial = serial;
   self->m_lastInputSource = InputSource::Pointer;
   self->m_lastPointerSurface = surface;
+  if (self->m_pointerSurface == surface) {
+    self->m_pointerSurface = nullptr;
+  }
   self->m_pointerEnterSerial = 0;
   self->m_lastCursorShape = 0;
   self->m_lastCursorShapeSerial = 0;
@@ -381,14 +406,17 @@ void WaylandSeat::handlePointerMotion(
     void* data, wl_pointer* /*pointer*/, std::uint32_t time, std::int32_t sx, std::int32_t sy
 ) {
   auto* self = static_cast<WaylandSeat*>(data);
-  self->m_lastPointerX = wl_fixed_to_double(sx);
-  self->m_lastPointerY = wl_fixed_to_double(sy);
+  self->m_pointerX = wl_fixed_to_double(sx);
+  self->m_pointerY = wl_fixed_to_double(sy);
+  self->m_lastPointerSurface = self->m_pointerSurface;
+  self->m_lastPointerX = self->m_pointerX;
+  self->m_lastPointerY = self->m_pointerY;
   self->m_hasPointerPosition = true;
   self->m_pendingPointerEvents.push_back(
       PointerEvent{
           .type = PointerEvent::Type::Motion,
-          .surface = WaylandSurface::fromWl(self->m_lastPointerSurface),
-          .nativeSurface = self->m_lastPointerSurface,
+          .surface = WaylandSurface::fromWl(self->m_pointerSurface),
+          .nativeSurface = self->m_pointerSurface,
           .sx = self->m_lastPointerX,
           .sy = self->m_lastPointerY,
           .time = time,
@@ -411,10 +439,10 @@ void WaylandSeat::handlePointerButton(
       PointerEvent{
           .type = PointerEvent::Type::Button,
           .serial = serial,
-          .surface = WaylandSurface::fromWl(self->m_lastPointerSurface),
-          .nativeSurface = self->m_lastPointerSurface,
-          .sx = self->m_hasPointerPosition ? self->m_lastPointerX : 0.0,
-          .sy = self->m_hasPointerPosition ? self->m_lastPointerY : 0.0,
+          .surface = WaylandSurface::fromWl(self->m_pointerSurface),
+          .nativeSurface = self->m_pointerSurface,
+          .sx = self->m_pointerSurface != nullptr ? self->m_pointerX : 0.0,
+          .sy = self->m_pointerSurface != nullptr ? self->m_pointerY : 0.0,
           .time = time,
           .button = button,
           .pressed = (state == WL_POINTER_BUTTON_STATE_PRESSED),
@@ -428,10 +456,10 @@ void WaylandSeat::handlePointerAxis(
   auto* self = static_cast<WaylandSeat*>(data);
   PointerEvent event{
       .type = PointerEvent::Type::Axis,
-      .surface = WaylandSurface::fromWl(self->m_lastPointerSurface),
-      .nativeSurface = self->m_lastPointerSurface,
-      .sx = self->m_hasPointerPosition ? self->m_lastPointerX : 0.0,
-      .sy = self->m_hasPointerPosition ? self->m_lastPointerY : 0.0,
+      .surface = WaylandSurface::fromWl(self->m_pointerSurface),
+      .nativeSurface = self->m_pointerSurface,
+      .sx = self->m_pointerSurface != nullptr ? self->m_pointerX : 0.0,
+      .sy = self->m_pointerSurface != nullptr ? self->m_pointerY : 0.0,
       .time = time,
       .axis = axis,
       .axisSource = self->m_pendingAxisSource,
@@ -632,8 +660,7 @@ void WaylandSeat::handleTouchUp(
   );
   self->m_activeTouchId = -1;
   self->m_touchSurface = nullptr;
-  self->m_lastPointerSurface = nullptr;
-  self->m_hasPointerPosition = false;
+  self->restorePointerFocus();
 }
 
 void WaylandSeat::handleTouchMotion(
@@ -691,8 +718,7 @@ void WaylandSeat::handleTouchCancel(void* data, wl_touch* /*touch*/) {
   auto* surface = self->m_touchSurface;
   self->m_activeTouchId = -1;
   self->m_touchSurface = nullptr;
-  self->m_lastPointerSurface = nullptr;
-  self->m_hasPointerPosition = false;
+  self->restorePointerFocus();
   self->m_pendingTouchEvents.clear();
 
   if (self->m_pointerEventCallback) {
