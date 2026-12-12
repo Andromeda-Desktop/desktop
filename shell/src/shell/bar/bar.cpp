@@ -554,7 +554,10 @@ void Bar::applyPendingWorkspaceReveal() {
 
   m_workspacePeekHideTimer.start(kWorkspacePeekHold, [this, peeked = std::move(peeked)] {
     for (BarInstance* instance : peeked) {
-      if (instance == nullptr || !instance->barConfig.isAutoHideEnabled() || instance->pointerInside) {
+      // Instances can be rebuilt or their output removed during the hold: touch only ones that still exist.
+      const bool live =
+          std::ranges::any_of(m_instances, [instance](const auto& owned) { return owned.get() == instance; });
+      if (!live || !instance->barConfig.isAutoHideEnabled() || instance->pointerInside) {
         continue;
       }
       if (instance->barConfig.smartAutoHide && instance->smartAutoHidePinnedVisible) {
@@ -1187,8 +1190,12 @@ bool Bar::isAttachedPanelBarSettled(wl_output* output, std::string_view barName)
   if (instance == nullptr || !barSupportsSlideBehavior(instance->barConfig)) {
     return true;
   }
+  return barSettledShown(*instance);
+}
+
+bool Bar::barSettledShown(const BarInstance& instance) noexcept {
   constexpr float kSettledThreshold = 0.999F;
-  return !instance->compositorSliding && instance->hideOpacity >= kSettledThreshold;
+  return !instance.compositorSliding && instance.hideOpacity >= kSettledThreshold;
 }
 
 void Bar::revealAutoHideForAttachedPanel(wl_output* output, std::string_view barName) {

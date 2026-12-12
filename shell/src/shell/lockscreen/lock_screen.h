@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -75,9 +76,9 @@ public:
   // relock: the compositor already holds the secure blank, so the lock runs even with the lock screen turned off.
   bool lock(bool relock = false) { return startLock(LockLifecycle::Relock::Plain, relock); }
   // Lock from the paired phone (Link): password only, no grace, until the next unlock.
-  bool lockFromPhone();
+  bool lockFromPhone(bool relock = false);
   // Lock for a suspend: no grace, also when the lock is queued behind an unlock.
-  bool lockForSleep();
+  bool lockForSleep(bool relock = false);
   // Battery and network for the status island; the keyboard layout comes from the surface indicators.
   void setStatus(AuthColumn::Status status);
   // Gradient clock colors from the resolved palette, packed 0xRRGGBBAA.
@@ -149,8 +150,8 @@ public:
   /// Cleared if lock fails, unlocks, aborts, or the system resumes before dispatch.
   void runAfterSessionLocked(std::function<void()> fn);
 
-  /// Revokes the grace window: in-flight grace unlock stops working, and arming is
-  /// cleared for a lock already pending or engaged (sleep transitions call this).
+  /// Revokes the grace window of the lock that runs or waits for an output: in-flight grace unlock stops
+  /// working, and the window stays closed until that lock ends (sleep transitions call this).
   void resetGracePeriod();
 
   static void handleLocked(void* data, ext_session_lock_v1* lock);
@@ -173,6 +174,8 @@ private:
   bool tryFlushPendingAfterLocked();
   void dispatchPendingAfterLocked(bool timedOut = false);
   void cancelPendingAfterLocked();
+  // Forgets the action parked for the lock process's "locked": its request ended without it, or the system resumed.
+  void dropRemoteAfterLocked(std::string_view why);
   void armSleepReadyTimeout();
   void handleSleepReady();
   void suppressEntryTransition();
@@ -212,6 +215,7 @@ private:
   void stopFingerprint();
   void handleBiometricStatus(const std::string& message, bool isError);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
+  bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
   [[nodiscard]] bool faceEnabled() const;
   [[nodiscard]] bool fingerprintEnabled() const;
@@ -283,8 +287,6 @@ private:
   LockOpenPlayer m_openPlayer;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;
-  // CLOCK_BOOTTIME millis when the lock flow started, 0 once grace is revoked; grace expires gracePeriodSeconds after it.
-  std::int64_t m_lockedAtMillis = 0;
   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.
   std::int64_t m_wokeAtMillis = 0;
   double m_pointerEnterX = 0.0;

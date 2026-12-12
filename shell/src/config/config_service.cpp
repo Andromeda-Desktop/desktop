@@ -1253,7 +1253,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
         && resolved.centerWidgets == defaults.centerWidgets
         && resolved.endWidgets == defaults.endWidgets) {
       // proto bar (concept-c.html:147-150): the clock island in the centre holds date and time; volume lives in the CC.
-      resolved.startWidgets = {"launcher_button", "island_divider", "island_workspaces"};
+      resolved.startWidgets = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
       // The tray chevron leads the status island; it shows only while the drawer has items.
       resolved.endWidgets = {"tray", "island_network", "island_bluetooth", "island_battery", "notifications",
                              "island_divider", "control_center_button"};

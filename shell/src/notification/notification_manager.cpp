@@ -1078,10 +1078,18 @@ void NotificationManager::onSystemResumed() {
     return;
   }
   if (m_focus.current(std::time(nullptr)) == nullptr) {
-    endFocus();
+    expireFocus();
   } else {
     focusChanged();
   }
+}
+
+void NotificationManager::expireFocus() {
+  if (m_focusExpiredHandler) {
+    m_focusExpiredHandler();
+    return;
+  }
+  endFocus();
 }
 
 void NotificationManager::restoreFocus(focus::Active active) {
@@ -1101,7 +1109,7 @@ void NotificationManager::focusChanged() {
   m_focusEndTimer.stop();
   if (const auto& active = m_focus.active(); active.has_value() && active->untilEpochSec.has_value()) {
     const std::int64_t left = std::max<std::int64_t>(*active->untilEpochSec - std::time(nullptr), 0);
-    m_focusEndTimer.start(std::chrono::seconds(left), [this] { endFocus(); });
+    m_focusEndTimer.start(std::chrono::seconds(left), [this] { expireFocus(); });
   }
   if (m_stateCallback) {
     m_stateCallback();

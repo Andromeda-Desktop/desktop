@@ -16,6 +16,7 @@ unit_tests = [
   ['presence', ['unit/presence.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
   ['session-activity', ['unit/session_activity.cpp'], []],
+  ['screencast-consent', ['unit/screencast_consent.cpp'], []],
   ['configure-state', ['unit/configure_state.cpp'], []],
   ['placement-state', ['unit/placement_state.cpp'], []],
   ['xdg-session-state', ['unit/xdg_session_state.cpp'], []],

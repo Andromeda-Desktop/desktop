@@ -35,6 +35,7 @@ public:
 private:
   [[nodiscard]] std::string status() const;
   [[nodiscard]] sdbus::ObjectPath trackId() const;
+  [[nodiscard]] bool canSeek() const;
 
   MpvPlayer& m_player;
   Actions m_actions;
@@ -43,6 +44,7 @@ private:
   std::string m_lastPath;
   std::string m_lastTitle;
   double m_lastDuration = 0.0;
+  bool m_lastCanSeek = false;
   double m_lastVolume = -1.0;
   std::uint64_t m_track = 0;
   std::int64_t m_lastQueuePos = -2;

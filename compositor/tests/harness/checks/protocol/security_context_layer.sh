@@ -44,7 +44,7 @@ sandboxed_layer org.andromeda.Denied > "$APP_LOG" 2>&1 &
 pid=$!
 await_log "layer-shell access requested app='org.andromeda.harness/org.andromeda.Denied'" 1
 expect_mapped 0 "a surface waiting for access"
-"$ANDROMEDA_POINTER_CLIENT" 2560 720 tap 1
+"$ANDROMEDA" seat-key-test tap 1 > /dev/null
 if ! wait "$pid"; then
   echo "denied client failed: $(< "$APP_LOG")"
   exit 1
@@ -72,7 +72,7 @@ stop_app "$pid"
 sandboxed_layer org.andromeda.Allowed > "$APP_LOG" 2>&1 &
 pid=$!
 await_log "layer-shell access requested app='org.andromeda.harness/org.andromeda.Allowed'" 1
-"$ANDROMEDA_POINTER_CLIENT" 2560 720 tap 28
+"$ANDROMEDA" seat-key-test tap 28 > /dev/null
 expect_mapped 1 "an allowed surface"
 stop_app "$pid"
 sandboxed_layer org.andromeda.Allowed > "$APP_LOG" 2>&1 &

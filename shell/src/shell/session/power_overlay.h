@@ -143,6 +143,8 @@ private:
   bool m_holding = false;
   float m_holdProgress = 0.0F;
   AnimationManager::Id m_holdAnim = 0;
+  // The fade after the ring fills; its end shuts down, so every mode change cancels it with the hold.
+  AnimationManager::Id m_holdFade = 0;
   ipc::Fd m_powerKeyInhibit;
   std::shared_ptr<int> m_aliveToken = std::make_shared<int>(0);
   const PowerConfigService* m_power = nullptr;

@@ -86,6 +86,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <initializer_list>
 #include <format>
 #include <array>
 #include <cerrno>
@@ -383,20 +384,38 @@ namespace andromeda {
       return command;
     }
 
+
+    // A holder takes down only its own page: hiding another holder's page would answer that request as dismissed.
+    void hidePage(QuitConfirm* panel, std::initializer_list<QuitConfirm::Kind> kinds) {
+      if (panel != nullptr && panel->visible() && std::ranges::find(kinds, panel->kind()) != kinds.end()) {
+        panel->hide();
+      }
+    }
+
   } // namespace
 
+  void Server::applyScreenCastConsent(ScreenCastConsentEvent event) {
+    m_screenCastConsent = nextScreenCastConsent(m_screenCastConsent, event);
+    if (m_screenCastConsent != ScreenCastConsent::Asking) {
+      m_pendingScreenCastCommand.reset();
+    }
+  }
+
+  void Server::publishScreenCastCommand(ScreenCastCommand command) {
+    m_screenCastCommand.kind = command.kind;
+    m_screenCastCommand.value = std::move(command.value);
+    ++m_screenCastCommand.serial;
+    if (m_ipc != nullptr) {
+      m_ipc->notifyScreenCastChanged();
+    }
+  }
+
   void Server::setScreenCastActive(bool active) {
-    if (m_screenCastActive == active) {
+    if ((m_screenCastConsent != ScreenCastConsent::NoShare) == active) {
       return;
     }
-    m_screenCastActive = active;
-    m_screenCastDynamicConfirmed = false;
-    m_pendingScreenCastCommand.reset();
-    if (m_quitConfirm != nullptr
-        && m_quitConfirm->visible()
-        && m_quitConfirm->kind() == QuitConfirm::Kind::ScreenCastDynamic) {
-      m_quitConfirm->hide();
-    }
+    applyScreenCastConsent(active ? ScreenCastConsentEvent::ShareStarted : ScreenCastConsentEvent::ShareEnded);
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::ScreenCastDynamic});
   }
 
   void Server::clearScreenCastTarget() {
@@ -405,16 +424,11 @@ namespace andromeda {
         && m_quitConfirm->kind() == QuitConfirm::Kind::ScreenCastDynamic) {
       dismissConfirmation();
     }
-    m_screenCastCommand.kind = ScreenCastCommandKind::Clear;
-    m_screenCastCommand.value.clear();
-    ++m_screenCastCommand.serial;
-    if (m_ipc != nullptr) {
-      m_ipc->notifyScreenCastChanged();
-    }
+    publishScreenCastCommand({.kind = ScreenCastCommandKind::Clear, .value = {}});
   }
 
   bool Server::requestScreenCastCommand(ScreenCastCommandKind kind, std::string value, std::string* error) {
-    if (!m_screenCastActive) {
+    if (m_screenCastConsent == ScreenCastConsent::NoShare) {
       if (error != nullptr) {
         *error = "no active screencast";
       }
@@ -422,18 +436,13 @@ namespace andromeda {
     }
 
     ScreenCastCommand requested{.kind = kind, .value = std::move(value)};
-    if (config().screenCast.disableDynamicConfirmation || m_screenCastDynamicConfirmed) {
+    if (config().screenCast.disableDynamicConfirmation || m_screenCastConsent == ScreenCastConsent::Confirmed) {
       if (m_quitConfirm != nullptr
           && m_quitConfirm->visible()
           && m_quitConfirm->kind() == QuitConfirm::Kind::ScreenCastDynamic) {
         dismissConfirmation();
       }
-      m_screenCastCommand.kind = requested.kind;
-      m_screenCastCommand.value = std::move(requested.value);
-      ++m_screenCastCommand.serial;
-      if (m_ipc != nullptr) {
-        m_ipc->notifyScreenCastChanged();
-      }
+      publishScreenCastCommand(std::move(requested));
       return true;
     }
 
@@ -443,20 +452,20 @@ namespace andromeda {
       }
       return false;
     }
-    if (m_quitConfirm->visible()) {
-      if (m_quitConfirm->kind() != QuitConfirm::Kind::ScreenCastDynamic) {
-        if (error != nullptr) {
-          *error = "another confirmation is active";
-        }
-        return false;
+    if (m_quitConfirm->visible() && m_quitConfirm->kind() != QuitConfirm::Kind::ScreenCastDynamic) {
+      if (error != nullptr) {
+        *error = "another confirmation is active";
       }
-      m_pendingScreenCastCommand = std::move(requested);
-      confirmScreenCastDynamic();
-      return true;
+      return false;
     }
 
+    // A request asks; it never confirms. Repeated while the warning shows, it only replaces the command the warning
+    // asks about, so a client that can send actions cannot answer the panel for the user.
+    applyScreenCastConsent(ScreenCastConsentEvent::Request);
     m_pendingScreenCastCommand = std::move(requested);
-    m_quitConfirm->show(QuitConfirm::Kind::ScreenCastDynamic);
+    if (!m_quitConfirm->visible()) {
+      m_quitConfirm->show(QuitConfirm::Kind::ScreenCastDynamic);
+    }
     return true;
   }
 
@@ -484,22 +493,14 @@ namespace andromeda {
   }
 
   void Server::confirmScreenCastDynamic() {
-    if (!m_screenCastActive || !m_pendingScreenCastCommand) {
+    if (m_screenCastConsent != ScreenCastConsent::Asking || !m_pendingScreenCastCommand) {
       dismissConfirmation();
       return;
     }
     ScreenCastCommand requested = std::move(*m_pendingScreenCastCommand);
-    m_pendingScreenCastCommand.reset();
-    m_screenCastDynamicConfirmed = true;
-    if (m_quitConfirm != nullptr) {
-      m_quitConfirm->hide();
-    }
-    m_screenCastCommand.kind = requested.kind;
-    m_screenCastCommand.value = std::move(requested.value);
-    ++m_screenCastCommand.serial;
-    if (m_ipc != nullptr) {
-      m_ipc->notifyScreenCastChanged();
-    }
+    applyScreenCastConsent(ScreenCastConsentEvent::Confirm);
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::ScreenCastDynamic});
+    publishScreenCastCommand(std::move(requested));
   }
 
   void Server::dismissConfirmation() {
@@ -516,7 +517,7 @@ namespace andromeda {
     if (m_quitConfirm != nullptr
         && m_quitConfirm->visible()
         && m_quitConfirm->kind() == QuitConfirm::Kind::ScreenCastDynamic) {
-      m_pendingScreenCastCommand.reset();
+      applyScreenCastConsent(ScreenCastConsentEvent::Dismiss);
     }
     resolveLayerShellAccess(false);
     if (m_quitConfirm != nullptr) {
@@ -583,7 +584,7 @@ namespace andromeda {
       });
     }
     resolveLayerShellAccess(true);
-    m_quitConfirm->hide();
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::LayerShell});
   }
 
   void Server::revokeLayerShellAccess(std::string_view app, std::function<void(bool revoked)> done) {
@@ -625,7 +626,7 @@ namespace andromeda {
       return;
     }
     m_pendingLayerShellApp.reset();
-    m_quitConfirm->hide();
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::LayerShell});
   }
 
   void Server::requestInputEmulation(uint64_t id, std::string_view name) {
@@ -657,7 +658,7 @@ namespace andromeda {
     const ConsentInput input = *pending;
     m_consent = {};
     kLog.info("input permission granted id={} app='{}'", input.id, input.name);
-    m_quitConfirm->hide();
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::InputEmulation});
     m_eisInput->authorizeClient(input.id, true);
   }
 
@@ -666,9 +667,7 @@ namespace andromeda {
       return;
     }
     m_consent = {};
-    if (m_quitConfirm != nullptr && m_quitConfirm->kind() == QuitConfirm::Kind::InputEmulation) {
-      m_quitConfirm->hide();
-    }
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::InputEmulation});
   }
 
   bool Server::sessionActive() const { return m_session == nullptr || m_session->active; }
@@ -676,6 +675,10 @@ namespace andromeda {
   void Server::confirmationHidden(bool globalShortcuts) {
     if (m_stopping) {
       return;
+    }
+    // A warning hidden by anything but its own confirm (a lock, another owner of the panel) leaves nothing asking.
+    if (m_quitConfirm != nullptr && m_quitConfirm->kind() == QuitConfirm::Kind::ScreenCastDynamic) {
+      applyScreenCastConsent(ScreenCastConsentEvent::Dismiss);
     }
     if (m_globalShortcutService != nullptr) {
       if (globalShortcuts) {
@@ -732,7 +735,7 @@ namespace andromeda {
     }
     const uint64_t id = pending->id;
     m_consent = {};
-    m_quitConfirm->hide();
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::InputCapture, QuitConfirm::Kind::RemoteInput});
     m_inputCapture->authorizeSession(id, true, remember);
   }
 
@@ -741,11 +744,7 @@ namespace andromeda {
       return;
     }
     m_consent = {};
-    if (m_quitConfirm != nullptr
-        && (m_quitConfirm->kind() == QuitConfirm::Kind::InputCapture
-            || m_quitConfirm->kind() == QuitConfirm::Kind::RemoteInput)) {
-      m_quitConfirm->hide();
-    }
+    hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::InputCapture, QuitConfirm::Kind::RemoteInput});
   }
 
   void Server::inputCaptureStateChanged(bool active) {
@@ -1448,7 +1447,12 @@ namespace andromeda {
 
   void Server::clearOutputs() { m_outputs.clear(); }
 
-  void Server::clearKeyboards() { m_keyboards.clear(); }
+  void Server::clearKeyboards() {
+    m_keyboards.clear();
+#ifdef ANDROMEDA_TEST_IPC
+    m_seatKeyboardForTest.reset();
+#endif
+  }
 
   void Server::clearManualShortcutsInhibit() { m_manualShortcutsInhibit.clear(); }
 

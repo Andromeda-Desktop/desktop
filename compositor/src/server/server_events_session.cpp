@@ -237,7 +237,9 @@ namespace andromeda {
       m_effects.setSuspended(true);
       m_effects.applyOutputEffects();
       cancelModifierTap();
-      // A running swipe ends now: the gesture handlers only settle it at its next event.
+      // A running swipe ends now: the gesture handlers only settle it at its next event. A client's swipe, pinch or
+      // hold gets its end while its surface still has the pointer; the handlers drop every later event.
+      m_gestures->endClientGestures();
       m_gestures->cancelForLayoutChange();
       m_overview->forceClose();
       if (m_quitConfirm != nullptr) {
