@@ -31,6 +31,8 @@
   },
   "pip": {
     "title": "Picture in Picture",
+    "restore": "Return to Player",
+    "close": "Pause and Close Picture in Picture",
     "playing": "Playing in Picture in Picture"
   },
   "empty": {
@@ -44,6 +46,17 @@
     "add": "Add Subtitle File…",
     "external": "External",
     "number": "Track {id}"
+  },
+  "transport": {
+    "tracks": "Tracks",
+    "chapters": "Chapters",
+    "chapter": "Chapter {number}",
+    "more": "Playback options",
+    "speed": "Speed",
+    "repeat": "Repeat",
+    "one": "This video",
+    "output": "Audio output",
+    "default": "System default"
   },
   "subtitles-off": "Off"
 }
