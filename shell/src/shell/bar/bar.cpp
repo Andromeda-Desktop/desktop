@@ -554,7 +554,10 @@ void Bar::applyPendingWorkspaceReveal() {
 
   m_workspacePeekHideTimer.start(kWorkspacePeekHold, [this, peeked = std::move(peeked)] {
     for (BarInstance* instance : peeked) {
-      if (instance == nullptr || !instance->barConfig.isAutoHideEnabled() || instance->pointerInside) {
+      // Instances can be rebuilt or their output removed during the hold: touch only ones that still exist.
+      const bool live =
+          std::ranges::any_of(m_instances, [instance](const auto& owned) { return owned.get() == instance; });
+      if (!live || !instance->barConfig.isAutoHideEnabled() || instance->pointerInside) {
         continue;
       }
       if (instance->barConfig.smartAutoHide && instance->smartAutoHidePinnedVisible) {
