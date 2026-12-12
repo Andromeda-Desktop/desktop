@@ -4,6 +4,7 @@
 #include "core/animation.h"
 #include "core/application_scope.h"
 #include "core/dirty.h"
+#include "core/screencast_consent.h"
 #include "core/session_activity.h"
 #include "layer/layer_shell_permissions.h"
 #include "input/keyboard_layout.h"
@@ -707,6 +708,9 @@ namespace andromeda {
     friend class Output;
 
     bool requestScreenCastCommand(ScreenCastCommandKind kind, std::string value, std::string* error);
+    // Moves the share's consent; the pending command lives only while the consent is Asking.
+    void applyScreenCastConsent(ScreenCastConsentEvent event);
+    void publishScreenCastCommand(ScreenCastCommand command);
 
     static void
     onProtocolMessage(void* data, wl_protocol_logger_type direction, const wl_protocol_logger_message* message);
@@ -1148,9 +1152,8 @@ namespace andromeda {
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;
-    std::optional<ScreenCastCommand> m_pendingScreenCastCommand;
-    bool m_screenCastActive = false;
-    bool m_screenCastDynamicConfirmed = false;
+    std::optional<ScreenCastCommand> m_pendingScreenCastCommand; // set only while m_screenCastConsent is Asking
+    ScreenCastConsent m_screenCastConsent = ScreenCastConsent::NoShare;
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<uint64_t> m_frozenAnimationClockMsec;
     int64_t m_animationClockOffsetMsec = 0;
