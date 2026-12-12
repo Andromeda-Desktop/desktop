@@ -1228,7 +1228,7 @@ namespace viewer {
       } else {
         window->commands().run(command);
       }
-    });
+    }, AppWindow::ContextMenuOrigin::Button);
   }
 
   void ViewerWindow::searchFor(const std::string& query) {
@@ -1580,7 +1580,7 @@ namespace viewer {
         float y = 0.0F;
         Node::absolutePosition(tool, x, y);
         m_window.openContextMenu(std::move(entries), x, y + tool->height(),
-                                 [this](std::int32_t id) { setTool(static_cast<Tool>(id)); });
+                                 [this](std::int32_t id) { setTool(static_cast<Tool>(id)); }, AppWindow::ContextMenuOrigin::Button);
       });
     } else {
       std::vector<ui::SegmentedOption> options;

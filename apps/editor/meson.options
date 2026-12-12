@@ -1,0 +1,2 @@
+option('grammar_root', type: 'string', value: '/usr/src/tree-sitter',
+  description: 'System tree-sitter sources in <language>/<version>/parser/src (empty to disable)')

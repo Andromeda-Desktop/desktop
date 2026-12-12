@@ -51,7 +51,7 @@ mapped() { local w; w=$(win); [[ -n $w && $(jq .w <<< "$w") -gt 0 ]]; }
 unmapped() { [[ -z $(win) ]]; }
 action() { # name [gvariant parameter list]
   DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$PICKER" -o /dev/andromeda/Files/Picker \
-    -m org.freedesktop.Application.ActivateAction "$1" "${2:-[]}" '{}' > /dev/null
+    -m org.freedesktop.Application.ActivateAction "$1" "@av ${2:-[]}" '@a{sv} {}' > /dev/null
 }
 # The listing is async: select again until the picker logs the selection with the expected count.
 select_names() { # count, names gvariant
@@ -76,6 +76,7 @@ result() { # name
 }
 
 client open open "$DOCS"
+wait_for "the primary button does not read Open" grep -Fq "picker primary [Open]" "$OUT/picker.log"
 # note.txt first: a count of 1 proves the listing is in, so the 0 for note.png comes from the filter.
 select_names 1 "['note.txt']"
 select_names 0 "['note.png']"
