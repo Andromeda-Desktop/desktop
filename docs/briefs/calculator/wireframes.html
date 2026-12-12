@@ -1,0 +1,183 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>Calculator — compact first, no mode switcher</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px; background: #d4d4d4; font: 12px/1.4 system-ui, sans-serif; color: #222; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.sub { margin: 0 0 20px; color: #444; max-width: 1500px; }
+.row { display: flex; gap: 22px; align-items: flex-start; }
+.opt h2 { font-size: 17px; margin: 0 0 4px; }
+.cap { margin: 0 0 12px; color: #3a3a3a; max-width: 980px; }
+.lbl { font-size: 11px; color: #555; margin: 0 0 6px; }
+.win { background: #aeaeae; border-radius: 14px; padding: 7px; display: flex; gap: 7px; border: 1px solid #8a8a8a; position: relative; overflow: hidden; }
+.col { flex-direction: column; }
+.hdr { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 4px; }
+.dots { width: 46px; height: 10px; background: radial-gradient(circle,#8a8a8a 4px,transparent 5px) 0 0/16px 10px repeat-x; }
+.ib { width: 24px; height: 22px; border-radius: 6px; background: #c4c4c4; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.side { width: 200px; flex: none; background: #bdbdbd; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+.grp { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #444; margin: 4px 2px 0; }
+.h { background: #cfcfcf; border-radius: 7px; padding: 5px 7px; font-size: 11px; }
+.h b { display: block; text-align: right; font-size: 13px; }
+.fld { background: #ececec; border: 1px solid #999; border-radius: 999px; padding: 4px 9px; font-size: 11px; color: #555; }
+.card { flex: 1; background: #dedede; border-radius: 12px; border: 1px solid #9c9c9c; display: flex; flex-direction: column; overflow: hidden; min-width: 0; position: relative; }
+.tape { padding: 6px 12px 4px; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
+.tl { display: flex; justify-content: space-between; font-size: 11px; color: #555; }
+.tl b { color: #333; font-weight: 500; }
+.disp { padding: 2px 12px 8px; text-align: right; }
+.expr { font-size: 13px; color: #555; }
+.res { font-size: 30px; font-weight: 600; }
+.chip { display: inline-block; background: #f3f3f3; border: 1px solid #9a9a9a; border-radius: 999px; padding: 1px 8px; font-size: 10.5px; margin: 3px 0 0 3px; }
+.base { display: grid; grid-template-columns: 30px 1fr; font: 10.5px ui-monospace, monospace; gap: 1px 8px; text-align: right; margin-top: 4px; }
+.base i { font-style: normal; color: #666; text-align: left; }
+.keys { display: grid; gap: 5px; padding: 7px; }
+.keys span { background: #f3f3f3; border-radius: 9px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.keys .fn { background: #cfcfcf; font-size: 12px; }
+.keys .op { background: #8f8f8f; color: #fff; }
+.keys .eq { background: #555; color: #fff; }
+.keys .lay { background: #bdbdbd; font-weight: 600; }
+.keys .on { outline: 2px solid #555; }
+.kp { display: flex; flex: 1; align-items: stretch; }
+.panel { background: #cdcdcd; border-left: 1px solid #a8a8a8; }
+.edge { position: absolute; right: 0; bottom: 120px; width: 14px; height: 54px; background: #bdbdbd; border-radius: 7px 0 0 7px; display: flex; align-items: center; justify-content: center; font-size: 11px; }
+.slide { position: absolute; left: 34px; right: 0; bottom: 0; top: 150px; background: #cdcdcd; border-left: 1px solid #9a9a9a; border-radius: 12px 0 0 0; box-shadow: -6px 0 14px rgba(0,0,0,.15); }
+.pg { text-align: center; font-size: 10px; color: #555; padding: 2px; }
+.pick { margin: 10px 0 0; font-weight: 700; color: #1a4; max-width: 980px; }
+.sep { height: 1px; background: #b0b0b0; margin: 0 10px; }
+</style></head><body>
+<h1>Calculator: compact first, no mode switcher</h1>
+<p class="sub">Opens as a small floating window for quick sums (320 × 500). The expand button (↗) grows it into the full view; the size is remembered. Conversion chips and the base readout appear by themselves from what you type, so there are no Convert or Programmer modes. Two ways to reach the extra keys:</p>
+
+<div class="opt">
+<h2>E · Slide-in key panel</h2>
+<p class="cap">Compact shows the basic keypad. A tab on the right edge (or a swipe, or Tab key) slides a panel of extra keys over it, with two pages: functions, then programmer keys (A–F, AND, OR, XOR, shifts, word size). Expanded: that panel sits open beside the keypad and the history sidebar appears.</p>
+<div class="row">
+  <div>
+  <div class="lbl">Compact · after "100 EUR"</div>
+  <div class="win col" style="width:320px;height:520px">
+    <div class="hdr"><div class="dots"></div><div style="flex:1"></div><div class="ib">⟲</div><div class="ib">↗</div></div>
+    <div class="card">
+      <div class="tape"><div class="tl"><span>1200/12</span><b>100</b></div><div class="tl"><span>5 km to mi</span><b>3.107 mi</b></div></div>
+      <div class="sep"></div>
+      <div class="disp"><div class="expr">100 EUR</div><div class="res">= 108.42 USD</div><div><span class="chip">GBP 84.10</span><span class="chip">INR 9,031</span><span class="chip">12 Dec</span></div></div>
+      <div class="keys" style="grid-template-columns:repeat(4,1fr);margin-top:auto">
+        <span class="fn">AC</span><span class="fn">( )</span><span class="fn">%</span><span class="op">÷</span>
+        <span>7</span><span>8</span><span>9</span><span class="op">×</span>
+        <span>4</span><span>5</span><span>6</span><span class="op">−</span>
+        <span>1</span><span>2</span><span>3</span><span class="op">+</span>
+        <span>0</span><span>.</span><span class="fn">⌫</span><span class="eq">=</span>
+      </div>
+      <div class="edge">‹</div>
+    </div>
+  </div>
+  </div>
+  <div>
+  <div class="lbl">Compact · panel slid in (page 2: programmer keys, after "0xFF AND 0x0F")</div>
+  <div class="win col" style="width:320px;height:520px">
+    <div class="hdr"><div class="dots"></div><div style="flex:1"></div><div class="ib">⟲</div><div class="ib">↗</div></div>
+    <div class="card">
+      <div class="tape"><div class="tl"><span>2^10</span><b>1,024</b></div></div>
+      <div class="sep"></div>
+      <div class="disp"><div class="expr">0xFF AND 0x0F</div><div class="res">= 15</div>
+        <div class="base"><i>HEX</i>F<i>BIN</i>0000 1111<i>OCT</i>17</div></div>
+      <div class="keys" style="grid-template-columns:repeat(4,1fr);margin-top:auto;opacity:.5">
+        <span class="fn">AC</span><span class="fn">( )</span><span class="fn">%</span><span class="op">÷</span>
+        <span>7</span><span>8</span><span>9</span><span class="op">×</span>
+        <span>4</span><span>5</span><span>6</span><span class="op">−</span>
+        <span>1</span><span>2</span><span>3</span><span class="op">+</span>
+      </div>
+      <div class="slide">
+        <div class="pg">● ○  f(x) · 0x</div>
+        <div class="keys" style="grid-template-columns:repeat(4,1fr)">
+          <span class="fn">A</span><span class="fn">B</span><span class="fn">C</span><span class="fn">AND</span>
+          <span class="fn">D</span><span class="fn">E</span><span class="fn">F</span><span class="fn">OR</span>
+          <span class="fn">≪</span><span class="fn">≫</span><span class="fn">NOT</span><span class="fn">XOR</span>
+          <span class="fn">16-bit ▾</span><span class="fn">signed</span><span class="fn">0x</span><span class="fn">0b</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+  <div>
+  <div class="lbl">Expanded (↗): history sidebar, function keys open beside the keypad</div>
+  <div class="win" style="width:900px;height:520px">
+    <div class="side">
+      <div class="hdr" style="padding:0"><div class="dots"></div></div>
+      <div class="fld">Search history</div>
+      <div class="grp">Pinned</div>
+      <div class="h">rent + food<b>1,540</b></div>
+      <div class="grp">Today</div>
+      <div class="h">100 EUR to USD<b>108.42 USD</b></div>
+      <div class="h">5 km to mi<b>3.10686 mi</b></div>
+      <div class="h">2^10<b>1,024</b></div>
+    </div>
+    <div class="card">
+      <div class="hdr" style="padding:0 8px"><div style="flex:1"></div><div class="ib">↙</div></div>
+      <div class="tape" style="flex:1"><div class="tl"><span>1200/12</span><b>100</b></div><div class="tl"><span>2^10</span><b>1,024</b></div><div class="tl"><span>5 km to mi</span><b>3.10686 mi</b></div></div>
+      <div class="sep"></div>
+      <div class="disp"><div class="expr">sin(30°) × 4</div><div class="res">= 2</div></div>
+      <div class="kp">
+        <div class="keys panel" style="grid-template-columns:repeat(4,1fr);flex:1.1">
+          <span class="fn">2nd</span><span class="fn">sin</span><span class="fn">cos</span><span class="fn">tan</span>
+          <span class="fn">x²</span><span class="fn">xʸ</span><span class="fn">ln</span><span class="fn">log</span>
+          <span class="fn">√</span><span class="fn">π</span><span class="fn">e</span><span class="fn">x!</span>
+          <span class="fn">Deg</span><span class="fn">MR</span><span class="fn">M+</span><span class="fn">unit ▾</span>
+          <span class="fn" style="grid-column:span 4">● ○  f(x) · 0x</span>
+        </div>
+        <div class="keys" style="grid-template-columns:repeat(4,1fr);flex:1">
+          <span class="fn">AC</span><span class="fn">( )</span><span class="fn">%</span><span class="op">÷</span>
+          <span>7</span><span>8</span><span>9</span><span class="op">×</span>
+          <span>4</span><span>5</span><span>6</span><span class="op">−</span>
+          <span>1</span><span>2</span><span>3</span><span class="op">+</span>
+          <span>0</span><span>.</span><span class="fn">⌫</span><span class="eq">=</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+<p class="pick">My pick: E. The compact window stays a plain calculator that anyone can use at a glance; the extra keys are one swipe away and never take a tab or a mode.</p>
+</div>
+
+<div class="opt" style="margin-top:34px">
+<h2>F · Layer key on the keypad</h2>
+<p class="cap">Like a phone keyboard's "123 / ABC": the bottom-left key flips the whole keypad between layers (basic → functions → programmer). Nothing slides; the layer shows on the key. Expanded shows two layers side by side and the sidebar.</p>
+<div class="row">
+  <div>
+  <div class="lbl">Compact · basic layer</div>
+  <div class="win col" style="width:320px;height:520px">
+    <div class="hdr"><div class="dots"></div><div style="flex:1"></div><div class="ib">⟲</div><div class="ib">↗</div></div>
+    <div class="card">
+      <div class="tape"><div class="tl"><span>1200/12</span><b>100</b></div><div class="tl"><span>2^10</span><b>1,024</b></div></div>
+      <div class="sep"></div>
+      <div class="disp"><div class="expr">5 km</div><div class="res">= 3.10686 mi</div><div><span class="chip">ft 16,404</span><span class="chip">m 5,000</span></div></div>
+      <div class="keys" style="grid-template-columns:repeat(4,1fr);margin-top:auto">
+        <span class="fn">AC</span><span class="fn">( )</span><span class="fn">%</span><span class="op">÷</span>
+        <span>7</span><span>8</span><span>9</span><span class="op">×</span>
+        <span>4</span><span>5</span><span>6</span><span class="op">−</span>
+        <span>1</span><span>2</span><span>3</span><span class="op">+</span>
+        <span class="lay">f(x)</span><span>0</span><span>.</span><span class="eq">=</span>
+      </div>
+    </div>
+  </div>
+  </div>
+  <div>
+  <div class="lbl">Compact · functions layer</div>
+  <div class="win col" style="width:320px;height:520px">
+    <div class="hdr"><div class="dots"></div><div style="flex:1"></div><div class="ib">⟲</div><div class="ib">↗</div></div>
+    <div class="card">
+      <div class="tape"><div class="tl"><span>5 km to mi</span><b>3.107 mi</b></div></div>
+      <div class="sep"></div>
+      <div class="disp"><div class="expr">sin(30°) × 4</div><div class="res">= 2</div></div>
+      <div class="keys" style="grid-template-columns:repeat(4,1fr);margin-top:auto">
+        <span class="fn">2nd</span><span class="fn">sin</span><span class="fn">cos</span><span class="fn">tan</span>
+        <span class="fn">x²</span><span class="fn">xʸ</span><span class="fn">ln</span><span class="fn">log</span>
+        <span class="fn">√</span><span class="fn">π</span><span class="fn">e</span><span class="fn">x!</span>
+        <span class="fn">Deg</span><span class="fn">MR</span><span class="fn">M+</span><span class="fn">unit ▾</span>
+        <span class="lay">0x</span><span class="fn">( )</span><span class="fn">⌫</span><span class="eq">=</span>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+</div>
+</body></html>
