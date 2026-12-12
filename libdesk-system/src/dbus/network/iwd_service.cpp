@@ -99,6 +99,7 @@ IwdService::IwdService(SystemBus& bus) : m_bus(bus) {
         m_refreshQueued = false;
         m_objectProxies.clear();
         m_connectProxy.reset();
+        m_pendingPsk.reset(); // its Connect went with the old iwd; no later passphrase request may get it
         m_knownNetworks.clear();
         m_deviceNames.clear();
         if (newOwner.empty()) {
@@ -184,6 +185,10 @@ void IwdService::refresh() {
           if (error) {
             kLog.warn("GetManagedObjects failed: {}", error->what());
             m_refresh.reset();
+            // A change that arrived during the failed pass still needs its own pass.
+            if (std::exchange(m_refreshQueued, false)) {
+              refresh();
+            }
             return;
           }
           applyObjects(ticket, std::move(objects));
