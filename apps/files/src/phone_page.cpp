@@ -177,10 +177,10 @@ void PhonePage::load() {
   m_photoError.clear();
   listFolders();
   m_actions.rebuild();
-  m_link.recentPhotos(m_deviceId, kImportAll, [weak = weak_from_this()](std::vector<LinkShare::Photo> photos,
-                                                                         const std::string& error) {
+  m_link.recentPhotos(m_deviceId, kImportAll, [weak = weak_from_this(), gen = m_loadGen](
+                                                  std::vector<LinkShare::Photo> photos, const std::string& error) {
     auto self = weak.lock();
-    if (self == nullptr) {
+    if (self == nullptr || gen != self->m_loadGen) {
       return;
     }
     self->m_loading = false;
@@ -498,7 +498,10 @@ std::unique_ptr<Node> PhonePage::build(float scale) {
   page->addChild(std::move(hero));
   const bool away = !d->connected;
   if (away) {
+    // An answer still on its way belongs to the old connection: a reconnect asks again.
     m_loaded = false;
+    m_loading = false;
+    ++m_loadGen;
   } else if (!m_loaded && !m_loading) {
     later([this] { load(); }); // connected since the last answer
   }
