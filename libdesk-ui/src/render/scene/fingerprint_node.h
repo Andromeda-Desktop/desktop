@@ -58,6 +58,15 @@ public:
     markPaintDirty();
   }
 
+  void setSmile(float smile) {
+    const float clamped = std::clamp(smile, 0.0F, 1.0F);
+    if (m_style.smile == clamped) {
+      return;
+    }
+    m_style.smile = clamped;
+    markPaintDirty();
+  }
+
   [[nodiscard]] const FingerprintStyle& style() const noexcept { return m_style; }
 
 private:

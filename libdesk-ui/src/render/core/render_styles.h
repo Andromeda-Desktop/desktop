@@ -179,6 +179,8 @@ struct FingerprintStyle {
   float progress = 0.0F;
   // 0..1: a soft halo around the filled arcs (the enrollment succeeded).
   float glow = 0.0F;
+  // The face only, 0..1: the mouth is a level line at 0 and curves to the full smile at 1.
+  float smile = 0.0F;
 };
 
 enum class ScreenCornerPosition : std::uint8_t {

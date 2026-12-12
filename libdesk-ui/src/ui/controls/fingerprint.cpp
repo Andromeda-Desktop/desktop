@@ -25,6 +25,8 @@ namespace {
   constexpr float kGlowMs = 1500.0F;
   constexpr float kGlowRise = 0.22F;
   constexpr float kGlowRest = 0.45F;
+  // The face's smile when the last step is in, as a share of the full smile; celebrate() adds the rest.
+  constexpr float kStepSmile = 0.6F;
 
   float glowAt(float t) {
     if (t < kGlowRise) {
@@ -72,6 +74,8 @@ void Fingerprint::setProgress(float progress) {
       m_glowAnimId = 0;
     }
     m_node->setGlow(0.0F);
+    m_delight = 0.0F;
+    applySmile();
   }
   if (animations == nullptr || target < m_shown) {
     if (animations != nullptr && m_progressAnimId != 0) {
@@ -133,6 +137,8 @@ void Fingerprint::celebrate() {
   const bool motion = MotionService::instance().enabled() && !MotionService::instance().reduced();
   if (animations == nullptr || !motion) {
     m_node->setGlow(kGlowRest);
+    m_delight = 1.0F;
+    applySmile();
     markPaintDirty();
     return;
   }
@@ -144,11 +150,17 @@ void Fingerprint::celebrate() {
       0.0F, 1.0F, kGlowMs, Easing::Linear,
       [this](float t) {
         m_node->setGlow(glowAt(t));
+        // The smile opens with the rise of the glow.
+        const float u = std::min(t / kGlowRise, 1.0F);
+        m_delight = u * u * (3.0F - 2.0F * u);
+        applySmile();
         markPaintDirty();
       },
       [this] {
         m_glowAnimId = 0;
         m_node->setGlow(kGlowRest);
+        m_delight = 1.0F;
+        applySmile();
       },
       this
   );
@@ -157,7 +169,12 @@ void Fingerprint::celebrate() {
 void Fingerprint::applyProgress(float progress) {
   m_shown = progress;
   m_node->setProgress(progress);
+  applySmile();
   markPaintDirty();
+}
+
+void Fingerprint::applySmile() {
+  m_node->setSmile(kStepSmile * m_shown + (1.0F - kStepSmile) * m_delight);
 }
 
 void Fingerprint::applyPalette() {

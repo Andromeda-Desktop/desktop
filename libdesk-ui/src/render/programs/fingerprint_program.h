@@ -10,7 +10,7 @@ struct FingerprintStyle;
 // Draws an enrollment figure (FingerprintStyle::figure) as ellipse arcs (signed distance, antialiased): a fingerprint
 // whorl, or the features of a face in a ring of scan dashes. Each arc fills from its start to its end and the arcs fill in turn (the
 // print from its core outward; the scan ring, then the face), so progress 0..1 draws the figure part by part. Glow
-// 0..1 haloes the filled arcs.
+// 0..1 haloes the filled arcs. The mouth of the face follows FingerprintStyle::smile, from a level line to a smile.
 class FingerprintProgram {
 public:
   FingerprintProgram() = default;

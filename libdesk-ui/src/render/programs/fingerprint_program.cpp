@@ -2,7 +2,9 @@
 
 #include "render/core/render_styles.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <numbers>
 #include <stdexcept>
@@ -48,8 +50,30 @@ namespace {
     const float start = turn > 180.0F ? turn - 360.0F : turn;
     return {.centerX = 0.0F, .centerY = 0.0F, .axisX = 0.92F, .axisY = 0.92F, .startDeg = start, .endDeg = start + 18.0F};
   }
+  // The mouth of the face for `smile` 0..1: an arc of a circle through the two corners of the mouth that dips by
+  // `smile` of the full depth, so 0 is a level line (an arc too shallow to see) and 1 the full smile. The corners rise
+  // a little as it curves.
+  Arc mouthArc(float smile) {
+    constexpr float kHalfWidth = 0.37F;
+    constexpr float kFullDepth = 0.14F;
+    constexpr float kLevelY = 0.33F;
+    constexpr float kCornerRise = 0.05F;
+    const float amount = std::clamp(smile, 0.0F, 1.0F);
+    const float depth = std::max(0.004F, kFullDepth * amount);
+    const float radius = (kHalfWidth * kHalfWidth + depth * depth) / (2.0F * depth);
+    const float cornerY = kLevelY - kCornerRise * amount;
+    const float halfSpan = std::asin(kHalfWidth / radius) * 180.0F / std::numbers::pi_v<float>;
+    return {.centerX = 0.0F,
+            .centerY = cornerY + depth - radius,
+            .axisX = radius,
+            .axisY = radius,
+            .startDeg = 180.0F - halfSpan,
+            .endDeg = 180.0F + halfSpan};
+  }
+
   // The features of a face inside a ring of scan dashes; the ring stands for the head. The ring fills dash by dash as
-  // the scan goes on, then the face itself: the eyes, the nose and the mouth.
+  // the scan goes on, then the face itself: the eyes, the nose and the mouth. The mouth is the last arc: draw() puts
+  // mouthArc(style.smile) in its place.
   constexpr std::array<Arc, 16> kFaceArcs{{
       scanDash(0), scanDash(1), scanDash(2), scanDash(3), scanDash(4),  scanDash(5),
       scanDash(6), scanDash(7), scanDash(8), scanDash(9), scanDash(10), scanDash(11),
@@ -58,7 +82,7 @@ namespace {
       {.centerX = 0.9F, .centerY = -0.32F, .axisX = 0.6F, .axisY = 0.6F, .startDeg = -98.5F, .endDeg = -81.5F},
       // The nose: down the bridge and hooked back at the tip.
       {.centerX = -0.07F, .centerY = -0.1F, .axisX = 0.09F, .axisY = 0.28F, .startDeg = 38.0F, .endDeg = 212.0F},
-      {.centerX = 0.0F, .centerY = 0.12F, .axisX = 0.44F, .axisY = 0.3F, .startDeg = 122.0F, .endDeg = 238.0F},
+      {},
   }};
 
   constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
@@ -256,8 +280,14 @@ void FingerprintProgram::draw(
   }
 
   const bool face = style.figure == BiometricFigure::Face;
-  const GLfloat* shapes = face ? kFacePacked.shapes.data() : kFingerprintPacked.shapes.data();
-  const GLfloat* spans = face ? kFacePacked.spans.data() : kFingerprintPacked.spans.data();
+  auto facePacked = kFacePacked;
+  if (face) {
+    const auto mouth = pack(std::array<Arc, 1>{mouthArc(style.smile)});
+    std::ranges::copy(mouth.shapes, facePacked.shapes.end() - 4);
+    std::ranges::copy(mouth.spans, facePacked.spans.end() - 2);
+  }
+  const GLfloat* shapes = face ? facePacked.shapes.data() : kFingerprintPacked.shapes.data();
+  const GLfloat* spans = face ? facePacked.spans.data() : kFingerprintPacked.spans.data();
   const auto count = static_cast<GLsizei>(face ? kFaceArcs.size() : kFingerprintArcs.size());
 
   const std::array<GLfloat, 12> vertices = {
