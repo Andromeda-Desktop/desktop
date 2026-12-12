@@ -50,7 +50,8 @@ LiveAppearance readLiveAppearance(const std::function<std::string(std::string_vi
               .style = value("appearance.glass_style") == "liquid"    ? glass::Style::Liquid
                   : value("appearance.glass_style") == "clear"   ? glass::Style::Clear
                   : value("appearance.glass_style") == "frosted" ? glass::Style::Frosted
-                                                                 : glass::Style::Tinted,
+                  : value("appearance.glass_style") == "tinted"  ? glass::Style::Tinted
+                                                                 : glass::Settings{}.style,
               .tint = parseUnit(value("appearance.glass"), glass::Settings{}.tint),
               .frost = parseUnit(value("appearance.frost"), glass::Settings{}.frost),
               .edgeReflection = value("appearance.edge_reflection") != "false",
