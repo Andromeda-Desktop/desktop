@@ -87,7 +87,7 @@ namespace andromeda::ov {
     // Ends any hold on `card`. Returns true when that ended a drag.
     bool forget(const Card& card) {
       const bool wasDragging = dragged() == &card;
-      if (wasDragging || pressed() == &card || closePressed() == &card) {
+      if (wasDragging || pressed() == &card || closePressed() == &card || tabPressed() == &card) {
         m_state = Idle{};
       }
       return wasDragging;

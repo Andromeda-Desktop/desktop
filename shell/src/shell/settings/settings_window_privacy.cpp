@@ -180,13 +180,15 @@ namespace {
 // One password prompt per change. When fprintd asks for its own action, Settings asks for that one: polkit keeps the
 // grant for this process, so fprintd's own check passes without a second prompt. When fprintd allows the change
 // without a password, Settings still asks for org.andromeda.biometrics.manage.
-void SettingsWindow::authorizeBiometrics(std::function<void()> then) {
+void SettingsWindow::authorizeBiometrics(
+    std::function<void()> then, std::optional<LatestRequest::Ticket> enrollTicket
+) {
   if (m_systemBus == nullptr) {
     return;
   }
   const std::weak_ptr<void> alive = m_aliveGuard;
-  auto finish = [this, alive, then = std::move(then)](PolkitAnswer answer) {
-    if (alive.expired()) {
+  auto finish = [this, alive, enrollTicket, then = std::move(then)](PolkitAnswer answer) {
+    if (alive.expired() || (enrollTicket.has_value() && !m_enrollAuth.current(*enrollTicket))) {
       return;
     }
     if (!answer.authorized) {
@@ -329,6 +331,14 @@ bool SettingsWindow::openEnrollSheet(bool face, float scale) {
       || m_config == nullptr) {
     return false;
   }
+  // A fingerprint sheet opens after a polkit prompt, so other overlays may have opened since the Add press.
+  if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
+    m_widgetAddPopup->close();
+  }
+  if (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen()) {
+    m_searchPickerPopup->close();
+  }
+  dismissOpenSelectDropdown();
   if (m_enrollSheet == nullptr) {
     m_enrollSheet = std::make_unique<settings::BiometricEnrollSheet>();
     m_enrollSheet->initialize(*m_wayland, *m_config, *m_renderContext);
@@ -348,6 +358,7 @@ bool SettingsWindow::openEnrollSheet(bool face, float scale) {
       // No rebuild: the page does not show the enrollment, and leavePrivacy closes the sheet mid-rebuild.
       .cancel =
           [this] {
+            m_enrollAuth.cancel();
             if (m_enroll != nullptr) {
               m_enroll->stop();
             }
@@ -357,7 +368,7 @@ bool SettingsWindow::openEnrollSheet(bool face, float scale) {
             if (method == BiometricEnrollment::Method::Face) {
               m_enroll->start(method);
             } else {
-              authorizeBiometrics([this, method] { m_enroll->start(method); });
+              authorizeBiometrics([this, method] { m_enroll->start(method); }, m_enrollAuth.begin());
             }
           },
   });
@@ -384,6 +395,7 @@ void SettingsWindow::leavePrivacy() {
     }
   }
   m_trustedApps.load = settings::TrustedAppsView::Load::NotLoaded;
+  m_enrollAuth.cancel();
   if (m_enrollSheet != nullptr) {
     m_enrollSheet->close();
   }
@@ -530,6 +542,7 @@ void SettingsWindow::addPrivacyContent(float scale) {
           .addFace =
               [this, enroll, scale] {
                 m_privacyStatus.clear();
+                m_enrollAuth.cancel();
                 if (openEnrollSheet(/*face=*/true, scale)) {
                   enroll->start(BiometricEnrollment::Method::Face);
                 }
@@ -537,11 +550,14 @@ void SettingsWindow::addPrivacyContent(float scale) {
           .addFinger =
               [this, enroll, scale] {
                 m_privacyStatus.clear();
-                authorizeBiometrics([this, enroll, scale] {
-                  if (openEnrollSheet(/*face=*/false, scale)) {
-                    enroll->start(BiometricEnrollment::Method::Finger);
-                  }
-                });
+                authorizeBiometrics(
+                    [this, enroll, scale] {
+                      if (openEnrollSheet(/*face=*/false, scale)) {
+                        enroll->start(BiometricEnrollment::Method::Finger);
+                      }
+                    },
+                    m_enrollAuth.begin()
+                );
               },
           .removeFace =
               [enroll, done, confirmRemove](std::string name) {

@@ -4,6 +4,7 @@
 #include "shell/panel/panel.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -180,6 +181,7 @@ private:
   std::string m_phoneCode;
   std::string m_phoneDetail;
   bool m_pairingRequested = false;
+  std::chrono::steady_clock::time_point m_pairingRequestedAt;
   Timer m_phoneTimer;
   Flex* m_phoneCard = nullptr;
   Flex* m_phoneAlert = nullptr;

@@ -210,6 +210,8 @@ void TagIndex::walk() {
         self->m_walkedAt = nowNs();
         self->m_walking = false;
         self->m_ready = true;
+        // Taken before anything below runs: a callback may start a walk itself, which then serves this request too.
+        const bool again = std::exchange(self->m_walkAgain, false);
         // Paths re-read during the walk may be newer than what the walk saw.
         const auto during = std::exchange(self->m_rereadDuringWalk, {});
         if (!during.empty()) {
@@ -228,7 +230,7 @@ void TagIndex::walk() {
         for (auto& then : due) {
           then();
         }
-        if (std::exchange(self->m_walkAgain, false)) {
+        if (again && !self->m_walking) {
           self->walk();
         }
       }

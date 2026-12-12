@@ -387,6 +387,9 @@ std::optional<LayerPopupParentContext> SettingsWindow::topmostPopupParentContext
         m_widgetAddPopup->height()
     );
   }
+  if (m_enrollSheet != nullptr && m_enrollSheet->isOpen()) {
+    return makeContext(m_enrollSheet->surface(), m_enrollSheet->width(), m_enrollSheet->height());
+  }
   return makeContext(m_surface.get(), m_surface->width(), m_surface->height());
 }
 
@@ -434,6 +437,9 @@ std::optional<LayerPopupParentContext> SettingsWindow::popupParentContextForSurf
         m_searchPickerPopup->surface(), m_searchPickerPopup->width(),
         m_searchPickerPopup->height()
     );
+  }
+  if (m_enrollSheet != nullptr && surface == m_enrollSheet->surface()) {
+    return makeContext(m_enrollSheet->surface(), m_enrollSheet->width(), m_enrollSheet->height());
   }
   if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen() && surface == m_selectPopup->surface()) {
     return makeContext(
@@ -709,6 +715,7 @@ void SettingsWindow::destroyWindow() {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();
+    m_displayBaseline.clear();
   }
   m_compositorSettings.reset();
   m_compositorPagesShown = false;
@@ -737,6 +744,17 @@ void SettingsWindow::destroyWindow() {
   m_sidebarScrollView = nullptr;
   m_sidebarNav = nullptr;
   m_actionsMenuButton = nullptr;
+  // Handlers test these to decide whether the UI exists; the scene they point into goes below.
+  m_settingsSearchInput = nullptr;
+  m_panelBackground = nullptr;
+  m_sidebarNode = nullptr;
+  m_soundOutputSlider = nullptr;
+  m_soundInputSlider = nullptr;
+  m_soundProgramSliders.clear();
+  m_moreIndex = nullptr;
+  m_moreIndexScroll = nullptr;
+  m_moreIndexRows.clear();
+  m_sessionActionSummaryLabels.clear();
   if (m_actionsMenuPopup != nullptr) {
     m_actionsMenuPopup->close();
     m_actionsMenuPopup.reset();
@@ -798,6 +816,9 @@ void SettingsWindow::destroyWindow() {
   m_selectedLaneWidgets.clear();
   m_pendingDeleteWidgetSettingPath.clear();
   m_renamingWidgetName.clear();
+  m_pendingGestureKey.clear();
+  m_pendingGestureVerb.clear();
+  m_actionsExpandedFor.clear();
   m_sidebarScrollState = {};
   m_contentScrollState = {};
   m_expandedSettingGroups.clear();
@@ -1104,6 +1125,10 @@ void SettingsWindow::clearTransientSettingsState() {
   m_renamingBarName.clear();
   m_renamingMonitorOverrideBarName.clear();
   m_renamingMonitorOverrideMatch.clear();
+  m_renamingDockMonitorOverride.clear();
+  m_pendingGestureKey.clear();
+  m_pendingGestureVerb.clear();
+  m_actionsExpandedFor.clear();
   m_pendingResetPageScope.clear();
   m_expertOpen = false;
   m_detail.clear();
@@ -1117,6 +1142,15 @@ void SettingsWindow::clearTransientSettingsState() {
   }
   if (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen()) {
     m_searchPickerPopup->close();
+  }
+  // The remaining overlays belong to the page that opened them; closing the enrollment sheet stops its enrollment.
+  dismissOpenSelectDropdown();
+  if (m_actionsMenuPopup != nullptr && m_actionsMenuPopup->isOpen()) {
+    m_actionsMenuPopup->close();
+  }
+  m_enrollAuth.cancel();
+  if (m_enrollSheet != nullptr && m_enrollSheet->isOpen()) {
+    m_enrollSheet->close();
   }
 }
 
@@ -1254,6 +1288,15 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
 
+  // An overlay inside its opening roundtrip takes no keys yet, and they are not the page's either.
+  for (const DialogPopupHost* overlay : {static_cast<const DialogPopupHost*>(m_widgetAddPopup.get()),
+                                         static_cast<const DialogPopupHost*>(m_enrollSheet.get()),
+                                         static_cast<const DialogPopupHost*>(m_searchPickerPopup.get())}) {
+    if (overlay != nullptr && overlay->isOpen() && overlay->isInitializing()) {
+      return;
+    }
+  }
+
   if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen() && !m_widgetAddPopup->isInitializing()) {
     if (event.pressed && KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers)) {
       m_widgetAddPopup->close();
@@ -1311,7 +1354,9 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
         || !m_pendingDeleteWidgetSettingPath.empty()
         || !m_creatingBarName.empty()
         || !m_renamingBarName.empty()
-        || !m_renamingMonitorOverrideBarName.empty()) {
+        || !m_renamingMonitorOverrideBarName.empty()
+        || !m_renamingDockMonitorOverride.empty()
+        || !m_pendingGestureKey.empty()) {
       m_editingWidgetName.clear();
       m_editingCapsuleGroupId.clear();
       m_selectedLaneWidgets.clear();
@@ -1321,6 +1366,9 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       m_renamingBarName.clear();
       m_renamingMonitorOverrideBarName.clear();
       m_renamingMonitorOverrideMatch.clear();
+      m_renamingDockMonitorOverride.clear();
+      m_pendingGestureKey.clear();
+      m_pendingGestureVerb.clear();
       requestRebuild();
       return;
     }

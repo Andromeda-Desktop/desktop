@@ -133,6 +133,10 @@ std::vector<LauncherResult> KlipyProvider::query(std::string_view text) const {
     return {r};
   }
   if (m_answered == needle) {
+    // Back to an answered needle: a request still pending or on its way is for another needle now.
+    m_requested.reset();
+    m_loading = false;
+    m_debounce.stop();
     // The texture cache keeps a failed load, so a thumbnail path is set only once its file exists.
     std::vector<LauncherResult> klipy = m_results;
     for (LauncherResult& r : klipy) {

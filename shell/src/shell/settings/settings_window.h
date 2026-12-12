@@ -333,7 +333,10 @@ private:
   void addUsersContent(float scale);
   void addPrivacyContent(float scale);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
-  void authorizeBiometrics(std::function<void()> then);
+  // With `enrollTicket` (from m_enrollAuth) the answer, allowed or denied, is dropped once the ticket is stale.
+  void authorizeBiometrics(
+      std::function<void()> then, std::optional<LatestRequest::Ticket> enrollTicket = std::nullopt
+  );
   // The enrollment sheet over the Face Unlock or Fingerprint page; start the enrollment only when it opened.
   bool openEnrollSheet(bool face, float scale);
   void addPowerContent(float scale);
@@ -350,6 +353,8 @@ private:
   void editDisplay(OutputHeadConfig config);
   void applyDisplays(std::vector<OutputHeadConfig> config, bool confirm);
   void finishDisplayConfirm(bool keep);
+  // A confirmation outlives the window only until it and its revert are over; then the Displays binding goes.
+  void releaseDisplaysAfterClose();
   void maybeOpenPendingEditor();
   void applyPendingContentScrollTarget(float margin);
   void scrollFocusedAreaIntoView(class InputArea* area);
@@ -556,7 +561,7 @@ private:
   std::vector<std::string> m_selectedLaneWidgets;
   std::string m_pendingDeleteWidgetSettingPath;
   std::string m_renamingWidgetName;
-  // Gesture whose action row has a chosen command that still needs its argument typed.
+  // Gesture action row (by its config path, so per widget) whose chosen command still needs its argument typed.
   std::string m_pendingGestureKey;
   std::string m_pendingGestureVerb;
   // The widget whose actions group is unfolded, empty when none. Keyed by widget rather than a
@@ -636,6 +641,9 @@ private:
   std::unique_ptr<BiometricEnrollment> m_enroll;
   // After m_enroll: it closes first, and its close stops a running enrollment.
   std::unique_ptr<settings::BiometricEnrollSheet> m_enrollSheet;
+  // A fingerprint enrollment waiting on polkit. A newer Add or Try Again, closing the sheet and leaving the page
+  // cancel it, so a late answer opens no sheet and starts no enrollment.
+  LatestRequest m_enrollAuth;
   std::unique_ptr<SensorAvailability> m_sensors;
   std::pair<bool, bool> m_biometricPresence{false, false}; // face, fingerprint at the last registry build
   std::string m_privacyStatus;

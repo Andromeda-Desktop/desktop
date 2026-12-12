@@ -430,6 +430,7 @@ void Cloud::addAccount(const std::string& name, const std::string& type, const s
     if (m_adding != name) {
       return; // cancelled
     }
+    m_addPid = 0; // that process has ended: its pid may be reused while a question waits
     // --non-interactive answers with the next question as JSON while rclone needs more (iCloud two-factor code).
     const auto doc = nlohmann::json::parse(r.out, nullptr, false);
     if (r.status == 0 && doc.is_object() && doc.contains("State") && doc["State"].is_string() &&
@@ -439,6 +440,9 @@ void Cloud::addAccount(const std::string& name, const std::string& type, const s
                                        ? doc["Option"].value("Help", i18n::tr("files.cloud.more-input"))
                                        : i18n::tr("files.cloud.more-input");
       ask(question, [this, name, state, finish](const std::string* text) {
+        if (m_adding != name) {
+          return; // cancelled while the question showed
+        }
         if (text == nullptr) {
           cancelAdd();
           return;

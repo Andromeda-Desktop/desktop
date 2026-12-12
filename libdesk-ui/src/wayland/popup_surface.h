@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+
+class PopupGrabHost;
 
 struct wl_output;
 struct xdg_popup;
@@ -39,7 +42,7 @@ public:
 private:
   void destroyRoleObjects();
   // Decide whether to take xdg_popup_grab vs. enroll in the active focus_grab
-  // host. Sets m_enrolledInGrabHost when we registered with the host.
+  // host. Sets m_grabHost when we registered with the host.
   void wireGrab();
   void unenrollFromGrabHost();
 
@@ -50,9 +53,21 @@ private:
   std::uint32_t m_pendingWidth = 0;
   std::uint32_t m_pendingHeight = 0;
   std::uint32_t m_repositionToken = 0;
+  // Token of the latest xdg_popup.repositioned. While it is behind m_repositionToken, a configure sequence answers an
+  // older reposition and must not overwrite the size the newest request asked for.
+  std::uint32_t m_repositionedToken = 0;
+  // xdg_popup.configure of the sequence in progress, applied on its xdg_surface.configure.
+  struct SequenceGeometry {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+  };
+  std::optional<SequenceGeometry> m_sequenceGeometry;
   std::int32_t m_configuredX = 0;
   std::int32_t m_configuredY = 0;
-  bool m_enrolledInGrabHost = false;
+  // The host this popup enrolled with, so unenrolling never reaches a host installed later.
+  PopupGrabHost* m_grabHost = nullptr;
   // Set false by the destructor. The init roundtrip re-enters event dispatch and can
   // destroy this popup mid-init; a captured copy of this token lets init detect that
   // and avoid touching freed `this`.

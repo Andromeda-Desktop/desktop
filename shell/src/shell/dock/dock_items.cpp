@@ -887,6 +887,9 @@ namespace shell::dock {
         auto& drag = instPtr->drag;
         const auto& dockCfg = instPtr->config;
         if (d.pressed) {
+          // A new left press starts a new gesture: drop suppression left by a drag that ended without a click
+          // (released off its item, or cut short by a pointer leave).
+          instPtr->suppressItemClick = false;
           if (!itemPinned) {
             return;
           }

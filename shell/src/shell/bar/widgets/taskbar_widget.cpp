@@ -1312,7 +1312,9 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       // then drop suppression left over from a gesture that ended outside its tile.
       endDrag(false);
       m_suppressTileClick = false;
-      if (!tileDraggable) {
+      // While the last drop is parked, applyDragLayout() holds the strip as it is, so a new drag could not float
+      // its tile and would glide into the old drop's gap; this press stays a plain click.
+      if (!tileDraggable || m_dragParked) {
         return;
       }
       m_drag.generation = m_taskVersion;

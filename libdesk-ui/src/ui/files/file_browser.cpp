@@ -2389,6 +2389,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
 }
 
 void FileBrowser::attachModel() {
+  m_statHoldSince = {}; // a stat hold belongs to the model it held: the new folder's sizes start their own 2 s
   m_allStats.reset();
   m_modelView.reset();
   m_modelEdits.reset();

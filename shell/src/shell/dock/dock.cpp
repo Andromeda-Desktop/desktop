@@ -1502,6 +1502,10 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
   assertDockInitialized(m_platform, m_config, m_renderContext);
 
   closeItemMenu();
+  // Without xdg-shell no menu opens, so nothing may take the preview's input or timers for a hand-off.
+  if (!m_platform->hasXdgShell()) {
+    return;
+  }
   // Wait for the incoming menu's first submitted frame before fading the preview out.
   m_previewOpenTimer.stop();
   m_previewCloseTimer.stop();
@@ -1510,10 +1514,6 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
     m_preview->releaseInput();
   } else if (m_preview != nullptr) {
     m_preview->close();
-  }
-
-  if (!m_platform->hasXdgShell()) {
-    return;
   }
 
   m_popupOwnerInstance = &instance;

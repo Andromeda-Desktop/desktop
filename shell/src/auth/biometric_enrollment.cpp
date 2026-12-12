@@ -263,6 +263,7 @@ void BiometricEnrollment::start(Method method, const std::string& name) {
     return;
   }
   m_enrolling = method;
+  const std::uint64_t attempt = ++m_attempt;
   m_progress = 0.0F;
   m_fingerPassed = 0;
   m_rejections = 0;
@@ -276,17 +277,18 @@ void BiometricEnrollment::start(Method method, const std::string& name) {
           m_gaze->callMethodAsync("Claim")
               .onInterface(kGazeInterface)
               .withArguments(m_user)
-              .uponReplyInvoke([this, faceName](std::optional<sdbus::Error> e) {
+              .uponReplyInvoke([this, faceName, attempt](std::optional<sdbus::Error> e) {
+                const bool current = m_enrolling == Method::Face && m_attempt == attempt;
                 if (e.has_value()) {
                   kLog.info("gazed Claim failed: {}", e->what());
-                  if (m_enrolling == Method::Face) {
+                  if (current) {
                     finish(false);
                   }
                   return;
                 }
                 m_faceClaimed = true;
                 // Cancelled while the claim was pending: a held claim blocks face unlock on the lock screen.
-                if (m_enrolling != Method::Face) {
+                if (!current) {
                   releaseFace();
                   return;
                 }
@@ -294,8 +296,8 @@ void BiometricEnrollment::start(Method method, const std::string& name) {
                   m_gaze->callMethodAsync("EnrollStart")
                       .onInterface(kGazeInterface)
                       .withArguments(faceName)
-                      .uponReplyInvoke([this](std::optional<sdbus::Error> replyError) {
-                        if (replyError.has_value() && m_enrolling == Method::Face) {
+                      .uponReplyInvoke([this, attempt](std::optional<sdbus::Error> replyError) {
+                        if (replyError.has_value() && m_enrolling == Method::Face && m_attempt == attempt) {
                           kLog.info("gazed EnrollStart failed: {}", replyError->what());
                           finish(false);
                         }
@@ -321,16 +323,17 @@ void BiometricEnrollment::start(Method method, const std::string& name) {
         m_fprintDevice->callMethodAsync("Claim")
             .onInterface(kFprintDeviceInterface)
             .withArguments(m_user)
-            .uponReplyInvoke([this, finger](std::optional<sdbus::Error> e) {
+            .uponReplyInvoke([this, finger, attempt](std::optional<sdbus::Error> e) {
+              const bool current = m_enrolling == Method::Finger && m_attempt == attempt;
               if (e.has_value()) {
                 kLog.info("fprintd Claim failed: {}", e->what());
-                if (m_enrolling == Method::Finger) {
+                if (current) {
                   finish(false);
                 }
                 return;
               }
               m_fingerClaimed = true;
-              if (m_enrolling != Method::Finger) {
+              if (!current) {
                 releaseFinger();
                 return;
               }
@@ -338,8 +341,8 @@ void BiometricEnrollment::start(Method method, const std::string& name) {
                 m_fprintDevice->callMethodAsync("EnrollStart")
                     .onInterface(kFprintDeviceInterface)
                     .withArguments(finger)
-                    .uponReplyInvoke([this](std::optional<sdbus::Error> replyError) {
-                      if (replyError.has_value() && m_enrolling == Method::Finger) {
+                    .uponReplyInvoke([this, attempt](std::optional<sdbus::Error> replyError) {
+                      if (replyError.has_value() && m_enrolling == Method::Finger && m_attempt == attempt) {
                         kLog.info("fprintd EnrollStart failed: {}", replyError->what());
                         finish(false);
                       }

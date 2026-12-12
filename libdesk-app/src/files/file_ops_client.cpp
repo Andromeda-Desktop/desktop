@@ -406,8 +406,7 @@ void FileOpsClient::track(const std::string& path) {
         if (!wasFinished && job.finished()) {
           // The daemon signals State before Undoable, Error and the final counts, one signal each: hold every change
           // until a GetAll has read them all.
-          m_settling.insert(path);
-          refresh(path);
+          m_settling[path] = refresh(path);
         } else if (!m_settling.contains(path)) {
           notify(job);
         }
@@ -417,20 +416,24 @@ void FileOpsClient::track(const std::string& path) {
   refresh(path);
 }
 
-void FileOpsClient::refresh(const std::string& path) {
+std::uint64_t FileOpsClient::refresh(const std::string& path) {
   const auto it = m_jobProxies.find(path);
   if (it == m_jobProxies.end()) {
-    return;
+    return 0;
   }
   std::weak_ptr<bool> alive = m_alive;
+  const std::uint64_t serial = ++m_refreshSerial;
   it->second->callMethodAsync("GetAll")
       .onInterface(kProperties)
       .withArguments(std::string(kJobInterface))
-      .uponReplyInvoke([this, alive, path](std::optional<sdbus::Error> error, std::map<std::string, sdbus::Variant> all) {
+      .uponReplyInvoke([this, alive, path, serial](std::optional<sdbus::Error> error,
+                                                   std::map<std::string, sdbus::Variant> all) {
         if (alive.expired() || !m_jobProxies.contains(path)) {
           return;
         }
-        m_settling.erase(path);
+        if (const auto settling = m_settling.find(path); settling != m_settling.end() && settling->second == serial) {
+          m_settling.erase(settling);
+        }
         if (error.has_value()) {
           kLog.warn("job {} properties: {}", path, error->getMessage());
           notify(m_jobs[path]);

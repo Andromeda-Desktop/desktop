@@ -109,6 +109,11 @@ namespace settings {
             .scale = scale,
         }
     );
+    // A host with no scene to show it in (mid-rebuild, or the window closed) opens nothing: the request still ends,
+    // unanswered, so a caller waiting on it is not left waiting.
+    if (!state->id.has_value() && state->request.onDismissed) {
+      state->request.onDismissed();
+    }
   }
 
 } // namespace settings

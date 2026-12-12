@@ -860,6 +860,10 @@ void DesktopIcons::close() {
   m_dragIcon.reset();
   m_dragImage.reset();
   m_dropHighlight.reset();
+  // The field went with the scene; a rename left open would take the keys of the next surface.
+  m_renaming.reset();
+  m_renameText.reset();
+  m_renameInput = nullptr;
 }
 
 float DesktopIcons::slotX(int column) const {
@@ -915,6 +919,13 @@ void DesktopIcons::rebuildCells() {
   std::erase_if(m_selected, [&](const std::string& key) { return !present.contains(key) && key != m_renaming; });
   // Cell indices change with the rebuild.
   m_dropHighlight.reset();
+  // So does the pressed one: a press held across a re-list ends here instead of dragging whatever cell now has its
+  // index. A system drag already took its files and ends through endSystemDrag.
+  if (!m_systemDrag) {
+    m_pressIndex.reset();
+    m_dragging = false;
+    m_onRelease = OnRelease::Nothing;
+  }
   requestBuild();
 }
 
@@ -1214,6 +1225,15 @@ void DesktopIcons::build() {
             } else if (m_banding) {
               m_banding = false;
               requestBuild();
+            } else if (m_pressIndex.has_value() && !m_systemDrag) {
+              // A rebuild during a press on an icon drops that icon's capture, so its release can land here.
+              m_pressIndex.reset();
+              m_onRelease = OnRelease::Nothing;
+              if (std::exchange(m_dragging, false)) {
+                drop();
+              } else {
+                requestBuild();
+              }
             }
           },
   }));
@@ -1425,6 +1445,11 @@ void DesktopIcons::build() {
   m_surface->setSceneRoot(m_sceneRoot.get());
   if (m_renaming.has_value() && m_renameInput != nullptr) {
     m_input.setFocus(m_renameInput->inputArea());
+  } else if (m_renaming.has_value() && m_renameText.has_value()) {
+    // The field was shown and its file left the listing: the rename ends with it. A name not listed yet (a new
+    // folder) has no text and keeps waiting.
+    m_renaming.reset();
+    m_renameText.reset();
   }
 }
 
@@ -1868,8 +1893,11 @@ void DesktopIcons::onKeyboardEvent(const KeyboardEvent& event) {
       requestBuild();
       return;
     }
-    m_input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
-    return;
+    // Only a built field takes the keys; until its file is listed the desktop keeps its own shortcuts.
+    if (m_renameInput != nullptr) {
+      m_input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+      return;
+    }
   }
   // Ctrl+Z undoes the last desktop copy or move, also when it emptied the desktop.
   if (event.pressed && (event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z) && (event.modifiers & KeyMod::Ctrl) != 0) {

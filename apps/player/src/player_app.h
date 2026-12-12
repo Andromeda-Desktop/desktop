@@ -94,6 +94,7 @@ private:
   Node* m_controlsBar = nullptr; // the playback bar of the current scene
   float m_controlsMix = 1.0F;    // its opacity, on spring.fade / spring.fade_out
   AnimationManager::Id m_controlsAnim = 0;
+  AppWindow* m_controlsAnimHost = nullptr; // the window whose AnimationManager runs m_controlsAnim (ids are per window)
   void fadeControls(AppWindow& host, bool in);
   AppWindow* m_pip = nullptr; // the picture-in-picture window while the video is in it
   zwp_idle_inhibitor_v1* m_inhibitor = nullptr;

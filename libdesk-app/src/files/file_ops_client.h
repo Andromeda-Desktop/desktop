@@ -135,13 +135,16 @@ private:
   void syncJobs(const std::vector<sdbus::ObjectPath>& paths);
   void track(const std::string& path);
   void apply(Job& job, const std::map<std::string, sdbus::Variant>& props, bool notifyChange);
-  void refresh(const std::string& path);
+  // Reads every property again; returns the read's serial (0 when the job is not tracked).
+  std::uint64_t refresh(const std::string& path);
   void notify(const Job& job);
 
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_manager;
   NameOwnerWatch m_busWatch; // FileOps1 owner changes: a restarted daemon knows none of our jobs
-  std::set<std::string> m_settling; // finished jobs whose GetAll is in flight
+  // Finished jobs -> the serial of the GetAll that settles them: an older read in flight does not.
+  std::map<std::string, std::uint64_t> m_settling;
+  std::uint64_t m_refreshSerial = 0;
   std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_jobProxies;
   std::map<std::string, Job> m_jobs;
   JobChanged m_onJobChanged;

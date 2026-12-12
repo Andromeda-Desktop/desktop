@@ -399,7 +399,9 @@ void ControlCenterPanel::finishDetailExit(const Node* tile) {
 
 void ControlCenterPanel::onOpen(std::string_view context) {
   if (m_detailExit == DetailExit::Collapsing) {
+    // A re-open of the open panel cuts the exit short like selectTab does, so the sheet clip is released too.
     finishDetailExit(nullptr);
+    PanelManager::instance().cancelSheetCollapse();
   }
   if (m_dependencies != nullptr) {
     m_dependencies->rescan();

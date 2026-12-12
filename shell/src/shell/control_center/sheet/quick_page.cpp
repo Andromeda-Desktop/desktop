@@ -1604,7 +1604,22 @@ void QuickPage::buildEditParts(Flex& root) {
   area->setParticipatesInLayout(false);
   area->setZIndex(10);
   m_editArea = area.get();
-  area->setOnPress([this, s](const InputArea::PointerData& d) {
+  // Drops the dragged card back into its slot; a release and a cancelled press both end the gesture here.
+  const auto settleEditDrag = [this] {
+    if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()) {
+      Flex* card = m_editCards[static_cast<std::size_t>(m_dragIndex)];
+      animateScale(*card, 1.0F);
+      if (card->parent() != nullptr) {
+        card->parent()->setZIndex(0);
+      }
+      m_flipFrom.clear();
+      m_flipFrom.push_back({card, {offsetIn(card, m_editGrid, false), offsetIn(card, m_editGrid, true)}});
+      PanelManager::instance().requestLayout();
+    }
+    m_dragIndex = -1;
+    m_pressedIndex = -1;
+  };
+  area->setOnPress([this, s, settleEditDrag](const InputArea::PointerData& d) {
     if (d.button != BTN_LEFT) {
       return;
     }
@@ -1625,18 +1640,7 @@ void QuickPage::buildEditParts(Flex& root) {
     }
     const int index = m_pressedIndex;
     const bool badge = m_pressedBadge;
-    if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()) {
-      Flex* card = m_editCards[static_cast<std::size_t>(m_dragIndex)];
-      animateScale(*card, 1.0F);
-      if (card->parent() != nullptr) {
-        card->parent()->setZIndex(0);
-      }
-      m_flipFrom.clear();
-      m_flipFrom.push_back({card, {offsetIn(card, m_editGrid, false), offsetIn(card, m_editGrid, true)}});
-      PanelManager::instance().requestLayout();
-    }
-    m_dragIndex = -1;
-    m_pressedIndex = -1;
+    settleEditDrag();
     if (index >= 0 && badge && !m_dragMoved && m_editOrder.size() > 1) {
       m_editOrder.erase(m_editOrder.begin() + index);
       m_editRebuildPending = true;
@@ -1688,6 +1692,9 @@ void QuickPage::buildEditParts(Flex& root) {
     m_editCards[static_cast<std::size_t>(slot)]->setScale(Tokens::componentEditDragScale);
     PanelManager::instance().requestLayout();
   });
+  // Pointer capture lost (leave or compositor grab): no release follows, so a lifted card would stay up and the next
+  // press would drag it instead of the card under the pointer.
+  area->setOnCancel(settleEditDrag);
   grid->addChild(std::move(area));
   root.addChild(std::move(grid));
 

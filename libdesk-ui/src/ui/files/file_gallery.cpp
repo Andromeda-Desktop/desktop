@@ -257,6 +257,9 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
   hover->setOnPinch([this](const InputArea::PinchData& data) {
     if (data.phase == InputArea::PinchData::Phase::Begin) {
       m_pinchStartZoom = m_zoom;
+      // The pinch now sets the zoom: a double-click's 100 % still waiting for the full decode no longer applies.
+      m_wantHundred = false;
+      m_hundredSteps = 1.0F;
       return;
     }
     if (data.phase == InputArea::PinchData::Phase::End) {

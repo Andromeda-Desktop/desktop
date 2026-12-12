@@ -302,10 +302,11 @@ void SettingsWindow::addUsersContent(float scale) {
   const auto deleteUser = m_accounts == nullptr ? std::function<void(unsigned)>{} : [this](unsigned uid) {
     m_userDeleteBusy = true;
     requestContentRebuild();
-    m_accounts->deleteUser(uid, [this](std::string error) {
+    // The reply leaves only the detail it was asked from: the user may have opened another one meanwhile.
+    m_accounts->deleteUser(uid, [this, detail = m_detail](std::string error) {
       m_userDeleteBusy = false;
       m_userDeleteError = std::move(error);
-      if (m_userDeleteError.empty() && m_detail.starts_with("user:")) {
+      if (m_userDeleteError.empty() && detail.starts_with("user:") && m_detail == detail) {
         leaveDetail();
       }
       if (isOpen()) {
@@ -410,11 +411,13 @@ void SettingsWindow::createNewUser() {
   }
   if (draft.error.empty()) {
     draft.busy = true;
-    m_accounts->createUser(login, draft.fullName, draft.admin, draft.password, [this](std::string error) {
+    // The reply leaves only the create form it was sent from: the user may have moved on meanwhile.
+    const std::string detail = m_detail;
+    m_accounts->createUser(login, draft.fullName, draft.admin, draft.password, [this, detail](std::string error) {
       m_newUser.busy = false;
       if (error.empty()) {
         clearNewUser();
-        if (m_detail.starts_with("users:")) {
+        if (detail.starts_with("users:") && m_detail == detail) {
           leaveDetail();
         }
       } else {

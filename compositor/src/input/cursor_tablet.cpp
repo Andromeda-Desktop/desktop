@@ -22,6 +22,9 @@ namespace andromeda {
       if (state->v2->focused_surface != nullptr) {
         wlr_tablet_v2_tablet_tool_notify_proximity_out(state->v2);
       }
+      // A native stroke ends with the proximity out. While emulating, tipDown means the emulated left button is held,
+      // and that was never pressed for this stroke.
+      state->tipDown = false;
     } else {
       // Emulating → native: the surface must never receive doubled pointer and
       // tablet input for the same stroke.
@@ -136,6 +139,10 @@ namespace andromeda {
     TabletToolState* state = toolState(event->tool);
     const bool down = event->state == WLR_TABLET_TOOL_TIP_DOWN;
     if (state->emulating) {
+      if (!down && !state->tipDown) {
+        // The tip went down natively; the switch to emulation already ended that stroke.
+        return;
+      }
       state->tipDown = down;
       processButton(
           event->time_msec, BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED
