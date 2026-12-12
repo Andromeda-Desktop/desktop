@@ -715,6 +715,7 @@ void SettingsWindow::destroyWindow() {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();
+    m_displayBaseline.clear();
   }
   m_compositorSettings.reset();
   m_compositorPagesShown = false;
