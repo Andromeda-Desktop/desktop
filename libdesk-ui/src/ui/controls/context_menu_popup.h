@@ -150,5 +150,7 @@ private:
   popup_chrome::CardGlass m_cardGlass;
   PaletteTone m_tone = PaletteTone::Scheme;
 
-  static ContextMenuPopup* s_openMenu;
+  // Open menus, oldest first; the last one receives keys. A stack, not one slot: when an independent menu opened over
+  // another closes, keys go back to the one still open below it.
+  static std::vector<ContextMenuPopup*> s_openMenus;
 };

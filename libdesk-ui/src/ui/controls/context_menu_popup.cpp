@@ -25,7 +25,7 @@ namespace {
 
 } // namespace
 
-ContextMenuPopup* ContextMenuPopup::s_openMenu = nullptr;
+std::vector<ContextMenuPopup*> ContextMenuPopup::s_openMenus;
 
 ContextMenuPopup::ContextMenuPopup(Display& display, RenderContext& renderContext)
     : m_display(display), m_renderContext(renderContext) {}
@@ -279,7 +279,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   popup_chrome::setContentInputRegion(*m_surface, chrome);
   m_pointerParentSurface =
       request.pointerParentSurface != nullptr ? request.pointerParentSurface : request.parent.surface;
-  s_openMenu = this;
+  s_openMenus.push_back(this);
 }
 
 void ContextMenuPopup::fadeOut(std::function<void()> then) {
@@ -321,9 +321,7 @@ void ContextMenuPopup::close() {
   m_scaleAnim = m_opacityAnim = 0;
   // xdg_popup: the topmost popup goes first.
   closeSubmenu();
-  if (s_openMenu == this) {
-    s_openMenu = m_parentMenu != nullptr && m_parentMenu->isOpen() ? m_parentMenu : nullptr;
-  }
+  std::erase(s_openMenus, this);
   restoreParentKeyboardInteractivity();
   m_menu = nullptr;
   m_scrollView = nullptr;
@@ -699,10 +697,11 @@ void ContextMenuPopup::closeSubmenu() {
 }
 
 bool ContextMenuPopup::dispatchKeyboardEvent(const KeyboardEvent& event) {
-  if (s_openMenu == nullptr || !s_openMenu->isOpen() || s_openMenu->m_closing) {
+  ContextMenuPopup* menu = s_openMenus.empty() ? nullptr : s_openMenus.back();
+  if (menu == nullptr || !menu->isOpen() || menu->m_closing) {
     return false;
   }
-  s_openMenu->onKeyboardEvent(event);
+  menu->onKeyboardEvent(event);
   return true;
 }
 
