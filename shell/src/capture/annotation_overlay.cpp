@@ -694,6 +694,7 @@ namespace capture {
     m_textInstance = nullptr;
     m_textIndex.reset();
     m_strokePanelOpen = false;
+    m_backdropPanelOpen = false;
     destroySurfaces();
     m_documents.clear();
     m_frozen.clear();
