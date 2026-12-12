@@ -2026,16 +2026,24 @@ namespace term {
       }
       return HoverLink{.spans = std::move(osc8Spans), .uri = std::move(osc8)};
     }
+    // Relative paths resolve where the program that printed them runs: a foreground job's directory (an agent's
+    // project), else the directory the shell reported, else the shell's own.
+    std::string cwd = m_cwd;
+    if (!m_remote && (cwd.empty() || m_session.foregroundJob())) {
+      if (std::string job = m_session.foregroundCwd(); !job.empty()) {
+        cwd = std::move(job);
+      }
+    }
     // A redraw rescans a shown link; unchanged text keeps its answer without checking paths on disk again.
     if (!m_linkScan || m_linkScan->texts != texts || m_linkScan->wrapped != wrapped || m_linkScan->top != top
-        || m_linkScan->y != y || m_linkScan->x != cell.x || m_linkScan->cwd != m_cwd) {
+        || m_linkScan->y != y || m_linkScan->x != cell.x || m_linkScan->cwd != cwd) {
       std::vector<LinkRow> rows;
       for (std::size_t i = 0; i < texts.size(); ++i) {
         rows.push_back({.cells = texts[i], .wraps = wrapped[i]});
       }
-      std::optional<RowLink> found = findLink(rows, y - top, cell.x, m_cwd);
+      std::optional<RowLink> found = findLink(rows, y - top, cell.x, cwd);
       m_linkScan = LinkScan{.texts = std::move(texts), .wrapped = std::move(wrapped), .top = top, .y = y, .x = cell.x,
-                            .cwd = m_cwd, .found = std::move(found)};
+                            .cwd = std::move(cwd), .found = std::move(found)};
     }
     if (!m_linkScan->found) {
       return std::nullopt;

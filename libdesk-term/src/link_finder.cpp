@@ -236,33 +236,7 @@ namespace term {
     if (!hovered) {
       return std::nullopt;
     }
-    const auto at = [&](int i) { return line.cells[static_cast<std::size_t>(i)]; };
-    int end = hovered->end;
-    while (end > hovered->start && trailing(at(end - 1))) {
-      --end;
-    }
-    for (int k = hovered->start; k + 3 <= end; ++k) {
-      if (at(k) != ':' || at(k + 1) != '/' || at(k + 2) != '/') {
-        continue;
-      }
-      int p = k;
-      while (p > hovered->start && schemeChar(at(p - 1))) {
-        --p;
-      }
-      std::string scheme = utf8(std::u32string_view(line.cells).substr(static_cast<std::size_t>(p), static_cast<std::size_t>(k - p)));
-      for (char& c : scheme) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-      }
-      if ((scheme != "http" && scheme != "https" && scheme != "file") || hoveredCell < p || hoveredCell >= end
-          || k + 3 == end) {
-        return std::nullopt;
-      }
-      RowLink link{.uri = utf8(std::u32string_view(line.cells).substr(static_cast<std::size_t>(p), static_cast<std::size_t>(end - p)))};
-      addSpans(line, p, end, link.spans);
-      return link;
-    }
-
-    // The words a program may have broken one path into: the hovered word, the words before it that end full lines,
+    // The words a program may have broken one link into: the hovered word, the words before it that end full lines,
     // and the words after it that start the lines after full ones.
     std::vector<Word> words{*hovered};
     std::size_t hoveredWord = 0;
@@ -293,6 +267,56 @@ namespace term {
       }
       words.insert(words.begin(), *word);
       ++hoveredWord;
+    }
+    const auto trimmedEnd = [&](const Word& word) {
+      const std::u32string& cells = lines[static_cast<std::size_t>(word.line)].cells;
+      int end = word.end;
+      while (end > word.start && trailing(cells[static_cast<std::size_t>(end - 1)])) {
+        --end;
+      }
+      return end;
+    };
+
+    // A URL starts at its scheme in the hovered word or in a word before it, and runs through the last word: no file
+    // tells where a broken URL ends. A word with "://" in it is never a path.
+    for (std::size_t w = hoveredWord + 1; w-- > 0;) {
+      const Word& head = words[w];
+      const std::u32string_view text = std::u32string_view(lines[static_cast<std::size_t>(head.line)].cells)
+                                           .substr(static_cast<std::size_t>(head.start),
+                                                   static_cast<std::size_t>(head.end - head.start));
+      const std::size_t k = text.find(U"://");
+      if (k == std::u32string_view::npos) {
+        continue;
+      }
+      std::size_t p = k;
+      while (p > 0 && schemeChar(text[p - 1])) {
+        --p;
+      }
+      std::string scheme = utf8(text.substr(p, k - p));
+      for (char& c : scheme) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      }
+      const int from = head.start + static_cast<int>(p);
+      const std::size_t last = words.size() - 1;
+      const int to = trimmedEnd(words[last]);
+      const bool valid = scheme == "http" || scheme == "https" || scheme == "file";
+      if (!valid && w < hoveredWord) {
+        break;
+      }
+      if (!valid || (w == hoveredWord && hoveredCell < from) || (last == hoveredWord && hoveredCell >= to)
+          || (w == last && head.start + static_cast<int>(k) + 3 >= to)) {
+        return std::nullopt;
+      }
+      RowLink link;
+      for (std::size_t i = w; i <= last; ++i) {
+        const Word& word = words[i];
+        const int start = i == w ? from : word.start;
+        const int end = i == last ? to : word.end;
+        link.uri += utf8(std::u32string_view(lines[static_cast<std::size_t>(word.line)].cells)
+                             .substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
+        addSpans(lines[static_cast<std::size_t>(word.line)], start, end, link.spans);
+      }
+      return link;
     }
 
     // The longest run of words around the hovered one that names an existing path; trailing punctuation ends a run.

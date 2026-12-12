@@ -154,12 +154,19 @@ int main() {
     const auto link = find({U"  " + wide(cwd) + U"/sr", U"  c/main.cpp", U"  a", U"  b", U"  c"}, 1, 4);
     CHECK(link && link->uri == mainUri);
   }
-  // A URL the terminal wrapped is one link; a URL a program broke is not joined (no way to check it).
+  // A URL the terminal wrapped is one link, and so is a URL a program broke at full lines, from any of its pieces.
   {
     const auto link = find({U"go https://exa", U"mple.org/x"}, 1, 2, {0});
     CHECK(link && link->uri == "https://example.org/x" && link->spans == (Spans{{0, 3, 14}, {1, 0, 10}}));
-    const auto cut = find({U"go https://exa", U"mple.org/x"}, 0, 5);
-    CHECK(cut && cut->uri == "https://exa");
+    for (const auto& [row, col] : {std::pair{0, 5}, std::pair{1, 4}, std::pair{2, 3}}) {
+      const auto broken = find({U"  go https://exa", U"  mple.org/a/b", U"  /c?d=1. Then"}, row, col);
+      CHECK(broken && broken->uri == "https://example.org/a/b/c?d=1"
+            && broken->spans == (Spans{{0, 5, 16}, {1, 2, 14}, {2, 2, 8}}));
+    }
+    CHECK(!find({U"  go https://exa", U"  mple.org/a/b", U"  /c?d=1. Then"}, 2, 11).has_value());
+    const auto cut = find({U"go https://exa.org          ", U"then"}, 0, 5);
+    CHECK(cut && cut->uri == "https://exa.org" && cut->spans == (Spans{{0, 3, 18}}));
+    CHECK(!find({U"go https://exa.org          ", U"then"}, 1, 1).has_value());
   }
 
   std::error_code ec;
