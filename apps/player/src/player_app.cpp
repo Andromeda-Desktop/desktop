@@ -619,10 +619,10 @@ void PlayerApp::placeVideo() {
     }
   }
   const AppWindow::Rect r = host->contentRect();
-  const std::int32_t scale = host->surface() != nullptr ? host->surface()->bufferScale() : 1;
+  const float scale = host->surface() != nullptr ? host->surface()->effectiveBufferScale() : 1.0F;
   m_video->setGeometry(static_cast<std::int32_t>(std::lround(r.x)), static_cast<std::int32_t>(std::lround(r.y)),
                        static_cast<std::int32_t>(std::lround(r.width)), static_cast<std::int32_t>(std::lround(r.height)),
-                       std::max(1, scale));
+                       scale);
 }
 
 void PlayerApp::showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick) {

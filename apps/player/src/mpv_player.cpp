@@ -136,6 +136,7 @@ bool MpvPlayer::initialize() {
   const std::pair<const char*, const char*> options[] = {
       {"vo", "libmpv"},
       {"hwdec", "auto-safe"},
+      {"video-timing-offset", "0"}, // frames arrive at their display time: rendering never waits on the UI loop
       {"keep-open", "yes"}, // the last frame stays at the end; eof-reached reports it
       {"sub-auto", "fuzzy"}, // external subtitles next to the file whose name starts like it
       {"gapless-audio", "yes"},

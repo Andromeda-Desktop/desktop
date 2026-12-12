@@ -12,6 +12,7 @@ struct wl_callback;
 struct wl_egl_window;
 struct wl_subsurface;
 struct wl_surface;
+struct wp_viewport;
 
 // The video: a desynchronized wl_subsurface below the window surface with its own EGL window surface and context,
 // drawn by the libmpv render API. The compositor sees a plain client buffer of the video's size, so a fullscreen
@@ -26,8 +27,8 @@ public:
 
   // Attaches below `parent`; false when EGL or the mpv render context fails.
   bool initialize(wl_surface* parent);
-  // Rectangle in parent surface coordinates (logical px) and the buffer scale.
-  void setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, std::int32_t scale);
+  // Rectangle in parent surface coordinates (logical px) and the parent's buffer scale, fractional included.
+  void setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float scale);
   // Moves the video below another window surface (picture in picture) without restarting playback.
   bool reparent(wl_surface* parent);
 
@@ -46,6 +47,7 @@ private:
   wl_surface* m_surface = nullptr;
   wl_subsurface* m_subsurface = nullptr;
   wl_egl_window* m_window = nullptr;
+  wp_viewport* m_viewport = nullptr;
   EGLSurface m_eglSurface = EGL_NO_SURFACE;
   EGLConfig m_config = nullptr;
   EGLContext m_context = EGL_NO_CONTEXT;
@@ -56,7 +58,9 @@ private:
   std::uint64_t m_frames = 0;
   std::int32_t m_width = 0;
   std::int32_t m_height = 0;
-  std::int32_t m_scale = 1;
+  float m_scale = 1.0F;
+  std::int32_t m_bufferWidth = 0;
+  std::int32_t m_bufferHeight = 0;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   struct UpdateToken {
     std::weak_ptr<bool> alive;
