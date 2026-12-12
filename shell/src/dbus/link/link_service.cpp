@@ -373,6 +373,7 @@ void LinkService::startPairing() {
           m_outcome = LinkPairingOutcome{.paired = false, .detail = error->getMessage()};
         } else if (code.size() != 6 || !std::ranges::all_of(code, [](char c) { return c >= '0' && c <= '9'; })) {
           kLog.warn("StartPairing returned a malformed code");
+          m_outcome = LinkPairingOutcome{.paired = false, .detail = "Link returned a malformed pairing code"};
         } else {
           m_pairing = LinkPairing{
               .code = std::move(code),
@@ -1132,6 +1133,10 @@ void LinkService::onNotificationClosed(std::uint32_t id, CloseReason /*reason*/)
   if (id != 0 && id == m_ringNotification) {
     m_ringNotification = 0;
     stopRinging();
+    return;
+  }
+  if (id != 0 && id == m_hotspotAsk) {
+    m_hotspotAsk = 0;
   }
 }
 
