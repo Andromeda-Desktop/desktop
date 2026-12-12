@@ -51,12 +51,17 @@ void SettingsWindow::openPrinterAddressSheet() {
   auto draft = std::make_shared<std::string>();
   // The probe may answer after this sheet closed; only onClosed owns the token, so it expires then.
   auto token = std::make_shared<char>();
-  const auto submit = [this, draft, weak = std::weak_ptr<char>(token)] {
-    if (draft->empty() || m_printers == nullptr) {
+  // One probe per sheet at a time: a second Add or Enter while one runs would race it, and whichever answered first
+  // would be added, possibly an address the field no longer shows.
+  auto probing = std::make_shared<bool>(false);
+  const auto submit = [this, draft, probing, weak = std::weak_ptr<char>(token)] {
+    if (draft->empty() || m_printers == nullptr || *probing) {
       return;
     }
+    *probing = true;
     m_editorSheetModal->setStatusMessage(i18n::tr("settings.printers.checking"), false);
-    m_printers->probe(*draft, [this, weak](std::variant<FoundPrinter, JobError> result) {
+    m_printers->probe(*draft, [this, probing, weak](std::variant<FoundPrinter, JobError> result) {
+      *probing = false;
       if (weak.expired() || !m_editorSheetModal->isOpen()) {
         return;
       }
