@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 // The in-process ext_session_lock_v1 lifecycle. The compositor answers every lock request with exactly one of
@@ -33,6 +34,19 @@ public:
   // Why a lock runs, ordered by strength: Sleep offers no grace, Phone also asks for the password only.
   enum class Relock : std::uint8_t { None, Plain, Sleep, Phone };
 
+  // The passwordless grace of the lock that runs or waits. It opens once per lock request, a revoke (sleep,
+  // resume, an unlock attempt) closes it for the rest of that lock, and only the lock's end clears it.
+  enum class Grace : std::uint8_t { None, Open, Revoked };
+
+  // What one lock request carries through a deferral: a lock that waited for an output resumes with its reason,
+  // its relock mode (the compositor already holds a secure blank) and its grace, instead of starting over.
+  struct Request {
+    Relock reason = Relock::None;
+    bool relock = false;
+    Grace grace = Grace::None;
+    std::int64_t graceFrom = 0; // CLOCK_BOOTTIME millis the grace opened at
+  };
+
   struct Step {
     bool accepted = false;
     Wire wire = Wire::None;
@@ -51,6 +65,42 @@ public:
     }
     return step;
   }
+  [[nodiscard]] Request request() const noexcept {
+    return {.reason = m_reason, .relock = m_relockMode, .grace = m_grace, .graceFrom = m_graceFrom};
+  }
+  // Carries an earlier request's facts into the lock that now starts or waits; Idle ignores it. The reason only
+  // strengthens, a relock stays a relock, and a revoked grace stays revoked.
+  void resume(const Request& request) noexcept {
+    if (m_phase == Phase::Idle) {
+      return;
+    }
+    require(request.reason);
+    m_relockMode = m_relockMode || request.relock;
+    if (request.grace == Grace::Revoked) {
+      m_grace = Grace::Revoked;
+    } else if (request.grace == Grace::Open && m_grace == Grace::None) {
+      m_grace = Grace::Open;
+      m_graceFrom = request.graceFrom;
+    }
+  }
+  [[nodiscard]] bool relockMode() const noexcept { return m_relockMode; }
+  // Opens the grace of a lock that has none yet; a lock whose grace is open or revoked keeps it.
+  void openGrace(std::int64_t nowMillis) noexcept {
+    if (m_phase != Phase::Idle && m_grace == Grace::None) {
+      m_grace = Grace::Open;
+      m_graceFrom = nowMillis;
+    }
+  }
+  void revokeGrace() noexcept {
+    if (m_grace == Grace::Open) {
+      m_grace = Grace::Revoked;
+    }
+  }
+  // When the grace opened, while it is open.
+  [[nodiscard]] std::optional<std::int64_t> graceOpenedAt() const noexcept {
+    return m_grace == Grace::Open ? std::optional{m_graceFrom} : std::nullopt;
+  }
+
   // A running lock takes a stronger reason (a phone lock on top of a plain one); Idle ignores it.
   void require(Relock reason) noexcept {
     if (m_phase != Phase::Idle && reason > m_reason) {
@@ -170,10 +220,16 @@ private:
   Step idle(Wire wire) noexcept {
     m_phase = Phase::Idle;
     m_reason = Relock::None;
+    m_relockMode = false;
+    m_grace = Grace::None;
+    m_graceFrom = 0;
     return {.accepted = true, .wire = wire};
   }
 
   Phase m_phase = Phase::Idle;
   Relock m_relock = Relock::None;
   Relock m_reason = Relock::None;
+  bool m_relockMode = false;
+  Grace m_grace = Grace::None;
+  std::int64_t m_graceFrom = 0;
 };

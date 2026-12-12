@@ -149,8 +149,8 @@ public:
   /// Cleared if lock fails, unlocks, aborts, or the system resumes before dispatch.
   void runAfterSessionLocked(std::function<void()> fn);
 
-  /// Revokes the grace window: in-flight grace unlock stops working, and arming is
-  /// cleared for a lock already pending or engaged (sleep transitions call this).
+  /// Revokes the grace window of the lock that runs or waits for an output: in-flight grace unlock stops
+  /// working, and the window stays closed until that lock ends (sleep transitions call this).
   void resetGracePeriod();
 
   static void handleLocked(void* data, ext_session_lock_v1* lock);
@@ -212,6 +212,7 @@ private:
   void stopFingerprint();
   void handleBiometricStatus(const std::string& message, bool isError);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
+  bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
   [[nodiscard]] bool faceEnabled() const;
   [[nodiscard]] bool fingerprintEnabled() const;
@@ -283,8 +284,6 @@ private:
   LockOpenPlayer m_openPlayer;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;
-  // CLOCK_BOOTTIME millis when the lock flow started, 0 once grace is revoked; grace expires gracePeriodSeconds after it.
-  std::int64_t m_lockedAtMillis = 0;
   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.
   std::int64_t m_wokeAtMillis = 0;
   double m_pointerEnterX = 0.0;
