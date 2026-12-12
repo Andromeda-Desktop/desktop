@@ -1,10 +1,12 @@
 #pragma once
 
 #include "dbus/appmenu/app_menu_registrar.h"
-#include "shell/bar/widget.h"
+#include "shell/bar/widgets/active_window_widget.h"
+#include "core/latest_request.h"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,14 +23,11 @@ class Label;
 class RenderContext;
 struct wl_output;
 
-// macOS layout top bar (board desktop-menus.html A1-A3): the focused app's name in bold, then the app's own menus
-// (com.canonical.dbusmenu, org.gtk.Menus or dsk_app_menu_v1) or, when it exports none, a Window menu the compositor owns (Minimize, Zoom, Fullscreen,
-// Move to, Close, Quit). The name opens the Window menu. Items are 24 high, r 8: hover fill_1, open fill_2.
-class WindowMenuWidget : public Widget {
+class WindowMenuWidget : public ActiveWindowWidget {
 public:
   WindowMenuWidget(
       wl_output* output, ConfigService& config, CompositorPlatform& platform, RenderContext& renderContext,
-      std::string barPosition, SessionBus* bus, AppMenuRegistrar* registrar = nullptr
+      std::string barPosition, SessionBus* bus, AppMenuRegistrar* registrar, std::optional<Options> island = std::nullopt
   );
   ~WindowMenuWidget() override;
 
@@ -37,8 +36,7 @@ public:
 
   void create() override;
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event) override;
-  // Each item draws its own hover and open fill; no capsule behind the whole menu row.
-  [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
+  [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return m_island; }
 
 private:
   struct Item {
@@ -55,6 +53,7 @@ private:
   [[nodiscard]] const DbusMenuNode* appMenuRoot() const;
   void rebuildItems();
   void openAppMenu(std::size_t item);
+  void showAppMenu(std::size_t item, std::vector<ContextMenuControlEntry> entries, std::optional<std::int32_t> topId);
   void openPopup(std::size_t index, std::vector<ContextMenuControlEntry> entries);
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
@@ -68,8 +67,8 @@ private:
   std::string m_barPosition;
   SessionBus* m_bus = nullptr;
   const AppMenuRegistrar* m_registrar = nullptr;
-  // Apps hand over their menu bars only while a bar shows them.
-  AppMenuRegistrar::Lease m_registrarLease;
+  bool m_island = false;
+  LatestRequest m_pending;
   std::vector<Item> m_items;
   // Shared so popup callbacks hold them weakly: a deferred activation never reaches a newer app's client.
   std::shared_ptr<AppMenuSource> m_appMenu;
@@ -77,6 +76,7 @@ private:
   std::unique_ptr<ContextMenuPopup> m_menu;
   std::size_t m_openItem = static_cast<std::size_t>(-1);
   float m_barWidth = 0.0F;
+  float m_islandHeight = 0.0F;
   float m_menuSpace = 0.0F;
   bool m_switchingMenu = false;
   std::string m_appId;

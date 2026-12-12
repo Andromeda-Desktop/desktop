@@ -14,10 +14,7 @@ std::optional<WindowAppMenu>
 focusedAppMenuAddress(const CompositorPlatform& platform, const AppMenuRegistrar* registrar) {
   auto address = platform.focusedWindowAppMenu();
   if (!address.has_value() && registrar != nullptr) {
-    // An X11 window matches only its own id; a Wayland window has none, so its process's one menu stands in.
-    const std::uint32_t xid = platform.focusedWindowX11Id();
-    auto menu = xid != 0 ? registrar->menuForWindow(xid) : registrar->menuForProcess(platform.focusedWindowPid());
-    if (menu.has_value()) {
+    if (auto menu = registrar->menuForWindow(platform.focusedWindowX11Id()); menu.has_value()) {
       address = WindowAppMenu{.service = std::move(menu->first), .path = std::move(menu->second)};
     }
   }
@@ -45,7 +42,8 @@ std::string appMenuKey(const std::optional<WindowAppMenu>& address, bool hasBus)
 }
 
 std::shared_ptr<AppMenuSource> openAppMenu(
-    const WindowAppMenu& address, const CompositorPlatform& platform, SessionBus* bus, std::function<void()> onChanged
+    const WindowAppMenu& address, const CompositorPlatform& platform, SessionBus* bus, std::function<void()> onChanged,
+    DbusMenuClient::Depth depth
 ) {
   using Kind = WindowAppMenu::Kind;
   switch (address.kind) {
@@ -57,7 +55,7 @@ std::shared_ptr<AppMenuSource> openAppMenu(
           std::move(onChanged)
       );
     case Kind::DbusMenu:
-      return std::make_shared<DbusMenuClient>(bus->connection(), address.service, address.path, std::move(onChanged));
+      return std::make_shared<DbusMenuClient>(bus->connection(), address.service, address.path, std::move(onChanged), depth);
   }
   return nullptr;
 }

@@ -3,10 +3,12 @@
 #include "core/log.h"
 #include "dbus/reply_log.h"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <map>
 #include <optional>
+#include <utility>
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
@@ -61,6 +63,7 @@ namespace {
     DbusMenuNode node;
     node.id = std::get<0>(layout);
     node.label = stripMnemonic(get<std::string>(props, "label").value_or(""));
+    node.submenu = get<std::string>(props, "children-display").value_or("") == "submenu";
     node.enabled = get<bool>(props, "enabled").value_or(true);
     node.visible = get<bool>(props, "visible").value_or(true);
     node.separator = get<std::string>(props, "type").value_or("") == "separator";
@@ -79,15 +82,30 @@ namespace {
 } // namespace
 
 DbusMenuClient::DbusMenuClient(
-    sdbus::IConnection& bus, std::string service, std::string path, std::function<void()> onChanged
+    sdbus::IConnection& bus, std::string service, std::string path, std::function<void()> onChanged, Depth depth
 )
-    : m_service(std::move(service)), m_path(std::move(path)), m_onChanged(std::move(onChanged)) {
+    : m_service(std::move(service)), m_path(std::move(path)), m_onChanged(std::move(onChanged)),
+      m_depth(depth) {
   try {
     m_proxy = sdbus::createProxy(bus, sdbus::ServiceName{m_service}, sdbus::ObjectPath{m_path});
-    m_proxy->uponSignal("LayoutUpdated").onInterface(kInterface).call([this](std::uint32_t, std::int32_t) { load(); });
+    m_proxy->uponSignal("LayoutUpdated").onInterface(kInterface).call([this](std::uint32_t, std::int32_t parent) {
+      if (!m_loaded || m_depth == Depth::Tree || parent == 0) {
+        load();
+      }
+    });
     m_proxy->uponSignal("ItemsPropertiesUpdated")
         .onInterface(kInterface)
-        .call([this](const PropertiesUpdate&, const PropertiesRemoved&) { load(); });
+        .call([this](const PropertiesUpdate& updates, const PropertiesRemoved& removed) {
+          // Lazy submenus advertise individual track changes while opening; only the launcher caches those rows.
+          const auto atRoot = [this](const auto& entry) {
+            const auto id = std::get<0>(entry);
+            return id == 0 || std::ranges::find(m_root.children, id, &DbusMenuNode::id) != m_root.children.end();
+          };
+          if (!m_loaded || m_depth == Depth::Tree || std::ranges::any_of(updates, atRoot)
+              || std::ranges::any_of(removed, atRoot)) {
+            load();
+          }
+        });
   } catch (const sdbus::Error& e) {
     kLog.debug("no menu proxy for {} {}: {}", m_service, m_path, e.what());
     m_proxy.reset();
@@ -98,16 +116,41 @@ DbusMenuClient::DbusMenuClient(
 
 DbusMenuClient::~DbusMenuClient() { *m_alive = false; }
 
+void DbusMenuClient::retryLoad() {
+  if (m_proxy != nullptr && !m_loading && !m_loaded) {
+    load();
+  }
+}
+
 void DbusMenuClient::load() {
-  if (m_proxy == nullptr) {
+  if (m_loading) {
+    m_invalidated = true;
     return;
   }
+  m_loading = true;
+  getLayout(0, [this](std::optional<DbusMenuNode> root) {
+    m_loading = false;
+    const bool refresh = std::exchange(m_invalidated, false);
+    if (refresh) {
+      load();
+    }
+    if (root && (!refresh || !m_loaded)) {
+      m_root = std::move(*root);
+      m_loaded = true;
+      if (m_onChanged) {
+        m_onChanged();
+      }
+    }
+  });
+}
+
+void DbusMenuClient::getLayout(std::int32_t id, LayoutReply reply, bool retry) {
   try {
     m_proxy->callMethodAsync("GetLayout")
         .onInterface(kInterface)
-        .withTimeout(kTimeout)
-        .withArguments(std::int32_t{0}, std::int32_t{-1}, std::vector<std::string>{})
-        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive)](
+        .withTimeout(retry ? kTimeout : std::chrono::seconds(25))
+        .withArguments(id, static_cast<std::int32_t>(m_depth), std::vector<std::string>{})
+        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), id, reply, retry](
                              std::optional<sdbus::Error> error, std::uint32_t /*revision*/, Layout layout
                          ) {
           if (alive.expired()) {
@@ -115,16 +158,18 @@ void DbusMenuClient::load() {
           }
           if (error.has_value()) {
             kLog.debug("GetLayout {} failed: {}", m_service, error->what());
+            if (retry && error->getName() == "org.freedesktop.DBus.Error.NoReply") {
+              getLayout(id, reply, false);
+              return;
+            }
+            reply(std::nullopt);
             return;
           }
-          m_root = decode(layout);
-          m_loaded = true;
-          if (m_onChanged) {
-            m_onChanged();
-          }
+          reply(decode(layout));
         });
   } catch (const sdbus::Error& e) {
     kLog.debug("GetLayout {} failed: {}", m_service, e.what());
+    reply(std::nullopt);
   }
 }
 
@@ -146,9 +191,11 @@ void DbusMenuClient::event(std::int32_t id, const char* name) {
   }
 }
 
-void DbusMenuClient::opened(std::int32_t id) {
+void DbusMenuClient::prepare(const DbusMenuNode& menu, Ready ready) {
+  const auto id = menu.id;
   event(id, "opened");
   if (m_proxy == nullptr) {
+    ready(menu);
     return;
   }
   try {
@@ -156,13 +203,16 @@ void DbusMenuClient::opened(std::int32_t id) {
         .onInterface(kInterface)
         .withTimeout(kTimeout)
         .withArguments(id)
-        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive)](std::optional<sdbus::Error> error, bool update) {
-          if (!alive.expired() && !error.has_value() && update) {
-            load();
+        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), id, ready](std::optional<sdbus::Error>, bool) {
+          if (alive.expired()) {
+            return;
           }
+          // Qt reports false even when aboutToShow replaces the entire submenu.
+          getLayout(id, [ready](std::optional<DbusMenuNode> node) { ready(node ? *node : DbusMenuNode{}); });
         });
   } catch (const sdbus::Error& e) {
     kLog.debug("AboutToShow on {} failed: {}", m_service, e.what());
+    ready(menu);
   }
 }
 

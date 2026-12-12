@@ -1638,6 +1638,16 @@ if build_tests
       args: ['--', gtk_menu_reload_integration_exe.full_path()],
       depends: gtk_menu_reload_integration_exe,
     )
+    app_menu_integration_exe = executable('app_menu_integration_test',
+      sources: files('tests/app_menu_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('app_menu_integration',
+      dbus_run_session,
+      args: ['--', app_menu_integration_exe.full_path()],
+      depends: app_menu_integration_exe,
+    )
   endif
 
   bluetooth_property_integration_exe = executable('bluetooth_property_integration_test',

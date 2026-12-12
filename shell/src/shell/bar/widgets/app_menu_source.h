@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compositors/workspace_backend.h"
+#include "shell/bar/widgets/dbus_menu_client.h"
 
 #include <functional>
 #include <memory>
@@ -8,11 +9,10 @@
 #include <string>
 
 class AppMenuRegistrar;
-class AppMenuSource;
 class CompositorPlatform;
 class SessionBus;
 
-// The focused window's menu address: the compositor's, else the registrar's for its X11 id or its process.
+// The focused window's menu address: the compositor's, else the registrar's for its X11 id.
 [[nodiscard]] std::optional<WindowAppMenu>
 focusedAppMenuAddress(const CompositorPlatform& platform, const AppMenuRegistrar* registrar);
 
@@ -21,5 +21,6 @@ focusedAppMenuAddress(const CompositorPlatform& platform, const AppMenuRegistrar
 
 // A client for `address`, whose appMenuKey is not empty. A D-Bus client calls `onChanged` after each load.
 [[nodiscard]] std::shared_ptr<AppMenuSource> openAppMenu(
-    const WindowAppMenu& address, const CompositorPlatform& platform, SessionBus* bus, std::function<void()> onChanged
+    const WindowAppMenu& address, const CompositorPlatform& platform, SessionBus* bus, std::function<void()> onChanged,
+    DbusMenuClient::Depth depth = DbusMenuClient::Depth::Tree
 );

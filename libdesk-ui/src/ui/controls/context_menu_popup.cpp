@@ -483,7 +483,7 @@ bool ContextMenuPopup::onPointerEvent(const PointerEvent& event) {
       // macOS: resting on a submenu row opens it, another row closes it.
       if (onPopup && m_menu != nullptr && m_menu->highlightedIndex() != m_childIndex) {
         const std::size_t index = m_menu->highlightedIndex();
-        if (index < m_entries.size() && !m_entries[index].children.empty()) {
+        if (canOpenSubmenu(index)) {
           openSubmenu(index);
         } else {
           closeSubmenu();
@@ -556,8 +556,7 @@ void ContextMenuPopup::onKeyboardEvent(const KeyboardEvent& event) {
     deferClose();
     return;
   }
-  if (KeybindMatcher::matches(KeybindAction::Right, sym, modifiers) && m_menu->highlightedIndex() < m_entries.size()
-      && !m_entries[m_menu->highlightedIndex()].children.empty()) {
+  if (KeybindMatcher::matches(KeybindAction::Right, sym, modifiers) && canOpenSubmenu(m_menu->highlightedIndex())) {
     openSubmenu(m_menu->highlightedIndex(), true);
     return;
   }
@@ -574,12 +573,14 @@ void ContextMenuPopup::onKeyboardEvent(const KeyboardEvent& event) {
 
   if (KeybindMatcher::matches(KeybindAction::Down, sym, modifiers)) {
     if (m_menu->moveHighlight(1)) {
+      closeSubmenu();
       m_highlightedIndex = m_menu->highlightedIndex();
       ensureHighlightedVisible();
       requestVisualUpdate();
     }
   } else if (KeybindMatcher::matches(KeybindAction::Up, sym, modifiers)) {
     if (m_menu->moveHighlight(-1)) {
+      closeSubmenu();
       m_highlightedIndex = m_menu->highlightedIndex();
       ensureHighlightedVisible();
       requestVisualUpdate();
@@ -636,20 +637,51 @@ void ContextMenuPopup::restoreParentKeyboardInteractivity() {
   parent->setPopupKeyboardFocus(false);
 }
 
+void ContextMenuPopup::setSubmenuLoader(SubmenuLoader load, std::function<void(std::int32_t)> closed) {
+  m_loadSubmenu = std::move(load);
+  m_submenuClosed = std::move(closed);
+}
+
+bool ContextMenuPopup::canOpenSubmenu(std::size_t index) const {
+  return index < m_entries.size() && m_entries[index].enabled
+      && (!m_entries[index].children.empty() || (m_entries[index].hasSubmenu && m_loadSubmenu));
+}
+
 void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
-  if (m_menu == nullptr || m_surface == nullptr || index >= m_entries.size() || m_entries[index].children.empty()) {
-    return;
-  }
-  if (m_child != nullptr && m_child->isOpen() && m_childIndex == index) {
+  if (m_menu == nullptr || m_surface == nullptr || !canOpenSubmenu(index) || m_childIndex == index) {
     return;
   }
   closeSubmenu();
+  m_childIndex = index;
+  if (!m_loadSubmenu) {
+    showSubmenu(index, fromKeyboard, m_entries[index].children);
+    return;
+  }
+  const auto ticket = m_childRequest.begin();
+  const std::weak_ptr<bool> alive = m_alive;
+  m_loadSubmenu(m_entries[index].id, [this, alive, ticket, index, fromKeyboard](std::vector<ContextMenuControlEntry> rows) {
+    const auto token = alive.lock();
+    if (token == nullptr || !*token || !m_childRequest.current(ticket)) {
+      return;
+    }
+    if (rows.empty() || m_closing) {
+      closeSubmenu();
+      return;
+    }
+    showSubmenu(index, fromKeyboard, rows);
+  });
+}
+
+void ContextMenuPopup::showSubmenu(
+    std::size_t index, bool fromKeyboard, const std::vector<ContextMenuControlEntry>& children
+) {
   const float offset = m_scrollView != nullptr ? m_scrollView->scrollOffset() : 0.0F;
   const float top = m_contentY + m_menu->rowTop(index) - offset;
   const float bottom = m_contentY + m_menu->rowBottom(index) - offset;
   m_child = std::make_unique<ContextMenuPopup>(m_display, m_renderContext);
   m_child->m_parentMenu = this;
   m_child->setShadowConfig(m_shadowConfig);
+  m_child->setSubmenuLoader(m_loadSubmenu, m_submenuClosed);
   const std::weak_ptr<bool> alive = m_alive;
   m_child->setOnActivate([this, alive](const ContextMenuControlEntry& entry) {
     const auto token = alive.lock();
@@ -661,11 +693,9 @@ void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
   m_child->setOnDismissed([this, alive] {
     const auto token = alive.lock();
     if (token != nullptr && *token) {
-      m_childIndex = static_cast<std::size_t>(-1);
+      closeSubmenu();
     }
   });
-  m_childIndex = index;
-  const auto& children = m_entries[index].children;
   const auto first = std::ranges::find_if(children, [](const ContextMenuControlEntry& e) { return !e.separator && e.enabled; });
   m_child->open({
       .entries = children,
@@ -692,9 +722,13 @@ void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
 }
 
 void ContextMenuPopup::closeSubmenu() {
-  m_childIndex = static_cast<std::size_t>(-1);
-  if (m_child != nullptr) {
+  m_childRequest.cancel();
+  const auto previous = std::exchange(m_childIndex, static_cast<std::size_t>(-1));
+  if (m_child != nullptr && m_child->isOpen()) {
     m_child->close();
+  }
+  if (m_submenuClosed && previous < m_entries.size()) {
+    m_submenuClosed(m_entries[previous].id);
   }
 }
 

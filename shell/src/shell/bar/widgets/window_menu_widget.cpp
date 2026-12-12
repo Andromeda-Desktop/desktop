@@ -24,6 +24,7 @@
 #include "wayland/surface.h"
 #include "xdg-shell-client-protocol.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <linux/input-event-codes.h>
@@ -40,46 +41,24 @@ namespace {
   constexpr int kCenterReserve = 96;
   constexpr std::int32_t kOverflow = -2;
 
-  // A menu row, then its submenu's rows one indent deeper (one level; no nested popups).
-  void addMenuRows(std::vector<ContextMenuControlEntry>& entries, const DbusMenuNode& node, std::uint8_t indent) {
-    if (!node.visible) {
-      return;
-    }
-    if (node.separator) {
-      entries.push_back({.separator = true});
-      return;
-    }
-    entries.push_back({
+  ContextMenuControlEntry menuRow(const DbusMenuNode& node) {
+    ContextMenuControlEntry row{
         .id = node.id,
         .label = node.label,
         .shortcut = node.shortcut,
         .enabled = node.enabled,
-        .header = !node.children.empty(),
+        .separator = node.separator,
+        .hasSubmenu = node.submenu || !node.children.empty(),
         .checkmark = node.checkmark,
         .radio = node.radio,
         .toggleState = node.toggleState,
-        .indentLevel = indent,
-    });
-    for (const DbusMenuNode& child : node.children) {
-      if (!child.visible) {
-        continue;
+    };
+    for (const auto& child : node.children) {
+      if (child.visible) {
+        row.children.push_back(menuRow(child));
       }
-      if (child.separator) {
-        entries.push_back({.separator = true});
-        continue;
-      }
-      entries.push_back({
-          .id = child.id,
-          .label = child.label,
-          .shortcut = child.shortcut,
-          .enabled = child.enabled,
-          .header = !child.children.empty(),
-          .checkmark = child.checkmark,
-          .radio = child.radio,
-          .toggleState = child.toggleState,
-          .indentLevel = static_cast<std::uint8_t>(indent + 1),
-      });
     }
+    return row;
   }
 
   enum Action : std::int32_t {
@@ -95,11 +74,11 @@ namespace {
 
 WindowMenuWidget::WindowMenuWidget(
     wl_output* output, ConfigService& config, CompositorPlatform& platform, RenderContext& renderContext,
-    std::string barPosition, SessionBus* bus, AppMenuRegistrar* registrar
+    std::string barPosition, SessionBus* bus, AppMenuRegistrar* registrar, std::optional<Options> island
 )
-    : m_output(output), m_config(config), m_platform(platform), m_renderContext(renderContext),
-      m_barPosition(std::move(barPosition)), m_bus(bus), m_registrar(registrar),
-      m_registrarLease(registrar != nullptr ? registrar->serve() : AppMenuRegistrar::Lease{}) {}
+    : ActiveWindowWidget(config, platform, island.value_or(Options{})), m_output(output), m_config(config),
+      m_platform(platform), m_renderContext(renderContext), m_barPosition(std::move(barPosition)), m_bus(bus),
+      m_registrar(registrar), m_island(island.has_value()) {}
 
 WindowMenuWidget::~WindowMenuWidget() {
   // The popup closes in its destructor; its dismiss callback must not reach a bar that is being torn down.
@@ -108,7 +87,21 @@ WindowMenuWidget::~WindowMenuWidget() {
   }
 }
 
-void WindowMenuWidget::create() { setRoot(ui::inputArea({})); }
+void WindowMenuWidget::create() {
+  if (!m_island) {
+    setRoot(ui::inputArea({}));
+    return;
+  }
+  ActiveWindowWidget::create();
+  addMenuChevron();
+  auto* area = static_cast<InputArea*>(root());
+  area->setOnPress([this](const InputArea::PointerData& data) {
+    if (data.pressed && data.button == BTN_LEFT) {
+      openMenu(0);
+    }
+  });
+  m_items.push_back({.area = area});
+}
 
 const DbusMenuNode* WindowMenuWidget::appMenuRoot() const {
   return m_appMenu != nullptr && m_appMenu->loaded() ? &m_appMenu->root() : nullptr;
@@ -122,6 +115,15 @@ void WindowMenuWidget::rebuildItems() {
   }
   if (m_menu != nullptr && m_menu->isOpen()) {
     m_menu->close();
+  }
+  if (m_island) {
+    const auto* menuRoot = appMenuRoot();
+    const bool hasMenus = menuRoot != nullptr && std::ranges::any_of(menuRoot->children, [](const auto& top) {
+      return top.visible && !top.separator && !top.label.empty();
+    });
+    m_items.front().menuId = hasMenus ? kOverflow : -1;
+    m_itemsDirty = false;
+    return;
   }
   while (!rootNode->children().empty()) {
     (void)rootNode->removeChild(rootNode->children().back().get());
@@ -153,7 +155,7 @@ void WindowMenuWidget::rebuildItems() {
             [this, i](const InputArea::PointerData&) {
               m_items[i].hovered = true;
               // An open menu follows the pointer to the next item, as on macOS.
-              if (m_menu != nullptr && m_menu->isOpen() && m_openItem != i) {
+              if (m_openItem < m_items.size() && m_openItem != i) {
                 openMenu(i);
               }
               syncFills();
@@ -189,15 +191,23 @@ void WindowMenuWidget::rebuildItems() {
 void WindowMenuWidget::doUpdate(Renderer& renderer) {
   const auto current = m_platform.activeToplevel();
   std::string appId = current.has_value() ? current->appId : std::string{};
-  // An open menu takes keyboard focus from the app, so the app reads as unfocused until it closes: only a switch to
-  // another app closes it.
-  if (m_menu != nullptr && m_menu->isOpen() && (appId.empty() || appId == m_appId)) {
+  const auto windowId = m_platform.focusedCompositorWindowId().value_or("");
+  const bool open = m_menu != nullptr && m_menu->isOpen();
+  if (open && (windowId.empty() || appId.empty()) && m_platform.extHandleForCompositorWindowId(m_windowId) != nullptr) {
     return;
+  }
+  if (m_island) {
+    ActiveWindowWidget::doUpdate(renderer);
   }
   const std::optional<WindowAppMenu> address = focusedAppMenuAddress(m_platform, m_registrar);
   std::string menuKey = appMenuKey(address, m_bus != nullptr);
   const bool appChanged = appId != m_appId || m_appName.empty();
-  const bool menuChanged = menuKey != m_menuKey;
+  const bool menuChanged = windowId != m_windowId || menuKey != m_menuKey;
+  if (appChanged || menuChanged) {
+    m_pending.cancel();
+    m_openItem = static_cast<std::size_t>(-1);
+    m_windowId = windowId;
+  }
   // An open menu belongs to the app it was opened for: it never acts on the next one.
   if ((appChanged || menuChanged) && m_menu != nullptr && m_menu->isOpen()) {
     m_menu->close();
@@ -215,14 +225,19 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
       m_itemsDirty = true;
       requestUpdate();
     };
-    m_appMenu = m_menuKey.empty() ? nullptr : ::openAppMenu(*address, m_platform, m_bus, onChanged);
+    m_appMenu = m_menuKey.empty()
+        ? nullptr
+        : ::openAppMenu(*address, m_platform, m_bus, onChanged, DbusMenuClient::Depth::Children);
     m_itemsDirty = true;
   }
   // A reload while a menu is open (AboutToShow, org.gtk.Menus Changed) waits for the close: a rebuild closes it.
-  if (!m_itemsDirty || (m_menu != nullptr && m_menu->isOpen())) {
+  if (!m_itemsDirty || m_openItem < m_items.size()) {
     return;
   }
   rebuildItems();
+  if (m_island) {
+    return;
+  }
   if (auto* node = root(); node != nullptr) {
     node->setVisible(!m_appId.empty());
   }
@@ -230,7 +245,16 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
   doLayout(renderer, 0.0F, 0.0F);
 }
 
-void WindowMenuWidget::doLayout(Renderer& renderer, float containerWidth, float /*containerHeight*/) {
+void WindowMenuWidget::doLayout(Renderer& renderer, float containerWidth, float containerHeight) {
+  if (m_island) {
+    if (m_menu != nullptr && m_menu->isOpen() && !m_platform.activeToplevel()) {
+      return;
+    }
+    m_islandHeight = containerHeight;
+    setWidthLimit(m_menuSpace);
+    ActiveWindowWidget::doLayout(renderer, containerWidth, containerHeight);
+    return;
+  }
   const float s = m_contentScale;
   if (containerWidth > 0.0F) {
     m_barWidth = containerWidth;
@@ -314,6 +338,10 @@ bool WindowMenuWidget::onPointerEvent(const PointerEvent& event) {
 }
 
 void WindowMenuWidget::openMenu(std::size_t item) {
+  m_pending.cancel();
+  if (m_appMenu != nullptr && !m_appMenu->loaded()) {
+    m_appMenu->retryLoad();
+  }
   if (item >= m_items.size()) {
     return;
   }
@@ -371,6 +399,7 @@ void WindowMenuWidget::openMenu(std::size_t item) {
     m_menu = std::make_unique<ContextMenuPopup>(m_platform.wayland(), m_renderContext);
   }
   m_menu->setShadowConfig(m_config.config().shell.shadow);
+  m_menu->setSubmenuLoader({}, {});
   m_menu->setOnDismissed([this] {
     m_openItem = static_cast<std::size_t>(-1);
     syncFills();
@@ -414,50 +443,50 @@ void WindowMenuWidget::openMenu(std::size_t item) {
   openPopup(index, std::move(entries));
 }
 
-// One top-level app menu: its rows, with a submenu shown as a caption over its indented rows (one level). The »
-// item lists each menu that did not fit as a caption over its rows.
 void WindowMenuWidget::openAppMenu(std::size_t item) {
-  const Item& menuItem = m_items[item];
-  const DbusMenuNode* menuRoot = appMenuRoot();
-  wl_surface* pointerSurface = m_platform.lastPointerSurface();
-  if (menuRoot == nullptr || m_platform.layerSurfaceFor(pointerSurface) == nullptr || menuItem.area == nullptr) {
+  const auto* menuRoot = appMenuRoot();
+  if (menuRoot == nullptr || m_platform.layerSurfaceFor(m_platform.lastPointerSurface()) == nullptr) {
     return;
   }
-  std::vector<const DbusMenuNode*> tops;
-  const auto topAt = [&](std::int32_t index) -> const DbusMenuNode* {
-    return index >= 0 && static_cast<std::size_t>(index) < menuRoot->children.size()
-        ? &menuRoot->children[static_cast<std::size_t>(index)]
-        : nullptr;
-  };
-  std::vector<ContextMenuControlEntry> entries;
-  if (menuItem.menuId == kOverflow) {
-    for (const Item& hidden : m_items) {
-      if (const DbusMenuNode* top = hidden.hidden ? topAt(hidden.menuId) : nullptr; top != nullptr) {
-        tops.push_back(top);
-        if (!entries.empty()) {
-          entries.push_back({.separator = true});
-        }
-        entries.push_back({.label = top->label, .header = true});
-        for (const DbusMenuNode& node : top->children) {
-          addMenuRows(entries, node, 1);
-        }
+  const auto id = m_items[item].menuId;
+  if (id == kOverflow) {
+    std::vector<ContextMenuControlEntry> entries;
+    for (std::size_t i = 0; i < menuRoot->children.size(); ++i) {
+      const auto& top = menuRoot->children[i];
+      if (top.visible && !top.separator && !top.label.empty()
+          && (m_island || std::ranges::any_of(m_items, [i](const Item& row) {
+                return row.hidden && row.menuId == static_cast<std::int32_t>(i);
+              }))) {
+        entries.push_back(menuRow(top));
       }
     }
-  } else if (const DbusMenuNode* top = topAt(menuItem.menuId); top != nullptr) {
-    tops.push_back(top);
-    for (const DbusMenuNode& node : top->children) {
-      addMenuRows(entries, node, 0);
-    }
+    showAppMenu(item, std::move(entries), std::nullopt);
+    return;
   }
-  // Before the empty check: a lazy dbusmenu app fills an empty menu on AboutToShow, and the reload rebuilds the bar.
-  std::vector<std::int32_t> topIds;
-  for (const DbusMenuNode* top : tops) {
-    topIds.push_back(top->id);
-    if (m_appMenu != nullptr) {
-      m_appMenu->opened(top->id);
-    }
+  if (id < 0 || static_cast<std::size_t>(id) >= menuRoot->children.size()) {
+    return;
   }
+  const auto& top = menuRoot->children[static_cast<std::size_t>(id)];
+  const std::weak_ptr<AppMenuSource> source = m_appMenu;
+  const auto ticket = m_pending.begin();
+  m_openItem = item;
+  m_appMenu->prepare(top, [this, source, ticket, item, topId = top.id](const DbusMenuNode& node) {
+    if (source.expired() || !m_pending.current(ticket)) {
+      return;
+    }
+    m_openItem = static_cast<std::size_t>(-1);
+    showAppMenu(item, menuRow(node).children, topId);
+  });
+}
+
+void WindowMenuWidget::showAppMenu(
+    std::size_t item, std::vector<ContextMenuControlEntry> entries, std::optional<std::int32_t> topId
+) {
   if (entries.empty()) {
+    if (topId) {
+      m_appMenu->closed(*topId);
+    }
+    requestUpdate();
     return;
   }
   if (m_menu == nullptr) {
@@ -465,18 +494,34 @@ void WindowMenuWidget::openAppMenu(std::size_t item) {
   }
   m_menu->setShadowConfig(m_config.config().shell.shadow);
   const std::weak_ptr<AppMenuSource> source = m_appMenu;
-  m_menu->setOnDismissed([this, topIds, source] {
-    if (const auto client = source.lock(); client != nullptr) {
-      for (const std::int32_t topId : topIds) {
-        client->closed(topId);
-      }
+  if (std::dynamic_pointer_cast<DbusMenuClient>(m_appMenu)) {
+    m_menu->setSubmenuLoader(
+        [source](std::int32_t id, ContextMenuPopup::SubmenuReady ready) {
+          if (const auto client = source.lock()) {
+            client->prepare(DbusMenuNode{.id = id}, [ready](const DbusMenuNode& node) {
+              ready(menuRow(node).children);
+            });
+          }
+        },
+        [source](std::int32_t id) {
+          if (const auto client = source.lock()) {
+            client->closed(id);
+          }
+        }
+    );
+  } else {
+    m_menu->setSubmenuLoader({}, {});
+  }
+  m_menu->setOnDismissed([this, topId, source] {
+    if (const auto client = source.lock(); client != nullptr && topId) {
+      client->closed(*topId);
     }
     m_openItem = static_cast<std::size_t>(-1);
     syncFills();
     requestUpdate();
   });
   m_menu->setOnActivate([source](const ContextMenuControlEntry& entry) {
-    if (const auto client = source.lock(); client != nullptr) {
+    if (const auto client = source.lock()) {
       client->activate(entry.id);
     }
   });
@@ -493,21 +538,25 @@ void WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
   float absY = 0.0F;
   Node::absolutePosition(menuItem.area, absX, absY);
   const bool bottom = m_barPosition == "bottom";
-  const auto gap = static_cast<std::int32_t>(std::lround(Style::spaceXs * m_contentScale));
+  const float height = std::max(menuItem.area->height(), m_islandHeight);
+  absY -= (height - menuItem.area->height()) * 0.5F;
+  const float spacing = m_island ? Tokens::spaceChromeGap : Style::spaceXs;
+  const auto gap = static_cast<std::int32_t>(std::lround(spacing * m_contentScale));
   // Set before open(): its first roundtrip can deliver the press's release, whose hover refresh must see this item
   // as the open one, or onEnter reopens the menu and destroys the popup being created.
   m_openItem = index;
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
-      .minMenuWidth = kMenuWidth * m_contentScale,
+      .minMenuWidth = (m_island ? Tokens::componentMenuMinWidth : kMenuWidth) * m_contentScale,
       .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .contentScale = m_contentScale,
       .maxVisible = 32,
       .anchor =
           PopupAnchorRect{
               .x = static_cast<std::int32_t>(std::lround(absX)),
               .y = static_cast<std::int32_t>(std::lround(absY)),
               .width = static_cast<std::int32_t>(std::lround(menuItem.area->width())),
-              .height = static_cast<std::int32_t>(std::lround(menuItem.area->height())),
+              .height = static_cast<std::int32_t>(std::lround(height)),
           },
       .parent = PopupParent{.surface = pointerSurface, .output = m_platform.wayland().outputId(m_output)},
       // macOS menus drop from the item's leading edge.
@@ -524,6 +573,9 @@ void WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
           },
       .grow = !m_switchingMenu,
   });
+  if (m_island) {
+    return;
+  }
   m_menu->setOnNavigate([this](int delta) {
     if (m_openItem >= m_items.size()) {
       return;

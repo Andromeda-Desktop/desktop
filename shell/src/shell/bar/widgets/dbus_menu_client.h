@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@ struct DbusMenuNode {
   bool enabled = true;
   bool visible = true;
   bool separator = false;
+  bool submenu = false;
   bool checkmark = false;
   bool radio = false;
   std::int32_t toggleState = -1;
@@ -32,16 +34,20 @@ public:
   [[nodiscard]] virtual const DbusMenuNode& root() const noexcept = 0;
   [[nodiscard]] virtual bool loaded() const noexcept = 0;
   // A menu opens or closes: an app may fill it in first (dbusmenu AboutToShow).
-  virtual void opened(std::int32_t /*id*/) {}
+  using Ready = std::function<void(const DbusMenuNode&)>;
+  virtual void prepare(const DbusMenuNode& menu, Ready ready) { ready(menu); }
+  virtual void retryLoad() {}
   virtual void closed(std::int32_t /*id*/) {}
   virtual void activate(std::int32_t id) = 0;
 };
 
-// One app's com.canonical.dbusmenu tree (the macOS-layout top bar, board desktop-menus.html A5). Loads the whole tree
-// async and again on LayoutUpdated or ItemsPropertiesUpdated; calls onChanged after each load.
+// The bar opens one level at a time. Launcher search needs the tree.
 class DbusMenuClient : public AppMenuSource {
 public:
-  DbusMenuClient(sdbus::IConnection& bus, std::string service, std::string path, std::function<void()> onChanged);
+  enum class Depth : std::int32_t { Children = 1, Tree = -1 };
+
+  DbusMenuClient(sdbus::IConnection& bus, std::string service, std::string path, std::function<void()> onChanged,
+                 Depth depth = Depth::Children);
   ~DbusMenuClient() override;
   DbusMenuClient(const DbusMenuClient&) = delete;
   DbusMenuClient& operator=(const DbusMenuClient&) = delete;
@@ -50,20 +56,25 @@ public:
   [[nodiscard]] bool loaded() const noexcept override { return m_loaded; }
   [[nodiscard]] const std::string& service() const noexcept { return m_service; }
   [[nodiscard]] const std::string& path() const noexcept { return m_path; }
-  // A menu opens: the app may fill it in first (AboutToShow), then the tree reloads.
-  void opened(std::int32_t id) override;
+  void prepare(const DbusMenuNode& menu, Ready ready) override;
+  void retryLoad() override;
   void closed(std::int32_t id) override;
   void activate(std::int32_t id) override;
 
 private:
+  using LayoutReply = std::function<void(std::optional<DbusMenuNode>)>;
+  void getLayout(std::int32_t id, LayoutReply reply, bool retry = true);
   void load();
   void event(std::int32_t id, const char* name);
 
   std::string m_service;
   std::string m_path;
   std::function<void()> m_onChanged;
+  Depth m_depth;
   std::unique_ptr<sdbus::IProxy> m_proxy;
   DbusMenuNode m_root;
   bool m_loaded = false;
+  bool m_loading = false;
+  bool m_invalidated = false;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
