@@ -17,6 +17,8 @@ namespace desk::text {
     void onCommand(std::function<bool(std::uint32_t, std::uint32_t)> callback) { m_command = std::move(callback); }
     bool history(bool redo);
     bool selectNext();
+    // Load the page after (or before) the current one without touching the selection. The next key or edit returns to it.
+    bool scrollWindow(bool down);
     void clearMatches() { m_matches.clear(); refreshDecorations(); }
     using Markup = std::function<std::string(std::string_view)>;
     void setMarkup(Markup decorate) { m_markup=std::move(decorate); refreshDecorations(); }
@@ -31,10 +33,12 @@ namespace desk::text {
     std::string displayMarkup(std::string_view text) override;
     std::vector<Selection> m_matches;
     void viewportChanged() override { if (m_viewport) m_viewport(); }
-    bool scrollBeyondPage(bool down) override;
-    void pointerSelectionStarted() override { m_anchor.reset(); m_matches.clear(); m_before={}; }
+    bool scrollBeyondPage(bool down) override { return scrollWindow(down); }
+    void pointerSelectionStarted() override { m_anchor.reset(); m_away.reset(); m_matches.clear(); m_before={}; }
     bool extendPastPage(bool forward) override;
+    void returnToSelection();
     std::optional<std::size_t> m_anchor;
+    std::optional<Selection> m_away;
     Markup m_markup;
     std::function<void()> m_viewport;
     void changed(std::string_view value);

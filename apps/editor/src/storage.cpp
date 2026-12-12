@@ -25,10 +25,10 @@ namespace editor {
 
     File file(const Path& path) { return {g_file_new_for_path(path.c_str()), g_object_unref}; }
 
-    Result<Version> inspect(const Path& path, bool* writable) {
+    Result<Version> inspect(const Path& path, bool* writable, bool follow = false) {
       GError* error = nullptr;
       const Info info(g_file_query_info(file(path).get(), "standard::type,standard::size,etag::value,id::file,unix::nlink,access::can-write",
-                                        G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, &error), g_object_unref);
+                                        follow ? G_FILE_QUERY_INFO_NONE : G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, &error), g_object_unref);
       if (!info) return std::unexpected(reason(error));
       if (g_file_info_get_file_type(info.get()) != G_FILE_TYPE_REGULAR || !g_file_info_get_etag(info.get()))
         return std::unexpected(Failure::Invalid);
@@ -92,8 +92,8 @@ namespace editor {
     }
   }
 
-  Result<Version> version(const Path& path) {
-    auto before=inspect(path,nullptr);
+  Result<Version> version(const Path& path, bool follow) {
+    auto before=inspect(path,nullptr,follow);
     if (!before || before->bytes>kEditableBytes) return before;
     std::ifstream stream(path,std::ios::binary);
     if (!stream) return std::unexpected(Failure::Denied);
@@ -106,14 +106,14 @@ namespace editor {
       g_checksum_update(digest.get(),reinterpret_cast<const guchar*>(block.data()),static_cast<gssize>(n));
       remaining-=n;
     }
-    if (inspect(path,nullptr)!=before) return std::unexpected(Failure::Changed);
+    if (inspect(path,nullptr,follow)!=before) return std::unexpected(Failure::Changed);
     before->digest=g_checksum_get_string(digest.get());
     return before;
   }
 
   Result<Loaded> load(const Path& path, std::uintmax_t chunk,std::optional<std::uintmax_t> byte) {
     bool writable = false;
-    auto initial = inspect(path, &writable);
+    auto initial = inspect(path, &writable, true);
     if (!initial) return std::unexpected(initial.error());
     Loaded out{.version=*initial};
     if (chunk && (!out.large() || chunk > (initial->bytes-1)/kChunkBytes)) return std::unexpected(Failure::Invalid);
@@ -129,7 +129,7 @@ namespace editor {
     stream.seekg(static_cast<std::streamoff>(out.offset-(chunk ? 1U : 0U)));
     if (chunk && !stream.get(preceding)) return std::unexpected(Failure::Changed);
     out.text.resize(n);
-    if (!stream.read(out.text.data(), static_cast<std::streamsize>(n)) || inspect(path,nullptr) != initial)
+    if (!stream.read(out.text.data(), static_cast<std::streamsize>(n)) || inspect(path,nullptr,true) != initial)
       return std::unexpected(Failure::Changed);
     if (out.large()) {
       std::size_t begin = 0, end = std::min(n, kChunkBytes);
@@ -168,14 +168,14 @@ namespace editor {
   Result<Version> publish(const Path& path,const Path& staging,const Version& staged,
                           const std::optional<Version>& expected) {
     if (staging.parent_path()!=path.parent_path() || staging==path || staged.identity.empty() ||
-        version(staging)!=staged) return std::unexpected(Failure::Retained);
+        version(staging,false)!=staged) return std::unexpected(Failure::Retained);
     if (!expected) {
       // A short write must never expose a partial file. A completed private sibling linked
       // into place is indivisible and cannot replace a competing creator, including a link.
       std::error_code ec;
       std::filesystem::create_hard_link(staging,path,ec);
       if (ec) return std::unexpected(ec==std::errc::file_exists ? Failure::Changed : Failure::IO);
-      if (version(path)!=staged) return std::unexpected(Failure::Retained);
+      if (version(path,false)!=staged) return std::unexpected(Failure::Retained);
       return staged;
     }
     if (!andromeda::exchangeExistingFiles(staging,path)) {
@@ -183,20 +183,27 @@ namespace editor {
       return std::unexpected(current ? Failure::IO : current.error());
     }
     // Inspect what was displaced by the atomic swap, not just a stale preflight result.
-    const auto old=version(staging);
-    if (version(path)!=staged) return std::unexpected(Failure::Retained);
+    const auto old=version(staging,false);
+    if (version(path,false)!=staged) return std::unexpected(Failure::Retained);
     if (old && *old==*expected) return staged;
-    if (!andromeda::exchangeExistingFiles(staging,path) || version(staging)!=staged)
+    if (!andromeda::exchangeExistingFiles(staging,path) || version(staging,false)!=staged)
       return std::unexpected(Failure::Retained);
     return std::unexpected(Failure::Changed);
   }
 
-  Result<Version> save(const Path& path, const Draft& draft, std::optional<Version> expected,Path* retained) {
+  Result<Version> save(const Path& requested, const Draft& draft, std::optional<Version> expected,Path* retained) {
     bool writable = false;
     if (!supported(draft)) return std::unexpected(Failure::Invalid);
+    // A symbolic link is the user's name for its target: write the target and keep the link.
+    Path path=requested;
+    std::error_code linkError;
+    if (std::filesystem::is_symlink(requested,linkError)) {
+      path=std::filesystem::canonical(requested,linkError);
+      if (linkError) return std::unexpected(Failure::Denied);
+    }
     const auto meta=inspect(path,&writable);
     if (expected && !meta) return std::unexpected(meta.error());
-    if (meta && (!expected || version(path)!=*expected)) return std::unexpected(Failure::Changed);
+    if (meta && (!expected || version(path,false)!=*expected)) return std::unexpected(Failure::Changed);
     if (meta && !writable) return std::unexpected(Failure::Denied);
     if (!meta && meta.error()!=Failure::Missing) return std::unexpected(meta.error());
     auto text = draft.text.read();
@@ -230,7 +237,7 @@ namespace editor {
     const Path staging=path.parent_path()/(".andromeda-recovery-"+std::string(uuid.get()));
     GError* error=nullptr;
     const std::unique_ptr<GFileOutputStream,decltype(&g_object_unref)> output(
-        g_file_create(file(staging).get(),G_FILE_CREATE_PRIVATE,nullptr,&error),g_object_unref);
+        g_file_create(file(staging).get(),expected ? G_FILE_CREATE_PRIVATE : G_FILE_CREATE_NONE,nullptr,&error),g_object_unref);
     if (!output) return std::unexpected(reason(error));
     const auto clean=[&] {
       std::error_code ec;
@@ -245,7 +252,8 @@ namespace editor {
     if (expected) {
       // Never copy set-id bits, grant ownership, or accept an accidental symlink. GIO's
       // COPY_ALL_METADATA also tries to write standard::size on some backends, so ask for
-      // just the writable mode and user attributes; owner and group must already match.
+      // just the writable mode and user attributes. The owner must already match; the group
+      // is set to the original's, and a refused group change fails the save.
       const auto original=file(path);
       const auto sibling=file(staging);
       const auto query=[&](GFile* f) {
@@ -258,10 +266,14 @@ namespace editor {
           g_file_info_get_file_type(dst.get())!=G_FILE_TYPE_REGULAR ||
           !g_file_info_has_attribute(src.get(),G_FILE_ATTRIBUTE_UNIX_MODE) ||
           (value(src,G_FILE_ATTRIBUTE_UNIX_MODE)&07000U) ||
-          value(src,G_FILE_ATTRIBUTE_UNIX_UID)!=value(dst,G_FILE_ATTRIBUTE_UNIX_UID) ||
-          value(src,G_FILE_ATTRIBUTE_UNIX_GID)!=value(dst,G_FILE_ATTRIBUTE_UNIX_GID)) {
+          value(src,G_FILE_ATTRIBUTE_UNIX_UID)!=value(dst,G_FILE_ATTRIBUTE_UNIX_UID)) {
         clean();
         return std::unexpected(Failure::Denied);
+      }
+      if (const auto group=value(src,G_FILE_ATTRIBUTE_UNIX_GID); group!=value(dst,G_FILE_ATTRIBUTE_UNIX_GID) &&
+          !g_file_set_attribute_uint32(sibling.get(),G_FILE_ATTRIBUTE_UNIX_GID,group,G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,nullptr,&error)) {
+        clean();
+        return std::unexpected(reason(error));
       }
       const auto mode=value(src,G_FILE_ATTRIBUTE_UNIX_MODE)&0777U;
       g_file_info_remove_attribute(src.get(),G_FILE_ATTRIBUTE_STANDARD_TYPE);
@@ -277,7 +289,7 @@ namespace editor {
       if (retained) *retained=staging;
       return std::unexpected(Failure::Retained);
     };
-    const auto staged=version(staging);
+    const auto staged=version(staging,false);
     if (!staged || staged->digest!=checksum(text)) return stageError();
     const auto result=publish(path,staging,*staged,expected);
     if (!result && result.error()==Failure::Retained) return stageError();
@@ -285,8 +297,15 @@ namespace editor {
     // failed exchange or successful link it is our own staged file. Never knowingly
     // unlink a later writer's data if the sibling changed in the meantime.
     const auto& disposable=result && expected ? *expected : *staged;
-    if (version(staging)!=disposable || !clean()) return stageError();
+    if (version(staging,false)!=disposable || !clean()) return stageError();
     return result;
+  }
+
+  Result<Version> saveAs(const Path& path, const Draft& draft, Path* retained) {
+    const auto current=version(path);
+    if (current) return save(path,draft,*current,retained);
+    if (current.error()!=Failure::Missing) return std::unexpected(current.error());
+    return save(path,draft,std::nullopt,retained);
   }
 
   Path draftPath(const Path& directory) {

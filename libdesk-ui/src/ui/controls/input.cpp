@@ -422,12 +422,10 @@ void Input::setValue(std::string_view value) {
   if (m_passwordMode) {
     util::secureWipe(m_value);
   }
-  m_preeditSelection.clear();
+  resetPreedit();
   m_value = std::string(value);
   m_cursorPos = m_value.size();
   m_selectionAnchor = m_cursorPos;
-  m_preeditStart = 0;
-  m_preeditLen = 0;
   m_goalCaretX = -1.0F;
   clearEditHistory();
   updateDisplayText();
@@ -889,13 +887,17 @@ void Input::textInputApplyEdit(const TextInputEdit& edit) {
 
   if (edit.hasPreedit) {
     if (!edit.preeditText.empty()) {
+      std::string replaced;
+      bool replacedBackward = false;
       if (hasSelection()) {
         if (multiline() && !m_passwordMode) {
-          m_preeditSelection = m_value.substr(selectionStart(), selectionEnd() - selectionStart());
-          m_preeditBackward = m_cursorPos < m_selectionAnchor;
+          replaced = m_value.substr(selectionStart(), selectionEnd() - selectionStart());
+          replacedBackward = m_cursorPos < m_selectionAnchor;
         }
         deleteSelection();
       }
+      m_preeditSelection = std::move(replaced);
+      m_preeditBackward = replacedBackward;
       m_preeditStart = m_cursorPos;
       m_preeditLen = edit.preeditText.size();
       insertValue(m_cursorPos, edit.preeditText);
@@ -909,8 +911,7 @@ void Input::textInputApplyEdit(const TextInputEdit& edit) {
       m_selectionAnchor = std::min(preeditEnd, m_preeditStart + anchorOffset);
       displayChanged = true;
     } else {
-      m_preeditStart = 0;
-      m_preeditLen = 0;
+      resetPreedit();
     }
   }
 
@@ -1632,16 +1633,21 @@ void Input::notifyTextInputStateChanged(TextInputChangeCause cause) {
   m_textInputService->notifyClientStateChanged(this, cause);
 }
 
+void Input::resetPreedit() noexcept {
+  m_preeditStart = 0;
+  m_preeditLen = 0;
+  m_preeditSelection.clear();
+  m_preeditBackward = false;
+}
+
 bool Input::removePreeditText() {
   if (m_preeditLen == 0) {
-    m_preeditStart = 0;
-    m_preeditLen = 0;
+    resetPreedit();
     return false;
   }
 
   if (m_preeditStart > m_value.size()) {
-    m_preeditStart = 0;
-    m_preeditLen = 0;
+    resetPreedit();
     clampEditState();
     return false;
   }
@@ -1649,8 +1655,7 @@ bool Input::removePreeditText() {
   m_preeditStart = clampToUtf8End(m_value, m_preeditStart);
   const std::size_t len = std::min(m_preeditLen, m_value.size() - m_preeditStart);
   if (len == 0) {
-    m_preeditStart = 0;
-    m_preeditLen = 0;
+    resetPreedit();
     clampEditState();
     return false;
   }
@@ -1658,9 +1663,7 @@ bool Input::removePreeditText() {
   replaceValue(m_preeditStart, len, m_preeditSelection);
   m_cursorPos = m_preeditStart + (m_preeditBackward ? 0 : m_preeditSelection.size());
   m_selectionAnchor = m_preeditStart + (m_preeditBackward ? m_preeditSelection.size() : 0);
-  m_preeditSelection.clear();
-  m_preeditStart = 0;
-  m_preeditLen = 0;
+  resetPreedit();
   return true;
 }
 
@@ -1885,8 +1888,7 @@ void Input::clearFromButton() {
   util::secureWipe(m_value);
   m_cursorPos = 0;
   m_selectionAnchor = 0;
-  m_preeditStart = 0;
-  m_preeditLen = 0;
+  resetPreedit();
   m_scrollOffset = 0.0F;
   m_scrollOffsetY = 0.0F;
   m_goalCaretX = -1.0F;
@@ -2122,20 +2124,19 @@ void Input::clampEditState() {
   m_selectionAnchor = clampToUtf8End(m_value, m_selectionAnchor);
 
   if (m_preeditLen == 0) {
-    m_preeditStart = 0;
+    resetPreedit();
     return;
   }
 
   if (m_preeditStart > m_value.size()) {
-    m_preeditStart = 0;
-    m_preeditLen = 0;
+    resetPreedit();
     return;
   }
 
   m_preeditStart = clampToUtf8End(m_value, m_preeditStart);
   m_preeditLen = std::min(m_preeditLen, m_value.size() - m_preeditStart);
   if (m_preeditLen == 0) {
-    m_preeditStart = 0;
+    resetPreedit();
   }
 }
 
@@ -2611,8 +2612,7 @@ void Input::restoreEditSnapshot(const EditSnapshot& snapshot) {
   m_value = snapshot.value;
   m_cursorPos = std::min(snapshot.cursorPos, m_value.size());
   m_selectionAnchor = std::min(snapshot.selectionAnchor, m_value.size());
-  m_preeditStart = 0;
-  m_preeditLen = 0;
+  resetPreedit();
   updateDisplayText();
   updateInteractiveGeometry();
   revealCursor();

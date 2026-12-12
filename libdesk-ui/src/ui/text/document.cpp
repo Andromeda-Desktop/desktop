@@ -180,17 +180,40 @@ namespace desk::text {
     return result;
   }
 
-  bool Document::replace(Selection range, std::string_view utf8, Selection& view) {
+  bool Document::replace(Selection range, std::string_view utf8, Selection& view, Merge merge) {
     if (!m_text.boundary(range.start()) || !m_text.boundary(range.end()) || !valid(utf8)) return false;
     const auto n = range.end() - range.start();
     if (n == utf8.size() && m_text.read(range.start(), n) == utf8) return false;
+    const bool inserts = !n && !utf8.empty(), deletes = n && utf8.empty();
+    if (merge == Merge::Typing && !inserts) merge = Merge::None;
+    if (merge == Merge::Deleting && !deletes) merge = Merge::None;
     auto [before, tail] = split(m_text.m_root, range.start());
     auto after = split(tail, n).second;
     auto next = join(join(before, build(std::string(utf8))), after);
+    const auto now = std::chrono::steady_clock::now();
+    const bool backward = merge == Merge::Deleting && range.end() == m_tail;
+    const bool continues = merge != Merge::None && merge == m_merge && !m_undo.empty() && m_redo.empty() &&
+        now - m_stamp <= std::chrono::seconds(1) &&
+        (merge == Merge::Typing ? range.start() == m_tail : backward || range.start() == m_tail);
     m_reverse=false;
-    m_undo.push_back({m_text,view,{{range,{range.start(),range.start()+utf8.size()}}}});
-    if (m_undo.size() > kHistory) m_undo.pop_front();
-    m_redo.clear();
+    if (continues) {
+      auto& change = m_undo.back().changes.front();
+      if (merge == Merge::Typing) {
+        change.after = {change.after.start(), change.after.end() + utf8.size()};
+        m_tail = range.start() + utf8.size();
+      } else if (backward) {
+        change.before = {range.start(), change.before.end()};
+        change.after = {range.start(), range.start()};
+        m_tail = range.start();
+      } else change.before = {change.before.start(), change.before.end() + n};
+    } else {
+      m_undo.push_back({m_text,view,{{range,{range.start(),range.start()+utf8.size()}}}});
+      if (m_undo.size() > kHistory) m_undo.pop_front();
+      m_redo.clear();
+      m_tail = merge == Merge::Typing ? range.start() + utf8.size() : range.start();
+    }
+    m_merge = merge;
+    m_stamp = now;
     m_text.m_root = std::move(next);
     const auto end = range.start() + utf8.size();
     view = {end, end};
@@ -213,6 +236,7 @@ namespace desk::text {
       next=join(join(before,replacement),after);
     }
     m_reverse=false;
+    m_merge=Merge::None;
     m_undo.push_back({m_text,view,{}});
     if (m_undo.size()>kHistory) m_undo.pop_front();
     m_redo.clear();
@@ -233,6 +257,7 @@ namespace desk::text {
   bool Document::restore(std::deque<Entry>& source, std::deque<Entry>& target, Selection& view) {
     if (source.empty()) return false;
     m_reverse=&source==&m_undo;
+    m_merge=Merge::None;
     target.push_back({m_text,view,std::move(source.back().changes)});
     m_text = std::move(source.back().text);
     view = source.back().view;

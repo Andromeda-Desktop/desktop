@@ -170,6 +170,7 @@ private:
   void handleKey(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modifiers, bool preedit = false);
   void notifyTextInputStateChanged(TextInputChangeCause cause);
   bool removePreeditText();
+  void resetPreedit() noexcept;
   bool deleteSurroundingText(std::uint32_t beforeLength, std::uint32_t afterLength);
   void applyVisualState();
   void onPaletteToneChanged() override { applyVisualState(); }

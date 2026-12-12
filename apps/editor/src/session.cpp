@@ -73,23 +73,42 @@ namespace editor {
       constexpr std::size_t maxEntries=4096,maxFiles=512;
       const auto& root=result.root;
       if (!root.is_absolute() || root==root.root_path() || !resolved(root)) return false;
-      std::error_code ec;
       std::size_t seen=0;
-      for (auto it=std::filesystem::recursive_directory_iterator(root,ec);
-           !ec && it!=std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        if (token.expired()) return false;
-        if (++seen>maxEntries) { result.limited=true; break; }
-        const auto& path=it->path();
-        if (it->is_symlink(ec) || !projectPath(root,path)) { it.disable_recursion_pending(); continue; }
-        if (it->is_directory(ec)) {
-          if (it.depth()>=8) { it.disable_recursion_pending(); result.limited=true; }
-        } else if (it->is_regular_file(ec)) {
-          if (result.files.size()==maxFiles) { result.limited=true; break; }
-          result.files.push_back(path);
+      std::vector<std::pair<Path,int>> pending{{root,0}};
+      bool full=false;
+      while (!pending.empty() && !full) {
+        const auto [directory,depth]=std::move(pending.back());
+        pending.pop_back();
+        std::error_code ec;
+        std::filesystem::directory_iterator it(directory,ec);
+        if (ec) {
+          // One unreadable subfolder must not hide the rest of the project.
+          if (depth==0) return false;
+          result.limited=true;
+          continue;
+        }
+        for (; it!=std::filesystem::directory_iterator(); it.increment(ec)) {
+          if (ec) break;
+          if (token.expired()) return false;
+          if (++seen>maxEntries) { result.limited=true; full=true; break; }
+          const auto& path=it->path();
+          std::error_code probe;
+          if (it->is_symlink(probe) || !projectPath(root,path)) continue;
+          if (it->is_directory(probe)) {
+            if (depth>=8) result.limited=true;
+            else pending.emplace_back(path,depth+1);
+          } else if (it->is_regular_file(probe)) {
+            if (result.files.size()==maxFiles) { result.limited=true; full=true; break; }
+            result.files.push_back(path);
+          }
+        }
+        if (ec) {
+          if (depth==0) return false;
+          result.limited=true;
         }
       }
       std::sort(result.files.begin(),result.files.end());
-      return !ec && resolved(root);
+      return resolved(root);
     }
 
     Json position(Selection view,std::optional<Viewport> frame) {
@@ -474,12 +493,12 @@ namespace editor {
       if (ok) tab->persisted = rev;
       tab->failed = !ok;
       if (auto queued=std::exchange(tab->pending,{})) {
-        s->write(tab,std::move(queued->path),std::move(queued->prior));
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite);
         return;
       }
       if (!ok) {
         s->m_exit = false;
-        s->m_closing.reset();
+        tab->closePending=false;
         tab->notice = "The draft could not be saved. Save a copy before closing.";
         if (s->redraw) s->redraw();
       } else {
@@ -490,7 +509,7 @@ namespace editor {
     });
   }
 
-  void Session::write(const Tab& tab, Path path, std::optional<Version> prior) {
+  void Session::write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite) {
     if (!contains(tab) || path.empty() || (tab->readOnly && path == tab->path)) return;
     if (tab->original.bytes>kEditableBytes) {
       tab->notice="Saving only the visible chunk would omit the rest of the file.";
@@ -498,7 +517,7 @@ namespace editor {
       return;
     }
     if (tab->saving) {
-      tab->pending=Page::Save{std::move(path),std::move(prior)};
+      tab->pending=Page::Save{std::move(path),std::move(prior),overwrite};
       return;
     }
     if (m_wait && path==tab->requested && prior && prior->tag.empty()) prior.reset();
@@ -508,8 +527,8 @@ namespace editor {
     auto result = std::make_shared<Result<Version>>();
     auto current = std::make_shared<std::optional<Version>>();
     auto retained=std::make_shared<Path>();
-    andromeda::runFileOpAsync([path, prior, draft = tab->capture(), result, current,retained] {
-      *result = save(path, draft, prior,retained.get());
+    andromeda::runFileOpAsync([path, prior, overwrite, draft = tab->capture(), result, current,retained] {
+      *result = overwrite ? saveAs(path, draft, retained.get()) : save(path, draft, prior, retained.get());
       if (!*result) *current = version(path).value_or(Version{});
       return result->has_value();
     }, [self = weak_from_this(), tab, path, rev, result, current,retained](bool ok) {
@@ -539,7 +558,6 @@ namespace editor {
           });
         }
       } else {
-        s->m_closing.reset();
         tab->closePending=false;
         tab->explicitlySaved=false;
         s->m_exit = false;
@@ -556,7 +574,7 @@ namespace editor {
       }
       if (auto queued=std::exchange(tab->pending,{}); ok && queued) {
         if (queued->path==path) queued->prior=tab->original;
-        s->write(tab,std::move(queued->path),std::move(queued->prior));
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite);
       } else if (tab->modified) s->flush(tab);
       s->viewChanged();
       if (s->redraw) s->redraw();
@@ -731,8 +749,7 @@ namespace editor {
 
   void Session::close(const Tab& tab) {
     if (!contains(tab)) return;
-    if (m_wait) tab->closePending=true;
-    else m_closing = tab;
+    tab->closePending=true;
     flush(tab);
     drain();
   }
@@ -748,16 +765,10 @@ namespace editor {
   }
 
   void Session::drain() {
-    if (m_wait && !m_exit) {
-      const auto ready=std::ranges::find_if(m_tabs,[](const auto& t){return t->closePending && !t->saving;});
-      if (ready!=m_tabs.end()) {
-        const auto tab=*ready;
-        erase(tab);
-      }
-    }
-    if (m_closing && !m_closing->saving) {
-      const auto tab = std::exchange(m_closing, {});
-      erase(tab);
+    if (!(m_wait && m_exit)) {
+      std::vector<Tab> ready;
+      std::ranges::copy_if(m_tabs,std::back_inserter(ready),[](const auto& t){return t->closePending && !t->saving;});
+      for (const auto& tab:ready) erase(tab);
     }
     if (!m_exit) return;
     for (const auto& tab : m_tabs) if (tab->saving) return;

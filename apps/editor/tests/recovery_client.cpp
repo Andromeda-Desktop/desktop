@@ -2,6 +2,8 @@
 #include "session.h"
 #include "ui/text/document_input.h"
 
+#include <unistd.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -153,6 +155,47 @@ int main(int argc, char** argv) {
     bool done=false;
     session->finish=[&]{done=true;};
     if (!session->allowExit()) until([&]{return done;});
+    return 0;
+  }
+  if (std::string_view(argv[1])=="closes") {
+    const auto dir=file.parent_path();
+    std::vector<Path> names;
+    for (const auto* name : {"a.txt","b.txt","c.txt"}) {
+      names.push_back(dir/name);
+      std::ofstream(names.back())<<name;
+      session->open(names.back());
+    }
+    until([&]{return session->tabs().size()==3;});
+    const auto a=session->tabs()[0], b=session->tabs()[1], c=session->tabs()[2];
+    check(a->buffer->replace({0,0},"first ",a->view) && b->buffer->replace({0,0},"second ",b->view),"edit two tabs");
+    session->edit(a);
+    session->edit(b);
+    session->close(a);
+    session->close(b);
+    until([&]{return session->tabs().size()==1;});
+    check(session->tabs().front()==c && !c->modified,"every closed tab leaves, the untouched one stays");
+    check(drafts(dir/"drafts").size()==2 && load(names[0])->text=="a.txt" && load(names[1])->text=="b.txt",
+          "closing keeps each draft and never writes the file");
+    bool done=false;
+    session->finish=[&]{done=true;};
+    if (!session->allowExit()) until([&]{return done;});
+    return 0;
+  }
+  if (std::string_view(argv[1])=="unreadable") {
+    if (::geteuid()==0) return 0;
+    const auto root=file.parent_path()/"guarded", locked=root/"locked";
+    std::filesystem::create_directories(locked);
+    std::filesystem::create_directories(root/"z");
+    std::ofstream(root/"open.txt")<<"open";
+    std::ofstream(root/"z"/"ok.txt")<<"ok";
+    std::ofstream(locked/"secret.txt")<<"secret";
+    std::filesystem::permissions(locked,std::filesystem::perms::none);
+    session->chooseProject(root);
+    until([&]{return !session->project || !session->project->pending;});
+    std::filesystem::permissions(locked,std::filesystem::perms::owner_all);
+    check(session->project && session->project->limited &&
+          session->project->files==std::vector<Path>{root/"open.txt",root/"z"/"ok.txt"},
+          "an unreadable subfolder is skipped and marks the index partial");
     return 0;
   }
   if (std::string_view(argv[1])=="save-views") {

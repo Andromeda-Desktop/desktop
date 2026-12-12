@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -49,7 +50,10 @@ namespace desk::text {
     explicit Document(Snapshot snapshot) : m_text(std::move(snapshot)) {}
     [[nodiscard]] const Snapshot& text() const { return m_text; }
     [[nodiscard]] std::uint64_t revision() const { return m_revision; }
-    bool replace(Selection range, std::string_view utf8, Selection& view);
+    // Keystroke edits that continue the previous one (typing at its end, deleting beside it, within a second)
+    // join its undo step; every other edit starts a new step.
+    enum class Merge : std::uint8_t { None, Typing, Deleting };
+    bool replace(Selection range, std::string_view utf8, Selection& view, Merge merge = Merge::None);
     bool replaceMany(std::vector<Selection>& ranges, std::string_view utf8, Selection& view);
     // Project a second view's byte positions across exactly the last transaction (including undo).
     [[nodiscard]] Selection rebase(Selection previous) const;
@@ -64,6 +68,9 @@ namespace desk::text {
       std::vector<Change> changes;
     };
     bool m_reverse=false;
+    Merge m_merge = Merge::None;
+    std::size_t m_tail = 0;
+    std::chrono::steady_clock::time_point m_stamp;
     bool restore(std::deque<Entry>& source, std::deque<Entry>& target, Selection& view);
 
     Snapshot m_text;

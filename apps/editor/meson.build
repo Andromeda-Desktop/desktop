@@ -7,7 +7,7 @@ if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
 endif
 warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 desk = subproject('libdesk-app', default_options: ['shared_app_lib=true']).get_variable('desk_app_shared_dep')
-model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', dependencies: desk, cpp_args: warnings)
+model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'src/lines.cpp', 'src/search.cpp', dependencies: desk, cpp_args: warnings)
 test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
 

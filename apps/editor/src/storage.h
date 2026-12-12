@@ -53,13 +53,14 @@ namespace editor {
     Encoding encoding = Encoding::Utf8;
   };
 
-  [[nodiscard]] Result<Version> version(const Path& path);
+  [[nodiscard]] Result<Version> version(const Path& path, bool follow = true);
   [[nodiscard]] Result<Loaded> load(const Path& path, std::uintmax_t chunk = 0,
                                     std::optional<std::uintmax_t> byte = {});
   [[nodiscard]] Result<Version> publish(const Path& path, const Path& staging, const Version& staged,
                                         const std::optional<Version>& expected);
   [[nodiscard]] Result<Version> save(const Path& path, const Draft& draft, std::optional<Version> expected,
                                      Path* retained = nullptr);
+  [[nodiscard]] Result<Version> saveAs(const Path& path, const Draft& draft, Path* retained = nullptr);
   [[nodiscard]] Path draftPath(const Path& directory);
   [[nodiscard]] bool checkpoint(const Path& path, const Draft& draft);
   [[nodiscard]] Result<Draft> recover(const Path& path);

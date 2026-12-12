@@ -26,6 +26,7 @@ namespace desk::text {
   }
 
   void DocumentInput::reveal(Selection view,std::optional<Viewport> restore) {
+    m_away.reset();
     const auto& text = m_document->text();
     if (!text.boundary(view.caret)) view.caret = text.size();
     if (!text.boundary(view.anchor)) view.anchor = view.caret;
@@ -76,6 +77,7 @@ namespace desk::text {
 
   bool DocumentInput::selectNext() {
     if (composing() || m_readOnly || m_loaded!=m_document->revision()) return false;
+    returnToSelection();
     const auto& text=m_document->text();
     auto view=selection();
     if (m_matches.empty() || m_matches.back()!=view) m_matches.clear();
@@ -111,18 +113,25 @@ namespace desk::text {
     return false;
   }
 
-  bool DocumentInput::scrollBeyondPage(bool down) {
-    if (composing() || hasSelection()) return false;
+  bool DocumentInput::scrollWindow(bool down) {
+    if (composing()) return false;
     const auto& text=m_document->text();
     const auto end=m_start+m_page.size();
     if ((down && end==text.size()) || (!down && !m_start)) return false;
+    const auto kept=selection();
     const auto pos=down ? end : m_start;
     reveal({pos,pos});
+    m_away=kept;
     return true;
+  }
+
+  void DocumentInput::returnToSelection() {
+    if (m_away) reveal(*m_away);
   }
 
   Selection DocumentInput::selection() const {
     if (composing()) return m_before;
+    if (m_away) return *m_away;
     const auto anchor=m_start+selectionAnchor();
     const auto outside=m_anchor && std::clamp(*m_anchor,m_start,m_start+m_page.size())==anchor;
     return {outside ? *m_anchor : anchor,m_start+caret()};
@@ -151,6 +160,7 @@ namespace desk::text {
 
   void DocumentInput::textInputApplyEdit(const TextInputEdit& edit) {
     if (m_readOnly) return;
+    if (!composing()) returnToSelection();
     if (!composing()) m_before = selection();
     Input::textInputApplyEdit(edit);
   }
@@ -196,7 +206,12 @@ namespace desk::text {
     while (suffix < n - prefix && m_page[m_page.size()-suffix-1] == next[next.size()-suffix-1]) ++suffix;
     while (suffix && !text.boundary(m_start + m_page.size() - suffix)) --suffix;
     const Selection range{m_start + prefix, m_start + m_page.size() - suffix};
-    if (!m_document->replace(range, next.substr(prefix, next.size() - prefix - suffix), m_before)) {
+    const auto inserted = next.substr(prefix, next.size() - prefix - suffix);
+    const auto merge = range.start() == range.end() && g_utf8_strlen(inserted.data(), static_cast<gssize>(inserted.size())) == 1
+        ? Document::Merge::Typing
+        : inserted.empty() && text.characterAt(range.end()) - text.characterAt(range.start()) == 1
+        ? Document::Merge::Deleting : Document::Merge::None;
+    if (!m_document->replace(range, inserted, m_before, merge)) {
       if (m_page != next) reveal(m_before);
       return;
     }
@@ -219,6 +234,7 @@ namespace desk::text {
   }
 
   bool DocumentInput::key(std::uint32_t sym, std::uint32_t mods) {
+    if (!KeySymbol::isModifier(sym)) returnToSelection();
     m_before = selection();
     if (m_command && m_command(sym, mods)) return true;
     const bool ctrl = (mods & KeyMod::Ctrl) != 0;

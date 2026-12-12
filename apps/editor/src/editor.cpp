@@ -1,6 +1,9 @@
 #include "editor.h"
+#include "lines.h"
+#include "search.h"
 #include <utility>
 
+#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
@@ -87,6 +90,7 @@ namespace editor {
   void Editor::windowClosed(AppWindow&) {
     m_previewDelay.stop(); m_chipDelay.stop(); m_position=nullptr; m_lastStatus.clear();
     m_built.reset();
+    m_search.reset();
     m_session.reset();
     m_window = nullptr;
     m_primary = m_second = nullptr;
@@ -163,7 +167,10 @@ namespace editor {
       if (weak.expired()) return;
       auto picked = [weak, t, save](std::optional<Path> path) {
         if (auto session = weak.lock(); path && session) {
-          if (save) session->write(t, *path, t->path == *path ? std::optional(t->original) : std::nullopt);
+          if (save) {
+            if (t->path == *path) session->write(t, *path, t->original);
+            else session->write(t, *path, std::nullopt, true);
+          }
           else session->open(*path);
         }
       };
@@ -288,28 +295,7 @@ namespace editor {
     remember();
     auto t = m_session->active();
     if (!t || t->readOnly) return;
-    const auto& doc = t->buffer->text();
-    auto& view=t->activeView();
-    const auto line=doc.lineAt(view.caret);
-    auto a = doc.lineStart(line), b = doc.lineStart(line+1);
-    auto edited = doc.read(a,b-a);
-    if (!direction) {
-      const std::string marker = t->language == "Python" ? "# " : "// ";
-      edited = edited.starts_with(marker) ? edited.substr(marker.size()) : marker + edited;
-    } else {
-      if ((direction < 0 && line == 0) || (direction > 0 && line+1 == doc.lines())) return;
-      const auto start = direction < 0 ? doc.lineStart(line-1) : b;
-      const auto end = direction < 0 ? a : doc.lineStart(line+2);
-      std::string adjacent = doc.read(start, end-start);
-      auto& last = direction < 0 ? edited : adjacent;
-      auto& first = direction < 0 ? adjacent : edited;
-      if (!last.ends_with('\n') && first.ends_with('\n')) { last += '\n'; first.pop_back(); }
-      edited = last + first;
-      a = std::min(a,start);
-      b = std::max(b,end);
-    }
-    if (t->buffer->replace({a,b},edited,view)) {
-      view={a,a};
+    if (editLine(*t->buffer,t->activeView(),direction,t->language == "Python" ? "# " : "// ")) {
       t->activeViewport().reset();
       t->rebasePeer();
       m_session->edit(t);
@@ -335,44 +321,59 @@ namespace editor {
       g_free(escaped);
     }
     if (m_word) pattern = "\\b(?:" + pattern + ")\\b";
-    auto re = SafeRegex::compile(pattern,!m_case);
-    if (!re) { page->notice = "Invalid regular expression"; redraw(); return; }
-    const auto text = page->buffer->text().read();
-    Selection first, next, last;
-    bool matched = false;
-    std::vector<Selection> matches;
+    if (!SafeRegex::compile(pattern,!m_case)) { page->notice = "Invalid regular expression"; redraw(); return; }
+    struct Outcome { Found state = Found::None; Selection hit; std::vector<Selection> matches; };
     constexpr std::size_t kMaxEdits=10000;
-    auto& focused=page->activeView();
-    const auto selected=focused;
-    const bool ok = re->forEachMatch(text,[&](auto a, auto b) {
-      if (!matched) first = {a,b};
-      if (reverse ? b <= selected.start() : a >= selected.end() && !next.end()) next = {a,b};
-      if (selected.start() == a && selected.end() == b && replace && !all) next = {a,b};
-      if (all && replace && matches.size()<=kMaxEdits) matches.push_back({a,b});
-      last = {a,b};
-      matched = true;
-    });
-    if (!ok || !matched) { page->notice = ok ? "No matches" : "Search exceeded its limit"; redraw(); return; }
-    if (!next.end()) next = reverse ? last : first;
-    if (replace) {
-      if (matches.size()>kMaxEdits) { page->notice="Replace exceeded 10,000 edits. Narrow the search."; redraw(); return; }
-      // Preserve the independent pane's offsets between matches. Treating Replace All as a
-      // single whole-buffer edit would land every inactive selection at end-of-file.
-      if (all ? page->buffer->replaceMany(matches,m_replacement,focused)
-              : page->buffer->replace(next,m_replacement,focused)) {
-        page->rebasePeer();
-        m_session->edit(page);
-      }
-    } else focused=next;
-    page->activeViewport().reset();
-    if (m_second && page->secondary) {
-      m_second->reveal(focused);
-      if (replace) m_primary->reveal(page->view,page->viewport);
-    } else {
-      m_primary->reveal(focused);
-      if (m_second && replace) m_second->reveal(page->other,page->otherViewport);
-    }
-    m_window->invalidate();
+    const auto token=std::make_shared<int>(0);
+    m_search=token;
+    const auto selected=page->activeView();
+    const auto revision=page->buffer->revision();
+    BlockingPool::instance().run<Outcome>(token,
+        [text=page->buffer->text(),spec=Pattern{pattern,!m_case},selected,reverse,replace,all,alive=std::weak_ptr<int>(token)] {
+          const Stop stop=[&alive] { return alive.expired(); };
+          Outcome out;
+          if (all && replace) {
+            auto found=findAll(text,spec,kMaxEdits,stop);
+            out.state=found.state;
+            out.matches=std::move(found.ranges);
+          } else {
+            const auto found=findNext(text,spec,selected,reverse,replace,stop);
+            out.state=found.state;
+            out.hit=found.range;
+          }
+          return out;
+        },
+        [this,page,alive=std::weak_ptr<int>(token),revision,selected,replace,all](Outcome out) {
+          if (!m_search || alive.lock()!=m_search) return;
+          m_search.reset();
+          if (!m_window || !m_primary || m_session->active()!=page || page->buffer->revision()!=revision ||
+              page->activeView()!=selected || out.state==Found::Stopped) return;
+          if (out.state!=Found::Hit) {
+            page->notice = out.state==Found::None ? "No matches" : "Search exceeded its limit";
+            redraw();
+            return;
+          }
+          auto& focused=page->activeView();
+          if (replace) {
+            if (out.matches.size()>kMaxEdits) { page->notice="Replace exceeded 10,000 edits. Narrow the search."; redraw(); return; }
+            // Preserve the independent pane's offsets between matches. Treating Replace All as a
+            // single whole-buffer edit would land every inactive selection at end-of-file.
+            if (all ? page->buffer->replaceMany(out.matches,m_replacement,focused)
+                    : page->buffer->replace(out.hit,m_replacement,focused)) {
+              page->rebasePeer();
+              m_session->edit(page);
+            }
+          } else focused=out.hit;
+          page->activeViewport().reset();
+          if (m_second && page->secondary) {
+            m_second->reveal(focused);
+            if (replace) m_primary->reveal(page->view,page->viewport);
+          } else {
+            m_primary->reveal(focused);
+            if (m_second && replace) m_second->reveal(page->other,page->otherViewport);
+          }
+          m_window->invalidate();
+        });
   }
 
   std::optional<std::size_t> Editor::lineTarget(const Tab& t) const {

@@ -32,7 +32,7 @@ namespace editor {
     Timer outlineTimer;
     bool indexing=false;
     std::uint64_t symbolVersion=0;
-    struct Save { Path path; std::optional<Version> prior; };
+    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; };
     std::optional<Save> pending;
     Timer debounce;
     [[nodiscard]] Draft capture() const { return {path, original, view, buffer->text(), bom, ending, sequence, split, split && secondary, split ? other : Selection{},encoding}; }
@@ -91,7 +91,7 @@ namespace editor {
     void create();
     void focus(Tab tab);
     void edit(const Tab& tab);
-    void write(const Tab& tab, Path path, std::optional<Version> prior);
+    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false);
     void close(const Tab& tab);
     bool allowExit();
     std::function<void()> redraw, update, finish;
@@ -113,7 +113,7 @@ namespace editor {
     bool m_restoring=false;
     WaitRequest* m_wait=nullptr;
     std::vector<Tab> m_tabs;
-    Tab m_active, m_closing;
+    Tab m_active;
     bool m_exit = false;
   };
 }

@@ -138,6 +138,53 @@ namespace {
     check(input.selection()==Selection{0,0},"collapse to true anchor");
   }
 
+  void typingRuns() {
+    using Merge = Document::Merge;
+    Document typed;
+    Selection view{};
+    for (std::size_t i = 0; i < 400; ++i) check(typed.replace({i,i}, "x", view, Merge::Typing), "type a character");
+    check(typed.text().read() == std::string(400, 'x'), "typed text");
+    check(typed.undo(view) && typed.text().read().empty() && !typed.undo(view), "one undo removes a whole typing run");
+    check(typed.redo(view) && typed.text().read() == std::string(400, 'x'), "redo restores the run");
+    check(typed.undo(view) && typed.replace({0,0}, "ab", view, Merge::Typing) &&
+          typed.replace({0,0}, "z", view, Merge::Typing) && typed.undo(view) && typed.text().read() == "ab" &&
+          typed.undo(view) && typed.text().read().empty(), "a jump starts a new undo step");
+    check(typed.replace({0,0}, "ab", view, Merge::Typing) && typed.replace({2,2}, "c", view, Merge::None) &&
+          typed.replace({3,3}, "d", view, Merge::Typing) && typed.undo(view) && typed.text().read() == "abc",
+          "an edit that is not a keystroke never merges");
+
+    Document backspaced("abcdef");
+    for (const std::size_t at : {5U, 4U, 3U}) check(backspaced.replace({at,at+1}, "", view, Merge::Deleting), "backspace");
+    check(backspaced.text().read() == "abc" && backspaced.undo(view) && backspaced.text().read() == "abcdef" &&
+          !backspaced.undo(view), "one undo restores a run of backspaces");
+
+    Document forward("abcdef");
+    for (std::size_t i = 0; i < 3; ++i) check(forward.replace({1,2}, "", view, Merge::Deleting), "forward delete");
+    check(forward.text().read() == "aef" && forward.undo(view) && forward.text().read() == "abcdef" &&
+          !forward.undo(view), "one undo restores a run of forward deletes");
+  }
+
+  void typingInput() {
+    auto doc = std::make_shared<Document>();
+    DocumentInput input(doc, {});
+    for (std::size_t i = 0; i < 300; ++i) input.textInputApplyEdit({.commitText = "x", .hasCommitText = true});
+    check(doc->text().size() == 300 && input.history(false) && doc->text().size() == 0 && !input.history(false),
+          "typing 300 characters is one undo step");
+  }
+
+  void scrolledAway() {
+    auto doc = std::make_shared<Document>(std::string(40000, 'a'));
+    DocumentInput input(doc, {10,20});
+    check(input.firstByte() == 0, "window starts at the selection");
+    check(input.scrollWindow(true) && input.firstByte() > 0, "wheel scrolls the window past its page");
+    check(input.selection() == Selection{10,20}, "scrolling keeps the selection");
+    input.inputArea()->dispatchKey(XKB_KEY_Right, 0, 0, true);
+    check(input.selection() == Selection{20,20} && input.firstByte() == 0, "a key returns to the selection");
+    check(input.scrollWindow(true) && input.selectedText().empty(), "a caret is not a selection");
+    input.textInputApplyEdit({.commitText = "b", .hasCommitText = true});
+    check(doc->text().read(20, 1) == "b" && input.firstByte() == 0, "typing edits at the caret, not at the window");
+  }
+
   void large() {
     const std::string body(1000000, 'm');
     auto doc = std::make_shared<Document>(body);
@@ -164,4 +211,7 @@ int main() {
   occurrences();
   acrossPages();
   splitPositions();
+  typingRuns();
+  typingInput();
+  scrolledAway();
 }

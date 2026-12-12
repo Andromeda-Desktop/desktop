@@ -60,6 +60,7 @@ namespace editor {
     bool m_compactChip = false, m_terseChip = false, m_focusMetadata = false;
     Path m_lastFile;
     Tab m_built;
+    std::shared_ptr<int> m_search;
     std::optional<std::size_t> m_linePreview;
     Panel m_panel = Panel::None;
     std::string m_query, m_replacement, m_filter, m_lastStatus;

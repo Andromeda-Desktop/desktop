@@ -1,4 +1,10 @@
+#include "lines.h"
+#include "search.h"
 #include "storage.h"
+
+#include <grp.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -149,6 +155,128 @@ namespace {
           load(linked)->text=="created elsewhere","never split hard links with an implicit replace");
   }
 
+  unsigned mode(const Path& path) {
+    struct stat info {};
+    check(::stat(path.c_str(),&info)==0,"stat");
+    return info.st_mode&07777U;
+  }
+
+  void created(const Path& dir) {
+    const auto old=::umask(022);
+    const auto file=dir/"fresh.txt";
+    check(save(file,Draft{.text=Snapshot("new")},std::nullopt).has_value(),"create a new file");
+    ::umask(old);
+    check(mode(file)==0644U,"a new file gets the umask default, not the draft's private mode");
+  }
+
+  void links(const Path& dir) {
+    const auto target=dir/"real.txt", link=dir/"alias-link.txt";
+    std::ofstream(target)<<"one";
+    std::filesystem::create_symlink(target.filename(),link);
+    const auto data=load(link);
+    check(data && data->text=="one" && !data->readOnly,"a symbolic link opens as its target");
+    const auto saved=save(link,Draft{.text=Snapshot("two")},data->version);
+    check(saved.has_value() && std::filesystem::is_symlink(link) && load(target)->text=="two" &&
+          load(link)->version==*saved,"saving through a link updates the target and keeps the link");
+    const auto dangling=dir/"dangling.txt";
+    std::filesystem::create_symlink("nowhere.txt",dangling);
+    check(!load(dangling) && !save(dangling,Draft{.text=Snapshot("x")},std::nullopt) &&
+          !std::filesystem::exists(dir/"nowhere.txt"),"a dangling link fails instead of creating its target");
+  }
+
+  void keepsGroup(const Path& dir) {
+    std::vector<gid_t> groups(static_cast<std::size_t>(std::max(0,::getgroups(0,nullptr))));
+    const auto count=::getgroups(static_cast<int>(groups.size()),groups.data());
+    groups.resize(static_cast<std::size_t>(std::max(0,count)));
+    const auto other=std::ranges::find_if(groups,[](gid_t g){return g!=::getegid();});
+    if (other==groups.end()) return;
+    const auto file=dir/"grouped.txt";
+    std::ofstream(file)<<"one";
+    check(::chown(file.c_str(),static_cast<uid_t>(-1),*other)==0,"give the file a supplementary group");
+    const auto saved=save(file,Draft{.text=Snapshot("two")},*version(file));
+    struct stat info {};
+    check(saved.has_value() && ::stat(file.c_str(),&info)==0 && info.st_gid==*other,
+          "a save keeps the file's group when it differs from the process group");
+  }
+
+  void overwrite(const Path& dir) {
+    const auto file=dir/"picked.txt";
+    std::ofstream(file)<<"old";
+    const Draft draft{.text=Snapshot("replacement")};
+    check(!save(file,draft,std::nullopt),"an implicit save never replaces a file");
+    check(saveAs(file,draft).has_value() && load(file)->text=="replacement","a confirmed Save as replaces an existing file");
+    const auto fresh=dir/"picked-new.txt";
+    check(saveAs(fresh,draft).has_value() && load(fresh)->text=="replacement","a confirmed Save as still creates");
+  }
+
+  void lines(const Path&) {
+    desk::text::Document doc("aaa\nbbb\nccc");
+    Selection view{1,1};
+    check(editLine(doc,view,1,"// ") && doc.text().read()=="bbb\naaa\nccc" && view==Selection{5,5},
+          "move down keeps the caret on the moved line and column");
+    check(editLine(doc,view,1,"// ") && doc.text().read()=="bbb\nccc\naaa" && view==Selection{9,9},
+          "a second move down follows the line to the end of a file without a final newline");
+    check(!editLine(doc,view,1,"// ") && doc.text().read()=="bbb\nccc\naaa","no move below the last line");
+    check(editLine(doc,view,-1,"// ") && doc.text().read()=="bbb\naaa\nccc" && view==Selection{5,5},
+          "move up follows the line");
+    view={0,0};
+    check(!editLine(doc,view,-1,"// "),"no move above the first line");
+    check(editLine(doc,view,0,"// ") && doc.text().read()=="// bbb\naaa\nccc" &&
+          editLine(doc,view,0,"// ") && doc.text().read()=="bbb\naaa\nccc","toggle the comment");
+  }
+
+  std::string filler(std::size_t bytes) {
+    std::string text;
+    text.reserve(bytes+80);
+    while (text.size()<bytes) text+="abcdefghijklmnopqrstuvwxyz0123456789 abcdefghijklmnopqrstuvwxyz0123456789 abc\n";
+    return text;
+  }
+
+  void searching(const Path&) {
+    const Stop never=[]{ return false; };
+    const Pattern needle{"needle",false};
+    auto found=[&](const Snapshot& text,Selection from,bool reverse,bool includeSelected=false,const Pattern& p={"needle",false}) {
+      return findNext(text,p,from,reverse,includeSelected,never);
+    };
+    std::string body=filler(5U<<20);
+    const auto first=body.size()/8, second=body.size()/2, third=body.size()-200;
+    for (const auto at : {first,second,third}) body.replace(at,6,"needle");
+    const Snapshot text(body);
+    const Selection one{first,first+6}, two{second,second+6}, three{third,third+6};
+    check(found(text,{0,0},false).range==one,"forward finds the first match");
+    check(found(text,one,false).range==two && found(text,two,false).range==three,"forward steps to the next match");
+    check(found(text,three,false).range==one,"forward wraps to the first match");
+    check(found(text,one,false,true).range==one && found(text,{first+1,first+1},false,true).range==two,
+          "replace mode takes the selected match, then the next");
+    check(found(text,three,true).range==two && found(text,one,true).range==three,"reverse steps back and wraps");
+    check(found(text,{0,0},true).range==three,"reverse from the top wraps to the last match");
+    check(found(text,{0,0},false,false,{"absent",false}).state==Found::None,"no matches");
+    check(found(text,{0,0},false,false,{"NEEDLE",true}).range==one,"case-insensitive");
+    check(found(text,{0,0},false,false,{"ne{2}dle",false}).range==one,"regular expression");
+
+    std::string line(3U<<20,'a');
+    const std::size_t seam=1U<<20;
+    line.replace(seam-3,6,"needle");
+    const Snapshot straddle(line);
+    check(found(straddle,{0,0},false).range==Selection{seam-3,seam+3},"a match across a chunk seam is found");
+    check(found(straddle,{0,0},true).range==Selection{seam-3,seam+3},"a match across a chunk seam is found backwards");
+
+    const auto all=findAll(text,needle,10,never);
+    check(all.state==Found::Hit && all.ranges==std::vector<Selection>{one,two,three},"all matches in order");
+    std::string many=filler(2U<<20);
+    for (std::size_t i=1;i<=8;++i) many.replace(i*200'000,6,"needle");
+    const auto limited=findAll(Snapshot(many),needle,5,never);
+    check(limited.state==Found::Hit && limited.ranges.size()==6,"collection stops one past the limit");
+
+    std::string huge=filler(20U<<20);
+    huge.replace(100,6,"needle");
+    std::size_t polls=0;
+    const auto early=findNext(Snapshot(huge),needle,{0,0},false,false,[&]{ ++polls; return false; });
+    check(early.range==Selection{100,106} && polls<=2,"a match near the caret costs one chunk, not the document");
+    check(findNext(text,needle,{0,0},false,false,[]{ return true; }).state==Found::Stopped &&
+          findAll(text,needle,10,[]{ return true; }).state==Found::Stopped,"a stopped search says so");
+  }
+
   void largeFile(const Path& dir) {
     const auto path = dir / "large.log";
     {
@@ -190,6 +318,12 @@ int main() {
   check(std::filesystem::create_directory(dir), "temporary directory");
   files(dir);
   publication(dir);
+  created(dir);
+  links(dir);
+  keepsGroup(dir);
+  overwrite(dir);
+  lines(dir);
+  searching(dir);
   encodings(dir);
   roundTrip(dir);
   largeFile(dir);

@@ -32,7 +32,7 @@ with TemporaryDirectory() as folder:
     Path(folder, "next.md").write_bytes(b"new")
     run([sys.argv[1], "restore-views", folder], check=True, timeout=12)
 
-for check in ("project","outline"):
+for check in ("project","outline","closes","unreadable"):
     with TemporaryDirectory() as folder:
         run([sys.argv[1],check,folder],check=True,timeout=12)
 
