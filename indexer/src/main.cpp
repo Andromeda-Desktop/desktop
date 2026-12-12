@@ -76,6 +76,7 @@ int main(int argc, char** argv) {
   }
   if (command == "watch" || command == "serve") {
     constexpr int kQuietMs = 200;
+    constexpr int kBurstMs = 2000; // a folder that never goes quiet is still rescanned this often
     constexpr int kSweepMs = 10 * 60 * 1000;
     constexpr int kSliceMs = 8; // longest a query waits behind a sweep slice
     const bool serve = command == "serve";
@@ -117,9 +118,10 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "watching %zu folders\n", live.watchCount());
     auto nextSweep = Clock::now() + std::chrono::milliseconds(kSweepMs);
     auto quietAt = Clock::now();
+    std::optional<Clock::time_point> burstStart; // first event not yet flushed
     while (true) {
       // Events only mark folders dirty; rescans wait for kQuietMs after the last event, so a burst costs one
-      // pass. Queries do not move that deadline.
+      // pass, but no longer than kBurstMs after the first. Queries do not move that deadline.
       const auto wakeAt = live.sweeping() ? Clock::now() : live.dirty() ? quietAt : nextSweep;
       const auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(wakeAt - Clock::now()).count();
       std::vector<pollfd> fds{{.fd = fd, .events = POLLIN, .revents = 0}};
@@ -129,7 +131,12 @@ int main(int argc, char** argv) {
       if (poll(fds.data(), fds.size(), static_cast<int>(std::max<long long>(0, timeout))) > 0) {
         if (fds[0].revents != 0) {
           live.readEvents();
-          quietAt = Clock::now() + std::chrono::milliseconds(kQuietMs);
+          const auto at = Clock::now();
+          if (!burstStart) {
+            burstStart = at;
+          }
+          quietAt =
+              std::min(at + std::chrono::milliseconds(kQuietMs), *burstStart + std::chrono::milliseconds(kBurstMs));
         }
         if (server) {
           server->handle(std::span(fds).subspan(1));
@@ -155,9 +162,13 @@ int main(int argc, char** argv) {
         if (content) {
           content->wakeLive();
         }
-      } else if (!live.dirty() && now >= nextSweep) {
+      } else if (now >= nextSweep) {
+        // Folders still waiting for quiet are rescanned when the sweep ends.
         sweepStart = now;
         live.beginSweep();
+      }
+      if (!live.dirty()) {
+        burstStart.reset();
       }
     }
   }
