@@ -494,7 +494,9 @@ namespace andromeda::qos {
         kLog.debug("{} {}{}", unit, tierName(decision.tier), decision.frozen ? " frozen" : "");
       }
       m_actuator.apply(unit, scope.dir, settingsFor(decision.tier, m_efficiencyCpus, m_focusMemoryLow), decision.frozen);
-      m_reclaimer.observe(unit, scope.dir, decision.tier, decision.frozen, power.onBattery, now);
+      m_reclaimer.observe(
+          unit, scope.dir, {.tier = policy.tier, .frozen = decision.frozen, .thawIntent = inputs.thawIntent}, power.onBattery, now
+      );
       scope.tier = decision.tier;
       scope.frozen = decision.frozen;
       if (decision.recheckAtMs) {

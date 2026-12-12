@@ -103,8 +103,34 @@ namespace {
     wl_event_loop* loop = nullptr;
   };
 
-  Snapshot::Window window(pid_t pid, bool hidden, Rule rule = Rule::Normal) {
-    return {.pid = pid, .hidden = hidden, .screenCast = false, .rule = rule, .adoptable = true, .thawShown = false, .appId = {}};
+  Snapshot::Window window(pid_t pid, bool hidden, Rule rule = Rule::Normal, bool thawShown = false) {
+    return {.pid = pid, .hidden = hidden, .screenCast = false, .rule = rule, .adoptable = true, .thawShown = thawShown, .appId = {}};
+  }
+
+  // A cgroup of 400 MiB that a reclaim pass can write to: memory.reclaim takes the asked bytes as text.
+  std::filesystem::path reclaimable(const Fixture& fixture, const std::string& unit) {
+    const std::filesystem::path dir = fixture.root / std::format("sys/fs/cgroup{}{}", kAppSlice, unit);
+    write(dir / "memory.current", "419430400\n");
+    write(dir / "memory.stat", "workingset_refault_anon 0\nworkingset_refault_file 0\n");
+    write(dir / "memory.reclaim", "");
+    return dir / "memory.reclaim";
+  }
+
+  std::string contents(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return {std::istreambuf_iterator<char>(in), {}};
+  }
+
+  // Runs until the file has text or 3 s pass.
+  bool waitForText(const Fixture& fixture, const std::filesystem::path& path) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < end) {
+      fixture.run(10);
+      if (!contents(path).empty()) {
+        return true;
+      }
+    }
+    return false;
   }
 
 } // namespace
@@ -193,6 +219,56 @@ ANDROMEDA_TEST(aHiddenSplitAppThatPlaysAudioFreezesInNoScope) {
   CHECK(registry().apps.at(kBrowser).frozen);
   CHECK(registry().apps.at(kLaunch).frozen);
   registry().freezeHidden = false;
+}
+
+// The browser is hidden on battery, so its pass proves the controller reclaims at all; the editor in each test below
+// must not get one in the same time.
+ANDROMEDA_TEST(aTierRaisedByAHoldIsNotReclaimed) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, false), window(600, true)};
+  const std::filesystem::path editor = reclaimable(fixture, kEditor);
+  const std::filesystem::path browser = reclaimable(fixture, kBrowser);
+  CHECK(registry().holds.holdTier(":1.5", kEditor, Tier::HiddenLong, "thermal", true).has_value());
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  CHECK(waitForText(fixture, browser));
+  fixture.run(100);
+  CHECK(registry().apps.at(kEditor).tier == Tier::HiddenLong);
+  CHECK(contents(editor).empty());
+  registry().holds.releaseOwner(":1.5");
+}
+
+ANDROMEDA_TEST(aFreezeHoldMakesAHiddenAppReclaimable) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, true, Rule::FreezeWhenHidden)};
+  write(fixture.root / "power/BAT0/status", "Charging\n");
+  const std::filesystem::path editor = reclaimable(fixture, kEditor);
+  CHECK(registry().holds.holdFreeze(":1.5", kEditor, "memory", true).has_value());
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  CHECK(waitForText(fixture, editor));
+  CHECK(registry().apps.at(kEditor).tier == Tier::Hidden);
+  registry().holds.releaseOwner(":1.5");
+}
+
+ANDROMEDA_TEST(aScopeTheUserReachesForIsNotReclaimed) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, true, Rule::Normal, true), window(600, true)};
+  const std::filesystem::path editor = reclaimable(fixture, kEditor);
+  const std::filesystem::path browser = reclaimable(fixture, kBrowser);
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.holdThawIntent(true);
+  controller.schedule();
+  CHECK(waitForText(fixture, browser));
+  fixture.run(100);
+  CHECK(contents(editor).empty());
+  controller.holdThawIntent(false);
 }
 
 int main() { return RUN_TESTS(); }

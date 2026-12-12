@@ -20,10 +20,20 @@ namespace andromeda::qos {
   // Doublings of the interval (and halvings of the pass) after refaults; the interval cap is reached by then.
   inline constexpr unsigned kReclaimMaxLevel = 4;
 
+  // What the controller knows of a scope at one evaluation. `tier` is the policy's own decision, not the one a hold
+  // raised (a hot laptop's thermal hold must not page out a running app); `frozen` is the final one, so a freeze hold
+  // counts. `thawIntent`: the user is reaching for the app (switcher, overview).
+  struct ReclaimInputs {
+    Tier tier = Tier::Focus;
+    bool frozen = false;
+    bool thawIntent = false;
+  };
+
   // A scope is reclaimed only while it is hidden for good: Tier::HiddenLong, or frozen in the hidden tier. Focus and
-  // Visible never (the user sees or uses the app), Hidden unfrozen not yet (a brief switch must not page an app out).
-  [[nodiscard]] constexpr bool reclaimEligible(Tier tier, bool frozen) {
-    return tier == Tier::HiddenLong || (tier == Tier::Hidden && frozen);
+  // Visible never (the user sees or uses the app), Hidden unfrozen not yet (a brief switch must not page an app out),
+  // and never while the user reaches for it.
+  [[nodiscard]] constexpr bool reclaimEligible(const ReclaimInputs& inputs) {
+    return !inputs.thawIntent && (inputs.tier == Tier::HiddenLong || (inputs.tier == Tier::Hidden && inputs.frozen));
   }
 
   struct ReclaimConfig {
@@ -54,11 +64,13 @@ namespace andromeda::qos {
   struct ReclaimWaiting { std::uint64_t dueMs = 0; };   // eligible; the next pass starts at dueMs
   struct ReclaimSampling {};                            // the memory sample is being read
   struct ReclaimRunning {};                             // a pass is writing memory.reclaim
+  struct ReclaimSpent {};                               // frozen after its pass: a frozen cgroup cannot fault, so no more passes until it thaws
   struct ReclaimGone {};                                // ENOENT: no more tries until it leaves and comes back
   struct ReclaimDraining {};                            // left eligibility with a job out: its result is dropped
   struct ReclaimForgotten {};                           // the scope is gone with a job out: its result drops the entry
   using ReclaimMode = std::variant<
-      ReclaimIdle, ReclaimWaiting, ReclaimSampling, ReclaimRunning, ReclaimGone, ReclaimDraining, ReclaimForgotten>;
+      ReclaimIdle, ReclaimWaiting, ReclaimSampling, ReclaimRunning, ReclaimSpent, ReclaimGone, ReclaimDraining,
+      ReclaimForgotten>;
 
   struct ReclaimView {
     ReclaimMode mode;
@@ -70,9 +82,10 @@ namespace andromeda::qos {
   public:
     explicit ReclaimPlan(ReclaimConfig config = {}) : m_config(config) {}
 
-    // The scope's tier and frozen state at `nowMs`, each evaluation. A scope that is not eligible loses its due time
-    // and cancels a job in flight; the return value is true then, and the worker must stop at its next check.
-    bool observe(const std::string& unit, Tier tier, bool frozen, bool onBattery, std::uint64_t nowMs);
+    // The scope's state at `nowMs`, each evaluation. A scope that is not eligible loses its due time and cancels a job
+    // in flight; the return value is true then, and the worker must stop at its next check. A scope that stays frozen
+    // gets one pass; the next one waits for it to thaw (and then the refaults of the thawed time count).
+    bool observe(const std::string& unit, const ReclaimInputs& inputs, bool onBattery, std::uint64_t nowMs);
     // The scopes whose pass is due: each starts by reading a sample, so it is out from now on.
     [[nodiscard]] std::vector<std::string> take(std::uint64_t nowMs);
     // The sample of a scope returned by take. Returns the bytes to ask the kernel for, or nullopt when there is no
@@ -93,11 +106,17 @@ namespace andromeda::qos {
   private:
     struct Unit {
       ReclaimMode mode{};
+      bool frozen = false; // as of the last observe
       unsigned level = 0;
       std::optional<std::uint64_t> lastRefaultBytes{}; // read before the last pass
       std::uint64_t lastReclaimedBytes = 0;            // what that pass reclaimed
       std::optional<std::uint64_t> lastEndMs{};        // the last pass or sample ended; a re-entry waits out the interval
     };
+
+    // The mode after a pass or a skipped sample ended: Spent while frozen, else the next periodic pass.
+    [[nodiscard]] ReclaimMode afterPass(const Unit& state, std::uint64_t nowMs) const;
+    // A pass stopped by a state change: Spent while still frozen (the frozen period had its pass), else Idle.
+    [[nodiscard]] static ReclaimMode afterCancel(const Unit& state);
 
     ReclaimConfig m_config;
     bool m_onBattery = false;

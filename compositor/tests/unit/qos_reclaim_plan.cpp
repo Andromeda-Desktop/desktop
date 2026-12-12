@@ -19,7 +19,10 @@ namespace {
   template <typename T> bool is(const ReclaimMode& mode) { return std::holds_alternative<T>(mode); }
 
   // The test's own reading of docs/qos.md §5, not the planner's code.
-  bool shouldReclaim(Tier tier, bool frozen) {
+  bool shouldReclaim(Tier tier, bool frozen, bool thawIntent) {
+    if (thawIntent) {
+      return false;
+    }
     switch (tier) {
     case Tier::Focus:
     case Tier::Visible:
@@ -37,6 +40,10 @@ namespace {
 
   struct Scope {
     bool eligible = false;
+    Tier tier = Tier::Focus; // the policy's, not a hold's
+    bool frozen = false;
+    bool thawIntent = false;
+    bool passedThisFreeze = false; // a pass started during the current unbroken frozen period
     Job job = Job::None;
     std::uint64_t refaultCounter = 0;
     std::uint64_t bytesAsked = 0;
@@ -67,11 +74,18 @@ namespace {
       Scope& scope = scopes[unit];
       const auto tier = static_cast<Tier>(pick(4));
       const bool frozen = pick(3) == 0;
+      const bool thawIntent = pick(5) == 0;
       const auto before = plan.view(unit);
-      const bool wasIdle = !before || is<ReclaimIdle>(before->mode);
+      const bool wasIdle = !before || is<ReclaimIdle>(before->mode) || (is<ReclaimSpent>(before->mode) && !frozen);
       seenBattery = battery;
-      const bool cancelled = plan.observe(unit, tier, frozen, battery, now);
-      scope.eligible = shouldReclaim(tier, frozen);
+      const bool cancelled = plan.observe(unit, {.tier = tier, .frozen = frozen, .thawIntent = thawIntent}, battery, now);
+      scope.tier = tier;
+      scope.frozen = frozen;
+      scope.thawIntent = thawIntent;
+      if (!frozen) {
+        scope.passedThisFreeze = false;
+      }
+      scope.eligible = shouldReclaim(tier, frozen, thawIntent);
       const bool live = scope.job == Job::Sampling || scope.job == Job::Running;
       CHECK_EQ(cancelled, live && !scope.eligible);
       if (cancelled) {
@@ -95,8 +109,44 @@ namespace {
       for (const std::string& unit : plan.take(now)) {
         Scope& scope = scopes[unit];
         CHECK(scope.eligible);
+        CHECK(!scope.thawIntent);
+        CHECK(scope.tier == Tier::HiddenLong || (scope.tier == Tier::Hidden && scope.frozen));
         CHECK(scope.job == Job::None);
+        if (scope.frozen) {
+          CHECK(!scope.passedThisFreeze);
+          scope.passedThisFreeze = true;
+        }
         scope.job = Job::Sampling;
+      }
+    }
+
+    // What a scope must be in once a pass or a skipped sample ended.
+    void checkAfterPass(const std::string& unit, const Scope& scope) {
+      const auto view = plan.view(unit);
+      CHECK(view.has_value());
+      if (!view) {
+        return;
+      }
+      if (scope.frozen) {
+        CHECK(is<ReclaimSpent>(view->mode));
+        return;
+      }
+      CHECK(is<ReclaimWaiting>(view->mode));
+      if (is<ReclaimWaiting>(view->mode)) {
+        const std::uint64_t due = std::get<ReclaimWaiting>(view->mode).dueMs;
+        CHECK_EQ(due, now + interval(scope.level));
+        CHECK(due - now >= base());
+        CHECK(due - now <= std::max(base(), kHour));
+      }
+    }
+
+    // What a scope must be in once the job of a scope that left (or was forgotten) came back.
+    void checkAfterStaleJob(const std::string& unit, const Scope& planned, const std::optional<ReclaimView>& before) {
+      const auto view = plan.view(unit);
+      if (before && is<ReclaimDraining>(before->mode)) {
+        CHECK(view && (planned.frozen ? is<ReclaimSpent>(view->mode) : is<ReclaimIdle>(view->mode)));
+      } else {
+        CHECK(!view);
       }
     }
 
@@ -108,8 +158,12 @@ namespace {
         scope.job = Job::None;
         scope.lastReclaimed = 0;
         scope.lastEnd = now;
-        const auto view = plan.view(unit);
-        CHECK(view && (missing ? is<ReclaimGone>(view->mode) : is<ReclaimWaiting>(view->mode)));
+        if (missing) {
+          const auto view = plan.view(unit);
+          CHECK(view && is<ReclaimGone>(view->mode));
+        } else {
+          checkAfterPass(unit, scope);
+        }
         return;
       }
       static constexpr std::array<std::uint64_t, 9> kPercent{0, 1, 2, 3, 5, 10, 11, 30, 100};
@@ -118,10 +172,12 @@ namespace {
       const std::uint64_t grow = scope.lastReclaimed / 100 * kPercent[pick(kPercent.size())] + pick(3);
       scope.refaultCounter = pick(40) == 0 ? scope.refaultCounter / 2 : scope.refaultCounter + grow;
       const ReclaimSample sample{.currentBytes = kCurrent[pick(kCurrent.size())], .refaultBytes = scope.refaultCounter};
+      const auto beforeSample = plan.view(unit);
       const auto bytes = plan.sampled(unit, sample, now);
       if (scope.job == Job::Stale) {
         CHECK(!bytes);
         scope.job = Job::None;
+        checkAfterStaleJob(unit, scope, beforeSample);
         return;
       }
       CHECK(scope.eligible);
@@ -143,10 +199,7 @@ namespace {
         scope.job = Job::None;
         scope.lastReclaimed = 0;
         scope.lastEnd = now;
-        CHECK(view && is<ReclaimWaiting>(view->mode));
-        if (view && is<ReclaimWaiting>(view->mode)) {
-          CHECK_EQ(std::get<ReclaimWaiting>(view->mode).dueMs, now + interval(scope.level));
-        }
+        checkAfterPass(unit, scope);
         return;
       }
       CHECK(bytes.has_value());
@@ -165,30 +218,22 @@ namespace {
       const bool stale = scope.job == Job::Stale;
       const ReclaimEnd end = stale ? ReclaimEnd::Cancelled : kEnds[pick(kEnds.size())];
       const std::uint64_t reclaimed = stale ? 0 : pick(scope.bytesAsked + 1);
+      const auto beforePass = plan.view(unit);
       plan.finished(unit, {.end = end, .reclaimedBytes = reclaimed}, now);
       if (stale) {
         scope.job = Job::None;
+        checkAfterStaleJob(unit, scope, beforePass);
         return;
       }
       scope.job = Job::None;
       scope.lastReclaimed = reclaimed;
       scope.lastEnd = now;
-      const auto view = plan.view(unit);
-      CHECK(view.has_value());
-      if (!view) {
-        return;
-      }
       if (end == ReclaimEnd::Missing) {
-        CHECK(is<ReclaimGone>(view->mode));
+        const auto view = plan.view(unit);
+        CHECK(view && is<ReclaimGone>(view->mode));
         return;
       }
-      CHECK(is<ReclaimWaiting>(view->mode));
-      if (is<ReclaimWaiting>(view->mode)) {
-        const std::uint64_t due = std::get<ReclaimWaiting>(view->mode).dueMs;
-        CHECK_EQ(due, now + interval(scope.level));
-        CHECK(due - now >= base());
-        CHECK(due - now <= std::max(base(), kHour));
-      }
+      checkAfterPass(unit, scope);
     }
 
     void complete(const std::string& unit) {
@@ -225,9 +270,26 @@ namespace {
         }
         const ReclaimMode& mode = view->mode;
         CHECK(view->level <= kReclaimMaxLevel);
-        // Never a pass, a sample or a due time for a scope that is not hidden for good.
+        const bool active = is<ReclaimWaiting>(mode) || is<ReclaimSampling>(mode) || is<ReclaimRunning>(mode);
+        // Never a pass, a sample or a due time for a scope that is not hidden for good, or frozen in the hidden tier.
         if (!scope.eligible) {
-          CHECK(!is<ReclaimWaiting>(mode) && !is<ReclaimSampling>(mode) && !is<ReclaimRunning>(mode) && !is<ReclaimGone>(mode));
+          CHECK(!active && !is<ReclaimGone>(mode));
+        }
+        // A tier a hold raised is not the policy's: below the long-hidden tier only a frozen hidden scope qualifies.
+        if (scope.tier < Tier::HiddenLong && !(scope.tier == Tier::Hidden && scope.frozen)) {
+          CHECK(!active);
+        }
+        // Nothing while the user reaches for the app.
+        if (scope.thawIntent) {
+          CHECK(!active);
+        }
+        // One pass per unbroken frozen period: after it the scope waits for the thaw.
+        if (scope.frozen && scope.passedThisFreeze) {
+          CHECK(!is<ReclaimWaiting>(mode));
+        }
+        if (is<ReclaimSpent>(mode)) {
+          CHECK(scope.frozen);
+          CHECK(scope.job == Job::None);
         }
         // At most one job out per scope, and the plan knows which.
         CHECK_EQ(is<ReclaimSampling>(mode), scope.job == Job::Sampling);
@@ -246,7 +308,7 @@ namespace {
 
 ANDROMEDA_TEST(aFirstPassStartsAtOnceAndRepeatsAfterTheInterval) {
   ReclaimPlan plan;
-  CHECK(!plan.observe("u", Tier::HiddenLong, true, false, 1000));
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong}, false, 1000));
   CHECK_EQ(plan.nextDueMs().value_or(0), 1000U);
   CHECK_EQ(plan.take(1000).size(), 1U);
   CHECK(plan.take(1000).empty());
@@ -259,18 +321,79 @@ ANDROMEDA_TEST(aBriefHiddenOrVisibleScopeIsNeverReclaimed) {
   ReclaimPlan plan;
   for (const Tier tier : {Tier::Focus, Tier::Visible}) {
     for (const bool frozen : {false, true}) {
-      CHECK(!plan.observe("u", tier, frozen, false, 0));
+      CHECK(!plan.observe("u", {.tier = tier, .frozen = frozen}, false, 0));
       CHECK(!plan.nextDueMs());
       CHECK(plan.take(1'000'000'000).empty());
     }
   }
-  CHECK(!plan.observe("u", Tier::Hidden, false, false, 0));
+  CHECK(!plan.observe("u", {.tier = Tier::Hidden}, false, 0));
   CHECK(plan.take(1'000'000'000).empty());
+  CHECK(!plan.observe("u", {.tier = Tier::Hidden, .frozen = true}, false, 0));
+  CHECK_EQ(plan.take(0).size(), 1U);
+}
+
+ANDROMEDA_TEST(aScopeTheUserReachesForIsNeverReclaimedAndItsPassStops) {
+  ReclaimPlan plan;
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong, .thawIntent = true}, false, 0));
+  CHECK(!plan.nextDueMs());
+  CHECK(!plan.observe("u", {.tier = Tier::Hidden, .frozen = true, .thawIntent = true}, false, 0));
+  CHECK(plan.take(1'000'000'000).empty());
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong}, false, 5));
+  CHECK_EQ(plan.take(5).size(), 1U);
+  CHECK(plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 0}, 6).has_value());
+  CHECK(plan.observe("u", {.tier = Tier::HiddenLong, .thawIntent = true}, false, 7));
+  CHECK(!plan.nextDueMs());
+  plan.finished("u", {.end = ReclaimEnd::Cancelled, .reclaimedBytes = 0}, 8);
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong}, false, 9));
+  CHECK_EQ(plan.nextDueMs().value_or(0), 9U);
+}
+
+ANDROMEDA_TEST(aFrozenScopeGetsOnePassPerFreezeAndTheNextOneCountsTheRefaultsOfItsThawedTime) {
+  ReclaimPlan plan;
+  const ReclaimInputs frozen{.tier = Tier::Hidden, .frozen = true};
+  const ReclaimInputs thawed{.tier = Tier::HiddenLong};
+  CHECK(!plan.observe("u", frozen, false, 0));
+  CHECK_EQ(plan.take(0).size(), 1U);
+  CHECK_EQ(plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 0}, 0).value_or(0), 100 * kMiB);
+  plan.finished("u", {.end = ReclaimEnd::Done, .reclaimedBytes = 100 * kMiB}, 10);
+  CHECK(!plan.nextDueMs());
+  CHECK(is<ReclaimSpent>(plan.view("u")->mode));
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong, .frozen = true}, false, 20 * kReclaimBaseIntervalMs));
+  CHECK(plan.take(20 * kReclaimBaseIntervalMs).empty());
+  CHECK(!plan.observe("u", thawed, false, 30 * kReclaimBaseIntervalMs));
+  CHECK_EQ(plan.nextDueMs().value_or(0), 30 * kReclaimBaseIntervalMs);
+  CHECK_EQ(plan.take(30 * kReclaimBaseIntervalMs).size(), 1U);
+  CHECK_EQ(plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 50 * kMiB}, 30 * kReclaimBaseIntervalMs).value_or(0), 50 * kMiB);
+  CHECK_EQ(plan.view("u")->level, 1U);
+}
+
+ANDROMEDA_TEST(aThawedScopeWaitsOutTheIntervalOfItsLastPassBeforeTheNextOne) {
+  ReclaimPlan plan;
+  CHECK(!plan.observe("u", {.tier = Tier::Hidden, .frozen = true}, false, 0));
+  (void)plan.take(0);
+  (void)plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 0}, 0);
+  plan.finished("u", {.end = ReclaimEnd::NothingCold, .reclaimedBytes = 0}, 100);
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong}, false, 200));
+  CHECK_EQ(plan.nextDueMs().value_or(0), 100 + kReclaimBaseIntervalMs);
+}
+
+ANDROMEDA_TEST(aFrozenPassThatTheTierCutShortDoesNotGetASecondOneInTheSameFreeze) {
+  ReclaimPlan plan;
+  (void)plan.observe("u", {.tier = Tier::Hidden, .frozen = true}, false, 0);
+  (void)plan.take(0);
+  (void)plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 0}, 1);
+  CHECK(plan.observe("u", {.tier = Tier::Visible, .frozen = true}, false, 2));
+  plan.finished("u", {.end = ReclaimEnd::Cancelled, .reclaimedBytes = 0}, 3);
+  CHECK(!plan.observe("u", {.tier = Tier::Hidden, .frozen = true}, false, 4));
+  CHECK(!plan.nextDueMs());
+  CHECK(plan.take(1'000'000'000).empty());
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong}, false, 5));
+  CHECK_EQ(plan.take(5).size(), 1U);
 }
 
 ANDROMEDA_TEST(aRefaultingScopeBacksOffAndAQuietOneReturnsToTheBase) {
   ReclaimPlan plan;
-  plan.observe("u", Tier::HiddenLong, true, false, 0);
+  plan.observe("u", {.tier = Tier::HiddenLong}, false, 0);
   std::uint64_t counter = 0;
   std::uint64_t now = 0;
   const auto pass = [&](std::uint64_t refaultedSince) {
@@ -300,7 +423,7 @@ ANDROMEDA_TEST(aRefaultingScopeBacksOffAndAQuietOneReturnsToTheBase) {
 
 ANDROMEDA_TEST(aSmallScopeIsSkippedAndAMinimumPassIsAskedForAHeavyBackoff) {
   ReclaimPlan plan;
-  plan.observe("u", Tier::HiddenLong, false, false, 0);
+  plan.observe("u", {.tier = Tier::HiddenLong}, false, 0);
   (void)plan.take(0);
   CHECK(!plan.sampled("u", {.currentBytes = 63 * kMiB, .refaultBytes = 0}, 10));
   CHECK_EQ(plan.nextDueMs().value_or(0), 10 + kReclaimBaseIntervalMs);
@@ -310,7 +433,7 @@ ANDROMEDA_TEST(aSmallScopeIsSkippedAndAMinimumPassIsAskedForAHeavyBackoff) {
 
 ANDROMEDA_TEST(aBatteryDoublesTheBaseInterval) {
   ReclaimPlan plan;
-  plan.observe("u", Tier::HiddenLong, false, true, 0);
+  plan.observe("u", {.tier = Tier::HiddenLong}, true, 0);
   (void)plan.take(0);
   (void)plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 0}, 0);
   plan.finished("u", {.end = ReclaimEnd::NothingCold, .reclaimedBytes = 0}, 0);
@@ -319,28 +442,28 @@ ANDROMEDA_TEST(aBatteryDoublesTheBaseInterval) {
 
 ANDROMEDA_TEST(aScopeThatLeavesDuringAJobDropsItsResultAndAReturnWaitsForTheJob) {
   ReclaimPlan plan;
-  plan.observe("u", Tier::HiddenLong, false, false, 0);
+  plan.observe("u", {.tier = Tier::HiddenLong}, false, 0);
   (void)plan.take(0);
-  CHECK(plan.observe("u", Tier::Focus, false, false, 1));
+  CHECK(plan.observe("u", {.tier = Tier::Focus}, false, 1));
   CHECK(!plan.nextDueMs());
-  CHECK(!plan.observe("u", Tier::HiddenLong, false, false, 2));
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong}, false, 2));
   CHECK(plan.take(2).empty());
   CHECK(!plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 0}, 3));
-  CHECK(!plan.observe("u", Tier::HiddenLong, false, false, 3));
+  CHECK(!plan.observe("u", {.tier = Tier::HiddenLong}, false, 3));
   CHECK_EQ(plan.take(3).size(), 1U);
 }
 
 ANDROMEDA_TEST(aMissingCgroupStopsTriesUntilTheScopeLeavesAndComesBack) {
   ReclaimPlan plan;
-  plan.observe("u", Tier::HiddenLong, false, false, 0);
+  plan.observe("u", {.tier = Tier::HiddenLong}, false, 0);
   (void)plan.take(0);
   (void)plan.sampled("u", {.currentBytes = 400 * kMiB, .refaultBytes = 0}, 0);
   plan.finished("u", {.end = ReclaimEnd::Missing, .reclaimedBytes = 0}, 5);
   CHECK(!plan.nextDueMs());
-  plan.observe("u", Tier::HiddenLong, false, false, kReclaimMaxIntervalMs);
+  plan.observe("u", {.tier = Tier::HiddenLong}, false, kReclaimMaxIntervalMs);
   CHECK(plan.take(kReclaimMaxIntervalMs).empty());
-  plan.observe("u", Tier::Visible, false, false, kReclaimMaxIntervalMs);
-  plan.observe("u", Tier::HiddenLong, false, false, kReclaimMaxIntervalMs);
+  plan.observe("u", {.tier = Tier::Visible}, false, kReclaimMaxIntervalMs);
+  plan.observe("u", {.tier = Tier::HiddenLong}, false, kReclaimMaxIntervalMs);
   CHECK_EQ(plan.take(kReclaimMaxIntervalMs).size(), 1U);
 }
 

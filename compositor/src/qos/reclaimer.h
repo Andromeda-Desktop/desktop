@@ -27,9 +27,8 @@ namespace andromeda::qos {
     Reclaimer(const Reclaimer&) = delete;
     Reclaimer& operator=(const Reclaimer&) = delete;
 
-    // The scope's tier and frozen state, each evaluation. A scope that leaves the reclaimed tiers stops a pass within
-    // one chunk.
-    void observe(const std::string& unit, const std::string& cgroupDir, Tier tier, bool frozen, bool onBattery, std::uint64_t nowMs);
+    // The scope's state, each evaluation. A scope that stops being eligible stops a pass within one chunk.
+    void observe(const std::string& unit, const std::string& cgroupDir, const ReclaimInputs& inputs, bool onBattery, std::uint64_t nowMs);
     // Starts the passes that are due. Returns when the next one is due, or nullopt while no scope waits.
     std::optional<std::uint64_t> run(std::uint64_t nowMs);
     // The scope is gone.

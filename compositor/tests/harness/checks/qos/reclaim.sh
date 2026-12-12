@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # harness: outputs=1
 # The QoS actuator reclaims memory from an app that stays hidden for good (docs/qos.md §5): a client scope that holds
-# 200 MiB of page cache and is frozen at T3 (freeze_when_hidden on battery) loses memory.current to memory.reclaim
-# pass after pass; once its window is focused again no pass runs, so its memory.current stops falling. Delays, the
+# 200 MiB of page cache and is frozen at T3 (freeze_when_hidden on battery) loses memory.current to one memory.reclaim
+# pass per freeze; once its window is focused again no pass runs, so its memory.current stops falling. Delays, the
 # battery and the pass interval are test-only overrides. Runs one private instance on the user bus and its systemd
 # user manager, where the app scope lives.
 set -euo pipefail
@@ -52,7 +52,7 @@ EOF
 headless_compositor "$RUNTIME_DIR" 1 "$CONFIG" -uDBUS_SESSION_BUS_ADDRESS \
   ANDROMEDA_QOS_TEST_DELAYS_MS=300,600 \
   ANDROMEDA_QOS_TEST_POWER_SUPPLY="$RUNTIME_DIR/power" \
-  ANDROMEDA_QOS_TEST_RECLAIM_MS=300 \
+  ANDROMEDA_QOS_TEST_RECLAIM_MS=200 \
   > "$RUNTIME_DIR/compositor.log" 2>&1 &
 SERVER_PID=$!
 wait_compositor "$SERVER_PID" "$SOCKET" || { echo "the private compositor never started"; exit 1; }
@@ -94,26 +94,35 @@ private "$ANDROMEDA" settle > /dev/null
 
 # Focused or visible, nothing is reclaimed: the memory stays while the delays pass.
 frozen 0 || fail "the focused client scope is frozen"
-sleep 1 # real time: a reclaim of the visible window would come within three 0.3 s pass intervals
+sleep 0.7 # real time: a reclaim of the visible window would come within three 0.2 s pass intervals
 ((start - $(current) < 4 * MIB)) || fail "the visible window lost $(((start - $(current)) / MIB)) MiB to reclaim"
 
-# Hidden for good: frozen at T3, then reclaimed again and again.
+# Hidden for good: frozen at T3, then reclaimed once.
 private "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 frozen_now() { frozen 1; }
 await "the hidden client scope never froze" frozen_now
 first_drop() { (($(current) <= start - 30 * MIB)); }
 await "the first reclaim pass never took 30 MiB of the 200 MiB" first_drop
+sleep 0.3 # real time: the pass in flight ends within one chunk
 after_first=$(current)
-second_drop() { (($(current) <= after_first - 10 * MIB)); }
-await "no second reclaim pass followed" second_drop
+sleep 0.7 # real time: three pass intervals in which a second pass would show
+((after_first - $(current) < 4 * MIB)) || fail "the frozen scope got a second pass in the same freeze: $((after_first / MIB)) MiB, now $(($(current) / MIB)) MiB"
 
-# Focused again: the scope thaws and no further pass runs. A pass in flight ends within one chunk.
+# Thawed and hidden again: a frozen cgroup cannot fault, so this is the next pass, after the interval since the last.
 private "$ANDROMEDA" msg workspace-switch:1 > /dev/null
 thawed() { frozen 0; }
 await "the client scope did not thaw" thawed
-sleep 0.5 # real time: a pass in flight stops after its current 64 MiB chunk
+private "$ANDROMEDA" msg workspace-switch:2 > /dev/null
+await "the hidden client scope never froze again" frozen_now
+second_drop() { (($(current) <= after_first - 10 * MIB)); }
+await "no reclaim pass followed the second freeze" second_drop
+
+# Focused again: the scope thaws and no further pass runs. A pass in flight ends within one chunk.
+private "$ANDROMEDA" msg workspace-switch:1 > /dev/null
+await "the client scope did not thaw" thawed
+sleep 0.3 # real time: a pass in flight stops after its current 64 MiB chunk
 settled=$(current)
-sleep 1.5 # real time: five pass intervals in which a reclaim would show
+sleep 0.7 # real time: three pass intervals in which a reclaim would show
 ((settled - $(current) < 4 * MIB)) || fail "a focused client scope kept losing memory: $((settled / MIB)) MiB, now $(($(current) / MIB)) MiB"
 
-echo "the hidden scope fell from $((start / MIB)) MiB to $((after_first / MIB)) MiB and lower in repeated passes, and stayed at about $((settled / MIB)) MiB once focused"
+echo "the hidden scope fell from $((start / MIB)) MiB to $((after_first / MIB)) MiB in one pass per freeze, lost more after the next freeze, and stayed at about $((settled / MIB)) MiB once focused"

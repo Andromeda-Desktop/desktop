@@ -107,12 +107,12 @@ namespace andromeda::qos {
   }
 
   void Reclaimer::observe(
-      const std::string& unit, const std::string& cgroupDir, Tier tier, bool frozen, bool onBattery, std::uint64_t nowMs
+      const std::string& unit, const std::string& cgroupDir, const ReclaimInputs& inputs, bool onBattery, std::uint64_t nowMs
   ) {
-    if (reclaimEligible(tier, frozen)) {
+    if (reclaimEligible(inputs)) {
       m_targets[unit].dir = cgroupDir;
     }
-    if (m_plan.observe(unit, tier, frozen, onBattery, nowMs)) {
+    if (m_plan.observe(unit, inputs, onBattery, nowMs)) {
       m_targets.at(unit).cancelled->fetch_add(1, std::memory_order_release);
     }
   }

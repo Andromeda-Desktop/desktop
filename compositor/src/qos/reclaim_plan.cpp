@@ -9,9 +9,23 @@ namespace andromeda::qos {
     return std::min(base << level, std::max(base, kReclaimMaxIntervalMs));
   }
 
-  bool ReclaimPlan::observe(const std::string& unit, Tier tier, bool frozen, bool onBattery, std::uint64_t nowMs) {
+  ReclaimMode ReclaimPlan::afterPass(const Unit& state, std::uint64_t nowMs) const {
+    if (state.frozen) {
+      return ReclaimSpent{};
+    }
+    return ReclaimWaiting{.dueMs = nowMs + intervalMs(state.level, m_onBattery)};
+  }
+
+  ReclaimMode ReclaimPlan::afterCancel(const Unit& state) {
+    if (state.frozen) {
+      return ReclaimSpent{};
+    }
+    return ReclaimIdle{};
+  }
+
+  bool ReclaimPlan::observe(const std::string& unit, const ReclaimInputs& inputs, bool onBattery, std::uint64_t nowMs) {
     m_onBattery = onBattery;
-    const bool eligible = reclaimEligible(tier, frozen);
+    const bool eligible = reclaimEligible(inputs);
     auto it = m_units.find(unit);
     if (it == m_units.end()) {
       if (!eligible) {
@@ -20,6 +34,11 @@ namespace andromeda::qos {
       it = m_units.try_emplace(unit, Unit{.mode = ReclaimIdle{}}).first;
     }
     Unit& state = it->second;
+    state.frozen = inputs.frozen;
+    // A frozen period has one pass, however the scope's tier moves meanwhile; the thaw ends it.
+    if (!inputs.frozen && std::holds_alternative<ReclaimSpent>(state.mode)) {
+      state.mode = ReclaimIdle{};
+    }
     if (eligible) {
       if (std::holds_alternative<ReclaimIdle>(state.mode)) {
         const std::uint64_t waitedUntil = state.lastEndMs ? *state.lastEndMs + intervalMs(state.level, onBattery) : 0;
@@ -31,8 +50,10 @@ namespace andromeda::qos {
       state.mode = ReclaimDraining{};
       return true;
     }
-    if (std::holds_alternative<ReclaimWaiting>(state.mode) || std::holds_alternative<ReclaimGone>(state.mode)) {
+    if (std::holds_alternative<ReclaimWaiting>(state.mode)) {
       state.mode = ReclaimIdle{};
+    } else if (std::holds_alternative<ReclaimGone>(state.mode)) {
+      state.mode = afterCancel(state);
     }
     return false;
   }
@@ -60,7 +81,7 @@ namespace andromeda::qos {
       return std::nullopt;
     }
     if (std::holds_alternative<ReclaimDraining>(state.mode)) {
-      state.mode = ReclaimIdle{};
+      state.mode = afterCancel(state);
       return std::nullopt;
     }
     if (!std::holds_alternative<ReclaimSampling>(state.mode)) {
@@ -78,7 +99,7 @@ namespace andromeda::qos {
     if (sample.currentBytes < kReclaimSkipBelowBytes) {
       state.lastReclaimedBytes = 0;
       state.lastEndMs = nowMs;
-      state.mode = ReclaimWaiting{.dueMs = nowMs + intervalMs(state.level, m_onBattery)};
+      state.mode = afterPass(state, nowMs);
       return std::nullopt;
     }
     state.mode = ReclaimRunning{};
@@ -96,7 +117,7 @@ namespace andromeda::qos {
       return;
     }
     if (std::holds_alternative<ReclaimDraining>(state.mode)) {
-      state.mode = ReclaimIdle{};
+      state.mode = afterCancel(state);
       return;
     }
     const bool ran = std::holds_alternative<ReclaimRunning>(state.mode);
@@ -110,12 +131,12 @@ namespace andromeda::qos {
       state.mode = ReclaimGone{};
       break;
     case ReclaimEnd::Cancelled:
-      state.mode = ReclaimIdle{};
+      state.mode = afterCancel(state);
       break;
     case ReclaimEnd::Done:
     case ReclaimEnd::NothingCold:
     case ReclaimEnd::Failed:
-      state.mode = ReclaimWaiting{.dueMs = nowMs + intervalMs(state.level, m_onBattery)};
+      state.mode = afterPass(state, nowMs);
       break;
     }
   }
