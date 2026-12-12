@@ -52,12 +52,15 @@ namespace andromeda {
     return inset.width > 0 && inset.height > 0 ? inset : usable;
   }
 
-  wlr_box View::floatingMaximizedBox(const wlr_box& usable, const ResolvedLayoutConfig* layout) const {
+  wlr_box View::floatingMaximizedBox(
+      const wlr_box& usable, const ResolvedLayoutConfig* layout, std::optional<int> titleBar
+  ) const {
     if (usable.width <= 0 || usable.height <= 0) {
       return usable;
     }
-    const wlr_box area =
-        contentBoxInTile(maximizedToEdges() ? usable : floatingMarginArea(usable, layout), titleBarHeight());
+    const wlr_box area = contentBoxInTile(
+        maximizedToEdges() ? usable : floatingMarginArea(usable, layout), titleBar.value_or(titleBarHeight())
+    );
     // A client whose maximum size is below the area (a fixed-size splash) keeps that size, centered in the area
     // rather than pinned to its corner.
     const SizeHints hints = sizeHints();

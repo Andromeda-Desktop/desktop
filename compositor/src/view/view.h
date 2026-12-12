@@ -452,9 +452,11 @@ namespace andromeda {
     // The home output's usable area.
     [[nodiscard]] wlr_box floatingUsableArea() const;
     // `usable` less the margin a maximized tile keeps (struts, then gap and border), so the border stays on screen.
-    // A client capped below that box by its maximum size keeps the capped size, centered in it.
-    [[nodiscard]] wlr_box
-    floatingMaximizedBox(const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr) const;
+    // A client capped below that box by its maximum size keeps the capped size, centered in it. `titleBar` stands in
+    // for titleBarHeight() before map, when the window's title bar mode and workspace are not set yet.
+    [[nodiscard]] wlr_box floatingMaximizedBox(
+        const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr, std::optional<int> titleBar = std::nullopt
+    ) const;
     // The usable area inside the layout struts and the gap plus border margin; `usable` when that leaves nothing.
     [[nodiscard]] wlr_box floatingMarginArea(const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr) const;
     // Put a maximized float back in the box its settings give it now, after a layout, border, strut, or usable area

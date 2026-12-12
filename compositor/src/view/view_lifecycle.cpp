@@ -1086,7 +1086,13 @@ namespace andromeda {
       } else {
         const SizeHints hints = sizeHints();
         if (wantMaximized) {
-          requestFloatingSize(usable.width, usable.height);
+          // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
+          const int titleBar =
+              wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? config().appearance.titleBar.height : 0;
+          const wlr_box box = wantMaximizeToEdges
+              ? usable
+              : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);
+          configureSize(box.width, box.height);
           setMaximizedState(true);
         } else {
           int requestedWidth = 0;
