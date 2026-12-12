@@ -1359,6 +1359,7 @@ if build_tests
     'location_service',
     'live_motion',
     'pam_authenticator',
+    'polkit_helper_turn',
     'lock_lifecycle',
     'lock_before_sleep',
     'session_action_runner',
