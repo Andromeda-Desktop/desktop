@@ -10,19 +10,36 @@ declare -A home pinned
 
 log() { echo "$*" >&2; }
 
-for command in pactl parec; do
+for command in pactl parec timeout; do
   if ! command -v "$command" > /dev/null; then
     log "Audio parking disabled: $command is unavailable."
     exit 0
   fi
 done
 
-# silent SOURCE: no non-zero sample on SOURCE for SILENCE seconds. Real sound shows at once; silence costs the wait.
+# A zero timeout disables timeout(1); don't start an unbounded capture or park on invalid input.
+if [[ ! $SILENCE =~ ^([0-9]*[.])?[0-9]+$ || ! $SILENCE =~ [1-9] ]]; then
+  log "Audio parking disabled: expected a positive number of seconds."
+  exit 0
+fi
+
+# Return 0 for sustained silence, 1 for sound, 2 if the monitor could not be trusted.
+# Check both channels: a mono downmix can cancel opposite-phase stereo. Map each zero byte to z, everything
+# else to a newline. The first newline ends the probe immediately; only an uninterrupted run of zeros can
+# reach the end marker. Require the expected timeout AND enough complete stereo frames (allow 10% for
+# capture startup and latency), to reject empty and short captures.
 silent() {
-  local n
-  n=$(timeout "$SILENCE" parec -d "$1" --raw --format=s16le --channels=1 --rate=8000 --latency-msec=100 2>/dev/null |
-    tr -d '\0' 2>/dev/null | head -c1 | wc -c)
-  ((n == 0))
+  timeout -k 1 "$SILENCE" parec -d "$1" --raw --format=s16le --channels=2 --rate=8000 --latency-msec=100 2>/dev/null |
+    { LC_ALL=C tr '\000\001-\377' 'z\n' && printf '!'; } |
+    LC_ALL=C awk -v seconds="$SILENCE" '{
+      if (substr($0, length($0), 1) != "!") exit 1
+      bytes = length($0) - 1
+      exit (bytes % 4 == 0 && bytes >= seconds * 8000 * 4 * 0.9) ? 0 : 2
+    }'
+  local -a status=("${PIPESTATUS[@]}")
+  ((status[2] == 1)) && return 1
+  ((status[0] == 124 && status[1] == 0 && status[2] == 0)) || return 2
+  return 0
 }
 
 sink_index() { pactl list short sinks | awk -F'\t' -v n="$1" '$2 == n { print $1 }'; }
@@ -86,18 +103,36 @@ if [[ -z ${EVENTS[0]:-} ]] || ! { exec {event_fd}<&"${EVENTS[0]:-}"; } 2>/dev/nu
   subscription_ended
 fi
 
+retry=1
 while :; do
   work=0
+  failed=0
   while read -r id name; do
     work=1
-    silent "$name.monitor" && park "$id" "$name"
+    silent "$name.monitor"
+    case $? in
+      0) park "$id" "$name" ;;
+      2) failed=1; break ;;
+    esac
   done < <(busy_sinks)
   park_id=$(sink_index "$PARK")
-  if [[ -n $park_id && -n $(inputs_on "$park_id") ]]; then
-    silent "$PARK.monitor" || unpark
-    continue
+  if ((!failed)) && [[ -n $park_id && -n $(inputs_on "$park_id") ]]; then
+    silent "$PARK.monitor"
+    case $? in
+      0) retry=1; continue ;;
+      1) unpark; retry=1; continue ;;
+      2) failed=1 ;;
+    esac
   fi
   [[ -z $park_id ]] || unpark
+  if ((failed)); then
+    # The failed capture may itself produce sink change events. Don't let those bypass the retry delay.
+    log "Audio monitor unavailable; retrying in ${retry}s."
+    sleep "$retry"
+    retry=$((retry < 4 ? retry * 2 : 5))
+    continue
+  fi
+  retry=1
   # A playing sink is looked at again after SILENCE seconds; otherwise only a change in the audio graph wakes this.
   read_timeout=()
   if ((work)); then read_timeout=(-t "$SILENCE"); fi
