@@ -64,39 +64,43 @@ void SettingsWindow::addWifiContent(float scale) {
   if (m_selectedSection != "wifi") {
     return;
   }
+  bool joinRowShown = false;
   settings::addSettingsWifi(
       *m_contentContainer,
       settings::SettingsWifiContext{
           .scale = scale,
           .network = m_networkProvider ? m_networkProvider() : nullptr,
           .detail = m_detail,
-          .joinSsid = m_wifiJoinSsid,
-          .joinError = m_wifiJoinError,
-          .password = [this] { return m_wifiPassword; },
-          .identity = [this] { return m_wifiIdentity; },
+          .joinSsid = m_wifiJoin.ssid(),
+          .joinError = m_wifiJoin.error(),
+          .password = [this] { return m_wifiJoin.password(); },
+          .identity = [this] { return m_wifiJoin.identity(); },
           .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
           .setJoinSsid =
               [this](std::string ssid) {
-                m_wifiJoinSsid = std::move(ssid);
-                m_wifiPassword.clear();
-                m_wifiIdentity.clear();
-                m_wifiJoinError.clear();
+                m_wifiJoin.open(std::move(ssid));
                 requestContentRebuild();
               },
-          .setPassword = [this](const std::string& text) { m_wifiPassword = text; },
-          .setIdentity = [this](const std::string& text) { m_wifiIdentity = text; },
+          .setPassword = [this](const std::string& text) { m_wifiJoin.setPassword(text); },
+          .setIdentity = [this](const std::string& text) { m_wifiJoin.setIdentity(text); },
           .setJoinError =
               [this](std::string error) {
-                m_wifiJoinError = std::move(error);
+                m_wifiJoin.fail(std::move(error));
                 requestContentRebuild();
               },
+          .joinRowShown = [&joinRowShown] { joinRowShown = true; },
           .back = [this] { leaveDetail(); },
       }
   );
+  // The network left the list, joined Known networks or a detail page is open: the row is gone with its Cancel
+  // button, so the form closes here instead of staying open and holding the page's connectivity rebuilds.
+  if (m_wifiJoin.isOpen() && !joinRowShown) {
+    m_wifiJoin.close();
+  }
 }
 
 void SettingsWindow::onConnectivityChanged() {
-  if (!isOpen() || !m_wifiJoinSsid.empty()) {
+  if (!isOpen() || m_wifiJoin.isOpen()) {
     return;
   }
   if (m_selectedSection == "wifi" || m_selectedSection == "bluetooth" || m_selectedSection == "network") {

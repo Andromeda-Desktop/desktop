@@ -229,6 +229,16 @@ void LockScreen::setPhoneServices(LinkPhoneState* link) {
 }
 
 bool LockScreen::startLock(LockLifecycle::Relock reason, bool relock) {
+  return startLock(LockLifecycle::Request{.reason = reason, .relock = relock});
+}
+
+bool LockScreen::startLock(const LockLifecycle::Request& request) {
+  const LockLifecycle::Relock reason = request.reason;
+  const bool relock = request.relock;
+  // Enters Deferred or Starting with the request's facts; a plain request opens its grace here, once.
+  const auto enter = [this, &request](LockLifecycle::Event event) {
+    (void)m_lifecycle.begin(event, request, bootTimeMillis());
+  };
   if (remote()) {
     m_remote->lock(relock ? "relock" : "user");
     return true;
@@ -247,15 +257,13 @@ bool LockScreen::startLock(LockLifecycle::Relock reason, bool relock) {
   if (m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition()) {
     suppressEntryTransition();
   }
-  if (m_lifecycle.queueRelock(reason)) {
+  if (m_lifecycle.queueRelock(request)) {
     return true;
   }
   if (isActive() || starting()) {
-    m_lifecycle.require(reason);
+    m_lifecycle.resume(request);
     return true;
   }
-  m_lockedAtMillis = bootTimeMillis();
-  kLog.debug("lock requested, grace starts at {}", m_lockedAtMillis);
   if (!m_wayland->hasSessionLockManager()) {
     invalidateDesktopCaptures();
     kLog.warn("session lock protocol unavailable");
@@ -263,7 +271,7 @@ bool LockScreen::startLock(LockLifecycle::Relock reason, bool relock) {
     return false;
   }
   if (!hasUsableOutput(*m_wayland)) {
-    (void)m_lifecycle.on(LockLifecycle::Event::Defer, reason);
+    enter(LockLifecycle::Event::Defer);
     kLog.warn("no outputs available for lock screen; lock deferred until an output is connected");
     // No output can ever show a lock surface, so run any pending post-lock action (e.g. suspend)
     // immediately instead of holding it until a monitor reconnects.
@@ -272,7 +280,10 @@ bool LockScreen::startLock(LockLifecycle::Relock reason, bool relock) {
     return true;
   }
 
-  (void)m_lifecycle.on(LockLifecycle::Event::Start, reason);
+  enter(LockLifecycle::Event::Start);
+  if (const auto graceFrom = m_lifecycle.graceOpenedAt()) {
+    kLog.debug("lock requested, grace starts at {}", *graceFrom);
+  }
 
   if (m_desktopCapturesPrimed) {
     m_desktopCapturesPrimed = false;
@@ -430,13 +441,13 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   clearInstances();
   m_pointerSurface = nullptr;
   wl_display_flush(m_wayland->display());
-  const auto relock = m_lifecycle.takeRelock();
-  if (relock == LockLifecycle::Relock::None) {
+  const LockLifecycle::Request queued = m_lifecycle.takeQueued();
+  if (queued.reason == LockLifecycle::Relock::None) {
     return;
   }
-  const bool relocked = relock == LockLifecycle::Relock::Phone ? lockFromPhone()
-      : relock == LockLifecycle::Relock::Sleep                ? lockForSleep()
-                                                              : lock();
+  const bool relocked = queued.reason == LockLifecycle::Relock::Phone ? lockFromPhone(queued.relock)
+      : queued.reason == LockLifecycle::Relock::Sleep                 ? lockForSleep(queued.relock)
+                                                                      : lock(queued.relock);
   if (!relocked) {
     cancelPendingAfterLocked();
   } else if (deferred() && m_onReadyForSleep) {
@@ -477,9 +488,11 @@ void LockScreen::onOutputChange() {
   }
   if (deferred()) {
     if (m_wayland != nullptr && !m_wayland->outputs().empty()) {
-      const auto reason = m_lifecycle.reason();
+      // The deferred request resumes as itself: a relock stays a relock, and a grace revoked while it waited (sleep,
+      // resume) stays revoked instead of opening a fresh passwordless window.
+      const LockLifecycle::Request request = m_lifecycle.request();
       (void)m_lifecycle.on(LockLifecycle::Event::Fail);
-      (void)startLock(reason);
+      (void)startLock(request);
     }
     return;
   }
@@ -540,7 +553,8 @@ void LockScreen::onConfigChanged() {
     return;
   }
   if (!m_configService->isLockScreenEnabled()) {
-    if (isActive()) {
+    // A relock replaces the compositor's secure blank; turning the lock screen off does not release it.
+    if (isActive() && !m_lifecycle.relockMode()) {
       unlock();
     }
     return;
@@ -765,11 +779,12 @@ void LockScreen::setRemote(LockClient* client) {
       }
       return;
     }
+    // Any other state ends the request the parked callback waited for, whichever mode this instance is in now.
+    dropRemoteAfterLocked(state);
     // A request refused while this instance holds its own lock says nothing about the session.
     if (!remote()) {
       return;
     }
-    m_remoteAfterLocked = nullptr;
     if (state == "unlocked" && m_onSessionUnlocked) {
       m_onSessionUnlocked();
     } else if (state == "aborted" && m_onLockAborted) {
@@ -785,7 +800,8 @@ bool LockScreen::isLockHeldOrQueued() const noexcept {
 }
 
 bool LockScreen::isInGracePeriod() const noexcept {
-  if (m_lifecycle.reason() != LockLifecycle::Relock::Plain || !m_lifecycle.locked() || m_lockedAtMillis <= 0) {
+  const auto graceFrom = m_lifecycle.graceOpenedAt();
+  if (m_lifecycle.reason() != LockLifecycle::Relock::Plain || !m_lifecycle.locked() || !graceFrom) {
     return false;
   }
   if (m_configService == nullptr || m_configService->config().lockscreen.gracePeriodSeconds <= 0) {
@@ -795,20 +811,18 @@ bool LockScreen::isInGracePeriod() const noexcept {
   // would keep the grace window alive indefinitely.
   const std::int64_t windowMillis =
       static_cast<std::int64_t>(m_configService->config().lockscreen.gracePeriodSeconds) * 1000;
-  return bootTimeMillis() < m_lockedAtMillis + windowMillis;
+  return bootTimeMillis() < *graceFrom + windowMillis;
 }
 
 void LockScreen::tryGraceUnlock() {
   if (!isInGracePeriod()) {
     return;
   }
-  kLog.info("unlocking within grace period (lockedAt={})", m_lockedAtMillis);
+  kLog.info("unlocking within grace period (lockedAt={})", m_lifecycle.graceOpenedAt().value_or(0));
   unlock();
 }
 
-void LockScreen::resetGracePeriod() {
-  m_lockedAtMillis = 0;
-}
+void LockScreen::resetGracePeriod() { m_lifecycle.revokeGrace(); }
 
 void LockScreen::onSessionSleep(bool sleeping) {
   if (m_fingerprint != nullptr) {
@@ -820,12 +834,13 @@ void LockScreen::onSessionSleep(bool sleeping) {
 }
 
 void LockScreen::onSystemResumed() {
-  if (m_lockedAtMillis > 0 && m_lifecycle.reason() == LockLifecycle::Relock::Plain) {
+  if (m_lifecycle.graceOpenedAt() && m_lifecycle.reason() == LockLifecycle::Relock::Plain) {
     kLog.info("system resumed; revoking passwordless grace period");
   }
   markOutputsWoke();
   resetGracePeriod();
   cancelPendingAfterLocked();
+  dropRemoteAfterLocked("system resumed");
   cancelOutputPowerOff();
 }
 
@@ -851,17 +866,17 @@ void LockScreen::setClockGradient(std::uint32_t from, std::uint32_t to) {
   }
 }
 
-bool LockScreen::lockFromPhone() {
+bool LockScreen::lockFromPhone(bool relock) {
   if (remote()) {
     m_remote->lock("phone");
     return true;
   }
-  if (m_lifecycle.queueRelock(LockLifecycle::Relock::Phone)) {
+  if (m_lifecycle.queueRelock({.reason = LockLifecycle::Relock::Phone, .relock = relock})) {
     return true;
   }
   stopFingerprint();
   stopFace();
-  const bool ok = startLock(LockLifecycle::Relock::Phone);
+  const bool ok = startLock(LockLifecycle::Relock::Phone, relock);
   if (ok && m_lifecycle.locked()) {
     m_status = i18n::tr("lockscreen.password-required");
     m_statusKind = StatusKind::Info;
@@ -870,15 +885,15 @@ bool LockScreen::lockFromPhone() {
   return ok;
 }
 
-bool LockScreen::lockForSleep() {
+bool LockScreen::lockForSleep(bool relock) {
   if (remote()) {
     m_remote->lock("sleep");
     return true;
   }
-  if (m_lifecycle.queueRelock(LockLifecycle::Relock::Sleep)) {
+  if (m_lifecycle.queueRelock({.reason = LockLifecycle::Relock::Sleep, .relock = relock})) {
     return true;
   }
-  return startLock(LockLifecycle::Relock::Sleep);
+  return startLock(LockLifecycle::Relock::Sleep, relock);
 }
 
 bool LockScreen::isSessionLocked() const noexcept { return remote() ? m_remote->locked() : m_lifecycle.locked(); }
@@ -1123,6 +1138,12 @@ void LockScreen::dispatchPendingAfterLocked(bool timedOut) {
       }
       pending();
     });
+  }
+}
+
+void LockScreen::dropRemoteAfterLocked(std::string_view why) {
+  if (std::exchange(m_remoteAfterLocked, nullptr)) {
+    kLog.info("dropping the action that waited for the lock process to lock: {}", why);
   }
 }
 

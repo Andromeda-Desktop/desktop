@@ -148,6 +148,57 @@ namespace {
     TEST_CHECK(away.apply(State::StateRead{.ok = false}).sendLock == "user");
   }
 
+  // A request the process left without locking for is orphaned: the lock is still sent when it returns, but what
+  // waited on the request must not run then. Leaving while locked, or with nothing asked, orphans nothing.
+  void leavingBeforeTheLockOrphansTheRequest() {
+    State state;
+    state.apply(State::OwnerChanged{.owned = true});
+    state.apply(State::StateRead{.ok = true});
+    state.apply(State::LockAsked{.reason = "sleep"});
+    TEST_CHECK(state.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+    TEST_CHECK(state.requested());
+    TEST_CHECK(!state.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+    state.apply(State::OwnerChanged{.owned = true});
+    TEST_CHECK(state.apply(State::StateRead{.ok = true}).sendLock == "sleep");
+
+    State locked;
+    locked.apply(State::OwnerChanged{.owned = true});
+    locked.apply(State::LockAsked{.reason = "user"});
+    locked.apply(State::StateChanged{.state = "locked"});
+    locked.apply(State::LockAsked{.reason = "user"});
+    TEST_CHECK(!locked.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+
+    State idle;
+    idle.apply(State::OwnerChanged{.owned = true});
+    TEST_CHECK(!idle.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+  }
+
+  // A lock asked while the process is already away has no "left" edge to come: it is orphaned at once, and the lock
+  // is still sent when the process returns.
+  void askingWhileTheProcessIsAwayOrphansTheRequest() {
+    State gone;
+    gone.apply(State::OwnerChanged{.owned = true});
+    gone.apply(State::OwnerChanged{.owned = false});
+    const auto asked = gone.apply(State::LockAsked{.reason = "sleep"});
+    TEST_CHECK(asked.requestOrphaned && gone.requested());
+    gone.apply(State::OwnerChanged{.owned = true});
+    TEST_CHECK(gone.apply(State::StateRead{.ok = true}).sendLock == "sleep");
+
+    State absent;
+    absent.apply(State::OwnerChanged{.owned = false});
+    TEST_CHECK(absent.apply(State::LockAsked{.reason = "user"}).requestOrphaned);
+
+    State served;
+    served.apply(State::OwnerChanged{.owned = true});
+    TEST_CHECK(!served.apply(State::LockAsked{.reason = "user"}).requestOrphaned);
+
+    State heldAway;
+    heldAway.apply(State::OwnerChanged{.owned = true});
+    heldAway.apply(State::StateChanged{.state = "locked"});
+    heldAway.apply(State::OwnerChanged{.owned = false});
+    TEST_CHECK(!heldAway.apply(State::LockAsked{.reason = "user"}).requestOrphaned);
+  }
+
   void randomSequencesMatchTheFlags() {
     const std::array<const char*, 4> reasons{"user", "phone", "sleep", "relock"};
     const std::array<const char*, 3> states{"locked", "unlocked", "aborted"};
@@ -220,6 +271,8 @@ namespace {
 int main() {
   readUnlockedKeepsAHeldLock();
   restartKeepsPhoneLockAndQueuedLock();
+  leavingBeforeTheLockOrphansTheRequest();
+  askingWhileTheProcessIsAwayOrphansTheRequest();
   randomSequencesMatchTheFlags();
   return 0;
 }

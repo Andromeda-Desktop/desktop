@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # Target-changing screencast actions require one confirmation per active share.
-# Dismissing the warning cancels only the pending action, ending the share
-# revokes approval, and the explicit configuration bypass skips the prompt.
+# Repeating an action never answers the warning, dismissing it cancels only the
+# pending action, ending the share revokes approval, and the explicit
+# configuration bypass skips the prompt.
 set -euo pipefail
 
 readonly POINTER="$ANDROMEDA_POINTER_CLIENT"
 readonly BTN_LEFT=272
+readonly KEY_ENTER=28
 
-python3 - "$ANDROMEDA_SOCKET" "$ANDROMEDA" "$POINTER" "$BTN_LEFT" <<'PY'
+python3 - "$ANDROMEDA_SOCKET" "$ANDROMEDA" "$POINTER" "$BTN_LEFT" "$KEY_ENTER" <<'PY'
 import json
 import select
 import socket
 import subprocess
 import sys
 
-socket_path, andromeda, pointer, button = sys.argv[1:]
+socket_path, andromeda, pointer, button, enter = sys.argv[1:]
 
 
 def read_line(client, buffer):
@@ -34,6 +36,14 @@ def action(name):
     result = subprocess.run([andromeda, "msg", name], capture_output=True, text=True, timeout=5)
     if result.returncode != 0:
         raise SystemExit(f"{name} was rejected: {result.stderr.strip()}")
+
+
+def confirm():
+    subprocess.run([andromeda, "seat-key-test", "tap", enter], check=True, capture_output=True, timeout=5)
+
+
+def virtual_enter():
+    subprocess.run([pointer, "1280", "720", "keyboard-only", "tap", enter], check=True, timeout=5)
 
 
 def expect_no_event(client, reason):
@@ -69,9 +79,15 @@ subprocess.run([pointer, "1280", "720", "click", button], check=True, timeout=5)
 action(set_output)
 expect_no_event(client, "the target change after dismissal")
 
-# Repeating a protected action while its warning is visible confirms it. Once
-# confirmed, further target-changing actions publish immediately.
+# Repeating a protected action while its warning is visible only asks again:
+# any client that can send actions could otherwise answer the warning. Enter
+# confirms the latest request from a seat keyboard, never from a virtual one.
+# Once confirmed, further target-changing actions publish immediately.
 action(set_output)
+expect_no_event(client, "repeating the target change")
+virtual_enter()
+expect_no_event(client, "a virtual keyboard's Enter")
+confirm()
 event, buffer = read_line(client, buffer)
 data = event.get("data", {})
 if data.get("kind") != "output" or data.get("output") != output or data.get("serial") != 1:
@@ -96,6 +112,8 @@ for active in (False, True):
 action("screencast-follow-output")
 expect_no_event(client, "the first action in a new share")
 action("screencast-follow-output")
+expect_no_event(client, "repeating the first action in a new share")
+confirm()
 event, buffer = read_line(client, buffer)
 if event.get("data", {}).get("kind") != "follow_output" or event.get("data", {}).get("serial") != 3:
     raise SystemExit(f"the new share confirmation published the wrong event: {event!r}")
@@ -148,4 +166,4 @@ if read_line() != {"ok": None}:
 client.close()
 PY
 
-echo "screencast target changes confirm once per share, retry after dismissal, and honor the bypass"
+echo "screencast target changes confirm once per share by the user, never by a repeat, retry after dismissal, and honor the bypass"

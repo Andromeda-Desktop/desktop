@@ -51,6 +51,10 @@ public:
     bool readState = false;
     // Send Lock with this reason when the process serves the name.
     std::optional<std::string> sendLock;
+    // The process left the bus with a lock it had been asked for and had not locked, or a lock is asked while it is
+    // away. The lock is sent again when it returns, but whatever waited on this request must not run then: it may be
+    // minutes later.
+    bool requestOrphaned = false;
   };
 
   [[nodiscard]] Presence presence() const noexcept { return m_presence; }
@@ -74,6 +78,7 @@ public:
 private:
   Result on(OwnerChanged event) {
     const bool wasResolved = resolved();
+    const bool wasOwned = owned();
     if (event.owned) {
       m_presence = m_presence == Presence::Unresolved || m_presence == Presence::Reading ? Presence::Reading
                                                                                          : Presence::Present;
@@ -85,6 +90,7 @@ private:
     Result result = accept(Notice::None);
     result.resolved = !wasResolved && resolved();
     result.readState = event.owned;
+    result.requestOrphaned = wasOwned && !event.owned && requested() && !locked();
     return result;
   }
 
@@ -135,6 +141,7 @@ private:
     m_phase = locked() ? Phase::LockedRequested : Phase::Requested;
     Result result = accept(Notice::None);
     result.sendLock = std::move(event.reason);
+    result.requestOrphaned = (m_presence == Presence::Absent || m_presence == Presence::Gone) && !locked();
     return result;
   }
 
@@ -202,7 +209,8 @@ public:
   void outputsWoke();
   void skipLockOnNextSleep(bool skip);
 
-  // "locked", "unlocked" or "aborted", also for the state found when the process appears.
+  // "locked", "unlocked" or "aborted", also for the state found when the process appears; "left" when the process
+  // left the bus before it locked for a request (Result::requestOrphaned).
   void setStateCallback(std::function<void(const std::string&)> callback) { m_stateCallback = std::move(callback); }
   void setFailedAttemptsCallback(std::function<void(const std::vector<std::int64_t>&)> callback) {
     m_failedAttemptsCallback = std::move(callback);

@@ -25,6 +25,7 @@
 #include "system/app_permissions.h"
 #include "shell/settings/settings_sheet_modal.h"
 #include "shell/settings/widget_add_popup.h"
+#include "shell/settings/wifi_join_form.h"
 #include "system/xkb_layout_catalog.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/roving_list_nav.h"
@@ -609,10 +610,7 @@ private:
   Slider* m_soundOutputSlider = nullptr;
   Slider* m_soundInputSlider = nullptr;
   // The Wi-Fi network whose password row is open, and the text typed so far.
-  std::string m_wifiJoinSsid;
-  std::string m_wifiPassword;
-  std::string m_wifiIdentity;
-  std::string m_wifiJoinError;
+  settings::WifiJoinForm m_wifiJoin;
   settings::NewUserDraft m_newUser;
   bool m_renaming = false;
   // Problems page: nullopt until coredumpctl answers; reloaded each time the page opens.

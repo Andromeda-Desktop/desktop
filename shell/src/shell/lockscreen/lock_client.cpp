@@ -79,6 +79,9 @@ void LockClient::apply(LockClientState::Event event) {
     case LockClientState::Notice::None:
       break;
     }
+    if (result.requestOrphaned) {
+      m_stateCallback("left");
+    }
   }
   if (result.sendLock.has_value()) {
     sendLock(*result.sendLock);
