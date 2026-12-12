@@ -12,35 +12,15 @@ test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link
   include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
 
 app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
-syntax_deps = [desk]
-syntax_flags = warnings
-grammar_libs = []
-parser = dependency('tree-sitter', required: false)
-if parser.found() and get_option('grammar_root') != ''
-  fs = import('fs')
-  foreach lang : ['c', 'cpp', 'python', 'rust']
-    root = get_option('grammar_root') / lang
-    if not fs.is_dir(root)
-      continue
-    endif
-    src = run_command(find_program('python3'), '-c',
-        'from pathlib import Path;import sys; print(max(Path(sys.argv[1]).glob("*/parser/src/parser.c"),default=""))',
-        root, check: true).stdout().strip()
-    if src == ''
-      continue
-    endif
-    scanner = fs.parent(src) / 'scanner.c'
-    grammar_libs += [static_library('syntax_' + lang, src, fs.exists(scanner) ? [scanner] : [],
-       c_args: ['-I' + fs.parent(src)], pic: true)]
-    syntax_flags += ['-DGRAMMAR_' + lang.to_upper()]
-  endforeach
-  if grammar_libs.length() > 0
-    syntax_flags += ['-DEDITOR_TREES']
-    syntax_deps += [parser]
-  endif
-endif
-syntax = static_library('syntax', 'src/syntax.cpp', dependencies: syntax_deps,
-  link_with: grammar_libs, cpp_args: syntax_flags)
+tree_sitter = dependency('tree-sitter', version: '>=0.25')
+grammar_deps = []
+foreach lang : ['c', 'cpp', 'python', 'rust']
+  grammar_deps += subproject('tree-sitter-' + lang).get_variable('grammar_dep')
+endforeach
+syntax_deps = [desk, tree_sitter, grammar_deps]
+syntax = static_library('syntax', 'src/syntax.cpp', dependencies: syntax_deps, cpp_args: warnings)
+test('editor_syntax', executable('syntax_test', 'tests/syntax_test.cpp', link_with: syntax,
+  include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings))
 module = shared_library('andromeda-editor',
   'src/app_main.cpp', 'src/editor.cpp', 'src/editor_view.cpp',
   link_with: [model,syntax], dependencies: syntax_deps, cpp_args: warnings,

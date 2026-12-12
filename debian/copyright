@@ -35,6 +35,14 @@ Files: shell/third_party/material_color_utilities/*
 Copyright: Google LLC
 License: Apache-2.0
 
+Files: apps/editor/subprojects/tree-sitter-*
+Copyright: 2014 Max Brunsfeld (tree-sitter-c, tree-sitter-cpp)
+           2016 Max Brunsfeld (tree-sitter-python)
+           2017 Maxim Sokolov (tree-sitter-rust)
+License: Expat
+Comment: The Text Editor links the generated parsers of these grammars statically; the build downloads them from the
+ pinned wraps in apps/editor/subprojects.
+
 Files: portal/data/interfaces/* compositor/protocols/kde-appmenu.xml
 Copyright: 2017 Red Hat, Inc.
            2017 David Edmundson

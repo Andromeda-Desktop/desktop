@@ -44,7 +44,7 @@ makedepends=(git meson ninja wayland-protocols xorg-xwayland poppler-glib libcup
   wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango lcms2 jemalloc tomlplusplus
   curl fontconfig freetype2 glib2 harfbuzz libglvnd libical libjxl libpipewire libqalculate librsvg
   libsndfile libsodium libwebp libwireplumber libxml2 md4c pam polkit qrencode sdbus-cpp xdg-desktop-portal gtk4 cargo protobuf
-  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig)
+  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter)
 url=https://github.com/Andromeda-Desktop/desktop
 # `just package` and the release workflow build a local checkout; anyone else builds the published repository.
 # greetd base for andromeda-greetd; our patches are in desktop/session/greetd/patches.
@@ -86,12 +86,15 @@ build() {
   stamp=$(git -C desktop ls-files -s -- ':(glob)**/meson.build' ':(glob)**/meson.options' ':(glob)**/meson_options.txt' \
     ':(glob)**/*.wrap' ':(glob)**/packagefiles/**' | sha256sum)
   # Meson applies a wrap's diff_files only on download: drop the patched checkouts too, so new patches apply.
-  [[ ! -f meson.stamp || $(<meson.stamp) == "$stamp" ]] || rm -rf build-* desktop/compositor/subprojects/{wlroots,libliftoff}
+  [[ ! -f meson.stamp || $(<meson.stamp) == "$stamp" ]] ||
+    rm -rf build-* desktop/compositor/subprojects/{wlroots,libliftoff} desktop/apps/editor/subprojects/tree-sitter-*/
   arch-meson() { if [[ -f $2/build.ninja ]]; then command arch-meson "$@" --reconfigure; else command arch-meson "$@"; fi; }
+  # The editor's tree-sitter grammars are wraps (apps/editor/subprojects); --wrap-mode overrides arch-meson's nodownload.
+  _app_wrap() { [[ $1 != editor ]] || echo --wrap-mode=default; }
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
     local app
     for app in "${_app_units[@]}"; do
-      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false $(_app_wrap "$app")
       meson compile -C "build-$app"
     done
     return
@@ -110,7 +113,7 @@ build() {
   # The indexer ships in the meta package, which only a full release builds.
   [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Db_lto=true
   for app in "${_apps[@]}"; do
-    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false $(_app_wrap "$app")
   done
   for part in compositor shell portal preview; do _want $part && meson compile -C build-$part; done
   _want shell || ! _want greeter || meson compile -C build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
@@ -359,8 +362,13 @@ package_andromeda-calculator-git() {
 package_andromeda-editor-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Text Editor: text and code editor with drafts that survive a crash'
-  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi")
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" tree-sitter)
   meson install --no-rebuild -C build-editor --destdir "$pkgdir" --skip-subprojects
+  local lang
+  for lang in c cpp python rust; do
+    install -Dm644 desktop/apps/editor/subprojects/tree-sitter-$lang-*/LICENSE \
+      "$pkgdir/usr/share/licenses/$pkgname/tree-sitter-$lang-LICENSE"
+  done
   _pin_depends
 }
 

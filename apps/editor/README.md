@@ -27,12 +27,10 @@ template, but does not install a package or change file associations. Use the
 standalone binary above to test an uninstalled build. A running ordinary Editor
 can receive forwarded opens; exit other versions before testing a new one.
 
-Syntax highlighting is optional. With tree-sitter installed, Meson looks for
-C, C++, Rust and Python grammar sources under
-`/usr/src/tree-sitter/<language>/<version>/parser/src/` (language directories
-`c`, `cpp`, `rust`, `python`). Override the base with `-Dgrammar_root=PATH`.
-No grammars are downloaded by the build. Without a compatible parser the
-document is still editable as plain text.
+Syntax colours need the tree-sitter runtime 0.25 or newer (`tree-sitter` on Arch,
+`libtree-sitter-dev` on Ubuntu 26.04). The C, C++, Python and Rust grammars
+are pinned wraps in `subprojects/`, which Meson downloads at configure time and
+links statically; they are the only languages. Any other file is plain text.
 
 ## Use with Git
 
