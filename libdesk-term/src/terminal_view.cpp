@@ -1140,9 +1140,14 @@ namespace term {
           m_rowBuffer[x].flags |= TerminalCell::Command;
         }
       }
-      if (m_link && m_link->row == y) {
-        for (int x = m_link->start; x < std::min<int>(m_link->end, static_cast<int>(m_rowBuffer.size())); ++x) {
-          m_rowBuffer[static_cast<std::size_t>(x)].flags |= TerminalCell::Underline;
+      if (m_link) {
+        for (const RowSpan& span : m_link->spans) {
+          if (span.row != static_cast<int>(y)) {
+            continue;
+          }
+          for (int x = span.start; x < std::min<int>(span.end, static_cast<int>(m_rowBuffer.size())); ++x) {
+            m_rowBuffer[static_cast<std::size_t>(x)].flags |= TerminalCell::Underline;
+          }
         }
       }
       if (inViewport && y == cy && !m_preedit.empty()) {
@@ -1898,49 +1903,119 @@ namespace term {
   }
 
   std::optional<TerminalView::HoverLink> TerminalView::linkAt(GhosttyPointCoordinate cell) {
+    // Lines a program may have broken one path over, read around the pointer's line (findLink joins up to 4 words).
+    constexpr int kProgramLines = 3;
     const int columns = m_grid->columns();
-    std::vector<char32_t> cells(static_cast<std::size_t>(columns), U' ');
+    const int viewportRows = m_grid->rows();
+    const int y = static_cast<int>(cell.y);
+    std::vector<std::u32string> texts;
+    std::vector<bool> wrapped;
+    int top = y;
     std::string osc8;
-    int start = cell.x;
-    int end = cell.x + 1;
+    std::vector<RowSpan> osc8Spans;
     m_session.withTerminal([&](GhosttyTerminal t) {
       if (t == nullptr) {
         return;
       }
-      const auto refAt = [&](int x, GhosttyGridRef& ref) {
-        const GhosttyPointCoordinate at{.x = static_cast<std::uint16_t>(x), .y = cell.y};
+      const auto refAt = [&](int x, int row, GhosttyGridRef& ref) {
+        const GhosttyPointCoordinate at{.x = static_cast<std::uint16_t>(x), .y = static_cast<std::uint32_t>(row)};
         return ghostty_terminal_grid_ref(t, {.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = at}}, &ref)
                == GHOSTTY_SUCCESS;
       };
-      const auto uriAt = [&](int x) { return hyperlinkUri(t, x, cell.y); };
-      osc8 = uriAt(cell.x);
+      std::vector<std::int8_t> wrapOf(static_cast<std::size_t>(std::max(viewportRows, 0)), -1);
+      const auto wraps = [&](int row) {
+        if (row < 0 || row >= viewportRows) {
+          return false;
+        }
+        std::int8_t& known = wrapOf[static_cast<std::size_t>(row)];
+        if (known < 0) {
+          GhosttyGridRef ref{};
+          GhosttyRow raw{};
+          bool wrap = false;
+          known = refAt(0, row, ref) && ghostty_grid_ref_row(&ref, &raw) == GHOSTTY_SUCCESS
+                          && ghostty_row_get(raw, GHOSTTY_ROW_DATA_WRAP, &wrap) == GHOSTTY_SUCCESS && wrap
+                      ? 1
+                      : 0;
+        }
+        return known == 1;
+      };
+      const auto uriAt = [&](int x, int row) { return hyperlinkUri(t, x, static_cast<std::uint32_t>(row)); };
+      osc8 = uriAt(cell.x, y);
       if (textSizeOfUri(osc8)) {
         osc8.clear(); // a sized text run (OSC 66), not a link
       }
       if (!osc8.empty()) {
-        while (start > 0 && uriAt(start - 1) == osc8) {
-          --start;
+        // The run of cells with this link, continuing across rows the terminal wrapped.
+        int startRow = y;
+        int start = cell.x;
+        while (true) {
+          if (start > 0 && uriAt(start - 1, startRow) == osc8) {
+            --start;
+          } else if (start == 0 && wraps(startRow - 1) && uriAt(columns - 1, startRow - 1) == osc8) {
+            --startRow;
+            start = columns - 1;
+          } else {
+            break;
+          }
         }
-        while (end < columns && uriAt(end) == osc8) {
-          ++end;
+        int endRow = y;
+        int end = cell.x + 1;
+        while (true) {
+          if (end < columns && uriAt(end, endRow) == osc8) {
+            ++end;
+          } else if (end == columns && wraps(endRow) && endRow + 1 < viewportRows && uriAt(0, endRow + 1) == osc8) {
+            ++endRow;
+            end = 1;
+          } else {
+            break;
+          }
+        }
+        for (int row = startRow; row <= endRow; ++row) {
+          osc8Spans.push_back({.row = row, .start = row == startRow ? start : 0, .end = row == endRow ? end : columns});
         }
         return;
       }
-      for (int x = 0; x < columns; ++x) {
-        GhosttyGridRef ref{};
-        GhosttyCell raw = 0;
-        if (!refAt(x, ref) || ghostty_grid_ref_cell(&ref, &raw) != GHOSTTY_SUCCESS) {
-          continue;
+      // The pointer's wrapped line and kProgramLines lines on each side.
+      const auto lineStart = [&](int row) {
+        while (wraps(row - 1)) {
+          --row;
         }
-        GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-        if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide) == GHOSTTY_SUCCESS && wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) {
-          cells[static_cast<std::size_t>(x)] = 0;
-          continue;
+        return row;
+      };
+      const auto lineEnd = [&](int row) {
+        while (row + 1 < viewportRows && wraps(row)) {
+          ++row;
         }
-        std::uint32_t codepoints[4];
-        std::size_t count = 0;
-        if (ghostty_grid_ref_graphemes(&ref, codepoints, 4, &count) == GHOSTTY_SUCCESS && count > 0) {
-          cells[static_cast<std::size_t>(x)] = codepoints[0];
+        return row;
+      };
+      top = lineStart(y);
+      int bottom = lineEnd(y);
+      for (int i = 0; i < kProgramLines && top > 0; ++i) {
+        top = lineStart(top - 1);
+      }
+      for (int i = 0; i < kProgramLines && bottom + 1 < viewportRows; ++i) {
+        bottom = lineEnd(bottom + 1);
+      }
+      for (int row = top; row <= bottom; ++row) {
+        std::u32string& text = texts.emplace_back(static_cast<std::size_t>(columns), U' ');
+        wrapped.push_back(wraps(row));
+        for (int x = 0; x < columns; ++x) {
+          GhosttyGridRef ref{};
+          GhosttyCell raw = 0;
+          if (!refAt(x, row, ref) || ghostty_grid_ref_cell(&ref, &raw) != GHOSTTY_SUCCESS) {
+            continue;
+          }
+          GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+          if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide) == GHOSTTY_SUCCESS
+              && (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD)) {
+            text[static_cast<std::size_t>(x)] = 0;
+            continue;
+          }
+          std::uint32_t codepoints[4];
+          std::size_t count = 0;
+          if (ghostty_grid_ref_graphemes(&ref, codepoints, 4, &count) == GHOSTTY_SUCCESS && count > 0) {
+            text[static_cast<std::size_t>(x)] = codepoints[0];
+          }
         }
       }
     });
@@ -1949,13 +2024,27 @@ namespace term {
       if (!std::ranges::any_of(kSchemes, [&](std::string_view s) { return osc8.starts_with(s); })) {
         return std::nullopt;
       }
-      return HoverLink{.row = cell.y, .start = start, .end = end, .uri = std::move(osc8)};
+      return HoverLink{.spans = std::move(osc8Spans), .uri = std::move(osc8)};
     }
-    const auto found = findLink(cells, cell.x, m_cwd);
-    if (!found) {
+    // A redraw rescans a shown link; unchanged text keeps its answer without checking paths on disk again.
+    if (!m_linkScan || m_linkScan->texts != texts || m_linkScan->wrapped != wrapped || m_linkScan->top != top
+        || m_linkScan->y != y || m_linkScan->x != cell.x || m_linkScan->cwd != m_cwd) {
+      std::vector<LinkRow> rows;
+      for (std::size_t i = 0; i < texts.size(); ++i) {
+        rows.push_back({.cells = texts[i], .wraps = wrapped[i]});
+      }
+      std::optional<RowLink> found = findLink(rows, y - top, cell.x, m_cwd);
+      m_linkScan = LinkScan{.texts = std::move(texts), .wrapped = std::move(wrapped), .top = top, .y = y, .x = cell.x,
+                            .cwd = m_cwd, .found = std::move(found)};
+    }
+    if (!m_linkScan->found) {
       return std::nullopt;
     }
-    return HoverLink{.row = cell.y, .start = found->start, .end = found->end, .uri = found->uri};
+    HoverLink link{.spans = m_linkScan->found->spans, .uri = m_linkScan->found->uri};
+    for (RowSpan& span : link.spans) {
+      span.row += top;
+    }
+    return link;
   }
 
   void TerminalView::setFindQuery(const std::string& query, FindOptions options) {
@@ -2075,8 +2164,9 @@ namespace term {
       if (m_link && m_linkAnchor != nullptr && m_grid != nullptr) {
         const float cw = m_grid->cellWidth();
         const float ch = m_grid->cellHeight();
-        m_linkAnchor->setPosition(static_cast<float>(m_link->start) * cw, static_cast<float>(m_link->row) * ch);
-        m_linkAnchor->setSize(static_cast<float>(m_link->end - m_link->start) * cw, ch);
+        const RowSpan& first = m_link->spans.front();
+        m_linkAnchor->setPosition(static_cast<float>(first.start) * cw, static_cast<float>(first.row) * ch);
+        m_linkAnchor->setSize(static_cast<float>(first.end - first.start) * cw, ch);
       }
       setPreview(m_link ? Preview{PreviewArmed{}} : Preview{PreviewOff{}});
     }

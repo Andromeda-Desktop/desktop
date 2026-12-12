@@ -3,6 +3,7 @@
 #include "content_view.h"
 #include "context_row.h"
 #include "osc52_grant.h"
+#include "link_finder.h"
 #include "core/shown_timer.h"
 #include "core/timer_manager.h"
 #include "pty_session.h"
@@ -306,9 +307,7 @@ namespace term {
     [[nodiscard]] std::uint32_t modifiers() const;
     // Ctrl+hover: the link under the pointer gets an underline and the pointer cursor.
     struct HoverLink {
-      std::uint32_t row = 0; // viewport row
-      int start = 0;         // columns [start, end)
-      int end = 0;
+      std::vector<RowSpan> spans; // viewport rows, in text order
       std::string uri;
       bool operator==(const HoverLink&) const = default;
     };
@@ -401,6 +400,16 @@ namespace term {
       bool ctrl;
     };
     std::optional<LinkProbe> m_linkProbe; // the input m_link was computed from
+    struct LinkScan {
+      std::vector<std::u32string> texts; // viewport rows from top
+      std::vector<bool> wrapped;
+      int top = 0;
+      int y = 0;
+      int x = 0;
+      std::string cwd;
+      std::optional<RowLink> found; // rows relative to top
+    };
+    std::optional<LinkScan> m_linkScan; // linkAt's last findLink input and answer
     Settings m_settings = m_host.settings;
     ThemeSpec m_theme = m_host.theme;
     void applyTerminalSettings();

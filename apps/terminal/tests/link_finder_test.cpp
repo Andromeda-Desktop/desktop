@@ -1,10 +1,12 @@
 #include "link_finder.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 #include <unistd.h>
@@ -28,6 +30,8 @@ int main() {
   const fs::path dir = fs::temp_directory_path() / ("link-finder-" + std::to_string(::getpid()));
   fs::create_directories(dir / "src");
   std::ofstream(dir / "src" / "main.cpp") << "x";
+  fs::create_directories(dir / "build");
+  std::ofstream(dir / "build" / "output.log") << "x";
   const std::string cwd = dir.string();
   const std::string mainUri = "file://" + cwd + "/src/main.cpp";
 
@@ -36,6 +40,13 @@ int main() {
       {U"src/main.cpp", mainUri},
       {U"src/main.cpp:42", mainUri},
       {U"src/main.cpp:42:7", mainUri},
+      {U"src/main.cpp:42-50", mainUri},
+      {U"src/main.cpp:L42", mainUri},
+      {U"src/main.cpp#L42", mainUri},
+      {U"src/main.cpp#L42-L50", mainUri},
+      {U"src/main.cpp#L42C7", mainUri},
+      {U"src/main.cpp:42-", ""},
+      {U"src/main.cpp#42", ""},
       {wide(cwd) + U"/src/main.cpp", mainUri},
       {wide(cwd) + U"/src", "file://" + cwd + "/src"},
       {U"src/missing.cpp:3", ""},
@@ -60,20 +71,32 @@ int main() {
       row += p.text;
       expected.insert(expected.end(), p.text.size(), p.uri);
     }
+    // The terminal wraps the line at a random width: every cell still yields its piece's link, spread over rows.
+    const int width = round % 2 == 0 ? static_cast<int>(row.size()) : 5 + static_cast<int>(rng() % 30);
+    std::vector<term::LinkRow> rows;
+    for (std::size_t at = 0; at < row.size(); at += static_cast<std::size_t>(width)) {
+      const std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(width), row.size() - at);
+      rows.push_back({.cells = std::span<const char32_t>(row).subspan(at, n), .wraps = at + n < row.size()});
+    }
     for (int col = 0; col < static_cast<int>(row.size()); ++col) {
-      const auto link = term::findLink(row, col, cwd);
+      const auto link = term::findLink(rows, col / width, col % width, cwd);
       const std::string got = link ? link->uri : "";
       if (got != expected[static_cast<std::size_t>(col)]) {
-        std::fprintf(stderr, "round %d col %d: got '%s' want '%s'\n", round, col, got.c_str(),
+        std::fprintf(stderr, "round %d col %d width %d: got '%s' want '%s'\n", round, col, width, got.c_str(),
                      expected[static_cast<std::size_t>(col)].c_str());
         ++failures;
         break;
       }
       if (link) {
-        CHECK(link->start <= col && col < link->end);
-        for (int c = link->start; c < link->end; ++c) {
-          CHECK(expected[static_cast<std::size_t>(c)] == got);
+        bool covers = false;
+        for (const term::RowSpan& span : link->spans) {
+          for (int c = span.start; c < span.end; ++c) {
+            const int flat = span.row * width + c;
+            CHECK(expected[static_cast<std::size_t>(flat)] == got);
+            covers = covers || flat == col;
+          }
         }
+        CHECK(covers);
       }
     }
     if (failures > 0) {
@@ -81,7 +104,64 @@ int main() {
     }
   }
 
-  CHECK(!term::findLink(U"src/main.cpp", 0, "").has_value());
+  // rows of text, each ending its line unless listed in `wrapped`.
+  const auto find = [&](std::vector<std::u32string> texts, int row, int col, std::vector<int> wrapped = {},
+                        const std::string& in = "") {
+    static std::vector<std::u32string> keep;
+    keep = std::move(texts);
+    std::vector<term::LinkRow> rows;
+    for (std::size_t r = 0; r < keep.size(); ++r) {
+      rows.push_back({.cells = keep[r], .wraps = std::ranges::find(wrapped, static_cast<int>(r)) != wrapped.end()});
+    }
+    return term::findLink(rows, row, col, in.empty() ? cwd : in);
+  };
+  using Spans = std::vector<term::RowSpan>;
+
+  CHECK(!term::findLink(std::vector{term::LinkRow{.cells = std::u32string_view(U"src/main.cpp")}}, 0, 0, "").has_value());
+
+  // A program that wraps its own output broke the path at its line end; the indented rest starts the next line.
+  for (const auto& [row, col] : {std::pair{0, 11}, std::pair{1, 3}, std::pair{1, 10}}) {
+    const auto link = find({U"  edited src/ma", U"  in.cpp:12 done"}, row, col);
+    CHECK(link && link->uri == mainUri && link->spans == (Spans{{0, 9, 15}, {1, 2, 11}}));
+  }
+  CHECK(!find({U"  edited src/ma", U"  in.cpp:12 done"}, 1, 13).has_value());
+  {
+    const auto link = find({U"see src", U"  /mai", U"  n.cpp"}, 1, 3);
+    CHECK(link && link->uri == mainUri && link->spans == (Spans{{0, 4, 7}, {1, 2, 6}, {2, 2, 7}}));
+  }
+  {
+    const auto link = find({U"see src/ma", U"in.cpp."}, 1, 2);
+    CHECK(link && link->uri == mainUri && link->spans == (Spans{{0, 4, 10}, {1, 0, 6}}));
+  }
+  // A whole path at a line end does not swallow the next line's first word, and that word is no link.
+  {
+    const auto link = find({U"open src/main.cpp", U"now"}, 0, 6);
+    CHECK(link && link->uri == mainUri && link->spans == (Spans{{0, 5, 17}}));
+    CHECK(!find({U"open src/main.cpp", U"now"}, 1, 0).has_value());
+  }
+  // A word that does not reach its line end is not joined.
+  CHECK(!find({U"src/ma x", U"in.cpp"}, 0, 1).has_value());
+  CHECK(!find({U"src/ma", U"x in.cpp"}, 0, 1).has_value());
+  // A line that stops well short of its end was not broken by a program: a directory there stays itself.
+  {
+    const std::vector<std::u32string> text{U"Wrote results to build/                 ", U"output.log was skipped"};
+    const auto link = find(text, 0, 18);
+    CHECK(link && link->uri == "file://" + cwd + "/build/" && link->spans == (Spans{{0, 17, 23}}));
+    CHECK(!find(text, 1, 2).has_value());
+  }
+  // Single words on the lines after a broken path leave room for the pieces before the hovered one.
+  {
+    const auto link = find({U"  " + wide(cwd) + U"/sr", U"  c/main.cpp", U"  a", U"  b", U"  c"}, 1, 4);
+    CHECK(link && link->uri == mainUri);
+  }
+  // A URL the terminal wrapped is one link; a URL a program broke is not joined (no way to check it).
+  {
+    const auto link = find({U"go https://exa", U"mple.org/x"}, 1, 2, {0});
+    CHECK(link && link->uri == "https://example.org/x" && link->spans == (Spans{{0, 3, 14}, {1, 0, 10}}));
+    const auto cut = find({U"go https://exa", U"mple.org/x"}, 0, 5);
+    CHECK(cut && cut->uri == "https://exa");
+  }
+
   std::error_code ec;
   fs::remove_all(dir, ec);
   return failures == 0 ? 0 : 1;

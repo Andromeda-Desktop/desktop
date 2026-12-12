@@ -1,9 +1,11 @@
 #include "link_finder.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <string_view>
+#include <utility>
 
 namespace term {
 
@@ -15,12 +17,14 @@ namespace term {
 
     bool trailing(char32_t c) { return std::u32string_view(U".,;:!?").contains(c); }
 
+    bool blank(char32_t c) { return c == ' ' || c == '\t'; }
+
     bool schemeChar(char32_t c) {
       return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '-'
              || c == '.';
     }
 
-    std::string utf8(std::span<const char32_t> cells) {
+    std::string utf8(std::u32string_view cells) {
       std::string out;
       for (const char32_t c : cells) {
         if (c == 0) {
@@ -45,18 +49,138 @@ namespace term {
       return out;
     }
 
+    // Consumes digits at the front of s; false when there are none.
+    bool digits(std::string_view& s) {
+      const std::size_t n = std::min(s.find_first_not_of("0123456789"), s.size());
+      s.remove_prefix(n);
+      return n > 0;
+    }
 
-    // Drops up to two ":<digits>" suffixes (line, column).
+    // One position after a ':' or '#': "12", "L12", "12-40", "L12-L40", "L12C3", as editors and agents print them.
+    bool position(std::string_view s) {
+      for (int part = 0; part < 2; ++part) {
+        if (s.starts_with('L')) {
+          s.remove_prefix(1);
+        }
+        if (!digits(s)) {
+          return false;
+        }
+        if (s.starts_with('C')) {
+          s.remove_prefix(1);
+          if (!digits(s)) {
+            return false;
+          }
+        }
+        if (part == 0 && s.starts_with('-')) {
+          s.remove_prefix(1);
+          continue;
+        }
+        break;
+      }
+      return s.empty();
+    }
+
+    // Drops a "#L..." fragment and up to two ":<position>" suffixes (line, column).
     std::string_view withoutPosition(std::string_view s) {
+      if (const std::size_t hash = s.rfind('#'); hash != std::string_view::npos && s.substr(hash + 1).starts_with('L')
+                                                 && position(s.substr(hash + 1))) {
+        s = s.substr(0, hash);
+      }
       for (int i = 0; i < 2; ++i) {
         const std::size_t colon = s.rfind(':');
-        if (colon == std::string_view::npos || colon + 1 == s.size()
-            || s.find_first_not_of("0123456789", colon + 1) != std::string_view::npos) {
+        if (colon == std::string_view::npos || !position(s.substr(colon + 1))) {
           break;
         }
         s = s.substr(0, colon);
       }
       return s;
+    }
+
+    // The file:// URI of an existing path written as text, else nothing.
+    std::optional<std::string> pathUri(std::string_view token, const std::string& cwd) {
+      const std::string_view text = withoutPosition(token);
+      std::filesystem::path path;
+      if (text.starts_with('/')) {
+        path = text;
+      } else if (text.starts_with("~/")) {
+        const char* home = std::getenv("HOME");
+        if (home == nullptr) {
+          return std::nullopt;
+        }
+        path = std::filesystem::path(home) / text.substr(2);
+      } else if (!cwd.empty() && !text.empty()) {
+        path = std::filesystem::path(cwd) / text;
+      } else {
+        return std::nullopt;
+      }
+      std::error_code ec;
+      if (!std::filesystem::exists(path, ec)) {
+        return std::nullopt;
+      }
+      return fileUri(path.lexically_normal().string());
+    }
+
+    // The rows of one line: a row the terminal wrapped continues on the next.
+    struct Line {
+      std::u32string cells;
+      std::vector<std::pair<int, int>> at; // (row, column) of each cell
+      [[nodiscard]] int size() const { return static_cast<int>(cells.size()); }
+      [[nodiscard]] int textStart() const {
+        int i = 0;
+        while (i < size() && blank(cells[static_cast<std::size_t>(i)])) {
+          ++i;
+        }
+        return i;
+      }
+      [[nodiscard]] int textEnd() const {
+        int i = size();
+        while (i > 0 && blank(cells[static_cast<std::size_t>(i - 1)])) {
+          --i;
+        }
+        return i;
+      }
+      // A program that wraps its own output fills a line to its wrap width, a few columns short of the terminal's.
+      [[nodiscard]] bool full() const { return textEnd() >= size() - 6; }
+    };
+
+    // A word of a line: cells [start, end) between separators.
+    struct Word {
+      int line = 0;
+      int start = 0;
+      int end = 0;
+    };
+
+    std::optional<Word> wordAt(const std::vector<Line>& lines, int line, int i) {
+      const std::u32string& cells = lines[static_cast<std::size_t>(line)].cells;
+      const int n = static_cast<int>(cells.size());
+      while (i > 0 && i < n && cells[static_cast<std::size_t>(i)] == 0) {
+        --i;
+      }
+      if (i < 0 || i >= n || separator(cells[static_cast<std::size_t>(i)])) {
+        return std::nullopt;
+      }
+      Word word{.line = line, .start = i, .end = i + 1};
+      while (word.start > 0 && !separator(cells[static_cast<std::size_t>(word.start - 1)])) {
+        --word.start;
+      }
+      while (word.end < n && !separator(cells[static_cast<std::size_t>(word.end)])) {
+        ++word.end;
+      }
+      return word;
+    }
+
+    // A path a program broke over its own lines spans at most this many words.
+    constexpr std::size_t kMaxWords = 4;
+
+    void addSpans(const Line& line, int start, int end, std::vector<RowSpan>& spans) {
+      for (int i = start; i < end; ++i) {
+        const auto [row, col] = line.at[static_cast<std::size_t>(i)];
+        if (!spans.empty() && spans.back().row == row && spans.back().end == col) {
+          ++spans.back().end;
+        } else {
+          spans.push_back({.row = row, .start = col, .end = col + 1});
+        }
+      }
     }
 
   } // namespace
@@ -78,71 +202,133 @@ namespace term {
     return out;
   }
 
-  std::optional<LinkSpan> findLink(std::span<const char32_t> cells, int col, const std::string& cwd) {
-    const int n = static_cast<int>(cells.size());
-    while (col > 0 && col < n && cells[static_cast<std::size_t>(col)] == 0) {
-      --col;
-    }
-    if (col < 0 || col >= n || separator(cells[static_cast<std::size_t>(col)])) {
+  std::optional<RowLink> findLink(std::span<const LinkRow> rows, int row, int col, const std::string& cwd) {
+    if (row < 0 || row >= static_cast<int>(rows.size())) {
       return std::nullopt;
     }
-    const auto at = [&](int i) { return cells[static_cast<std::size_t>(i)]; };
-    int start = col;
-    while (start > 0 && !separator(at(start - 1))) {
-      --start;
-    }
-    int end = col + 1;
-    while (end < n && !separator(at(end))) {
-      ++end;
-    }
-    while (end > start && trailing(at(end - 1))) {
-      --end;
-    }
-    if (col >= end) {
-      return std::nullopt;
+    std::vector<Line> lines;
+    int hoveredLine = -1;
+    int hoveredCell = -1;
+    for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
+      if (r == 0 || !rows[static_cast<std::size_t>(r - 1)].wraps) {
+        lines.emplace_back();
+      }
+      Line& line = lines.back();
+      const std::span<const char32_t> cells = rows[static_cast<std::size_t>(r)].cells;
+      if (r == row) {
+        if (col < 0 || col >= static_cast<int>(cells.size())) {
+          return std::nullopt;
+        }
+        hoveredLine = static_cast<int>(lines.size()) - 1;
+        hoveredCell = line.size() + col;
+      }
+      for (int c = 0; c < static_cast<int>(cells.size()); ++c) {
+        line.cells += cells[static_cast<std::size_t>(c)];
+        line.at.emplace_back(r, c);
+      }
     }
 
-    for (int k = start; k + 3 <= end; ++k) {
+    const Line& line = lines[static_cast<std::size_t>(hoveredLine)];
+    while (hoveredCell > 0 && line.cells[static_cast<std::size_t>(hoveredCell)] == 0) {
+      --hoveredCell;
+    }
+    const std::optional<Word> hovered = wordAt(lines, hoveredLine, hoveredCell);
+    if (!hovered) {
+      return std::nullopt;
+    }
+    const auto at = [&](int i) { return line.cells[static_cast<std::size_t>(i)]; };
+    int end = hovered->end;
+    while (end > hovered->start && trailing(at(end - 1))) {
+      --end;
+    }
+    for (int k = hovered->start; k + 3 <= end; ++k) {
       if (at(k) != ':' || at(k + 1) != '/' || at(k + 2) != '/') {
         continue;
       }
       int p = k;
-      while (p > start && schemeChar(at(p - 1))) {
+      while (p > hovered->start && schemeChar(at(p - 1))) {
         --p;
       }
-      std::string scheme = utf8(cells.subspan(static_cast<std::size_t>(p), static_cast<std::size_t>(k - p)));
+      std::string scheme = utf8(std::u32string_view(line.cells).substr(static_cast<std::size_t>(p), static_cast<std::size_t>(k - p)));
       for (char& c : scheme) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
       }
-      if ((scheme != "http" && scheme != "https" && scheme != "file") || col < p || k + 3 == end) {
+      if ((scheme != "http" && scheme != "https" && scheme != "file") || hoveredCell < p || hoveredCell >= end
+          || k + 3 == end) {
         return std::nullopt;
       }
-      return LinkSpan{.start = p,
-                      .end = end,
-                      .uri = utf8(cells.subspan(static_cast<std::size_t>(p), static_cast<std::size_t>(end - p)))};
+      RowLink link{.uri = utf8(std::u32string_view(line.cells).substr(static_cast<std::size_t>(p), static_cast<std::size_t>(end - p)))};
+      addSpans(line, p, end, link.spans);
+      return link;
     }
 
-    const std::string token = utf8(cells.subspan(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
-    const std::string_view text = withoutPosition(token);
-    std::filesystem::path path;
-    if (text.starts_with('/')) {
-      path = text;
-    } else if (text.starts_with("~/")) {
-      const char* home = std::getenv("HOME");
-      if (home == nullptr) {
-        return std::nullopt;
+    // The words a program may have broken one path into: the hovered word, the words before it that end full lines,
+    // and the words after it that start the lines after full ones.
+    std::vector<Word> words{*hovered};
+    std::size_t hoveredWord = 0;
+    for (std::size_t added = 0; added + 1 < kMaxWords; ++added) {
+      const Word& last = words.back();
+      const Line& lastLine = lines[static_cast<std::size_t>(last.line)];
+      const int next = last.line + 1;
+      if (last.end != lastLine.textEnd() || !lastLine.full() || next >= static_cast<int>(lines.size())) {
+        break;
       }
-      path = std::filesystem::path(home) / text.substr(2);
-    } else if (!cwd.empty()) {
-      path = std::filesystem::path(cwd) / text;
-    } else {
-      return std::nullopt;
+      const std::optional<Word> word = wordAt(lines, next, lines[static_cast<std::size_t>(next)].textStart());
+      if (!word || word->start != lines[static_cast<std::size_t>(next)].textStart()) {
+        break;
+      }
+      words.push_back(*word);
     }
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-      return std::nullopt;
+    for (std::size_t added = 0; added + 1 < kMaxWords; ++added) {
+      const Word& first = words.front();
+      const int previous = first.line - 1;
+      if (first.start != lines[static_cast<std::size_t>(first.line)].textStart() || previous < 0
+          || !lines[static_cast<std::size_t>(previous)].full()) {
+        break;
+      }
+      const int lastCell = lines[static_cast<std::size_t>(previous)].textEnd() - 1;
+      const std::optional<Word> word = wordAt(lines, previous, lastCell);
+      if (!word || word->end != lastCell + 1) {
+        break;
+      }
+      words.insert(words.begin(), *word);
+      ++hoveredWord;
     }
-    return LinkSpan{.start = start, .end = end, .uri = fileUri(path.lexically_normal().string())};
+
+    // The longest run of words around the hovered one that names an existing path; trailing punctuation ends a run.
+    for (std::size_t count = std::min(words.size(), kMaxWords); count > 0; --count) {
+      for (std::size_t first = hoveredWord + 1 >= count ? hoveredWord + 1 - count : 0;
+           first <= hoveredWord && first + count <= words.size(); ++first) {
+        const std::size_t last = first + count - 1;
+        const Word& tail = words[last];
+        const Line& tailLine = lines[static_cast<std::size_t>(tail.line)];
+        int tailEnd = tail.end;
+        while (tailEnd > tail.start && trailing(tailLine.cells[static_cast<std::size_t>(tailEnd - 1)])) {
+          --tailEnd;
+        }
+        if (last == hoveredWord && hoveredCell >= tailEnd) {
+          continue;
+        }
+        std::u32string text;
+        for (std::size_t w = first; w <= last; ++w) {
+          const Word& word = words[w];
+          const int wordEnd = w == last ? tailEnd : word.end;
+          text += std::u32string_view(lines[static_cast<std::size_t>(word.line)].cells)
+                      .substr(static_cast<std::size_t>(word.start), static_cast<std::size_t>(wordEnd - word.start));
+        }
+        std::optional<std::string> uri = pathUri(utf8(text), cwd);
+        if (!uri) {
+          continue;
+        }
+        RowLink link{.uri = std::move(*uri)};
+        for (std::size_t w = first; w <= last; ++w) {
+          const Word& word = words[w];
+          addSpans(lines[static_cast<std::size_t>(word.line)], word.start, w == last ? tailEnd : word.end, link.spans);
+        }
+        return link;
+      }
+    }
+    return std::nullopt;
   }
 
 } // namespace term
