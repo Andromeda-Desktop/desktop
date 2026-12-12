@@ -4,40 +4,24 @@
 #include "core/blocking_pool.h"
 
 #include <array>
+#include <chrono>
 
 #include <cmath>
 #include <format>
 #include <glib.h>
 
-#if defined(EDITOR_TREES)
 #include <tree_sitter/api.h>
-#ifdef GRAMMAR_C
 extern "C" const TSLanguage* tree_sitter_c();
-#endif
-#ifdef GRAMMAR_CPP
 extern "C" const TSLanguage* tree_sitter_cpp();
-#endif
-#ifdef GRAMMAR_RUST
 extern "C" const TSLanguage* tree_sitter_rust();
-#endif
-#ifdef GRAMMAR_PYTHON
 extern "C" const TSLanguage* tree_sitter_python();
-#endif
 
 namespace {
-  const TSLanguage* grammar([[maybe_unused]] std::string_view language) {
-#ifdef GRAMMAR_CPP
+  const TSLanguage* grammar(std::string_view language) {
     if (language=="C++") return tree_sitter_cpp();
-#endif
-#ifdef GRAMMAR_C
     if (language=="C") return tree_sitter_c();
-#endif
-#ifdef GRAMMAR_RUST
     if (language=="Rust") return tree_sitter_rust();
-#endif
-#ifdef GRAMMAR_PYTHON
     if (language=="Python") return tree_sitter_python();
-#endif
     return nullptr;
   }
 
@@ -88,6 +72,21 @@ namespace {
     return colors;
   }
 
+  struct Parse {
+    std::string_view bytes;
+    std::chrono::steady_clock::time_point deadline;
+  };
+
+  const char* read(void* payload,std::uint32_t offset,TSPoint,std::uint32_t* length) {
+    const auto bytes=static_cast<const Parse*>(payload)->bytes;
+    *length=offset<bytes.size() ? static_cast<std::uint32_t>(bytes.size()-offset) : 0;
+    return bytes.data()+std::min<std::size_t>(offset,bytes.size());
+  }
+
+  bool expired(TSParseState* state) {
+    return std::chrono::steady_clock::now()>=static_cast<const Parse*>(state->payload)->deadline;
+  }
+
   class Highlighter {
   public:
     explicit Highlighter(const TSLanguage* language) {
@@ -96,7 +95,6 @@ namespace {
     }
 
     std::string highlight(std::string_view bytes,const Tags& colors,bool background) {
-      ts_parser_set_timeout_micros(m_parser.get(),background ? 30000 : 1200);
       if (!m_ready || bytes.empty() || bytes.size()>16384) return {};
       if (m_tree && bytes!=m_previous) {
         const auto n=std::min(m_previous.size(),bytes.size());
@@ -116,7 +114,9 @@ namespace {
       }
       if (!m_tree || bytes!=m_previous) {
         const auto parse=[&] {
-          return ts_parser_parse_string(m_parser.get(),m_tree.get(),bytes.data(),static_cast<std::uint32_t>(bytes.size()));
+          Parse source{bytes,std::chrono::steady_clock::now()+std::chrono::microseconds(background ? 30000 : 1200)};
+          return ts_parser_parse_with_options(m_parser.get(),m_tree.get(),TSInput{&source,read,TSInputEncodingUTF8,nullptr},
+              TSParseOptions{&source,expired});
         };
         auto* tree=parse();
         // A wall-clock slice can expire while this worker is descheduled. Tree-sitter
@@ -196,19 +196,15 @@ namespace {
     }
   };
 }
-#endif
 
 namespace editor {
-  desk::text::DocumentInput::Markup syntax([[maybe_unused]] std::string_view language,
-                                          [[maybe_unused]] std::function<void()> ready) {
-#ifdef EDITOR_TREES
+  desk::text::DocumentInput::Markup syntax(std::string_view language, std::function<void()> ready) {
     if (const auto* spec=grammar(language)) {
       auto state=std::make_shared<Decoration>();
       state->parser=std::make_shared<Highlighter>(spec);
       state->ready=std::move(ready);
       return [state](std::string_view text){return state->draw(text);};
     }
-#endif
     return {};
   }
 }
