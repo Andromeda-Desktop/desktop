@@ -34,6 +34,7 @@
 #include "ipc/pixel_stream_service.h"
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
+#include "calculator/calculator_service.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
 #include "pipewire/hdmi_audio_switch.h"
@@ -344,6 +345,7 @@ private:
   noctalia::theme::DesktopTheme m_desktopTheme{m_fileWatcher};
   ConfigService m_configService{&m_dirWatcher};
   HttpClient m_httpClient;
+  CalculatorService m_calculator;
   // The desktop interface font family; the shell draws with it while font.ui is "system".
   std::optional<std::string> m_systemFontFamily;
   noctalia::theme::ThemeService m_themeService{m_configService, m_httpClient, m_desktopTheme};

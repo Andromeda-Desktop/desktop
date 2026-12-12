@@ -54,6 +54,7 @@ endforeach
 configure_file(output: 'lazy-sonames.txt', command: ['printf', '%s\\n'] + _lazy_sonames, capture: true)
 
 _sources = files(
+  'src/calculator/calculation_worker.cpp',
   'src/dbus/andromeda/session_activity_watch.cpp',
   'src/dbus/andromeda/system_health_service.cpp',
   'src/dbus/andromeda/software_update_service.cpp',
@@ -134,3 +135,18 @@ desk_system_dep = declare_dependency(
   dependencies: _deps,
   include_directories: _inc,
 )
+
+if not get_option('calculator').disabled()
+  _qalculate_dep = dependency('libqalculate', required: get_option('calculator'))
+  if _qalculate_dep.found()
+    noctalia_calc_module = shared_module('noctalia-calc',
+      sources: files('src/calculator/calc_engine.cpp'),
+      dependencies: [_qalculate_dep, dependency('libxml-2.0')],
+      include_directories: include_directories('src'),
+      name_prefix: '',
+      gnu_symbol_visibility: 'hidden',
+      install: true,
+      install_dir: get_option('libdir') / 'noctalia',
+    )
+  endif
+endif

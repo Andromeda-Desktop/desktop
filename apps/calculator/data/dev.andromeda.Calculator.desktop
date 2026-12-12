@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Comment=Calculate, convert units, and reuse previous results
+Exec=andromeda-calculator
+DBusActivatable=true
+Icon=dev.andromeda.Calculator
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=math;scientific;programmer;convert;currency;
+StartupNotify=true
+StartupWMClass=dev.andromeda.Calculator

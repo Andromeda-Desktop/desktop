@@ -813,7 +813,7 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
-    launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, &m_configService, &m_httpClient, &m_dirWatcher));
+    launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
     launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));
     auto clipboard = std::make_unique<ClipboardProvider>(&m_clipboardService, m_bus.get());
     m_clipboardProvider = clipboard.get();

@@ -2362,7 +2362,7 @@ void Application::initSessionBusServices() {
     }
     try {
       m_andromedaShellService = std::make_unique<AndromedaShellService>(
-          *m_bus, m_notificationManager, [this](bool on) { return setOutputPower(on); },
+          *m_bus, m_notificationManager, m_calculator, [this](bool on) { return setOutputPower(on); },
           [this] { return m_compositorPlatform.allOutputsOff(); },
           [this] { return m_lockScreen.lockFromPhone(); }
       );
