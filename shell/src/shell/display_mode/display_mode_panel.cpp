@@ -267,7 +267,8 @@ void DisplayModePanel::step() {
   }
 
   m_pending.reset();
-  DeferredCall::callLater([]() { PanelManager::instance().closePanel(); });
+  // By id: a panel the user opened before the deferred call runs is not this one and stays open.
+  DeferredCall::callLater([]() { PanelManager::instance().closePanelById("display-mode"); });
 }
 
 void DisplayModePanel::fail(std::string message) {
