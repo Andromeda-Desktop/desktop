@@ -51,6 +51,7 @@ namespace andromeda {
     // candidates, the attempted root, and its includes.
     [[nodiscard]] const std::vector<std::filesystem::path>& watchPaths() const { return m_watchPaths; }
     [[nodiscard]] const std::filesystem::path& rootPath() const { return m_rootPath; }
+    [[nodiscard]] const std::vector<RootOutputTable>& rootOutputTables() const { return m_rootOutputTables; }
     // The user's config.toml as resolved at the first implicit load; empty for an explicit path.
     [[nodiscard]] std::filesystem::path implicitUserConfig() const {
       return m_implicitCandidates.empty() ? std::filesystem::path{} : m_implicitCandidates.front();
@@ -108,6 +109,7 @@ namespace andromeda {
     // its own source through HOME or the XDG variables.
     std::vector<std::filesystem::path> m_implicitCandidates;
     std::filesystem::path m_rootPath;
+    std::vector<RootOutputTable> m_rootOutputTables;
     bool m_explicitPath = false;
     bool m_layeredKeybinds = false;
     bool m_fileMissing = false;

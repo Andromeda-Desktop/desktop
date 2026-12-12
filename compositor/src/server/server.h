@@ -355,6 +355,8 @@ namespace andromeda {
     void prepareForSleepForTest(bool sleeping) { onPrepareForSleep(sleeping); }
     // A lid source driven by `lid-test`, as a lid switch would drive one.
     void setLidForTest(LidState state);
+    // The lid switch goes away, as an unbound ACPI button driver.
+    void removeLidForTest();
     [[nodiscard]] bool injectPlaneCursor(std::string_view spec, std::string* error);
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
@@ -601,6 +603,12 @@ namespace andromeda {
     bool setOutputEnabled(Output& output, bool enabled);
     // True while a closed lid holds this built-in panel off the desktop.
     [[nodiscard]] bool lidHoldsOff(const Output& output);
+    // The panel is off only because of the hold, so opening the lid brings it back: what Settings shows as lid_hold.
+    [[nodiscard]] bool lidHoldShown(const Output& output);
+    // The published lid state as the hold reads it: open while no lid switch is left.
+    [[nodiscard]] bool lidClosedForHold() const;
+    void lidSourceAdded();
+    void lidSourceRemoved(LidStateCoordinator::SourceId source);
     // Recompute the mapping for every tablet: focused window, focused output, named output, or full layout. Called at
     // the start of every tablet event so dynamic targets reflect current focus without signal hooks.
     void remapTablets();
@@ -1345,6 +1353,9 @@ namespace andromeda {
     wl_event_source* m_lidHoldReconcileIdle = nullptr;
     // Names of the panels the lid held off when dsk_output_manager_v1 last reported lid_hold.
     std::vector<std::string> m_lidHeldReported;
+    // The last lid switch went away while the session was active (not a libinput suspend): no lid holds a panel until
+    // a lid switch comes back.
+    bool m_lidSourcesLost = false;
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<LidStateCoordinator::SourceId> m_testLidSource;
 #endif

@@ -121,31 +121,26 @@ enabled_is eDP-9 false "lid_close back to disable with the lid closed"
 "$ANDROMEDA" lid-test open > /dev/null
 enabled_is eDP-9 true "lid opened at the end"
 
-# A panel the user turned off stays off when the lid opens.
+# A panel the user turned off stays off when the lid opens, so a bound client never hears lid_hold = 1 for it: Settings
+# would say that opening the lid brings it back.
 "$OUTPUT_MANAGEMENT" apply disable eDP-9 > /dev/null
 enabled_is eDP-9 false "the user turned the panel off"
-# The panel is off already, so no output event follows the lid: a bound client still hears lid_hold change.
 readonly WATCH_LOG=$ANDROMEDA_RUNTIME_DIR/properties-watch.log
 "$DESKTOP" properties-watch > "$WATCH_LOG" &
 watcher=$!
 trap 'kill "$watcher" 2> /dev/null || true' EXIT
-watched_lid_hold_is() {
-  local got=
-  for _ in $(seq 40); do
-    got=$(grep '^eDP-9 lid_hold=' "$WATCH_LOG" | tail -n 1 || true)
-    [[ -n $got && ${got#*=} == "$1" ]] && return 0
-    sleep 0.1
-  done
-  echo "$2: the bound client last heard '$got', expected eDP-9 lid_hold=$1"
-  exit 1
-}
-watched_lid_hold_is "" "the panel off with the lid open"
+for _ in $(seq 40); do grep -q '^eDP-9 lid_hold=' "$WATCH_LOG" && break; sleep 0.1; done
 "$ANDROMEDA" lid-test closed > /dev/null
-watched_lid_hold_is 1 "lid closed with the panel already off"
+stays eDP-9 false "lid closed with the panel the user turned off"
+lid_hold_is "" "lid closed with the panel the user turned off"
 "$ANDROMEDA" lid-test open > /dev/null
-watched_lid_hold_is "" "lid opened with the panel already off"
-kill "$watcher"
 stays eDP-9 false "a lid cycle after the user turned the panel off"
+kill "$watcher"
+if grep -q '^eDP-9 lid_hold=1' "$WATCH_LOG"; then
+  echo "a bound client heard lid_hold = 1 for a panel the user turned off:"
+  sed 's/^/  | /' "$WATCH_LOG"
+  exit 1
+fi
 
 # A panel that mirrors HEADLESS-1 is not on the desktop, so the lid does not hold it: a closed lid and a layout restore
 # keep the mirror and its saved key.

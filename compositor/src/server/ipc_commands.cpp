@@ -1862,8 +1862,12 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::lidForTest(Server& server, std::string_view arg) {
+    if (arg == "gone") {
+      server.removeLidForTest();
+      return nlohmann::json{{"ok", nullptr}};
+    }
     if (arg != "open" && arg != "closed") {
-      return nlohmann::json{{"err", "expected open or closed"}};
+      return nlohmann::json{{"err", "expected open, closed or gone"}};
     }
     server.setLidForTest(arg == "closed" ? LidState::Closed : LidState::Open);
     return nlohmann::json{{"ok", nullptr}};
@@ -2121,7 +2125,7 @@ namespace andromeda {
       {"seat-key-test", "<press|release|tap> <evdev key code>",
        "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
-      {"lid-test", "<open|closed>", "set the lid as a lid switch would (harness only)", IpcCommandGroup::Harness, true,
+      {"lid-test", "<open|closed|gone>", "set the lid as a lid switch would, or remove it (harness only)", IpcCommandGroup::Harness, true,
        &IpcCommands::lidForTest, nullptr},
       {"blur-composite-split", "<on|off>",
        "composite backdrop blur through an effect buffer and wait until every output has drawn it (harness only)",

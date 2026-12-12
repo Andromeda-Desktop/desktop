@@ -1526,4 +1526,22 @@ ANDROMEDA_TEST(maximizedToEdgesSelectsCurrentState) {
   CHECK(edges.titleBar == andromeda::TitleBarMode::Off);
 }
 
+ANDROMEDA_TEST(configOwnedKeysComeFromEveryTableThatNamesTheDisplay) {
+  const std::vector<andromeda::RootOutputTable> tables = {
+      {.name = "eDP-1", .keys = {"overlay_planes", "lid_close"}},
+      {.name = "AU Optronics 0xF7AD Unknown", .keys = {"scale", "lid_close"}},
+      {.name = "eDP-2", .keys = {"mode"}},
+      {.name = "AU Optronics 0xF7AE Unknown", .keys = {"position"}},
+  };
+  const auto owned = andromeda::configOwnedOutput(tables, identity("eDP-1", "AU Optronics", "0xF7AD"));
+  CHECK(owned.tables == (std::vector<std::string>{"eDP-1", "AU Optronics 0xF7AD Unknown"}));
+  CHECK(owned.keys == (std::vector<std::string>{"overlay_planes", "lid_close", "scale"}));
+  CHECK(!owned.sets("mode"));
+  CHECK(!owned.sets("position"));
+  // A display without EDID answers only to its connector.
+  const auto bare = andromeda::configOwnedOutput(tables, identity("eDP-2"));
+  CHECK(bare.tables == (std::vector<std::string>{"eDP-2"}));
+  CHECK(bare.sets("mode"));
+}
+
 int main() { return RUN_TESTS(); }

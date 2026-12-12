@@ -894,6 +894,7 @@ namespace andromeda {
         // to confirm it. Its queued initial ON event, when present, is handled
         // before the event loop reaches the reconciliation idle callback.
         entry->lidSource = m_lidState.addSource(LidState::Open);
+        lidSourceAdded();
       }
     }
     entry->destroy.notify = onSwitchDestroy;
@@ -915,8 +916,7 @@ namespace andromeda {
     wl_list_remove(&watch->destroy.link);
     wl_list_remove(&watch->toggle.link);
     if (watch->lidSource) {
-      server->m_lidState.removeSource(*watch->lidSource);
-      server->scheduleLidStateReconcile();
+      server->lidSourceRemoved(*watch->lidSource);
     }
     std::erase_if(server->m_switchDevices, [watch](const std::unique_ptr<SwitchDevice>& entry) {
       return entry.get() == watch;
@@ -938,6 +938,7 @@ namespace andromeda {
       // Non-libinput switch devices have no capability query. Their first LID
       // event proves that they are a logical lid source.
       watch->lidSource = server->m_lidState.addSource(state);
+      server->lidSourceAdded();
     }
     server->scheduleLidStateReconcile();
   }
@@ -978,12 +979,29 @@ namespace andromeda {
     }
   }
 
+  void Server::lidSourceRemoved(LidStateCoordinator::SourceId source) {
+    m_lidState.removeSource(source);
+    scheduleLidStateReconcile();
+    // A libinput suspend removes every device while the session is inactive; that keeps the hold.
+    if (sessionActive() && !m_lidState.hasSources()) {
+      m_lidSourcesLost = true;
+      scheduleLidHoldReconcile();
+    }
+  }
+
 #ifdef ANDROMEDA_TEST_IPC
+  void Server::removeLidForTest() {
+    if (const auto source = std::exchange(m_testLidSource, std::nullopt)) {
+      lidSourceRemoved(*source);
+    }
+  }
+
   void Server::setLidForTest(LidState state) {
     if (m_testLidSource) {
       m_lidState.updateSource(*m_testLidSource, state);
     } else {
       m_testLidSource = m_lidState.addSource(state);
+      lidSourceAdded();
     }
     m_lidState.setReady();
     scheduleLidStateReconcile();

@@ -218,6 +218,22 @@ namespace andromeda {
     return matchingOutputRule(config, identity);
   }
 
+  ConfigOwnedOutput configOwnedOutput(std::span<const RootOutputTable> tables, const OutputIdentity& identity) {
+    ConfigOwnedOutput owned;
+    for (const RootOutputTable& table : tables) {
+      if (outputNameMatch(identity, table.name) == OutputNameMatch::None) {
+        continue;
+      }
+      owned.tables.push_back(table.name);
+      for (const std::string& key : table.keys) {
+        if (!owned.sets(key)) {
+          owned.keys.push_back(key);
+        }
+      }
+    }
+    return owned;
+  }
+
   WorkspaceAxis resolveWorkspaceAxis(const Config& config, const OutputIdentity& identity) {
     const OutputRule* rule = matchingOutputRule(config, identity);
     return rule != nullptr ? rule->workspaceAxis : WorkspaceAxis::Vertical;

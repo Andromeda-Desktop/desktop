@@ -8,7 +8,6 @@
 #include <array>
 #include <cmath>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <string_view>
 #include <type_traits>
@@ -126,35 +125,6 @@ namespace andromeda {
       WriteDone done
   ) {
     rewriteGeneratedTomlAsync(file, kHeader, [&](toml::table& root) { setMirror(root, name, source); }, std::move(done));
-  }
-
-  bool
-  documentSetsOutputKey(const std::filesystem::path& configRoot, std::string_view name, std::string_view key) {
-    return std::ranges::contains(documentOutputKeys(configRoot, name), key);
-  }
-
-  std::vector<std::string> documentOutputKeys(const std::filesystem::path& configRoot, std::string_view name) {
-    std::string content;
-    if (std::ifstream in(configRoot); in) {
-      content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
-    toml::table root;
-    try {
-      root = toml::parse(content);
-    } catch (const toml::parse_error&) {
-      return {};
-    }
-    std::vector<std::string> keys;
-    // Direct member lookup, not at_path: an EDID descriptor name ("<make> <model> <serial>") can contain the dots
-    // and spaces at_path would otherwise parse as a nested path.
-    const toml::table* outputs = root["output"].as_table();
-    const toml::table* table = outputs != nullptr ? (*outputs)[name].as_table() : nullptr;
-    if (table != nullptr) {
-      for (const auto& [key, value] : *table) {
-        keys.emplace_back(key.str());
-      }
-    }
-    return keys;
   }
 
   SavedOutput changedOutputKeys(const SavedOutput& live, const SavedOutput& requested) {

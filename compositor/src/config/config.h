@@ -1436,6 +1436,14 @@ namespace andromeda {
   [[nodiscard]] std::optional<std::filesystem::path> includedDisplaysFile();
   [[nodiscard]] const std::vector<ConfigDiagnostic>& configDiagnostics();
   [[nodiscard]] const std::filesystem::path& configRootPath();
+  // An [output.<name>] table of the root config file itself (includes left out) and the keys it sets.
+  struct RootOutputTable {
+    std::string name;
+    std::vector<std::string> keys;
+    bool operator==(const RootOutputTable&) const = default;
+  };
+  // Read once per successful load; empty for a damaged or missing file.
+  [[nodiscard]] const std::vector<RootOutputTable>& configRootOutputTables();
   [[nodiscard]] bool configHasMissingIncludes();
   // Applies the live appearance keys to the settings they govern: appearance.accent replaces colors.accent_primary;
   // reduce_transparency turns blur off; increase_contrast draws borders at least 2 px wide;

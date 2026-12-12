@@ -21,6 +21,7 @@
 #include "output/stall_probe.h"
 #include "output/identity.h"
 #include "output/mirror.h"
+#include "output/lid_hold.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/xdg_dirs.h"
@@ -140,8 +141,13 @@ namespace andromeda {
       applyConfiguredMirrors();
       // An output-management apply may hold the suppression across its restore steps: the reload must not end it.
       const bool applyDeferred = std::exchange(m_deferOutputManagerConfig, true);
-      for (const auto& output : m_outputs) {
-        (void)output->applyOutputState();
+      // Built-in panels go last: the lid hold decides them from the other displays' new state.
+      for (const bool builtIn : {false, true}) {
+        for (const auto& output : m_outputs) {
+          if (builtInPanelName(output->wlr()->name) == builtIn) {
+            (void)output->applyOutputState();
+          }
+        }
       }
       m_deferOutputManagerConfig = applyDeferred;
       for (const auto& output : m_outputs) {

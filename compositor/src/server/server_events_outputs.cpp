@@ -618,15 +618,15 @@ namespace andromeda {
     std::vector<SavedOutput> wanted = *saved;
     bool differs = false;
     for (SavedOutput& output : wanted) {
+      const auto target = std::ranges::find_if(m_outputs, [&output](const auto& candidate) {
+        return savedOutputName(candidate->identity()) == output.name;
+      });
       // config.toml wins over every saved display state.
-      for (const std::string& key : documentOutputKeys(configRootPath(), output.name)) {
+      for (const std::string& key : configOwnedOutput(configRootOutputTables(), (*target)->identity()).keys) {
         dropSavedKey(output, key);
       }
       // Keys an apply cannot set compare as unchanged: a mirror keeps its place, a display keeps a mode it no longer
       // lists.
-      const auto target = std::ranges::find_if(m_outputs, [&output](const auto& candidate) {
-        return savedOutputName(candidate->identity()) == output.name;
-      });
       if ((*target)->mirrorSource() != nullptr) {
         output.position.reset();
       }
@@ -1247,7 +1247,21 @@ namespace andromeda {
           .disableOnLid = rule != nullptr && rule->lidClose == LidClose::Disable,
       });
     }
-    return lidHolds(outputs, index, m_lidState.published() == LidState::Closed);
+    return lidHolds(outputs, index, lidClosedForHold());
+  }
+
+  bool Server::lidClosedForHold() const {
+    return m_lidState.published() == LidState::Closed && !m_lidSourcesLost;
+  }
+
+  void Server::lidSourceAdded() {
+    if (std::exchange(m_lidSourcesLost, false)) {
+      scheduleLidHoldReconcile();
+    }
+  }
+
+  bool Server::lidHoldShown(const Output& output) {
+    return !output.desktopEnabled() && policyOutputEnabled(output) && lidHoldsOff(output);
   }
 
   void Server::scheduleLidHoldReconcile() {
@@ -1288,7 +1302,7 @@ namespace andromeda {
     if (m_outputApplyInFlight != nullptr || !m_queuedOutputConfigs.empty()) {
       return;
     }
-    const bool lidClosed = m_lidState.published() == LidState::Closed;
+    const bool lidClosed = lidClosedForHold();
     const std::vector<LidHoldOutput> outputs = lidHoldOutputs();
     // Each commit schedules the next pass, so one change per pass reaches the settled state.
     for (size_t i = 0; i < outputs.size(); ++i) {
@@ -1307,7 +1321,7 @@ namespace andromeda {
     }
     std::vector<std::string> held;
     for (const auto& output : m_outputs) {
-      if (lidHoldsOff(*output)) {
+      if (lidHoldShown(*output)) {
         held.emplace_back(output->wlr()->name);
       }
     }
@@ -1369,7 +1383,9 @@ namespace andromeda {
     wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
     for (const auto& output : m_outputs) {
       wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
-      head->state.enabled = output.get() == target ? enabled : output->desktopEnabled();
+      // A mirror is reported enabled: an off head would end it.
+      head->state.enabled =
+          output.get() == target ? enabled : output->desktopEnabled() || output->mirrorSource() != nullptr;
       const wlr_box box = output->layoutBox();
       head->state.x = box.x;
       head->state.y = box.y;
@@ -1425,7 +1441,8 @@ namespace andromeda {
             .output = output,
             .wasDesktopEnabled = output->desktopEnabled(),
             .wasMirror = output->mirrorSource() != nullptr,
-            .wasLidHeld = lidHoldsOff(*output),
+            // Off by the hold now, not only wanted off: a panel a failed or pending lid pass left on is the user's.
+            .wasLidHeld = !output->desktopEnabled() && lidHoldsOff(*output),
             .live = liveSavedOutput(*output, output->mirrorSource() != nullptr),
         });
       }
@@ -1715,7 +1732,7 @@ namespace andromeda {
   void Server::startQueuedOutputConfig() {
     // A layout queued for a set that has changed since: that change queued the layout of the new set.
     // A lid hold queued while the GL context was away, when the state has moved since: the reconcile decides again.
-    const bool lidClosed = m_lidState.published() == LidState::Closed;
+    const bool lidClosed = lidClosedForHold();
     const std::vector<LidHoldOutput> holds = lidHoldOutputs();
     bool staleLidHold = false;
     std::erase_if(m_queuedOutputConfigs, [&](const QueuedOutputConfig& entry) {
@@ -1808,7 +1825,7 @@ namespace andromeda {
           }
           entry.output->setMirrorSource(nullptr, /*applyState=*/false);
           if (const std::string name = savedOutputName(entry.output->identity());
-              documentSetsOutputKey(configRootPath(), name, "mirror")) {
+              configOwnedOutput(configRootOutputTables(), entry.output->identity()).sets("mirror")) {
             kLog.info(
                 "output '{}': {} sets mirror; not saving it to displays.toml", name,
                 configRootPath().filename().string()
@@ -1875,7 +1892,7 @@ namespace andromeda {
               entry.live, requestedSavedOutput(entry.head->state, entry.live.name, entry.wasMirror)
           );
           std::vector<std::string> owned;
-          for (const std::string& key : documentOutputKeys(configRootPath(), changed.name)) {
+          for (const std::string& key : configOwnedOutput(configRootOutputTables(), entry.output->identity()).keys) {
             const SavedOutput before = changed;
             dropSavedKey(changed, key);
             if (before != changed) {

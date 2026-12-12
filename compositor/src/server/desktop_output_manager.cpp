@@ -246,15 +246,15 @@ namespace andromeda {
       return;
     }
     const std::string name = savedOutputName(output->identity());
-    if (documentSetsOutputKey(configRootPath(), name, key)) {
-      reject(std::format("[output.{}] {} is set in {}", name, key, configRootPath().filename().string()));
+    const ConfigOwnedOutput owned = configOwnedOutput(configRootOutputTables(), output->identity());
+    if (owned.sets(key)) {
+      reject(std::format("[output.{}] {} is set in {}", owned.tables.front(), key, configRootPath().filename().string()));
       return;
     }
     // config.toml's min_workspaces needs dynamic workspaces; a saved count or name list would break the merged table.
-    if (key == "workspaces" && std::holds_alternative<int64_t>(*parsed)
-        && documentSetsOutputKey(configRootPath(), name, "min_workspaces")) {
+    if (key == "workspaces" && std::holds_alternative<int64_t>(*parsed) && owned.sets("min_workspaces")) {
       reject(std::format(
-          "[output.{}] min_workspaces is set in {}, which needs dynamic workspaces", name,
+          "[output.{}] min_workspaces is set in {}, which needs dynamic workspaces", owned.tables.front(),
           configRootPath().filename().string()
       ));
       return;
@@ -306,16 +306,23 @@ namespace andromeda {
       const std::string value = property(rule, spec.key);
       dsk_output_manager_v1_send_property(resource, output.wlr()->name, key.c_str(), value.c_str());
     }
-    std::string owned;
-    for (const std::string& key : documentOutputKeys(configRootPath(), savedOutputName(output.identity()))) {
-      owned += owned.empty() ? key : " " + key;
+    const ConfigOwnedOutput owned = configOwnedOutput(configRootOutputTables(), output.identity());
+    std::string keys;
+    for (const std::string& key : owned.keys) {
+      keys += keys.empty() ? key : " " + key;
     }
-    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "config_keys", owned.c_str());
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "config_keys", keys.c_str());
+    // Table names can hold spaces (an EDID descriptor), so they are one per line.
+    std::string tables;
+    for (const std::string& table : owned.tables) {
+      tables += tables.empty() ? table : "\n" + table;
+    }
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "config_tables", tables.c_str());
     const std::string cap = output.refreshCapLimits()
         ? std::format("{} {}", qos::registry().refreshCap, qos::Registry::kRefreshCapReason)
         : std::string();
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "refresh_cap", cap.c_str());
-    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "lid_hold", m_server.lidHoldsOff(output) ? "1" : "");
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "lid_hold", m_server.lidHoldShown(output) ? "1" : "");
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "fullscreen", output.fullscreenShown() ? "1" : "");
     dsk_output_manager_v1_send_property(
         resource, output.wlr()->name, "fullscreen_app", output.fullscreenApp().value_or("").c_str()
