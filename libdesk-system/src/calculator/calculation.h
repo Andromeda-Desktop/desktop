@@ -1,12 +1,17 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace desk_calc {
+  // How long one calculation may run, from the shell's receipt of the request; the app waits as long for the reply.
+  inline constexpr auto kDeadline = std::chrono::seconds(2);
+
   enum class Angle : std::uint8_t { LibraryDefault, Degrees, Radians };
-  enum class Status : std::uint8_t { Success, Invalid, Timeout, Missing, Superseded, Busy, UnknownCurrency, NoRates, IncompatibleUnits, NeedsCommit };
+  // Incomplete: the expression ends where more input must follow (an operator, an open call, " to"); not an error.
+  enum class Status : std::uint8_t { Success, Invalid, Timeout, Missing, Superseded, Busy, UnknownCurrency, NoRates, IncompatibleUnits, NeedsCommit, Incomplete };
   enum class RateStatus : std::uint8_t { Current, Updated, Offline, Failed };
   enum class Consumer : std::uint8_t { Launcher, App };
 

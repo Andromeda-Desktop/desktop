@@ -58,4 +58,8 @@ if get_option('buildtype') != 'release'
     include_directories: include_directories('src'),
     override_options: ['b_ndebug=false'])
   test('calculator_history', _history_test)
+  test('calculator_expression_edit', executable('calculator_expression_edit_test',
+    sources: files('tests/expression_edit_test.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false']))
 endif

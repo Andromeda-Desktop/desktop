@@ -310,6 +310,7 @@ module_dirs() {
     shell) echo shell libdesk-ui libdesk-system protocol ;;
     portal) echo portal protocol ;;
     files | player | viewer) echo "apps/$1" andromeda-preview libdesk-app libdesk-system libdesk-ui protocol ;;
+    calculator) echo apps/calculator libdesk-app libdesk-system libdesk-ui protocol ;;
     terminal) echo apps/terminal libdesk-app libdesk-system libdesk-ui protocol ;;
     libdesk-app) echo libdesk-app libdesk-system libdesk-ui protocol motion ;;
     andromeda-preview) echo andromeda-preview libdesk-app libdesk-system libdesk-ui protocol motion ;;

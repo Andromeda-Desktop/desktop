@@ -80,7 +80,7 @@ namespace desk_calc {
 
   void Worker::submit(Consumer consumer, Request request, Complete complete) {
     const auto index = indexOf(consumer);
-    const auto deadline = Clock::now() + std::chrono::seconds(2);
+    const auto deadline = Clock::now() + kDeadline;
     {
       const std::scoped_lock lock(m_mutex);
       auto& pending = m_pending[index];

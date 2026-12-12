@@ -6,6 +6,7 @@
 #include "notification/notification_manager.h"
 #include "shell/lockscreen/lock_notice_wire.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace {
@@ -26,12 +27,7 @@ AndromedaShellService::AndromedaShellService(
   bus.connection().requestName(kBusName);
   m_object = sdbus::createObject(bus.connection(), kObjectPath);
   m_calculatorWatch = NameOwnerWatch::name(bus.connection(), desk_calc::wire::kClient,
-      [this](const std::string&, const std::string&, const std::string& owner) {
-        m_calculator.cancel(desk_calc::Consumer::App);
-        m_calculatorOwner = owner;
-        m_calculatorSequence = 0;
-        m_calculatorCommit = false;
-      });
+      [this](const std::string&, const std::string&, const std::string& owner) { calculatorOwnerChanged(owner); });
   m_object
       ->addVTable(
           sdbus::registerProperty("DoNotDisturb")
@@ -138,29 +134,71 @@ bool AndromedaShellService::isCalculatorClient() const {
   return sender != nullptr && !m_calculatorOwner.empty() && m_calculatorOwner == sender;
 }
 
+void AndromedaShellService::calculatorOwnerChanged(const std::string& owner) {
+  m_calculator.cancel(desk_calc::Consumer::App);
+  m_calculatorOwner = owner;
+  m_calculatorSequence = 0;
+  m_calculatorCommit = false;
+  m_calculatorOwnerKnown = true;
+  for (auto& queued : std::exchange(m_calculatorQueue, {})) {
+    runCalculation(queued.sender, std::move(queued.reply), queued.input);
+  }
+}
+
 void AndromedaShellService::evaluateCalculation(
     sdbus::Result<desk_calc::wire::Output>&& reply, const desk_calc::wire::Input& input) {
   using namespace desk_calc;
+  const auto message = m_object->getCurrentlyProcessedMessage();
+  const char* sender = message.getSender();
+  auto pending = std::make_shared<sdbus::Result<wire::Output>>(std::move(reply));
+  if (sender == nullptr) {
+    pending->returnResults(wire::encode(Result{.status = Status::Busy}));
+    return;
+  }
+  if (m_calculatorOwnerKnown) {
+    runCalculation(sender, std::move(pending), input);
+    return;
+  }
+  // The bus has not reported the Calculator's owner yet (the shell just started): hold the call until it does,
+  // the newest one per sender, so the app never gets a Busy it has no reason to retry.
+  const auto same = std::ranges::find(m_calculatorQueue, sender, &QueuedEvaluation::sender);
+  if (same != m_calculatorQueue.end()) {
+    same->reply->returnResults(wire::encode(Result{.status = Status::Superseded}));
+    *same = QueuedEvaluation{sender, input, std::move(pending)};
+  } else if (m_calculatorQueue.size() < 8) {
+    m_calculatorQueue.push_back({sender, input, std::move(pending)});
+  } else {
+    pending->returnResults(wire::encode(Result{.status = Status::Busy}));
+  }
+}
+
+void AndromedaShellService::runCalculation(
+    const std::string& sender, std::shared_ptr<sdbus::Result<desk_calc::wire::Output>> pending,
+    const desk_calc::wire::Input& input) {
+  using namespace desk_calc;
   const auto request = wire::decode(input);
-  if (!isCalculatorClient()) {
-    reply.returnResults(wire::encode(Result{.status = Status::Busy}));
+  if (m_calculatorOwner.empty() || m_calculatorOwner != sender) {
+    pending->returnResults(wire::encode(Result{.status = Status::Busy}));
     return;
   }
   if ((request.angle != Angle::Degrees && request.angle != Angle::Radians)
       || (request.radix != 2 && request.radix != 8 && request.radix != 10 && request.radix != 16)
       || (request.wordSize != 8 && request.wordSize != 16 && request.wordSize != 32 && request.wordSize != 64)
       || request.locale.size() > 63) {
-    reply.returnResults(wire::encode(Result{}));
+    pending->returnResults(wire::encode(Result{}));
     return;
   }
-  if (request.sequence <= m_calculatorSequence || (m_calculatorCommit && !request.commit)) {
-    reply.returnResults(wire::encode(Result{.status = Status::Superseded}));
+  const auto now = std::chrono::steady_clock::now();
+  // A commit holds off previews until its reply, its Cancel, or its deadline: the app may have given up on it.
+  const bool commitOpen = m_calculatorCommit && now < m_calculatorCommitUntil;
+  if (request.sequence <= m_calculatorSequence || (commitOpen && !request.commit)) {
+    pending->returnResults(wire::encode(Result{.status = Status::Superseded}));
     return;
   }
   m_calculatorSequence = request.sequence;
   m_calculatorCommit = request.commit;
+  m_calculatorCommitUntil = now + kDeadline;
   m_calculator.syncDefinitions();
-  auto pending = std::make_shared<sdbus::Result<wire::Output>>(std::move(reply));
   m_calculator.submit(Consumer::App, request,
       [this, pending, alive = std::weak_ptr<bool>(m_alive), sequence = request.sequence, owner = m_calculatorOwner](Result result) {
         if (alive.expired()) {
@@ -174,6 +212,17 @@ void AndromedaShellService::evaluateCalculation(
 }
 
 void AndromedaShellService::cancelCalculation(std::uint64_t sequence) {
+  if (!m_calculatorOwnerKnown) {
+    const char* sender = m_object->getCurrentlyProcessedMessage().getSender();
+    const auto held = std::ranges::find_if(m_calculatorQueue, [&](const QueuedEvaluation& queued) {
+      return sender != nullptr && queued.sender == sender && desk_calc::wire::decode(queued.input).sequence == sequence;
+    });
+    if (held != m_calculatorQueue.end()) {
+      held->reply->returnResults(desk_calc::wire::encode(desk_calc::Result{.status = desk_calc::Status::Superseded}));
+      m_calculatorQueue.erase(held);
+    }
+    return;
+  }
   if (isCalculatorClient() && sequence == m_calculatorSequence) {
     m_calculatorCommit = false;
     m_calculator.cancel(desk_calc::Consumer::App);

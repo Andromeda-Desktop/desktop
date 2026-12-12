@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <locale.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -110,6 +111,50 @@ int main() {
     TEST_CHECK(localized.status == Status::Success && localized.value == "2.5" && localized.display == "2,5");
   }
   TEST_CHECK(calculate(service, {.expression = "1.5+1", .locale = "C", .angle = Angle::Degrees, .commit = true}).display == "2.5");
+
+  if (locale_t english = newlocale(LC_NUMERIC_MASK, "en_US.utf8", nullptr)) {
+    freelocale(english);
+    const auto largest = calculate(service, {.expression = "max(3,5)", .locale = "en_US.utf8", .angle = Angle::Degrees, .commit = true});
+    TEST_CHECK(largest.status == Status::Success && largest.value == "5");
+    const auto divisor = calculate(service, {.expression = "gcd(12, 18)+max(1,2)", .locale = "en_US.utf8", .angle = Angle::Degrees,
+        .commit = true});
+    TEST_CHECK(divisor.status == Status::Success && divisor.value == "8");
+    const auto grouped = calculate(service, {.expression = "1,000+1", .locale = "en_US.utf8", .angle = Angle::Degrees, .commit = true});
+    TEST_CHECK(grouped.status == Status::Success && grouped.value == "1001");
+  }
+
+  // Operator words are the integer keypad's uppercase tokens; a function or a unit in lowercase stays a calculator word.
+  const auto remainder = calculate(service, {.expression = "mod(10,3)", .angle = Angle::Degrees, .commit = true});
+  TEST_CHECK(remainder.status == Status::Success && remainder.value == "1");
+  const auto fractional = calculate(service, {.expression = "7.5 mod 2", .angle = Angle::Degrees, .commit = true});
+  TEST_CHECK(fractional.status == Status::Success && fractional.value == "1.5");
+  const auto integerRemainder = calculate(service, {.expression = "10 MOD 3", .angle = Angle::Degrees, .commit = true});
+  TEST_CHECK(integerRemainder.status == Status::Success && integerRemainder.value == "1");
+
+  // Unary minus binds looser than ^: -2^2 is -(2^2).
+  const auto power = calculate(service, {.expression = "-2^2", .angle = Angle::Degrees, .wordSize = 8, .signedWord = true,
+      .integerContext = true, .commit = true});
+  TEST_CHECK(power.status == Status::Success && power.value == "-4");
+  const auto notation = calculate(service, {.expression = "-2^2", .angle = Angle::Degrees, .commit = true});
+  TEST_CHECK(notation.status == Status::Success && notation.value == "-4");
+
+  // An expression that still waits for input is incomplete, not an error.
+  for (const char* unfinished : {"2+", "sin(", "5 to", "3*(", "0x", "6 AND", "1<<"}) {
+    for (const bool commit : {false, true}) {
+      const auto pending = calculate(service, {.expression = unfinished, .angle = Angle::Degrees, .commit = commit});
+      TEST_CHECK(pending.status == Status::Incomplete);
+    }
+  }
+
+  // A launcher query reads as loading until its answer arrives, and then names the text it answered.
+  const unsigned beforeAnswer = callbacks;
+  TEST_CHECK(provider.queryPrefixed("7*6").empty());
+  TEST_CHECK(provider.isLoading());
+  TEST_CHECK(provider.answeredQuery() != std::optional<std::string>("7*6"));
+  TEST_CHECK(runDeferredUntil([&] { return callbacks > beforeAnswer; }));
+  TEST_CHECK(!provider.isLoading());
+  TEST_CHECK(provider.answeredQuery() == std::optional<std::string>("7*6"));
+  TEST_CHECK(provider.queryPrefixed("7*6").front().title == "= 42");
 
   std::error_code ec;
   fs::remove_all(root, ec);

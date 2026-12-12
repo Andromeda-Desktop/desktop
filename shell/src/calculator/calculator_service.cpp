@@ -55,10 +55,6 @@ namespace {
           && parsed["data"].contains("amount") && parsed["data"].contains("currency")
           && parsed["data"]["currency"] == "EUR";
     }
-    if (path.filename() == "nrby.json") {
-      return (parsed.is_array() && !parsed.empty() && parsed[0].contains("Cur_OfficialRate"))
-          || (parsed.is_object() && parsed.contains("Cur_OfficialRate"));
-    }
     return parsed.is_object() && ((parsed.contains("eur") && parsed["eur"].is_object())
         || (parsed.contains("usd") && parsed["usd"].is_object() && parsed["usd"].contains("alphaCode"))
         || (parsed.contains("baseCurrency") && parsed["baseCurrency"] == "EUR" && data.contains("currency_code")));
@@ -174,7 +170,10 @@ void CalculatorService::refreshRates(std::function<void(desk_calc::RateStatus)> 
       ratesFinished(RateStatus::Failed);
       return;
     }
-    std::erase_if(sources, [](const auto& source) { return HttpClient::isFresh(source.second, std::chrono::hours(24)); });
+    // nbrb.by is skipped: an unreachable host would hold every refresh.
+    std::erase_if(sources, [](const auto& source) {
+      return source.first.contains("nbrb.by") || HttpClient::isFresh(source.second, std::chrono::hours(24));
+    });
     if (sources.empty()) {
       ratesFinished(RateStatus::Current);
       return;

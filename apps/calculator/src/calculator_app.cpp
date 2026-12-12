@@ -4,6 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/text_clipboard.h"
+#include "expression_edit.h"
 #include "dbus/caller.h"
 #include "dbus/session_bus.h"
 #include "dbus/reply_log.h"
@@ -208,6 +209,7 @@ void CalculatorApp::startup() {
       m_shellWatch = NameOwnerWatch::name(session->connection(), wire::kService,
           [this](const std::string&, const std::string&, const std::string& name) {
             m_calculatorPresent = !name.empty();
+            m_openCommit = 0;
             if (m_calculatorPresent && !m_text.empty()) {
               m_committing = false;
               submit(false);
@@ -353,9 +355,12 @@ void CalculatorApp::inputChanged() {
   m_committed = false;
   m_recalled = 0;
   cancel();
+  if (!m_text.starts_with(m_integerSeed)) {
+    m_integerSeed.clear();
+  }
   if (m_text.empty()) {
     m_result = {};
-    m_request.integerContext = false;
+    m_integerSeed.clear();
     updateReadout();
   } else {
     submit(false);
@@ -363,17 +368,27 @@ void CalculatorApp::inputChanged() {
 }
 
 void CalculatorApp::cancel() {
-  const auto active = m_generation++;
+  ++m_generation;
   m_call.cancel();
-  if (m_proxy && m_committing) {
+  cancelOpenCommit();
+  m_committing = false;
+  m_addMemory = false;
+}
+
+// A commit the app stopped waiting for (its call timed out) can still hold the shell's gate against previews.
+void CalculatorApp::cancelOpenCommit() {
+  const auto sequence = std::exchange(m_openCommit, 0);
+  if (m_proxy && sequence != 0) {
     try {
-      m_proxy->callMethodAsync(wire::kCancel).onInterface(wire::kService).withArguments(active)
+      m_proxy->callMethodAsync(wire::kCancel).onInterface(wire::kService).withArguments(sequence)
           .uponReplyInvoke(logReply(kLog, wire::kCancel, ReplyFailure::Debug));
     } catch (const sdbus::Error&) {
     }
   }
-  m_committing = false;
-  m_addMemory = false;
+}
+
+bool CalculatorApp::integerKeypad() const {
+  return (m_layout == 1 && m_compact == Layer::Integer) || (m_layout == 2 && m_extra == Layer::Integer);
 }
 
 void CalculatorApp::clear() {
@@ -390,12 +405,25 @@ void CalculatorApp::prepareInsert(char first) {
     return;
   }
   if (std::string_view("+-*/^!% ").contains(first)) {
-    m_input->setValue(localizeResult(m_result.value));
-    m_request.integerContext = !m_result.bases.empty();
+    m_integerSeed = localizeResult(m_result.value);
+    m_input->setValue(m_integerSeed);
+    if (m_result.bases.empty()) {
+      m_integerSeed.clear();
+    }
   } else {
     m_input->selectAll();
-    m_request.integerContext = false;
+    m_integerSeed.clear();
   }
+}
+
+void CalculatorApp::insertHexDigit(char digit) {
+  if (!m_input) {
+    return;
+  }
+  const auto edit = m_input->textInputState();
+  const bool replacing = m_committed && !m_input->hasSelection() && m_input->caret() == m_input->value().size();
+  const auto at = replacing ? std::size_t{0} : static_cast<std::size_t>(std::min(edit.cursor, edit.anchor));
+  insert(calculator_edit::hexDigit(replacing ? std::string_view{} : std::string_view(m_input->value()), at, digit));
 }
 
 void CalculatorApp::insert(std::string text) {
@@ -429,9 +457,7 @@ void CalculatorApp::negate() {
     insert("-");
     return;
   }
-  const auto old = m_input->value();
-  const auto next = old.starts_with("-(") && old.ends_with(')') ? old.substr(2, old.size() - 3) : "-(" + old + ")";
-  m_input->setValue(next);
+  m_input->setValue(calculator_edit::negated(m_input->value()));
   inputChanged();
   focusExpression();
 }
@@ -483,7 +509,9 @@ void CalculatorApp::submit(bool commit) {
 
   const bool memory = m_addMemory;
   m_call.cancel();
+  cancelOpenCommit();
   Request request = m_request;
+  request.integerContext = integerKeypad() || (!m_integerSeed.empty() && m_text.starts_with(m_integerSeed));
   request.expression = m_committed && !commit ? localizeResult(m_result.value) : m_text;
   if (memory && !m_memory.empty()) {
     request.expression = "(" + request.expression + ")+" + localizeResult(m_memory);
@@ -491,23 +519,36 @@ void CalculatorApp::submit(bool commit) {
   request.sequence = ++m_generation;
   request.commit = commit;
   m_committing = commit;
+  if (commit) {
+    m_openCommit = request.sequence;
+  }
   try {
-    m_call = m_proxy->callMethodAsync(wire::kEvaluate).onInterface(wire::kService).withTimeout(std::chrono::seconds(2))
+    m_call = m_proxy->callMethodAsync(wire::kEvaluate).onInterface(wire::kService).withTimeout(kDeadline)
         .withArguments(wire::encode(request)).uponReplyInvoke(
             [this, request, memory](std::optional<sdbus::Error> error, const wire::Output& reply) {
+              const bool timeout = error && (error->getName() == "org.freedesktop.DBus.Error.NoReply"
+                  || error->getName() == "org.freedesktop.DBus.Error.Timeout");
+              if (request.commit && request.sequence == m_openCommit && !timeout) {
+                m_openCommit = 0;
+              }
               if (request.sequence != m_generation) {
                 return;
               }
               m_committing = false;
               m_addMemory = false;
               if (error) {
-                const bool timeout = error->getName() == "org.freedesktop.DBus.Error.NoReply"
-                    || error->getName() == "org.freedesktop.DBus.Error.Timeout";
                 m_result.status = timeout ? Status::Timeout : Status::Missing;
                 updateReadout();
                 return;
               }
               auto result = wire::decode(reply);
+              if (result.status == Status::Incomplete) {
+                if (m_result.status != Status::Success) {
+                  m_result = std::move(result);
+                }
+                updateReadout();
+                return;
+              }
               if (memory && result.status == Status::Success) {
                 m_memory = std::move(result.value);
                 return;
@@ -536,7 +577,7 @@ void CalculatorApp::submit(bool commit) {
 
 void CalculatorApp::copyResult() {
   if (TextClipboard* clipboard = Input::textClipboard(); clipboard && m_result.status == Status::Success) {
-    clipboard->setClipboardText(m_result.value);
+    clipboard->setClipboardText(localizeResult(m_result.value));
   }
 }
 
@@ -566,8 +607,11 @@ void CalculatorApp::recall(int offset) {
     m_draft.expression = m_input->value();
     m_draftCaret = m_caret;
     m_draftAnchor = m_anchor;
+    m_draftSeed = m_integerSeed;
   }
   m_request = next > 0 ? history[history.size() - next]->settings : m_draft;
+  m_integerSeed = next == 0 ? m_draftSeed : m_request.integerContext ? m_request.expression : std::string{};
+  m_request.integerContext = false;
   m_input->setValue(m_request.expression);
   if (next == 0) {
     m_input->selectRange(m_draftAnchor, m_draftCaret);
@@ -708,8 +752,7 @@ void CalculatorApp::updateReadout() {
   const bool integer = status == Status::Success && m_result.bases.size() == 4;
   const bool conversion = !m_result.unit.empty() && !integer;
   m_readoutTitle->setText(integer ? "INTEGER" : conversion ? "CONVERSION" : "CALCULATION");
-  const bool integerLayer = (m_layout == 1 && m_compact == Layer::Integer)
-      || (m_layout == 2 && m_extra == Layer::Integer);
+  const bool integerLayer = integerKeypad();
   const bool trig = m_text.contains("sin") || m_text.contains("cos") || m_text.contains("tan");
   const bool angle = trig || (m_layout == 1 && m_compact == Layer::Scientific)
       || (m_layout == 2 && m_extra == Layer::Scientific && !conversion && !integer);
@@ -857,12 +900,10 @@ std::unique_ptr<Node> CalculatorApp::buildContent(Renderer&, float width, float 
     settingsChanged();
   });
   m_word = setting("", "Word size", [this] {
-    m_request.integerContext = true;
     m_request.wordSize = m_request.wordSize == 64 ? 8 : static_cast<std::uint8_t>(m_request.wordSize * 2);
     settingsChanged();
   });
   m_sign = setting("", "Integer signedness", [this] {
-    m_request.integerContext = true;
     m_request.signedWord = !m_request.signedWord;
     settingsChanged();
   });
@@ -1047,11 +1088,7 @@ void CalculatorApp::buildPad(Flex& parent, Layer layer, float scale, bool hasLay
               }
             } else {
               if (layer == Layer::Integer && (value.size() == 1 && std::string_view("ABCDEF").contains(value[0]))) {
-                if (m_input && (!m_input->value().contains("0x") || m_committed)) {
-                  insert("0x" + value);
-                } else {
-                  insert(value);
-                }
+                insertHexDigit(value[0]);
               } else {
                 insert(value);
               }
@@ -1185,7 +1222,7 @@ void CalculatorApp::bindItem(Renderer&, Node& node, std::size_t index, float, bo
         useHistory(*entry, id == 2);
       } else if (id == 3) {
         if (auto* clipboard = Input::textClipboard()) {
-          clipboard->setClipboardText(entry->value);
+          clipboard->setClipboardText(localizeResult(entry->value));
         }
       } else if (id == 4) {
         m_history.setPinned(entry->id, !entry->pinned);
@@ -1228,7 +1265,6 @@ std::unique_ptr<Node> CalculatorApp::buildPicker(float scale, Sheet sheet) {
         const auto mask = std::uint64_t{1} << static_cast<unsigned>(i);
         auto bit = button((bits & mask) != 0 ? "1" : "0", "Toggle bit " + std::to_string(i), Face::Digit, scale,
             [this, value = bits ^ mask] {
-              m_request.integerContext = true;
               char buffer[65]{};
               const auto chars = std::to_chars(buffer, buffer + sizeof(buffer), value, 2);
               setSheet(Sheet::None);

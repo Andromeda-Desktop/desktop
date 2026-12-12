@@ -30,6 +30,9 @@ private:
   void inputChanged();
   void rememberSelection();
   void prepareInsert(char first);
+  void insertHexDigit(char digit);
+  void cancelOpenCommit();
+  [[nodiscard]] bool integerKeypad() const;
   void updateTape();
   void clear();
   void insert(std::string text);
@@ -71,6 +74,7 @@ private:
   std::string m_historyFilter;
   std::size_t m_recalled = 0;
   desk_calc::Request m_draft;
+  std::string m_draftSeed;
   std::size_t m_draftAnchor = 0;
   std::size_t m_draftCaret = 0;
   Button* m_angle = nullptr;
@@ -105,6 +109,10 @@ private:
   std::size_t m_caret = 0;
   std::size_t m_anchor = 0;
   std::uint64_t m_generation = 0;
+  // The sequence of a commit the shell may still hold, until its reply or a Cancel.
+  std::uint64_t m_openCommit = 0;
+  // The start of the expression that continues an integer result; integer arithmetic holds while the text keeps it.
+  std::string m_integerSeed;
   bool m_committing = false;
   bool m_committed = false;
   bool m_addMemory = false;

@@ -146,8 +146,10 @@ namespace {
       Result result;
       result.normalizedExpression = locale.unlocalize(request.expression);
       const auto last = result.normalizedExpression.find_last_not_of(" \t\n\r");
-      if (last == std::string::npos || std::string_view("+-*/^(,").contains(result.normalizedExpression[last])
-          || std::string_view(result.normalizedExpression).substr(0, last + 1).ends_with(" to")) {
+      if (last == std::string::npos || std::string_view("+-*/^(,&|~<>").contains(result.normalizedExpression[last])
+          || std::string_view(result.normalizedExpression).substr(0, last + 1).ends_with(" to")
+          || IntegerSyntax::endsInUnfinishedToken(result.normalizedExpression)) {
+        result.status = Status::Incomplete;
         return result;
       }
       if (!request.commit && result.normalizedExpression.contains("rand")) {

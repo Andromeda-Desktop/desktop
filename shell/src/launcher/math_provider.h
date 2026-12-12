@@ -2,7 +2,12 @@
 
 #include "launcher/launcher_provider.h"
 
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <string>
+#include <vector>
 
 class ClipboardService;
 class CalculatorService;
@@ -24,6 +29,8 @@ public:
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
   [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
   bool activate(const LauncherResult& result) override;
+  [[nodiscard]] bool isLoading() const override { return m_loading; }
+  [[nodiscard]] std::optional<std::string> answeredQuery() const override { return m_answered; }
 
 private:
   void clearQuery() const;
@@ -32,6 +39,10 @@ private:
   ClipboardService* m_clipboard;
   CalculatorService& m_calculator;
   std::function<void()> m_resultsChanged;
+  // The broker matches answers to the text it asked, so the raw text is the key; the engine gets it trimmed.
+  mutable std::string m_asked;
+  mutable std::optional<std::string> m_answered;
+  mutable bool m_loading = false;
   mutable std::string m_expression;
   mutable std::vector<LauncherResult> m_results;
   mutable std::uint64_t m_sequence = 0;

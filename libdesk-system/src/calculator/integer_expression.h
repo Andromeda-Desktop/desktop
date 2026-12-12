@@ -18,6 +18,22 @@ namespace desk_calc {
   public:
     IntegerSyntax(std::string_view source, const Request& request) : m_source(source), m_request(request) { next(); }
 
+    // The expression stops on an integer operator word or a bare 0x/0b/0o prefix: more input must follow.
+    static bool endsInUnfinishedToken(std::string_view expression) {
+      while (!expression.empty() && std::isspace(static_cast<unsigned char>(expression.back()))) {
+        expression.remove_suffix(1);
+      }
+      auto begin = expression.size();
+      while (begin > 0 && (std::isalnum(static_cast<unsigned char>(expression[begin - 1])) != 0 || expression[begin - 1] == '_')) {
+        --begin;
+      }
+      const auto token = expression.substr(begin);
+      return !token.empty() && ((radixOf(token) != 10 && token.size() == 2) || opInfo(token, true).precedence > 0
+          || token == "NOT");
+    }
+
+    // Only the uppercase operator words the keypad inserts switch an expression to integer syntax; lowercase mod,
+    // and, or, xor and not stay libqalculate's (mod(10,3), 7.5 mod 2).
     static bool usesIntegerSyntax(std::string_view expression) {
       const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
       for (std::size_t i = 0; i < expression.size();) {
@@ -34,7 +50,7 @@ namespace desk_calc {
           ++i;
         }
         const auto token = expression.substr(begin, i - begin);
-        if (radixOf(token) != 10 || opInfo(token).precedence > 0 || same(token, "NOT")) {
+        if (radixOf(token) != 10 || opInfo(token, true).precedence > 0 || token == "NOT") {
           return true;
         }
       }
@@ -71,7 +87,7 @@ namespace desk_calc {
       }
     }
 
-    static Operator opInfo(std::string_view token) {
+    static Operator opInfo(std::string_view token, bool exactCase = false) {
       constexpr std::array ops{
         Operator{"OR", 1}, Operator{"|", 1}, Operator{"NOR", 1}, Operator{"XOR", 2},
         Operator{"AND", 3}, Operator{"&", 3}, Operator{"NAND", 3},
@@ -79,7 +95,9 @@ namespace desk_calc {
         Operator{"ROL", 4}, Operator{"ROR", 4},
         Operator{"+", 5}, Operator{"-", 5}, Operator{"*", 6}, Operator{"/", 6}, Operator{"MOD", 6}, Operator{"^", 7},
       };
-      const auto it = std::ranges::find_if(ops, [token](const auto& op) { return same(token, op.key); });
+      const auto it = std::ranges::find_if(ops, [token, exactCase](const auto& op) {
+        return exactCase ? token == op.key : same(token, op.key);
+      });
       return it == ops.end() ? Operator{} : *it;
     }
 
@@ -149,7 +167,8 @@ namespace desk_calc {
         }
         next();
       } else if (same(token, "NOT") || token == "~" || token == "+" || token == "-") {
-        left = parse(8, depth + 1);
+        // A sign binds looser than ^ (-2^2 = -4); NOT and ~ bind tighter.
+        left = parse(token == "-" || token == "+" ? 7 : 8, depth + 1);
         if (!left) {
           return std::nullopt;
         }
