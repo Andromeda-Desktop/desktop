@@ -640,6 +640,11 @@ namespace settings {
     m_internalReopen = false;
     if (!opened) {
       close();
+      // A failed open tears the old popup down itself, while m_internalReopen still holds the close hook off, and
+      // then close() finds nothing left to close: the hook has not run if m_parent is still set.
+      if (m_parent.surface != nullptr) {
+        onSheetClose();
+      }
     }
   }
 
