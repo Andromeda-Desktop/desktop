@@ -2461,6 +2461,7 @@
     },
     "printers": {
       "add": "Add",
+      "add-busy": "Another printer is still being added. Try again when it finishes.",
       "add-by-address": "Add by Address…",
       "adding": "Adding…",
       "address-hint": "Enter the printer's IP address or host name. Andromeda checks it for driverless printing.",

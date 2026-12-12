@@ -169,9 +169,9 @@ void PrintersModel::cancelJob(const std::string& printer, int jobId) {
   act(printer, [printer, jobId] { return ::cancelJob(printer, jobId); });
 }
 
-void PrintersModel::add(FoundPrinter printer) {
+bool PrintersModel::add(FoundPrinter printer) {
   if (m_adding && !m_adding->error) {
-    return;
+    return false;
   }
   m_adding = Adding{.printer = printer};
   m_changed();
@@ -188,6 +188,7 @@ void PrintersModel::add(FoundPrinter printer) {
       refresh();
     };
   });
+  return true;
 }
 
 void PrintersModel::probe(std::string address, std::function<void(std::variant<FoundPrinter, JobError>)> done) {
