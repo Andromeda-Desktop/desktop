@@ -141,7 +141,6 @@ struct WirePlumberMixer::Impl {
     readyWatchdog = g_timeout_source_new_seconds(5);
     g_source_set_callback(readyWatchdog, &Impl::onReadyWatchdog, this, nullptr);
     g_source_attach(readyWatchdog, context);
-    reconnectDelayMs = kReconnectInitialDelayMs;
     return true;
   }
 
@@ -264,10 +263,14 @@ struct WirePlumberMixer::Impl {
     }
     if (!self->ready || !self->defaultNodesReady) {
       kLog.warn(
-          "device volume control unavailable after 5s (mixer-api {}, default-nodes-api {}); volume/mute "
-          "changes are being ignored; WirePlumber modules did not load or activate",
+          "device volume control unavailable after 5s (mixer-api {}, default-nodes-api {}); WirePlumber "
+          "modules did not load or activate; reconnecting",
           self->ready ? "ready" : "not ready", self->defaultNodesReady ? "ready" : "not ready"
       );
+      // A failed load or activation is never retried within a session, so start a new one; queued
+      // writes are kept and flushed once the mixer comes up.
+      self->resetSession(false);
+      self->scheduleReconnect();
     }
     return G_SOURCE_REMOVE;
   }
@@ -314,6 +317,7 @@ struct WirePlumberMixer::Impl {
 
     g_object_set(self->mixer, "scale", kScaleCubic, nullptr);
     self->ready = true;
+    self->reconnectDelayMs = kReconnectInitialDelayMs;
     kLog.info("mixer-api ready");
 
     self->mixerChangedHandler = g_signal_connect(self->mixer, "changed", G_CALLBACK(&Impl::onMixerChanged), self);
