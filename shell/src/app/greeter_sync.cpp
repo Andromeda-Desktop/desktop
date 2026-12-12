@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "core/log.h"
 #include "i18n/i18n.h"
 #include "notification/notifications.h"
 #include "shell/greeter/greeter_appearance_sync.h"
@@ -11,6 +12,10 @@
 
 #include <chrono>
 #include <utility>
+
+namespace {
+  constexpr Logger kLog("greeter-sync");
+}
 
 GreeterSync::GreeterSync(
     ConfigService& config, noctalia::theme::ThemeService& theme, CompositorPlatform& platform, Hooks hooks
@@ -44,6 +49,12 @@ void GreeterSync::reportFailure(bool quiet) {
 
 void GreeterSync::sync(bool quiet) {
   if (!greeter::appearanceSyncAvailable(m_config.config().shell.greeterSync)) {
+    return;
+  }
+  if (!greeter::sessionOwnsDisplays(&m_platform)) {
+    if (!quiet) {
+      m_hooks.settingsError(i18n::tr("settings.errors.sync-greeter-physical-only"));
+    }
     return;
   }
 
@@ -155,6 +166,13 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
 void GreeterSync::scheduleAuto() {
   if (!m_config.config().shell.greeterSync.autoSync
       || !greeter::appearanceSyncAvailable(m_config.config().shell.greeterSync)) {
+    return;
+  }
+  if (!greeter::sessionOwnsDisplays(&m_platform)) {
+    if (!m_skipLogged) {
+      m_skipLogged = true;
+      kLog.info("greeter auto sync is off: this session is not on the physical displays");
+    }
     return;
   }
   m_autoTimer.stop();

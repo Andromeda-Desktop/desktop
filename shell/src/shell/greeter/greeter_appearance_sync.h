@@ -40,6 +40,13 @@ namespace greeter {
   // True when noctalia-greeter and the privileged apply helper are installed.
   [[nodiscard]] bool appearanceSyncAvailable(const ShellGreeterSyncConfig& greeterSync) noexcept;
 
+  // True when the session behind `platform` runs on the physical displays. Only that session may write the system
+  // greeter: a headless, nested or agent session of the same user would replace the real login screen's look.
+  [[nodiscard]] bool sessionOwnsDisplays(const CompositorPlatform* platform);
+
+  inline constexpr std::string_view kNeedsPhysicalSessionError =
+      "error: greeter sync needs the session on the physical displays\n";
+
   // Copies the inputs now and stages them on SharedWorker; false (nothing posted) while another sync runs. The
   // staging job negotiates the helper protocol: current helpers receive an appearance-only payload through pkexec
   // and --sync; older helpers keep the administrator-authenticated positional mode and its session payload, and give

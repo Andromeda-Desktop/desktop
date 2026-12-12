@@ -3,6 +3,7 @@
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "util/string_utils.h"
 
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -93,5 +94,16 @@ void AndromedaOutputBackend::handleStreamReset() {
 namespace compositors::andromeda {
 
   bool setOutputPower(AndromedaRuntime& runtime, bool on) { return runtime.requestAction(on ? "dpms-on" : "dpms-off"); }
+
+  bool drivesPhysicalDisplays(const AndromedaRuntime& runtime) {
+    const auto response = runtime.requestCommand("outputs");
+    if (!response || !response->at("ok").is_array()) {
+      return false;
+    }
+    return std::ranges::any_of(response->at("ok"), [](const nlohmann::json& output) {
+      const auto physical = output.is_object() ? output.find("physical") : output.end();
+      return physical != output.end() && physical->is_boolean() && physical->get<bool>();
+    });
+  }
 
 } // namespace compositors::andromeda

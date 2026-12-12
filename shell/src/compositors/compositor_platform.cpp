@@ -1100,6 +1100,10 @@ bool CompositorPlatform::allOutputsOff() const {
   return !states.empty() && std::ranges::none_of(states, [](const auto& s) { return s.second; });
 }
 
+bool CompositorPlatform::drivesPhysicalDisplays() const {
+  return compositors::isAndromeda() && compositors::andromeda::drivesPhysicalDisplays(andromedaRuntime());
+}
+
 bool CompositorPlatform::shouldSuppressLockTransition() const {
   if (m_outputPowerOffPending) {
     return true;
