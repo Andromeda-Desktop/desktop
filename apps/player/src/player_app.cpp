@@ -167,6 +167,7 @@ AppWindow& PlayerApp::createWindow() {
       .sidebarWidth = 200.0F,
       .transparentContent = true,
       .headerWhenFullscreen = false,
+      .contentFollowsSize = true,
   });
   m_window = &window;
   updateSidebar();
@@ -239,6 +240,7 @@ void PlayerApp::togglePip() {
       .minHeight = 108,
       .transparentContent = true,
       .header = false,
+      .contentFollowsSize = true,
   });
   resetControls();
   m_pip = &pip;
