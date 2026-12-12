@@ -93,6 +93,27 @@ window there to full height, so this may be the headless layout only. Reproduce 
 layout before fixing; if it reproduces, the owner is the compositor's placement of floating child dialogs (they keep
 their asked size), not Files.
 
+### A10. Room for the files: a wider first window, and the pane yields (maintainer's pick, 2026-12-12)
+`shots/narrow-content.png`: at the default 960 width the sidebar (240) and the details pane (280, now open by default)
+leave about 440 for files: three icon columns, a Name column of about 200, no Kind column. The Open dialog (800) leaves
+about 250. The maintainer picked "wider first window + the pane yields" over "the pane yields only" and "a narrower
+pane".
+- First size: with no saved size, the main window opens at 60% of the output's work-area width (clamped 960 to 1440
+  logical) and 70% of its height (clamped 640 to 1000). On the maintainer's laptop (1920 x 1200 logical) that is
+  1152 x 840. A saved size still wins. Owner: `AppWindow`'s first-size config in libdesk-app (today a fixed
+  `width = 960`, `libdesk-app/src/app/app_window.h:61`), as an option any app can use, not a Files-only computation.
+  When the compositor sizes the window itself (tiling), it wins as today.
+- The pane yields: the details pane shows only while the file area (window minus the docked sidebar minus the pane)
+  stays at least 560 wide; below that it slides out on its own and slides back when the window is widened. This
+  replaces today's rule (pane closes below a 560 window, `kDetailsMinWidth` in `apps/files/src/files_window.cpp`).
+  A pane that yields is not "turned off": the saved on/off setting (Alt+P, info button) does not change, and the
+  info button stays lit while the pane is only waiting for room. Alt+P on a window too narrow for the pane shows it
+  over the files (overlay, like the floating sidebar) until the next Alt+P or Escape.
+- The Open dialog opens at 1040 x 600 so its pane fits beside a usable list; the same yield rule applies when the
+  user narrows it.
+- Check: E2E `files_views` (or a new one): narrow the window below the threshold, the pane leaves; widen it, the pane
+  comes back; the saved setting is unchanged.
+
 ## Code pointers
 Read from the code on 2026-12-12; confirm before you edit.
 - A2 tooltip: `libdesk-ui/src/ui/tooltip/tooltip_manager.cpp` (`onHoverChange` :276-287 dismisses when the hovered
@@ -112,8 +133,6 @@ Read from the code on 2026-12-12; confirm before you edit.
   2-line limit is :227-228.
 
 ## Not in this batch (batch B, waits for the maintainer's design pick)
-- Window and pane widths: at the default 960 width the sidebar (200) and pane (280) leave 480 for files: three icon
-  columns, Name about 200 px, no Kind column (`shots/narrow-content.png`); the Open dialog's list gets about 250 px.
 - Text, Markdown, CSV and code previews show only the kind icon (Finder, Dolphin and Explorer show the first lines).
 - Search with no results offers no wider scope.
 - The file dialog opening in Home: the app's own remembered folder exists, but a caller's `current_folder` wins;
