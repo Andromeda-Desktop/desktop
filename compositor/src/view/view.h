@@ -789,6 +789,11 @@ namespace andromeda {
     // Scale-then-crop presentation of the primary buffer during a size
     // animation; surfaceClip is the visible presented region in surface coords.
     void applyPresentedCrop(const wlr_box& content, const wlr_box& surfaceClip);
+    // True while the presented size is programmed into the buffers rather than clipped 1:1.
+    [[nodiscard]] bool programsPresentedBuffers() const;
+    [[nodiscard]] wlr_box presentedSurfaceClip(const wlr_box& content) const;
+    // A subsurface's own commit resets its buffer to its natural size; put it back at the presented scale.
+    void refreshSubsurfaceCrop();
     // Undo applyPresentedCrop/size-anim buffer state when the animation ends.
     void resetPresentedSurface();
     // Refresh a finished/cancelled resize, retaining layout and pending floating frame ownership.

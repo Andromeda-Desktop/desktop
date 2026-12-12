@@ -198,6 +198,10 @@ namespace andromeda {
     ViewSurfaceWatch* watch;
     watch = wl_container_of(listener, watch, commit);
     watch->view->syncContentType(watch->surface);
+    // Runs after the scene's own commit handler, which registered first when the scene tree took the subsurface.
+    if (watch->subsurface != nullptr) {
+      watch->view->refreshSubsurfaceCrop();
+    }
   }
 
   void View::onViewSurfaceMap(wl_listener* listener, void* /*data*/) {
