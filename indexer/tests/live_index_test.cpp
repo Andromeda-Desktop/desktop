@@ -129,6 +129,25 @@ int main() {
   settle(live, fd);
   check(!isRepo(db, "repo") && found(db, "code-file", "code-file.c"), "a checkout without .git is a plain folder again");
 
+  // An overflow sweep during a sliced sweep compares the folders the slices already passed too.
+  constexpr int kMany = 130; // more than one 64-folder step of a slice
+  for (int i = 0; i < kMany; ++i) {
+    write(root / "Many" / ("d" + std::to_string(i)) / "first.txt");
+  }
+  settle(live, fd);
+  live.beginSweep();
+  check(!live.sweepSlice(std::chrono::milliseconds(0)), "a zero-budget slice stops part way");
+  for (int i = 0; i < kMany; ++i) {
+    write(root / "Many" / ("d" + std::to_string(i)) / ("again-" + std::to_string(i) + ".txt"));
+  }
+  live.sweep();
+  bool allFound = true;
+  for (int i = 0; i < kMany; ++i) {
+    const std::string name = "again-" + std::to_string(i);
+    allFound = allFound && found(db, name.c_str(), name + ".txt");
+  }
+  check(allFound, "a sweep during a sliced sweep finds changes in every folder");
+
   fs::remove_all(root);
   std::printf(g_failures == 0 ? "PASS\n" : "%d failures\n", g_failures);
   return g_failures == 0 ? 0 : 1;

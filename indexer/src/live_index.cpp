@@ -117,6 +117,9 @@ namespace andromeda::index {
   }
 
   void LiveIndex::sweep() {
+    // An overflow lost events in folders a running sweep already passed: compare every folder again.
+    m_sweepFolders = {};
+    m_sweep = SweepState::Idle;
     beginSweep();
     while (!sweepSlice(std::chrono::milliseconds::max())) {
     }
