@@ -1,0 +1,15 @@
+# Frame: Text editor (D8)
+who: a developer or writer opening code, configs, Markdown, or quick drafts from Files or Terminal, daily and across long sessions.
+question: what am I editing, where am I in the file or folder, and are my unsaved edits safe?
+action: write or edit text cleanly without losing work, find and replace, switch files, and save or recover drafts.
+musts: plain text and code with tree-sitter colours; multi-doc switching with dirty state; autosave and crash recovery; find and replace (case, word, regex); >100 MB files read-only by chunks; Markdown preview split; command and quick-open palette; shared Document app chrome.
+drop: IDE build/debug panels; stacked toolbars; blocking "Save before closing?" prompts for normal drafts; idle decoration.
+content: 1. editing canvas (gutter, current line, selection, syntax, >100 MB chunk bar); 2. open docs / folder / outline list; 3. caption bar (sidebar toggle, title/state, preview, find, window buttons); 4. find and replace surface; 5. recovery and read-only banners; 6. command / quick-open palette; 7. cursor, encoding, indent, language status; 8. Markdown preview pane.
+mode: Operate
+sizes: 1280x800, 760x560
+scope: follow (docs/design/rulebook.md §1-§9, Document apps §8; .agent/DESIGN.md)
+pages: one
+Workflow findings:
+- GNOME Text Editor saves every unsaved buffer as an automatic Draft and restores sessions (`restore-session`) with open tabs and drafts without blocking close dialogs (`gnome.org`).
+- Sublime Text uses `Ctrl+P` Goto Anything (`@` symbol, `:` line, `#` text) and `Ctrl+Shift+P` Command Palette for keyboard-first speed; Hot Exit keeps unsaved edits across quits, and large files disable heavy syntax/minimap parsing (`sublimetext.com`).
+- Kate provides named sessions, vertical/horizontal split views (including two views of one file), a project file sidebar, and find/replace scoped to one file, open files, or a folder (`kate-editor.org`).
