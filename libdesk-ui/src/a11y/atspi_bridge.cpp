@@ -408,6 +408,9 @@ void AtspiBridge::disconnect() {
   m_ids.clear();
   m_reportedUnnamed.clear();
   m_activeWindow = 0;
+  // The desktop belongs to the registry on this connection; a new one reports its own once Embed answers.
+  m_desktopBus.clear();
+  m_desktopPath = kNullPath;
   m_registry.reset();
   m_cache.reset();
   m_application.reset();
