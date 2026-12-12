@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 struct FileInfo;
 
@@ -13,3 +14,5 @@ struct FileInfo;
 [[nodiscard]] std::string fileKindLabel(const FileInfo& info);
 // Symbol name for the type (until FB-ICON art replaces it).
 [[nodiscard]] const char* fileTypeGlyph(const FileInfo& info);
+
+[[nodiscard]] std::string fileNameWrapMarkup(std::string_view name, bool hasExtension);

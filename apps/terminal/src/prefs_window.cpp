@@ -1543,7 +1543,7 @@ namespace term {
                                  if (action) {
                                    action();
                                  }
-                               });
+                               }, AppWindow::ContextMenuOrigin::Button);
     }));
     grid->addChild(std::move(row));
 

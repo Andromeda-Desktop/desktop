@@ -89,6 +89,7 @@ int main() {
   const FilterStruct text{"Text", {Pattern{1, "text/plain"}}};
   Options openOptions{
       {"multiple", sdbus::Variant(true)},
+      {"accept_label", sdbus::Variant(std::string{"_Open __document"})},
       {"filters", sdbus::Variant(std::vector<FilterStruct>{images, text})},
       {"current_filter", sdbus::Variant(text)},
       {"current_file", sdbus::Variant(bytes("/home/u/docs/a.txt"))},
@@ -101,6 +102,7 @@ int main() {
     expect(r.kind == PickerPortal::Request::Kind::Open, "kind Open");
     expect(r.appId == "org.example.App" && r.parentWindow == "wayland:abc", "app id and parent");
     expect(r.multiple, "multiple");
+    expect(r.acceptLabel == "Open _document", "OpenFile label: strip the mnemonic, keep the escaped underscore");
     expect(r.filters.size() == 2 && r.currentFilter == 1u, "filters and current filter");
     expect(r.currentName == "a.txt" && r.currentFolder == "/home/u/docs", "current_file sets name and folder");
     portal.answer(id, {.response = 0, .uris = {"file:///home/u/docs/a.txt", "file:///home/u/b.txt"}, .filter = 1});
@@ -118,12 +120,14 @@ int main() {
   // SaveFile: multiple never applies; a cancel returns response 1 and no uris.
   Reply save;
   call("SaveFile", "/org/freedesktop/portal/desktop/request/1_1/t2",
-       Options{{"multiple", sdbus::Variant(true)}, {"current_name", sdbus::Variant(std::string{"new.txt"})}}, save);
+       Options{{"multiple", sdbus::Variant(true)}, {"current_name", sdbus::Variant(std::string{"new.txt"})},
+               {"accept_label", sdbus::Variant(std::string{"_Save"})}}, save);
   expect(pumpUntil(bus, [&] { return requests.size() == 2; }), "SaveFile reached the window");
   if (requests.size() == 2) {
     const auto& [id, r] = requests.back();
     expect(r.kind == PickerPortal::Request::Kind::Save && !r.multiple, "SaveFile is single");
     expect(r.currentName == "new.txt", "current_name");
+    expect(r.acceptLabel == "Save", "SaveFile label: strip the mnemonic");
     portal.answer(id, {.response = 1, .uris = {"file:///ignored"}});
   }
   expect(pumpUntil(bus, [&] { return save.done.load(); }), "SaveFile replied");

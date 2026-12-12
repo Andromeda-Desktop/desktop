@@ -326,7 +326,11 @@ namespace {
         const std::uint32_t w = be32(body, body.size() - 8) >> 16U;
         const std::uint32_t h = be32(body, body.size() - 4) >> 16U;
         if (w > 0 && h > 0) {
-          info.size = std::pair{w, h};
+          // The 3x3 matrix (36 bytes) sits right before width and height; a quarter turn has a = d = 0.
+          constexpr std::size_t kMatrixFromEnd = 8 + 36;
+          const bool quarterTurn = body.size() >= 80 && be32(body, body.size() - kMatrixFromEnd) == 0 &&
+              be32(body, body.size() - kMatrixFromEnd + 16) == 0 && be32(body, body.size() - kMatrixFromEnd + 4) != 0;
+          info.size = quarterTurn ? std::pair{h, w} : std::pair{w, h};
         }
       } else if (has(b, i + 4, 4) && b[i + 4] == 0xA9 && tag(b, i + 5, "ART") && info.artist.empty()) {
         // data box: size, "data", type, locale, then UTF-8 text.
@@ -369,6 +373,32 @@ namespace {
       at += size;
     }
   }
+
+  // An APP1 Exif segment body (after the length): IFD0's Orientation tag (0x0112), 0 when absent or malformed.
+  std::uint32_t exifOrientation(Bytes seg) {
+    if (!tag(seg, 0, "Exif") || !has(seg, 6, 8)) {
+      return 0;
+    }
+    const Bytes t = seg.subspan(6);
+    const bool little = t[0] == 'I' && t[1] == 'I';
+    if (!little && !(t[0] == 'M' && t[1] == 'M')) {
+      return 0;
+    }
+    const auto u16 = [&](std::size_t i) { return little ? le16(t, i) : be16(t, i); };
+    const auto u32 = [&](std::size_t i) { return little ? le32(t, i) : be32(t, i); };
+    const std::size_t ifd = u32(4);
+    if (!has(t, ifd, 2)) {
+      return 0;
+    }
+    const std::size_t count = u16(ifd);
+    for (std::size_t n = 0; n < count && has(t, ifd + 2 + n * 12, 12); ++n) {
+      const std::size_t entry = ifd + 2 + n * 12;
+      if (u16(entry) == 0x0112) {
+        return u16(entry + 8);
+      }
+    }
+    return 0;
+  }
 } // namespace
 
 std::optional<std::pair<std::uint32_t, std::uint32_t>> readImageSize(const fs::path& file) {
@@ -395,13 +425,24 @@ std::optional<std::pair<std::uint32_t, std::uint32_t>> readImageSize(const fs::p
   }
   if (has(b, 0, 4) && b[0] == 0xFF && b[1] == 0xD8) {
     std::size_t i = 2;
+    std::uint32_t orientation = 0;
     while (has(b, i, 9) && b[i] == 0xFF) {
       const unsigned char marker = b[i + 1];
       // SOF0-SOF15 carry the size, except DHT (C4), JPG (C8) and DAC (CC).
       if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
-        return std::pair{be16(b, i + 7), be16(b, i + 5)};
+        // Orientation 5-8 turn the picture a quarter: it shows with width and height swapped.
+        const bool quarterTurn = orientation >= 5 && orientation <= 8;
+        const std::uint32_t w = be16(b, i + 7);
+        const std::uint32_t h = be16(b, i + 5);
+        return quarterTurn ? std::pair{h, w} : std::pair{w, h};
       }
-      i += 2 + be16(b, i + 2);
+      const std::size_t length = be16(b, i + 2);
+      if (marker == 0xE1 && length >= 2 && has(b, i + 4, length - 2)) {
+        if (const std::uint32_t found = exifOrientation(b.subspan(i + 4, length - 2)); found != 0) {
+          orientation = found;
+        }
+      }
+      i += 2 + length;
     }
   }
   return std::nullopt;

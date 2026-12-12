@@ -7,6 +7,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct ToplevelSurfaceConfig {
@@ -22,6 +23,9 @@ struct ToplevelSurfaceConfig {
   // Transparent band around the window, outside its window geometry, for client-side resize (the GTK way).
   // Only while the window is free: maximized and fullscreen windows have none.
   std::uint32_t resizeMargin = 0;
+  std::string parentWindow;
+  // Sizes a client-chosen axis from the compositor's first bounds. An empty result keeps the default size.
+  std::function<std::pair<std::uint32_t, std::uint32_t>(std::uint32_t, std::uint32_t)> sizeFromBounds;
 };
 
 // Window states from the last configure.

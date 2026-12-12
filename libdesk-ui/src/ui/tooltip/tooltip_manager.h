@@ -42,6 +42,7 @@ public:
   void restoreBarTooltipsForPanel(std::string_view panelId);
 
 private:
+  friend class TooltipManagerTestAccess;
   TooltipManager() = default;
 
   enum class State { Idle, Pending, Showing, FadingOut };
@@ -59,7 +60,7 @@ private:
   void scheduleDestroyPopup();
   void destroyPopup();
   [[nodiscard]] bool canRetargetPopup() const;
-  void refreshFromArea(InputArea* area);
+  void refreshFromArea(InputArea* area, bool rebound = false);
   void refreshPopupContent();
   void scheduleProviderRefresh();
   Size measureContent(Renderer& renderer, const TooltipContent& content);
@@ -79,6 +80,7 @@ private:
   bool m_retargetQueued = false;
   bool m_destroyScheduled = false;
   bool m_showAfterDestroy = false;
+  bool m_hoverForgotten = false; // the hover target was lost to a scene rebuild, not the pointer leaving
   Timer m_showTimer;
   Timer m_refreshTimer;
 

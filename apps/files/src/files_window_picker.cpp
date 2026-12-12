@@ -13,6 +13,7 @@
 #include "ui/controls/checkbox.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/input.h"
+#include "ui/controls/label.h"
 #include "ui/controls/select.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -128,6 +129,8 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   const bool openFiles = picker.request.kind == Kind::Open && !picker.request.directory;
   const bool callerFolder = !picker.request.currentFolder.empty();
   m_picker = std::move(picker);
+  m_detailsKey = "/files/picker_show_details";
+  m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
   m_browser->setExtraPlaces({}); // a picker returns files, never Trash items
   applyPickerFilter();
   // Start: the caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.
@@ -408,7 +411,12 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
       .enabled = !blocked,
       .variant = replacing ? ButtonVariant::Destructive : ButtonVariant::Primary,
       .onClick = [this] { pickerAccept(); },
-      .configure = [this](Button& button) { m_pickerPrimary = &button; },
+      .configure = [this](Button& button) {
+        m_pickerPrimary = &button;
+        if (button.label() != nullptr) {
+          kLog.debug("picker primary [{}]", button.label()->text());
+        }
+      },
   }));
   column->addChild(std::move(footer));
   return column;
