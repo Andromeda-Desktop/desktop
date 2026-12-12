@@ -32,7 +32,7 @@ namespace andromeda::qos {
     bool background = false; // an app unit with no mapped window, with general.freeze_background_apps on
     bool trayItem = false; // owns a tray item: the user reaches it there, so it never freezes
     bool busService = false; // owns its app id on the session bus: a frozen owner would hang every caller, launch too
-    bool thawIntent = false; // the user starts to reach the app (switcher, dock hover, workspace swipe)
+    bool thawIntent = false; // the user starts to reach the app (switcher, workspace swipe, an open that names it)
     bool freezeHidden = false; // power saver on battery with general.freeze_hidden_apps: T3 freezes every app
     Rule rule = Rule::Normal;
   };
@@ -61,8 +61,11 @@ namespace andromeda::qos {
   }
 
   // A held thaw intent (a workspace slide, the app switcher) reaches a scope only through a window that motion can
-  // show: windowless scopes and windows on other workspaces stay frozen.
-  [[nodiscard]] constexpr bool thawIntent(bool held, bool windowShown) { return held && windowShown; }
+  // show: windowless scopes and windows on other workspaces stay frozen. An open the user started in the app (a file,
+  // link or launch whose activation token names it) thaws it wherever it is, so it can take the request and come forward.
+  [[nodiscard]] constexpr bool thawIntent(bool held, bool windowShown, bool opening) {
+    return opening || (held && windowShown);
+  }
 
   class ScopePolicy {
   public:

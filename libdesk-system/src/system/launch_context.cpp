@@ -1,5 +1,9 @@
 #include "system/launch_context.h"
 
+#include <gio/gdesktopappinfo.h>
+
+#include <string_view>
+
 struct DeskLaunchContext {
   GAppLaunchContext parent;
   gchar* token;
@@ -46,6 +50,58 @@ namespace app_launch {
     // GIO sets the token itself only for an app whose desktop entry says StartupNotify=true.
     g_app_launch_context_setenv(&launch->parent, "XDG_ACTIVATION_TOKEN", activationToken.c_str());
     return Context(&launch->parent);
+  }
+
+  std::string appIdOf(GAppInfo* app) {
+    if (app == nullptr) {
+      return {};
+    }
+    if (G_IS_DESKTOP_APP_INFO(app)) {
+      if (gchar* flatpak = g_desktop_app_info_get_string(G_DESKTOP_APP_INFO(app), "X-Flatpak"); flatpak != nullptr) {
+        std::string id(flatpak);
+        g_free(flatpak);
+        return id;
+      }
+    }
+    const char* id = g_app_info_get_id(app);
+    if (id == nullptr) {
+      return {};
+    }
+    std::string_view desktopId(id);
+    if (desktopId.ends_with(".desktop")) {
+      desktopId.remove_suffix(std::string_view(".desktop").size());
+    }
+    return std::string(desktopId);
+  }
+
+  bool launchUris(GAppInfo* app, GList* uris, const Minter& mint, GError** error) {
+    const Context launch = context(mint(appIdOf(app)));
+    return g_app_info_launch_uris(app, uris, launch.get(), error) == TRUE;
+  }
+
+  bool openUri(const std::string& uri, const Minter& mint, GError** error) {
+    // gappinfo.c g_app_info_launch_default_for_uri: the scheme's handler, else the file's default handler.
+    GAppInfo* app = nullptr;
+    if (gchar* scheme = g_uri_parse_scheme(uri.c_str()); scheme != nullptr) {
+      if (scheme[0] != '\0') {
+        app = g_app_info_get_default_for_uri_scheme(scheme);
+      }
+      g_free(scheme);
+    }
+    if (app == nullptr) {
+      GFile* file = g_file_new_for_uri(uri.c_str());
+      app = g_file_query_default_handler(file, nullptr, nullptr);
+      g_object_unref(file);
+    }
+    if (app == nullptr) {
+      // No handler here: GIO's own path gives its error, or the portal in a sandbox.
+      const Context launch = context(mint(std::string()));
+      return g_app_info_launch_default_for_uri(uri.c_str(), launch.get(), error) == TRUE;
+    }
+    GList one{.data = const_cast<char*>(uri.c_str()), .next = nullptr, .prev = nullptr};
+    const bool launched = launchUris(app, &one, mint, error);
+    g_object_unref(app);
+    return launched;
   }
 
 } // namespace app_launch

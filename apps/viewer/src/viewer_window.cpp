@@ -574,9 +574,11 @@ namespace viewer {
       kLog.info("link not opened: {}", uri);
       return;
     }
-    const app_launch::Context context = app_launch::context(m_loop.wayland().requestActivationToken(m_window.wlSurface()));
+    const auto mint = [this](const std::string& appId) {
+      return m_loop.wayland().requestActivationToken(m_window.wlSurface(), appId);
+    };
     GError* error = nullptr;
-    if (!g_app_info_launch_default_for_uri(uri.c_str(), context.get(), &error)) {
+    if (!app_launch::openUri(uri, mint, &error)) {
       kLog.warn("open {}: {}", uri, error != nullptr ? error->message : "?");
       g_clear_error(&error);
     }

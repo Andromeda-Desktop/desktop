@@ -352,8 +352,8 @@ namespace {
   }
 
   // The launched app activates its window with this token; without one the compositor only marks it urgent.
-  app_launch::Context launchContext(const WaylandConnection& wayland, wl_surface* surface) {
-    return app_launch::context(wayland.requestActivationToken(surface));
+  app_launch::Minter tokenFor(const WaylandConnection& wayland, wl_surface* surface) {
+    return [&wayland, surface](const std::string& appId) { return wayland.requestActivationToken(surface, appId); };
   }
 
 
@@ -409,9 +409,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
               return;
             }
             GError* error = nullptr;
-            if (!g_app_info_launch_default_for_uri(
-                    uriFor(path).c_str(), launchContext(m_app.loop().wayland(), m_window.wlSurface()).get(), &error
-                )) {
+            if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
               showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
               kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
               g_clear_error(&error);
@@ -2415,7 +2413,8 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                              case NewWindow: m_app.openWindow(place.path); break;
                              case Terminal:
                                if (!openTerminalIn(
-                                       place.path, m_app.loop().wayland().requestActivationToken(m_window.wlSurface())
+                                       place.path,
+                                       m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId)
                                    )) {
                                  showToast(i18n::tr("files.toast.no-terminal"), false);
                                }
@@ -2907,7 +2906,7 @@ bool FilesWindow::terminalFocused() const { return m_terminalOpen && m_terminal 
 void FilesWindow::openTerminalHere() {
   const auto paths = selectedPaths();
   const fs::path dir = paths.size() == 1 && isDir(paths.front()) ? paths.front() : location();
-  if (!openTerminalIn(dir, m_app.loop().wayland().requestActivationToken(m_window.wlSurface()))) {
+  if (!openTerminalIn(dir, m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId))) {
     showToast(i18n::tr("files.toast.no-terminal"), false);
   }
 }
@@ -3113,9 +3112,7 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
   });
   m_info->setOpen([this](const fs::path& version) {
     GError* error = nullptr;
-    if (!g_app_info_launch_default_for_uri(
-            uriFor(version).c_str(), launchContext(m_app.loop().wayland(), m_window.wlSurface()).get(), &error
-        )) {
+    if (!app_launch::openUri(uriFor(version), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
       showToast(i18n::tr("files.window.cant-open", "name", version.filename().string()), false);
       kLog.warn("open {}: {}", version.string(), error != nullptr ? error->message : "?");
       g_clear_error(&error);
@@ -4110,9 +4107,7 @@ void FilesWindow::openSelection() {
   }
   for (const fs::path& path : paths) {
     GError* error = nullptr;
-    if (!g_app_info_launch_default_for_uri(
-            uriFor(path).c_str(), launchContext(m_app.loop().wayland(), m_window.wlSurface()).get(), &error
-        )) {
+    if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
       showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
       kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
       g_clear_error(&error);
@@ -4170,9 +4165,7 @@ void FilesWindow::launchWith(const std::string& id, const std::vector<fs::path>&
     uris = g_list_append(uris, g_strdup(uriFor(path).c_str()));
   }
   GError* error = nullptr;
-  if (!g_app_info_launch_uris(
-          G_APP_INFO(app), uris, launchContext(m_app.loop().wayland(), m_window.wlSurface()).get(), &error
-      )) {
+  if (!app_launch::launchUris(G_APP_INFO(app), uris, tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
     showToast(i18n::tr("files.toast.cant-open-with", "app", g_app_info_get_name(G_APP_INFO(app))), false);
     kLog.warn("open with {}: {}", id, error != nullptr ? error->message : "?");
     g_clear_error(&error);

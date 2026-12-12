@@ -948,6 +948,8 @@ namespace andromeda {
       bool inputBacked = false;
       bool pointerBacked = false;
       bool launchClaimed = false;
+      // The app id an input-backed token names: QoS keeps that app thawed while the token lives.
+      std::string openTarget;
       pid_t launchPid = 0;
       std::shared_ptr<WorkspaceLaunchAnchor> launchWorkspace;
       std::string launchScratchpad;

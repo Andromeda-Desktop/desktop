@@ -302,8 +302,8 @@ AppWindow::~AppWindow() { close(); }
 
 std::string AppWindow::key(const char* field) const { return "/window/" + m_config.stateKey + "/" + field; }
 
-std::string AppWindow::activationToken() {
-  return m_surface != nullptr ? m_loop.display().requestActivationToken(*m_surface, "") : std::string();
+std::string AppWindow::activationToken(const std::string& appId) {
+  return m_surface != nullptr ? m_loop.display().requestActivationToken(*m_surface, appId) : std::string();
 }
 
 void AppWindow::exportHandle(std::function<void(const std::string& handle)> ready) {

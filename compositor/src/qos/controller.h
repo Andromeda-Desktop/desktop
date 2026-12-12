@@ -49,6 +49,8 @@ namespace andromeda::qos {
     std::vector<pid_t> idleInhibitorPids;
     std::vector<pid_t> shellPids; // dsk_shell_v1 clients: their units are never tracked, wherever they run
     std::vector<Activity> activity; // dsk_shell_v1 app_activity
+    // App ids that live input-backed activation tokens name: the user is opening a file, link or launch in that app.
+    std::vector<std::string> openTargets;
     bool freezeBackgroundApps = false;
     bool freezeHiddenApps = true;
     bool optimizeBackgroundApps = true;
