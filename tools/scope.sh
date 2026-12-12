@@ -15,11 +15,18 @@ shift
 if [ -n "${CI:-}" ] || [ -n "${DESKTOP_SCOPED:-}" ]; then
   exec "$@"
 fi
+# Test scripts point XDG_RUNTIME_DIR and the session bus at private dirs: the scope goes to the login's user manager,
+# and the command gets the caller's values back (unset stays unset).
+manager=(env XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus")
+unsets=() sets=(DESKTOP_SCOPED=1)
+for var in XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS; do
+  if [ -n "${!var+set}" ]; then sets+=("$var=${!var}"); else unsets+=(-u "$var"); fi
+done
 # is-system-running exits 1 for a degraded manager that still takes units; offline or no answer means no manager.
-case $(systemctl --user is-system-running 2> /dev/null) in
+case $("${manager[@]}" systemctl --user is-system-running 2> /dev/null) in
   running | degraded | starting) ;;
   *) exec "$@" ;;
 esac
 unit=${name//[^A-Za-z0-9_.-]/-}
-exec systemd-run --user --scope --quiet --collect --unit="dev-$unit-$(printf '%x%x' "$RANDOM" "$RANDOM")" \
-  --description="$name" --setenv=DESKTOP_SCOPED=1 -- "$@"
+exec "${manager[@]}" systemd-run --user --scope --quiet --collect --unit="dev-$unit-$(printf '%x%x' "$RANDOM" "$RANDOM")" \
+  --description="$name" -- env "${unsets[@]}" "${sets[@]}" "$@"

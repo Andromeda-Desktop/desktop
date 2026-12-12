@@ -258,8 +258,9 @@ namespace andromeda::qos {
     } else if (isTerminalShellScope(unit)) {
       // An app started from a terminal shell: the shell scope holds the user's other jobs, so the app gets its own.
       cgroup.adoptable = true;
-    } else if (unit.starts_with("app-") && unit != m_ownUnit) {
-      // The compositor's own unit (a nested run from a terminal) is never throttled or frozen.
+    } else if ((unit.starts_with("app-") || unit.starts_with("dev-")) && unit != m_ownUnit) {
+      // An app's unit, or a dev tool's own scope (tools/scope.sh: a nested session from `just dev-nested`). The
+      // compositor's own unit (a nested run from a terminal) is never throttled or frozen.
       if (const std::size_t at = path.find("/" + unit); at != std::string::npos) {
         cgroup.dir = m_root + "/sys/fs/cgroup" + path.substr(0, at + 1 + unit.size());
         cgroup.unit = std::move(unit);

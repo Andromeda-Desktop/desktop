@@ -4,7 +4,7 @@
 # sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory pressure, not the
 # terminal hosting the sessions. Builds run at normal priority (user, 2026-12-11: idle priority let any busy program
 # stall them). A build that finds the other slot free takes all 12 cores: ninja runs 12 jobs, with more memory; one
-# that shares runs 6. A caller's own -j wins.
+# that shares runs 6, and cargo the same (CARGO_BUILD_JOBS). A caller's own -j wins.
 # Sessions share build dirs: a `-C <dir>` command also holds a lock on that dir, so two ninjas never run in one dir, and
 # a caller whose identical command was run and passed after it asked exits 0 at once (that run covered its request).
 # --close keeps the locks off child processes, so an orphaned test helper cannot hold them.
@@ -61,7 +61,8 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
       ((add_jobs)) && cmd=(ninja "-j$jobs" "${@:2}")
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
         systemd-run --user --scope --quiet --collect --description="build: ${*:1:3}" -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
-        --setenv=DESKTOP_BUILD_LOCKED=1 taskset -c "${cores[$s]}" "${cmd[@]}"
+        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$jobs}" \
+        taskset -c "${cores[$s]}" "${cmd[@]}"
       rc=$?
       if [ "$rc" -ne 75 ]; then
         echo "$started $rc" > "$state/$key"
