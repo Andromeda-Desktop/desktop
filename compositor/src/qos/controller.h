@@ -3,6 +3,7 @@
 #include "qos/actuator.h"
 #include "qos/on_battery_watch.h"
 #include "qos/policy.h"
+#include "qos/reclaimer.h"
 
 #include <sys/types.h>
 
@@ -54,7 +55,8 @@ namespace andromeda::qos {
   };
 
   // Owns the tier of every app unit that has mapped a window (docs/qos.md §3): its CPU and I/O weights, its CPUs and
-  // its frozen state. It evaluates only when an input changes (schedule) or a policy delay ends; it never polls.
+  // its frozen state, and the memory reclaim of those hidden for good (§5). It evaluates only when an input changes
+  // (schedule), a policy delay ends or a reclaim is due; it never polls.
   class Controller {
   public:
     // ownsSession: the session's compositor, not a nested or test run; only it changes background.slice.
@@ -128,6 +130,8 @@ namespace andromeda::qos {
     // Set only by ANDROMEDA_QOS_TEST_POWER_SUPPLY (a fixture directory); otherwise m_battery answers.
     std::filesystem::path m_powerSupply;
     std::unique_ptr<OnBatteryWatch> m_battery;
+    // Last member: its worker is joined before anything else goes away.
+    Reclaimer m_reclaimer;
   };
 
 } // namespace andromeda::qos

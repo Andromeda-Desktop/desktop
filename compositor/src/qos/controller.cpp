@@ -50,6 +50,18 @@ namespace andromeda::qos {
       return delays;
     }
 
+    // Test-only: ANDROMEDA_QOS_TEST_RECLAIM_MS="<interval>" sets the base interval between memory reclaim passes.
+    ReclaimConfig reclaimConfigFromEnvironment() {
+      ReclaimConfig config;
+      if (const char* value = std::getenv("ANDROMEDA_QOS_TEST_RECLAIM_MS")) {
+        unsigned long long interval = 0;
+        if (std::sscanf(value, "%llu", &interval) == 1 && interval > 0) {
+          config.baseIntervalMs = interval;
+        }
+      }
+      return config;
+    }
+
     const char* tierName(Tier tier) {
       switch (tier) {
       case Tier::Focus:
@@ -154,7 +166,8 @@ namespace andromeda::qos {
         m_snapshot(std::move(snapshot)),
         m_efficiencyCpus(efficiencyCpus(m_root + "/sys/devices/system/cpu")),
         m_focusMemoryLow(static_cast<std::uint64_t>(sysconf(_SC_PHYS_PAGES)) * static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE)) / 4),
-        m_delays(delaysFromEnvironment()) {
+        m_delays(delaysFromEnvironment()),
+        m_reclaimer(loop, [this] { schedule(); }, &nowMs, reclaimConfigFromEnvironment()) {
     if (const char* powerSupply = std::getenv("ANDROMEDA_QOS_TEST_POWER_SUPPLY")) {
       m_powerSupply = powerSupply;
     } else {
@@ -453,6 +466,7 @@ namespace andromeda::qos {
         kLog.info("{} holds the shell: QoS releases it", unit);
         m_actuator.apply(unit, scope.dir, settingsFor(Tier::Visible, m_efficiencyCpus, m_focusMemoryLow), false);
         m_actuator.forget(unit);
+        m_reclaimer.forget(unit);
         registry().holds.forget(unit);
         registry().apps.erase(unit);
         if (m_focused == unit) {
@@ -467,6 +481,7 @@ namespace andromeda::qos {
         if (!std::filesystem::exists(scope.dir, error)) {
           kLog.debug("{} ended", unit);
           m_actuator.forget(unit);
+          m_reclaimer.forget(unit);
           registry().holds.forget(unit);
           registry().apps.erase(unit);
           if (m_focused == unit) {
@@ -502,6 +517,7 @@ namespace andromeda::qos {
         kLog.debug("{} {}{}", unit, tierName(decision.tier), decision.frozen ? " frozen" : "");
       }
       m_actuator.apply(unit, scope.dir, settingsFor(decision.tier, m_efficiencyCpus, m_focusMemoryLow), decision.frozen);
+      m_reclaimer.observe(unit, scope.dir, decision.tier, decision.frozen, power.onBattery, now);
       scope.tier = decision.tier;
       scope.frozen = decision.frozen;
       if (decision.recheckAtMs) {
@@ -515,6 +531,9 @@ namespace andromeda::qos {
     }
     if (batteryCanMatter) {
       next = std::min(next.value_or(now + kBatteryRecheckMs), now + kBatteryRecheckMs);
+    }
+    if (const std::optional<std::uint64_t> reclaimDue = m_reclaimer.run(now)) {
+      next = std::min(next.value_or(*reclaimDue), *reclaimDue);
     }
     arm(next, now);
   }
