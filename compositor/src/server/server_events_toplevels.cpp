@@ -530,9 +530,9 @@ namespace andromeda {
     dropLaunchFrom();
   }
 
-  std::optional<wlr_box> Server::finishLaunchFeedback(const std::optional<std::string>& token) {
+  std::optional<wlr_box> Server::finishLaunchFeedback(const std::string& token) {
     for (auto& [name, feedback] : m_launchFeedback) {
-      if (!token || name == *token) {
+      if (name == token) {
         if (feedback->finished()) {
           return std::nullopt;
         }
@@ -546,12 +546,19 @@ namespace andromeda {
 
   // token: the launch token of the window; a window without one ends the oldest launch that has an app id hint.
   std::optional<wlr_box> Server::endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId) {
-    const std::optional<wlr_box> icon = finishLaunchFeedback(token);
     if (token && m_cpuBoost != nullptr) {
       m_cpuBoost->launchMapped(*token);
     }
     const auto match = token ? std::ranges::find(m_launchBusy, *token, &LaunchBusy::token)
                              : std::ranges::find_if(m_launchBusy, [](const LaunchBusy& b) { return !b.appId.empty(); });
+    // Without a token the window ends the feedback of the launch it ends here, not the first one listed, which may be
+    // another launch's that is already growing out.
+    std::optional<wlr_box> icon;
+    if (token) {
+      icon = finishLaunchFeedback(*token);
+    } else if (match != m_launchBusy.end()) {
+      icon = finishLaunchFeedback(match->token);
+    }
     if (match != m_launchBusy.end()) {
       const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
           std::chrono::steady_clock::now() - match->requestedAt

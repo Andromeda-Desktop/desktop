@@ -227,10 +227,9 @@ namespace andromeda {
 
   int AppsBus::onSample(void* data) {
     auto* self = static_cast<AppsBus*>(data);
-    if (self->m_bus.get() == nullptr) {
-      return 0;
-    }
-    if (qos::registry().holds.empty() && monotonicUs() > self->m_watchedUntilUs) {
+    // A lost bus ends sampling like a reader going away, so the next call after a reconnect starts it again.
+    if (self->m_bus.get() == nullptr
+        || (qos::registry().holds.empty() && monotonicUs() > self->m_watchedUntilUs)) {
       self->m_sampling = false;
       self->m_samples.clear();
       return 0;

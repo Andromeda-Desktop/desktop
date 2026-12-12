@@ -153,6 +153,10 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       }
       changed = true;
       break;
+    case MPV_EVENT_START_FILE:
+      // A seek that never restarted (nothing was loaded) does not make this file's start a Seeked.
+      m_seekPending = false;
+      break;
     case MPV_EVENT_FILE_LOADED:
       // track-list/count may not change between files; the track types can.
       countSubtitles();

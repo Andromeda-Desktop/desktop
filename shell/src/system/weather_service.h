@@ -146,7 +146,9 @@ private:
   void clearState();
   void notifyChanged();
   void startWeatherFetch();
-  void handleWeatherResponse(const std::filesystem::path& path, bool success, LatestRequest::Ticket ticket);
+  void handleWeatherResponse(
+      const std::filesystem::path& path, bool success, LatestRequest::Ticket ticket, WeatherCoordinates requested
+  );
   void scheduleRetryAfterFailure();
   void loadCache();
   void saveCache() const;

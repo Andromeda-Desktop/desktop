@@ -1288,12 +1288,6 @@ void ClipboardPanel::rebuildPreview(Renderer& renderer, float width, float heigh
     return;
   }
 
-  if (m_clipboard != nullptr
-      && m_previewPayloadIndex != static_cast<std::size_t>(-1)
-      && m_previewPayloadIndex != historyIndex) {
-    m_clipboard->evictEntryPayload(m_previewPayloadIndex);
-  }
-
   if (entry.isImage()) {
     const float scale = contentScale();
     const float imageHeight =

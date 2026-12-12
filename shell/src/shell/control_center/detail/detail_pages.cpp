@@ -421,7 +421,9 @@ namespace control_center {
   }
 
   void BluetoothDetailPage::stopScan() {
-    if (m_startedScan && m_bluetooth != nullptr && m_bluetooth->state().discovering) {
+    // Not gated on state().discovering: that turns true only when BlueZ's property change arrives, so a page
+    // left right after StartDiscovery would otherwise leave its scan running with nothing to stop it.
+    if (m_startedScan && m_bluetooth != nullptr) {
       m_bluetooth->stopDiscovery();
     }
     m_startedScan = false;
