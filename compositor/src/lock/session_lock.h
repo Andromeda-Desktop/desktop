@@ -74,7 +74,7 @@ namespace andromeda {
     SessionLock& operator=(const SessionLock&) = delete;
 
     [[nodiscard]] wlr_session_lock_v1* lock() const { return m_lock; }
-    [[nodiscard]] bool unlocked() const { return m_unlocked; }
+    [[nodiscard]] bool unlocked() const { return m_phase == Phase::Unlocked; }
     [[nodiscard]] bool presenting() const;
     [[nodiscard]] bool locked() const;
 
@@ -89,10 +89,13 @@ namespace andromeda {
   private:
     friend class LockSurface;
 
+    // Unlocked is entered only when the server takes the client's unlock; one it refuses (a restart lock, a
+    // suspend) leaves the phase as it was, so the object keeps reporting the session as locked.
     enum class Phase : uint8_t {
       WaitingForSurfaces,
       Presenting,
       Locked,
+      Unlocked,
     };
 
     struct OutputPresentation {
@@ -125,7 +128,6 @@ namespace andromeda {
     wlr_scene_tree* m_sceneTree = nullptr;
     wl_event_source* m_deadline = nullptr; // the surface deadline, then the present deadline
     Phase m_phase = Phase::WaitingForSurfaces;
-    bool m_unlocked = false;
 
     wl_listener m_newSurface{};
     wl_listener m_unlock{};

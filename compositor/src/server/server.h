@@ -633,6 +633,10 @@ namespace andromeda {
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
     void readyForSleepIfLocked();
     void unlockSession();
+    // Whether the session's phase takes a lock client's unlock: a restart lock or a suspend refuses it.
+    [[nodiscard]] bool sessionUnlockAllowed() const {
+      return nextActivity(m_activity, SessionEvent::Unlock).has_value();
+    }
     void raiseLockTree();
     void updateLockBlank();
     void updateBackdrop();
