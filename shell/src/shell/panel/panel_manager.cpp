@@ -3855,14 +3855,14 @@ void PanelManager::applyPanelCompositorBlur(
 
   const float radius = panelRadius();
   const CornerShapes corners = m_attachedToBar ? attached_panel::cornerShapes(m_attachedBarPosition) : CornerShapes{};
-  const RectInsets logicalInset =
-      m_attachedToBar ? attached_panel::logicalInset(m_attachedBarPosition, radius) : RectInsets{};
   const Radii radii = Radii{radius, radius, radius, radius};
-  // The body inside its flares, cut to the reveal clip; a corner the clip cuts off loses its radius or flare.
-  const float left = static_cast<float>(bodyX) + logicalInset.left;
-  const float top = static_cast<float>(bodyY) + logicalInset.top;
-  const float right = static_cast<float>(bodyX + bodyW) - logicalInset.right;
-  const float bottom = static_cast<float>(bodyY + bodyH) - logicalInset.bottom;
+  // Both reveal paths pass the body, not the larger box used to draw the flares.
+  // placePanelChrome expands that box before applying its logical inset. Applying
+  // the inset again here shrinks the glass behind the first and last controls.
+  const float left = static_cast<float>(bodyX);
+  const float top = static_cast<float>(bodyY);
+  const float right = static_cast<float>(bodyX + bodyW);
+  const float bottom = static_cast<float>(bodyY + bodyH);
   const float x0 = std::max(left, static_cast<float>(clipX));
   const float y0 = std::max(top, static_cast<float>(clipY));
   const float x1 = std::min(right, static_cast<float>(clipX + clipW));
