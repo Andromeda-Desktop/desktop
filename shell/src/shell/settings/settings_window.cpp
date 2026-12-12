@@ -799,6 +799,7 @@ void SettingsWindow::destroyWindow() {
   m_renamingMonitorOverrideMatch.clear();
   m_renamingDockMonitorOverride.clear();
   m_pendingResetPageScope.clear();
+  m_pendingEncryptedStorageReset = false;
   m_searchQuery.clear();
   m_selectedSection.clear();
   m_selectedBarName.clear();
@@ -1130,6 +1131,7 @@ void SettingsWindow::clearTransientSettingsState() {
   m_pendingGestureVerb.clear();
   m_actionsExpandedFor.clear();
   m_pendingResetPageScope.clear();
+  m_pendingEncryptedStorageReset = false;
   m_expertOpen = false;
   m_detail.clear();
   m_expertQuery.clear();
