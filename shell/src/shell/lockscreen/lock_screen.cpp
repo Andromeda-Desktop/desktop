@@ -781,11 +781,12 @@ void LockScreen::setRemote(LockClient* client) {
       }
       return;
     }
+    // Any other state ends the request the parked callback waited for, whichever mode this instance is in now.
+    dropRemoteAfterLocked(state);
     // A request refused while this instance holds its own lock says nothing about the session.
     if (!remote()) {
       return;
     }
-    m_remoteAfterLocked = nullptr;
     if (state == "unlocked" && m_onSessionUnlocked) {
       m_onSessionUnlocked();
     } else if (state == "aborted" && m_onLockAborted) {
@@ -841,6 +842,7 @@ void LockScreen::onSystemResumed() {
   markOutputsWoke();
   resetGracePeriod();
   cancelPendingAfterLocked();
+  dropRemoteAfterLocked("system resumed");
   cancelOutputPowerOff();
 }
 
@@ -1138,6 +1140,12 @@ void LockScreen::dispatchPendingAfterLocked(bool timedOut) {
       }
       pending();
     });
+  }
+}
+
+void LockScreen::dropRemoteAfterLocked(std::string_view why) {
+  if (std::exchange(m_remoteAfterLocked, nullptr)) {
+    kLog.info("dropping the action that waited for the lock process to lock: {}", why);
   }
 }
 

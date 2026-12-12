@@ -148,6 +148,31 @@ namespace {
     TEST_CHECK(away.apply(State::StateRead{.ok = false}).sendLock == "user");
   }
 
+  // A request the process left without locking for is orphaned: the lock is still sent when it returns, but what
+  // waited on the request must not run then. Leaving while locked, or with nothing asked, orphans nothing.
+  void leavingBeforeTheLockOrphansTheRequest() {
+    State state;
+    state.apply(State::OwnerChanged{.owned = true});
+    state.apply(State::StateRead{.ok = true});
+    state.apply(State::LockAsked{.reason = "sleep"});
+    TEST_CHECK(state.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+    TEST_CHECK(state.requested());
+    TEST_CHECK(!state.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+    state.apply(State::OwnerChanged{.owned = true});
+    TEST_CHECK(state.apply(State::StateRead{.ok = true}).sendLock == "sleep");
+
+    State locked;
+    locked.apply(State::OwnerChanged{.owned = true});
+    locked.apply(State::LockAsked{.reason = "user"});
+    locked.apply(State::StateChanged{.state = "locked"});
+    locked.apply(State::LockAsked{.reason = "user"});
+    TEST_CHECK(!locked.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+
+    State idle;
+    idle.apply(State::OwnerChanged{.owned = true});
+    TEST_CHECK(!idle.apply(State::OwnerChanged{.owned = false}).requestOrphaned);
+  }
+
   void randomSequencesMatchTheFlags() {
     const std::array<const char*, 4> reasons{"user", "phone", "sleep", "relock"};
     const std::array<const char*, 3> states{"locked", "unlocked", "aborted"};
@@ -220,6 +245,7 @@ namespace {
 int main() {
   readUnlockedKeepsAHeldLock();
   restartKeepsPhoneLockAndQueuedLock();
+  leavingBeforeTheLockOrphansTheRequest();
   randomSequencesMatchTheFlags();
   return 0;
 }

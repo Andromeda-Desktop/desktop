@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -173,6 +174,8 @@ private:
   bool tryFlushPendingAfterLocked();
   void dispatchPendingAfterLocked(bool timedOut = false);
   void cancelPendingAfterLocked();
+  // Forgets the action parked for the lock process's "locked": its request ended without it, or the system resumed.
+  void dropRemoteAfterLocked(std::string_view why);
   void armSleepReadyTimeout();
   void handleSleepReady();
   void suppressEntryTransition();
