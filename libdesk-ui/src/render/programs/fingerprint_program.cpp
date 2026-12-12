@@ -2,47 +2,110 @@
 
 #include "render/core/render_styles.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <stdexcept>
 
 namespace {
 
-  // Ridge segments in the unit square (-1..1, y down). A ridge lies on ring `radius` of the whorl: an ellipse of
-  // axes AXES * radius (see the shader) whose centre sits lower for the inner rings (`whorl`), so the ridges crowd at
-  // the bottom as on a print. Angles in degrees, clockwise from the top; an arc may run past 180 (it wraps under the
-  // core). Segments fill in this order: the core first, then outward.
-  struct Segment {
-    float radius;
+  // An arc of an ellipse in the unit square (-1..1, y down): centre, axes, and its start and end angles in degrees,
+  // clockwise from the top. The start lies in -180..180 (the shader wraps an angle once); the end may run past 180.
+  // The arcs of a figure fill in table order.
+  struct Arc {
+    float centerX;
+    float centerY;
+    float axisX;
+    float axisY;
     float startDeg;
     float endDeg;
-    bool whorl = true;
   };
-  constexpr std::array<Segment, 23> kSegments{{
-      {.radius = 0.09F, .startDeg = -150.0F, .endDeg = 170.0F},
-      {.radius = 0.18F, .startDeg = -170.0F, .endDeg = -25.0F},
-      {.radius = 0.18F, .startDeg = 5.0F, .endDeg = 200.0F},
-      {.radius = 0.27F, .startDeg = -120.0F, .endDeg = 95.0F},
-      {.radius = 0.27F, .startDeg = 120.0F, .endDeg = 215.0F},
-      {.radius = 0.36F, .startDeg = -160.0F, .endDeg = -40.0F},
-      {.radius = 0.36F, .startDeg = -15.0F, .endDeg = 150.0F},
-      {.radius = 0.36F, .startDeg = 175.0F, .endDeg = 190.0F},
-      {.radius = 0.45F, .startDeg = -110.0F, .endDeg = 60.0F},
-      {.radius = 0.45F, .startDeg = 85.0F, .endDeg = 235.0F},
-      {.radius = 0.54F, .startDeg = -165.0F, .endDeg = -75.0F},
-      {.radius = 0.54F, .startDeg = -50.0F, .endDeg = 110.0F},
-      {.radius = 0.54F, .startDeg = 135.0F, .endDeg = 200.0F},
-      {.radius = 0.63F, .startDeg = -130.0F, .endDeg = 20.0F},
-      {.radius = 0.63F, .startDeg = 45.0F, .endDeg = 170.0F},
-      {.radius = 0.63F, .startDeg = 195.0F, .endDeg = 215.0F},
-      {.radius = 0.72F, .startDeg = -150.0F, .endDeg = -55.0F},
-      {.radius = 0.72F, .startDeg = -30.0F, .endDeg = 140.0F},
-      {.radius = 0.72F, .startDeg = 160.0F, .endDeg = 200.0F},
-      {.radius = 0.81F, .startDeg = -125.0F, .endDeg = 35.0F},
-      {.radius = 0.81F, .startDeg = 60.0F, .endDeg = 155.0F},
-      {.radius = 0.90F, .startDeg = -100.0F, .endDeg = -20.0F},
-      {.radius = 0.90F, .startDeg = 5.0F, .endDeg = 110.0F},
+
+  // A fingerprint ridge lies on ring `radius` of the whorl: an ellipse whose centre sits lower for the inner rings, so
+  // the ridges crowd at the bottom as on a print. The core fills first, then outward.
+  constexpr Arc ridge(float radius, float startDeg, float endDeg) {
+    return {.centerX = -0.05F * radius,
+            .centerY = -0.04F + 0.08F - 0.16F * radius,
+            .axisX = 0.74F * radius,
+            .axisY = 0.9F * radius,
+            .startDeg = startDeg,
+            .endDeg = endDeg};
+  }
+  constexpr std::array<Arc, 23> kFingerprintArcs{{
+      ridge(0.09F, -150.0F, 170.0F), ridge(0.18F, -170.0F, -25.0F), ridge(0.18F, 5.0F, 200.0F),
+      ridge(0.27F, -120.0F, 95.0F),  ridge(0.27F, 120.0F, 215.0F),  ridge(0.36F, -160.0F, -40.0F),
+      ridge(0.36F, -15.0F, 150.0F),  ridge(0.36F, 175.0F, 190.0F),  ridge(0.45F, -110.0F, 60.0F),
+      ridge(0.45F, 85.0F, 235.0F),   ridge(0.54F, -165.0F, -75.0F), ridge(0.54F, -50.0F, 110.0F),
+      ridge(0.54F, 135.0F, 200.0F),  ridge(0.63F, -130.0F, 20.0F),  ridge(0.63F, 45.0F, 170.0F),
+      ridge(0.63F, 195.0F, 215.0F),  ridge(0.72F, -150.0F, -55.0F), ridge(0.72F, -30.0F, 140.0F),
+      ridge(0.72F, 160.0F, 200.0F),  ridge(0.81F, -125.0F, 35.0F),  ridge(0.81F, 60.0F, 155.0F),
+      ridge(0.90F, -100.0F, -20.0F), ridge(0.90F, 5.0F, 110.0F),
   }};
+
+  // One dash of the scan ring around the face: twelve of them, clockwise from the top.
+  constexpr Arc scanDash(int index) {
+    const float turn = -9.0F + 30.0F * static_cast<float>(index);
+    const float start = turn > 180.0F ? turn - 360.0F : turn;
+    return {.centerX = 0.0F, .centerY = 0.0F, .axisX = 0.92F, .axisY = 0.92F, .startDeg = start, .endDeg = start + 18.0F};
+  }
+  // The mouth of the face for `smile` 0..1: an arc of a circle through the two corners of the mouth that dips by
+  // `smile` of the full depth, so 0 is a level line (an arc too shallow to see) and 1 the full smile. The corners rise
+  // a little as it curves.
+  Arc mouthArc(float smile) {
+    constexpr float kHalfWidth = 0.37F;
+    constexpr float kFullDepth = 0.14F;
+    constexpr float kLevelY = 0.33F;
+    constexpr float kCornerRise = 0.05F;
+    const float amount = std::clamp(smile, 0.0F, 1.0F);
+    const float depth = std::max(0.004F, kFullDepth * amount);
+    const float radius = (kHalfWidth * kHalfWidth + depth * depth) / (2.0F * depth);
+    const float cornerY = kLevelY - kCornerRise * amount;
+    const float halfSpan = std::asin(kHalfWidth / radius) * 180.0F / std::numbers::pi_v<float>;
+    return {.centerX = 0.0F,
+            .centerY = cornerY + depth - radius,
+            .axisX = radius,
+            .axisY = radius,
+            .startDeg = 180.0F - halfSpan,
+            .endDeg = 180.0F + halfSpan};
+  }
+
+  // The features of a face inside a ring of scan dashes; the ring stands for the head. The ring fills dash by dash as
+  // the scan goes on, then the face itself: the eyes, the nose and the mouth. The mouth is the last arc: draw() puts
+  // mouthArc(style.smile) in its place.
+  constexpr std::array<Arc, 16> kFaceArcs{{
+      scanDash(0), scanDash(1), scanDash(2), scanDash(3), scanDash(4),  scanDash(5),
+      scanDash(6), scanDash(7), scanDash(8), scanDash(9), scanDash(10), scanDash(11),
+      // The eyes: upright strokes, each a short arc of a wide circle (near straight) at x = -0.3 and 0.3.
+      {.centerX = -0.9F, .centerY = -0.32F, .axisX = 0.6F, .axisY = 0.6F, .startDeg = 81.5F, .endDeg = 98.5F},
+      {.centerX = 0.9F, .centerY = -0.32F, .axisX = 0.6F, .axisY = 0.6F, .startDeg = -98.5F, .endDeg = -81.5F},
+      // The nose: down the bridge and hooked back at the tip.
+      {.centerX = -0.07F, .centerY = -0.1F, .axisX = 0.09F, .axisY = 0.28F, .startDeg = 38.0F, .endDeg = 212.0F},
+      {},
+  }};
+
+  constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
+
+  // The uniforms of a figure: {centre, axes} and {start, end in radians} per arc.
+  template <std::size_t N> struct PackedArcs {
+    std::array<GLfloat, N * 4> shapes{};
+    std::array<GLfloat, N * 2> spans{};
+  };
+  template <std::size_t N> constexpr PackedArcs<N> pack(const std::array<Arc, N>& arcs) {
+    PackedArcs<N> packed;
+    for (std::size_t i = 0; i < N; ++i) {
+      packed.shapes[(i * 4) + 0] = arcs[i].centerX;
+      packed.shapes[(i * 4) + 1] = arcs[i].centerY;
+      packed.shapes[(i * 4) + 2] = arcs[i].axisX;
+      packed.shapes[(i * 4) + 3] = arcs[i].axisY;
+      packed.spans[(i * 2) + 0] = arcs[i].startDeg * kDegToRad;
+      packed.spans[(i * 2) + 1] = arcs[i].endDeg * kDegToRad;
+    }
+    return packed;
+  }
+  constexpr auto kFingerprintPacked = pack(kFingerprintArcs);
+  constexpr auto kFacePacked = pack(kFaceArcs);
 
   constexpr char kVertexShaderSource[] = R"(
 precision highp float;
@@ -66,8 +129,8 @@ void main() {
 }
 )";
 
-  // Distance to each ridge arc (an ellipse arc, round caps at the ends). The nearest ridge decides the colour: fill
-  // up to its share of progress, track after. u_glow adds a soft accent halo around the filled ridges.
+  // Distance to each arc (an ellipse arc, round caps at the ends). The nearest arc decides the colour: fill up to its
+  // share of progress, track after. u_glow adds a soft accent halo around the filled arcs.
   constexpr char kFragmentShaderSource[] = R"(
 precision highp float;
 
@@ -79,17 +142,17 @@ uniform vec4 u_fill;
 uniform float u_stroke;
 uniform float u_progress;
 uniform float u_glow;
-// radius, start angle, end angle (radians), 1 = a whorl ring (centre shifts with the radius).
-uniform vec4 u_segments[MAX_SEGMENTS];
+// centre.xy and axes.xy of each arc's ellipse, in the unit square.
+uniform vec4 u_shapes[MAX_SEGMENTS];
+// start and end angle (radians, clockwise from the top).
+uniform vec2 u_spans[MAX_SEGMENTS];
 uniform float u_segment_count;
 varying vec2 v_pixel;
 
-const vec2 CENTER = vec2(0.0, -0.04);
-const vec2 AXES = vec2(0.74, 0.9);
 const float TWO_PI = 6.28318530718;
 
 void main() {
-    // The print fills 90 % of the node: the rest is room for the glow.
+    // The figure fills 90 % of the node: the rest is room for the glow.
     float unit = min(u_rect_size.x, u_rect_size.y) * 0.5 * 0.9;
     vec2 q = (v_pixel - u_rect_size * 0.5) / unit;
 
@@ -99,12 +162,10 @@ void main() {
         if (float(i) >= u_segment_count) {
             break;
         }
-        vec4 segment = u_segments[i];
-        float r = segment.x;
-        float a0 = segment.y;
-        float a1 = segment.z;
-        vec2 center = CENTER + segment.w * vec2(-0.05 * r, 0.08 - 0.16 * r);
-        vec2 axes = AXES * r;
+        vec2 center = u_shapes[i].xy;
+        vec2 axes = u_shapes[i].zw;
+        float a0 = u_spans[i].x;
+        float a1 = u_spans[i].y;
         vec2 e = (q - center) / axes;
         float len = max(length(e), 1e-4);
         float theta = atan(e.x, -e.y);
@@ -155,8 +216,6 @@ void main() {
 }
 )";
 
-  constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
-
 } // namespace
 
 void FingerprintProgram::ensureInitialized() {
@@ -173,7 +232,8 @@ void FingerprintProgram::ensureInitialized() {
   m_strokeLocation = glGetUniformLocation(m_program.id(), "u_stroke");
   m_progressLocation = glGetUniformLocation(m_program.id(), "u_progress");
   m_glowLocation = glGetUniformLocation(m_program.id(), "u_glow");
-  m_segmentsLocation = glGetUniformLocation(m_program.id(), "u_segments");
+  m_shapesLocation = glGetUniformLocation(m_program.id(), "u_shapes");
+  m_spansLocation = glGetUniformLocation(m_program.id(), "u_spans");
   m_segmentCountLocation = glGetUniformLocation(m_program.id(), "u_segment_count");
   m_transformLocation = glGetUniformLocation(m_program.id(), "u_transform");
 
@@ -185,7 +245,8 @@ void FingerprintProgram::ensureInitialized() {
       || m_strokeLocation < 0
       || m_progressLocation < 0
       || m_glowLocation < 0
-      || m_segmentsLocation < 0
+      || m_shapesLocation < 0
+      || m_spansLocation < 0
       || m_segmentCountLocation < 0
       || m_transformLocation < 0) {
     throw std::runtime_error("failed to query fingerprint shader locations");
@@ -202,7 +263,8 @@ void FingerprintProgram::destroy() {
   m_strokeLocation = -1;
   m_progressLocation = -1;
   m_glowLocation = -1;
-  m_segmentsLocation = -1;
+  m_shapesLocation = -1;
+  m_spansLocation = -1;
   m_segmentCountLocation = -1;
   m_transformLocation = -1;
 }
@@ -217,16 +279,16 @@ void FingerprintProgram::draw(
     return;
   }
 
-  static const std::array<GLfloat, kSegments.size() * 4> segments = [] {
-    std::array<GLfloat, kSegments.size() * 4> packed{};
-    for (std::size_t i = 0; i < kSegments.size(); ++i) {
-      packed[(i * 4) + 0] = kSegments[i].radius;
-      packed[(i * 4) + 1] = kSegments[i].startDeg * kDegToRad;
-      packed[(i * 4) + 2] = kSegments[i].endDeg * kDegToRad;
-      packed[(i * 4) + 3] = kSegments[i].whorl ? 1.0F : 0.0F;
-    }
-    return packed;
-  }();
+  const bool face = style.figure == BiometricFigure::Face;
+  auto facePacked = kFacePacked;
+  if (face) {
+    const auto mouth = pack(std::array<Arc, 1>{mouthArc(style.smile)});
+    std::ranges::copy(mouth.shapes, facePacked.shapes.end() - 4);
+    std::ranges::copy(mouth.spans, facePacked.spans.end() - 2);
+  }
+  const GLfloat* shapes = face ? facePacked.shapes.data() : kFingerprintPacked.shapes.data();
+  const GLfloat* spans = face ? facePacked.spans.data() : kFingerprintPacked.spans.data();
+  const auto count = static_cast<GLsizei>(face ? kFaceArcs.size() : kFingerprintArcs.size());
 
   const std::array<GLfloat, 12> vertices = {
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
@@ -240,8 +302,9 @@ void FingerprintProgram::draw(
   glUniform1f(m_strokeLocation, style.stroke);
   glUniform1f(m_progressLocation, style.progress);
   glUniform1f(m_glowLocation, style.glow);
-  glUniform4fv(m_segmentsLocation, static_cast<GLsizei>(kSegments.size()), segments.data());
-  glUniform1f(m_segmentCountLocation, static_cast<float>(kSegments.size()));
+  glUniform4fv(m_shapesLocation, count, shapes);
+  glUniform2fv(m_spansLocation, count, spans);
+  glUniform1f(m_segmentCountLocation, static_cast<float>(count));
   glUniformMatrix3fv(m_transformLocation, 1, GL_FALSE, transform.m.data());
   const auto posAttr = static_cast<GLuint>(m_positionLocation);
   glVertexAttribPointer(posAttr, 2, GL_FLOAT, GL_FALSE, 0, vertices.data());

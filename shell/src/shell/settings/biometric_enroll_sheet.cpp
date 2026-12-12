@@ -8,7 +8,6 @@
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
-#include "ui/controls/countdown_ring.h"
 #include "ui/controls/fingerprint.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
@@ -23,11 +22,9 @@ namespace settings {
 
   namespace {
 
-    // The drawn print fills 90 % of it; the rest is room for the success glow.
+    // The drawn print or face fills 90 % of it; the rest is room for the success glow.
     constexpr float kFingerprintSize = 144.0F;
-    constexpr float kFaceCircle = 128.0F;
-    constexpr float kFaceGlyph = 52.0F;
-    // The sheet's card, as wide as an alert: the print, a headline, two lines of prompt and the buttons.
+    // The sheet's card, as wide as an alert: the drawing, a headline, two lines of prompt and the buttons.
     constexpr const float& kSheetWidth = Tokens::componentDialogAlertWidth;
     constexpr float kSheetHeight = 336.0F;
     constexpr int kPromptLines = 2;
@@ -93,8 +90,8 @@ namespace settings {
     }
     if (enroll.rejections() > m_rejections) {
       m_rejections = enroll.rejections();
-      if (m_fingerprint != nullptr) {
-        m_fingerprint->reject();
+      if (m_figure != nullptr) {
+        m_figure->reject();
       }
     }
     setProgress(enroll.progress());
@@ -109,11 +106,11 @@ namespace settings {
     m_failure = failure;
     if (ok) {
       setProgress(1.0F);
-      if (m_fingerprint != nullptr) {
-        m_fingerprint->celebrate();
+      if (m_figure != nullptr) {
+        m_figure->celebrate();
       }
-    } else if (m_fingerprint != nullptr) {
-      m_fingerprint->reject();
+    } else if (m_figure != nullptr) {
+      m_figure->reject();
     }
     applyPhase(/*refocus=*/true);
   }
@@ -126,15 +123,12 @@ namespace settings {
 
     auto root = ui::column({.out = &m_root, .align = FlexAlign::Center, .justify = FlexJustify::Center});
 
-    if (m_request.face) {
-      root->addChild(buildFaceVisual());
-    } else {
-      auto fingerprint = std::make_unique<Fingerprint>();
-      fingerprint->setFingerprintSize(kFingerprintSize * scale);
-      fingerprint->setProgress(m_progress);
-      m_fingerprint = fingerprint.get();
-      root->addChild(std::move(fingerprint));
-    }
+    auto figure = std::make_unique<Fingerprint>();
+    figure->setFigure(m_request.face ? BiometricFigure::Face : BiometricFigure::Fingerprint);
+    figure->setFingerprintSize(kFingerprintSize * scale);
+    figure->setProgress(m_progress);
+    m_figure = figure.get();
+    root->addChild(std::move(figure));
 
     root->addChild(ui::node({.height = Tokens::spaceP16 * scale}));
     root->addChild(ui::label({
@@ -222,31 +216,6 @@ namespace settings {
     }
   }
 
-  std::unique_ptr<Node> BiometricEnrollSheet::buildFaceVisual() {
-    const float scale = m_request.scale;
-    const float size = kFaceCircle * scale;
-    auto circle = ui::column({
-        .align = FlexAlign::Center,
-        .justify = FlexJustify::Center,
-        .fill = colorSpecFromRole(ColorRole::Fill1),
-        .radius = size * 0.5F,
-        .width = size,
-        .height = size,
-    });
-    auto ring = std::make_unique<CountdownRing>();
-    ring->setRingSize(size);
-    ring->setThickness(Style::spaceXs * scale);
-    ring->setProgress(m_progress);
-    ring->setParticipatesInLayout(false);
-    m_ring = static_cast<CountdownRing*>(circle->addChild(std::move(ring)));
-    circle->addChild(ui::glyph({
-        .glyph = "face-id",
-        .glyphSize = kFaceGlyph * scale,
-        .color = colorSpecFromRole(ColorRole::Label2),
-    }));
-    return circle;
-  }
-
   void BiometricEnrollSheet::layoutSheet(float contentWidth, float contentHeight) {
     if (m_root == nullptr || renderContext() == nullptr) {
       return;
@@ -314,12 +283,8 @@ namespace settings {
 
   void BiometricEnrollSheet::setProgress(float progress) {
     m_progress = std::clamp(progress, 0.0F, 1.0F);
-    if (m_fingerprint != nullptr) {
-      m_fingerprint->setProgress(m_progress);
-    }
-    if (m_ring != nullptr) {
-      m_ring->setProgress(m_progress);
-      requestRedraw();
+    if (m_figure != nullptr) {
+      m_figure->setProgress(m_progress);
     }
   }
 
@@ -340,8 +305,7 @@ namespace settings {
 
   void BiometricEnrollSheet::clearNodePointers() {
     m_root = nullptr;
-    m_fingerprint = nullptr;
-    m_ring = nullptr;
+    m_figure = nullptr;
     m_headline = nullptr;
     m_promptLabel = nullptr;
     m_cancelButton = nullptr;

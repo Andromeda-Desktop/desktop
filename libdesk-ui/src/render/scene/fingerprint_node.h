@@ -6,11 +6,19 @@
 
 #include <algorithm>
 
-// A drawn fingerprint whose ridges fill one after another, from the core outward, as progress goes from 0 to 1.
+// A drawn enrollment figure (a fingerprint, or a face in a scan ring) whose arcs fill one after another as progress
+// goes from 0 to 1.
 class FingerprintNode : public Node {
 public:
   FingerprintNode() : Node(NodeType::Fingerprint) {}
 
+  void setFigure(BiometricFigure figure) {
+    if (m_style.figure == figure) {
+      return;
+    }
+    m_style.figure = figure;
+    markPaintDirty();
+  }
   void setTrackColor(const Color& color) {
     if (m_style.track == color) {
       return;
@@ -47,6 +55,15 @@ public:
       return;
     }
     m_style.glow = clamped;
+    markPaintDirty();
+  }
+
+  void setSmile(float smile) {
+    const float clamped = std::clamp(smile, 0.0F, 1.0F);
+    if (m_style.smile == clamped) {
+      return;
+    }
+    m_style.smile = clamped;
     markPaintDirty();
   }
 
