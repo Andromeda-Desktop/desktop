@@ -501,6 +501,8 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
   });
 }
 
+bool AppWindow::contextMenuOpen() const noexcept { return m_menu != nullptr && m_menu->isOpen(); }
+
 void AppWindow::openPopover(const Node* anchor, float width, float height,
                             std::function<std::unique_ptr<Node>(float scale)> content, AppPopover::Side side) {
   if (m_surface == nullptr || anchor == nullptr) {

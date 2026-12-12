@@ -37,5 +37,13 @@
     "title": "No video",
     "hint": "Open a video from Files"
   },
+  "tracks": {
+    "title": "Audio and Subtitles",
+    "audio": "Audio",
+    "subtitles": "Subtitles",
+    "add": "Add Subtitle File…",
+    "external": "External",
+    "number": "Track {id}"
+  },
   "subtitles-off": "Off"
 }
