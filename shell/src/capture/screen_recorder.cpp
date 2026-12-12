@@ -463,7 +463,9 @@ void ScreenRecorder::finish(const std::string& error) {
   closePortalSession();
   m_request.reset();
   m_deadline.reset();
-  const bool saved = m_state == State::Stopping && error.empty();
+  // Only end of stream finishes a recording without an error: asked for (Stopping) or because the source ended
+  // (Recording). Either way the muxer has written its index and the file is complete.
+  const bool saved = (m_state == State::Stopping || m_state == State::Recording) && error.empty();
   setState(State::Idle);
   if (saved) {
     kLog.info("recording saved to {}", m_path);
