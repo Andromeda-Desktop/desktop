@@ -3047,7 +3047,7 @@ void fx_render_pass_add_box_shadow(
 // blur_with_effects_shader also applies the blur effects when they are enabled.
 static void render_blur_segments(
     struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options, struct blur_shader* blur_shader,
-    struct blur2_with_effects_shader* blur_with_effects_shader, int sample_divisor
+    struct blur2_with_effects_shader* blur_with_effects_shader, int sample_divisor, struct fx_framebuffer* target
 ) {
   struct fx_render_texture_options* tex_options = &fx_options->tex_options;
   struct wlr_render_texture_options* options = &tex_options->base;
@@ -3057,12 +3057,12 @@ static void render_blur_segments(
   TRACY_BOTH_ZONES_START(renderer);
   push_fx_debug(renderer);
 
-  // Swap fbo
-  if (fx_options->current_buffer == target_buffers(pass)->effects_buffer) {
-    fx_framebuffer_bind(target_buffers(pass)->effects_buffer_swapped);
-  } else {
-    fx_framebuffer_bind(target_buffers(pass)->effects_buffer);
+  if (target == NULL) {
+    struct fx_target_buffers* buffers = target_buffers(pass);
+    target = fx_options->current_buffer == buffers->effects_buffer
+        ? buffers->effects_buffer_swapped : buffers->effects_buffer;
   }
+  fx_framebuffer_bind(target);
 
   options->texture = fx_texture_from_buffer(&renderer->wlr_renderer, fx_options->current_buffer->buffer);
   struct fx_texture* texture = fx_get_texture(options->texture);
@@ -3139,21 +3139,17 @@ static void render_blur_segments(
 
   wlr_texture_destroy(options->texture);
 
-  // Swap buffer. We don't want to draw to the same buffer
-  if (fx_options->current_buffer != target_buffers(pass)->effects_buffer) {
-    fx_options->current_buffer = target_buffers(pass)->effects_buffer;
-  } else {
-    fx_options->current_buffer = target_buffers(pass)->effects_buffer_swapped;
-  }
+  fx_options->current_buffer = target;
 }
 
 // Blurs the fx_options current_buffer content and returns the blurred framebuffer.
 // Returns NULL when the blur parameters reach 0. A non-NULL final_upsample
 // leaves the last upsample to the caller: the returned framebuffer then holds
 // the half-resolution level, and final_upsample receives the blur parameters
-// with the strength applied.
+// with the strength applied. A cache fill can return the cache itself instead of a scratch image to copy.
 static struct fx_framebuffer* get_main_buffer_blur(
-    struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options, struct blur_data* final_upsample
+    struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options, struct blur_data* final_upsample,
+    struct fx_framebuffer* cache
 ) {
   if (pass->fx_offscreen_buffers == NULL) {
     wlr_log(WLR_ERROR, "FX Pass offscreen buffers not initialized. Skipping getting blur...");
@@ -3175,9 +3171,17 @@ static struct fx_framebuffer* get_main_buffer_blur(
   }
   fx_options->blur_data = &blur_data;
 
+  const pixman_region32_t* clip = fx_options->tex_options.base.clip;
+  // A single scissor protects a rectangular cache fill. Keep the filtered copy for FP16 and disjoint updates.
+  if (cache != NULL
+      && (cache->drm_format != DRM_FORMAT_XBGR8888 || pixman_region32_n_rects(clip) != 1
+          || cache == fx_options->current_buffer)) {
+    cache = NULL;
+  }
   struct fx_target_buffers* buffers = target_buffers(pass);
+  const bool need_swap = cache == NULL || blur_data.num_passes > 1 || buffers->effects_buffer_swapped != NULL;
   if (ensure_offscreen_buffer(pass, &buffers->effects_buffer, true) == NULL
-      || ensure_offscreen_buffer(pass, &buffers->effects_buffer_swapped, true) == NULL) {
+      || (need_swap && ensure_offscreen_buffer(pass, &buffers->effects_buffer_swapped, true) == NULL)) {
     return NULL;
   }
 
@@ -3188,7 +3192,7 @@ static struct fx_framebuffer* get_main_buffer_blur(
 
   pixman_region32_t damage;
   pixman_region32_init(&damage);
-  pixman_region32_copy(&damage, fx_options->tex_options.base.clip);
+  pixman_region32_copy(&damage, clip);
 
   wlr_region_expand(&damage, &damage, blur_data_calc_size(&blur_data));
   // Make sure that the region doesn't expand past the buffer bounds
@@ -3249,7 +3253,7 @@ static struct fx_framebuffer* get_main_buffer_blur(
   // Downscale
   for (int i = 0; i < blur_data.num_passes; ++i) {
     wlr_region_scale(&scaled_damage, &damage, 1.0f / (1 << (i + 1)));
-    render_blur_segments(pass, fx_options, &renderer->shaders.blur1, NULL, 1 << i);
+    render_blur_segments(pass, fx_options, &renderer->shaders.blur1, NULL, 1 << i, NULL);
   }
 
   // Upscale
@@ -3258,10 +3262,21 @@ static struct fx_framebuffer* get_main_buffer_blur(
     // when upsampling we make the region twice as big; the final pass also applies the blur effects, except for a
     // probe-only node: it measures the backdrop itself, not the glass look
     wlr_region_scale(&scaled_damage, &damage, 1.0f / (1 << i));
+    struct fx_framebuffer* target = i == 0 ? cache : NULL;
+    const bool scissor = target != NULL && !pixman_region32_equal(clip, &damage);
+    if (scissor) {
+      // Keep the expanded quad's interpolated UVs (including noise), but never overwrite adjacent cached pixels.
+      const pixman_box32_t* box = pixman_region32_extents(clip);
+      glEnable(GL_SCISSOR_TEST);
+      glScissor(box->x1, box->y1, box->x2 - box->x1, box->y2 - box->y1);
+    }
     render_blur_segments(
         pass, fx_options, &renderer->shaders.blur2,
-        i == 0 && !fx_options->probe_only ? &renderer->shaders.blur2_with_effects : NULL, 1 << (i + 1)
+        i == 0 && !fx_options->probe_only ? &renderer->shaders.blur2_with_effects : NULL, 1 << (i + 1), target
     );
+    if (scissor) {
+      glDisable(GL_SCISSOR_TEST);
+    }
   }
   if (final_upsample != NULL) {
     *final_upsample = blur_data;
@@ -3366,8 +3381,9 @@ static struct fx_framebuffer* strength_blur(
   struct fx_render_blur_pass_options blur_options = *fx_options;
   blur_options.current_buffer = fbos->optimized_no_blur_buffer;
   blur_options.tex_options.base.clip = &region;
-  struct fx_framebuffer* blurred = get_main_buffer_blur(pass, &blur_options, NULL);
-  const bool rendered = blurred != NULL && fx_render_pass_read_to_buffer(pass, &region, target, blurred);
+  struct fx_framebuffer* blurred = get_main_buffer_blur(pass, &blur_options, NULL, target);
+  const bool rendered =
+      blurred == target || (blurred != NULL && fx_render_pass_read_to_buffer(pass, &region, target, blurred));
   fx_framebuffer_bind(pass->buffer);
   slot->generation = fbos->optimized_blur_generation;
   if (rendered) {
@@ -3716,7 +3732,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       pixman_region32_fini(&region);
       fx_framebuffer_bind(pass->buffer);
     } else {
-      buffer = get_main_buffer_blur(pass, &blur_options, fuse ? &final_upsample : NULL);
+      buffer = get_main_buffer_blur(pass, &blur_options, fuse ? &final_upsample : NULL, NULL);
     }
   } else {
     buffer = fbos->optimized_blur_buffer;
@@ -3901,7 +3917,7 @@ bool fx_render_pass_begin_shared_blur(
   };
   const bool fused = glass_fuse_enabled();
   struct blur_data final_upsample = {0};
-  struct fx_framebuffer* blur = get_main_buffer_blur(pass, &options, fused ? &final_upsample : NULL);
+  struct fx_framebuffer* blur = get_main_buffer_blur(pass, &options, fused ? &final_upsample : NULL, NULL);
   if (blur == NULL) {
     fx_framebuffer_bind(pass->buffer);
     return false;
@@ -4062,12 +4078,11 @@ bool fx_render_pass_add_optimized_blur(
     struct fx_render_blur_pass_options blur_options = *fx_options;
     blur_options.current_buffer = backdrop;
     blur_options.tex_options.base.clip = &clip;
-    fx_buffer = get_main_buffer_blur(pass, &blur_options, NULL);
+    fx_buffer = get_main_buffer_blur(pass, &blur_options, NULL, blur_buffer);
   }
   bool rendered = false;
   if (fx_buffer != NULL) {
-    // Render the newly blurred content into the blur_buffer
-    rendered = fx_render_pass_read_to_buffer(pass, &clip, blur_buffer, fx_buffer);
+    rendered = fx_buffer == blur_buffer || fx_render_pass_read_to_buffer(pass, &clip, blur_buffer, fx_buffer);
 
     // Save the current scene pass state
     if (backdrop != no_blur_buffer) {

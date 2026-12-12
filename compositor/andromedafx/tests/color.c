@@ -3295,6 +3295,12 @@ static bool test_optimized_blur_format_cache(struct fixture* fixture) {
     return false;
   }
 
+  struct fx_offscreen_buffers* primed = fx_offscreen_buffers_try_get(fixture->output);
+  if (!check(primed != NULL && primed->output.effects_buffer_swapped == NULL,
+             "one-level SDR8 cache fill does not allocate a second full-size scratch image")) {
+    return false;
+  }
+
   // Now render a consumer blur pass into a 10-bit target with a color
   // transform, so its effect buffers want FP16. The live backdrop is a
   // dark red, different from the cached bright red.
