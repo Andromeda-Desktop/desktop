@@ -310,7 +310,7 @@ int main() {
     std::string title = "old";
     int refreshes = 0;
     area.setTooltipProvider([&title]() -> TooltipContent { return title; });
-    area.setTooltipChangedCallback([&refreshes](InputArea*) { ++refreshes; });
+    area.setTooltipChangedCallback([&refreshes](InputArea*, bool) { ++refreshes; });
 
     title = "new";
     area.requestTooltipRefresh();
