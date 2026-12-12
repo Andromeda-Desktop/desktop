@@ -321,6 +321,13 @@ namespace andromeda::qos {
 
   void Controller::evaluate() {
     const Snapshot snapshot = m_snapshot();
+    std::vector<int>& windowPids = registry().windowPids;
+    windowPids.clear();
+    for (const Snapshot::Window& window : snapshot.windows) {
+      if (std::ranges::find(windowPids, window.pid) == windowPids.end()) {
+        windowPids.push_back(window.pid);
+      }
+    }
     struct Gathered {
       AppInputs inputs;
       int windows = 0;
