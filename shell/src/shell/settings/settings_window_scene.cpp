@@ -1018,6 +1018,13 @@ void SettingsWindow::rebuildSettingsContent() {
       m_groupJumpRow->removeChild(m_groupJumpRow->children().back().get());
     }
   }
+  if (m_pageFooter != nullptr) {
+    while (!m_pageFooter->children().empty()) {
+      m_pageFooter->removeChild(m_pageFooter->children().back().get());
+    }
+    m_pageFooter->setVisible(false);
+    m_pageFooter->setParticipatesInLayout(false);
+  }
   logSettingsProfile("rebuildContent clear", phaseProfileWatch);
   phaseProfileWatch.reset();
   m_builtCardFill = settings::frameColors().cardFill;
@@ -1273,6 +1280,12 @@ void SettingsWindow::rebuildSettingsContent() {
     const bool hasJumpRow = !m_groupJumpRow->children().empty();
     m_groupJumpRow->setVisible(hasJumpRow);
     m_groupJumpRow->setParticipatesInLayout(hasJumpRow);
+  }
+  if (m_pageFooter != nullptr) {
+    const bool hasFooter = !m_pageFooter->children().empty();
+    m_pageFooter->setVisible(hasFooter);
+    m_pageFooter->setParticipatesInLayout(hasFooter);
+    settings::SettingsControlFactory::bindRowClicks(*m_pageFooter);
   }
   settings::SettingsControlFactory::bindRowClicks(*m_contentContainer);
   logSettingsProfile("rebuildContent plugins", phaseProfileWatch);
@@ -1758,9 +1771,11 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
   content->setDirection(FlexDirection::Vertical);
   content->setAlign(FlexAlign::Stretch);
   content->setGap(Style::spaceLg * scale);
+  auto footer = ui::column({.out = &m_pageFooter, .align = FlexAlign::Stretch, .visible = false, .participatesInLayout = false});
   rebuildSettingsContent();
 
   contentColumn->addChild(std::move(scroll));
+  contentColumn->addChild(std::move(footer));
   body->addChild(std::move(contentColumn));
   outer->addChild(std::move(body));
   return outer;
@@ -2477,6 +2492,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   m_sidebarNode = nullptr;
   m_sidebarBlurSent.reset();
   m_contentContainer = nullptr;
+  m_pageFooter = nullptr;
   m_sceneRoot = ui::node({});
   m_sceneRoot->setSize(w, h);
   m_sceneRoot->setAnimationManager(&m_animations);

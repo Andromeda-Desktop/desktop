@@ -74,6 +74,14 @@ void SettingsWindow::addDisplaysContent(float scale) {
           .confirmSecondsLeft = m_displayConfirmSecondsLeft,
           .confirmLabelOut = &m_displayConfirmLabel,
           .error = m_displayError,
+          .note = m_displayNote,
+          .footer = m_pageFooter,
+          .advancedOpen = m_displayAdvancedOpen,
+          .setAdvancedOpen =
+              [this](bool open) {
+                m_displayAdvancedOpen = open;
+                requestContentRebuild();
+              },
           .selected = m_selectedDisplay,
           .select = [this](std::string name) {
             m_selectedDisplay = std::move(name);
@@ -85,6 +93,7 @@ void SettingsWindow::addDisplaysContent(float scale) {
               [this]() {
                 m_displayEdits = currentDisplayConfigs(*m_outputManagement);
                 m_displayError.clear();
+                m_displayNote.clear();
                 requestContentRebuild();
               },
           .keep = [this]() { finishDisplayConfirm(/*keep=*/true); },
@@ -132,6 +141,7 @@ void SettingsWindow::editDisplay(OutputHeadConfig config) {
   }
   *it = std::move(config);
   m_displayError.clear();
+  m_displayNote.clear();
   requestContentRebuild();
 }
 
@@ -152,7 +162,7 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
             }
             if (m_displayConfirmLabel != nullptr && m_surface != nullptr) {
               m_displayConfirmLabel->setText(
-                  i18n::tr("settings.displays.confirm", "seconds", std::to_string(m_displayConfirmSecondsLeft))
+                  i18n::tr("settings.displays.confirm-countdown", "seconds", std::to_string(m_displayConfirmSecondsLeft))
               );
               m_surface->requestLayout();
             } else {
@@ -178,6 +188,7 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
   m_displayConfirmSecondsLeft = 0;
   if (!keep) {
     applyDisplays(std::exchange(m_displayRevertTo, {}), /*confirm=*/false);
+    m_displayNote = i18n::tr("settings.displays.reverted");
   }
   m_displayRevertTo.clear();
   requestContentRebuild();

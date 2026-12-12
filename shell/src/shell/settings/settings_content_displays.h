@@ -27,6 +27,12 @@ namespace settings {
     // Receives the countdown label while confirmSecondsLeft > 0.
     Label** confirmLabelOut = nullptr;
     std::string error;
+    // Shown in the action bar while nothing is dirty, e.g. after a revert.
+    std::string note;
+    // The action bar goes here when set (pinned under the page), else at the end of the content.
+    Flex* footer = nullptr;
+    bool advancedOpen = false;
+    std::function<void(bool)> setAdvancedOpen;
     std::string selected; // head name of the display whose card is shown; empty = the first
     std::function<void(std::string)> select;
     std::function<void(OutputHeadConfig)> edit;

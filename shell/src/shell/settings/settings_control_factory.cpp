@@ -518,13 +518,23 @@ namespace {
   std::unique_ptr<Flex> SettingsControlFactory::makeRow(
       std::string_view title, std::unique_ptr<Node> control, float scale, std::string_view subtitle
   ) {
+    std::unique_ptr<Node> subtitleNode;
+    if (!subtitle.empty()) {
+      subtitleNode = makeSettingSubtitleLabel(subtitle, scale);
+    }
+    return makeRow(title, std::move(control), scale, std::move(subtitleNode));
+  }
+
+  std::unique_ptr<Flex> SettingsControlFactory::makeRow(
+      std::string_view title, std::unique_ptr<Node> control, float scale, std::unique_ptr<Node> subtitle
+  ) {
     auto titleRow = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .fillWidth = true});
     titleRow->addChild(fittedTitle(
         makeLabel(title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Medium)
     ));
     auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
     actions->addChild(std::move(control));
-    return layoutRow(std::move(titleRow), subtitle, true, std::move(actions), scale);
+    return layoutRow(std::move(titleRow), std::move(subtitle), true, std::move(actions), scale);
   }
 
   void SettingsControlFactory::bindRowClicks(Node& root) {
@@ -555,14 +565,26 @@ namespace {
       std::unique_ptr<Flex> titleRow, std::string_view subtitle, bool tightCopy, std::unique_ptr<Flex> actions,
       float scale
   ) {
+    std::unique_ptr<Node> subtitleNode;
+    if (!subtitle.empty()) {
+      subtitleNode = makeSettingSubtitleLabel(subtitle, scale);
+    }
+    return layoutRow(std::move(titleRow), std::move(subtitleNode), tightCopy, std::move(actions), scale);
+  }
+
+  std::unique_ptr<Flex> SettingsControlFactory::layoutRow(
+      std::unique_ptr<Flex> titleRow, std::unique_ptr<Node> subtitle, bool tightCopy, std::unique_ptr<Flex> actions,
+      float scale
+  ) {
     ui::FlexProps copyProps{.align = FlexAlign::Start, .flexGrow = 1.0F};
     if (tightCopy) {
       copyProps.gap = Style::spaceXs * scale;
     }
+    const bool hasSubtitle = subtitle != nullptr;
     auto copy = ui::column(copyProps);
     copy->addChild(std::move(titleRow));
-    if (!subtitle.empty()) {
-      copy->addChild(makeSettingSubtitleLabel(subtitle, scale));
+    if (hasSubtitle) {
+      copy->addChild(std::move(subtitle));
     }
     // A click anywhere on a switch or menu row acts on its control; the actions stay above the row's cover.
     std::function<void()> rowClick =
@@ -576,7 +598,7 @@ namespace {
          .gap = Style::spaceXs * scale,
          .paddingV = 2.0F * scale,
          .paddingH = 0.0F,
-         .minHeight = (subtitle.empty() ? metrics::kRowHeight : metrics::kRowHeightTwoLine) * scale,
+         .minHeight = (hasSubtitle ? metrics::kRowHeightTwoLine : metrics::kRowHeight) * scale,
          .onClick = std::move(rowClick)},
         std::move(copy), std::move(actions)
     );

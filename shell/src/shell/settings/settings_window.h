@@ -472,6 +472,8 @@ private:
   Node* m_headerRow = nullptr;
   Button* m_actionsMenuButton = nullptr;
   Flex* m_contentContainer = nullptr;
+  // Pinned under the content scroll view; a page that adds nothing leaves it hidden.
+  Flex* m_pageFooter = nullptr;
   Flex* m_groupJumpRow = nullptr;
   ScrollView* m_contentScrollView = nullptr;
   ScrollView* m_sidebarScrollView = nullptr;
@@ -530,7 +532,10 @@ private:
   // The countdown text of the Keep/Revert bar, updated in place: a content rebuild would drop a Keep press in progress.
   Label* m_displayConfirmLabel = nullptr;
   std::string m_displayError;
+  // Shown in the action bar after a revert, until the next edit.
+  std::string m_displayNote;
   std::string m_selectedDisplay;
+  bool m_displayAdvancedOpen = false;
   // Exists while the window is open, on compositors that advertise dsk_settings_manager_v1.
   std::unique_ptr<SettingsControl> m_compositorSettings;
   std::string m_shownCompositorFailure;
