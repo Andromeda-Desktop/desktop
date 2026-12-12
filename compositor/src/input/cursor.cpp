@@ -1101,6 +1101,9 @@ namespace andromeda {
         m_trackerDrag.reset();
         refreshPointerFocus();
       }
+      // Counts as activity like any other button event: a hide timer that fired while the button was held has
+      // disarmed itself, and only activity arms it again.
+      noteActivity();
       return;
     }
     if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
