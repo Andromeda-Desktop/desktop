@@ -39,6 +39,10 @@ def action(name):
 
 
 def confirm():
+    subprocess.run([andromeda, "seat-key-test", "tap", enter], check=True, capture_output=True, timeout=5)
+
+
+def virtual_enter():
     subprocess.run([pointer, "1280", "720", "keyboard-only", "tap", enter], check=True, timeout=5)
 
 
@@ -77,10 +81,12 @@ expect_no_event(client, "the target change after dismissal")
 
 # Repeating a protected action while its warning is visible only asks again:
 # any client that can send actions could otherwise answer the warning. Enter
-# confirms the latest request. Once confirmed, further target-changing actions
-# publish immediately.
+# confirms the latest request from a seat keyboard, never from a virtual one.
+# Once confirmed, further target-changing actions publish immediately.
 action(set_output)
 expect_no_event(client, "repeating the target change")
+virtual_enter()
+expect_no_event(client, "a virtual keyboard's Enter")
 confirm()
 event, buffer = read_line(client, buffer)
 data = event.get("data", {})

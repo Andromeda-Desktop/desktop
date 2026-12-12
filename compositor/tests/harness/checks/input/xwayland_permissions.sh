@@ -30,7 +30,7 @@ eis_permission requested "$DENIED"
 eis_send approved 'tap 28'
 eis_sync approved fake-approval
 sleep 0.2 # real time: the approved emulator's Enter must leave the other application's consent prompt open.
-"$ANDROMEDA_POINTER_CLIENT" 1280 720 keyboard-only tap 1 > /dev/null
+"$ANDROMEDA" seat-key-test tap 1 > /dev/null
 eis_permission denied "$DENIED"
 if [[ $(events "$ANDROMEDA_LOG" ".*input permission granted .*app='$DENIED'") -ne 0 ]]; then
   echo "emulated Enter granted another application's input permission: $(cat "$ANDROMEDA_LOG")"

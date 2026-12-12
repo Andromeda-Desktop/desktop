@@ -53,7 +53,7 @@ public:
   };
 
   [[nodiscard]] Phase phase() const noexcept { return m_phase; }
-  [[nodiscard]] Relock queuedRelock() const noexcept { return m_relock; }
+  [[nodiscard]] Relock queuedRelock() const noexcept { return m_queued.reason; }
   // The reason of the lock that runs or waits for an output; None while Idle.
   [[nodiscard]] Relock reason() const noexcept { return m_reason; }
 
@@ -62,6 +62,16 @@ public:
     const Step step = on(event);
     if (step.accepted) {
       require(reason);
+    }
+    return step;
+  }
+  // Start or Defer with a request. A relock starts with its grace revoked: the compositor already held the session
+  // locked, so no passwordless window follows it. Any other request opens its grace now.
+  Step begin(Event event, const Request& request, std::int64_t nowMillis) noexcept {
+    const Step step = on(event, request.reason);
+    resume(request);
+    if (!request.relock) {
+      openGrace(nowMillis);
     }
     return step;
   }
@@ -76,7 +86,7 @@ public:
     }
     require(request.reason);
     m_relockMode = m_relockMode || request.relock;
-    if (request.grace == Grace::Revoked) {
+    if (request.grace == Grace::Revoked || request.relock) {
       m_grace = Grace::Revoked;
     } else if (request.grace == Grace::Open && m_grace == Grace::None) {
       m_grace = Grace::Open;
@@ -118,31 +128,32 @@ public:
   // lock request starts a lock (Idle, Deferred) or queues one (Unlocking, Cancelling).
   [[nodiscard]] bool lockAhead() const noexcept {
     return m_phase == Phase::Starting || m_phase == Phase::Pending || m_phase == Phase::Locked
-        || m_relock != Relock::None;
+        || m_queued.reason != Relock::None;
   }
 
   // The exit transition or a cancelled request runs: the session goes unlocked unless a relock follows.
   [[nodiscard]] bool tearingDown() const noexcept { return m_phase == Phase::Unlocking || m_phase == Phase::Cancelling; }
 
   // The relock stays queued through the move to Idle until the owner takes it, after its teardown hooks ran.
-  Relock takeRelock() noexcept { return std::exchange(m_relock, Relock::None); }
+  Request takeQueued() noexcept { return std::exchange(m_queued, Request{}); }
 
-  // Queues a lock for after the current teardown; a stronger request replaces a weaker one. False when no
-  // teardown is running.
-  bool queueRelock(Relock relock) noexcept {
+  // Queues a lock for after the current teardown: the strongest reason wins and one relock request makes the queued
+  // lock a relock. The grace opens when the queued lock starts. False when no teardown is running.
+  bool queueRelock(const Request& request) noexcept {
     if (!tearingDown()) {
       return false;
     }
-    if (relock > m_relock) {
-      m_relock = relock;
+    if (request.reason > m_queued.reason) {
+      m_queued.reason = request.reason;
     }
+    m_queued.relock = m_queued.relock || request.relock;
     return true;
   }
 
   Step on(Event event) noexcept {
     using enum Phase;
     if (event == Event::Abandon) {
-      m_relock = Relock::None;
+      m_queued = Request{};
       return idle(Wire::None);
     }
     switch (m_phase) {
@@ -227,7 +238,7 @@ private:
   }
 
   Phase m_phase = Phase::Idle;
-  Relock m_relock = Relock::None;
+  Request m_queued;
   Relock m_reason = Relock::None;
   bool m_relockMode = false;
   Grace m_grace = Grace::None;

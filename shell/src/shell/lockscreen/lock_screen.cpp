@@ -235,11 +235,9 @@ bool LockScreen::startLock(LockLifecycle::Relock reason, bool relock) {
 bool LockScreen::startLock(const LockLifecycle::Request& request) {
   const LockLifecycle::Relock reason = request.reason;
   const bool relock = request.relock;
-  // Enters Deferred or Starting with the request's facts; the grace opens here, once per request.
+  // Enters Deferred or Starting with the request's facts; a plain request opens its grace here, once.
   const auto enter = [this, &request](LockLifecycle::Event event) {
-    (void)m_lifecycle.on(event, request.reason);
-    m_lifecycle.resume(request);
-    m_lifecycle.openGrace(bootTimeMillis());
+    (void)m_lifecycle.begin(event, request, bootTimeMillis());
   };
   if (remote()) {
     m_remote->lock(relock ? "relock" : "user");
@@ -259,11 +257,11 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   if (m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition()) {
     suppressEntryTransition();
   }
-  if (m_lifecycle.queueRelock(reason)) {
+  if (m_lifecycle.queueRelock(request)) {
     return true;
   }
   if (isActive() || starting()) {
-    m_lifecycle.require(reason);
+    m_lifecycle.resume(request);
     return true;
   }
   if (!m_wayland->hasSessionLockManager()) {
@@ -443,13 +441,13 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   clearInstances();
   m_pointerSurface = nullptr;
   wl_display_flush(m_wayland->display());
-  const auto relock = m_lifecycle.takeRelock();
-  if (relock == LockLifecycle::Relock::None) {
+  const LockLifecycle::Request queued = m_lifecycle.takeQueued();
+  if (queued.reason == LockLifecycle::Relock::None) {
     return;
   }
-  const bool relocked = relock == LockLifecycle::Relock::Phone ? lockFromPhone()
-      : relock == LockLifecycle::Relock::Sleep                ? lockForSleep()
-                                                              : lock();
+  const bool relocked = queued.reason == LockLifecycle::Relock::Phone ? lockFromPhone(queued.relock)
+      : queued.reason == LockLifecycle::Relock::Sleep                 ? lockForSleep(queued.relock)
+                                                                      : lock(queued.relock);
   if (!relocked) {
     cancelPendingAfterLocked();
   } else if (deferred() && m_onReadyForSleep) {
@@ -868,17 +866,17 @@ void LockScreen::setClockGradient(std::uint32_t from, std::uint32_t to) {
   }
 }
 
-bool LockScreen::lockFromPhone() {
+bool LockScreen::lockFromPhone(bool relock) {
   if (remote()) {
     m_remote->lock("phone");
     return true;
   }
-  if (m_lifecycle.queueRelock(LockLifecycle::Relock::Phone)) {
+  if (m_lifecycle.queueRelock({.reason = LockLifecycle::Relock::Phone, .relock = relock})) {
     return true;
   }
   stopFingerprint();
   stopFace();
-  const bool ok = startLock(LockLifecycle::Relock::Phone);
+  const bool ok = startLock(LockLifecycle::Relock::Phone, relock);
   if (ok && m_lifecycle.locked()) {
     m_status = i18n::tr("lockscreen.password-required");
     m_statusKind = StatusKind::Info;
@@ -887,15 +885,15 @@ bool LockScreen::lockFromPhone() {
   return ok;
 }
 
-bool LockScreen::lockForSleep() {
+bool LockScreen::lockForSleep(bool relock) {
   if (remote()) {
     m_remote->lock("sleep");
     return true;
   }
-  if (m_lifecycle.queueRelock(LockLifecycle::Relock::Sleep)) {
+  if (m_lifecycle.queueRelock({.reason = LockLifecycle::Relock::Sleep, .relock = relock})) {
     return true;
   }
-  return startLock(LockLifecycle::Relock::Sleep);
+  return startLock(LockLifecycle::Relock::Sleep, relock);
 }
 
 bool LockScreen::isSessionLocked() const noexcept { return remote() ? m_remote->locked() : m_lifecycle.locked(); }

@@ -419,7 +419,7 @@ namespace andromeda {
         && m_quitConfirm->kind() == QuitConfirm::Kind::ScreenCastDynamic) {
       dismissConfirmation();
     }
-    publishScreenCastCommand({.kind = ScreenCastCommandKind::Clear});
+    publishScreenCastCommand({.kind = ScreenCastCommandKind::Clear, .value = {}});
   }
 
   bool Server::requestScreenCastCommand(ScreenCastCommandKind kind, std::string value, std::string* error) {
@@ -1450,7 +1450,12 @@ namespace andromeda {
 
   void Server::clearOutputs() { m_outputs.clear(); }
 
-  void Server::clearKeyboards() { m_keyboards.clear(); }
+  void Server::clearKeyboards() {
+    m_keyboards.clear();
+#ifdef ANDROMEDA_TEST_IPC
+    m_seatKeyboardForTest.reset();
+#endif
+  }
 
   void Server::clearManualShortcutsInhibit() { m_manualShortcutsInhibit.clear(); }
 

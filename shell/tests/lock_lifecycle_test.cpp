@@ -38,7 +38,7 @@ namespace {
         if (pick == 8) {
           const auto kind = static_cast<Relock>(std::uniform_int_distribution<int>(1, 3)(rng));
           const auto before = machine.queuedRelock();
-          (void)machine.queueRelock(kind);
+          (void)machine.queueRelock({.reason = kind});
           // A queued relock never loses strength: a phone or sleep request keeps its no-grace promise.
           if (machine.tearingDown()) {
             TEST_CHECK(machine.queuedRelock() == std::max(before, kind));
@@ -77,7 +77,7 @@ namespace {
           compositor = {};
           // The relock outlives the teardown hooks, so they still see a lock ahead (sleep delay, post-lock action).
           TEST_CHECK(machine.lockAhead() == (queued != Relock::None));
-          TEST_CHECK(machine.takeRelock() == queued);
+          TEST_CHECK(machine.takeQueued().reason == queued);
         }
         TEST_CHECK(machine.active() == compositor.alive);
         TEST_CHECK(!machine.locked() || compositor.lockedSent);
@@ -115,11 +115,11 @@ namespace {
     (void)machine.on(Event::Locked);
     (void)machine.on(Event::Unlock);
     TEST_CHECK(!machine.lockAhead());
-    TEST_CHECK(machine.queueRelock(Relock::Phone));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Phone}));
     TEST_CHECK(machine.lockAhead());
     (void)machine.on(Event::Finished);
     TEST_CHECK(machine.lockAhead());
-    TEST_CHECK(machine.takeRelock() == Relock::Phone);
+    TEST_CHECK(machine.takeQueued().reason == Relock::Phone);
     TEST_CHECK(machine.queuedRelock() == Relock::None && !machine.lockAhead());
   }
 
@@ -131,13 +131,57 @@ namespace {
     (void)machine.on(Event::Requested);
     (void)machine.on(Event::Locked);
     (void)machine.on(Event::Unlock);
-    TEST_CHECK(machine.queueRelock(Relock::Plain));
-    TEST_CHECK(machine.queueRelock(Relock::Sleep));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Plain}));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Sleep}));
     TEST_CHECK(machine.queuedRelock() == Relock::Sleep);
-    TEST_CHECK(machine.queueRelock(Relock::Phone));
-    TEST_CHECK(machine.queueRelock(Relock::Sleep));
-    TEST_CHECK(machine.queueRelock(Relock::Plain));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Phone}));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Sleep}));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Plain}));
     TEST_CHECK(machine.queuedRelock() == Relock::Phone);
+  }
+
+  // A compositor relock queued behind a teardown stays a relock when a stronger plain request joins it, so turning
+  // the lock screen off cannot release the secure blank it replaces.
+  void testQueuedRelockKeepsItsModeWhenAStrongerRequestJoins() {
+    LockLifecycle machine;
+    (void)machine.on(Event::Start);
+    (void)machine.on(Event::Requested);
+    (void)machine.on(Event::Locked);
+    (void)machine.on(Event::Unlock);
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Plain, .relock = true}));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Sleep}));
+    (void)machine.on(Event::UnlockDone);
+    const LockLifecycle::Request queued = machine.takeQueued();
+    TEST_CHECK(queued.reason == Relock::Sleep && queued.relock);
+    TEST_CHECK(machine.takeQueued().reason == Relock::None && !machine.lockAhead());
+  }
+
+  // A relock that arrives while a lock already starts or runs makes that lock a relock.
+  void testRelockJoiningARunningLockMakesItARelock() {
+    LockLifecycle machine;
+    (void)machine.begin(Event::Start, {.reason = Relock::Plain}, 1000);
+    TEST_CHECK(!machine.relockMode());
+    TEST_CHECK(machine.graceOpenedAt().has_value());
+    machine.resume({.reason = Relock::Plain, .relock = true});
+    TEST_CHECK(machine.relockMode());
+    TEST_CHECK(!machine.graceOpenedAt().has_value());
+  }
+
+  // A relock holds no passwordless window, also when a plain request already opened one for the lock it joins.
+  void testRelockStartsWithGraceRevoked() {
+    LockLifecycle plain;
+    (void)plain.begin(Event::Start, {.reason = Relock::Plain}, 1000);
+    TEST_CHECK(plain.graceOpenedAt() == std::optional<std::int64_t>{1000});
+
+    LockLifecycle relock;
+    (void)relock.begin(Event::Start, {.reason = Relock::Plain, .relock = true}, 1000);
+    TEST_CHECK(relock.relockMode() && !relock.graceOpenedAt().has_value());
+    TEST_CHECK(relock.request().grace == LockLifecycle::Grace::Revoked);
+
+    LockLifecycle deferred;
+    (void)deferred.begin(Event::Defer, {.reason = Relock::Plain}, 1000);
+    (void)deferred.begin(Event::Start, {.reason = Relock::Plain, .relock = true}, 2000);
+    TEST_CHECK(deferred.relockMode() && !deferred.graceOpenedAt().has_value());
   }
 
   // The compositor refuses a phone lock: the next plain lock offers grace and biometrics again.
@@ -223,6 +267,9 @@ int main() {
   testUnlockWhilePendingWaitsForTheAnswer();
   testRelockQueuedDuringUnlockSurvivesFinished();
   testStrongerRelockReplacesQueuedPlain();
+  testQueuedRelockKeepsItsModeWhenAStrongerRequestJoins();
+  testRelockJoiningARunningLockMakesItARelock();
+  testRelockStartsWithGraceRevoked();
   testFinishedPhoneLockLeavesNoReason();
   testAbandonWhileLockedNeverUnlocks();
   testGraceRevokedWhileDeferredStaysRevoked();

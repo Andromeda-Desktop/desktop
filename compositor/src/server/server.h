@@ -353,6 +353,9 @@ namespace andromeda {
     void emitRendererLostForTest();
     void prepareForSleepForTest(bool sleeping) { onPrepareForSleep(sleeping); }
     [[nodiscard]] bool injectPlaneCursor(std::string_view spec, std::string* error);
+    // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
+    // virtual keyboard's. The first call attaches that keyboard.
+    void injectSeatKeyForTest(uint32_t keycode, bool pressed);
 #endif
     [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
@@ -1161,6 +1164,10 @@ namespace andromeda {
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<uint64_t> m_frozenAnimationClockMsec;
     int64_t m_animationClockOffsetMsec = 0;
+    struct SeatKeyboardForTestDeleter {
+      void operator()(wlr_keyboard* keyboard) const;
+    };
+    std::unique_ptr<wlr_keyboard, SeatKeyboardForTestDeleter> m_seatKeyboardForTest;
 #endif
     wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;

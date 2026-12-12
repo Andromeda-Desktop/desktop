@@ -51,8 +51,9 @@ public:
     bool readState = false;
     // Send Lock with this reason when the process serves the name.
     std::optional<std::string> sendLock;
-    // The process left the bus with a lock it had been asked for and had not locked. The lock is sent again when it
-    // returns, but whatever waited on this request must not run then: it may be minutes later.
+    // The process left the bus with a lock it had been asked for and had not locked, or a lock is asked while it is
+    // away. The lock is sent again when it returns, but whatever waited on this request must not run then: it may be
+    // minutes later.
     bool requestOrphaned = false;
   };
 
@@ -140,6 +141,7 @@ private:
     m_phase = locked() ? Phase::LockedRequested : Phase::Requested;
     Result result = accept(Notice::None);
     result.sendLock = std::move(event.reason);
+    result.requestOrphaned = (m_presence == Presence::Absent || m_presence == Presence::Gone) && !locked();
     return result;
   }
 

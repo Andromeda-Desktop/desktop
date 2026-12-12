@@ -76,9 +76,9 @@ public:
   // relock: the compositor already holds the secure blank, so the lock runs even with the lock screen turned off.
   bool lock(bool relock = false) { return startLock(LockLifecycle::Relock::Plain, relock); }
   // Lock from the paired phone (Link): password only, no grace, until the next unlock.
-  bool lockFromPhone();
+  bool lockFromPhone(bool relock = false);
   // Lock for a suspend: no grace, also when the lock is queued behind an unlock.
-  bool lockForSleep();
+  bool lockForSleep(bool relock = false);
   // Battery and network for the status island; the keyboard layout comes from the surface indicators.
   void setStatus(AuthColumn::Status status);
   // Gradient clock colors from the resolved palette, packed 0xRRGGBBAA.

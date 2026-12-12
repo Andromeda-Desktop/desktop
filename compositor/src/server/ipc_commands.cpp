@@ -1843,6 +1843,24 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::seatKeyForTest(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string action;
+    uint32_t code = 0;
+    input >> action >> code;
+    std::string extra;
+    if (input.fail() || (input >> extra) || (action != "press" && action != "release" && action != "tap")) {
+      return nlohmann::json{{"err", "expected press|release|tap <evdev key code>"}};
+    }
+    if (action != "release") {
+      server.injectSeatKeyForTest(code, true);
+    }
+    if (action != "press") {
+      server.injectSeatKeyForTest(code, false);
+    }
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json IpcCommands::blurCompositeSplit(Server& server, std::string_view arg) {
     if (arg != "on" && arg != "off") {
       return nlohmann::json{{"err", "expected on or off"}};
@@ -2092,6 +2110,9 @@ namespace andromeda {
       {"lock-keys-test", "<caps|none>",
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::lockKeysForTest, nullptr},
+      {"seat-key-test", "<press|release|tap> <evdev key code>",
+       "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
       {"blur-composite-split", "<on|off>",
        "composite backdrop blur through an effect buffer and wait until every output has drawn it (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::blurCompositeSplit, nullptr, 35},
