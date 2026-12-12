@@ -561,7 +561,7 @@ private:
   std::vector<std::string> m_selectedLaneWidgets;
   std::string m_pendingDeleteWidgetSettingPath;
   std::string m_renamingWidgetName;
-  // Gesture whose action row has a chosen command that still needs its argument typed.
+  // Gesture action row (by its config path, so per widget) whose chosen command still needs its argument typed.
   std::string m_pendingGestureKey;
   std::string m_pendingGestureVerb;
   // The widget whose actions group is unfolded, empty when none. Keyed by widget rather than a

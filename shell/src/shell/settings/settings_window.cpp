@@ -805,6 +805,9 @@ void SettingsWindow::destroyWindow() {
   m_selectedLaneWidgets.clear();
   m_pendingDeleteWidgetSettingPath.clear();
   m_renamingWidgetName.clear();
+  m_pendingGestureKey.clear();
+  m_pendingGestureVerb.clear();
+  m_actionsExpandedFor.clear();
   m_sidebarScrollState = {};
   m_contentScrollState = {};
   m_expandedSettingGroups.clear();
@@ -1111,6 +1114,10 @@ void SettingsWindow::clearTransientSettingsState() {
   m_renamingBarName.clear();
   m_renamingMonitorOverrideBarName.clear();
   m_renamingMonitorOverrideMatch.clear();
+  m_renamingDockMonitorOverride.clear();
+  m_pendingGestureKey.clear();
+  m_pendingGestureVerb.clear();
+  m_actionsExpandedFor.clear();
   m_pendingResetPageScope.clear();
   m_expertOpen = false;
   m_detail.clear();
@@ -1336,7 +1343,9 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
         || !m_pendingDeleteWidgetSettingPath.empty()
         || !m_creatingBarName.empty()
         || !m_renamingBarName.empty()
-        || !m_renamingMonitorOverrideBarName.empty()) {
+        || !m_renamingMonitorOverrideBarName.empty()
+        || !m_renamingDockMonitorOverride.empty()
+        || !m_pendingGestureKey.empty()) {
       m_editingWidgetName.clear();
       m_editingCapsuleGroupId.clear();
       m_selectedLaneWidgets.clear();
@@ -1346,6 +1355,9 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       m_renamingBarName.clear();
       m_renamingMonitorOverrideBarName.clear();
       m_renamingMonitorOverrideMatch.clear();
+      m_renamingDockMonitorOverride.clear();
+      m_pendingGestureKey.clear();
+      m_pendingGestureVerb.clear();
       requestRebuild();
       return;
     }
