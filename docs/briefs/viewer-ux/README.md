@@ -15,7 +15,7 @@ How the walkthrough ran: a headless session at 1280x720 (the mockup's size), dar
 window). Sample files: a 12-page report with and without a nested outline, a password-locked PDF (ghostscript,
 user password `secret`), random bytes named `.pdf`, a 400-page PDF, a folder of five photos, a 90-character file
 name. Scripts in `scripts/`: `viewer-audit.sh` (states), `viewer-audit2.sh` (outline, two documents, image hover
-and zoom), `viewer-crash.sh` (A1), `viewer-multi.sh` (A9-A15). They need `compositor/build-debug` (pointer-client),
+and zoom), `viewer-crash.sh` (A1), `viewer-multi.sh` (A9-A15), `viewer-edit.sh` (A16-A18). They need `compositor/build-debug` (pointer-client),
 write to `./artifacts/`, and take `VIEWER=` and `ANDROMEDA=` to run a build instead of the installed binaries.
 
 What already matches the design: the empty state's text and caption "Viewer"; Documents-only sidebar for error and
@@ -162,7 +162,42 @@ single photo opened alone still steps through its folder, as today. PDFs in the 
 - Check: unit test on the open grouping: (pdf, jpg, pdf, jpg, jpg) -> rows pdf, pdf, set of three photos, first
   row shown.
 
+## Selection, annotations and split panes (batch A, part 3)
+
+Walkthrough: `scripts/viewer-edit.sh` with `CASE=select`, `annotate`, `sign`, `split`.
+
+What already works: drag, double-click (word), triple-click (line) and Ctrl+A select text, and Ctrl+C copies it
+(checked with wl-paste); Highlight, Note (field beside the pin, "Return adds · Esc cancels"), Draw and Ctrl+Z; the
+title shows "Edited" as in the mockup; Ctrl+W with edits asks "Save changes to "report.pdf"?" with Save / Don't
+Save / Cancel; Ctrl+S writes the file and clears "Edited"; a Documents row dragged onto the page shows the half it
+will take (`shots/split-row-drag.png`) and drops into a split; Ctrl+W closes the focused pane.
+
+### A16. Right-click on the page does nothing
+`shots/page-right-click.png`: right-click on selected text shows no menu. Every reader offers one there (Preview,
+Papers, browsers): the user who selected text with the mouse expects Copy under the pointer.
+- Fix: a page context menu at the pointer (placement as in the Files brief A1): with a selection, Copy, Highlight,
+  Search for "<selection>" (fills the sidebar search); without one, Select All. Entries reuse the existing commands (`edit.copy`, `edit.find`, the tool setters) so the
+  shortcuts show beside them.
+
+### A17. The signature pad draws dots, and saves something else
+`shots/sign-pad-dots.png`: a stroke drawn at normal hand speed shows as separate dots (one 3 px box per pointer
+event, `apps/viewer/src/viewer_window.cpp:2522-2528`); only very slow strokes look solid. The saved signature joins
+the points with lines (`annotations.cpp:150-154`), so the user approves a picture that differs from what is placed.
+Each pointer move also rebuilds the whole window with one node per point (`viewer_window.cpp:2544`, up to 4096 per
+stroke).
+- Fix: the pad draws its strokes as joined, rounded lines with the same width and smoothing as the saved PNG, in
+  one node that redraws on motion (no window rebuild); the pad preview and `saveSignature` share one stroke path.
+- Check: a unit test that the preview and the saved PNG cover the same pixels for a three-point stroke.
+
+### A18. In a split, the focused pane's name shrinks to one letter
+`shots/split-name-squeezed.png`: the focused pane's header reads "r…" while the page box, "/ 6", the zoom group,
+the tool button and share keep their full width (the tools already fold into one button in a split,
+`buildCaption`). The name is what tells the two panes apart.
+- Fix: in a narrow pane header the name keeps at least about 12 characters (middle ellipsis, A7) and the controls
+  give way first: the zoom group folds into its percent button (a click opens zoom out / fit / in), then share moves
+  into the pane's menu.
+
 ## Not checked here
-Loading (the 400-page file opened in under 50 ms, so the page placeholders never showed), text selection and
-Ctrl+C, annotations (Highlight, Note, Draw, Sign), the dark mockup's Results-above-Documents order, a split pane.
-Walk those once A1 is fixed.
+Loading (the 400-page file opened in under 50 ms, so the page placeholders never showed), the dark mockup's
+Results-above-Documents order, Ctrl+click on a Documents row to split (the walkthrough's click missed the row),
+reading a note after it is added (the pin sits over the text where it was placed).
