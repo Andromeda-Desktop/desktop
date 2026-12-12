@@ -3145,6 +3145,22 @@ static bool test_blur_strength_partial(struct fixture* fixture) {
     fprintf(stderr, "  the move after a corner rebuild blurred %llu px\n", (unsigned long long)moved);
   }
   ok &= check(moved < TEST_WIDTH * TEST_HEIGHT, "a move after a small rebuild blurs only the rebuilt reach");
+
+  // Invalidate both boxes between steps of a fade. One plane is enough until
+  // the two nodes actually need different strengths in the same frame.
+  struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  ok = ok && check(fbos != NULL, "strength slots available");
+  for (int step = 0; ok && step < 4; step++) {
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    wlr_scene_blur_set_strength(near, 0.6f + 0.1f * step);
+    wlr_scene_blur_set_strength(far, step == 3 ? 0.5f : 0.6f + 0.1f * step);
+    ok = blur_model_render(fixture, output, pixels);
+    int allocated = 0;
+    for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
+      allocated += fbos->strength_blurs[i].buffer != NULL;
+    }
+    ok &= check(allocated == (step == 3 ? 2 : 1), "reuse empty strength planes but keep both live strengths");
+  }
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
 }

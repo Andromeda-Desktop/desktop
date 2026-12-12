@@ -3370,6 +3370,20 @@ static struct fx_framebuffer* strength_blur(
   if (!render) {
     return NULL;
   }
+  // A moving backdrop can invalidate a whole strength between fade steps. Keep
+  // each key's hold history, but reuse its now-empty plane before allocating
+  // another. A non-empty slot may still be sampled by the other fade level.
+  if (slot->buffer == NULL && offscreen_buffer_format(pass, false) == DRM_FORMAT_XBGR8888) {
+    for (size_t i = 0; i < slots; i++) {
+      struct fx_strength_blur* other = &fbos->strength_blurs[i];
+      if (other->buffer != NULL && !pixman_region32_not_empty(&other->valid)
+          && optimized_buffer_fits(pass, other->buffer)) {
+        slot->buffer = other->buffer;
+        other->buffer = NULL;
+        break;
+      }
+    }
+  }
   struct fx_framebuffer* target = ensure_offscreen_buffer(pass, &slot->buffer, false);
   if (target == NULL) {
     pixman_region32_clear(&slot->valid);
