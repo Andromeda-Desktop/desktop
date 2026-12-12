@@ -253,6 +253,8 @@ private:
     std::array<Button*, 3> bannerActions{};
     Button* bannerClose = nullptr; // shown while the pointer is over the banner
     bool bannerHover = false;
+    // The pointer is over the island (rest area or close button), whatever face it shows.
+    bool pointerOver = false;
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
@@ -324,6 +326,9 @@ private:
   void bannerDragEnd(Instance& inst);
   [[nodiscard]] bool bannerScroll(Instance& inst, const InputArea::PointerData& d);
   void setBannerHover(Instance& inst, bool hover);
+  // Banner hover (close button, paused timeout) follows the pointer and the face: called on enter and leave, and when a
+  // banner starts under a pointer that already rests on the island.
+  void syncBannerHover(Instance& inst);
   void closeBanner();
   void startBannerSpring(Instance& inst, bool dismiss);
   void stepBannerSpring(Instance& inst, float deltaMs);
