@@ -370,6 +370,7 @@ namespace capture {
       return;
     }
     destroySurfaces();
+    ++m_session;
     m_abandonedRegion.reset();
     m_freezeScreen = freezeScreen;
     m_fullscreenPick = fullscreenPick;
@@ -398,6 +399,7 @@ namespace capture {
   }
 
   void ScreenshotRegionOverlay::cancel() {
+    ++m_session;
     m_active = false;
     m_dragging = false;
     m_confirming = false;
@@ -594,7 +596,11 @@ namespace capture {
         if (picked == nullptr) {
           picked = surfaceOutput;
         }
-        DeferredCall::callLaterIfAlive(m_alive, [this, picked] { completeFullscreenPick(picked); });
+        DeferredCall::callLaterIfAlive(m_alive, [this, picked, session = m_session] {
+          if (session == m_session) {
+            completeFullscreenPick(picked);
+          }
+        });
       });
     } else {
       input->setOnPress([this, output = inst.output](const InputArea::PointerData& data) {
@@ -607,7 +613,11 @@ namespace capture {
           m_dragging = false;
           m_dragButton = 0;
           // completeSelection() tears down surfaces; defer past InputDispatcher::pointerButton.
-          DeferredCall::callLaterIfAlive(m_alive, [this] { completeSelection(); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              completeSelection();
+            }
+          });
           return;
         }
 
