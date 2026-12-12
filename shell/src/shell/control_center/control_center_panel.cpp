@@ -141,7 +141,7 @@ float ControlCenterPanel::measureContentHeight(Renderer& renderer, float content
 }
 
 PanelPlacement ControlCenterPanel::panelPlacement() const noexcept {
-  return m_config == nullptr ? PanelPlacement::Attached : m_config->config().shell.panel.controlCenterPlacement;
+  return m_config != nullptr ? m_config->config().shell.panel.controlCenterPlacement : PanelPlacement::Floating;
 }
 
 bool ControlCenterPanel::dismissTransientUi() {

@@ -529,6 +529,7 @@ location = "https://example.invalid/bad"
     c.shell.shadow.direction = ShadowDirection::UpLeft;
     c.shell.panel.floatingLayer = "top";
     c.shell.panel.launcherPlacement = PanelPlacement::Floating;
+    c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
     c.shell.launcher.layout = ShellConfig::LauncherLayout::Simple;
     c.shell.launcher.width = 680;
     c.shell.launcher.defaultView = ShellConfig::LauncherDefaultView::Categories;
