@@ -1178,7 +1178,17 @@ const GUARD_RULE: &str = "memory.guard";
 /// The compositor's clients; `None` when it does not answer in time (or runs without `Compositor1.Apps`).
 async fn compositor_windows(session: &Connection) -> Option<jobs::Windows> {
     let call = session.call_method(Some(COMPOSITOR), APPS_PATH, Some(APPS), "Windows", &());
-    let reply = tokio::time::timeout(GUARD_WINDOWS_WAIT, call).await.ok()?.ok()?;
+    let reply = match tokio::time::timeout(GUARD_WINDOWS_WAIT, call).await {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(e)) => {
+            log::debug!("guard: compositor Windows(): {e}");
+            return None;
+        }
+        Err(_) => {
+            log::debug!("guard: compositor Windows() did not answer in {GUARD_WINDOWS_WAIT:?}");
+            return None;
+        }
+    };
     let (focused, clients): (i32, Vec<i32>) = reply.body().deserialize().ok()?;
     Some(jobs::Windows {
         focused: u32::try_from(focused).unwrap_or(0),
@@ -1365,7 +1375,10 @@ async fn follow_guard(
                 }
                 Some((episode, id)) = answers.recv() => run.notified(episode, id),
                 Some((episode, reply)) = undo.recv() => {
-                    let _ = reply.send(run.undo(episode).await);
+                    let held = run.undo(episode).await;
+                    if reply.send(held).is_err() {
+                        log::debug!("guard: the undo caller left before its answer");
+                    }
                 }
             }
         }
@@ -1439,7 +1452,7 @@ impl GuardRun {
     async fn tick(&mut self) -> bool {
         let level = self.shared.lock().await.state.value_of("memory.level");
         let critical = matches!(level, Some(Value::Str(level)) if level == "critical");
-        let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let meminfo = tokio::fs::read_to_string("/proc/meminfo").await.unwrap_or_default();
         let Some(pressure) = jobs::pressure(&meminfo, critical) else {
             log::warn!("guard: /proc/meminfo has no MemTotal or MemAvailable");
             return false;
@@ -1666,16 +1679,23 @@ impl GuardRun {
             self.apply(actions, &[]).await;
         }
         let calls = std::mem::take(&mut self.calls);
-        let _ = tokio::time::timeout(GUARD_RELEASE_WAIT / 2, async {
+        let pending = tokio::time::timeout(GUARD_RELEASE_WAIT / 2, async {
             for call in calls {
-                let _ = call.await;
+                if let Err(e) = call.await {
+                    log::warn!("guard: notice call: {e}");
+                }
             }
-        })
-        .await;
+        });
+        if pending.await.is_err() {
+            log::warn!("guard: notice calls still running at release");
+        }
         while let Ok((_, id)) = answers.try_recv() {
             if id != 0 {
-                let call = notify::close(&self.session, id);
-                let _ = tokio::time::timeout(GUARD_RELEASE_WAIT / 4, call).await;
+                match tokio::time::timeout(GUARD_RELEASE_WAIT / 4, notify::close(&self.session, id)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => log::warn!("guard: close notice {id}: {e}"),
+                    Err(_) => log::warn!("guard: close notice {id} timed out"),
+                }
             }
         }
     }
