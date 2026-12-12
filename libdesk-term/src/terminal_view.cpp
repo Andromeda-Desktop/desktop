@@ -800,6 +800,15 @@ namespace term {
       noteCommandOutput();
       if (m_session.state() == SessionState::Exited && !m_exitReported) {
         m_exitReported = true;
+        // A command still running died with the session.
+        if (std::holds_alternative<CommandRunning>(m_command)) {
+          m_command = CommandIdle{};
+          m_quietTimer.stop();
+          if (m_host.commandEnded) {
+            m_host.commandEnded(std::nullopt);
+          }
+          syncContext();
+        }
         syncPill();
         if (m_host.exited) {
           m_host.exited(m_session.exitStatus().value_or(0), m_session.outOfMemory().has_value());
@@ -1573,6 +1582,10 @@ namespace term {
     m_marksSeen = true;
     switch (mark.kind) {
     case CommandMark::Kind::OutputStart:
+      // The last command sent no end mark (some shells drop it after Ctrl+C): it ends before the new one starts.
+      if (std::holds_alternative<CommandRunning>(m_command) && m_host.commandEnded) {
+        m_host.commandEnded(std::nullopt);
+      }
       m_command = CommandRunning{
           .start = std::chrono::steady_clock::now(), .text = mark.command, .lastOutput = std::chrono::steady_clock::now()};
       if (m_host.commandStarted) {
