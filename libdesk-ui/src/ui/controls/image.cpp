@@ -369,12 +369,17 @@ bool Image::setSourceFileAsync(
       && m_asyncMipmap == mipmap
       && m_asyncOptions.sourceStamp != options.sourceStamp
       && m_texture.id != 0
-      && !m_ownsTexture
-      && !m_asyncRetiring;
+      && !m_ownsTexture;
   if (rewritten) {
     // The shown texture stays until the rewritten file decodes, so a reload never flashes empty.
     m_asyncReadySub.disconnect();
-    m_asyncRetiring = AsyncRetiring{.targetSize = m_asyncTargetSize, .options = m_asyncOptions};
+    if (m_asyncRetiring) {
+      // Rewritten again before the previous replacement decoded: the shown texture is already the retiring entry,
+      // so only the pending one is dropped.
+      cache.release(path, m_asyncTargetSize, m_asyncMipmap, m_asyncOptions);
+    } else {
+      m_asyncRetiring = AsyncRetiring{.targetSize = m_asyncTargetSize, .options = m_asyncOptions};
+    }
     m_asyncOptions = options;
     const TextureHandle next = cache.acquire(path, normalizedTargetSize, mipmap, options);
     if (next.id != 0) {
