@@ -176,6 +176,12 @@ std::unique_ptr<Widget> WidgetFactory::create(
             options.minWidth = 0;
             options.appName = true;
             options.iconGap = Tokens::componentIslandGap * context.contentScale;
+            if (f.m_renderContext != nullptr) {
+              return createWidget<WindowMenuWidget>(
+                  context.contentScale, context.output, f.m_configService, f.m_platform, *f.m_renderContext,
+                  context.barPosition, f.m_bus, f.m_appMenuRegistrar, options
+              );
+            }
             return createWidget<ActiveWindowWidget>(context.contentScale, f.m_configService, f.m_platform, options);
           }},
       // Desktop Layouts, macOS: the focused app's name, text only (board desktop-layouts.html section 7).
