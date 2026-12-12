@@ -20,6 +20,7 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
+#include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/panel/panel_manager.h"
@@ -488,6 +489,26 @@ void Bar::registerIpc(IpcService& ipc) {
     }
     taskbar->cycleAdjacent(parts[0] == "next" ? 1 : -1);
     return "ok\n";
+  });
+
+  ipc.bind(noctalia::cli::msg::appMenu, [this](const std::string&) -> std::string {
+    const auto* output = m_platform->focusedInteractiveOutput();
+    for (const auto& instance : m_instances) {
+      if (!instance || (output && instance->output != output) || !instance->surface || instance->ipcLayoutReleased) {
+        continue;
+      }
+      for (const auto& widget : instance->startWidgets) {
+        if (auto* menu = dynamic_cast<WindowMenuWidget*>(widget.get()); menu && menu->toggleAttached(true)) {
+          return "ok\n";
+        }
+      }
+      for (const auto& widget : instance->centerWidgets) {
+        if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->toggleAppMenu()) {
+          return "ok\n";
+        }
+      }
+    }
+    return "error: no active window menu on this bar\n";
   });
 
   ipc.bind(noctalia::cli::msg::barShow, [this](const std::string& args) -> std::string { return showBarIpc(args); });

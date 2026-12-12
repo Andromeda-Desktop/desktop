@@ -30,6 +30,8 @@ public:
   LauncherWidget(wl_output* output, Options options);
 
   void create() override;
+  void compactSearch(bool compact) { m_compactSearch = compact; }
+  [[nodiscard]] float searchWidth() const { return m_pillWidth * m_contentScale; }
 
 private:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
@@ -41,6 +43,7 @@ private:
   int m_cellSize = 0;
   int m_pillWidth = 0;
   Label* m_label = nullptr;
+  bool m_compactSearch = false;
   bool m_pillOpen = false;
   Box* m_lens = nullptr;
   Glyph* m_glyph = nullptr;

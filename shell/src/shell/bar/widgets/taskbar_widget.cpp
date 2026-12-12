@@ -10,6 +10,7 @@
 #include "render/scene/input_area.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/bar/widgets/taskbar_preview.h"
+#include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/app_identity.h"
@@ -997,6 +998,30 @@ void TaskbarWidget::dropUnpinnedTasks(std::vector<TaskModel>& tasks, bool showRu
   }
 }
 
+void TaskbarWidget::setAppMenu(std::unique_ptr<WindowMenuWidget> menu) {
+  m_appMenu = std::move(menu);
+  m_appMenu->setUpdateCallback([this] { requestUpdate(); });
+  m_appMenu->setRedrawCallback([this] { requestRedraw(); });
+}
+
+bool TaskbarWidget::toggleAppMenu() {
+  if (m_menuTile == nullptr || m_drag.active || m_dragParked) {
+    return false;
+  }
+  m_previewOpenTimer.stop();
+  if (m_preview != nullptr) {
+    m_preview->close();
+  }
+  return m_appMenu->toggleAttached(true);
+}
+
+float TaskbarWidget::minMenuRoom() const {
+  if (!m_appMenu || !m_appMenu->root() || !m_appMenu->root()->visible()) {
+    return 0.0F;
+  }
+  return m_appMenu->width() + 2.0F * m_tilePitchMain - m_tileGap;
+}
+
 void TaskbarWidget::create() {
   auto container = ui::inputArea({});
 
@@ -1015,6 +1040,12 @@ void TaskbarWidget::create() {
   );
 
   container->addChild(std::move(root));
+  if (m_appMenu) {
+    m_rebuildPending = true;
+    m_menuTile = nullptr;
+    m_appMenu->create();
+    container->addChild(m_appMenu->releaseRoot());
+  }
   setRoot(std::move(container));
 
   m_appIconColorizeConn = shellAppIconColorizationChanged().connect([this] {
@@ -1051,19 +1082,54 @@ void TaskbarWidget::doLayout(Renderer& renderer, float containerWidth, float con
     m_taskStrip->setGap(static_cast<float>(m_configOptions.itemSpacing) * m_contentScale);
   }
 
+  if (m_appMenu) {
+    m_appMenu->layout(renderer, containerWidth, containerHeight);
+  }
   if (m_rebuildPending) {
     rebuild(renderer);
     m_rebuildPending = false;
   }
 
+  const bool showArrow = m_menuTile != nullptr && !m_drag.active && !m_dragParked;
+  if (m_menuTile != nullptr) {
+    const float width = m_menuTileWidth + (showArrow ? m_appMenu->width() : 0.0F);
+    m_menuTile->setFrameSize(width, m_menuTile->height());
+    if (m_menuCell) {
+      m_menuCell->setSize(width, m_menuCell->height());
+    }
+    // Keep the strip centred while a drag temporarily restores equal task pitch.
+    m_taskStrip->setPadding(0.0F, showArrow ? 0.0F : m_appMenu->width(), 0.0F, 0.0F);
+  }
   applyDragLayout();
   m_root->layout(renderer);
+  if (m_appMenu) {
+    auto* target = m_appMenu->outerNode();
+    target->setVisible(showArrow);
+    if (showArrow) {
+      const float pad = std::max(0.0F, (m_menuTile->height() - target->height()) * 0.5F);
+      target->setHitTestOutset({.top = pad, .bottom = pad});
+      m_appMenu->root()->setHitTestOutset({.top = pad, .bottom = pad});
+      target->setPosition(m_root->x() + m_taskStrip->x() + m_menuTile->x() + m_menuTileWidth,
+                          std::round((m_root->height() - target->height()) * 0.5F));
+    }
+  }
   if (Node* container = root(); container != nullptr && container != m_root) {
     container->setFrameSize(m_root->width(), m_root->height());
   }
 }
 
-void TaskbarWidget::doUpdate(Renderer& /*renderer*/) {
+void TaskbarWidget::doUpdate(Renderer& renderer) {
+  if (m_appMenu) {
+    const bool visible = m_appMenu->root()->visible();
+    m_appMenu->update(renderer);
+    if (m_appMenu->holdsAnchor()) {
+      return;
+    }
+    if (visible != m_appMenu->root()->visible()) {
+      m_rebuildPending = true;
+      root()->markLayoutDirty();
+    }
+  }
   updateModels();
   if (m_focusedOutputOnly) {
     // Focus moving between two other outputs changes which workspace is styled as focused.
@@ -1082,6 +1148,8 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   if (m_taskStrip == nullptr) {
     return;
   }
+  m_menuTile = nullptr;
+  m_menuCell = nullptr;
   m_taskTiles.clear();
   m_taskTiles.reserve(m_tasks.size());
   // The strip's children are about to be destroyed; drop the gesture and its visuals so nothing
@@ -1242,7 +1310,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
   }
   const bool boundedStrip = !m_groupByWorkspace && !m_vertical;
   const TaskbarFit fit = fitTaskbarTiles(
-      m_tasks.size(), boundedStrip ? m_stripRoom : std::numeric_limits<float>::infinity(), tilePitch, tileGap, activeTask
+      m_tasks.size(), boundedStrip ? m_stripRoom : std::numeric_limits<float>::infinity(), tilePitch, tileGap, activeTask,
+      boundedStrip && m_appMenu && m_appMenu->root()->visible() ? m_appMenu->width() : 0.0F
   );
   m_stripFolded = fit.overflow;
   const std::size_t draggableTileCount = reorderEnabled() && !fit.overflow ? pinnedConfigIds().size() : 0;
@@ -2165,6 +2234,13 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     attachHover(*overflow, tileSize, tileSize);
     m_taskStrip->addChild(std::move(overflow));
   }
+  if (fit.menuSlot) {
+    m_menuTile = m_taskStrip->children().at(*fit.menuSlot).get();
+    m_menuTileWidth = m_menuTile->width();
+    if (*fit.menuSlot < m_taskTiles.size()) {
+      m_menuCell = m_taskTiles[*fit.menuSlot].activeCell;
+    }
+  }
   std::erase_if(m_groupedAppCycleCursor, [&](const auto& item) {
     return !pinnedCycleKeysThisFrame.contains(item.first);
   });
@@ -2307,7 +2383,11 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
       if (appTask.has_value()) {
         TaskModel& combined = nextTasks[*appTask];
         ++combined.instanceCount;
-        if (activeHandle != nullptr && activeHandle == window.handle) {
+        const bool exactFocus = window.exactIdentity && focusedCompositorWindowId == window.identifier;
+        if (exactFocus || (activeHandle != nullptr && activeHandle == window.handle)) {
+          if (exactFocus) {
+            combined.exactWindowId = combined.workspaceWindowId = window.identifier;
+          }
           combined.active = true;
           combined.firstHandle = window.handle;
         }
@@ -3123,7 +3203,8 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
 
   const ModelComparison comparison =
       compareModels(m_groupByWorkspace, m_tasks, m_workspaces, nextTasks, nextWorkspaces);
-  if (comparison.layoutEqual && !(m_stripFolded && comparison.activesChanged)) {
+  const bool movesActive = m_stripFolded || (m_appMenu && m_appMenu->root() && m_appMenu->root()->visible());
+  if (comparison.layoutEqual && !(movesActive && comparison.activesChanged)) {
     m_tasks = std::move(nextTasks);
     m_workspaces = std::move(nextWorkspaces);
     if (comparison.titlesChanged || comparison.activesChanged || comparison.minimizeStatesChanged) {
@@ -3178,6 +3259,12 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
 }
 
 bool TaskbarWidget::onPointerEvent(const PointerEvent& event) {
+  if (m_appMenu && event.type == PointerEvent::Type::Button && event.pressed) {
+    m_previewOpenTimer.stop();
+  }
+  if (m_appMenu && m_appMenu->onPointerEvent(event)) {
+    return true;
+  }
   if (m_preview != nullptr && m_preview->isOpen()) {
     if (m_preview->onPointerEvent(event)) {
       m_previewCloseTimer.stop();
@@ -3550,9 +3637,15 @@ PopupParent{.surface = pointerSurface, .output = m_platform.wayland().outputId(m
 }
 
 TaskbarFit fitTaskbarTiles(
-    std::size_t count, float room, float pitch, float gap, std::optional<std::size_t> activeIndex
+    std::size_t count, float room, float pitch, float gap, std::optional<std::size_t> activeIndex,
+    float menuWidth
 ) {
   TaskbarFit fit;
+  const bool withMenu = menuWidth > 0.0F && activeIndex && *activeIndex < count && pitch > 0.0F;
+  if (withMenu) {
+    room -= menuWidth;
+    fit.menuSlot = *activeIndex;
+  }
   fit.visible.reserve(count);
   const auto stripWidth = [&](std::size_t tiles) { return static_cast<float>(tiles) * pitch - gap; };
   if (!(pitch > 0.0F) || count == 0 || stripWidth(count) <= room) {
@@ -3564,6 +3657,9 @@ TaskbarFit fitTaskbarTiles(
   fit.overflow = true;
   const auto slots = static_cast<std::size_t>(std::max(0.0F, std::floor((room + gap) / pitch)));
   const std::size_t shown = std::min(count, slots > 0 ? slots - 1 : 0);
+  if (withMenu) {
+    fit.menuSlot = shown == 0 ? 0U : std::min(*activeIndex, shown - 1);
+  }
   const bool swapActive = shown > 0 && activeIndex.has_value() && *activeIndex >= shown;
   for (std::size_t i = 0; i < shown - (swapActive ? 1 : 0); ++i) {
     fit.visible.push_back(i);

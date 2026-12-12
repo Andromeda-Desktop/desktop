@@ -49,11 +49,11 @@ public:
   ~ActiveWindowWidget() override;
 
   void create() override;
+  void setWidthLimit(float limit) { m_widthLimit = limit; }
 
 protected:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
-  void setWidthLimit(float limit) { m_widthLimit = limit; }
   void addMenuChevron();
 
 private:

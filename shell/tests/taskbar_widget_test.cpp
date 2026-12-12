@@ -239,5 +239,29 @@ int main() {
       }
     }
   }
+  for (const float scale : {1.0F, 1.25F, 1.5F, 2.0F}) {
+    const float pitch = 48.0F * scale;
+    const float gap = 4.0F * scale;
+    const float menu = 28.0F * scale;
+    const auto room = 3 * pitch - gap;
+    const auto plain = fitTaskbarTiles(3, room, pitch, gap, 2);
+    TEST_CHECK(!plain.menuSlot && !plain.overflow);
+    const auto other = fitTaskbarTiles(3, room, pitch, gap, std::nullopt, menu);
+    TEST_CHECK(!other.menuSlot && !other.overflow);
+    const auto folded = fitTaskbarTiles(3, room, pitch, gap, 2, menu);
+    TEST_CHECK(folded.overflow && folded.visible == std::vector<std::size_t>{2} && folded.menuSlot == 0);
+    const auto full = fitTaskbarTiles(3, room + menu, pitch, gap, 1, menu);
+    TEST_CHECK(!full.overflow && full.menuSlot == 1);
+    const auto onlyDots = fitTaskbarTiles(200, pitch - gap + menu, pitch, gap, 15, menu);
+    TEST_CHECK(onlyDots.overflow && onlyDots.visible.empty() && onlyDots.menuSlot == 0);
+    for (std::size_t active = 0; active < 200; ++active) {
+      for (float width = pitch - gap + menu; width < 1366.0F; width += 13.0F) {
+        const auto fit = fitTaskbarTiles(200, width, pitch, gap, active, menu);
+        TEST_CHECK(fit.overflow && fit.menuSlot.has_value());
+        TEST_CHECK(fit.visible.empty() ? *fit.menuSlot == 0 : fit.visible.at(*fit.menuSlot) == active);
+        TEST_CHECK((fit.visible.size() + 1) * pitch - gap + menu <= width);
+      }
+    }
+  }
   return 0;
 }
