@@ -518,7 +518,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
             Button::ButtonStateColors pressed = off;
             pressed.bg = colorSpecFromRole(ColorRole::Fill2);
             const auto addDetailsButton = [&] {
-              const Button::ButtonStateColors& rest = (m_detailsOpen || m_detailsOverlay) ? on : off;
+              const Button::ButtonStateColors& rest = detailsShown() ? on : off;
               row.addChild(ui::button({
                   .glyph = std::string("info-circle"),
                   .glyphSize = Tokens::sizeSymbol * s,
@@ -1064,7 +1064,11 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   const float paneWidth = DetailsPane::kPaneWidth * s;
   const bool allowsDetails = canShowDetails();
+  const bool fitsBefore = m_detailsFits;
   m_detailsFits = width - paneWidth >= Tokens::componentFilesDetailsMinBrowseWidth * s;
+  if (fitsBefore != m_detailsFits) {
+    m_window.requestRebuild(); // the header's info button was built with the old fit
+  }
   if (m_detailsFits) {
     m_detailsOverlay = false;
   }
@@ -1083,14 +1087,17 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   }
   if (allowsDetails && (showDetails || m_detailsMix > 0.0F)) {
     if (m_details == nullptr) {
-      m_details = std::make_unique<DetailsPane>(&m_app.thumbnails(), DetailsPane::Actions{
-                                                                          .open = [this] { openSelection(); },
-                                                                          .openWith = [this] { openWith(); },
-                                                                          .share = [this](float x, float y) {
-                                                                            showShareMenu(x, y);
-                                                                          },
-                                                                          .changed = [this] { m_window.invalidate(); },
-                                                                      });
+      // In the Open dialog the pane only previews: its footer opens, and Open With and Share would leave the dialog.
+      m_details = std::make_unique<DetailsPane>(
+          &m_app.thumbnails(),
+          m_picker.has_value() ? DetailsPane::Actions{.open = {}, .openWith = {}, .share = {},
+                                                      .changed = [this] { m_window.invalidate(); }}
+                               : DetailsPane::Actions{
+                                     .open = [this] { openSelection(); },
+                                     .openWith = [this] { openWith(); },
+                                     .share = [this](float x, float y) { showShareMenu(x, y); },
+                                     .changed = [this] { m_window.invalidate(); },
+                                 });
     }
     auto split = std::make_unique<DetailsStrip>();
     split->setDirection(FlexDirection::Horizontal);
@@ -2233,19 +2240,21 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
                                  const bool all = std::ranges::all_of(paths, [&](const fs::path& p) {
                                    return std::ranges::contains(readTags(p), defs[t].name);
                                  });
-                                 m_app.fileOps()->setTags(
-                                     paths, {defs[t].name}, all ? "remove" : "add",
-                                     [this, paths, alive](const std::string& job, const std::string&) {
-                                       if (job.empty() || alive.expired()) {
-                                         return;
-                                       }
-                                       // The sidebar counts and a shown tag listing follow once the job lands.
-                                       m_jobs.insert(job);
-                                       m_app.tags().addJob(job);
-                                       m_renameDone[job] = [this, paths](const std::string&) {
-                                         m_app.tags().reread(paths);
-                                       };
-                                     });
+                                 reportStartFailures(*m_app.fileOps(), [&] {
+                                   m_app.fileOps()->setTags(
+                                       paths, {defs[t].name}, all ? "remove" : "add",
+                                       [this, paths, alive](const std::string& job, const std::string&) {
+                                         if (job.empty() || alive.expired()) {
+                                           return;
+                                         }
+                                         // The sidebar counts and a shown tag listing follow once the job lands.
+                                         m_jobs.insert(job);
+                                         m_app.tags().addJob(job);
+                                         m_renameDone[job] = [this, paths](const std::string&) {
+                                           m_app.tags().reread(paths);
+                                         };
+                                       });
+                                 });
                                }
                                return;
                              }
@@ -4202,22 +4211,34 @@ void FilesWindow::startJob(const char* verb, std::size_t count, std::function<vo
     return;
   }
   showToast(i18n::tr((std::string("files.job.progress-") + verb).c_str(), "items", noun(count)), false);
-  start(*ops, [this, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
-               refused = std::move(refused)](const std::string& job, const std::string&) {
-    if (alive.expired()) {
-      return;
-    }
-    if (job.empty()) {
-      if (refused) {
-        refused();
+  reportStartFailures(*ops, [&] {
+    start(*ops, [this, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
+                 refused = std::move(refused)](const std::string& job, const std::string&) {
+      if (alive.expired()) {
+        return;
       }
-      return;
-    }
-    m_jobs.insert(job);
-    if (started) {
-      started(job);
-    }
+      if (job.empty()) {
+        if (refused) {
+          refused();
+        }
+        return;
+      }
+      m_jobs.insert(job);
+      if (started) {
+        started(job);
+      }
+    });
   });
+}
+
+void FilesWindow::reportStartFailures(FileOpsClient& ops, const std::function<void()>& issue) {
+  ops.reportStartFailures(
+      [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& reason, std::function<void()> retry) {
+        if (!alive.expired()) {
+          showOperationError(reason, std::move(retry));
+        }
+      },
+      issue);
 }
 
 void FilesWindow::paste() {

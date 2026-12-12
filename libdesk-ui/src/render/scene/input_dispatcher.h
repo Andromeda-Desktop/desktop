@@ -38,6 +38,8 @@ public:
   [[nodiscard]] static InputDispatcher* owning(const Node* node);
   // True inside the focus loss that a scene teardown (a window rebuild) sends, not a user's blur.
   [[nodiscard]] static bool inSceneTeardown() noexcept { return s_sceneTeardown; }
+  // True inside the hover loss of forgetHover (a scene rebuild or a recycled item), not the pointer leaving the area.
+  [[nodiscard]] static bool inHoverForget() noexcept { return s_hoverForgotten; }
   // True after Tab moved focus, until the next pointer press: the focus ring shows only then (rulebook 11).
   [[nodiscard]] static bool focusVisible() noexcept { return s_focusVisible; }
   // Focus moved by a key other than Tab (arrows in a roving group): the ring shows as after Tab.
@@ -100,6 +102,7 @@ public:
 
 private:
   static inline bool s_sceneTeardown = false;
+  static inline bool s_hoverForgotten = false;
   static inline bool s_focusVisible = false;
   InputArea* findInputAreaAt(float x, float y);
   [[nodiscard]] bool isAttachedToScene(const InputArea* area) const;

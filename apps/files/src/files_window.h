@@ -138,6 +138,10 @@ public:
   void copyPaths(const std::vector<std::filesystem::path>& paths);
   void showOperationError(const std::string& reason, std::function<void()> retry);
   [[nodiscard]] bool detailsOpen() const noexcept { return m_detailsOpen; }
+  // The pane is on screen: docked when it fits (and the preference is on), else only while its overlay is open.
+  [[nodiscard]] bool detailsShown() const noexcept {
+    return canShowDetails() && (m_detailsFits ? m_detailsOpen : m_detailsOverlay);
+  }
   [[nodiscard]] bool canShowDetails() const noexcept {
     return !m_photos && (!m_picker || m_picker->request.kind == PickerPortal::Request::Kind::Open);
   }
@@ -274,6 +278,8 @@ private:
   // `started` gets the job path once the daemon accepted it; `refused` runs when it did not.
   void startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
                 std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {});
+  // Calls `issue` makes on `ops` show a refused start as a toast of this window, with Retry when the daemon was down.
+  void reportStartFailures(FileOpsClient& ops, const std::function<void()>& issue);
   void showToast(std::string text, bool undo, std::function<void()> retry = {});
   void onBrowserChanged();
   void syncAdmin(); // the helper serves the admin folder shown; it ends when no tab shows one

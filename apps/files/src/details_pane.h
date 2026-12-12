@@ -19,7 +19,7 @@ class DetailsPane {
 public:
   static constexpr float kPaneWidth = 280.0F; // mockup .info, logical px
   struct Actions {
-    std::function<void()> open;
+    std::function<void()> open; // unset: the pane shows no buttons
     std::function<void()> openWith;
     std::function<void(float sceneX, float sceneY)> share; // set: a Share button opens the Share rows there
     std::function<void()> changed; // the pane's content changed outside a rebuild: redraw

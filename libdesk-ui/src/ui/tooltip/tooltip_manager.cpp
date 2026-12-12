@@ -6,6 +6,7 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -18,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -285,6 +287,7 @@ void TooltipManager::onHoverChange(InputArea* area, Surface* parent, OutputId ou
     return;
   }
 
+  m_hoverForgotten = InputDispatcher::inHoverForget();
   dismissPopup();
 }
 
@@ -308,8 +311,8 @@ void TooltipManager::restoreBarTooltipsForPanel(std::string_view panelId) {
 }
 
 void TooltipManager::handleHoverChange(InputArea* area) {
-  if (m_pendingArea == nullptr) {
-    // An unrelated hover must not revive the fading tooltip during a scene rebuild.
+  if (std::exchange(m_hoverForgotten, false) && m_pendingArea == nullptr) {
+    // The last hover was forgotten by a scene rebuild: a hover on the new scene must not revive the fading tooltip.
     m_state = State::Pending;
   }
   const bool sameArea = area == m_pendingArea;

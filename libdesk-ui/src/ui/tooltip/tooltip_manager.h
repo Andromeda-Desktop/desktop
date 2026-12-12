@@ -80,6 +80,7 @@ private:
   bool m_retargetQueued = false;
   bool m_destroyScheduled = false;
   bool m_showAfterDestroy = false;
+  bool m_hoverForgotten = false; // the hover target was lost to a scene rebuild, not the pointer leaving
   Timer m_showTimer;
   Timer m_refreshTimer;
 

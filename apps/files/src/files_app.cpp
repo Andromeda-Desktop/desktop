@@ -113,14 +113,6 @@ void FilesApp::startup() {
   if (bus() != nullptr) {
     m_fileOps = std::make_unique<FileOpsClient>(*bus());
     m_fileOps->setJobChangedCallback([this](const FileOpsClient::Job& job) { onJobChanged(job); });
-    m_fileOps->setStartFailedCallback([this](const std::string& reason, std::function<void()> retry) {
-      if (FilesWindow* window = activeFilesWindow(); window != nullptr && !window->isPicker()) {
-        window->showOperationError(reason, std::move(retry));
-      } else if (m_notifier != nullptr) {
-        m_notifier->notify({.body = i18n::tr("files.job.start-failed", "error", reason)}, {},
-                           [this](const std::string& token, int) { activate(token); });
-      }
-    });
     m_notifier = std::make_unique<AppNotifier>(*this);
   } else {
     kLog.warn("no session bus: file operations are off");
@@ -489,7 +481,15 @@ void FilesApp::tagWhenWritten(const fs::path& file, std::vector<std::string> tag
       const FileStamp stamp = stampOf(p.file);
       const bool written = stamp.exists && (!p.existed || stamp.inode != p.inode || stamp.mtimeNs != p.mtimeNs);
       if (written && m_fileOps != nullptr) {
-        m_fileOps->setTags({p.file}, p.tags, "add");
+        // No window started this: a refused start shows as a notification.
+        m_fileOps->reportStartFailures(
+            [this](const std::string& reason, std::function<void()>) {
+              if (m_notifier != nullptr) {
+                m_notifier->notify({.body = i18n::tr("files.job.start-failed", "error", reason)}, {},
+                                   [this](const std::string& token, int) { activate(token); });
+              }
+            },
+            [&] { m_fileOps->setTags({p.file}, p.tags, "add"); });
         return true;
       }
       return now > p.deadline;

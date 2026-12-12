@@ -98,22 +98,31 @@ const FileOpsClient::Job* FileOpsClient::job(const std::string& path) const {
   return it == m_jobs.end() ? nullptr : &it->second;
 }
 
+void FileOpsClient::reportStartFailures(StartFailed onFailed, const std::function<void()>& issue) {
+  struct Restore {
+    StartFailed& slot;
+    StartFailed saved;
+    ~Restore() { slot = std::move(saved); }
+  } restore{m_issuingReport, std::exchange(m_issuingReport, std::move(onFailed))};
+  issue();
+}
+
 void FileOpsClient::start(const char* method, std::function<void(sdbus::AsyncMethodInvoker&)> args, Started done) {
   std::weak_ptr<bool> alive = m_alive;
-  const auto failed = [this, alive, method, args, done](const sdbus::Error& error) {
+  const auto failed = [this, alive, method, args, done, report = m_issuingReport](const sdbus::Error& error) {
     kLog.warn("{} failed: {}", method, error.getMessage());
-    if (m_onStartFailed) {
+    if (report) {
       const auto& name = error.getName();
       std::function<void()> retry;
       // A timeout cannot say the daemon did not begin the operation.
       if (name == "org.freedesktop.DBus.Error.ServiceUnknown" || name == "org.freedesktop.DBus.Error.NameHasNoOwner") {
-        retry = [this, alive, method, args, done] {
+        retry = [this, alive, method, args, done, report] {
           if (!alive.expired()) {
-            start(method, args, done);
+            reportStartFailures(report, [&] { start(method, args, done); });
           }
         };
       }
-      m_onStartFailed(error.getMessage(), std::move(retry));
+      report(error.getMessage(), std::move(retry));
     }
     if (done) {
       done({}, error.getMessage());

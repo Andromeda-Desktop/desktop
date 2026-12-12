@@ -348,7 +348,9 @@ void InputDispatcher::forgetHover(InputArea* area) {
   m_hoveredArea = nullptr;
   area->dispatchLeave();
   if (m_hoverChangeCallback) {
+    s_hoverForgotten = true;
     m_hoverChangeCallback(area, nullptr);
+    s_hoverForgotten = false;
   }
   updateCursor(m_lastSerial);
 }

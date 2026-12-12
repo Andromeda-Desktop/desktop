@@ -660,6 +660,9 @@ namespace preview {
         m_pageAspect = static_cast<float>(reply.msg.d) / static_cast<float>(reply.msg.c);
       }
       finishOpening({reply.msg.c, reply.msg.d});
+      if (generation != m_generation) { // the window could not open and was closed
+        return;
+      }
       m_pages.resize(std::min<std::uint32_t>(reply.msg.b, 10000));
       m_loading = false;
       requestPage(0);
@@ -1232,8 +1235,13 @@ namespace preview {
       kLog.warn("cannot create the preview window");
       m_surface.reset();
       m_live->store(++m_generation);
-      m_decoder.cancel();
-      dropHelper();
+      // Runs inside a decoder or helper callback when the size arrives first: drop both after it returns.
+      DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
+        if (generation == m_generation) {
+          m_decoder.cancel();
+          dropHelper();
+        }
+      });
       if (m_callbacks.closed) {
         m_callbacks.closed();
       }

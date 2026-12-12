@@ -75,7 +75,29 @@ int main() {
   }
   const bool hidden = !TooltipManagerTestAccess::hasTarget(mgr) && !TooltipManagerTestAccess::timed(mgr)
       && !TooltipManagerTestAccess::retargetQueued(mgr);
+  // Two buttons with a gap between them: crossing it with a tooltip showing retargets at once, no new delay.
+  input.setSceneRoot(nullptr);
+  empty.reset();
+  auto buttons = std::make_unique<Node>();
+  buttons->setSize(200, 100);
+  for (const float x : {0.0F, 100.0F}) {
+    auto area = std::make_unique<InputArea>();
+    area->setFrameSize(80, 100);
+    area->setPosition(x, 0);
+    area->setTooltip("Button");
+    buttons->addChild(std::move(area));
+  }
+  input.setSceneRoot(buttons.get());
+  input.pointerMotion(10, 10, 2);
+  TooltipManagerTestAccess::showing(mgr);
+  input.pointerMotion(90, 10, 3);
+  input.pointerMotion(110, 10, 4);
+  const bool retargeted = TooltipManagerTestAccess::hasTarget(mgr) && !TooltipManagerTestAccess::timed(mgr)
+      && TooltipManagerTestAccess::retargetQueued(mgr);
+  if (!retargeted) {
+    std::fputs("crossing the gap to the next button waits the full delay instead of retargeting\n", stderr);
+  }
   input.setSceneRoot(nullptr);
   mgr.forceDestroy();
-  return delayed && hidden ? 0 : 1;
+  return delayed && hidden && retargeted ? 0 : 1;
 }

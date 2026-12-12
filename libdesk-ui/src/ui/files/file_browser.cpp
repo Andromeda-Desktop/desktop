@@ -1923,15 +1923,12 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       m_ui->columnsNode->setZIndex(2);
       m_columns->setViewportHeight(h);
       m_ui->columnsNode->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h});
-      m_columns->afterLayout(m_rename && m_rename->focusPending);
+      m_columns->afterLayout(m_rename && m_rename->revealPending);
     }
     if (m_rename.has_value()) {
       placeRenameField();
       m_ui->renameBox->layout(renderer);
-      if (m_rename->focusPending && m_ui->renameBox->visible() && m_host.focus) {
-        m_rename->focusPending = false;
-        m_host.focus(m_ui->renameField->inputArea());
-      }
+      m_rename->revealPending = false;
     }
     logGeometry();
   };
@@ -4859,8 +4856,11 @@ void FileBrowser::startRename(std::size_t index, bool all) {
   } else {
     field.selectRange(0, dot);
   }
-  // The grid resolves scrollToIndex during arrange, before the stage positions and focuses the editor.
+  // The grid resolves scrollToIndex during arrange, before the stage positions the editor; keys go to it at once.
   ui.renameBox->setVisible(false);
+  if (m_host.focus) {
+    m_host.focus(field.inputArea());
+  }
   ui.stage->markLayoutDirty();
   kLog.debug("rename {}", info.displayName());
   if (m_host.invalidate) {

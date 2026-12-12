@@ -285,7 +285,7 @@ void DetailsPane::fill() {
       m_root->addChild(std::move(row));
     }
   }
-  if (!m_selection.empty()) {
+  if (!m_selection.empty() && m_actions.open) {
     auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
     // Mockup .btn: 32 high r8 rectangles, fill_2 with no outline, Open in the accent.
     const auto button = [&](const std::string& label, ButtonVariant variant, std::function<void()> onClick) {
