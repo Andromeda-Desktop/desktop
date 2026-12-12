@@ -1,0 +1,80 @@
+# Viewer (andromeda-viewer) design, P4 read-only (sitish-cd, 2026-11-05)
+
+Screen type: document and image reader. One job: read a PDF or look at an image, find text, copy it.
+Spec: docs/apps.md §2 (app frame), §4 (Viewer), §8 P4. Out of scope (P6): annotate, sign, crop, adjust, print.
+
+## References (from shipped apps, by job)
+| App | Layout and hierarchy | States | Interactions | Does badly |
+|---|---|---|---|---|
+| macOS Preview | unified toolbar: sidebar toggle, title, zoom, search field at the right; sidebar of page thumbnails | spinner on load; search hits list in the sidebar with snippets | Cmd+F to the field, Return = next hit, hit highlighted yellow, current hit stronger | the hit list replaces the thumbnails, so you lose your place |
+| GNOME Papers | header bar: sidebar toggle, "3 of 12" page entry, zoom menu, search toggle; sidebar thumbnails / outline | status page "Unable to open document" with the reason; recent docs as the empty start | search bar under the header, "3 of 17" count, up/down | zoom hidden in a menu |
+| GNOME Loupe | chrome-free canvas, prev/next arrows on hover, zoom pill at the bottom right | empty: "Drag and drop images here" + Open; error status page | arrows/scroll to step the folder; pinch/ctrl+scroll zoom | metadata only in a hidden panel |
+| Okular | toolbars + sidebar tabs (thumbnails, contents, annotations), search bar at the bottom | progress per page | find bar with options | dense, many toolbars |
+
+## Chrome v2: C "terminal twin" (user pick 2026-11-16; supersedes the toolbar layout below)
+Rules in DESIGN.md "Viewer (user pick C)". Mockup .agent/scratch/design-viewer/concept-c.html (#state=browse|collapsed|edited|
+noresults|loading|empty|error|locked|immersive|dark, #data=worst); renders shots/states/s-*.png.
+- Sidebar order is fixed: search, Documents, switch, list. Results tab: snippet rows (2 lines, hit marked) + "Page N";
+  the current hit is a raised white row; first line of the list is the count "3 of 17" / "No results". Esc closes search
+  and returns to the previous tab.
+- Empty: no sidebar, caption "Viewer". Error / locked / loading: sidebar shows only Documents.
+- Locked: lock symbol, "This document is locked", "Type the password to open <name>.", field + Unlock, "Wrong password".
+- Immersive (F11, f): sidebar and caption hidden, card fills the window.
+- Motion: sidebar toggle = card left edge on spring.move, sidebar content fade/fade_out; the page column keeps its scale
+  while the card moves and lays out once at rest (no rebuild per frame). Results tab: switch lens spring.snap, list
+  cross-fade spring.fade. Hit jump: scroll on spring.page; the current-hit fill on spring.fade.
+
+## Chosen direction: A, "Preview-like unified toolbar" (decided by sitish-cd; lane rule: no user questions)
+Source: Preview (toolbar, search field, hit colours), Papers (page "3 of 12", status pages), Loupe (image
+prev/next arrows on hover, empty state). Rejected direction B (Loupe-style floating overlays for PDFs too): it hides
+page count and search behind hover, and breaks the libdesk-app unified toolbar the other apps share (§2).
+
+```
++--------------------------------------------------------------------------------+
+| [=] report-q3-final.pdf            3 / 12    [-] 100% [+]   [ Search        ] |  toolbar (window frame)
++-----------+--------------------------------------------------------------------+
+| +-------+ |                                                                    |
+| |   1   | |            +------------------------------+                        |
+| +-------+ |            |  page 3                      |                        |
+| +=======+ |            |  ... [hit] ... [HIT] ...     |  hits: Fill accent     |
+| |   3   | |            |                              |  current: stronger     |
+| +=======+ |            +------------------------------+                        |
+|  sidebar  |                                                                    |
++-----------+--------------------------------------------------------------------+
+Image: no sidebar; [<] [>] at the canvas edges on hover; toolbar shows "4 of 37" for the folder position.
+```
+
+- Toolbar: sidebar toggle (PDF only), file name (ellipsize middle), position ("3 / 12" pages or "4 of 37" images),
+  zoom out / percent (click = Fit) / zoom in, search field (PDF only, Ctrl+F).
+- Search: Return = next, Shift+Return = previous; the field shows "3 of 17" at its right end. All hits get a light
+  accent fill, the current hit a stronger one; the view scrolls to the current hit. Esc clears and leaves the field.
+- Select and copy: drag over the page selects text (helper OP_TEXT_RECTS, P4 protocol addition); Ctrl+C copies.
+- Sidebar: page thumbnails at 120 px, the current page outlined in accent. Outline tab: later (P6).
+- Keys: Left/Right = previous/next image or page; +/-/0 = zoom in/out/fit; Ctrl+O open; Ctrl+W close.
+- Tokens only: ColorRole SolidRegular (canvas), Fill1 (page sheet while rendering), Label1/Label2, accent roles.
+
+## States and copy
+| State | Shows |
+|---|---|
+| Empty (no file) | centered: title "Open a document or image", button "Open…" (Ctrl+O), caption "or drop a file here" |
+| Loading | page sheets in Fill1 at the expected size; no spinner for < 300 ms |
+| Error | file name (title), "This file cannot be opened" (caption), reason line from the helper if any, button "Open…" |
+| Long file name | toolbar title ellipsizes in the middle; full name in the window title |
+| No search hits | field count "No results"; no highlight; the view does not move |
+| Password PDF | "This document is locked" + password field (P6; P4 shows the error state) |
+
+## P6: annotate and sign (sitish-cd, 2026-11-05)
+Sources: Preview (markup toolbar: highlight, note, draw, sign; signatures saved and reused), Papers (highlight from a
+text selection, note icon on the page), Acrobat Fill & Sign (place a saved signature with one click).
+- Toolbar (PDF): a segmented tool picker after the zoom controls: Select | Highlight | Note | Draw | Sign.
+  Select = text select and copy (P4). Highlight = drag over text; the selected text gets a yellow highlight on
+  release. Note = click places a note; a field in the toolbar takes its text (Enter adds, Esc cancels).
+  Draw = freehand ink in blue (drag; each drag is one stroke, one annotation). Sign = click places the saved signature
+  (120 x 60 pt, centred on the click); with no saved signature the pad opens first.
+- Signature pad: a sheet over the page area, 480 x 200 px, "Draw your signature", buttons Clear / Cancel / Save.
+  Saved as ~/.local/share/andromeda/signature.png (cairo PNG, transparent, black ink).
+- Edits live in the helper's document (poppler renders them); the page re-renders after each edit.
+  Ctrl+Z removes the last edit. Ctrl+S saves: the helper writes to a temp file next to the original, then rename.
+  The window title gets a "•" while there are unsaved edits; close with unsaved edits saves nothing (P6 has no
+  confirm sheet; it logs "unsaved edits dropped").
+- Out of scope: editing or moving existing annotations, form fill, print (portal), certificate signatures.
