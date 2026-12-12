@@ -54,7 +54,8 @@ private:
   void rebuildItems();
   void openAppMenu(std::size_t item);
   void showAppMenu(std::size_t item, std::vector<ContextMenuControlEntry> entries, std::optional<std::int32_t> topId);
-  void openPopup(std::size_t index, std::vector<ContextMenuControlEntry> entries);
+  [[nodiscard]] bool openPopup(std::size_t index, std::vector<ContextMenuControlEntry> entries);
+  void cancelPendingOpen();
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
   void syncFills();
@@ -74,6 +75,14 @@ private:
   std::shared_ptr<AppMenuSource> m_appMenu;
   bool m_itemsDirty = true;
   std::unique_ptr<ContextMenuPopup> m_menu;
+  // A top menu the app is still preparing (dbusmenu AboutToShow and GetLayout): no popup yet, so it blocks nothing but
+  // a rebuild of the items it names.
+  struct PendingOpen {
+    std::weak_ptr<AppMenuSource> source;
+    std::int32_t topId = 0;
+  };
+  std::optional<PendingOpen> m_pendingOpen;
+  // The item whose popup is open.
   std::size_t m_openItem = static_cast<std::size_t>(-1);
   float m_barWidth = 0.0F;
   float m_islandHeight = 0.0F;

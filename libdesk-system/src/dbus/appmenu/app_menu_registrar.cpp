@@ -1,10 +1,10 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 
 #include "core/log.h"
+#include "dbus/caller.h"
 #include "dbus/session_bus.h"
 
 #include <algorithm>
-#include <iterator>
 #include <sdbus-c++/sdbus-c++.h>
 #include <tuple>
 #include <vector>
@@ -27,7 +27,13 @@ AppMenuRegistrar::AppMenuRegistrar(SessionBus& bus) : m_bus(bus) {
               .withInputParamNames("windowId", "menuObjectPath")
               .implementedAs([this](std::uint32_t windowId, const sdbus::ObjectPath& path) {
                 const std::string sender = m_object->getCurrentlyProcessedMessage().getSender();
-                m_menus.insert_or_assign(std::pair{windowId, sender}, path);
+                const auto caller = busCaller(m_bus.connection(), sender);
+                Menu& menu = m_menus[{windowId, sender}];
+                ++menu.count;
+                menu.path = path;
+                menu.pid = caller.has_value() ? caller->pid : 0;
+                menu.instanceId = caller.has_value() ? caller->instanceId : std::string{};
+                menu.order = ++m_registrations;
                 m_object->emitSignal("WindowRegistered")
                     .onInterface(kInterface)
                     .withArguments(windowId, sdbus::BusName{sender}, path);
@@ -37,7 +43,10 @@ AppMenuRegistrar::AppMenuRegistrar(SessionBus& bus) : m_bus(bus) {
               .withInputParamNames("windowId")
               .implementedAs([this](std::uint32_t windowId) {
                 const std::string sender = m_object->getCurrentlyProcessedMessage().getSender();
-                if (m_menus.erase({windowId, sender}) != 0) {
+                // Qt registers a replacement menu bar before the old one's deleteLater unregisters the same id.
+                const auto it = m_menus.find({windowId, sender});
+                if (it != m_menus.end() && --it->second.count == 0) {
+                  m_menus.erase(it);
                   m_object->emitSignal("WindowUnregistered").onInterface(kInterface).withArguments(windowId);
                   notifyChanged();
                 }
@@ -55,7 +64,7 @@ AppMenuRegistrar::AppMenuRegistrar(SessionBus& bus) : m_bus(bus) {
           sdbus::registerMethod("GetMenus").withOutputParamNames("menus").implementedAs([this] {
             std::vector<sdbus::Struct<std::uint32_t, sdbus::BusName, sdbus::ObjectPath>> menus;
             for (const auto& [key, menu] : m_menus) {
-              menus.emplace_back(key.first, sdbus::BusName{key.second}, sdbus::ObjectPath{menu});
+              menus.emplace_back(key.first, sdbus::BusName{key.second}, sdbus::ObjectPath{menu.path});
             }
             return menus;
           }),
@@ -113,15 +122,55 @@ void AppMenuRegistrar::requestName() {
 }
 
 std::optional<std::pair<std::string, std::string>> AppMenuRegistrar::menuForWindow(std::uint32_t windowId) const {
-  const auto it = m_menus.lower_bound({windowId, {}});
-  if (windowId == 0 || it == m_menus.end() || it->first.first != windowId) {
+  if (windowId == 0) {
     return std::nullopt;
   }
-  const auto next = std::next(it);
-  if (next != m_menus.end() && next->first.first == windowId) {
+  // An id another client still holds after its window closed may be reused: the newest registration wins.
+  const Menu* newest = nullptr;
+  const std::string* sender = nullptr;
+  for (auto it = m_menus.lower_bound({windowId, std::string{}}); it != m_menus.end() && it->first.first == windowId;
+       ++it) {
+    if (newest == nullptr || it->second.order > newest->order) {
+      newest = &it->second;
+      sender = &it->first.second;
+    }
+  }
+  if (newest == nullptr) {
     return std::nullopt;
   }
-  return std::pair{it->first.second, it->second};
+  return std::pair{*sender, newest->path};
+}
+
+std::optional<std::pair<std::string, std::string>> AppMenuRegistrar::menuForProcess(std::int32_t pid) const {
+  if (pid <= 0) {
+    return std::nullopt;
+  }
+  // A Flatpak app reaches the bus through a proxy process: its sandbox instance, not its pid, joins window and menu.
+  std::optional<BusCaller> window;
+  if (std::ranges::any_of(m_menus, [](const auto& entry) { return !entry.second.instanceId.empty(); })) {
+    window = processCaller(static_cast<std::uint32_t>(pid));
+  }
+  const std::string* instance =
+      window.has_value() && window->kind == BusCaller::Kind::Sandboxed && !window->instanceId.empty()
+          ? &window->instanceId
+          : nullptr;
+  const Menu* found = nullptr;
+  const std::string* sender = nullptr;
+  int live = 0;
+  for (const auto& [key, menu] : m_menus) {
+    const bool matches = instance != nullptr ? menu.instanceId == *instance
+                                             : menu.instanceId.empty() && menu.pid == static_cast<std::uint32_t>(pid);
+    if (!matches) {
+      continue;
+    }
+    live += menu.count;
+    found = &menu;
+    sender = &key.second;
+  }
+  if (live != 1) {
+    return std::nullopt;
+  }
+  return std::pair{*sender, found->path};
 }
 
 void AppMenuRegistrar::notifyChanged() const {

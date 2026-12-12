@@ -63,7 +63,10 @@ public:
 
 private:
   using LayoutReply = std::function<void(std::optional<DbusMenuNode>)>;
-  void getLayout(std::int32_t id, LayoutReply reply, bool retry = true);
+  // First: a short wait, then one long wait after a NoReply (an app still starting). Once: a short wait only, for a
+  // menu the user is waiting to see.
+  enum class Attempt : std::uint8_t { First, Retry, Once };
+  void getLayout(std::int32_t id, LayoutReply reply, Attempt attempt = Attempt::First);
   void load();
   void event(std::int32_t id, const char* name);
 

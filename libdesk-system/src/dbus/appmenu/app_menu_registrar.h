@@ -24,16 +24,28 @@ public:
   AppMenuRegistrar(const AppMenuRegistrar&) = delete;
   AppMenuRegistrar& operator=(const AppMenuRegistrar&) = delete;
 
-  // The (service, menu object path) an X11 window registered.
+  // The (service, menu object path) the newest registration of an X11 window id names.
   [[nodiscard]] std::optional<std::pair<std::string, std::string>> menuForWindow(std::uint32_t windowId) const;
+  // The one menu a process, or its Flatpak sandbox, has registered; none when it has registered two or more (Qt 5 on
+  // Wayland registers every window under one placeholder id, so which menu is whose is lost).
+  [[nodiscard]] std::optional<std::pair<std::string, std::string>> menuForProcess(std::int32_t pid) const;
   // Runs after a window's menu is registered or removed.
   void setChangedCallback(std::function<void()> callback) { m_changed = std::move(callback); }
 
 private:
+  struct Menu {
+    std::string path; // the latest registered
+    std::uint32_t pid = 0;
+    std::string instanceId; // the sender's Flatpak sandbox; empty for the host
+    int count = 0; // registrations not yet unregistered
+    std::uint64_t order = 0;
+  };
+
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IObject> m_object;
   NameOwnerWatch m_ownerWatch;
-  std::map<std::pair<std::uint32_t, std::string>, std::string> m_menus;
+  std::map<std::pair<std::uint32_t, std::string>, Menu> m_menus; // (window id, sender)
+  std::uint64_t m_registrations = 0;
   std::function<void()> m_changed;
   bool m_serving = false;
 

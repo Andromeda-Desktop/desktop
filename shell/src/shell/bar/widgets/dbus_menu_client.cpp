@@ -144,13 +144,13 @@ void DbusMenuClient::load() {
   });
 }
 
-void DbusMenuClient::getLayout(std::int32_t id, LayoutReply reply, bool retry) {
+void DbusMenuClient::getLayout(std::int32_t id, LayoutReply reply, Attempt attempt) {
   try {
     m_proxy->callMethodAsync("GetLayout")
         .onInterface(kInterface)
-        .withTimeout(retry ? kTimeout : std::chrono::seconds(25))
+        .withTimeout(attempt == Attempt::Retry ? std::chrono::milliseconds(std::chrono::seconds(25)) : kTimeout)
         .withArguments(id, static_cast<std::int32_t>(m_depth), std::vector<std::string>{})
-        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), id, reply, retry](
+        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), id, reply, attempt](
                              std::optional<sdbus::Error> error, std::uint32_t /*revision*/, Layout layout
                          ) {
           if (alive.expired()) {
@@ -158,8 +158,8 @@ void DbusMenuClient::getLayout(std::int32_t id, LayoutReply reply, bool retry) {
           }
           if (error.has_value()) {
             kLog.debug("GetLayout {} failed: {}", m_service, error->what());
-            if (retry && error->getName() == "org.freedesktop.DBus.Error.NoReply") {
-              getLayout(id, reply, false);
+            if (attempt == Attempt::First && error->getName() == "org.freedesktop.DBus.Error.NoReply") {
+              getLayout(id, reply, Attempt::Retry);
               return;
             }
             reply(std::nullopt);
@@ -208,7 +208,9 @@ void DbusMenuClient::prepare(const DbusMenuNode& menu, Ready ready) {
             return;
           }
           // Qt reports false even when aboutToShow replaces the entire submenu.
-          getLayout(id, [ready](std::optional<DbusMenuNode> node) { ready(node ? *node : DbusMenuNode{}); });
+          getLayout(
+              id, [ready](std::optional<DbusMenuNode> node) { ready(node ? *node : DbusMenuNode{}); }, Attempt::Once
+          );
         });
   } catch (const sdbus::Error& e) {
     kLog.debug("AboutToShow on {} failed: {}", m_service, e.what());

@@ -28,6 +28,7 @@
 #include <cmath>
 #include <limits>
 #include <linux/input-event-codes.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -81,9 +82,21 @@ WindowMenuWidget::WindowMenuWidget(
       m_registrar(registrar), m_island(island.has_value()) {}
 
 WindowMenuWidget::~WindowMenuWidget() {
+  cancelPendingOpen();
   // The popup closes in its destructor; its dismiss callback must not reach a bar that is being torn down.
   if (m_menu != nullptr) {
     m_menu->setOnDismissed({});
+  }
+}
+
+void WindowMenuWidget::cancelPendingOpen() {
+  m_pending.cancel();
+  if (!m_pendingOpen.has_value()) {
+    return;
+  }
+  const auto pending = std::exchange(m_pendingOpen, std::nullopt);
+  if (const auto source = pending->source.lock()) {
+    source->closed(pending->topId);
   }
 }
 
@@ -202,15 +215,17 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
   const std::optional<WindowAppMenu> address = focusedAppMenuAddress(m_platform, m_registrar);
   std::string menuKey = appMenuKey(address, m_bus != nullptr);
   const bool appChanged = appId != m_appId || m_appName.empty();
-  const bool menuChanged = windowId != m_windowId || menuKey != m_menuKey;
-  if (appChanged || menuChanged) {
-    m_pending.cancel();
+  const bool windowChanged = windowId != m_windowId;
+  const bool menuChanged = menuKey != m_menuKey;
+  if (appChanged || windowChanged || menuChanged) {
+    // An open or pending menu belongs to the window it was opened for: it never acts on the next one. Both end
+    // before the client is replaced so the app is told the menu closed.
+    if (m_menu != nullptr && m_menu->isOpen()) {
+      m_menu->close();
+    }
+    cancelPendingOpen();
     m_openItem = static_cast<std::size_t>(-1);
     m_windowId = windowId;
-  }
-  // An open menu belongs to the app it was opened for: it never acts on the next one.
-  if ((appChanged || menuChanged) && m_menu != nullptr && m_menu->isOpen()) {
-    m_menu->close();
   }
   if (appChanged) {
     m_appId = std::move(appId);
@@ -230,8 +245,9 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
         : ::openAppMenu(*address, m_platform, m_bus, onChanged, DbusMenuClient::Depth::Children);
     m_itemsDirty = true;
   }
-  // A reload while a menu is open (AboutToShow, org.gtk.Menus Changed) waits for the close: a rebuild closes it.
-  if (!m_itemsDirty || m_openItem < m_items.size()) {
+  // A reload while a menu is open or being prepared (AboutToShow, org.gtk.Menus Changed) waits for it: a rebuild
+  // closes the popup and renumbers the items the open names.
+  if (!m_itemsDirty || m_openItem < m_items.size() || m_pendingOpen.has_value()) {
     return;
   }
   rebuildItems();
@@ -326,6 +342,11 @@ void WindowMenuWidget::syncFills() {
 }
 
 bool WindowMenuWidget::onPointerEvent(const PointerEvent& event) {
+  // Bar widgets see a press before the item under it does: a press on an item starts its own open after this.
+  if (m_pendingOpen.has_value() && event.type == PointerEvent::Type::Button && event.pressed) {
+    cancelPendingOpen();
+    requestUpdate();
+  }
   if (m_menu == nullptr || !m_menu->isOpen()) {
     return false;
   }
@@ -338,7 +359,7 @@ bool WindowMenuWidget::onPointerEvent(const PointerEvent& event) {
 }
 
 void WindowMenuWidget::openMenu(std::size_t item) {
-  m_pending.cancel();
+  cancelPendingOpen();
   if (m_appMenu != nullptr && !m_appMenu->loaded()) {
     m_appMenu->retryLoad();
   }
@@ -440,7 +461,7 @@ void WindowMenuWidget::openMenu(std::size_t item) {
     }
   });
 
-  openPopup(index, std::move(entries));
+  (void)openPopup(index, std::move(entries));
 }
 
 void WindowMenuWidget::openAppMenu(std::size_t item) {
@@ -469,12 +490,12 @@ void WindowMenuWidget::openAppMenu(std::size_t item) {
   const auto& top = menuRoot->children[static_cast<std::size_t>(id)];
   const std::weak_ptr<AppMenuSource> source = m_appMenu;
   const auto ticket = m_pending.begin();
-  m_openItem = item;
+  m_pendingOpen = PendingOpen{.source = source, .topId = top.id};
   m_appMenu->prepare(top, [this, source, ticket, item, topId = top.id](const DbusMenuNode& node) {
     if (source.expired() || !m_pending.current(ticket)) {
       return;
     }
-    m_openItem = static_cast<std::size_t>(-1);
+    m_pendingOpen.reset();
     showAppMenu(item, menuRow(node).children, topId);
   });
 }
@@ -512,9 +533,11 @@ void WindowMenuWidget::showAppMenu(
   } else {
     m_menu->setSubmenuLoader({}, {});
   }
-  m_menu->setOnDismissed([this, topId, source] {
+  const auto closedSent = std::make_shared<bool>(false);
+  m_menu->setOnDismissed([this, topId, source, closedSent] {
     if (const auto client = source.lock(); client != nullptr && topId) {
       client->closed(*topId);
+      *closedSent = true;
     }
     m_openItem = static_cast<std::size_t>(-1);
     syncFills();
@@ -525,14 +548,17 @@ void WindowMenuWidget::showAppMenu(
       client->activate(entry.id);
     }
   });
-  openPopup(item, std::move(entries));
+  // A popup that never opens has nothing to dismiss: the app still hears that its menu closed, once.
+  if (!openPopup(item, std::move(entries)) && topId && !*closedSent) {
+    m_appMenu->closed(*topId);
+  }
 }
 
-void WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuControlEntry> entries) {
+bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuControlEntry> entries) {
   const Item& menuItem = m_items[index];
   Surface* pointerSurface = m_platform.wayland().pointerSurface();
   if (m_platform.layerSurfaceFor(WaylandSurface::wlOf(pointerSurface)) == nullptr || menuItem.area == nullptr) {
-    return;
+    return false;
   }
   float absX = 0.0F;
   float absY = 0.0F;
@@ -573,8 +599,12 @@ void WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
           },
       .grow = !m_switchingMenu,
   });
+  if (!m_menu->isOpen()) {
+    m_openItem = static_cast<std::size_t>(-1);
+    return false;
+  }
   if (m_island) {
-    return;
+    return true;
   }
   m_menu->setOnNavigate([this](int delta) {
     if (m_openItem >= m_items.size()) {
