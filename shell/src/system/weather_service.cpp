@@ -516,22 +516,32 @@ void WeatherService::startWeatherFetch() {
       "&forecast_days={}&forecast_hours={}&timezone=auto",
       formatCoordinate(m_resolvedLatitude), formatCoordinate(m_resolvedLongitude), kForecastDays, kForecastHours
   );
+  const WeatherCoordinates requested{.latitude = m_resolvedLatitude, .longitude = m_resolvedLongitude};
   const LatestRequest::Ticket ticket = m_request.begin();
   m_loading = true;
   m_error.clear();
   m_requestKind = RequestKind::FetchWeather;
   notifyChanged();
-  m_httpClient.download(url, path, [this, path, ticket](bool success) {
-    handleWeatherResponse(path, success, ticket);
+  m_httpClient.download(url, path, [this, path, ticket, requested](bool success) {
+    handleWeatherResponse(path, success, ticket, requested);
   });
 }
 
-void WeatherService::handleWeatherResponse(const std::filesystem::path& path, bool success, LatestRequest::Ticket ticket) {
+void WeatherService::handleWeatherResponse(
+    const std::filesystem::path& path, bool success, LatestRequest::Ticket ticket, WeatherCoordinates requested
+) {
   if (!m_request.current(ticket) || !m_activeConfig.enabled) {
     return;
   }
   m_requestKind = RequestKind::None;
   m_loading = false;
+  // The location moved while this fetch ran (the download for one file cannot be restarted): its forecast is for
+  // the old place, so drop it and fetch again instead of labelling it with the new coordinates.
+  if (requested.latitude != m_resolvedLatitude || requested.longitude != m_resolvedLongitude) {
+    requestRefresh();
+    notifyChanged();
+    return;
+  }
   if (!success) {
     m_error = i18n::tr("weather.errors.fetch-failed");
     scheduleRetryAfterFailure();
