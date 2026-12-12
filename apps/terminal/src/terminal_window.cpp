@@ -961,7 +961,7 @@ namespace term {
         Node::absolutePosition(more, x, y);
         m_window.openContextMenu(hidden, x, y, [this, alive = std::weak_ptr<bool>(m_alive), ids](std::int32_t i) {
           if (!alive.expired() && i >= 0 && static_cast<std::size_t>(i) < ids.size()) m_pickWorkspace(ids[static_cast<std::size_t>(i)]);
-        });
+        }, AppWindow::ContextMenuOrigin::Button);
       });
     }
     m_footBar->addChild(ui::box({.flexGrow = 1.0F}));
@@ -1879,7 +1879,7 @@ namespace term {
                                    }
                                    break;
                                }
-                             });
+                             }, AppWindow::ContextMenuOrigin::Button);
   }
 
   // The shown agent session's pills fill the title band while find is closed; other sessions leave it empty.

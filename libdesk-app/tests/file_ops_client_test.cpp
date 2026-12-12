@@ -7,6 +7,7 @@
 #include <mutex>
 #include <print>
 #include <thread>
+#include <utility>
 
 namespace {
   int g_failures = 0;
@@ -37,12 +38,20 @@ namespace {
     std::unique_ptr<sdbus::IConnection> connection = sdbus::createSessionBusConnection(sdbus::ServiceName{kInterface});
     std::unique_ptr<sdbus::IObject> manager = sdbus::createObject(*connection, sdbus::ObjectPath{"/org/andromeda/FileOps1"});
     std::unique_ptr<sdbus::IObject> job = sdbus::createObject(*connection, kJob);
+    int refusals = 2; // the first NewFolder calls fail as if the daemon were not running
     std::mutex lock;
     std::vector<sdbus::ObjectPath> jobs;
 
     FakeDaemon() {
       manager
           ->addVTable(
+              sdbus::registerMethod("NewFolder").implementedAs([this](const std::vector<std::uint8_t>& dir, const std::string& name) {
+                if (refusals > 0) {
+                  --refusals;
+                  throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.ServiceUnknown"}, "FileOps unavailable");
+                }
+                return std::string(dir.begin(), dir.end()) == "/fixture" && name == "New Folder" ? kJob : sdbus::ObjectPath{"/"};
+              }),
               sdbus::registerMethod("Checksum").implementedAs([this](const std::vector<std::uint8_t>&, const std::string&) {
                 {
                   const std::scoped_lock guard(lock);
@@ -77,6 +86,39 @@ int main() {
   FakeDaemon daemon;
   SessionBus bus;
   FileOpsClient client(bus);
+
+  std::atomic<int> failures = 0;
+  std::function<void()> retry;
+  std::string reason;
+  // A call outside reportStartFailures answers only through its own callback: its caller shows the error itself.
+  std::atomic<bool> refused = false;
+  client.newFolder("/fixture", "New Folder", [&](const std::string& path, const std::string& error) {
+    refused = path.empty() && error == "FileOps unavailable";
+  });
+  bus.connection().enterEventLoopAsync();
+  expect(waitFor([&] { return refused.load(); }), "an unreported call did not hear its refusal");
+  expect(failures.load() == 0, "an unreported call went to the start-failure report");
+  bus.connection().leaveEventLoop();
+
+  std::atomic<bool> created = false;
+  client.reportStartFailures(
+      [&](const std::string& why, std::function<void()> again) {
+        reason = why;
+        retry = std::move(again);
+        ++failures;
+      },
+      [&] {
+        client.newFolder("/fixture", "New Folder", [&](const std::string& path, const std::string&) { created = path == kJob; });
+      });
+  bus.connection().enterEventLoopAsync();
+  expect(waitFor([&] { return failures.load() == 1; }), "a missing daemon silently dropped NewFolder");
+  expect(reason == "FileOps unavailable" && retry && !created, "missing reason or retry on refused start");
+  if (retry) {
+    std::exchange(retry, {})();
+  }
+  expect(waitFor([&] { return created.load(); }), "retry did not start the original request");
+  expect(failures.load() == 1, "a successful retry reported a second failure");
+  bus.connection().leaveEventLoop();
 
   std::atomic<bool> started = false;
   std::atomic<bool> finished = false;

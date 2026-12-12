@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <optional>
+#include <vector>
 
 class InputArea;
 class RectNode;
@@ -31,6 +32,10 @@ public:
   void setWheelAdjustEnabled(bool enabled);
   void setOnValueChanged(std::function<void(double)> callback);
   void setOnDragEnd(std::function<void()> callback);
+  // Normalized positions; adjacent cuts that cannot leave a visible section collapse.
+  void setSections(std::vector<float> cuts, float gap);
+  void setBuffered(float end);
+  void setOnPreview(std::function<void(std::optional<double>)> callback);
 
   [[nodiscard]] double value() const noexcept { return m_value; }
   void setOnLevelChanged(std::function<void()> callback) { m_onLevelChanged = std::move(callback); }
@@ -46,13 +51,19 @@ private:
   void doLayout(Renderer& renderer) override;
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
+  [[nodiscard]] double valueAt(float x) const;
   void updateFromLocalX(float x);
+  void preview(float x);
+  void endPreview();
+  void updateSections();
   void updateGeometry();
   void applyVisualState();
   void onPaletteToneChanged() override { applyVisualState(); }
   [[nodiscard]] double snapped(double value) const noexcept;
 
-  RectNode* m_track = nullptr;
+  struct Sections;
+  struct Track;
+  Track* m_track = nullptr;
   RectNode* m_fill = nullptr;
   RectNode* m_thumb = nullptr;
   InputArea* m_inputArea = nullptr;

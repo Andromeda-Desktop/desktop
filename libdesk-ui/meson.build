@@ -484,7 +484,10 @@ if is_wayland and not meson.is_subproject()
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
+  test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
+  test('tooltip_rebuild', executable('tooltip_rebuild_test', 'tests/tooltip_rebuild_test.cpp', dependencies: desk_ui_dep))
   test('popup_place', executable('popup_place_test', 'tests/popup_place_test.cpp', dependencies: desk_ui_dep))
+  test('media_info', executable('media_info_test', 'tests/media_info_test.cpp', dependencies: desk_ui_dep))
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))
 endif

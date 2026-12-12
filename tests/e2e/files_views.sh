@@ -21,7 +21,8 @@ APP=dev.andromeda.Files
 HOME_DIR=$RUNTIME/home
 SRC=$HOME_DIR/Work
 boot_headless 1
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files"
+printf '%s\n' '{"files":{"show_details":false}}' > "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files/state.json"
 
 fail() { echo "FAIL: $*"; exit 1; }
 mkdir -p "$SRC/Alpha/Beta/Gamma" "$SRC/Zulu"
@@ -159,7 +160,7 @@ wait_log "$m" "tab close, now [0-9] of 2" || fail "the close button did not clos
 # image size from the header.
 files_action() {
   DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$APP" -o /dev/andromeda/Files \
-    -m org.freedesktop.Application.ActivateAction "$1" "$2" '{}' > /dev/null
+    -m org.freedesktop.Application.ActivateAction "$1" "@av $2" '@a{sv} {}' > /dev/null
 }
 m=$(mark); files_action go "[<'file://$SRC'>]"
 wait_log "$m" "location $SRC\$" || fail "go did not open $SRC"

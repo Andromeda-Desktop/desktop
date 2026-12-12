@@ -1,5 +1,7 @@
 #include "ui/files/file_format.h"
 
+#include <glib.h>
+
 #include "core/files/file_info.h"
 
 #include <array>
@@ -83,4 +85,42 @@ const char* fileTypeGlyph(const FileInfo& info) {
     return "file-zip";
   }
   return "file";
+}
+
+std::string fileNameWrapMarkup(std::string_view name, bool hasExtension) {
+  const auto dot = name.rfind('.');
+  const auto end = hasExtension && dot != name.npos && dot != 0 && dot + 1 < name.size() ? dot : name.size();
+  std::string result;
+  const auto escaped = [&](std::string_view part) {
+    if (part.empty()) {
+      return;
+    }
+    gchar* text = g_markup_escape_text(part.data(), static_cast<gssize>(part.size()));
+    result += text;
+    g_free(text);
+  };
+  std::size_t first = 0;
+  for (std::size_t i = 0; i < end; ++i) {
+    const char c = name[i];
+    if (c == ' ' || c == '-' || c == '_' || c == '.') {
+      escaped(name.substr(first, i - first + (c == ' ' ? 0 : 1)));
+      if (c == ' ') {
+        result += ' ';
+      } else if (i + 1 < end) {
+        result += "&#8203;";
+      }
+      first = i + 1;
+    }
+  }
+  if (end < name.size() && first < end) {
+    const char* last = g_utf8_find_prev_char(name.data() + first, name.data() + end);
+    const auto suffix = last ? static_cast<std::size_t>(last - name.data()) : end;
+    escaped(name.substr(first, suffix - first));
+    result += "<span allow_breaks=\"false\">";
+    escaped(name.substr(suffix));
+    result += "</span>";
+  } else {
+    escaped(name.substr(first));
+  }
+  return result;
 }

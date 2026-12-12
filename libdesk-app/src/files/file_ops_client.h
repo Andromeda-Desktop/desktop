@@ -53,6 +53,10 @@ public:
   // jobPath empty on error.
   using Started = std::function<void(const std::string& jobPath, const std::string& error)>;
   using JobChanged = std::function<void(const Job& job)>;
+  using StartFailed = std::function<void(const std::string& reason, std::function<void()> retry)>;
+  // Every call `issue` makes reports a refused start to `onFailed` (retry is empty unless the daemon was not running;
+  // it replays that call with the same reporting). A call made outside it reports only through its own `done`.
+  void reportStartFailures(StartFailed onFailed, const std::function<void()>& issue);
   struct ArchiveEntry {
     std::filesystem::path path; // relative inside the archive
     std::string kind;           // file, dir, link
@@ -145,6 +149,7 @@ private:
   std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_jobProxies;
   std::map<std::string, Job> m_jobs;
   JobChanged m_onJobChanged;
+  StartFailed m_issuingReport; // set only while reportStartFailures runs its caller's calls
   std::function<void(const std::string&)> m_onJobRemoved;
   // Job path -> who waits for its end (checksum results), called once it has settled.
   std::map<std::string, std::function<void(const Job&)>> m_finishWaiters;
