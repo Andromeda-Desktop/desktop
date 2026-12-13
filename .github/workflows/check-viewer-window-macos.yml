@@ -2,8 +2,6 @@ name: Viewer macOS window
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['viewer/macos-window-*']
   pull_request:
     branches: ['standalone-apps-78']
     paths:
@@ -19,7 +17,7 @@ permissions:
 
 jobs:
   window:
-    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'viewer/macos-window-')
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-26
     timeout-minutes: 30
     concurrency:
