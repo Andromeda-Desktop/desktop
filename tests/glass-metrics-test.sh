@@ -42,4 +42,18 @@ echo 'idle 0 1 1 3.00' > "$tmp/on"
 expect 'power warning: idle tinted 3.00 W vs off 2.00 W (+50 %)' "$(glass_compare_power tinted "$tmp/off" "$tmp/on")"
 echo 'idle 0 1 1 0.00' > "$tmp/off"
 expect 'power comparison: idle tinted vs off: n/a (off=0.00, tinted=3.00)' "$(glass_compare_power tinted "$tmp/off" "$tmp/on")"
+# Shuffled builds, two interleaved outputs: pooled gaps are all <=25 ms.
+# Present timestamps are zero for VRR (or absent on older logs).
+cat > "$tmp/gaps" <<'FRAMES'
+40000000 A 1 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7 42
+20000000 B 1 2
+0 A 1 2
+45000000 B 1 2
+70000000 A 1 2
+100000000 A 1 2
+bad A 1 2
+FRAMES
+expect '2 n/a' "$(glass_build_gaps "$tmp/gaps" 0 0 100000000 100000000)"
+expect '0 2' "$(glass_build_gaps "$tmp/gaps" 0 20000000 70000000 100000000)"
+expect 'n/a n/a' "$(glass_build_gaps "$tmp/gaps" 0 0 40000000 40000000)"
 echo "glass metrics: ok"

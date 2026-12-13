@@ -1,6 +1,58 @@
 #!/bin/bash
 # Soak sampler, runs on the laptop as root: the compositor has cap_sys_nice, so a user cannot read its /proc files.
 # Usage: sample.sh <out-dir> [interval-s]
+
+# DRM fdinfo: client IDs can be device-local; several fds can share a client.
+# Empty TSV fields mean unavailable, independently for total and resident KiB.
+gpu() {
+  { grep -sH '^drm-' "$1"/* || :; } | awk -F: '
+    {
+      f = $1
+      value = substr($0, length(f) + length($2) + 3)
+      gsub(/^[ \t]+|[ \t]+$/, "", value)
+      files[f] = 1
+    }
+    $2 == "drm-pdev" { dev[f] = value; next }
+    $2 == "drm-client-id" && value ~ /^[0-9]+$/ { id[f] = value; next }
+    $2 ~ /^drm-total-cycles-/ { next }
+    $2 ~ /^drm-(total|resident|memory)-./ {
+      split(value, v, /[ \t]+/)
+      if (value !~ /^[0-9]+([ \t]+(B|KiB|MiB|GiB))?$/) {
+        invalid[$2 ~ /^drm-total-/ ? 1 : 2] = 1
+        next
+      }
+      scale = v[2] == "KiB" ? 1 : v[2] == "MiB" ? 1024 : v[2] == "GiB" ? 1048576 : 1/1024
+      # AMD drm-memory-* is a deprecated alias of drm-resident-*, not total.
+      field = $2
+      sub(/^drm-memory-/, "drm-resident-", field)
+      amount[f,field] = v[1] * scale
+    }
+    END {
+      for (f in files) {
+        if (!(f in id)) { printf "\t"; exit }
+        client[f] = dev[f] SUBSEP id[f]
+        clients[client[f]] = 1
+      }
+      for (i in amount) {
+        split(i, parts, SUBSEP)
+        c = client[parts[1]]
+        field = parts[2]
+        if (seen[c,field]++) continue
+        kind = field ~ /^drm-total-/ ? 1 : 2
+        have[c,kind] = 1
+        sum[kind] += amount[i]
+      }
+      for (k = 1; k <= 2; k++) {
+        if (k == 2) printf "\t"
+        complete = (k in sum) && !(k in invalid)
+        for (c in clients) if (!((c,k) in have)) complete = 0
+        if (complete) printf "%d", sum[k]
+      }
+    }'
+}
+
+# Allow synthetic fdinfo fixtures without starting the live sampler.
+[[ ${BASH_SOURCE[0]:-$0} == "$0" ]] || return 0
 set -u
 out=${1:?out dir}
 interval=${2:-30}
@@ -20,18 +72,6 @@ procname() {
   [[ $n == bash || $n == sh ]] && n=${argv[1]##*/}
   [[ ${argv[1]:-} == lock || ${argv[1]:-} == --session ]] && n+=-${argv[1]#--}
   printf %s "$n"
-}
-
-# Sums each DRM client once: several fds can share one drm-client-id.
-gpu() {
-  grep -sH '^drm-' /proc/$1/fdinfo/* | awk -F'[:\t ]+' '
-    function kb(v, u) { return u == "KiB" ? v : u == "MiB" ? v * 1024 : u == "GiB" ? v * 1048576 : v / 1024 }
-    { f = $1 }
-    $2 == "drm-client-id" { cid[f] = $3; next }
-    { key = cid[f] SUBSEP $2 }
-    cid[f] != "" && !(key in seen) && ($2 ~ /^drm-(total|memory)-/) { seen[key]; tot += kb($3, $4) }
-    cid[f] != "" && !(key in seen) && ($2 ~ /^drm-resident-/) { seen[key]; res += kb($3, $4) }
-    END { printf "%d\t%d", tot, res }'
 }
 
 machine() {
@@ -64,7 +104,7 @@ while :; do
       read -r thr wk < <(cat "$d"/task/*/status 2>/dev/null | awk '/^Threads/{t=$2} /ctxt_switches/{w+=$2} END{print t, w}')
       fds=("$d"/fd/*)
       mem=$(awk '/^Pss:/{p=$2} /^Private_Dirty:/{d=$2} /^Anonymous:/{a=$2} END{printf "%d\t%d\t%d", p, d, a}' "$d/smaps_rollup" 2>/dev/null)
-      g=$(gpu "$p")
+      g=$(gpu "$d/fdinfo")
       seen[$p]=1
       note=
       if [[ -z ${pname[$p]:-} ]]; then

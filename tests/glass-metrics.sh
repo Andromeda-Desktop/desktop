@@ -71,3 +71,32 @@ glass_compare_power() {
       printf "power warning: %s %s %.2f W vs off %.2f W (+%.0f %%)\n", $1, m, $5, w[$1], ($5 / w[$1] - 1) * 100
     }' "$2" "$3"
 }
+
+# Fixed duration, not a refresh-rate estimate. The frame log is asynchronous,
+# and field 1 timestamps a build, not a presentation. Group by output before
+# sorting to avoid hiding a gap on one monitor behind builds on another.
+glass_build_gaps() {
+  python3 - "$@" <<'PY'
+import sys
+
+path, *bounds = sys.argv[1:]
+start, a, b, end = map(int, bounds)
+outputs = {}
+with open(path, "rb") as log:
+    for line in log:
+        row = line.split(None, 2)
+        if len(row) >= 2 and row[0].isdigit() and start <= (t := int(row[0])) < end:
+            outputs.setdefault(row[1], []).append(t)
+
+steady = setup = None
+for times in outputs.values():
+    times.sort()
+    for left, right in zip(times, times[1:]):
+        gap = right - left > 25_000_000
+        if a <= left and right < b:
+            steady = (steady or 0) + gap
+        else:
+            setup = (setup or 0) + gap
+print(*(n if n is not None else "n/a" for n in (steady, setup)))
+PY
+}

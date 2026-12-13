@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Glass soak in a real running session (the test laptop): moving content under every glass surface, with per-scenario
-# GPU frame time, missed frames, compositor and shell CPU, RSS and package power. Runs inside the user's session.
+# GPU frame time, per-output build gaps, compositor and shell CPU, RSS and package power. Runs inside the user's session.
 # Needs: the compositor started with ANDROMEDA_FRAME_LOG=$OUT/frames.log, and foot, mpv, ffmpeg, ydotool, notify-send.
 # Usage: OUT=/tmp/glass-live SECONDS_PER=12 RECORD=0 tests/glass-live.sh
 #   SCENARIOS="cc_over_video worst" runs only those scenarios.
@@ -184,23 +184,19 @@ for s in ${SCENARIOS:-idle bar_dock_over_video video_full cc cc_over_video launc
 done
 [[ -n $rec ]] && { kill -INT "$rec"; wait "$rec" 2> /dev/null; }
 
-# Report. frames.log: start_ns output cpu_ns gpu_ns ...; cols 14/15 = solid-fill boxes / px. A missed frame = more than 1.5 refresh intervals since the last one.
-hz_ms=16.68
+# Report. frames.log: start_ns output cpu_ns gpu_ns ...; cols 14/15 = solid-fill boxes / px.
 # Frame stats count only the steady part of each scenario: the first SETTLE_S (app start, maximize, first decode) and
-# the last TAIL_S (kill, close) are left out. setupMiss counts the gaps there.
+# the last TAIL_S (kill, close) are left out. setupGaps includes pairs crossing either boundary.
 settle_ns=$(awk -v s="${SETTLE_S:-3.5}" 'BEGIN {printf "%d", s * 1e9}')
 tail_ns=$(awk -v s="${TAIL_S:-1.2}" 'BEGIN {printf "%d", s * 1e9}')
-printf '%-30s %6s %7s %7s %7s %6s %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9s %6s %6s %6s\n' scenario frames p50ms p99ms maxms missed watts comp% shell% compMB shellMB blurKpx lens bdKpx fp16 rec50 rec99 exec50 exec99 setupMiss subN recN execN | tee "$OUT/report.txt"
+printf '%-30s %6s %7s %7s %7s %9s %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9s %6s %6s %6s\n' scenario frames p50ms p99ms maxms buildGaps watts comp% shell% compMB shellMB blurKpx lens bdKpx fp16 rec50 rec99 exec50 exec99 setupGaps subN recN execN | tee "$OUT/report.txt"
 hz=$(getconf CLK_TCK)
 while read -r name t0 t1 e0 e1 c0 c1 s0 s1 crss srss; do
   a=$t0; b=$t1
   ((t1 - t0 > settle_ns + tail_ns + 2000000000)) && { a=$((t0 + settle_ns)); b=$((t1 - tail_ns)); }
-  missed_all=$(awk -v from="$t0" -v to="$t1" '$1 >= from && $1 < to {print $1}' "$FRAMES" | sort -n \
-    | awk -v hz="$hz_ms" 'NR > 1 && ($1 - p) / 1e6 > 1.5 * hz {m++} {p = $1} END {print m + 0}')
+  read -r gaps setup_gaps < <(glass_build_gaps "$FRAMES" "$t0" "$a" "$b" "$t1") || exit 1
   read -r n p50 p99 mx rec50 rec99 exec50 exec99 _ _ sub_n rec_n exec_n < <(
     glass_frames "$FRAMES" "$a" "$b") || exit 1
-  missed=$(awk -v from="$a" -v to="$b" '$1 >= from && $1 < to {print $1}' "$FRAMES" | sort -n \
-    | awk -v hz="$hz_ms" 'NR > 1 && ($1 - p) / 1e6 > 1.5 * hz {m++} {p = $1} END {print m + 0}')
   # Effect work per frame (frame log columns 5-11, compositors with fx_frame_stats): mean blur area, lens copies,
   # backdrop rebuild area and FP16 passes.
   read -r bkpx lensn bdkpx fp16 < <(awk -v from="$a" -v to="$b" '$1 >= from && $1 < to && NF >= 11 {n++; b += $6; l += $7; d += $10; f += $11}
@@ -209,10 +205,11 @@ while read -r name t0 t1 e0 e1 c0 c1 s0 s1 crss srss; do
   secs=$(awk -v a="$t0" -v b="$t1" 'BEGIN {print (b - a) / 1e9}')
   watts=$(glass_watts "$e0" "$e1" "$t0" "$t1")
   cpu() { awk -v a="$1" -v b="$2" -v s="$secs" -v hz="$hz" 'BEGIN {printf "%.1f", (b - a) / hz / s * 100}'; }
-  printf '%-30s %6d %7s %7s %7s %6d %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9d %6s %6s %6s\n' "$name" "$n" "$p50" "$p99" "$mx" "$missed" "$watts" \
-    "$(cpu "$c0" "$c1")" "$(cpu "$s0" "$s1")" "$crss" "$srss" "$bkpx" "$lensn" "$bdkpx" "$fp16" "$rec50" "$rec99" "$exec50" "$exec99" "$((missed_all - missed))" \
+  printf '%-30s %6d %7s %7s %7s %9s %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9s %6s %6s %6s\n' "$name" "$n" "$p50" "$p99" "$mx" "$gaps" "$watts" \
+    "$(cpu "$c0" "$c1")" "$(cpu "$s0" "$s1")" "$crss" "$srss" "$bkpx" "$lensn" "$bdkpx" "$fp16" "$rec50" "$rec99" "$exec50" "$exec99" "$setup_gaps" \
     "$sub_n" "$rec_n" "$exec_n" | tee -a "$OUT/report.txt"
 done < "$OUT/scenarios.txt"
 cat "$OUT/scanout.txt" 2> /dev/null | tee -a "$OUT/report.txt"
-echo "budget: exec99 (own GPU) <= 4.17 ms (25 % of a 60 Hz frame); missed frames should be 0 outside idle; p99 adds the submit hand-off and queueing" | tee -a "$OUT/report.txt"
+echo "buildGaps / setupGaps: intervals >25 ms between logged builds on the same output (steady / other), summed across outputs. Not missed presentations; idle and VRR can cause gaps. n/a = no comparable pair." | tee -a "$OUT/report.txt"
+echo "budget: exec99 (own GPU) <= 4.17 ms (25 % of a 60 Hz frame); buildGaps 0 in animated scenarios; p99 adds the submit hand-off and queueing" | tee -a "$OUT/report.txt"
 echo "stress rows, reported but not budgeted: launcher_typing_over_scroll, worst" | tee -a "$OUT/report.txt"

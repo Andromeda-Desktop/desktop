@@ -98,6 +98,8 @@ for (name, pid), s in procs.items():
         pts = [(t, num(r[col]) / scale) for t, r in late if num(r[col]) is not None]
         sl[col] = (slope_per_h(pts), pts[0][1] if pts else None, pts[-1][1] if pts else None)
     last = s[-1][1]
+    gpu = num(last["gpu_kb"])
+    gpu_mb = "n/a" if gpu is None else f"{gpu / 1024:.0f}"
     tag = f"{name}({pid})"
     for col in ("pss_kb", "pdirty_kb", "gpu_kb"):
         v = sl[col][0]
@@ -116,7 +118,7 @@ for (name, pid), s in procs.items():
         statistics.fmean(idle_cpu + work_cpu) if idle_cpu + work_cpu else 0.0, tag,
         f"| {tag} | {ic:.2f}/{p95(idle_cpu):.2f} | {statistics.fmean(work_cpu) if work_cpu else 0:.2f}/{p95(work_cpu):.2f} "
         f"| {iw:.1f}/{statistics.fmean(work_wk) if work_wk else 0:.1f} | {num(last['pss_kb']) / 1024:.0f} "
-        f"| {num(last['gpu_kb']) / 1024:.0f} | {last['fds']}/{last['threads']} | "
+        f"| {gpu_mb} | {last['fds']}/{last['threads']} | "
         + " | ".join("-" if sl[c][0] is None else f"{sl[c][0]:+.1f}" for c in ("pss_kb", "pdirty_kb", "gpu_kb")) + " |",
     ))
 
@@ -137,7 +139,7 @@ out += [
     "",
     "## Processes (top 20 by CPU)",
     "",
-    "| process | idle CPU mean/p95 | work CPU mean/p95 | wakeups idle/work | Pss | GPU | fds/thr | Pss/h | Dirty/h | GPU/h |",
+    "| process | idle CPU mean/p95 | work CPU mean/p95 | wakeups idle/work | Pss | GPU total | fds/thr | Pss/h | Dirty/h | GPU/h |",
     "|---|---|---|---|---|---|---|---|---|---|",
 ]
 out += [r[2] for r in rows[:20]]
