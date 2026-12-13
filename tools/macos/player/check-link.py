@@ -56,6 +56,8 @@ def check(launcher, window_helper=None, screenshot=None):
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(stage["metadata"](app_def, documents, target, "0")))
             runpy.run_path(str(Path(__file__).with_name("smoke-window.py")))["capture"](binary, window_helper, screenshot)
 
+        return sorted(graph)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
