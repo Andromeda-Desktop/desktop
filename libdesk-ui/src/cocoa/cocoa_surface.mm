@@ -871,16 +871,29 @@ public:
       onConfigure(w, h);
       m_proxy.markPaintDirty();
     }
-    m_host.hidden = opacity <= 0.0F;
+    const bool isHidden = opacity <= 0.0F;
+    if (isHidden) {
+      // The main scene can consume all content dirtiness while this target is hidden.
+      m_repaintOnReveal = true;
+    }
+    m_host.hidden = isHidden;
     m_host.alphaValue = std::clamp(opacity, 0.0F, 1.0F);
   }
 
   void prepare() {
-    if (!m_host.hidden && m_proxy.source() != nullptr && m_proxy.source()->paintDirty()) {
-      m_proxy.markPaintDirty();
-      // Paint the small foreground once from the already-laid-out controls, not once per video frame.
-      renderNow();
+    const auto* content = m_proxy.source();
+    if (m_host.hidden || content == nullptr || (!m_repaintOnReveal && !content->paintDirty())) {
+      return;
     }
+    if (m_repaintOnReveal) {
+      // Repaint the retained foreground before the parent presents, even when nothing is dirty.
+      // If the draw was dropped, keep the flag for the next attempt.
+      callOnNextPresent([this] {
+        m_repaintOnReveal = false;
+      });
+    }
+    m_proxy.markPaintDirty();
+    renderNow();
   }
 
   [[nodiscard]] const Node* source() const { return m_proxy.source(); }
@@ -898,6 +911,7 @@ private:
   NSLayoutConstraint* m_w = nil;
   NSLayoutConstraint* m_h = nil;
   RenderProxyNode m_proxy;
+  bool m_repaintOnReveal = true;
 };
 
 CocoaToplevel::CocoaToplevel(CocoaDisplay& display) : CocoaSurface(display) {}
