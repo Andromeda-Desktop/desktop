@@ -50,6 +50,11 @@ namespace {
     return queue;
   }
 
+  std::vector<Surface*>& pendingStateCommitQueue() {
+    static std::vector<Surface*> queue;
+    return queue;
+  }
+
   bool idleProfileEnabled() {
     static const bool enabled = SysUtils::isEnvFlagOn("ANDROMEDA_IDLE_PROFILE") || SysUtils::isEnvFlagOn("NOCTALIA_IDLE_PROFILE");
     return enabled;
@@ -220,6 +225,7 @@ namespace {
 Surface::~Surface() {
   cancelQueuedFrameWork();
   cancelQueuedRender();
+  cancelQueuedStateCommit();
   m_invalidationToken.reset();
   setSceneRoot(nullptr);
   m_renderTarget.destroy();
@@ -1167,7 +1173,7 @@ void Surface::render() {
   }
 
   prepareNativeOverlay();
-  const bool mustCommit = m_beforePresentCallback && m_beforePresentCallback();
+  const bool subsurfaceWaits = m_beforePresentCallback && m_beforePresentCallback();
 
   const auto now = std::chrono::steady_clock::now();
   const bool callbackInFlight = frameCallbackPending();
@@ -1187,12 +1193,14 @@ void Surface::render() {
   if (!presented && stats != nullptr) {
     stats->dropFrame();
   }
+  // Taken after the scene drew: drawing can send protocol state (glass shapes) that this commit must carry.
+  const bool mustCommit = takeUncommittedState() || subsurfaceWaits;
   // A present commits; else an acked configure still needs one: the buffer drawn before the configure arrived (a
   // tooltip's new text) would otherwise show at the old position until something else redraws.
   const bool configureUncommitted = std::exchange(m_configureUncommitted, false) && !presented;
   if (!presented && mustCommit) {
-    // Nothing changed here, but a synchronized subsurface's new buffer applies only with this surface's commit (which
-    // also carries an acked configure).
+    // Nothing changed here, but a synchronized subsurface's new buffer or pending protocol state (a compositor
+    // animation) applies only with this surface's commit (which also carries an acked configure).
     commitNative();
   } else if (!presented && frameCallbackPending()) {
     // Nothing changed: keep the current buffer. Commit the callback only when a tick needs it; otherwise the
@@ -1272,6 +1280,7 @@ void Surface::requestFrame() {
 void Surface::releaseRenderState() {
   cancelQueuedFrameWork();
   cancelQueuedRender();
+  cancelQueuedStateCommit();
   m_renderTarget.destroy();
   m_running = false;
   m_configured = false;
@@ -1487,6 +1496,30 @@ void Surface::renderQueuedFrame() {
   }
 }
 
+void Surface::queueStateCommit() {
+  if (m_stateCommitQueued) {
+    return;
+  }
+  m_stateCommitQueued = true;
+  pendingStateCommitQueue().push_back(this);
+}
+
+void Surface::cancelQueuedStateCommit() {
+  if (!m_stateCommitQueued) {
+    return;
+  }
+  std::erase(pendingStateCommitQueue(), this);
+  m_stateCommitQueued = false;
+}
+
+void Surface::commitQueuedState() {
+  m_stateCommitQueued = false;
+  // Before the first configure the state stays pending: the first frame's commit carries it.
+  if (hasNativeSurface() && m_configured && takeUncommittedState()) {
+    commitNative();
+  }
+}
+
 bool Surface::ensureRenderTargetReady() {
   if (m_renderContext == nullptr) {
     return true;
@@ -1499,7 +1532,7 @@ bool Surface::ensureRenderTargetReady() {
   return m_renderTarget.isReady();
 }
 
-bool Surface::hasPendingRenders() { return !pendingRenderQueue().empty(); }
+bool Surface::hasPendingRenders() { return !pendingRenderQueue().empty() || !pendingStateCommitQueue().empty(); }
 
 bool Surface::hasPendingFrameWork() { return !pendingFrameWorkQueue().empty(); }
 
@@ -1541,16 +1574,24 @@ void Surface::drainPendingFrameWork() {
 
 void Surface::drainPendingRenders() {
   auto& queue = pendingRenderQueue();
-  if (queue.empty()) {
-    return;
+  if (!queue.empty()) {
+    auto pending = std::move(queue);
+    queue.clear();
+    for (auto* surface : pending) {
+      if (surface == nullptr || !surface->m_renderQueued) {
+        continue;
+      }
+      surface->renderQueuedFrame();
+    }
   }
 
-  auto pending = std::move(queue);
-  queue.clear();
-  for (auto* surface : pending) {
-    if (surface == nullptr || !surface->m_renderQueued) {
-      continue;
+  // After the renders: a frame's commit already carried its surface's state, and a present callback may queue more.
+  auto& commits = pendingStateCommitQueue();
+  auto pendingCommits = std::move(commits);
+  commits.clear();
+  for (auto* surface : pendingCommits) {
+    if (surface != nullptr && surface->m_stateCommitQueued) {
+      surface->commitQueuedState();
     }
-    surface->renderQueuedFrame();
   }
 }

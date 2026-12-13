@@ -203,7 +203,7 @@ namespace {
 } // namespace
 
 
-Bar::Bar() = default;
+Bar::Bar() : m_transition(transitionHooks()) {}
 
 bool Bar::initialize(const BarServices& services) {
   m_platform = &services.platform;
@@ -311,7 +311,7 @@ void Bar::reload() {
 
   if (recreateForOrder) {
     kLog.info("bar order changed; recreating layer-shell surfaces");
-    closeAllInstances();
+    retireAllInstances();
     if (wl_display_roundtrip(m_platform->display()) < 0) {
       const int roundtripErrno = errno;
       kLog.error(
@@ -319,7 +319,9 @@ void Bar::reload() {
           m_platform->wayland().describeDisplayError(roundtripErrno)
       );
     }
+    m_arrivalsEnabled = true;
     syncInstances();
+    m_arrivalsEnabled = false;
     return;
   }
 
@@ -364,42 +366,55 @@ void Bar::reload() {
   // (surface preserved → no exclusive-zone churn) or destroy (will be recreated
   // by syncInstances below). Any bar on an output flagged above is destroyed so the
   // whole output is rebuilt in config order.
-  bool destroyedAny = false;
-  std::erase_if(m_instances, [&](const std::unique_ptr<BarInstance>& instUp) {
-    auto& inst = *instUp;
-    auto it = newBarsByName.find(inst.barConfig.name);
-    auto destroy = [&] {
-      if (inst.surface != nullptr) {
-        m_surfaceMap.erase(inst.surface.get());
-      }
-      if (m_hoveredInstance == &inst) {
-        m_hoveredInstance = nullptr;
-      }
-      destroyedAny = true;
-      return true;
-    };
-    if (outputsNeedingRecreate.contains(inst.outputName)) {
-      return destroy();
-    }
-    if (it == newBarsByName.end()) {
-      return destroy();
-    }
-
+  enum class Fate : std::uint8_t { Keep, Retire, DestroyNow };
+  std::vector<Fate> fates(m_instances.size(), Fate::Keep);
+  for (std::size_t index = 0; index < m_instances.size(); ++index) {
+    auto& inst = *m_instances[index];
     const auto& outputs = m_platform->outputs();
-    auto outIt = std::ranges::find(outputs, inst.outputName, &WaylandOutput::name);
+    const auto outIt = std::ranges::find(outputs, inst.outputName, &WaylandOutput::name);
     if (outIt == outputs.end()) {
-      return destroy();
+      fates[index] = Fate::DestroyNow;
+      continue;
     }
-
+    const auto it = newBarsByName.find(inst.barConfig.name);
+    if (outputsNeedingRecreate.contains(inst.outputName) || it == newBarsByName.end()) {
+      fates[index] = Fate::Retire;
+      continue;
+    }
     auto resolved = resolveBar(*it->second.first, *outIt);
     if (!resolved.enabled) {
-      return destroy();
+      fates[index] = Fate::Retire;
+      continue;
     }
-
     inst.barIndex = it->second.second;
     rebuildInstanceContents(inst, resolved);
-    return false;
-  });
+  }
+
+  std::vector<std::unique_ptr<BarInstance>> kept;
+  std::vector<std::unique_ptr<BarInstance>> retiring;
+  std::vector<std::unique_ptr<BarInstance>> destroyed;
+  kept.reserve(m_instances.size());
+  for (std::size_t index = 0; index < m_instances.size(); ++index) {
+    auto& target = fates[index] == Fate::Keep ? kept : fates[index] == Fate::Retire ? retiring : destroyed;
+    target.push_back(std::move(m_instances[index]));
+  }
+  m_instances = std::move(kept);
+
+  bool destroyedAny = !destroyed.empty();
+  for (auto& inst : destroyed) {
+    m_transition.forget(inst->transitionId);
+    m_transition.outputGone(inst->outputName);
+    if (inst->surface != nullptr) {
+      m_surfaceMap.erase(inst->surface.get());
+    }
+    if (m_hoveredInstance == inst.get()) {
+      m_hoveredInstance = nullptr;
+    }
+  }
+  destroyed.clear();
+  for (auto& inst : retiring) {
+    destroyedAny = retireInstance(std::move(inst)) || destroyedAny;
+  }
 
   // Drain pending Wayland events for the just-destroyed surfaces before
   // creating new ones. Without this, the roundtrip inside LayerSurface::initialize
@@ -412,10 +427,16 @@ void Bar::reload() {
     );
   }
 
+  m_arrivalsEnabled = true;
   syncInstances();
+  m_arrivalsEnabled = false;
 }
 
 void Bar::closeAllInstances() {
+  for (const auto& inst : m_instances) {
+    m_transition.forget(inst->transitionId);
+  }
+  m_transition.flushRetiring();
   m_surfaceMap.clear();
   m_hoveredInstance = nullptr;
   m_instances.clear();
@@ -609,6 +630,14 @@ void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
     }
   }
   requestLayout();
+}
+
+bool Bar::isTransitioning(wl_output* output) const {
+  const auto onOutput = [output](const auto& instance) { return instance->output == output; };
+  return std::ranges::any_of(m_retiring.items(), onOutput)
+      || std::ranges::any_of(m_instances, [&](const auto& instance) {
+           return onOutput(instance) && m_transition.state(instance->transitionId) == shell::ChromeTransition::State::Arriving;
+         });
 }
 
 std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const {

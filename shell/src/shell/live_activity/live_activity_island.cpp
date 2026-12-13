@@ -23,6 +23,7 @@
 #include "notification/notification_manager.h"
 #include "notification/notification.h"
 #include "pipewire/pipewire_spectrum.h"
+#include "shell/chrome_motion.h"
 #include "shell/live_activity/island_lane_layout.h"
 #include "ui/controls/image.h"
 #include "ui/surface_shadow.h"
@@ -235,7 +236,7 @@ namespace {
 
 } // namespace
 
-LiveActivityIsland::LiveActivityIsland() = default;
+LiveActivityIsland::LiveActivityIsland() : m_transition(transitionHooks()) {}
 
 LiveActivityIsland::~LiveActivityIsland() {
   if (m_notifications != nullptr && m_notificationToken >= 0) {
@@ -521,7 +522,7 @@ void LiveActivityIsland::ensureSurfaces() {
   if (m_wayland == nullptr || m_renderContext == nullptr || !m_spaceProvider) {
     return;
   }
-  std::erase_if(m_instances, [this](const auto& inst) {
+  const auto dropInstance = [this](const auto& inst) {
     const auto space = m_spaceProvider(inst->output);
     const bool outputGone = std::ranges::none_of(m_wayland->outputs(), [&inst](const auto& output) {
       return output.output == inst->output;
@@ -564,8 +565,27 @@ void LiveActivityIsland::ensureSurfaces() {
       inst->space = *space;
     }
     return false;
+  };
+  std::vector<std::unique_ptr<Instance>> dropped;
+  for (auto it = m_instances.begin(); it != m_instances.end();) {
+    if (dropInstance(*it)) {
+      dropped.push_back(std::move(*it));
+      it = m_instances.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  m_transition.retiringOutputsGone([this](std::uint32_t name) {
+    return std::ranges::any_of(m_wayland->outputs(), [name](const auto& output) { return output.name == name; });
   });
   syncReply();
+  for (auto& inst : dropped) {
+    const bool outputPresent = std::ranges::any_of(m_wayland->outputs(), [&inst](const auto& output) {
+      return output.output == inst->output;
+    });
+    const bool animate = outputPresent && m_transitionPredicate && m_transitionPredicate(inst->output);
+    retireInstance(std::move(inst), animate);
+  }
 
   for (const auto& output : m_wayland->outputs()) {
     if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
@@ -581,6 +601,7 @@ void LiveActivityIsland::ensureSurfaces() {
 
     auto inst = std::make_unique<Instance>();
     inst->output = output.output;
+    inst->outputName = output.name;
     inst->space = *space;
     inst->scale = islandScale(*space);
     inst->width = output.logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
@@ -672,7 +693,9 @@ void LiveActivityIsland::ensureSurfaces() {
         instPtr->surface->requestRedraw();
       }
     });
+    inst->transitionId = m_transition.add(output.name);
     m_instances.push_back(std::move(inst));
+    beginArrival(*m_instances.back());
     updateFace(*m_instances.back());
   }
   syncElapsedTimer();
@@ -682,11 +705,121 @@ void LiveActivityIsland::ensureSurfaces() {
 void LiveActivityIsland::destroySurfaces() {
   for (auto& inst : m_instances) {
     inst->animations.cancelAll();
+    inst->arrivalTimer.stop();
+    m_transition.forget(inst->transitionId);
   }
+  m_transition.flushRetiring();
   m_instances.clear();
   syncReply();
   syncBars();
   syncElapsedTimer();
+}
+
+shell::ChromeTransition::Hooks LiveActivityIsland::transitionHooks() {
+  return {
+      .motionEnabled = [] { return MotionService::instance().enabled(); },
+      .animateOut =
+          [this](shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish) {
+            return animateRetiringOut(id, std::move(finish));
+          },
+      .destroy = [this](shell::ChromeTransition::Id id) { m_retiring.destroy(id); },
+  };
+}
+
+void LiveActivityIsland::retireInstance(std::unique_ptr<Instance> instance, bool animate) {
+  const shell::ChromeTransition::Id id = instance->transitionId;
+  instance->animations.cancelAll();
+  instance->arrivalTimer.stop();
+  instance->paletteConn.disconnect();
+  instance->glassConn.disconnect();
+  if (instance->surface != nullptr) {
+    instance->surface->setConfigureCallback({});
+    instance->surface->setPrepareFrameCallback({});
+    instance->surface->setFrameTickCallback({});
+    instance->surface->setPresenceChangedCallback({});
+    instance->surface->setInputRegion({});
+  }
+  if (!animate) {
+    m_transition.forget(id);
+    return;
+  }
+  if (instance->surface != nullptr) {
+    instance->surface->requestRedraw();
+  }
+  m_retiring.add(std::move(instance));
+  m_transition.retire(id);
+}
+
+bool LiveActivityIsland::animateRetiringOut(shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish) {
+  Instance* leaving = m_retiring.find(id);
+  // A surface that never got its first configure shows nothing to fade.
+  if (leaving == nullptr || leaving->surface == nullptr || leaving->sceneRoot == nullptr || leaving->dsk == nullptr) {
+    return false;
+  }
+  Instance& inst = *leaving;
+  const auto& motion = MotionService::instance();
+  const shell::ChromeRetirePlan plan = shell::chromeRetirePlan(motion.enabled(), motion.reduced());
+  if (!plan.animate) {
+    return false;
+  }
+  shell::chromeAnimateDecorationExit(
+      *inst.dsk, plan.translate,
+      [this, finish = std::move(finish)](shell::ChromeTransition::EndReason reason) {
+        DeferredCall::callLaterIfAlive(m_alive, [finish, reason] { finish(reason); });
+      }
+  );
+  inst.surface->requestRedraw();
+  return true;
+}
+
+void LiveActivityIsland::beginArrival(Instance& instance) {
+  const shell::ChromeTransition::Id id = instance.transitionId;
+  if (m_transition.state(id) != shell::ChromeTransition::State::Arriving) {
+    return;
+  }
+  const auto& motion = MotionService::instance();
+  const shell::ChromeArrivalPlan plan =
+      shell::chromeArrivalPlan(shell::ChromeRole::Bar, motion.enabled(), motion.reduced(), motion.speed());
+  // An island that rests hidden or faded has no resting opacity to arrive at.
+  const bool restsVisible = !instance.space.restless && instance.space.opacity > 0.99F;
+  if (!plan.animate || instance.dsk == nullptr || !restsVisible || !m_transitionPredicate
+      || !m_transitionPredicate(instance.output)) {
+    m_transition.arrived(id);
+    return;
+  }
+  instance.arriving = true;
+  shell::chromeSetDecorationStart(*instance.dsk, plan.translate);
+  const auto start = [this, id, scale = plan.translate] {
+    Instance* inst = shell::chromeFind(m_instances, id);
+    // A surface that lost its dsk object lost the start pose with it: the island is at rest.
+    if (inst == nullptr || inst->dsk == nullptr) {
+      if (inst != nullptr) {
+        inst->arriving = false;
+        inst->dskOpacity = 1.0F;
+        if (inst->surface != nullptr) {
+          inst->surface->requestRedraw();
+        }
+      }
+      m_transition.arrived(id);
+      return;
+    }
+    shell::chromeAnimateDecorationArrival(*inst->dsk, scale, [this, id] {
+      DeferredCall::callLaterIfAlive(m_alive, [this, id] {
+        if (Instance* done = shell::chromeFind(m_instances, id); done != nullptr) {
+          done->arriving = false;
+          done->dskOpacity = 1.0F;
+          done->surface->requestRedraw();
+        }
+        m_transition.arrived(id);
+      });
+    });
+    inst->surface->requestRedraw();
+  };
+  if (plan.delayMs <= 0.0F) {
+    start();
+  } else {
+    instance.arrivalTimer.start(std::chrono::milliseconds(std::lround(plan.delayMs)), start);
+  }
 }
 
 
@@ -2653,7 +2786,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   if (inst.dsk != nullptr) {
     // The compositor fades the whole surface, so the glass it draws for the pill fades with the content.
     inst.sceneRoot->setOpacity(1.0F);
-    if (std::abs(shown - inst.dskOpacity) > 0.004F) {
+    if (!inst.arriving && std::abs(shown - inst.dskOpacity) > 0.004F) {
       inst.dsk->set(DskSurfaceClient::Property::Opacity, {shown, 0.0, 0.0, 0.0});
       inst.dskOpacity = shown;
       inst.surface->requestRedraw();

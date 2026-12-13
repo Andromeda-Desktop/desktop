@@ -5,6 +5,7 @@
 #include "design_tokens.h"
 #include "motion/desk_motion.h"
 #include "ui/controls/lens_track.h"
+#include "shell/chrome_transition.h"
 #include "shell/dock/dock_geometry.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/dock/dock_items.h"
@@ -123,6 +124,13 @@ namespace shell::dock {
       float restMainPos = 0.0F;
     };
     std::vector<Separator> separators;
+    // Look transition (shell/chrome_transition.h): this instance's record, the offset toward its own edge that it
+    // arrives from and leaves to, and the wait before it arrives. transitionArrival: the compositor fades it in, so
+    // the scene plays no fade of its own.
+    ChromeTransition::Id transitionId = 0;
+    ChromeOffset chromeOffset;
+    bool transitionArrival = false;
+    Timer arrivalTimer;
     std::int32_t restIconSize = 0; // config.iconSize before the fit to the output (dockFitIconSize)
     bool hasTrash = false;
     bool trashFull = false;

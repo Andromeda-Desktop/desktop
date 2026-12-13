@@ -227,6 +227,7 @@ void WaylandSurface::commitNative() {
   if (m_frameStats != nullptr) {
     m_frameStats->stateCommit();
   }
+  m_uncommittedState = false;
   wl_surface_commit(m_surface);
 }
 

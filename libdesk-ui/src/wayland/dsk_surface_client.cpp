@@ -3,6 +3,7 @@
 #include "dsk-surface-v1-client-protocol.h"
 #include "platform/surface.h"
 #include "render/animation/motion_service.h"
+#include "wayland/surface.h"
 
 #include <cstring>
 #include <sys/mman.h>
@@ -12,6 +13,18 @@
 
 namespace {
   wl_fixed_t fixed(double value) { return wl_fixed_from_double(value); }
+
+  void noteUncommitted(wl_surface* surface) {
+    if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      owner->noteUncommittedState();
+    }
+  }
+
+  void noteUncommittedCommand(wl_surface* surface) {
+    if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      owner->noteUncommittedCommand();
+    }
+  }
 } // namespace
 
 const dsk_surface_v1_listener DskSurfaceClient::kListener = {
@@ -25,7 +38,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
-    : m_surface(dsk_surface_manager_v1_get_surface(manager, surface)) {
+    : m_surface(dsk_surface_manager_v1_get_surface(manager, surface)), m_wlSurface(surface) {
   dsk_surface_v1_add_listener(m_surface, &kListener, this);
 }
 
@@ -33,6 +46,7 @@ DskSurfaceClient::~DskSurfaceClient() { dsk_surface_v1_destroy(m_surface); }
 
 void DskSurfaceClient::setElevation(Elevation level) {
   dsk_surface_v1_set_elevation(m_surface, static_cast<uint32_t>(level));
+  noteUncommitted(m_wlSurface);
 }
 
 void DskSurfaceClient::noteClip(bool set) {
@@ -51,6 +65,7 @@ void DskSurfaceClient::set(Property property, const Value& value) {
   dsk_surface_v1_set(
       m_surface, static_cast<uint32_t>(property), fixed(value[0]), fixed(value[1]), fixed(value[2]), fixed(value[3])
   );
+  noteUncommitted(m_wlSurface);
 }
 
 bool DskSurfaceClient::setSecure(bool secure) {
@@ -58,6 +73,7 @@ bool DskSurfaceClient::setSecure(bool secure) {
     return false;
   }
   dsk_surface_v1_set_secure(m_surface, secure ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -68,6 +84,7 @@ bool DskSurfaceClient::setBackdropProbe(bool enabled) {
   if (m_backdropProbe != enabled) {
     m_backdropProbe = enabled;
     dsk_surface_v1_set_backdrop_probe(m_surface, enabled ? 1U : 0U);
+    noteUncommitted(m_wlSurface);
   }
   return true;
 }
@@ -80,6 +97,7 @@ bool DskSurfaceClient::setBackdropProbeRect(const InputRect& rect) {
   if (m_backdropProbeRect != values) {
     m_backdropProbeRect = values;
     dsk_surface_v1_set_backdrop_probe_rect(m_surface, rect.x, rect.y, rect.width, rect.height);
+    noteUncommitted(m_wlSurface);
   }
   return true;
 }
@@ -89,6 +107,7 @@ bool DskSurfaceClient::setVisibleRegion(wl_region* region) {
     return false;
   }
   dsk_surface_v1_set_visible_region(m_surface, region);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -97,6 +116,7 @@ bool DskSurfaceClient::setContentRegion(wl_region* region) {
     return false;
   }
   dsk_surface_v1_set_content_region(m_surface, region);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -127,6 +147,7 @@ bool DskSurfaceClient::setGlassMask(
   if (alpha.empty() || pixelWidth <= 0 || pixelHeight <= 0
       || alpha.size() < static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight)) {
     dsk_surface_v1_set_glass_mask(m_surface, nullptr, 0, 0, 0, 0);
+    noteUncommitted(m_wlSurface);
     return true;
   }
   if (shm == nullptr) {
@@ -163,6 +184,7 @@ bool DskSurfaceClient::setGlassMask(
   }
   wl_buffer_add_listener(buffer, &kMaskBufferListener, nullptr);
   dsk_surface_v1_set_glass_mask(m_surface, buffer, x, y, width, height);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -187,6 +209,7 @@ bool DskSurfaceClient::setClipFrom(wl_surface* source, const Value& rect) {
     return false;
   }
   dsk_surface_v1_set_clip_from(m_surface, source, fixed(rect[0]), fixed(rect[1]), fixed(rect[2]), fixed(rect[3]));
+  noteUncommitted(m_wlSurface);
   noteClip(true);
   return true;
 }
@@ -263,6 +286,7 @@ void DskSurfaceClient::animate(
       m_surface, serial, static_cast<uint32_t>(property),
       static_cast<uint32_t>(effectiveCurve(curve)), fixed(to[0]), fixed(to[1]), fixed(to[2]), fixed(to[3])
   );
+  noteUncommittedCommand(m_wlSurface);
 }
 
 void DskSurfaceClient::handleStarted(void* data, dsk_surface_v1* /*surface*/, uint32_t serial, uint32_t time) {
@@ -329,7 +353,7 @@ const dsk_shape_v1_listener DskShapeClient::kListener = {
 };
 
 DskShapeClient::DskShapeClient(const DskSurfaceClient& surface)
-    : m_shape(dsk_surface_v1_get_shape(surface.resource())) {
+    : m_shape(dsk_surface_v1_get_shape(surface.resource())), m_wlSurface(surface.surface()) {
   dsk_shape_v1_add_listener(m_shape, &kListener, this);
 }
 
@@ -339,6 +363,7 @@ void DskShapeClient::set(Property property, const Value& value) {
   dsk_shape_v1_set(
       m_shape, static_cast<uint32_t>(property), fixed(value[0]), fixed(value[1]), fixed(value[2]), fixed(value[3])
   );
+  noteUncommitted(m_wlSurface);
 }
 
 bool DskShapeClient::loop(Property property, Wave wave, uint32_t periodMs, uint32_t seed, const Value& high) {
@@ -352,6 +377,7 @@ bool DskShapeClient::loop(Property property, Wave wave, uint32_t periodMs, uint3
       m_shape, m_nextSerial++, static_cast<uint32_t>(property), static_cast<uint32_t>(wave), periodMs, seed,
       fixed(high[0]), fixed(high[1]), fixed(high[2]), fixed(high[3])
   );
+  noteUncommittedCommand(m_wlSurface);
   return true;
 }
 
@@ -369,6 +395,7 @@ void DskShapeClient::animate(Property property, Curve curve, const Value& to, Ds
       m_shape, serial, static_cast<uint32_t>(property), static_cast<uint32_t>(curve), fixed(to[0]), fixed(to[1]),
       fixed(to[2]), fixed(to[3])
   );
+  noteUncommittedCommand(m_wlSurface);
 }
 
 void DskShapeClient::handleStarted(void* /*data*/, dsk_shape_v1* /*shape*/, uint32_t /*serial*/, uint32_t /*time*/) {}
@@ -392,7 +419,8 @@ const dsk_tracker_v1_listener DskTrackerClient::kListener = {
 };
 
 DskTrackerClient::DskTrackerClient(dsk_surface_manager_v1* manager, wl_surface* surface, Callbacks callbacks)
-    : m_tracker(dsk_surface_manager_v1_get_tracker(manager, surface)), m_callbacks(std::move(callbacks)) {
+    : m_tracker(dsk_surface_manager_v1_get_tracker(manager, surface)), m_wlSurface(surface),
+      m_callbacks(std::move(callbacks)) {
   dsk_tracker_v1_add_listener(m_tracker, &kListener, this);
 }
 
@@ -400,13 +428,18 @@ DskTrackerClient::~DskTrackerClient() { dsk_tracker_v1_destroy(m_tracker); }
 
 void DskTrackerClient::setSource(Axis axis, uint32_t fingers, wl_region* region) {
   dsk_tracker_v1_set_source(m_tracker, static_cast<uint32_t>(axis), fingers, region);
+  noteUncommitted(m_wlSurface);
 }
 
 void DskTrackerClient::setRange(double minimum, double maximum) {
   dsk_tracker_v1_set_range(m_tracker, fixed(minimum), fixed(maximum));
+  noteUncommitted(m_wlSurface);
 }
 
-void DskTrackerClient::addSnap(double position) { dsk_tracker_v1_add_snap(m_tracker, fixed(position)); }
+void DskTrackerClient::addSnap(double position) {
+  dsk_tracker_v1_add_snap(m_tracker, fixed(position));
+  noteUncommitted(m_wlSurface);
+}
 
 void DskTrackerClient::bind(
     DskSurfaceClient& target, DskSurfaceClient::Property property, uint32_t component, double p0, double p1,
@@ -419,14 +452,19 @@ void DskTrackerClient::bind(
       m_tracker, target.resource(), static_cast<uint32_t>(property), component, fixed(p0), fixed(p1), fixed(v0),
       fixed(v1)
   );
+  noteUncommitted(m_wlSurface);
 }
 
 void DskTrackerClient::moveTo(double position, DskSurfaceClient::Curve curve) {
   dsk_tracker_v1_move_to(m_tracker, fixed(position),
       static_cast<uint32_t>(DskSurfaceClient::compatCurve(curve, dsk_tracker_v1_get_version(m_tracker))));
+  noteUncommittedCommand(m_wlSurface);
 }
 
-void DskTrackerClient::watch(bool enabled) { dsk_tracker_v1_watch(m_tracker, enabled ? 1U : 0U); }
+void DskTrackerClient::watch(bool enabled) {
+  dsk_tracker_v1_watch(m_tracker, enabled ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
+}
 
 void DskTrackerClient::handleInteracting(void* data, dsk_tracker_v1* /*tracker*/, uint32_t /*time*/) {
   if (const auto& callback = static_cast<DskTrackerClient*>(data)->m_callbacks.interacting) {

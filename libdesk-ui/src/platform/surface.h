@@ -160,7 +160,8 @@ public:
   // Runs with a ready render target, before submitting this surface's frame. True: commit this frame even when the
   // scene drew nothing new, because a synchronized subsurface waits for that commit.
   void setBeforePresentCallback(std::function<bool()> callback) { m_beforePresentCallback = std::move(callback); }
-  // Runs after a frame has been submitted, or committed for the before-present callback.
+  // Runs after a render submitted a frame or committed without a new buffer (for the before-present callback or
+  // pending protocol state).
   void setPresentedCallback(std::function<void()> callback) { m_presentedCallback = std::move(callback); }
   virtual void setInputRegion(const std::vector<InputRect>& rects) = 0;
   virtual void setOpaqueRegion(const std::vector<InputRect>& rects) = 0;
@@ -278,6 +279,11 @@ protected:
   // Commits pending state without a new buffer.
   virtual void commitNative() = 0;
   virtual void prepareNativeOverlay() {}
+  // True once per batch of protocol state that applies only on a commit and has not been committed yet.
+  [[nodiscard]] virtual bool takeUncommittedState() noexcept { return false; }
+  // Commits uncommitted state after this loop pass's renders, without waiting for a frame callback: the compositor
+  // sends none to a surface it does not draw (off its output, culled, mid-reload), and an animation must still start.
+  void queueStateCommit();
   // True when the platform scales the buffer to the logical size (fractional scale), so non-integer scales apply.
   [[nodiscard]] virtual bool scalesByViewport() const noexcept = 0;
   // Sends the buffer scale or viewport size for the current scale and logical size.
@@ -327,6 +333,8 @@ private:
   void queueRender();
   void cancelQueuedRender();
   void renderQueuedFrame();
+  void cancelQueuedStateCommit();
+  void commitQueuedState();
   bool ensureRenderTargetReady();
   void resizeRenderTarget();
 
@@ -380,6 +388,7 @@ private:
   bool m_frameCallbackShouldTick = false;
   bool m_nextFrameCallbackShouldTick = false;
   bool m_renderQueued = false;
+  bool m_stateCommitQueued = false;
   float m_pendingFrameDeltaMs = 0.0F;
   std::optional<std::chrono::steady_clock::time_point> m_pendingFrameTime;
   std::uint32_t m_width = 0;

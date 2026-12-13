@@ -387,6 +387,9 @@ namespace shell::dock {
         const bool startHidden =
             instance.visibility.aside() || (cfg.smartAutoHide ? !instance.smartAutoHidePinnedVisible : cfg.autoHide);
         instance.hideOpacity = startHidden ? 0.0F : 1.0F;
+      } else if (instance.transitionArrival) {
+        instance.slideRoot->setOpacity(1.0F);
+        instance.hideOpacity = instance.visibility.aside() ? 0.0F : 1.0F;
       } else {
         instance.slideRoot->setOpacity(0.0F);
         instance.hideOpacity = instance.visibility.aside() ? 0.0F : 1.0F;

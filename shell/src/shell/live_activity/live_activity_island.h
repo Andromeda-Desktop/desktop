@@ -6,6 +6,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
+#include "shell/chrome_leaving.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_queue.h"
@@ -95,6 +96,10 @@ public:
   // Runs per output with true when its island shows and false when it is gone, so the bar can hide that center section.
   void setVisibilityCallback(VisibilityCallback callback);
   void setSpaceProvider(SpaceProvider provider);
+  // True while a look change is moving the bars on this output: an island surface created or dropped then fades
+  // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
+  using TransitionPredicate = std::function<bool(wl_output*)>;
+  void setTransitionPredicate(TransitionPredicate predicate) { m_transitionPredicate = std::move(predicate); }
   // The island card a sheet grows out of: its surface, its x, y, width, height there, its centre and its rect on the output.
   struct SheetSource {
     wl_surface* surface = nullptr;
@@ -322,6 +327,11 @@ private:
     Timer driverReaper;
     double dskLevel = 0.0; // last elevation level sent (protocol version 4)
     float dskOpacity = 1.0F; // last surface opacity sent (the bar's auto-hide fade at rest)
+    std::uint32_t outputName = 0;
+    shell::ChromeTransition::Id transitionId = 0;
+    // The compositor is fading this surface in: prepareFrame must not send an opacity that would cancel it.
+    bool arriving = false;
+    Timer arrivalTimer;
     bool compositorTint = false; // the compositor draws the glass tint; the fills paint nothing
   };
 
@@ -347,6 +357,11 @@ private:
   void refreshNow();
   void ensureSurfaces();
   void destroySurfaces();
+  [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
+  // Takes a dropped surface out of every path; it fades out when `animate`, otherwise it is destroyed at once.
+  void retireInstance(std::unique_ptr<Instance> instance, bool animate);
+  [[nodiscard]] bool animateRetiringOut(shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish);
+  void beginArrival(Instance& instance);
   void prepareFrame(Instance& inst, bool needsUpdate, bool needsLayout);
   void buildScene(Instance& inst, float width, float height);
   // The banner's §9.2 action buttons (hidden until a banner has actions); the first is the primary capsule.
@@ -529,6 +544,11 @@ private:
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   bool m_refreshScheduled = false;
   std::vector<std::unique_ptr<Instance>> m_instances;
+  // Surfaces a look change dropped while they fade out; never searched by lookups. m_transition is declared after
+  // the list it destroys from.
+  shell::ChromeLeaving<Instance> m_retiring;
+  shell::ChromeTransition m_transition;
+  TransitionPredicate m_transitionPredicate;
   std::vector<wl_output*> m_fullscreenOutputs;
   bool m_underEditor = false;
 };

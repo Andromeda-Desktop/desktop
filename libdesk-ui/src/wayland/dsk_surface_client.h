@@ -127,6 +127,7 @@ public:
   void setOnLuminance(std::function<void(float luminance)> callback) { m_onLuminance = std::move(callback); }
 
   [[nodiscard]] dsk_surface_v1* resource() const noexcept { return m_surface; }
+  [[nodiscard]] wl_surface* surface() const noexcept { return m_wlSurface; }
 
 private:
   static const dsk_surface_v1_listener kListener;
@@ -141,6 +142,7 @@ private:
   void noteClip(bool set);
 
   dsk_surface_v1* m_surface = nullptr;
+  wl_surface* m_wlSurface = nullptr;
   uint32_t m_nextSerial = 1;
   std::optional<Value> m_mappedClip;
   std::function<void(const Value&)> m_onClipMapped;
@@ -186,6 +188,7 @@ private:
   static void handleDone(void* data, dsk_shape_v1* shape, uint32_t serial, uint32_t reason);
 
   dsk_shape_v1* m_shape = nullptr;
+  wl_surface* m_wlSurface = nullptr;
   uint32_t m_nextSerial = 1;
   std::unordered_map<uint32_t, DskSurfaceClient::DoneCallback> m_pending;
 };
@@ -227,5 +230,6 @@ private:
   static void handlePosition(void* data, dsk_tracker_v1* tracker, uint32_t time, int32_t position);
 
   dsk_tracker_v1* m_tracker = nullptr;
+  wl_surface* m_wlSurface = nullptr;
   Callbacks m_callbacks;
 };

@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class DskShapeClient;
@@ -59,6 +60,14 @@ public:
   // The one dsk_surface_v1 of this surface (a second is a protocol error), made on first use; it feeds presence().
   // Null without our compositor or before createWlSurface.
   DskSurfaceClient* dsk();
+  // A dsk request (surface, shape or tracker) waits for this surface's next commit; the next render commits it even
+  // with no new pixels.
+  void noteUncommittedState() noexcept { m_uncommittedState = true; }
+  // A one-shot dsk command (animate, loop, move_to) is sent once, so it schedules its own commit.
+  void noteUncommittedCommand() {
+    m_uncommittedState = true;
+    queueStateCommit();
+  }
 
 protected:
   virtual bool createWlSurface();
@@ -71,6 +80,7 @@ protected:
   void requestFrameCallback() override;
   void cancelFrameCallback() override;
   void commitNative() override;
+  [[nodiscard]] bool takeUncommittedState() noexcept override { return std::exchange(m_uncommittedState, false); }
   [[nodiscard]] bool scalesByViewport() const noexcept override;
   void applyNativeScale() override;
   [[nodiscard]] FrameStatsSink* frameStats(bool create) override;
@@ -88,6 +98,7 @@ private:
   std::unique_ptr<FrameStats> m_frameStats;
   // The one dsk_surface_v1 of m_surface (a second is a protocol error): glass card, secure flag and presence share it.
   std::unique_ptr<DskSurfaceClient> m_dsk;
+  bool m_uncommittedState = false;
   // One dsk shape per glass card, with the last value sent per property: an unchanged card sends nothing.
   struct CardShape;
   std::vector<CardShape> m_cardShapes;

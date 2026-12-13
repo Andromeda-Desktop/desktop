@@ -10,6 +10,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/bar/widget.h"
+#include "shell/chrome_transition.h"
 #include "shell/panel/attached_panel_context.h"
 #include "ui/signal.h"
 #include "shell/bar/bar_ink.h"
@@ -105,6 +106,11 @@ struct BarInstance {
   // bar-auto-hide-set off keeps autoHide true until the reveal completes; block hover helpers from replacing it.
   bool autoHideDisablePending = false;
   Timer autoHideDelayTimer;
+  // Look transition (shell/chrome_transition.h): this instance's record, the offset toward its own edge that it
+  // arrives from and leaves to, and the wait before it arrives.
+  shell::ChromeTransition::Id transitionId = 0;
+  shell::ChromeOffset chromeOffset;
+  Timer arrivalTimer;
   // smart_auto_hide: active workspace empty (or overview open) — keep the bar visible.
   bool smartAutoHidePinnedVisible = false;
   bool pointerInside = false;
