@@ -2714,9 +2714,10 @@ namespace term {
 
   void TerminalWindow::openUri(const std::string& uri) {
     // The opened app activates its window with this token; without one the compositor only marks it urgent.
-    const app_launch::Context context = app_launch::context(m_window.activationToken());
     GError* error = nullptr;
-    if (!g_app_info_launch_default_for_uri(uri.c_str(), context.get(), &error)) {
+    if (!app_launch::openUri(
+            uri, [this](const std::string& appId) { return m_window.activationToken(appId); }, &error
+        )) {
       kLog.warn("open {}: {}", uri, error != nullptr ? error->message : "?");
       g_clear_error(&error);
     }

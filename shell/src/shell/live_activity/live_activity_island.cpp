@@ -149,7 +149,6 @@ namespace {
   constexpr float kBarWidth = 3.0F;
   constexpr auto kCollapseDelay = std::chrono::milliseconds(300);
   constexpr auto kOsdTime = std::chrono::milliseconds(1500);
-  constexpr auto kBannerTime = std::chrono::milliseconds(5000);
 
   // Play/pause is the inverted "on" button: a label fill under an opaque-surface glyph, in either scheme.
   Button::ButtonPalette onPalette() {
@@ -363,22 +362,20 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
         .imageData = n.hideContent ? std::nullopt : n.imageData,
         .actions = shown == nullptr || shown->showActions ? namedActions(n, 3) : decltype(namedActions(n, 3)){},
-        .sticky = n.urgency == Urgency::Critical || n.timeout == 0,
+        .timeoutMs = n.timeout,
         .critical = n.urgency == Urgency::Critical,
         .respectsDnd = n.dndPolicy == NotificationDndPolicy::Respect,
     };
   };
   if (event == NotificationEvent::Closed) {
+    // The app or the center closed it: the banner leaves alone, and the one it covered shows again.
     m_consumed.erase(n.id);
     apply(m_queue.dropIf([&n](const BannerItem& b) { return b.id == n.id; }));
     return false;
   }
   if (event == NotificationEvent::Updated) {
-    const bool current = m_banner.has_value() && m_banner->id == n.id;
     if (Queue::Step step; m_queue.update(item(), step)) {
-      if (current) {
-        apply(step);
-      }
+      apply(step);
       return true;
     }
     // The banner already ended: the update must not raise a toast for a notification the island showed.
@@ -392,6 +389,9 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
   // No island can show it: it stays in the notification center only, and leaving fullscreen does not replay it.
   if (everyIslandFullscreen() && n.urgency != Urgency::Critical) {
     return true;
+  }
+  if (m_notifications != nullptr) {
+    m_notifications->claimPopup(n.id);
   }
   apply(m_queue.push(item()));
   return true;
@@ -408,17 +408,26 @@ void LiveActivityIsland::apply(Queue::Step step) {
     m_osdTimer.stop();
   }
   if (step.banner == Queue::TimerCmd::Start) {
-    startBannerTimer(kBannerTime);
+    startBannerTimer(std::chrono::milliseconds{m_banner->timeoutMs});
   } else if (step.banner == Queue::TimerCmd::Stop) {
     m_bannerTimer.stop();
   }
-  if (!step.changed) {
-    return;
+  if (step.changed) {
+    updateAllFaces();
+    for (auto& inst : m_instances) {
+      syncPeeks(*inst);
+      syncBannerClose(*inst);
+      inst->surface->requestLayout();
+    }
   }
-  updateAllFaces();
-  for (auto& inst : m_instances) {
-    syncPeeks(*inst);
-    inst->surface->requestLayout();
+  // Last: a close re-enters showBanner, which finds these ids gone.
+  if (m_notifications != nullptr) {
+    for (const std::uint32_t id : step.released) {
+      m_notifications->releasePopup(id);
+    }
+    if (step.ended.has_value()) {
+      m_notifications->popupEnded(*step.ended);
+    }
   }
   // Enter and leave only fire when the pointer moves: a banner that starts under a resting pointer pauses here.
   if (step.banner == Queue::TimerCmd::Start) {
@@ -438,6 +447,14 @@ void LiveActivityIsland::startBannerTimer(std::chrono::milliseconds delay) {
 }
 
 void LiveActivityIsland::endBanner() { apply(m_queue.endBanner()); }
+
+std::uint32_t LiveActivityIsland::takeBanner() {
+  Queue::Step step = m_queue.endBanner();
+  const std::uint32_t id = step.ended.value_or(0);
+  step.ended.reset();
+  apply(step);
+  return id;
+}
 
 void LiveActivityIsland::refresh() {
   if (m_refreshScheduled) {
@@ -1338,6 +1355,7 @@ void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool nee
       || std::round(inst.sceneRoot->height() * inst.scale) != height;
   if (build) {
     buildScene(inst, width / inst.scale, height / inst.scale);
+    syncBannerClose(inst, false);
   }
   if (build || needsUpdate || needsLayout) {
     applyContent(inst);
@@ -1352,6 +1370,7 @@ void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool nee
 void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.sceneRoot = ui::node({});
   inst.bannerIconKey.clear();
+  inst.bannerCloseOn = false; // the new close button starts hidden; prepareFrame syncs it
   inst.barShapeKey.reset(); // the new bar boxes show until syncBarShapes hides them
   inst.sceneRoot->setSize(width, height);
   inst.sceneRoot->setTransformOrigin(0.0F, 0.0F);
@@ -1868,13 +1887,15 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               endHover(*instPtr);
             }
             if (fromBanner && m_banner.has_value()) {
-              const BannerItem banner = *m_banner;
-              endBanner();
-              if (banner.defaultAction && m_notifications != nullptr) {
+              if (m_banner->defaultAction && m_notifications != nullptr) {
                 const std::string token = m_wayland->requestActivationToken(instPtr->surface->wlSurface());
-                if (m_notifications->invokeAction(banner.id, "default", token, true)) {
+                const std::uint32_t id = takeBanner();
+                if (m_notifications->invokeAction(id, "default", token, true)) {
                   return;
                 }
+                m_notifications->popupEnded(id);
+              } else {
+                endBanner();
               }
             }
             if (!fromBanner && inLane(*instPtr) && compactActivity(*instPtr)) {
@@ -2265,8 +2286,18 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   }
   if (m_banner.has_value()) {
     const BannerItem& b = *m_banner;
-    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData.has_value() ? "|img" : "");
+    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData.has_value() ? "|img" : "") +
+        (b.critical ? "|critical" : "");
     if (inst.bannerIconKey != key) {
+      inst.bannerCircle->setFill(colorSpecFromRole(b.critical ? ColorRole::Danger : ColorRole::Accent));
+    }
+    if (b.critical && inst.bannerIconKey != key) {
+      // A critical banner shows the alert tile in place of the app's icon.
+      inst.bannerGlyph->setGlyph("alert-triangle");
+      inst.bannerImage->setVisible(false);
+      inst.bannerCircle->setVisible(true);
+      inst.bannerIconKey = key;
+    } else if (inst.bannerIconKey != key) {
       // Same download cache as the media art; the island refreshes when the file lands.
       const NotificationIconRemote remote{
           .http = m_http, .pending = &m_pendingArt, .onReady = refresher(), .lifetime = std::weak_ptr<void>(m_alive)
@@ -2777,11 +2808,12 @@ void LiveActivityIsland::bannerAction(Instance& inst, std::size_t index) {
   if (!m_banner.has_value() || index >= m_banner->actions.size()) {
     return;
   }
-  const BannerItem banner = *m_banner;
-  endBanner();
-  if (m_notifications != nullptr) {
-    const std::string token = m_wayland->requestActivationToken(inst.surface->wlSurface());
-    (void)m_notifications->invokeAction(banner.id, banner.actions[index].first, token, true);
+  const std::string key = m_banner->actions[index].first;
+  const std::string token = m_wayland->requestActivationToken(inst.surface->wlSurface());
+  const std::uint32_t id = takeBanner();
+  // A taken action closes the notification as Dismissed; one that could not run lets it end as the banner did.
+  if (m_notifications != nullptr && !m_notifications->invokeAction(id, key, token, true)) {
+    m_notifications->popupEnded(id);
   }
 }
 
@@ -2922,57 +2954,61 @@ bool LiveActivityIsland::bannerScroll(Instance& inst, const InputArea::PointerDa
   return true;
 }
 
-// Hovering the banner shows its close button and pauses its timeout; leaving resumes it with the time it had left.
+// The close button shows while the pointer is over the banner, and always on a critical one.
+void LiveActivityIsland::syncBannerClose(Instance& inst, bool animate) {
+  const bool on = m_banner.has_value() && (inst.bannerHover || m_banner->critical);
+  if (inst.bannerClose == nullptr || std::exchange(inst.bannerCloseOn, on) == on) {
+    return;
+  }
+  Node* close = inst.bannerClose;
+  Node* time = inst.bannerTime;
+  inst.animations.cancelForOwner(close);
+  if (!animate) {
+    close->setOpacity(on ? 1.0F : 0.0F);
+    close->setVisible(on);
+    time->setOpacity(on ? 0.0F : 1.0F);
+    return;
+  }
+  close->setVisible(true);
+  inst.animations.animateSpring(
+      close->opacity(), on ? 1.0F : 0.0F, Style::spring(on ? Tokens::springFade : Tokens::springFadeOut),
+      [close, time](float progress) {
+        close->setOpacity(progress);
+        close->setVisible(progress > 0.001F);
+        time->setOpacity(1.0F - progress);
+      },
+      {}, close
+  );
+  inst.surface->requestLayout();
+}
+
 void LiveActivityIsland::setBannerHover(Instance& inst, bool hover) {
   inst.pointerOver = hover;
   syncBannerHover(inst);
 }
 
+// Hovering the banner pauses its timeout; leaving restarts it with the resume time.
 void LiveActivityIsland::syncBannerHover(Instance& inst) {
-  const bool shown = inst.pointerOver && inst.morph.shown() == Face::Banner;
-  if (std::exchange(inst.bannerHover, shown) != shown && inst.bannerClose != nullptr) {
-    Node* close = inst.bannerClose;
-    Node* time = inst.bannerTime;
-    close->setVisible(true);
-    inst.animations.cancelForOwner(close);
-    inst.animations.animateSpring(
-        close->opacity(), shown ? 1.0F : 0.0F, Style::spring(shown ? Tokens::springFade : Tokens::springFadeOut),
-        [close, time](float progress) {
-          close->setOpacity(progress);
-          close->setVisible(progress > 0.001F);
-          time->setOpacity(1.0F - progress);
-        },
-        {}, close
-    );
-    inst.surface->requestLayout();
-  }
+  inst.bannerHover = inst.pointerOver && inst.morph.shown() == Face::Banner;
+  syncBannerClose(inst);
   const bool anyHover = std::ranges::any_of(m_instances, [](const auto& i) { return i->bannerHover; });
-  // The notification's own expiry would close the banner too: it pauses with the island's timeout.
   if (anyHover && m_banner.has_value() && m_bannerTimer.active()) {
-    // A newer banner replaced the paused one under the pointer: the old notification's own expiry goes on.
+    // A newer banner replaced the paused one under the pointer (the queue released or kept the old one): the pause
+    // moves to the new banner.
     if (m_bannerPausedFor.has_value() && m_bannerPausedFor->id != m_banner->id) {
-      if (m_notifications != nullptr && m_bannerPausedFor->notificationMs.has_value()) {
-        m_notifications->resumeExpiry(m_bannerPausedFor->id, *m_bannerPausedFor->notificationMs);
-      }
       m_bannerPausedFor.reset();
     }
     m_bannerTimer.stop();
+    // Already paused (the timer stopped and started again under the pointer): the saved time stays.
     if (m_bannerPausedFor.has_value()) {
       return;
     }
-    const auto left =
-        std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
-    m_bannerPausedFor = BannerPause{
-        .id = m_banner->id,
-        .banner = std::max(left, std::chrono::milliseconds{0}),
-        .notificationMs = m_notifications != nullptr ? m_notifications->pauseExpiry(m_banner->id) : std::nullopt,
-    };
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
+    m_bannerPausedFor = BannerPause{.id = m_banner->id, .left = left};
   } else if (!anyHover && m_bannerPausedFor.has_value()) {
     if (m_banner.has_value() && m_banner->id == m_bannerPausedFor->id) {
-      startBannerTimer(std::chrono::milliseconds{Tokens::componentNotificationResumeMs});
-    }
-    if (m_notifications != nullptr && m_bannerPausedFor->notificationMs.has_value()) {
-      m_notifications->resumeExpiry(m_bannerPausedFor->id, *m_bannerPausedFor->notificationMs);
+      // Long enough to read again after the pointer leaves, never less than the notification had left.
+      startBannerTimer(std::max(m_bannerPausedFor->left, std::chrono::milliseconds{Tokens::componentNotificationResumeMs}));
     }
     m_bannerPausedFor.reset();
   }
@@ -2983,8 +3019,7 @@ void LiveActivityIsland::closeBanner() {
   if (!m_banner.has_value()) {
     return;
   }
-  const std::uint32_t id = m_banner->id;
-  endBanner();
+  const std::uint32_t id = takeBanner();
   if (m_notifications != nullptr) {
     (void)m_notifications->close(id, CloseReason::Dismissed);
   }

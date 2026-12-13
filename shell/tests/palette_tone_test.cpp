@@ -1,5 +1,6 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/node.h"
+#include "render/scene/rect_node.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
 
@@ -88,6 +89,18 @@ int main() {
   expect(sheet->style().fill.a == baseAlpha, "a dense fill at zero lift keeps its alpha");
   glassRoot.setInkLift(std::nullopt);
   expect(sheet->style().fill.a == baseAlpha, "a dense fill off glass keeps its alpha");
+
+  // A caller may empty a box of every child, its own background included.
+  Box* emptied = static_cast<Box*>(glassRoot.addChild(labelBox()));
+  while (!emptied->children().empty()) {
+    (void)emptied->removeChild(emptied->children().back().get());
+  }
+  glassRoot.setInkLift(0.0F);
+  const auto* background =
+      emptied->children().empty() ? nullptr : dynamic_cast<const RectNode*>(emptied->children().front().get());
+  expect(background != nullptr && background->style().fill == emptied->style().fill,
+         "an emptied box draws its fill again on the next repaint");
+  glassRoot.setInkLift(std::nullopt);
 
   // Model: random fades, reversals, snaps and ticks. Invariants in every reachable state: the fill lies between the
   // dark and light label_1; a fade or a reversal never jumps the fill; a settled subtree has its tone's exact colour.

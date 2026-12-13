@@ -1733,8 +1733,10 @@ namespace preview {
     GFile* file = g_file_new_for_path(m_path.c_str());
     char* uri = g_file_get_uri(file);
     GError* error = nullptr;
-    const app_launch::Context context = app_launch::context(m_loop.wayland().requestActivationToken(m_surface->wlSurface()));
-    if (!g_app_info_launch_default_for_uri(uri, context.get(), &error)) {
+    const auto mint = [this](const std::string& appId) {
+      return m_loop.wayland().requestActivationToken(m_surface->wlSurface(), appId);
+    };
+    if (!app_launch::openUri(uri, mint, &error)) {
       kLog.warn("cannot open {}: {}", m_path, error != nullptr ? error->message : "unknown");
       g_clear_error(&error);
     }

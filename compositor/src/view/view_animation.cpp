@@ -1368,9 +1368,32 @@ namespace andromeda {
     applyPresentation(target);
   }
 
+  bool View::programsPresentedBuffers() const {
+    return layoutPresentationOwned()
+        || sizeGrabActive()
+        || m_floating.pendingSize()
+        || (openingAnimationActive() && m_openingFloatingSize);
+  }
+
+  wlr_box View::presentedSurfaceClip(const wlr_box& content) const {
+    // The fullscreen offsets center a buffer that does not match the tile.
+    const wlr_box& geometry = geometryBox();
+    return {
+        .x = geometry.x - m_presentation.offsetX(),
+        .y = geometry.y - m_presentation.offsetY(),
+        .width = content.width,
+        .height = content.height,
+    };
+  }
+
+  void View::refreshSubsurfaceCrop() {
+    if (programsPresentedBuffers()) {
+      applyPresentedCrop(m_presentedBox, presentedSurfaceClip(m_presentedBox));
+    }
+  }
+
   void View::applyPresentation(const wlr_box& target) {
     updateFullscreenPresentation(target.width, target.height);
-    const wlr_box& geometry = geometryBox();
     // Stay inside the tile while geometry lags configure (Electron often stays wide).
     const wlr_box content{
         .x = target.x,
@@ -1387,20 +1410,11 @@ namespace andromeda {
     m_presentedBox = content;
     trackPresentedSize(content.width, content.height);
 
-    // The presented box in surface coordinates. The fullscreen offsets center a buffer that does not match the tile.
     // Popup children stay unclipped in setSurfaceTreeClip so context menus can extend past the window edge.
-    const wlr_box surfaceClip{
-        .x = geometry.x - m_presentation.offsetX(),
-        .y = geometry.y - m_presentation.offsetY(),
-        .width = content.width,
-        .height = content.height,
-    };
+    const wlr_box surfaceClip = presentedSurfaceClip(content);
     setSurfaceTreeClip(&surfaceClip);
     applyCornerRadius();
-    if (layoutPresentationOwned()
-        || sizeGrabActive()
-        || m_floating.pendingSize()
-        || (openingAnimationActive() && m_openingFloatingSize)) {
+    if (programsPresentedBuffers()) {
       // The clip crops 1:1 in surface coordinates and caps the destination at the committed surface size, so it cannot
       // express an animated or interactive presented size. Program the buffer directly; the clip above keeps the buffer
       // node positioned at the visible box origin.

@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <csignal>
 #include <cstdlib>
@@ -812,6 +813,20 @@ std::optional<pid_t> PtySession::sessionId() const {
   }
   const pid_t session = ::tcgetsid(m_master);
   return session > 0 ? std::optional<pid_t>(session) : std::nullopt;
+}
+
+std::string PtySession::foregroundCwd() const {
+  if (m_master < 0) {
+    return {};
+  }
+  const pid_t group = ::tcgetpgrp(m_master);
+  if (group <= 0) {
+    return {};
+  }
+  char path[PATH_MAX];
+  const std::string link = "/proc/" + std::to_string(group) + "/cwd";
+  const ssize_t n = ::readlink(link.c_str(), path, sizeof(path));
+  return n > 0 && static_cast<std::size_t>(n) < sizeof(path) ? std::string(path, static_cast<std::size_t>(n)) : std::string();
 }
 
 } // namespace term

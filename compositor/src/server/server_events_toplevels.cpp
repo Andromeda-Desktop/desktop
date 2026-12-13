@@ -22,6 +22,7 @@
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "qos/controller.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/launch_feedback.h"
@@ -672,6 +673,12 @@ namespace andromeda {
     watch->destroy.notify = onActivationTokenDestroy;
     wl_signal_add(&token->events.destroy, &watch->destroy);
     token->data = watch;
+    if (watch->inputBacked && token->app_id != nullptr && *token->app_id != '\0') {
+      watch->openTarget = token->app_id;
+      if (m_qos != nullptr) {
+        m_qos->schedule();
+      }
+    }
   }
 
   bool Server::claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token) {
@@ -779,9 +786,14 @@ namespace andromeda {
     WorkspaceGroup* group = workspace != nullptr ? workspace->group() : nullptr;
     Server* server = watch->server;
     const std::string tokenName = watch->tokenName;
+    const bool opened = !watch->openTarget.empty();
     watch->launchWorkspace.reset();
     wl_list_remove(&watch->destroy.link);
     delete watch;
+    // wlroots unlinks the token after this signal; the evaluation runs once the dispatch ends.
+    if (opened && server != nullptr && server->m_qos != nullptr && !server->m_stopping) {
+      server->m_qos->schedule();
+    }
     if (server != nullptr && !tokenName.empty()) {
       for (const auto& entry : server->m_registry.all()) {
         if (entry->cancelLaunchOrigin(tokenName)) {

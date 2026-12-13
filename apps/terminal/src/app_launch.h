@@ -1,22 +1,21 @@
 #pragma once
 
-// app_launch::context(token) for the terminal on every platform. On Linux it is libdesk-system's, which hands the
-// activation token to D-Bus-activated apps too. libdesk-system (D-Bus, systemd) is not built for macOS, and there an
-// opened app has no activation token to take: a plain GIO launch context.
+// app_launch::openUri for the terminal on every platform. On Linux it is libdesk-system's, which mints the activation
+// token for the app it opens and hands it to D-Bus-activated apps too. libdesk-system (D-Bus, systemd) is not built
+// for macOS, and there an opened app has no activation token to take: a plain GIO launch.
 #if defined(__APPLE__)
 #include <gio/gio.h>
 
-#include <memory>
+#include <functional>
 #include <string>
 
 namespace app_launch {
 
-  struct ContextUnref {
-    void operator()(GAppLaunchContext* context) const noexcept { g_object_unref(context); }
-  };
-  using Context = std::unique_ptr<GAppLaunchContext, ContextUnref>;
+  using Minter = std::function<std::string(const std::string& appId)>;
 
-  [[nodiscard]] inline Context context(const std::string& /*activationToken*/) { return Context(g_app_launch_context_new()); }
+  inline bool openUri(const std::string& uri, const Minter& /*mint*/, GError** error) {
+    return g_app_info_launch_default_for_uri(uri.c_str(), nullptr, error) == TRUE;
+  }
 
 } // namespace app_launch
 #else

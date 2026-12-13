@@ -52,6 +52,7 @@ public:
 
   void setSize(float width, float height) override;
   void setFrameSize(float width, float height);
+  std::unique_ptr<Node> removeChild(Node* child) override;
 
 private:
   void applyPalette();

@@ -1,15 +1,17 @@
 #pragma once
 
-#include "protocols/backoff.h"
 #include "core/timer_manager.h"
 
 #include <filesystem>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 
 // Per-app state that survives a crash: one JSON object in $XDG_STATE_HOME/andromeda/<app-id>/state.json.
-// A change is written 500 ms after the last change, or at once by flush(); a failed timed save retries with doubling delay up to 60 s; writes are atomic (tmp, fsync, rename).
+// A change goes to a writer thread 500 ms after the last change, or at once by save(), so a slow disk never stalls
+// the windows; the writer keeps only the newest copy, retries a failed write with doubling delay up to 60 s, and
+// writes atomically (tmp, fsync, rename). flush() writes and waits, for the exit paths.
 class StateStore {
 public:
   explicit StateStore(std::filesystem::path file);
@@ -37,16 +39,23 @@ public:
   }
   void set(std::string_view pointer, nlohmann::json value);
 
+  // Hands the change to the writer without waiting for the disk.
+  void save();
+  // Writes the change and waits for the disk; false when that write failed.
   bool flush();
-  [[nodiscard]] bool dirty() const noexcept { return m_dirty; }
+  // A change is not on disk yet.
+  [[nodiscard]] bool dirty() const;
   [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_file; }
 
 private:
-  void saveAfter(std::chrono::milliseconds delay);
+  class Writer;
+
+  Writer& writer();
 
   std::filesystem::path m_file;
   nlohmann::json m_data = nlohmann::json::object();
   Timer m_saveTimer;
-  retry::Backoff m_saveRetry{std::chrono::seconds(1), std::chrono::seconds(60)};
+  std::unique_ptr<Writer> m_writer;
+  // A change the writer has not been handed yet.
   bool m_dirty = false;
 };

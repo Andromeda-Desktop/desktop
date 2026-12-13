@@ -2,6 +2,7 @@
 
 #include <gio/gio.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -16,5 +17,17 @@ namespace app_launch {
   // startup id GIO sends in a D-Bus activation and sets for a StartupNotify app, and in every spawned app's environment.
   // An empty token gives a plain context.
   [[nodiscard]] Context context(const std::string& activationToken);
+
+  // Mints an activation token that names `appId` (empty: names no app).
+  using Minter = std::function<std::string(const std::string& appId)>;
+
+  // The app id an activation token names for `app` (GTK 4's rule): a Flatpak's own id, else the desktop id without
+  // .desktop. The compositor wakes a frozen app that a live token names.
+  [[nodiscard]] std::string appIdOf(GAppInfo* app);
+
+  // g_app_info_launch_uris with one token, minted before the launch for `app`.
+  bool launchUris(GAppInfo* app, GList* uris, const Minter& mint, GError** error);
+  // g_app_info_launch_default_for_uri, resolved the way GIO resolves it, with one token minted for the app it picks.
+  bool openUri(const std::string& uri, const Minter& mint, GError** error);
 
 } // namespace app_launch

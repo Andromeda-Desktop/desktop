@@ -23,6 +23,8 @@ extern "C" {
 #include <utility>
 #include <cassert>
 #include <string_view>
+#include <type_traits>
+#include <variant>
 #include "wlr.h"
 // clang-format on
 #include "workspace/scratchpad.h"
@@ -154,24 +156,18 @@ namespace andromeda {
       // strand the float at output size with no way back.
       const auto [restoreWidth, restoreHeight] = floatingSize();
       clearFloatingSizeRequest();
-      m_maximizeRestoreBox = {
-          .x = layoutTargetX(),
-          .y = layoutTargetY(),
-          .width = restoreWidth,
-          .height = restoreHeight,
-      };
-      m_hasMaximizeRestoreBox = restoreWidth > 0 && restoreHeight > 0;
+      m_maximizeRestore = restoreWidth > 0 && restoreHeight > 0
+          ? std::optional<FloatRestore>{wlr_box{
+                .x = layoutTargetX(),
+                .y = layoutTargetY(),
+                .width = restoreWidth,
+                .height = restoreHeight,
+            }}
+          : std::nullopt;
 
       placeFloatingMaximized(floatingMaximizedBox(floatingUsableArea()), animateFloating);
-    } else if (!maximized && wasMaximized && m_hasMaximizeRestoreBox) {
-      requestFloatingSize(m_maximizeRestoreBox.width, m_maximizeRestoreBox.height);
-      if (animateFloating) {
-        beginResizeAnimation(m_maximizeRestoreBox.width, m_maximizeRestoreBox.height);
-        animateTo(m_maximizeRestoreBox.x, m_maximizeRestoreBox.y);
-      } else {
-        setPosition(m_maximizeRestoreBox.x, m_maximizeRestoreBox.y);
-      }
-      m_hasMaximizeRestoreBox = false;
+    } else if (!maximized && wasMaximized && m_maximizeRestore) {
+      restoreFloat(*std::exchange(m_maximizeRestore, std::nullopt), animateFloating);
     } else if (maximized) {
       // Maximize and maximize-to-edges fill different boxes, so a float switching between them is refit.
       placeFloatingMaximized(floatingMaximizedBox(floatingUsableArea()), false);
@@ -495,13 +491,36 @@ namespace andromeda {
     cancelSizeAnimation();
     const bool wasEdges = maximizedToEdges();
     transitionPlacement({.event = PlacementEvent::DropMaximize});
-    m_hasMaximizeRestoreBox = false;
+    m_maximizeRestore.reset();
     setMaximizedState(false);
     if (wasEdges) {
       showDecorations(!scheduledFullscreen());
     }
     updateForeignState();
     refreshStateRuleEffects();
+  }
+
+  void View::restoreFloat(const FloatRestore& restore, bool animate) {
+    std::visit(
+        [&]<typename T>(const T& target) {
+          if constexpr (std::is_same_v<T, wlr_box>) {
+            requestFloatingSize(target.width, target.height);
+            if (animate) {
+              beginResizeAnimation(target.width, target.height);
+              animateTo(target.x, target.y);
+            } else {
+              cancelSizeAnimation();
+              setPosition(target.x, target.y);
+            }
+          } else {
+            static_assert(std::is_same_v<T, ClientSizedRestore>);
+            const auto [width, height] = ruleFloatingSize(m_initialRules, floatingUsableArea());
+            requestFloatingSize(width, height);
+            m_placeWhenClientSized = true;
+          }
+        },
+        restore
+    );
   }
 
   void View::handleRequestFullscreen() {
@@ -611,8 +630,9 @@ namespace andromeda {
     const bool wasTiled = tiled();
     const bool keepMaximized = scheduledMaximized() && !scheduledFullscreen() && !currentFullscreen();
     const bool keepMaximizedToEdges = keepMaximized && maximizedToEdges();
-    const std::optional<wlr_box> floatingRestore =
-        keepMaximized && !wasTiled && m_hasMaximizeRestoreBox ? std::optional{m_maximizeRestoreBox} : std::nullopt;
+    const wlr_box* restoreBox =
+        keepMaximized && !wasTiled && m_maximizeRestore ? std::get_if<wlr_box>(&*m_maximizeRestore) : nullptr;
+    const std::optional<wlr_box> floatingRestore = restoreBox != nullptr ? std::optional{*restoreBox} : std::nullopt;
     if (floatingRestore
         && !m_savedScrollingExtent
         && !m_savedScrollingExtentPx
@@ -653,7 +673,7 @@ namespace andromeda {
           m_floating.rememberSize(floatingRestore->width, floatingRestore->height);
           m_floating.rememberPositionFraction({.x = floatingRestore->x, .y = floatingRestore->y}, floatingUsableArea());
         }
-        m_hasMaximizeRestoreBox = false;
+        m_maximizeRestore.reset();
       } else {
         // The client can still be committing its maximized tile. Record the floating target explicitly so maximize
         // captures the restore size before the client acknowledges the ordinary-size configure.
@@ -1179,8 +1199,8 @@ namespace andromeda {
       box.x = std::clamp(newX, targetArea.x, targetArea.x + std::max(0, targetArea.width - box.width));
       box.y = std::clamp(newY, targetArea.y, targetArea.y + std::max(0, targetArea.height - box.height));
     };
-    if (m_hasMaximizeRestoreBox) {
-      remap(m_maximizeRestoreBox);
+    if (wlr_box* box = m_maximizeRestore ? std::get_if<wlr_box>(&*m_maximizeRestore) : nullptr; box != nullptr) {
+      remap(*box);
     }
     if (m_fullscreenRestoreBox) {
       remap(*m_fullscreenRestoreBox);

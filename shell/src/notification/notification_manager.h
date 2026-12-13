@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 enum class NotificationEvent {
@@ -31,22 +32,23 @@ struct NotificationHistoryEntry {
   std::uint64_t eventSerial = 0;
 };
 
-constexpr int32_t kDefaultNotificationTimeout = 6000;
+// The server default for a normal notification: one banner on screen, 5 s (docs/design: center island banner).
+constexpr int32_t kDefaultNotificationTimeout = 5000;
 
 // Upper bound on action pairs (key + label) kept per notification. Enforced once at ingress
 // in addOrReplace(); render sites clamp defensively against the same value.
 constexpr std::size_t kMaxNotificationActions = 6;
 
+// The timeout for a notification that names none. A critical one stays until the user dismisses it (freedesktop
+// notification spec, urgency levels: "Critical notifications should not automatically expire").
+[[nodiscard]] constexpr int32_t defaultNotifyTimeout(Urgency urgency) noexcept {
+  return urgency == Urgency::Critical ? 0 : kDefaultNotificationTimeout;
+}
+
 // Freedesktop expire_timeout: 0 = persistent, -1 = server default, positive = milliseconds.
-// Normalize once at Notify ingress so manager timers and toast countdowns stay aligned.
-[[nodiscard]] inline int32_t normalizeNotifyExpireTimeout(int32_t expireTimeout) noexcept {
-  if (expireTimeout == 0) {
-    return 0;
-  }
-  if (expireTimeout < 0) {
-    return kDefaultNotificationTimeout;
-  }
-  return expireTimeout;
+// Normalize once at Notify ingress so manager timers and banner timers stay aligned.
+[[nodiscard]] constexpr int32_t normalizeNotifyExpireTimeout(int32_t expireTimeout, Urgency urgency) noexcept {
+  return expireTimeout < 0 ? defaultNotifyTimeout(urgency) : expireTimeout;
 }
 
 struct NotificationRequest {
@@ -164,11 +166,15 @@ public:
   // Closes all expired notifications.
   void processExpired();
 
-  // Pauses the expiry timer on a notification (clears its expiryTime) and returns the time it had left, in ms;
-  // nullopt when it never expires. Freezes the auto-dismiss while the user hovers a banner.
-  [[nodiscard]] std::optional<int32_t> pauseExpiry(uint32_t id);
-  // Resumes expiry by setting expiryTime = now + remainingMs.
-  void resumeExpiry(uint32_t id, int32_t remainingMs);
+  // A popup took the notification: its timeout now runs on the popup (from display, paused while hidden or hovered),
+  // and no manager expiry runs, a replace included, until popupEnded or releasePopup.
+  void claimPopup(uint32_t id);
+  // The popup showed it and ended (timeout, swipe, action): a timed notification closes as Expired and stays in the
+  // history; a persistent one stays open. Nothing for an id no popup claims (closed, released or never claimed).
+  void popupEnded(uint32_t id);
+  // The popup let it go unfinished (covered by a newer one, Do Not Disturb, the center opened): its full timeout
+  // runs from now on the manager's clock.
+  void releasePopup(uint32_t id);
 
   // All stored notifications.
   [[nodiscard]] const std::deque<Notification>& all() const noexcept;
@@ -293,6 +299,8 @@ private:
   std::deque<Notification> m_notifications;
   std::unordered_map<uint32_t, size_t> m_idToIndex;
   std::unordered_map<uint32_t, NotificationOwner> m_suppressedIds;
+  // Active notifications a popup claimed (claimPopup): their expiry is off.
+  std::unordered_set<uint32_t> m_popupClaims;
   std::vector<NotificationFilterConfig> m_filters;
   /// Expired notifications with actions: NotificationClosed deferred until dismiss, action, or history removal.
   /// The deferred signal still reaches the notification's sender, and its owner can still close it.

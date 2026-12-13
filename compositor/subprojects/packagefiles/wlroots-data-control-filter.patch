@@ -1,0 +1,308 @@
+--- a/include/wlr/types/wlr_data_control_v1.h
++++ b/include/wlr/types/wlr_data_control_v1.h
+@@ -22,6 +22,10 @@ struct wlr_data_control_manager_v1 {
+ 	struct wl_global *global;
+ 	struct wl_list devices; // wlr_data_control_device_v1.link
+ 
++	// Set by wlr_data_control_manager_v1_set_filter().
++	bool (*filter)(struct wl_client *client, void *data);
++	void *filter_data;
++
+ 	struct {
+ 		struct wl_signal destroy;
+ 		struct wl_signal new_device; // wlr_data_control_device_v1
+@@ -42,6 +46,10 @@ struct wlr_data_control_device_v1 {
+ 	struct wl_resource *primary_selection_offer_resource; // current primary selection offer
+ 
+ 	struct {
++		// Whether the filter allowed the device when it was last sent each selection.
++		bool selection_sent_allowed;
++		bool primary_selection_sent_allowed;
++
+ 		struct wl_listener seat_destroy;
+ 		struct wl_listener seat_set_selection;
+ 		struct wl_listener seat_set_primary_selection;
+@@ -51,6 +59,24 @@ struct wlr_data_control_device_v1 {
+ struct wlr_data_control_manager_v1 *wlr_data_control_manager_v1_create(
+ 	struct wl_display *display);
+ 
++/**
++ * Decides per client whether its devices may see and set the selections: a
++ * denied client's device is sent a NULL selection and NULL primary selection,
++ * its offers send no data and its sources are cancelled instead of set. NULL
++ * allows every client. The filter is consulted on each event, so call
++ * wlr_data_control_manager_v1_refresh() when its answer changes.
++ */
++void wlr_data_control_manager_v1_set_filter(
++	struct wlr_data_control_manager_v1 *manager,
++	bool (*filter)(struct wl_client *client, void *data), void *data);
++
++/**
++ * Sends the selection and primary selection again to the devices whose access
++ * differs from what they were last sent; the others get no event.
++ */
++void wlr_data_control_manager_v1_refresh(
++	struct wlr_data_control_manager_v1 *manager);
++
+ void wlr_data_control_device_v1_destroy(
+ 	struct wlr_data_control_device_v1 *device);
+ 
+--- a/include/wlr/types/wlr_ext_data_control_v1.h
++++ b/include/wlr/types/wlr_ext_data_control_v1.h
+@@ -16,6 +16,10 @@ struct wlr_ext_data_control_manager_v1 {
+ 	struct wl_global *global;
+ 	struct wl_list devices; // wlr_ext_data_control_device_v1.link
+ 
++	// Set by wlr_ext_data_control_manager_v1_set_filter().
++	bool (*filter)(struct wl_client *client, void *data);
++	void *filter_data;
++
+ 	struct {
+ 		struct wl_signal destroy;
+ 		struct wl_signal new_device; // wlr_ext_data_control_device_v1
+@@ -36,6 +40,10 @@ struct wlr_ext_data_control_device_v1 {
+ 	struct wl_resource *primary_selection_offer_resource; // current primary selection offer
+ 
+ 	struct {
++		// Whether the filter allowed the device when it was last sent each selection.
++		bool selection_sent_allowed;
++		bool primary_selection_sent_allowed;
++
+ 		struct wl_listener seat_destroy;
+ 		struct wl_listener seat_set_selection;
+ 		struct wl_listener seat_set_primary_selection;
+@@ -45,6 +53,24 @@ struct wlr_ext_data_control_device_v1 {
+ struct wlr_ext_data_control_manager_v1 *wlr_ext_data_control_manager_v1_create(
+ 	struct wl_display *display, uint32_t version);
+ 
++/**
++ * Decides per client whether its devices may see and set the selections: a
++ * denied client's device is sent a NULL selection and NULL primary selection,
++ * its offers send no data and its sources are cancelled instead of set. NULL
++ * allows every client. The filter is consulted on each event, so call
++ * wlr_ext_data_control_manager_v1_refresh() when its answer changes.
++ */
++void wlr_ext_data_control_manager_v1_set_filter(
++	struct wlr_ext_data_control_manager_v1 *manager,
++	bool (*filter)(struct wl_client *client, void *data), void *data);
++
++/**
++ * Sends the selection and primary selection again to the devices whose access
++ * differs from what they were last sent; the others get no event.
++ */
++void wlr_ext_data_control_manager_v1_refresh(
++	struct wlr_ext_data_control_manager_v1 *manager);
++
+ void wlr_ext_data_control_device_v1_destroy(
+ 	struct wlr_ext_data_control_device_v1 *device);
+ 
+--- a/types/wlr_data_control_v1.c
++++ b/types/wlr_data_control_v1.c
+@@ -228,6 +228,13 @@ static void data_offer_destroy(struct data_offer *offer) {
+ 	free(offer);
+ }
+ 
++static bool device_allowed(struct wlr_data_control_device_v1 *device) {
++	struct wlr_data_control_manager_v1 *manager = device->manager;
++	return manager->filter == NULL ||
++		manager->filter(wl_resource_get_client(device->resource),
++			manager->filter_data);
++}
++
+ static const struct zwlr_data_control_offer_v1_interface offer_impl;
+ 
+ static struct data_offer *data_offer_from_offer_resource(
+@@ -246,7 +253,7 @@ static void offer_handle_receive(struct wl_client *client,
+ 	}
+ 
+ 	struct wlr_data_control_device_v1 *device = offer->device;
+-	if (device == NULL) {
++	if (device == NULL || !device_allowed(device)) {
+ 		close(fd);
+ 		return;
+ 	}
+@@ -338,6 +345,13 @@ static void control_handle_set_selection(struct wl_client *client,
+ 		return;
+ 	}
+ 
++	if (!device_allowed(device)) {
++		if (source_resource != NULL) {
++			zwlr_data_control_source_v1_send_cancelled(source_resource);
++		}
++		return;
++	}
++
+ 	struct data_control_source *source = NULL;
+ 	if (source_resource != NULL) {
+ 		source = source_from_resource(source_resource);
+@@ -390,6 +404,13 @@ static void control_handle_set_primary_selection(struct wl_client *client,
+ 		return;
+ 	}
+ 
++	if (!device_allowed(device)) {
++		if (source_resource != NULL) {
++			zwlr_data_control_source_v1_send_cancelled(source_resource);
++		}
++		return;
++	}
++
+ 	struct data_control_source *source = NULL;
+ 	if (source_resource != NULL) {
+ 		source = source_from_resource(source_resource);
+@@ -445,7 +466,10 @@ static const struct zwlr_data_control_device_v1_interface control_impl = {
+ };
+ 
+ static void control_send_selection(struct wlr_data_control_device_v1 *device) {
+-	struct wlr_data_source *source = device->seat->selection_source;
++	bool allowed = device_allowed(device);
++	device->selection_sent_allowed = allowed;
++	struct wlr_data_source *source =
++		allowed ? device->seat->selection_source : NULL;
+ 
+ 	if (device->selection_offer_resource != NULL) {
+ 		// Make the offer inert
+@@ -475,8 +499,10 @@ static void control_send_primary_selection(
+ 		return;
+ 	}
+ 
++	bool allowed = device_allowed(device);
++	device->primary_selection_sent_allowed = allowed;
+ 	struct wlr_primary_selection_source *source =
+-		device->seat->primary_selection_source;
++		allowed ? device->seat->primary_selection_source : NULL;
+ 
+ 	if (device->primary_selection_offer_resource != NULL) {
+ 		// Make the offer inert
+@@ -638,6 +664,27 @@ static void manager_handle_get_data_device(struct wl_client *client,
+ 	}
+ }
+ 
++void wlr_data_control_manager_v1_set_filter(
++		struct wlr_data_control_manager_v1 *manager,
++		bool (*filter)(struct wl_client *client, void *data), void *data) {
++	manager->filter = filter;
++	manager->filter_data = data;
++}
++
++void wlr_data_control_manager_v1_refresh(
++		struct wlr_data_control_manager_v1 *manager) {
++	struct wlr_data_control_device_v1 *device;
++	wl_list_for_each(device, &manager->devices, link) {
++		bool allowed = device_allowed(device);
++		if (allowed != device->selection_sent_allowed) {
++			control_send_selection(device);
++		}
++		if (allowed != device->primary_selection_sent_allowed) {
++			control_send_primary_selection(device);
++		}
++	}
++}
++
+ static void manager_handle_destroy(struct wl_client *client,
+ 		struct wl_resource *manager_resource) {
+ 	wl_resource_destroy(manager_resource);
+--- a/types/wlr_ext_data_control_v1.c
++++ b/types/wlr_ext_data_control_v1.c
+@@ -228,6 +228,13 @@ static void data_offer_destroy(struct data_offer *offer) {
+ 	free(offer);
+ }
+ 
++static bool device_allowed(struct wlr_ext_data_control_device_v1 *device) {
++	struct wlr_ext_data_control_manager_v1 *manager = device->manager;
++	return manager->filter == NULL ||
++		manager->filter(wl_resource_get_client(device->resource),
++			manager->filter_data);
++}
++
+ static const struct ext_data_control_offer_v1_interface offer_impl;
+ 
+ static struct data_offer *data_offer_from_offer_resource(
+@@ -246,7 +253,7 @@ static void offer_handle_receive(struct wl_client *client,
+ 	}
+ 
+ 	struct wlr_ext_data_control_device_v1 *device = offer->device;
+-	if (device == NULL) {
++	if (device == NULL || !device_allowed(device)) {
+ 		close(fd);
+ 		return;
+ 	}
+@@ -338,6 +345,13 @@ static void control_handle_set_selection(struct wl_client *client,
+ 		return;
+ 	}
+ 
++	if (!device_allowed(device)) {
++		if (source_resource != NULL) {
++			ext_data_control_source_v1_send_cancelled(source_resource);
++		}
++		return;
++	}
++
+ 	struct data_control_source *source = NULL;
+ 	if (source_resource != NULL) {
+ 		source = source_from_resource(source_resource);
+@@ -390,6 +404,13 @@ static void control_handle_set_primary_selection(struct wl_client *client,
+ 		return;
+ 	}
+ 
++	if (!device_allowed(device)) {
++		if (source_resource != NULL) {
++			ext_data_control_source_v1_send_cancelled(source_resource);
++		}
++		return;
++	}
++
+ 	struct data_control_source *source = NULL;
+ 	if (source_resource != NULL) {
+ 		source = source_from_resource(source_resource);
+@@ -445,7 +466,10 @@ static const struct ext_data_control_device_v1_interface control_impl = {
+ };
+ 
+ static void control_send_selection(struct wlr_ext_data_control_device_v1 *device) {
+-	struct wlr_data_source *source = device->seat->selection_source;
++	bool allowed = device_allowed(device);
++	device->selection_sent_allowed = allowed;
++	struct wlr_data_source *source =
++		allowed ? device->seat->selection_source : NULL;
+ 
+ 	if (device->selection_offer_resource != NULL) {
+ 		// Make the offer inert
+@@ -475,8 +499,10 @@ static void control_send_primary_selection(
+ 		return;
+ 	}
+ 
++	bool allowed = device_allowed(device);
++	device->primary_selection_sent_allowed = allowed;
+ 	struct wlr_primary_selection_source *source =
+-		device->seat->primary_selection_source;
++		allowed ? device->seat->primary_selection_source : NULL;
+ 
+ 	if (device->primary_selection_offer_resource != NULL) {
+ 		// Make the offer inert
+@@ -638,6 +664,27 @@ static void manager_handle_get_data_device(struct wl_client *client,
+ 	}
+ }
+ 
++void wlr_ext_data_control_manager_v1_set_filter(
++		struct wlr_ext_data_control_manager_v1 *manager,
++		bool (*filter)(struct wl_client *client, void *data), void *data) {
++	manager->filter = filter;
++	manager->filter_data = data;
++}
++
++void wlr_ext_data_control_manager_v1_refresh(
++		struct wlr_ext_data_control_manager_v1 *manager) {
++	struct wlr_ext_data_control_device_v1 *device;
++	wl_list_for_each(device, &manager->devices, link) {
++		bool allowed = device_allowed(device);
++		if (allowed != device->selection_sent_allowed) {
++			control_send_selection(device);
++		}
++		if (allowed != device->primary_selection_sent_allowed) {
++			control_send_primary_selection(device);
++		}
++	}
++}
++
+ static void manager_handle_destroy(struct wl_client *client,
+ 		struct wl_resource *manager_resource) {
+ 	wl_resource_destroy(manager_resource);
