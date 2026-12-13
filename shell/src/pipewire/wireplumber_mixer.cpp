@@ -261,16 +261,20 @@ struct WirePlumberMixer::Impl {
     if (source != nullptr) {
       g_source_unref(source);
     }
-    if (!self->ready || !self->defaultNodesReady) {
+    if (!self->ready) {
       kLog.warn(
-          "device volume control unavailable after 5s (mixer-api {}, default-nodes-api {}); WirePlumber "
+          "device volume control unavailable after 5s (mixer-api not ready, default-nodes-api {}); WirePlumber "
           "modules did not load or activate; reconnecting",
-          self->ready ? "ready" : "not ready", self->defaultNodesReady ? "ready" : "not ready"
+          self->defaultNodesReady ? "ready" : "not ready"
       );
       // A failed load or activation is never retried within a session, so start a new one; queued
       // writes are kept and flushed once the mixer comes up.
       self->resetSession(false);
       self->scheduleReconnect();
+    } else if (!self->defaultNodesReady) {
+      // Volume and mute work without default-nodes-api, so the session is kept rather than torn down;
+      // only default-device changes stay queued.
+      kLog.warn("default-nodes-api not ready after 5s; default-device changes are queued");
     }
     return G_SOURCE_REMOVE;
   }
