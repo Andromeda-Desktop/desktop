@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace andromeda {
@@ -16,6 +17,13 @@ namespace andromeda {
   // Both save displays.toml and the layout of the connected set. Layout: a saved layout restored on hotplug; it saves
   // nothing.
   enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout, Lid };
+
+  // A held panel's enable in a restored layout: the set's choice for when the lid opens, recorded when the apply
+  // commits.
+  struct HeldOutputEnable {
+    std::string name;
+    bool enabled = false;
+  };
 
   // One output-management apply between its draw and its commit: the draw runs on the render thread, and the commit,
   // rollback and reply run from its kick.
@@ -53,6 +61,7 @@ namespace andromeda {
     wlr_output_configuration_v1* config = nullptr;
     bool testOnly = false;
     OutputApplyOrigin origin = OutputApplyOrigin::Client;
+    std::vector<HeldOutputEnable> heldEnables;
     wlr_backend_output_state* states = nullptr;
     size_t statesLen = 0;
     std::vector<RequestedHead> requested;
