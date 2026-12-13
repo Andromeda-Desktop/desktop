@@ -1,6 +1,11 @@
 #import "DocumentProbe.h"
 #import <ImageIO/ImageIO.h>
 #import <PDFKit/PDFKit.h>
+#include <dirent.h>
+#include <errno.h>
+#include <pwd.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 static const size_t maxInput = 512 * 1024;
 static const size_t maxSide = 512;
@@ -84,6 +89,15 @@ static const size_t maxSide = 512;
         CGImageRelease(image);
         reply((NSInteger)width, (NSInteger)height, [pixels copy]);
     }
+}
+
+- (void)sandboxState:(void (^)(BOOL, BOOL))reply {
+    const char *container = getenv("APP_SANDBOX_CONTAINER_ID");
+    const struct passwd *user = getpwuid(getuid());
+    DIR *home = user ? opendir(user->pw_dir) : NULL;
+    const BOOL denied = user && !home && errno == EPERM;
+    if (home) closedir(home);
+    reply(container && *container, denied);
 }
 
 @end

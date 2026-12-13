@@ -97,8 +97,12 @@ int main(void) {
             }
             ++replies;
         }];
-        check(replies == 4 && connection.processIdentifier == pid, "four replies from one worker");
-        printf("PASS no stale match, oversized image refused, then 37x23 RGBA decoded; host=%d worker=%d\n",
+        [worker sandboxState:^(BOOL inContainer, BOOL homeDenied) {
+            check(inContainer && homeDenied, "worker confined by the App Sandbox");
+            ++replies;
+        }];
+        check(replies == 5 && connection.processIdentifier == pid, "five replies from one worker");
+        printf("PASS no stale match, oversized image refused, then 37x23 RGBA decoded, worker sandboxed; host=%d worker=%d\n",
                getpid(), pid);
         [connection invalidate];
     }
