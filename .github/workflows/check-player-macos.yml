@@ -38,6 +38,22 @@ jobs:
         timeout-minutes: 4
         run: |
           xcrun swiftc -parse-as-library -target arm64-apple-macos26 tools/macos/player/native-glass-probe.swift -o "$RUNNER_TEMP/native-glass-probe"
+          domain=com.apple.universalaccess
+          previous="$(defaults read "$domain" reduceTransparency 2>/dev/null || true)"
+          restore() {
+            if [[ "$previous" == 1 ]]; then
+              defaults write "$domain" reduceTransparency -bool true
+            elif [[ "$previous" == 0 ]]; then
+              defaults write "$domain" reduceTransparency -bool false
+            else
+              defaults delete "$domain" reduceTransparency 2>/dev/null || true
+            fi
+          }
+          trap restore EXIT
+          printf 'Disposable runner Reduce Transparency setting before test: %s\n' "${previous:-inherited}"
+          defaults write "$domain" reduceTransparency -bool false
+          printf 'Disposable runner setting for native glass test: '
+          defaults read "$domain" reduceTransparency
           "$RUNNER_TEMP/native-glass-probe" 2>&1 | tee "$RUNNER_TEMP/evidence/native-glass.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
