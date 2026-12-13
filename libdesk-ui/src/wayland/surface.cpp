@@ -547,13 +547,10 @@ void WaylandSurface::hideCardShapes() {
 }
 
 FrameStatsSink* WaylandSurface::frameStats(bool create) {
-  if (create
-      && m_frameStats == nullptr
-      && m_surface != nullptr
-      && FrameStats::enabled()
-      && m_connection.presentation() != nullptr) {
+  if (create && m_frameStats == nullptr && m_surface != nullptr && FrameStats::enabled()) {
     m_frameStats = std::make_unique<FrameStats>(
-        m_connection.presentation(), m_surface, debugName().empty() ? std::string("surface") : debugName()
+        m_connection.presentation(), m_surface, debugName().empty() ? std::string("surface") : debugName(),
+        [this](wl_output* output) { return m_connection.outputId(output); }
     );
   }
   return m_frameStats.get();

@@ -6,24 +6,42 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <string_view>
 #include <utility>
 
 namespace {
   constexpr Logger kLog("frame-stats");
 
+  bool trace() {
+    static const bool on = [] {
+      const char* env = std::getenv("DESK_FRAME_STATS");
+      return env != nullptr && std::string_view(env) == "trace";
+    }();
+    return on;
+  }
+
+  std::string outputName(OutputId id) {
+    return id == OutputId::None ? "n/a" : std::to_string(std::to_underlying(id));
+  }
+
   void handlePresented(
       void* data, struct wp_presentation_feedback* feedback, std::uint32_t secHi, std::uint32_t secLo, std::uint32_t nsec,
-      std::uint32_t refresh, std::uint32_t /*seqHi*/, std::uint32_t /*seqLo*/, std::uint32_t /*flags*/
+      std::uint32_t refresh, std::uint32_t seqHi, std::uint32_t seqLo, std::uint32_t flags
   ) {
     const std::uint64_t sec = (static_cast<std::uint64_t>(secHi) << 32U) | secLo;
-    static_cast<FrameStats*>(data)->onPresented(feedback, sec * 1'000'000'000ULL + nsec, refresh);
+    const std::uint64_t seq = (static_cast<std::uint64_t>(seqHi) << 32U) | seqLo;
+    static_cast<FrameStats*>(data)->onPresented(
+        feedback, {.timeNs = sec * 1'000'000'000ULL + nsec, .refreshNs = refresh, .sequence = seq}, flags
+    );
   }
 
   void handleDiscarded(void* data, struct wp_presentation_feedback* feedback) {
     static_cast<FrameStats*>(data)->onDiscarded(feedback);
   }
 
-  void handleSyncOutput(void* /*data*/, struct wp_presentation_feedback* /*feedback*/, wl_output* /*output*/) {}
+  void handleSyncOutput(void* data, struct wp_presentation_feedback* feedback, wl_output* output) {
+    static_cast<FrameStats*>(data)->onSyncOutput(feedback, output);
+  }
 
   const wp_presentation_feedback_listener kListener = {
       .sync_output = handleSyncOutput,
@@ -40,12 +58,17 @@ bool FrameStats::enabled() {
   return on;
 }
 
-FrameStats::FrameStats(wp_presentation* presentation, wl_surface* surface, std::string name)
-    : m_presentation(presentation), m_surface(surface), m_name(std::move(name)) {}
+FrameStats::FrameStats(wp_presentation* presentation, wl_surface* surface, std::string name, OutputLookup outputId)
+    : m_presentation(presentation), m_outputId(std::move(outputId)), m_surface(surface), m_name(std::move(name)) {}
 
 FrameStats::~FrameStats() {
-  for (struct wp_presentation_feedback* feedback : m_pending) {
-    wp_presentation_feedback_destroy(feedback);
+  for (const auto& frame : m_pending) {
+    if (frame.feedback) {
+      wp_presentation_feedback_destroy(frame.feedback);
+    }
+  }
+  if (m_active) {
+    kLog.info("incomplete {}#{} swap_attempts {} pending {} missed n/a", m_name, m_run, m_cpu.size(), m_pending.size());
   }
 }
 
@@ -59,30 +82,27 @@ void FrameStats::beginFrame(bool animating) {
     m_active = true;
     m_ending = false;
     m_cpu.clear();
-    m_missed = 0;
-    m_discarded = 0;
-    m_presented = 0;
-    m_lastPresentedNs = 0;
+    m_results = {};
     m_idleTick = false;
     ++m_run;
   }
   m_ending = m_ending || !animating;
   m_frameInRun = true;
-  struct wp_presentation_feedback* feedback = wp_presentation_feedback(m_presentation, m_surface);
-  wp_presentation_feedback_add_listener(feedback, &kListener, this);
-  m_pending.push_back(feedback);
-  if (std::exchange(m_idleTick, false)) {
-    m_afterIdle.push_back(feedback);
+  auto* feedback = m_presentation ? wp_presentation_feedback(m_presentation, m_surface) : nullptr;
+  if (feedback && wp_presentation_feedback_add_listener(feedback, &kListener, this) != 0) {
+    wp_presentation_feedback_destroy(feedback);
+    feedback = nullptr;
   }
+  m_pending.push_back({feedback, m_cpu.size() + 1, std::exchange(m_idleTick, false)});
 }
 
 void FrameStats::dropFrame() {
   if (!m_frameInRun || m_pending.empty()) {
     return;
   }
-  std::erase(m_afterIdle, m_pending.back());
-  std::erase(m_beforeStateCommit, m_pending.back());
-  wp_presentation_feedback_destroy(m_pending.back());
+  if (auto* feedback = m_pending.back().feedback) {
+    wp_presentation_feedback_destroy(feedback);
+  }
   m_pending.pop_back();
   m_idleTick = true;
   m_frameInRun = false;
@@ -92,7 +112,7 @@ void FrameStats::dropFrame() {
 
 void FrameStats::stateCommit() {
   if (!m_pending.empty() && !m_frameInRun) {
-    m_beforeStateCommit.push_back(m_pending.back());
+    m_pending.back().beforeStateCommit = true;
   }
 }
 
@@ -105,52 +125,88 @@ void FrameStats::idleTick() {
 void FrameStats::endFrame() {
   if (m_frameInRun) {
     m_cpu.push_back(m_cpuMs);
+    if (trace()) {
+      kLog.info("swap_attempt {}#{} surface {} frame {} cpu_ms {:.2f}", m_name, m_run,
+                wl_proxy_get_id(reinterpret_cast<wl_proxy*>(m_surface)), m_cpu.size(), m_cpuMs);
+    }
+    if (!m_pending.empty() && !m_pending.back().feedback) {
+      m_pending.pop_back();
+    }
   }
   m_cpuMs = 0.0F;
   m_frameInRun = false;
+  finishIfDone();
 }
 
-void FrameStats::onPresented(struct wp_presentation_feedback* feedback, std::uint64_t presentedNs, std::uint32_t refreshNs) {
-  std::erase(m_pending, feedback);
-  const bool afterIdle = std::erase(m_afterIdle, feedback) > 0;
-  std::erase(m_beforeStateCommit, feedback);
-  wp_presentation_feedback_destroy(feedback);
-  if (!afterIdle && m_lastPresentedNs != 0 && refreshNs != 0 && presentedNs > m_lastPresentedNs) {
-    const double intervals = static_cast<double>(presentedNs - m_lastPresentedNs) / refreshNs;
-    m_missed += static_cast<std::uint32_t>(std::max(0.0, std::round(intervals) - 1.0));
+void FrameStats::onSyncOutput(struct wp_presentation_feedback* feedback, wl_output* output) {
+  const auto id = m_outputId(output);
+  if (id != OutputId::None) {
+    auto it = std::ranges::find(m_pending, feedback, &Pending::feedback);
+    if (it != m_pending.end()) {
+      it->output = id;
+    }
   }
-  m_lastPresentedNs = presentedNs;
-  ++m_presented;
+}
+
+FrameStats::Pending FrameStats::take(struct wp_presentation_feedback* feedback) {
+  const auto it = std::ranges::find(m_pending, feedback, &Pending::feedback);
+  // This listener is registered only for pending feedback and destroyed with it.
+  const Pending frame = *it;
+  m_pending.erase(it);
+  wp_presentation_feedback_destroy(feedback);
+  return frame;
+}
+
+void FrameStats::onPresented(
+    struct wp_presentation_feedback* feedback, wayland::Presentation sample, std::uint32_t flags
+) {
+  const Pending frame = take(feedback);
+  sample.output = frame.output;
+  m_results.present(sample, frame.afterIdle);
+  if (trace()) {
+    kLog.info(
+        "presented {}#{} surface {} requested_for_attempt {} output {} time_ns {} refresh_ns {} sequence {} flags {} after_idle {}",
+        m_name, m_run, wl_proxy_get_id(reinterpret_cast<wl_proxy*>(m_surface)), frame.frame, outputName(sample.output),
+        sample.timeNs, sample.refreshNs, sample.sequence, flags, frame.afterIdle
+    );
+  }
   finishIfDone();
 }
 
 void FrameStats::onDiscarded(struct wp_presentation_feedback* feedback) {
-  std::erase(m_pending, feedback);
-  std::erase(m_afterIdle, feedback);
-  const bool shown = std::erase(m_beforeStateCommit, feedback) > 0;
-  wp_presentation_feedback_destroy(feedback);
-  if (!shown) {
-    ++m_missed;
-    ++m_discarded;
+  const Pending frame = take(feedback);
+  m_results.discard(frame.beforeStateCommit);
+  if (trace()) {
+    kLog.info("discarded {}#{} surface {} requested_for_attempt {} state_commit {}", m_name, m_run,
+              wl_proxy_get_id(reinterpret_cast<wl_proxy*>(m_surface)), frame.frame, frame.beforeStateCommit);
   }
-  m_lastPresentedNs = 0; // the gap to the next presented frame is this miss, already counted
   finishIfDone();
 }
 
 void FrameStats::finishIfDone() {
-  if (!m_active || !m_ending || !m_pending.empty()) {
+  if (!m_active || !m_ending || m_frameInRun || !m_pending.empty()) {
     return;
   }
   std::vector<float> cpu = m_cpu;
-  float p99 = 0.0F;
+  std::string p99 = "n/a";
   if (!cpu.empty()) {
     const auto rank = static_cast<std::size_t>(std::ceil(0.99 * static_cast<double>(cpu.size()))) - 1;
     std::ranges::nth_element(cpu, cpu.begin() + static_cast<std::ptrdiff_t>(rank));
-    p99 = cpu[rank];
+    p99 = std::format("{:.2f}", cpu[rank]);
   }
+  const auto& r = m_results;
+  const auto unavailable = m_cpu.size() - r.presented - r.discarded - r.stateDiscards;
+  const auto missed = r.missed();
+  const auto known = r.knownMisses();
   kLog.info(
-      "anim {}#{} frames {} p99_cpu_ms {:.2f} missed {} discarded {}", m_name, m_run, m_presented, p99, m_missed,
-      m_discarded
+      "anim {}#{} frames {} p99_cpu_ms {} missed {} discarded {} swap_attempts {} unavailable {} "
+      "state_discards {} output {} missing_output {} sequence_pairs {} sequence_gaps {} estimated_pairs {} "
+      "estimated_gaps {} unknown_pairs {} known_missed {} swap_match unverified",
+      m_name, m_run, r.presented, p99, missed && !unavailable ? std::to_string(*missed) : "n/a", r.discarded,
+      m_cpu.size(), unavailable, r.stateDiscards, r.mixed ? "mixed" : outputName(r.output), r.missingOutput,
+      r.sequencePairs, r.sequencePairs ? std::to_string(r.sequenceGaps) : "n/a", r.estimatedPairs,
+      r.estimatedPairs ? std::to_string(r.estimatedGaps) : "n/a", r.unknownPairs,
+      known ? std::to_string(*known) : "n/a"
   );
   m_active = false;
   m_ending = false;

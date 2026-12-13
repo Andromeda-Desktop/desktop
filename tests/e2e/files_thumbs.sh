@@ -9,6 +9,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-thumbs}
 source "$(dirname "$0")/lib.sh"
+source "$ROOT/tests/files-frame-metrics.sh"
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
@@ -74,12 +75,8 @@ run "$ANDROMEDA" settle > /dev/null
 wait_log "$m" "anim .* frames" 5 || fail "the scroll reported no frame stats"
 uploads=$(tail -n +"$((m + 1))" "$OUT/files.log" | grep -oE "thumbnails uploaded [0-9]+" | grep -oE '[0-9]+$' | paste -sd+ | bc)
 [[ ${uploads:-0} -gt 0 ]] || fail "no thumbnail reached the screen during the scroll"
-p99=$(tail -n +"$((m + 1))" "$OUT/files.log" | grep -oE "anim .* p99_cpu_ms [0-9.]+" | grep -oE '[0-9.]+$' | sort -g | tail -n 1)
-missed=$(tail -n +"$((m + 1))" "$OUT/files.log" | grep -oE "anim .* missed [0-9]+" | grep -oE '[0-9]+$' | paste -sd+ | bc)
 worst=$(tail -n +"$((m + 1))" "$OUT/files.log" | grep -oE "thumbnails uploaded [0-9]+ in [0-9.]+" | grep -oE '[0-9.]+$' | sort -g | tail -n 1)
 report "thumbnails shown in scroll" "$uploads" "$COUNT" ""
 report "worst upload per frame" "${worst:-0}" 4 ms
-report "scroll p99 CPU per frame" "$p99" 16.7 ms
-report "scroll missed frames" "$missed" 0 ""
-[[ $missed -eq 0 ]] || fail "the scroll missed $missed frames while thumbnails streamed in"
+files_check_frames "scroll" "$LOG" "$m" sum report || fail "scroll frame check failed"
 echo "pass files_thumbs"
