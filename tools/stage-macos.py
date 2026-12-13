@@ -1,0 +1,171 @@
+"""Stage an unsigned arm64 Player candidate from a prebuilt launcher and a reviewed library inventory."""
+
+import argparse
+import configparser
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+from app_definition import APPS, definition, require
+
+TOOLS = Path(__file__).resolve().parent
+UTI = {"audio/mpeg": "public.mp3", "video/mp4": "public.mpeg-4"}
+
+
+def command(*args, **kwargs):
+    return subprocess.check_output(args, text=True, **kwargs)
+
+
+def metadata(app, documents, target, version):
+    require(re.fullmatch(r"\d+(?:\.\d+){0,2}", version), "invalid bundle version")
+    types = [UTI[mime] for mime in documents if mime in UTI]
+    require(types, "no mapped document types")
+    return {
+        "CFBundleIdentifier": app["id"], "CFBundleExecutable": app["executable"],
+        "CFBundleName": "Andromeda Player", "CFBundleIconFile": "AppIcon",
+        "CFBundlePackageType": "APPL", "CFBundleVersion": version, "CFBundleShortVersionString": version,
+        "LSMinimumSystemVersion": target["minimum"], "NSHighResolutionCapable": True,
+        "NSPrincipalClass": "NSApplication",
+        "CFBundleDocumentTypes": [{"CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+                                   "LSItemContentTypes": types}],
+    }
+
+
+def checked(path, root):
+    require(path.resolve(strict=True).is_relative_to(root) and path.is_file() and path.stat().st_size,
+            f"missing, empty or external input: {path}")
+    return path
+
+
+def prepare(prefix, lock, private, licenses):
+    (private / "lib").mkdir(parents=True)
+    licenses.mkdir(parents=True)
+    notices = prefix / "share/licenses"
+    for name, spec in lock.items():
+        require(re.fullmatch(r"lib[\w.+-]+\.dylib", name) and spec["source"].strip(), f"invalid input: {name}")
+        lib = checked(prefix / "lib" / name, prefix)
+        notice = checked(notices / spec["notice"], notices)
+        copy = private / "lib" / name
+        shutil.copyfile(lib, copy)
+        with copy.open("rb") as stream:
+            require(hashlib.file_digest(stream, "sha256").hexdigest() == spec["sha256"], f"hash mismatch: {name}")
+        shutil.copyfile(notice, licenses / (name + ".txt"))
+    (licenses / "Inputs.json").write_text(json.dumps(lock, indent=2) + "\n")
+    for item in ("fontconfig/conf.avail", "licenses/angle"):
+        source = (prefix / "share" / item).resolve(strict=True)
+        require(source.is_relative_to(prefix), f"external resource directory: {item}")
+        destination = private / "share" / item
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.symlink_to(source)
+
+
+def loads(path, executable):
+    with path.open("rb") as stream:
+        magic, cpu, _, kind = struct.unpack("<4I", stream.read(16))
+    require((magic, cpu, kind) == (0xFEEDFACF, 0x100000C, 2 if executable else 6), f"not a thin arm64 image: {path}")
+    output = command("llvm-otool", "-l", path)
+    names, search, ids = [], [], []
+    for block in output.split("Load command ")[1:]:
+        cmd = re.search(r"\bcmd (LC_\w+)", block).group(1)
+        if cmd == "LC_RPATH":
+            search.append(re.search(r"\bpath (.+?) \(offset", block).group(1))
+        elif cmd.endswith("_DYLIB"):
+            name = re.search(r"\bname (.+?) \(offset", block).group(1)
+            if cmd == "LC_ID_DYLIB":
+                ids.append(name)
+            elif name.startswith(("/usr/lib/", "/System/Library/")) and ".." not in Path(name).parts:
+                continue
+            else:
+                require(name == "@rpath/" + Path(name).name, f"external dependency: {name}")
+                names.append(Path(name).name)
+    required = "@executable_path/../Frameworks" if executable else "@loader_path"
+    require(search == [required], f"wrong search path: {path}")
+    require(ids == ([] if executable else ["@rpath/" + path.name]), f"wrong library identity: {path}")
+    return names
+
+
+def verify(contents, info, target, lock):
+    macos, fw, resources = (contents / name for name in ("MacOS", "Frameworks", "Resources"))
+    require({p.name for p in contents.iterdir()} == {"MacOS", "Frameworks", "Resources", "Info.plist"},
+            "unexpected bundle content")
+    for item in contents.rglob("*"):
+        require(not item.is_symlink(), f"unexpected symlink: {item}")
+    exe = macos / info["CFBundleExecutable"]
+    require(list(macos.iterdir()) == [exe] and os.access(exe, os.X_OK), "missing or extra launcher")
+    require(plistlib.loads((contents / "Info.plist").read_bytes()) == info, "application metadata mismatch")
+    require({item.name for item in fw.iterdir()} == set(lock), "library inventory mismatch")
+    direct = loads(exe, True)
+    for stem in target["linked"]:
+        require(any(re.fullmatch(re.escape(stem) + r"(?:\.\d+)*\.dylib", name) for name in direct),
+                f"missing direct dependency: {stem}")
+    pending, seen = direct + [target["lazy"]], set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        require(name in lock, f"unresolved library: {name}")
+        seen.add(name)
+        checked(resources / "licenses" / (name + ".txt"), resources)
+        children = loads(fw / name, False)
+        require(target["lazy"] not in direct + children, "mpv must load on demand")
+        pending.extend(children)
+    require(seen == set(lock), "unused library in bundle")
+    for asset in ("AppIcon.icns", "translations/player/en.json", "fonts/fonts.conf", "licenses/angle/LICENSE"):
+        checked(resources / asset, resources)
+    require(json.loads((resources / "licenses/Inputs.json").read_text()) == lock, "wrong library receipt")
+    require((resources / "translations/player/en.json").read_bytes() ==
+            (APPS / "player/translations/en.json").read_bytes(), "wrong Player catalog")
+
+
+def stage(args):
+    app, documents = definition("player")
+    target = app["candidates"]["macos-arm64"]
+    require(target["minimum"] == "26.0" and app["components"] == ["mpv"] and target["lazy"] == "libmpv.2.dylib"
+            and target["linked"] == ["libavformat", "libavutil"], "unsupported media components")
+    version = command(TOOLS / "unit-version.sh", "player").strip().split(".r")[0]
+    info = metadata(app, documents, target, version)
+    lock = json.loads(args.lock.read_text())
+    require(target["lazy"] in lock and len({name.casefold() for name in lock}) == len(lock), "missing mpv or ambiguous libraries")
+    output = args.output.resolve() / (info["CFBundleName"] + ".app")
+    require(not os.path.lexists(output), f"refusing to overwrite {output}")
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        home = Path(tmp)
+        contents = home / output.name / "Contents"
+        fw, res = contents / "Frameworks", contents / "Resources"
+        binary = contents / "MacOS" / app["executable"]
+        private = home / ".cache/andromeda-mac/deps"
+        prepare(args.prefix.resolve(strict=True), lock, private, res / "licenses")
+        binary.parent.mkdir()
+        fw.mkdir()
+        shutil.copy(args.launcher, binary)
+        binary.chmod(0o755)
+        lazy = fw / target["lazy"]
+        shutil.copyfile(private / "lib" / lazy.name, lazy)
+        command("llvm-install-name-tool", "-id", "@rpath/" + lazy.name, lazy)
+        command(TOOLS / "macos/bundle-libdesk.sh", contents.parent, "", binary, lazy, env={**os.environ, "HOME": tmp})
+        (res / "translations/player").mkdir(parents=True)
+        shutil.copyfile(APPS / "player/translations/en.json", res / "translations/player/en.json")
+        command(TOOLS / "macos/icns.py", APPS / "player/data/icons" / (app["id"] + ".svg"), res / "AppIcon.icns")
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+        verify(contents, info, target, lock)
+        contents.parent.rename(output)
+    print(f"Unsigned staging candidate: {output}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for argument in ("launcher", "prefix", "lock", "output"):
+        parser.add_argument(argument, type=Path)
+    try:
+        stage(parser.parse_args())
+    except (ValueError, OSError, KeyError, AttributeError, TypeError, configparser.Error, struct.error,
+            subprocess.CalledProcessError) as error:
+        sys.exit(f"stage-macos: {error}")

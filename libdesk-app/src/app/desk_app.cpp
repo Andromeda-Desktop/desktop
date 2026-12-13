@@ -9,6 +9,7 @@
 #include "core/sys/sys.h"
 #include "i18n/i18n_service.h"
 #include "i18n/i18n.h"
+#include "platform/document_open.h"
 #include "platform/surface.h"
 #include "protocols/uri.h"
 #include "protocols/xdg_dirs.h"
@@ -159,6 +160,14 @@ DeskApp::~DeskApp() {
   m_loop.removeSource(m_hiddenPressure.get());
 }
 
+void DeskApp::acceptDocumentOpens() {
+  if (auto* documents = m_loop.display().documentOpen()) {
+    documents->setHandler([this](std::vector<std::string> uris) {
+      whenStarted([this, uris = std::move(uris)] { open(uris, {}); });
+    });
+  }
+}
+
 int DeskApp::run(int argc, char* argv[]) {
   std::optional<int> exit;
   try {
@@ -174,6 +183,9 @@ int DeskApp::run(int argc, char* argv[]) {
       m_updater->quit();
     }
     shutdown();
+  }
+  if (auto* documents = m_loop.display().documentOpen()) {
+    documents->setHandler({});
   }
   beginProcessExit();
   // Window content can call into subclass members, which die before ~DeskApp: close while they live.
