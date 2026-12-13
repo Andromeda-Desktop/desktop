@@ -493,12 +493,13 @@ namespace andromeda::qos {
       if (decision.tier != scope.tier || decision.frozen != scope.frozen) {
         kLog.debug("{} {}{}", unit, tierName(decision.tier), decision.frozen ? " frozen" : "");
       }
-      m_actuator.apply(unit, scope.dir, settingsFor(decision.tier, m_efficiencyCpus, m_focusMemoryLow), decision.frozen);
+      // A running pass is cancelled before the thaw, so it is at most one chunk from stopping when the app wakes.
       m_reclaimer.observe(
           unit, scope.dir,
           {.tier = policy.tier, .hidden = !inputs.visible, .frozen = decision.frozen, .thawIntent = inputs.thawIntent},
           power.onBattery, now
       );
+      m_actuator.apply(unit, scope.dir, settingsFor(decision.tier, m_efficiencyCpus, m_focusMemoryLow), decision.frozen);
       scope.tier = decision.tier;
       scope.frozen = decision.frozen;
       if (decision.recheckAtMs) {

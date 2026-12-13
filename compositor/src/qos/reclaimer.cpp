@@ -16,7 +16,7 @@ namespace andromeda::qos {
   namespace {
 
     constexpr Logger kLog("qos");
-    constexpr std::uint64_t kChunkBytes = 64ULL << 20; // a focus change stops a pass within one chunk
+    constexpr std::uint64_t kChunkBytes = kReclaimMinPassBytes; // a focus change stops a pass within one chunk (about 40 ms)
     constexpr std::uint64_t kMiB = 1ULL << 20;
 
     struct Sampled {
@@ -163,7 +163,7 @@ namespace andromeda::qos {
         },
         [this, unit, bytes](ReclaimResult result) {
           m_plan.finished(unit, result, m_clock());
-          kLog.debug("reclaim of {}: {} of {} MiB asked, {}", unit, result.reclaimedBytes / kMiB, bytes / kMiB,
+          kLog.debug("reclaim of {}: the kernel took {} of {} MiB asked, {}", unit, result.reclaimedBytes / kMiB, bytes / kMiB,
                      result.end == ReclaimEnd::Done          ? "done"
                          : result.end == ReclaimEnd::NothingCold ? "nothing cold left"
                          : result.end == ReclaimEnd::Cancelled   ? "stopped"
