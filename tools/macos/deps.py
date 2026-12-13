@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 ROOTS = ["glib", "cairo", "pango", "harfbuzz", "freetype", "fontconfig", "fribidi", "librsvg", "libxkbcommon",
@@ -30,9 +32,27 @@ PREFIX = os.path.abspath(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 els
 CACHE = os.path.join(os.path.dirname(PREFIX), "bottles")
 
 
+def urlopen(req, attempts=5):
+    """urlopen that retries a server-side failure (429, 5xx, no connection), waiting 2, 4, 8 and 16 s."""
+    for attempt in range(attempts):
+        try:
+            return urllib.request.urlopen(req, timeout=60)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500 or attempt == attempts - 1:
+                raise
+            reason = f"HTTP {e.code}"
+        except (urllib.error.URLError, TimeoutError) as e:
+            if attempt == attempts - 1:
+                raise
+            reason = str(e)
+        url = req.full_url if isinstance(req, urllib.request.Request) else req
+        print(f"{url}: {reason}, retrying in {2 << attempt} s", file=sys.stderr)
+        time.sleep(2 << attempt)
+
+
 def fetch(url, path, auth=False):
     req = urllib.request.Request(url, headers={"Authorization": "Bearer QQ=="} if auth else {})
-    with urllib.request.urlopen(req) as r, open(path + ".part", "wb") as f:
+    with urlopen(req) as r, open(path + ".part", "wb") as f:
         shutil.copyfileobj(r, f)
     os.replace(path + ".part", path)
 
@@ -84,7 +104,7 @@ def cairo(info, cross):
 
 
 def formula(name):
-    with urllib.request.urlopen(API.format(name)) as r:
+    with urlopen(API.format(name)) as r:
         return json.load(r)
 
 

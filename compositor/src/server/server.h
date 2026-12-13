@@ -892,11 +892,15 @@ namespace andromeda {
     struct QueuedOutputLayout {
       std::vector<std::string> names; // sorted: the set it was found for
       std::vector<SavedOutput> outputs;
+      std::vector<HeldOutputEnable> heldEnables;
     };
     using QueuedOutputConfig = std::variant<wlr_output_configuration_v1*, QueuedOutputEnable, QueuedOutputLayout>;
     // False when the configuration fails before its draw; the commit and the client's reply follow the draw's kick.
     bool applyOutputManagerConfig(QueuedOutputConfig config, bool testOnly);
-    bool runOutputManagerConfig(wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin);
+    bool runOutputManagerConfig(
+        wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin,
+        std::vector<HeldOutputEnable> heldEnables
+    );
     // The apply in flight: draws its current step once the GL context is home; false when the states fail to build.
     bool drawOutputApplyStep();
     static void onOutputApplyKick(void* data, bool drawn);
@@ -919,9 +923,12 @@ namespace andromeda {
     bool commitOutputManagerSceneStates(wlr_backend_output_state* pending, size_t pendingLen);
     [[nodiscard]] wlr_output_configuration_v1* outputConfigFrom(const QueuedOutputConfig& config) const;
     [[nodiscard]] static OutputApplyOrigin originOf(const QueuedOutputConfig& config);
+    [[nodiscard]] static std::vector<HeldOutputEnable> heldEnablesOf(const QueuedOutputConfig& config);
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
-    // A panel the lid holds off is reported as its policy, so the hold never reaches a saved layout.
-    [[nodiscard]] std::optional<std::vector<SavedOutput>> liveDisplayLayout();
+    // A panel the lid holds off, or one in heldOff (held when the apply that just committed started, and left off by
+    // it), is reported as its policy, so the hold never reaches a saved layout.
+    [[nodiscard]] std::optional<std::vector<SavedOutput>>
+    liveDisplayLayout(std::span<const Output* const> heldOff = {});
     void scheduleDisplayLayoutRestore();
     static void onDisplayLayoutRestoreIdle(void* data);
     void restoreDisplayLayout();
@@ -929,6 +936,7 @@ namespace andromeda {
     // On the desktop by config and session choices, ignoring the lid.
     [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
+    void rememberHeldOutputEnable(const HeldOutputEnable& held);
     void restoreDisplacedViews();
     void refreshDisplacedWorkspace(Workspace& workspace);
     [[nodiscard]] WorkspaceGroup* workspaceGroupFromHandle(wlr_ext_workspace_group_handle_v1* handle) const;

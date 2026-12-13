@@ -825,7 +825,9 @@ namespace settings {
       const bool m0 = mirrorSourceOf(ctx, enabled[0]) != nullptr;
       const bool m1 = mirrorSourceOf(ctx, enabled[1]) != nullptr;
       const bool mirrored = m0 || m1;
-      const std::string mirrorTarget = m0 ? enabled[0] : (selectedName == enabled[1] ? enabled[0] : enabled[1]);
+      const std::string mirrorTarget = m0 ? enabled[0]
+          : m1                            ? enabled[1]
+                                          : (selectedName == enabled[1] ? enabled[0] : enabled[1]);
       const std::string mirrorSource = mirrorTarget == enabled[0] ? enabled[1] : enabled[0];
       body.addChild(SettingsControlFactory::makeRow(
           i18n::tr("settings.displays.multiple"),
@@ -1284,13 +1286,13 @@ namespace settings {
         continue;
       }
       consider(rawX, o.x + o.w, bestX, snapX);
-      consider(rawX + moved.w, o.x, bestX, snapX);
+      consider(rawX, o.x - moved.w, bestX, snapX);
       consider(rawX, o.x, bestX, snapX);
-      consider(rawX + moved.w, o.x + o.w, bestX, snapX);
+      consider(rawX, o.x + o.w - moved.w, bestX, snapX);
       consider(rawY, o.y + o.h, bestY, snapY);
-      consider(rawY + moved.h, o.y, bestY, snapY);
+      consider(rawY, o.y - moved.h, bestY, snapY);
       consider(rawY, o.y, bestY, snapY);
-      consider(rawY + moved.h, o.y + o.h, bestY, snapY);
+      consider(rawY, o.y + o.h - moved.h, bestY, snapY);
     }
     const int sx = bestX <= snapThreshold ? snapX : rawX;
     const int sy = bestY <= snapThreshold ? snapY : rawY;
