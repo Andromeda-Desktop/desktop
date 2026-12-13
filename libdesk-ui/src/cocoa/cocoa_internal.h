@@ -171,6 +171,7 @@ public:
   void setBlurRegion(const std::vector<InputRect>& rects) override;
   void setOpaque(bool opaque) override;
   void clearBlurRegion() override;
+  [[nodiscard]] std::unique_ptr<NativeVideoPlane> createVideoPlane() override;
 
   [[nodiscard]] CocoaDisplay& display() const noexcept { return m_display; }
   [[nodiscard]] AndromedaSurfaceView* view() const noexcept { return m_view; }

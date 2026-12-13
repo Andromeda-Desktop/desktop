@@ -98,7 +98,9 @@ private:
   [[nodiscard]] static std::string resumeKey(const std::string& path);
 
   MpvPlayer m_mpv;
+#if !defined(__APPLE__)
   std::unique_ptr<MprisServer> m_mpris;
+#endif
   std::unique_ptr<VideoSurface> m_video;
   AsyncTextureCache m_artCache;
   std::string m_looseArtPath;
@@ -152,7 +154,9 @@ private:
   void refitPane(AppWindow& host);
   bool m_paneReservesBar = true;
   AppWindow* m_pip = nullptr; // the picture-in-picture window while the video is in it
+#if !defined(__APPLE__)
   zwp_idle_inhibitor_v1* m_inhibitor = nullptr;
+#endif
   std::string m_pending;           // a file opened before the window exists
   bool m_controlsVisible = true;
   Timer m_hideControls;
@@ -164,7 +168,9 @@ private:
   bool m_lastEof = false;
   bool m_lastQueued = false;
   bool m_lastIdle = true;
+#if !defined(__APPLE__)
   int m_inhibitInputs = -1;
+#endif
   struct Resume {
     std::string path;
     double position = 0.0;

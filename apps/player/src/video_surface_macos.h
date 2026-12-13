@@ -1,0 +1,42 @@
+#pragma once
+
+#include <EGL/egl.h>
+#include <cstdint>
+#include <memory>
+
+class GlSharedContext;
+class MpvPlayer;
+class NativeVideoPlane;
+class Surface;
+struct mpv_render_context;
+
+// Private ANGLE context and a Cocoa Metal layer below the transparent Player controls.
+class VideoSurface {
+public:
+  VideoSurface(GlSharedContext& gl, MpvPlayer& player);
+  ~VideoSurface();
+  VideoSurface(const VideoSurface&) = delete;
+  VideoSurface& operator=(const VideoSurface&) = delete;
+
+  bool initialize(Surface& parent);
+  bool reparent(Surface& parent);
+  void setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float scale);
+
+private:
+  struct FrameWake;
+  static void onUpdate(void* context);
+  void render();
+  bool attach(Surface& parent);
+
+  GlSharedContext& m_gl;
+  MpvPlayer& m_player;
+  std::unique_ptr<NativeVideoPlane> m_plane;
+  std::shared_ptr<FrameWake> m_wake;
+  EGLSurface m_surface = EGL_NO_SURFACE;
+  EGLContext m_context = EGL_NO_CONTEXT;
+  mpv_render_context* m_render = nullptr;
+  int m_width = 0;
+  int m_height = 0;
+  bool m_dirty = false;
+  bool m_reportedFirstFrame = false;
+};

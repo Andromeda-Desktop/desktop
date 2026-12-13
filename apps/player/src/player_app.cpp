@@ -7,8 +7,11 @@
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
+#if !defined(__APPLE__)
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "mpris_server.h"
+#include "wayland/wayland_connection.h"
+#endif
 #include "music_library.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
@@ -26,9 +29,12 @@
 #include "ui/controls/progress_bar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#if defined(__APPLE__)
+#include "video_surface_macos.h"
+#else
 #include "video_surface.h"
 #include "wayland/toplevel_surface.h"
-#include "wayland/wayland_connection.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -37,7 +43,7 @@
 #include <limits>
 #include <random>
 #include <glib.h>
-#include <linux/input-event-codes.h>
+#include "core/input/input_codes.h"
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
@@ -70,9 +76,7 @@ PlayerApp::PlayerApp() : DeskApp({.id = kAppId, .name = "Player"}) {
 }
 
 PlayerApp::~PlayerApp() {
-  if (m_inhibitor != nullptr) {
-    zwp_idle_inhibitor_v1_destroy(m_inhibitor);
-  }
+  releaseInhibitor();
   // The album images hold textures of m_artCache: the windows go before it, the video before its windows.
   m_video.reset();
   destroyWindows();
@@ -87,6 +91,7 @@ void PlayerApp::startup() {
   m_artCache.releaseUnusedOn(loop().renderContext().unusedCacheRelease());
   loop().addSource(&m_artCache);
   m_mpv.setChangedCallback([this](bool seeked) { onPlayerChanged(seeked); });
+#if !defined(__APPLE__)
   if (bus() != nullptr) {
     m_mpris = MprisServer::tryCreate(
         *bus(), m_mpv,
@@ -101,6 +106,7 @@ void PlayerApp::startup() {
         }
     );
   }
+#endif
   commands().add({.id = "player.play-pause", .label = i18n::tr("player.commands.player-play-pause"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_space, .modifiers = 0}, .enabled = {},
                   .run = [this] { m_mpv.togglePause(); }});
@@ -200,7 +206,11 @@ void PlayerApp::windowClosed(AppWindow& window) {
     m_window = nullptr;
   }
   AppWindow* host = videoHost();
+#if defined(__APPLE__)
+  if (m_video != nullptr && (host == nullptr || host->surface() == nullptr || !m_video->reparent(*host->surface()))) {
+#else
   if (m_video != nullptr && (host == nullptr || !m_video->reparent(host->wlSurface()))) {
+#endif
     m_video.reset();
   }
   if (host != nullptr) {
@@ -222,10 +232,12 @@ void PlayerApp::windowSurfaceLost(AppWindow& window) {
 AppWindow* PlayerApp::videoHost() const { return m_pip != nullptr ? m_pip : m_window; }
 
 void PlayerApp::releaseInhibitor() {
+#if !defined(__APPLE__)
   if (m_inhibitor != nullptr) {
     zwp_idle_inhibitor_v1_destroy(m_inhibitor);
     m_inhibitor = nullptr;
   }
+#endif
 }
 
 void PlayerApp::togglePip() {
@@ -267,7 +279,11 @@ void PlayerApp::togglePip() {
     return;
   }
   releaseInhibitor();
+#if defined(__APPLE__)
+  if (pip.surface() == nullptr || !m_video->reparent(*pip.surface())) {
+#else
   if (!m_video->reparent(pip.wlSurface())) {
+#endif
     m_video.reset();
   }
   kLog.debug("picture in picture on");
@@ -514,9 +530,11 @@ void PlayerApp::onPlayerChanged(bool seeked) {
       m_window->requestRebuild();
     }
   }
+#if !defined(__APPLE__)
   if (m_mpris != nullptr) {
     m_mpris->update(seeked);
   }
+#endif
   if (!s.paused && !s.idle) {
     if (const auto second = static_cast<std::int64_t>(s.position) / kSaveEvery; second != m_savedAtSecond) {
       m_savedAtSecond = second;
@@ -600,6 +618,7 @@ void PlayerApp::updateTransport() {
 }
 
 void PlayerApp::updateInhibit() {
+#if !defined(__APPLE__)
   const MpvPlayer::State& s = m_mpv.state();
   // Video in front only; audio alone never keeps the screen on (docs/apps.md §5).
   AppWindow* host = videoHost();
@@ -619,10 +638,24 @@ void PlayerApp::updateInhibit() {
     m_inhibitor = nullptr;
     kLog.debug("idle released");
   }
+#endif
 }
 
 void PlayerApp::placeVideo() {
   AppWindow* host = videoHost();
+#if defined(__APPLE__)
+  if (host == nullptr || !m_mpv.ready() || host->surface() == nullptr) {
+    return;
+  }
+  if (m_video == nullptr) {
+    m_video = std::make_unique<VideoSurface>(loop().gl(), m_mpv);
+    if (!m_video->initialize(*host->surface())) {
+      kLog.warn("no macOS video output");
+      m_video.reset();
+      return;
+    }
+  }
+#else
   if (host == nullptr || !m_mpv.ready() || host->wlSurface() == nullptr) {
     return;
   }
@@ -634,6 +667,7 @@ void PlayerApp::placeVideo() {
       return;
     }
   }
+#endif
   const AppWindow::Rect r = host->contentRect();
   const float scale = host->surface() != nullptr ? host->surface()->effectiveBufferScale() : 1.0F;
   m_video->setGeometry(static_cast<std::int32_t>(std::lround(r.x)), static_cast<std::int32_t>(std::lround(r.y)),
