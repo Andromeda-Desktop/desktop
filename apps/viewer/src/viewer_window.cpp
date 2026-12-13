@@ -628,9 +628,10 @@ namespace viewer {
     const float left = m_hscroll->scrollOffset() - pad;
     const float viewW = m_hscroll->width();
     const float viewH = m_scroll->height();
-    const float column = std::max(m_hscroll->width() - 2.0F * pad, widestPage());
+    const float column = std::max(m_hscroll->width() - 2.0F * pad, m_model.widestPage());
     std::vector<std::uint64_t> keep;
-    for (std::size_t i = 0; i < m_pages.size(); ++i) {
+    const auto [first, last] = m_model.visiblePages(top - viewH, top + 2.0F * viewH);
+    for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
       const RectF box = m_model.pageBox(i);
       const float w = box.x1 - box.x0;
       const auto pageWidth = static_cast<std::uint32_t>(std::lround(w * s));
@@ -1271,20 +1272,11 @@ namespace viewer {
     }
   }
 
-  float ViewerWindow::widestPage() const {
-    float w = 0.0F;
-    for (std::size_t i = 0; i < m_model.pageCount(); ++i) {
-      const RectF box = m_model.pageBox(i);
-      w = std::max(w, box.x1 - box.x0);
-    }
-    return w;
-  }
-
   void ViewerWindow::zoomTo(const std::function<void()>& apply, float anchorX, float anchorY, bool animate) {
     // The pages re-render at the new zoom; the column springs from the old size to the new one around the anchor,
     // and both scrolls keep the anchor in place.
     const float before = m_model.zoom();
-    const float w0 = widestPage();
+    const float w0 = m_model.widestPage();
     apply();
     saveViewState(); // also a fit change at the same zoom, which returns below
     const float after = m_model.zoom();
@@ -1651,7 +1643,7 @@ namespace viewer {
     hscroll->setScrollbarVisible(false);
     hscroll->setSize(area, m_model.contentHeight());
     auto columnNode = ui::column({.align = FlexAlign::Center, .gap = DocumentModel::kPageGap,
-                                  .width = std::max(area - 2.0F * pad, widestPage())});
+                                  .width = std::max(area - 2.0F * pad, m_model.widestPage())});
     Node* column = columnNode.get();
     const float zoom = m_model.zoom();
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
