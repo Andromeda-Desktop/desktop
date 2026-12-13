@@ -144,12 +144,15 @@ def exercise(player, root, clips, tones):
     config.write_text("xwayland disable\noutput * mode 1280x720\ndefault_border none\n")
     headless = dict(env, WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1",
                     WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1")
-    with child(["sway", "-c", config], headless, root, root / "sway.log") as sway:
+    with child(["sway", "-c", config], headless, root, root / "sway.log") as sway, \
+            contextlib.ExitStack() as held:
         wait_for(sway, "private Wayland output",
                  lambda: any(p.is_socket() for p in root.glob("wayland-*")) and
                  any(p.is_socket() for p in root.glob("sway-ipc.*.sock")))
         env["WAYLAND_DISPLAY"] = next(p.name for p in root.glob("wayland-*") if p.is_socket())
         env["SWAYSOCK"] = str(next(root.glob("sway-ipc.*.sock")))
+        # The seat has a keyboard only while a virtual one exists; a key sent with a new one beats the client's bind.
+        held.enter_context(child(["wtype", "-s", "3600000"], env, root, root / "keyboard.log"))
 
         def command(*args):
             return sp.check_output(args, env=env, cwd=root, timeout=5)
@@ -160,6 +163,8 @@ def exercise(player, root, clips, tones):
         def launch(media, options):
             session = dict(env, ANDROMEDA_PLAYER_MPV_OPTIONS=options)
             with child([player, media.as_uri()], session, root, log) as proc:
+                wait_for(proc, "Player window", lambda: b'"app_id": "dev.andromeda.Player"' in
+                         command("swaymsg", "-t", "get_tree"))
                 yield proc
                 check_module(proc, player.parent.parent)
                 command("swaymsg", '[app_id="^dev[.]andromeda[.]Player$"] kill')
@@ -175,6 +180,7 @@ def exercise(player, root, clips, tones):
                     return progressing(samples, pair)
 
                 wait_for(proc, f"visible alternating {pair} frames", advancing, timeout=18)
+                wait_for(proc, "Player keyboard", lambda: b"keyboard: bound" in log.read_bytes())
                 for state in ("1", "off"):
                     offset = log.stat().st_size
                     command("wtype", "-k", "c")
