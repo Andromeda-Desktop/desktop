@@ -33,6 +33,9 @@ _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes
 _common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 
+test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
+  dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
+
 if is_macos
   executable('andromeda-player', _common_sources + files('src/main.cpp', 'src/video_surface_macos.cpp'),
     dependencies: [_desk_app_sp.get_variable('desk_app_dep'), _mpv_headers, dependency('libavformat'),

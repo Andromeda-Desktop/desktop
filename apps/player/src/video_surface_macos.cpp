@@ -77,6 +77,12 @@ bool VideoSurface::attach(Surface& parent) {
   if (m_surface != EGL_NO_SURFACE) {
     eglDestroySurface(display, m_surface);
   }
+  plane->setFrameCallback([weak = std::weak_ptr<FrameWake>(m_wake)] {
+    if (auto wake = weak.lock(); wake && wake->owner != nullptr) {
+      wake->pending.store(false, std::memory_order_relaxed);
+      wake->owner->render();
+    }
+  });
   m_surface = next;
   m_plane = std::move(plane);
   m_width = m_height = 0;
@@ -132,8 +138,8 @@ void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t widt
   m_height = pixelsH;
   if (m_width > 0 && m_height > 0) {
     (void)m_plane->resize(static_cast<std::uint32_t>(m_width), static_cast<std::uint32_t>(m_height));
-    m_dirty = true;
-    onUpdate(m_wake.get());
+    m_redraw.invalidate();
+    m_plane->requestFrame();
   }
 }
 
@@ -144,12 +150,19 @@ void VideoSurface::onUpdate(void* context) {
   }
   DeferredCall::callLater([weak = wake.weak_from_this()] {
     if (auto live = weak.lock()) {
-      live->pending.store(false, std::memory_order_relaxed);
-      if (live->owner != nullptr) {
-        live->owner->render();
+      if (live->owner != nullptr && live->owner->m_plane != nullptr) {
+        live->owner->m_plane->requestFrame();
+      } else {
+        live->pending.store(false, std::memory_order_relaxed);
       }
     }
   });
+}
+
+void VideoSurface::retryDraw() {
+  if (m_redraw.failed()) {
+    m_plane->requestFrame();
+  }
 }
 
 void VideoSurface::render() {
@@ -159,11 +172,12 @@ void VideoSurface::render() {
   const EGLDisplay display = m_gl.display();
   const ContextScope restore(display);
   if (eglMakeCurrent(display, m_surface, m_surface, m_context) != EGL_TRUE) {
+    retryDraw();
     return;
   }
   const MpvLib& lib = *m_player.lib();
   const bool newFrame = (lib.renderUpdate(m_render) & MPV_RENDER_UPDATE_FRAME) != 0;
-  if (!newFrame && !m_dirty) {
+  if (!m_redraw.needed(newFrame)) {
     return;
   }
   mpv_opengl_fbo fbo{.fbo = 0, .w = m_width, .h = m_height, .internal_format = 0};
@@ -175,12 +189,14 @@ void VideoSurface::render() {
       {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
       {MPV_RENDER_PARAM_INVALID, nullptr},
   };
-  if (lib.render(m_render, params) >= 0 && eglSwapBuffers(display, m_surface) == EGL_TRUE) {
-    m_dirty = false;
-    lib.renderReportSwap(m_render);
-    if (newFrame && !m_reportedFirstFrame) {
-      m_reportedFirstFrame = true;
-      kLog.debug("first macOS video frame {}x{}", fbo.w, fbo.h);
-    }
+  if (lib.render(m_render, params) < 0 || eglSwapBuffers(display, m_surface) != EGL_TRUE) {
+    retryDraw();
+    return;
+  }
+  m_redraw.presented();
+  lib.renderReportSwap(m_render);
+  if (newFrame && !m_reportedFirstFrame) {
+    m_reportedFirstFrame = true;
+    kLog.debug("first macOS video frame {}x{}", fbo.w, fbo.h);
   }
 }

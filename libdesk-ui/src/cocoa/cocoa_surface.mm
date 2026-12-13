@@ -6,6 +6,7 @@
 #include "core/input/pointer_axis.h"
 #include "platform/popup_place.h"
 #include "render/backend/native_egl_window.h"
+#include "render/backend/video_frame_schedule.h"
 #import <QuartzCore/CATransaction.h>
 
 #include <algorithm>
@@ -14,12 +15,85 @@
 
 // The rendering plane never participates in pointer or keyboard hit testing.
 @interface AndromedaVideoPlaneView : NSView
+- (void)setVideoCallback:(std::function<void()>)callback;
+- (void)requestVideoFrame;
+- (void)refreshVideoLink;
+- (void)stopVideoLink;
+- (void)detachVideoLink;
 @end
 
-@implementation AndromedaVideoPlaneView
+@implementation AndromedaVideoPlaneView {
+  VisibleFrameRequest _demand;
+  std::function<void()> _videoCallback;
+  __weak NSWindow* _observedWindow;
+  CADisplayLink* _videoLink;
+}
+
 - (NSView*)hitTest:(NSPoint)point {
   (void)point;
   return nil;
+}
+
+- (BOOL)canDrawVideo {
+  NSWindow* window = self.window;
+  return window != nil && window.isVisible && !window.isMiniaturized && ![self isHiddenOrHasHiddenAncestor]
+         && (window.occlusionState & NSWindowOcclusionStateVisible) != 0;
+}
+
+- (void)refreshVideoLink {
+  _videoLink.paused = !_demand.ready([self canDrawVideo]);
+}
+
+- (void)videoOcclusionChanged:(NSNotification*)notification {
+  (void)notification;
+  [self refreshVideoLink];
+}
+
+- (void)videoTick:(CADisplayLink*)link {
+  // Clear the one-shot before dispatch; a failed draw can request the next refresh.
+  link.paused = YES;
+  if (_demand.take([self canDrawVideo]) && _videoCallback) {
+    auto callback = _videoCallback;
+    callback();
+  }
+}
+
+- (void)viewDidMoveToWindow {
+  [super viewDidMoveToWindow];
+  [self detachVideoLink];
+  _observedWindow = self.window;
+  if (_observedWindow == nil) {
+    return;
+  }
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(videoOcclusionChanged:)
+                                             name:NSWindowDidChangeOcclusionStateNotification object:_observedWindow];
+  _videoLink = [self displayLinkWithTarget:self selector:@selector(videoTick:)];
+  _videoLink.paused = YES;
+  [_videoLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+  [self refreshVideoLink];
+}
+
+- (void)detachVideoLink {
+  [NSNotificationCenter.defaultCenter removeObserver:self
+                                                name:NSWindowDidChangeOcclusionStateNotification object:_observedWindow];
+  _observedWindow = nil;
+  [_videoLink invalidate];
+  _videoLink = nil;
+}
+
+- (void)stopVideoLink {
+  [self detachVideoLink];
+  _videoCallback = {};
+  _demand.clear();
+}
+
+- (void)setVideoCallback:(std::function<void()>)callback {
+  _videoCallback = std::move(callback);
+}
+
+- (void)requestVideoFrame {
+  _demand.request();
+  [self refreshVideoLink];
 }
 @end
 
@@ -34,12 +108,19 @@ namespace {
       m_view.wantsLayer = YES;
       [host.superview addSubview:m_view positioned:NSWindowBelow relativeTo:host];
     }
-    ~CocoaVideoPlane() override { [m_view removeFromSuperview]; }
+    ~CocoaVideoPlane() override {
+      [m_view stopVideoLink];
+      [m_view removeFromSuperview];
+    }
+
+    void setFrameCallback(std::function<void()> callback) override { [m_view setVideoCallback:std::move(callback)]; }
+    void requestFrame() override { [m_view requestVideoFrame]; }
 
     void place(int x, int y, int width, int height, float scale) override {
       NSView* host = m_host;
       if (host.superview == nil) {
         m_view.hidden = YES;
+        [m_view refreshVideoLink];
         return;
       }
       [CATransaction begin];
@@ -48,6 +129,7 @@ namespace {
       m_view.frame = [host convertRect:NSMakeRect(x, y, std::max(0, width), std::max(0, height)) toView:host.superview];
       m_layer.contentsScale = scale;
       [CATransaction commit];
+      [m_view refreshVideoLink];
     }
 
     void* resize(std::uint32_t width, std::uint32_t height) override {

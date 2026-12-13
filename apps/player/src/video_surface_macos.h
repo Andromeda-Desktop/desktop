@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/backend/video_frame_schedule.h"
+
 #include <EGL/egl.h>
 #include <cstdint>
 #include <memory>
@@ -26,6 +28,7 @@ private:
   struct FrameWake;
   static void onUpdate(void* context);
   void render();
+  void retryDraw();
   bool attach(Surface& parent);
 
   GlSharedContext& m_gl;
@@ -37,6 +40,6 @@ private:
   mpv_render_context* m_render = nullptr;
   int m_width = 0;
   int m_height = 0;
-  bool m_dirty = false;
+  VideoRedraw m_redraw;
   bool m_reportedFirstFrame = false;
 };
