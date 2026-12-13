@@ -1550,6 +1550,7 @@ void Application::initWidgetControllersAndCallbacks() {
       }
     });
     // The first sync can already have completed while the service was created, before this callback existed.
+    m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), m_configService.config().audio.autoSwitchHdmi);
     m_audioOsd.onAudioStateChanged(*pipewire());
     // Headphones out of the jack: the music stops instead of moving to the speakers (docs/system-health.md §12.2).
     pipewire()->setHeadphonesUnpluggedCallback([this] {
