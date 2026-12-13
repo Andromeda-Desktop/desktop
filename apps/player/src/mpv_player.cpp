@@ -540,26 +540,25 @@ bool MpvPlayer::command(std::initializer_list<const char*> args, std::uint64_t r
   return true;
 }
 
-void MpvPlayer::load(const std::string& path, double startSeconds) {
+bool MpvPlayer::load(const std::string& path, double startSeconds) {
   if (!initialize()) {
-    return;
+    return false;
   }
   clearSeekState();
   m_state.eof = false;
   const std::string options = startSeconds > 0.0 ? std::format("start={:.3f}", startSeconds) : std::string();
   // mpv 0.38 (client API 2.3) added <index> before <options>; older cores read "-1" as the options.
-  if (m_lib->clientApiVersion() >= MPV_MAKE_VERSION(2, 3)) {
-    command({"loadfile", path.c_str(), "replace", "-1", options.c_str()});
-  } else {
-    command({"loadfile", path.c_str(), "replace", options.c_str()});
+  const bool accepted = m_lib->clientApiVersion() >= MPV_MAKE_VERSION(2, 3)
+      ? command({"loadfile", path.c_str(), "replace", "-1", options.c_str()})
+      : command({"loadfile", path.c_str(), "replace", options.c_str()});
+  if (accepted) {
+    setPaused(false);
   }
-  setPaused(false);
+  return accepted;
 }
 
-void MpvPlayer::append(const std::string& path) {
-  if (m_mpv != nullptr) {
-    command({"loadfile", path.c_str(), "append"});
-  }
+bool MpvPlayer::append(const std::string& path) {
+  return m_mpv != nullptr && command({"loadfile", path.c_str(), "append"});
 }
 
 void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start) {

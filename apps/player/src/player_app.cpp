@@ -65,7 +65,7 @@ namespace {
 } // namespace
 
 PlayerApp::PlayerApp() : DeskApp({.id = kAppId, .name = "Player"}) {
-  acceptDocumentOpens();
+  acceptDocumentOpens([this](const auto& uris) { return openSelection(uris, {}); });
   i18n::Service::instance().addDomain("player", ANDROMEDA_TRANSLATIONS_DIR);
 }
 
@@ -378,10 +378,17 @@ void PlayerApp::updatePipProgress() {
 }
 
 void PlayerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
-  DeskApp::activate(activationToken);
-  if (!uris.empty()) {
-    play(pathFromUri(uris.front()), std::span(uris).subspan(1));
+  openSelection(uris, activationToken);
+}
+
+bool PlayerApp::openSelection(const std::vector<std::string>& uris, const std::string& activationToken) {
+  if (quitting()) {
+    return false;
   }
+  DeskApp::activate(activationToken);
+  auto* window = activeWindow();
+  return !quitting() && window != nullptr && window->isOpen() && !uris.empty()
+      && play(pathFromUri(uris.front()), std::span(uris).subspan(1));
 }
 
 void PlayerApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) {
@@ -414,10 +421,10 @@ std::string PlayerApp::resumeKey(const std::string& path) {
   return out;
 }
 
-void PlayerApp::play(const std::string& path, std::span<const std::string> remainingUris) {
+bool PlayerApp::play(const std::string& path, std::span<const std::string> remainingUris) {
   if (!m_mpv.initialize()) {
     kLog.warn("libmpv is not available");
-    return;
+    return false;
   }
   if (!m_volumeRestored) {
     m_volumeRestored = true;
@@ -430,13 +437,18 @@ void PlayerApp::play(const std::string& path, std::span<const std::string> remai
   m_savedAtSecond = -1;
   // vo=libmpv needs the render context before the file opens its video output, or mpv turns video off.
   placeVideo();
-  m_mpv.load(path, start);
+  if (quitting() || !m_mpv.load(path, start)) {
+    return false;
+  }
   for (const auto& uri : remainingUris) {
-    m_mpv.append(pathFromUri(uri));
+    if (!m_mpv.append(pathFromUri(uri))) {
+      return false;
+    }
   }
   if (m_window != nullptr) {
     m_window->requestRebuild();
   }
+  return true;
 }
 
 void PlayerApp::playAlbum(const std::string& title, const std::string& artist) {
