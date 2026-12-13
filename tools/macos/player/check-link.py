@@ -14,7 +14,7 @@ TOOLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TOOLS))
 stage = runpy.run_path(str(TOOLS / "stage-macos.py"))
 target = stage["definition"]("player")[0]["candidates"]["macos-arm64"]
-loads = stage["loads"]
+require, loads = stage["require"], stage["loads"]
 prefix = Path.home() / ".cache/andromeda-mac/deps"
 
 
