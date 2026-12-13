@@ -20,7 +20,7 @@ class NativeVideoPlane : public NativeEglWindow {
 public:
   virtual void place(int x, int y, int width, int height, float scale) = 0;
   // The UI thread invokes the callback at display refresh, only for visible demand.
-  virtual void setFrameCallback(std::function<void()> callback) = 0;
+  virtual void setFrameCallback(std::function<void(bool exposed)> callback) = 0;
   virtual void requestFrame() = 0;
 };
 #endif

@@ -15,7 +15,7 @@
 
 // The rendering plane never participates in pointer or keyboard hit testing.
 @interface AndromedaVideoPlaneView : NSView
-- (void)setVideoCallback:(std::function<void()>)callback;
+- (void)setVideoCallback:(std::function<void(bool)>)callback;
 - (void)requestVideoFrame;
 - (void)refreshVideoLink;
 - (void)stopVideoLink;
@@ -24,7 +24,7 @@
 
 @implementation AndromedaVideoPlaneView {
   VisibleFrameRequest _demand;
-  std::function<void()> _videoCallback;
+  std::function<void(bool)> _videoCallback;
   __weak NSWindow* _observedWindow;
   CADisplayLink* _videoLink;
 }
@@ -41,7 +41,9 @@
 }
 
 - (void)refreshVideoLink {
-  _videoLink.paused = !_demand.ready([self canDrawVideo]);
+  const bool visible = [self canDrawVideo];
+  _demand.observeVisibility(visible);
+  _videoLink.paused = !_demand.ready(visible);
 }
 
 - (void)videoOcclusionChanged:(NSNotification*)notification {
@@ -52,9 +54,11 @@
 - (void)videoTick:(CADisplayLink*)link {
   // Clear the one-shot before dispatch; a failed draw can request the next refresh.
   link.paused = YES;
-  if (_demand.take([self canDrawVideo]) && _videoCallback) {
+  const bool visible = [self canDrawVideo];
+  _demand.observeVisibility(visible);
+  if (_demand.take(visible) && _videoCallback) {
     auto callback = _videoCallback;
-    callback();
+    callback(_demand.takeOcclusionRedraw());
   }
 }
 
@@ -87,7 +91,7 @@
   _demand.clear();
 }
 
-- (void)setVideoCallback:(std::function<void()>)callback {
+- (void)setVideoCallback:(std::function<void(bool)>)callback {
   _videoCallback = std::move(callback);
 }
 
@@ -113,7 +117,7 @@ namespace {
       [m_view removeFromSuperview];
     }
 
-    void setFrameCallback(std::function<void()> callback) override { [m_view setVideoCallback:std::move(callback)]; }
+    void setFrameCallback(std::function<void(bool)> callback) override { [m_view setVideoCallback:std::move(callback)]; }
     void requestFrame() override { [m_view requestVideoFrame]; }
 
     void place(int x, int y, int width, int height, float scale) override {

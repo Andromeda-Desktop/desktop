@@ -197,6 +197,9 @@ void PlayerApp::windowClosed(AppWindow& window) {
     return;
   }
   // The inhibitor and the video belong to the closing surface; they move to the window that stays, if any.
+#if defined(__APPLE__)
+  const bool wasVideoHost = &window == videoHost();
+#endif
   releaseInhibitor();
   forgetControls(window);
   if (&window == m_pip) {
@@ -207,7 +210,8 @@ void PlayerApp::windowClosed(AppWindow& window) {
   }
   AppWindow* host = videoHost();
 #if defined(__APPLE__)
-  if (m_video != nullptr && (host == nullptr || host->surface() == nullptr || !m_video->reparent(*host->surface()))) {
+  if (wasVideoHost && m_video != nullptr
+      && (host == nullptr || host->surface() == nullptr || !m_video->reparent(*host->surface()))) {
 #else
   if (m_video != nullptr && (host == nullptr || !m_video->reparent(host->wlSurface()))) {
 #endif
@@ -242,11 +246,26 @@ void PlayerApp::releaseInhibitor() {
 
 void PlayerApp::togglePip() {
   if (m_pip != nullptr) {
+#if defined(__APPLE__)
+    // DeskApp::activate would focus the surviving PiP window rather than creating the main window.
+    if (m_window == nullptr) {
+      AppWindow& main = createWindow();
+      if (!main.open()) {
+        closeWindow(main);
+        return;
+      }
+    }
+    if (m_video != nullptr && (m_window->surface() == nullptr || !m_video->reparent(*m_window->surface()))) {
+      return; // Keep the working PiP until the destination can display video.
+    }
+    closeWindow(*m_pip);
+#else
     // Back to a window: open the main one again if the user closed it, so the video has a home and the app stays.
     if (m_window == nullptr) {
       DeskApp::activate({});
     }
     closeWindow(*m_pip);
+#endif
     return;
   }
   if (m_video == nullptr || m_mpv.state().idle) {
@@ -281,11 +300,16 @@ void PlayerApp::togglePip() {
   releaseInhibitor();
 #if defined(__APPLE__)
   if (pip.surface() == nullptr || !m_video->reparent(*pip.surface())) {
+    // The old renderer and plane are still usable. Close the failed host and let its close handler restore layout.
+    closeWindow(pip);
+    return;
+  }
+  placeVideo();
 #else
   if (!m_video->reparent(pip.wlSurface())) {
-#endif
     m_video.reset();
   }
+#endif
   kLog.debug("picture in picture on");
   if (m_window != nullptr) {
     m_window->requestRebuild();
@@ -452,7 +476,19 @@ bool PlayerApp::play(const std::string& path, std::span<const std::string> remai
   kLog.info("play {} from {:.1f} s", path, start);
   m_savedAtSecond = -1;
   // vo=libmpv needs the render context before the file opens its video output, or mpv turns video off.
+#if defined(__APPLE__)
+  if (!loop().renderContext().ensureGl()) {
+    return false;
+  }
+  if (!placeVideo()
+      && (!MusicLibrary::hasAudioExtension(path) || !std::ranges::all_of(remainingUris, [](const std::string& uri) {
+           return MusicLibrary::hasAudioExtension(pathFromUri(uri));
+         }))) {
+    return false;
+  }
+#else
   placeVideo();
+#endif
   if (quitting() || !m_mpv.load(path, start)) {
     return false;
   }
@@ -641,31 +677,40 @@ void PlayerApp::updateInhibit() {
 #endif
 }
 
-void PlayerApp::placeVideo() {
+bool PlayerApp::placeVideo() {
   AppWindow* host = videoHost();
 #if defined(__APPLE__)
   if (host == nullptr || !m_mpv.ready() || host->surface() == nullptr) {
-    return;
+    return false;
   }
   if (m_video == nullptr) {
+    if (!loop().renderContext().ensureGl()) {
+      kLog.warn("macOS video EGL is unavailable");
+      return false;
+    }
     m_video = std::make_unique<VideoSurface>(loop().gl(), m_mpv);
     if (!m_video->initialize(*host->surface())) {
       kLog.warn("no macOS video output");
       m_video.reset();
-      return;
+      return false;
     }
   }
 #else
   if (host == nullptr || !m_mpv.ready() || host->wlSurface() == nullptr) {
-    return;
+    return false;
   }
   if (m_video == nullptr) {
     m_video = std::make_unique<VideoSurface>(loop().wayland(), loop().gl(), m_mpv);
     if (!m_video->initialize(host->wlSurface())) {
       kLog.warn("no video output");
       m_video.reset();
-      return;
+      return false;
     }
+  }
+#endif
+#if defined(__APPLE__)
+  if (!m_video->owns(*host->surface())) {
+    return false;
   }
 #endif
   const AppWindow::Rect r = host->contentRect();
@@ -673,6 +718,7 @@ void PlayerApp::placeVideo() {
   m_video->setGeometry(static_cast<std::int32_t>(std::lround(r.x)), static_cast<std::int32_t>(std::lround(r.y)),
                        static_cast<std::int32_t>(std::lround(r.width)), static_cast<std::int32_t>(std::lround(r.height)),
                        scale);
+  return true;
 }
 
 void PlayerApp::showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick) {
@@ -1074,7 +1120,18 @@ void PlayerApp::playQueue(const std::vector<std::string>& paths, bool albumGain,
   }
   saveResume();
   m_resume = {};
+#if defined(__APPLE__)
+  if (!loop().renderContext().ensureGl()) {
+    return;
+  }
+  if (!placeVideo() && !std::ranges::all_of(paths, [](const std::string& path) {
+        return MusicLibrary::hasAudioExtension(path);
+      })) {
+    return;
+  }
+#else
   placeVideo();
+#endif
   m_mpv.loadList(paths, albumGain, start);
   m_view = LibraryView::NowPlaying;
   updateSidebar();

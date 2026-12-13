@@ -74,7 +74,7 @@ private:
   void onPlayerChanged(bool seeked);
   void saveResume();
   void updateInhibit();
-  void placeVideo();
+  bool placeVideo();
   void openTracks();
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
   void openChapters();
