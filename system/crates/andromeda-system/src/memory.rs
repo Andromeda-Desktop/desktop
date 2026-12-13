@@ -207,8 +207,7 @@ async fn follow(conn: &Connection) -> Result<()> {
     let quiet = window + window / 2;
     let mut watched = manager::watched();
     let (mut last_medium, mut last_critical): (Option<Instant>, Option<Instant>) = (None, None);
-    let mut tick = tokio::time::interval(Duration::from_secs(1).min(window));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let period = Duration::from_secs(1).min(window);
     manager::set_area(conn, AREA, true, "").await?;
     loop {
         let now = Instant::now();
@@ -220,21 +219,20 @@ async fn follow(conn: &Connection) -> Result<()> {
         } else {
             "normal"
         };
+        let next = manager::next_sample(&mut watched, AREA, period, level != "normal");
         let (some_avg10, full_avg10) = parse_psi(&tokio::fs::read_to_string(PSI).await.unwrap_or_default());
         update(
             conn,
             MemoryData { level: level.to_owned(), some_avg10, full_avg10, available_bytes: available_bytes() },
         )
         .await?;
-        let sampling = level != "normal" || watched.borrow_and_update().contains(AREA);
         tokio::select! {
             event = fired.recv() => match event {
                 Some(Fired::Medium) => last_medium = Some(Instant::now()),
                 Some(Fired::Critical) => last_critical = Some(Instant::now()),
                 None => anyhow::bail!("PSI triggers ended"),
             },
-            _ = tick.tick(), if sampling => {}
-            r = watched.changed() => r?,
+            r = next => r?,
         }
     }
 }

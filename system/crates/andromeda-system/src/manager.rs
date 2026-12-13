@@ -18,6 +18,63 @@ pub fn watched() -> watch::Receiver<BTreeSet<String>> {
     WATCHED.subscribe()
 }
 
+/// Arm before reading so a subscription arriving during slow I/O still gets a fresh sample.
+pub fn next_sample(
+    watched: &mut watch::Receiver<BTreeSet<String>>,
+    area: &'static str,
+    period: std::time::Duration,
+    required: bool,
+) -> impl Future<Output = Result<(), watch::error::RecvError>> {
+    let deadline = tokio::time::Instant::now() + period;
+    let active = watched.borrow_and_update().contains(area);
+    async move {
+        if active || required {
+            tokio::select! {
+                biased;
+                stopped = watched.wait_for(|areas| !areas.contains(area)), if !required => drop(stopped?),
+                () = tokio::time::sleep_until(deadline) => return Ok(()),
+            }
+        }
+        drop(watched.wait_for(|areas| areas.contains(area)).await?);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn sampling_follows_its_own_subscribers_and_pressure() {
+    use futures_util::FutureExt;
+    use std::time::Duration;
+
+    let (tx, mut rx) = watch::channel(BTreeSet::new());
+    let pending = Duration::from_secs(60);
+    {
+        let mut sample = std::pin::pin!(next_sample(&mut rx, "thermal", pending, false));
+        assert!(sample.as_mut().now_or_never().is_none());
+        for areas in [BTreeSet::from(["power".to_owned()]), BTreeSet::new()] {
+            tx.send_replace(areas);
+            assert!(sample.as_mut().now_or_never().is_none());
+        }
+        tx.send_replace(BTreeSet::from(["thermal".to_owned()]));
+        assert!(matches!(sample.as_mut().now_or_never(), Some(Ok(()))));
+    }
+    {
+        let mut sample = std::pin::pin!(next_sample(&mut rx, "thermal", pending, false));
+        tx.send_modify(|areas| {
+            areas.insert("power".to_owned());
+        });
+        assert!(sample.as_mut().now_or_never().is_none());
+        tx.send_replace(BTreeSet::new());
+        assert!(sample.as_mut().now_or_never().is_none());
+        tx.send_replace(BTreeSet::from(["thermal".to_owned()]));
+        assert!(matches!(sample.as_mut().now_or_never(), Some(Ok(()))));
+    }
+    for (area, required) in [("thermal", false), ("memory", true)] {
+        let due = next_sample(&mut rx, area, Duration::ZERO, required);
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(1), due).await, Ok(Ok(()))));
+    }
+    assert!(next_sample(&mut rx, "memory", Duration::ZERO, false).now_or_never().is_none());
+}
+
 #[derive(Default)]
 pub struct Manager {
     areas: BTreeMap<String, (bool, String)>,
