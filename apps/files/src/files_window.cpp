@@ -4478,18 +4478,21 @@ void FilesWindow::closeConflict() {
     // the next question presents a sheet instead of replacing the dismissed one.
     DeferredCall::callLater([sheet = std::move(m_conflict)] {});
   }
-  // A question of another job of this window waited for the sheet.
-  const FileOpsClient* ops = m_app.fileOps();
-  for (const std::string& path : m_jobs) {
-    if (const FileOpsClient::Job* job = ops != nullptr ? ops->job(path) : nullptr) {
-      if (job->state == "conflict" && job->conflict.has_value()) {
-        askConflict(*job);
-        if (m_conflictJob.has_value()) {
-          return;
+  // A question of another job of this window waited for the sheet. It is asked on the next turn: this runs from the
+  // sheet's cancel when another sheet replaces it, and a sheet presented inside that replacement would be lost.
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    const FileOpsClient* ops = m_app.fileOps();
+    for (const std::string& path : m_jobs) {
+      if (const FileOpsClient::Job* job = ops != nullptr ? ops->job(path) : nullptr) {
+        if (job->state == "conflict" && job->conflict.has_value()) {
+          askConflict(*job);
+          if (m_conflictJob.has_value()) {
+            return;
+          }
         }
       }
     }
-  }
+  });
 }
 
 void FilesWindow::resolveConflict(FileOpsClient::Resolution resolution) {
