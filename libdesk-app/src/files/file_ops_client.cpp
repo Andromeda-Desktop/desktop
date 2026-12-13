@@ -387,6 +387,7 @@ void FileOpsClient::syncJobs(const std::vector<sdbus::ObjectPath>& paths) {
     dropped.error = "the file operation service dropped the job";
     m_jobProxies.erase(it->first);
     m_settling.erase(it->first);
+    m_reads.erase(it->first);
     it = m_jobs.erase(it);
     gone.emplace_back(std::move(dropped), ended);
   }
@@ -429,7 +430,8 @@ void FileOpsClient::track(const std::string& path) {
         if (!wasFinished && job.finished()) {
           // The daemon signals State before Undoable, Error and the final counts, one signal each: hold every change
           // until a GetAll has read them all.
-          m_settling[path] = refresh(path);
+          m_settling.insert(path);
+          refresh(path);
         } else if (!m_settling.contains(path)) {
           notify(job);
         }
@@ -439,23 +441,23 @@ void FileOpsClient::track(const std::string& path) {
   refresh(path);
 }
 
-std::uint64_t FileOpsClient::refresh(const std::string& path) {
+void FileOpsClient::refresh(const std::string& path) {
   const auto it = m_jobProxies.find(path);
   if (it == m_jobProxies.end()) {
-    return 0;
+    return;
   }
   std::weak_ptr<bool> alive = m_alive;
-  const std::uint64_t serial = ++m_refreshSerial;
+  const LatestRequest::Ticket ticket = m_reads[path].begin();
   it->second->callMethodAsync("GetAll")
       .onInterface(kProperties)
       .withArguments(std::string(kJobInterface))
-      .uponReplyInvoke([this, alive, path, serial](std::optional<sdbus::Error> error,
+      .uponReplyInvoke([this, alive, path, ticket](std::optional<sdbus::Error> error,
                                                    std::map<std::string, sdbus::Variant> all) {
         if (alive.expired() || !m_jobProxies.contains(path)) {
           return;
         }
-        if (const auto settling = m_settling.find(path); settling != m_settling.end() && settling->second == serial) {
-          m_settling.erase(settling);
+        if (m_reads[path].current(ticket)) {
+          m_settling.erase(path);
         }
         if (error.has_value()) {
           kLog.warn("job {} properties: {}", path, error->getMessage());
@@ -464,7 +466,6 @@ std::uint64_t FileOpsClient::refresh(const std::string& path) {
         }
         apply(m_jobs[path], all, true);
       });
-  return serial;
 }
 
 void FileOpsClient::notify(const Job& job) {
