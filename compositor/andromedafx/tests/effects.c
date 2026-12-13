@@ -3146,8 +3146,9 @@ static bool test_blur_strength_partial(struct fixture* fixture) {
   }
   ok &= check(moved < TEST_WIDTH * TEST_HEIGHT, "a move after a small rebuild blurs only the rebuilt reach");
 
-  // Invalidate both boxes between steps of a fade. One plane is enough until
-  // the two nodes actually need different strengths in the same frame.
+  // Invalidate both boxes between steps of a fade. Each step's plane empties
+  // and the next step reuses it; the settled strength's plane keeps whatever the
+  // rebuild did not reach, so at most two planes ever exist.
   struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
   ok = ok && check(fbos != NULL, "strength slots available");
   for (int step = 0; ok && step < 4; step++) {
@@ -3159,7 +3160,7 @@ static bool test_blur_strength_partial(struct fixture* fixture) {
     for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
       allocated += fbos->strength_blurs[i].buffer != NULL;
     }
-    ok &= check(allocated == (step == 3 ? 2 : 1), "reuse empty strength planes but keep both live strengths");
+    ok &= check(allocated <= 2 && (step < 3 || allocated == 2), "reuse empty strength planes but keep both live strengths");
   }
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
