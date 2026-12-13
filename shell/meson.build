@@ -1230,6 +1230,7 @@ if build_tests
     'audio_glyphs',
     'audio_media_class',
     'audio_route_selection',
+    'hdmi_audio_switch',
     'speaker_sound',
     'ambient_brightness',
     'bar_ink',

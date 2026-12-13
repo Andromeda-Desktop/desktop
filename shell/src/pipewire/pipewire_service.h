@@ -119,6 +119,7 @@ public:
   [[nodiscard]] bool serverSupportsPassiveFollow() const noexcept { return m_serverSupportsPassiveFollow; }
   // True once the first sync with the daemon has completed; stays true across reconnects.
   [[nodiscard]] bool hasConnected() const noexcept { return m_hasConnected; }
+  [[nodiscard]] bool registryReady() const noexcept { return std::holds_alternative<Connected>(m_connection); }
 
   // State
   [[nodiscard]] const AudioState& state() const noexcept { return m_state; }
