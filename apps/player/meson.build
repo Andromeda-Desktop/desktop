@@ -23,64 +23,77 @@ if get_option('buildtype') != 'release'
   endif
 endif
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+is_macos = host_machine.system() == 'darwin'
+_platform = is_macos ? 'macos' : 'wayland'
+_desk_app_sp = subproject('libdesk-app', default_options: ['platform=' + _platform, 'shared_app_lib=true'])
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
-_scanner = find_program('wayland-scanner')
-_inhibit_xml = dependency('wayland-protocols').get_variable('pkgdatadir') / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
-_inhibit = [
-  custom_target('idle-inhibit-client-header', input: _inhibit_xml,
-    output: 'idle-inhibit-unstable-v1-client-protocol.h', command: [_scanner, 'client-header', '@INPUT@', '@OUTPUT@']),
-  custom_target('idle-inhibit-client-source', input: _inhibit_xml,
-    output: 'idle-inhibit-unstable-v1-client-protocol.c', command: [_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
-]
-# Headers only: libmpv.so.2 is opened at run time.
+# Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
+_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp')
+_app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 
-_app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
-# The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
-_player_app = shared_library('andromeda-player',
-  _inhibit,
-  sources: files(
-    'src/app_main.cpp',
-    'src/mpris_server.cpp',
-    'src/music_library.cpp',
-    'src/mpv_lib.cpp',
-    'src/mpv_player.cpp',
-    'src/player_app.cpp',
-    'src/video_surface.cpp',
-  ),
-  dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers, dependency('libavformat'), dependency('libavutil'), dependency('wayland-egl'), dependency('egl'), dependency('dl')],
-  cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
-  install: true,
-  install_dir: _app_dir,
-  install_rpath: _app_dir,
-)
-executable('andromeda-player', 'src/main.cpp',
-  link_with: _player_app,
-  dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(includes: true),
-  install: true,
-  install_rpath: _app_dir,
-)
+test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
+  dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
 
-install_data('data/dev.andromeda.Player.desktop', install_dir: get_option('datadir') / 'applications')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
-# DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
-configure_file(
-  input: 'data/dev.andromeda.Player.service.in',
-  output: 'dev.andromeda.Player.service',
-  configuration: {'bindir': get_option('prefix') / get_option('bindir')},
-  install_dir: get_option('datadir') / 'dbus-1' / 'services',
-)
-install_data('data/icons/dev.andromeda.Player.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
+if is_macos
+  add_languages('objcpp', native: false)
+  executable('andromeda-player',
+    _common_sources + files('src/main.cpp', 'src/media_session_macos.mm', 'src/video_surface_macos.cpp'),
+    dependencies: [_desk_app_sp.get_variable('desk_app_dep'), _mpv_headers, dependency('libavformat'),
+      dependency('libavutil'), dependency('egl'), dependency('appleframeworks', modules: ['Foundation', 'MediaPlayer'])],
+    cpp_args: _app_args,
+    objcpp_args: ['-std=c++23', '-fobjc-arc'] + _warnings,
+    link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
+    install: true,
+  )
+  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+else
+  _scanner = find_program('wayland-scanner')
+  _inhibit_xml = dependency('wayland-protocols').get_variable('pkgdatadir') / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
+  _inhibit = [
+    custom_target('idle-inhibit-client-header', input: _inhibit_xml,
+      output: 'idle-inhibit-unstable-v1-client-protocol.h', command: [_scanner, 'client-header', '@INPUT@', '@OUTPUT@']),
+    custom_target('idle-inhibit-client-source', input: _inhibit_xml,
+      output: 'idle-inhibit-unstable-v1-client-protocol.c', command: [_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
+  ]
+  _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
+  # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
+  _player_app = shared_library('andromeda-player',
+    _inhibit,
+    sources: _common_sources + files('src/mpris_server.cpp', 'src/video_surface.cpp'),
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers, dependency('libavformat'), dependency('libavutil'), dependency('wayland-egl'), dependency('egl'), dependency('dl')],
+    cpp_args: _app_args,
+    install: true,
+    install_dir: _app_dir,
+    install_rpath: _app_dir,
+  )
+  executable('andromeda-player', 'src/main.cpp',
+    link_with: _player_app,
+    dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(includes: true),
+    install: true,
+    install_rpath: _app_dir,
+  )
 
-if find_program('ffmpeg', required: false).found()
-  _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
-    include_directories: include_directories('src'), link_with: _player_app,
-    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-  test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
-  _seekable_test = executable('seekable_test', 'tests/seekable_test.cpp',
-    include_directories: include_directories('src'), link_with: _player_app,
-    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-  test('seekable', find_program('tests/seekable.sh'), args: [_seekable_test])
+  install_data('data/dev.andromeda.Player.desktop', install_dir: get_option('datadir') / 'applications')
+  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+  # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
+  configure_file(
+    input: 'data/dev.andromeda.Player.service.in',
+    output: 'dev.andromeda.Player.service',
+    configuration: {'bindir': get_option('prefix') / get_option('bindir')},
+    install_dir: get_option('datadir') / 'dbus-1' / 'services',
+  )
+  install_data('data/icons/dev.andromeda.Player.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
+
+  if find_program('ffmpeg', required: false).found()
+    _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
+      include_directories: include_directories('src'), link_with: _player_app,
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+    test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
+    _seekable_test = executable('seekable_test', 'tests/seekable_test.cpp',
+      include_directories: include_directories('src'), link_with: _player_app,
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+    test('seekable', find_program('tests/seekable.sh'), args: [_seekable_test])
+  endif
 endif
