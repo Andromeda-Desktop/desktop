@@ -6,6 +6,8 @@ Design for [independent Andromeda apps](../README.md) · desktop [4433becb1](htt
 
 This proposal changes how much work is done. It leaves the redesign, sliders, theme, typography, timing, app defaults and host appearance intact. It applies to plain blur and the blur beneath Liquid. No additional visual effect or cross-platform visual parity requirement.
 
+**Current evidence.** The [Viewer geometry result](#viewer-geometry-evidence) isolates one CPU cost. The mixed-window hardware baseline is deferred. The [implementation plan](../implementation/README.md) records where the shared work lands and how it reaches installed apps.
+
 ## Architecture
 
 ```text
@@ -137,4 +139,29 @@ Run a reference build and candidate on the same machine at the same output scale
 
 **Measurement correction.** The header of `tests/glass-live.sh` mentions missed frames, but lines 213–215 report intervals between logged builds above 25 ms. Idle, variable refresh and a missed deadline can produce different results. Correlate expected active presentation opportunities with actual presented or discarded frames on the same output. Report build gaps separately. Missing presentation feedback cannot yield a zero-miss result.
 
-**Design checks completed.** A local probe evaluated 10,368 combinations of the current material, window and popover functions. A separate simplified model checked 32 routing combinations and 100,000 randomized events against recomputed one-dimensional filter samples. These checks cover selected material invariants and source invalidation logic only. They do not exercise the shipping compositor, GPU, presentation or any native app.
+**Design checks completed.** A local probe ran 10,368 material evaluations across the current material, window and popover functions. A separate simplified model checked 32 routing combinations and 100,000 randomized events against recomputed one-dimensional filter samples. These checks cover selected material invariants and source invalidation logic only. They do not exercise the shipping compositor, GPU, presentation or any native app.
+
+## Viewer geometry evidence
+
+**Reproduced on 13 December 2026.** At `4433becb1`, `apps/viewer/src/document_model.cpp:66–108` repeatedly sums prior page heights in float and scans all widths for each page box. `viewer_window.cpp:631–637,1274–1280` repeats this work across the document for width and tile selection. The cost grows quadratically. Repeated fractional additions also shift page boundaries. The 2,000-page regression case failed final page alignment and assigned the preceding gap to the wrong page.
+
+**Local fix `0397088c0`.** Compute uniform offsets directly. For mixed dimensions, index cumulative heights in double precision and cache the widest page in points. Invalidate on size changes and reset. Zoom reuses the index and preserves logical gaps. Page lookup uses binary search. The tile loop checks the visible range and one viewport on each side. Rebuilding the mixed index costs one linear pass after a batch of changes. Interleaved size changes and lookups can still repeat that pass. The document model test passed, the Viewer window object compiled and the patch applies cleanly to the remote reference.
+
+**CPU probe.** Intel Core i5-6200U laptop on AC, Linux 7.3.5, GCC 16.2.1, C++23, `-O3`, separate translation units. Compare the same two full passes through the public model before and after. Find the widest box, then sum every width and height and validate the result. Use a 960 px viewport with 612 × 792 pt pages at fit width. The synthetic variant uses zoom 1 and reverses the dimensions of pages 0, 7, 14 and so on. Exclude initialization and three warmups. Report sorted samples 16 and 30 of 31 in milliseconds.
+
+| Pages | Fit before median / p95 | Fit after median / p95 | Mixed before median / p95 | Mixed after median / p95 |
+|---:|---:|---:|---:|---:|
+| 100 | 0.054 / 0.064 | 0.004 / 0.004 | 0.042 / 0.056 | 0.003 / 0.003 |
+| 500 | 1.249 / 1.302 | 0.019 / 0.019 | 1.108 / 1.183 | 0.013 / 0.013 |
+| 1,000 | 4.950 / 4.997 | 0.037 / 0.037 | 4.299 / 4.349 | 0.026 / 0.026 |
+| 2,000 | 19.761 / 19.833 | 0.074 / 0.078 | 17.251 / 17.267 | 0.053 / 0.053 |
+
+The repeated 2,000-page fit run measured 19.763 ms before and 0.072 ms after at the median. This deliberately repeats full scans to isolate geometry. It excludes decoding, first mixed index construction, scene creation, cache walks, thumbnails, search, uploads, GPU work and presentation. The [remaining Viewer work](../README.md#1-viewer-page-lookup-on-the-remote-revision) still needs interaction measurements. The probe cannot predict scrolling FPS.
+
+## Deferred hardware baseline
+
+The test laptop has Intel HD 520 graphics and a 1920 × 1080 panel at 59.984 Hz. Its active desktop reported a modified `808847bd8877` build. A separate optimized compositor and Editor were built from `4433becb1` with the repository's wlroots build. An isolated headless attempt stopped when the output query could not connect to its private IPC socket. No GPU series was collected. The active desktop was left in place. A headless run can help attribute work but cannot qualify physical presentation.
+
+For the next measurement, confirm the compositor, application and libdesk revisions, output, active material and valid GPU timestamps first. Compare the same window and scene with the backdrop still, moving behind the glass and moving only behind the opaque pane. Compare current and candidate coverage with the same visual settings. Use Reduce Transparency separately as a cost reference. A difference between glass on and off cannot identify overdraw behind an opaque pane.
+
+Trace requested area → visible area after occlusion → expanded source footprint → filters executed → time on GPU. If the opaque area is already culled, discard the coverage hypothesis and inspect client invalidations, filter reuse and queue delay. If it survives, change only the proven opaque interior, keep the silhouette and compare the same trace with a full reference image. Reject a change that merely reduces reported area while adding GPU work or damaging the rim.

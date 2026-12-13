@@ -1,6 +1,13 @@
 # Independent Andromeda apps
 
-**Start with the [performance and blur foundation](foundation/README.md).** Prove a mixed opaque and blurred window on Andromeda before adopting the packaging recipe. Keep existing material choices. Every app inherits the shared frame and resource behavior.
+**One app definition → shared build and release recipe → one independently installable product.** Keep the same app code on every host. Put frame scheduling and resource ownership in libdesk, native behavior in the host adapters and backdrop rendering in the compositor that owns the scene. Andromeda gets the shared improvements directly, including in the shell where it uses those paths.
+
+| Read this first | Decision or deliverable |
+|---|---|
+| [Performance and blur](foundation/README.md) | First implementation priority. Keep the redesign and current material choices. Prove a mixed window on Andromeda before adopting the recipe |
+| [Implementation plan](implementation/README.md) | Component ownership, hidden dependencies, build inputs, migration order, failure handling and release evidence |
+| [Rendering audit](#rendering-audit-and-revised-rollout) | Source findings for each app and the checks that would establish smoothness |
+| [Viewer results](foundation/README.md#viewer-geometry-evidence) | The only product change so far is a separate local Viewer fix. Hardware presentation and blur measurements are deferred |
 
 Architecture proposal for [desktop #78](https://github.com/Andromeda-Desktop/desktop/issues/78) · 13 December 2026
 Reviewed against [desktop main 4433becb1](https://github.com/Andromeda-Desktop/desktop/tree/4433becb1), its [Link pin eca34e48](https://github.com/Andromeda-Desktop/link/tree/eca34e48) and [Link main c99e410](https://github.com/Andromeda-Desktop/link/tree/c99e410). The app and libdesk trees match the draft's 5760b85 reference. The seven-page architecture draft is the product brief. The shared recipe is chosen. Interfaces, commands and pilot memory budgets remain proposals.
@@ -149,7 +156,7 @@ The [foundation sequence](foundation/README.md#3-prove-the-design-before-broad-a
 
 **Link is a compatibility consumer.** Its pinned `dist/macos/build.sh` already uses the desktop's installed static SDK, bundle tooling and updater. Keep its existing entry points compatible until Link opts in at a new pin. Its own release owns linkd, link-session, permissions and phone protocols. Its Mac test covers a simulated phone, pairing, text, a file, photo listing and mirroring. That leaves real-device permission flows, reconnect after sleep, background helper updates and hardware behavior to prove. Mac selects `wifi_direct_none.rs` and a hotspot path. Advertise only the available transport. A packaging migration alone cannot establish parity.
 
-**Later consumers.** Editor and Calculator exist at the reference revision, although the working checkout used for this review has four apps. Include all six in release planning. Editor needs safe saves and Calculator needs local computation independent of Shell1. A Windows Terminal needs ConPTY and per-user IPC. None blocks the first Mac pilot.
+**Later consumers.** Editor and Calculator exist at the reference revision. Include all six in release planning. Editor needs safe saves and Calculator needs local computation independent of Shell1. A Windows Terminal needs ConPTY and per-user IPC. None blocks the first Mac pilot.
 
 ## Packaging and support
 
@@ -176,7 +183,9 @@ Reproduce with `DocumentModel` at 960 px viewport width, 612 × 792 pt default, 
 
 These first-run numbers varied substantially. A combined harness repeated the 1,000-page cases at 10.191 ms for current sizing and 2.475 ms for mixed sizing. CPU placement and clock were uncontrolled. Use the measurements to prioritize investigation, never as a fixed speed ratio. The code establishes the growth directly. Two complete passes for N pages visit 3N² − N width and preceding-height entries, or 2,999,000 at 1,000 pages. Measure production frames on a controlled host before setting a baseline.
 
-#### 1. Viewer spends the frame finding pages before drawing them
+#### 1. Viewer page lookup on the remote revision
+
+The geometry and tile range changes below are implemented locally in `0397088c0`. See [before and after measurements](foundation/README.md#viewer-geometry-evidence). Scene reuse, stable anchors during late size changes, horizontal pan scheduling and search remain proposed work.
 
 - **Path.** `apps/viewer/src/viewer_window.cpp:502–508,585–695,1274–1280` sends a scroll through the page queue into `queueTiles`. Even below the tile threshold it finds the widest page and visits every box before rejecting distant pages. The thumbnail sidebar adds another walk. In `document_model.cpp:66–108` each box sums preceding heights and rescans widths. This is quadratic work on the input path. At 1,000 pages the current two passes alone consume about 90% of the 4 ms allowance. At 120 Hz a whole display interval is 8.33 ms.
 - **Geometry owner.** Keep the math in DocumentModel. Use direct arithmetic for uniform sizes. For mixed pages index cumulative heights in document points, keep gaps in logical pixels, cache the actual widest width separately from viewport width and locate the first visible page by binary search. Update when dimensions change. Anchor by page and local position so late dimensions, rotation, scale and zoom do not jump. Use high precision for long offsets and local coordinates for drawing.
