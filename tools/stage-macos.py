@@ -94,6 +94,36 @@ def loads(path, executable):
     return names
 
 
+def verify_load_graph(direct, graph, target):
+    """Verify both launch-time reachability and the separate on-demand mpv closure."""
+    lazy = target["lazy"]
+
+    def closure(roots):
+        pending, seen = list(roots), set()
+        while pending:
+            name = pending.pop()
+            if name in seen:
+                continue
+            require(name in graph, f"unresolved library: {name}")
+            seen.add(name)
+            children = graph[name]
+            require(lazy not in children, "mpv must load on demand")
+            pending.extend(children)
+        return seen
+
+    def has_library(stem, names):
+        return any(re.fullmatch(re.escape(stem) + r"(?:\.\d+)*\.dylib", name) for name in names)
+
+    require(lazy not in direct, "mpv must load on demand")
+    require(has_library("libavformat", direct), "missing direct dependency: libavformat")
+    eager = closure(direct)
+    # The linker need not emit a separate load command for libavutil when a
+    # launch-time library already loads it. It must not depend on opening mpv.
+    for stem in target["linked"]:
+        require(has_library(stem, eager), f"missing launch-time dependency: {stem}")
+    require(eager | closure([lazy]) == set(graph), "unused library in bundle")
+
+
 def verify(contents, info, target, lock):
     macos, fw, resources = (contents / name for name in ("MacOS", "Frameworks", "Resources"))
     require({p.name for p in contents.iterdir()} == {"MacOS", "Frameworks", "Resources", "Info.plist"},
@@ -104,22 +134,9 @@ def verify(contents, info, target, lock):
     require(list(macos.iterdir()) == [exe] and os.access(exe, os.X_OK), "missing or extra launcher")
     require(plistlib.loads((contents / "Info.plist").read_bytes()) == info, "application metadata mismatch")
     require({item.name for item in fw.iterdir()} == set(lock), "library inventory mismatch")
-    direct = loads(exe, True)
-    for stem in target["linked"]:
-        require(any(re.fullmatch(re.escape(stem) + r"(?:\.\d+)*\.dylib", name) for name in direct),
-                f"missing direct dependency: {stem}")
-    pending, seen = direct + [target["lazy"]], set()
-    while pending:
-        name = pending.pop()
-        if name in seen:
-            continue
-        require(name in lock, f"unresolved library: {name}")
-        seen.add(name)
+    for name in lock:
         checked(resources / "licenses" / (name + ".txt"), resources)
-        children = loads(fw / name, False)
-        require(target["lazy"] not in direct + children, "mpv must load on demand")
-        pending.extend(children)
-    require(seen == set(lock), "unused library in bundle")
+    verify_load_graph(loads(exe, True), {name: loads(fw / name, False) for name in lock}, target)
     for asset in ("AppIcon.icns", "translations/player/en.json", "fonts/fonts.conf", "licenses/angle/LICENSE"):
         checked(resources / asset, resources)
     for source in TOOLKIT_ASSETS.rglob("*"):
