@@ -25,7 +25,7 @@ namespace viewer {
     // Sizes in points; pages whose size is not known yet take the first page's size.
     void reset(std::size_t pageCount, float firstWidthPt, float firstHeightPt);
     void setPageSize(std::size_t page, float widthPt, float heightPt);
-    [[nodiscard]] std::size_t pageCount() const noexcept { return m_sizes.size(); }
+    [[nodiscard]] std::size_t pageCount() const noexcept { return m_pageCount; }
 
     // Zoom: points to logical px. Fit width and fit page follow the viewport until the user zooms.
     enum class Fit : std::uint8_t { None, Width, Page };
@@ -43,6 +43,7 @@ namespace viewer {
     [[nodiscard]] RectF pageBox(std::size_t page) const;
     [[nodiscard]] float contentHeight() const;
     [[nodiscard]] float contentWidth() const;
+    [[nodiscard]] float widestPage() const;
     // The page under content y (the last page below the end).
     [[nodiscard]] std::size_t pageAt(float y) const;
     // Pages that intersect [top, bottom].
@@ -53,7 +54,7 @@ namespace viewer {
     void clearSearch();
     [[nodiscard]] const std::string& query() const noexcept { return m_query; }
     void setHits(std::size_t page, std::vector<RectF> hitsPt);
-    [[nodiscard]] bool searchDone() const noexcept { return m_scanned == m_sizes.size(); }
+    [[nodiscard]] bool searchDone() const noexcept { return m_scanned == m_pageCount; }
     // The next page to scan, if any.
     [[nodiscard]] std::optional<std::size_t> nextPageToScan() const;
     [[nodiscard]] std::size_t hitCount() const noexcept { return m_hitCount; }
@@ -71,15 +72,17 @@ namespace viewer {
     bool previousHit(std::size_t fromPage);
 
   private:
-    [[nodiscard]] float pageWidthPx(std::size_t page) const;
-    [[nodiscard]] float pageHeightPx(std::size_t page) const;
+    void indexPages() const;
+    [[nodiscard]] float pageTop(std::size_t page) const;
 
     struct Size {
       float width = 0.0F;
       float height = 0.0F;
-      bool known = false;
     };
+    std::size_t m_pageCount = 0;
     std::vector<Size> m_sizes;
+    mutable std::vector<double> m_heightsPt;
+    mutable float m_widestPt = 0.0F;
     float m_defaultWidth = 612.0F;
     float m_defaultHeight = 792.0F;
     float m_viewportWidth = 0.0F;

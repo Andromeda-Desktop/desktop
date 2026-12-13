@@ -337,7 +337,6 @@ namespace viewer {
     // (anchorX, anchorY): the viewport point that stays in place (negative = the middle); animate springs the column
     // from the old size to the new one.
     void zoomTo(const std::function<void()>& apply, float anchorX = -1.0F, float anchorY = -1.0F, bool animate = true);
-    [[nodiscard]] float widestPage() const;
     void pinch(const InputArea::PinchData& data);
     [[nodiscard]] bool wheelZoom(const InputArea::PointerData& data);
     float m_zoomAnchorX = 0.0F;   // viewport point of the column's scale origin

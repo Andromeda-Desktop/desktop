@@ -1,0 +1,10 @@
+id = "dev.andromeda.Player"
+executable = "andromeda-player"
+documents = "desktop"
+components = ["mpv"]
+targets = ["linux-native"]
+
+[candidates.macos-arm64]
+minimum = "26.0"
+lazy = "libmpv.2.dylib"
+linked = ["libavformat", "libavutil"]

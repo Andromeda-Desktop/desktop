@@ -81,5 +81,21 @@ int main() {
     expect(model.zoom() == 1.0F, "fit page by width");
   }
 
+  {
+    DocumentModel model;
+    model.reset(2000, 612, 792);
+    model.setViewportWidth(960);
+    const auto top = static_cast<float>(1999 * (792.0 * model.zoom() + DocumentModel::kPageGap));
+    expect(model.pageBox(1999).y0 == top && model.pageAt(top) == 1999, "fractional fit keeps the final page aligned");
+    expect(model.pageAt(top - 1) == 1998, "the gap belongs to the preceding page");
+    model.setPageSize(0, 792, 612);
+    model.setZoom(2);
+    expect(model.pageBox(1).y0 == 1236 && model.contentWidth() == 1584, "changed page dimensions survive zoom");
+    model.setPageSize(0, 500, 500);
+    expect(model.contentWidth() == 1224 && model.pageAt(1012) == 1, "a narrower first page updates both axes");
+    model.reset(0, 612, 792);
+    expect(model.contentHeight() == 0 && model.pageAt(0) == 0, "empty document clears geometry");
+  }
+
   return g_failures == 0 ? 0 : 1;
 }

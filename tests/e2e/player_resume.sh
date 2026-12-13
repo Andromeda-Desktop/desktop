@@ -3,7 +3,8 @@
 # restart (docs/apps.md §5). Fails when:
 #   - the window does not map or MPRIS PlaybackStatus does not become Playing,
 #   - a seek to 30 s does not show in MPRIS Position, or idle is not inhibited while playing / released on pause,
-#   - after MPRIS Quit and a relaunch of the same file, playback does not start within 1 s of 30 s.
+#   - relaunch does not resume the first file or drops the second file, or
+#   - a bus denying the MPRIS name prevents local playback.
 # Writes the app logs and state.json to $OUT (default ./artifacts/player-resume).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-resume}
@@ -20,11 +21,15 @@ mkdir -p "$HOME_DIR"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=320x240:rate=25 -f lavfi -i sine=frequency=440 -t 60 \
   -c:v libx264 -preset ultrafast -c:a aac "$CLIP"
 
-bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
-BUS=$(sed -n 1p <<< "$bus_info")
-BUS_PID=$(sed -n 2p <<< "$bus_info")
+start_bus() {
+  local bus_info
+  bus_info=$(dbus-daemon --config-file="$1" --fork --print-address=1 --print-pid=1)
+  BUS=$(sed -n 1p <<< "$bus_info")
+  BUS_PID=$(sed -n 2p <<< "$bus_info")
+}
+start_bus "$ROOT/tests/e2e/private-bus.conf"
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
-env_app=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state"
+env_app=(env HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state"
   XDG_CONFIG_HOME="$HOME_DIR/.config" ANDROMEDA_LOG_LEVEL=debug)
 
 WAIT_S=5
@@ -41,7 +46,7 @@ position_s() { mpris Position | grep -oE '[0-9]+' | tail -n 1 | awk '{print int(
 position_between() { local p; p=$(position_s); [[ -n $p ]] && (( p >= $1 && p <= $2 )); }
 logged() { grep -q "$2" "$OUT/$1.log"; }
 start_player() { # name
-  run "${env_app[@]}" "$PLAYER" "$CLIP" > "$OUT/$1.log" 2>&1 &
+  run "${env_app[@]}" DBUS_SESSION_BUS_ADDRESS="$BUS" "$PLAYER" "$CLIP" "${@:2}" > "$OUT/$1.log" 2>&1 &
   wait_for "the player window did not map ($1)" mapped
   wait_for "MPRIS did not report Playing ($1)" playing
 }
@@ -77,7 +82,27 @@ mpris_call org.mpris.MediaPlayer2.Quit
 wait_for "the player did not quit" unmapped
 cp "$STATE" "$OUT/state.json" 2> /dev/null || fail "no state.json after quit"
 
-start_player second
+ln "$CLIP" "$HOME_DIR/next track.mkv"
+start_player second "$HOME_DIR/next track.mkv"
 position_between "$((paused_at - 1))" "$((paused_at + 1))" \
   || fail "relaunch started at $(position_s) s, not near $paused_at s"
 echo "PASS resume at ${paused_at} s"
+
+has_next() { mpris CanGoNext | grep -q 'true'; }
+second_file() { mpris Metadata | grep -Fq '/next%20track.mkv'; }
+wait_for "second launch discarded the second file" has_next
+mpris_call org.mpris.MediaPlayer2.Player.Next
+wait_for "Next did not open the second file" second_file
+echo "PASS multi-file open preserves order and decodes file URIs"
+
+mpris_call org.mpris.MediaPlayer2.Quit
+wait_for "the player did not quit after Next" unmapped
+kill "$BUS_PID"
+sed '/<allow own="\*"\/>/a\    <deny own="org.mpris.MediaPlayer2.andromeda.Player"/>' \
+  "$ROOT/tests/e2e/private-bus.conf" > "$RUNTIME/no-mpris.conf"
+start_bus "$RUNTIME/no-mpris.conf"
+run "${env_app[@]}" DBUS_SESSION_BUS_ADDRESS="$BUS" "$PLAYER" "$CLIP" > "$OUT/restricted.log" 2>&1 &
+wait_for "MPRIS denial prevented the player window from opening" mapped
+wait_for "MPRIS denial prevented playback" logged restricted "now playing"
+if mpris PlaybackStatus; then fail "test bus did not deny MPRIS"; fi
+echo "PASS local playback without MPRIS ownership"

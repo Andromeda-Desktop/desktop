@@ -1,5 +1,6 @@
 #include "mpris_server.h"
 
+#include "core/log.h"
 #include "protocols/uri.h"
 #include "dbus/session_bus.h"
 #include "mpv_player.h"
@@ -13,6 +14,7 @@
 #include <vector>
 
 namespace {
+  constexpr Logger kLog("mpris");
   const sdbus::ServiceName kBusName{"org.mpris.MediaPlayer2.andromeda.Player"};
   const sdbus::ObjectPath kPath{"/org/mpris/MediaPlayer2"};
   constexpr auto kRoot = "org.mpris.MediaPlayer2";
@@ -28,6 +30,15 @@ namespace {
     return path.starts_with('/') ? uri::fileUri(path) : path;
   }
 } // namespace
+
+std::unique_ptr<MprisServer> MprisServer::tryCreate(SessionBus& bus, MpvPlayer& player, Actions actions) {
+  try {
+    return std::unique_ptr<MprisServer>(new MprisServer(bus, player, std::move(actions)));
+  } catch (const sdbus::Error& error) {
+    kLog.warn("continuing without media controls on the session bus: {}", error.what());
+    return nullptr;
+  }
+}
 
 MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
     : m_player(player), m_actions(std::move(actions)) {

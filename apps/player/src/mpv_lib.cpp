@@ -16,9 +16,14 @@ namespace {
   }
 
   MpvLib* load() {
-    void* handle = ::dlopen("libmpv.so.2", RTLD_NOW | RTLD_LOCAL);
+#if defined(__APPLE__)
+    constexpr auto library = "@executable_path/../Frameworks/libmpv.2.dylib";
+#else
+    constexpr auto library = "libmpv.so.2";
+#endif
+    void* handle = ::dlopen(library, RTLD_NOW | RTLD_LOCAL);
     if (handle == nullptr) {
-      kLog.warn("cannot load libmpv.so.2: {}", ::dlerror());
+      kLog.warn("cannot load {}: {}", library, ::dlerror());
       return nullptr;
     }
     static MpvLib lib;

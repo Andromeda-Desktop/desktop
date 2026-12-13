@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace desk { class FileChooser; }
@@ -41,7 +42,8 @@ protected:
   void shutdown() override { saveResume(); }
 
 private:
-  void play(const std::string& path);
+  bool openSelection(const std::vector<std::string>& uris, const std::string& activationToken);
+  bool play(const std::string& path, std::span<const std::string> remainingUris = {});
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);

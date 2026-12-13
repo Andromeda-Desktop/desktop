@@ -23,7 +23,7 @@ public:
     std::function<void(const std::string& uri)> openUri;
   };
 
-  MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions);
+  [[nodiscard]] static std::unique_ptr<MprisServer> tryCreate(SessionBus& bus, MpvPlayer& player, Actions actions);
   ~MprisServer();
 
   MprisServer(const MprisServer&) = delete;
@@ -33,6 +33,7 @@ public:
   void update(bool seeked);
 
 private:
+  MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions);
   [[nodiscard]] std::string status() const;
   [[nodiscard]] sdbus::ObjectPath trackId() const;
 
