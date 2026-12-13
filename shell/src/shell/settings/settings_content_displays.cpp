@@ -36,13 +36,15 @@
 namespace {
 
   // An SVG drawing rasterised at layout. `draw` builds the document for a size in pixels; it runs again when the size,
-  // the render scale or the palette (theme, accent) changes.
+  // the render scale or the palette (theme, accent) changes. It takes no pointer hits: a model drawn past its tile
+  // would otherwise catch the presses meant for the tile under it.
   class SvgArt final : public Flex {
   public:
     using Draw = std::function<std::string(float width, float height)>;
 
     SvgArt(Draw draw, float width, float height) : m_draw(std::move(draw)) {
       setParticipatesInLayout(false);
+      setHitTestVisible(false);
       auto image = std::make_unique<Image>();
       image->setFit(ImageFit::Stretch);
       m_image = image.get();
@@ -1389,7 +1391,7 @@ namespace settings {
       constexpr float kCanvasHeight = 200.0F;
       constexpr float kCanvasInset = 16.0F;
       // Room above for a model's top slab and below for a monitor's stand or a laptop's deck.
-      constexpr float kCanvasInsetY = 24.0F;
+      const float kCanvasInsetY = Tokens::spaceP24;
       constexpr float kStandRoom = 28.0F;
       const float scale = ctx.scale;
       const float canvasWidth =
