@@ -39,6 +39,7 @@ test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/vide
 if is_macos
   add_languages('objcpp', native: false)
   executable('cocoa_window_controls_test', 'tests/cocoa_window_controls_test.mm',
+    'tests/cocoa_window_controls_test.cpp',
     dependencies: _desk_app_sp.get_variable('desk_app_dep'),
     objcpp_args: ['-std=c++23', '-fobjc-arc', '-fblocks'] + (is_libcxx ? ['-fexperimental-library'] : []),
     link_language: 'cpp',
