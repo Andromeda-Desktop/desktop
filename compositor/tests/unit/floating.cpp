@@ -121,6 +121,27 @@ ANDROMEDA_TEST(endResizeKeepsTheAnchorWhileAConfigureIsInFlight) {
   CHECK(floating.anchor().has_value());
 }
 
+ANDROMEDA_TEST(clearingARequestDropsTheAnchorItWasHolding) {
+  FloatingGeometry floating;
+  floating.beginResize({10, 20, 300, 200}, WLR_EDGE_LEFT);
+  floating.recordSizeRequest(300, 200, 9);
+  floating.endResize();
+  floating.clearSizeRequest();
+  // No commit retires a cleared request, so a kept anchor would pin later commits to a stale edge.
+  CHECK(!floating.anchor().has_value());
+  CHECK_EQ(static_cast<int>(floating.edges()), 0);
+}
+
+ANDROMEDA_TEST(clearingARequestKeepsTheAnchorOfALiveResize) {
+  FloatingGeometry floating;
+  floating.beginResize({10, 20, 300, 200}, WLR_EDGE_LEFT);
+  floating.recordSizeRequest(300, 200, 9);
+  floating.clearSizeRequest();
+  CHECK(floating.anchor().has_value());
+  floating.endResize();
+  CHECK(!floating.anchor().has_value());
+}
+
 ANDROMEDA_TEST(endResizeDropsTheAnchorWhenNothingIsInFlight) {
   FloatingGeometry floating;
   floating.beginResize({10, 20, 300, 200}, WLR_EDGE_LEFT);

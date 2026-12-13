@@ -795,6 +795,7 @@ namespace andromeda {
     void emitIpcLayersEvent();
     void emitIpcOutputsEvent();
     static void onLayerKeyboardFocusChange(wl_listener* listener, void* data);
+    static void onDataControlFocusChange(wl_listener* listener, void* data);
     static void onDisplacedRestoreIdle(void* data);
     static void onSuspensionSyncIdle(void* data);
 
@@ -977,6 +978,8 @@ namespace andromeda {
       bool inputBacked = false;
       bool pointerBacked = false;
       bool launchClaimed = false;
+      // The app id an input-backed token names: QoS keeps that app thawed while the token lives.
+      std::string openTarget;
       pid_t launchPid = 0;
       std::shared_ptr<WorkspaceLaunchAnchor> launchWorkspace;
       std::string launchScratchpad;
@@ -998,6 +1001,8 @@ namespace andromeda {
     wlr_output_layout* m_outputLayout = nullptr;
     wlr_scene* m_scene = nullptr;
     wlr_content_type_manager_v1* m_contentTypeManager = nullptr;
+    wlr_ext_data_control_manager_v1* m_extDataControlManager = nullptr;
+    wlr_data_control_manager_v1* m_dataControlManager = nullptr;
     wlr_security_context_manager_v1* m_securityContextManager = nullptr;
     EffectRegistry m_effects;
     EffectSelection m_effectSelection;
@@ -1269,7 +1274,7 @@ namespace andromeda {
     void setLaunchFrom(wlr_surface* surface, const wlr_box& box);
     void dropLaunchFrom();
     void beginLaunchFeedback(const std::string& token, const std::string& appId);
-    std::optional<wlr_box> finishLaunchFeedback(const std::optional<std::string>& token);
+    std::optional<wlr_box> finishLaunchFeedback(const std::string& token);
     std::unique_ptr<SystemdUnits> m_systemdUnits;
     std::unique_ptr<CpuBoost> m_cpuBoost;
     std::unique_ptr<qos::Controller> m_qos;
@@ -1423,6 +1428,7 @@ namespace andromeda {
     wl_listener m_padKeyboardFocusChange{};
     // The IPC layer listing reports which layer surface holds the keyboard.
     wl_listener m_layerKeyboardFocusChange{};
+    wl_listener m_dataControlFocusChange{};
 
     std::unique_ptr<KeyboardLeds> m_keyboardLeds;
     std::vector<std::unique_ptr<ShortcutsInhibitorWatch>> m_shortcutsInhibitors;

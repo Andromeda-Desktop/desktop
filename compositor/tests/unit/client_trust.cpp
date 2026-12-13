@@ -10,16 +10,18 @@ using namespace andromeda;
 
 namespace {
 
-  constexpr std::array<std::string_view, 20> kPrivilegedNames{
+  constexpr std::array<std::string_view, 18> kPrivilegedNames{
       "dsk_shell_v1", "dsk_settings_manager_v1", "ext_session_lock_manager_v1", "zwlr_foreign_toplevel_manager_v1",
       "ext_foreign_toplevel_list_v1", "zwlr_screencopy_manager_v1", "ext_image_copy_capture_manager_v1",
       "ext_output_image_capture_source_manager_v1", "ext_foreign_toplevel_image_capture_source_manager_v1",
-      "zwlr_data_control_manager_v1", "ext_data_control_manager_v1", "zwp_virtual_keyboard_manager_v1",
+      "zwp_virtual_keyboard_manager_v1",
       "zwlr_virtual_pointer_manager_v1", "andromeda_input_capture_manager_v1", "andromeda_remote_input_manager_v1", "dsk_output_manager_v1",
       "zwlr_output_manager_v1", "zwlr_gamma_control_manager_v1", "zwlr_output_power_manager_v1", "zwlr_export_dmabuf_manager_v1",
   };
-  constexpr std::array<std::string_view, 5> kOrdinaryNames{"wl_compositor", "xdg_wm_base", "wl_seat",
-                                                           "zwlr_layer_shell_v1", "wp_security_context_manager_v1"};
+  // The data-control managers are shown to every client; dataControlAllowed decides each request.
+  constexpr std::array<std::string_view, 7> kOrdinaryNames{
+      "wl_compositor", "xdg_wm_base", "wl_seat", "zwlr_layer_shell_v1", "wp_security_context_manager_v1",
+      "zwlr_data_control_manager_v1", "ext_data_control_manager_v1"};
 
   bool in(std::string_view name, std::initializer_list<std::string_view> set) {
     return std::ranges::find(set, name) != set.end();
@@ -37,11 +39,9 @@ namespace {
             name,
             {"ext_foreign_toplevel_list_v1", "ext_image_copy_capture_manager_v1",
              "ext_output_image_capture_source_manager_v1", "ext_foreign_toplevel_image_capture_source_manager_v1",
-             "andromeda_remote_input_manager_v1", "zwlr_data_control_manager_v1", "ext_data_control_manager_v1"}
+             "andromeda_remote_input_manager_v1"}
         );
-      case Grant::Link:
-        return in(name, {"zwlr_data_control_manager_v1", "ext_data_control_manager_v1", "zwp_virtual_keyboard_manager_v1",
-                         "zwlr_virtual_pointer_manager_v1"});
+      case Grant::Link: return in(name, {"zwp_virtual_keyboard_manager_v1", "zwlr_virtual_pointer_manager_v1"});
       case Grant::User: return !shellOnly;
       case Grant::None: return false;
     }
@@ -92,6 +92,27 @@ ANDROMEDA_TEST(everyBinaryGetsItsGrant) {
       const Grant grant = grantFor({.exe = c.exe, .greeterMode = greeter, .userBinaries = user, .testBinaries = test});
       CHECK(grant == (greeter ? c.greeter : c.session));
     }
+  }
+}
+
+// Rule CB1: a grant with the clipboard always uses data-control; any other client only while its app group is known and
+// is the group of the client holding the keyboard focus.
+ANDROMEDA_TEST(dataControlFollowsGrantOrFocusedAppGroup) {
+  CHECK(dataControlGlobal("zwlr_data_control_manager_v1"));
+  CHECK(dataControlGlobal("ext_data_control_manager_v1"));
+  CHECK(!dataControlGlobal("wl_seat"));
+  CHECK(!dataControlGlobal("zwp_primary_selection_device_manager_v1"));
+
+  for (const Grant grant : {Grant::Shell, Grant::Test, Grant::Portal, Grant::Link, Grant::User}) {
+    CHECK(dataControlAllowed(grant, "", ""));
+    CHECK(dataControlAllowed(grant, "dev.other.App", "dev.andromeda.Terminal"));
+  }
+  for (const Grant grant : {Grant::None, Grant::Greeter}) {
+    CHECK(dataControlAllowed(grant, "dev.andromeda.Terminal", "dev.andromeda.Terminal"));
+    CHECK(!dataControlAllowed(grant, "dev.other.App", "dev.andromeda.Terminal"));
+    CHECK(!dataControlAllowed(grant, "dev.andromeda.Terminal", ""));
+    CHECK(!dataControlAllowed(grant, "", "dev.andromeda.Terminal"));
+    CHECK(!dataControlAllowed(grant, "", ""));
   }
 }
 

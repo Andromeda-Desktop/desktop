@@ -109,6 +109,8 @@ namespace {
 
 
   constexpr auto kPairingPoll = std::chrono::seconds(1);
+  // A StartPairing that brings neither a code nor an outcome (a malformed reply) is asked again after this.
+  constexpr auto kPairingReplyWait = std::chrono::seconds(30);
 
   constexpr const char* kModeValues[] = {"light", "dark", "auto"};
 
@@ -1336,8 +1338,9 @@ void SetupWizardPanel::syncPhone() {
     m_phoneState = PhoneState::Failed;
     m_phoneDetail = outcome->detail;
     m_pairingRequested = false;
-  } else if (!m_pairingRequested) {
-    // No window open: the first visit, or the daemon closed an expired one; open a fresh code.
+  } else if (!m_pairingRequested || std::chrono::steady_clock::now() - m_pairingRequestedAt > kPairingReplyWait) {
+    // No window open: the first visit, the daemon closed an expired one, or the request went unanswered; open a
+    // fresh code.
     startPairing();
   }
 }
@@ -1375,6 +1378,7 @@ void SetupWizardPanel::renderQr(Renderer& renderer) {
 
 void SetupWizardPanel::startPairing() {
   m_pairingRequested = true;
+  m_pairingRequestedAt = std::chrono::steady_clock::now();
   m_phoneState = PhoneState::Waiting;
   m_phoneCode.clear();
   m_phoneUri.clear();

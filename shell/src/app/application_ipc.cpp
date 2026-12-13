@@ -554,7 +554,7 @@ void Application::initIpc() {
     std::string summary;
     std::string body;
     Urgency urgency = Urgency::Normal;
-    int32_t timeoutMs = kDefaultNotificationTimeout;
+    std::optional<int32_t> timeoutMs;
     std::optional<std::string> icon;
     std::optional<std::string> category;
     std::optional<std::string> desktopEntry;
@@ -671,7 +671,8 @@ void Application::initIpc() {
     }
 
     (void)m_notificationManager.addInternal(
-        std::move(appName), std::move(summary), std::move(body), urgency, timeoutMs, std::move(icon), std::nullopt,
+        std::move(appName), std::move(summary), std::move(body), urgency, timeoutMs.value_or(defaultNotifyTimeout(urgency)),
+        std::move(icon), std::nullopt,
         std::move(category), std::move(desktopEntry)
     );
     return "ok\n";

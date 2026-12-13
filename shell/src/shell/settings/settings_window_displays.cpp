@@ -1,4 +1,5 @@
 #include "config/config_service.h"
+#include "core/deferred_call.h"
 #include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
 #include "idle/idle_inhibitor.h"
@@ -215,6 +216,7 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
           m_displayError = i18n::tr("settings.displays.cancelled");
         }
         requestContentRebuild();
+        releaseDisplaysAfterClose();
       }
   );
   if (!sent) {
@@ -243,4 +245,18 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
   m_displayRevertTo.clear();
   m_displayRevertHeld.clear();
   requestContentRebuild();
+  releaseDisplaysAfterClose();
+}
+
+void SettingsWindow::releaseDisplaysAfterClose() {
+  // Deferred: the caller may be inside an OutputManagement callback.
+  DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+    if (isOpen() || m_displayConfirmSecondsLeft != 0 || (m_outputManagement != nullptr && m_outputManagement->busy())) {
+      return;
+    }
+    m_outputManagement.reset();
+    m_mirrorControl.reset();
+    m_displayEdits.clear();
+    m_displayBaseline.clear();
+  });
 }

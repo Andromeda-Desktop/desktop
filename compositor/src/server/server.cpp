@@ -103,6 +103,7 @@ extern "C" {
 #include <filesystem>
 #include <memory>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <sstream>
@@ -218,25 +219,51 @@ namespace andromeda {
       std::optional<std::vector<std::string>> securityContextGlobals;
       // Resolved on first use, then fixed for the connection: a restarted client connects again.
       std::optional<Grant> grant;
+      // Resolved on first use, then fixed for the connection: the app id of the client's systemd unit, empty when
+      // unknown (rule CB1 in client_trust.h).
+      std::optional<std::string> appGroup;
     };
 
-    // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
-    // process (a pid reused after the read would name another binary). No pidfd, no identity.
-    std::string clientBinary(const wl_client* client) {
+    // The process behind the client's socket, from SO_PEERPIDFD.
+    std::optional<ipc::Peer> clientPeer(const wl_client* client) {
       const int fd = fcntl(wl_client_get_fd(const_cast<wl_client*>(client)), F_DUPFD_CLOEXEC, 0);
       if (fd < 0) {
-        return {};
+        return std::nullopt;
       }
-      const std::optional<ipc::Peer> peer = ipc::checkPeer(ipc::Fd(fd));
+      return ipc::checkPeer(ipc::Fd(fd));
+    }
+
+    // A /proc read of the peer counts only while its pidfd still names a live process: a pid reused after the read
+    // would name another process.
+    bool peerAlive(const ipc::Peer& peer) { return syscall(SYS_pidfd_send_signal, peer.pidfd.get(), 0, nullptr, 0) == 0; }
+
+    // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
+    // process. No pidfd, no identity.
+    std::string clientBinary(const wl_client* client) {
+      const std::optional<ipc::Peer> peer = clientPeer(client);
       if (!peer) {
         return {};
       }
       std::error_code ec;
       const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer->pid), ec).native();
-      if (ec || syscall(SYS_pidfd_send_signal, peer->pidfd.get(), 0, nullptr, 0) != 0) {
+      if (ec || !peerAlive(*peer)) {
         return {};
       }
       return std::string(stripDeleted(exe));
+    }
+
+    // The app id of the client's systemd unit (/proc/<pid>/cgroup), read like clientBinary; empty when unknown.
+    std::string clientAppGroup(const wl_client* client) {
+      const std::optional<ipc::Peer> peer = clientPeer(client);
+      if (!peer) {
+        return {};
+      }
+      std::ifstream stream(std::format("/proc/{}/cgroup", peer->pid));
+      const std::string cgroup((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+      if (!peerAlive(*peer)) {
+        return {};
+      }
+      return appIdFromSystemdUnit(systemdUnitFromCgroup(cgroup));
     }
 
     Grant clientGrant(Server& server, const wl_client* client, ClientGlobalPolicy& policy) {
@@ -279,6 +306,25 @@ namespace andromeda {
       return policy;
     }
 
+    const std::string& appGroupOf(wl_client* client) {
+      ClientGlobalPolicy* policy = clientGlobalPolicy(client);
+      if (!policy->appGroup) {
+        policy->appGroup = clientAppGroup(client);
+      }
+      return *policy->appGroup;
+    }
+
+    // The data-control filter of both managers: rule CB1 in client_trust.h, asked on every selection, receive and set.
+    bool dataControlFilter(wl_client* client, void* data) {
+      auto* server = static_cast<Server*>(data);
+      const wlr_seat_client* focused = server->seat()->wlr()->keyboard_state.focused_client;
+      const std::string noGroup;
+      return dataControlAllowed(
+          clientGrant(*server, client, *clientGlobalPolicy(client)), appGroupOf(client),
+          focused != nullptr ? appGroupOf(focused->client) : noGroup
+      );
+    }
+
     void onClientCreated(wl_listener* /*listener*/, void* data) {
       attachClientGlobalPolicy(static_cast<wl_client*>(data));
     }
@@ -294,6 +340,11 @@ namespace andromeda {
       // it is bound, so each client's decisions must remain stable for its
       // entire connection.
       ClientGlobalPolicy* policy = clientGlobalPolicy(client);
+      if (dataControlGlobal(interfaceName)) {
+        // Shown to every client; dataControlFilter decides each request. A sandboxed client and the greeter session
+        // never get it.
+        return server->clientSecurityContext(client) == nullptr && !greeterMode();
+      }
       if (privilegedGlobal(interfaceName)) {
         return server->clientSecurityContext(client) == nullptr && grantAllows(clientGrant(*server, client, *policy), interfaceName);
       }
@@ -1035,12 +1086,16 @@ namespace andromeda {
     if (m_contentTypeManager == nullptr) {
       throw std::runtime_error("failed to create content-type manager");
     }
-    if (wlr_ext_data_control_manager_v1_create(m_display, 1) == nullptr) {
+    m_extDataControlManager = wlr_ext_data_control_manager_v1_create(m_display, 1);
+    if (m_extDataControlManager == nullptr) {
       throw std::runtime_error("failed to create ext-data-control manager");
     }
-    if (wlr_data_control_manager_v1_create(m_display) == nullptr) {
+    m_dataControlManager = wlr_data_control_manager_v1_create(m_display);
+    if (m_dataControlManager == nullptr) {
       throw std::runtime_error("failed to create legacy data-control manager");
     }
+    wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, dataControlFilter, this);
+    wlr_data_control_manager_v1_set_filter(m_dataControlManager, dataControlFilter, this);
 
     m_outputLayout = wlr_output_layout_create(m_display);
     wlr_xdg_output_manager_v1_create(m_display, m_outputLayout);
@@ -1263,6 +1318,8 @@ namespace andromeda {
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_padKeyboardFocusChange);
     m_layerKeyboardFocusChange.notify = onLayerKeyboardFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_layerKeyboardFocusChange);
+    m_dataControlFocusChange.notify = onDataControlFocusChange;
+    wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
     m_keyboardLeds =
         std::make_unique<KeyboardLeds>(wl_display_get_event_loop(m_display), [this](wlr_keyboard* keyboard) {
@@ -1450,8 +1507,24 @@ namespace andromeda {
     wl_list_remove(&m_toplevelCaptureRequest.link);
     wl_list_remove(&m_padKeyboardFocusChange.link);
     wl_list_remove(&m_layerKeyboardFocusChange.link);
+    wl_list_remove(&m_dataControlFocusChange.link);
     stopTextRendering();
     // The remaining teardown is the member order in the block at the end of server.h.
+  }
+
+  // Rule CB1 depends on which client holds the keyboard focus: every data-control device sees what it may now.
+  void Server::onDataControlFocusChange(wl_listener* listener, void* data) {
+    Server* self;
+    self = wl_container_of(listener, self, m_dataControlFocusChange);
+    const auto* event = static_cast<wlr_seat_keyboard_focus_change_event*>(data);
+    const auto clientOf = [](const wlr_surface* surface) {
+      return surface != nullptr && surface->resource != nullptr ? wl_resource_get_client(surface->resource) : nullptr;
+    };
+    if (clientOf(event->old_surface) == clientOf(event->new_surface)) {
+      return;
+    }
+    wlr_ext_data_control_manager_v1_refresh(self->m_extDataControlManager);
+    wlr_data_control_manager_v1_refresh(self->m_dataControlManager);
   }
 
   void Server::clearOutputs() { m_outputs.clear(); }
@@ -2161,6 +2234,15 @@ namespace andromeda {
                  .userWork = (flags & DesktopShell::kActivityUserWork) != 0,
                  .trayItem = (flags & DesktopShell::kActivityTrayItem) != 0}
             );
+          }
+        }
+        if (m_xdgActivation != nullptr) {
+          wlr_xdg_activation_token_v1* token;
+          wl_list_for_each(token, &m_xdgActivation->tokens, link) {
+            if (const auto* watch = static_cast<const ActivationTokenWatch*>(token->data);
+                watch != nullptr && !watch->openTarget.empty()) {
+              snapshot.openTargets.push_back(watch->openTarget);
+            }
           }
         }
         snapshot.freezeBackgroundApps = config().general.freezeBackgroundApps;

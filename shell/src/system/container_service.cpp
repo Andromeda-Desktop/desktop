@@ -241,6 +241,15 @@ void ContainerService::refresh(std::set<std::string> idleSockets, std::function<
     return;
   }
   if (m_refreshing) {
+    // The newest call's sockets win, but every caller still hears back once the queued refresh lands.
+    if (m_queued.has_value() && m_queued->done) {
+      done = [earlier = std::move(m_queued->done), later = std::move(done)] {
+        earlier();
+        if (later) {
+          later();
+        }
+      };
+    }
     m_queued = Queued{.idle = std::move(idleSockets), .done = std::move(done)};
     return;
   }

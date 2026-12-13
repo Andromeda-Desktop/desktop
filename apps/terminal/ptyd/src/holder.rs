@@ -1465,6 +1465,10 @@ impl Holder {
         let Some(s) = self.sessions.get_mut(&id) else {
             return;
         };
+        // Closed already: a second Close must not postpone the SIGKILL the first one armed.
+        if matches!(s.owner, Owner::Closing { .. } | Owner::Closed) {
+            return;
+        }
         s.owner = Owner::Closed;
         if s.pidfd.is_some() {
             let _ = rustix::process::kill_process(Pid::from_child(&s.child), Signal::HUP);
@@ -1665,6 +1669,11 @@ impl Holder {
         self.send_size_to(client, id);
         if let Some(exited) = exited {
             self.send(client, &exited, None);
+        }
+        // Reaped while no client held it, with a background job still holding the pty: the exit is reported now,
+        // as reap() does for an attached session, instead of showing a live session with a dead shell.
+        if self.end_child_gone(id) {
+            self.finish_if_exited(id);
         }
         self.maybe_want_snapshot(id);
     }
@@ -2020,28 +2029,38 @@ impl Holder {
             }
             s.on_reaped(status.into_raw());
             self.workspaces_dirty = true;
-            if matches!(s.owner, Owner::Attached(_)) && matches!(s.life, Life::ChildGone { .. }) {
-                // A job the shell left in the background can hold the pty for good: send what the shell wrote, then
-                // report the exit. FIONREAD misses bytes still in the pty's flip buffer, so read until the pty is
-                // empty or hangs up; past the queued bytes plus one tail cap, a flooding job cannot stall the holder.
-                let queued = s.master().and_then(|m| rustix::io::ioctl_fionread(m).ok()).unwrap_or(0);
-                let limit = queued + self.config.tail_cap as u64;
-                let mut sent = 0u64;
-                while sent < limit {
-                    match self.read_master(id) {
-                        0 => break,
-                        n => sent += n as u64,
-                    }
-                }
-                match self.sessions.get_mut(&id) {
-                    Some(s) if matches!(s.owner, Owner::Attached(_)) && matches!(s.life, Life::ChildGone { .. }) => {
-                        s.on_hangup();
-                    }
-                    _ => return,
+            if self.end_child_gone(id) {
+                self.finish_if_exited(id);
+            }
+        }
+    }
+
+    /// For an attached session whose child is reaped: returns false when the session went or changed meanwhile.
+    fn end_child_gone(&mut self, id: SessionId) -> bool {
+        let Some(s) = self.sessions.get_mut(&id) else {
+            return false;
+        };
+        if matches!(s.owner, Owner::Attached(_)) && matches!(s.life, Life::ChildGone { .. }) {
+            // A job the shell left in the background can hold the pty for good: send what the shell wrote, then
+            // report the exit. FIONREAD misses bytes still in the pty's flip buffer, so read until the pty is
+            // empty or hangs up; past the queued bytes plus one tail cap, a flooding job cannot stall the holder.
+            let queued = s.master().and_then(|m| rustix::io::ioctl_fionread(m).ok()).unwrap_or(0);
+            let limit = queued + self.config.tail_cap as u64;
+            let mut sent = 0u64;
+            while sent < limit {
+                match self.read_master(id) {
+                    0 => break,
+                    n => sent += n as u64,
                 }
             }
-            self.finish_if_exited(id);
+            match self.sessions.get_mut(&id) {
+                Some(s) if matches!(s.owner, Owner::Attached(_)) && matches!(s.life, Life::ChildGone { .. }) => {
+                    s.on_hangup();
+                }
+                _ => return false,
+            }
         }
+        true
     }
 
     fn finish_if_exited(&mut self, id: SessionId) {

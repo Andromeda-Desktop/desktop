@@ -21,6 +21,7 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 #include "view/size_hints.h"
+#include "view/snap_flyout.h"
 #include "view/view_internal.h"
 // clang-format off
 #include <algorithm>
@@ -197,6 +198,10 @@ namespace andromeda {
     ViewSurfaceWatch* watch;
     watch = wl_container_of(listener, watch, commit);
     watch->view->syncContentType(watch->surface);
+    // Runs after the scene's own commit handler, which registered first when the scene tree took the subsurface.
+    if (watch->subsurface != nullptr) {
+      watch->view->refreshSubsurfaceCrop();
+    }
   }
 
   void View::onViewSurfaceMap(wl_listener* listener, void* /*data*/) {
@@ -664,6 +669,10 @@ namespace andromeda {
     if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
       overview->onViewUnmapped(this, animateClose);
     }
+    // The flyout's view reference clears below; left open it would keep the sheet and its keys with no window.
+    if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && flyout->active() && flyout->view() == this) {
+      flyout->close(false);
+    }
     // Replacement focus can hide the closing tab. Capture while its current visibility still decides eligibility.
     const CloseSnapshotId snapshot = animateClose ? beginCloseAnimation() : kInvalidCloseSnapshot;
     // After the close capture, so a minimized window closes unseen. The live node is not re-enabled: a remap shows the
@@ -802,7 +811,7 @@ namespace andromeda {
     m_lastAloneDelta = {};
     m_aloneSavedWidthFrac.reset();
     m_aloneOpeningSeed = AloneSeed::None;
-    m_hasMaximizeRestoreBox = false;
+    m_maximizeRestore.reset();
     clearFloatingSizeRequest();
     m_pendingFloatingWidthPx.reset();
     m_pendingFloatingHeightPx.reset();
@@ -1079,24 +1088,19 @@ namespace andromeda {
         m_pendingFloatingHeight = rule.defaultFloatingHeight;
         m_pendingFloatingPosition = rule.defaultPosition;
       } else {
-        const SizeHints hints = sizeHints();
         if (wantMaximized) {
-          requestFloatingSize(usable.width, usable.height);
+          // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
+          const int titleBar =
+              wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? config().appearance.titleBar.height : 0;
+          const wlr_box box = wantMaximizeToEdges
+              ? usable
+              : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);
+          configureSize(box.width, box.height);
           setMaximizedState(true);
+          m_maximizeRestore = ClientSizedRestore{};
         } else {
-          int requestedWidth = 0;
-          int requestedHeight = 0;
-          if (rule.defaultFloatingWidthPx) {
-            requestedWidth = clampWidth(*rule.defaultFloatingWidthPx, hints);
-          } else if (rule.defaultFloatingWidth && usable.width > 0) {
-            requestedWidth = clampWidth(floatingFractionSize(*rule.defaultFloatingWidth, usable.width), hints);
-          }
-          if (rule.defaultFloatingHeightPx) {
-            requestedHeight = clampHeight(*rule.defaultFloatingHeightPx, hints);
-          } else if (rule.defaultFloatingHeight && usable.height > 0) {
-            requestedHeight = clampHeight(floatingFractionSize(*rule.defaultFloatingHeight, usable.height), hints);
-          }
-          requestFloatingSize(requestedWidth, requestedHeight);
+          const auto [width, height] = ruleFloatingSize(rule, usable);
+          requestFloatingSize(width, height);
         }
 
         // Keep the configured unit until the window first enters the scrolling layout.

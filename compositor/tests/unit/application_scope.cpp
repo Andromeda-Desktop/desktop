@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 using andromeda::ApplicationScopeEnvironmentArguments;
+using andromeda::appIdFromSystemdUnit;
 using andromeda::applicationScopeEnvironmentArguments;
 using andromeda::captureSystemdControlEnvironment;
 using andromeda::closeChildFileDescriptors;
@@ -235,6 +236,30 @@ ANDROMEDA_TEST(cgroupParsingFindsTheInnermostOwningUnit) {
       "andromeda.service"
   );
   CHECK_EQ(systemdUnitFromCgroup("12:devices:/user.slice\n11:memory:/\n"), "");
+}
+
+// The same cases as libdesk-system's appIdFromUnit test (shell/tests/systemd_unit_name_test.cpp), plus the Terminal's
+// window and tab units.
+ANDROMEDA_TEST(unitNamesCarryTheirAppId) {
+  CHECK_EQ(
+      appIdFromSystemdUnit("app-andromeda-dev.andromeda.Terminal-79e84f094cfc46ccb2f9c689d9d7761e.scope"),
+      "dev.andromeda.Terminal"
+  );
+  CHECK_EQ(appIdFromSystemdUnit("app-andromeda-dev.andromeda.Terminal-1497s5.scope"), "dev.andromeda.Terminal");
+  CHECK_EQ(appIdFromSystemdUnit("app-zen\\x2dbrowser@2c01d14fe47d4753b986d4be228a8f7f.service"), "zen-browser");
+  CHECK_EQ(appIdFromSystemdUnit("app-com.sampurna.ai.news@2c01d14f.service"), "com.sampurna.ai.news");
+  CHECK_EQ(appIdFromSystemdUnit("app-limine\\x2dsnapper\\x2dnotify@autostart.service"), "limine-snapper-notify");
+  CHECK_EQ(appIdFromSystemdUnit("app-flatpak-org.telegram.desktop@12345.service"), "org.telegram.desktop");
+  CHECK_EQ(appIdFromSystemdUnit("app-flatpak-org.telegram.desktop-12345.scope"), "org.telegram.desktop");
+  CHECK_EQ(appIdFromSystemdUnit("app-gnome-org.gnome.Nautilus-4242.scope"), "org.gnome.Nautilus");
+  CHECK_EQ(appIdFromSystemdUnit("flatpak-org.mozilla.firefox-777.scope"), "org.mozilla.firefox");
+  CHECK_EQ(appIdFromSystemdUnit("dbus-:1.2-org.kde.kded6@0.service"), "org.kde.kded6");
+  CHECK_EQ(appIdFromSystemdUnit("app-andromeda-1835-17.scope"), "");
+  CHECK_EQ(appIdFromSystemdUnit("app-a-b-c-17.scope"), "");
+  CHECK_EQ(appIdFromSystemdUnit("opencode.service"), "");
+  CHECK_EQ(appIdFromSystemdUnit("init.scope"), "");
+  CHECK_EQ(appIdFromSystemdUnit("session-3.scope"), "");
+  CHECK_EQ(appIdFromSystemdUnit(""), "");
 }
 
 ANDROMEDA_TEST(applicationScopeEnvironmentKeepsTheControlConnectionSeparate) {

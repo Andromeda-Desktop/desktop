@@ -415,7 +415,8 @@ namespace notification_dbus {
       const std::map<std::string, sdbus::Variant>& hints, int32_t expire_timeout, NotificationOwner owner,
       const std::string& sender
   ) {
-    const int32_t timeout = normalizeNotifyExpireTimeout(expire_timeout);
+    const Urgency urgency = notifyUrgencyFromHints(hints);
+    const int32_t timeout = normalizeNotifyExpireTimeout(expire_timeout, urgency);
     const auto sanitizedActions = sanitizeNotifyActions(actions);
 
     std::optional<NotificationImageData> image = notifyImageDataFromHints(hints);
@@ -429,7 +430,7 @@ namespace notification_dbus {
             .body = StringUtils::sanitizeMarkup(StringUtils::truncateUtf8(body, kMaxStringLen)),
             .owner = std::move(owner),
             .sender = sender,
-            .urgency = notifyUrgencyFromHints(hints),
+            .urgency = urgency,
             .timeout = timeout,
             .origin = NotificationOrigin::External,
             .transient = notifyTransientFromHints(hints),

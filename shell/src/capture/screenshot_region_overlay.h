@@ -115,6 +115,8 @@ namespace capture {
     bool m_showRegionHint = true;
     bool m_showRegionDimensions = true;
     bool m_active = false;
+    // Bumped by begin() and cancel(); a deferred completion runs only for the session that queued it.
+    std::uint64_t m_session = 0;
     bool m_freezeScreen = false;
     bool m_fullscreenPick = false;
     bool m_confirmRegion = false;

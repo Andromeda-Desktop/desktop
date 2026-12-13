@@ -22,6 +22,7 @@
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "qos/controller.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/launch_feedback.h"
@@ -530,9 +531,9 @@ namespace andromeda {
     dropLaunchFrom();
   }
 
-  std::optional<wlr_box> Server::finishLaunchFeedback(const std::optional<std::string>& token) {
+  std::optional<wlr_box> Server::finishLaunchFeedback(const std::string& token) {
     for (auto& [name, feedback] : m_launchFeedback) {
-      if (!token || name == *token) {
+      if (name == token) {
         if (feedback->finished()) {
           return std::nullopt;
         }
@@ -546,12 +547,19 @@ namespace andromeda {
 
   // token: the launch token of the window; a window without one ends the oldest launch that has an app id hint.
   std::optional<wlr_box> Server::endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId) {
-    const std::optional<wlr_box> icon = finishLaunchFeedback(token);
     if (token && m_cpuBoost != nullptr) {
       m_cpuBoost->launchMapped(*token);
     }
     const auto match = token ? std::ranges::find(m_launchBusy, *token, &LaunchBusy::token)
                              : std::ranges::find_if(m_launchBusy, [](const LaunchBusy& b) { return !b.appId.empty(); });
+    // Without a token the window ends the feedback of the launch it ends here, not the first one listed, which may be
+    // another launch's that is already growing out.
+    std::optional<wlr_box> icon;
+    if (token) {
+      icon = finishLaunchFeedback(*token);
+    } else if (match != m_launchBusy.end()) {
+      icon = finishLaunchFeedback(match->token);
+    }
     if (match != m_launchBusy.end()) {
       const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
           std::chrono::steady_clock::now() - match->requestedAt
@@ -665,6 +673,12 @@ namespace andromeda {
     watch->destroy.notify = onActivationTokenDestroy;
     wl_signal_add(&token->events.destroy, &watch->destroy);
     token->data = watch;
+    if (watch->inputBacked && token->app_id != nullptr && *token->app_id != '\0') {
+      watch->openTarget = token->app_id;
+      if (m_qos != nullptr) {
+        m_qos->schedule();
+      }
+    }
   }
 
   bool Server::claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token) {
@@ -772,9 +786,14 @@ namespace andromeda {
     WorkspaceGroup* group = workspace != nullptr ? workspace->group() : nullptr;
     Server* server = watch->server;
     const std::string tokenName = watch->tokenName;
+    const bool opened = !watch->openTarget.empty();
     watch->launchWorkspace.reset();
     wl_list_remove(&watch->destroy.link);
     delete watch;
+    // wlroots unlinks the token after this signal; the evaluation runs once the dispatch ends.
+    if (opened && server != nullptr && server->m_qos != nullptr && !server->m_stopping) {
+      server->m_qos->schedule();
+    }
     if (server != nullptr && !tokenName.empty()) {
       for (const auto& entry : server->m_registry.all()) {
         if (entry->cancelLaunchOrigin(tokenName)) {

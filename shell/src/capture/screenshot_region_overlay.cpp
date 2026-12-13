@@ -370,6 +370,7 @@ namespace capture {
       return;
     }
     destroySurfaces();
+    ++m_session;
     m_abandonedRegion.reset();
     m_freezeScreen = freezeScreen;
     m_fullscreenPick = fullscreenPick;
@@ -398,6 +399,7 @@ namespace capture {
   }
 
   void ScreenshotRegionOverlay::cancel() {
+    ++m_session;
     m_active = false;
     m_dragging = false;
     m_confirming = false;
@@ -412,8 +414,8 @@ namespace capture {
     if (!m_active) {
       return;
     }
-    DeferredCall::callLaterIfAlive(m_alive, [this] {
-      if (!m_active) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+      if (session != m_session || !m_active) {
         return;
       }
       m_abandonedRegion = selectionRectIfValid();
@@ -594,7 +596,11 @@ namespace capture {
         if (picked == nullptr) {
           picked = surfaceOutput;
         }
-        DeferredCall::callLaterIfAlive(m_alive, [this, picked] { completeFullscreenPick(picked); });
+        DeferredCall::callLaterIfAlive(m_alive, [this, picked, session = m_session] {
+          if (session == m_session) {
+            completeFullscreenPick(picked);
+          }
+        });
       });
     } else {
       input->setOnPress([this, output = inst.output](const InputArea::PointerData& data) {
@@ -607,7 +613,11 @@ namespace capture {
           m_dragging = false;
           m_dragButton = 0;
           // completeSelection() tears down surfaces; defer past InputDispatcher::pointerButton.
-          DeferredCall::callLaterIfAlive(m_alive, [this] { completeSelection(); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              completeSelection();
+            }
+          });
           return;
         }
 
@@ -803,15 +813,27 @@ namespace capture {
       }
       if (m_confirming) {
         if (KeybindMatcher::matches(KeybindAction::Copy, key.sym, key.modifiers)) {
-          DeferredCall::callLaterIfAlive(m_alive, [this] { confirmPendingSelection(ConfirmAction::ForceClipboard); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              confirmPendingSelection(ConfirmAction::ForceClipboard);
+            }
+          });
           return;
         }
         if (KeybindMatcher::matches(KeybindAction::Save, key.sym, key.modifiers)) {
-          DeferredCall::callLaterIfAlive(m_alive, [this] { confirmPendingSelection(ConfirmAction::ForceSave); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              confirmPendingSelection(ConfirmAction::ForceSave);
+            }
+          });
           return;
         }
         if (confirmsSelection(key.sym)) {
-          DeferredCall::callLaterIfAlive(m_alive, [this] { confirmPendingSelection(ConfirmAction::None); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              confirmPendingSelection(ConfirmAction::None);
+            }
+          });
           return;
         }
       }
@@ -895,7 +917,11 @@ namespace capture {
 
     if (m_fullscreenPick) {
       auto pickerBar = buildFullscreenPickerBar(*m_wayland, [this](wl_output* output) {
-        DeferredCall::callLaterIfAlive(m_alive, [this, output] { completeFullscreenPick(output); });
+        DeferredCall::callLaterIfAlive(m_alive, [this, output, session = m_session] {
+          if (session == m_session) {
+            completeFullscreenPick(output);
+          }
+        });
       });
       Flex* pickerBarPtr = pickerBar.get();
       inst.sceneRoot->addChild(std::move(pickerBar));

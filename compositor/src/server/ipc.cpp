@@ -394,7 +394,12 @@ namespace andromeda {
   }
 
   void Ipc::prepareResponse(Connection& connection, std::string response) {
-    connection.output = std::move(response);
+    // A subscriber may still be writing broadcast lines; the reply follows them instead of replacing them.
+    if (!connection.responding) {
+      connection.output.clear();
+      connection.writeOffset = 0;
+    }
+    connection.output += response;
     connection.output += '\n';
     connection.responding = true;
   }
@@ -421,7 +426,9 @@ namespace andromeda {
       connection.output.clear();
       connection.writeOffset = 0;
       connection.responding = false;
-      return wl_event_source_fd_update(connection.fdSource, WL_EVENT_READABLE) >= 0;
+      // A subscriber that drained a broadcast during a wait still reads nothing until the wait ends.
+      const uint32_t mask = connection.frameWait == FrameWait::None ? WL_EVENT_READABLE : 0;
+      return wl_event_source_fd_update(connection.fdSource, mask) >= 0;
     }
     return false;
   }
@@ -454,8 +461,9 @@ namespace andromeda {
     connection.frameWait = wait;
     connection.waitReply = std::move(reply);
     connection.waitOutputs.clear();
-    // Nothing more is read from a waiting connection, and a client that half-closes must not end the wait.
-    wl_event_source_fd_update(connection.fdSource, 0);
+    // Nothing more is read from a waiting connection, and a client that half-closes must not end the wait. A
+    // subscriber still writes the broadcast lines its request may have queued.
+    wl_event_source_fd_update(connection.fdSource, connection.responding ? WL_EVENT_WRITABLE : 0);
     if (connection.deadline != nullptr) {
       wl_event_source_timer_update(connection.deadline, waitTimeoutMs(wait));
     }
@@ -479,6 +487,10 @@ namespace andromeda {
     connection.waitOutputs.clear();
     connection.waitReply.clear();
     prepareResponse(connection, std::move(response));
+    if (connection.subscribedEvents != 0 && connection.deadline != nullptr) {
+      // A subscriber's deadline runs only during a wait; armed, it would close the connection.
+      wl_event_source_timer_update(connection.deadline, 0);
+    }
     // Callers may still hold the connection, so a failed update is left to the deadline to clean up.
     static_cast<void>(wl_event_source_fd_update(connection.fdSource, WL_EVENT_WRITABLE));
   }
@@ -714,9 +726,9 @@ namespace andromeda {
         }
       }
       connection.subscribedEvents |= requested;
+      // Disarmed rather than removed: a later waiting command arms it, so its wait still times out.
       if (connection.deadline != nullptr) {
-        wl_event_source_remove(connection.deadline);
-        connection.deadline = nullptr;
+        wl_event_source_timer_update(connection.deadline, 0);
       }
       // Initial-state lines in a fixed order; prepareResponse appends the final newline. A keyboard_layout line with no
       // keyboard is skipped, so that stream simply starts when a keyboard arrives. workspace_slide has no initial line:
@@ -859,7 +871,9 @@ namespace andromeda {
         connection->writeOffset = 0;
         connection->responding = true;
       }
-      wl_event_source_fd_update(connection->fdSource, WL_EVENT_READABLE | WL_EVENT_WRITABLE);
+      const uint32_t mask = connection->frameWait == FrameWait::None ? WL_EVENT_READABLE | WL_EVENT_WRITABLE
+                                                                     : WL_EVENT_WRITABLE;
+      wl_event_source_fd_update(connection->fdSource, mask);
     }
     for (Connection* connection : evicted) {
       removeConnection(connection);

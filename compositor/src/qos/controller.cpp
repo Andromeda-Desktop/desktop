@@ -9,6 +9,7 @@
 #include "qos/holds.h"
 
 #include <fcntl.h>
+#include <strings.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
 
@@ -325,8 +326,15 @@ namespace andromeda::qos {
       bool neverThrottle = false;
       bool freezeWhenHidden = false;
       bool thawShown = false;
+      bool opening = false; // a window's app id is an open target
       // The window units this scope follows (the launch scope of an app that moved into its own scope).
       std::vector<std::string> follows;
+    };
+    // Case-blind: a desktop id and the app id its window sets can differ in case (org.gnome.Nautilus, gimp vs GIMP).
+    const auto opensIn = [&snapshot](const std::string& appId) {
+      return !appId.empty() && std::ranges::any_of(snapshot.openTargets, [&appId](const std::string& target) {
+               return strcasecmp(target.c_str(), appId.c_str()) == 0;
+             });
     };
     std::unordered_map<std::string, Gathered> gathered;
     std::unordered_map<pid_t, Cgroup> seen;
@@ -368,6 +376,7 @@ namespace andromeda::qos {
         app.neverThrottle = app.neverThrottle || window.rule == Rule::NeverThrottle;
         app.freezeWhenHidden = app.freezeWhenHidden || window.rule == Rule::FreezeWhenHidden;
         app.thawShown = app.thawShown || window.thawShown;
+        app.opening = app.opening || opensIn(window.appId);
         return app;
       };
       addWindow(cgroup);
@@ -475,7 +484,7 @@ namespace andromeda::qos {
       }
       AppInputs inputs = app.inputs;
       inputs.focused = (unit == m_focused || std::ranges::contains(app.follows, m_focused)) && inputs.visible;
-      inputs.thawIntent = thawIntent(m_thawHolds > 0, app.thawShown);
+      inputs.thawIntent = thawIntent(m_thawHolds > 0, app.thawShown, app.opening || opensIn(scope.appId));
       inputs.freezeHidden = snapshot.freezeHiddenApps && registry().freezeHidden;
       inputs.rule = scope.rule;
       inputs.background = app.windows == 0 && snapshot.freezeBackgroundApps;

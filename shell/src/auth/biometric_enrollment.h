@@ -83,6 +83,8 @@ private:
   std::vector<std::string> m_fingers;
 
   Method m_enrolling = Method::None;
+  // Bumped by start(); Claim and EnrollStart replies act only for the attempt that sent them.
+  std::uint64_t m_attempt = 0;
   float m_progress = 0.0F;
   std::string m_prompt;
   int m_fingerStages = 0;

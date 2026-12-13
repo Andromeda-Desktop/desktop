@@ -77,7 +77,7 @@ void PopupSurface::wireGrab() {
   }
   if (host != nullptr && m_surface != nullptr) {
     host->registerPopupSurface(m_surface);
-    m_enrolledInGrabHost = true;
+    m_grabHost = host;
     return;
   }
   if (m_config.grab && m_config.serial != 0 && m_connection.seat() != nullptr && m_popup != nullptr) {
@@ -86,13 +86,15 @@ void PopupSurface::wireGrab() {
 }
 
 void PopupSurface::unenrollFromGrabHost() {
-  if (!m_enrolledInGrabHost) {
+  PopupGrabHost* enrolled = std::exchange(m_grabHost, nullptr);
+  if (enrolled == nullptr) {
     return;
   }
-  m_enrolledInGrabHost = false;
+  // A host drops its whitelist when it uninstalls itself, so only the host still installed needs telling; a
+  // different host installed since never saw this surface.
   if (auto* svc = m_connection.focusGrabService(); svc != nullptr) {
-    if (auto* host = svc->popupGrabHost(); host != nullptr && m_surface != nullptr) {
-      host->unregisterPopupSurface(m_surface);
+    if (svc->popupGrabHost() == enrolled && m_surface != nullptr) {
+      enrolled->unregisterPopupSurface(m_surface);
     }
   }
 }
@@ -269,6 +271,20 @@ void PopupSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface, s
   auto* self = static_cast<PopupSurface*>(data);
   xdg_surface_ack_configure(surface, serial);
 
+  // The sequence is complete. If a newer reposition is still unanswered, this one placed the popup for an older
+  // request: keep the newest request's size instead of rendering at a stale one.
+  if (const auto geometry = std::exchange(self->m_sequenceGeometry, std::nullopt);
+      geometry.has_value() && self->m_repositionedToken == self->m_repositionToken) {
+    self->m_configuredX = geometry->x;
+    self->m_configuredY = geometry->y;
+    if (geometry->width > 0) {
+      self->m_pendingWidth = static_cast<std::uint32_t>(geometry->width);
+    }
+    if (geometry->height > 0) {
+      self->m_pendingHeight = static_cast<std::uint32_t>(geometry->height);
+    }
+  }
+
   const std::uint32_t width = self->m_pendingWidth == 0 ? self->m_config.width : self->m_pendingWidth;
   const std::uint32_t height = self->m_pendingHeight == 0 ? self->m_config.height : self->m_pendingHeight;
   self->Surface::onConfigure(std::max(1U, width), std::max(1U, height));
@@ -279,14 +295,7 @@ void PopupSurface::handlePopupConfigure(
 ) {
   auto* self = static_cast<PopupSurface*>(data);
   kLog.debug("{} configured {} {} {}x{}", self->m_config.grab ? "popup" : "tooltip", x, y, width, height); // E2E: tests/e2e/files_submenu.sh
-  self->m_configuredX = x;
-  self->m_configuredY = y;
-  if (width > 0) {
-    self->m_pendingWidth = static_cast<std::uint32_t>(width);
-  }
-  if (height > 0) {
-    self->m_pendingHeight = static_cast<std::uint32_t>(height);
-  }
+  self->m_sequenceGeometry = {.x = x, .y = y, .width = width, .height = height};
 }
 
 void PopupSurface::handlePopupDone(void* data, xdg_popup* popup) {
@@ -301,7 +310,9 @@ void PopupSurface::handlePopupDone(void* data, xdg_popup* popup) {
   }
 }
 
-void PopupSurface::handlePopupRepositioned(void* /*data*/, xdg_popup* /*popup*/, std::uint32_t /*token*/) {}
+void PopupSurface::handlePopupRepositioned(void* data, xdg_popup* /*popup*/, std::uint32_t token) {
+  static_cast<PopupSurface*>(data)->m_repositionedToken = token;
+}
 
 bool PopupSurface::initializeAsChild(xdg_surface* parentXdgSurface, wl_output* output, PopupSurfaceConfig config) {
   if (parentXdgSurface == nullptr || !m_connection.hasXdgShell()) {
@@ -386,6 +397,8 @@ bool PopupSurface::initializeAsChild(xdg_surface* parentXdgSurface, wl_output* o
 }
 
 void PopupSurface::destroyRoleObjects() {
+  m_repositionedToken = m_repositionToken;
+  m_sequenceGeometry.reset();
   if (m_popup != nullptr) {
     xdg_popup* popup = m_popup;
     m_popup = nullptr;

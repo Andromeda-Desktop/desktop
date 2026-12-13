@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <sys/types.h>
+#include <variant>
 #include <vector>
 #include <wayland-server-core.h>
 
@@ -63,6 +64,12 @@ namespace andromeda {
   struct DisplacedWorkspace;
   struct SizeHints;
   struct XwaylandRegion;
+
+  // A float that opened maximized has no box from before: it returns to the size its client picks, placed as a new
+  // float.
+  struct ClientSizedRestore {};
+  // What a float returns to when it leaves maximize or a snap.
+  using FloatRestore = std::variant<wlr_box, ClientSizedRestore>;
 
   class View : public SceneNode, public Animatable, public Trackable {
   public:
@@ -452,9 +459,11 @@ namespace andromeda {
     // The home output's usable area.
     [[nodiscard]] wlr_box floatingUsableArea() const;
     // `usable` less the margin a maximized tile keeps (struts, then gap and border), so the border stays on screen.
-    // A client capped below that box by its maximum size keeps the capped size, centered in it.
-    [[nodiscard]] wlr_box
-    floatingMaximizedBox(const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr) const;
+    // A client capped below that box by its maximum size keeps the capped size, centered in it. `titleBar` stands in
+    // for titleBarHeight() before map, when the window's title bar mode and workspace are not set yet.
+    [[nodiscard]] wlr_box floatingMaximizedBox(
+        const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr, std::optional<int> titleBar = std::nullopt
+    ) const;
     // The usable area inside the layout struts and the gap plus border margin; `usable` when that leaves nothing.
     [[nodiscard]] wlr_box floatingMarginArea(const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr) const;
     // Put a maximized float back in the box its settings give it now, after a layout, border, strut, or usable area
@@ -532,6 +541,9 @@ namespace andromeda {
     // box: the caller assigns its own size next. Floating windows only; tiled
     // windows clear their full-width state through the layout.
     void dropMaximizedForResize();
+    void restoreFloat(const FloatRestore& restore, bool animate);
+    // The floating size a window rule gives, 0 on an axis the rule leaves to the client.
+    [[nodiscard]] std::array<int, 2> ruleFloatingSize(const ResolvedWindowRule& rule, const wlr_box& usable) const;
     // Detach from the scrolling layout (float) or re-insert as a tiled column.
     // `Detached` re-tiles without inserting into the layout, for a caller that
     // places the window itself (an interactive drag drops it at its own target).
@@ -777,6 +789,11 @@ namespace andromeda {
     // Scale-then-crop presentation of the primary buffer during a size
     // animation; surfaceClip is the visible presented region in surface coords.
     void applyPresentedCrop(const wlr_box& content, const wlr_box& surfaceClip);
+    // True while the presented size is programmed into the buffers rather than clipped 1:1.
+    [[nodiscard]] bool programsPresentedBuffers() const;
+    [[nodiscard]] wlr_box presentedSurfaceClip(const wlr_box& content) const;
+    // A subsurface's own commit resets its buffer to its natural size; put it back at the presented scale.
+    void refreshSubsurfaceCrop();
     // Undo applyPresentedCrop/size-anim buffer state when the animation ends.
     void resetPresentedSurface();
     // Refresh a finished/cancelled resize, retaining layout and pending floating frame ownership.
@@ -1179,7 +1196,7 @@ namespace andromeda {
     std::optional<wlr_box> m_dockIconBox;
     // Changed only through transitionPlacement.
     Placement m_placement;
-    std::optional<wlr_box> m_snapRestoreBox;
+    std::optional<FloatRestore> m_snapRestore;
     wlr_box m_snappedBox{};
     std::optional<wlr_box> m_fullscreenRestoreBox;
     // The toplevel's fullscreen state as of its last commit, so the commit that leaves fullscreen can be detected.
@@ -1219,8 +1236,9 @@ namespace andromeda {
     float m_dragOpacity = 1.0F;
     float m_overviewOpacity = 1.0F;
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
-    bool m_hasMaximizeRestoreBox = false;
-    wlr_box m_maximizeRestoreBox{};
+    std::optional<FloatRestore> m_maximizeRestore;
+    // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.
+    bool m_placeWhenClientSized = false;
     // The box a maximized float was last placed in, so a refit acts only when its settings moved it.
     wlr_box m_floatingMaximizedBox{};
     FloatingGeometry m_floating;

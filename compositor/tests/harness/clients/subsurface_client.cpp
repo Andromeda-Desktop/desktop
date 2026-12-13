@@ -11,9 +11,9 @@
 // hints Wine gives an X11 game window. CHILD_ON_STDIN reads commands: `h` attaches a null buffer to the child, `d` also
 // destroys its subsurface role while the surface lives on, and `s` maps it again, as a subsurface of the parent once
 // more after `d`. `p` maps an empty green popup of the window, and after `d`, `m` makes the child a subsurface of that
-// popup instead; `n` maps a new secure blue surface as a subsurface of the popup; `x` destroys the child's wl_surface.
-// Each prints child-hidden, child-detached, child-shown, popup-mapped, child-moved, popup-child-mapped or
-// child-destroyed once applied.
+// popup instead; `n` maps a new secure blue surface as a subsurface of the popup; `x` destroys the child's wl_surface;
+// `c` commits the child's current buffer again, without a parent commit. Each prints child-hidden, child-detached,
+// child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed or child-committed once applied.
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
 // DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
 // Usage: subsurface-client [title [width height [animate]]]. The dimensions are a fallback: a configure adopts it.
@@ -503,6 +503,10 @@ int main(int argc, char** argv) {
         wl_surface_commit(state.surface);
       }
       reply = "child-shown";
+    } else if (command == 'c' && state.child != nullptr && !state.childHidden) {
+      wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
+      wl_surface_commit(state.child);
+      reply = "child-committed";
     } else if (command == 'x' && state.child != nullptr && state.childFrame == nullptr) {
       if (state.subsurface != nullptr) {
         wl_subsurface_destroy(state.subsurface);

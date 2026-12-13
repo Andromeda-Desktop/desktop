@@ -225,14 +225,15 @@ void NotificationPortal::add(const std::string& appId, const std::string& id, co
 
   const auto old = m_byKey.find({appId, id});
   const std::uint32_t oldId = old != m_byKey.end() ? old->second : 0;
+  const Urgency urgency = priority == "low" ? Urgency::Low : (priority == "urgent" ? Urgency::Critical : Urgency::Normal);
   NotificationRequest request{
       .replacesId = oldId,
       .appName = appId,
       .summary = option<std::string>(n, "title").value_or(""),
       .body = std::move(body),
       .sender = busname::kPortalFrontend,
-      .urgency = priority == "low" ? Urgency::Low : (priority == "urgent" ? Urgency::Critical : Urgency::Normal),
-      .timeout = hinted("persistent") ? 0 : kDefaultNotificationTimeout,
+      .urgency = urgency,
+      .timeout = hinted("persistent") ? 0 : defaultNotifyTimeout(urgency),
       .origin = NotificationOrigin::Portal,
       .transient = hinted("transient"),
       .actions = std::move(actions),

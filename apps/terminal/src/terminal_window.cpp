@@ -2657,6 +2657,9 @@ namespace term {
             .motion = [this, over](float x, float y) -> std::uint32_t {
               // A row from any window of this app previews and lands as an in-window drag: pane edge, list place, bar.
               if (m_sessionOffer) {
+                if (!s_dragOut) {
+                  return DropNone; // the drag already ended at its source
+                }
                 rowDrag(s_dragOut->id, StatusRow::DragPhase::Move, x, y);
                 return DropMove;
               }
@@ -2664,14 +2667,14 @@ namespace term {
             },
             .leave =
                 [this] {
-                  if (m_sessionOffer && s_dragOut) {
+                  if (std::exchange(m_sessionOffer, false) && s_dragOut) {
                     rowDrag(s_dragOut->id, StatusRow::DragPhase::Cancel, -1.0F, -1.0F);
                   }
                 },
             .drop =
                 [this, over](float x, float y, std::uint32_t /*action*/, const std::string& mime, std::string data) {
                   if (mime == kSessionMime) {
-                    if (m_sessionOffer && s_dragOut) {
+                    if (std::exchange(m_sessionOffer, false) && s_dragOut) {
                       rowDrag(s_dragOut->id, StatusRow::DragPhase::Drop, x, y);
                     }
                   } else if (TerminalView* view = over(x, y); view != nullptr) {
@@ -2698,6 +2701,11 @@ namespace term {
   void TerminalWindow::surfaceLost() {
     m_tickSurface = nullptr;
     m_dropSurface = nullptr; // the old surface died with its target
+    // A row dragged between windows dies with the connection, and its finished callback never comes.
+    s_dragOut.reset();
+    m_sessionOffer = false;
+    m_dragIcon.reset();
+    m_dragImage.reset();
     m_bandStatus = nullptr;
     for (Session& session : m_views) {
       session.view->sceneDestroyed();
@@ -2706,9 +2714,10 @@ namespace term {
 
   void TerminalWindow::openUri(const std::string& uri) {
     // The opened app activates its window with this token; without one the compositor only marks it urgent.
-    const app_launch::Context context = app_launch::context(m_window.activationToken());
     GError* error = nullptr;
-    if (!g_app_info_launch_default_for_uri(uri.c_str(), context.get(), &error)) {
+    if (!app_launch::openUri(
+            uri, [this](const std::string& appId) { return m_window.activationToken(appId); }, &error
+        )) {
       kLog.warn("open {}: {}", uri, error != nullptr ? error->message : "?");
       g_clear_error(&error);
     }

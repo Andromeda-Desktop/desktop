@@ -8,6 +8,12 @@ If a client stalls or omits an output, the handoff continues after the deadline 
 
 While the session is locked, no capture sees the desktop or the lock screen. Running screen and window captures (screencopy, export-dmabuf, image-copy) receive black frames and resume at unlock. A new window capture stops at once.
 
+## Clipboard access for command-line programs
+
+Programs that read or set the clipboard through the data-control protocols (`wl-paste`, `wl-copy`, and tools built on arboard or wl-clipboard-rs) can do so while a window of the same application has keyboard focus. A program inside a Terminal tab shares the Terminal's application identity, so it can paste images and copy text while that Terminal window is focused. Application identity is the app id of the program's systemd unit; a program outside any application unit never gets access this way.
+
+When focus moves to another application, those programs see no selection, receive no data from earlier offers, and their attempts to set the clipboard are cancelled. Trusted tools, such as the shell, the portal, Andromeda Link, and binaries granted in Settings, keep access regardless of focus. While the session is locked, only trusted tools can use the clipboard.
+
 ## X11 desktop input
 
 X11 applications can request control of the pointer and keyboard through XTest. Steam uses this for its desktop controller mappings. Andromeda receives these requests through its native EIS backend and asks for permission before allowing desktop input.

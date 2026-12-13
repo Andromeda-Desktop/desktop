@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "dbus/name_owner_watch.h"
 
 #include <cstdint>
@@ -145,7 +146,8 @@ private:
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_manager;
   NameOwnerWatch m_busWatch; // FileOps1 owner changes: a restarted daemon knows none of our jobs
-  std::set<std::string> m_settling; // finished jobs whose GetAll is in flight
+  std::set<std::string> m_settling; // finished jobs whose newest GetAll is in flight; an older read does not settle
+  std::map<std::string, LatestRequest> m_reads; // job path -> its GetAll reads
   std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_jobProxies;
   std::map<std::string, Job> m_jobs;
   JobChanged m_onJobChanged;

@@ -61,14 +61,14 @@ namespace andromeda {
     }
     if (!snapSpot()) {
       const auto [width, height] = floatingSize();
-      wlr_box restore = m_hasMaximizeRestoreBox
-          ? m_maximizeRestoreBox
-          : wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height};
-      if (restoreOrigin) {
-        restore.x = restoreOrigin->x;
-        restore.y = restoreOrigin->y;
+      FloatRestore restore = m_maximizeRestore.value_or(
+          wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height}
+      );
+      if (wlr_box* box = std::get_if<wlr_box>(&restore); box != nullptr && restoreOrigin) {
+        box->x = restoreOrigin->x;
+        box->y = restoreOrigin->y;
       }
-      m_snapRestoreBox = width > 0 && height > 0 ? std::optional(restore) : std::nullopt;
+      m_snapRestore = width > 0 && height > 0 ? std::optional(restore) : std::nullopt;
     }
     dropMaximizedForResize();
     transitionPlacement({.event = PlacementEvent::Snap, .spot = spot});
@@ -86,7 +86,7 @@ namespace andromeda {
       m_server->scheduleIpcWindowsEvent();
     }
     transitionPlacement({.event = PlacementEvent::Unsnap});
-    m_snapRestoreBox.reset();
+    m_snapRestore.reset();
     m_snappedBox = {};
   }
 
@@ -94,20 +94,13 @@ namespace andromeda {
     if (!snapSpot() || !canSnap()) {
       return;
     }
-    const std::optional<wlr_box> restore = m_snapRestoreBox;
+    const std::optional<FloatRestore> restore = m_snapRestore;
     clearSnapState();
     dropMaximizedForResize();
     if (!restore) {
       return;
     }
-    requestFloatingSize(restore->width, restore->height);
-    if (animate) {
-      beginResizeAnimation(restore->width, restore->height);
-      animateTo(restore->x, restore->y);
-    } else {
-      cancelSizeAnimation();
-      setPosition(restore->x, restore->y);
-    }
+    restoreFloat(*restore, animate);
     rememberFloatingPosition();
   }
 

@@ -315,6 +315,20 @@ data_control_client = executable(
   dependencies: [wayland_client_dep],
 )
 
+# Harness helper that holds data-control devices on both protocols and reports what the compositor shows them as the
+# keyboard focus moves between clients (the clipboard gate).
+data_control_gate_client = executable(
+  'data-control-gate-client',
+  [
+    'harness/clients/data_control_gate_client.cpp',
+    wlr_data_control_client_h,
+    wlr_data_control_client_c,
+    ext_data_control_client_h,
+    ext_data_control_client_c,
+  ],
+  dependencies: [wayland_client_dep],
+)
+
 # Harness helper that reports the active workspace through ext-workspace-v1.
 workspace_client = executable(
   'workspace-client',
@@ -740,6 +754,7 @@ harness_client_targets = [
   layer_client,
   global_client,
   data_control_client,
+  data_control_gate_client,
   workspace_client,
   foreign_toplevel_client,
   activation_token_client,

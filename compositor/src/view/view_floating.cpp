@@ -17,6 +17,7 @@ extern "C" {
 // clang-format off
 #include <algorithm>
 #include <ranges>
+#include <utility>
 #include "wlr.h"
 // clang-format on
 #include "workspace/scratchpad.h"
@@ -52,12 +53,15 @@ namespace andromeda {
     return inset.width > 0 && inset.height > 0 ? inset : usable;
   }
 
-  wlr_box View::floatingMaximizedBox(const wlr_box& usable, const ResolvedLayoutConfig* layout) const {
+  wlr_box View::floatingMaximizedBox(
+      const wlr_box& usable, const ResolvedLayoutConfig* layout, std::optional<int> titleBar
+  ) const {
     if (usable.width <= 0 || usable.height <= 0) {
       return usable;
     }
-    const wlr_box area =
-        contentBoxInTile(maximizedToEdges() ? usable : floatingMarginArea(usable, layout), titleBarHeight());
+    const wlr_box area = contentBoxInTile(
+        maximizedToEdges() ? usable : floatingMarginArea(usable, layout), titleBar.value_or(titleBarHeight())
+    );
     // A client whose maximum size is below the area (a fixed-size splash) keeps that size, centered in the area
     // rather than pinned to its corner.
     const SizeHints hints = sizeHints();
@@ -422,6 +426,7 @@ namespace andromeda {
   }
 
   void View::requestFloatingSize(int width, int height) {
+    m_placeWhenClientSized = false;
     if (m_floating.pendingSize() == std::optional{std::array{width, height}}) {
       return;
     }
@@ -481,6 +486,7 @@ namespace andromeda {
 
   void View::clearFloatingSizeRequest() {
     m_floating.clearSizeRequest();
+    m_placeWhenClientSized = false;
     m_floatingSizeConfigure.reset();
     m_openingFloatingSize.reset();
     m_xwaylandResizeConfigurePending = false;
@@ -544,6 +550,23 @@ namespace andromeda {
     beginResizeAnimation(width, height);
     clampFloatingPositionForSize(width, height);
     return true;
+  }
+
+  std::array<int, 2> View::ruleFloatingSize(const ResolvedWindowRule& rule, const wlr_box& usable) const {
+    const SizeHints hints = sizeHints();
+    int width = 0;
+    int height = 0;
+    if (rule.defaultFloatingWidthPx) {
+      width = clampWidth(*rule.defaultFloatingWidthPx, hints);
+    } else if (rule.defaultFloatingWidth && usable.width > 0) {
+      width = clampWidth(floatingFractionSize(*rule.defaultFloatingWidth, usable.width), hints);
+    }
+    if (rule.defaultFloatingHeightPx) {
+      height = clampHeight(*rule.defaultFloatingHeightPx, hints);
+    } else if (rule.defaultFloatingHeight && usable.height > 0) {
+      height = clampHeight(floatingFractionSize(*rule.defaultFloatingHeight, usable.height), hints);
+    }
+    return {width, height};
   }
 
   std::array<int, 2> View::floatingRestoreSize() const {
@@ -708,6 +731,9 @@ namespace andromeda {
     }
     const auto openingSize = m_openingFloatingSize;
     m_openingFloatingSize.reset();
+    const Cursor* cursor = m_server->cursor();
+    const bool placeNew = std::exchange(m_placeWhenClientSized, false)
+        && (cursor == nullptr || !cursor->isDraggingView(this));
     if ((requested && (geo.width != (*requested)[0] || geo.height != (*requested)[1]))
         || (openingSize && (geo.width != (*openingSize)[0] || geo.height != (*openingSize)[1]))) {
       beginResizeAnimation(geo.width, geo.height);
@@ -721,7 +747,9 @@ namespace andromeda {
       // client owns its size. Direct assignment avoids an echo configure.
       adoptScheduledSize(geo.width, geo.height);
       const wlr_box usable = floatingUsableArea();
-      if (!requested
+      if (placeNew) {
+        placeInUsableArea(m_initialRules.defaultPosition);
+      } else if (!requested
           && !openingSize
           && m_workspace != nullptr
           && m_workspace->layoutMode() == LayoutMode::Floating
@@ -736,6 +764,8 @@ namespace andromeda {
       } else {
         clampFloatingPosition();
       }
+    } else if (placeNew) {
+      placeInUsableArea(m_initialRules.defaultPosition);
     }
   }
 

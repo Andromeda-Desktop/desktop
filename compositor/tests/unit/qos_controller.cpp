@@ -113,8 +113,10 @@ namespace {
     wl_event_loop* loop = nullptr;
   };
 
-  Snapshot::Window window(pid_t pid, bool hidden, Rule rule = Rule::Normal, bool thawShown = false) {
-    return {.pid = pid, .hidden = hidden, .screenCast = false, .rule = rule, .adoptable = true, .thawShown = thawShown, .appId = {}};
+  Snapshot::Window window(pid_t pid, bool hidden, Rule rule = Rule::Normal, bool thawShown = false,
+                          std::string appId = {}) {
+    return {.pid = pid, .hidden = hidden, .screenCast = false, .rule = rule, .adoptable = true, .thawShown = thawShown,
+            .appId = std::move(appId)};
   }
 
   // A cgroup of 400 MiB that a reclaim pass can write to: memory.reclaim takes the asked bytes as text.
@@ -404,6 +406,33 @@ ANDROMEDA_TEST(aScopeTheUserReachesForIsNotReclaimed) {
   fixture.run(100);
   CHECK(contents(editor).empty());
   controller.holdThawIntent(false);
+}
+
+ANDROMEDA_TEST(anOpenThatNamesAFrozenAppThawsItUntilTheOpenEnds) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(600, true, Rule::Normal, false, "org.example.Browser"),
+                      window(300, true, Rule::Normal, false, "org.example.Editor")};
+  registry().freezeHidden = true;
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  fixture.run(150);
+  CHECK(registry().apps.at(kBrowser).frozen);
+  CHECK(registry().apps.at(kLaunch).frozen);
+  CHECK(registry().apps.at(kEditor).frozen);
+  snapshot.openTargets = {"org.example.browser"};
+  controller.schedule();
+  fixture.run(10);
+  CHECK(!registry().apps.at(kBrowser).frozen);
+  CHECK(!registry().apps.at(kLaunch).frozen);
+  CHECK(registry().apps.at(kEditor).frozen);
+  snapshot.openTargets.clear();
+  controller.schedule();
+  fixture.run(10);
+  CHECK(registry().apps.at(kBrowser).frozen);
+  CHECK(registry().apps.at(kLaunch).frozen);
+  registry().freezeHidden = false;
 }
 
 int main() { return RUN_TESTS(); }

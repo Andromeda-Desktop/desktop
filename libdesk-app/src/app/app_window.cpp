@@ -302,8 +302,8 @@ AppWindow::~AppWindow() { close(); }
 
 std::string AppWindow::key(const char* field) const { return "/window/" + m_config.stateKey + "/" + field; }
 
-std::string AppWindow::activationToken() {
-  return m_surface != nullptr ? m_loop.display().requestActivationToken(*m_surface, "") : std::string();
+std::string AppWindow::activationToken(const std::string& appId) {
+  return m_surface != nullptr ? m_loop.display().requestActivationToken(*m_surface, appId) : std::string();
 }
 
 void AppWindow::exportHandle(std::function<void(const std::string& handle)> ready) {
@@ -737,7 +737,7 @@ void AppWindow::close() {
   if (m_surface == nullptr) {
     return;
   }
-  m_state.flush();
+  m_state.save();
   m_input.setTextInputContext(nullptr, nullptr);
   m_input.setHoverChangeCallback({});
   TooltipManager::instance().forceDestroy(); // a tooltip popup must go before its parent surface

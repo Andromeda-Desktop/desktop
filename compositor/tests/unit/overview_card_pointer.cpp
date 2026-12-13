@@ -16,7 +16,7 @@ namespace {
   };
 
   // The expected hold, by card id (-1: none): 0 idle, 1 pressed, 2 dragging; `owner` holds it unless idle, and a
-  // press is on the card's body or its close button.
+  // press is on the card's body, its close button or its tab slot.
   struct Model {
     int mode = 0;
     int card = -1;
@@ -65,7 +65,10 @@ ANDROMEDA_TEST(randomEventsNeverLeaveAHoldOnADestroyedCard) {
         case 2: {
           FakeCard* card = pick();
           const ov::HoldSource from = kSources[rng() % kSources.size()];
-          const ov::PressTarget target = rng() % 3 == 0 ? ov::PressTarget::CloseButton : ov::PressTarget::Card;
+          const unsigned roll = rng() % 4;
+          const ov::PressTarget target = roll == 0 ? ov::PressTarget::CloseButton
+              : roll == 1                         ? ov::PressTarget::Tab
+                                                  : ov::PressTarget::Card;
           const bool accepted = model.mode == 0 || (model.mode == 1 && model.owner == from);
           CHECK_EQ(pointer.press(from, card, target), accepted);
           if (accepted) {
@@ -89,10 +92,12 @@ ANDROMEDA_TEST(randomEventsNeverLeaveAHoldOnADestroyedCard) {
       }
       const FakeCard* held = pointer.pressed() != nullptr ? pointer.pressed()
           : pointer.closePressed() != nullptr             ? pointer.closePressed()
+          : pointer.tabPressed() != nullptr               ? pointer.tabPressed()
                                                           : pointer.dragged();
       const bool onCard = model.mode == 1 && model.card >= 0;
       CHECK_EQ(pointer.pressed() != nullptr, onCard && model.target == ov::PressTarget::Card);
       CHECK_EQ(pointer.closePressed() != nullptr, onCard && model.target == ov::PressTarget::CloseButton);
+      CHECK_EQ(pointer.tabPressed() != nullptr, onCard && model.target == ov::PressTarget::Tab);
       CHECK(pointer.owner() == (model.mode != 0 ? std::optional(model.owner) : std::nullopt));
       for (const ov::HoldSource& from : kSources) {
         CHECK_EQ(pointer.admits(from), model.mode == 0 || model.owner == from);
