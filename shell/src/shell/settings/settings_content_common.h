@@ -1,8 +1,10 @@
 #pragma once
 
+#include "render/core/color.h"
 #include "shell/settings/settings_registry.h"
 #include "ui/controls/label.h"
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -53,6 +55,8 @@ namespace settings {
   [[nodiscard]] Flex* addSettingsGroupCard(Flex& parent, std::string_view caption, float scale);
   // Wallpaper stand-in for previews (Displays, Dock): the mockup gradient of the resolved light or dark scheme.
   void applyWallpaperIllustration(Flex& flex);
+  // Its three colours, at 0, 0.6 and 1 across.
+  [[nodiscard]] std::array<Color, 3> wallpaperIllustrationColors(bool light);
   // A live miniature of the dock on a wallpaper-like plane: edge, icon size and magnification follow `dock`.
   [[nodiscard]] std::unique_ptr<Flex> makeDockPreview(const DockConfig& dock, float scale);
   // Hairline between the rows of a card body.

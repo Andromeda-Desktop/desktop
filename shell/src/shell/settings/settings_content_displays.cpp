@@ -6,11 +6,13 @@
 #include "render/scene/input_area.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_display_models.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/image.h"
 #include "ui/controls/segmented.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -24,7 +26,6 @@
 #include <functional>
 #include <initializer_list>
 #include <memory>
-#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,8 +35,88 @@
 
 namespace {
 
+  // An SVG drawing rasterised at layout. `draw` builds the document for a size in pixels; it runs again when the size,
+  // the render scale or the palette (theme, accent) changes.
+  class SvgArt final : public Flex {
+  public:
+    using Draw = std::function<std::string(float width, float height)>;
+
+    SvgArt(Draw draw, float width, float height) : m_draw(std::move(draw)) {
+      setParticipatesInLayout(false);
+      auto image = std::make_unique<Image>();
+      image->setFit(ImageFit::Stretch);
+      m_image = image.get();
+      addChild(std::move(image));
+      resize(width, height);
+      m_paletteConn = paletteChanged().connect([this] {
+        m_stale = true;
+        markLayoutDirty();
+      });
+    }
+
+    void resize(float width, float height) {
+      setSize(width, height);
+      setMinWidth(width);
+      setMinHeight(height);
+      m_image->setSize(width, height);
+    }
+
+  protected:
+    void doLayout(Renderer& renderer) override {
+      const float renderScale = renderer.renderScale();
+      if (m_stale || renderScale != m_renderScale || width() != m_drawnWidth || height() != m_drawnHeight) {
+        m_stale = false;
+        m_renderScale = renderScale;
+        m_drawnWidth = width();
+        m_drawnHeight = height();
+        (void)m_image->setSourceFile(
+            renderer, "data:image/svg+xml," + m_draw(width(), height()),
+            static_cast<int>(std::ceil(std::max(width(), height()))), true
+        );
+      }
+      Flex::doLayout(renderer);
+    }
+
+  private:
+    Draw m_draw;
+    Image* m_image = nullptr;
+    bool m_stale = true;
+    float m_renderScale = 0.0F;
+    float m_drawnWidth = 0.0F;
+    float m_drawnHeight = 0.0F;
+    Signal<>::ScopedConnection m_paletteConn;
+  };
+
+  // The arrangement canvas row: the floor fills it behind the centred layout, at the row's real size.
+  class ArrangementCanvas final : public Flex {
+  public:
+    explicit ArrangementCanvas(std::unique_ptr<SvgArt> floor) {
+      m_floor = floor.get();
+      addChild(std::move(floor));
+    }
+
+  protected:
+    void doLayout(Renderer& renderer) override {
+      Flex::doLayout(renderer);
+      layoutFloor(renderer);
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      Flex::doArrange(renderer, rect);
+      layoutFloor(renderer);
+    }
+
+  private:
+    void layoutFloor(Renderer& renderer) {
+      m_floor->setPosition(0.0F, 0.0F);
+      m_floor->resize(width(), height());
+      m_floor->layout(renderer);
+    }
+    SvgArt* m_floor = nullptr;
+  };
+
   // The arrangement canvas places each output by hand (participatesInLayout false). Flex skips such children, so their
-  // own content (the wallpaper and the name) would never lay out; lay them out at the size they were given.
+  // own content would never lay out; lay them out at the size they were given, and so the drawing each one holds
+  // outside its own box (also participatesInLayout false).
   // A parent Flex reaches this node through arrange(), which skips doLayout, so both entry points do it.
   class PositionedLayout final : public Flex {
   protected:
@@ -53,6 +134,11 @@ namespace {
       for (const auto& child : children()) {
         if (child->visible() && !child->participatesInLayout()) {
           child->layout(renderer);
+          for (const auto& part : child->children()) {
+            if (part->visible() && !part->participatesInLayout()) {
+              part->layout(renderer);
+            }
+          }
         }
       }
     }
@@ -1298,8 +1384,11 @@ namespace settings {
 
     // Layout rectangles scaled into a canvas; a drag moves the tile live and snaps cleanly against neighbours.
     void addArrangementCanvas(Flex& card, const SettingsDisplaysContext& ctx) {
-      constexpr float kCanvasHeight = 148.0F;
+      constexpr float kCanvasHeight = 200.0F;
       constexpr float kCanvasInset = 16.0F;
+      // Room above for a model's top slab and below for a monitor's stand or a laptop's deck.
+      constexpr float kCanvasInsetY = 24.0F;
+      constexpr float kStandRoom = 28.0F;
       const float scale = ctx.scale;
       const float canvasWidth =
           std::max(metrics::kPickerTileWidth * 3.0F, metrics::liveContentWidth() - Style::spaceLg * 2.0F);
@@ -1377,11 +1466,12 @@ namespace settings {
       }
       const float fit = std::min(
           (canvasWidth - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxX - minX + 2 * widestActive)),
-          (kCanvasHeight - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxY - minY))
+          (kCanvasHeight - 2.0F * kCanvasInsetY - kStandRoom) / static_cast<float>(std::max(1, maxY - minY))
       );
       // The layout sits centred in the canvas; a dragged tile may use the canvas margin around it but not leave it.
       const float marginX = std::max(0.0F, canvasWidth - static_cast<float>(maxX - minX) * fit) * 0.5F * scale;
-      const float marginY = std::max(0.0F, kCanvasHeight - static_cast<float>(maxY - minY) * fit) * 0.5F * scale;
+      const float marginY =
+          std::max(0.0F, kCanvasHeight - kStandRoom - static_cast<float>(maxY - minY) * fit) * 0.5F * scale;
       const int snapThreshold = std::max(48, static_cast<int>(std::lround(kCanvasSnapScreenPx / std::max(0.01F, fit))));
       const std::string selectedName = selectedHeadName(ctx);
       const float layoutW = static_cast<float>(maxX - minX) * fit;
@@ -1390,18 +1480,23 @@ namespace settings {
       auto layout = std::make_unique<PositionedLayout>();
       PositionedLayout* layoutPtr = layout.get();
       layout->setDirection(FlexDirection::Vertical);
-      layout->setSize(layoutW * scale, layoutH * scale);
+      layout->setSize(layoutW * scale, (layoutH + kStandRoom) * scale);
       layout->setMinWidth(layoutW * scale);
-      layout->setMinHeight(layoutH * scale);
-      for (const DisplayLayoutRect& r : rects) {
+      layout->setMinHeight((layoutH + kStandRoom) * scale);
+      // The floor's vanishing point sits above the canvas centre; models and floor share it. The layout is centred
+      // in the row, so the centre of a wider row is still the centre of this canvas.
+      const float vpX = canvasWidth * 0.5F;
+      const float vpY = -kCanvasHeight * 0.4F;
+      // A lower screen paints after a higher one, so it covers the stand that hangs into it; a right one covers the
+      // side slab of its left neighbour.
+      std::vector<DisplayLayoutRect> paintOrder = rects;
+      std::ranges::stable_sort(paintOrder, [](const DisplayLayoutRect& a, const DisplayLayoutRect& b) {
+        return a.y != b.y ? a.y < b.y : a.x < b.x;
+      });
+      for (const DisplayLayoutRect& r : paintOrder) {
         const bool selected = heads[r.index].name == selectedName;
         const ColorSpec none = clearColorSpec();
-        const ColorSpec text = r.active ? fixedColorSpec(rgbHex(0xFFFFFF)) : colorSpecFromRole(ColorRole::Label1);
-        const ColorSpec subText =
-            r.active ? fixedColorSpec(rgbaHex(0xFFFFFFCC)) : colorSpecFromRole(ColorRole::Label2);
-        const Button::ButtonStateColors state{
-            .bg = none, .border = selected ? colorSpecFromRole(ColorRole::Accent) : none, .label = text
-        };
+        const Button::ButtonStateColors state{.bg = none, .border = none, .label = none};
         struct DragState {
           bool pressed = false;
           bool dragging = false;
@@ -1418,14 +1513,17 @@ namespace settings {
             !r.active && (lidHeld(ctx, heads[r.index]) || mirrorSourceOf(ctx, heads[r.index].name) != nullptr);
         const float tileW = static_cast<float>(r.w) * fit * scale;
         const float tileH = static_cast<float>(r.h) * fit * scale;
-        std::string resTag = tags[r.index];
-        if (resTag.empty() && r.active && tileH >= (Style::controlHeight + Style::spaceLg * 2.0F) * scale
-            && tileW >= metrics::kPickerTileWidth * scale) {
-          if (const OutputMode* m = effectiveMode(heads[r.index], ctx.edits[r.index])) {
-            resTag = std::format("{} × {}", m->width, m->height);
-          }
+        // The model carries no text; the name and state are in the switcher, the head and this tooltip.
+        std::string tooltip = tileName(heads[r.index]);
+        if (!tags[r.index].empty()) {
+          tooltip += " · " + tags[r.index];
+        } else if (const OutputMode* m = effectiveMode(heads[r.index], ctx.edits[r.index])) {
+          tooltip += std::format(" · {} × {}", m->width, m->height);
         }
-        const bool showIcon = tileH >= (Style::controlHeight + Style::spaceMd) * scale;
+        const char* stateGlyph = r.active ? nullptr
+            : lidHeld(ctx, heads[r.index])  ? "device-laptop-off"
+            : mirrorSourceOf(ctx, heads[r.index].name) != nullptr ? "copy"
+                                                                   : "power";
         const float unit = fit * scale;
         const float restX = static_cast<float>(r.x - minX) * unit;
         const float restY = static_cast<float>(r.y - minY) * unit;
@@ -1436,6 +1534,7 @@ namespace settings {
                 .borderWidth = Style::focusRingWidth * scale, .normal = state, .hover = state, .pressed = state,
                 .disabled = state
             },
+            .tooltip = std::move(tooltip),
             .minWidth = tileW,
             .minHeight = tileH,
             .padding = (Style::focusRingWidth + Style::focusRingGap) * scale,
@@ -1485,9 +1584,8 @@ namespace settings {
               }
             },
             .configure = [drag, layoutPtr, rects, r, fit, unit, scale, minX, minY, restX, restY, snapThreshold,
-                          marginX, marginY, draggable, text, subText, striped, showIcon,
-                          builtIn = isBuiltIn(heads[r.index]), name = tileName(heads[r.index]),
-                          tag = std::move(resTag)](Button& button) {
+                          marginX, marginY, draggable, striped, selected, stateGlyph, tileW, tileH, vpX, vpY,
+                          builtIn = isBuiltIn(heads[r.index])](Button& button) {
               drag->button = &button;
               button.setTabStop(false);
               button.setDirection(FlexDirection::Vertical);
@@ -1517,8 +1615,8 @@ namespace settings {
                   drag->lastNy = ny;
                   const float maxPreviewX = (layoutPtr != nullptr ? layoutPtr->width() : 0.0F) + marginX
                       - drag->button->width();
-                  const float maxPreviewY = (layoutPtr != nullptr ? layoutPtr->height() : 0.0F) + marginY
-                      - drag->button->height();
+                  const float maxPreviewY = (layoutPtr != nullptr ? layoutPtr->height() : 0.0F) - kStandRoom * scale
+                      + marginY - drag->button->height();
                   drag->button->setPosition(
                       std::clamp(static_cast<float>(nx - minX) * unit, -marginX, std::max(-marginX, maxPreviewX)),
                       std::clamp(static_cast<float>(ny - minY) * unit, -marginY, std::max(-marginY, maxPreviewY))
@@ -1542,73 +1640,65 @@ namespace settings {
                 });
               }
 
-              // An output on the desktop shows its wallpaper; an off or held one stays a plain fill.
-              auto screen = ui::column({
-                  .align = FlexAlign::Center,
-                  .justify = FlexJustify::Center,
-                  .gap = Style::spaceXs * 0.5F * scale,
-                  .fill = colorSpecFromRole(r.active ? ColorRole::Fill2 : ColorRole::Fill1),
-                  .radius = (Style::spaceSm - Style::focusRingWidth - Style::focusRingGap) * scale,
-                  .flexGrow = 1.0F,
-              });
-              if (r.active) {
-                applyWallpaperIllustration(*screen);
+              // The model in canvas units; its face is the tile inside the selection ring.
+              const float tileX = (marginX + restX) / scale;
+              const float tileY = (marginY + restY) / scale;
+              const DisplayModelSpec spec{
+                  .laptop = builtIn,
+                  .x = tileX + kRingInset,
+                  .y = tileY + kRingInset,
+                  .w = tileW / scale - 2.0F * kRingInset,
+                  .h = tileH / scale - 2.0F * kRingInset,
+                  .vpX = vpX,
+                  .vpY = vpY,
+                  .screen = r.active ? DisplayModelScreen::Lit
+                      : striped      ? DisplayModelScreen::Striped
+                                     : DisplayModelScreen::Off,
+                  .selected = selected,
+                  .ringOffset = kRingInset - Style::focusRingWidth * 0.5F,
+                  .ringWidth = Style::focusRingWidth,
+                  .accent = colorForRole(ColorRole::Accent),
+              };
+              const DisplayModelArt art = displayModelArt(spec);
+              auto model = std::make_unique<SvgArt>(
+                  [spec](float /*width*/, float /*height*/) {
+                    DisplayModelSpec now = spec;
+                    now.accent = colorForRole(ColorRole::Accent);
+                    return displayModelArt(now).svg;
+                  },
+                  art.w * scale, art.h * scale
+              );
+              model->setPosition((art.x - tileX) * scale, (art.y - tileY) * scale);
+              button.addChild(std::move(model));
+              if (stateGlyph != nullptr && tileH >= 28.0F * scale) {
+                button.addChild(ui::column(
+                    {.align = FlexAlign::Center, .justify = FlexJustify::Center, .flexGrow = 1.0F},
+                    ui::glyph({.glyph = stateGlyph, .glyphSize = 16.0F * scale,
+                               .color = fixedColorSpec(rgbaHex(0xFFFFFF99))})
+                ));
               }
-              // A held or mirroring screen: Fill2 stripes, 6 wide every 12, at 45 degrees, clipped to the tile.
-              if (striped) {
-                const float inset = Style::focusRingWidth + Style::focusRingGap;
-                const float w = (static_cast<float>(r.w) * fit - 2.0F * inset) * scale;
-                const float h = (static_cast<float>(r.h) * fit - 2.0F * inset) * scale;
-                const float length = (w + h) * 1.5F;
-                screen->setClipRadii(Radii((Style::spaceSm - inset) * scale));
-                const float stripeWidth = Style::spaceXs * 1.5F * scale;
-                const float stripeStep = (Style::spaceSm + Style::spaceXs) * scale;
-                for (float x = -h; x < w + h; x += stripeStep) {
-                  auto stripe = ui::box({.fill = colorSpecFromRole(ColorRole::Fill2), .participatesInLayout = false});
-                  stripe->setSize(stripeWidth, length);
-                  stripe->setPosition(x, (h - length) * 0.5F);
-                  stripe->setRotation(std::numbers::pi_v<float> / 4.0F);
-                  screen->addChild(std::move(stripe));
-                }
-              }
-              if (showIcon) {
-                screen->addChild(ui::glyph({
-                    .glyph = builtIn ? "device-laptop" : "device-desktop",
-                    .glyphSize = Style::fontSizeTitle * scale,
-                    .color = text,
-                }));
-              }
-              screen->addChild(ui::label({
-                  .text = name,
-                  .fontSize = Style::fontSizeCaption * scale,
-                  .fontWeight = FontWeight::SemiBold,
-                  .color = text,
-                  .maxLines = 1,
-              }));
-              if (!tag.empty()) {
-                screen->addChild(ui::label({
-                    .text = tag,
-                    .fontSize = Style::fontSizeCaption * scale,
-                    .color = subText,
-                    .maxLines = 1,
-                }));
-              }
-              button.addChild(std::move(screen));
               button.setParticipatesInLayout(false);
               button.setPosition(restX, restY);
             },
         }));
       }
-      card.addChild(ui::row(
-          {.align = FlexAlign::Center,
-           .justify = FlexJustify::Center,
-           .fill = colorSpecFromRole(ColorRole::Fill1),
-           .radius = Style::spaceSm * scale,
-           .minHeight = kCanvasHeight * scale,
-           .fillWidth = true,
-           .configure = [scale](Flex& row) { row.setClipRadii(Radii(Style::spaceSm * scale)); }},
-          std::move(layout)
+      auto canvas = std::make_unique<ArrangementCanvas>(std::make_unique<SvgArt>(
+          [scale](float width, float height) {
+            const float w = width / scale;
+            const float h = height / scale;
+            return displayFloorSvg(w, h, w * 0.5F, -kCanvasHeight * 0.4F, isResolvedLightTheme());
+          },
+          canvasWidth * scale, kCanvasHeight * scale
       ));
+      canvas->setDirection(FlexDirection::Horizontal);
+      canvas->setAlign(FlexAlign::Center);
+      canvas->setJustify(FlexJustify::Center);
+      canvas->setRadius(Style::spaceSm * scale);
+      canvas->setMinHeight(kCanvasHeight * scale);
+      canvas->setFillWidth(true);
+      canvas->setClipRadii(Radii(Style::spaceSm * scale));
+      canvas->addChild(std::move(layout));
+      card.addChild(std::move(canvas));
     }
 
     // A named switcher under the canvas, so a small tile is not the only way to pick a display.
