@@ -1,8 +1,9 @@
 name: Viewer • macOS document worker probe
 
 on:
-  pull_request:
-    branches: [standalone-apps-78]
+  workflow_dispatch:
+  push:
+    branches: [main, "ci/**"]
     paths:
       - 'tools/macos/viewer-probe/**'
       - '.github/workflows/check-viewer-document-macos.yml'
@@ -12,7 +13,6 @@ permissions:
 
 jobs:
   document-probe:
-    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-26
     timeout-minutes: 8
     steps:
