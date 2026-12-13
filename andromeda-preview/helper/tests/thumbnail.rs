@@ -61,3 +61,18 @@ fn a_file_that_is_not_a_pdf_gives_no_thumbnail() {
     let out = dir.path().join("out.png");
     assert!(!run("256", &input, &out).status.success());
 }
+
+#[cfg(not(feature = "media"))]
+#[test]
+fn document_worker_rejects_video_before_opening_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.png");
+    let result = Command::new(env!("CARGO_BIN_EXE_andromeda-preview-helper"))
+        .args(["thumbnail-video", "256"])
+        .arg(dir.path().join("missing.mp4"))
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(!out.exists());
+}

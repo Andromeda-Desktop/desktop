@@ -4,19 +4,23 @@
 pub mod annotate;
 pub mod decode;
 pub mod font;
+#[cfg(feature = "media")]
 pub mod media;
 pub mod proto;
 pub use andromeda_sandbox as sandbox;
 
 use proto::{
-    ERR_BAD_REQUEST, KIND_TEXT, Msg, OP_ANNOT_ADD, OP_AUDIO, OP_COVER, OP_TAGS, OP_ANNOT_REMOVE, OP_FIND, OP_SAVE, OP_FRAME, OP_INFO, OP_INFO_REPLY, OP_LINKS, OP_OUTLINE, OP_RELEASE, OP_RENDER, OP_RENDER_TILE, OP_SELECT, OP_TEXT,
+    ERR_BAD_REQUEST, KIND_TEXT, Msg, OP_ANNOT_ADD, OP_ANNOT_REMOVE, OP_FIND, OP_SAVE, OP_INFO, OP_INFO_REPLY, OP_LINKS, OP_OUTLINE, OP_RENDER, OP_RENDER_TILE, OP_SELECT, OP_TEXT,
 };
+#[cfg(feature = "media")]
+use proto::{OP_AUDIO, OP_COVER, OP_FRAME, OP_RELEASE, OP_TAGS};
 use rustix::fd::{AsFd, BorrowedFd};
 use std::fs::File;
 
 pub enum Source {
     Text(File),
     Pdf(decode::Pdf),
+    #[cfg(feature = "media")]
     Media(media::Media),
     Font(font::Font),
 }
@@ -27,6 +31,7 @@ pub enum Source {
 /// A socket error.
 pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
     while let Some((req, payload, req_fd)) = proto::recv_with(sock)? {
+        #[cfg(feature = "media")]
         if let Source::Media(m) = &mut source {
             match req.op {
                 OP_AUDIO => match m.start_audio(req_fd) {

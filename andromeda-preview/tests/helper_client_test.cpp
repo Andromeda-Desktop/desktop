@@ -20,6 +20,12 @@ int main() {
   int failures = 0;
 
   const std::string textPath = writeTemp("preview-text", "line one\nline two\n");
+#ifdef ANDROMEDA_DOCUMENT_ONLY
+  if (HelperClient::start(HelperKind::Media, textPath) || HelperClient::start(HelperKind::MediaSoftware, textPath)) {
+    std::fprintf(stderr, "FAIL document-only client dispatched a media request\n");
+    ++failures;
+  }
+#endif
   auto text = HelperClient::start(HelperKind::Text, textPath);
   std::string got;
   bool answered = false;
