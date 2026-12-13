@@ -126,6 +126,17 @@ def inputs():
     return bottles, infos["cairo"]
 
 
+def bottle_filter(member, destination):
+    # The Python 3.15.3 bottle contains a pip-only CA symlink into Homebrew's
+    # shared etc directory. We use the runner's Python, not this bundled pip.
+    # Omit just that symlink; keep the standard safety filter for everything else.
+    if (member.issym()
+            and member.name == "python@3.15/3.15.3/lib/python3.15/site-packages/pip/_vendor/certifi/cacert.pem"
+            and member.linkname == "../../../../../../../../../etc/ca-certificates/cert.pem"):
+        return None
+    return tarfile.data_filter(member, destination)
+
+
 def main():
     bottles, cairo_info = inputs()
     os.makedirs(CACHE, exist_ok=True)
@@ -140,7 +151,7 @@ def main():
                 sys.exit(f"{name}: sha256 mismatch for {path}")
         # A bottle holds NAME/VERSION/{include,lib,share}; its contents merge into PREFIX like a Homebrew prefix.
         with tempfile.TemporaryDirectory() as tmp, tarfile.open(path) as tar:
-            tar.extractall(tmp, filter="data")
+            tar.extractall(tmp, filter=bottle_filter if name == "python@3.15" else "data")
             (version,) = os.listdir(os.path.join(tmp, name))
             shutil.copytree(os.path.join(tmp, name, version), PREFIX, dirs_exist_ok=True, symlinks=True)
         print(name, version)
