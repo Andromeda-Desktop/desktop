@@ -118,21 +118,33 @@ def ux_test(runner, helper, work, baselines):
 
     until("auto-hide while playing (glass and controls visually disappear)",
           lambda: "CI_UX_GLASS visible=0" in events()[previous:] and compare("hidden"), 5)
+    hidden_position = latest()
+    assert hidden_position is not None, "No playback position at auto-hide"
+    time.sleep(5.2)
     pointer("leave")
     first = len(events())
     pointer("hover", 0)
     until("reveal after one re-entry",
           lambda: re.findall(r"CI_WINDOW_POINTER (enter|move)", events()[first:]) == ["enter"] and compare("controls"), 4)
+    phase = latest()
+    assert phase and phase[1] - hidden_position[1] >= 4.5, phase
+    assert "CI_UX_REVEAL_FRAME fresh=1" in events()[first:], "No foreground repaint on reveal"
+    checked = subprocess.run([helper, "progress", shots, str(phase[1] / phase[2]), str(int(phase[1]))],
+                             capture_output=True, text=True, timeout=8)
+    print("Reveal pixels:", checked.stdout.strip(), flush=True)
+    if checked.returncode:
+        raise RuntimeError("First visible glass frame did not show current elapsed time and seek position")
+    print("PASS UX first visible frame after auto-hide shows current time and seek position", flush=True)
 
     pointer("at", .189, .919)
     time.sleep(2.65)
-    until("controls stay visible under the pointer past hide delay", lambda: compare("controls"), 3)
+    until("controls stay visible under the pointer past hide delay", lambda: compare("present"), 3)
     pointer("click", .189, .919)
     paused = until("Play/Pause button pauses libmpv", lambda: (s if (s := latest()) and s[0] == 1 else False))
     pointer("at", .5, .45)
     time.sleep(2.65)
     assert (state := latest()) and state[0] and abs(state[1] - paused[1]) < 1.0, state
-    until("paused controls stay visible away from the bar", lambda: compare("controls"), 3)
+    until("paused controls stay visible away from the bar", lambda: compare("present"), 3)
 
     pointer("drag", .30, .873, .66, .873)
     until("scrubbing changes the paused playback position",

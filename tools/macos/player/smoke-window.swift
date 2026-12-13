@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
+import Vision
 
 guard CommandLine.arguments.count >= 3 else { exit(2) }
 let action = CommandLine.arguments[1]
@@ -163,7 +164,54 @@ func patch(_ image: CGImage, _ relative: CGRect) -> [UInt8]? {
     return ok ? pixels : nil
 }
 
-if action == "controls" || action == "hidden" {
+if action == "progress" {
+    guard CommandLine.arguments.count == 5,
+          let expectedFraction = Double(CommandLine.arguments[3]),
+          let expectedSeconds = Int(CommandLine.arguments[4]),
+          let frame = pixelImage(input),
+          let track = patch(frame, CGRect(x: 0.135, y: 0.864, width: 0.729, height: 0.018)) else { exit(1) }
+    func white(_ p: Int) -> Bool {
+        let channels = (0..<3).map { Int(track[p + $0]) }
+        return channels.min()! >= 150 && channels.max()! - channels.min()! <= 55
+    }
+    // The thumb spans most of this small band; the filled track is only a thin horizontal line.
+    let peaks = (2..<94).filter { x in
+        (0..<28).filter { white(($0 * 96 + x) * 4) }.count >= 12
+    }
+    guard !peaks.isEmpty, peaks.count <= 5 else {
+        print("Could not isolate seek thumb columns: \(peaks)")
+        exit(1)
+    }
+    let fraction = Double(peaks.reduce(0, +)) / Double(peaks.count * 95)
+    let elapsed = CGRect(x: 0.251 * Double(frame.width), y: 0.899 * Double(frame.height),
+                         width: 0.042 * Double(frame.width), height: 0.043 * Double(frame.height)).integral
+    guard let text = frame.cropping(to: elapsed),
+          let scaled = CGContext(data: nil, width: text.width * 6, height: text.height * 6,
+                                 bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { exit(1) }
+    scaled.interpolationQuality = .high
+    scaled.draw(text, in: CGRect(x: 0, y: 0, width: scaled.width, height: scaled.height))
+    guard let enlarged = scaled.makeImage() else { exit(1) }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    do {
+        try VNImageRequestHandler(cgImage: enlarged).perform([request])
+    } catch { print("Elapsed-time OCR failed: \(error)"); exit(1) }
+    let labels = (request.results ?? []).flatMap { $0.topCandidates(2).map(\.string) }
+    let clockPattern = try! NSRegularExpression(pattern: "[0-9]+:[0-9]{2}")
+    let timestamps = labels.flatMap { label in
+        clockPattern.matches(in: label, range: NSRange(label.startIndex..., in: label)).compactMap { match -> Int? in
+            guard let range = Range(match.range, in: label) else { return nil }
+            let parts = label[range].split(separator: ":").compactMap { Int($0) }
+            return parts.count == 2 ? parts[0] * 60 + parts[1] : nil
+        }
+    }
+    print("seek fraction \(fraction) expected \(expectedFraction); elapsed labels \(labels) expected ~\(expectedSeconds)s")
+    exit(abs(fraction - expectedFraction) < 0.044 && timestamps.contains { abs($0 - expectedSeconds) <= 1 } ? 0 : 1)
+}
+
+if ["controls", "present", "hidden"].contains(action) {
     guard CommandLine.arguments.count == 4, let before = pixelImage(input),
           let after = pixelImage(CommandLine.arguments[3]), before.width == after.width,
           before.height == after.height else { exit(1) }
@@ -192,8 +240,9 @@ if action == "controls" || action == "hidden" {
           let (rightSpill, _) = changes(right) else { exit(1) }
     print("bottom changed: \(bottom), new light details: \(glyphs), middle changed: \(middle), spill top/left/right: \(upperSpill)/\(leftSpill)/\(rightSpill)")
     if action == "hidden" { exit(bottom < 100 && middle < 100 ? 0 : 1) }
-    exit(bottom >= 260 && glyphs >= 6 && middle < 100
-         && max(upperSpill, leftSpill, rightSpill) < 65 ? 0 : 1)
+    // A hover tooltip is allowed outside the capsule on interaction captures, unlike glass spill on first reveal.
+    let withinBounds = action == "present" || max(upperSpill, leftSpill, rightSpill) < 65
+    exit(bottom >= 260 && glyphs >= 6 && middle < 100 && withinBounds ? 0 : 1)
 }
 
 guard action == "color",

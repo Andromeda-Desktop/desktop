@@ -890,16 +890,32 @@ public:
       std::fprintf(stderr, "CI_UX_GLASS visible=%d\n", !hidden);
       m_tracedVisibility = true;
     }
-    m_host.hidden = hidden;
+    const bool isHidden = hidden;
+    if (isHidden) {
+      // The main scene can consume all content dirtiness while this target is hidden.
+      m_repaintOnReveal = true;
+    }
+    m_host.hidden = isHidden;
     m_host.alphaValue = std::clamp(opacity, 0.0F, 1.0F);
   }
 
   void prepare() {
-    if (!m_host.hidden && m_proxy.source() != nullptr && m_proxy.source()->paintDirty()) {
-      m_proxy.markPaintDirty();
-      // Paint the small foreground once from the already-laid-out controls, not once per video frame.
-      renderNow();
+    const auto* content = m_proxy.source();
+    if (m_host.hidden || content == nullptr || (!m_repaintOnReveal && !content->paintDirty())) {
+      return;
     }
+    if (m_repaintOnReveal) {
+      // Repaint the retained foreground before the parent presents, even when nothing is dirty.
+      // If the draw was dropped, keep the flag for the next attempt.
+      callOnNextPresent([this] {
+        m_repaintOnReveal = false;
+        if (std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+          std::fprintf(stderr, "CI_UX_REVEAL_FRAME fresh=1\n");
+        }
+      });
+    }
+    m_proxy.markPaintDirty();
+    renderNow();
   }
 
   [[nodiscard]] const Node* source() const { return m_proxy.source(); }
@@ -917,6 +933,7 @@ private:
   NSLayoutConstraint* m_w = nil;
   NSLayoutConstraint* m_h = nil;
   RenderProxyNode m_proxy;
+  bool m_repaintOnReveal = true;
   bool m_tracedVisibility = false;
 };
 
