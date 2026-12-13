@@ -48,22 +48,30 @@ default to every urgency:
 Fix:
 - Urgency decides the server default: -1 with critical urgency means no expiry (as 0); low and normal keep 6000 ms.
   An app's explicit positive timeout is kept, critical included (the spec's "should" covers the default).
-- The expiry runs from display: a notification waiting in the island queue (or while the center is open, or under
-  Do Not Disturb) is not counting down. One owner for the popup lifetime: the island tells the manager when a
-  banner is shown and when it ends (timer, swipe, action), and the manager's expiry starts at "shown"; the island's
-  own 5 s timer and the manager's deadline become one value (the notification's timeout, default 6000 ms), so the
-  banner and the D-Bus `NotificationClosed(Expired)` agree. Without any island (island off) the toast path keeps
-  today's behaviour, started when the toast appears.
-  Rejected: only raising the default timeout (a burst still loses everything behind the newest); keeping two timers
-  and making the island's longer (the app still gets `Expired` for a banner the user never saw).
+- A burst shows the newest only (maintainer pick 2026-12-13): a new banner covers the current one, the covered ones
+  stay as peeks behind it, and when the front banner ends (timer, swipe, action) the normal banners behind it end
+  with it and stay in the notification center, unread (the bell dot); they are not replayed. A queued critical
+  banner is the exception: it shows next. Rejected: playing each in turn (six chat messages keep the top of the
+  screen busy for about 30 s); merging into one "Chat · 6 new messages" banner (loses each one's buttons).
+- The expiry runs from display: a banner held back by an OSD, a call, a recording, the open center or Do Not
+  Disturb is not counting down. One owner for the popup lifetime: the island tells the manager when a banner is
+  shown and when it ends (its own end, or the end of the banner covering it), and the manager's expiry starts at
+  "shown"; the island's 5 s timer and the manager's deadline become one value (the notification's timeout, default
+  6000 ms), so the banner and the D-Bus `NotificationClosed(Expired)` agree. Without any island (island off) the
+  toast path keeps today's behaviour, started when the toast appears.
+  Rejected: only raising the default timeout (a banner held back by a call still expires unseen); keeping two
+  timers and making the island's longer (the app still gets `Expired` for a banner the user never saw).
 - A critical banner looks the same as a normal one today (`shots/critical-then-gone.png`, top);
-  `BannerItem::critical` (`live_activity_island.h:306`) only lets it show over a fullscreen window. Mark it: the
-  app glyph tile in `ColorRole::Danger` (`libdesk-ui/src/ui/palette.h`) and a close button always shown (it has no
-  timer), and keep it in front of newer normal banners (a normal banner queues behind it instead of covering it).
-  Rejected: a fully red card (the rulebook keeps danger fills for destructive buttons and error badges).
-- Check: unit tests on the manager: critical with -1 has no expiry; a notification that is never marked shown never
-  expires; shown at t, it expires at t + timeout. The notif case: after 8 s the island shows "Message 5" (or the
-  next in turn), and "Server down" is still up after the others end.
+  `BannerItem::critical` (`live_activity_island.h:306`) only lets it show over a fullscreen window. Mark it
+  (maintainer pick 2026-12-13): the app glyph tile in `ColorRole::Danger` (`libdesk-ui/src/ui/palette.h`) and a close
+  button always shown (it has no timer). It stays in front: a normal banner that arrives meanwhile peeks behind it
+  and goes to the center when the critical one is closed. Rejected: a fully red card (harsh; the rulebook keeps
+  danger fills for destructive buttons and error badges); the same look that only stays (easy to take for an
+  ordinary notification).
+- Check: unit tests on the manager: critical with -1 has no expiry; a notification never marked shown does not
+  expire; shown at t, it expires at t + timeout. Unit tests on the island queue: ending the front banner ends the
+  normal ones behind it and promotes a queued critical one; a normal push does not cover a critical front. The
+  notif case: "Server down" is still up after 8 s with the red tile, and the center lists all eight as unread.
 
 ## A2. The launcher cannot find settings or quick controls
 Typing "wifi", "bluetooth" or "dark mode" gives one row, "Search the web" (`shots/launcher-wifi.png`). "display" puts
@@ -83,7 +91,9 @@ Fix:
   takes a page (`shell/src/shell/panel/panel_manager.cpp`, `openSettingsWindow(context)`); extend the context to
   carry the row key.
 - Quick toggles as rows in global search, section "Controls": glyph, name, kind "On" / "Off"; Enter toggles and the
-  launcher stays open so the new state shows; the preview pane (when shown) has the toggle and "Open in Control
+  launcher stays open so the new state shows; Esc closes (maintainer pick 2026-12-13; rejected: flip and close, which
+  gives no confirmation for a state you cannot see, such as Do Not Disturb; opening the Control Center at the switch,
+  two steps for a one-tap job); the preview pane (when shown) has the toggle and "Open in Control
   Center". Control Center pages (the `/pan` rows) join global search under the same section.
 - Ranking: an exact or prefix match on a setting or control title ranks above an app matched only by its comment
   (scrcpy matched "display" from its description). Section order: Top hit, Apps, Controls, Settings, Files, Actions.
@@ -98,7 +108,7 @@ other actions cannot be reached (Decline on a call, Mark read on mail, Later her
 Cause: the center card asks for one action (`shell/src/shell/notification_center/notification_center_panel.cpp:430-440`,
 `namedActions(n, 1)`) where the island asks for three (`live_activity_island.cpp:359`).
 - Fix: the card shows up to three named actions in one row, the same set and order as the banner, the first filled
-  (accent), the rest secondary; they wrap to a second row only when the labels do not fit. Rejected: first action +
+  (accent), the rest secondary; they wrap to a second row only when the labels do not fit (maintainer pick 2026-12-13). Rejected: first action +
   a "…" menu for the rest (one more click for actions the banner already showed openly).
 - Check: the notif case's center shot shows "Install now" and "Later"; clicking "Later" sends `ActionInvoked later`
   (notify-send prints `later` in `action.txt`).
