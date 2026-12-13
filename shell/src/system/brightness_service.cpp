@@ -996,7 +996,7 @@ struct BrightnessService::Impl {
       pendingDetect.reset();
       workerCv.notify_all();
     }
-    if (!activeConfig.enableDdcutil && !activeConfig.syncBrightnessOfAllMonitors) {
+    if (!activeConfig.enableDdcutil) {
       return;
     }
     const auto connectors = ddcConnectors();
@@ -1004,7 +1004,7 @@ struct BrightnessService::Impl {
       return;
     }
     if (!process::commandExists("ddcutil")) {
-      if (activeConfig.enableDdcutil && !warnedMissingDdcutil) {
+      if (!warnedMissingDdcutil) {
         kLog.warn("brightness.enable_ddcutil is set but ddcutil is not installed");
         warnedMissingDdcutil = true;
       }

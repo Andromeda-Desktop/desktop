@@ -569,12 +569,12 @@ namespace andromeda {
     return nullptr;
   }
 
-  std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout() {
+  std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout(std::span<const Output* const> heldOff) {
     std::vector<SavedOutput> outputs;
     std::vector<std::string> names;
     for (const auto& output : m_outputs) {
       outputs.push_back(liveSavedOutput(*output, output->mirrorSource() != nullptr));
-      if (lidHoldsOff(*output)) {
+      if (lidHoldsOff(*output) || std::ranges::contains(heldOff, output.get())) {
         outputs.back().enabled = policyOutputEnabled(*output);
       }
       names.push_back(outputs.back().name);
@@ -616,6 +616,7 @@ namespace andromeda {
       return;
     }
     std::vector<SavedOutput> wanted = *saved;
+    std::vector<HeldOutputEnable> heldEnables;
     bool differs = false;
     for (SavedOutput& output : wanted) {
       const auto target = std::ranges::find_if(m_outputs, [&output](const auto& candidate) {
@@ -630,11 +631,12 @@ namespace andromeda {
       if ((*target)->mirrorSource() != nullptr) {
         output.position.reset();
       }
-      // A held panel's saved enable is this set's choice for when the lid opens: record it as one, and let the apply
-      // leave the panel off. liveDisplayLayout reports the panel as its policy, so the two compare like with like.
+      // A held panel's saved enable is this set's choice for when the lid opens: the apply leaves the panel off and
+      // records the choice when it commits. liveDisplayLayout reports the panel as its policy, so the two compare like
+      // with like.
       if (lidHoldsOff(**target)) {
         if (output.enabled && *output.enabled != policyOutputEnabled(**target)) {
-          rememberOutputEnableOverride(**target, *output.enabled);
+          heldEnables.push_back({.name = output.name, .enabled = *output.enabled});
         }
         output.enabled.reset();
       }
@@ -648,11 +650,20 @@ namespace andromeda {
       differs = differs || changedOutputKeys(*now, output) != unchanged;
     }
     if (!differs) {
+      // No apply runs: the set is connected now, so its held choices hold now.
+      for (const HeldOutputEnable& held : heldEnables) {
+        rememberHeldOutputEnable(held);
+      }
       return;
     }
     kLog.info("outputs {}: restoring their saved layout", names);
     std::ranges::sort(names);
-    applyOutputManagerConfig(QueuedOutputLayout{.names = std::move(names), .outputs = std::move(wanted)}, false);
+    applyOutputManagerConfig(
+        QueuedOutputLayout{
+            .names = std::move(names), .outputs = std::move(wanted), .heldEnables = std::move(heldEnables)
+        },
+        false
+    );
   }
 
   // Deferred to idle: outputs come back one at a time, and a returning one has no workspace group until addOutput is
@@ -1331,6 +1342,15 @@ namespace andromeda {
     m_outputEnableOverrides.remember(output.identity(), enabled);
   }
 
+  void Server::rememberHeldOutputEnable(const HeldOutputEnable& held) {
+    const auto target = std::ranges::find_if(m_outputs, [&held](const auto& output) {
+      return savedOutputName(output->identity()) == held.name;
+    });
+    if (target != m_outputs.end()) {
+      rememberOutputEnableOverride(**target, held.enabled);
+    }
+  }
+
   namespace {
 
     void
@@ -1397,6 +1417,13 @@ namespace andromeda {
     return OutputApplyOrigin::Client;
   }
 
+  std::vector<HeldOutputEnable> Server::heldEnablesOf(const QueuedOutputConfig& config) {
+    if (const auto* layout = std::get_if<QueuedOutputLayout>(&config)) {
+      return layout->heldEnables;
+    }
+    return {};
+  }
+
   bool Server::setOutputEnabled(Output& output, bool enabled) {
     return output.desktopEnabled() == enabled || applyOutputManagerConfig(QueuedOutputEnable{&output, enabled}, false);
   }
@@ -1414,10 +1441,13 @@ namespace andromeda {
       fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
       return true;
     }
-    return runOutputManagerConfig(outputConfigFrom(config), testOnly, originOf(config));
+    return runOutputManagerConfig(outputConfigFrom(config), testOnly, originOf(config), heldEnablesOf(config));
   }
 
-  bool Server::runOutputManagerConfig(wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin) {
+  bool Server::runOutputManagerConfig(
+      wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin,
+      std::vector<HeldOutputEnable> heldEnables
+  ) {
     size_t statesLen = 0;
     wlr_backend_output_state* states = wlr_output_configuration_v1_build_state(config, &statesLen);
     if (states == nullptr) {
@@ -1466,6 +1496,7 @@ namespace andromeda {
     apply->config = config;
     apply->testOnly = testOnly;
     apply->origin = origin;
+    apply->heldEnables = std::move(heldEnables);
     apply->states = states;
     apply->statesLen = statesLen;
     apply->requested = std::move(requested);
@@ -1759,7 +1790,7 @@ namespace andromeda {
       }
       const QueuedOutputConfig next = m_queuedOutputConfigs.front();
       m_queuedOutputConfigs.pop_front();
-      (void)runOutputManagerConfig(outputConfigFrom(next), false, originOf(next));
+      (void)runOutputManagerConfig(outputConfigFrom(next), false, originOf(next), heldEnablesOf(next));
     }
     if (Ipc* ipc = this->ipc()) {
       ipc->notifyConfiguredWork();
@@ -1830,6 +1861,9 @@ namespace andromeda {
           }
         }
         entry.output->adoptOutputManagerEnabled(entry.head->state.enabled);
+      }
+      for (const HeldOutputEnable& held : apply.heldEnables) {
+        rememberHeldOutputEnable(held);
       }
 
       cancelModifierTap();
@@ -1916,7 +1950,15 @@ namespace andromeda {
         }
       }
       if (userApply) {
-        if (auto layout = liveDisplayLayout()) {
+        // The apply may end the hold it started under (it turned the last other display off): the panel it left off is
+        // still the hold's, not the user's.
+        std::vector<const Output*> heldOff;
+        for (const RequestedHead& entry : requested) {
+          if (!entry.head->state.enabled && entry.wasLidHeld) {
+            heldOff.push_back(entry.output);
+          }
+        }
+        if (auto layout = liveDisplayLayout(heldOff)) {
           m_displayLayouts->remember(std::move(*layout));
         }
       }
