@@ -19,8 +19,10 @@ IdleInhibitor::IdleInhibitor() = default;
 IdleInhibitor::~IdleInhibitor() {
   destroyWaylandInhibitors(false);
   releaseLogindInhibit();
+  releaseLidInhibit();
   if (m_logind != nullptr) {
     m_logind->setIdleInhibitCallback(nullptr);
+    m_logind->setLidInhibitCallback(nullptr);
   }
 }
 
@@ -43,6 +45,14 @@ void IdleInhibitor::setLogindService(LogindService* logind) {
         syncInhibitor();
       }
     });
+    m_logind->setLidInhibitCallback([this] {
+      if (m_lidKeepAwake) {
+        syncLidInhibitor();
+      }
+    });
+    if (m_lidKeepAwake) {
+      syncLidInhibitor();
+    }
   }
 }
 
@@ -53,6 +63,30 @@ void IdleInhibitor::setAnchorSurfacesProvider(AnchorSurfacesProvider provider) {
 bool IdleInhibitor::available() const noexcept {
   return m_manager != nullptr || (m_logind != nullptr && m_logind->supportsIdleInhibit());
 }
+
+bool IdleInhibitor::lidAvailable() const noexcept {
+  return m_logind != nullptr && m_logind->supportsLidInhibit();
+}
+
+void IdleInhibitor::toggleLidKeepAwake() { setLidKeepAwake(!m_lidKeepAwake); }
+
+void IdleInhibitor::setLidKeepAwake(bool enabled) {
+  if (m_lidKeepAwake == enabled) {
+    return;
+  }
+  const bool wasEnabled = m_lidKeepAwake;
+  m_lidKeepAwake = enabled;
+  if (!m_lidKeepAwake) {
+    m_loggedLidEnable = false;
+  }
+  syncLidInhibitor(m_lidKeepAwake);
+  if (wasEnabled && !m_lidKeepAwake) {
+    kLog.info("lid keep-awake inhibitor disabled");
+  }
+  notifyLidChanged();
+}
+
+void IdleInhibitor::setLidChangeCallback(ChangeCallback callback) { m_lidChangeCallback = std::move(callback); }
 
 void IdleInhibitor::toggle() { setEnabled(!m_enabled); }
 
@@ -173,9 +207,35 @@ void IdleInhibitor::releaseLogindInhibit() {
   m_loggedLogindEnable = false;
 }
 
+void IdleInhibitor::syncLidInhibitor(bool logTransitions) {
+  if (!m_lidKeepAwake || m_logind == nullptr || !m_logind->supportsLidInhibit()) {
+    releaseLidInhibit();
+    return;
+  }
+  m_logind->acquireLidInhibit();
+  if (m_logind->hasLidInhibit() && logTransitions && !m_loggedLidEnable) {
+    kLog.info("lid keep-awake inhibitor enabled via logind");
+    m_loggedLidEnable = true;
+  }
+}
+
+void IdleInhibitor::releaseLidInhibit() {
+  if (m_logind == nullptr) {
+    return;
+  }
+  m_logind->releaseLidInhibit();
+  m_loggedLidEnable = false;
+}
+
 void IdleInhibitor::notifyChanged() {
   if (m_changeCallback) {
     m_changeCallback();
+  }
+}
+
+void IdleInhibitor::notifyLidChanged() {
+  if (m_lidChangeCallback) {
+    m_lidChangeCallback();
   }
 }
 

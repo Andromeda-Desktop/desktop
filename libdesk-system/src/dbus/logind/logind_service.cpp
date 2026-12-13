@@ -40,7 +40,10 @@ LogindService::LogindService(SystemBus& bus) : m_bus(bus) {
   m_managerProxy = sdbus::createProxy(m_bus.connection(), kLogindBusName, kLogindObjectPath);
 }
 
-LogindService::~LogindService() { releaseIdleInhibit(); }
+LogindService::~LogindService() {
+  releaseHold(m_idleHold);
+  releaseHold(m_lidHold);
+}
 
 void LogindService::ensureSessionLockMonitor() {
   if (m_sessionProxy != nullptr || m_sessionResolving) {
@@ -157,17 +160,31 @@ void LogindService::setSessionLockedHint(bool locked) {
 
 bool LogindService::supportsIdleInhibit() const noexcept { return m_managerProxy != nullptr; }
 
+bool LogindService::supportsLidInhibit() const noexcept { return m_managerProxy != nullptr; }
+
 void LogindService::setIdleInhibitCallback(IdleInhibitCallback callback) {
-  m_idleInhibitCallback = std::move(callback);
+  m_idleHold.callback = std::move(callback);
 }
 
-void LogindService::acquireIdleInhibit() {
-  switch (m_idleInhibit) {
+void LogindService::setLidInhibitCallback(IdleInhibitCallback callback) {
+  m_lidHold.callback = std::move(callback);
+}
+
+void LogindService::acquireIdleInhibit() { acquireHold(m_idleHold); }
+
+void LogindService::releaseIdleInhibit() { releaseHold(m_idleHold); }
+
+void LogindService::acquireLidInhibit() { acquireHold(m_lidHold); }
+
+void LogindService::releaseLidInhibit() { releaseHold(m_lidHold); }
+
+void LogindService::acquireHold(InhibitHold& hold) {
+  switch (hold.state) {
   case IdleInhibit::Held:
   case IdleInhibit::Pending:
     return;
   case IdleInhibit::PendingCancelled:
-    m_idleInhibit = IdleInhibit::Pending;
+    hold.state = IdleInhibit::Pending;
     return;
   case IdleInhibit::None:
     break;
@@ -175,19 +192,19 @@ void LogindService::acquireIdleInhibit() {
   if (m_managerProxy == nullptr) {
     return;
   }
-  m_idleInhibit = IdleInhibit::Pending;
+  hold.state = IdleInhibit::Pending;
 
-  inhibit("idle", "noctalia", "Caffeine", "block", [this](ipc::Fd fd) {
-    const bool cancelled = m_idleInhibit == IdleInhibit::PendingCancelled;
-    m_idleInhibit = IdleInhibit::None;
+  inhibit(hold.what, hold.who, hold.why, "block", [this, &hold](ipc::Fd fd) {
+    const bool cancelled = hold.state == IdleInhibit::PendingCancelled;
+    hold.state = IdleInhibit::None;
     if (!fd || cancelled) {
       return;
     }
-    m_idleInhibitFd = fd.release();
-    m_idleInhibit = IdleInhibit::Held;
-    kLog.info("logind idle inhibit acquired");
-    if (m_idleInhibitCallback) {
-      m_idleInhibitCallback();
+    hold.fd = fd.release();
+    hold.state = IdleInhibit::Held;
+    kLog.info("logind {} inhibit acquired", hold.what);
+    if (hold.callback) {
+      hold.callback();
     }
   });
 }
@@ -221,16 +238,16 @@ void LogindService::inhibit(
       });
 }
 
-void LogindService::releaseIdleInhibit() {
-  switch (m_idleInhibit) {
+void LogindService::releaseHold(InhibitHold& hold) {
+  switch (hold.state) {
   case IdleInhibit::Pending:
-    m_idleInhibit = IdleInhibit::PendingCancelled;
+    hold.state = IdleInhibit::PendingCancelled;
     return;
   case IdleInhibit::Held:
-    ::close(m_idleInhibitFd);
-    m_idleInhibitFd = -1;
-    m_idleInhibit = IdleInhibit::None;
-    kLog.debug("logind idle inhibit released");
+    ::close(hold.fd);
+    hold.fd = -1;
+    hold.state = IdleInhibit::None;
+    kLog.debug("logind {} inhibit released", hold.what);
     return;
   case IdleInhibit::None:
   case IdleInhibit::PendingCancelled:

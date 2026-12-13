@@ -4,6 +4,7 @@
 #include "shell/session/session_action_meta.h"
 #include "shell/control_center/sheet/power_menu_page.h"
 
+#include "core/files/resource_paths.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/link/link_service.h"
 #include "dbus/network/network_display.h"
@@ -46,6 +47,7 @@
 #include "core/input/key_modifiers.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <limits>
 #include <cmath>
 #include <format>
@@ -159,7 +161,10 @@ namespace {
   ) {
     auto button = std::make_unique<Button>();
     button->setVariant(variant);
-    button->setGlyph(glyph);
+    button->setJustify(FlexJustify::Center);
+    if (!glyph.empty()) {
+      button->setGlyph(glyph);
+    }
     button->setGlyphSize(Tokens::componentRoundIconGlyph * scale);
     button->setControlHeight(size * scale);
     button->setMinWidth(size * scale);
@@ -329,7 +334,9 @@ std::unique_ptr<Button> QuickPage::makeToggleRow(
       shortcut->onClick();
     }
   });
-  const std::string glyph = !row.glyph.empty() ? row.glyph : std::string(shortcut != nullptr ? shortcut->currentIcon() : "");
+  const std::string glyph = !row.imagePath.empty()
+      ? std::string()
+      : (!row.glyph.empty() ? row.glyph : std::string(shortcut != nullptr ? shortcut->currentIcon() : ""));
   auto icon = makeGlyphButton(row.icon, glyph, s, [this, shortcut] {
     if (m_swallowClick) {
       return;
@@ -338,6 +345,16 @@ std::unique_ptr<Button> QuickPage::makeToggleRow(
       shortcut->onClick();
     }
   });
+  if (!row.imagePath.empty()) {
+    const float px = Tokens::componentRoundIconGlyph * s;
+    auto img = std::make_unique<Image>();
+    img->setFit(ImageFit::Contain);
+    img->setHitTestVisible(false);
+    img->setSize(px, px);
+    img->setAsyncReadyCallback([] { PanelManager::instance().requestRedraw(); });
+    row.image = img.get();
+    icon->addChild(std::move(img));
+  }
   icon->setZIndex(kAboveCardArea);
   icon->setStateFillless(true);
   // The tile is one focus stop (rulebook 11): Space toggles through the icon, Enter opens the detail.
@@ -446,6 +463,12 @@ std::unique_ptr<Button> QuickPage::makeTileRow(std::string_view type, bool plain
   }
   if (type == "notification") {
     row.glyph = "moon";
+  } else if (type == "lid_keep_awake") {
+    const std::filesystem::path svg = paths::assetPath("icons/laptop-lid.svg");
+    std::error_code ec;
+    if (std::filesystem::exists(svg, ec)) {
+      row.imagePath = svg.string();
+    }
   }
   auto button = makeToggleRow(row, detail, Tokens::componentTileGap, !detail.empty());
   row.title->setText(type == "notification" ? i18n::tr("control-center.quick.focus")
@@ -496,6 +519,10 @@ std::unique_ptr<Flex> QuickPage::makeDropTile(std::string_view type) {
   tile.icon->setControlHeight(size);
   tile.icon->setMinWidth(size);
   tile.icon->setGlyphSize(Tokens::componentTileDropGlyph * s);
+  if (tile.image != nullptr) {
+    const float px = Tokens::componentTileDropGlyph * s;
+    tile.image->setSize(px, px);
+  }
   tile.icon->setRadius(size * 0.5F);
   tile.card = card.get();
   return card;
@@ -887,8 +914,8 @@ void QuickPage::goToPage(std::size_t page) {
 
 const std::vector<std::string>& QuickPage::tileOrderDefault() {
   // concept-c.html:165-175: the Wi-Fi and Bluetooth cards, then Focus, Dark Mode, Airplane, Night Light, Caffeine.
-  static const std::vector<std::string> kDefault = {"wifi",     "bluetooth",  "notification", "dark_mode",
-                                                    "airplane", "nightlight", "caffeine"};
+  static const std::vector<std::string> kDefault = {"wifi",     "bluetooth",  "notification",   "dark_mode",
+                                                    "airplane", "nightlight", "caffeine",       "lid_keep_awake"};
   return kDefault;
 }
 
@@ -931,7 +958,7 @@ bool QuickPage::tileAvailable(std::string_view id) const {
   if (id == "nightlight") {
     return m_services.nightLight != nullptr;
   }
-  if (id == "caffeine") {
+  if (id == "caffeine" || id == "lid_keep_awake") {
     return m_services.idleInhibitor != nullptr;
   }
   if (id == "screen-record") {
@@ -1354,7 +1381,12 @@ void QuickPage::syncToggleRow(ToggleRow& row, const std::string& subtitle) {
     return;
   }
   const bool active = row.shortcut->active();
-  row.icon->setGlyph(!row.glyph.empty() ? row.glyph : row.shortcut->currentIcon());
+  if (row.image != nullptr) {
+    row.image->setForegroundTint(colorSpecFromRole(active ? ColorRole::OnAccent : ColorRole::Label1));
+    row.image->setOpacity(row.shortcut->enabled() ? 1.0F : 0.45F);
+  } else {
+    row.icon->setGlyph(!row.glyph.empty() ? row.glyph : row.shortcut->currentIcon());
+  }
   row.icon->setVariant(active ? ButtonVariant::Primary : (row.drop ? ButtonVariant::Ghost : ButtonVariant::Tonal));
   row.icon->setEnabled(row.shortcut->enabled());
   row.subtitle->setText(subtitle);
@@ -1949,6 +1981,7 @@ void QuickPage::setEditing(bool editing) {
         }
       }
     }
+    PanelManager::instance().refresh();
   } else {
     saveEdit();
     m_extras.clear();
@@ -1969,6 +2002,7 @@ void QuickPage::setEditing(bool editing) {
     if (m_mediaCard != nullptr) {
       m_mediaCard->setVisible(m_services.mpris != nullptr && m_services.mpris->activePlayer().has_value());
     }
+    PanelManager::instance().refresh();
   }
   for (Node* part : m_normalParts) {
     // The dots row, the sliders, media and phone cards own their visibility (fillDots and the sync functions).
@@ -2299,6 +2333,13 @@ void QuickPage::doUpdate(Renderer& renderer) {
   if (m_editRebuildPending) {
     m_editRebuildPending = false;
     rebuildEdit();
+  }
+  for (ToggleRow& row : m_extras) {
+    if (row.image != nullptr && !row.imagePath.empty() && !row.image->hasImage()) {
+      const float targetPx =
+          (row.drop ? Tokens::componentTileDropGlyph : Tokens::componentRoundIconGlyph) * contentScale() * 2.0F;
+      row.image->load(renderer, row.imagePath, {.targetSize = static_cast<int>(std::ceil(targetPx)), .mipmap = true});
+    }
   }
   syncLiftShadow();
   if (m_editing) {

@@ -1,5 +1,7 @@
 #include "config/config_service.h"
+#include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
+#include "idle/idle_inhibitor.h"
 #include "ui/controls/label.h"
 #include "shell/settings/settings_content_displays.h"
 #include "shell/settings/settings_window.h"
@@ -63,6 +65,7 @@ void SettingsWindow::addDisplaysContent(float scale) {
   const bool dirty = m_outputManagement != nullptr
       && m_outputManagement->ready()
       && m_displayEdits != currentDisplayConfigs(*m_outputManagement);
+  const PowerConfigService* powerConfig = m_powerConfigProvider ? m_powerConfigProvider() : nullptr;
   settings::addSettingsDisplays(
       *m_contentContainer,
       settings::SettingsDisplaysContext{
@@ -112,6 +115,19 @@ void SettingsWindow::addDisplaysContent(float scale) {
                   m_mirrorControl->setProperty(target, key, value);
                 }
               },
+          .lidKeepAwake = m_idleInhibitor != nullptr && m_idleInhibitor->lidKeepAwake(),
+          .lidKeepAwakeAvailable = m_idleInhibitor != nullptr && m_idleInhibitor->lidAvailable(),
+          .setLidKeepAwake =
+              [this](bool on) {
+                if (m_idleInhibitor != nullptr) {
+                  m_idleInhibitor->setLidKeepAwake(on);
+                }
+                requestContentRebuild();
+              },
+          .lidIgnoredByPolicy = powerConfig != nullptr && powerConfig->state().lidBattery == "ignore"
+              && (powerConfig->state().lidPower.empty() ? powerConfig->state().lidBattery
+                                                        : powerConfig->state().lidPower)
+                  == "ignore",
       }
   );
 }
@@ -148,6 +164,22 @@ void SettingsWindow::editDisplay(OutputHeadConfig config) {
 void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool confirm) {
   if (m_outputManagement == nullptr) {
     return;
+  }
+  for (OutputHeadConfig& headConfig : config) {
+    if (!headConfig.enabled) {
+      continue;
+    }
+    if (headConfig.scale <= 0.0) {
+      headConfig.scale = 1.0;
+    }
+    if (headConfig.mode == nullptr) {
+      const auto& heads = m_outputManagement->heads();
+      if (const auto headIt = std::ranges::find(heads, headConfig.name, &OutputHead::name);
+          headIt != heads.end() && !headIt->modes.empty()) {
+        const auto pref = std::ranges::find_if(headIt->modes, &OutputMode::preferred);
+        headConfig.mode = (pref != headIt->modes.end() ? &*pref : &headIt->modes.front())->handle;
+      }
+    }
   }
   std::vector<OutputHeadConfig> previous = currentDisplayConfigs(*m_outputManagement);
   std::vector<std::string> held;

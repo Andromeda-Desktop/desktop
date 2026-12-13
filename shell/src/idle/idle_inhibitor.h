@@ -29,11 +29,16 @@ public:
   void toggle();
   void setEnabled(bool enabled);
   [[nodiscard]] bool enabled() const noexcept { return m_enabled; }
+  void toggleLidKeepAwake();
+  void setLidKeepAwake(bool enabled);
+  [[nodiscard]] bool lidKeepAwake() const noexcept { return m_lidKeepAwake; }
+  [[nodiscard]] bool lidAvailable() const noexcept;
   // An app holds an idle inhibit (portal, D-Bus ScreenSaver): the compositor gets a Wayland inhibitor for it too, so
   // its own idle state (screen time, session.idle) agrees with the shell's.
   void setAppInhibited(bool inhibited);
   [[nodiscard]] bool available() const noexcept;
   void setChangeCallback(ChangeCallback callback);
+  void setLidChangeCallback(ChangeCallback callback);
 
   void registerIpc(IpcService& ipc, const StateFeedbackCallback& stateFeedback = {});
   /// Re-resolve Wayland inhibitor anchors when output topology changes.
@@ -45,9 +50,12 @@ private:
   void syncInhibitor(bool logTransitions = true);
   void syncWaylandInhibitors(bool logTransitions);
   void syncLogindInhibit(bool logTransitions);
+  void syncLidInhibitor(bool logTransitions = true);
   void destroyWaylandInhibitors(bool logDisable = false);
   void releaseLogindInhibit();
+  void releaseLidInhibit();
   void notifyChanged();
+  void notifyLidChanged();
 
   WaylandConnection* m_wayland = nullptr;
   LogindService* m_logind = nullptr;
@@ -55,8 +63,11 @@ private:
   std::unordered_map<wl_surface*, zwp_idle_inhibitor_v1*> m_inhibitors;
   AnchorSurfacesProvider m_anchorSurfacesProvider;
   ChangeCallback m_changeCallback;
+  ChangeCallback m_lidChangeCallback;
   bool m_enabled = false;
+  bool m_lidKeepAwake = false;
   bool m_appInhibited = false;
   bool m_loggedWaylandEnable = false;
   bool m_loggedLogindEnable = false;
+  bool m_loggedLidEnable = false;
 };

@@ -1974,6 +1974,7 @@ namespace noctalia::config::schema {
                 .hideWithout = RowSpec::Needs::PresenceSensor,
             }
         ),
+        field(&IdleConfig::keepAwakeOnLid, "keep_awake_on_lid"),
         // behavior_order is emitted here (vector order); the actual reorder runs
         // last, after the behavior map has been read.
         custom<IdleConfig>(

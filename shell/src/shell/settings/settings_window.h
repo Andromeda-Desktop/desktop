@@ -83,6 +83,7 @@ class DependencyService;
 class FileDialogPresenter;
 class Flex;
 class GlyphPickerDialogPresenter;
+class IdleInhibitor;
 class IdleManager;
 class Input;
 class Label;
@@ -188,6 +189,7 @@ public:
     m_powerProfilesProvider = std::move(profiles);
   }
   void setPowerConfigProvider(std::function<PowerConfigService*()> config) { m_powerConfigProvider = std::move(config); }
+  void setIdleInhibitor(IdleInhibitor* inhibitor) { m_idleInhibitor = inhibitor; }
   void setKeyboardBacklightProbe(std::function<bool()> available) { m_keyboardBacklightProbe = std::move(available); }
   // Battery page Apps card: the Activity monitor (created on demand), its details, screen time, and opening Activity.
   void setBatteryAppsSources(std::function<ActivityMonitor*()> activity, const ActivityDetails* details,
@@ -597,6 +599,7 @@ private:
   std::function<MprisService*()> m_mprisProvider;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
+  IdleInhibitor* m_idleInhibitor = nullptr;
   std::function<bool()> m_keyboardBacklightProbe;
   std::function<SystemHealthService*()> m_systemHealthProvider;
   std::function<SoftwareUpdateService*()> m_softwareUpdateProvider;

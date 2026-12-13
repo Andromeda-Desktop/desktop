@@ -3,10 +3,12 @@
 #include "compositors/mirror_control.h"
 #include "compositors/output_management.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -44,6 +46,12 @@ namespace settings {
     std::function<void(std::string target, std::string source)> setMirror;
     // Display properties the compositor saves itself (MirrorControl::setProperty); applied at once, not by Apply.
     std::function<void(std::string target, std::string key, std::string value)> setProperty;
+    // Blocks logind handle-lid-switch so apps stay awake when the lid is closed.
+    bool lidKeepAwake = false;
+    bool lidKeepAwakeAvailable = false;
+    std::function<void(bool)> setLidKeepAwake;
+    // logind already ignores the lid on battery and on AC (an empty AC action follows battery).
+    bool lidIgnoredByPolicy = false;
   };
 
   void addSettingsDisplays(Flex& content, const SettingsDisplaysContext& ctx);
@@ -55,14 +63,36 @@ namespace settings {
     Below,
   };
 
+  struct DisplayLayoutRect {
+    std::size_t index = 0;
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    bool active = false; // enabled and draggable; a disabled or held head is a dimmed tile
+  };
+
   // Size in layout coordinates: mode size divided by scale, with width and height swapped for 90 and 270 degree
   // transforms.
   [[nodiscard]] std::pair<int, int> displayLogicalSize(const OutputHead& head, const OutputHeadConfig& config);
+
+  // Like displayLogicalSize, falling back to the head's preferred/first mode and scale 1.0 when unset so a freshly
+  // enabled or incomplete head still has a valid box on the canvas and placement controls.
+  [[nodiscard]] std::pair<int, int> effectiveDisplayLogicalSize(const OutputHead& head, const OutputHeadConfig& config);
 
   // Top-left position that puts a display of `size` against the given edge of `anchor`, aligned to its top or left.
   [[nodiscard]] std::pair<int, int> displayPlacementPosition(
       const OutputHeadConfig& anchor, std::pair<int, int> anchorSize, std::pair<int, int> size,
       DisplayPlacement placement
   );
+
+  // Moves `moved` by (dx, dy), snaps to nearby edges/alignments within `snapThreshold`, and pushes out of any overlap
+  // with active neighbours so dropping across another screen lands cleanly on its nearest edge.
+  [[nodiscard]] std::pair<int, int> snapDisplayPosition(
+      std::span<const DisplayLayoutRect> rects, const DisplayLayoutRect& moved, int dx, int dy, int snapThreshold = 48
+  );
+
+  // Concise display name for compact tiles and switcher pills, trimming corporate suffixes from long EDID makes.
+  [[nodiscard]] std::string shortDisplayName(std::string_view make, std::string_view model, std::string_view fallback);
 
 } // namespace settings

@@ -1,13 +1,17 @@
 #include "shell/settings/settings_content_displays.h"
 
+#include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
+#include "render/core/color.h"
+#include "render/scene/input_area.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_selection_style.h"
-#include "ui/controls/button.h"
 #include "ui/builders.h"
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/segmented.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -61,11 +65,37 @@ namespace settings {
   namespace {
     constexpr float kRingInset = Style::focusRingWidth + Style::focusRingGap;
 
-    constexpr float kSelectWidth = 190.0F;
+    constexpr float kSelectWidth = metrics::kSelectWidth;
+    float wideSelectWidth() { return kSelectWidth + Style::spaceLg * 2.0F; }
+    constexpr float kDragStartPx = 4.0F;
+    constexpr float kCanvasSnapScreenPx = 14.0F;
 
     const OutputMode* findMode(const OutputHead& head, const zwlr_output_mode_v1* handle) {
       const auto it = std::ranges::find(head.modes, handle, &OutputMode::handle);
       return it != head.modes.end() ? &*it : nullptr;
+    }
+
+    // Best fallback mode when a head has no active mode (for example while disabled).
+    const OutputMode* defaultMode(const OutputHead& head) {
+      if (head.modes.empty()) {
+        return nullptr;
+      }
+      const auto preferred = std::ranges::find_if(head.modes, &OutputMode::preferred);
+      const OutputMode* base = preferred != head.modes.end() ? &*preferred : &head.modes.front();
+      const OutputMode* best = base;
+      for (const OutputMode& mode : head.modes) {
+        if (mode.width == base->width && mode.height == base->height && mode.refreshMhz > best->refreshMhz) {
+          best = &mode;
+        }
+      }
+      return best;
+    }
+
+    const OutputMode* effectiveMode(const OutputHead& head, const OutputHeadConfig& config) {
+      if (const OutputMode* active = findMode(head, config.mode)) {
+        return active;
+      }
+      return defaultMode(head);
     }
 
     // Virtual outputs report 0 mHz.
@@ -117,9 +147,16 @@ namespace settings {
       return product.empty() ? head.name : product;
     }
 
-    // The name in the display head and the switcher.
+    std::string shortProductName(const OutputHead& head) { return shortDisplayName(head.make, head.model, head.name); }
+
+    // The name in the display head.
     std::string displayName(const OutputHead& head) {
       return isBuiltIn(head) ? i18n::tr("settings.displays.built-in") : productName(head);
+    }
+
+    // Concise name in the canvas tile, switcher pill, and multi-display placement labels.
+    std::string compactDisplayName(const OutputHead& head) {
+      return isBuiltIn(head) ? i18n::tr("settings.displays.built-in-short") : shortProductName(head);
     }
 
     std::string property(const SettingsDisplaysContext& ctx, const OutputHead& head, std::string_view key) {
@@ -169,7 +206,7 @@ namespace settings {
 
     std::unique_ptr<Node> makeDisplaySelect(
         std::vector<std::string> options, std::optional<std::size_t> selected, float scale,
-        std::function<void(std::size_t)> onSelect, bool enabled = true
+        std::function<void(std::size_t)> onSelect, bool enabled = true, float width = kSelectWidth
     ) {
       return ui::select({
           .options = std::move(options),
@@ -180,7 +217,7 @@ namespace settings {
           .controlHeight = Style::controlHeight * scale,
           .glyphSize = Style::fontSizeBody * scale,
           .enabled = enabled,
-          .width = kSelectWidth * scale,
+          .width = width * scale,
           .height = Style::controlHeight * scale,
           .onSelectionChanged = [onSelect = std::move(onSelect)](std::size_t index, std::string_view) {
             onSelect(index);
@@ -289,7 +326,7 @@ namespace settings {
       }
       const bool scaleLocked = locked(ctx, head, "scale");
       const float scale = ctx.scale;
-      auto strip = ui::row({.align = FlexAlign::Start, .gap = Style::spaceSm * scale, .fillWidth = true});
+      auto strip = ui::row({.align = FlexAlign::Start, .wrap = true, .gap = Style::spaceSm * scale, .fillWidth = true});
       for (std::size_t i = 0; i < thumbScales.size(); ++i) {
         const double value = thumbScales[i];
         const bool selected = std::abs(value - config.scale) < 0.001;
@@ -387,38 +424,143 @@ namespace settings {
       ));
     }
 
+    std::optional<DisplayPlacement> placementSide(
+        const OutputHeadConfig& config, std::pair<int, int> size, const OutputHeadConfig& other,
+        std::pair<int, int> otherSize
+    ) {
+      for (const DisplayPlacement placement :
+           {DisplayPlacement::LeftOf, DisplayPlacement::RightOf, DisplayPlacement::Above, DisplayPlacement::Below}) {
+        if (displayPlacementPosition(other, otherSize, size, placement) == std::pair{config.x, config.y}) {
+          return placement;
+        }
+      }
+      if (config.x >= other.x + otherSize.first) {
+        return DisplayPlacement::RightOf;
+      }
+      if (config.x + size.first <= other.x) {
+        return DisplayPlacement::LeftOf;
+      }
+      if (config.y >= other.y + otherSize.second) {
+        return DisplayPlacement::Below;
+      }
+      if (config.y + size.second <= other.y) {
+        return DisplayPlacement::Above;
+      }
+      return std::nullopt;
+    }
+
     void addPlacementRow(
         Flex& body, const OutputHead& head, const OutputHeadConfig& config, const SettingsDisplaysContext& ctx
     ) {
       const auto& heads = ctx.outputs->heads();
-      std::vector<std::pair<int, int>> positions;
-      std::vector<std::string> labels;
-      std::optional<std::size_t> selected;
-      const auto size = displayLogicalSize(head, config);
-      for (std::size_t i = 0; i < heads.size(); ++i) {
+      const auto size = effectiveDisplayLogicalSize(head, config);
+      if (size.first <= 0 || size.second <= 0) {
+        return;
+      }
+      struct Target {
+        std::size_t index;
+        std::pair<int, int> size;
+      };
+      std::vector<Target> targets;
+      for (std::size_t i = 0; i < heads.size() && i < ctx.edits.size(); ++i) {
         const OutputHeadConfig& other = ctx.edits[i];
         if (heads[i].name == head.name || !other.enabled || mirrorSourceOf(ctx, heads[i].name) != nullptr) {
           continue;
         }
-        const auto otherSize = displayLogicalSize(heads[i], other);
+        const auto otherSize = effectiveDisplayLogicalSize(heads[i], other);
+        if (otherSize.first > 0 && otherSize.second > 0) {
+          targets.push_back({i, otherSize});
+        }
+      }
+      if (targets.empty()) {
+        return;
+      }
+      const bool positionLocked = locked(ctx, head, "position");
+      if (targets.size() == 1) {
+        const Target target = targets.front();
+        const OutputHeadConfig& other = ctx.edits[target.index];
+        const std::optional<DisplayPlacement> active = placementSide(config, size, other, target.size);
+        const float scale = ctx.scale;
+        const float pillRadius = Tokens::componentSegmentedHeight * 0.5F * scale;
+        const float btnRadius = (Tokens::componentSegmentedHeight * 0.5F - Tokens::componentSegmentedInset) * scale;
+        const float btnHeight =
+            (Tokens::componentSegmentedHeight - Tokens::componentSegmentedInset - Tokens::componentSegmentedInset) * scale;
+        auto strip = ui::row({
+            .align = FlexAlign::Center,
+            .gap = 0.0F,
+            .padding = Tokens::componentSegmentedInset * scale,
+            .fill = colorSpecFromRole(ColorRole::Fill1),
+            .radius = pillRadius,
+            .opacity = positionLocked ? 0.55F : 1.0F,
+        });
+        for (const auto [placement, key] : std::array{
+                 std::pair{DisplayPlacement::LeftOf, "settings.displays.place-left"},
+                 std::pair{DisplayPlacement::RightOf, "settings.displays.place-right"},
+                 std::pair{DisplayPlacement::Above, "settings.displays.place-above"},
+                 std::pair{DisplayPlacement::Below, "settings.displays.place-below"},
+             }) {
+          const bool on = active == placement;
+          const Button::ButtonStateColors offColors{
+              .bg = clearColorSpec(), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::Label2)
+          };
+          const Button::ButtonStateColors onColors{
+              .bg = colorSpecFromRole(ColorRole::Lens),
+              .border = colorSpecFromRole(ColorRole::LensEdge),
+              .label = colorSpecFromRole(ColorRole::Label1),
+          };
+          const auto& state = on ? onColors : offColors;
+          const auto pos = displayPlacementPosition(other, target.size, size, placement);
+          strip->addChild(ui::button({
+              .text = i18n::tr(key),
+              .fontSize = Style::fontSizeBody * scale,
+              .enabled = !positionLocked,
+              .variant = ButtonVariant::Ghost,
+              .customPalette = Button::ButtonPalette{
+                  .borderWidth = on ? 0.5F * scale : 0.0F,
+                  .normal = state,
+                  .hover = state,
+                  .pressed = state,
+                  .disabled = state,
+              },
+              .minHeight = btnHeight,
+              .radius = btnRadius,
+              .onClick = [edit = ctx.edit, config, pos] {
+                OutputHeadConfig next = config;
+                std::tie(next.x, next.y) = pos;
+                edit(std::move(next));
+              },
+              .configure = [scale](Button& btn) {
+                btn.setPadding(0.0F, Style::spaceMd * scale);
+                btn.setContentAlign(ButtonContentAlign::Center);
+              },
+          }));
+        }
+        body.addChild(makeDisplayRow(
+            i18n::tr("settings.displays.position"), std::move(strip), ctx, head, positionLocked,
+            i18n::tr("settings.displays.position-relative", "name", compactDisplayName(heads[target.index]))
+        ));
+        return;
+      }
+
+      std::vector<std::pair<int, int>> positions;
+      std::vector<std::string> labels;
+      std::optional<std::size_t> selected;
+      for (const Target& target : targets) {
+        const OutputHeadConfig& other = ctx.edits[target.index];
         for (const auto [placement, key] : std::array{
                  std::pair{DisplayPlacement::RightOf, "settings.displays.right-of"},
                  std::pair{DisplayPlacement::LeftOf, "settings.displays.left-of"},
                  std::pair{DisplayPlacement::Above, "settings.displays.above"},
                  std::pair{DisplayPlacement::Below, "settings.displays.below"},
              }) {
-          const auto position = displayPlacementPosition(other, otherSize, size, placement);
+          const auto position = displayPlacementPosition(other, target.size, size, placement);
           if (position == std::pair{config.x, config.y}) {
             selected = positions.size();
           }
           positions.push_back(position);
-          labels.push_back(i18n::tr(key, "name", displayName(heads[i])));
+          labels.push_back(i18n::tr(key, "name", compactDisplayName(heads[target.index])));
         }
       }
-      if (positions.empty()) {
-        return;
-      }
-      const bool positionLocked = locked(ctx, head, "position");
       body.addChild(makeDisplayRow(
           i18n::tr("settings.displays.position"),
           makeDisplaySelect(
@@ -428,7 +570,7 @@ namespace settings {
                 std::tie(next.x, next.y) = positions[index];
                 edit(std::move(next));
               },
-              !positionLocked
+              !positionLocked, wideSelectWidth()
           ),
           ctx, head, positionLocked
       ));
@@ -582,8 +724,8 @@ namespace settings {
       addSettingsRowSeparators(*card, ctx.scale);
     }
 
-    // Extend or mirror, for exactly two enabled displays: the second mirrors the first.
-    void addMultipleDisplaysRow(Flex& body, const SettingsDisplaysContext& ctx) {
+    // Extend or mirror, for exactly two enabled displays: either can mirror the other.
+    void addMultipleDisplaysRow(Flex& body, const SettingsDisplaysContext& ctx, const std::string& selectedName) {
       const auto& heads = ctx.outputs->heads();
       std::vector<std::string> enabled;
       for (std::size_t i = 0; i < heads.size() && i < ctx.edits.size(); ++i) {
@@ -594,9 +736,11 @@ namespace settings {
       if (enabled.size() != 2 || ctx.mirrors == nullptr || !ctx.mirrors->ready() || !ctx.setMirror) {
         return;
       }
-      const std::string source = enabled[0];
-      const std::string target = enabled[1];
-      const bool mirrored = mirrorSourceOf(ctx, target) != nullptr;
+      const bool m0 = mirrorSourceOf(ctx, enabled[0]) != nullptr;
+      const bool m1 = mirrorSourceOf(ctx, enabled[1]) != nullptr;
+      const bool mirrored = m0 || m1;
+      const std::string mirrorTarget = m0 ? enabled[0] : (selectedName == enabled[1] ? enabled[0] : enabled[1]);
+      const std::string mirrorSource = mirrorTarget == enabled[0] ? enabled[1] : enabled[0];
       body.addChild(SettingsControlFactory::makeRow(
           i18n::tr("settings.displays.multiple"),
           ui::segmented({
@@ -605,8 +749,8 @@ namespace settings {
               },
               .selectedIndex = mirrored ? 1U : 0U,
               .scale = ctx.scale,
-              .onChange = [set = ctx.setMirror, target, source](std::size_t index) {
-                set(target, index == 1 ? source : std::string{});
+              .onChange = [set = ctx.setMirror, mirrorTarget, mirrorSource](std::size_t index) {
+                set(mirrorTarget, index == 1 ? mirrorSource : std::string{});
               },
           }),
           ctx.scale,
@@ -614,25 +758,47 @@ namespace settings {
       ));
     }
 
-    // Built-in panels only: the opt-in lid hold (lid_close = disable). Shown while held, so it can be turned off.
+    // Built-in panels: screen lid-hold (lid_close = disable) and logind lid-switch keep-awake block.
     void addLidGroup(Flex& content, const OutputHead& head, const SettingsDisplaysContext& ctx) {
-      if (!isBuiltIn(head) || ctx.mirrors == nullptr || !ctx.mirrors->ready() || !ctx.setProperty) {
+      if (!isBuiltIn(head)) {
+        return;
+      }
+      const bool hasScreenHold = ctx.mirrors != nullptr && ctx.mirrors->ready() && static_cast<bool>(ctx.setProperty);
+      const bool hasKeepAwake = static_cast<bool>(ctx.setLidKeepAwake);
+      if (!hasScreenHold && !hasKeepAwake) {
         return;
       }
       Flex* body = addSettingsGroupCard(content, i18n::tr("settings.displays.lid"), ctx.scale);
-      const bool isLocked = locked(ctx, head, "lid_close");
-      body->addChild(makeDisplayRow(
-          i18n::tr("settings.displays.lid-close"),
-          ui::toggle({
-              .checked = ctx.mirrors->property(head.name, "lid_close") == "disable",
-              .enabled = !isLocked,
-              .scale = ctx.scale,
-              .onChange = [setProperty = ctx.setProperty, target = head.name](bool on) {
-                setProperty(target, "lid_close", on ? "disable" : "keep");
-              },
-          }),
-          ctx, head, isLocked, i18n::tr("settings.displays.lid-close-subtitle")
-      ));
+      if (hasScreenHold) {
+        const bool isLocked = locked(ctx, head, "lid_close");
+        body->addChild(makeDisplayRow(
+            i18n::tr("settings.displays.lid-close"),
+            ui::toggle({
+                .checked = ctx.mirrors->property(head.name, "lid_close") == "disable",
+                .enabled = !isLocked,
+                .scale = ctx.scale,
+                .onChange = [setProperty = ctx.setProperty, target = head.name](bool on) {
+                  setProperty(target, "lid_close", on ? "disable" : "keep");
+                },
+            }),
+            ctx, head, isLocked, i18n::tr("settings.displays.lid-close-subtitle")
+        ));
+      }
+      if (hasKeepAwake) {
+        const std::string subtitleKey = ctx.lidIgnoredByPolicy
+            ? "settings.displays.lid-keep-awake-ignored-subtitle"
+            : "settings.displays.lid-keep-awake-subtitle";
+        body->addChild(SettingsControlFactory::makeRow(
+            i18n::tr("settings.displays.lid-keep-awake"),
+            ui::toggle({
+                .checked = ctx.lidKeepAwake,
+                .enabled = ctx.lidKeepAwakeAvailable,
+                .scale = ctx.scale,
+                .onChange = [setLidKeepAwake = ctx.setLidKeepAwake](bool on) { setLidKeepAwake(on); },
+            }),
+            ctx.scale, i18n::tr(subtitleKey)
+        ));
+      }
     }
 
     std::string headSummary(
@@ -644,7 +810,7 @@ namespace settings {
       if (!config.enabled) {
         return i18n::tr("settings.displays.off");
       }
-      const OutputMode* mode = findMode(head, config.mode);
+      const OutputMode* mode = effectiveMode(head, config);
       const std::string modeText = mode == nullptr ? std::string()
           : mode->refreshMhz > 0
           ? std::format("{} × {} · {}", mode->width, mode->height, roundedHz(mode->refreshMhz))
@@ -654,11 +820,12 @@ namespace settings {
         const auto it = std::ranges::find(heads, *source, &OutputHead::name);
         const std::string mirrored = it != heads.end() && isBuiltIn(*it)
             ? i18n::tr("settings.displays.mirrors-built-in")
-            : i18n::tr("settings.displays.mirrors", "name", it != heads.end() ? displayName(*it) : *source);
+            : i18n::tr("settings.displays.mirrors", "name", it != heads.end() ? compactDisplayName(*it) : *source);
         return modeText.empty() ? mirrored : mirrored + " · " + modeText;
       }
+      const double shownScale = config.scale > 0.0 ? config.scale : 1.0;
       const std::string scaleText = i18n::tr(
-          "settings.displays.scale-summary", "percent", std::to_string(static_cast<int>(std::lround(config.scale * 100.0)))
+          "settings.displays.scale-summary", "percent", std::to_string(static_cast<int>(std::lround(shownScale * 100.0)))
       );
       return modeText.empty() ? scaleText : modeText + " · " + scaleText;
     }
@@ -674,7 +841,8 @@ namespace settings {
                           .fillWidth = true});
       row->addChild(ui::column(
           {.align = FlexAlign::Center, .justify = FlexJustify::Center, .fill = colorSpecFromRole(ColorRole::Fill1),
-           .radius = Style::spaceSm * scale, .width = 40.0F * scale, .height = 40.0F * scale},
+           .radius = Style::spaceSm * scale, .width = metrics::kRowHeight * scale,
+           .height = metrics::kRowHeight * scale},
           ui::glyph({.glyph = isBuiltIn(head) ? "device-laptop" : "device-desktop", .glyphSize = 22.0F * scale,
                      .color = colorSpecFromRole(ColorRole::Label1)})
       ));
@@ -686,14 +854,24 @@ namespace settings {
                     colorSpecFromRole(ColorRole::Label2))
       ));
       if (!held) {
+        zwlr_output_mode_v1* fallbackMode = nullptr;
+        if (const OutputMode* m = defaultMode(head)) {
+          fallbackMode = m->handle;
+        }
         row->addChild(ui::toggle({
             .checked = config.enabled,
             .enabled = !onlyEnabled && !locked(ctx, head, "enabled"),
             .scale = scale,
             .onChange =
-                [edit = ctx.edit, config](bool enabled) {
+                [edit = ctx.edit, config, fallbackMode](bool enabled) {
                   OutputHeadConfig next = config;
                   next.enabled = enabled;
+                  if (enabled && next.mode == nullptr) {
+                    next.mode = fallbackMode;
+                  }
+                  if (enabled && next.scale <= 0.0) {
+                    next.scale = 1.0;
+                  }
                   edit(std::move(next));
                 },
         }));
@@ -763,7 +941,7 @@ namespace settings {
       addSettingsRowSeparators(*screen, ctx.scale);
 
       auto others = ui::column({.align = FlexAlign::Stretch});
-      addMultipleDisplaysRow(*others, ctx);
+      addMultipleDisplaysRow(*others, ctx, head.name);
       if (!mirror) {
         addPlacementRow(*others, head, config, ctx);
       }
@@ -869,6 +1047,17 @@ namespace settings {
     return config.transform % 2 == 1 ? std::pair{h, w} : std::pair{w, h};
   }
 
+  std::pair<int, int> effectiveDisplayLogicalSize(const OutputHead& head, const OutputHeadConfig& config) {
+    const OutputMode* mode = effectiveMode(head, config);
+    if (mode == nullptr) {
+      return {0, 0};
+    }
+    const double s = config.scale > 0.0 ? config.scale : 1.0;
+    const int w = static_cast<int>(std::lround(mode->width / s));
+    const int h = static_cast<int>(std::lround(mode->height / s));
+    return config.transform % 2 == 1 ? std::pair{h, w} : std::pair{w, h};
+  }
+
   std::pair<int, int> displayPlacementPosition(
       const OutputHeadConfig& anchor, std::pair<int, int> anchorSize, std::pair<int, int> size,
       DisplayPlacement placement
@@ -888,6 +1077,184 @@ namespace settings {
 
   namespace {
 
+    std::string_view trimAscii(std::string_view text) {
+      while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
+        text.remove_prefix(1);
+      }
+      while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
+        text.remove_suffix(1);
+      }
+      return text;
+    }
+
+    bool startsWithIgnoreCase(std::string_view text, std::string_view prefix) {
+      if (text.size() < prefix.size()) {
+        return false;
+      }
+      for (std::size_t i = 0; i < prefix.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(text[i])) != std::tolower(static_cast<unsigned char>(prefix[i]))) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    bool endsWithIgnoreCase(std::string_view text, std::string_view suffix) {
+      if (text.size() < suffix.size()) {
+        return false;
+      }
+      const std::size_t off = text.size() - suffix.size();
+      for (std::size_t i = 0; i < suffix.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(text[off + i]))
+            != std::tolower(static_cast<unsigned char>(suffix[i]))) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+  } // namespace
+
+  std::string shortDisplayName(std::string_view make, std::string_view model, std::string_view fallback) {
+    make = trimAscii(make);
+    model = trimAscii(model);
+    if (make.empty()) {
+      return std::string(model.empty() ? fallback : model);
+    }
+    if (model.empty()) {
+      return std::string(make);
+    }
+    if (startsWithIgnoreCase(model, make)) {
+      return std::string(model);
+    }
+    constexpr std::array<std::string_view, 17> kSuffixes = {
+        " OVERSEAS LIMITED", " ELECTRIC COMPANY", " CO., LTD.",   " CO., LTD",   " CO. LTD.",
+        " CORPORATION",      " TECHNOLOGIES",     " TECHNOLOGY",  " ELECTRONICS", " LIMITED",
+        " DISPLAY",          " INC.",             " INC",         " CORP.",       " CORP",
+        " LTD.",             " LTD",
+    };
+    bool stripped = true;
+    while (stripped) {
+      stripped = false;
+      for (const std::string_view suffix : kSuffixes) {
+        if (endsWithIgnoreCase(make, suffix)) {
+          make = trimAscii(make.substr(0, make.size() - suffix.size()));
+          stripped = true;
+          break;
+        }
+      }
+    }
+    if (make.empty() || startsWithIgnoreCase(model, make)) {
+      return std::string(model);
+    }
+    if (make.size() + 1 + model.size() > 18) {
+      if (const std::size_t space = make.find(' '); space != std::string_view::npos && space > 0) {
+        make = make.substr(0, space);
+      }
+    }
+    return std::string(make) + " " + std::string(model);
+  }
+
+  namespace {
+
+    bool overlapsAny(std::span<const DisplayLayoutRect> rects, const DisplayLayoutRect& moved, int x, int y) {
+      return std::ranges::any_of(rects, [&](const DisplayLayoutRect& o) {
+        return o.active && o.index != moved.index && x < o.x + o.w && o.x < x + moved.w && y < o.y + o.h
+            && o.y < y + moved.h;
+      });
+    }
+
+    int snapAxis(int value, std::initializer_list<int> targets, int threshold) {
+      int best = threshold + 1;
+      int out = value;
+      for (const int target : targets) {
+        if (const int dist = std::abs(value - target); dist < best) {
+          best = dist;
+          out = target;
+        }
+      }
+      return best <= threshold ? out : value;
+    }
+
+  } // namespace
+
+  std::pair<int, int> snapDisplayPosition(
+      std::span<const DisplayLayoutRect> rects, const DisplayLayoutRect& moved, int dx, int dy, int snapThreshold
+  ) {
+    const int rawX = moved.x + dx;
+    const int rawY = moved.y + dy;
+    int bestX = snapThreshold + 1;
+    int bestY = snapThreshold + 1;
+    int snapX = rawX;
+    int snapY = rawY;
+    const auto consider = [](int value, int target, int& best, int& out) {
+      if (std::abs(value - target) < best) {
+        best = std::abs(value - target);
+        out = target;
+      }
+    };
+    for (const DisplayLayoutRect& o : rects) {
+      if (o.index == moved.index || !o.active) {
+        continue;
+      }
+      consider(rawX, o.x + o.w, bestX, snapX);
+      consider(rawX + moved.w, o.x, bestX, snapX);
+      consider(rawX, o.x, bestX, snapX);
+      consider(rawX + moved.w, o.x + o.w, bestX, snapX);
+      consider(rawY, o.y + o.h, bestY, snapY);
+      consider(rawY + moved.h, o.y, bestY, snapY);
+      consider(rawY, o.y, bestY, snapY);
+      consider(rawY + moved.h, o.y + o.h, bestY, snapY);
+    }
+    const int sx = bestX <= snapThreshold ? snapX : rawX;
+    const int sy = bestY <= snapThreshold ? snapY : rawY;
+    if (!overlapsAny(rects, moved, sx, sy)) {
+      return {sx, sy};
+    }
+
+    // Push out of any overlap onto the nearest valid edge of an active neighbour.
+    bool found = false;
+    long long bestDist2 = 0;
+    std::pair<int, int> bestPos{moved.x, moved.y};
+    const auto tryCandidate = [&](int cx, int cy) {
+      if (overlapsAny(rects, moved, cx, cy)) {
+        return;
+      }
+      const long long ddx = static_cast<long long>(cx) - rawX;
+      const long long ddy = static_cast<long long>(cy) - rawY;
+      const long long d2 = ddx * ddx + ddy * ddy;
+      if (!found || d2 < bestDist2) {
+        found = true;
+        bestDist2 = d2;
+        bestPos = {cx, cy};
+      }
+    };
+    for (const DisplayLayoutRect& o : rects) {
+      if (o.index == moved.index || !o.active) {
+        continue;
+      }
+      const int clampedY = std::clamp(rawY, o.y - moved.h, o.y + o.h);
+      const int alignedY = snapAxis(clampedY, {o.y, o.y + o.h - moved.h, o.y + (o.h - moved.h) / 2}, snapThreshold);
+      tryCandidate(o.x - moved.w, alignedY);
+      tryCandidate(o.x + o.w, alignedY);
+
+      const int clampedX = std::clamp(rawX, o.x - moved.w, o.x + o.w);
+      const int alignedX = snapAxis(clampedX, {o.x, o.x + o.w - moved.w, o.x + (o.w - moved.w) / 2}, snapThreshold);
+      tryCandidate(alignedX, o.y - moved.h);
+      tryCandidate(alignedX, o.y + o.h);
+
+      // Corners as fallback when a third display blocks the flush side.
+      for (const int cx : {o.x - moved.w, o.x + o.w}) {
+        for (const int cy : {o.y - moved.h, o.y + o.h}) {
+          tryCandidate(cx, cy);
+        }
+      }
+    }
+    return bestPos;
+  }
+
+  namespace {
+
     std::string selectedHeadName(const SettingsDisplaysContext& ctx) {
       const auto& heads = ctx.outputs->heads();
       for (const OutputHead& head : heads) {
@@ -898,84 +1265,23 @@ namespace settings {
       return heads.empty() ? std::string{} : heads.front().name;
     }
 
-    struct LayoutRect {
-      std::size_t index;
-      int x, y, w, h;
-      bool active; // enabled and draggable; a disabled head is a dimmed tile placed beside the layout
-    };
+    std::string tileName(const OutputHead& head) { return compactDisplayName(head); }
 
-    bool overlapsAny(const std::vector<LayoutRect>& rects, const LayoutRect& moved, int x, int y) {
-      return std::ranges::any_of(rects, [&](const LayoutRect& o) {
-        return o.active && o.index != moved.index && x < o.x + o.w && o.x < x + moved.w && y < o.y + o.h
-            && o.y < y + moved.h;
-      });
-    }
-
-    // Moves `moved` by (dx, dy), then pulls it against the edges and tops/lefts of the other displays within kSnap.
-    std::pair<int, int> snappedPosition(const std::vector<LayoutRect>& rects, const LayoutRect& moved, int dx, int dy) {
-      constexpr int kSnap = 48; // layout pixels
-      int x = moved.x + dx;
-      int y = moved.y + dy;
-      int bestX = kSnap + 1;
-      int bestY = kSnap + 1;
-      int snapX = x;
-      int snapY = y;
-      const auto consider = [](int value, int target, int& best, int& out) {
-        if (std::abs(value - target) < best) {
-          best = std::abs(value - target);
-          out = target;
-        }
-      };
-      for (const LayoutRect& o : rects) {
-        if (o.index == moved.index || !o.active) {
-          continue;
-        }
-        consider(x, o.x + o.w, bestX, snapX);
-        consider(x + moved.w, o.x, bestX, snapX);
-        consider(x, o.x, bestX, snapX);
-        consider(y, o.y + o.h, bestY, snapY);
-        consider(y + moved.h, o.y, bestY, snapY);
-        consider(y, o.y, bestY, snapY);
-      }
-      return {bestX <= kSnap ? snapX : x, bestY <= kSnap ? snapY : y};
-    }
-
-    std::string tileName(const OutputHead& head) {
-      return isBuiltIn(head) ? i18n::tr("settings.displays.built-in-short") : productName(head);
-    }
-
-    // Layout rectangles scaled into a canvas; a drag snaps the display against the edges of its neighbours.
+    // Layout rectangles scaled into a canvas; a drag moves the tile live and snaps cleanly against neighbours.
     void addArrangementCanvas(Flex& card, const SettingsDisplaysContext& ctx) {
       constexpr float kCanvasHeight = 148.0F;
       constexpr float kCanvasInset = 16.0F;
-      constexpr float kCanvasWidth = 560.0F;
       const float scale = ctx.scale;
+      const float canvasWidth =
+          std::max(metrics::kPickerTileWidth * 3.0F, metrics::liveContentWidth() - Style::spaceLg * 2.0F);
       const auto& heads = ctx.outputs->heads();
-      std::vector<LayoutRect> rects;
+      std::vector<DisplayLayoutRect> rects;
       std::vector<std::string> tags(heads.size());
-      const auto shownMode = [&](std::size_t i) -> const OutputMode* {
-        if (ctx.edits[i].mode != nullptr) {
-          return findMode(heads[i], ctx.edits[i].mode);
-        }
-        const auto preferred = std::ranges::find_if(heads[i].modes, &OutputMode::preferred);
-        return preferred != heads[i].modes.end() ? &*preferred
-            : heads[i].modes.empty()             ? nullptr
-                                                 : &heads[i].modes.front();
-      };
-      const auto offSize = [&](std::size_t i) -> std::pair<int, int> {
-        const OutputMode* shown = shownMode(i);
-        if (shown == nullptr) {
-          return {0, 0};
-        }
-        OutputHeadConfig sized = ctx.edits[i];
-        sized.mode = shown->handle;
-        return displayLogicalSize(heads[i], sized);
-      };
       for (std::size_t i = 0; i < heads.size() && i < ctx.edits.size(); ++i) {
         if (mirrorSourceOf(ctx, heads[i].name) != nullptr || lidHeld(ctx, heads[i]) || !ctx.edits[i].enabled) {
           continue;
         }
-        const auto [w, h] = displayLogicalSize(heads[i], ctx.edits[i]);
+        const auto [w, h] = effectiveDisplayLogicalSize(heads[i], ctx.edits[i]);
         if (w > 0 && h > 0) {
           rects.push_back({i, ctx.edits[i].x, ctx.edits[i].y, w, h, true});
         }
@@ -988,8 +1294,8 @@ namespace settings {
           continue;
         }
         tags[i] = i18n::tr("settings.displays.tag-lid");
-        const auto [w, h] = offSize(i);
-        const LayoutRect held{i, ctx.edits[i].x, ctx.edits[i].y, w, h, false};
+        const auto [w, h] = effectiveDisplayLogicalSize(heads[i], ctx.edits[i]);
+        const DisplayLayoutRect held{i, ctx.edits[i].x, ctx.edits[i].y, w, h, false};
         if (w > 0 && h > 0 && !overlapsAny(rects, held, held.x, held.y)) {
           rects.push_back(held);
           heldPlaced[i] = true;
@@ -1002,7 +1308,7 @@ namespace settings {
       int minY = rects[0].y;
       int maxX = rects[0].x + rects[0].w;
       int maxY = rects[0].y + rects[0].h;
-      for (const LayoutRect& r : rects) {
+      for (const DisplayLayoutRect& r : rects) {
         minX = std::min(minX, r.x);
         minY = std::min(minY, r.y);
         maxX = std::max(maxX, r.x + r.w);
@@ -1016,7 +1322,7 @@ namespace settings {
         if ((ctx.edits[i].enabled && source == nullptr) || heldPlaced[i]) {
           continue;
         }
-        const auto [w, h] = source != nullptr ? displayLogicalSize(heads[i], ctx.edits[i]) : offSize(i);
+        const auto [w, h] = effectiveDisplayLogicalSize(heads[i], ctx.edits[i]);
         if (w <= 0 || h <= 0) {
           continue;
         }
@@ -1036,83 +1342,166 @@ namespace settings {
         maxY = std::max(maxY, minY + h);
       }
       const float fit = std::min(
-          (kCanvasWidth - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxX - minX)),
+          (canvasWidth - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxX - minX)),
           (kCanvasHeight - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxY - minY))
       );
+      const int snapThreshold = std::max(48, static_cast<int>(std::lround(kCanvasSnapScreenPx / std::max(0.01F, fit))));
       const std::string selectedName = selectedHeadName(ctx);
       const float layoutW = static_cast<float>(maxX - minX) * fit;
       const float layoutH = static_cast<float>(maxY - minY) * fit;
 
       auto layout = std::make_unique<PositionedLayout>();
+      PositionedLayout* layoutPtr = layout.get();
       layout->setDirection(FlexDirection::Vertical);
       layout->setSize(layoutW * scale, layoutH * scale);
       layout->setMinWidth(layoutW * scale);
       layout->setMinHeight(layoutH * scale);
-      for (const LayoutRect& r : rects) {
+      for (const DisplayLayoutRect& r : rects) {
         const bool selected = heads[r.index].name == selectedName;
         const ColorSpec none = clearColorSpec();
         const ColorSpec text = r.active ? fixedColorSpec(rgbHex(0xFFFFFF)) : colorSpecFromRole(ColorRole::Label1);
+        const ColorSpec subText =
+            r.active ? fixedColorSpec(rgbaHex(0xFFFFFFCC)) : colorSpecFromRole(ColorRole::Label2);
         const Button::ButtonStateColors state{
             .bg = none, .border = selected ? colorSpecFromRole(ColorRole::Accent) : none, .label = text
         };
-        struct Press {
-          bool active = false;
-          float x = 0.0F;
-          float y = 0.0F;
+        struct DragState {
+          bool pressed = false;
+          bool dragging = false;
+          float pressLayoutX = 0.0F;
+          float pressLayoutY = 0.0F;
+          int lastNx = 0;
+          int lastNy = 0;
+          Button* button = nullptr;
         };
-        auto pressAt = std::make_shared<Press>();
+        auto drag = std::make_shared<DragState>();
         const bool positionLocked = locked(ctx, heads[r.index], "position");
+        const bool draggable = r.active && !positionLocked;
         const bool striped =
             !r.active && (lidHeld(ctx, heads[r.index]) || mirrorSourceOf(ctx, heads[r.index].name) != nullptr);
+        const float tileW = static_cast<float>(r.w) * fit * scale;
+        const float tileH = static_cast<float>(r.h) * fit * scale;
+        std::string resTag = tags[r.index];
+        if (resTag.empty() && r.active && tileH >= (Style::controlHeight + Style::spaceLg * 2.0F) * scale
+            && tileW >= metrics::kPickerTileWidth * scale) {
+          if (const OutputMode* m = effectiveMode(heads[r.index], ctx.edits[r.index])) {
+            resTag = std::format("{} × {}", m->width, m->height);
+          }
+        }
+        const bool showIcon = tileH >= (Style::controlHeight + Style::spaceMd) * scale;
+        const float unit = fit * scale;
+        const float restX = static_cast<float>(r.x - minX) * unit;
+        const float restY = static_cast<float>(r.y - minY) * unit;
+
         layout->addChild(ui::button({
             .variant = ButtonVariant::Ghost,
             .customPalette = Button::ButtonPalette{
                 .borderWidth = Style::focusRingWidth * scale, .normal = state, .hover = state, .pressed = state,
                 .disabled = state
             },
-            .minWidth = static_cast<float>(r.w) * fit * scale,
-            .minHeight = static_cast<float>(r.h) * fit * scale,
+            .minWidth = tileW,
+            .minHeight = tileH,
             .padding = (Style::focusRingWidth + Style::focusRingGap) * scale,
             .radius = Style::spaceSm * scale,
-            .width = static_cast<float>(r.w) * fit * scale,
-            .height = static_cast<float>(r.h) * fit * scale,
-            .onPress = [pressAt, rects, r, fit, scale, positionLocked, edit = ctx.edit, select = ctx.select,
-                        name = heads[r.index].name, config = ctx.edits[r.index]](float x, float y, bool pressed) {
+            .width = tileW,
+            .height = tileH,
+            .onPress = [drag, rects, r, unit, scale, restX, restY, snapThreshold, draggable, edit = ctx.edit,
+                        select = ctx.select, name = heads[r.index].name,
+                        config = ctx.edits[r.index]](float lx, float ly, bool pressed) {
               if (pressed) {
-                *pressAt = {true, x, y};
+                drag->pressed = true;
+                drag->dragging = false;
+                drag->lastNx = r.x;
+                drag->lastNy = r.y;
+                if (drag->button != nullptr) {
+                  drag->pressLayoutX = drag->button->x() + lx;
+                  drag->pressLayoutY = drag->button->y() + ly;
+                }
                 return;
               }
-              if (!std::exchange(pressAt->active, false)) {
+              if (!std::exchange(drag->pressed, false)) {
                 return;
               }
-              const float unit = fit * scale;
-              const int dx = static_cast<int>(std::lround((x - pressAt->x) / unit));
-              const int dy = static_cast<int>(std::lround((y - pressAt->y) / unit));
-              if ((dx == 0 && dy == 0) || !r.active || positionLocked) {
+              if (drag->button != nullptr) {
+                drag->button->setZIndex(0);
+                drag->button->setCursorShape(draggable ? CursorShape::Grab : CursorShape::Pointer);
+              }
+              if (!std::exchange(drag->dragging, false) || !draggable) {
                 if (select) {
                   select(name);
                 }
                 return;
               }
-              const auto [nx, ny] = snappedPosition(rects, r, dx, dy);
-              if (overlapsAny(rects, r, nx, ny)) {
-                return;
+              const int nx = drag->lastNx;
+              const int ny = drag->lastNy;
+              if (nx != r.x || ny != r.y) {
+                OutputHeadConfig next = config;
+                next.x = nx;
+                next.y = ny;
+                edit(std::move(next));
+                if (select) {
+                  select(name);
+                }
+              } else if (drag->button != nullptr) {
+                drag->button->setPosition(restX, restY);
+                drag->button->markPaintDirty();
               }
-              OutputHeadConfig next = config;
-              next.x = nx;
-              next.y = ny;
-              edit(std::move(next));
             },
-            .configure = [r, fit, scale, minX, minY, text, striped, name = tileName(heads[r.index]),
-                          tag = tags[r.index]](Button& button) {
+            .configure = [drag, layoutPtr, rects, r, fit, unit, scale, minX, minY, restX, restY, snapThreshold,
+                          draggable, text, subText, striped, showIcon, builtIn = isBuiltIn(heads[r.index]),
+                          name = tileName(heads[r.index]), tag = std::move(resTag)](Button& button) {
+              drag->button = &button;
               button.setTabStop(false);
               button.setDirection(FlexDirection::Vertical);
               button.setAlign(FlexAlign::Stretch);
+              button.setCursorShape(draggable ? CursorShape::Grab : CursorShape::Pointer);
+              button.setOnPointerMotion([drag, layoutPtr, rects, r, unit, scale, minX, minY, snapThreshold,
+                                         draggable](float lx, float ly) {
+                if (!drag->pressed || !draggable || drag->button == nullptr) {
+                  return;
+                }
+                const float curLayoutX = drag->button->x() + lx;
+                const float curLayoutY = drag->button->y() + ly;
+                if (!drag->dragging) {
+                  if (std::hypot(curLayoutX - drag->pressLayoutX, curLayoutY - drag->pressLayoutY)
+                      < kDragStartPx * scale) {
+                    return;
+                  }
+                  drag->dragging = true;
+                  drag->button->setZIndex(10);
+                  drag->button->setCursorShape(CursorShape::Grabbing);
+                }
+                const int dx = static_cast<int>(std::lround((curLayoutX - drag->pressLayoutX) / unit));
+                const int dy = static_cast<int>(std::lround((curLayoutY - drag->pressLayoutY) / unit));
+                const auto [nx, ny] = snapDisplayPosition(rects, r, dx, dy, snapThreshold);
+                if (nx != drag->lastNx || ny != drag->lastNy) {
+                  drag->lastNx = nx;
+                  drag->lastNy = ny;
+                  drag->button->setPosition(static_cast<float>(nx - minX) * unit, static_cast<float>(ny - minY) * unit);
+                  drag->button->markPaintDirty();
+                  if (layoutPtr != nullptr) {
+                    layoutPtr->markPaintDirty();
+                  }
+                }
+              });
+              if (InputArea* area = button.inputArea()) {
+                area->setOnCancel([drag, draggable, restX, restY] {
+                  drag->pressed = false;
+                  drag->dragging = false;
+                  if (drag->button != nullptr) {
+                    drag->button->setZIndex(0);
+                    drag->button->setCursorShape(draggable ? CursorShape::Grab : CursorShape::Pointer);
+                    drag->button->setPosition(restX, restY);
+                    drag->button->markPaintDirty();
+                  }
+                });
+              }
+
               // An output on the desktop shows its wallpaper; an off or held one stays a plain fill.
               auto screen = ui::column({
                   .align = FlexAlign::Center,
                   .justify = FlexJustify::Center,
-                  .gap = Style::spaceXs * scale,
+                  .gap = Style::spaceXs * 0.5F * scale,
                   .fill = colorSpecFromRole(r.active ? ColorRole::Fill2 : ColorRole::Fill1),
                   .radius = (Style::spaceSm - Style::focusRingWidth - Style::focusRingGap) * scale,
                   .flexGrow = 1.0F,
@@ -1127,13 +1516,22 @@ namespace settings {
                 const float h = (static_cast<float>(r.h) * fit - 2.0F * inset) * scale;
                 const float length = (w + h) * 1.5F;
                 screen->setClipRadii(Radii((Style::spaceSm - inset) * scale));
-                for (float x = -h; x < w + h; x += 12.0F * scale) {
+                const float stripeWidth = Style::spaceXs * 1.5F * scale;
+                const float stripeStep = (Style::spaceSm + Style::spaceXs) * scale;
+                for (float x = -h; x < w + h; x += stripeStep) {
                   auto stripe = ui::box({.fill = colorSpecFromRole(ColorRole::Fill2), .participatesInLayout = false});
-                  stripe->setSize(6.0F * scale, length);
+                  stripe->setSize(stripeWidth, length);
                   stripe->setPosition(x, (h - length) * 0.5F);
                   stripe->setRotation(std::numbers::pi_v<float> / 4.0F);
                   screen->addChild(std::move(stripe));
                 }
+              }
+              if (showIcon) {
+                screen->addChild(ui::glyph({
+                    .glyph = builtIn ? "device-laptop" : "device-desktop",
+                    .glyphSize = Style::fontSizeTitle * scale,
+                    .color = text,
+                }));
               }
               screen->addChild(ui::label({
                   .text = name,
@@ -1146,15 +1544,13 @@ namespace settings {
                 screen->addChild(ui::label({
                     .text = tag,
                     .fontSize = Style::fontSizeCaption * scale,
-                    .color = text,
+                    .color = subText,
                     .maxLines = 1,
                 }));
               }
               button.addChild(std::move(screen));
               button.setParticipatesInLayout(false);
-              button.setPosition(
-                  static_cast<float>(r.x - minX) * fit * scale, static_cast<float>(r.y - minY) * fit * scale
-              );
+              button.setPosition(restX, restY);
             },
         }));
       }
@@ -1164,7 +1560,8 @@ namespace settings {
            .fill = colorSpecFromRole(ColorRole::Fill1),
            .radius = Style::spaceSm * scale,
            .minHeight = kCanvasHeight * scale,
-           .fillWidth = true},
+           .fillWidth = true,
+           .configure = [scale](Flex& row) { row.setClipRadii(Radii(Style::spaceSm * scale)); }},
           std::move(layout)
       ));
     }
@@ -1179,11 +1576,11 @@ namespace settings {
         if (head.name == selectedName) {
           selected = names.size();
         }
-        options.push_back({.label = displayName(head)});
+        options.push_back({.label = compactDisplayName(head)});
         names.push_back(head.name);
       }
       const float scale = ctx.scale;
-      card.addChild(ui::row(
+      auto row = ui::row(
           {.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .paddingV = Style::spaceXs * scale,
            .fillWidth = true},
           ui::segmented({
@@ -1195,11 +1592,14 @@ namespace settings {
                   select(names[index]);
                 }
               },
-          }),
-          ui::spacer(),
-          makeLabel(i18n::tr("settings.displays.drag-hint"), Style::fontSizeCaption * scale,
-                    colorSpecFromRole(ColorRole::Label2))
-      ));
+          })
+      );
+      if (metrics::liveContentWidth() >= metrics::kContentMaxWidth * 0.72F) {
+        row->addChild(ui::spacer());
+        row->addChild(makeLabel(i18n::tr("settings.displays.drag-hint"), Style::fontSizeCaption * scale,
+                                colorSpecFromRole(ColorRole::Label2)));
+      }
+      card.addChild(std::move(row));
       card.addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .height = 1.0F}));
     }
 
