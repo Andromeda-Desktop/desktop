@@ -1,0 +1,5 @@
+id = "dev.andromeda.Player"
+executable = "andromeda-player"
+documents = "desktop"
+components = ["mpv"]
+targets = ["linux-native"]

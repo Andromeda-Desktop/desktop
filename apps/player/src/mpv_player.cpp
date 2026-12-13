@@ -556,6 +556,12 @@ void MpvPlayer::load(const std::string& path, double startSeconds) {
   setPaused(false);
 }
 
+void MpvPlayer::append(const std::string& path) {
+  if (m_mpv != nullptr) {
+    command({"loadfile", path.c_str(), "append"});
+  }
+}
+
 void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start) {
   if (paths.empty() || !initialize()) {
     return;
@@ -566,7 +572,7 @@ void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, 
   // The whole list goes in, so Previous reaches the tracks before `start`; then playback jumps to `start`.
   command({"loadfile", paths.front().c_str(), "replace"});
   for (std::size_t i = 1; i < paths.size(); ++i) {
-    command({"loadfile", paths[i].c_str(), "append"});
+    append(paths[i]);
   }
   if (start > 0 && start < paths.size()) {
     const std::string index = std::to_string(start);
