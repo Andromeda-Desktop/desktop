@@ -36,6 +36,7 @@ struct ToplevelState {
   bool tiled = false; // any tiled edge
   bool suspended = false; // xdg suspended: minimized, on another workspace, locked or every output off
   bool resizing = false;  // an interactive resize runs
+  float nativeControlsInset = 0.0F; // what setNativeWindowControls reports now; changes when the host lays its buttons out again
   bool operator==(const ToplevelState&) const = default;
 };
 
@@ -102,4 +103,7 @@ public:
   [[nodiscard]] virtual std::uint32_t margin() const noexcept = 0;
   [[nodiscard]] virtual std::uint32_t windowWidth() const noexcept = 0;
   [[nodiscard]] virtual std::uint32_t windowHeight() const noexcept = 0;
+
+  // Returns the leading inset for the host's window buttons, or 0 for client controls. Pass 0 to hide.
+  [[nodiscard]] virtual float setNativeWindowControls(float /*headerHeight*/) { return 0.0F; }
 };

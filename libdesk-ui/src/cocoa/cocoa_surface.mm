@@ -971,7 +971,7 @@ bool CocoaToplevel::initialize(OutputId output, const ToplevelSurfaceConfig& con
   }
   seedScale(screen);
   const NSRect content = NSMakeRect(0, 0, std::max(1U, config.width), std::max(1U, config.height));
-  // The app draws its own header and window buttons, as on Wayland; AppKit keeps the edges, shadow and corners.
+  // The app opts into native buttons only when it reserves space for them in the header.
   const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
       | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView;
   AndromedaWindow* window = [[AndromedaWindow alloc] initWithContentRect:content
@@ -983,9 +983,6 @@ bool CocoaToplevel::initialize(OutputId output, const ToplevelSurfaceConfig& con
   window.releasedWhenClosed = NO;
   window.titlebarAppearsTransparent = YES;
   window.titleVisibility = NSWindowTitleHidden;
-  for (NSWindowButton button : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton}) {
-    [window standardWindowButton:button].hidden = YES;
-  }
   window.opaque = NO;
   window.backgroundColor = NSColor.clearColor;
   window.tabbingMode = NSWindowTabbingModeDisallowed;
@@ -1000,6 +997,7 @@ bool CocoaToplevel::initialize(OutputId output, const ToplevelSurfaceConfig& con
                                        config.maxHeight > 0 ? config.maxHeight : CGFLOAT_MAX);
   }
   m_window = window;
+  (void)setNativeWindowControls(0.0F);
 
   AndromedaWindowDelegate* delegate = [[AndromedaWindowDelegate alloc] init];
   delegate.owner = this;
@@ -1051,7 +1049,12 @@ void CocoaToplevel::updateState() {
   if (m_window == nil) {
     return;
   }
+  // AppKit lays the title bar out again on resize, key and fullscreen changes; a layout that was not ready retries here.
+  if (m_nativeHeaderRequest > 0.0F) {
+    (void)setNativeWindowControls(m_nativeHeaderRequest);
+  }
   ToplevelState next;
+  next.nativeControlsInset = m_nativeControlsInset;
   next.fullscreen = (m_window.styleMask & NSWindowStyleMaskFullScreen) != 0;
   next.maximized = !next.fullscreen && m_window.isZoomed;
   // A popup takes key focus from its window, which stays active as on Wayland.
@@ -1078,6 +1081,51 @@ void CocoaToplevel::setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) 
 void CocoaToplevel::setTitle(const std::string& title) {
   m_window.title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
   setAccessibleTitle(title);
+}
+
+float CocoaToplevel::setNativeWindowControls(float headerHeight) {
+  NSButton* buttons[] = {[m_window standardWindowButton:NSWindowCloseButton],
+                         [m_window standardWindowButton:NSWindowMiniaturizeButton],
+                         [m_window standardWindowButton:NSWindowZoomButton]};
+  bool show = headerHeight > 0.0F && !(m_window.styleMask & NSWindowStyleMaskFullScreen);
+  NSRect group = NSZeroRect;
+  if (show) {
+    for (NSButton* button : buttons) {
+      if (button == nil || button.window != m_window || NSIsEmptyRect(button.bounds)) {
+        show = false;
+        break;
+      }
+      group = NSUnionRect(group, [m_view convertRect:button.bounds fromView:button]);
+    }
+    show = show && NSMinX(group) >= 0 && NSMaxX(group) <= NSMidX(m_view.bounds);
+  }
+  m_nativeHeaderRequest = headerHeight;
+  // Showing a standard button makes AppKit lay out its siblings again. Finish the visibility
+  // change for the whole group before positioning any of them, including on fullscreen exit.
+  for (NSButton* button : buttons) {
+    if (button.hidden != !show) {
+      button.hidden = !show;
+    }
+  }
+  if (!show) {
+    m_nativeControlsInset = 0.0F;
+    return 0.0F;
+  }
+  for (NSButton* button : buttons) {
+    // Keep the buttons in AppKit's title bar, including its hit region and hover tracking.
+    NSView* parent = button.superview;
+    const NSRect bounds = parent.bounds;
+    const NSRect frame = button.frame;
+    if (NSHeight(bounds) >= NSHeight(frame)) {
+      const NSPoint center = [parent convertPoint:NSMakePoint(0, headerHeight * 0.5) fromView:m_view];
+      const CGFloat y = std::clamp(center.y - NSHeight(frame) * 0.5, NSMinY(bounds), NSMaxY(bounds) - NSHeight(frame));
+      if (y != frame.origin.y) {
+        [button setFrameOrigin:NSMakePoint(frame.origin.x, y)];
+      }
+    }
+  }
+  m_nativeControlsInset = static_cast<float>(std::ceil(NSMaxX(group) + NSMinX(group)));
+  return m_nativeControlsInset;
 }
 
 void CocoaToplevel::beginMove(std::uint32_t /*serial*/) {

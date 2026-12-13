@@ -44,7 +44,7 @@ struct PinchEvent;
 struct PointerEvent;
 struct wl_surface;
 
-// A first-party app window (docs/apps.md §2, rulebook §9.12): the 48 px app header with back / forward, title and
+// A first-party app window (docs/apps.md §2, rulebook §9.12): the compact app header with back / forward, title and
 // window buttons, over the app's content. Size and maximized state persist in the app's StateStore under
 // /window/<stateKey>/.
 class AppWindow {
@@ -339,6 +339,7 @@ private:
   void prepareFrame(bool needsLayout);
   void buildScene(Renderer& renderer, float width, float height);
   [[nodiscard]] std::unique_ptr<Flex> buildHeader();
+  void updateHeaderInset(float sidebarWidth);
   void saveGeometry();
   // xdg_toplevel resize edges under the pointer, 0 outside the band or while maximized.
   [[nodiscard]] std::uint32_t resizeEdgesAt(float x, float y) const;
@@ -430,6 +431,7 @@ private:
   float m_sceneTextTint = 1.0F;
   bool m_sceneContentBacked = false;
   Flex* m_headerNode = nullptr;
+  float m_nativeControlsInset = 0.0F;
   Flex* m_cardFrame = nullptr; // the plane under a content card, null without one
   void measureScene();
   void applySceneFills();

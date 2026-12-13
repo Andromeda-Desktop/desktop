@@ -494,8 +494,8 @@
   --component-window-card-gap: 8.0px;
   --component-window-card-radius: 16.0px;
   --component-window-title-bar: 40.0px;
-  --component-window-header: 48.0px;
-  --component-window-caption: 40.0px;
+  --component-window-header: 36.0px;
+  --component-window-caption: 36.0px;
   --component-window-button: 24.0px;
   --component-window-button-inset: 8.0px;
   --component-window-resize-band: 8.0px;
