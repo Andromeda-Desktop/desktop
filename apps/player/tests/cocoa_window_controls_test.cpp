@@ -15,7 +15,14 @@ float prepareHeader(AppWindow& app, float scale) {
   }
   app.prepareFirstFrame();
   const float expected = app.fullscreen() ? 0.0F : app.headerHeight();
-  return app.contentRect().y == expected ? expected : -1.0F;
+  const float y = app.contentRect().y;
+  std::fprintf(stderr, "scene scale=%.2f fullscreen=%d contentY=%.2f expected=%.2f\n",
+               app.uiScale(), app.fullscreen(), y, expected);
+  if (y != expected) {
+    std::fputs("FAIL: content does not start under the shared header\n", stderr);
+    return -1.0F;
+  }
+  return expected;
 }
 
 int runHeaderTest(const char* statePath) {
@@ -44,6 +51,8 @@ int runHeaderTest(const char* statePath) {
       }
     }
     if (requests != attempt || closed != attempt - 1 || app.isOpen() != (attempt == 1)) {
+      std::fprintf(stderr, "FAIL: close attempt=%d requests=%d closed=%d open=%d\n",
+                   attempt, requests, closed, app.isOpen());
       return 8;
     }
   }
