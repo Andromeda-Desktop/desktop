@@ -136,15 +136,21 @@ def ux_test(runner, helper, work, baselines):
         raise RuntimeError("First visible glass frame did not show current elapsed time and seek position")
     print("PASS UX first visible frame after auto-hide shows current time and seek position", flush=True)
 
+    mark = len(events())
     pointer("at", .189, .919)
-    time.sleep(2.65)
-    until("controls stay visible under the pointer past hide delay", lambda: compare("present"), 3)
+    # A real tooltip may appear over the screenshot. Check the actual hide-timer decision
+    # and the native material's effective visibility rather than counting tooltip pixels.
+    until("controls stay visible under the pointer past hide delay",
+          lambda: re.search(r"CI_UX_HOLD menu=0 pointer=1", events()[mark:])
+                  and "CI_UX_GLASS visible=0" not in events()[mark:], 4)
     pointer("click", .189, .919)
     paused = until("Play/Pause button pauses libmpv", lambda: (s if (s := latest()) and s[0] == 1 else False))
+    mark = len(events())
     pointer("at", .5, .45)
     time.sleep(2.65)
     assert (state := latest()) and state[0] and abs(state[1] - paused[1]) < 1.0, state
-    until("paused controls stay visible away from the bar", lambda: compare("present"), 3)
+    assert "CI_UX_GLASS visible=0" not in events()[mark:], "Controls hid while paused"
+    print("PASS UX paused controls stay visible away from the bar", flush=True)
 
     pointer("drag", .30, .873, .66, .873)
     until("scrubbing changes the paused playback position",
@@ -161,9 +167,9 @@ def ux_test(runner, helper, work, baselines):
     tracks_open()
     pointer("at", .39, .44)
     freeze = len(events())
-    time.sleep(2.65)
-    assert "CI_UX_GLASS visible=0" not in events()[freeze:], "Controls hid while the Tracks menu was open"
-    print("PASS UX Tracks keeps controls up past hide delay while playing", flush=True)
+    until("Tracks keeps controls up past hide delay while playing",
+          lambda: "CI_UX_HOLD menu=1" in events()[freeze:]
+                  and "CI_UX_GLASS visible=0" not in events()[freeze:], 4)
     # Home selects Off, then two Down events select the second subtitle. End selects Commentary (last row).
     before_tracks = latest()
     assert before_tracks[3] == 1 and before_tracks[4] != 2, before_tracks

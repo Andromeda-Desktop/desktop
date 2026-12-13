@@ -975,9 +975,15 @@ void PlayerApp::showControls() {
       }
       return false;
     };
-    if (host->contextMenuOpen() || overControls(host->input().hoveredArea())
-        || (InputDispatcher::focusVisible() && overControls(host->input().focusedArea()))
+    const bool menuOpen = host->contextMenuOpen();
+    const bool hovered = overControls(host->input().hoveredArea());
+    if (menuOpen || hovered || (InputDispatcher::focusVisible() && overControls(host->input().focusedArea()))
         || (host == m_window && m_volumeSlider != nullptr && m_volumeSlider->dragging())) {
+#if defined(__APPLE__)
+      if (std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+        std::fprintf(stderr, "CI_UX_HOLD menu=%d pointer=%d\n", menuOpen, hovered);
+      }
+#endif
       showControls();
       return;
     }
