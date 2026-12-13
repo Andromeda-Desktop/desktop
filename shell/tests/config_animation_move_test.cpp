@@ -80,12 +80,12 @@ int main() {
   ::unsetenv("NOCTALIA_STATE_HOME");
 
   writeFile(configFile, "[dock]\nenabled = false\n\n[shell.animation]\nenabled = false\nspeed = 3.0\n");
-  writeFile(overridesFile, "[shell.animation]\nenabled = false\nspeed = 2.0\n\n[dock]\nicon_size = 40\n");
+  writeFile(overridesFile, "[shell.animation]\nenabled = false\nspeed = 2.0\n\n[dock]\nshow_running = false\n");
   const Writes moved{{"animation.enabled", "false"}, {"animation.speed", "2"}};
   {
     ConfigService config;
     expect(!config.config().dock.enabled, "a config file with [shell.animation] did not load");
-    expect(config.config().dock.iconSize == 40, "an overrides file with [shell.animation] did not load");
+    expect(!config.config().dock.showRunning, "an overrides file with [shell.animation] did not load");
     expect(
         std::ranges::contains(config.legacyConfigIssues(), "shell.animation", &noctalia::config::LegacyConfigIssue::path),
         "the config file's [shell.animation] raised no reminder"
@@ -104,7 +104,7 @@ int main() {
     accepting.accept();
     expect(accepting.batch(restarted).empty(), "a confirmed move sent again");
     expect(!readFile(overridesFile).contains("animation"), "a confirmed move kept [shell.animation]");
-    expect(restarted.config().dock.iconSize == 40, "moving the section dropped other overrides");
+    expect(!restarted.config().dock.showRunning, "moving the section dropped other overrides");
     expect(accepting.batch(restarted).empty(), "a finished move sent again");
   }
   {

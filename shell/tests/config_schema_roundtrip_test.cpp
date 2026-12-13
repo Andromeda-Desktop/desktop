@@ -1261,11 +1261,13 @@ widget_spacing = 8
   // Bar: write parity against the captured golden, plus read-inverse via the
   // schemas (reconstructing the bar exactly as config_service does).
   {
+    // The golden goes through the same toml++ printer, whose float digits differ between releases.
+    const std::string golden = formatToml(toml::parse(kBarGolden));
     const std::string fresh = formatToml(*serialized["bar"].as_table());
-    if (fresh != kBarGolden) {
+    if (fresh != golden) {
       fail(
           "bar: serialization drifted from golden\n--- golden ---\n"
-          + std::string(kBarGolden)
+          + golden
           + "\n--- fresh ---\n"
           + fresh
       );
