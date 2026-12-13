@@ -22,15 +22,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Check integrated tree and runner
         run: |
           test "$(uname -m)" = arm64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 4d5e98be3876324bff59f38c725a9627e5ccc836
-          test "$(git rev-parse HEAD~2)" = 754dd468cb51931a7186bc452b4b3e14c7836b90
-          test "$(git rev-parse HEAD~3)" = d8147094c693b5847f465232eb328a89b9993748
+          test "$(git rev-parse HEAD^1)" = 060499bbe86a2ec6a5b28fa7bdae96a1d314fd53
+          test "$(git rev-parse HEAD~2)" = 4d5e98be3876324bff59f38c725a9627e5ccc836
+          test "$(git rev-parse HEAD~3)" = 754dd468cb51931a7186bc452b4b3e14c7836b90
+          test "$(git rev-parse HEAD~4)" = d8147094c693b5847f465232eb328a89b9993748
           mkdir -p "$RUNNER_TEMP/evidence"
           {
             git show -s --format='%H %P'

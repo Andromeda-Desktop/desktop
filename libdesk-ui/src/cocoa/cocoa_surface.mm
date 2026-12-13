@@ -938,11 +938,17 @@ float CocoaToplevel::setNativeWindowControls(float headerHeight) {
     show = show && NSMinX(group) >= 0 && NSMaxX(group) <= NSMidX(m_view.bounds);
   }
   m_nativeHeaderHeight = show ? headerHeight : 0.0F;
+  // Showing a standard button makes AppKit lay out its siblings again. Finish the visibility
+  // change for the whole group before positioning any of them, including on fullscreen exit.
   for (NSButton* button : buttons) {
-    button.hidden = !show;
-    if (!show) {
-      continue;
+    if (button.hidden != !show) {
+      button.hidden = !show;
     }
+  }
+  if (!show) {
+    return 0.0F;
+  }
+  for (NSButton* button : buttons) {
     // Keep the buttons in AppKit's title bar, including its hit region and hover tracking.
     NSView* parent = button.superview;
     const NSRect bounds = parent.bounds;
@@ -955,7 +961,7 @@ float CocoaToplevel::setNativeWindowControls(float headerHeight) {
       }
     }
   }
-  return show ? static_cast<float>(std::ceil(NSMaxX(group) + NSMinX(group))) : 0.0F;
+  return static_cast<float>(std::ceil(NSMaxX(group) + NSMinX(group)));
 }
 
 void CocoaToplevel::beginMove(std::uint32_t /*serial*/) {
