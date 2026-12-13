@@ -151,6 +151,9 @@ private:
   void layoutTabContainers(float bodyWidth, float bodyHeight);
   void resetTabContainerTransforms();
   void startTabTransition(TabId from, TabId to);
+  void startFaceTransition(TabId from, TabId to);
+  void startIncomingFace();
+  void settleFaceTransition();
   void finishTabTransition();
   void stopTabTransition();
   void applyTabTransitionLayout();
@@ -207,6 +210,12 @@ private:
     bool deeper = false;
     float progress = 0.0F;
     AnimationManager::Id animation = 0;
+    // Rulebook 7.4 Morph: the outgoing face fades out and shrinks at once (progress); the incoming face fades in and
+    // grows after face_gate of the sheet clip's travel (inProgress).
+    bool faces = false;
+    float inProgress = 0.0F;
+    AnimationManager::Id gate = 0;
+    AnimationManager::Id incoming = 0;
   };
   // Set while the outgoing and the active tab body move; stopTabTransition is the only way back to unset.
   std::optional<TabTransition> m_tabTransition;

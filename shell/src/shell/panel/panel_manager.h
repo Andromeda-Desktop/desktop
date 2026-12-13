@@ -220,8 +220,8 @@ public:
   void requestUpdateOnly();
   void requestLayout();
   // Concept C detail hop: the sheet grows out of the glass piece `source` (from its own radius); back pours the
-  // pieces in again. No-ops without motion or for a bar-attached panel.
-  void morphSheetFrom(const Node& source);
+  // pieces in again. True when the clip grows; false (nothing moves) without motion or for a bar-attached panel.
+  [[nodiscard]] bool morphSheetFrom(const Node& source);
   // The reverse of morphSheetFrom: the sheet shrinks into the rect it grew from, with `target`'s radius; `done` runs
   // when it lands. False: no motion (no morphSheetFrom since the panel opened).
   bool collapseSheetTo(const Node& target, std::function<void()> done);

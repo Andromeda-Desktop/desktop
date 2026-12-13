@@ -35,6 +35,8 @@
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/bluetooth_glyph.h"
 #include "shell/control_center/charge_limit.h"
+#include "shell/control_center/battery_reading.h"
+#include "ui/controls/progress_bar.h"
 #include "shell/phone/phone_state.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
@@ -68,8 +70,6 @@ namespace control_center {
     std::string tr(const char* key) { return i18n::tr(key); }
 
     void openSettings(std::string page) { PanelManager::instance().openSettingsWindow(std::move(page)); }
-
-    std::string title(const AudioNode& node) { return !node.description.empty() ? node.description : node.name; }
 
     std::string percent(float value) { return std::format("{}%", static_cast<int>(std::lround(value * 100.0F))); }
 
@@ -250,7 +250,7 @@ namespace control_center {
 
     if (!aps.empty() && aps.front().active) {
       const AccessPointInfo& active = aps.front();
-      Flex* card = addGroup(tr("control-center.detail.wifi.connected"));
+      Flex* card = addDeviceGroup(tr("control-center.detail.wifi.connected"));
       DetailRow row;
       row.glyph = network_display::wifiGlyphForSignal(active.strength);
       row.title = active.ssid;
@@ -285,15 +285,7 @@ namespace control_center {
       details.trailingGlyphs = {Style::rtl() ? "chevron-left" : "chevron-right"};
       details.onClick = [] { openSettings("wifi"); };
       addRow(*card, details);
-      if (m_network->hasSavedConnection(active.ssid)) {
-        DetailRow forget;
-        forget.title = tr("control-center.detail.wifi.forget");
-        forget.onClick = [this, ssid = active.ssid] {
-          m_network->forgetSsid(ssid);
-          requestRebuild();
-        };
-        addRow(*card, forget);
-      }
+      // Forget lives under the SSID's details in Wi-Fi settings, away from Disconnect.
     }
 
     std::vector<const AccessPointInfo*> known;
@@ -381,7 +373,7 @@ namespace control_center {
       card->addChild(std::move(form));
     };
     if (!known.empty()) {
-      Flex* card = addGroup(tr("control-center.detail.wifi.known-networks"));
+      Flex* card = addDeviceGroup(tr("control-center.detail.wifi.known-networks"));
       for (const AccessPointInfo* ap : known) {
         addAccessPoint(card, *ap);
       }
@@ -389,7 +381,7 @@ namespace control_center {
     if (others.empty()) {
       return;
     }
-    Flex* card = addGroup(tr("control-center.detail.wifi.other-networks"));
+    Flex* card = addDeviceGroup(tr("control-center.detail.wifi.other-networks"));
     const std::size_t shown = m_showAll ? others.size() : std::min(others.size(), kCollapsedRows);
     for (std::size_t i = 0; i < shown; ++i) {
       addAccessPoint(card, *others[i]);
@@ -711,13 +703,15 @@ namespace control_center {
     const AudioState& state = m_audio->state();
     std::string key = std::format("{}|{}|{}|{}", m_showAllOutputs, m_showAllApps, state.defaultSinkId, state.defaultSourceId);
     for (const AudioNode& n : state.sinks) {
-      key += std::format("|o{}:{}:{}:{}", n.id, title(n), n.description, n.available);
+      key += std::format("|o{}:{}:{}:{}", n.id, n.name, n.description, n.available);
+      key += ":" + n.enhances + ":" + n.portType;
     }
     for (const AudioNode& n : state.sources) {
-      key += std::format("|i{}:{}", n.id, title(n));
+      key += std::format("|i{}:{}:{}:{}", n.id, n.name, n.description, n.available);
     }
     for (const AudioNode& n : state.programOutputs) {
-      key += std::format("|p{}:{}:{}:{}:{}:{}", n.id, n.applicationName, n.iconName, n.applicationId, n.applicationBinary, title(n));
+      key += std::format("|p{}:{}:{}:{}:{}:{}", n.id, n.applicationName, n.iconName, n.applicationId, n.applicationBinary, audioDeviceLabel(n));
+      key += std::format(":{}:{}", n.routePinned, n.routeSinkId);
     }
     if (m_effects != nullptr) {
       key += std::format("|e{}", static_cast<int>(m_openEffects));
@@ -737,6 +731,8 @@ namespace control_center {
     }
     if (!active) {
       m_openEffects = EffectsList::None;
+      m_output = {};
+      m_input = {};
     }
   }
 
@@ -780,7 +776,61 @@ namespace control_center {
     }
   }
 
+  void SoundDetailPage::releaseControls() {
+    m_devices.clear();
+    m_output = {};
+    m_input = {};
+  }
+
+  void SoundDetailPage::switchDevice(std::uint32_t id, bool input) {
+    const auto& state = m_audio->state();
+    const auto& nodes = input ? state.sources : state.sinks;
+    const auto target = std::ranges::find(nodes, id, &AudioNode::id);
+    if (target == nodes.end() || !target->available) {
+      return;
+    }
+    auto& change = input ? m_input : m_output;
+    if (change.target == id && change.timer.active()) {
+      return;
+    }
+    change.timer.stop();
+    change.target = id;
+    change.name = target->name;
+    if (m_audio->requestDefaultDevice(id)) {
+      change.timer.start(kPendingTimeout, [] { PanelManager::instance().refresh(); });
+    }
+    PanelManager::instance().refresh();
+  }
+
+  void SoundDetailPage::sync() {
+    if (m_audio == nullptr) {
+      return;
+    }
+    const auto& state = m_audio->state();
+    const auto settle = [](Switch& change, const auto& nodes, std::uint32_t current) {
+      if (change.target == 0) {
+        return;
+      }
+      const auto it = std::ranges::find(nodes, change.target, &AudioNode::id);
+      if (change.target == current || it == nodes.end() || it->name != change.name || !it->available) {
+        change = {};
+      }
+    };
+    settle(m_output, state.sinks, state.defaultSinkId);
+    settle(m_input, state.sources, state.defaultSourceId);
+    for (auto& device : m_devices) {
+      const auto& change = device.input ? m_input : m_output;
+      const bool switching = change.target == device.id;
+      const bool failed = switching && !change.timer.active();
+      const std::string message = failed ? tr("control-center.detail.sound.retry")
+          : switching ? tr("control-center.detail.sound.switching")
+          : device.current ? tr("control-center.detail.sound.default") : "";
+      device.indicator.update(device.current, message, failed);
+    }
+  }
+
   void SoundDetailPage::build() {
+    m_devices.clear();
     if (m_audio == nullptr) {
       addEmpty("volume-off", tr("control-center.detail.sound.unavailable"), tr("control-center.detail.sound.unavailable-body"));
       return;
@@ -797,8 +847,10 @@ namespace control_center {
       };
     };
 
-    const std::vector<SinkChoice> outputs = sinkChoices(state);
-    Flex* card = addGroup(tr("control-center.detail.sound.output"));
+    auto outputs = sinkChoices(state);
+    // The default must stay reachable even with the list collapsed.
+    std::ranges::stable_partition(outputs, &SinkChoice::current);
+    Flex* card = addDeviceGroup(tr("control-center.detail.sound.output"));
     if (outputs.empty()) {
       DetailRow row;
       row.title = tr("control-center.audio.no-output-devices");
@@ -807,16 +859,33 @@ namespace control_center {
     const std::size_t shownOutputs = m_showAllOutputs ? outputs.size() : std::min(outputs.size(), kCollapsedRows);
     for (std::size_t i = 0; i < shownOutputs; ++i) {
       const SinkChoice& choice = outputs[i];
+      const auto& node = *choice.node;
+      const bool bluetooth = node.name.starts_with("bluez_output.");
       DetailRow row;
-      row.glyph = "volume";
-      row.title = title(*choice.node);
+      row.glyph = bluetooth || node.portType == "headphones" ? "headphones" : node.portType == "hdmi" ? "device-desktop" : "volume";
+      row.title = audioDeviceLabel(node);
+      if (!node.available) {
+        row.secondary = tr("control-center.detail.sound.missing");
+      } else if (bluetooth) {
+        row.secondary = tr("control-center.tabs.bluetooth");
+        if (node.portConnected) {
+          row.secondary += " · " + tr("control-center.detail.bluetooth.status-connected");
+        } else if (!choice.current) {
+          row.secondary += " · " + tr("control-center.bluetooth.sections.available");
+        }
+      }
       row.selected = choice.current;
-      row.onClick = [this, id = choice.pickId] { m_audio->setDefaultSink(id); };
-      addRow(*card, row);
-      addSliderRow(*card, {.glyph = "volume",
-                           .title = tr("control-center.detail.sound.output"),
-                           .value = level(choice.pickId, false),
-                           .onChange = [this, id = choice.pickId](float v) { m_audio->setSinkVolume(id, v); }});
+      row.indicator = &m_devices.emplace_back(Device{choice.pickId, false, choice.current, {}}).indicator;
+      if (!choice.current && node.available) {
+        row.onClick = [this, id = choice.pickId] { switchDevice(id, false); };
+      }
+      addRow(*card, row)->setTooltip(row.title);
+      if (choice.current) {
+        const auto id = state.defaultSinkId;
+        addSliderRow(*card, {.glyph = "volume", .compact = true,
+                             .value = level(id, false),
+                             .onChange = [this, id](float v) { m_audio->setSinkVolume(id, v); }});
+      }
     }
     if (outputs.size() > kCollapsedRows) {
       addShowAll(*card, m_showAllOutputs, [this] {
@@ -826,8 +895,38 @@ namespace control_center {
     }
     addEffectsRows(*card, EffectsList::Output);
 
+    Flex* inputs = addDeviceGroup(tr("control-center.detail.sound.input"));
+    const auto* source = m_audio->defaultSource();
+    const auto addInput = [this, inputs](const AudioNode& node) {
+      DetailRow row;
+      row.glyph = "microphone";
+      row.title = audioDeviceLabel(node);
+      row.selected = node.isDefault;
+      row.indicator = &m_devices.emplace_back(Device{node.id, true, node.isDefault, {}}).indicator;
+      if (!node.isDefault) {
+        row.onClick = [this, id = node.id] { switchDevice(id, true); };
+      }
+      addRow(*inputs, row)->setTooltip(row.title);
+    };
+    if (source != nullptr) {
+      addInput(*source);
+      addSliderRow(*inputs, {.glyph = "microphone", .compact = true,
+                             .value = level(source->id, true),
+                             .onChange = [this, id = source->id](float v) { m_audio->setSourceVolume(id, v); }});
+    } else if (std::ranges::none_of(state.sources, &AudioNode::available)) {
+      DetailRow row;
+      row.title = tr("control-center.detail.sound.no-input");
+      addRow(*inputs, row);
+    }
+    for (const auto& n : state.sources) {
+      if (n.available && !n.isDefault) {
+        addInput(n);
+      }
+    }
+    addEffectsRows(*inputs, EffectsList::Input);
+
     if (!state.programOutputs.empty()) {
-      Flex* apps = addGroup(tr("control-center.detail.sound.applications"));
+      Flex* apps = addDeviceGroup(tr("control-center.detail.sound.applications"));
       const std::size_t shown = m_showAllApps ? state.programOutputs.size() : std::min(state.programOutputs.size(), kCollapsedRows);
       for (std::size_t i = 0; i < shown; ++i) {
         const AudioNode& n = state.programOutputs[i];
@@ -841,7 +940,26 @@ namespace control_center {
         if (row.iconCandidates.empty()) {
           row.iconCandidates.emplace_back("application-default-icon");
         }
-        row.title = !n.applicationName.empty() ? n.applicationName : title(n);
+        row.title = !n.applicationName.empty() ? n.applicationName : audioDeviceLabel(n);
+        if (n.routePinned) {
+          const auto it = std::ranges::find(state.sinks, n.routeSinkId, &AudioNode::id);
+          DetailRow route;
+          route.title = row.title;
+          route.secondary = i18n::tr("control-center.detail.sound.override", "output",
+              it != state.sinks.end() ? audioDeviceLabel(*it) : tr("control-center.detail.sound.missing"));
+          route.action = tr("control-center.detail.sound.use-default");
+          route.onAction = [this, id = n.id] {
+            const auto& streams = m_audio->state().programOutputs;
+            const auto stream = std::ranges::find(streams, id, &AudioNode::id);
+            if (stream != streams.end() && stream->routePinned) {
+              m_audio->moveProgramOutput(id, 0);
+            }
+          };
+          addRow(*apps, route)->setTooltip(route.secondary);
+          row.title = tr("bar.widgets.volume.volume");
+        } else {
+          row.subtitle = tr("control-center.detail.sound.following");
+        }
         row.value = [this, id = n.id]() -> std::optional<float> {
           for (const AudioNode& p : m_audio->state().programOutputs) {
             if (p.id == id) {
@@ -860,31 +978,6 @@ namespace control_center {
         });
       }
     }
-
-    Flex* inputs = addGroup(tr("control-center.detail.sound.input"));
-    if (state.sources.empty()) {
-      DetailRow row;
-      row.title = tr("control-center.detail.sound.no-input");
-      addRow(*inputs, row);
-    }
-    for (const AudioNode& n : state.sources) {
-      if (!n.available && n.id != state.defaultSourceId) {
-        continue;
-      }
-      DetailRow row;
-      row.glyph = "microphone";
-      row.title = title(n);
-      row.selected = n.id == state.defaultSourceId;
-      row.onClick = [this, id = n.id] { m_audio->setDefaultSource(id); };
-      addRow(*inputs, row);
-    }
-    if (const AudioNode* source = m_audio->defaultSource(); source != nullptr) {
-      addSliderRow(*inputs, {.glyph = "microphone",
-                             .title = tr("control-center.detail.sound.microphone"),
-                             .value = level(source->id, true),
-                             .onChange = [this, id = source->id](float v) { m_audio->setSourceVolume(id, v); }});
-    }
-    addEffectsRows(*inputs, EffectsList::Input);
   }
 
   std::vector<DetailPage::FooterButton> SoundDetailPage::footerButtons() {
@@ -923,27 +1016,26 @@ namespace control_center {
     }
   } // namespace
 
+  std::string PowerDetailPage::headerTitle() const {
+    return tr(m_upower != nullptr && m_upower->state().isPresent ? "control-center.power.battery" : "control-center.tabs.power");
+  }
+
   std::string PowerDetailPage::structureKey() const {
-    const bool hasProfiles = m_profiles != nullptr && !m_profiles->profiles().empty();
-    const PowerBatteries batteries = powerBatteries(m_upower);
-    if (!hasProfiles && batteries.limits.empty() && batteries.peripherals.empty()) {
-      return "unavailable";
-    }
-    std::string key;
-    if (hasProfiles) {
-      key = m_profiles->activeProfile();
+    // Neither readings nor the current/requested profile change the row tree.
+    std::string key = m_upower != nullptr && m_upower->state().isPresent ? "battery" : "power";
+    if (m_profiles != nullptr) {
       for (const std::string& p : m_profiles->profiles()) {
         key += "|" + p;
       }
     }
-    if (m_upower != nullptr) {
-      if (const UPowerDeviceInfo* battery = m_upower->defaultSystemBattery(); battery != nullptr) {
-        key += std::format("|{}", battery->healthPercent().value_or(-1.0));
-      }
+    const PowerBatteries batteries = powerBatteries(m_upower);
+    if (m_upower != nullptr && m_upower->defaultSystemBattery() != nullptr) {
+      key += std::format("|h{}", std::lround(m_upower->defaultSystemBattery()->healthPercent().value_or(-1.0)));
     }
     for (const UPowerDeviceInfo& d : batteries.limits) {
-      const charge_limit::ControlState c = charge_limit::controlState(d.chargeLimit);
-      key += std::format("|l{}:{}:{}:{}", d.path, batteryName(d), c.checked, c.enabled);
+      const auto c = charge_limit::controlState(d.chargeLimit);
+      key += std::format("|l{}:{}:{}:{}:{}", d.path, batteryName(d), c.checked, c.enabled,
+                         d.chargeLimit.effectiveEnd.value_or(0));
     }
     for (const UPowerDeviceInfo& d : batteries.peripherals) {
       key += std::format("|p{}:{}:{}:{}", d.path, batteryName(d), static_cast<int>(d.type),
@@ -952,41 +1044,141 @@ namespace control_center {
     return key;
   }
 
-  void PowerDetailPage::build() {
-    const bool hasProfiles = m_profiles != nullptr && !m_profiles->profiles().empty();
-    const PowerBatteries batteries = powerBatteries(m_upower);
-    if (!hasProfiles && batteries.limits.empty() && batteries.peripherals.empty()) {
-      addEmpty("battery-off", tr("control-center.detail.power.unavailable"), tr("control-center.detail.power.unavailable-body"));
+  void PowerDetailPage::releaseControls() {
+    m_modes.clear();
+    m_summary = {};
+  }
+
+  void PowerDetailPage::buildBattery() {
+    const float s = contentScale();
+    Flex* card = addDeviceGroup();
+    card->setPadding(Tokens::componentListRowInset * s);
+    card->setGap(Tokens::spaceP8 * s);
+    auto headline = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+    headline->addChild(ui::glyph({.out = &m_summary.icon, .glyphSize = Tokens::spaceP24 * s,
+                                  .color = colorSpecFromRole(ColorRole::Label1)}));
+    headline->addChild(ui::label({.out = &m_summary.level, .fontSize = Tokens::typeLarge.size * s,
+                                  .color = colorSpecFromRole(ColorRole::Label1)}));
+    auto description = std::make_unique<Flex>();
+    description->setDirection(FlexDirection::Vertical);
+    description->setAlign(FlexAlign::Stretch);
+    description->setFlexGrow(1.0F);
+    description->setFlexShrink(1.0F);
+    description->addChild(ui::label({.out = &m_summary.state, .fontSize = Tokens::typeHeadline.size * s,
+        .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1),
+        .maxLines = 1, .ellipsize = TextEllipsize::End}));
+    description->addChild(ui::label({.out = &m_summary.time, .fontSize = Tokens::typeFootnote.size * s,
+        .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .ellipsize = TextEllipsize::End}));
+    headline->addChild(std::move(description));
+    card->addChild(std::move(headline));
+    card->addChild(ui::progressBar({.out = &m_summary.gauge, .fill = colorSpecFromRole(ColorRole::Success),
+        .track = colorSpecFromRole(ColorRole::Fill3), .radius = Tokens::spaceP4 * s, .height = Tokens::spaceP8 * s}));
+    auto rate = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+    rate->addChild(ui::glyph({.glyph = "bolt", .glyphSize = Tokens::sizeSymbol * s,
+                              .color = colorSpecFromRole(ColorRole::Label2)}));
+    rate->addChild(ui::label({.out = &m_summary.rateTitle, .fontSize = Tokens::typeFootnote.size * s,
+        .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+    m_summary.rateTitle->setFlexShrink(1.0F);
+    rate->addChild(ui::label({.out = &m_summary.rate, .fontSize = Tokens::typeFootnote.size * s,
+        .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1)}));
+    card->addChild(std::move(rate));
+  }
+
+  void PowerDetailPage::sync() {
+    for (auto& mode : m_modes) {
+      const bool pending = m_profiles->pendingProfile() == mode.name;
+      const bool failed = m_profiles->failedProfile() == mode.name;
+      mode.indicator.update(m_profiles->confirmedProfile() == mode.name,
+          pending ? tr("control-center.detail.power.applying") : failed ? tr("control-center.detail.power.retry") : "", failed);
+    }
+    if (m_summary.level == nullptr || m_upower == nullptr) {
       return;
     }
+    const auto& state = m_upower->state();
+    const auto* device = m_upower->defaultSystemBattery();
+    const auto reading = batteryReading(state, chargeCapped(device));
+    const bool charging = state.state == BatteryState::Charging;
+    const bool discharging = state.state == BatteryState::Discharging;
+    m_summary.icon->setGlyph(batteryGlyphName(reading.percent.value_or(0), state.state));
+    m_summary.level->setText(reading.percent ? std::format("{}%", *reading.percent) : "—");
+    m_summary.state->setText(state.state == BatteryState::FullyCharged && !chargeCapped(device)
+        ? tr("control-center.detail.power.full") : batteryStateLabel(state.state));
+    std::string time;
+    if (reading.seconds) {
+      time = i18n::tr(charging ? "control-center.power.time-to-full" : "control-center.power.time-to-empty", "time",
+                      formatDuration(std::chrono::seconds(*reading.seconds)));
+    } else if (!discharging && chargeCapped(device)) {
+      time = i18n::tr("control-center.power.charging.stops", "end",
+                      device->chargeLimit.effectiveEnd.value_or(device->chargeLimit.configuredEnd.value_or(100)));
+    } else if (charging || discharging) {
+      time = tr("control-center.detail.power.no-estimate");
+    }
+    m_summary.time->setText(time);
+    m_summary.time->setVisible(!time.empty());
+    m_summary.gauge->setVisible(reading.percent.has_value());
+    if (reading.percent) {
+      m_summary.gauge->setProgress(static_cast<float>(*reading.percent) / 100.0F);
+    }
+    m_summary.rateTitle->setText(tr(charging ? "control-center.detail.power.charge-rate"
+        : discharging ? "control-center.detail.power.draw" : "control-center.detail.power.rate"));
+    m_summary.rate->setText(reading.watts ? std::format("{:.1f} W", *reading.watts)
+                                         : tr("control-center.power.charging.unreadable"));
+  }
+
+  void PowerDetailPage::build() {
+    releaseControls();
+    const bool hasProfiles = m_profiles != nullptr && !m_profiles->profiles().empty();
+    const bool hasBattery = m_upower != nullptr && m_upower->state().isPresent;
+    const PowerBatteries batteries = powerBatteries(m_upower);
+    if (hasBattery) {
+      buildBattery();
+    }
     if (hasProfiles) {
-      Flex* card = addGroup(tr("control-center.detail.power.modes"));
-      for (const std::string_view profile : powerProfileOrder()) {
-        if (!std::ranges::contains(m_profiles->profiles(), profile)) {
-          continue;
-        }
+      Flex* card = addDeviceGroup(tr("control-center.detail.power.modes"));
+      const auto addMode = [this, card](const std::string& name) {
+        auto& mode = m_modes.emplace_back();
+        mode.name = name;
         DetailRow row;
-        row.glyph = std::string(profileGlyphName(profile));
-        row.title = profileLabel(profile);
-        row.selected = m_profiles->activeProfile() == profile;
-        row.onClick = [this, name = std::string(profile)] {
-          if (m_profiles->setActiveProfile(name)) {
-            requestRebuild();
+        row.glyph = std::string(profileGlyphName(name));
+        row.title = profileLabel(name);
+        row.indicator = &mode.indicator;
+        row.onClick = [this, name] {
+          if (m_profiles->pendingProfile() != name && (m_profiles->confirmedProfile() != name || !m_profiles->pendingProfile().empty())) {
+            (void)m_profiles->setActiveProfile(name);
           }
         };
         addRow(*card, row);
-      }
-      if (m_upower != nullptr) {
-        if (const UPowerDeviceInfo* battery = m_upower->defaultSystemBattery(); battery != nullptr) {
-          if (const auto health = battery->healthPercent(); health.has_value()) {
-            addGroupFooter(*card,
-                           i18n::tr("control-center.detail.power.health", "percent", static_cast<int>(std::lround(*health))));
-          }
+      };
+      for (const auto profile : powerProfileOrder()) {
+        if (std::ranges::contains(m_profiles->profiles(), profile)) {
+          addMode(std::string(profile));
+        } else {
+          DetailRow row;
+          row.glyph = std::string(profileGlyphName(profile));
+          row.title = profileLabel(profile);
+          row.trailing = tr("control-center.power.charging.unreadable");
+          row.enabled = false;
+          addRow(*card, row);
         }
       }
+      for (const auto& profile : m_profiles->profiles()) {
+        if (!std::ranges::contains(powerProfileOrder(), profile)) {
+          addMode(profile);
+        }
+      }
+    } else if (hasBattery) {
+      DetailRow row;
+      row.title = tr("control-center.detail.power.unavailable");
+      row.enabled = false;
+      addRow(*addDeviceGroup(tr("control-center.detail.power.modes")), row);
+    } else if (batteries.limits.empty() && batteries.peripherals.empty()) {
+      addEmpty("battery-off", tr("control-center.detail.power.unavailable"), tr("control-center.detail.power.unavailable-body"));
+      return;
     }
-    if (!batteries.limits.empty()) {
-      Flex* card = addGroup();
+    const auto* device = hasBattery ? m_upower->defaultSystemBattery() : nullptr;
+    const auto health = device != nullptr ? device->healthPercent() : std::optional<double>{};
+    if (!batteries.limits.empty() || health.has_value()) {
+      Flex* card = addDeviceGroup();
       for (const UPowerDeviceInfo& d : batteries.limits) {
         const charge_limit::ControlState c = charge_limit::controlState(d.chargeLimit);
         DetailRow row;
@@ -994,6 +1186,12 @@ namespace control_center {
         row.title = tr("control-center.detail.power.charge-limit");
         if (batteries.limits.size() > 1) {
           row.secondary = batteryName(d);
+        }
+        if (c.checked && d.chargeLimit.effectiveEnd && *d.chargeLimit.effectiveEnd < 100) {
+          if (!row.secondary.empty()) {
+            row.secondary += " · ";
+          }
+          row.secondary += i18n::tr("control-center.power.charging.stops", "end", *d.chargeLimit.effectiveEnd);
         }
         row.toggle = c.checked;
         row.toggleEnabled = c.enabled;
@@ -1003,9 +1201,18 @@ namespace control_center {
         };
         addRow(*card, row);
       }
+      if (health) {
+        DetailRow row;
+        row.glyph = "activity-heartbeat";
+        row.title = tr("control-center.power.health");
+        row.trailing = std::format("{}%", std::lround(*health));
+        row.trailingGlyphs = {Style::rtl() ? "chevron-left" : "chevron-right"};
+        row.onClick = [] { openSettings("power"); };
+        addRow(*card, row);
+      }
     }
     if (!batteries.peripherals.empty()) {
-      Flex* card = addGroup(tr("control-center.power.peripherals"));
+      Flex* card = addDeviceGroup(tr("control-center.power.peripherals"));
       for (const UPowerDeviceInfo& d : batteries.peripherals) {
         DetailRow row;
         row.glyph = batteryDeviceGlyphName(d.type);

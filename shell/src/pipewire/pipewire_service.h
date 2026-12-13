@@ -133,6 +133,8 @@ public:
   void setSourceVolume(std::uint32_t id, float volume);
   void setSourceMuted(std::uint32_t id, bool muted);
   void setDefaultSource(std::uint32_t id);
+  // Queue the choice without publishing an optimistic default; metadata confirms the switch.
+  [[nodiscard]] bool requestDefaultDevice(std::uint32_t id);
 
   // Convenience (operates on default sink/source)
   void setVolume(float volume);

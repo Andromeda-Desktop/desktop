@@ -27,8 +27,7 @@ class ScrollView;
 class Slider;
 class Spinner;
 
-// The control center's first view: a compact sheet. The top toggle block pages horizontally (reference block, mode
-// toggles, record and microphone); brightness, volume, media, phone and a battery and power-profile footer stay fixed.
+// The overview combines fixed device shortcuts and user-configured toggles.
 struct AccessPointInfo;
 
 class QuickPage : public SheetPage {
@@ -123,13 +122,13 @@ private:
   [[nodiscard]] int editSlotAt(float x, float y) const;
   [[nodiscard]] static float offsetIn(const Node* node, const Node* ancestor, bool y);
   void refreshDots(float offset);
-  // onMore set: a trailing chevron opens the pill's detail page. onIcon set: a tap on the icon runs it.
+  // Only the brightness icon has an action separate from the slider.
   std::unique_ptr<Flex> makePill(
-      std::string_view glyph, Slider*& slider, Label*& name, Label*& value, std::function<void()> onMore = nullptr,
-      std::function<void()> onIcon = nullptr
+      std::string_view glyph, Slider*& slider, Label*& name, Label*& value, std::function<void()> onIcon = nullptr
   );
   void syncToggleRow(ToggleRow& row, const std::string& subtitle);
   void syncSliders();
+  void syncDeviceTile(ToggleRow& row);
   void syncExtras();
   void syncFooter();
   void sizeFooter(float width);
@@ -150,10 +149,7 @@ private:
   float m_pageStep = 0.0F; // page width + the gap between pages
   std::size_t m_page = 0;
 
-  Flex* m_footer = nullptr;
-  Flex* m_footerStatus = nullptr;
   Flex* m_footerActions = nullptr;
-  float m_footerWidth = 0.0F;
   Button* m_editButton = nullptr;
   Button* m_powerButton = nullptr;
   bool m_editing = false;
@@ -198,11 +194,6 @@ private:
   float m_pressY = 0.0F;
   float m_pressX = 0.0F;
   bool m_dragMoved = false;
-  Flex* m_batteryBox = nullptr;
-  Glyph* m_batteryGlyph = nullptr;
-  Label* m_batteryText = nullptr;
-  Button* m_profileBox = nullptr;
-  Label* m_profileText = nullptr;
   std::unique_ptr<Shortcut> m_profile;
 
   bool m_syncingSliders = false;
