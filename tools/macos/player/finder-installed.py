@@ -4,6 +4,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import plistlib
 import runpy
 import shutil
 import subprocess
@@ -52,6 +53,12 @@ def main(launcher, work, evidence, helper):
     app = installed / "Andromeda Player.app"
     run("/usr/bin/ditto", stage / app.name, app)
     shutil.rmtree(stage)
+    # LSEnvironment applies to LaunchServices launches, not to the runner shell.
+    late = work / "Late during quit.mp4"
+    plist = app / "Contents/Info.plist"
+    config = plistlib.loads(plist.read_bytes())
+    config.setdefault("LSEnvironment", {})["ANDROMEDA_CI_FINDER_LATE_DOCUMENT"] = str(late)
+    plist.write_bytes(plistlib.dumps(config, sort_keys=False))
     # Local ad-hoc signing permits arm64 execution after install-name rewriting.
     # This uses no identity and is not distribution signing or notarization.
     for dylib in sorted((app / "Contents/Frameworks").glob("*.dylib")):
@@ -89,6 +96,7 @@ if a[1] == "quit" {
                 f"color=c={color}:s=320x180:r=24:d=40", "-f", "lavfi", "-i",
                 f"sine=frequency={hz}:duration=40", "-c:v", "h264_videotoolbox",
                 "-allow_sw", "1", "-c:a", "aac", "-shortest", media)
+        shutil.copy2(green, late)
         executable = app / "Contents/MacOS/andromeda-player"
         print(f"Installed executable SHA-256: {hashlib.sha256(executable.read_bytes()).hexdigest()}", flush=True)
         print(f"Staged and relocated {len(inventory)} checked dylibs; build prefix hidden", flush=True)
@@ -126,16 +134,35 @@ if a[1] == "quit" {
             print(f"PASS {name}: pid={result[0]} rendered={result[1]}", flush=True)
             return result[0]
 
+        def markers():
+            if not stderr.exists():
+                return []
+            return [line for line in stderr.read_text(errors="replace").splitlines()
+                    if line.startswith("CI_FINDER_")]
+
+        accepted = "CI_FINDER_REPLY accepted"
         try:
             assert not pids(), "Installed app must not already be running"
             open_media(green, fresh=True)
             pid = observed("cold", "green")
+            wait("cold document accepted", lambda: markers() == [accepted])
             open_media(magenta, fresh=False)
             observed("warm-same-process", "magenta", pid)
+            wait("warm document accepted", lambda: markers() == [accepted] * 2)
+            open_media(magenta, fresh=False)
+            wait("same file accepted again", lambda: markers() == [accepted] * 3)
+            observed("same-file-repeat", "magenta", pid)
+
             run(driver, "quit", app)
             wait("native quit", lambda: not pids())
+            expected = [accepted] * 3 + ["CI_FINDER_QUIT_PROBE", "CI_FINDER_REPLY rejected"]
+            if markers() != expected:
+                raise RuntimeError(f"unexpected document replies through quit: {markers()!r}")
+            print("PASS native quit: late delegate callback rejected and process exited", flush=True)
+            shutil.copy2(stderr, evidence / "first-process.stderr.txt")
             open_media(green, fresh=True)
-            observed("after-quit", "green")
+            if observed("after-quit", "green") == pid:
+                raise RuntimeError("reopen unexpectedly reused the original process ID")
         finally:
             if len(pids()) == 1:
                 run(driver, "quit", app)

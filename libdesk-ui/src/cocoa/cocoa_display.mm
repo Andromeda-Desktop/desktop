@@ -12,6 +12,7 @@
 #include "platform/text_input_service.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <sys/event.h>
 #include <unistd.h>
@@ -164,11 +165,22 @@ std::optional<std::string> cocoaReadPasteboard(NSPasteboard* pasteboard, NSStrin
   if (g_display == nullptr) {
     return NSTerminateNow;
   }
-  return g_display->requestQuit(system ? Display::Quit::Now : Display::Quit::Loop) ? NSTerminateNow : NSTerminateCancel;
+  const bool now = g_display->requestQuit(system ? Display::Quit::Now : Display::Quit::Loop);
+  // Diagnostic branch only: inject a document callback after the real quit handler arms teardown.
+  if (const char* late = std::getenv("ANDROMEDA_CI_FINDER_LATE_DOCUMENT"); late != nullptr && *late != '\0') {
+    if (NSString* path = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:late length:std::char_traits<char>::length(late)]) {
+      std::fputs("CI_FINDER_QUIT_PROBE\n", stderr);
+      [self application:sender openFiles:@[path]];
+    }
+  }
+  return now ? NSTerminateNow : NSTerminateCancel;
 }
 
 - (void)application:(NSApplication*)sender openFiles:(NSArray<NSString*>*)filenames {
   const auto reply = [sender](bool accepted) {
+    if (std::getenv("ANDROMEDA_CI_FINDER_LATE_DOCUMENT") != nullptr) {
+      std::fprintf(stderr, "CI_FINDER_REPLY %s\n", accepted ? "accepted" : "rejected");
+    }
     [sender replyToOpenOrPrint:accepted ? NSApplicationDelegateReplySuccess : NSApplicationDelegateReplyFailure];
   };
   if (g_display == nullptr) {
