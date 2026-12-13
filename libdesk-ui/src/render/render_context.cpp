@@ -763,7 +763,7 @@ void RenderContext::handleGraphicsReset(RenderGraphicsResetStatus status) {
 // topmost. A pass that reaches outside an ancestor's rounded clip is blocked: the clip cuts the cover's corners.
 void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform, float parentOpacity, DamageRect clip,
                                   std::uint32_t blockedPasses) {
-  if (!node->visible() || node->type() == NodeType::RenderProxy) {
+  if (!node->visible() || node->paintDelegated() || node->type() == NodeType::RenderProxy) {
     return;
   }
   const Mat3 world = parentTransform * node->localTransform();
@@ -811,7 +811,7 @@ void RenderContext::renderNode(
     float bh, float clipLeft, float clipTop, float clipRight, float clipBottom, bool hasClip, bool ignoreNodeOpacity,
     bool parentPaintContained
 ) {
-  if (!node->visible()) {
+  if (!node->visible() || (node->paintDelegated() && !ignoreNodeOpacity)) {
     return;
   }
 
