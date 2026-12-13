@@ -1,0 +1,28 @@
+name: Viewer • macOS document worker probe
+
+on:
+  pull_request:
+    branches: [standalone-apps-78]
+    paths:
+      - 'tools/macos/viewer-probe/**'
+      - '.github/workflows/check-viewer-document-macos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  document-probe:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check native runner
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+      - name: Search and select PDF text, then decode a PNG in a private XPC service
+        run: python3 tools/macos/viewer-probe/run.py
