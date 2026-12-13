@@ -31,6 +31,15 @@ stage() { python3 "$root/tools/stage-macos.py" launcher "$prefix" lock.json "$1"
 stage "Output with spaces"
 app="Output with spaces/Andromeda Player.app"
 test -e "$app/Contents/Frameworks/libfixture.1.dylib"
+if [ ! -d "$app/Contents/Resources/assets" ]; then
+  echo "missing bundled toolkit assets" >&2
+  exit 1
+fi
+for asset in fonts/noctalia-tabler.ttf fonts/lock/JetBrainsMono-Variable.ttf translations/en.json andromeda.svg; do
+  cmp "$root/libdesk-ui/assets/$asset" "$app/Contents/Resources/assets/$asset"
+done
+test ! -e "$app/Contents/Resources/assets/andromeda-wallpaper.png"
+
 python3 - "$app" <<'PY'
 import pathlib, plistlib, sys
 app = pathlib.Path(sys.argv[1])
@@ -68,6 +77,12 @@ def reject(reason):
         return
     raise AssertionError("expected " + reason)
 
+
+font = contents / "Resources/assets/fonts/noctalia-tabler.ttf"
+original_font = font.read_bytes()
+font.unlink()
+reject("noctalia-tabler.ttf")
+font.write_bytes(original_font)
 
 helper = contents / "Frameworks/libfixture.1.dylib"
 helper.rename("missing")
