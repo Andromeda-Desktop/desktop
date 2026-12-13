@@ -85,6 +85,7 @@ jobs:
       - name: Inspect dependencies and capture revealed Player controls
         run: |
           mkdir -p "$RUNNER_TEMP/player-window"
+          command -v ffmpeg || brew install ffmpeg
           # Exercise the normal-transparency path on this disposable GUI runner and restore its setting afterward.
           domain=com.apple.universalaccess
           previous="$(defaults read "$domain" reduceTransparency 2>/dev/null || true)"

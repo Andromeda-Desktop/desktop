@@ -885,7 +885,12 @@ public:
       onConfigure(w, h);
       m_proxy.markPaintDirty();
     }
-    m_host.hidden = opacity <= 0.0F;
+    const bool hidden = opacity <= 0.0F;
+    if (std::getenv("ANDROMEDA_CI_PLAYER_UX") && (m_host.hidden != hidden || !m_tracedVisibility)) {
+      std::fprintf(stderr, "CI_UX_GLASS visible=%d\n", !hidden);
+      m_tracedVisibility = true;
+    }
+    m_host.hidden = hidden;
     m_host.alphaValue = std::clamp(opacity, 0.0F, 1.0F);
   }
 
@@ -912,6 +917,7 @@ private:
   NSLayoutConstraint* m_w = nil;
   NSLayoutConstraint* m_h = nil;
   RenderProxyNode m_proxy;
+  bool m_tracedVisibility = false;
 };
 
 CocoaToplevel::CocoaToplevel(CocoaDisplay& display) : CocoaSurface(display) {}

@@ -39,6 +39,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <limits>
 #include <random>
@@ -188,6 +190,11 @@ AppWindow& PlayerApp::createWindow() {
     placeVideo();
     syncCapsuleGlass();
     syncCaptionPosition();
+#if defined(__APPLE__)
+    if (std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+      std::fprintf(stderr, "CI_UX_WINDOW fullscreen=%d\n", m_window->fullscreen());
+    }
+#endif
   });
   return window;
 }
@@ -543,6 +550,18 @@ void PlayerApp::saveResume() {
 
 void PlayerApp::onPlayerChanged(bool seeked) {
   const MpvPlayer::State& s = m_mpv.state();
+#if defined(__APPLE__)
+  if (!s.idle && s.hasVideo && s.duration > 0.0 && std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+    std::int64_t aid = 0, sid = 0;
+    for (const auto& track : s.tracks) {
+      if (track.selected) {
+        (track.kind == MpvPlayer::TrackKind::Audio ? aid : sid) = track.id;
+      }
+    }
+    std::fprintf(stderr, "CI_UX_MEDIA paused=%d t=%.3f duration=%.3f audio=%lld subtitle=%lld\n",
+                 s.paused, s.position, s.duration, static_cast<long long>(aid), static_cast<long long>(sid));
+  }
+#endif
   if (!s.idle && !s.path.empty() && s.duration > 0.0) {
     m_resume = {.path = s.path, .position = s.position, .duration = s.duration, .eof = s.eof};
   }
@@ -855,6 +874,11 @@ void PlayerApp::openTracks() {
           m_mpv.selectTrack(kind, trackId);
         }
       });
+#if defined(__APPLE__)
+  if (std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+    std::fprintf(stderr, "CI_UX_TRACKS shown=%d\n", m_window->contextMenuOpen());
+  }
+#endif
 }
 
 void PlayerApp::chooseSubtitle() {

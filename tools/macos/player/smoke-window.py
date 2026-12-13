@@ -14,7 +14,7 @@ def make_clip(path):
     w, h, fps = 320, 180, 12
     with path.open("wb") as video:
         video.write(f"YUV4MPEG2 W{w} H{h} F{fps}:1 Ip A1:1 C420jpeg\n".encode())
-        for i in range(fps * 48):
+        for i in range(fps * 64):
             y, u, v = ((155, 67, 47), (101, 192, 214))[(i // (fps * 2)) % 2]
             # Gray border and a moving white square make this a recognizable test clip.
             rgb_mark = (i * 4) % (w - 56) + 12
@@ -32,6 +32,145 @@ def make_clip(path):
             video.write(b"FRAME\n" + luma + bytes([u]) * (w*h//4) + bytes([v]) * (w*h//4))
 
 
+def make_media(work):
+    source = work / "Andromeda color test.y4m"
+    make_clip(source)
+    # Keep subtitle fixtures out of the screenshot until the user chooses a track.
+    for name in ("English", "Nepali"):
+        (work / f"{name}.srt").write_text(f"1\n00:00:00,500 --> 00:01:03,000\n{name} test subtitle\n")
+    clip = work / "Andromeda tracks test.mkv"
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", source,
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=64",
+        "-f", "lavfi", "-i", "sine=frequency=880:duration=64",
+        "-i", work / "English.srt", "-i", work / "Nepali.srt",
+        "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-map", "4:s",
+        "-c:v", "ffv1", "-threads", "2", "-c:a", "pcm_s16le", "-c:s", "srt",
+        "-metadata:s:a:0", "title=Main", "-metadata:s:a:1", "title=Commentary",
+        "-metadata:s:s:0", "title=English", "-metadata:s:s:1", "title=Nepali",
+        "-disposition:a:0", "default", "-disposition:a:1", "0",
+        "-disposition:s:0", "0", "-disposition:s:1", "0", clip,
+    ], check=True, timeout=65)
+    return clip
+
+
+def ux_test(runner, helper, work, baselines):
+    log = work / "player.log"
+    before = log.read_text(errors="replace")
+    previous = len(before)
+    shots = work / "ux.png"
+    media_re = re.compile(r"CI_UX_MEDIA paused=(\d) t=([0-9.]+) duration=([0-9.]+) audio=(\d+) subtitle=(\d+)")
+
+    def events():
+        return log.read_text(errors="replace")
+
+    def latest():
+        rows = media_re.findall(events())
+        if not rows:
+            return None
+        p, t, d, a, s = rows[-1]
+        return int(p), float(t), float(d), int(a), int(s)
+
+    def require_live():
+        rc = runner.poll()
+        if rc is not None:
+            raise RuntimeError(f"Player exited during interaction testing ({rc})")
+
+    def until(name, test, timeout=5):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            require_live()
+            data = test()
+            if data:
+                print(f"PASS UX {name}: {data}", flush=True)
+                return data
+            time.sleep(.12)
+        raise RuntimeError(f"UX {name} timed out; latest media={latest()}; log tail={events()[-1200:]}")
+
+    def compare(kind):
+        window = request_window(helper, runner.pid)
+        if not window:
+            return False
+        shots.unlink(missing_ok=True)
+        subprocess.run([CAPTURE, "-x", "-o", "-l", window, shots],
+                       check=True, capture_output=True, timeout=5)
+        if not shots.is_file() or request_window(helper, runner.pid) != window:
+            return False
+        color = subprocess.run([helper, "color", shots], capture_output=True, text=True, timeout=5).stdout.strip()
+        if color not in baselines:
+            return False
+        check = subprocess.run([helper, kind, baselines[color], shots], capture_output=True, text=True, timeout=5)
+        return check.stdout.strip() if check.returncode == 0 else False
+
+    def pointer(action, *coords):
+        window = request_window(helper, runner.pid)
+        if not window:
+            raise RuntimeError(f"UX {action}: owned Player window not found")
+        result = subprocess.run([helper, action, str(runner.pid), window, *map(str, coords)],
+                                capture_output=True, text=True, timeout=5)
+        if result.returncode:
+            raise RuntimeError(f"UX {action} {coords} refused ({result.returncode}): {result.stderr.strip()}")
+
+    def key(*keys):
+        for code in keys:
+            subprocess.run([helper, "key", str(runner.pid), str(code)], check=True, timeout=5)
+            time.sleep(.10)
+
+    until("auto-hide while playing (glass and controls visually disappear)",
+          lambda: "CI_UX_GLASS visible=0" in events()[previous:] and compare("hidden"), 5)
+    pointer("leave")
+    first = len(events())
+    pointer("hover", 0)
+    until("reveal after one re-entry",
+          lambda: re.findall(r"CI_WINDOW_POINTER (enter|move)", events()[first:]) == ["enter"] and compare("controls"), 4)
+
+    pointer("at", .189, .919)
+    time.sleep(2.65)
+    until("controls stay visible under the pointer past hide delay", lambda: compare("controls"), 3)
+    pointer("click", .189, .919)
+    paused = until("Play/Pause button pauses libmpv", lambda: (s if (s := latest()) and s[0] == 1 else False))
+    pointer("at", .5, .45)
+    time.sleep(2.65)
+    assert (state := latest()) and state[0] and abs(state[1] - paused[1]) < 1.0, state
+    until("paused controls stay visible away from the bar", lambda: compare("controls"), 3)
+
+    pointer("drag", .30, .873, .66, .873)
+    until("scrubbing changes the paused playback position",
+          lambda: (s if (s := latest()) and s[0] and 0.65 < s[1]/s[2] < 0.80 and s[1] - paused[1] > 10 else False))
+    pointer("click", .189, .919)
+    until("Play/Pause resumes playback", lambda: (s if (s := latest()) and s[0] == 0 else False))
+
+    def tracks_open():
+        start = len(events())
+        pointer("click", .682, .919)
+        until("Tracks button opens its menu", lambda: "CI_UX_TRACKS shown=1" in events()[start:])
+        time.sleep(.23)
+
+    tracks_open()
+    pointer("at", .39, .44)
+    freeze = len(events())
+    time.sleep(2.65)
+    assert "CI_UX_GLASS visible=0" not in events()[freeze:], "Controls hid while the Tracks menu was open"
+    print("PASS UX Tracks keeps controls up past hide delay while playing", flush=True)
+    # Home selects Off, then two Down events select the second subtitle. End selects Commentary (last row).
+    before_tracks = latest()
+    assert before_tracks[3] == 1 and before_tracks[4] != 2, before_tracks
+    key(115, 125, 125, 36)
+    until("Tracks menu switches subtitle track", lambda: (s if (s := latest()) and s[4] == 2 else False))
+    tracks_open()
+    key(119, 36)
+    until("Tracks menu switches audio track", lambda: (s if (s := latest()) and s[3] == 2 else False))
+    tracks_open()
+    key(53)
+    mark = len(events())
+    pointer("click", .844, .919)
+    until("fullscreen button enters native fullscreen",
+          lambda: "CI_UX_WINDOW fullscreen=1" in events()[mark:], 8)
+    mark = len(events())
+    key(53)
+    until("Escape exits native fullscreen", lambda: "CI_UX_WINDOW fullscreen=0" in events()[mark:], 8)
+
+
 def request_window(helper, pid):
     result = subprocess.run([helper, "window", str(pid)], capture_output=True, text=True, timeout=5)
     window = result.stdout.strip()
@@ -41,14 +180,15 @@ def request_window(helper, pid):
 def capture(binary, helper, output):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        clip = work / "Andromeda color test.y4m"
-        make_clip(clip)
+        clip = make_media(work)
         picture = work / "window.png"
         with (work / "player.log").open("wb") as log:
             runner = subprocess.Popen([binary, clip], cwd=work, stdout=log, stderr=subprocess.STDOUT, env={
                 **os.environ, "XDG_CONFIG_HOME": str(work / "config"), "XDG_CACHE_HOME": str(work / "cache"),
                 "XDG_STATE_HOME": str(work / "state"), "XDG_DATA_HOME": str(work / "data"),
                 "ANDROMEDA_CI_TRACE_MOUSE": "1",
+                "ANDROMEDA_CI_PLAYER_UX": "1",
+                "MPV_HOME": str(work / "mpv"),
             })
             found, captured, seen = False, False, set()
             baselines = {}
@@ -108,9 +248,11 @@ def capture(binary, helper, output):
                                     raise RuntimeError(f"Expected a single pointer entry, got {hover_events!r}")
                                 if b"CI_PLAYER_NATIVE_GLASS clear child=1 ReduceTransparency=0" not in app_log:
                                     raise RuntimeError("Controls rendered, but native glass was not active")
-                                output.write_bytes(picture.read_bytes())
+                                hero = picture.read_bytes()
                                 print("Actual Player: Clear Liquid Glass and controls appeared on first entry. "
                                       + diagnostics, flush=True)
+                                ux_test(runner, helper, work, baselines)
+                                output.write_bytes(hero)
                                 return
                         if len(baselines) == 2:
                             if motion_time is not None and time.monotonic() - motion_time >= 6:
@@ -133,7 +275,7 @@ def capture(binary, helper, output):
             finally:
                 print("Cocoa pointer trace:", flush=True)
                 for line in (work / "player.log").read_text(errors="replace").splitlines():
-                    if "CI_WINDOW_POINTER" in line or "CI_PLAYER_NATIVE_GLASS" in line:
+                    if "CI_WINDOW_POINTER" in line or "CI_PLAYER_NATIVE_GLASS" in line or ("CI_UX_" in line and "CI_UX_MEDIA" not in line):
                         print(line, flush=True)
                 if runner.poll() is None:
                     runner.terminate()

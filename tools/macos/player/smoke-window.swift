@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -6,7 +7,19 @@ guard CommandLine.arguments.count >= 3 else { exit(2) }
 let action = CommandLine.arguments[1]
 let input = CommandLine.arguments[2]
 
-if action == "window" || action == "hover" || action == "leave" {
+if action == "key" {
+    guard CommandLine.arguments.count == 4, let pid = Int32(input),
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          let key = UInt16(CommandLine.arguments[3]), CGPreflightPostEventAccess(),
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { exit(2) }
+    down.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.06)
+    up.post(tap: .cghidEventTap)
+    exit(0)
+}
+
+if ["window", "hover", "leave", "at", "click", "drag"].contains(action) {
     guard let pid = Int(input),
           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                kCGNullWindowID) as? [[String: Any]] else { exit(1) }
@@ -17,7 +30,63 @@ if action == "window" || action == "hover" || action == "leave" {
               let bounds = entry[kCGWindowBounds as String] as? [String: Any],
               let w = (bounds["Width"] as? NSNumber)?.intValue, w >= 240,
               let h = (bounds["Height"] as? NSNumber)?.intValue, h >= 135 else { continue }
-        if action == "leave" {
+        if ["at", "click", "drag"].contains(action) {
+            let dragging = action == "drag"
+            guard CommandLine.arguments.count == (dragging ? 8 : 6),
+                  UInt32(CommandLine.arguments[3]) == id,
+                  let x = Double(CommandLine.arguments[4]), let y = Double(CommandLine.arguments[5]),
+                  let originX = (bounds["X"] as? NSNumber)?.doubleValue,
+                  let originY = (bounds["Y"] as? NSNumber)?.doubleValue,
+                  CGPreflightPostEventAccess() else { exit(2) }
+            func point(_ x: Double, _ y: Double) -> CGPoint {
+                CGPoint(x: originX + Double(w) * x, y: originY + Double(h) * y)
+            }
+            func owned(_ p: CGPoint, allowPopup: Bool) -> Bool {
+                for candidate in list {
+                    guard let box = candidate[kCGWindowBounds as String] as? [String: NSNumber],
+                          let x = box["X"]?.doubleValue, let y = box["Y"]?.doubleValue,
+                          let w = box["Width"]?.doubleValue, let h = box["Height"]?.doubleValue,
+                          CGRect(x: x, y: y, width: w, height: h).contains(p) else { continue }
+                    let same = (candidate[kCGWindowOwnerPID as String] as? NSNumber)?.intValue == pid
+                    let main = (candidate[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id
+                    return same && (main || allowPopup)
+                }
+                return false
+            }
+            func emit(_ type: CGEventType, _ p: CGPoint) {
+                guard let e = CGEvent(mouseEventSource: nil, mouseType: type,
+                                      mouseCursorPosition: p, mouseButton: .left) else { exit(5) }
+                if type == .leftMouseDown || type == .leftMouseUp { e.setIntegerValueField(.mouseEventClickState, value: 1) }
+                e.post(tap: .cghidEventTap)
+                Thread.sleep(forTimeInterval: 0.06)
+            }
+            let start = point(x, y)
+            guard owned(start, allowPopup: action == "at") else { exit(4) }
+            var last = start
+            if dragging {
+                guard let endX = Double(CommandLine.arguments[6]), let endY = Double(CommandLine.arguments[7]),
+                      owned(point(endX, endY), allowPopup: false) else { exit(4) }
+                // Check the entire drag segment before posting mouse down.
+                for i in 1...6 {
+                    let t = Double(i) / 6
+                    guard owned(point(x + (endX - x) * t, y + (endY - y) * t), allowPopup: false) else { exit(4) }
+                }
+                emit(.mouseMoved, start)
+                emit(.leftMouseDown, start)
+                for i in 1...6 {
+                    let t = Double(i) / 6
+                    last = point(x + (endX - x) * t, y + (endY - y) * t)
+                    emit(.leftMouseDragged, last)
+                }
+                emit(.leftMouseUp, last)
+            } else {
+                emit(.mouseMoved, start)
+                if action == "click" {
+                    emit(.leftMouseDown, start)
+                    emit(.leftMouseUp, start)
+                }
+            }
+        } else if action == "leave" {
             guard let box = entry[kCGWindowBounds as String] as? [String: NSNumber],
                   let x = box["X"]?.doubleValue, let y = box["Y"]?.doubleValue,
                   let width = box["Width"]?.doubleValue, let height = box["Height"]?.doubleValue,
@@ -90,7 +159,7 @@ func patch(_ image: CGImage, _ relative: CGRect) -> [UInt8]? {
     return ok ? pixels : nil
 }
 
-if action == "controls" {
+if action == "controls" || action == "hidden" {
     guard CommandLine.arguments.count == 4, let before = pixelImage(input),
           let after = pixelImage(CommandLine.arguments[3]), before.width == after.width,
           before.height == after.height else { exit(1) }
@@ -118,6 +187,7 @@ if action == "controls" {
           let (upperSpill, _) = changes(above), let (leftSpill, _) = changes(left),
           let (rightSpill, _) = changes(right) else { exit(1) }
     print("bottom changed: \(bottom), new light details: \(glyphs), middle changed: \(middle), spill top/left/right: \(upperSpill)/\(leftSpill)/\(rightSpill)")
+    if action == "hidden" { exit(bottom < 100 && middle < 100 ? 0 : 1) }
     exit(bottom >= 260 && glyphs >= 6 && middle < 100
          && max(upperSpill, leftSpill, rightSpill) < 65 ? 0 : 1)
 }
