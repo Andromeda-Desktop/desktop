@@ -12,7 +12,11 @@ static int fixtures(NSString *folder) {
     NSDictionary *attributes = @{(__bridge NSString *)kCTFontAttributeName: (__bridge id)font};
     for (NSString *name in @[@"Andromeda Viewer", @"Orbit"]) {
         CGPDFContextBeginPage(ctx, NULL);
-        CGContextSetRGBFillColor(ctx, 0.08, 0.23, 0.95, 1);
+        if ([name isEqual:@"Orbit"]) {
+            CGContextSetRGBFillColor(ctx, 0.98, 0.44, 0.05, 1);
+        } else {
+            CGContextSetRGBFillColor(ctx, 0.08, 0.23, 0.95, 1);
+        }
         CGContextFillRect(ctx, CGRectMake(70, 410, 472, 220));
         CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
         NSAttributedString *text = [[NSAttributedString alloc] initWithString:name attributes:attributes];
@@ -28,7 +32,7 @@ static int fixtures(NSString *folder) {
 
     NSURL *png = [base URLByAppendingPathComponent:@"Picture – link.png"];
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef bitmap = CGBitmapContextCreate(NULL, 640, 400, 8, 640 * 4, space, kCGImageAlphaPremultipliedLast);
+    CGContextRef bitmap = CGBitmapContextCreate(NULL, 640, 400, 8, 640 * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(space);
     if (!bitmap) return 1;
     CGContextSetRGBFillColor(bitmap, 0.02, 0.88, 0.20, 1);
@@ -59,11 +63,12 @@ static int verify(NSString *path, NSString *color) {
     CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), image);
     uint8_t *data = CGBitmapContextGetData(ctx);
     size_t hits = 0;
-    BOOL blue = [color isEqual:@"blue"];
+    BOOL blue = [color isEqual:@"blue"], orange = [color isEqual:@"orange"];
     for (size_t y = 0; y < h; ++y) {
         for (size_t x = w / 3; x < w; ++x) {
             uint8_t *p = data + 4 * (y * w + x);
-            hits += p[0] < 80 && (blue ? (p[1] < 110 && p[2] > 190) : (p[1] > 170 && p[2] < 110));
+            hits += orange ? (p[0] > 210 && p[1] > 65 && p[1] < 160 && p[2] < 75)
+                           : (p[0] < 80 && (blue ? (p[1] < 110 && p[2] > 190) : (p[1] > 170 && p[2] < 110)));
         }
     }
     CGContextRelease(ctx);
@@ -86,6 +91,22 @@ int main(int argc, char **argv) {
             if (![app.bundleURL.URLByResolvingSymlinksInPath.path isEqual:expected.path]) continue;
             if ([op isEqual:@"quit"] && argc == 4 && app.processIdentifier == atoi(argv[3])) {
                 return [app terminate] ? 0 : 1;
+            }
+            if ([op isEqual:@"find"] && argc == 4 && app.processIdentifier == atoi(argv[3])) {
+                if (!CGPreflightPostEventAccess()) return 77;
+                // Viewer binds Ctrl+F. A lowercase b occurs only on the second page (Orbit).
+                const CGKeyCode keys[] = {3, 11};
+                for (int i = 0; i < 2; ++i) {
+                    for (int down = 1; down >= 0; --down) {
+                        CGEventRef event = CGEventCreateKeyboardEvent(NULL, keys[i], down);
+                        if (!event) return 1;
+                        CGEventSetFlags(event, i == 0 ? kCGEventFlagMaskControl : 0);
+                        CGEventPostToPid(app.processIdentifier, event);
+                        CFRelease(event);
+                    }
+                    [NSThread sleepForTimeInterval:0.25];
+                }
+                return 0;
             }
             if (![op isEqual:@"window"]) continue;
             NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));

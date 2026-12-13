@@ -71,17 +71,19 @@ namespace viewer {
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
     constexpr float kPagePadding = 24.0F;
-    constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
-    constexpr std::uint32_t kTile = 512;
     constexpr std::uint32_t kInkRgb = 0x1f5fd6;
     constexpr std::uint32_t kNoteRgb = 0xffd400;
     constexpr float kStampHandle = 12.0F; // logical px: the resize handle's side, and its grab reach
-    constexpr float kStampMinWidth = 24.0F; // points
     constexpr float kInkWidth = 2.0F; // points: the helper's INK_WIDTH
+#ifndef __APPLE__
+    constexpr std::uint32_t kMaxRenderWidth = 8192;
+    constexpr std::uint32_t kTile = 512;
+    constexpr float kStampMinWidth = 24.0F; // points
     constexpr std::uint32_t kMaxPageHeight = 16384;
     constexpr std::uint32_t kImageBox = 8192;
+#endif
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
 
@@ -1748,7 +1750,7 @@ namespace viewer {
         sheet->addChild(buildNoteField(i, m_notePoint->second, w));
       }
 #endif
-      sheet->setOnPress([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
+      sheet->setOnPress([=, this](const InputArea::PointerData& d) {
 #ifndef __APPLE__
         if (d.button == BTN_LEFT) {
           onPagePress(i, d.localX / zoom, d.localY / zoom, d.pressed, d.time);
@@ -1762,7 +1764,7 @@ namespace viewer {
                                                 : pageCursor);
         }
       });
-      sheet->setOnMotion([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
+      sheet->setOnMotion([=, this](const InputArea::PointerData& d) {
         if (m_pan && m_scroll != nullptr && m_hscroll != nullptr) {
           m_hscroll->setScrollOffset(m_pan->left - (d.sceneX - m_pan->x));
           m_scroll->setScrollOffset(m_pan->top - (d.sceneY - m_pan->y));

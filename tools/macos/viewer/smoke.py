@@ -82,7 +82,8 @@ def main(tmp):
     def capture(name, color):
         nonlocal pid
         shot = CAPTURES / (name + ".png")
-        until = time.monotonic() + 24
+        start = time.monotonic()
+        until = start + 24
         while time.monotonic() < until:
             time.sleep(0.5)
             result = subprocess.run([check, "window", app], capture_output=True, text=True, timeout=5)
@@ -96,13 +97,19 @@ def main(tmp):
             if subprocess.run(["screencapture", "-x", "-o", "-l", window, shot], timeout=5).returncode:
                 continue
             if subprocess.run([check, "verify", shot, color], timeout=5).returncode == 0:
-                print(f"PASS {name} pid={pid} window={window}", flush=True)
+                print(f"PASS {name} pid={pid} window={window} observed after {time.monotonic() - start:.1f}s", flush=True)
                 return
         raise RuntimeError(f"no matching {name} window pixels")
 
     try:
         run("open", "-a", app, "--stdout", log, "--stderr", CAPTURES / "viewer.err", pdf, cwd=tmp)
         capture("cold-pdf", "blue")
+        find = subprocess.run([check, "find", app, pid], timeout=5)
+        if find.returncode == 77:
+            print("SKIP keyboard search: runner does not allow posting key events", flush=True)
+        else:
+            find.check_returncode()
+            capture("found-page-two", "orange")
         run("open", "-a", app, png, cwd=tmp)
         capture("warm-png", "green")
     finally:

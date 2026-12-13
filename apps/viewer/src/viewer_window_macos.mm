@@ -1,5 +1,6 @@
 #include "viewer_window.h"
 
+#include "core/deferred_call.h"
 #include "core/log.h"
 #include "files/document_snapshot_macos.h"
 #include "i18n/i18n.h"
@@ -13,6 +14,17 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer.native");
+
+    // Main-queue XPC replies can run inside AppKit's blocking event wait. Deliver UI work via libdesk's
+    // wake fd so drawing does not wait for the next pointer event or timer. A tab may close in between.
+    template <class Callback>
+    auto onViewerLoop(std::weak_ptr<const void> alive, Callback apply) {
+      return [alive, apply](auto result) {
+        DeferredCall::callLaterIfAlive(alive, [apply, result = std::move(result)]() mutable {
+          apply(std::move(result));
+        });
+      };
+    }
   }
 
   void ViewerWindow::openSelectedFile() {
@@ -24,15 +36,16 @@ namespace viewer {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       @autoreleasepool {
         NSData* bytes = DeskReadDocumentSnapshot(url, DeskDocumentMaxBytes);
-        dispatch_async(dispatch_get_main_queue(), ^{
-          if (alive.expired() || generation != m_generation) {
+        DeferredCall::callLaterIfAlive(alive, [this, generation, bytes] {
+          if (generation != m_generation) {
             return;
           }
-          m_helper = preview::openMacDocument(bytes, [this, generation](std::optional<preview::DocumentInfo> info) {
+          const auto opened = [this, generation](std::optional<preview::DocumentInfo> info) {
             if (generation != m_generation) {
               return;
             }
             if (!info) {
+              dropHelper();
               fail(i18n::tr("viewer.errors.unsupported"));
               return;
             }
@@ -51,7 +64,7 @@ namespace viewer {
                 kLog.info("opened image {}x{}", m_image.width, m_image.height);
                 rebuild();
               };
-              if (!m_helper->render(0, static_cast<unsigned>(info->width), ready)) {
+              if (!m_helper->render(0, static_cast<unsigned>(info->width), onViewerLoop(m_alive, ready))) {
                 ready(std::nullopt);
               }
               return;
@@ -62,9 +75,11 @@ namespace viewer {
             m_links.assign(m_model.pageCount(), {});
             m_outline.clear();
             m_mode = Mode::Pdf;
+            restoreViewState();
             kLog.info("opened pdf {} pages", m_model.pageCount());
             rebuild();
-          });
+          };
+          m_helper = preview::openMacDocument(bytes, onViewerLoop(m_alive, opened));
           if (!m_helper) {
             fail(i18n::tr("viewer.errors.file-open"));
           }
@@ -104,7 +119,7 @@ namespace viewer {
       }
       pump();
     };
-    if (!m_helper->render(page, raster, ready)) {
+    if (!m_helper->render(page, raster, onViewerLoop(m_alive, ready))) {
       ready(std::nullopt);
     }
   }
@@ -144,7 +159,7 @@ namespace viewer {
       m_scanPending = false;
       pump();
     };
-    if (!m_helper->firstMatch(*page, m_searchText, found)) {
+    if (!m_helper->firstMatch(*page, m_searchText, onViewerLoop(m_alive, found))) {
       found(std::nullopt);
     }
   }
