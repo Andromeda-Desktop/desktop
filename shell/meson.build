@@ -1424,6 +1424,7 @@ if build_tests
     'security_primitives',
     'service_host',
     'session_end_phase',
+    'settings_displays',
     'settings_pages',
     'settings_rows_generated',
     'settings_rows_roundtrip',

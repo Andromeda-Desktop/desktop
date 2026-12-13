@@ -1,6 +1,8 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
+#include "idle/idle_inhibitor.h"
 #include "ui/controls/label.h"
 #include "shell/settings/settings_content_displays.h"
 #include "shell/settings/settings_window.h"
@@ -64,6 +66,7 @@ void SettingsWindow::addDisplaysContent(float scale) {
   const bool dirty = m_outputManagement != nullptr
       && m_outputManagement->ready()
       && m_displayEdits != currentDisplayConfigs(*m_outputManagement);
+  const PowerConfigService* powerConfig = m_powerConfigProvider ? m_powerConfigProvider() : nullptr;
   settings::addSettingsDisplays(
       *m_contentContainer,
       settings::SettingsDisplaysContext{
@@ -75,6 +78,14 @@ void SettingsWindow::addDisplaysContent(float scale) {
           .confirmSecondsLeft = m_displayConfirmSecondsLeft,
           .confirmLabelOut = &m_displayConfirmLabel,
           .error = m_displayError,
+          .note = m_displayNote,
+          .footer = m_pageFooter,
+          .advancedOpen = m_displayAdvancedOpen,
+          .setAdvancedOpen =
+              [this](bool open) {
+                m_displayAdvancedOpen = open;
+                requestContentRebuild();
+              },
           .selected = m_selectedDisplay,
           .select = [this](std::string name) {
             m_selectedDisplay = std::move(name);
@@ -86,6 +97,7 @@ void SettingsWindow::addDisplaysContent(float scale) {
               [this]() {
                 m_displayEdits = currentDisplayConfigs(*m_outputManagement);
                 m_displayError.clear();
+                m_displayNote.clear();
                 requestContentRebuild();
               },
           .keep = [this]() { finishDisplayConfirm(/*keep=*/true); },
@@ -104,6 +116,19 @@ void SettingsWindow::addDisplaysContent(float scale) {
                   m_mirrorControl->setProperty(target, key, value);
                 }
               },
+          .lidKeepAwake = m_idleInhibitor != nullptr && m_idleInhibitor->lidKeepAwake(),
+          .lidKeepAwakeAvailable = m_idleInhibitor != nullptr && m_idleInhibitor->lidAvailable(),
+          .setLidKeepAwake =
+              [this](bool on) {
+                if (m_idleInhibitor != nullptr) {
+                  m_idleInhibitor->setLidKeepAwake(on);
+                }
+                requestContentRebuild();
+              },
+          .lidIgnoredByPolicy = powerConfig != nullptr && powerConfig->state().lidBattery == "ignore"
+              && (powerConfig->state().lidPower.empty() ? powerConfig->state().lidBattery
+                                                        : powerConfig->state().lidPower)
+                  == "ignore",
       }
   );
 }
@@ -133,6 +158,7 @@ void SettingsWindow::editDisplay(OutputHeadConfig config) {
   }
   *it = std::move(config);
   m_displayError.clear();
+  m_displayNote.clear();
   requestContentRebuild();
 }
 
@@ -140,11 +166,35 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
   if (m_outputManagement == nullptr) {
     return;
   }
+  for (OutputHeadConfig& headConfig : config) {
+    if (!headConfig.enabled) {
+      continue;
+    }
+    if (headConfig.scale <= 0.0) {
+      headConfig.scale = 1.0;
+    }
+    if (headConfig.mode == nullptr) {
+      const auto& heads = m_outputManagement->heads();
+      if (const auto headIt = std::ranges::find(heads, headConfig.name, &OutputHead::name);
+          headIt != heads.end() && !headIt->modes.empty()) {
+        const auto pref = std::ranges::find_if(headIt->modes, &OutputMode::preferred);
+        headConfig.mode = (pref != headIt->modes.end() ? &*pref : &headIt->modes.front())->handle;
+      }
+    }
+  }
   std::vector<OutputHeadConfig> previous = currentDisplayConfigs(*m_outputManagement);
+  std::vector<std::string> held;
+  for (const OutputHeadConfig& head : previous) {
+    if (m_mirrorControl != nullptr && m_mirrorControl->property(head.name, "lid_hold") == "1") {
+      held.push_back(head.name);
+    }
+  }
   const bool sent = m_outputManagement->apply(
-      config, /*testOnly=*/false, [this, previous = std::move(previous), confirm](OutputApplyResult result) mutable {
+      config, /*testOnly=*/false,
+      [this, previous = std::move(previous), held = std::move(held), confirm](OutputApplyResult result) mutable {
         if (result == OutputApplyResult::Succeeded && confirm) {
           m_displayRevertTo = std::move(previous);
+          m_displayRevertHeld = std::move(held);
           m_displayConfirmSecondsLeft = kDisplayConfirmSeconds;
           m_displayConfirmTimer.startRepeating(std::chrono::seconds(1), [this]() {
             if (--m_displayConfirmSecondsLeft <= 0) {
@@ -153,7 +203,7 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
             }
             if (m_displayConfirmLabel != nullptr && m_surface != nullptr) {
               m_displayConfirmLabel->setText(
-                  i18n::tr("settings.displays.confirm", "seconds", std::to_string(m_displayConfirmSecondsLeft))
+                  i18n::tr("settings.displays.confirm-countdown", "seconds", std::to_string(m_displayConfirmSecondsLeft))
               );
               m_surface->requestLayout();
             } else {
@@ -179,9 +229,21 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
   m_displayConfirmTimer.stop();
   m_displayConfirmSecondsLeft = 0;
   if (!keep) {
-    applyDisplays(std::exchange(m_displayRevertTo, {}), /*confirm=*/false);
+    std::vector<OutputHeadConfig> revert = std::exchange(m_displayRevertTo, {});
+    if (m_outputManagement != nullptr) {
+      const std::vector<OutputHeadConfig> current = currentDisplayConfigs(*m_outputManagement);
+      for (OutputHeadConfig& head : revert) {
+        const auto now = std::ranges::find(current, head.name, &OutputHeadConfig::name);
+        if (now != current.end() && std::ranges::contains(m_displayRevertHeld, head.name)) {
+          head = *now;
+        }
+      }
+    }
+    applyDisplays(std::move(revert), /*confirm=*/false);
+    m_displayNote = i18n::tr("settings.displays.reverted");
   }
   m_displayRevertTo.clear();
+  m_displayRevertHeld.clear();
   requestContentRebuild();
   releaseDisplaysAfterClose();
 }

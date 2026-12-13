@@ -461,7 +461,8 @@ void SettingsWindow::addPowerContent(float scale) {
 }
 
 void SettingsWindow::onPowerChanged() {
-  if (isOpen() && m_selectedSection == "power" && m_searchQuery.empty() && !m_expertOpen) {
+  if (isOpen() && (m_selectedSection == "power" || m_selectedSection == "displays") && m_searchQuery.empty()
+      && !m_expertOpen) {
     requestContentRebuild();
   }
 }

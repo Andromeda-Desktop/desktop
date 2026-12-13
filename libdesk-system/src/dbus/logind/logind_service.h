@@ -34,14 +34,20 @@ public:
   void setSessionLockIntegrationEnabled(bool enabled);
   void setSessionLockedHint(bool locked);
 
-  // Idle inhibit is async: logind can hang (ACPI), so the main thread never waits for it.
-  // The callback runs on the main thread when a request reaches Held; a failure keeps the Wayland fallback.
+  // Idle & lid-switch inhibits are async: logind can hang (ACPI), so the main thread never waits for them.
+  // The callback runs on the main thread when a request reaches Held.
   enum class IdleInhibit : std::uint8_t { None, Pending, PendingCancelled, Held };
   [[nodiscard]] bool supportsIdleInhibit() const noexcept;
-  [[nodiscard]] bool hasIdleInhibit() const noexcept { return m_idleInhibit == IdleInhibit::Held; }
+  [[nodiscard]] bool hasIdleInhibit() const noexcept { return m_idleHold.state == IdleInhibit::Held; }
   void setIdleInhibitCallback(IdleInhibitCallback callback);
   void acquireIdleInhibit();
   void releaseIdleInhibit();
+
+  [[nodiscard]] bool supportsLidInhibit() const noexcept;
+  [[nodiscard]] bool hasLidInhibit() const noexcept { return m_lidHold.state == IdleInhibit::Held; }
+  void setLidInhibitCallback(IdleInhibitCallback callback);
+  void acquireLidInhibit();
+  void releaseLidInhibit();
 
   // The one owner of logind Inhibit (mode "block" or "delay"). Direct, not through System1: logind applies a lock
   // to its caller's session. Async: logind can hang. The callback never runs after this service is gone; a caller
@@ -49,8 +55,20 @@ public:
   void inhibit(std::string what, std::string who, std::string why, std::string mode, InhibitCallback callback);
 
 private:
+  struct InhibitHold {
+    const char* what;
+    const char* who;
+    const char* why;
+    IdleInhibit state = IdleInhibit::None;
+    // Valid only in IdleInhibit::Held.
+    int fd = -1;
+    IdleInhibitCallback callback;
+  };
+
   void ensureSessionLockMonitor();
   void attachSessionProxy(const sdbus::ObjectPath& sessionPath);
+  void acquireHold(InhibitHold& hold);
+  void releaseHold(InhibitHold& hold);
 
   SystemBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_managerProxy;
@@ -61,8 +79,6 @@ private:
   std::shared_ptr<int> m_aliveToken = std::make_shared<int>(0);
   SessionLockCallback m_lockCallback;
   SessionLockCallback m_unlockCallback;
-  IdleInhibitCallback m_idleInhibitCallback;
-  // Valid only in IdleInhibit::Held.
-  int m_idleInhibitFd = -1;
-  IdleInhibit m_idleInhibit = IdleInhibit::None;
+  InhibitHold m_idleHold{.what = "idle", .who = "noctalia", .why = "Caffeine"};
+  InhibitHold m_lidHold{.what = "handle-lid-switch", .who = "noctalia", .why = "Keep running when lid is closed"};
 };

@@ -27,6 +27,9 @@ namespace andromeda {
     // backend event batch has settled so an inferred initial Open can be
     // replaced by libinput's queued initial Closed event first.
     [[nodiscard]] std::optional<LidState> takeTransition();
+    // The state the last transition published; nullopt before the first one.
+    [[nodiscard]] std::optional<LidState> published() const { return m_published; }
+    [[nodiscard]] bool hasSources() const { return !m_sources.empty(); }
 
   private:
     struct Source {

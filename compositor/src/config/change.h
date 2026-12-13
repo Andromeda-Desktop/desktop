@@ -71,6 +71,8 @@ namespace andromeda {
   // not source sections: one source change can invalidate several consumers.
   struct ConfigEffects {
     bool outputState = false;
+    // lid_close: only the lid hold decides again; enable choices and output state stay.
+    bool lidHold = false;
     // Per-frame async presentation policy. This is separate from outputState
     // so a policy reload does not reapply modes, HDR, VRR, focus, or scale.
     bool tearingPolicy = false;
@@ -92,6 +94,7 @@ namespace andromeda {
 
     [[nodiscard]] bool any() const {
       return outputState
+          || lidHold
           || tearingPolicy
           || directScanoutPolicy
           || workspaceInventory

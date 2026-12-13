@@ -44,7 +44,7 @@ namespace andromeda {
 
     void apply(wl_resource* resource, std::string_view target, std::string_view source);
     static void sendState(wl_resource* resource, const Output& output);
-    static void sendProperties(wl_resource* resource, const Output& output);
+    void sendProperties(wl_resource* resource, const Output& output);
     void setProperty(wl_resource* resource, std::string_view target, std::string_view key, std::string_view value);
 
     Server& m_server;

@@ -1526,4 +1526,37 @@ ANDROMEDA_TEST(maximizedToEdgesSelectsCurrentState) {
   CHECK(edges.titleBar == andromeda::TitleBarMode::Off);
 }
 
+ANDROMEDA_TEST(configOwnedKeysComeOnlyFromTheTableThatGovernsTheDisplay) {
+  const std::vector<andromeda::RootOutputTable> tables = {
+      {.name = "eDP-1", .keys = {"overlay_planes", "lid_close"}},
+      {.name = "AU Optronics 0xF7AD Unknown", .keys = {"scale"}},
+      {.name = "AU Optronics 0xF7AE Unknown", .keys = {"position"}},
+  };
+  const OutputIdentity panel = identity("eDP-1", "AU Optronics", "0xF7AD");
+  const auto rule = [](std::string_view name) {
+    OutputRule output;
+    output.name = name;
+    return output;
+  };
+
+  Config connectorOnly;
+  connectorOnly.outputs.push_back(rule("eDP-1"));
+  const auto byConnector = andromeda::configOwnedOutput(connectorOnly, tables, panel);
+  CHECK(byConnector.tables == (std::vector<std::string>{"eDP-1"}));
+  CHECK(byConnector.keys == (std::vector<std::string>{"overlay_planes", "lid_close"}));
+
+  // A descriptor table, here from displays.toml, wins over the connector table, so the connector table's keys are
+  // not config.toml's to lock.
+  Config shadowed;
+  shadowed.outputs.push_back(rule("eDP-1"));
+  shadowed.outputs.push_back(rule("AU Optronics 0xF7AD Unknown"));
+  const auto byDescriptor = andromeda::configOwnedOutput(shadowed, tables, panel);
+  CHECK(byDescriptor.tables == (std::vector<std::string>{"AU Optronics 0xF7AD Unknown"}));
+  CHECK(byDescriptor.keys == (std::vector<std::string>{"scale"}));
+  CHECK(!byDescriptor.sets("overlay_planes"));
+  CHECK(!byDescriptor.sets("position"));
+
+  CHECK(andromeda::configOwnedOutput(Config{}, tables, panel).tables.empty());
+}
+
 int main() { return RUN_TESTS(); }

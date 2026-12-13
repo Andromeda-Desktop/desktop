@@ -1862,6 +1862,26 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::lidForTest(Server& server, std::string_view arg) {
+    if (arg == "gone") {
+      server.removeLidForTest();
+      return nlohmann::json{{"ok", nullptr}};
+    }
+    if (arg == "suspend") {
+      server.suspendLidForTest();
+      return nlohmann::json{{"ok", nullptr}};
+    }
+    if (arg == "resume") {
+      server.resumeSessionForLidTest();
+      return nlohmann::json{{"ok", nullptr}};
+    }
+    if (arg != "open" && arg != "closed") {
+      return nlohmann::json{{"err", "expected open, closed, gone, suspend or resume"}};
+    }
+    server.setLidForTest(arg == "closed" ? LidState::Closed : LidState::Open);
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json IpcCommands::blurCompositeSplit(Server& server, std::string_view arg) {
     if (arg != "on" && arg != "off") {
       return nlohmann::json{{"err", "expected on or off"}};
@@ -2114,6 +2134,9 @@ namespace andromeda {
       {"seat-key-test", "<press|release|tap> <evdev key code>",
        "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
+      {"lid-test", "<open|closed|gone|suspend|resume>",
+       "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,
+       &IpcCommands::lidForTest, nullptr},
       {"blur-composite-split", "<on|off>",
        "composite backdrop blur through an effect buffer and wait until every output has drawn it (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::blurCompositeSplit, nullptr, 35},

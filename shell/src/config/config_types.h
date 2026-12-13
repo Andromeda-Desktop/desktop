@@ -357,6 +357,8 @@ struct IdleConfig {
   std::string onLeave = "off";
   bool wakeOnApproach = false;
   int leaveDelaySeconds = 30;
+  /// Block logind handle-lid-switch so apps stay awake when the laptop lid is closed.
+  bool keepAwakeOnLid = false;
 
   bool operator==(const IdleConfig&) const = default;
 };

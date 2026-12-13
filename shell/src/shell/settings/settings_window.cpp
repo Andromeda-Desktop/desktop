@@ -739,6 +739,7 @@ void SettingsWindow::destroyWindow() {
   m_mainContainer = nullptr;
   m_headerRow = nullptr;
   m_contentContainer = nullptr;
+  m_pageFooter = nullptr;
   m_groupJumpRow = nullptr;
   m_contentScrollView = nullptr;
   m_sidebarScrollView = nullptr;

@@ -75,13 +75,4 @@ namespace andromeda {
       WriteDone done = {}
   );
 
-  // True when `configRoot` (the user's own config.toml, without its includes) sets `key` in its [output.<name>] table.
-  // That key wins over displays.toml; the table's other keys come from displays.toml. A damaged or missing file reads
-  // as false.
-  [[nodiscard]] bool
-  documentSetsOutputKey(const std::filesystem::path& configRoot, std::string_view name, std::string_view key);
-  // The keys `configRoot` sets in its [output.<name>] table; empty for a damaged or missing file.
-  [[nodiscard]] std::vector<std::string>
-  documentOutputKeys(const std::filesystem::path& configRoot, std::string_view name);
-
 } // namespace andromeda

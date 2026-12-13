@@ -189,13 +189,7 @@ lid_open = "notify-send 'The laptop lid is open!'"
 
 Andromeda runs the command for the current lid state once during startup, after the compositor IPC socket is ready, then runs commands when that state changes. This also handles signing in while the lid is already closed or already open. If the system reports more than one lid switch, the combined state remains closed while any switch is closed. Device removal and re-addition during suspend do not repeat a command unless the combined state actually changed.
 
-Logical output actions can remove the laptop panel from the desktop instead of merely powering it off:
-
-```toml
-[events]
-lid_close = "andromeda msg output-disable:eDP-1"
-lid_open = "andromeda msg output-enable:eDP-1"
-```
+To take the laptop panel off the desktop while the lid is closed, use the panel's `lid_close` setting ([Closing the lid](outputs.md#closing-the-lid)), not an event command.
 
 ## Screencast
 

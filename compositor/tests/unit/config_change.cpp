@@ -10,6 +10,7 @@ using andromeda::ConfigEffects;
 using andromeda::ContentType;
 using andromeda::Keybind;
 using andromeda::LayerRule;
+using andromeda::LidClose;
 using andromeda::ModifierKey;
 using andromeda::OutputRule;
 using andromeda::RegexPatterns;
@@ -453,6 +454,20 @@ ANDROMEDA_TEST(borderWidthRefreshesChromeAndWorkspaceLayout) {
   CHECK(!effects.sceneBlur);
   CHECK(!effects.layerEffects);
   CHECK(!effects.input);
+}
+
+// Reapplying output state would drop the session's enable choices for every display.
+ANDROMEDA_TEST(lidCloseOnlyReconcilesTheLidHold) {
+  Config before;
+  OutputRule panel;
+  panel.name = "eDP-1";
+  before.outputs.push_back(panel);
+  Config after = before;
+  after.outputs.front().lidClose = LidClose::Disable;
+
+  const ConfigEffects effects = ConfigEffects::between(before, after);
+  CHECK(effects.lidHold);
+  CHECK(!effects.outputState);
 }
 
 ANDROMEDA_TEST(layoutGapDoesNotReapplyOutputState) {

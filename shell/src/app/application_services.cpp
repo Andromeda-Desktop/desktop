@@ -1276,6 +1276,15 @@ void Application::initWaylandCallbacks() {
       m_panelManager.refresh();
     }
   });
+  m_idleInhibitor.setLidChangeCallback([this, shouldRefreshControlCenter] {
+    if (m_configService.config().idle.keepAwakeOnLid != m_idleInhibitor.lidKeepAwake()) {
+      m_configService.setOverride({"idle", "keep_awake_on_lid"}, m_idleInhibitor.lidKeepAwake());
+    }
+    m_settingsWindow.onPowerChanged();
+    if (shouldRefreshControlCenter()) {
+      m_panelManager.refresh();
+    }
+  });
 }
 
 void Application::initAuxServicesAndHooks() {

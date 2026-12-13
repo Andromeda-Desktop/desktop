@@ -45,6 +45,7 @@ namespace andromeda {
     constexpr std::array<std::string_view, 3> kVrr = {"disabled", "always", "fullscreen"};
     constexpr std::array<std::string_view, 4> kHdr = {"off", "on", "auto", "fullscreen"};
     constexpr std::array<std::string_view, 2> kAxis = {"vertical", "horizontal"};
+    constexpr std::array<std::string_view, 2> kLidClose = {"disable", "keep"};
 
     // Enumerators and choice arrays share their order.
     std::string property(const OutputRule& rule, std::string_view key) {
@@ -72,6 +73,9 @@ namespace andromeda {
       if (key == "cyclic_workspaces") {
         return rule.cyclicWorkspaces ? "true" : "false";
       }
+      if (key == "lid_close") {
+        return std::string(kLidClose[static_cast<size_t>(rule.lidClose)]);
+      }
       return std::string(kAxis[static_cast<size_t>(rule.workspaceAxis)]);
     }
 
@@ -93,6 +97,7 @@ namespace andromeda {
         PropertySpec{"min_workspaces", PropertyKind::Int, 1, 64},
         PropertySpec{"cyclic_workspaces", PropertyKind::Bool},
         PropertySpec{"workspace_axis", PropertyKind::Choice, 0, 0, kAxis},
+        PropertySpec{"lid_close", PropertyKind::Choice, 0, 0, kLidClose},
     };
 
     std::optional<SavedProperty> parseProperty(const PropertySpec& spec, std::string_view text) {
@@ -161,7 +166,7 @@ namespace andromeda {
     self->m_resources.push_back(resource);
     for (const auto& output : self->m_server.outputs()) {
       sendState(resource, *output);
-      sendProperties(resource, *output);
+      self->sendProperties(resource, *output);
     }
     dsk_output_manager_v1_send_done(resource);
   }
@@ -241,15 +246,17 @@ namespace andromeda {
       return;
     }
     const std::string name = savedOutputName(output->identity());
-    if (documentSetsOutputKey(configRootPath(), name, key)) {
-      reject(std::format("[output.{}] {} is set in {}", name, key, configRootPath().filename().string()));
+    const ConfigOwnedOutput owned = configOwnedOutput(config(), configRootOutputTables(), output->identity());
+    if (owned.sets(key)) {
+      reject(
+          std::format("[output.{}] {} is set in {}", owned.tables.front(), key, configRootPath().filename().string())
+      );
       return;
     }
     // config.toml's min_workspaces needs dynamic workspaces; a saved count or name list would break the merged table.
-    if (key == "workspaces" && std::holds_alternative<int64_t>(*parsed)
-        && documentSetsOutputKey(configRootPath(), name, "min_workspaces")) {
+    if (key == "workspaces" && std::holds_alternative<int64_t>(*parsed) && owned.sets("min_workspaces")) {
       reject(std::format(
-          "[output.{}] min_workspaces is set in {}, which needs dynamic workspaces", name,
+          "[output.{}] min_workspaces is set in {}, which needs dynamic workspaces", owned.tables.front(),
           configRootPath().filename().string()
       ));
       return;
@@ -301,10 +308,23 @@ namespace andromeda {
       const std::string value = property(rule, spec.key);
       dsk_output_manager_v1_send_property(resource, output.wlr()->name, key.c_str(), value.c_str());
     }
+    const ConfigOwnedOutput owned = configOwnedOutput(config(), configRootOutputTables(), output.identity());
+    std::string keys;
+    for (const std::string& key : owned.keys) {
+      keys += keys.empty() ? key : " " + key;
+    }
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "config_keys", keys.c_str());
+    // Table names can hold spaces (an EDID descriptor), so they are one per line.
+    std::string tables;
+    for (const std::string& table : owned.tables) {
+      tables += tables.empty() ? table : "\n" + table;
+    }
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "config_tables", tables.c_str());
     const std::string cap = output.refreshCapLimits()
         ? std::format("{} {}", qos::registry().refreshCap, qos::Registry::kRefreshCapReason)
         : std::string();
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "refresh_cap", cap.c_str());
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "lid_hold", m_server.lidHoldShown(output) ? "1" : "");
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "fullscreen", output.fullscreenShown() ? "1" : "");
     dsk_output_manager_v1_send_property(
         resource, output.wlr()->name, "fullscreen_app", output.fullscreenApp().value_or("").c_str()

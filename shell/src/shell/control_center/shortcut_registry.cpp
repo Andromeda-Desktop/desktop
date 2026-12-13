@@ -332,6 +332,26 @@ namespace {
     IdleInhibitor* m_svc;
   };
 
+  class LidKeepAwakeShortcut final : public Shortcut {
+  public:
+    explicit LidKeepAwakeShortcut(IdleInhibitor* svc) : m_svc(svc) {}
+    std::string_view id() const override { return "lid_keep_awake"; }
+    std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.lid-keep-awake"); }
+    std::string_view iconOn() const override { return "device-laptop"; }
+    std::string_view iconOff() const override { return "device-laptop"; }
+    bool isToggle() const override { return true; }
+    bool active() const override { return m_svc != nullptr && m_svc->lidKeepAwake(); }
+    bool enabled() const override { return m_svc != nullptr && m_svc->lidAvailable(); }
+    void onClick() override {
+      if (enabled()) {
+        m_svc->toggleLidKeepAwake();
+      }
+    }
+
+  private:
+    IdleInhibitor* m_svc;
+  };
+
   class AudioShortcut final : public Shortcut {
   public:
     explicit AudioShortcut(PipeWireService* svc) : m_svc(svc) {}
@@ -634,6 +654,10 @@ namespace {
       builtinShortcut<IdleInhibitorShortcut, &ShortcutServices::idleInhibitor>({
           .type = "caffeine",
           .labelKey = "control-center.shortcuts.caffeine",
+      }),
+      builtinShortcut<LidKeepAwakeShortcut, &ShortcutServices::idleInhibitor>({
+          .type = "lid_keep_awake",
+          .labelKey = "control-center.shortcuts.lid-keep-awake",
       }),
       builtinShortcut<AudioShortcut, &ShortcutServices::audio>({
           .type = "audio",

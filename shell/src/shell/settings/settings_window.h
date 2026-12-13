@@ -83,6 +83,7 @@ class DependencyService;
 class FileDialogPresenter;
 class Flex;
 class GlyphPickerDialogPresenter;
+class IdleInhibitor;
 class IdleManager;
 class Input;
 class Label;
@@ -188,6 +189,7 @@ public:
     m_powerProfilesProvider = std::move(profiles);
   }
   void setPowerConfigProvider(std::function<PowerConfigService*()> config) { m_powerConfigProvider = std::move(config); }
+  void setIdleInhibitor(IdleInhibitor* inhibitor) { m_idleInhibitor = inhibitor; }
   void setKeyboardBacklightProbe(std::function<bool()> available) { m_keyboardBacklightProbe = std::move(available); }
   // Battery page Apps card: the Activity monitor (created on demand), its details, screen time, and opening Activity.
   void setBatteryAppsSources(std::function<ActivityMonitor*()> activity, const ActivityDetails* details,
@@ -477,6 +479,8 @@ private:
   Node* m_headerRow = nullptr;
   Button* m_actionsMenuButton = nullptr;
   Flex* m_contentContainer = nullptr;
+  // Pinned under the content scroll view; a page that adds nothing leaves it hidden.
+  Flex* m_pageFooter = nullptr;
   Flex* m_groupJumpRow = nullptr;
   ScrollView* m_contentScrollView = nullptr;
   ScrollView* m_sidebarScrollView = nullptr;
@@ -530,12 +534,17 @@ private:
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
   std::vector<OutputHeadConfig> m_displayRevertTo;
+  // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they are.
+  std::vector<std::string> m_displayRevertHeld;
   Timer m_displayConfirmTimer;
   int m_displayConfirmSecondsLeft = 0;
   // The countdown text of the Keep/Revert bar, updated in place: a content rebuild would drop a Keep press in progress.
   Label* m_displayConfirmLabel = nullptr;
   std::string m_displayError;
+  // Shown in the action bar after a revert, until the next edit.
+  std::string m_displayNote;
   std::string m_selectedDisplay;
+  bool m_displayAdvancedOpen = false;
   // Exists while the window is open, on compositors that advertise dsk_settings_manager_v1.
   std::unique_ptr<SettingsControl> m_compositorSettings;
   std::string m_shownCompositorFailure;
@@ -595,6 +604,7 @@ private:
   std::function<MprisService*()> m_mprisProvider;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
+  IdleInhibitor* m_idleInhibitor = nullptr;
   std::function<bool()> m_keyboardBacklightProbe;
   std::function<SystemHealthService*()> m_systemHealthProvider;
   std::function<SoftwareUpdateService*()> m_softwareUpdateProvider;

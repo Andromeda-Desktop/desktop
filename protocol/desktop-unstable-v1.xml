@@ -58,7 +58,8 @@
         [output] config keys: "vrr" (disabled, always, fullscreen), "hdr" (off,
         on, auto, fullscreen), "sdr_white" (80 to 1000), "tearing",
         "workspaces" (dynamic or a count from 1 to 64), "min_workspaces",
-        "cyclic_workspaces", and "workspace_axis" (vertical, horizontal). An
+        "cyclic_workspaces", "workspace_axis" (vertical, horizontal), and
+        "lid_close" (disable, keep; built-in panels only; default keep). An
         empty value removes the saved key. Saved in displays.toml under the
         display's descriptor. Answered by property events and done, or by
         failed.
@@ -72,6 +73,11 @@
       <description summary="effective value of one display property">
         Sent for every output and property on bind and after every
         configuration change, followed by done. The read-only key
+        "config_keys" lists, separated by spaces, the keys the main config
+        file sets in the [output] tables that name the display, by connector
+        or by EDID descriptor; set_property refuses them and an output
+        configuration apply does not save them. The read-only key
+        "config_tables" lists those table names, one per line. The read-only key
         "refresh_cap" is the cap in Hz and a reason, separated by a space,
         while a refresh cap holds the output below its fastest mode (reason
         "power_saver"), else empty; it is also sent when the cap
@@ -79,7 +85,10 @@
         active workspace shows a fullscreen window,
         else empty; it is also sent when that changes. The read-only key
         "fullscreen_app" is that window's app id, else empty; it is sent
-        with "fullscreen".
+        with "fullscreen". The read-only key "lid_hold" is "1" while this
+        built-in panel is off the desktop only because a closed lid holds it
+        (lid_close = disable), so opening the lid brings it back, else empty;
+        it is also sent when that changes.
       </description>
       <arg name="target" type="string"/>
       <arg name="key" type="string"/>

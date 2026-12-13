@@ -231,10 +231,15 @@ void DisplayModePanel::step() {
     ex.mode = modeToEnable(*external);
   }
   if (mode == Mode::Extend) {
-    std::tie(ex.x, ex.y) = settings::displayPlacementPosition(
-        in, settings::displayLogicalSize(*internal, in), settings::displayLogicalSize(*external, ex),
-        settings::DisplayPlacement::RightOf
-    );
+    const auto [inW, inH] = settings::effectiveDisplayLogicalSize(*internal, in);
+    const auto [exW, exH] = settings::effectiveDisplayLogicalSize(*external, ex);
+    const bool alreadyPlaced = external->enabled && inW > 0 && inH > 0 && exW > 0 && exH > 0
+        && (ex.x + exW <= in.x || in.x + inW <= ex.x || ex.y + exH <= in.y || in.y + inH <= ex.y);
+    if (!alreadyPlaced) {
+      std::tie(ex.x, ex.y) = settings::displayPlacementPosition(
+          in, {inW, inH}, {exW, exH}, settings::DisplayPlacement::RightOf
+      );
+    }
   } else if (mode == Mode::ExternalOnly) {
     ex.x = 0;
     ex.y = 0;

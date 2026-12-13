@@ -58,5 +58,11 @@ int main() {
       [&inhibitor](bool on) { inhibitor.setEnabled(on); }
   );
 
+  TEST_CHECK(!ShortcutRegistry::create("lid_keep_awake", ShortcutServices{.idleInhibitor = &inhibitor})->enabled());
+  checkToggleTile(
+      "lid_keep_awake", ShortcutServices{.idleInhibitor = &inhibitor}, [&inhibitor] { return inhibitor.lidKeepAwake(); },
+      [&inhibitor](bool on) { inhibitor.setLidKeepAwake(on); }
+  );
+
   return 0;
 }

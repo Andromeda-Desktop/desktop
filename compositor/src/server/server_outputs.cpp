@@ -138,7 +138,7 @@ namespace andromeda {
     }
     target.setMirrorSource(source);
     const std::string targetName = savedOutputName(target.identity());
-    if (documentSetsOutputKey(configRootPath(), targetName, "mirror")) {
+    if (configOwnedOutput(config(), configRootOutputTables(), target.identity()).sets("mirror")) {
       kLog.info(
           "output '{}': {} sets mirror; not saving it to displays.toml", targetName,
           configRootPath().filename().string()

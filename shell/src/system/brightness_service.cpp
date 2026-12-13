@@ -996,7 +996,7 @@ struct BrightnessService::Impl {
       pendingDetect.reset();
       workerCv.notify_all();
     }
-    if (!activeConfig.enableDdcutil) {
+    if (!activeConfig.enableDdcutil && !activeConfig.syncBrightnessOfAllMonitors) {
       return;
     }
     const auto connectors = ddcConnectors();
@@ -1004,7 +1004,7 @@ struct BrightnessService::Impl {
       return;
     }
     if (!process::commandExists("ddcutil")) {
-      if (!warnedMissingDdcutil) {
+      if (activeConfig.enableDdcutil && !warnedMissingDdcutil) {
         kLog.warn("brightness.enable_ddcutil is set but ddcutil is not installed");
         warnedMissingDdcutil = true;
       }
@@ -1787,12 +1787,20 @@ void BrightnessService::registerIpc(IpcService& ipc, const std::function<void(Ba
         return false;
       }
       const auto* display = findByOutput(output);
-      if (display == nullptr) {
-        error = "error: current output has no brightness control\n";
-        return false;
-      }
-      if (!display->controllable) {
+      if (display == nullptr || !display->controllable) {
         m_impl->rescanForMissingControl(display);
+        if (m_impl->activeConfig.syncBrightnessOfAllMonitors) {
+          for (const auto& candidate : displays()) {
+            if (candidate.controllable) {
+              appendUnique(candidate.id);
+              return true;
+            }
+          }
+        }
+        if (display == nullptr) {
+          error = "error: current output has no brightness control\n";
+          return false;
+        }
       }
       appendUnique(display->id);
       return true;

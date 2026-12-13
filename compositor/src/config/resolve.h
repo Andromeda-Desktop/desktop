@@ -3,10 +3,13 @@
 #include "config/config.h"
 #include "output/identity.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace andromeda {
 
@@ -51,6 +54,17 @@ namespace andromeda {
   [[nodiscard]] const OutputRule* uniqueFixedWorkspaceOwner(const Config& config, std::string_view name);
   // Descriptor-specific output sections override connector fallbacks.
   [[nodiscard]] const OutputRule* findOutputRule(const Config& config, const OutputIdentity& identity);
+  // The root config file's [output] table that governs this display and the keys it sets. Only the table named like
+  // the rule findOutputRule picks counts: a connector table that a descriptor table shadows sets nothing. Settings
+  // shows these keys read-only and never saves them.
+  struct ConfigOwnedOutput {
+    std::vector<std::string> tables;
+    std::vector<std::string> keys;
+    [[nodiscard]] bool sets(std::string_view key) const { return std::ranges::contains(keys, key); }
+  };
+  [[nodiscard]] ConfigOwnedOutput configOwnedOutput(
+      const Config& config, std::span<const RootOutputTable> tables, const OutputIdentity& identity
+  );
   // Direction the output arranges its workspaces along; vertical when no rule matches.
   [[nodiscard]] WorkspaceAxis resolveWorkspaceAxis(const Config& config, const OutputIdentity& identity);
   [[nodiscard]] ResolvedLayoutConfig resolveGlobalLayout(const Config& config);

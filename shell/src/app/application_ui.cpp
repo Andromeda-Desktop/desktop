@@ -260,6 +260,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     return m_keyboardBacklightService != nullptr && m_keyboardBacklightService->available();
   });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
+  m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
   m_settingsWindow.setSystemHealthProvider([this] { return m_systemHealthService.get(); });
   m_notificationManager.setSettingsPageCallback([this](const std::string& page) { m_panelManager.openSettingsWindow(page); });
   m_settingsWindow.setSoftwareUpdateSources(
@@ -1164,6 +1165,7 @@ void Application::initNotificationAndOsd() {
     }
   });
   m_idleManager.reload(m_configService.config().idle);
+  m_idleInhibitor.setLidKeepAwake(m_configService.config().idle.keepAwakeOnLid);
   syncPresenceSettings();
   m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get());
   if (!m_services.start(m_configService.config())) {
@@ -1179,6 +1181,7 @@ void Application::initNotificationAndOsd() {
       [this] {
         if (m_configService.lastChange().idle) {
           m_idleManager.reload(m_configService.config().idle);
+          m_idleInhibitor.setLidKeepAwake(m_configService.config().idle.keepAwakeOnLid);
           syncPresenceSettings();
         }
       },

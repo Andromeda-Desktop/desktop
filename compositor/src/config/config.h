@@ -35,6 +35,9 @@ namespace andromeda {
     Horizontal,
   };
 
+  // What a closed lid does to a built-in panel while another display is on the desktop.
+  enum class LidClose : uint8_t { Disable, Keep };
+
   // Auto: on for a Free (floating) desktop, off elsewhere. Window rules never use it.
   enum class TitleBarMode : uint8_t { On, Negotiated, Forced, Off, Auto };
 
@@ -375,6 +378,8 @@ namespace andromeda {
     // Direction this output's workspaces are arranged along. Scrolling layouts on
     // it scroll perpendicular to this.
     WorkspaceAxis workspaceAxis = WorkspaceAxis::Vertical;
+    // Built-in panels only. Disable takes the panel off the desktop while the lid is closed; nothing is saved.
+    LidClose lidClose = LidClose::Keep;
     struct Layout {
       // Layout mode inherited by workspaces on this output.
       std::optional<LayoutMode> mode;
@@ -1431,6 +1436,14 @@ namespace andromeda {
   [[nodiscard]] std::optional<std::filesystem::path> includedDisplaysFile();
   [[nodiscard]] const std::vector<ConfigDiagnostic>& configDiagnostics();
   [[nodiscard]] const std::filesystem::path& configRootPath();
+  // An [output.<name>] table of the root config file itself (includes left out) and the keys it sets.
+  struct RootOutputTable {
+    std::string name;
+    std::vector<std::string> keys;
+    bool operator==(const RootOutputTable&) const = default;
+  };
+  // Read once per successful load; empty for a damaged or missing file.
+  [[nodiscard]] const std::vector<RootOutputTable>& configRootOutputTables();
   [[nodiscard]] bool configHasMissingIncludes();
   // Applies the live appearance keys to the settings they govern: appearance.accent replaces colors.accent_primary;
   // reduce_transparency turns blur off; increase_contrast draws borders at least 2 px wide;

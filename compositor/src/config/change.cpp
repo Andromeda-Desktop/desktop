@@ -55,6 +55,11 @@ namespace andromeda {
           && lhs.bitDepth == rhs.bitDepth;
     }
 
+    bool sameOutputLidClose(const OutputRule* before, const OutputRule* after) {
+      static const OutputRule defaults;
+      return (before != nullptr ? *before : defaults).lidClose == (after != nullptr ? *after : defaults).lidClose;
+    }
+
     bool sameOutputTearingPolicy(const OutputRule* before, const OutputRule* after) {
       static const OutputRule defaults;
       const OutputRule& lhs = before != nullptr ? *before : defaults;
@@ -273,6 +278,7 @@ namespace andromeda {
                                                                                              : Overview::None;
     return {
         .outputState = outputState,
+        .lidHold = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLidClose),
         .tearingPolicy = tearingPolicy,
         .directScanoutPolicy = directScanoutPolicy,
         .workspaceInventory = workspaceInventory,
@@ -301,6 +307,7 @@ namespace andromeda {
   ConfigEffects ConfigEffects::everything() {
     return {
         .outputState = true,
+        .lidHold = true,
         .tearingPolicy = true,
         .directScanoutPolicy = true,
         .workspaceInventory = true,
@@ -415,6 +422,7 @@ namespace andromeda {
       out += name;
     };
     add(outputState, "output state");
+    add(lidHold, "lid hold");
     add(tearingPolicy, "tearing policy");
     add(directScanoutPolicy, "direct scanout policy");
     add(workspaceInventory, "workspace inventory");

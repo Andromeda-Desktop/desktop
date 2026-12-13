@@ -1,0 +1,113 @@
+#include "shell/settings/settings_content_displays.h"
+
+#include <cstdint>
+#include <print>
+#include <vector>
+
+namespace {
+
+  int g_failures = 0;
+
+  void expectTrue(const char* what, bool cond) {
+    if (!cond) {
+      std::println(stderr, "settings_displays_test: FAIL: {}", what);
+      ++g_failures;
+    }
+  }
+
+  void expectPair(const char* what, std::pair<int, int> actual, std::pair<int, int> expected) {
+    if (actual != expected) {
+      std::println(stderr, "settings_displays_test: FAIL: {} = ({}, {}), expected ({}, {})", what, actual.first,
+                   actual.second, expected.first, expected.second);
+      ++g_failures;
+    }
+  }
+
+  void expectStr(const char* what, std::string_view actual, std::string_view expected) {
+    if (actual != expected) {
+      std::println(stderr, "settings_displays_test: FAIL: {} = '{}', expected '{}'", what, actual, expected);
+      ++g_failures;
+    }
+  }
+
+  zwlr_output_mode_v1* fakeMode(std::uintptr_t id) { return reinterpret_cast<zwlr_output_mode_v1*>(id); }
+
+} // namespace
+
+int main() {
+  using namespace settings;
+
+  // shortDisplayName trims verbose corporate suffixes and keeps concise names readable.
+  expectStr("HKC overseas", shortDisplayName("HKC OVERSEAS LIMITED", "G2722P", "DP-2"), "HKC G2722P");
+  expectStr("Dell Inc", shortDisplayName("Dell Inc.", "U2723QE", "DP-1"), "Dell U2723QE");
+  expectStr("Brand already in model", shortDisplayName("LG Display", "LG UltraFine", "DP-1"), "LG UltraFine");
+  expectStr("Empty make", shortDisplayName("", "G2722P", "DP-2"), "G2722P");
+  expectStr("Fallback connector", shortDisplayName("", "", "DP-2"), "DP-2");
+
+  // effectiveDisplayLogicalSize falls back when mode is nullptr or scale <= 0 (e.g. freshly enabled display).
+  OutputHead monitor{
+      .name = "DP-2",
+      .modes =
+          {
+              OutputMode{.handle = fakeMode(1), .width = 2560, .height = 1440, .refreshMhz = 60000, .preferred = true},
+              OutputMode{.handle = fakeMode(2), .width = 2560, .height = 1440, .refreshMhz = 200000, .preferred = false},
+          },
+      .currentMode = nullptr,
+      .enabled = true,
+      .scale = 1.0,
+  };
+  OutputHeadConfig noMode{.name = "DP-2", .enabled = true, .mode = nullptr, .x = 0, .y = 0, .scale = 0.0};
+  expectPair("displayLogicalSize null mode", displayLogicalSize(monitor, noMode), {0, 0});
+  expectPair("effectiveDisplayLogicalSize falls back to preferred/highest Hz", effectiveDisplayLogicalSize(monitor, noMode),
+             {2560, 1440});
+
+  OutputHeadConfig rotated{.name = "DP-2", .enabled = true, .mode = fakeMode(2), .x = 0, .y = 0, .transform = 1, .scale = 2.0};
+  expectPair("effectiveDisplayLogicalSize scaled & rotated", effectiveDisplayLogicalSize(monitor, rotated), {720, 1280});
+
+  // displayPlacementPosition places laptop cleanly on all four sides of monitor.
+  const OutputHeadConfig anchor{.name = "DP-2", .x = 0, .y = 0};
+  expectPair("RightOf", displayPlacementPosition(anchor, {2560, 1440}, {1920, 1080}, DisplayPlacement::RightOf), {2560, 0});
+  expectPair("LeftOf", displayPlacementPosition(anchor, {2560, 1440}, {1920, 1080}, DisplayPlacement::LeftOf), {-1920, 0});
+  expectPair("Above", displayPlacementPosition(anchor, {2560, 1440}, {1920, 1080}, DisplayPlacement::Above), {0, -1080});
+  expectPair("Below", displayPlacementPosition(anchor, {2560, 1440}, {1920, 1080}, DisplayPlacement::Below), {0, 1440});
+
+  // snapDisplayPosition resolves overlaps onto the nearest valid edge instead of failing.
+  const std::vector<DisplayLayoutRect> twoDisplays = {
+      {.index = 0, .x = 0, .y = 0, .w = 1920, .h = 1080, .active = true},     // laptop on left
+      {.index = 1, .x = 1920, .y = 0, .w = 2560, .h = 1440, .active = true},  // monitor on right
+  };
+  // Drag laptop across midpoint of monitor -> snaps cleanly to right of monitor (4480, 0).
+  expectPair("Drag across to right edge", snapDisplayPosition(twoDisplays, twoDisplays[0], 3400, 30, 120), {4480, 0});
+  // Drag laptop slightly overlapping monitor from the left -> snaps back flush to left edge (0, 0).
+  expectPair("Drag partial overlap stays left", snapDisplayPosition(twoDisplays, twoDisplays[0], 300, 20, 120), {0, 0});
+  // Drag laptop above monitor -> snaps cleanly to top edge (1920, -1080).
+  expectPair("Drag above monitor", snapDisplayPosition(twoDisplays, twoDisplays[0], 1950, -900, 120), {1920, -1080});
+  // Drag laptop below monitor -> snaps cleanly to bottom edge (1920, 1440).
+  expectPair("Drag below monitor", snapDisplayPosition(twoDisplays, twoDisplays[0], 1950, 1300, 120), {1920, 1440});
+
+  // A level drag across the monitor stays beside it: left while the laptop's centre is left of the monitor's centre,
+  // right after.
+  for (int dx = 200; dx <= 4400; dx += 100) {
+    const auto [nx, ny] = snapDisplayPosition(twoDisplays, twoDisplays[0], dx, 0, 120);
+    const bool pastCentre = dx + 960 > 1920 + 1280;
+    expectTrue("Level drag stays in the monitor's row", ny >= 0 && ny + 1080 <= 1440);
+    expectTrue("Level drag lands on the side its centre is on", nx == (pastCentre ? 4480 : 0));
+  }
+  expectPair("Level drag past the centre", snapDisplayPosition(twoDisplays, twoDisplays[0], 2400, 0, 120), {4480, 0});
+
+  // Never overlaps active neighbours for any tested drag offset.
+  for (int dx = -3000; dx <= 5000; dx += 500) {
+    for (int dy = -2000; dy <= 2000; dy += 500) {
+      const auto [nx, ny] = snapDisplayPosition(twoDisplays, twoDisplays[0], dx, dy, 120);
+      const DisplayLayoutRect& o = twoDisplays[1];
+      const bool overlaps = nx < o.x + o.w && o.x < nx + twoDisplays[0].w && ny < o.y + o.h && o.y < ny + twoDisplays[0].h;
+      expectTrue("Resolved position never overlaps neighbour", !overlaps);
+    }
+  }
+
+  if (g_failures != 0) {
+    std::println(stderr, "settings_displays_test: {} failure(s)", g_failures);
+    return 1;
+  }
+  return 0;
+}

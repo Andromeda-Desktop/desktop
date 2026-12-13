@@ -20,6 +20,7 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
+#include "output/lid_hold.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
@@ -59,6 +60,8 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("server");
+    // How long a resumed session waits for libinput to add its lid switch again.
+    constexpr int kLidResumeGraceMs = 2000;
     using server_events::applyPointerConfig;
 
     const char* deviceName(const wlr_input_device* device) {
@@ -360,7 +363,7 @@ namespace andromeda {
         if (reported != nullptr && name == reported) {
           return output.get();
         }
-        if (name.starts_with("eDP-") || name.starts_with("LVDS-") || name.starts_with("DSI-")) {
+        if (builtInPanelName(name)) {
           ambiguous = builtin != nullptr;
           builtin = output.get();
         }
@@ -915,8 +918,7 @@ namespace andromeda {
     wl_list_remove(&watch->destroy.link);
     wl_list_remove(&watch->toggle.link);
     if (watch->lidSource) {
-      server->m_lidState.removeSource(*watch->lidSource);
-      server->scheduleLidStateReconcile();
+      server->lidSourceRemoved(*watch->lidSource, !server->sessionActive());
     }
     std::erase_if(server->m_switchDevices, [watch](const std::unique_ptr<SwitchDevice>& entry) {
       return entry.get() == watch;
@@ -960,10 +962,16 @@ namespace andromeda {
   }
 
   void Server::reconcileLidState() {
+    // A lid switch that came back holds again only from here, after its state is published: an earlier hold pass would
+    // read the state from before the switch went away.
+    if (m_lidState.hasSources() && std::exchange(m_lidSourcesLost, false)) {
+      scheduleLidHoldReconcile();
+    }
     const std::optional<LidState> transition = m_lidState.takeTransition();
     if (!transition) {
       return;
     }
+    scheduleLidHoldReconcile();
     if (*transition == LidState::Closed) {
       kLog.info("lid closed");
       if (!config().events.lidClose.empty()) {
@@ -976,6 +984,64 @@ namespace andromeda {
       }
     }
   }
+
+  void Server::lidSourceRemoved(LidStateCoordinator::SourceId source, bool suspended) {
+    m_lidState.removeSource(source);
+    scheduleLidStateReconcile();
+    // A libinput suspend removes every device while the session is inactive; that keeps the hold.
+    if (!suspended && !m_lidState.hasSources()) {
+      m_lidSourcesLost = true;
+      scheduleLidHoldReconcile();
+    }
+  }
+
+  void Server::lidSessionResumed() {
+    if (m_lidSourcesLost || m_lidState.hasSources() || m_lidState.published() != LidState::Closed) {
+      return;
+    }
+    if (m_lidResumeTimer == nullptr) {
+      m_lidResumeTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onLidResumeTimer, this);
+      if (m_lidResumeTimer == nullptr) {
+        kLog.error("failed to register the lid resume timer");
+        return;
+      }
+    }
+    wl_event_source_timer_update(m_lidResumeTimer, kLidResumeGraceMs);
+  }
+
+  int Server::onLidResumeTimer(void* data) {
+    auto* server = static_cast<Server*>(data);
+    if (server->sessionActive() && !server->m_lidState.hasSources() && !server->m_lidSourcesLost) {
+      kLog.info("no lid switch came back after the session resumed; the lid holds no panel");
+      server->m_lidSourcesLost = true;
+      server->scheduleLidHoldReconcile();
+    }
+    return 0;
+  }
+
+#ifdef ANDROMEDA_TEST_IPC
+  void Server::removeLidForTest() {
+    if (const auto source = std::exchange(m_testLidSource, std::nullopt)) {
+      lidSourceRemoved(*source, /*suspended=*/false);
+    }
+  }
+
+  void Server::suspendLidForTest() {
+    if (const auto source = std::exchange(m_testLidSource, std::nullopt)) {
+      lidSourceRemoved(*source, /*suspended=*/true);
+    }
+  }
+
+  void Server::setLidForTest(LidState state) {
+    if (m_testLidSource) {
+      m_lidState.updateSource(*m_testLidSource, state);
+    } else {
+      m_testLidSource = m_lidState.addSource(state);
+    }
+    m_lidState.setReady();
+    scheduleLidStateReconcile();
+  }
+#endif
 
   void Server::addTablet(wlr_input_device* device) {
     auto tablet = std::make_unique<TabletDevice>();

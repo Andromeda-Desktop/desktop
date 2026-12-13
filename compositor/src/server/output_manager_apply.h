@@ -15,7 +15,7 @@ namespace andromeda {
   // Who asked for an apply. Client: an output-management client (Settings). Enable: setOutputEnabled (a bind, the lid).
   // Both save displays.toml and the layout of the connected set. Layout: a saved layout restored on hotplug; it saves
   // nothing.
-  enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout };
+  enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout, Lid };
 
   // One output-management apply between its draw and its commit: the draw runs on the render thread, and the commit,
   // rollback and reply run from its kick.
@@ -25,6 +25,8 @@ namespace andromeda {
       Output* output = nullptr;
       bool wasDesktopEnabled = false;
       bool wasMirror = false;
+      // The lid held this panel off when the apply started, before any head of it was adopted.
+      bool wasLidHeld = false;
       SavedOutput live;
     };
     struct BackendSnapshot {

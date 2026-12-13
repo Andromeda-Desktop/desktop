@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -45,6 +46,31 @@ namespace andromeda {
       }
       std::filesystem::remove(old, error);
       kLog.info("moved {} to {}", old.string(), dir.string());
+    }
+
+    std::vector<RootOutputTable> readRootOutputTables(const std::filesystem::path& root) {
+      std::string content;
+      if (std::ifstream in(root); in) {
+        content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+      }
+      toml::table document;
+      try {
+        document = toml::parse(content);
+      } catch (const toml::parse_error&) {
+        return {};
+      }
+      std::vector<RootOutputTable> tables;
+      if (const toml::table* outputs = document["output"].as_table()) {
+        for (const auto& [name, node] : *outputs) {
+          if (const toml::table* table = node.as_table()) {
+            RootOutputTable& entry = tables.emplace_back(RootOutputTable{.name = std::string(name.str()), .keys = {}});
+            for (const auto& [key, value] : *table) {
+              entry.keys.emplace_back(key.str());
+            }
+          }
+        }
+      }
+      return tables;
     }
 
     std::filesystem::path userConfigPath() {
@@ -287,6 +313,7 @@ namespace andromeda {
     m_config = std::move(config);
     m_effective = std::move(effective);
     m_rootPath = std::move(rootPath);
+    m_rootOutputTables = readRootOutputTables(m_rootPath);
     m_fileMissing = fileMissing;
     ++m_generation;
     return result;
@@ -307,6 +334,8 @@ namespace andromeda {
   const std::vector<ConfigDiagnostic>& configDiagnostics() { return configStore().diagnostics(); }
 
   const std::filesystem::path& configRootPath() { return configStore().rootPath(); }
+
+  const std::vector<RootOutputTable>& configRootOutputTables() { return configStore().rootOutputTables(); }
 
   bool configHasMissingIncludes() { return configStore().missingIncludes(); }
 

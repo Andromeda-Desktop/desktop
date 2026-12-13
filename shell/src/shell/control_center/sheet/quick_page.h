@@ -49,10 +49,12 @@ private:
   struct ToggleRow {
     std::unique_ptr<Shortcut> shortcut;
     Button* icon = nullptr;
+    Image* image = nullptr;
     Label* title = nullptr;
     Label* subtitle = nullptr;
-    std::string glyph; // replaces the shortcut icon when set
-    std::string id;    // shortcut type; the key stored in [control_center] quick_tiles
+    std::string glyph;     // replaces the shortcut icon when set
+    std::string imagePath; // replaces the button glyph when set
+    std::string id;        // shortcut type; the key stored in [control_center] quick_tiles
     Flex* card = nullptr;
     Button* body = nullptr;    // the tile row (tooltip, right-click)
     std::string detail;        // detail tab key; empty = none

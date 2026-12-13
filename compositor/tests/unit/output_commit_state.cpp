@@ -160,6 +160,16 @@ ANDROMEDA_TEST(persistentBusyFailsAndRestores) {
   CHECK(!output.logical.dpmsOff);
 }
 
+ANDROMEDA_TEST(flipWaitEndsWhenTheConnectorGoesOff) {
+  ConfiguredCommit commit;
+  CHECK(!commit.request(true, {.desktopEnabled = true}, ConfiguredWait::Flip).has_value());
+  CHECK(!commit.waitsForRender());
+  commit.noFlipComes();
+  const std::optional<ConfiguredRun> ready = commit.takeRenderReady();
+  CHECK(ready.has_value() && ready->stageGeometry && ready->deferred);
+  CHECK(!commit.pending());
+}
+
 ANDROMEDA_TEST(modeWaitsOnlyInsideTheFrame) {
   ConfiguredCommit commit;
   CHECK(!commit.requestMode({.width = 800, .height = 600}));
@@ -179,7 +189,7 @@ ANDROMEDA_TEST(randomCommitSequencesKeepLogicalStateOnTheLiveState) {
     OutputModel output;
     std::optional<RequestedMode> lastMode;
     for (int step = 0; step < 200; ++step) {
-      switch (rng() % 6) {
+      switch (rng() % 7) {
       case 0:
       case 1: {
         const PowerState next{.desktopEnabled = rng() % 4 != 0, .dpmsOff = rng() % 3 == 0};
@@ -223,6 +233,19 @@ ANDROMEDA_TEST(randomCommitSequencesKeepLogicalStateOnTheLiveState) {
           CHECK(ready->deferred);
           CHECK(std::holds_alternative<ConfiguredCommit::Idle>(output.commit.state()));
           output.run(*ready, randomOutcome(rng));
+        } else {
+          CHECK(output.commit.state() == before);
+        }
+        break;
+      }
+      case 6: {
+        // An output-management commit turns the connector off: a run queued outside the frame handler then waits for
+        // the render thread, which a disabled output still gets; nothing else changes.
+        const ConfiguredCommit::State before = output.commit.state();
+        output.commit.noFlipComes();
+        if (const auto* queued = std::get_if<ConfiguredCommit::Queued>(&before)) {
+          CHECK(output.commit.waitsForRender());
+          CHECK(std::get<ConfiguredCommit::Queued>(output.commit.state()).run == queued->run);
         } else {
           CHECK(output.commit.state() == before);
         }
