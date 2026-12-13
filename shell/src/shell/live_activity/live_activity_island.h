@@ -42,11 +42,13 @@ class InputArea;
 class NotificationManager;
 class MprisService;
 class PipeWireService;
+class Input;
 class Label;
 class Node;
 class ProgressBar;
 class RenderContext;
 class WaylandConnection;
+struct KeyboardEvent;
 struct PointerEvent;
 struct wl_output;
 struct wl_surface;
@@ -144,6 +146,9 @@ public:
   [[nodiscard]] std::function<void()> refresher();
   void onOutputChange();
   bool onPointerEvent(const PointerEvent& event);
+  // The banner's reply field takes the keys while the island surface has the keyboard focus.
+  [[nodiscard]] bool ownsKeyboardSurface(wl_surface* surface) const;
+  void onKeyboardEvent(const KeyboardEvent& event);
 
 private:
   struct Rect {
@@ -267,6 +272,12 @@ private:
     Label* bannerTitle = nullptr;
     Label* bannerBody = nullptr;
     Node* bannerActionRow = nullptr;
+    Node* bannerButtons = nullptr;
+    Flex* bannerReplyField = nullptr;
+    Input* bannerReplyInput = nullptr;
+    Node* bannerReplyNote = nullptr;
+    Glyph* bannerReplyNoteGlyph = nullptr;
+    Label* bannerReplyNoteLabel = nullptr;
     std::array<Button*, 3> bannerActions{};
     Button* bannerClose = nullptr;
     bool bannerHover = false;
@@ -341,6 +352,24 @@ private:
   // The banner's §9.2 action buttons (hidden until a banner has actions); the first is the primary capsule.
   std::unique_ptr<Node> bannerActionRow(Instance& inst);
   void bannerAction(Instance& inst, std::size_t index);
+  // A banner's inline reply (rulebook §9.2): Typing shows the field on one island, Sent and Failed the note that
+  // replaces it for component.notification.sent_ms. Only setReplyPhase changes the phase.
+  enum class ReplyPhase : std::uint8_t { Off, Typing, Sent, Failed };
+  struct Reply {
+    std::uint32_t id = 0;
+    ReplyPhase phase = ReplyPhase::Off;
+    Instance* inst = nullptr;
+    // The island surface has the keyboard; the field holds the banner only then.
+    bool focused = false;
+  };
+  void startReply(Instance& inst);
+  void onKeyboardFocus(wl_surface* surface, bool entered);
+  void sendReply(const std::string& text);
+  void setReplyPhase(ReplyPhase phase, Instance* inst = nullptr);
+  // The reply ends when its banner left the island (ended, dropped or closed by its app).
+  void syncReply();
+  // The banner timeout pauses while the pointer is over the banner or the queue holds it.
+  void syncBannerPause();
   void applyContent(Instance& inst);
   // P7a: after the rest parts took their target visibility, before layout. `before` holds where each part was drawn.
   // Returns true when a change starts; the leaving parts stay drawn out of the layout.
@@ -439,6 +468,9 @@ private:
   void syncHoverProgress(Instance& inst);
   using Queue = IslandQueue<BannerItem, OsdContent>;
   void apply(Queue::Step step);
+  // Holds the reply's banner while it has a focused draft or shows Sent or Couldn't send; a covered banner keeps its
+  // hold until it is back.
+  [[nodiscard]] Queue::Step holdStep();
   void startBannerTimer(std::chrono::milliseconds delay);
   void endBanner();
   // The user closed or acted on the shown banner: it ends as endBanner does, and the caller closes its notification
@@ -472,12 +504,15 @@ private:
   Timer m_osdTimer;
   Timer m_bannerTimer;
   std::chrono::steady_clock::time_point m_bannerDeadline;
-  // A banner whose timeout a hover paused, with the time it had left.
+  // A banner whose timeout a hover or a held reply paused, with the time it had left.
   struct BannerPause {
     std::uint32_t id = 0;
     std::chrono::milliseconds left{0};
   };
   std::optional<BannerPause> m_bannerPausedFor;
+  Reply m_reply;
+  Timer m_replyTimer;
+  Signal<wl_surface*, bool>::ScopedConnection m_keyboardFocusConn;
   Queue m_queue;
   // Read-only views: only m_queue changes the OSD and the banners.
   const std::optional<OsdContent>& m_osd = m_queue.osd();

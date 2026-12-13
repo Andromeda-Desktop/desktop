@@ -677,7 +677,14 @@ namespace {
 
 } // namespace
 
-WaylandConnection::WaylandConnection(Purpose purpose) : m_purpose(purpose) {}
+WaylandConnection::WaylandConnection(Purpose purpose) : m_purpose(purpose) {
+  m_seatHandler.setKeyboardFocusCallback([this](wl_surface* surface, bool entered) {
+    if (m_textInputService != nullptr) {
+      m_textInputService->onKeyboardFocusSurface(surface, entered);
+    }
+    m_keyboardFocusChanged.emit(surface, entered);
+  });
+}
 
 WaylandConnection::~WaylandConnection() { cleanup(); }
 
@@ -965,13 +972,6 @@ void WaylandConnection::setTextInputService(TextInputService* service) {
   // A Wayland display only ever gets the Wayland service.
   auto* textInputService = static_cast<WaylandTextInputService*>(service);
   m_textInputService = textInputService;
-  if (textInputService != nullptr) {
-    m_seatHandler.setKeyboardFocusCallback([textInputService](wl_surface* surface, bool entered) {
-      textInputService->onKeyboardFocusSurface(surface, entered);
-    });
-  } else {
-    m_seatHandler.setKeyboardFocusCallback({});
-  }
   bindTextInputService();
 }
 

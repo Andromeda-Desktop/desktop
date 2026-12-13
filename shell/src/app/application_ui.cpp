@@ -200,6 +200,8 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   } else if (dialogOwns(m_searchPickerDialogPopup)) {
     m_searchPickerDialogPopup.onKeyboardEvent(event);
   } else if (m_pluginLayerHost.onKeyboardEvent(event)) {
+  } else if (m_liveActivity.ownsKeyboardSurface(focus)) {
+    m_liveActivity.onKeyboardEvent(event);
   } else if (m_desktopIcons.ownsSurface(focus)) {
     m_desktopIcons.onKeyboardEvent(event);
   } else if (m_settingsWindow.ownsKeyboardSurface(focus)) {

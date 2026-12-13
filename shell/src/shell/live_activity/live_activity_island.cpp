@@ -12,6 +12,11 @@
 #include "calendar/calendar_service.h"
 #include "dbus/mpris/mpris_art.h"
 #include "shell/notification_center/notification_icon.h"
+#include "shell/notification_center/notification_reply_field.h"
+#include "platform/input_events.h"
+#include "ui/controls/flex.h"
+#include "ui/controls/glyph.h"
+#include "ui/controls/input.h"
 #include "dbus/mpris/mpris_service.h"
 #include "render/core/texture_manager.h"
 #include "notification/notification_display_name.h"
@@ -149,6 +154,7 @@ namespace {
   constexpr float kBarWidth = 3.0F;
   constexpr auto kCollapseDelay = std::chrono::milliseconds(300);
   constexpr auto kOsdTime = std::chrono::milliseconds(1500);
+  constexpr std::string_view kInlineReplyKey = "inline-reply";
 
   // Play/pause is the inverted "on" button: a label fill under an opaque-surface glyph, in either scheme.
   Button::ButtonPalette onPalette() {
@@ -243,6 +249,9 @@ void LiveActivityIsland::initialize(WaylandConnection& wayland, ConfigService* c
   m_wayland = &wayland;
   m_config = config;
   m_renderContext = renderContext;
+  m_keyboardFocusConn = wayland.keyboardFocusChanged().connect(
+      [this](wl_surface* surface, bool entered) { onKeyboardFocus(surface, entered); }
+  );
 }
 
 void LiveActivityIsland::setVisibilityCallback(VisibilityCallback callback) {
@@ -408,10 +417,20 @@ void LiveActivityIsland::apply(Queue::Step step) {
     m_osdTimer.stop();
   }
   if (step.banner == Queue::TimerCmd::Start) {
-    startBannerTimer(std::chrono::milliseconds{m_banner->timeoutMs});
+    // A pointer or a held reply keeps the banner: the timer resumes when it is released.
+    if (!m_bannerPausedFor.has_value() || !m_banner.has_value() || m_bannerPausedFor->id != m_banner->id) {
+      startBannerTimer(std::chrono::milliseconds{m_banner->timeoutMs});
+    }
   } else if (step.banner == Queue::TimerCmd::Stop) {
+    if (m_bannerTimer.active() && m_banner.has_value() && m_queue.held() == m_banner->id
+        && (!m_bannerPausedFor.has_value() || m_bannerPausedFor->id != m_banner->id)) {
+      const auto left = std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
+      m_bannerPausedFor = BannerPause{.id = m_banner->id, .left = left};
+    }
     m_bannerTimer.stop();
   }
+  syncReply();
+  syncBannerPause();
   if (step.changed) {
     updateAllFaces();
     for (auto& inst : m_instances) {
@@ -546,6 +565,7 @@ void LiveActivityIsland::ensureSurfaces() {
     }
     return false;
   });
+  syncReply();
 
   for (const auto& output : m_wayland->outputs()) {
     if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
@@ -664,6 +684,7 @@ void LiveActivityIsland::destroySurfaces() {
     inst->animations.cancelAll();
   }
   m_instances.clear();
+  syncReply();
   syncBars();
   syncElapsedTimer();
 }
@@ -2278,6 +2299,16 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       }
     }
     inst.bannerActionRow->setVisible(!m_banner->actions.empty());
+    const ReplyPhase reply = m_reply.id == m_banner->id && m_reply.inst == &inst ? m_reply.phase : ReplyPhase::Off;
+    inst.bannerButtons->setVisible(reply == ReplyPhase::Off);
+    inst.bannerReplyField->setVisible(reply == ReplyPhase::Typing);
+    inst.bannerReplyNote->setVisible(reply == ReplyPhase::Sent || reply == ReplyPhase::Failed);
+    if (reply == ReplyPhase::Sent || reply == ReplyPhase::Failed) {
+      const bool sent = reply == ReplyPhase::Sent;
+      inst.bannerReplyNoteGlyph->setGlyph(sent ? "check" : "alert-circle");
+      inst.bannerReplyNoteGlyph->setColor(colorSpecFromRole(sent ? ColorRole::Accent : ColorRole::Danger));
+      inst.bannerReplyNoteLabel->setText(i18n::tr(sent ? "notifications.inline-reply.sent" : "notifications.inline-reply.failed"));
+    }
     inst.bannerTitle->setText(m_banner->title);
     inst.bannerBody->setText(m_banner->body);
     inst.bannerBody->setVisible(!m_banner->body.empty());
@@ -2797,15 +2828,46 @@ std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
       inst.bannerActions[i]->setCustomPalette(livePalette(false));
     }
   }
+  inst.bannerButtons = row.get();
+  // The reply field and its Sent / Couldn't send note take the buttons' place (rulebook §9.2 banner reply).
+  auto field = notificationReplyField({
+      .input = &inst.bannerReplyInput,
+      .onSend = [this](const std::string& text) { sendReply(text); },
+      .onCancel = [this] { setReplyPhase(ReplyPhase::Off); },
+  });
+  field->setVisible(false);
+  inst.bannerReplyField = field.get();
+  auto note = ui::row(
+      {.align = FlexAlign::Center, .gap = Tokens::spaceP8, .height = kActionHeight, .visible = false},
+      ui::glyph({
+          .out = &inst.bannerReplyNoteGlyph,
+          .glyph = "check",
+          .glyphSize = Tokens::sizeSymbol,
+          .color = colorSpecFromRole(ColorRole::Accent),
+      }),
+      ui::label({
+          .out = &inst.bannerReplyNoteLabel,
+          .fontSize = Tokens::typeFootnote.size,
+          .color = liveLabel2(),
+          .maxLines = 1,
+      })
+  );
+  inst.bannerReplyNote = note.get();
   auto block = ui::column({.align = FlexAlign::Stretch, .visible = false});
   block->addChild(ui::node({.height = kActionTop}));
   block->addChild(std::move(row));
+  block->addChild(std::move(field));
+  block->addChild(std::move(note));
   inst.bannerActionRow = block.get();
   return block;
 }
 
 void LiveActivityIsland::bannerAction(Instance& inst, std::size_t index) {
   if (!m_banner.has_value() || index >= m_banner->actions.size()) {
+    return;
+  }
+  if (m_banner->actions[index].first == kInlineReplyKey) {
+    startReply(inst);
     return;
   }
   const std::string key = m_banner->actions[index].first;
@@ -2991,27 +3053,174 @@ void LiveActivityIsland::setBannerHover(Instance& inst, bool hover) {
 void LiveActivityIsland::syncBannerHover(Instance& inst) {
   inst.bannerHover = inst.pointerOver && inst.morph.shown() == Face::Banner;
   syncBannerClose(inst);
+  syncBannerPause();
+}
+
+// The banner timer resumes with at least component.notification.resume_ms once neither the pointer nor a held reply keeps it.
+void LiveActivityIsland::syncBannerPause() {
   const bool anyHover = std::ranges::any_of(m_instances, [](const auto& i) { return i->bannerHover; });
-  if (anyHover && m_banner.has_value() && m_bannerTimer.active()) {
-    // A newer banner replaced the paused one under the pointer (the queue released or kept the old one): the pause
-    // moves to the new banner.
-    if (m_bannerPausedFor.has_value() && m_bannerPausedFor->id != m_banner->id) {
-      m_bannerPausedFor.reset();
-    }
-    m_bannerTimer.stop();
-    // Already paused (the timer stopped and started again under the pointer): the saved time stays.
-    if (m_bannerPausedFor.has_value()) {
-      return;
-    }
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
-    m_bannerPausedFor = BannerPause{.id = m_banner->id, .left = left};
-  } else if (!anyHover && m_bannerPausedFor.has_value()) {
-    if (m_banner.has_value() && m_banner->id == m_bannerPausedFor->id) {
-      // Long enough to read again after the pointer leaves, never less than the notification had left.
-      startBannerTimer(std::max(m_bannerPausedFor->left, std::chrono::milliseconds{Tokens::componentNotificationResumeMs}));
-    }
+  const bool want = m_banner.has_value() && (anyHover || m_queue.held() == m_banner->id);
+  if (m_bannerPausedFor.has_value() && (!want || m_bannerPausedFor->id != m_banner->id)) {
+    const BannerPause paused = *m_bannerPausedFor;
     m_bannerPausedFor.reset();
+    if (m_banner.has_value() && m_banner->id == paused.id && m_queue.bannerTimerRunning()) {
+      // Long enough to read again after the pointer or reply releases it, never less than the notification had left.
+      startBannerTimer(std::max(paused.left, std::chrono::milliseconds{Tokens::componentNotificationResumeMs}));
+    }
   }
+  if (want && !m_bannerPausedFor.has_value()) {
+    const auto left = m_bannerTimer.active()
+        ? std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now())
+        : std::chrono::milliseconds{m_banner->timeoutMs};
+    m_bannerTimer.stop();
+    m_bannerPausedFor = BannerPause{.id = m_banner->id, .left = left};
+  }
+}
+
+void LiveActivityIsland::startReply(Instance& inst) {
+  if (!m_banner.has_value() || inst.surface == nullptr) {
+    return;
+  }
+  if (m_reply.phase == ReplyPhase::Typing && m_reply.id == m_banner->id && m_reply.inst == &inst) {
+    return;
+  }
+  setReplyPhase(ReplyPhase::Typing, &inst);
+}
+
+void LiveActivityIsland::setReplyPhase(ReplyPhase phase, Instance* inst) {
+  const auto live = [this](const Instance* i) {
+    return i != nullptr && std::ranges::any_of(m_instances, [i](const auto& own) { return own.get() == i; });
+  };
+  const Reply was = m_reply;
+  const bool fresh = phase != ReplyPhase::Off && m_banner.has_value()
+                     && (was.phase == ReplyPhase::Off || was.id != m_banner->id || (inst != nullptr && inst != was.inst));
+  if (phase == ReplyPhase::Off) {
+    m_reply = {};
+  } else if (fresh) {
+    m_reply = Reply{.id = m_banner->id, .phase = phase, .inst = inst != nullptr ? inst : was.inst};
+  } else {
+    m_reply.phase = phase;
+  }
+  // Couldn't send keeps the keyboard: the field comes back with the draft without taking the keyboard again.
+  const auto keepsKeyboard = [](ReplyPhase p) { return p == ReplyPhase::Typing || p == ReplyPhase::Failed; };
+  if (live(was.inst) && keepsKeyboard(was.phase) && (!keepsKeyboard(m_reply.phase) || m_reply.inst != was.inst)) {
+    was.inst->inputDispatcher.setFocus(nullptr);
+    was.inst->surface->setKeyboardInteractivity(LayerShellKeyboard::None);
+  }
+  if (m_reply.phase == ReplyPhase::Typing && live(m_reply.inst) && (fresh || was.phase != ReplyPhase::Typing)) {
+    Instance& typing = *m_reply.inst;
+    if (fresh) {
+      clearNotificationReplyField(*typing.bannerReplyField);
+      m_reply.focused = m_wayland != nullptr && m_wayland->lastKeyboardSurface() == typing.surface->wlSurface();
+      // Exclusive only takes the keyboard; on demand once the surface has it (onKeyboardFocus), so a click elsewhere
+      // or a covering OSD or activity never locks the keyboard on the island.
+      typing.surface->setKeyboardInteractivity(m_reply.focused ? LayerShellKeyboard::OnDemand : LayerShellKeyboard::Exclusive);
+    }
+    if (fresh || m_reply.focused) {
+      typing.inputDispatcher.setFocus(typing.bannerReplyInput->inputArea());
+    }
+  }
+  m_replyTimer.stop();
+  if (m_reply.phase == ReplyPhase::Sent || m_reply.phase == ReplyPhase::Failed) {
+    m_replyTimer.start(
+        std::chrono::milliseconds{Tokens::componentNotificationSentMs},
+        [this, alive = std::weak_ptr<bool>(m_alive)] {
+          if (alive.expired()) {
+            return;
+          }
+          if (m_reply.phase == ReplyPhase::Failed) {
+            setReplyPhase(ReplyPhase::Typing);
+            return;
+          }
+          const std::uint32_t id = m_reply.id;
+          setReplyPhase(ReplyPhase::Off);
+          apply(m_queue.dropIf([id](const BannerItem& b) { return b.id == id; }));
+        }
+    );
+  }
+  Queue::Step step = holdStep();
+  step.changed = true;
+  apply(step);
+  // The reply went out: however Sent ends (its timer, a dropped banner, a removed island), the notification closes as
+  // dismissed. Deferred, because the close drops the banner through apply().
+  if (was.phase == ReplyPhase::Sent && m_reply.phase != ReplyPhase::Sent && m_notifications != nullptr) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, id = was.id] { (void)m_notifications->close(id, CloseReason::Dismissed); });
+  }
+}
+
+LiveActivityIsland::Queue::Step LiveActivityIsland::holdStep() {
+  const bool shown = m_banner.has_value() && m_banner->id == m_reply.id;
+  if (m_reply.phase != ReplyPhase::Off && !shown) {
+    return {};
+  }
+  const bool live = std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; });
+  const bool typing = m_reply.phase == ReplyPhase::Typing && m_reply.focused && live;
+  const bool hold = typing || m_reply.phase == ReplyPhase::Sent || m_reply.phase == ReplyPhase::Failed;
+  if (hold == m_queue.held().has_value()) {
+    return {};
+  }
+  return hold ? m_queue.hold() : m_queue.release();
+}
+
+// A click elsewhere takes the keyboard: the draft stays in the field, but the banner times out again unless the
+// pointer or a click on the field keeps it.
+void LiveActivityIsland::onKeyboardFocus(wl_surface* surface, bool entered) {
+  const bool live = std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; });
+  if (m_reply.phase == ReplyPhase::Off || !live || m_reply.inst->surface == nullptr || m_reply.inst->surface->wlSurface() != surface) {
+    return;
+  }
+  m_reply.focused = entered;
+  Instance& inst = *m_reply.inst;
+  if (entered) {
+    inst.surface->setKeyboardInteractivity(LayerShellKeyboard::OnDemand);
+  }
+  inst.inputDispatcher.setFocus(entered && m_reply.phase == ReplyPhase::Typing ? inst.bannerReplyInput->inputArea() : nullptr);
+  inst.surface->requestRedraw();
+  apply(holdStep());
+}
+
+void LiveActivityIsland::sendReply(const std::string& text) {
+  if (m_reply.phase != ReplyPhase::Typing || m_notifications == nullptr) {
+    return;
+  }
+  const bool sent = m_notifications->invokeInlineReply(m_reply.id, text, false);
+  if (sent && m_reply.inst != nullptr) {
+    clearNotificationReplyField(*m_reply.inst->bannerReplyField);
+  }
+  if (!sent) {
+    kLog.warn("notification #{}: inline reply not delivered", m_reply.id);
+  }
+  setReplyPhase(sent ? ReplyPhase::Sent : ReplyPhase::Failed);
+}
+
+void LiveActivityIsland::syncReply() {
+  if (m_reply.phase == ReplyPhase::Off) {
+    return;
+  }
+  const std::uint32_t id = m_reply.id;
+  const bool island = std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; });
+  const bool present = (m_banner.has_value() && m_banner->id == id)
+                       || std::ranges::any_of(m_queue.queued(), [id](const BannerItem& b) { return b.id == id; });
+  if (!island || !present) {
+    setReplyPhase(ReplyPhase::Off);
+  }
+}
+
+bool LiveActivityIsland::ownsKeyboardSurface(wl_surface* surface) const {
+  return surface != nullptr && (m_reply.phase == ReplyPhase::Typing || m_reply.phase == ReplyPhase::Failed)
+         && std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; })
+         && m_reply.inst->surface != nullptr && m_reply.inst->surface->wlSurface() == surface;
+}
+
+void LiveActivityIsland::onKeyboardEvent(const KeyboardEvent& event) {
+  // While an OSD or an activity covers the banner, or Couldn't send shows, keys go nowhere: no unseen text or send.
+  const bool shown = m_queue.mode() == Queue::Mode::Banner && m_banner.has_value() && m_banner->id == m_reply.id;
+  if (m_reply.phase != ReplyPhase::Typing || m_reply.inst == nullptr || !shown) {
+    return;
+  }
+  Instance& inst = *m_reply.inst;
+  inst.inputDispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+  inst.surface->requestRedraw();
 }
 
 // The close button closes the notification (it leaves the notification center); the banner Returns into the island.

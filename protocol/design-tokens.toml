@@ -752,6 +752,7 @@ timeout_ms = 2000
 [component.notification]
 timeout_ms = 5000
 resume_ms = 2000  # a banner left by the pointer stays this long (proto overlays.js)
+sent_ms = 1200  # a banner's "Sent" (or "Couldn't send") reply confirmation shows this long
 stack_visible = 3
 stack_offset = 8.0
 stack_scale = 0.96
