@@ -441,9 +441,9 @@ namespace andromeda::qos {
       Scope& scope = it->second;
       if (m_shellUnits.contains(unit)) {
         kLog.info("{} holds the shell: QoS releases it", unit);
+        m_reclaimer.forget(unit);
         m_actuator.apply(unit, scope.dir, settingsFor(Tier::Visible, m_efficiencyCpus, m_focusMemoryLow), false);
         m_actuator.forget(unit);
-        m_reclaimer.forget(unit);
         registry().holds.forget(unit);
         registry().apps.erase(unit);
         if (m_focused == unit) {
