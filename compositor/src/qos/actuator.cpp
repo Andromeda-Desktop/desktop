@@ -191,7 +191,7 @@ namespace andromeda::qos {
   }
 
   void Actuator::resetAppUnits(std::function<bool(const std::string&)> skip) {
-    m_units.listUnits({"app-*.scope", "app-*.service"}, [this, skip = std::move(skip)](const std::string& unit) {
+    m_units.listUnits({"app-*.scope", "app-*.service", "dev-*.scope"},[this, skip = std::move(skip)](const std::string& unit) {
       if (skip(unit)) {
         return;
       }

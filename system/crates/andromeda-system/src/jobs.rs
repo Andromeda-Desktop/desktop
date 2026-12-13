@@ -83,10 +83,13 @@ impl<'a> Split<'a> {
         out
     }
 
-    /// The session `head` leads: `head` itself (protected under a terminal), the terminal's foreground job, and each
-    /// other child subtree; processes of the session whose parent is outside it (reparented orphans) are subtrees too.
+    /// The session `head` leads: `head` itself (protected when it is a terminal's shell, i.e. leads a session with a
+    /// terminal; a job moved into a scope of its own keeps the terminal but not the lead), the terminal's foreground
+    /// job, and each other child subtree; processes of the session whose parent is outside it (reparented orphans)
+    /// are subtrees too.
     fn session(&mut self, head: &'a Proc, root_session: bool, terminal: bool) {
-        self.make(if terminal { Kind::Protected } else { Kind::Foreground }, head, &[head], root_session, terminal);
+        let shell = terminal && head.pid == head.sid;
+        self.make(if shell { Kind::Protected } else { Kind::Foreground }, head, &[head], root_session, terminal);
         let sid = head.sid;
         let own: Vec<&Proc> =
             self.children.get(&head.pid).into_iter().flatten().filter(|c| c.sid == sid).copied().collect();
@@ -350,6 +353,20 @@ mod tests {
                 (30, Kind::Subtree, 2900, 1),
                 (40, Kind::ForeignSession, 308, 5),
             ]
+        );
+    }
+
+    /// A job started from a tab in a scope of its own (tools/scope.sh: a headless compositor) keeps the tab's terminal
+    /// but not its session's lead: it is pausable, not a shell.
+    #[test]
+    fn a_scoped_job_from_a_tab_is_not_a_shell() {
+        let procs = [
+            tty(p(50, 10, 50, 10, "andromeda", 6000), 50),
+            tty(p(51, 50, 50, 10, "Xwayland", 80), 50),
+        ];
+        assert_eq!(
+            kinds(&group("dev-headless-1a2b.scope", &procs, Some(&Windows::default()))),
+            vec![(50, Kind::Foreground, 6000, 1), (51, Kind::Foreground, 80, 1)]
         );
     }
 

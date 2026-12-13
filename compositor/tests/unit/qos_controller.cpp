@@ -32,6 +32,7 @@ namespace {
   constexpr const char* kEditor = "app-org.example.Editor-1.scope";
   constexpr const char* kBrowser = "app-org.example.Browser-600.scope";
   constexpr const char* kLaunch = "app-andromeda-launch.sh-22.scope";
+  constexpr const char* kNested = "dev-headless-1a2b.scope";
 
   class FakeUnits : public SystemdUnits {
   public:
@@ -58,7 +59,8 @@ namespace {
   // A /proc and /sys tree: the terminal window (pid 100) runs a shell (pid 200) in a ptyd shell scope; that shell
   // started a windowed app (pid 400) and a build (pid 201). The editor (pid 300) has its own scope; a shell started
   // from it (pid 500) runs there too. The browser (pid 600) moved into its own scope after it forked its renderer host
-// (pid 601), which stays in the launch scope; its audio service (pid 602) was forked after the move.
+// (pid 601), which stays in the launch scope; its audio service (pid 602) was forked after the move. A nested session
+// (pid 700, `just dev-nested`) runs in its tools/scope.sh scope.
   struct Fixture {
     Fixture() {
       root = std::filesystem::temp_directory_path() / std::format("qos-controller-{}", getpid());
@@ -80,6 +82,7 @@ namespace {
       process(600, kBrowser, "601 602 ");
       process(601, kLaunch);
       process(602, kBrowser);
+      process(700, kNested);
       write(root / "power/BAT0/type", "Battery\n");
       write(root / "power/BAT0/status", "Discharging\n");
       setenv("ANDROMEDA_QOS_TEST_POWER_SUPPLY", (root / "power").c_str(), 1);
@@ -136,6 +139,18 @@ ANDROMEDA_TEST(aWindowedAppStartedFromATerminalShellGetsItsOwnScope) {
   CHECK(units.started.contains(400));
   CHECK(!units.started.contains(200));
   CHECK(!units.started.contains(201));
+}
+
+ANDROMEDA_TEST(aHiddenNestedSessionInItsDevScopeIsThrottled) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(700, true)};
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  fixture.run(150);
+  CHECK(registry().apps.at(kNested).tier == Tier::HiddenLong);
+  CHECK(!units.started.contains(700));
 }
 
 ANDROMEDA_TEST(focusRaisesAThrottledAppAtOnce) {

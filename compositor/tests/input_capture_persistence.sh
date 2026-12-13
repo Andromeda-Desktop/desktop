@@ -236,7 +236,7 @@ wait "$COMPOSITOR_PID"
 cp "$RUNTIME/compositor.log" "$RUNTIME/compositor-before-restart.log"
 : > "$RUNTIME/compositor.log"
 WAYLAND_DISPLAY=input-capture-isolated-parent WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 \
-  "$COMPOSITOR" "$RUNTIME/config.toml" <&"$PHYSICAL_FD" > "$RUNTIME/compositor.log" 2>&1 &
+  "$REPO/../tools/scope.sh" input-capture "$COMPOSITOR" "$RUNTIME/config.toml" <&"$PHYSICAL_FD" > "$RUNTIME/compositor.log" 2>&1 &
 COMPOSITOR_PID=$!
 PIDS+=("$COMPOSITOR_PID")
 await_events "$RUNTIME/compositor.log" 'ready display=' 1 "restarted isolated compositor"
