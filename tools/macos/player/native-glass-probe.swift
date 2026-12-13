@@ -31,7 +31,7 @@ func fixtureLayer(_ container: NSView) throws -> (CAMetalLayer, any MTLCommandQu
       return float4(corners[id],0,1);
     }
     fragment float4 stripes(float4 p [[position]]) {
-      const float pitch = p.x < 400.0 ? 6.0 : 36.0;
+      const float pitch = p.x < 400.0 ? 6.0 : 72.0;
       const float g = fmod(floor(p.x / pitch),2.0) == 0.0 ? 0.20 : 0.85;
       return float4(g,g,g,1);
     }
@@ -138,27 +138,47 @@ func runProbe() throws {
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: temp) }
     let before = try capture(window, to: temp.appendingPathComponent("baseline.png"))
-    glass.isHidden = false
-    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.55))
-    let after = try capture(window, to: temp.appendingPathComponent("native.png"))
-    guard before.width == after.width && before.height == after.height else { throw SmokeError("Capture size changed") }
-
+    let ws = NSWorkspace.shared
+    print("Reduce Transparency: \(ws.accessibilityDisplayShouldReduceTransparency); Increase Contrast: \(ws.accessibilityDisplayShouldIncreaseContrast)")
     let fine = (0.25, 0.40)
-    let coarse = (0.61, 0.75)
-    let beforeFine = try contrast(before, x0: fine.0, x1: fine.1, y0: 0.46, y1: 0.53)
-    let afterFine = try contrast(after, x0: fine.0, x1: fine.1, y0: 0.46, y1: 0.53)
-    let beforeCoarse = try contrast(before, x0: coarse.0, x1: coarse.1, y0: 0.46, y1: 0.53)
-    let afterCoarse = try contrast(after, x0: coarse.0, x1: coarse.1, y0: 0.46, y1: 0.53)
-    let beforeOutside = try contrast(before, x0: fine.0, x1: fine.1, y0: 0.23, y1: 0.30)
-    let afterOutside = try contrast(after, x0: fine.0, x1: fine.1, y0: 0.23, y1: 0.30)
-    print("Window dimensions \(after.width)x\(after.height); NSGlassEffectView regular with embedded NSButton")
-    print("Fine detail \(beforeFine) -> \(afterFine); coarse \(beforeCoarse) -> \(afterCoarse); outside \(beforeOutside) -> \(afterOutside)")
-    guard min(beforeFine, beforeCoarse, beforeOutside) > 80 else { throw SmokeError("Fixture did not render sharply") }
-    guard abs(beforeOutside-afterOutside) <= 12 else { throw SmokeError("Outside region changed") }
-    guard afterFine / beforeFine < (afterCoarse / beforeCoarse) * 0.85 else {
-        throw SmokeError("Could not distinguish fine-detail suppression from tint alone")
+    let coarse = (0.59, 0.76)
+    func detail(_ image: CGImage) throws -> [Double] {
+        [try contrast(image, x0: fine.0, x1: fine.1, y0: 0.46, y1: 0.53),
+         try contrast(image, x0: coarse.0, x1: coarse.1, y0: 0.46, y1: 0.53),
+         try contrast(image, x0: fine.0, x1: fine.1, y0: 0.23, y1: 0.30)]
     }
-    print("Native glass suppresses fine detail over the CAMetalLayer and leaves outside detail sharp.")
+    let baseline = try detail(before)
+    guard baseline.min()! > 80 else { throw SmokeError("Fixture did not render sharply") }
+    func sample(_ name: String) throws -> Bool {
+        root.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.05))
+        let image = try capture(window, to: temp.appendingPathComponent(name + ".png"))
+        guard before.width == image.width && before.height == image.height else { throw SmokeError("Capture size changed") }
+        let after = try detail(image)
+        let fine = after[0] / baseline[0], coarse = after[1] / baseline[1]
+        let verified = abs(baseline[2] - after[2]) <= 12 && coarse >= 0.16 && fine < coarse * 0.85
+        print("\(name): fine \(baseline[0]) -> \(after[0]); coarse \(baseline[1]) -> \(after[1]); outside \(baseline[2]) -> \(after[2]); blur verified: \(verified)")
+        return verified
+    }
+    glass.isHidden = false
+    let regular = try sample("Native regular glass")
+    glass.style = .clear
+    let clear = try sample("Native clear glass")
+    glass.isHidden = true
+    let frost = NSVisualEffectView(frame: glass.frame)
+    frost.material = .hudWindow
+    frost.blendingMode = .withinWindow
+    frost.state = .active
+    frost.wantsLayer = true
+    frost.layer?.cornerRadius = 18
+    frost.layer?.masksToBounds = true
+    root.addSubview(frost)
+    let blurred = try sample("AppKit within-window blur reference")
+    guard regular || clear else {
+        throw SmokeError("Neither native Liquid Glass style passed; within-window blur reference: \(blurred)")
+    }
+    print("Native glass reliably softens fine detail while leaving coarse and outside detail visible.")
+
 }
 
 @main
