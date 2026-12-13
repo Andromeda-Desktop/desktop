@@ -211,7 +211,6 @@ shell/src/shell/settings/settings_content_common.cpp|S1|constexpr float kPreview
 shell/src/shell/settings/settings_content_datetime.cpp|S1|constexpr float kSelectWidth = 260.0F;
 shell/src/shell/settings/settings_content_default_apps.cpp|S1|constexpr float kSelectWidth = 260.0F;
 shell/src/shell/settings/settings_content_displays.cpp|S1|.height = 2.0F * scale}));
-shell/src/shell/settings/settings_content_displays.cpp|S1|constexpr float kCanvasHeight = 148.0F;
 shell/src/shell/settings/settings_content_displays.cpp|S1|constexpr float kCanvasInset = 16.0F;
 shell/src/shell/settings/settings_content_displays.cpp|S1|constexpr float kCanvasWidth = 560.0F;
 shell/src/shell/settings/settings_content_displays.cpp|S1|constexpr float kSelectWidth = 190.0F;

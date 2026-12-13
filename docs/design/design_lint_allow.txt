@@ -13,6 +13,7 @@ S1 | shell/src/shell/activity/activity_window.cpp | kColumnWidth = | Activity nu
 S1 | shell/src/shell/activity/activity_window.cpp | kEnergyWidth = | Activity Energy column: 4-bar meter width from the mockup
 S1 | shell/src/shell/activity/activity_window.cpp | kHistoryGraphWidth = | Activity History sparkline width from the mockup
 S1 | shell/src/shell/settings/settings_selection_style.h | kSelectWidth = | Settings select width (settings-v2 mockup rows: fits the longest select label at body size)
+S1 | shell/src/shell/settings/settings_content_displays.cpp | kCanvasHeight = | Displays arrangement canvas height: fits the display models with their top slabs and stands (PR #85)
 S1 | shell/src/shell/settings/settings_content_power.cpp | kAppRuleSelectWidth = | Battery per-app QoS rule select: fits "Never Throttle" (mockup A, .agent/mockups/battery.html)
 S1 | shell/src/shell/settings/settings_content_power.cpp | kThresholdSelectWidth = | Battery low-power threshold select: fits "Off" / "30 %"
 S1 | shell/src/shell/settings/settings_content_power.cpp | kBatteryStrokeWidth = | battery glyph outline (mockup A): a hairline glyph stroke, not a layout size
