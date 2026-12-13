@@ -1,0 +1,65 @@
+name: Viewer macOS window
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['viewer/macos-window-*']
+    paths:
+      - apps/viewer/**
+      - andromeda-preview/**
+      - libdesk-ui/**
+      - libdesk-app/**
+      - tools/macos/**
+      - .github/workflows/check-viewer-window-macos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    runs-on: macos-26
+    timeout-minutes: 30
+    concurrency:
+      group: viewer-window-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      CI: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Tools
+        run: |
+          brew install meson ninja llvm lld pkgconf librsvg ncurses coreutils gnu-sed
+          # The scripts call GNU sed and sha256sum, and the LLVM Mach-O tools by their Linux names. Compiling stays
+          # with Apple clang: brew clang brings its own libc++ headers.
+          mkdir -p /tmp/llvm-tools
+          for tool in llvm-otool llvm-install-name-tool llvm-strip llvm-ar llvm-nm; do
+            ln -s "$(brew --prefix)/opt/llvm/bin/$tool" /tmp/llvm-tools/
+          done
+          echo /tmp/llvm-tools >> "$GITHUB_PATH"
+          for dir in lld/bin ncurses/bin coreutils/libexec/gnubin gnu-sed/libexec/gnubin; do
+            echo "$(brew --prefix)/opt/$dir" >> "$GITHUB_PATH"
+          done
+          # The stb of the Arch package; later upstream commits move stb_image_resize2.h to deprecated/.
+          git clone -q https://github.com/nothings/stb /tmp/stb-src
+          git -C /tmp/stb-src checkout -q 31c1ad37456438565541f4919958214b6e762fb4
+          mkdir -p /tmp/stb && cp /tmp/stb-src/*.h /tmp/stb/
+      - name: Dependencies
+        run: DARWIN_SDK=$(xcrun --show-sdk-path) STB_INCLUDE=/tmp/stb tools/macos/deps.py
+      - name: Build Viewer and its private document service
+        run: |
+          test "$(uname -m)" = arm64
+          tools/build.sh meson setup apps/viewer/build-macos apps/viewer --cross-file "$HOME/.cache/andromeda-mac/cross.ini" --buildtype=release
+          tools/build.sh ninja -C apps/viewer/build-macos -k 0
+          apps/viewer/build-macos/document_model_test
+          apps/viewer/build-macos/tab_set_test
+      - name: LaunchServices cold PDF and warm image
+        run: python3 tools/macos/viewer/smoke.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: viewer-macos-window
+          path: ${{ runner.temp }}/viewer-window/
+          retention-days: 5
+          if-no-files-found: ignore
