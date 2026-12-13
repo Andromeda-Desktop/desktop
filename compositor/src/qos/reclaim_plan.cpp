@@ -47,7 +47,7 @@ namespace andromeda::qos {
       return false;
     }
     if (std::holds_alternative<ReclaimSampling>(state.mode) || std::holds_alternative<ReclaimRunning>(state.mode)) {
-      state.mode = ReclaimDraining{};
+      state.mode = ReclaimDraining{.ran = std::holds_alternative<ReclaimRunning>(state.mode)};
       return true;
     }
     if (std::holds_alternative<ReclaimWaiting>(state.mode)) {
@@ -87,6 +87,13 @@ namespace andromeda::qos {
     if (!std::holds_alternative<ReclaimSampling>(state.mode)) {
       return std::nullopt;
     }
+    // No pass follows a small scope's sample, so it neither weighs refaults nor moves the baseline or the cooldown.
+    if (sample.currentBytes < kReclaimSkipBelowBytes) {
+      state.mode = afterPass(state, nowMs);
+      return std::nullopt;
+    }
+    // The refaults since the last pass's own pre-pass sample, against the bytes that pass was given; a pass that took
+    // nothing says nothing about the app's working set.
     if (state.lastRefaultBytes && state.lastReclaimedBytes > 0) {
       const std::uint64_t refaulted = sample.refaultBytes > *state.lastRefaultBytes ? sample.refaultBytes - *state.lastRefaultBytes : 0;
       if (refaulted > state.lastReclaimedBytes / 10) {
@@ -96,12 +103,6 @@ namespace andromeda::qos {
       }
     }
     state.lastRefaultBytes = sample.refaultBytes;
-    if (sample.currentBytes < kReclaimSkipBelowBytes) {
-      state.lastReclaimedBytes = 0;
-      state.lastEndMs = nowMs;
-      state.mode = afterPass(state, nowMs);
-      return std::nullopt;
-    }
     state.mode = ReclaimRunning{};
     return std::max(kReclaimMinPassBytes, (sample.currentBytes / 4) >> state.level);
   }
@@ -116,16 +117,21 @@ namespace andromeda::qos {
       m_units.erase(it);
       return;
     }
-    if (std::holds_alternative<ReclaimDraining>(state.mode)) {
+    // A pass that started always sets the cooldown and the bytes the next comparison uses, whether it ended, was
+    // cancelled or lost its cgroup; a sample that no pass followed sets nothing.
+    const auto* draining = std::get_if<ReclaimDraining>(&state.mode);
+    const bool ran = std::holds_alternative<ReclaimRunning>(state.mode) || (draining != nullptr && draining->ran);
+    if (ran) {
+      state.lastReclaimedBytes = result.reclaimedBytes;
+      state.lastEndMs = nowMs;
+    }
+    if (draining != nullptr) {
       state.mode = afterCancel(state);
       return;
     }
-    const bool ran = std::holds_alternative<ReclaimRunning>(state.mode);
     if (!ran && !std::holds_alternative<ReclaimSampling>(state.mode)) {
       return;
     }
-    state.lastReclaimedBytes = ran ? result.reclaimedBytes : 0;
-    state.lastEndMs = nowMs;
     switch (result.end) {
     case ReclaimEnd::Missing:
       state.mode = ReclaimGone{};

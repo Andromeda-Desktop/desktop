@@ -77,8 +77,8 @@ namespace andromeda::qos {
         const std::string& dir, std::uint64_t bytes, const std::shared_ptr<std::atomic<std::uint64_t>>& cancelled,
         std::uint64_t generation
     ) {
-      const std::optional<std::uint64_t> before = memoryCurrent(dir);
       ReclaimEnd end = ReclaimEnd::Done;
+      std::uint64_t accepted = 0;
       for (std::uint64_t left = bytes; left > 0;) {
         if (cancelled->load(std::memory_order_acquire) != generation) {
           end = ReclaimEnd::Cancelled;
@@ -90,9 +90,9 @@ namespace andromeda::qos {
           break;
         }
         left -= chunk;
+        accepted += chunk;
       }
-      const std::optional<std::uint64_t> after = memoryCurrent(dir);
-      return {.end = end, .reclaimedBytes = before && after && *before > *after ? *before - *after : 0};
+      return {.end = end, .reclaimedBytes = accepted};
     }
 
   } // namespace

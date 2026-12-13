@@ -20,20 +20,21 @@ namespace andromeda::qos {
   // Doublings of the interval (and halvings of the pass) after refaults; the interval cap is reached by then.
   inline constexpr unsigned kReclaimMaxLevel = 4;
 
-  // What the controller knows of a scope at one evaluation. `tier` is the policy's own decision, not the one a hold
-  // raised (a hot laptop's thermal hold must not page out a running app); `frozen` is the final one, so a freeze hold
-  // counts. `thawIntent`: the user is reaching for the app (switcher, overview).
+  // What the controller knows of a scope at one evaluation. `hidden`: no window of the app is shown. `tier` is the
+  // policy's own decision, not the one a hold raised (a hot laptop's thermal hold must not page out a running app);
+  // `frozen` is the final one, so any freeze counts (policy, window rule, a memory.relief hold on mains, app.freeze).
+  // `thawIntent`: the user is reaching for the app (switcher, overview).
   struct ReclaimInputs {
     Tier tier = Tier::Focus;
+    bool hidden = false;
     bool frozen = false;
     bool thawIntent = false;
   };
 
-  // A scope is reclaimed only while it is hidden for good: Tier::HiddenLong, or frozen in the hidden tier. Focus and
-  // Visible never (the user sees or uses the app), Hidden unfrozen not yet (a brief switch must not page an app out),
-  // and never while the user reaches for it.
+  // A scope is reclaimed only while it is hidden for good (Tier::HiddenLong) or frozen, and never while the user
+  // reaches for it. Hidden and unfrozen below HiddenLong is not yet (a brief switch must not page an app out).
   [[nodiscard]] constexpr bool reclaimEligible(const ReclaimInputs& inputs) {
-    return !inputs.thawIntent && (inputs.tier == Tier::HiddenLong || (inputs.tier == Tier::Hidden && inputs.frozen));
+    return inputs.hidden && !inputs.thawIntent && (inputs.tier == Tier::HiddenLong || inputs.frozen);
   }
 
   struct ReclaimConfig {
@@ -56,7 +57,7 @@ namespace andromeda::qos {
 
   struct ReclaimResult {
     ReclaimEnd end = ReclaimEnd::Done;
-    std::uint64_t reclaimedBytes = 0; // memory.current before the pass minus after
+    std::uint64_t reclaimedBytes = 0; // the sum of the chunk sizes the kernel accepted: a running app refills memory.current meanwhile
   };
 
   // The state of one scope's reclaim, one mode at a time.
@@ -66,7 +67,7 @@ namespace andromeda::qos {
   struct ReclaimRunning {};                             // a pass is writing memory.reclaim
   struct ReclaimSpent {};                               // frozen after its pass: a frozen cgroup cannot fault, so no more passes until it thaws
   struct ReclaimGone {};                                // ENOENT: no more tries until it leaves and comes back
-  struct ReclaimDraining {};                            // left eligibility with a job out: its result is dropped
+  struct ReclaimDraining { bool ran = false; };         // left eligibility with a job out; `ran`: a pass had started, so it still sets the cooldown
   struct ReclaimForgotten {};                           // the scope is gone with a job out: its result drops the entry
   using ReclaimMode = std::variant<
       ReclaimIdle, ReclaimWaiting, ReclaimSampling, ReclaimRunning, ReclaimSpent, ReclaimGone, ReclaimDraining,

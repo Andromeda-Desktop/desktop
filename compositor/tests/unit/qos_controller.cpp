@@ -121,6 +121,30 @@ namespace {
     return {std::istreambuf_iterator<char>(in), {}};
   }
 
+  // Sets a variable for one test.
+  class EnvOverride {
+  public:
+    EnvOverride(const char* name, const char* value) : m_name(name) { setenv(name, value, 1); }
+    ~EnvOverride() { unsetenv(m_name); }
+    EnvOverride(const EnvOverride&) = delete;
+    EnvOverride& operator=(const EnvOverride&) = delete;
+
+  private:
+    const char* m_name;
+  };
+
+  // Runs until the file holds exactly `text` or 3 s pass.
+  bool waitForContents(const Fixture& fixture, const std::filesystem::path& path, const std::string& text) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < end) {
+      fixture.run(10);
+      if (contents(path) == text) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Runs until the file has text or 3 s pass.
   bool waitForText(const Fixture& fixture, const std::filesystem::path& path) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
@@ -240,19 +264,52 @@ ANDROMEDA_TEST(aTierRaisedByAHoldIsNotReclaimed) {
   registry().holds.releaseOwner(":1.5");
 }
 
-ANDROMEDA_TEST(aFreezeHoldMakesAHiddenAppReclaimable) {
+// A memory.relief freeze on mains: the policy keeps the hidden app at the visible tier and the hold freezes it.
+ANDROMEDA_TEST(aFreezeHoldOnAHiddenAppOfTheVisibleTierGetsOnePass) {
   Fixture fixture;
   FakeUnits units;
   Snapshot snapshot;
-  snapshot.windows = {window(300, true, Rule::FreezeWhenHidden)};
+  snapshot.optimizeBackgroundApps = false;
+  snapshot.windows = {window(300, true)};
   write(fixture.root / "power/BAT0/status", "Charging\n");
+  const EnvOverride interval("ANDROMEDA_QOS_TEST_RECLAIM_MS", "50");
   const std::filesystem::path editor = reclaimable(fixture, kEditor);
-  CHECK(registry().holds.holdFreeze(":1.5", kEditor, "memory", true).has_value());
+  CHECK(registry().holds.holdFreeze(":1.5", kEditor, "memory.relief", true).has_value());
   Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
   controller.schedule();
   CHECK(waitForText(fixture, editor));
-  CHECK(registry().apps.at(kEditor).tier == Tier::Hidden);
+  CHECK(registry().apps.at(kEditor).tier == Tier::Visible);
+  CHECK(registry().apps.at(kEditor).frozen);
+  CHECK(waitForContents(fixture, editor, "37748736"));
+  // One pass per freeze: its own refill and several intervals later nothing writes again.
+  write(editor, "x");
+  fixture.run(400);
+  CHECK_EQ(contents(editor), std::string("x"));
   registry().holds.releaseOwner(":1.5");
+}
+
+// A running app refills memory.current while a pass runs, so the bytes a pass took are the chunks the kernel accepted,
+// not memory.current before minus after (the fixture's file never changes: that would read 0 and never back off).
+ANDROMEDA_TEST(aRefaultingAppIsGivenASmallerPassNextTimeWhateverMemoryCurrentDid) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, false), window(600, true)};
+  const EnvOverride interval("ANDROMEDA_QOS_TEST_RECLAIM_MS", "50");
+  const std::filesystem::path editor = reclaimable(fixture, kEditor);
+  const std::filesystem::path browser = reclaimable(fixture, kBrowser);
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  // 25 % of 400 MiB in chunks of 64 and 36 MiB.
+  CHECK(waitForContents(fixture, browser, "37748736"));
+  const auto pageBytes = static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+  write(
+      browser.parent_path() / "memory.stat",
+      std::format("workingset_refault_anon 0\nworkingset_refault_file {}\n", 50ULL * 1024 * 1024 / pageBytes)
+  );
+  // Half of 25 % in one chunk.
+  CHECK(waitForContents(fixture, browser, "52428800"));
+  CHECK(contents(editor).empty());
 }
 
 ANDROMEDA_TEST(aScopeTheUserReachesForIsNotReclaimed) {
