@@ -1,9 +1,11 @@
 # Independent Andromeda apps
 
+**Start with the [performance and blur foundation](foundation/README.md).** Prove a mixed opaque and blurred window on Andromeda before adopting the packaging recipe. Keep existing material choices. Every app inherits the shared frame and resource behavior.
+
 Architecture proposal for [desktop #78](https://github.com/Andromeda-Desktop/desktop/issues/78) · 13 December 2026
 Reviewed against [desktop main 4433becb1](https://github.com/Andromeda-Desktop/desktop/tree/4433becb1), its [Link pin eca34e48](https://github.com/Andromeda-Desktop/link/tree/eca34e48) and [Link main c99e410](https://github.com/Andromeda-Desktop/link/tree/c99e410). The app and libdesk trees match the draft's 5760b85 reference. The seven-page architecture draft is the product brief. The shared recipe is chosen. Interfaces, commands and pilot memory budgets remain proposals.
 
-**First proof.** On a clean Mac, install only Viewer. From Finder open a PDF, search for a known phrase and select the match. Open a photo while Viewer is running. On a second clean installation with only Files, press Space on the same PDF, then move to the next item in Files order. Repeat after removing Viewer from a machine that had both. No D-Bus, sibling bundle, login service, developer tools or build paths may be necessary.
+**First standalone proof.** On a clean Mac, install only Viewer. From Finder open a PDF, search for a known phrase and select the match. Open a photo while Viewer is running. On a second clean installation with only Files, press Space on the same PDF, then move to the next item in Files order. Repeat after removing Viewer from a machine that had both. No D-Bus, sibling bundle, login service, developer tools or build paths may be necessary.
 
 ## Two decisions that make this repeatable
 
@@ -134,6 +136,8 @@ Split portal hosting, FileManager1, privileged access, Unix mount monitoring, Li
 
 ## Delivery order and exit criteria
 
+The [foundation sequence](foundation/README.md#3-prove-the-design-before-broad-adoption) precedes the product rollout below. Prove input, presentation, resource lifetime and visible blur work on existing apps first.
+
 | Work | What proves it |
 |---|---|
 | 1. Terminal as the reference consumer | Use the recipe to stage the existing Apple silicon macOS 26+ product. Compare identity, helpers, resources, startup, shell input, PTY reconnect, notifications and updater with the current artifact. Retain Linux appd and direct launches. Remove duplicate staging only after equivalence |
@@ -156,7 +160,7 @@ Split portal hosting, FileManager1, privileged access, Unix mount monitoring, Li
 
 ## Rendering audit and revised rollout
 
-**Start performance work alongside Terminal packaging.** Establish the remote builds as the reference for appearance and interaction. Fix the shared Viewer and Files costs on Linux before carrying the same work into the Mac release. Keep the Windows host proof independent. Treat the redesigned controls, keyboard behavior, motion and accessibility as part of the product. An optimization that breaks any of them fails.
+**Start on the desktop.** Establish the remote builds as the reference for appearance and interaction. Fix the shared Viewer and Files costs on Linux before carrying the same work into the Mac release. Keep the Windows host proof independent. Treat the redesigned controls, keyboard behavior, motion and accessibility as part of the product. An optimization that breaks any of them fails.
 
 ### Evidence and priority
 
@@ -225,4 +229,4 @@ Follow the desktop performance rulebook §16. On the HD 520 reference target req
 
 Exercise a 1,000-page PDF, a large photo at maximum zoom and a 100,000-entry folder. Bound per-frame work by visible tiles or rows plus a fixed prefetch margin. Stream directory batches and search on workers. Move blocking work and work over 1 ms off the UI thread. Proposed starting ceilings for each pilot are 512 MiB combined peak PSS, 96 MiB decoded cache within it and 32 MiB outstanding pixel replies. Reserve bytes before dispatch, evict offscreen data first and reduce resolution under pressure. Validate on real machines before adopting these figures. Never raise them to make a failing run pass.
 
-**Proposed acceptance command** — `just app-proof viewer files macos-arm64` runs the installed pilot scenarios and records the performance results for both artifacts. This command does not exist yet. Existing `just modules` and `just core-check` cover source boundaries only. The architecture review supplies no native test, release or performance claim.
+**Proposed acceptance command** — `just app-proof viewer files macos-arm64` runs the installed pilot scenarios and records the performance results for both artifacts. This command does not exist yet. Existing `just modules` and `just core-check` cover source boundaries only. The CPU probes in this review are design evidence only. No native release or hardware performance result is claimed.
