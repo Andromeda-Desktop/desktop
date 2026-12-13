@@ -1,4 +1,4 @@
-name: Player • macOS window smoke
+name: Player • macOS controls smoke
 
 on:
   pull_request:
@@ -82,12 +82,12 @@ jobs:
           tools/build.sh ninja -C "$build" andromeda-player video_frame_schedule_test
           "$build/video_frame_schedule_test"
           shasum -a 256 "$build/andromeda-player" >> "$RUNNER_TEMP/evidence/build.txt"
-      - name: Inspect dependencies and capture the Player window
+      - name: Inspect dependencies and capture revealed Player controls
         run: |
           mkdir -p "$RUNNER_TEMP/player-window"
           xcrun swiftc tools/macos/player/smoke-window.swift -o "$RUNNER_TEMP/find-player-window"
           python3 tools/macos/player/check-link.py apps/player/build-macos/andromeda-player \
-            --player-window "$RUNNER_TEMP/find-player-window" "$RUNNER_TEMP/player-window/Player.png" \
+            --player-window "$RUNNER_TEMP/find-player-window" "$RUNNER_TEMP/player-window/Player-controls.png" \
             | tee "$RUNNER_TEMP/evidence/window-smoke.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: success()
         with:
-          name: player-macos-window
+          name: player-macos-controls
           path: ${{ runner.temp }}/player-window/Player.png
           if-no-files-found: error
           retention-days: 1

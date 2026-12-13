@@ -2,11 +2,11 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-guard CommandLine.arguments.count == 3 else { exit(2) }
+guard CommandLine.arguments.count >= 3 else { exit(2) }
 let action = CommandLine.arguments[1]
 let input = CommandLine.arguments[2]
 
-if action == "window" {
+if action == "window" || action == "hover" {
     guard let pid = Int(input),
           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                kCGNullWindowID) as? [[String: Any]] else { exit(1) }
@@ -17,10 +17,80 @@ if action == "window" {
               let bounds = entry[kCGWindowBounds as String] as? [String: Any],
               let w = (bounds["Width"] as? NSNumber)?.intValue, w >= 240,
               let h = (bounds["Height"] as? NSNumber)?.intValue, h >= 135 else { continue }
+        if action == "hover" {
+            guard CommandLine.arguments.count == 4, UInt32(CommandLine.arguments[3]) == id,
+                  let originX = (bounds["X"] as? NSNumber)?.doubleValue,
+                  let originY = (bounds["Y"] as? NSNumber)?.doubleValue else { exit(2) }
+            guard CGPreflightPostEventAccess() else {
+                FileHandle.standardError.write(Data("macOS denied synthetic pointer input\n".utf8))
+                exit(3)
+            }
+            let point = CGPoint(x: originX + Double(w) * 0.56, y: originY + Double(h) * 0.55)
+            // Use the real input path; only move if this Player window is the frontmost window at the point.
+            for candidate in list {
+                guard let box = candidate[kCGWindowBounds as String] as? [String: NSNumber],
+                      let x = box["X"]?.doubleValue, let y = box["Y"]?.doubleValue,
+                      let width = box["Width"]?.doubleValue, let height = box["Height"]?.doubleValue,
+                      CGRect(x: x, y: y, width: width, height: height).contains(point),
+                      (candidate[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 else { continue }
+                guard (candidate[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id else { exit(4) }
+                break
+            }
+            guard let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                     mouseCursorPosition: point, mouseButton: .left) else { exit(5) }
+            move.post(tap: .cghidEventTap)
+        }
         print(id)
         exit(0)
     }
     exit(1)
+}
+
+func pixelImage(_ path: String) -> CGImage? {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+}
+
+func patch(_ image: CGImage, _ relative: CGRect) -> [UInt8]? {
+    let size = CGSize(width: image.width, height: image.height)
+    let rect = CGRect(x: relative.minX * size.width, y: relative.minY * size.height,
+                      width: relative.width * size.width, height: relative.height * size.height).integral
+    guard let crop = image.cropping(to: rect) else { return nil }
+    let w = 96, h = 28
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let ok = pixels.withUnsafeMutableBytes { buffer -> Bool in
+        guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                              CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    return ok ? pixels : nil
+}
+
+if action == "controls" {
+    guard CommandLine.arguments.count == 4, let before = pixelImage(input),
+          let after = pixelImage(CommandLine.arguments[3]), before.width == after.width,
+          before.height == after.height else { exit(1) }
+    let bar = CGRect(x: 0.20, y: 0.78, width: 0.60, height: 0.17)
+    let mid = CGRect(x: 0.20, y: 0.38, width: 0.60, height: 0.17)
+    func changes(_ rect: CGRect) -> (Int, Int)? {
+        guard let a = patch(before, rect), let b = patch(after, rect) else { return nil }
+        var changed = 0, light = 0
+        for i in stride(from: 0, to: a.count, by: 4) {
+            let d = (0..<3).map { abs(Int(a[i + $0]) - Int(b[i + $0])) }.max()!
+            if d > 35 {
+                changed += 1
+                let channels = (0..<3).map { Int(b[i + $0]) }
+                if channels.min()! >= 155 && channels.max()! - channels.min()! < 65 { light += 1 }
+            }
+        }
+        return (changed, light)
+    }
+    guard let (bottom, glyphs) = changes(bar), let (middle, _) = changes(mid) else { exit(1) }
+    print("bottom changed: \(bottom), new light details: \(glyphs), middle changed: \(middle)")
+    exit(bottom >= 260 && glyphs >= 6 && middle < 100 ? 0 : 1)
 }
 
 guard action == "color",

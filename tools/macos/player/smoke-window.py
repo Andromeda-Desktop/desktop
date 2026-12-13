@@ -21,7 +21,7 @@ def make_clip(path):
             luma = bytearray(bytes([36]) * w * h)
             for row in range(16, h - 16):
                 luma[row*w+16:row*w+w-16] = bytes([y]) * (w - 32)
-            for row in range(h - 48, h - 24):
+            for row in range(26, 50):
                 luma[row*w+rgb_mark:row*w+rgb_mark+24] = bytes([235]) * 24
             video.write(b"FRAME\n" + luma + bytes([u]) * (w*h//4) + bytes([v]) * (w*h//4))
 
@@ -44,6 +44,12 @@ def capture(binary, helper, output):
                 "XDG_STATE_HOME": str(work / "state"), "XDG_DATA_HOME": str(work / "data"),
             })
             found, captured, seen = False, False, set()
+            baseline = work / "baseline.png"
+            baseline_color = None
+            motion_time = None
+            status = "not attempted"
+            diagnostics = ""
+            started = time.monotonic()
             try:
                 until = time.monotonic() + 32
                 while time.monotonic() < until:
@@ -69,14 +75,32 @@ def capture(binary, helper, output):
                                                    text=True, timeout=5).stdout.strip()
                             if color in {"green", "magenta"}:
                                 seen.add(color)
-                                if len(seen) == 2:
-                                    output.write_bytes(picture.read_bytes())
-                                    print("Player window rendered both generated video colors; one window PNG saved.",
-                                          flush=True)
-                                    return
+                                if baseline_color is None and len(seen) == 2 and time.monotonic() - started >= 4:
+                                    baseline.write_bytes(picture.read_bytes())
+                                    baseline_color = color
+                                if baseline_color is not None and motion_time is None:
+                                    movement = subprocess.run([helper, "hover", str(runner.pid), window],
+                                                              text=True, capture_output=True, timeout=5)
+                                    status = movement.stderr.strip() or f"motion helper exit {movement.returncode}"
+                                    if movement.returncode:
+                                        raise RuntimeError("Could not move pointer over Player: " + status)
+                                    motion_time = time.monotonic()
+                                    time.sleep(.35)
+                                    continue
+                                if motion_time is not None and color == baseline_color:
+                                    comparison = subprocess.run([helper, "controls", baseline, picture],
+                                                                text=True, capture_output=True, timeout=5)
+                                    diagnostics = comparison.stdout.strip()
+                                    if comparison.returncode == 0:
+                                        output.write_bytes(picture.read_bytes())
+                                        print("Player controls appeared after pointer movement. " + diagnostics, flush=True)
+                                        return
+                                if motion_time is not None and time.monotonic() - motion_time >= 5:
+                                    raise RuntimeError("Video rendered, but no verified controls after pointer motion. "
+                                                       + diagnostics)
                     time.sleep(.6)
                 raise RuntimeError(f"No verified video frame (app window observed: {found}; PNG received: "
-                                   f"{captured}; expected colors: {sorted(seen)}); no screenshot uploaded")
+                                   f"{captured}; expected colors: {sorted(seen)}; pointer input: {status}); no screenshot uploaded")
             finally:
                 if runner.poll() is None:
                     runner.terminate()
