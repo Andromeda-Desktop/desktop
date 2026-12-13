@@ -5,6 +5,9 @@
 #include "render/core/render_styles.h"
 #include "render/core/wallpaper_types.h"
 #include "render/render_target.h"
+#if defined(__APPLE__)
+#include "render/backend/native_egl_window.h"
+#endif
 
 #include <chrono>
 #include <cstdint>
@@ -129,6 +132,9 @@ public:
   Surface& operator=(const Surface&) = delete;
 
   virtual bool initialize() = 0;
+#if defined(__APPLE__)
+  [[nodiscard]] virtual std::unique_ptr<NativeVideoPlane> createVideoPlane() { return {}; }
+#endif
 
   // A popup of this surface needs keyboard focus while open; a keyboard-inert shell layer lends it until false.
   virtual void setPopupKeyboardFocus(bool /*lend*/) {}

@@ -6,12 +6,61 @@
 #include "core/input/pointer_axis.h"
 #include "platform/popup_place.h"
 #include "render/backend/native_egl_window.h"
+#import <QuartzCore/CATransaction.h>
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 
+// The rendering plane never participates in pointer or keyboard hit testing.
+@interface AndromedaVideoPlaneView : NSView
+@end
+
+@implementation AndromedaVideoPlaneView
+- (NSView*)hitTest:(NSPoint)point {
+  (void)point;
+  return nil;
+}
+@end
+
 namespace {
+  class CocoaVideoPlane final : public NativeVideoPlane {
+  public:
+    explicit CocoaVideoPlane(NSView* host) : m_host(host) {
+      m_view = [[AndromedaVideoPlaneView alloc] initWithFrame:NSZeroRect];
+      m_layer = [CAMetalLayer layer];
+      m_layer.opaque = YES;
+      m_view.layer = m_layer;
+      m_view.wantsLayer = YES;
+      [host.superview addSubview:m_view positioned:NSWindowBelow relativeTo:host];
+    }
+    ~CocoaVideoPlane() override { [m_view removeFromSuperview]; }
+
+    void place(int x, int y, int width, int height, float scale) override {
+      NSView* host = m_host;
+      if (host.superview == nil) {
+        m_view.hidden = YES;
+        return;
+      }
+      [CATransaction begin];
+      [CATransaction setDisableActions:YES];
+      m_view.hidden = width <= 0 || height <= 0;
+      m_view.frame = [host convertRect:NSMakeRect(x, y, std::max(0, width), std::max(0, height)) toView:host.superview];
+      m_layer.contentsScale = scale;
+      [CATransaction commit];
+    }
+
+    void* resize(std::uint32_t width, std::uint32_t height) override {
+      m_layer.drawableSize = CGSizeMake(width, height);
+      return (__bridge void*)m_layer;
+    }
+
+  private:
+    __weak NSView* m_host;
+    AndromedaVideoPlaneView* m_view;
+    CAMetalLayer* m_layer;
+  };
+
   // Logical px per wheel notch, as libinput reports on Wayland.
   constexpr double kWheelStep = 15.0;
 
@@ -603,6 +652,13 @@ bool CocoaSurface::acceptsPoint(NSPoint local) const {
   return std::ranges::any_of(*m_inputRegion, [local](const InputRect& r) {
     return local.x >= r.x && local.x < r.x + r.width && local.y >= r.y && local.y < r.y + r.height;
   });
+}
+
+std::unique_ptr<NativeVideoPlane> CocoaSurface::createVideoPlane() {
+  if (m_view.superview == nil) {
+    return {};
+  }
+  return std::make_unique<CocoaVideoPlane>(m_view);
 }
 
 std::unique_ptr<NativeEglWindow> CocoaSurface::createNativeWindow() { return std::make_unique<CocoaEglWindow>(m_layer); }

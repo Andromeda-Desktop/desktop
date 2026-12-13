@@ -37,3 +37,26 @@ Cocoa build, native video surface, Finder cold and running opens, relocation,
 offline playback and track switching on a clean Mac. Audit receipt and runtime
 loads, then sign nested code and the bundle, notarize and verify Gatekeeper
 through the release owner separately.
+
+
+## Native video check
+
+Build the `andromeda-player` Meson target for Darwin with the same arm64 macOS
+26 SDK/toolchain and ANGLE prefix as Terminal, with the reviewed Player pkg-config
+headers and media libraries available to that toolchain. The Darwin target links
+libdesk statically and does not install the appd module or D-Bus service.
+
+The Cocoa video plane is separate from the UI layer and does not receive input.
+It uses an isolated EGL context with the existing ANGLE backend. libmpv callbacks
+enqueue at most one UI-thread wake at a time; there is no periodic redraw timer.
+The Linux Wayland video surface is unchanged. The first slice does not implement
+macOS screen-sleep inhibition or platform media controls.
+
+On a clean Apple Silicon Mac without Andromeda installed, test a local H.264/AAC
+MP4 from Finder with no network. Check for moving video and audible audio, pause
+and resume, resize while paused (including moving between display scales),
+switch to another file, close during playback, and reopen from Finder. Check that
+controls still accept input while video plays beneath them. Record the package
+digest, platform version, and what actually ran; loader and fixture checks do
+not replace this test. Keep this install unsigned and private until the native
+checks pass and the release owner arranges signing and notarization.
