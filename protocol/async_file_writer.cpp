@@ -219,7 +219,7 @@ namespace andromeda {
            os::exchangeExisting(staged, destination);
   }
 
-  bool writeKernelAttribute(const std::filesystem::path& path, std::string_view value) {
+  std::error_code writeKernelAttribute(const std::filesystem::path& path, std::string_view value) {
     return os::writeExisting(path, value);
   }
 

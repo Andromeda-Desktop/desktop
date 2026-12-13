@@ -81,14 +81,16 @@ namespace andromeda::os {
 
   void removeIfUnheld(const std::filesystem::path& temporary) { DeleteFileW(temporary.c_str()); }
 
-  bool writeExisting(const std::filesystem::path& path, std::string_view value) {
+  std::error_code writeExisting(const std::filesystem::path& path, std::string_view value) {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
-      return false;
+      return {static_cast<int>(GetLastError()), std::system_category()};
     }
+    SetLastError(ERROR_SUCCESS);
     const bool ok = writeAll(file, value);
+    const DWORD error = GetLastError() != ERROR_SUCCESS ? GetLastError() : ERROR_WRITE_FAULT;
     CloseHandle(file);
-    return ok;
+    return ok ? std::error_code{} : std::error_code{static_cast<int>(error), std::system_category()};
   }
 
 } // namespace andromeda::os

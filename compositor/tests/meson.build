@@ -4,6 +4,7 @@ unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['qos-cpu-topology', ['unit/qos_cpu_topology.cpp'], []],
   ['qos-holds', ['unit/qos_holds.cpp'], []],
+  ['qos-reclaim-plan', ['unit/qos_reclaim_plan.cpp'], []],
   ['qos-controller', ['unit/qos_controller.cpp'], [andromeda_core_dep]],
   ['loop-bus', ['unit/loop_bus.cpp'], [andromeda_core_dep]],
   ['overview-arrange', ['unit/overview_arrange.cpp'], []],

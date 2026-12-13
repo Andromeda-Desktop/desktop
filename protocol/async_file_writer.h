@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace andromeda {
 
@@ -43,8 +44,8 @@ namespace andromeda {
   [[nodiscard]] bool exchangeExistingFiles(const std::filesystem::path& staged, const std::filesystem::path& destination);
 
   // Writes `value` to a kernel attribute file (sysfs, cgroupfs) in place: no create, no truncate, no temporary file.
-  // These files live in memory, so the write never waits on a disk.
-  bool writeKernelAttribute(const std::filesystem::path& path, std::string_view value);
+  // These files live in memory, so the write never waits on a disk. Empty on success, else the OS error (errno on POSIX).
+  [[nodiscard]] std::error_code writeKernelAttribute(const std::filesystem::path& path, std::string_view value);
 
   // Marks the calling thread as a running main loop while it lives; a loop's run function holds one. A synchronous
   // disk write on a marked thread stalls every frame and event behind it.

@@ -7,14 +7,21 @@
 #include <wayland-server-core.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using andromeda::SystemdUnits;
@@ -106,8 +113,116 @@ namespace {
     wl_event_loop* loop = nullptr;
   };
 
-  Snapshot::Window window(pid_t pid, bool hidden, Rule rule = Rule::Normal) {
-    return {.pid = pid, .hidden = hidden, .screenCast = false, .rule = rule, .adoptable = true, .thawShown = false, .appId = {}};
+  Snapshot::Window window(pid_t pid, bool hidden, Rule rule = Rule::Normal, bool thawShown = false) {
+    return {.pid = pid, .hidden = hidden, .screenCast = false, .rule = rule, .adoptable = true, .thawShown = thawShown, .appId = {}};
+  }
+
+  // A cgroup of 400 MiB that a reclaim pass can write to: memory.reclaim takes the asked bytes as text.
+  std::filesystem::path reclaimable(const Fixture& fixture, const std::string& unit) {
+    const std::filesystem::path dir = fixture.root / std::format("sys/fs/cgroup{}{}", kAppSlice, unit);
+    write(dir / "memory.current", "419430400\n");
+    write(dir / "memory.stat", "workingset_refault_anon 0\nworkingset_refault_file 0\n");
+    write(dir / "memory.reclaim", "");
+    return dir / "memory.reclaim";
+  }
+
+  std::string contents(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return {std::istreambuf_iterator<char>(in), {}};
+  }
+
+  constexpr std::uint64_t kMiB = 1ULL << 20;
+  constexpr std::uint64_t kChunkBytes = 16 * kMiB;
+
+  // What a pass of `bytes` writes to memory.reclaim: one decimal text per chunk of at most 16 MiB, in order.
+  std::string passText(std::uint64_t bytes) {
+    std::string text;
+    while (bytes > 0) {
+      const std::uint64_t chunk = std::min(bytes, kChunkBytes);
+      text += std::to_string(chunk);
+      bytes -= chunk;
+    }
+    return text;
+  }
+
+  // Replaces a scope's memory.reclaim with a FIFO that a thread drains, so a test sees every chunk of every pass in
+  // order (a plain file keeps only the last write: the kernel file is overwritten without truncation).
+  class PassLog {
+  public:
+    explicit PassLog(const std::filesystem::path& path) {
+      std::filesystem::remove(path);
+      mkfifo(path.c_str(), 0600);
+      m_fd = open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+      m_thread = std::thread([this] {
+        while (!m_stop.load()) {
+          pollfd entry{.fd = m_fd, .events = POLLIN, .revents = 0};
+          if (poll(&entry, 1, 20) <= 0) {
+            continue;
+          }
+          char buffer[256];
+          const ssize_t got = read(m_fd, buffer, sizeof buffer);
+          if (got > 0) {
+            const std::scoped_lock lock(m_mutex);
+            m_text.append(buffer, static_cast<std::size_t>(got));
+          }
+        }
+      });
+    }
+    ~PassLog() {
+      m_stop.store(true);
+      m_thread.join();
+      close(m_fd);
+    }
+    PassLog(const PassLog&) = delete;
+    PassLog& operator=(const PassLog&) = delete;
+
+    std::string text() const {
+      const std::scoped_lock lock(m_mutex);
+      return m_text;
+    }
+
+  private:
+    int m_fd = -1;
+    std::atomic<bool> m_stop{false};
+    mutable std::mutex m_mutex;
+    std::string m_text;
+    std::thread m_thread;
+  };
+
+  // Runs until the log holds exactly `text` or 3 s pass.
+  bool waitForLog(const Fixture& fixture, const PassLog& log, const std::string& text) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < end) {
+      fixture.run(10);
+      if (log.text() == text) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Sets a variable for one test.
+  class EnvOverride {
+  public:
+    EnvOverride(const char* name, const char* value) : m_name(name) { setenv(name, value, 1); }
+    ~EnvOverride() { unsetenv(m_name); }
+    EnvOverride(const EnvOverride&) = delete;
+    EnvOverride& operator=(const EnvOverride&) = delete;
+
+  private:
+    const char* m_name;
+  };
+
+  // Runs until the file has text or 3 s pass.
+  bool waitForText(const Fixture& fixture, const std::filesystem::path& path) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < end) {
+      fixture.run(10);
+      if (!contents(path).empty()) {
+        return true;
+      }
+    }
+    return false;
   }
 
 } // namespace
@@ -208,6 +323,87 @@ ANDROMEDA_TEST(aHiddenSplitAppThatPlaysAudioFreezesInNoScope) {
   CHECK(registry().apps.at(kBrowser).frozen);
   CHECK(registry().apps.at(kLaunch).frozen);
   registry().freezeHidden = false;
+}
+
+// The browser is hidden on battery, so its pass proves the controller reclaims at all; the editor in each test below
+// must not get one in the same time.
+ANDROMEDA_TEST(aTierRaisedByAHoldIsNotReclaimed) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, false), window(600, true)};
+  const std::filesystem::path editor = reclaimable(fixture, kEditor);
+  const std::filesystem::path browser = reclaimable(fixture, kBrowser);
+  CHECK(registry().holds.holdTier(":1.5", kEditor, Tier::HiddenLong, "thermal", true).has_value());
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  CHECK(waitForText(fixture, browser));
+  fixture.run(100);
+  CHECK(registry().apps.at(kEditor).tier == Tier::HiddenLong);
+  CHECK(contents(editor).empty());
+  registry().holds.releaseOwner(":1.5");
+}
+
+// A memory.relief freeze on mains: the policy keeps the hidden app at the visible tier and the hold freezes it.
+ANDROMEDA_TEST(aFreezeHoldOnAHiddenAppOfTheVisibleTierGetsOnePass) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.optimizeBackgroundApps = false;
+  snapshot.windows = {window(300, true)};
+  write(fixture.root / "power/BAT0/status", "Charging\n");
+  const EnvOverride interval("ANDROMEDA_QOS_TEST_RECLAIM_MS", "50");
+  const PassLog editor(reclaimable(fixture, kEditor));
+  CHECK(registry().holds.holdFreeze(":1.5", kEditor, "memory.relief", true).has_value());
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  CHECK(waitForLog(fixture, editor, passText(100 * kMiB)));
+  CHECK(registry().apps.at(kEditor).tier == Tier::Visible);
+  CHECK(registry().apps.at(kEditor).frozen);
+  // One pass per freeze: several intervals later nothing was written again.
+  fixture.run(400);
+  CHECK_EQ(editor.text(), passText(100 * kMiB));
+  registry().holds.releaseOwner(":1.5");
+}
+
+// A running app refills memory.current while a pass runs, so the bytes a pass took are the chunks the kernel accepted,
+// not memory.current before minus after (the fixture's file never changes: that would read 0 and never back off).
+ANDROMEDA_TEST(aRefaultingAppIsGivenASmallerPassNextTimeWhateverMemoryCurrentDid) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, false), window(600, true)};
+  const EnvOverride interval("ANDROMEDA_QOS_TEST_RECLAIM_MS", "50");
+  const std::filesystem::path editor = reclaimable(fixture, kEditor);
+  const PassLog browser(reclaimable(fixture, kBrowser));
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  // 25 % of 400 MiB, every write at most 16 MiB.
+  CHECK(waitForLog(fixture, browser, passText(100 * kMiB)));
+  const auto pageBytes = static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+  write(
+      fixture.root / std::format("sys/fs/cgroup{}{}/memory.stat", kAppSlice, kBrowser),
+      std::format("workingset_refault_anon 0\nworkingset_refault_file {}\n", 50 * kMiB / pageBytes)
+  );
+  // Half of it.
+  CHECK(waitForLog(fixture, browser, passText(100 * kMiB) + passText(50 * kMiB)));
+  CHECK(contents(editor).empty());
+}
+
+ANDROMEDA_TEST(aScopeTheUserReachesForIsNotReclaimed) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, true, Rule::Normal, true), window(600, true)};
+  const std::filesystem::path editor = reclaimable(fixture, kEditor);
+  const std::filesystem::path browser = reclaimable(fixture, kBrowser);
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.holdThawIntent(true);
+  controller.schedule();
+  CHECK(waitForText(fixture, browser));
+  fixture.run(100);
+  CHECK(contents(editor).empty());
+  controller.holdThawIntent(false);
 }
 
 int main() { return RUN_TESTS(); }
