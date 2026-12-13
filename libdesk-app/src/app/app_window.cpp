@@ -737,7 +737,7 @@ void AppWindow::close() {
   if (m_surface == nullptr) {
     return;
   }
-  m_state.flush();
+  m_state.save();
   m_input.setTextInputContext(nullptr, nullptr);
   m_input.setHoverChangeCallback({});
   TooltipManager::instance().forceDestroy(); // a tooltip popup must go before its parent surface
