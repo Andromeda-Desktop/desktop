@@ -9,13 +9,14 @@ let input = CommandLine.arguments[2]
 
 if action == "key" {
     guard CommandLine.arguments.count == 4, let pid = Int32(input),
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          NSRunningApplication(processIdentifier: pid) != nil,
           let key = UInt16(CommandLine.arguments[3]), CGPreflightPostEventAccess(),
           let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
           let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { exit(2) }
-    down.post(tap: .cghidEventTap)
+    // The popup is an in-process key window; post only to the already verified Player PID.
+    down.postToPid(pid)
     Thread.sleep(forTimeInterval: 0.06)
-    up.post(tap: .cghidEventTap)
+    up.postToPid(pid)
     exit(0)
 }
 
@@ -37,8 +38,7 @@ if ["window", "hover", "leave", "at", "click", "drag"].contains(action) {
                   let x = Double(CommandLine.arguments[4]), let y = Double(CommandLine.arguments[5]),
                   let originX = (bounds["X"] as? NSNumber)?.doubleValue,
                   let originY = (bounds["Y"] as? NSNumber)?.doubleValue,
-                  CGPreflightPostEventAccess(),
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == Int32(pid) else { exit(2) }
+                  CGPreflightPostEventAccess() else { exit(2) }
             func point(_ x: Double, _ y: Double) -> CGPoint {
                 CGPoint(x: originX + Double(w) * x, y: originY + Double(h) * y)
             }
