@@ -661,6 +661,9 @@ bool AppWindow::open() {
         m_focusOrder = ++focusCount;
         noteSceneActivity();
         syncMenuBar();
+      } else if (m_sidebarFloating) {
+        m_sidebarPointer.reset();
+        updateFloatingSidebar();
       }
       if (m_onActive) {
         m_onActive(st.activated);
@@ -2193,14 +2196,21 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     return;
   }
   noteSceneActivity();
-  if (m_sidebarFloating && (event.surface == nullptr || event.surface == m_surface.get())) {
-    if (event.type == PointerEvent::Type::Leave || event.touch) {
+  if (m_sidebarFloating) {
+    const bool onWindow = event.surface == nullptr || event.surface == m_surface.get();
+    if (!onWindow || event.type == PointerEvent::Type::Leave || event.touch) {
       m_sidebarPointer.reset();
     } else if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion ||
                event.type == PointerEvent::Type::Button) {
       m_sidebarPointer = {static_cast<float>(event.sx), static_cast<float>(event.sy)};
     }
   }
+  dispatchPointerEvent(event);
+  // A popup or resize grab can consume the event before the ordinary dispatch path reaches its end.
+  updateFloatingSidebar();
+}
+
+void AppWindow::dispatchPointerEvent(const PointerEvent& event) {
   if (event.type == PointerEvent::Type::Button) {
     // Counted before any popup takes the event, as a release often lands on a popover opened by the press. Counted,
     // not the last event: left held + right pressed and released is still a held button.
@@ -2255,7 +2265,6 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     m_input.pointerLeave();
     m_loop.display().setCursorShape(event.serial, std::to_underlying(cursorForEdges(edges)));
     m_inResizeBand = true;
-    updateFloatingSidebar();
     return;
   }
   if (edges != 0 && event.type == PointerEvent::Type::Button && event.pressed && event.button == BTN_LEFT) {
@@ -2326,7 +2335,6 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     }
     break;
   }
-  updateFloatingSidebar();
   invalidate();
 }
 
@@ -2418,10 +2426,8 @@ void AppWindow::placeFloatingSidebar(float height, float margin) {
   m_floatingSidebar->setClipChildren(true);
   m_floatingSidebar->setVisible(tall > 0.0F && (m_floatingSidebarShown || m_sidebarMix > 0.0F));
   m_floatingSidebar->setHitTestVisible(m_floatingSidebarShown);
-  m_floatingSidebar->setOpacity(m_sidebarMix);
-  // A short slide never enters the resize band, even when the regular card gap is zero.
-  m_floatingSidebar->setTranslation(
-      -std::min(m_cardGap, Tokens::componentWindowFloatingSidebarSlide * m_uiScale) * (1.0F - m_sidebarMix), 0.0F);
+  // Only the card travels: the fixed viewport clips it before the resize band and leaves the grid alone.
+  m_sidebarNode->setTranslation(floating_sidebar::slideOffset(wide, m_sidebarMix), 0.0F);
 }
 
 void AppWindow::updateFloatingSidebar(bool timerFired) {
@@ -2445,14 +2451,24 @@ void AppWindow::updateFloatingSidebar(bool timerFired) {
     const auto panelBottom = panelTop + m_floatingSidebar->height();
     if (y >= panelTop && y < panelBottom) {
       atEdge = x >= margin && x < margin + m_cardGap + Tokens::componentWindowFloatingSidebarEdge * m_uiScale;
-      overPanel = x >= margin && x < m_floatingSidebar->x() + m_floatingSidebar->width();
+      const float panelLeft = m_floatingSidebar->x();
+      const float panelWidth = m_floatingSidebar->width();
+      overPanel = m_floatingSidebarShown
+          ? x >= margin && x < panelLeft + panelWidth
+          : floating_sidebar::overSlidingPanel(x - panelLeft, panelWidth, m_sidebarMix);
     }
   }
-  if (!atEdge) {
+  if (!atEdge && !overPanel) {
     m_floatingSidebarSuppressReveal = false;
   }
   const Hover action = floating_sidebar::decide(m_floatingSidebarShown, m_floatingSidebarPinned, blocked, overPanel,
-                                                atEdge && !m_floatingSidebarSuppressReveal);
+                                                atEdge, m_floatingSidebarSuppressReveal);
+  if (action == Hover::Reveal && m_sidebarMix > 0.0F) {
+    // Reverse from the current spring position instead of making the pointer wait through a second dwell.
+    m_floatingSidebarTimer.stop();
+    showFloatingSidebar(true);
+    return;
+  }
   using floating_sidebar::TimerAction;
   const auto pending = m_floatingSidebarPendingReveal ? Hover::Reveal : Hover::Hide;
   switch (floating_sidebar::timerAction(action, pending, m_floatingSidebarTimer.active(), timerFired)) {
@@ -2497,8 +2513,11 @@ void AppWindow::showFloatingSidebar(bool shown) {
     m_surface->requestRedraw();
   };
   place();
+  const MotionTraceLabel trace("window.floating-sidebar");
+  const Threshold threshold = Threshold::px(m_floatingSidebar->width());
   m_sidebarAnim = m_animations.drive(
-      m_sidebarAnim, m_sidebarMix, shown ? 1.0F : 0.0F, Style::spring(Tokens::springPage),
+      m_sidebarAnim, m_sidebarMix, shown ? 1.0F : 0.0F,
+      Style::spring(shown ? Tokens::springOpen : Tokens::springClose),
       [this, place](float v) {
         m_sidebarMix = std::clamp(v, 0.0F, 1.0F);
         place();
@@ -2506,8 +2525,9 @@ void AppWindow::showFloatingSidebar(bool shown) {
       [this] {
         m_sidebarAnim = 0;
         m_input.syncPointerHover();
+        updateFloatingSidebar();
       },
-      nullptr, 0.0F, Unit::Opacity, true);
+      nullptr, 0.0F, threshold, true);
 }
 
 void AppWindow::toggleSidebar() {
@@ -2706,6 +2726,7 @@ void AppWindow::dismissSheet() {
     if (m_sheetBuilder) {
       return;
     }
+    updateFloatingSidebar();
     if (m_sheetCard == nullptr || m_sheetShade == nullptr) {
       m_sheetMix = 1.0F;
       requestRebuild();
