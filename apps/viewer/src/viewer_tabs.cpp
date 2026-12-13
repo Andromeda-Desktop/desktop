@@ -160,7 +160,7 @@ namespace viewer {
   void ViewerTabs::add(const std::filesystem::path& path) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
     tab->setTitleChanged([this] { updateTitle(); });
-    tab->open(path);
+    tab->open(DocumentInput::desktopPath(path));
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
     }

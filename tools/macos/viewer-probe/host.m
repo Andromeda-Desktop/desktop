@@ -1,4 +1,5 @@
 #import "DocumentProbe.h"
+#import "document_snapshot_macos.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
@@ -57,8 +58,30 @@ static NSData *pngFixture(size_t width, size_t height) {
     return [data copy];
 }
 
-int main(void) {
+static NSData *selectedSnapshot(NSURL *folder, NSString *name, NSData *fixture) {
+    NSURL *url = [folder URLByAppendingPathComponent:name];
+    check([fixture writeToURL:url atomically:YES], "write fixture");
+    check(DeskReadDocumentSnapshot(url, fixture.length) == nil, "no document IO on main thread");
+    __block NSData *snapshot = nil;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            check(DeskReadDocumentSnapshot(folder, fixture.length) == nil, "reject folder");
+            check(DeskReadDocumentSnapshot(url, fixture.length - 1) == nil, "input limit before read");
+            snapshot = DeskReadDocumentSnapshot(url, fixture.length);
+            dispatch_semaphore_signal(done);
+        }
+    });
+    check(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0, "snapshot timely");
+    check([snapshot isEqualToData:fixture], "selected bytes match");
+    check([NSFileManager.defaultManager removeItemAtURL:url error:NULL], "discard original before XPC decode");
+    return snapshot;
+}
+
+int main(int argc, char **argv) {
     @autoreleasepool {
+        check(argc == 2, "one temporary fixture directory");
+        NSURL *folder = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]] isDirectory:YES];
         NSXPCConnection *connection = [[NSXPCConnection alloc] initWithServiceName:PROBE_SERVICE];
         connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DocumentProbe)];
         [connection resume];
@@ -66,7 +89,7 @@ int main(void) {
             fprintf(stderr, "XPC: %s\n", error.localizedDescription.UTF8String);
             exit(2);
         }];
-        NSData *pdf = pdfFixture();
+        NSData *pdf = selectedSnapshot(folder, @"First – document.pdf", pdfFixture());
         __block int replies = 0;
         [worker searchPDF:pdf forText:@"Andromeda Orbit" reply:^(NSInteger page, NSString *text,
                                                                 double x, double y, double width, double height) {
@@ -89,7 +112,8 @@ int main(void) {
             check(width == 0 && height == 0 && pixels.length == 0, "reject oversized image before decode");
             ++replies;
         }];
-        [worker decodePNG:pngFixture(37, 23) reply:^(NSInteger width, NSInteger height, NSData *pixels) {
+        NSData *png = selectedSnapshot(folder, @"Next – image.png", pngFixture(37, 23));
+        [worker decodePNG:png reply:^(NSInteger width, NSInteger height, NSData *pixels) {
             check(width == 37 && height == 23 && pixels.length == 37 * 23 * 4, "PNG dimensions and storage");
             const uint8_t *rgba = pixels.bytes;
             for (NSUInteger i = 0; i < pixels.length; i += 4) {
@@ -100,6 +124,7 @@ int main(void) {
         check(replies == 4 && connection.processIdentifier == pid, "four replies from one worker");
         printf("PASS no stale match, oversized image refused, then 37x23 RGBA decoded; host=%d worker=%d\n",
                getpid(), pid);
+        puts("PASS worker-thread file snapshots, input cap, folder refusal, original gone before XPC");
         [connection invalidate];
     }
     return 0;

@@ -5,6 +5,9 @@ on:
     branches: [standalone-apps-78]
     paths:
       - 'tools/macos/viewer-probe/**'
+      - 'apps/viewer/src/document_input.h'
+      - 'apps/viewer/tests/document_input_test.cpp'
+      - 'libdesk-app/src/files/document_snapshot_macos.*'
       - '.github/workflows/check-viewer-document-macos.yml'
 
 permissions:

@@ -244,7 +244,10 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::open(const std::filesystem::path& path) {
+  void ViewerWindow::open(const DocumentInput& input) {
+    const auto& path = input.path();
+    m_folder.clear();
+    m_folderIndex = 0;
     ++m_generation;
     m_decoder.cancel();
     dropHelper();
@@ -285,7 +288,10 @@ namespace viewer {
     if (kind == preview::FileKind::Pdf) {
       openPdf();
     } else if (kind == preview::FileKind::Image) {
-      loadFolder();
+      m_folder = input.imageNeighbours([](const auto& candidate) { return DirectoryScanner::isImagePath(candidate); });
+      if (const auto it = std::ranges::find(m_folder, m_path); it != m_folder.end()) {
+        m_folderIndex = static_cast<std::size_t>(it - m_folder.begin());
+      }
       openImage();
     } else {
       fail(i18n::tr("viewer.errors.unsupported"));
@@ -332,19 +338,6 @@ namespace viewer {
       kLog.info("opened pdf {} pages", m_model.pageCount());
       rebuild();
     });
-  }
-
-  void ViewerWindow::loadFolder() {
-    m_folder.clear();
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(m_path.parent_path(), ec)) {
-      if (entry.is_regular_file(ec) && DirectoryScanner::isImagePath(entry.path())) {
-        m_folder.push_back(entry.path());
-      }
-    }
-    std::ranges::sort(m_folder);
-    const auto it = std::ranges::find(m_folder, m_path);
-    m_folderIndex = it != m_folder.end() ? static_cast<std::size_t>(it - m_folder.begin()) : 0;
   }
 
   void ViewerWindow::openImage() {
