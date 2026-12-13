@@ -37,7 +37,7 @@ jobs:
       - name: Measure native Liquid Glass over a video-style Metal plane
         timeout-minutes: 4
         run: |
-          xcrun swiftc -target arm64-apple-macos26 tools/macos/player/native-glass-probe.swift -o "$RUNNER_TEMP/native-glass-probe"
+          xcrun swiftc -parse-as-library -target arm64-apple-macos26 tools/macos/player/native-glass-probe.swift -o "$RUNNER_TEMP/native-glass-probe"
           "$RUNNER_TEMP/native-glass-probe" 2>&1 | tee "$RUNNER_TEMP/evidence/native-glass.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

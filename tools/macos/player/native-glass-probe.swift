@@ -161,8 +161,13 @@ func runProbe() throws {
     print("Native glass suppresses fine detail over the CAMetalLayer and leaves outside detail sharp.")
 }
 
-do { try runProbe() }
-catch {
-    FileHandle.standardError.write(Data("Native material probe: \(error)\n".utf8))
-    exit(1)
+@main
+struct NativeGlassProbe {
+    @MainActor static func main() {
+        do { try runProbe() }
+        catch {
+            FileHandle.standardError.write(Data("Native material probe: \(error)\n".utf8))
+            exit(1)
+        }
+    }
 }
