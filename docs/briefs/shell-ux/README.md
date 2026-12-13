@@ -30,6 +30,8 @@ bell; the notification center with groups ("4 More", Clear), the empty "No notif
 Order: A1 first (a bug against the spec), then A2-A4. One commit per item, each with its check.
 
 ## A1. Notifications close before they are shown, and critical ones close at all
+**Done 2026-12-13, on main in aec4aeed7 (PR #79): do not build this item.** A2-A4 are still open.
+
 The notif case sends a normal one, a critical one (`-u critical`, no timeout), five chat messages and one with two
 actions, all within about two seconds. The newest takes the island and the others queue behind it as peeks
 (`shots/critical-then-gone.png`, top). Eight seconds later the island is empty (bottom): the critical "Server

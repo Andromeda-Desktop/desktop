@@ -29,6 +29,11 @@ F11 fills the window with the page.
 Each fix lands with the check named in it; a check must fail with the fix reverted.
 
 ### A1. A 400-page PDF crashes the Viewer about half the time
+**Done 2026-12-13, on main in bfc518d6d (PR #79): do not build this item.** Cause: `Box` (libdesk-ui) kept a raw
+pointer to its own background rect; the Viewer's `fillMarks` empties each page's mark layer, a `ui::box`, of every
+child, so the next palette change wrote into the freed rect. Box now forgets the rect when it is removed and rebuilds
+it. The lead below was not the cause.
+
 Installed build: segfault in 2 of 5 opens of a 400-page PDF alone, and 3 of 6 when it opens as a second tab (any
 outline or none). A 12-page PDF never crashed (10 runs). Stack (coredumpctl): `SEGV_MAPERR` in
 `RenderContext::renderScene` walking the node tree (libandromeda-desk), from `Surface::drainPendingRenders`, right
