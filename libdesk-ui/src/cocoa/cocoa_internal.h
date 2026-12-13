@@ -255,6 +255,7 @@ public:
   [[nodiscard]] std::uint32_t margin() const noexcept override { return 0; }
   [[nodiscard]] std::uint32_t windowWidth() const noexcept override { return width(); }
   [[nodiscard]] std::uint32_t windowHeight() const noexcept override { return height(); }
+  [[nodiscard]] float setNativeWindowControls(float headerHeight) override;
 
   [[nodiscard]] NSWindow* window() const noexcept override { return m_window; }
   void closeRequested();
@@ -267,6 +268,7 @@ private:
   NSWindow* m_window = nil;
   id m_delegate = nil;
   ToplevelState m_state;
+  float m_nativeHeaderHeight = 0.0F;
   std::function<void()> m_closedCallback;
   std::function<void(const ToplevelState&)> m_stateCallback;
 };

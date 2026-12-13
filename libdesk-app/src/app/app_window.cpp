@@ -1,5 +1,6 @@
 #include "app/app_window.h"
 #include "app/floating_sidebar.h"
+#include "app/window_header.h"
 
 #include <array>
 
@@ -59,10 +60,8 @@ namespace {
   constexpr Logger kLog("app-window");
 
   // Rulebook §9.12 app header.
-  constexpr float kHeaderHeight = 48.0F;
   constexpr float kCompactWidth = 760.0F; // logical px of window body under which the sidebar is a rail
   constexpr float kRailWidth = 56.0F;
-  constexpr float kNavButton = 32.0F;
   constexpr float kNavInset = 8.0F;
   constexpr float kHeaderGap = 8.0F;
   constexpr float kTitleExtra = 4.0F; // mockup .title margin-left
@@ -207,15 +206,7 @@ namespace {
       // the window buttons never leave the row.
       float allowed = 0.0F;
       if (flex != nullptr) {
-        const float room = w - used - natural;
-        const float spare = w - used - std::min(natural, titleMin);
-        if (room >= std::max(widths.keep, accessoryMin)) {
-          allowed = room;
-        } else if (spare >= widths.keep) {
-          allowed = std::clamp(spare, widths.keep, std::max(accessoryMin, widths.keep));
-        } else {
-          allowed = std::clamp(spare, widths.floor, std::max(accessoryMin, widths.floor));
-        }
+        allowed = window_header::accessoryWidth(w - used, natural, titleMin, accessoryMin, widths.keep, widths.floor);
         flex->setMinWidth(allowed);
       }
       title->setMaxWidth(std::max(1.0F, w - used - allowed));
@@ -1333,7 +1324,7 @@ void AppWindow::applySceneFills() {
 }
 
 float AppWindow::headerHeight() const noexcept {
-  return (m_config.contentCard ? Tokens::componentWindowCaption : kHeaderHeight) * m_uiScale;
+  return (m_config.contentCard ? Tokens::componentWindowCaption : Tokens::componentWindowHeader) * m_uiScale;
 }
 
 void AppWindow::setMainFill(std::optional<ColorSpec> fill) {
@@ -1547,7 +1538,7 @@ void AppWindow::swapSidebar(Renderer& renderer, float height) {
   const float edgeW = m_sidebarFloating ? 0.0F : 0.5F * m_uiScale;
   const float full = (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale;
   const float shown = full * m_sidebarMix;
-  const float panelHeight = m_sidebarFloating ? floatingSidebarHeight(height) : height;
+  const float panelHeight = m_sidebarFloating ? floatingSidebarHeight(height) : std::max(0.0F, height - m_sidebarNode->paddingTop());
   const float panelWidth = m_sidebarFloating ? full : shown;
   m_sidebarNode->setMinWidth(panelWidth);
   m_sidebarNode->setMaxWidth(panelWidth);
@@ -1561,6 +1552,7 @@ void AppWindow::swapSidebar(Renderer& renderer, float height) {
   m_sidebarNode->addChild(std::move(list));
   m_sidebarNode->markLayoutDirty();
   if (!m_sidebarFloating) {
+    updateHeaderInset(shown);
     m_contentRect.x = contentLeft(static_cast<float>(m_surface->margin()), shown, m_cardGap);
   }
 }
@@ -1674,6 +1666,15 @@ void AppWindow::beginMove(std::uint32_t serial) {
   m_surface->beginMove(serial);
 }
 
+void AppWindow::updateHeaderInset(float sidebarWidth) {
+  if (m_headerNode == nullptr || m_nativeControlsInset <= 0.0F) {
+    return;
+  }
+  const float right = kNavInset * m_uiScale;
+  const float left = m_config.contentCard ? Tokens::spaceP16 * m_uiScale : right;
+  m_headerNode->setPadding(0.0F, right, 0.0F, window_header::leadingPadding(m_nativeControlsInset, sidebarWidth, left));
+}
+
 std::unique_ptr<Flex> AppWindow::buildHeader() {
   const float s = m_uiScale;
   auto header = std::make_unique<HeaderRow>();
@@ -1691,7 +1692,7 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   header->setMaxHeight(headerHeight());
   m_buildingHeader = true;
   const bool buttonsLeft = Style::windowButtonsLeft();
-  if (buttonsLeft) {
+  if (m_nativeControlsInset <= 0.0F && buttonsLeft) {
     header->addChild(buildWindowButtons());
   }
   if (m_config.navigation) {
@@ -1712,9 +1713,9 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
           .enabled = m_commands.isEnabled(command),
           .variant = ButtonVariant::Ghost,
           .customPalette = nav,
-          .radius = kNavButton * s / 2.0F,
-          .width = kNavButton * s,
-          .height = kNavButton * s,
+          .radius = Tokens::sizeControlM * s / 2.0F,
+          .width = Tokens::sizeControlM * s,
+          .height = Tokens::sizeControlM * s,
           .onClick = [this, id = std::string(command)] { m_commands.run(id); },
       }));
     }
@@ -1722,7 +1723,7 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   if (auto toggle = buildSidebarToggle()) {
     header->addChild(std::move(toggle));
   }
-  // Mockup .title: 600 17/24, 4 after the arrows; it ellipsizes at the end only when the header is full (rulebook 9.12).
+  const auto& titleType = m_config.contentCard ? Tokens::typeHeadline : Tokens::typeTitle3;
   auto title = ui::row({.align = FlexAlign::Center, .clipChildren = true});
   header->titleRow = title.get();
   m_titleRow = title.get();
@@ -1730,13 +1731,13 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   title->addChild(ui::label({
       .out = &m_titleLabel,
       .text = m_config.title,
-      .fontSize = (m_config.contentCard ? Tokens::typeHeadline.size : Tokens::typeTitle2.size) * s,
+      .fontSize = titleType.size * s,
       .fontWeight = FontWeight::SemiBold,
       .color = colorSpecFromRole(ColorRole::Label1),
       .maxLines = 1,
       .ellipsize = TextEllipsize::End,
   }));
-  m_titleLabel->setLineHeight((m_config.contentCard ? Tokens::typeHeadline.line : Tokens::typeTitle2.line) * s);
+  m_titleLabel->setLineHeight(titleType.line * s);
   header->title = m_titleLabel;
   header->titleMin = 96.0F * s;
   if (m_titleClick) {
@@ -1821,9 +1822,9 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
         .variant = ButtonVariant::Ghost,
         .customPalette = ib,
         .tooltip = i18n::tr("desk.window.more"),
-        .radius = kNavButton * s / 2.0F,
-        .width = kNavButton * s,
-        .height = kNavButton * s,
+        .radius = Tokens::sizeControlM * s / 2.0F,
+        .width = Tokens::sizeControlM * s,
+        .height = Tokens::sizeControlM * s,
         .onClick = [this] { openMoreMenu(); },
     }));
     // The tabler "dots" glyph draws heavy points; the mockup's are small label_2 points.
@@ -1854,7 +1855,7 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
       m_captionMenu(x, y + menu->height());
     });
   }
-  if (!buttonsLeft) {
+  if (m_nativeControlsInset <= 0.0F && !buttonsLeft) {
     header->addChild(buildWindowButtons());
   }
   m_buildingHeader = false;
@@ -1985,6 +1986,8 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   const float mainWidth = std::max(0.0F, width - sidebarShown - cardLeft - m_cardGap);
   auto main = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   const bool header = m_config.header && !m_contentCards && (m_config.headerWhenFullscreen || !fullscreen());
+  const bool native = header && !fullscreen() && !m_config.fixedSize && m_config.parentWindow.empty();
+  m_nativeControlsInset = m_surface->setNativeWindowControls(native ? headerHeight() + 2.0F * m_cardGap : 0.0F);
   if (header) {
     const auto headerStart = std::chrono::steady_clock::now();
     auto bar = buildHeader();
@@ -1993,6 +1996,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
       bar->setFill(colorSpecFromRole(ColorRole::SolidRegular));
     }
     m_headerNode = static_cast<Flex*>(main->addChild(std::move(bar)));
+    updateHeaderInset(sidebarShown);
   }
   // Concave edge: the main pane's left corners round into the sidebar, whose tint shows behind them.
   // Glass has no concave edge: a sidebar-tint strip under the translucent main pane would stack two tints.
@@ -2045,13 +2049,15 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   if (sidebarWidth > 0.0F) {
     const ColorSpec sidebarFill = m_scene ? sceneFill(m_sceneTextTint)
                                   : glassSidebar() ? sideGlass : colorSpecFromRole(ColorRole::SolidThin);
-    const float panelHeight = m_sidebarFloating ? floatingSidebarHeight(height) : height;
+    const float top = !m_sidebarFloating && m_nativeControlsInset > 0.0F ? m_cardGap + headerHeight : 0.0F;
+    const float panelHeight = m_sidebarFloating ? floatingSidebarHeight(height) : std::max(0.0F, height - top);
     const float panelWidth = m_sidebarFloating ? sidebarWidth : sidebarShown;
     // Collapsing a dock narrows its clip; a floating panel animates independently of the window body.
     auto sidebar = ui::row({.out = &m_sidebarNode, .align = FlexAlign::Stretch, .minWidth = panelWidth,
                             .maxWidth = panelWidth, .clipChildren = true, .width = panelWidth,
                             .height = m_sidebarFloating ? panelHeight : 0.0F});
     // This panel sits *over text* rather than beside it; use an opaque surface for legibility.
+    sidebar->setPadding(top, 0.0F, 0.0F, 0.0F);
     sidebar->setFill(m_sidebarFloating ? colorSpecFromRole(ColorRole::SolidRegular) : sidebarFill);
     auto list = ui::column({.out = &m_sidebarList, .align = FlexAlign::Stretch, .clipChildren = true, .width = sidebarWidth});
     partStart = std::chrono::steady_clock::now();
@@ -2574,6 +2580,7 @@ void AppWindow::setSidebarVisible(bool visible) {
         m_sidebarNode->setMinWidth(w);
         m_sidebarNode->setMaxWidth(w);
         m_sidebarNode->markLayoutDirty();
+        updateHeaderInset(w);
         m_contentRect.x = contentLeft(static_cast<float>(m_surface->margin()), w, m_cardGap);
         m_surface->requestLayout();
       },
