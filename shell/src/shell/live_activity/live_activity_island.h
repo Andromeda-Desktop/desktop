@@ -184,6 +184,7 @@ private:
     // Last content region sent (surface px); nullopt = none yet.
     std::optional<std::vector<InputRect>> sentContent;
     float restWidth = 0.0F;
+    float restLead = 0.0F; // rest pill: gap before the content's leading edge
     float restLength = 0.0F; // lane pill height, hugging its stacked content
     float restPadTop = 0.0F; // lane pill: rows above the stacked content
     float scale = 1.0F; // surface px per layout px

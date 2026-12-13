@@ -199,6 +199,9 @@ namespace {
   float lanePillWidth(const CenterIslandSpace& space, float scale) {
     return island_lane::pillWidth(space.height, scale, kHeight);
   }
+  float restPillHeight(const CenterIslandSpace& space, float scale) {
+    return std::min(space.height / scale, static_cast<float>(kHeight));
+  }
 
   // Day number under the weekday caption (MON / 2) in the lane pill.
   std::string laneDateText(const char* format) {
@@ -614,6 +617,7 @@ void LiveActivityIsland::ensureSurfaces() {
     inst->restWidth = inLane(*inst) ? lanePillWidth(*space, inst->scale)
                                     : std::min(space->width / inst->scale, static_cast<float>(kRestWidth));
     inst->restLength = inst->restWidth;
+    inst->restLead = kRestPadding;
     inst->from = inst->to = inst->cur = faceRect(*inst, Face::Rest);
     syncDsk(*inst, false, false);
     inst->paletteConn = paletteChanged().connect([this, instPtr = inst.get()] {
@@ -716,7 +720,7 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
       radius = w * 0.5F;
       break;
     }
-    h = std::min(inst.space.height / inst.scale, static_cast<float>(kHeight));
+    h = restPillHeight(inst.space, inst.scale);
     w = inst.restWidth;
     radius = h * 0.5F;
     break;
@@ -2086,15 +2090,21 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.restLength = length.height;
     inst.restPadTop = length.padTop;
     inst.restWidth = lanePillWidth(inst.space, inst.scale);
+    inst.restLead = kRestPadding;
   } else {
+    // Music hugs its row with the art inset like an end-cap symbol (rulebook R5); the date keeps the 160 minimum.
+    const bool media = inst.mediaGroup->visible();
+    inst.restLead = media ? std::max(0.0F, (restPillHeight(inst.space, inst.scale) - kArt) * 0.5F) : kRestPadding;
+    const float pads = inst.restLead + kRestPadding;
     const float restCap = inst.space.width > 0.0F ? std::min(kRestMaxWidth, inst.space.width / inst.scale) : kRestMaxWidth;
-    if (playing && restNode->width() + 2.0F * kRestPadding > restCap) {
+    if (media && restNode->width() + pads > restCap) {
       // The title takes what the art, the waveform and the privacy dots leave.
-      const float over = restNode->width() + 2.0F * kRestPadding - restCap;
+      const float over = restNode->width() + pads - restCap;
       inst.mediaTitle->setMaxWidth(std::max(24.0F, inst.mediaTitle->width() - over));
       restNode->layout(renderer);
     }
-    inst.restWidth = std::min({restCap, std::max(static_cast<float>(kRestWidth), restNode->width() + 2.0F * kRestPadding)});
+    const float minWidth = media ? 0.0F : static_cast<float>(kRestWidth);
+    inst.restWidth = std::min({restCap, std::max(minWidth, restNode->width() + pads)});
   }
   if (restChanged) {
     startRestChange(inst, inst.restWidth > lastRestWidth);
@@ -2566,7 +2576,9 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     const Rect r = cardRect(inst, f);
     if (f == Face::Rest) {
       node->setPosition(
-          std::round(restR.x + (restR.w - node->width()) * 0.5F - pillBox.x),
+          std::round(
+              restR.x + inst.restLead + (restR.w - inst.restLead - kRestPadding - node->width()) * 0.5F - pillBox.x
+          ),
           std::round(restR.y + (inLane(inst) ? inst.restPadTop : (restR.h - node->height()) * 0.5F) - pillBox.y)
       );
     } else {
