@@ -920,6 +920,9 @@ void PlayerApp::clearTransport() {
   m_bufferPixel = -1;
   m_immersive = false;
   m_capsuleFill = nullptr;
+#if defined(__APPLE__)
+  m_capsuleContents = nullptr;
+#endif
   m_time = m_remaining = m_volumeText = nullptr;
   m_seek = m_volumeSlider = nullptr;
   m_controlsBar = nullptr;
@@ -1593,6 +1596,18 @@ void PlayerApp::syncCapsuleGlass(bool moving) {
   if (surface == nullptr) {
     return;
   }
+#if defined(__APPLE__)
+  if (m_capsuleContents != nullptr && m_pip == nullptr && !Style::reduceTransparency()) {
+    GlassRect rect{.width = m_controlsBar->width(), .height = m_controlsBar->height()};
+    Node::mapToScene(m_controlsBar, 0.0F, 0.0F, rect.x, rect.y);
+    const float radius = Style::scaledRadius(Tokens::radiusR16, m_window->uiScale());
+    if (surface->setInWindowGlass(*m_capsuleContents, rect, radius, m_controlsMix)) {
+      m_capsuleFill->setVisible(false);
+      return;
+    }
+  }
+  surface->clearInWindowGlass();
+#endif
   if (m_capsuleFill == nullptr || m_pip != nullptr || Style::reduceTransparency() || !surface->supportsPopupGlassMotion()) {
     if (!moving) {
       surface->clearGlassCard();
@@ -1656,7 +1671,15 @@ std::unique_ptr<Node> PlayerApp::buildCapsule(float scale, float width, float he
   seek->setPosition(inset, pad);
   syncTimeline();
   seek->setOnPreview([this](std::optional<double> value) { previewAt(value); });
-  capsule->addChild(std::move(seek));
+#if defined(__APPLE__)
+  // Keep the preview outside the small native material. The live controls stay in the input tree.
+  auto foreground = ui::node({.out = &m_capsuleContents, .width = w, .height = h});
+  auto* controls = foreground.get();
+  capsule->addChild(std::move(foreground));
+#else
+  auto* controls = capsule.get();
+#endif
+  controls->addChild(std::move(seek));
   const float iw = Tokens::componentPlayerPreviewWidth * scale;
   const float ih = Tokens::componentPlayerPreviewHeight * scale;
   const float labelHeight = Tokens::sizeControlS * scale;
@@ -1731,7 +1754,7 @@ std::unique_ptr<Node> PlayerApp::buildCapsule(float scale, float width, float he
   add(nullptr, "picture-in-picture", i18n::tr("player.commands.view-pip"), [this] { commands().run("view.pip"); });
   add(nullptr, m_window->fullscreen() ? "minimize" : "maximize", i18n::tr("player.commands.view-fullscreen"),
       [this] { commands().run("view.fullscreen"); });
-  capsule->addChild(std::move(row));
+  controls->addChild(std::move(row));
   return capsule;
 }
 
@@ -1753,7 +1776,7 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
   m_paneReservesBar = paneReservesBar();
   const float paneHeight = m_paneReservesBar ? std::max(0.0F, height - barHeight) : height;
 
-  // The video area: click toggles pause, double-click toggles full screen, motion shows the controls.
+  // The video area: click toggles pause, double-click toggles full screen, pointer entry or motion shows controls.
   auto area = ui::inputArea({});
   area->setSize(width, paneHeight);
   area->setOnPress([this, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
@@ -1771,6 +1794,9 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
     last = data.time;
     m_mpv.togglePause();
   });
+  if (!st.idle && st.hasVideo && m_pip == nullptr) {
+    area->setOnEnter([this](const InputArea::PointerData&) { showControls(); });
+  }
   area->setOnMotion([this](const InputArea::PointerData&) { showControls(); });
   // An InputArea does not stretch its child: the pane takes the area's size, and its child grows into it.
   auto pane = ui::column({.align = FlexAlign::Stretch, .width = width, .height = paneHeight});

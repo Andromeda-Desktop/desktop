@@ -432,6 +432,7 @@ void Surface::setSceneRoot(Node* root) {
   if (m_sceneRoot == root) {
     return;
   }
+  clearInWindowGlass();
   if (m_sceneRoot != nullptr) {
     a11y::removeRoot(m_sceneRoot);
   }
@@ -1165,6 +1166,7 @@ void Surface::render() {
     return;
   }
 
+  prepareNativeOverlay();
   const bool mustCommit = m_beforePresentCallback && m_beforePresentCallback();
 
   const auto now = std::chrono::steady_clock::now();

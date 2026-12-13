@@ -120,6 +120,14 @@ public:
   [[nodiscard]] float flexShrink() const noexcept { return m_flexShrink; }
   [[nodiscard]] bool visible() const noexcept { return m_visible; }
   [[nodiscard]] bool participatesInLayout() const noexcept { return m_participatesInLayout; }
+  // A platform render target can paint this subtree while its layout, input and accessibility stay here.
+  void setPaintDelegated(bool delegated) {
+    if (m_paintDelegated != delegated) {
+      m_paintDelegated = delegated;
+      markPaintDirty();
+    }
+  }
+  [[nodiscard]] bool paintDelegated() const noexcept { return m_paintDelegated; }
   [[nodiscard]] bool paintDirty() const noexcept { return m_paintDirty; }
   [[nodiscard]] bool layoutDirty() const noexcept { return m_layoutDirty; }
   [[nodiscard]] bool clipChildren() const noexcept { return m_clip.has_value(); }
@@ -311,6 +319,7 @@ private:
   float m_flexShrink = 0.0F;
   bool m_visible = true;
   bool m_participatesInLayout = true;
+  bool m_paintDelegated = false;
   bool m_paintDirty = true;
   bool m_layoutDirty = true;
   bool m_localLayoutDirty = false;     // this node waits for a local layout

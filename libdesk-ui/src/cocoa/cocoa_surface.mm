@@ -7,6 +7,7 @@
 #include "platform/popup_place.h"
 #include "render/backend/native_egl_window.h"
 #include "render/backend/video_frame_schedule.h"
+#include "render/scene/node.h"
 #import <QuartzCore/CATransaction.h>
 
 #include <algorithm>
@@ -416,12 +417,15 @@ namespace {
   if (_tracking != nil) {
     [self removeTrackingArea:_tracking];
   }
-  _tracking = [[NSTrackingArea alloc]
-      initWithRect:NSZeroRect
-           options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
-             owner:self
-          userInfo:nil];
-  [self addTrackingArea:_tracking];
+  _tracking = nil;
+  if (_tracksPointer) {
+    _tracking = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:_tracking];
+  }
   [super updateTrackingAreas];
 }
 
@@ -631,8 +635,9 @@ CocoaSurface::CocoaSurface(CocoaDisplay& display) : m_display(display) {}
 
 CocoaSurface::~CocoaSurface() { destroyView(); }
 
-void CocoaSurface::createView(NSView* superview, NSRect frame) {
+void CocoaSurface::createView(NSView* superview, NSRect frame, bool tracksPointer) {
   m_view = [[AndromedaSurfaceView alloc] initWithOwner:this frame:frame];
+  m_view.tracksPointer = tracksPointer;
   m_layer = [CAMetalLayer layer];
   m_layer.opaque = NO;
   m_layer.contentsScale = bufferScale();
@@ -792,7 +797,162 @@ void CocoaSurface::setDrop(std::optional<Drop> drop) {
   [m_view registerForDraggedTypes:types];
 }
 
+// This sibling of the main render view is visual only. The primary view still owns all input,
+// including captures and focus, even when the displayed controls use a different render target.
+@interface AndromedaGlassHostView : NSView
+@end
+@implementation AndromedaGlassHostView
+- (NSView*)hitTest:(NSPoint)point {
+  (void)point;
+  return nil;
+}
+@end
+
+class CocoaGlassOverlay final : public CocoaSurface {
+public:
+  explicit CocoaGlassOverlay(CocoaToplevel& parent) : CocoaSurface(parent.display()), m_parent(parent) {}
+  ~CocoaGlassOverlay() override {
+    setSceneRoot(nullptr);
+    destroyView();
+    [m_host removeFromSuperview];
+  }
+
+  bool initialize() override { return false; }
+  bool open(Node& content, const GlassRect& rect, float radius, float opacity) {
+    NSView* container = m_parent.view().superview;
+    if (container == nil || m_parent.renderContext() == nullptr) {
+      return false;
+    }
+    const auto w = std::max(1L, std::lround(rect.width));
+    const auto h = std::max(1L, std::lround(rect.height));
+    m_host = [[AndromedaGlassHostView alloc] initWithFrame:frameFor(rect)];
+    m_effect = [[NSGlassEffectView alloc] initWithFrame:m_host.bounds];
+    m_effect.style = NSGlassEffectViewStyleClear;
+    [m_host addSubview:m_effect];
+    [container addSubview:m_host positioned:NSWindowAbove relativeTo:m_parent.view()];
+    seedScale(m_parent.window().screen);
+    setRenderContext(m_parent.renderContext());
+    createView(m_effect, m_effect.bounds, false);
+    m_view.translatesAutoresizingMaskIntoConstraints = NO;
+    m_effect.contentView = m_view;
+    m_w = [m_view.widthAnchor constraintEqualToConstant:w];
+    m_h = [m_view.heightAnchor constraintEqualToConstant:h];
+    [NSLayoutConstraint activateConstraints:@[m_w, m_h]];
+    setInputRegion({});
+    setRunning(true);
+    skipFirstFrameHold();
+    m_proxy.setSource(&content);
+    setSceneRoot(&m_proxy);
+    update(rect, radius, opacity);
+    return true;
+  }
+
+  void update(const GlassRect& rect, float radius, float opacity) {
+    if (bufferScale() != m_parent.bufferScale()) {
+      backingChanged();
+    }
+    const NSRect frame = frameFor(rect);
+    if (!NSEqualRects(m_host.frame, frame)) {
+      m_host.frame = frame;
+    }
+    // Fit explicitly: autoresizing a pre-sized child from a zero-sized host doubles the material bounds.
+    if (!NSEqualRects(m_effect.frame, m_host.bounds)) {
+      m_effect.frame = m_host.bounds;
+    }
+    if (m_effect.cornerRadius != radius) {
+      m_effect.cornerRadius = radius;
+    }
+    const auto w = static_cast<std::uint32_t>(std::max(1L, std::lround(rect.width)));
+    const auto h = static_cast<std::uint32_t>(std::max(1L, std::lround(rect.height)));
+    if (w != width() || h != height()) {
+      m_w.constant = w;
+      m_h.constant = h;
+      [m_effect layoutSubtreeIfNeeded];
+      onConfigure(w, h);
+      m_proxy.markPaintDirty();
+    }
+    const bool isHidden = opacity <= 0.0F;
+    if (isHidden) {
+      // The main scene can consume all content dirtiness while this target is hidden.
+      m_repaintOnReveal = true;
+    }
+    m_host.hidden = isHidden;
+    m_host.alphaValue = std::clamp(opacity, 0.0F, 1.0F);
+  }
+
+  void prepare() {
+    const auto* content = m_proxy.source();
+    if (m_host.hidden || content == nullptr || (!m_repaintOnReveal && !content->paintDirty())) {
+      return;
+    }
+    if (m_repaintOnReveal) {
+      // Repaint the retained foreground before the parent presents, even when nothing is dirty.
+      // If the draw was dropped, keep the flag for the next attempt.
+      callOnNextPresent([this] {
+        m_repaintOnReveal = false;
+      });
+    }
+    m_proxy.markPaintDirty();
+    renderNow();
+  }
+
+  [[nodiscard]] const Node* source() const { return m_proxy.source(); }
+
+private:
+  [[nodiscard]] NSRect frameFor(const GlassRect& rect) const {
+    NSView* parentView = m_parent.view();
+    return [parentView convertRect:NSMakeRect(rect.x, rect.y, rect.width, rect.height)
+                            toView:parentView.superview];
+  }
+
+  CocoaToplevel& m_parent;
+  AndromedaGlassHostView* m_host = nil;
+  NSGlassEffectView* m_effect = nil;
+  NSLayoutConstraint* m_w = nil;
+  NSLayoutConstraint* m_h = nil;
+  RenderProxyNode m_proxy;
+  bool m_repaintOnReveal = true;
+};
+
+CocoaToplevel::CocoaToplevel(CocoaDisplay& display) : CocoaSurface(display) {}
+
+bool CocoaToplevel::setInWindowGlass(Node& content, const GlassRect& rect, float radius, float opacity) {
+  if (m_glassOverlay != nullptr && m_glassOverlay->source() != &content) {
+    clearInWindowGlass();
+  }
+  if (m_glassOverlay == nullptr) {
+    if (opacity <= 0.0F) {
+      return false;
+    }
+    auto overlay = std::make_unique<CocoaGlassOverlay>(*this);
+    if (!overlay->open(content, rect, radius, opacity)) {
+      return false;
+    }
+    m_glassOverlay = std::move(overlay);
+    content.setPaintDelegated(true);
+  } else {
+    m_glassOverlay->update(rect, radius, opacity);
+  }
+  return true;
+}
+
+void CocoaToplevel::clearInWindowGlass() {
+  if (m_glassOverlay != nullptr) {
+    if (const Node* content = m_glassOverlay->source()) {
+      const_cast<Node*>(content)->setPaintDelegated(false);
+    }
+    m_glassOverlay.reset();
+  }
+}
+
+void CocoaToplevel::prepareNativeOverlay() {
+  if (m_glassOverlay != nullptr) {
+    m_glassOverlay->prepare();
+  }
+}
+
 CocoaToplevel::~CocoaToplevel() {
+  clearInWindowGlass();
   destroyView();
   if (m_window != nil) {
     static_cast<AndromedaWindowDelegate*>(m_delegate).owner = nullptr;
