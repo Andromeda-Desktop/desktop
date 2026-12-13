@@ -306,8 +306,11 @@ void LiveActivityIsland::setExtraSources(
 std::string LiveActivityIsland::clockText() const {
   // Concept C clock island: "Wed 18 Nov 20:04" (the mockup's double space renders as one), the time in the user's
   // 12/24 h format.
-  const std::string time = m_config != nullptr ? formatLocalTime(m_config->config().shell.timeFormat.c_str()) : timeText();
-  return dateText() + " " + time;
+  return dateText() + " " + clockTime();
+}
+
+std::string LiveActivityIsland::clockTime() const {
+  return m_config != nullptr ? formatLocalTime(m_config->config().shell.timeFormat.c_str()) : timeText();
 }
 
 void LiveActivityIsland::onTimeTick() {
@@ -924,6 +927,17 @@ namespace {
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()
     );
   }
+
+  // Where `node` is drawn under `root`, translations included, before the root's scale.
+  std::pair<float, float> scenePlace(const Node* node, const Node* root) {
+    float x = 0.0F;
+    float y = 0.0F;
+    for (const Node* n = node; n != nullptr && n != root; n = n->parent()) {
+      x += n->x() + n->translationX();
+      y += n->y() + n->translationY();
+    }
+    return {x, y};
+  }
 } // namespace
 
 struct LiveActivityIsland::MorphHost {
@@ -969,10 +983,12 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
   const bool level = inst.dsk->hasElevationProperty();
   const double elevation = expanded ? kExpandedElevation : kRestElevation * (inst.space.restless ? 0.0F : inst.space.opacity);
   const bool jump = !inst.dskTarget.has_value() || !animate || !MotionService::instance().enabled();
+  // P7a: a rest change that enlarges the pill runs on morph like an expansion, one that shrinks it on collapse.
+  const bool grow = expanded || (inst.dskTarget.has_value() && r.w * r.h > inst.dskTarget->w * inst.dskTarget->h);
   if (laneGlass(inst)) {
-    syncLaneCard(inst, face, jump, continueMirror);
+    syncLaneCard(inst, face, jump, continueMirror, grow);
   } else if (rowGlass(inst)) {
-    syncRowCard(inst, face, jump, continueMirror);
+    syncRowCard(inst, face, jump, continueMirror, grow);
   } else if (jump) {
     inst.dsk->set(DskSurfaceClient::Property::Clip, clip);
     inst.dsk->set(DskSurfaceClient::Property::Radius, radius);
@@ -980,10 +996,10 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
       inst.dsk->set(DskSurfaceClient::Property::Tint, islandTint(inst, face));
     }
   } else {
-    const auto curve = expanded ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
-    startMirror(inst, r, expanded, continueMirror);
+    const auto curve = grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
+    startMirror(inst, r, grow, continueMirror);
     MorphHost host{*this, inst};
-    const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, expanded));
+    const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
     auto* instPtr = &inst;
     inst.dsk->animate(
         DskSurfaceClient::Property::Clip, curve, clip, {},
@@ -1099,7 +1115,7 @@ void LiveActivityIsland::syncLanePill(Instance& inst, bool shown) const {
   inst.surface->requestRedraw();
 }
 
-void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror) {
+void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow) {
   const double k = inst.scale;
   const bool expanded = face != Face::Rest;
   // The surface clip spans the surface, so it cuts neither shape and draws no glass of its own.
@@ -1139,10 +1155,10 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
     }
     inst.cardOpen = true;
   }
-  const auto curve = expanded ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
-  startMirror(inst, r, expanded, continueMirror);
+  const auto curve = grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
+  startMirror(inst, r, grow, continueMirror);
   MorphHost host{*this, inst};
-  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, expanded));
+  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
   if (inst.cardOpen) {
     auto* instPtr = &inst;
     card.animate(DskSurfaceClient::Property::Clip, curve, clip, [instPtr](DskSurfaceClient::EndReason reason) {
@@ -1165,7 +1181,7 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
   inst.morph.started(host, generation, monotonicMs(), continueMirror);
 }
 
-void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror) {
+void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow) {
   const double k = inst.scale;
   const bool expanded = face != Face::Rest;
   // The surface clip spans the surface, so it cuts no shape and draws no glass of its own.
@@ -1200,10 +1216,10 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
     }
     inst.cardOpen = true;
   }
-  const auto curve = expanded ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
-  startMirror(inst, r, expanded, continueMirror);
+  const auto curve = grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
+  startMirror(inst, r, grow, continueMirror);
   MorphHost host{*this, inst};
-  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, expanded));
+  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
   auto* instPtr = &inst;
   card.animate(DskSurfaceClient::Property::Clip, curve, clip, [instPtr](DskSurfaceClient::EndReason reason) {
     if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->space.restless
@@ -1430,8 +1446,11 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .maxLines = 1,
       .visible = false,
   }));
-  // In the lane the day number, or minutes over seconds of a call: tabular, like the vertical bar clock.
-  restContent->addChild(ui::label({
+  // In the lane the day number, or minutes over seconds of a call: tabular, like the vertical bar clock. In a row the
+  // date ends in a no-break space, so the date and the time read as one line and each can come or go alone.
+  auto clockRow = ui::flex(restDirection, {.align = FlexAlign::Center, .gap = 0.0F});
+  inst.clockRow = clockRow.get();
+  clockRow->addChild(ui::label({
       .out = &inst.date,
       .fontSize = restFont,
       .fontWeight = restWeight,
@@ -1440,6 +1459,15 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .maxLines = lane ? 2 : 1,
       .textAlign = lane ? std::optional<TextAlign>(TextAlign::Center) : std::nullopt,
   }));
+  clockRow->addChild(ui::label({
+      .out = &inst.time,
+      .fontSize = restFont,
+      .fontWeight = restWeight,
+      .color = colorSpecFromRole(ColorRole::Label1),
+      .maxLines = 1,
+      .visible = !lane,
+  }));
+  restContent->addChild(std::move(clockRow));
   restContent->addChild(ui::box({
       .out = &inst.divider,
       .fill = colorSpecFromRole(ColorRole::Label3),
@@ -1453,6 +1481,20 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.mediaTitle->setLineHeight(Tokens::typeFootnote.line);
   inst.weekday->setLineHeight(Tokens::typeCaption.line);
   inst.date->setLineHeight(Tokens::typeBody.line);
+  inst.time->setLineHeight(Tokens::typeBody.line);
+  inst.animations.cancel(inst.restChangeId);
+  inst.restChangeId = 0;
+  inst.restChange = 1.0F;
+  inst.restLaidOut = false;
+  {
+    std::size_t i = 0;
+    for (Node* part : std::initializer_list<Node*>{
+             inst.mediaGroup, inst.callGlyph, inst.recordDot, inst.date, inst.time, inst.divider, inst.micDot,
+             inst.cameraDot, inst.screenDot
+         }) {
+      inst.restParts[i++] = RestPart{.node = part, .shown = part->visible()};
+    }
+  }
   inst.faceNode[static_cast<std::size_t>(Face::Rest)] = restContent.get();
   material->addChild(std::move(restContent));
 
@@ -1984,14 +2026,27 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   const bool playing = player.has_value() && player->playbackStatus == PlaybackStatus::Playing;
   m_date = clockText();
   const bool compactCall = compactActivity(inst);
+  const bool lane = inLane(inst);
+  std::array<RestPart, kRestParts> before = inst.restParts;
+  for (RestPart& part : before) {
+    const auto [x, y] = scenePlace(part.node, inst.sceneRoot.get());
+    part.fromX = x;
+    part.fromY = y;
+    part.fromOpacity = part.node->visible() ? part.node->opacity() : 0.0F;
+    part.fromScale = part.node->scale();
+  }
   inst.mediaGroup->setVisible(playing && !compactCall);
-  inst.mediaTitle->setText(playing ? (!player->title.empty() ? player->title : player->identity) : std::string{});
-  inst.mediaTitle->setMaxWidth(kRestMaxWidth);
+  if (playing) {
+    // A stopped player keeps its title and its width, so the media part leaves as it was drawn.
+    inst.mediaTitle->setText(!player->title.empty() ? player->title : player->identity);
+    inst.mediaTitle->setMaxWidth(kRestMaxWidth);
+  }
   const bool recording = compactCall && m_activity->compact == LiveActivity::Compact::Recording;
   inst.callGlyph->setVisible(compactCall && !recording);
   inst.recordDot->setVisible(recording);
-  inst.date->setVisible(!playing || compactCall);
-  const bool lane = inLane(inst);
+  inst.date->setVisible(lane ? !playing || compactCall : !playing && !compactCall);
+  inst.time->setVisible(!lane);
+  inst.clockRow->setVisible(inst.date->visible() || inst.time->visible());
   // In the lane the elapsed time takes the activity's colour: green for a call, red for a recording.
   inst.date->setColor(colorSpecFromRole(
       !lane || !compactCall ? ColorRole::Label1
@@ -2003,20 +2058,27 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.weekday->setText(laneDateText("%a"));
     inst.date->setText(compactCall ? stackedElapsedText(*m_activity->since) : laneDateText("%-d"));
   } else {
-    inst.date->setText(compactCall ? elapsedText(*m_activity->since) : m_date);
+    inst.date->setText(dateText() + " ");
+    inst.time->setText(compactCall ? elapsedText(*m_activity->since) : clockTime());
   }
   inst.divider->setVisible(mic || camera || screen);
   inst.micDot->setVisible(mic);
   inst.cameraDot->setVisible(camera);
   inst.screenDot->setVisible(screen);
-  loadArt(inst, renderer, player.has_value() ? mpris::effectiveArtUrl(*player) : std::string{});
+  // With no player the art stays loaded, so the media part leaves with its art.
+  if (player.has_value()) {
+    loadArt(inst, renderer, mpris::effectiveArtUrl(*player));
+  }
   const bool hasArt = inst.art->hasImage();
   inst.art->setVisible(hasArt);
   inst.artPlaceholder->setVisible(!hasArt);
   inst.hoverArt->setVisible(inst.hoverArt->hasImage());
   inst.hoverArtPlaceholder->setVisible(!inst.hoverArt->hasImage());
+  const float lastRestWidth = inst.restWidth;
+  const bool restChanged = prepareRestChange(inst, before, lane);
   Node* restNode = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
   restNode->layout(renderer);
+  inst.restLaidOut = true;
   if (lane) {
     const bool textFirst = !compactCall && !playing;
     const bool textLast = !(mic || camera || screen) && (compactCall || !playing);
@@ -2033,6 +2095,9 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       restNode->layout(renderer);
     }
     inst.restWidth = std::min({restCap, std::max(static_cast<float>(kRestWidth), restNode->width() + 2.0F * kRestPadding)});
+  }
+  if (restChanged) {
+    startRestChange(inst, inst.restWidth > lastRestWidth);
   }
   inst.liveWidth = std::min(inst.width, static_cast<float>(kExpandedWidth));
 
@@ -2272,6 +2337,144 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   syncDsk(inst, true, !inst.morph.settled());
 }
 
+bool LiveActivityIsland::prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane) {
+  bool changed = false;
+  for (RestPart& part : inst.restParts) {
+    const bool shown = part.node->visible();
+    changed = changed || shown != part.shown;
+    part.shown = shown;
+  }
+  const bool restShown = inst.morph.shown() == Face::Rest && inst.morph.from() == Face::Rest && inst.reveal >= 1.0F;
+  if (changed && (!inst.restLaidOut || lane || !restShown || restHidden(inst))) {
+    endRestChange(inst);
+    return false;
+  }
+  if (changed) {
+    for (std::size_t i = 0; i < kRestParts; ++i) {
+      RestPart& part = inst.restParts[i];
+      const RestPart& was = before[i];
+      part.leaving = !part.shown && was.fromOpacity > 0.0F;
+      part.fromX = was.fromX;
+      part.fromY = was.fromY;
+      part.fromOpacity = was.fromOpacity;
+      part.fromScale = was.fromScale;
+    }
+  } else if (inst.restChangeId == 0) {
+    return false;
+  }
+  // The part setters above hid the leaving parts; they stay drawn until the change ends.
+  for (RestPart& part : inst.restParts) {
+    part.node->setParticipatesInLayout(!part.leaving);
+    if (part.leaving) {
+      part.node->setVisible(true);
+    }
+  }
+  return changed;
+}
+
+void LiveActivityIsland::startRestChange(Instance& inst, bool grow) {
+  inst.animations.cancel(inst.restChangeId);
+  inst.restChange = 0.0F;
+  auto* instPtr = &inst;
+  const auto setter = [this, instPtr](float value) {
+    instPtr->restChange = value;
+    applyRestChange(*instPtr);
+    instPtr->surface->requestRedraw();
+  };
+  const auto done = [this, instPtr] {
+    instPtr->restChangeId = 0;
+    endRestChange(*instPtr);
+    syncBarShapes(*instPtr);
+  };
+  inst.restChangeId = inst.animations.animateSpring(0.0F, 1.0F, revealSpring(grow), setter, done, &inst);
+}
+
+// P7a (7.6): a part in both states slides from where it was drawn, a leaving one fades out at its old place within a
+// quarter of the travel and shrinks to 0.92, an arriving one fades in from 50 % of the travel and moves with its nearest
+// neighbour in both states (the next part, else the previous one), so the gaps are final throughout. Reduced motion
+// fades only.
+void LiveActivityIsland::applyRestChange(Instance& inst) {
+  if (inst.restChangeId == 0) {
+    return;
+  }
+  const float t = inst.restChange;
+  const float tc = std::clamp(t, 0.0F, 1.0F);
+  const bool move = MotionService::instance().enabled() && !MotionService::instance().reduced();
+  const Node* root = inst.sceneRoot.get();
+  const auto staying = [&](std::size_t i) {
+    const RestPart& part = inst.restParts[i];
+    return part.shown && !part.leaving && part.fromOpacity > 0.0F;
+  };
+  std::array<std::pair<float, float>, kRestParts> offset{};
+  for (std::size_t i = 0; i < kRestParts; ++i) {
+    if (staying(i)) {
+      const RestPart& part = inst.restParts[i];
+      const auto [px, py] = scenePlace(part.node->parent(), root);
+      offset[i] = {(part.fromX - px - part.node->x()) * (1.0F - t), (part.fromY - py - part.node->y()) * (1.0F - t)};
+    }
+  }
+  const auto neighbour = [&](std::size_t i) -> std::pair<float, float> {
+    for (std::size_t j = i + 1; j < kRestParts; ++j) {
+      if (staying(j)) {
+        return offset[j];
+      }
+    }
+    for (std::size_t j = i; j-- > 0;) {
+      if (staying(j)) {
+        return offset[j];
+      }
+    }
+    return {0.0F, 0.0F};
+  };
+  for (std::size_t i = 0; i < kRestParts; ++i) {
+    const RestPart& part = inst.restParts[i];
+    Node* node = part.node;
+    float opacity = 1.0F;
+    float scale = 1.0F;
+    auto [dx, dy] = offset[i];
+    if (part.leaving) {
+      const float out = std::clamp(tc * 4.0F, 0.0F, 1.0F);
+      opacity = part.fromOpacity * (1.0F - out);
+      scale = part.fromScale + (kFaceScale - part.fromScale) * out;
+      const auto [px, py] = scenePlace(node->parent(), root);
+      node->setPosition(part.fromX - px, part.fromY - py);
+    } else if (!part.shown) {
+      continue;
+    } else if (part.fromOpacity <= 0.0F) {
+      opacity = std::clamp((tc - 0.5F) / 0.3F, 0.0F, 1.0F);
+      scale = kFaceScale + (1.0F - kFaceScale) * opacity;
+      std::tie(dx, dy) = neighbour(i);
+    } else {
+      const float in = std::clamp(tc / 0.3F, 0.0F, 1.0F);
+      opacity = part.fromOpacity + (1.0F - part.fromOpacity) * in;
+      scale = part.fromScale + (1.0F - part.fromScale) * in;
+    }
+    node->setTranslation(move ? dx : 0.0F, move ? dy : 0.0F);
+    node->setOpacity(opacity);
+    node->setTransformOrigin(node->width() * 0.5F, node->height() * 0.5F);
+    node->setScale(move ? scale : 1.0F);
+  }
+}
+
+void LiveActivityIsland::endRestChange(Instance& inst) {
+  inst.animations.cancel(inst.restChangeId);
+  inst.restChangeId = 0;
+  inst.restChange = 1.0F;
+  for (RestPart& part : inst.restParts) {
+    if (part.leaving) {
+      part.node->setVisible(part.shown);
+      part.leaving = false;
+    }
+    part.node->setParticipatesInLayout(true);
+    part.node->setTranslation(0.0F, 0.0F);
+    part.node->setOpacity(1.0F);
+    part.node->setScale(1.0F);
+  }
+  if (inst.surface != nullptr) {
+    inst.surface->requestRedraw();
+  }
+}
+
 void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   inst.reveal = reveal;
   if (inst.material == nullptr || inst.sceneRoot == nullptr) {
@@ -2452,6 +2655,8 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     inst.sentInput = std::move(input);
   }
   syncContentRegion(inst, shown > 0.01F, lane ? std::optional<Rect>{restR} : std::nullopt);
+  // The rest node just took its place; a running rest change measures its parts from it.
+  applyRestChange(inst);
   inst.surface->requestRedraw();
 }
 
@@ -2971,8 +3176,9 @@ bool LiveActivityIsland::barsLoop(const Instance& inst, bool real) const {
 
 void LiveActivityIsland::syncBarShapes(Instance& inst) {
   std::optional<std::array<float, 6>> key;
+  // During a rest change the client draws the bars, which move with their part.
   if (inst.dsk != nullptr && inst.dsk->hasShapes() && inst.bars != nullptr && inst.morph.shown() == Face::Rest && inst.morph.settled()
-      && inst.mediaGroup->visible() && !realSpectrum() && !restUnderFullscreen(inst) && !restHidden(inst)
+      && inst.restChangeId == 0 && inst.mediaGroup->visible() && !realSpectrum() && !restUnderFullscreen(inst) && !restHidden(inst)
       && MotionService::instance().enabled() && !MotionService::instance().reduced()) {
     float x = 0.0F;
     float y = 0.0F;

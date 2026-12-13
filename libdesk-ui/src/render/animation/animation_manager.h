@@ -88,7 +88,7 @@ public:
   void cancelForOwner(const void* owner);
   // Steps to steady_clock::now(), for drivers without a frame clock.
   void tick(float deltaMs);
-  // Steps every animation to frame time `now`; a step longer than 50 ms counts as 50 ms. A time earlier than the last
+  // Steps every animation to frame time `now` by desk::motion::frameStepMs. A time earlier than the last
   // tick counts as the last tick, so surfaces that share this manager never step it twice or backwards.
   void tickAt(std::chrono::steady_clock::time_point now);
   [[nodiscard]] bool hasActive() const;

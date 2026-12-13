@@ -135,6 +135,7 @@ public:
   // Panels keep these in their focus grab, so a tap on the island toggles its sheet instead of dismissing it first.
   [[nodiscard]] std::vector<wl_surface*> surfaces() const;
   [[nodiscard]] std::string clockText() const;
+  [[nodiscard]] std::string clockTime() const; // the time of day in the user's 12/24 h format
   bool pressActivityButton(bool secondary);
   // The bar layout, the config, or the privacy state changed.
   void refresh();
@@ -156,6 +157,18 @@ private:
   static constexpr std::size_t kFaceCount = 6;
   using MorphDriver = IslandMorphDriver<Face, Rect, AnimationManager::Id>;
   using Morph = MorphDriver::Morph;
+
+  // A rest-content part that a rest change (P7a) moves, fades in or lets go; places are scene px before the root scale.
+  struct RestPart {
+    Node* node = nullptr;
+    bool shown = false;   // in the target state
+    bool leaving = false; // shown before the change: drawn at its old place, out of the layout, until the change ends
+    float fromX = 0.0F;   // drawn place, opacity and scale when the change began
+    float fromY = 0.0F;
+    float fromOpacity = 0.0F;
+    float fromScale = 1.0F;
+  };
+  static constexpr std::size_t kRestParts = 9;
 
   struct Instance {
     wl_output* output = nullptr;
@@ -216,7 +229,9 @@ private:
     std::array<Box*, 3> barBox{};
     std::array<float, 3> barLevel{};
     float barsPhase = 0.0F; // seconds of fake-bar motion
-    Label* date = nullptr;
+    Label* date = nullptr;    // in a row "Sat 12 Dec" before the time; in the lane the day number or the elapsed time
+    Label* time = nullptr;    // in a row the time of day, or the elapsed time of a compact activity
+    Node* clockRow = nullptr; // date and time; hidden with both, so it takes no gap
     Label* weekday = nullptr; // lane pill caption above the day number
     Glyph* callGlyph = nullptr;
     Box* recordDot = nullptr; // lane pill: the red dot of a compact recording
@@ -258,6 +273,11 @@ private:
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
+    // mediaGroup, callGlyph, recordDot, date, time, divider, micDot, cameraDot, screenDot.
+    std::array<RestPart, kRestParts> restParts{};
+    AnimationManager::Id restChangeId = 0; // the running rest change; 0 = none
+    float restChange = 1.0F;               // its spring value, 0..1 with overshoot
+    bool restLaidOut = false;              // the rest content has places to start a change from
     bool hovered = false;
     bool hoverMedia = false; // latched when the hover starts, so a pause does not swap the face under the pointer
     Timer collapse;
@@ -318,6 +338,12 @@ private:
   std::unique_ptr<Node> bannerActionRow(Instance& inst);
   void bannerAction(Instance& inst, std::size_t index);
   void applyContent(Instance& inst);
+  // P7a: after the rest parts took their target visibility, before layout. `before` holds where each part was drawn.
+  // Returns true when a change starts; the leaving parts stay drawn out of the layout.
+  bool prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane);
+  void startRestChange(Instance& inst, bool grow);
+  void applyRestChange(Instance& inst);
+  void endRestChange(Instance& inst);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);
@@ -392,8 +418,9 @@ private:
   void syncLanePill(Instance& inst, bool shown) const;
   void syncContentRegion(Instance& inst, bool shown, std::optional<Rect> pill) const;
   // The card shape follows `face`: grown from the pill to its card, or shrunk back into the pill and then cleared.
-  void syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror);
-  void syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror);
+  // `grow`: the target is larger than the last one, so the morph runs on the expand spring.
+  void syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
+  void syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
   // Up to two queued banners peek under the banner card, each 8 px lower and 4 % smaller (concept C P8).
   void syncPeeks(Instance& inst);
   [[nodiscard]] bool restUnderFullscreen(const Instance& inst) const;
