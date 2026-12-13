@@ -87,7 +87,7 @@ namespace settings {
   );
 
   // Moves `moved` by (dx, dy), snaps to nearby edges/alignments within `snapThreshold`, and pushes out of any overlap
-  // with active neighbours so dropping across another screen lands cleanly on its nearest edge.
+  // with active neighbours: the moved centre picks the neighbour's side, so a drag across a screen lands beside it.
   [[nodiscard]] std::pair<int, int> snapDisplayPosition(
       std::span<const DisplayLayoutRect> rects, const DisplayLayoutRect& moved, int dx, int dy, int snapThreshold = 48
   );

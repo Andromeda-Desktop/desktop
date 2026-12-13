@@ -85,6 +85,16 @@ int main() {
   // Drag laptop below monitor -> snaps cleanly to bottom edge (1920, 1440).
   expectPair("Drag below monitor", snapDisplayPosition(twoDisplays, twoDisplays[0], 1950, 1300, 120), {1920, 1440});
 
+  // A level drag across the monitor stays beside it: left while the laptop's centre is left of the monitor's centre,
+  // right after.
+  for (int dx = 200; dx <= 4400; dx += 100) {
+    const auto [nx, ny] = snapDisplayPosition(twoDisplays, twoDisplays[0], dx, 0, 120);
+    const bool pastCentre = dx + 960 > 1920 + 1280;
+    expectTrue("Level drag stays in the monitor's row", ny >= 0 && ny + 1080 <= 1440);
+    expectTrue("Level drag lands on the side its centre is on", nx == (pastCentre ? 4480 : 0));
+  }
+  expectPair("Level drag past the centre", snapDisplayPosition(twoDisplays, twoDisplays[0], 2400, 0, 120), {4480, 0});
+
   // Never overlaps active neighbours for any tested drag offset.
   for (int dx = -3000; dx <= 5000; dx += 500) {
     for (int dy = -2000; dy <= 2000; dy += 500) {

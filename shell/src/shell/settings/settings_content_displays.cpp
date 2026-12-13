@@ -1212,7 +1212,36 @@ namespace settings {
       return {sx, sy};
     }
 
-    // Push out of any overlap onto the nearest valid edge of an active neighbour.
+    // Over a neighbour, the moved centre picks the side: left or right while it is level with the neighbour, above or
+    // below otherwise. A drag across a screen then lands beside it instead of jumping over it.
+    for (const DisplayLayoutRect& o : rects) {
+      if (o.index == moved.index || !o.active || !overlapsAny(std::span(&o, 1), moved, sx, sy)) {
+        continue;
+      }
+      const int centreX = rawX + moved.w / 2;
+      const int centreY = rawY + moved.h / 2;
+      int px = 0;
+      int py = 0;
+      if (centreY >= o.y && centreY <= o.y + o.h) {
+        px = centreX < o.x + o.w / 2 ? o.x - moved.w : o.x + o.w;
+        py = snapAxis(
+            std::clamp(rawY, o.y - moved.h, o.y + o.h), {o.y, o.y + o.h - moved.h, o.y + (o.h - moved.h) / 2},
+            snapThreshold
+        );
+      } else {
+        py = centreY < o.y ? o.y - moved.h : o.y + o.h;
+        px = snapAxis(
+            std::clamp(rawX, o.x - moved.w, o.x + o.w), {o.x, o.x + o.w - moved.w, o.x + (o.w - moved.w) / 2},
+            snapThreshold
+        );
+      }
+      if (!overlapsAny(rects, moved, px, py)) {
+        return {px, py};
+      }
+      break;
+    }
+
+    // A third display blocks that side: take the nearest free edge of any active neighbour.
     bool found = false;
     long long bestDist2 = 0;
     std::pair<int, int> bestPos{moved.x, moved.y};
@@ -1341,10 +1370,18 @@ namespace settings {
         maxX = std::max(maxX, nextX - gap);
         maxY = std::max(maxY, minY + h);
       }
+      // The width keeps room for the widest tile on each side, so a tile dragged past the end of the row stays seen.
+      int widestActive = 0;
+      for (const DisplayLayoutRect& r : rects) {
+        widestActive = r.active ? std::max(widestActive, r.w) : widestActive;
+      }
       const float fit = std::min(
-          (canvasWidth - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxX - minX)),
+          (canvasWidth - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxX - minX + 2 * widestActive)),
           (kCanvasHeight - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxY - minY))
       );
+      // The layout sits centred in the canvas; a dragged tile may use the canvas margin around it but not leave it.
+      const float marginX = std::max(0.0F, canvasWidth - static_cast<float>(maxX - minX) * fit) * 0.5F * scale;
+      const float marginY = std::max(0.0F, kCanvasHeight - static_cast<float>(maxY - minY) * fit) * 0.5F * scale;
       const int snapThreshold = std::max(48, static_cast<int>(std::lround(kCanvasSnapScreenPx / std::max(0.01F, fit))));
       const std::string selectedName = selectedHeadName(ctx);
       const float layoutW = static_cast<float>(maxX - minX) * fit;
@@ -1448,15 +1485,16 @@ namespace settings {
               }
             },
             .configure = [drag, layoutPtr, rects, r, fit, unit, scale, minX, minY, restX, restY, snapThreshold,
-                          draggable, text, subText, striped, showIcon, builtIn = isBuiltIn(heads[r.index]),
-                          name = tileName(heads[r.index]), tag = std::move(resTag)](Button& button) {
+                          marginX, marginY, draggable, text, subText, striped, showIcon,
+                          builtIn = isBuiltIn(heads[r.index]), name = tileName(heads[r.index]),
+                          tag = std::move(resTag)](Button& button) {
               drag->button = &button;
               button.setTabStop(false);
               button.setDirection(FlexDirection::Vertical);
               button.setAlign(FlexAlign::Stretch);
               button.setCursorShape(draggable ? CursorShape::Grab : CursorShape::Pointer);
-              button.setOnPointerMotion([drag, layoutPtr, rects, r, unit, scale, minX, minY, snapThreshold,
-                                         draggable](float lx, float ly) {
+              button.setOnPointerMotion([drag, layoutPtr, rects, r, unit, scale, minX, minY, snapThreshold, draggable,
+                                         marginX, marginY](float lx, float ly) {
                 if (!drag->pressed || !draggable || drag->button == nullptr) {
                   return;
                 }
@@ -1477,7 +1515,14 @@ namespace settings {
                 if (nx != drag->lastNx || ny != drag->lastNy) {
                   drag->lastNx = nx;
                   drag->lastNy = ny;
-                  drag->button->setPosition(static_cast<float>(nx - minX) * unit, static_cast<float>(ny - minY) * unit);
+                  const float maxPreviewX = (layoutPtr != nullptr ? layoutPtr->width() : 0.0F) + marginX
+                      - drag->button->width();
+                  const float maxPreviewY = (layoutPtr != nullptr ? layoutPtr->height() : 0.0F) + marginY
+                      - drag->button->height();
+                  drag->button->setPosition(
+                      std::clamp(static_cast<float>(nx - minX) * unit, -marginX, std::max(-marginX, maxPreviewX)),
+                      std::clamp(static_cast<float>(ny - minY) * unit, -marginY, std::max(-marginY, maxPreviewY))
+                  );
                   drag->button->markPaintDirty();
                   if (layoutPtr != nullptr) {
                     layoutPtr->markPaintDirty();
