@@ -1,3 +1,6 @@
+#include <cstdio>
+#include <cstdlib>
+
 #include "cocoa/cocoa_internal.h"
 
 #include "cocoa/cocoa_keys.h"
@@ -453,12 +456,18 @@ namespace {
 }
 
 - (void)mouseEntered:(NSEvent*)event {
+  if (std::getenv("ANDROMEDA_CI_TRACE_MOUSE") != nullptr) {
+    std::fprintf(stderr, "CI_WINDOW_POINTER enter %.1f %.1f\n", event.locationInWindow.x, event.locationInWindow.y);
+  }
   [self sendPointer:PointerEvent::Type::Enter event:event];
 }
 - (void)mouseExited:(NSEvent*)event {
   [self sendPointer:PointerEvent::Type::Leave event:event];
 }
 - (void)mouseMoved:(NSEvent*)event {
+  if (std::getenv("ANDROMEDA_CI_TRACE_MOUSE") != nullptr) {
+    std::fprintf(stderr, "CI_WINDOW_POINTER move %.1f %.1f\n", event.locationInWindow.x, event.locationInWindow.y);
+  }
   [self sendPointer:PointerEvent::Type::Motion event:event];
 }
 - (void)mouseDragged:(NSEvent*)event {

@@ -18,14 +18,15 @@ if action == "window" || action == "hover" {
               let w = (bounds["Width"] as? NSNumber)?.intValue, w >= 240,
               let h = (bounds["Height"] as? NSNumber)?.intValue, h >= 135 else { continue }
         if action == "hover" {
-            guard CommandLine.arguments.count == 4, UInt32(CommandLine.arguments[3]) == id,
+            guard CommandLine.arguments.count == 5, UInt32(CommandLine.arguments[3]) == id,
+                  let sequence = Int(CommandLine.arguments[4]),
                   let originX = (bounds["X"] as? NSNumber)?.doubleValue,
                   let originY = (bounds["Y"] as? NSNumber)?.doubleValue else { exit(2) }
             guard CGPreflightPostEventAccess() else {
                 FileHandle.standardError.write(Data("macOS denied synthetic pointer input\n".utf8))
                 exit(3)
             }
-            let point = CGPoint(x: originX + Double(w) * 0.56, y: originY + Double(h) * 0.55)
+            let point = CGPoint(x: originX + Double(w) * (sequence.isMultiple(of: 2) ? 0.47 : 0.57), y: originY + Double(h) * 0.55)
             // Use the real input path; only move if this Player window is the frontmost window at the point.
             for candidate in list {
                 guard let box = candidate[kCGWindowBounds as String] as? [String: NSNumber],
@@ -39,6 +40,10 @@ if action == "window" || action == "hover" {
             guard let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
                                      mouseCursorPosition: point, mouseButton: .left) else { exit(5) }
             move.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.08)
+            if let position = CGEvent(source: nil)?.location {
+                print("requested \(point.x),\(point.y); cursor \(position.x),\(position.y)")
+            }
         }
         print(id)
         exit(0)

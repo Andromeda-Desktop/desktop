@@ -42,16 +42,18 @@ def capture(binary, helper, output):
             runner = subprocess.Popen([binary, clip], cwd=work, stdout=log, stderr=subprocess.STDOUT, env={
                 **os.environ, "XDG_CONFIG_HOME": str(work / "config"), "XDG_CACHE_HOME": str(work / "cache"),
                 "XDG_STATE_HOME": str(work / "state"), "XDG_DATA_HOME": str(work / "data"),
+                "ANDROMEDA_CI_TRACE_MOUSE": "1",
             })
             found, captured, seen = False, False, set()
-            baseline = work / "baseline.png"
-            baseline_color = None
+            baselines = {}
             motion_time = None
+            movements = 0
+            attempts = []
             status = "not attempted"
             diagnostics = ""
             started = time.monotonic()
             try:
-                until = time.monotonic() + 32
+                until = time.monotonic() + 42
                 while time.monotonic() < until:
                     result = runner.poll()
                     if result is not None:
@@ -60,6 +62,7 @@ def capture(binary, helper, output):
                     window = request_window(helper, runner.pid)
                     if window:
                         found = True
+                        color = None
                         picture.unlink(missing_ok=True)
                         try:
                             result = subprocess.run([CAPTURE, "-x", "-o", "-l", window, str(picture)],
@@ -75,33 +78,42 @@ def capture(binary, helper, output):
                                                    text=True, timeout=5).stdout.strip()
                             if color in {"green", "magenta"}:
                                 seen.add(color)
-                                if baseline_color is None and len(seen) == 2 and time.monotonic() - started >= 4:
+                                if motion_time is None and time.monotonic() - started >= 4:
+                                    baseline = work / f"baseline-{color}.png"
                                     baseline.write_bytes(picture.read_bytes())
-                                    baseline_color = color
-                                if baseline_color is not None and motion_time is None:
-                                    movement = subprocess.run([helper, "hover", str(runner.pid), window],
-                                                              text=True, capture_output=True, timeout=5)
-                                    status = movement.stderr.strip() or f"motion helper exit {movement.returncode}"
-                                    if movement.returncode:
-                                        raise RuntimeError("Could not move pointer over Player: " + status)
-                                    motion_time = time.monotonic()
-                                    time.sleep(.35)
-                                    continue
-                                if motion_time is not None and color == baseline_color:
-                                    comparison = subprocess.run([helper, "controls", baseline, picture],
-                                                                text=True, capture_output=True, timeout=5)
-                                    diagnostics = comparison.stdout.strip()
-                                    if comparison.returncode == 0:
-                                        output.write_bytes(picture.read_bytes())
-                                        print("Player controls appeared after pointer movement. " + diagnostics, flush=True)
-                                        return
-                                if motion_time is not None and time.monotonic() - motion_time >= 5:
-                                    raise RuntimeError("Video rendered, but no verified controls after pointer motion. "
-                                                       + diagnostics)
+                                    baselines[color] = baseline
+                        if motion_time is not None and color in baselines:
+                            comparison = subprocess.run([helper, "controls", baselines[color], picture],
+                                                        text=True, capture_output=True, timeout=5)
+                            diagnostics = comparison.stdout.strip()
+                            attempts.append(f"{color}: {diagnostics}")
+                            if comparison.returncode == 0:
+                                output.write_bytes(picture.read_bytes())
+                                print("Player controls appeared after pointer movement. " + diagnostics, flush=True)
+                                return
+                        if len(baselines) == 2:
+                            if motion_time is None:
+                                motion_time = time.monotonic()
+                            if time.monotonic() - motion_time >= 10:
+                                raise RuntimeError("Video rendered, but controls could not be verified: "
+                                                   + "; ".join(attempts))
+                            movement = subprocess.run([helper, "hover", str(runner.pid), window, str(movements)],
+                                                      text=True, capture_output=True, timeout=5)
+                            status = movement.stderr.strip() or movement.stdout.strip()
+                            if movement.returncode:
+                                raise RuntimeError("Could not move pointer over Player: " + status)
+                            movements += 1
+                            print(f"Pointer move {movements}: {status}", flush=True)
+                            time.sleep(.25)
+                            continue
                     time.sleep(.6)
                 raise RuntimeError(f"No verified video frame (app window observed: {found}; PNG received: "
                                    f"{captured}; expected colors: {sorted(seen)}; pointer input: {status}); no screenshot uploaded")
             finally:
+                print("Cocoa pointer trace:", flush=True)
+                for line in (work / "player.log").read_text(errors="replace").splitlines():
+                    if "CI_WINDOW_POINTER" in line:
+                        print(line, flush=True)
                 if runner.poll() is None:
                     runner.terminate()
                     try:
