@@ -57,6 +57,7 @@ private:
   void scheduleRetargetPopup();
   void scheduleReshow();
   void dismissPopup();
+  void handlePopupDismissed();
   void scheduleDestroyPopup();
   void destroyPopup();
   [[nodiscard]] bool canRetargetPopup() const;

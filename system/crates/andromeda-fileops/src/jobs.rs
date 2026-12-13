@@ -186,9 +186,15 @@ impl Control for Shared {
         self.conflict_total
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |t| (t != 0 && t < index).then_some(index))
             .ok();
-        *lock(&self.answer) = Some(tx);
         {
             let mut status = lock(&self.status);
+            // A pause asked while the worker was still between pause points holds here, before the question shows:
+            // Conflict would hide the pause from `resume()`. Waiting under the status lock keeps a new pause out.
+            while self.paused.load(Ordering::Relaxed) && !self.cancelled() {
+                status = self.resumed.wait_timeout(status, ANSWER_POLL).unwrap_or_else(PoisonError::into_inner).0;
+            }
+            // The sender changes with the state, under the status lock, so "conflict" always has one to answer.
+            *lock(&self.answer) = Some(tx);
             status.state = State::Conflict;
             status.conflict = Some((source.to_path_buf(), target.to_path_buf()));
             status.clash = clash;
@@ -205,8 +211,8 @@ impl Control for Shared {
                 Err(mpsc::RecvTimeoutError::Disconnected) => break None,
             }
         };
-        lock(&self.answer).take();
         let mut status = lock(&self.status);
+        lock(&self.answer).take();
         status.state = if self.paused.load(Ordering::Relaxed) { State::Paused } else { State::Running };
         status.conflict = None;
         status.clash = None;
@@ -463,15 +469,16 @@ async fn publish(conn: Connection, path: OwnedObjectPath, shared: Arc<Shared>, a
         let finished = matches!(lock(&shared.status).state, State::Done | State::Failed | State::Cancelled);
         let job = iface.get().await;
         let emitter = iface.signal_emitter();
+        // The question's parts go before State: a client that sees "conflict" already has the whole question.
+        job.conflict_changed(emitter).await.logged("emit conflict_changed");
+        job.conflict_progress_changed(emitter).await.logged("emit conflict_progress_changed");
+        job.folder_clash_changed(emitter).await.logged("emit folder_clash_changed");
         job.state_changed(emitter).await.logged("emit state_changed");
         job.total_files_changed(emitter).await.logged("emit total_files_changed");
         job.total_bytes_changed(emitter).await.logged("emit total_bytes_changed");
         job.done_files_changed(emitter).await.logged("emit done_files_changed");
         job.done_bytes_changed(emitter).await.logged("emit done_bytes_changed");
         job.current_changed(emitter).await.logged("emit current_changed");
-        job.conflict_changed(emitter).await.logged("emit conflict_changed");
-        job.conflict_progress_changed(emitter).await.logged("emit conflict_progress_changed");
-        job.folder_clash_changed(emitter).await.logged("emit folder_clash_changed");
         if finished {
             job.error_changed(emitter).await.logged("emit error_changed");
             job.undoable_changed(emitter).await.logged("emit undoable_changed");
@@ -1013,6 +1020,27 @@ mod tests {
         Job { shared: job.clone() }.cancel();
         thread.join().expect("the pause ended on cancel");
         assert!(job.cancelled());
+    }
+
+    #[test]
+    fn a_pause_asked_before_a_conflict_holds_the_question_until_resume() {
+        let job = shared(0);
+        job.pause().expect("pause");
+        let asker = job.clone();
+        let thread = std::thread::spawn(move || asker.conflict(Path::new("/a/x"), Path::new("/b/x")));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(lock(&job.answer).is_none(), "the question showed while paused");
+        assert_eq!(lock(&job.status).state, State::Paused);
+        job.resume().expect("a paused job resumes");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while lock(&job.answer).is_none() {
+            assert!(Instant::now() < deadline, "no question after resume");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(lock(&job.status).state, State::Conflict);
+        Job { shared: job.clone() }.resolve_conflict("skip", false).expect("answer");
+        assert_eq!(thread.join().expect("join"), Some((Resolution::Skip, false)));
+        assert_eq!(lock(&job.status).state, State::Running);
     }
 
     #[test]

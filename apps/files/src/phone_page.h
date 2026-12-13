@@ -75,6 +75,7 @@ private:
   std::string m_photoError; // "denied": Photos Off; other: no answer
   bool m_loading = false;
   bool m_loaded = false; // an answer came while connected; cleared while away so a reconnect loads again
+  std::uint64_t m_loadGen = 0; // moves on while away, so an answer asked for before then is dropped
   // ~/Phone/<name> is a FUSE mount that can stall for the phone's answer timeout, so a worker thread lists it.
   enum class Folders { Unknown, Listing, Listed };
   Folders m_foldersState = Folders::Unknown;

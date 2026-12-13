@@ -271,6 +271,8 @@ namespace term {
     [[nodiscard]] float dragOvershoot() const;
     void dragScrollTick();
     void endDrag();
+    // The press was cancelled (pointer left, scene rebuilt) and no release will come: the program gets one now.
+    void releaseReportedButtons();
     bool wheel(const InputArea::PointerData& d);
     [[nodiscard]] bool mouseTracking();
     struct ContextKey {

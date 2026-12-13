@@ -1203,8 +1203,10 @@ FilesWindow::~FilesWindow() {
 }
 
 std::set<std::string> FilesWindow::takeJobs() {
-  m_conflictJob.reset();
-  return std::exchange(m_jobs, {});
+  auto jobs = std::exchange(m_jobs, {});
+  closeConflict();
+  m_conflictClosed.clear();
+  return jobs;
 }
 
 void FilesWindow::adoptJobs(const std::set<std::string>& jobs) {
@@ -3629,12 +3631,15 @@ void FilesWindow::askFormat() {
   m_formatType = 0;
   m_formatError.clear();
   m_formatBusy = false;
+  // Lives as long as the window keeps this sheet's builder: a sheet that replaces it (a job's conflict) ends it.
+  auto shown = std::make_shared<bool>(true);
+  m_formatSheet = shown;
   static const std::map<std::string, std::string> kLabels{{"exfat", "files.fs.exfat"},
                                                           {"vfat", "files.fs.vfat"},
                                                           {"ntfs", "files.fs.ntfs"},
                                                           {"ext4", "files.fs.ext4"}};
   m_window.presentSheet(
-      [this, device, types](float s) {
+      [this, device, types, shown](float s) {
         auto sheet = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s,
                                  .padding = Tokens::componentDialogPadding * s,
                                  .width = Tokens::componentDialogWidth * s});
@@ -3691,9 +3696,13 @@ void FilesWindow::eraseDrive() {
                    m_formatBusy = false;
                    if (error.empty()) {
                      m_formatDevice.clear();
-                     m_window.dismissSheet();
+                     if (!m_formatSheet.expired()) {
+                       m_window.dismissSheet();
+                     }
                      showToast(i18n::tr("files.erase.done", "name", m_formatName), false);
                      refreshPlaces();
+                   } else if (m_formatSheet.expired()) {
+                     showToast(error, false); // the sheet that would show it was replaced
                    } else {
                      m_formatError = error;
                      m_window.requestRebuild();
@@ -4439,18 +4448,51 @@ void FilesWindow::showConflict(const FileOpsClient::Job& job) {
   }
 }
 
+void FilesWindow::askConflict(const FileOpsClient::Job& job) {
+  // One sheet at a time: another job's question waits until this one closes. A question already closed here
+  // (answered or stopped) does not open again while the job still reads "conflict".
+  if (const auto closed = m_conflictClosed.find(job.path);
+      (m_conflictJob.has_value() && m_conflictJob != job.path) ||
+      (closed != m_conflictClosed.end() && job.conflictIndex <= closed->second)) {
+    return;
+  }
+  // The same job's next question (k moved on) gets a fresh sheet too.
+  // FolderClash can arrive in a later PropertiesChanged than the conflict: the Merge sheet then replaces the file one.
+  if (m_conflictJob != job.path || m_conflict == nullptr || job.conflictIndex != m_conflictShownIndex ||
+      (job.folderClash.has_value() && !m_conflict->isMerge())) {
+    m_conflictJob = job.path;
+    m_conflictShownIndex = job.conflictIndex;
+    showConflict(job);
+  }
+}
+
 void FilesWindow::closeConflict() {
+  if (m_conflictJob.has_value()) {
+    m_conflictClosed[*m_conflictJob] = m_conflictShownIndex;
+  }
   m_conflictJob.reset();
   m_applyToAll = false;
   if (m_conflict != nullptr) {
     m_window.dismissSheet();
-    // The sheet's own button runs this: it goes after the callback.
-    DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
-      if (!alive.expired()) {
-        m_conflict.reset();
-      }
-    });
+    // The sheet's own button runs this: the sheet lives until after the callback. m_conflict is empty at once, so
+    // the next question presents a sheet instead of replacing the dismissed one.
+    DeferredCall::callLater([sheet = std::move(m_conflict)] {});
   }
+  // A question of another job of this window waited for the sheet. It is asked on the next turn: this runs from the
+  // sheet's cancel when another sheet replaces it, and a sheet presented inside that replacement would be lost.
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    const FileOpsClient* ops = m_app.fileOps();
+    for (const std::string& path : m_jobs) {
+      if (const FileOpsClient::Job* job = ops != nullptr ? ops->job(path) : nullptr) {
+        if (job->state == "conflict" && job->conflict.has_value()) {
+          askConflict(*job);
+          if (m_conflictJob.has_value()) {
+            return;
+          }
+        }
+      }
+    }
+  });
 }
 
 void FilesWindow::resolveConflict(FileOpsClient::Resolution resolution) {
@@ -4750,20 +4792,17 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     return;
   }
   if (job.state == "conflict" && job.conflict.has_value()) {
-    // The same job's next question (k moved on) gets a fresh sheet too.
-    // FolderClash can arrive in a later PropertiesChanged than the conflict: the Merge sheet then replaces the file one.
-    if (m_conflictJob != job.path || m_conflict == nullptr || job.conflictIndex != m_conflictShownIndex ||
-        (job.folderClash.has_value() && !m_conflict->isMerge())) {
-      m_conflictJob = job.path;
-      m_conflictShownIndex = job.conflictIndex;
-      showConflict(job);
-    }
+    askConflict(job);
     return;
+  }
+  if (m_conflictJob == job.path && job.state != "conflict") {
+    closeConflict(); // answered from another app, or the job ended
   }
   if (!job.finished()) {
     return; // the job pill shows the progress
   }
   m_jobs.erase(job.path);
+  m_conflictClosed.erase(job.path);
   std::optional<HistoryStep> history;
   if (auto node = m_historyJobs.extract(job.path)) {
     history = node.mapped();
@@ -4774,9 +4813,6 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     done(job.state == "done" ? std::string() : job.error.empty() ? i18n::tr("files.window.name-not-changed") : job.error);
   }
   kLog.debug("job {} {}{}", job.kind, job.state, job.undoable ? " undoable" : "");
-  if (m_conflictJob == job.path) {
-    closeConflict();
-  }
   if (job.state == "done") {
     // An undo feeds Redo; a redo or any new job feeds Undo, and a new job ends the redo history.
     const bool undoable = job.undoable && history != HistoryStep::Undo;

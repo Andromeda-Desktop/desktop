@@ -1279,8 +1279,14 @@ namespace {
     const auto parsed = noctalia::bar::parseWidgetAction(effective);
 
     // A row holds its chosen command until the argument is typed, because committing a bare verb
-    // that needs one would store a binding that silently does nothing.
-    const bool pending = ctx.pendingGestureKey == setting.gestureKey;
+    // that needs one would store a binding that silently does nothing. It is keyed by the row's config path: the
+    // gesture name alone is shared by every widget.
+    std::string rowKey;
+    for (const std::string& part : path) {
+      rowKey += part;
+      rowKey += '\x1f';
+    }
+    const bool pending = ctx.pendingGestureKey == rowKey;
     std::string selected;
     std::string argument = !pending && parsed.has_value() ? parsed->args : std::string{};
     if (pending) {
@@ -1340,7 +1346,7 @@ namespace {
     picker.onSelect = [setOverride = ctx.setOverride, clearOverride = ctx.clearOverride,
                        requestRebuild = ctx.requestRebuild, pendingKey = &ctx.pendingGestureKey,
                        pendingVerb = &ctx.pendingGestureVerb, specFor, path,
-                       key = setting.gestureKey](const std::string& value) {
+                       key = rowKey](const std::string& value) {
       pendingKey->clear();
       pendingVerb->clear();
       const bool needsArgument = value == kActionExecOption || (!value.empty() && specRequiresArgument(specFor(value)));

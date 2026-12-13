@@ -618,6 +618,7 @@ namespace term {
                                      a.setOnMotion(
                                          [this](const InputArea::PointerData& d) { pointerMotion(d.localX, d.localY); });
                                      a.setOnCancel([this] {
+                                       releaseReportedButtons();
                                        flushWordCopy();
                                        m_clicks.reset();
                                        if (const auto* drag = std::get_if<DragSelecting>(&m_drag); drag != nullptr && drag->moved) {
@@ -799,6 +800,15 @@ namespace term {
       noteCommandOutput();
       if (m_session.state() == SessionState::Exited && !m_exitReported) {
         m_exitReported = true;
+        // A command still running died with the session.
+        if (std::holds_alternative<CommandRunning>(m_command)) {
+          m_command = CommandIdle{};
+          m_quietTimer.stop();
+          if (m_host.commandEnded) {
+            m_host.commandEnded(std::nullopt);
+          }
+          syncContext();
+        }
         syncPill();
         if (m_host.exited) {
           m_host.exited(m_session.exitStatus().value_or(0), m_session.outOfMemory().has_value());
@@ -1572,6 +1582,10 @@ namespace term {
     m_marksSeen = true;
     switch (mark.kind) {
     case CommandMark::Kind::OutputStart:
+      // The last command sent no end mark (some shells drop it after Ctrl+C): it ends before the new one starts.
+      if (std::holds_alternative<CommandRunning>(m_command) && m_host.commandEnded) {
+        m_host.commandEnded(std::nullopt);
+      }
       m_command = CommandRunning{
           .start = std::chrono::steady_clock::now(), .text = mark.command, .lastOutput = std::chrono::steady_clock::now()};
       if (m_host.commandStarted) {
@@ -2239,6 +2253,21 @@ namespace term {
     if (std::holds_alternative<DragSelecting>(m_drag)) {
       m_session.withTerminal([&](GhosttyTerminal) { m_drag = DragIdle{}; });
     }
+  }
+
+  void TerminalView::releaseReportedButtons() {
+    for (const GhosttyMouseButton b :
+         {GHOSTTY_MOUSE_BUTTON_LEFT, GHOSTTY_MOUSE_BUTTON_MIDDLE, GHOSTTY_MOUSE_BUTTON_RIGHT}) {
+      const std::uint32_t bit = 1U << b;
+      if ((m_buttonsReported & bit) == 0) {
+        continue;
+      }
+      m_buttonsReported &= ~bit;
+      if (m_grid != nullptr && m_grid->columns() > 0 && m_grid->rows() > 0) {
+        (void)reportMouse(GHOSTTY_MOUSE_ACTION_RELEASE, b, m_pointerX, m_pointerY, modifiers());
+      }
+    }
+    m_buttonsReported = 0;
   }
 
   float TerminalView::dragOvershoot() const {

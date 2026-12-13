@@ -387,6 +387,7 @@ void FileOpsClient::syncJobs(const std::vector<sdbus::ObjectPath>& paths) {
     dropped.error = "the file operation service dropped the job";
     m_jobProxies.erase(it->first);
     m_settling.erase(it->first);
+    m_reads.erase(it->first);
     it = m_jobs.erase(it);
     gone.emplace_back(std::move(dropped), ended);
   }
@@ -446,14 +447,18 @@ void FileOpsClient::refresh(const std::string& path) {
     return;
   }
   std::weak_ptr<bool> alive = m_alive;
+  const LatestRequest::Ticket ticket = m_reads[path].begin();
   it->second->callMethodAsync("GetAll")
       .onInterface(kProperties)
       .withArguments(std::string(kJobInterface))
-      .uponReplyInvoke([this, alive, path](std::optional<sdbus::Error> error, std::map<std::string, sdbus::Variant> all) {
+      .uponReplyInvoke([this, alive, path, ticket](std::optional<sdbus::Error> error,
+                                                   std::map<std::string, sdbus::Variant> all) {
         if (alive.expired() || !m_jobProxies.contains(path)) {
           return;
         }
-        m_settling.erase(path);
+        if (m_reads[path].current(ticket)) {
+          m_settling.erase(path);
+        }
         if (error.has_value()) {
           kLog.warn("job {} properties: {}", path, error->getMessage());
           notify(m_jobs[path]);

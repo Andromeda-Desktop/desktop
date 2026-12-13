@@ -116,6 +116,8 @@ void LockEditor::open() {
   m_widgetsEdited = false;
   m_slotState = {};
   m_slotState.bottomSlot = indexOf(LockEditorSlots::kBottomNames, lock.bottomSlot);
+  // A drag held when the editor last closed would index the widgets loaded now.
+  m_free.cancel();
   m_freeState = {};
   m_freeLoaded = false;
   m_freeEdited = false;
@@ -726,6 +728,15 @@ bool LockEditor::hasFreeWidgets() const {
 
 void LockEditor::pickLayout(int index) {
   if (hasFreeWidgets()) {
+    // The alert takes every pointer event, the release of a held drag too: a drag ends here, a free widget back
+    // where it started (Confirm clears the widgets the drag points into).
+    if (m_free.dragging()) {
+      m_freeState.items[static_cast<std::size_t>(m_free.dragIndex())].box = m_freeDragStart;
+      m_free.cancel();
+    }
+    m_wallDrag = LockEditorWallpaper::Target::None;
+    m_stretchDrag = false;
+    m_clockDrag = -1;
     m_pendingLayout = index;
     m_alertConfirmFocus = false;
     return;
@@ -1114,6 +1125,42 @@ bool LockEditor::onPointerEvent(const PointerEvent& event) {
     }
     return true;
   }
+  // A held drag takes its events before any panel's hit test: a release over another panel still ends it.
+  if (m_stretchDrag) {
+    if (event.type == PointerEvent::Type::Motion) {
+      stretchClock(x, y);
+    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
+      m_stretchDrag = false;
+    }
+    return true;
+  }
+  if (m_clockDrag >= 0) {
+    if (event.type == PointerEvent::Type::Motion) {
+      activateGallery({LockEditorGallery::Target::Axis, m_clockDrag}, x);
+    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
+      m_clockDrag = -1;
+    }
+    return true;
+  }
+  if (m_free.dragging()) {
+    auto& item = m_freeState.items[static_cast<std::size_t>(m_free.dragIndex())];
+    if (event.type == PointerEvent::Type::Motion && m_free.moved(x, y)) {
+      item.box = m_free.drag(x, y, m_scale);
+      refresh();
+    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
+      if (m_free.moved(x, y)) {
+        // A refused drop (over the auth area) puts the box back where the drag started.
+        item.box = m_free.end(x, y, m_freeState, m_zones, m_width, m_height, m_scale).value_or(m_freeDragStart);
+        m_freeEdited = true;
+      } else {
+        // A click only selects.
+        item.box = m_freeDragStart;
+        m_free.cancel();
+      }
+      refresh();
+    }
+    return true;
+  }
   const LockEditorWallpaper::Hit wallHit =
       barHit.target == LockEditorBar::Target::None ? m_wallpaperPanel.hitTest(x, y) : LockEditorWallpaper::Hit{};
   if (wallHit.target != LockEditorWallpaper::Target::None) {
@@ -1149,22 +1196,6 @@ bool LockEditor::onPointerEvent(const PointerEvent& event) {
     m_wall.hover = {};
     refresh();
   }
-  if (m_stretchDrag) {
-    if (event.type == PointerEvent::Type::Motion) {
-      stretchClock(x, y);
-    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
-      m_stretchDrag = false;
-    }
-    return true;
-  }
-  if (m_clockDrag >= 0) {
-    if (event.type == PointerEvent::Type::Motion) {
-      activateGallery({LockEditorGallery::Target::Axis, m_clockDrag}, x);
-    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
-      m_clockDrag = -1;
-    }
-    return true;
-  }
   const LockEditorGallery::Hit galleryHit =
       barHit.target == LockEditorBar::Target::None ? m_gallery.hitTest(x, y) : LockEditorGallery::Hit{};
   if (event.type == PointerEvent::Type::Axis && event.axis == 0 && galleryHit.target == LockEditorGallery::Target::Axis) {
@@ -1181,25 +1212,6 @@ bool LockEditor::onPointerEvent(const PointerEvent& event) {
   if (freeHit.index >= static_cast<int>(m_freeState.items.size())
       && (freeHit.target == LockEditorFree::Target::Item || freeHit.target == LockEditorFree::Target::Resize)) {
     freeHit = {};
-  }
-  if (m_free.dragging()) {
-    auto& item = m_freeState.items[static_cast<std::size_t>(m_free.dragIndex())];
-    if (event.type == PointerEvent::Type::Motion && m_free.moved(x, y)) {
-      item.box = m_free.drag(x, y, m_scale);
-      refresh();
-    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
-      if (m_free.moved(x, y)) {
-        // A refused drop (over the auth area) puts the box back where the drag started.
-        item.box = m_free.end(x, y, m_freeState, m_zones, m_width, m_height, m_scale).value_or(m_freeDragStart);
-        m_freeEdited = true;
-      } else {
-        // A click only selects.
-        item.box = m_freeDragStart;
-        m_free.cancel();
-      }
-      refresh();
-    }
-    return true;
   }
   if (event.type == PointerEvent::Type::Motion || event.type == PointerEvent::Type::Enter) {
     if (freeHit != m_freeState.hover) {

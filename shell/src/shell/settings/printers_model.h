@@ -44,7 +44,8 @@ public:
   void act(const std::string& printer, std::function<std::optional<JobError>()> action,
            std::function<void()> onSuccess = {});
   void cancelJob(const std::string& printer, int jobId);
-  void add(FoundPrinter printer);
+  // False, and nothing starts, while another add is still running.
+  [[nodiscard]] bool add(FoundPrinter printer);
   void probe(std::string address, std::function<void(std::variant<FoundPrinter, JobError>)> done);
 
 private:

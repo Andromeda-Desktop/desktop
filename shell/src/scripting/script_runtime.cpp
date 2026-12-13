@@ -388,6 +388,7 @@ namespace scripting {
           }
         }
 
+        const auto previousUpdateAccepted = lastUpdateAccepted;
         if (event.kind == ScriptEventKind::Update) {
           const auto now = std::chrono::steady_clock::now();
           if (updateQueued || updateRunning) {
@@ -404,7 +405,9 @@ namespace scripting {
 
         if (queue.size() >= kMaxQueuedEvents && event.kind != ScriptEventKind::SoundLoadResult) {
           if (event.kind == ScriptEventKind::Update) {
+            // The refused Update never runs, so it must not throttle the next one.
             updateQueued = false;
+            lastUpdateAccepted = previousUpdateAccepted;
             return false;
           }
           if (event.droppable) {
