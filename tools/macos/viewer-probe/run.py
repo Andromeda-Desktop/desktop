@@ -55,7 +55,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="viewer-document-") as tmp:
         os.environ["MACOSX_DEPLOYMENT_TARGET"] = "26.0"
         out = Path(tmp) / "build"
-        run(ROOT / "tools/build.sh", "meson", "setup", out, PREVIEW, "--buildtype=release")
+        run(ROOT / "tools/build.sh", "meson", "setup", out, PREVIEW, "--buildtype=release", "-Dobjcpp_cpp_std=c++2b")
         run(ROOT / "tools/build.sh", "ninja", "-C", out)
         app = Path(tmp) / "Viewer Probe.app"
         service = app / "Contents" / "XPCServices" / (WORKER_ID + ".xpc")
