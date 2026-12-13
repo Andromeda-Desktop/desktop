@@ -91,5 +91,16 @@
     "zimg": "2beb74e61904dd631d9dfc8e43ae710572041e93058d759b77c37b20c6a9a431",
     "vapoursynth": "6952c3a03ef5548f12e72588add3bf3818ba0d87c0ebf55c0223a88ef67c6139",
     "mpv": "6a1b54f165edafb7b4a7b3d09b5e88097d6fcfb1dd91f94a1bea9dc1803f2d2d"
+  },
+  "omit_tool_symlinks": {
+    "python@3.15": {
+      "python@3.15/3.15.3/lib/python3.15/site-packages/pip/_vendor/certifi/cacert.pem": "../../../../../../../../../etc/ca-certificates/cert.pem"
+    },
+    "vapoursynth": {
+      "vapoursynth/82/libexec/bin/python3.15": "../../../../../opt/python@3.15/bin/python3.15",
+      "vapoursynth/82/libexec/lib/python3.15/site-packages/vapoursynth/plugins": "../../../../../../../../lib/python3.15/site-packages/vapoursynth/plugins",
+      "vapoursynth/82/libexec/bin/python": "python3.15",
+      "vapoursynth/82/libexec/bin/python3": "python3.15"
+    }
   }
 }

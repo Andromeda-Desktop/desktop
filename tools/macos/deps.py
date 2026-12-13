@@ -113,6 +113,8 @@ def inputs():
         bottles = {name: {"sha256": digest,
                           "url": f"https://ghcr.io/v2/homebrew/core/{name.replace('@', '/')}/blobs/sha256:{digest}"}
                    for name, digest in lock[TAG].items()}
+        for name, links in lock.get("omit_tool_symlinks", {}).items():
+            bottles[name]["omit_tool_symlinks"] = links
         return bottles, {"versions": {"stable": version}, "urls": {"stable": source}}
     infos, order = resolve(ROOTS)
     bottles = {}
@@ -126,15 +128,16 @@ def inputs():
     return bottles, infos["cairo"]
 
 
-def bottle_filter(member, destination):
-    # The Python 3.15.3 bottle contains a pip-only CA symlink into Homebrew's
-    # shared etc directory. We use the runner's Python, not this bundled pip.
-    # Omit just that symlink; keep the standard safety filter for everything else.
-    if (member.issym()
-            and member.name == "python@3.15/3.15.3/lib/python3.15/site-packages/pip/_vendor/certifi/cacert.pem"
-            and member.linkname == "../../../../../../../../../etc/ca-certificates/cert.pem"):
-        return None
-    return tarfile.data_filter(member, destination)
+def bottle_filter(omit_tool_symlinks):
+    # Pinned bottles sometimes link package-management tools into Homebrew's
+    # global prefix. These exact, unused symlinks aren't part of the app runtime.
+    # The data filter still checks every other archive entry.
+    def filter_member(member, destination):
+        if member.issym() and omit_tool_symlinks.get(member.name) == member.linkname:
+            return None
+        return tarfile.data_filter(member, destination)
+
+    return filter_member
 
 
 def main():
@@ -151,7 +154,7 @@ def main():
                 sys.exit(f"{name}: sha256 mismatch for {path}")
         # A bottle holds NAME/VERSION/{include,lib,share}; its contents merge into PREFIX like a Homebrew prefix.
         with tempfile.TemporaryDirectory() as tmp, tarfile.open(path) as tar:
-            tar.extractall(tmp, filter=bottle_filter if name == "python@3.15" else "data")
+            tar.extractall(tmp, filter=bottle_filter(bottle.get("omit_tool_symlinks", {})))
             (version,) = os.listdir(os.path.join(tmp, name))
             shutil.copytree(os.path.join(tmp, name, version), PREFIX, dirs_exist_ok=True, symlinks=True)
         print(name, version)
