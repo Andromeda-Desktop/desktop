@@ -107,8 +107,12 @@ void HdmiAudioSwitch::onAudioStateChanged(PipeWireService& pipewire, bool enable
     return;
   }
   DeferredCall::callLater([&pipewire, request = std::move(*request)] {
-    if (pipewire.registryReady() && request.appliesTo(pipewire.state())) {
-      kLog.info("switching the default output to newly connected node {}", request.targetId);
+    const AudioState& state = pipewire.state();
+    if (pipewire.registryReady() && request.appliesTo(state)) {
+      kLog.info(
+          "'{}' connected, moving the default output off '{}'", audioDeviceLabel(*sinkById(state, request.targetId)),
+          audioDeviceLabel(*sinkById(state, state.defaultSinkId))
+      );
       pipewire.setDefaultSink(request.targetId);
     }
   });
