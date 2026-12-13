@@ -53,9 +53,39 @@ namespace {
     expect(stats.sampledAtWall <= std::chrono::system_clock::now(), "sample wall time should not be in the future");
   }
 
+  void testFreshSampleAfterReopen() {
+    SystemConfig::MonitorConfig config;
+    config.cpuPollSeconds = 60.0F;
+    config.gpuPollSeconds = config.memoryPollSeconds = config.networkPollSeconds = config.diskPollSeconds = 0.0F;
+    SystemMonitorService monitor(config);
+    monitor.retainSampling();
+    testSampleTimestamp(monitor);
+    const auto previous = monitor.latest().sampledAt;
+    monitor.releaseSampling();
+
+    // Reopening after the worker parks must not wait for the previous window's 60 s poll.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    monitor.retainSampling();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (monitor.latest().sampledAt == previous && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    expect(monitor.latest().sampledAt > previous, "reopening a monitor should immediately refresh stale statistics");
+    monitor.releaseSampling();
+  }
+
+  void testMmStat() {
+    const auto used = parseMmStatMemUsedTotal("25019691008 7721922560 7899881472        0 9261350912   580354   109321   220\n");
+    expect(used == 7'899'881'472ULL, "mem_used_total is the third mm_stat field");
+    expect(!parseMmStatMemUsedTotal("1 2").has_value(), "a short mm_stat has no mem_used_total");
+    expect(!parseMmStatMemUsedTotal("").has_value(), "an empty mm_stat has no mem_used_total");
+    expect(!parseMmStatMemUsedTotal("1 2 x 4").has_value(), "a non-numeric mem_used_total is rejected");
+  }
+
 } // namespace
 
 int main() {
+  testMmStat();
   SystemConfig::MonitorConfig config;
   config.cpuPollSeconds = 1.0F;
   config.gpuPollSeconds = 0.0F;
@@ -67,5 +97,6 @@ int main() {
   monitor.retainSampling();
   testDiskSnapshot(monitor);
   testSampleTimestamp(monitor);
+  testFreshSampleAfterReopen();
   return g_failures == 0 ? 0 : 1;
 }

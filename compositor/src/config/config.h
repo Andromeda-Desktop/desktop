@@ -869,7 +869,7 @@ namespace andromeda {
       double glass = 0.35;
       // Blur slider: 0 the lightest blur, 0.5 the design values, 1 full size.
       double frost = 1.0;
-      GlassStyle glassStyle = GlassStyle::Tinted;
+      GlassStyle glassStyle = GlassStyle::Liquid;
       // The specular edge of every glass style.
       bool edgeReflection = true;
       // Shell glass (bar, dock, islands, panels) turns light or dark with the backdrop under it.

@@ -74,7 +74,8 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
               .implementedAs([this](const sdbus::ObjectPath& track, std::int64_t position) {
                 // The spec ignores a stale track id or a position outside the track.
                 const double seconds = static_cast<double>(position) / 1e6;
-                if (track == trackId() && seconds >= 0.0 && seconds <= m_player.state().duration) {
+                const auto& state = m_player.state();
+                if (track == trackId() && seconds >= 0.0 && state.canSeek() && (state.duration <= 0.0 || seconds <= state.duration)) {
                   m_player.seekTo(seconds);
                 }
               }),
@@ -85,9 +86,17 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           }),
           sdbus::registerSignal("Seeked").withParameters<std::int64_t>("Position"),
           sdbus::registerProperty("PlaybackStatus").withGetter([this] { return status(); }),
-          sdbus::registerProperty("Rate").withGetter([] { return 1.0; }),
-          sdbus::registerProperty("MinimumRate").withGetter([] { return 1.0; }),
-          sdbus::registerProperty("MaximumRate").withGetter([] { return 1.0; }),
+          sdbus::registerProperty("Rate")
+              .withGetter([this] { return m_player.state().speed; })
+              .withSetter([this](double rate) {
+                if (rate == 0.0) {
+                  m_player.setPaused(true);
+                } else {
+                  m_player.setSpeed(rate);
+                }
+              }),
+          sdbus::registerProperty("MinimumRate").withGetter([] { return MpvPlayer::kMinRate; }),
+          sdbus::registerProperty("MaximumRate").withGetter([] { return MpvPlayer::kMaxRate; }),
           sdbus::registerProperty("Metadata").withGetter([this] {
             const MpvPlayer::State& s = m_player.state();
             std::map<std::string, sdbus::Variant> meta;
@@ -110,7 +119,7 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerProperty("CanGoPrevious").withGetter([this] { return !m_player.state().idle; }),
           sdbus::registerProperty("CanPlay").withGetter(loaded),
           sdbus::registerProperty("CanPause").withGetter(loaded),
-          sdbus::registerProperty("CanSeek").withGetter([this] { return canSeek(); }),
+          sdbus::registerProperty("CanSeek").withGetter([this] { return m_player.state().canSeek(); }),
           sdbus::registerProperty("CanControl").withGetter([] { return true; })
       )
       .forInterface(kPlayer);
@@ -122,8 +131,6 @@ MprisServer::~MprisServer() = default;
 sdbus::ObjectPath MprisServer::trackId() const {
   return sdbus::ObjectPath{std::format("/dev/andromeda/Player/track/{}", m_track)};
 }
-
-bool MprisServer::canSeek() const { return m_player.state().duration > 0.0 && m_player.state().seekable; }
 
 std::string MprisServer::status() const {
   const MpvPlayer::State& s = m_player.state();
@@ -151,8 +158,8 @@ void MprisServer::update(bool seeked) {
     m_lastDuration = s.duration;
     changed.emplace_back("Metadata");
   }
-  if (const bool now = canSeek(); now != m_lastCanSeek) {
-    m_lastCanSeek = now;
+  if (s.canSeek() != m_lastCanSeek) {
+    m_lastCanSeek = s.canSeek();
     changed.emplace_back("CanSeek");
   }
   if (s.queuePos != m_lastQueuePos || s.queueCount != m_lastQueueCount) {
@@ -160,6 +167,10 @@ void MprisServer::update(bool seeked) {
     m_lastQueueCount = s.queueCount;
     changed.emplace_back("CanGoNext");
     changed.emplace_back("CanGoPrevious");
+  }
+  if (s.speed != m_lastRate) {
+    m_lastRate = s.speed;
+    changed.emplace_back("Rate");
   }
   if (s.volume != m_lastVolume) {
     m_lastVolume = s.volume;

@@ -302,7 +302,7 @@ void LauncherPanel::activateSelected() {
       continue;
     }
 
-    if (!result.desktopEntryPath.empty()) {
+    if (provider->opensWindow(result)) {
       const Node* cell = m_ui.launcherSections != nullptr && m_ui.launcherSections->visible()
           ? sectionCellForResult(*m_ui.launcherSections, m_selectedIndex)
           : nullptr;

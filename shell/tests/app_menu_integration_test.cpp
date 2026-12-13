@@ -1,5 +1,6 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/session_bus.h"
+#include "shell/bar/widgets/app_menu_source.h"
 #include "shell/bar/widgets/dbus_menu_client.h"
 #include "tests/test_check.h"
 
@@ -99,6 +100,14 @@ int main() {
     waitFor(shell, [&] { return registrar.menuForWindow(102).has_value(); });
     TEST_CHECK(registrar.menuForWindow(101).has_value());
     TEST_CHECK(registrar.menuForWindow(101)->second == "/MenuBar/1");
+    const auto exact = [&](std::uint32_t xid) {
+      const WorkspaceWindow row{.windowId = "window", .pid = ::getpid(), .x11WindowId = xid};
+      return windowAppMenuAddress(row, &registrar, AppMenuMatch::ExactWindow);
+    };
+    const auto original = exact(101);
+    TEST_CHECK(original && original->path == "/MenuBar/1");
+    TEST_CHECK(exact(102)->path == "/MenuBar/2");
+    TEST_CHECK(!exact(103));
     call("UnregisterWindow", 101U);
     call("RegisterWindow", 101U, sdbus::ObjectPath{"/MenuBar/3"});
     waitFor(shell, [&] {
@@ -108,6 +117,8 @@ int main() {
     TEST_CHECK(registrar.menuForWindow(102).has_value());
     TEST_CHECK(registrar.menuForWindow(102)->second == "/MenuBar/2");
     TEST_CHECK(!registrar.menuForWindow(103));
+    TEST_CHECK(appMenuKey(original, true) != appMenuKey(exact(101), true));
+    TEST_CHECK(exact(102)->path == "/MenuBar/2");
 
     // QMainWindow::setMenuBar registers the new bar, then the old one's deleteLater unregisters the same id.
     call("RegisterWindow", 103U, sdbus::ObjectPath{"/MenuBar/7"});
@@ -195,6 +206,12 @@ int main() {
     call("RegisterWindow", 1U, sdbus::ObjectPath{"/MenuBar/5"});
     waitFor(shell, [&] { return path(self) == "/MenuBar/5"; });
     TEST_CHECK(registrar.menuForProcess(self)->first == sender);
+    WorkspaceWindow row{.windowId = "wayland", .pid = self};
+    TEST_CHECK(windowAppMenuAddress(row, &registrar, AppMenuMatch::AllowProcess)->path == "/MenuBar/5");
+    TEST_CHECK(!windowAppMenuAddress(row, &registrar, AppMenuMatch::ExactWindow));
+    row.appMenu = WindowAppMenu{.service = sender, .path = "/MenuBar/11"};
+    TEST_CHECK(windowAppMenuAddress(row, &registrar, AppMenuMatch::ExactWindow) == row.appMenu);
+    TEST_CHECK(!windowAppMenuAddress(std::nullopt, &registrar, AppMenuMatch::ExactWindow));
     // Two windows of the process: which menu is whose is unknown.
     call("RegisterWindow", 1U, sdbus::ObjectPath{"/MenuBar/6"});
     waitFor(shell, [&] { return !registrar.menuForProcess(self); });

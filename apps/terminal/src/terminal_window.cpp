@@ -170,6 +170,7 @@ namespace term {
       m_contentSlot = slot.get();
       m_contentWidth = width;
       m_contentHeight = height - bannerH;
+      m_bannerHeight = bannerH;
       fillSlot(renderer);
       registerDropTarget();
       if (invalid == nullptr) {
@@ -464,21 +465,18 @@ namespace term {
         }
       }
     });
+    // A window size change keeps the scene: the slot's size moves to the split (its cards settle their views) or to
+    // the view that shows alone.
     m_window.setLayoutCallback([this] {
-      if (!m_split.split()) {
-        const AppWindow::Rect rect = m_window.contentRect();
-        if (ContentView* view = shownView(); view != nullptr) {
-          view->setSize(rect.width, rect.height);
-        }
+      const AppWindow::Rect rect = m_window.contentRect();
+      m_contentWidth = rect.width;
+      m_contentHeight = std::max(0.0F, rect.height - m_bannerHeight);
+      m_split.resize(m_contentWidth, m_contentHeight);
+      if (m_split.split()) {
         return;
       }
-      if (m_split.dragging()) {
-        return;
-      }
-      for (const auto& [id, r] : m_split.contentRects()) {
-        if (const auto it = std::ranges::find(m_views, id, &Session::id); it != m_views.end()) {
-          it->view->setSize(r.width, r.height);
-        }
+      if (ContentView* view = shownView(); view != nullptr) {
+        view->setSize(m_contentWidth, m_contentHeight);
       }
     });
     // A divider drag resizes the cards per frame; the views (and their PTYs) resize once, on release.
@@ -961,7 +959,7 @@ namespace term {
         Node::absolutePosition(more, x, y);
         m_window.openContextMenu(hidden, x, y, [this, alive = std::weak_ptr<bool>(m_alive), ids](std::int32_t i) {
           if (!alive.expired() && i >= 0 && static_cast<std::size_t>(i) < ids.size()) m_pickWorkspace(ids[static_cast<std::size_t>(i)]);
-        });
+        }, AppWindow::ContextMenuOrigin::Button);
       });
     }
     m_footBar->addChild(ui::box({.flexGrow = 1.0F}));
@@ -1879,7 +1877,7 @@ namespace term {
                                    }
                                    break;
                                }
-                             });
+                             }, AppWindow::ContextMenuOrigin::Button);
   }
 
   // The shown agent session's pills fill the title band while find is closed; other sessions leave it empty.

@@ -25,7 +25,7 @@ cp "$ROOT/compositor/data/andromeda.desktop" "$RUNTIME/share/wayland-sessions/"
 env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
   NOCTALIA_BIN="$NOCTALIA" ANDROMEDA_GREETER_COMPOSITOR_BIN="$ANDROMEDA" ANDROMEDA_GREETER_LOG=stderr \
   GREETD_SOCK="$sock" XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/state" \
-  "$ROOT/session/greetd/andromeda-greeter-session" --user "$USER" > "$OUT/session.log" 2>&1 &
+  "$ROOT/tools/scope.sh" greeter-session "$ROOT/session/greetd/andromeda-greeter-session" --user "$USER" > "$OUT/session.log" 2>&1 &
 session=$!
 wait_for "no create_session from the greeter" grep -q '"type": "create_session"' "$OUT/requests.jsonl"
 wait_for "the greeter drew no frame" grep -q 'first frame at' "$OUT/session.log"

@@ -1316,6 +1316,7 @@ namespace andromeda {
           {"serial", identity.serial},
           {"config_name", hasIdentity ? nlohmann::json(outputDescriptor(identity)) : nlohmann::json(nullptr)},
           {"physical_size", {{"width_mm", wlrOutput->phys_width}, {"height_mm", wlrOutput->phys_height}}},
+          {"physical", wlr_output_is_drm(wlrOutput)},
           {"enabled", desktopEnabled},
           {"powered", desktopEnabled && !output->dpmsOff()},
           {"focused", output.get() == preferred},

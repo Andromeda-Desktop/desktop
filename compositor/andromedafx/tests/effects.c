@@ -3015,8 +3015,47 @@ static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed) {
   return ok;
 }
 
-static bool test_blur_strength_model(struct fixture* fixture) {
+// Leave just one unheld slot, then request two new levels for the same fade.
+static bool blur_strength_fade_pressure(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 2, 2, 0, 0.5f, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1};
+  wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, 8, 8);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(glass, true);
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
   bool ok = true;
+  for (int i = 0; ok && i < 3; i++) {
+    wlr_scene_blur_set_strength(glass, 0.5f + 0.1f * i);
+    ok = blur_model_render(fixture, output, pixels) && blur_model_render(fixture, output, pixels);
+  }
+  wlr_scene_blur_set_full_strength(glass, 0.8f);
+  wlr_scene_blur_set_strength(glass, 0.65f);
+  ok = ok && blur_model_render(fixture, output, pixels);
+  struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  struct fx_framebuffer* full = NULL;
+  struct fx_framebuffer* half = NULL;
+  if (fbos != NULL) {
+    for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
+      struct fx_strength_blur* slot = &fbos->strength_blurs[i];
+      if (slot->strength == 0.8f) {
+        full = slot->buffer;
+      } else if (slot->strength == 0.4f) {
+        half = slot->buffer;
+      }
+    }
+  }
+  ok &= check(full != NULL && half != NULL && full != half, "a fade keeps both levels under cache pressure");
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+static bool test_blur_strength_model(struct fixture* fixture) {
+  bool ok = blur_strength_fade_pressure(fixture);
   for (uint32_t seed = 1; seed <= 16; seed++) {
     ok &= blur_strength_model_seed(fixture, seed * 2654435761u);
   }
@@ -3106,6 +3145,23 @@ static bool test_blur_strength_partial(struct fixture* fixture) {
     fprintf(stderr, "  the move after a corner rebuild blurred %llu px\n", (unsigned long long)moved);
   }
   ok &= check(moved < TEST_WIDTH * TEST_HEIGHT, "a move after a small rebuild blurs only the rebuilt reach");
+
+  // Invalidate both boxes between steps of a fade. Each step's plane empties
+  // and the next step reuses it; the settled strength's plane keeps whatever the
+  // rebuild did not reach, so at most two planes ever exist.
+  struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  ok = ok && check(fbos != NULL, "strength slots available");
+  for (int step = 0; ok && step < 4; step++) {
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    wlr_scene_blur_set_strength(near, 0.6f + 0.1f * step);
+    wlr_scene_blur_set_strength(far, step == 3 ? 0.5f : 0.6f + 0.1f * step);
+    ok = blur_model_render(fixture, output, pixels);
+    int allocated = 0;
+    for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
+      allocated += fbos->strength_blurs[i].buffer != NULL;
+    }
+    ok &= check(allocated <= 2 && (step < 3 || allocated == 2), "reuse empty strength planes but keep both live strengths");
+  }
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
 }

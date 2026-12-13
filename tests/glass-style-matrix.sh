@@ -123,16 +123,16 @@ with_noctalia '
     done
   done
 '
+source "$ROOT/tests/glass-metrics.sh" || exit 1
 hz=$(getconf CLK_TCK)
-printf '%-36s %6s %7s %7s %7s %7s %7s %7s %7s %6s %6s\n' cell frames gpu50 gpu99 rec50 rec99 exec50 exec99 blurKpx comp% shell% | tee "$OUT/report.txt"
+printf '%-36s %6s %7s %7s %7s %7s %7s %7s %7s %6s %6s %6s %6s %6s\n' cell frames gpu50 gpu99 rec50 rec99 exec50 exec99 blurKpx comp% shell% subN recN execN | tee "$OUT/report.txt"
 while read -r name t0 t1 c0 c1 s0 s1; do
-  read -r n g50 g99 r50 r99 x50 x99 bk < <(awk -v a="$t0" -v b="$t1" '$1 >= a && $1 < b {n++; g[n] = $4; r[n] = $12; x[n] = $13; bk += $6}
-    END {if (n == 0) {print "0 - - - - - - -"; exit}
-      asort(g); asort(r); asort(x); i50 = int(n * 0.5); i99 = int(n * 0.99); if (i50 < 1) i50 = 1; if (i99 < 1) i99 = 1
-      printf "%d %.2f %.2f %.2f %.2f %.2f %.2f %.0f\n", n, g[i50] / 1e6, g[i99] / 1e6, r[i50] / 1e6, r[i99] / 1e6, x[i50] / 1e6, x[i99] / 1e6, bk / n / 1000}' "$OUT/frames.log")
+  read -r n g50 g99 _ r50 r99 x50 x99 _ bk sub_n rec_n exec_n < <(
+    glass_frames "$OUT/frames.log" "$t0" "$t1") || exit 1
   secs=$(awk -v a="$t0" -v b="$t1" 'BEGIN {print (b - a) / 1e9}')
   cpu() { awk -v a="$1" -v b="$2" -v s="$secs" -v hz="$hz" 'BEGIN {printf "%.1f", (b - a) / hz / s * 100}'; }
-  printf '%-36s %6d %7s %7s %7s %7s %7s %7s %7s %6s %6s\n' "$name" "$n" "$g50" "$g99" "$r50" "$r99" "$x50" "$x99" "$bk" "$(cpu "$c0" "$c1")" "$(cpu "$s0" "$s1")" | tee -a "$OUT/report.txt"
+  printf '%-36s %6d %7s %7s %7s %7s %7s %7s %7s %6s %6s %6s %6s %6s\n' "$name" "$n" "$g50" "$g99" "$r50" "$r99" "$x50" "$x99" "$bk" "$(cpu "$c0" "$c1")" "$(cpu "$s0" "$s1")" \
+    "$sub_n" "$rec_n" "$exec_n" | tee -a "$OUT/report.txt"
 done < "$OUT/cells.txt"
 # One board per wallpaper and surface: rows = glass settings.
 for wall in $WALLS; do

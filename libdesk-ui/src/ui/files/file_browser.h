@@ -199,10 +199,18 @@ public:
   [[nodiscard]] std::size_t currentTab() const noexcept { return m_tab; }
   // Each tab's listing id (empty for a folder tab).
   [[nodiscard]] std::vector<std::string> tabListingIds() const;
-  // Each tab's folder (empty for a listing tab such as Recents), for restore at the next launch.
-  [[nodiscard]] std::vector<std::filesystem::path> tabFolders() const;
-  // Opens one tab per folder after the current one (missing folders are skipped), then shows tab `current`.
-  void restoreTabs(const std::vector<std::filesystem::path>& folders, std::size_t current);
+  // A tab for restore at the next launch: its folder (empty for a listing tab such as Recents) and the folders of its
+  // Back and Forward history, oldest first, at most kSavedHistory each (listings are left out).
+  struct SavedTab {
+    std::filesystem::path folder;
+    std::vector<std::filesystem::path> back;
+    std::vector<std::filesystem::path> forward;
+  };
+  static constexpr std::size_t kSavedHistory = 30;
+  [[nodiscard]] std::vector<SavedTab> savedTabs() const;
+  // Tab 0 is the open one; one tab per later entry follows it (missing folders are skipped). Each gets its saved
+  // history, then tab `current` shows.
+  void restoreTabs(const std::vector<SavedTab>& tabs, std::size_t current);
   // Icons view icon size in logical px, 48-128 on the 16 grid (path bar zoom slider); 0 = component.grid.icon.
   void setIconSize(float size);
   [[nodiscard]] float iconSize() const noexcept;
@@ -520,6 +528,7 @@ private:
     std::string name; // FileInfo::name of the row
     std::string error;
     std::string text;    // the field text, kept across content rebuilds
+    bool revealPending = true; // until the first layout places the field: the columns reveal the current column
     bool edited = false; // typed into: a rebuild keeps the text, not the stem selection
     bool busy = false;
   };

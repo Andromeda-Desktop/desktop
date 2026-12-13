@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 // The OS calls of the shared log and file writer (log.cpp, async_file_writer.cpp): os_posix.cpp, os_windows.cpp.
@@ -35,9 +36,12 @@ namespace andromeda::os {
   // handle holds path open without FILE_SHARE_DELETE, so readers of these files open with it.
   [[nodiscard]] bool writeAndReplace(const std::filesystem::path& temporary, const std::filesystem::path& path,
                                      std::initializer_list<std::string_view> parts, unsigned fileMode);
+  // Atomically exchange two existing entries, retaining both. Never emulate with a series of renames.
+  [[nodiscard]] bool exchangeExisting(const std::filesystem::path& a, const std::filesystem::path& b);
   // Removes a temporary that no writer holds.
   void removeIfUnheld(const std::filesystem::path& temporary);
-  // Writes value to an existing file (a kernel attribute), never creating it.
-  [[nodiscard]] bool writeExisting(const std::filesystem::path& path, std::string_view value);
+  // Writes value to an existing file (a kernel attribute), never creating it. Empty on success, else the OS error
+  // (errno on POSIX, GetLastError on Windows) of the open or the write.
+  [[nodiscard]] std::error_code writeExisting(const std::filesystem::path& path, std::string_view value);
 
 } // namespace andromeda::os

@@ -529,6 +529,7 @@ location = "https://example.invalid/bad"
     c.shell.shadow.direction = ShadowDirection::UpLeft;
     c.shell.panel.floatingLayer = "top";
     c.shell.panel.launcherPlacement = PanelPlacement::Floating;
+    c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
     c.shell.launcher.layout = ShellConfig::LauncherLayout::Simple;
     c.shell.launcher.width = 680;
     c.shell.launcher.defaultView = ShellConfig::LauncherDefaultView::Categories;
@@ -1261,11 +1262,13 @@ widget_spacing = 8
   // Bar: write parity against the captured golden, plus read-inverse via the
   // schemas (reconstructing the bar exactly as config_service does).
   {
+    // The golden goes through the same toml++ printer, whose float digits differ between releases.
+    const std::string golden = formatToml(toml::parse(kBarGolden));
     const std::string fresh = formatToml(*serialized["bar"].as_table());
-    if (fresh != kBarGolden) {
+    if (fresh != golden) {
       fail(
           "bar: serialization drifted from golden\n--- golden ---\n"
-          + std::string(kBarGolden)
+          + golden
           + "\n--- fresh ---\n"
           + fresh
       );

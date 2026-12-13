@@ -10,18 +10,30 @@
 
 #include <utility>
 
+std::optional<WindowAppMenu> windowAppMenuAddress(
+    const std::optional<WorkspaceWindow>& window, const AppMenuRegistrar* registrar, AppMenuMatch match
+) {
+  if (!window || window->windowId.empty()) {
+    return std::nullopt;
+  }
+  if (window->appMenu) {
+    return window->appMenu;
+  }
+  const auto xid = window->x11WindowId;
+  if (!registrar || (xid == 0 && match == AppMenuMatch::ExactWindow)) {
+    return std::nullopt;
+  }
+  auto menu = xid != 0 ? registrar->menuForWindow(xid) : registrar->menuForProcess(window->pid);
+  if (!menu) {
+    return std::nullopt;
+  }
+  return WindowAppMenu{.service = std::move(menu->first), .path = std::move(menu->second)};
+}
+
 std::optional<WindowAppMenu>
 focusedAppMenuAddress(const CompositorPlatform& platform, const AppMenuRegistrar* registrar) {
-  auto address = platform.focusedWindowAppMenu();
-  if (!address.has_value() && registrar != nullptr) {
-    // An X11 window matches only its own id; a Wayland window has none, so its process's one menu stands in.
-    const std::uint32_t xid = platform.focusedWindowX11Id();
-    auto menu = xid != 0 ? registrar->menuForWindow(xid) : registrar->menuForProcess(platform.focusedWindowPid());
-    if (menu.has_value()) {
-      address = WindowAppMenu{.service = std::move(menu->first), .path = std::move(menu->second)};
-    }
-  }
-  return address;
+  const auto window = platform.menuWindow(platform.focusedCompositorWindowId().value_or(""));
+  return windowAppMenuAddress(window, registrar, AppMenuMatch::AllowProcess);
 }
 
 std::string appMenuKey(const std::optional<WindowAppMenu>& address, bool hasBus) {

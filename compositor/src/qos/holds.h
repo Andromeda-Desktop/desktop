@@ -66,6 +66,10 @@ namespace andromeda::qos {
   struct Registry {
     Holds holds;
     std::map<std::string, AppState> apps; // by unit
+    // The process of the last focused window (layer-shell surfaces do not count); 0 before the first focus.
+    int focusedPid = 0;
+    // The process of each mapped toplevel, as of the last evaluation (every map and unmap schedules one).
+    std::vector<int> windowPids;
     // display.fps_cap_hidden from SetHiddenFpsCap: frame callbacks per second for hidden content that still draws
     // (background_render windows); 0 = no cap. Ends when `fpsCapOwner` leaves the bus.
     unsigned hiddenFpsCap = 0;

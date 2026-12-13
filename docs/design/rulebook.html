@@ -1442,6 +1442,12 @@ focused control as the source; global shortcuts use the island that owns the sur
 <td>Morph on morph; back to rest on collapse; elevation E2 -&gt; E3 -&gt; E2 on the same spring; faces cross (§7.4)</td>
 </tr>
 <tr>
+<td>P7a</td>
+<td>Center island rest change</td>
+<td>music starts or stops, a call or recording, a privacy dot</td>
+<td>the width on morph when it grows, collapse when it shrinks; an element in both states (the time) moves on that spring from its old place to its new one; an element that leaves fades out in the first quarter of the travel and shrinks to 0.92 in place; one that arrives fades in from 50 % of the travel, from 0.92 (§7.4 Cross the faces), and moves with its nearest neighbour in both states (the next element, else the previous one), so the gaps are final throughout</td>
+</tr>
+<tr>
 <td>P8</td>
 <td>Banner stack</td>
 <td>second banner arrives</td>
@@ -1546,7 +1552,8 @@ No bounce, no scale, no slide, no stagger. Gestures still track the finger 1:1; 
 <h3 id="ch-7-7-9-implementation">7.9 Implementation</h3>
 <ul>
 <li>Step springs on the frame clock (wl_surface.frame / presentation time), with the analytic solution re-seeded at each
-  retarget. Never a wall-clock timer. Clamp dt to 50 ms after a stall.</li>
+  retarget. Never a wall-clock timer. Advance by the real frame interval: a slow frame drops frames and the motion still
+  ends on time. A gap over 250 ms is a stall (a hidden, frozen or newly mapped surface) and advances 50 ms.</li>
 <li>Lay out once at the final size; animate transform, clip and radius in the renderer; relayout and resize the buffer
   once at the end.</li>
 <li>Budget: per-frame work of an animating shell surface under 2 ms at 1.5 scale; no animation drops below the output
@@ -1797,7 +1804,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>center rest</td>
-<td>160 to 280 x 32 capsule, p 8, g 8, width hugs content; date state: date (footnote 500); media state: art 20 circle at the leading edge, song title (footnote, label_1, one line, ellipsis) in the middle, waveform at the trailing edge; then divider 1 x 12 separator, privacy dots 6 (camera success, mic warning), unread count caption after a bell symbol (label_2, gap 4: a bare number reads as a workspace); a change between states morphs the width on morph / collapse</td>
+<td>up to 280 x 32 capsule, p 8, g 8, width hugs content; date state: at least 160 wide, date (footnote 500) centred; media state: no minimum width, art 20 circle at the leading edge inset 6 (R5: (32 - 20) / 2), song title (footnote, label_1, one line, ellipsis; it shrinks first when the pill reaches 280), waveform, then the time alone (the date's style, the user's 12/24 h format; a vertical bar's lane shows no time); then divider 1 x 12 separator, privacy dots 6 (camera success, mic warning), unread count caption after a bell symbol (label_2, gap 4: a bare number reads as a workspace); a change between states runs P7a (7.6)</td>
 </tr>
 </tbody>
 </table>

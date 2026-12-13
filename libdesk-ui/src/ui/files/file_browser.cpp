@@ -7,6 +7,7 @@
 #include "core/input/pointer_axis.h"
 #include "core/log.h"
 #include "core/input/cursor_shape.h"
+#include "motion/desk_motion.h"
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
@@ -1923,11 +1924,12 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       m_ui->columnsNode->setZIndex(2);
       m_columns->setViewportHeight(h);
       m_ui->columnsNode->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h});
-      m_columns->afterLayout();
+      m_columns->afterLayout(m_rename && m_rename->revealPending);
     }
     if (m_rename.has_value()) {
       placeRenameField();
       m_ui->renameBox->layout(renderer);
+      m_rename->revealPending = false;
     }
     logGeometry();
   };
@@ -2060,12 +2062,26 @@ void FileBrowser::newTab() {
   refreshTabs();
 }
 
-std::vector<fs::path> FileBrowser::tabFolders() const {
-  std::vector<fs::path> out;
+std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
+  const auto folders = [](const std::vector<HistoryEntry>& history) {
+    std::vector<fs::path> out;
+    for (const HistoryEntry& entry : history) {
+      if (!entry.listing.has_value() && !entry.path.empty()) {
+        out.push_back(entry.path);
+      }
+    }
+    out.erase(out.begin(), out.end() - static_cast<std::ptrdiff_t>(std::min(out.size(), kSavedHistory)));
+    return out;
+  };
+  std::vector<SavedTab> out;
   out.reserve(m_tabs.size());
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
-    const HistoryEntry& entry = i == m_tab ? current() : m_tabs[i].entry;
-    out.push_back(entry.listing.has_value() ? fs::path() : entry.path);
+    const bool open = i == m_tab;
+    const HistoryEntry& entry = open ? current() : m_tabs[i].entry;
+    std::vector<fs::path> forward = folders(open ? m_forward : m_tabs[i].forward);
+    out.push_back({.folder = entry.listing.has_value() ? fs::path() : entry.path,
+                   .back = folders(open ? m_back : m_tabs[i].back),
+                   .forward = std::move(forward)});
   }
   return out;
 }
@@ -2080,20 +2096,33 @@ std::vector<std::string> FileBrowser::tabListingIds() const {
   return out;
 }
 
-void FileBrowser::restoreTabs(const std::vector<fs::path>& folders, std::size_t current) {
+void FileBrowser::restoreTabs(const std::vector<SavedTab>& tabs, std::size_t current) {
+  const auto entries = [](const std::vector<fs::path>& folders) {
+    std::vector<HistoryEntry> out;
+    out.reserve(folders.size());
+    for (const fs::path& folder : folders) {
+      out.push_back({.path = folder});
+    }
+    return out;
+  };
   std::error_code ec;
   std::size_t shown = 0;
-  for (std::size_t i = 0; i < folders.size(); ++i) {
-    if (folders[i].empty() || !fs::is_directory(folders[i], ec)) {
-      continue;
-    }
-    // The first tab exists already (opened on the last place, which is the current tab's folder).
+  for (std::size_t i = 0; i < tabs.size(); ++i) {
+    const bool folder = !tabs[i].folder.empty() && fs::is_directory(tabs[i].folder, ec);
+    // The first tab exists already (opened on the last place, which is the current tab's folder); a missing folder
+    // or a listing (Recents) keeps where the window opened.
     if (i > 0) {
+      if (!folder) {
+        continue;
+      }
       newTab();
-      jump(folders[i]);
-    } else if (folders[0] != location()) {
-      jump(folders[0]);
+      jump(tabs[i].folder);
+    } else if (folder && tabs[0].folder != location()) {
+      jump(tabs[0].folder);
     }
+    // History folders are not checked here (a network mount can stall); Back to a gone folder shows its error.
+    m_back = entries(tabs[i].back);
+    m_forward = entries(tabs[i].forward);
     if (i <= current) {
       shown = m_tab;
     }
@@ -3734,9 +3763,10 @@ void FileBrowser::setCursor(std::size_t index, bool scroll) {
     return;
   }
   m_cursor = m_rows[index]->name;
-  Page& page = m_ui->cur();
-  if (scroll && page.icons != nullptr) {
-    activeGrid()->scrollToIndex(index);
+  if (scroll) {
+    if (VirtualGridView* grid = activeGrid()) {
+      grid->scrollToIndex(index);
+    }
   }
   rebindPages();
 }
@@ -4737,9 +4767,10 @@ void FileBrowser::updateEdgeScroll(float sceneX, float sceneY) {
         m_edgeScroll.stop();
         return;
       }
-      // The timer fires late under load: scroll by the time that passed, at most 50 ms after a stall.
+      // The timer fires late under load: scroll by the time that passed (rulebook 7.9).
       const auto now = std::chrono::steady_clock::now();
-      const float dt = std::min(std::chrono::duration<float>(now - m_edgeLast).count(), 0.05F);
+      const double gapMs = std::chrono::duration<double, std::milli>(now - m_edgeLast).count();
+      const auto dt = static_cast<float>(desk::motion::frameStepMs(gapMs) / 1000.0);
       m_edgeLast = now;
       g->scrollView().scrollBy(m_edgeSpeed * dt);
       if (m_host.invalidate) {
@@ -4854,10 +4885,12 @@ void FileBrowser::startRename(std::size_t index, bool all) {
   } else {
     field.selectRange(0, dot);
   }
-  ui.renameBox->setVisible(true);
+  // The grid resolves scrollToIndex during arrange, before the stage positions the editor; keys go to it at once.
+  ui.renameBox->setVisible(false);
   if (m_host.focus) {
     m_host.focus(field.inputArea());
   }
+  ui.stage->markLayoutDirty();
   kLog.debug("rename {}", info.displayName());
   if (m_host.invalidate) {
     m_host.invalidate();
@@ -4867,16 +4900,17 @@ void FileBrowser::startRename(std::size_t index, bool all) {
 void FileBrowser::placeRenameField() {
   Ui& ui = *m_ui;
   const auto index = m_rename.has_value() ? indexOf(m_rename->name) : std::nullopt;
-  Page& page = ui.cur();
+  const bool gallery = m_options.view == View::Gallery;
   VirtualGridView* grid = activeGrid();
-  Node* cell = index.has_value() && grid != nullptr ? grid->nodeForIndex(*index) : nullptr;
-  if (cell == nullptr || ui.stage == nullptr) {
+  Node* cell = gallery ? static_cast<Node*>(ui.gallery->nameNode())
+                       : index && grid ? grid->nodeForIndex(*index) : nullptr;
+  if (!index || cell == nullptr || ui.stage == nullptr || cell->width() <= 0.0F || cell->height() <= 0.0F) {
     ui.renameBox->setVisible(false);
     return;
   }
   const float s = ui.scale;
-  Node* name = m_options.view == View::Icons ? static_cast<FileIconCell*>(cell)->nameNode()
-                                             : static_cast<FileListRow*>(cell)->nameNode();
+  Node* name = gallery ? cell : m_options.view == View::Icons ? static_cast<FileIconCell*>(cell)->nameNode()
+                                                               : static_cast<FileListRow*>(cell)->nameNode();
   float sx = 0.0F;
   float sy = 0.0F;
   float x = 0.0F;
@@ -4898,11 +4932,13 @@ void FileBrowser::placeRenameField() {
     left = x - Tokens::spaceP4 * s;
     width = std::max(name->width(), Tokens::componentFilesNameMin * s) + Tokens::spaceP8 * s;
   }
+  width = std::min(width, ui.stageWidth);
   left = std::clamp(left, 0.0F, std::max(0.0F, ui.stageWidth - width));
+  const float height = fieldH + (ui.renameError->visible() ? Tokens::spaceP32 * s : 0.0F);
   const float top = m_options.view == View::Icons ? y - Tokens::spaceP2 * s : cy + (cell->height() - fieldH) / 2.0F;
   ui.renameBox->setVisible(true);
-  ui.renameBox->setPosition(std::round(left), std::round(top));
-  ui.renameBox->setSize(width, fieldH + (ui.renameError->visible() ? Tokens::spaceP32 * s : 0.0F));
+  ui.renameBox->setPosition(std::round(left), std::round(std::clamp(top, 0.0F, std::max(0.0F, ui.stage->height() - height))));
+  ui.renameBox->setSize(width, height);
   ui.renameField->setMinLayoutWidth(width);
 }
 

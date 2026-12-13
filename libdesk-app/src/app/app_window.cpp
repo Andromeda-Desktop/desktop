@@ -472,7 +472,7 @@ bool AppWindow::openTextMenu(Input& input, float sceneX, float sceneY) {
 }
 
 void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
-                                std::function<void(std::int32_t id)> activated) {
+                                std::function<void(std::int32_t id)> activated, ContextMenuOrigin origin) {
   if (m_surface == nullptr || entries.empty()) {
     return;
   }
@@ -490,14 +490,17 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
   });
   const auto margin = static_cast<float>(m_surface->margin());
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
+  const auto x = static_cast<std::int32_t>(sceneX - margin);
+  const auto y = static_cast<std::int32_t>(sceneY - margin);
+  const bool pointer = origin == ContextMenuOrigin::Pointer;
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
       .minMenuWidth = kContextMenuMinWidth * m_uiScale,
       .contentScale = m_uiScale,
       .maxVisible = 24,
-      .anchor = PopupAnchorRect{.x = static_cast<std::int32_t>(sceneX - margin),
-                                .y = static_cast<std::int32_t>(sceneY - margin), .width = 1, .height = 1},
+      .anchor = pointer ? ContextMenuPopup::pointerAnchor(x, y) : PopupAnchorRect{.x = x, .y = y},
       .parent = PopupParent{.surface = m_surface.get()},
+      .placement = pointer ? std::optional{ContextMenuPopup::pointerPlacement()} : std::nullopt,
   });
 }
 
@@ -519,6 +522,7 @@ void AppWindow::openPopover(const Node* anchor, float width, float height,
   float y = 0.0F;
   Node::absolutePosition(anchor, x, y);
   const auto margin = static_cast<float>(m_surface->margin());
+  TooltipManager::instance().forceDestroy();
   m_popover->open({.parent = m_surface.get(),
                    .serial = m_loop.display().lastInputSerial(),
                    .anchorX = static_cast<std::int32_t>(x - margin), .anchorY = static_cast<std::int32_t>(y - margin),
@@ -602,8 +606,26 @@ bool AppWindow::open() {
   const bool fixed = m_config.fixedSize;
   const std::uint32_t minW = scaled(fixed ? m_config.width : m_config.minWidth);
   const std::uint32_t minH = scaled(fixed ? m_config.height : m_config.minHeight);
-  const auto width = fixed ? minW : std::max(minW, m_state.get<std::uint32_t>(key("width"), scaled(m_config.width)));
-  const auto height = fixed ? minH : std::max(minH, m_state.get<std::uint32_t>(key("height"), scaled(m_config.height)));
+  const auto savedW = fixed ? 0 : m_state.get<std::uint32_t>(key("width"), 0);
+  const auto savedH = fixed ? 0 : m_state.get<std::uint32_t>(key("height"), 0);
+  const auto firstW = savedW == 0 && !fixed ? m_config.firstWidth : FirstSizeAxis{};
+  const auto firstH = savedH == 0 && !fixed ? m_config.firstHeight : FirstSizeAxis{};
+  const auto fromBounds = [scaled](FirstSizeAxis axis, std::uint32_t limit) {
+    if (axis.fraction <= 0.0F || limit == 0) {
+      return std::uint32_t{0};
+    }
+    const auto preferred = static_cast<std::uint32_t>(std::lround(static_cast<float>(limit) * std::min(1.0F, axis.fraction)));
+    const auto minimum = scaled(axis.minimum);
+    const auto maximum = axis.maximum ? scaled(axis.maximum) : limit;
+    return std::min(limit, std::clamp(preferred, minimum, std::max(minimum, maximum)));
+  };
+  const auto out = display.outputInfo(output);
+  const auto outW = out ? static_cast<std::uint32_t>(std::max(0, out->logicalWidth)) : 0;
+  const auto outH = out ? static_cast<std::uint32_t>(std::max(0, out->logicalHeight)) : 0;
+  const auto defaultW = fromBounds(firstW, outW);
+  const auto defaultH = fromBounds(firstH, outH);
+  const auto width = fixed ? minW : std::max(minW, savedW ? savedW : defaultW ? defaultW : scaled(m_config.width));
+  const auto height = fixed ? minH : std::max(minH, savedH ? savedH : defaultH ? defaultH : scaled(m_config.height));
   const bool maximized = !fixed && m_state.get<bool>(key("maximized"), false);
 
   m_blur.clear(); // a new surface has no blur region yet
@@ -639,6 +661,9 @@ bool AppWindow::open() {
         m_focusOrder = ++focusCount;
         noteSceneActivity();
         syncMenuBar();
+      } else if (m_sidebarFloating) {
+        m_sidebarPointer.reset();
+        updateFloatingSidebar();
       }
       if (m_onActive) {
         m_onActive(st.activated);
@@ -675,13 +700,16 @@ bool AppWindow::open() {
       .appId = m_config.appId.c_str(),
       .maximized = maximized,
       .resizeMargin = static_cast<std::uint32_t>(std::lround(kResizeBand * m_uiScale)),
+      .parentWindow = m_config.parentWindow,
+      .sizeFromBounds = [firstW, firstH, fromBounds](std::uint32_t maxW, std::uint32_t maxH) {
+        return std::pair{fromBounds(firstW, maxW), fromBounds(firstH, maxH)};
+      },
   };
   if (!m_surface->initialize(output, cfg)) {
     kLog.warn("failed to create the {} toplevel", m_config.appId);
     m_surface.reset();
     return false;
   }
-  m_surface->setParentWindow(m_config.parentWindow);
   m_shownTimers.setShown(m_surface->presence() == SurfacePresence::Shown);
   syncMenuBar();
   m_input.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
@@ -693,8 +721,7 @@ bool AppWindow::open() {
     if (m_surface == nullptr) {
       return;
     }
-    // No tooltip over an open menu, popover or dropdown.
-    if ((m_menu != nullptr && m_menu->isOpen()) || (m_popover != nullptr && m_popover->isOpen()) ||
+    if (m_buttonDown || (m_menu != nullptr && m_menu->isOpen()) || (m_popover != nullptr && m_popover->isOpen()) ||
         (m_select != nullptr && m_select->isSelectDropdownOpen())) {
       next = nullptr;
     }
@@ -2169,19 +2196,29 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     return;
   }
   noteSceneActivity();
-  if (m_sidebarFloating && (event.surface == nullptr || event.surface == m_surface.get())) {
-    if (event.type == PointerEvent::Type::Leave || event.touch) {
+  if (m_sidebarFloating) {
+    const bool onWindow = event.surface == nullptr || event.surface == m_surface.get();
+    if (!onWindow || event.type == PointerEvent::Type::Leave || event.touch) {
       m_sidebarPointer.reset();
     } else if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion ||
                event.type == PointerEvent::Type::Button) {
       m_sidebarPointer = {static_cast<float>(event.sx), static_cast<float>(event.sy)};
     }
   }
+  dispatchPointerEvent(event);
+  // A popup or resize grab can consume the event before the ordinary dispatch path reaches its end.
+  updateFloatingSidebar();
+}
+
+void AppWindow::dispatchPointerEvent(const PointerEvent& event) {
   if (event.type == PointerEvent::Type::Button) {
     // Counted before any popup takes the event, as a release often lands on a popover opened by the press. Counted,
     // not the last event: left held + right pressed and released is still a held button.
     m_buttonsHeld = std::max(0, m_buttonsHeld + (event.pressed ? 1 : -1));
     m_buttonDown = m_buttonsHeld > 0;
+    if (event.pressed) {
+      TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
+    }
     if (!event.pressed && (m_rebuild || m_sheetAttach || m_sheetDetach)) {
       m_surface->requestLayout();
     }
@@ -2228,7 +2265,6 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     m_input.pointerLeave();
     m_loop.display().setCursorShape(event.serial, std::to_underlying(cursorForEdges(edges)));
     m_inResizeBand = true;
-    updateFloatingSidebar();
     return;
   }
   if (edges != 0 && event.type == PointerEvent::Type::Button && event.pressed && event.button == BTN_LEFT) {
@@ -2299,7 +2335,6 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
     }
     break;
   }
-  updateFloatingSidebar();
   invalidate();
 }
 
@@ -2391,10 +2426,8 @@ void AppWindow::placeFloatingSidebar(float height, float margin) {
   m_floatingSidebar->setClipChildren(true);
   m_floatingSidebar->setVisible(tall > 0.0F && (m_floatingSidebarShown || m_sidebarMix > 0.0F));
   m_floatingSidebar->setHitTestVisible(m_floatingSidebarShown);
-  m_floatingSidebar->setOpacity(m_sidebarMix);
-  // A short slide never enters the resize band, even when the regular card gap is zero.
-  m_floatingSidebar->setTranslation(
-      -std::min(m_cardGap, Tokens::componentWindowFloatingSidebarSlide * m_uiScale) * (1.0F - m_sidebarMix), 0.0F);
+  // Only the card travels: the fixed viewport clips it before the resize band and leaves the grid alone.
+  m_sidebarNode->setTranslation(floating_sidebar::slideOffset(wide, m_sidebarMix), 0.0F);
 }
 
 void AppWindow::updateFloatingSidebar(bool timerFired) {
@@ -2418,14 +2451,24 @@ void AppWindow::updateFloatingSidebar(bool timerFired) {
     const auto panelBottom = panelTop + m_floatingSidebar->height();
     if (y >= panelTop && y < panelBottom) {
       atEdge = x >= margin && x < margin + m_cardGap + Tokens::componentWindowFloatingSidebarEdge * m_uiScale;
-      overPanel = x >= margin && x < m_floatingSidebar->x() + m_floatingSidebar->width();
+      const float panelLeft = m_floatingSidebar->x();
+      const float panelWidth = m_floatingSidebar->width();
+      overPanel = m_floatingSidebarShown
+          ? x >= margin && x < panelLeft + panelWidth
+          : floating_sidebar::overSlidingPanel(x - panelLeft, panelWidth, m_sidebarMix);
     }
   }
-  if (!atEdge) {
+  if (!atEdge && !overPanel) {
     m_floatingSidebarSuppressReveal = false;
   }
   const Hover action = floating_sidebar::decide(m_floatingSidebarShown, m_floatingSidebarPinned, blocked, overPanel,
-                                                atEdge && !m_floatingSidebarSuppressReveal);
+                                                atEdge, m_floatingSidebarSuppressReveal);
+  if (action == Hover::Reveal && m_sidebarMix > 0.0F) {
+    // Reverse from the current spring position instead of making the pointer wait through a second dwell.
+    m_floatingSidebarTimer.stop();
+    showFloatingSidebar(true);
+    return;
+  }
   using floating_sidebar::TimerAction;
   const auto pending = m_floatingSidebarPendingReveal ? Hover::Reveal : Hover::Hide;
   switch (floating_sidebar::timerAction(action, pending, m_floatingSidebarTimer.active(), timerFired)) {
@@ -2470,8 +2513,11 @@ void AppWindow::showFloatingSidebar(bool shown) {
     m_surface->requestRedraw();
   };
   place();
+  const MotionTraceLabel trace("window.floating-sidebar");
+  const Threshold threshold = Threshold::px(m_floatingSidebar->width());
   m_sidebarAnim = m_animations.drive(
-      m_sidebarAnim, m_sidebarMix, shown ? 1.0F : 0.0F, Style::spring(Tokens::springPage),
+      m_sidebarAnim, m_sidebarMix, shown ? 1.0F : 0.0F,
+      Style::spring(shown ? Tokens::springOpen : Tokens::springClose),
       [this, place](float v) {
         m_sidebarMix = std::clamp(v, 0.0F, 1.0F);
         place();
@@ -2479,8 +2525,9 @@ void AppWindow::showFloatingSidebar(bool shown) {
       [this] {
         m_sidebarAnim = 0;
         m_input.syncPointerHover();
+        updateFloatingSidebar();
       },
-      nullptr, 0.0F, Unit::Opacity, true);
+      nullptr, 0.0F, threshold, true);
 }
 
 void AppWindow::toggleSidebar() {
@@ -2679,6 +2726,7 @@ void AppWindow::dismissSheet() {
     if (m_sheetBuilder) {
       return;
     }
+    updateFloatingSidebar();
     if (m_sheetCard == nullptr || m_sheetShade == nullptr) {
       m_sheetMix = 1.0F;
       requestRebuild();

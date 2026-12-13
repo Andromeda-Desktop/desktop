@@ -133,10 +133,9 @@ namespace andromeda {
     [[nodiscard]] uint64_t transitionId() const { return m_transitionId; }
     [[nodiscard]] const std::array<float, 4>& shaderSeed() const { return m_shaderSeed; }
 
-    // Whether tick() limits the time between two ticks of a running value to kMaxFrameGapMsec (rulebook 7.9). The
-    // output frame clock turns it on; off by default and on the frozen test clock, whose steps must land whole.
+    // Whether tick() advances a running value by desk::motion::frameStepMs (rulebook 7.9) instead of the whole gap.
+    // The output frame clock turns it on; off by default and on the frozen test clock, whose steps must land whole.
     static void setStallClamp(bool clamp) { s_stallClamp = clamp; }
-    static constexpr double kMaxFrameGapMsec = 50.0;
     // The refresh period of the output that ticks next, ms; 0 when unknown. A value that starts from rest starts one
     // period before its first tick, so the first frame drawn already moves instead of repeating the resting one.
     static void setFirstStep(double msec) { s_firstStepMsec = msec; }

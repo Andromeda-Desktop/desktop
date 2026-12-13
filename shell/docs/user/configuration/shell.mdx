@@ -76,7 +76,7 @@ wallpaper_show_names  = true   # caption wallpaper picker thumbnails with their 
 floating_layer         = "overlay" # overlay | top; applies to floating interactive panels
 launcher_placement       = "floating" # attached | floating
 clipboard_placement      = "floating" # attached | floating
-control_center_placement = "attached" # attached | floating
+control_center_placement = "floating" # attached | floating
 wallpaper_placement      = "attached" # attached | floating
 polkit_placement         = "floating" # attached | floating
 launcher_position        = "center"   # auto | center | top_left | …
@@ -308,7 +308,7 @@ Notes:
 
 - `shell.panel.floating_layer` selects the layer-shell layer for floating Launcher, Clipboard, Control Center, Wallpaper, Session, and Setup Wizard panels. `overlay` is the default and keeps these panels above fullscreen content. Use `top` when a compositor places input-method candidate popups below the Overlay layer. Attached panels continue to use their bar's configured layer; system overlays such as the polkit prompt keep their own layer policy. Plugin panels expose a separate per-entry **Layer** setting under **Settings → Plugins**. Change the built-in panel setting in **Settings → Panels → General**.
 
-- `shell.panel.launcher_placement`, `clipboard_placement`, `control_center_placement`, `wallpaper_placement`, and `polkit_placement` accept only `attached` or `floating`. An attached panel keeps its own layer surface and anchors it to the host bar's inward edge; floating placement opens it detached. `center` is a floating `*_position`, not a third placement. Defaults are floating at the center position for Launcher, Clipboard, and the polkit auth prompt; Control Center and Wallpaper default to attached.
+- `shell.panel.launcher_placement`, `clipboard_placement`, `control_center_placement`, `wallpaper_placement`, and `polkit_placement` accept only `attached` or `floating`. An attached panel keeps its own layer surface and anchors it to the host bar's inward edge; floating placement opens it detached. `center` is a floating `*_position`, not a third placement. Launcher, Clipboard, and the polkit auth prompt float at the center by default. Control Center floats beside the bar (`auto`) with the configured gap. Set `control_center_placement = "attached"` to join it to a continuous bar. Wallpaper defaults to attached.
 
 - Per-panel `*_position` keys (`launcher_position`, `clipboard_position`, `control_center_position`, `wallpaper_position`, `polkit_position`) name a screen position (same vocabulary as notification/OSD position). With `floating` placement, `auto` keeps the panel bar-relative and `center` or an edge/corner token pins it to that screen position. With `attached` placement, the panel follows the position only when it lies on the bar's edge: on a bottom bar, `bottom_left` and `bottom_right` align the panel to the bar's left or right end; on a right bar, `top_right` and `bottom_right` align it to the top or bottom end. Any other value keeps the attached panel centered on the bar. Configure under each panel's **Position** setting.
 

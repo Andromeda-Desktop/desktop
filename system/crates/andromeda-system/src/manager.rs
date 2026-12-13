@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
+use crate::bus::OwnerWatch;
 use tokio::sync::watch;
 use zbus::message::Header;
 use zbus::{Connection, interface};
@@ -17,11 +18,69 @@ pub fn watched() -> watch::Receiver<BTreeSet<String>> {
     WATCHED.subscribe()
 }
 
+/// Arm before reading so a subscription arriving during slow I/O still gets a fresh sample.
+pub fn next_sample(
+    watched: &mut watch::Receiver<BTreeSet<String>>,
+    area: &'static str,
+    period: std::time::Duration,
+    required: bool,
+) -> impl Future<Output = Result<(), watch::error::RecvError>> {
+    let deadline = tokio::time::Instant::now() + period;
+    let active = watched.borrow_and_update().contains(area);
+    async move {
+        if active || required {
+            tokio::select! {
+                biased;
+                stopped = watched.wait_for(|areas| !areas.contains(area)), if !required => drop(stopped?),
+                () = tokio::time::sleep_until(deadline) => return Ok(()),
+            }
+        }
+        drop(watched.wait_for(|areas| areas.contains(area)).await?);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn sampling_follows_its_own_subscribers_and_pressure() {
+    use futures_util::FutureExt;
+    use std::time::Duration;
+
+    let (tx, mut rx) = watch::channel(BTreeSet::new());
+    let pending = Duration::from_secs(60);
+    {
+        let mut sample = std::pin::pin!(next_sample(&mut rx, "thermal", pending, false));
+        assert!(sample.as_mut().now_or_never().is_none());
+        for areas in [BTreeSet::from(["power".to_owned()]), BTreeSet::new()] {
+            tx.send_replace(areas);
+            assert!(sample.as_mut().now_or_never().is_none());
+        }
+        tx.send_replace(BTreeSet::from(["thermal".to_owned()]));
+        assert!(matches!(sample.as_mut().now_or_never(), Some(Ok(()))));
+    }
+    {
+        let mut sample = std::pin::pin!(next_sample(&mut rx, "thermal", pending, false));
+        tx.send_modify(|areas| {
+            areas.insert("power".to_owned());
+        });
+        assert!(sample.as_mut().now_or_never().is_none());
+        tx.send_replace(BTreeSet::new());
+        assert!(sample.as_mut().now_or_never().is_none());
+        tx.send_replace(BTreeSet::from(["thermal".to_owned()]));
+        assert!(matches!(sample.as_mut().now_or_never(), Some(Ok(()))));
+    }
+    for (area, required) in [("thermal", false), ("memory", true)] {
+        let due = next_sample(&mut rx, area, Duration::ZERO, required);
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(1), due).await, Ok(Ok(()))));
+    }
+    assert!(next_sample(&mut rx, "memory", Duration::ZERO, false).now_or_never().is_none());
+}
+
 #[derive(Default)]
 pub struct Manager {
     areas: BTreeMap<String, (bool, String)>,
     /// watch id -> (caller's unique name, areas)
     watches: HashMap<u32, (String, Vec<String>)>,
+    owners: HashMap<String, OwnerWatch>,
     next_watch: u32,
 }
 
@@ -59,15 +118,18 @@ impl Manager {
         let id = self.next_watch;
         self.watches.insert(id, (owner.clone(), areas));
         self.publish_watched();
-        let conn = conn.clone();
-        tokio::spawn(async move {
-            if crate::bus::vanished(&conn, &owner).await.is_ok()
-                && let Ok(iface) = conn.object_server().interface::<_, Manager>(PATH).await
-            {
-                let mut manager = iface.get_mut().await;
-                manager.watches.retain(|_, (o, _)| *o != owner);
-                manager.publish_watched();
-            }
+        self.owners.entry(owner.clone()).or_insert_with(|| {
+            let conn = conn.clone();
+            OwnerWatch::spawn(async move {
+                if crate::bus::vanished(&conn, &owner).await.is_ok()
+                    && let Ok(iface) = conn.object_server().interface::<_, Manager>(PATH).await
+                {
+                    let mut manager = iface.get_mut().await;
+                    manager.watches.retain(|_, (o, _)| *o != owner);
+                    manager.owners.remove(&owner);
+                    manager.publish_watched();
+                }
+            })
         });
         Ok(id)
     }
@@ -78,6 +140,9 @@ impl Manager {
         let Some(sender) = header.sender() else { return };
         if self.watches.get(&id).is_some_and(|(owner, _)| owner == sender.as_str()) {
             self.watches.remove(&id);
+            if !self.watches.values().any(|(owner, _)| owner == sender.as_str()) {
+                self.owners.remove(sender.as_str());
+            }
             self.publish_watched();
         }
     }
@@ -95,4 +160,62 @@ pub async fn set_area(conn: &Connection, area: &str, available: bool, reason: &s
         iface.get().await.areas_changed(iface.signal_emitter()).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use zbus::connection::{Builder, socket::Channel};
+
+    struct Peer;
+    #[zbus::interface(name = "org.freedesktop.DBus")]
+    impl Peer {
+        #[allow(clippy::unused_self, clippy::needless_pass_by_value)]
+        fn name_has_owner(&self, name: String) -> bool {
+            name == ":1.24"
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn unwatch_releases_owner_listener_before_disconnect() {
+        let (a, b) = Channel::pair();
+        let guid = zbus::Guid::generate();
+        let _peer = Builder::authenticated_socket(a, guid.clone())
+            .p2p()
+            .serve_at("/org/freedesktop/DBus", Peer)
+            .build()
+            .await
+            .unwrap();
+        let conn =
+            Builder::authenticated_socket(b, guid).p2p().serve_at(PATH, Manager::default()).build().await.unwrap();
+        let iface = conn.object_server().interface::<_, Manager>(PATH).await.unwrap();
+        let msg = |owner| zbus::Message::method_call(PATH, "Watch").sender(owner).build(&()).unwrap();
+        let owner = msg(":1.24");
+        let other = msg(":1.25");
+        let metrics = tokio::runtime::Handle::current().metrics();
+        let baseline = metrics.num_alive_tasks();
+        for _ in 0..128 {
+            let mut obj = iface.get_mut().await;
+            let power = obj.watch(vec!["power".into()], owner.header(), &conn).unwrap();
+            let memory = obj.watch(vec!["memory".into()], owner.header(), &conn).unwrap();
+            obj.unwatch(power, other.header());
+            assert_eq!(obj.watches.len(), 2);
+            obj.unwatch(power, owner.header());
+            assert!(obj.watches.contains_key(&memory));
+            drop(obj);
+            tokio::task::yield_now().await;
+            iface.get_mut().await.unwatch(memory, owner.header());
+        }
+        // A caller gone before the owner check must still lose all of its watches.
+        iface.get_mut().await.watch(vec!["memory".into()], other.header(), &conn).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !iface.get().await.watches.is_empty() || metrics.num_alive_tasks() > baseline {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 }

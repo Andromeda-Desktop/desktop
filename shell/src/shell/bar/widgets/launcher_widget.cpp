@@ -77,6 +77,14 @@ void LauncherWidget::doLayout(Renderer& renderer, float /*containerWidth*/, floa
 
 void LauncherWidget::fitCell(Node& node, Node& icon) const {
   if (m_label != nullptr) {
+    m_label->setVisible(!m_compactSearch);
+    m_lens->setVisible(!m_compactSearch);
+    if (m_compactSearch) {
+      const float cell = Tokens::sizeControlL * m_contentScale;
+      icon.setPosition(std::round((cell - icon.width()) * 0.5F), std::round((cell - icon.height()) * 0.5F));
+      node.setSize(cell, cell);
+      return;
+    }
     // Search pill: control height, glyph inset 12, text 8 after it, cut at the pill end.
     const float h = Style::controlHeight * m_contentScale;
     const float w = static_cast<float>(m_pillWidth) * m_contentScale;

@@ -88,7 +88,7 @@ public:
   void cancelForOwner(const void* owner);
   // Steps to steady_clock::now(), for drivers without a frame clock.
   void tick(float deltaMs);
-  // Steps every animation to frame time `now`; a step longer than 50 ms counts as 50 ms. A time earlier than the last
+  // Steps every animation to frame time `now` by desk::motion::frameStepMs. A time earlier than the last
   // tick counts as the last tick, so surfaces that share this manager never step it twice or backwards.
   void tickAt(std::chrono::steady_clock::time_point now);
   [[nodiscard]] bool hasActive() const;
@@ -101,6 +101,7 @@ private:
     Animation animation;
     std::string traceLabel;
     std::chrono::steady_clock::time_point traceStart;
+    bool cancelled = false;
   };
 
   struct Pending {
@@ -115,6 +116,11 @@ private:
   std::vector<std::vector<Pending>*> m_dispatchLists;
   Id m_nextId = 1;
   std::chrono::steady_clock::time_point m_lastTick;
+  // Depth of tickAt walks over m_animations: while above 0 a cancel marks entries and the walk's end erases them.
+  int m_walking = 0;
+
+  template <typename Pred> void drop(Pred pred);
+  void runSetter(std::size_t index, float value);
 
   // Motion off: runs the setter now and queues `onComplete` (and `onPass`) for the next tick as a settled entry.
   // The returned id is non-zero while that completion is pending, so a caller's `m_id = ...` never overwrites an id

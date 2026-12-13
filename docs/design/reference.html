@@ -47,6 +47,15 @@ svg.i { width: var(--component-island-icon); height: var(--component-island-icon
 .ws i { width: var(--component-island-dot); height: var(--component-island-dot); border-radius: 50%; background: var(--label-3); }
 .ws i.on { width: var(--component-island-dot-active-width); border-radius: var(--component-island-dot-active-radius); background: var(--label-1); }
 .clock { font-weight: 600; }
+.rest { height: var(--component-island-height); border-radius: var(--radius-pill); display: flex; align-items: center;
+  justify-content: center; gap: var(--component-island-gap); padding: 0 var(--component-island-inset-symbol);
+  min-width: var(--component-island-center-rest-width); }
+.rest.media { min-width: 0; padding-left: calc((var(--component-island-height) - 20px) / 2); }
+.rart { width: 20px; height: 20px; border-radius: 50%; flex: none;
+  background: conic-gradient(from 40deg, #3d7a4a, #9fd0a8, #2c5a3a, #3d7a4a); }
+.rtitle { font: var(--type-footnote); white-space: nowrap; }
+.bars { display: flex; align-items: center; gap: 2px; height: 16px; }
+.bars i { width: 3px; border-radius: 1.5px; background: var(--accent); }
 .live { height: var(--component-live-height); border-radius: var(--component-live-radius); padding: 0 var(--component-live-padding);
   gap: var(--component-live-gap); display: flex; align-items: center; background: var(--component-live-tint); color: #fff;
   box-shadow: 0 calc(var(--elevation-e2-offset-y) * 1px) calc(var(--elevation-e2-softness) * 1px) var(--shadow); }
@@ -146,6 +155,14 @@ svg.i { width: var(--component-island-icon); height: var(--component-island-icon
         <svg class="i" viewBox="0 0 26 24" style="width:22px"><use href="#batt"/></svg><span class="clock">14:05</span></div>
     </div>
     <div class="spec">Islands: h 34, pill, padding 0 16, gap 12, margin 8, regular material, elev-2. Live: h 52, r26, padding 8, lead and button 36, progress 150 x 6.</div>
+  </div>
+
+  <div class="col">
+    <div class="row-x">
+      <div class="rest glass"><span class="clock">Sat 12 Dec 10:00</span></div>
+      <div class="rest media glass"><span class="rart"></span><span class="rtitle">Pulse</span><span class="bars"><i style="height:12px"></i><i style="height:6px"></i><i style="height:14px"></i></span><span class="clock">10:00</span></div>
+    </div>
+    <div class="spec">Center island at rest: h 32 capsule, padding 8, gap 8, width hugs content up to 280. Date state: date and time, at least 160 wide. Media state: no minimum width, art 20 circle inset 6 (R5), title footnote (ellipsizes first), bars 3 x 3 gap 2, then the time; music starts: the pill morphs to its new width, the time moves, the date fades.</div>
   </div>
 
   <div class="row-x">

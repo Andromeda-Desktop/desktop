@@ -667,7 +667,7 @@ namespace {
         if (groupedCommit && groupedClears) {
           mutateOverrides(
               groupedCommit(value, path), groupedClears(value),
-              groupedStash ? groupedStash(value) : std::optional<OverrideStash>{}
+              groupedStash ? groupedStash(value) : std::vector<OverrideStash>{}
           );
         } else if (groupedCommit) {
           setOverrides(groupedCommit(value, path));

@@ -12,11 +12,14 @@
 #include <string>
 
 namespace desk { class FileChooser; }
+class Box;
 class Button;
 class Renderer;
+class Image;
 class Label;
 class MprisServer;
 class MusicLibrary;
+class ProgressBar;
 class Slider;
 class VideoSurface;
 struct zwp_idle_inhibitor_v1;
@@ -71,11 +74,24 @@ private:
   void updateInhibit();
   void placeVideo();
   void openTracks();
+  void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
+  void openChapters();
+  void openPlayback();
+  [[nodiscard]] std::unique_ptr<Node> buildCapsule(float scale, float width, float height);
+  [[nodiscard]] std::unique_ptr<Slider> buildSeek(float scale, bool compact);
+  void clearTransport();
+  void updateCapsule();
+  void syncTimeline();
+  void previewAt(std::optional<double> position);
+  void requestThumbnail();
+  void syncCapsuleGlass(bool moving = false);
+  void syncCaptionPosition();
   void chooseSubtitle();
   void forgetControls(AppWindow& window);
   void resetControls();
   void showControls();
   void updateTransport();
+  void updatePipProgress();
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float width, float height);
   [[nodiscard]] static std::string resumeKey(const std::string& path);
 
@@ -98,8 +114,30 @@ private:
   bool m_volumeRestored = false;
   Node* m_controlsBar = nullptr;
   Node* m_pipControls = nullptr;
+  ProgressBar* m_pipProgress = nullptr;
+  std::int64_t m_pipSecond = -1;
+  double m_pipDuration = 0.0;
   std::unique_ptr<desk::FileChooser> m_chooser;
   bool m_choosingSubtitle = false;
+  bool m_immersive = false;
+  Box* m_capsuleFill = nullptr;
+  Node* m_cue = nullptr;
+  Image* m_cueImage = nullptr;
+  Label* m_cueText = nullptr;
+  std::uint64_t m_chapterRevision = 0;
+  double m_timelineDuration = -1.0;
+  int m_bufferPixel = -1;
+  Timer m_previewDelay;
+  int m_previewSecond = -1;
+  bool m_previewBusy = false;
+  bool m_previewQueued = false;
+  LatestRequest m_preview;
+  LatestRequest::Ticket m_previewMedia;
+  Slider* m_volumeSlider = nullptr;
+  Label* m_volumeText = nullptr;
+  Button* m_volumeButton = nullptr;
+  Button* m_chaptersButton = nullptr;
+  Button* m_moreButton = nullptr;
   Button* m_tracksButton = nullptr;
   Button* m_nextButton = nullptr;
   Button* m_playButton = nullptr;

@@ -2,21 +2,35 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <unordered_map>
 
 class PipeWireService;
+struct AudioState;
 
-// Makes a newly plugged HDMI or DisplayPort sink the default output while sound plays on the same card's speaker or
-// headphones, and a newly connected Bluetooth sink while sound plays on any card's speaker or headphones. WirePlumber
-// moves back to the previous choice on disconnect, and to a Bluetooth sink the user chose before on reconnect. It acts on plug transitions only, so choosing the speaker again while the display stays connected
-// sticks until the next plug. Unplugging needs nothing here: WirePlumber drops sinks without an available route from
-// its default candidates and falls back on its own.
+// On a plug, leave speakers/headphones for Bluetooth or a display on the same card.
+// Never move individual streams. WirePlumber owns policy on disconnect and for explicit targets.
 class HdmiAudioSwitch {
 public:
+  using Clock = std::chrono::steady_clock;
+  struct Switch {
+    std::uint32_t targetId;
+    std::string targetName;
+    std::string from;
+    [[nodiscard]] bool appliesTo(const AudioState& state) const;
+  };
+
   void onAudioStateChanged(PipeWireService& pipewire, bool enabled);
+  [[nodiscard]] std::optional<Switch>
+  observe(const AudioState& state, bool enabled, bool registryReady, Clock::time_point now);
 
 private:
+  struct Arrival {
+    Switch request;
+    Clock::time_point expires;
+  };
+  std::optional<Arrival> m_pending;
   std::unordered_map<std::uint32_t, bool> m_connected;
-  std::chrono::steady_clock::time_point m_populatedAt;
-  bool m_hadSinks = false;
+  Clock::time_point m_populatedAt;
 };

@@ -2,8 +2,8 @@
 # its packages to the repositories the desktop releases serve: the pacman and Ubuntu apt repository of the rolling
 # release `repo` (Latest, so releases/latest/download) and the Debian apt repository (releases/download/debian). The app's
 # own release holds its Arch packages and is never marked latest. The tag is <app>-vYYYY.M.N from tools/unit-version.sh <app> next.
-# libdesk-v* releases libdesk, Files, Terminal, Player and Viewer together (appd modules on libdesk shared); the preview
-# releases with the core. files-v*, terminal-v*, player-v* or viewer-v* releases that app alone: it depends on the libdesk
+# libdesk-v* releases libdesk, Files, Terminal, Player, Viewer, Calculator and Text Editor together (appd modules on libdesk shared); the
+# preview releases with the core. files-v*, terminal-v*, player-v*, viewer-v*, calculator-v* or editor-v* releases that app alone: it depends on the libdesk
 # ABI (tools/libdesk-abi.sh), so the served libdesk must have the commit's ABI (tools/app-release-gate.sh). Terminal's macOS app holds
 # its own libdesk: with a changed ABI a terminal-v* tag ships the macOS app only.
 # A v* release with the app package split must exist first: andromeda 0.2.8 and older own the app files.
@@ -12,7 +12,7 @@ name: release-apps
 
 on:
   push:
-    tags: ["libdesk-v*", "files-v*", "terminal-v*", "player-v*", "viewer-v*"]
+    tags: ["libdesk-v*", "files-v*", "terminal-v*", "player-v*", "viewer-v*", "calculator-v*", "editor-v*"]
   workflow_dispatch:
     inputs:
       tag: { description: "App tag (files-v0.1.0); it must exist unless ref is set", required: true }
@@ -63,7 +63,7 @@ jobs:
           # each repository serves to provide this commit's ABI.
           linux=true
           case $app in
-            files|terminal|player|viewer)
+            files|terminal|player|viewer|calculator|editor)
               units=$app
               if ! why=$(tools/app-release-gate.sh HEAD); then
                 fix="push libdesk-v$(tools/unit-version.sh libdesk next)"
@@ -72,13 +72,13 @@ jobs:
                 linux=false
               fi
               ;;
-            libdesk) units="libdesk files terminal player viewer" ;;
+            libdesk) units="libdesk files terminal player viewer calculator editor" ;;
             *) units=$app ;;
           esac
           # The release pages of the module apps carry their own tags at the same commit; a tag pushed with the
           # workflow token starts no other run.
           if [[ $app == libdesk && $PUBLISH == true ]]; then
-            for unit in files terminal player viewer; do
+            for unit in files terminal player viewer calculator editor; do
               tag=$unit-v$version
               if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
                 git tag "$tag" HEAD

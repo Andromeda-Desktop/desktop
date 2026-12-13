@@ -1172,6 +1172,24 @@ build = "shell"
 notes = "Entry is a directory. Own meson tree (apps/viewer/meson.build)."
 
 [[feature]]
+name = "apps: Calculator"
+keywords = ["calculator", "calc", "math", "unit conversion", "currency", "launcher math"]
+module = "shell"
+entry = ["apps/calculator/src", "apps/calculator/meson.build"]
+test = "apps/calculator/tests"
+build = "calculator"
+notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
+
+[[feature]]
+name = "apps: Text Editor"
+keywords = ["editor", "draft", "hot exit", "piece table", "code editor"]
+module = "editor"
+entry = ["apps/editor/src", "apps/editor/meson.build", "libdesk-ui/src/ui/text"]
+test = "apps/editor/tests/storage_test.cpp"
+build = "editor"
+notes = "Viewer Twin. Shared document engine in libdesk-ui, draft policy in apps/editor."
+
+[[feature]]
 name = "apps: Link"
 keywords = ["link app", "phone app", "phone card", "mirror", "pairing", "messages", "calls", "photos"]
 module = "link"

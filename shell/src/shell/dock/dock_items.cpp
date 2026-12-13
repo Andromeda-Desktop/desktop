@@ -7,6 +7,7 @@
 #include "config/config_service.h"
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
+#include "motion/desk_motion.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
@@ -179,7 +180,7 @@ namespace {
   }
 
   [[nodiscard]] float hoverZoomFrameLerp(float deltaMs) {
-    const float clampedMs = std::clamp(deltaMs, 1.0F, 50.0F);
+    const float clampedMs = std::max(1.0F, static_cast<float>(desk::motion::frameStepMs(deltaMs)));
     return 1.0F - std::pow(1.0F - kHoverZoomLerp, clampedMs / kHoverZoomReferenceFrameMs);
   }
 
@@ -1334,7 +1335,7 @@ namespace shell::dock {
     const bool pointerActive = instance.pointerInside && instance.hoverPointerValid;
     const std::size_t itemCount = std::min(instance.items.size(), snapshot.items.size());
     bool needsMoreFrames = false;
-    const float easeStep = std::clamp(deltaMs, 1.0F, 50.0F) / kHoverZoomEaseMs;
+    const float easeStep = std::max(1.0F, static_cast<float>(desk::motion::frameStepMs(deltaMs))) / kHoverZoomEaseMs;
     instance.hoverAmount = std::clamp(instance.hoverAmount + (pointerActive ? easeStep : -easeStep), 0.0F, 1.0F);
     // Inside the dock only the pointer moves the zoom; the amount eases it in and out at the dock's edges.
     const float amount = instance.hoverAmount * instance.hoverAmount * (3.0F - 2.0F * instance.hoverAmount);

@@ -125,6 +125,7 @@ FileIconCell::FileIconCell(float scale) : m_scale(scale), m_iconSize(kIcon) {
       .textAlign = TextAlign::Center,
       .ellipsize = TextEllipsize::Middle,
   })));
+  m_name->setUseMarkup(true);
 }
 
 void FileIconCell::bind(Renderer& renderer, const FileInfo& info, float width, float height, FileCellState state) {
@@ -165,7 +166,7 @@ void FileIconCell::bind(Renderer& renderer, const FileInfo& info, float width, f
                       std::round(plateY + (plateH - m_icon->height()) / 2.0F));
 
   const float nameTop = plateY + plateH + kNameGap * s;
-  m_name->setText(shownFileName(info, state.hideExtension));
+  m_name->setText(fileNameWrapMarkup(shownFileName(info, state.hideExtension), !info.isDir && !state.hideExtension));
   m_name->setMaxWidth(std::min(width, (iconSize + kLabelW - kIcon) * s) - 2.0F * kPillPadH * s);
   m_name->setColor(colorSpecFromRole(ColorRole::Label1));
   m_name->layout(renderer);
@@ -240,8 +241,10 @@ FileListRow::Columns FileListRow::columnsFor(float width, float scale, bool wher
 FileListRow::FileListRow(float scale) : m_scale(scale) {
   m_background = static_cast<Box*>(addChild(ui::box({.radius = Style::scaledRadius(kCellRadius, scale)})));
   m_row = static_cast<Flex*>(addChild(ui::row({.align = FlexAlign::Center, .paddingH = kRowPad * scale})));
-  auto name = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .minWidth = kNameMin * scale,
+  auto name = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale,
+                       .minWidth = kNameMin * scale,
                        .clipChildren = true, .flexGrow = 1.0F});
+  name->setPadding(0.0F, Tokens::spaceP8 * scale, 0.0F, 0.0F);
   m_indent = static_cast<Flex*>(name->addChild(ui::row({})));
   m_disclosure = static_cast<Glyph*>(name->addChild(ui::glyph({.glyph = std::string("chevron-right"),
                                                                .glyphSize = Tokens::sizeSymbolInline * scale,

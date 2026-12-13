@@ -90,6 +90,7 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   }
   setBufferScale(bufferScale);
 
+  m_sizeFromBounds = config.sizeFromBounds;
   m_pendingWidth = std::max<std::uint32_t>(1, config.width);
   m_pendingHeight = std::max<std::uint32_t>(1, config.height);
   m_floatingWidth = m_pendingWidth;
@@ -139,6 +140,7 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
     xdg_toplevel_set_maximized(m_toplevel);
   }
 
+  setParentWindow(config.parentWindow);
   commitNative();
   wl_display_flush(m_connection.display());
   if (wl_display_roundtrip(m_connection.display()) < 0) {
@@ -249,6 +251,15 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
   // Tiled edges alone do not mean a layout-tiled window: some compositors send them to floating windows.
   const bool floating = !next.maximized && !next.fullscreen;
 
+  if (auto fromBounds = std::exchange(self->m_sizeFromBounds, {}); fromBounds && floating) {
+    const auto [w, h] = fromBounds(self->m_boundsWidth, self->m_boundsHeight);
+    if (w > 0 && self->m_lastToplevelWidth <= 0) {
+      self->m_floatingWidth = w;
+    }
+    if (h > 0 && self->m_lastToplevelHeight <= 0) {
+      self->m_floatingHeight = h;
+    }
+  }
   std::uint32_t width = self->m_pendingWidth;
   std::uint32_t height = self->m_pendingHeight;
   // 0 x 0 = the client picks. After an unmaximize that is the last floating size, not the maximized one.

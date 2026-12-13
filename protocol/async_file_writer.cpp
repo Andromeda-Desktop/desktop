@@ -213,7 +213,13 @@ namespace andromeda {
     return os::writeAndReplace(temporary, path, parts, fileMode);
   }
 
-  bool writeKernelAttribute(const std::filesystem::path& path, std::string_view value) {
+  bool exchangeExistingFiles(const std::filesystem::path& staged, const std::filesystem::path& destination) {
+    noteBlockingWrite(destination);
+    return staged.parent_path() == destination.parent_path() && staged != destination &&
+           os::exchangeExisting(staged, destination);
+  }
+
+  std::error_code writeKernelAttribute(const std::filesystem::path& path, std::string_view value) {
     return os::writeExisting(path, value);
   }
 

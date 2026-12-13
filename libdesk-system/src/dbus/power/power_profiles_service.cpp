@@ -169,6 +169,9 @@ PowerProfilesService::PowerProfilesService(SystemBus& bus) : m_bus(bus) {
   m_ownerWatch = NameOwnerWatch::changes(
       m_bus.connection(), std::string(kPowerProfilesBusName),
       [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
+        if (!m_request.pending().empty()) {
+          reportFailure();
+        }
         if (newOwner.empty()) {
           if (m_hold.has_value()) {
             m_hold->id.reset();
@@ -203,24 +206,34 @@ void PowerProfilesService::refresh() {
   }
 
   m_refreshInFlight = true;
+  const auto ticket = m_request.readTicket();
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
 
   try {
     m_proxy->callMethodAsync("GetAll")
         .onInterface(kPropertiesInterface)
         .withArguments(std::string{kPowerProfilesInterface})
-        .uponReplyInvoke([this, lifetimeToken](std::optional<sdbus::Error> err, const VariantMap& properties) {
+        .uponReplyInvoke([this, lifetimeToken, ticket](std::optional<sdbus::Error> err, const VariantMap& properties) {
           if (lifetimeToken.expired()) {
             return;
           }
 
           if (err.has_value()) {
             kLog.debug("power profiles refresh failed: {}", err->what());
+            if (m_request.needsRead(ticket)) {
+              reportFailure();
+            }
             if (!m_hasStateSnapshot && isTimeoutError(*err)) {
               m_refreshQueued = true;
             }
-          } else {
-            emitChangedIfNeeded(decodeState(properties), true);
+          } else if (m_request.current(ticket)) {
+            PowerProfilesState next = decodeState(properties);
+            // Keep the optimistic target while Set is still outstanding. Its
+            // reply schedules the confirming read even if no signal follows.
+            if (m_request.pending().empty() || m_request.needsRead(ticket)) {
+              const bool notify = m_request.read(ticket, next.activeProfile);
+              emitChangedIfNeeded(std::move(next), true, notify);
+            }
           }
 
           m_refreshInFlight = false;
@@ -231,6 +244,9 @@ void PowerProfilesService::refresh() {
         });
   } catch (const sdbus::Error& e) {
     kLog.debug("power profiles refresh dispatch failed: {}", e.what());
+    if (m_request.needsRead(ticket)) {
+      reportFailure();
+    }
     m_refreshInFlight = false;
     if (m_refreshQueued) {
       m_refreshQueued = false;
@@ -300,7 +316,7 @@ bool PowerProfilesService::setActiveProfile(std::string_view profile) {
   }
 
   const std::string requested(profile);
-  m_failedProfile.clear();
+  const auto ticket = m_request.begin(requested);
   if (requested != m_state.activeProfile) {
     m_pendingLocalActiveProfile = requested;
   }
@@ -312,27 +328,30 @@ bool PowerProfilesService::setActiveProfile(std::string_view profile) {
     knobs->callMethodAsync("Set")
         .onInterface(kKnobsInterface)
         .withArguments(std::string("power.profile"), sdbus::Variant(requested))
-        .uponReplyInvoke([this, lifetimeToken, requested, knobs](std::optional<sdbus::Error> err) {
-          if (lifetimeToken.expired() || !err.has_value()) {
+        .uponReplyInvoke([this, lifetimeToken, requested, knobs, ticket](std::optional<sdbus::Error> err) {
+          if (lifetimeToken.expired() || !m_request.current(ticket)) {
             return;
           }
-          // The optimistic update below already reconciles via refresh(); this only tells the UI.
-          kLog.warn("power profile change failed profile={} err={}", requested, err->what());
-          reportFailure(requested);
+          if (err.has_value()) {
+            kLog.warn("power profile change failed profile={} err={}", requested, err->what());
+            reportFailure();
+          } else {
+            m_request.accepted();
+          }
+          refresh();
         });
   } catch (const sdbus::Error& e) {
     if (m_pendingLocalActiveProfile.has_value() && *m_pendingLocalActiveProfile == requested) {
       m_pendingLocalActiveProfile.reset();
     }
     kLog.warn("power profile change dispatch failed profile={} err={}", requested, e.what());
-    reportFailure(requested);
+    reportFailure();
     return false;
   }
 
   PowerProfilesState next = m_state;
   next.activeProfile = requested;
-  emitChangedIfNeeded(std::move(next), false);
-  refresh();
+  emitChangedIfNeeded(std::move(next), false, true);
   return true;
 }
 
@@ -366,14 +385,14 @@ PowerProfilesChangeOrigin PowerProfilesService::consumeActiveProfileChangeOrigin
   return matchesLocalRequest ? PowerProfilesChangeOrigin::Noctalia : PowerProfilesChangeOrigin::External;
 }
 
-void PowerProfilesService::reportFailure(const std::string& profile) {
-  m_failedProfile = profile;
-  if (m_changeCallback) {
-    m_changeCallback(m_state, PowerProfilesChangeOrigin::Noctalia);
-  }
+void PowerProfilesService::reportFailure() {
+  m_request.fail();
+  PowerProfilesState next = m_state;
+  next.activeProfile = m_request.confirmed();
+  emitChangedIfNeeded(std::move(next), false, true);
 }
 
-void PowerProfilesService::emitChangedIfNeeded(PowerProfilesState next, bool stateSnapshot) {
+void PowerProfilesService::emitChangedIfNeeded(PowerProfilesState next, bool stateSnapshot, bool forceNotify) {
   if (stateSnapshot && next.profiles.empty() && !m_state.profiles.empty()) {
     next.profiles = m_state.profiles;
   }
@@ -389,7 +408,7 @@ void PowerProfilesService::emitChangedIfNeeded(PowerProfilesState next, bool sta
     m_hasStateSnapshot = true;
   }
 
-  if ((firstSnapshot || stateChanged) && m_changeCallback) {
+  if ((firstSnapshot || stateChanged || forceNotify) && m_changeCallback) {
     m_changeCallback(m_state, origin);
   }
 }

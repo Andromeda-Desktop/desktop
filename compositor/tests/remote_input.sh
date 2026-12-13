@@ -39,7 +39,7 @@ CONFIG
 mkfifo "$RUNTIME/physical.fifo"
 exec {PHYSICAL_FD}<> "$RUNTIME/physical.fifo"
 WAYLAND_DISPLAY=remote-input-isolated-parent WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 \
-  "$COMPOSITOR" "$RUNTIME/config.toml" --trust-binary "$BUILD/" <&"$PHYSICAL_FD" > "$RUNTIME/compositor.log" 2>&1 &
+  "$REPO/../tools/scope.sh" remote-input "$COMPOSITOR" "$RUNTIME/config.toml" --trust-binary "$BUILD/" <&"$PHYSICAL_FD" > "$RUNTIME/compositor.log" 2>&1 &
 PIDS+=("$!")
 source "$REPO/tests/harness/lib.sh"
 readonly LOG=$RUNTIME/compositor.log

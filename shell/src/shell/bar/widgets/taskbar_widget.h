@@ -26,6 +26,7 @@ class Flex;
 class InputArea;
 class Label;
 class TaskbarPreview;
+class WindowMenuWidget;
 class TaskbarWidgetTestAccess;
 struct wl_output;
 struct zwlr_foreign_toplevel_handle_v1;
@@ -54,12 +55,14 @@ struct TaskbarFit {
   std::vector<std::size_t> visible;
   // True when the rest fold into one trailing "..." tile that also needs one slot of the room.
   bool overflow = false;
+  std::optional<std::size_t> menuSlot;
 };
 
 // Which of `count` tiles of `pitch` (tile plus `gap`) fit in `room`. When they do not all fit, one slot goes to the
 // overflow tile and the active tile (if any) takes the last visible slot.
 [[nodiscard]] TaskbarFit fitTaskbarTiles(
-    std::size_t count, float room, float pitch, float gap, std::optional<std::size_t> activeIndex
+    std::size_t count, float room, float pitch, float gap, std::optional<std::size_t> activeIndex,
+    float menuWidth = 0.0F
 );
 
 struct TaskbarWidgetOptions {
@@ -126,6 +129,9 @@ public:
   void cycleAdjacent(int direction);
   // Width the flat strip may take on a horizontal bar before the rest of the bar overlaps; infinity is unbounded.
   void setStripRoom(float room);
+  void setAppMenu(std::unique_ptr<WindowMenuWidget> menu);
+  [[nodiscard]] bool toggleAppMenu();
+  [[nodiscard]] float minMenuRoom() const;
 
 private:
   friend class TaskbarWidgetTestAccess;
@@ -362,6 +368,10 @@ private:
   std::uint64_t m_taskVersion = 0;
   // Non-owning; cleared before task-strip children are destroyed.
   std::vector<TaskTile> m_taskTiles;
+  std::unique_ptr<WindowMenuWidget> m_appMenu;
+  Node* m_menuTile = nullptr;
+  float m_menuTileWidth = 0.0F;
+  Box* m_menuCell = nullptr;
   std::vector<WorkspaceModel> m_workspaces;
   // Full workspace list before "hide empty" filtering; used for scroll navigation.
   std::vector<WorkspaceModel> m_allWorkspaces;

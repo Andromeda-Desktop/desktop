@@ -277,6 +277,26 @@ ANDROMEDA_TEST(aStallMovesTheSpringByOneLongFrame) {
   CHECK_EQ(stalled.current(), 1000.0);
 }
 
+ANDROMEDA_TEST(slowFramesKeepTheSpringOnTime) {
+  const andromeda::SpringConfig spring{.damping = 1.0, .stiffness = 400.0, .mass = 1.0};
+  andromeda::AnimatedValue::setStallClamp(true);
+  andromeda::AnimatedValue slow;
+  andromeda::AnimatedValue steady;
+  for (andromeda::AnimatedValue* value : {&slow, &steady}) {
+    value->settleSpring(1000.0, spring);
+    CHECK(value->tick(1000));
+  }
+  // Five 100 ms frames reach where 500 ms of 10 ms frames do: a slow frame drops frames, not time.
+  for (int i = 1; i <= 50; ++i) {
+    steady.tick(1000.0 + 10.0 * i);
+    if (i % 10 == 0) {
+      slow.tick(1000.0 + 10.0 * i);
+    }
+  }
+  CHECK(std::abs(slow.current() - steady.current()) < 1e-9);
+  andromeda::AnimatedValue::setStallClamp(false);
+}
+
 ANDROMEDA_TEST(animatedValueFirstFrameMovesWithKnownRefresh) {
   // On a fixed-refresh output the first frame of a motion from rest shows one period of it, not the resting value.
   andromeda::AnimatedValue::setFirstStep(10.0);

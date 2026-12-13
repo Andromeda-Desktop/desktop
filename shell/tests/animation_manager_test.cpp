@@ -250,6 +250,34 @@ int main() {
   }
 
   {
+    // A setter that destroys another animation's target (its node's destructor cancels) stops that animation's
+    // setter at once, and a setter that starts animations leaves the rest of the tick intact.
+    AnimationManager manager;
+    const desk::motion::SpringConfig spring{.damping = 1.0, .stiffness = 100.0};
+    int ownerB = 0;
+    int bAfterCancel = 0;
+    bool bCancelled = false;
+    int cSteps = 0;
+    manager.animateSpring(0.0F, 1.0F, spring, [&](float) {
+      if (!bCancelled) {
+        bCancelled = true;
+        manager.cancelForOwner(&ownerB);
+        for (int i = 0; i < 64; ++i) {
+          manager.animateSpring(0.0F, 1.0F, spring, [](float) {});
+        }
+      }
+    });
+    manager.animateSpring(0.0F, 1.0F, spring, [&](float) { bAfterCancel += bCancelled ? 1 : 0; }, {}, &ownerB);
+    manager.animateSpring(0.0F, 1.0F, spring, [&cSteps](float) { ++cSteps; });
+    const auto t0 = std::chrono::steady_clock::now();
+    manager.tickAt(t0 + std::chrono::milliseconds(16));
+    manager.tickAt(t0 + std::chrono::milliseconds(32));
+    ok &= check(bAfterCancel == 0, "a cancelled animation's setter ran after a setter cancelled it");
+    ok &= check(cSteps == 2, "a setter's cancel or start skipped another animation's step");
+    manager.cancelAll();
+  }
+
+  {
     // A stall counts as 50 ms: one huge step does not jump to the target.
     AnimationManager manager;
     const desk::motion::SpringConfig spring{.damping = 1.0, .stiffness = 100.0};
@@ -305,6 +333,28 @@ int main() {
     manager.tickAt(f0 + std::chrono::milliseconds(16));
     manager.tickAt(f0 + std::chrono::seconds(10));
     ok &= check(std::fabs(value - 66.0F) < 0.5F, "tween dt was not clamped after a stall");
+    manager.cancelAll();
+  }
+
+  {
+    // Slow frames (a busy machine) drop frames but keep time: a 1 s tween at 10 fps ends after 1 s.
+    AnimationManager manager;
+    const auto f0 = std::chrono::steady_clock::now();
+    manager.tickAt(f0);
+    float value = 0.0F;
+    bool completed = false;
+    manager.animateTimer(
+        0.0F, 1000.0F, 1000.0F, Easing::Linear, [&value](float v) { value = v; }, [&completed] { completed = true; }
+    );
+    manager.tickAt(f0 + std::chrono::milliseconds(16));
+    for (int i = 1; i <= 5; ++i) {
+      manager.tickAt(f0 + std::chrono::milliseconds(16 + (100 * i)));
+    }
+    ok &= check(std::fabs(value - 516.0F) < 0.5F, "slow frames played the tween in slow motion");
+    for (int i = 6; i <= 10; ++i) {
+      manager.tickAt(f0 + std::chrono::milliseconds(16 + (100 * i)));
+    }
+    ok &= check(completed && std::fabs(value - 1000.0F) < 0.5F, "a 1 s tween at 10 fps did not end after 1 s");
     manager.cancelAll();
   }
 

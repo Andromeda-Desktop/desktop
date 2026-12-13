@@ -136,6 +136,7 @@ void ActivityService::rebuild() {
     }
     const Timed& last = history->second.back();
     row.memoryBytes += last.sample.memoryBytes;
+    row.swapBytes += last.sample.swapBytes;
     row.cpuUsageUsec += last.sample.cpuUsageUsec;
     row.threads += last.sample.threads;
     row.memoryPressure = std::max(row.memoryPressure, last.sample.memoryPressureAvg10);

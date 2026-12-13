@@ -1253,7 +1253,7 @@ struct BrightnessService::Impl {
     const std::string brightnessPath = display.sysfsPath + "/brightness";
     const std::weak_ptr<int> token = aliveToken;
     const andromeda::WriteFn writeInPlace = [](const std::filesystem::path& path, const std::string& text) {
-      return andromeda::writeKernelAttribute(path, text);
+      return !andromeda::writeKernelAttribute(path, text);
     };
     andromeda::writeFileAsync(
         brightnessPath, std::to_string(rawValue), writeInPlace,

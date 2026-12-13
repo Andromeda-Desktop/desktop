@@ -53,7 +53,7 @@ public:
   void refreshCurrent();
   // The renderer of the latest layout pass, for the pooled cells.
   void setRenderer(Renderer* renderer);
-  void afterLayout(); // runs a pending scroll to the newest column, once the row has its width
+  void afterLayout(bool revealCurrent = false); // runs a pending scroll to the newest column, once the row has its width
   // The grids measure 0 tall and the horizontal scroll sizes the row by measure: the row fills the stage height.
   void setViewportHeight(float height);
   [[nodiscard]] VirtualGridView* currentGrid() const noexcept;

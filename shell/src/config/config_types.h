@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -404,13 +405,15 @@ using ConfigOverrideValue = std::variant<
     std::vector<SessionPanelActionConfig>, std::vector<IdleBehaviorConfig>, std::vector<NotificationFilterConfig>,
     std::vector<KeyChord>, std::vector<BarCapsuleGroupStyle>>;
 
-// Keeps the user's own override values at `paths` across grouped commits (a Desktop Layout row): Save copies them
-// to the state file once the commit lands, Restore puts the copy back inside the commit and drops it.
+// Keeps the user's own override values at `paths` and outside values at `outside` across grouped commits (a Desktop
+// Layout row): Save copies them to the state file once the commit lands, Restore puts `paths` back inside the commit
+// (leaving `outside` for the caller via stashedOutside) and drops the stash.
 struct OverrideStash {
   enum class Op : std::uint8_t { Save, Restore };
   Op op = Op::Save;
   std::string owner;
   std::vector<std::vector<std::string>> paths;
+  std::vector<std::pair<std::vector<std::string>, std::string>> outside;
 };
 
 // Optional rounded “capsule” behind a bar widget (see `[widget.*] capsule_*` in CONFIG.md).
@@ -1145,7 +1148,7 @@ struct ShellConfig {
     std::string floatingLayer = "overlay"; // top | overlay; attached panels follow their bar
     PanelPlacement launcherPlacement = PanelPlacement::Floating;
     PanelPlacement clipboardPlacement = PanelPlacement::Floating;
-    PanelPlacement controlCenterPlacement = PanelPlacement::Attached;
+    PanelPlacement controlCenterPlacement = PanelPlacement::Floating;
     PanelPlacement wallpaperPlacement = PanelPlacement::Attached;
     PanelPlacement polkitPlacement = PanelPlacement::Floating;
     // Screen position per panel (one of kPanelPositions). Pins a floating panel to that

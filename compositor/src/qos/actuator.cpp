@@ -24,7 +24,7 @@ namespace andromeda::qos {
       if (cgroupDir.empty()) {
         return;
       }
-      if (!writeKernelAttribute(cgroupDir + "/cgroup.freeze", "0")) {
+      if (writeKernelAttribute(cgroupDir + "/cgroup.freeze", "0")) {
         kLog.debug("thaw of {} failed", cgroupDir);
       }
     }
@@ -191,7 +191,7 @@ namespace andromeda::qos {
   }
 
   void Actuator::resetAppUnits(std::function<bool(const std::string&)> skip) {
-    m_units.listUnits({"app-*.scope", "app-*.service"}, [this, skip = std::move(skip)](const std::string& unit) {
+    m_units.listUnits({"app-*.scope", "app-*.service", "dev-*.scope"},[this, skip = std::move(skip)](const std::string& unit) {
       if (skip(unit)) {
         return;
       }

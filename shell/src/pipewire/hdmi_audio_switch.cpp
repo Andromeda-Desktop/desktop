@@ -9,58 +9,111 @@
 namespace {
 
   constexpr Logger kLog("hdmi-audio");
-  // Sinks and their routes arriving while PipeWire enumerates them, at start or after a reconnect, are not plugs.
-  constexpr auto kEnumerationGrace = std::chrono::seconds(5);
+  constexpr auto kDisplayRouteGrace = std::chrono::seconds(5);
+  constexpr auto kRouteWait = std::chrono::seconds(3);
 
   bool isDisplayPort(const AudioNode& sink) { return sink.portType == "hdmi" || sink.portType == "displayport"; }
   bool isBluetooth(const AudioNode& sink) { return sink.name.starts_with("bluez_output."); }
 
+  const AudioNode* sinkById(const AudioState& state, std::uint32_t id) {
+    const auto it = std::ranges::find(state.sinks, id, &AudioNode::id);
+    return it == state.sinks.end() ? nullptr : &*it;
+  }
+
+  const AudioNode* physicalSink(const AudioState& state, const AudioNode* current) {
+    if (current == nullptr || current->enhances.empty()) {
+      return current;
+    }
+    const auto processed = std::ranges::find(state.sinks, current->enhances, &AudioNode::name);
+    return processed == state.sinks.end() ? nullptr : &*processed;
+  }
+
 } // namespace
 
-void HdmiAudioSwitch::onAudioStateChanged(PipeWireService& pipewire, bool enabled) {
-  const AudioState& state = pipewire.state();
-  const auto now = std::chrono::steady_clock::now();
-  if (state.sinks.empty()) {
-    m_hadSinks = false;
-    m_connected.clear();
-    return;
+bool HdmiAudioSwitch::Switch::appliesTo(const AudioState& state) const {
+  const auto* target = sinkById(state, targetId);
+  const auto* current = sinkById(state, state.defaultSinkId);
+  if (target == nullptr || target->name != targetName || !target->available || !current || current->name != from) {
+    return false;
   }
-  if (!m_hadSinks) {
-    m_hadSinks = true;
+  const auto* output = physicalSink(state, current);
+  return output != nullptr && output->deviceId != 0
+      && (output->portType == "speaker" || output->portType == "headphones")
+      && (isBluetooth(*target)
+          || (isDisplayPort(*target) && target->portConnected && output->deviceId == target->deviceId));
+}
+
+std::optional<HdmiAudioSwitch::Switch>
+HdmiAudioSwitch::observe(const AudioState& state, bool enabled, bool registryReady, Clock::time_point now) {
+  if (state.sinks.empty()) {
+    m_connected.clear();
+    m_pending.reset();
+    return {};
+  }
+  const bool first = m_connected.empty();
+  if (first) {
     m_populatedAt = now;
   }
 
-  std::uint32_t plugged = 0;
+  const AudioNode* plugged = nullptr;
   std::unordered_map<std::uint32_t, bool> connected;
   for (const AudioNode& sink : state.sinks) {
-    const bool isConnected = isBluetooth(sink) || (isDisplayPort(sink) && sink.portConnected);
-    connected[sink.id] = isConnected;
+    const bool bluetooth = isBluetooth(sink);
+    const bool present = bluetooth || (isDisplayPort(sink) && sink.portConnected);
+    connected[sink.id] = present;
     const auto previous = m_connected.find(sink.id);
-    const bool wasConnected = previous != m_connected.end() && previous->second;
-    if (isConnected && !wasConnected && plugged == 0) {
-      plugged = sink.id;
+    if (present && (previous == m_connected.end() || !previous->second) && plugged == nullptr
+        && (bluetooth || now - m_populatedAt >= kDisplayRouteGrace)) {
+      plugged = &sink;
     }
   }
   m_connected = std::move(connected);
-  if (!enabled || plugged == 0 || now - m_populatedAt < kEnumerationGrace) {
-    return;
+  if (first || !enabled || !registryReady) {
+    m_pending.reset();
+    return {};
   }
 
-  const AudioNode* current = pipewire.defaultSink();
-  // The speaker DSP chain has no card: judge the sink it processes.
-  if (current != nullptr && !current->enhances.empty()) {
-    const auto processed = std::ranges::find(state.sinks, current->enhances, &AudioNode::name);
-    current = processed == state.sinks.end() ? nullptr : &*processed;
+  const auto* current = sinkById(state, state.defaultSinkId);
+  if (plugged != nullptr) {
+    m_pending = Arrival{{plugged->id, plugged->name, current ? current->name : ""}, now + kRouteWait};
   }
-  const auto target = std::ranges::find(state.sinks, plugged, &AudioNode::id);
-  if (current == nullptr
-      || current->deviceId == 0
-      || (!isBluetooth(*target) && current->deviceId != target->deviceId)
-      || (current->portType != "speaker" && current->portType != "headphones")) {
+  if (!m_pending) {
+    return {};
+  }
+  Switch& request = m_pending->request;
+  const auto* target = sinkById(state, request.targetId);
+  if (now >= m_pending->expires || !target || target->name != request.targetName
+      || (!request.from.empty() && (!current || current->name != request.from))) {
+    m_pending.reset();
+    return {};
+  }
+
+  // A profile change can publish its output before the default and card routes; retry only on graph changes.
+  if (current && request.from.empty()) {
+    request.from = current->name;
+  }
+  const auto* output = physicalSink(state, current);
+  if (isBluetooth(*target) && (!target->available || !output || output->portType.empty())) {
+    return {};
+  }
+  auto result = std::move(request);
+  m_pending.reset();
+  return result.appliesTo(state) ? std::optional{std::move(result)} : std::nullopt;
+}
+
+void HdmiAudioSwitch::onAudioStateChanged(PipeWireService& pipewire, bool enabled) {
+  auto request = observe(pipewire.state(), enabled, pipewire.registryReady(), Clock::now());
+  if (!request) {
     return;
   }
-  kLog.info(
-      "'{}' plugged in, moving the default output off '{}'", audioDeviceLabel(*target), audioDeviceLabel(*current)
-  );
-  DeferredCall::callLater([&pipewire, plugged]() { pipewire.setDefaultSink(plugged); });
+  DeferredCall::callLater([&pipewire, request = std::move(*request)] {
+    const AudioState& state = pipewire.state();
+    if (pipewire.registryReady() && request.appliesTo(state)) {
+      kLog.info(
+          "'{}' connected, moving the default output off '{}'", audioDeviceLabel(*sinkById(state, request.targetId)),
+          audioDeviceLabel(*sinkById(state, state.defaultSinkId))
+      );
+      pipewire.setDefaultSink(request.targetId);
+    }
+  });
 }

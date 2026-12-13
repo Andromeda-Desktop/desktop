@@ -22,5 +22,9 @@ tokio.workspace = true
 zbus.workspace = true
 zbus_polkit.workspace = true
 
+[dev-dependencies]
+# In-process D-Bus transport for owner-lifetime tests.
+zbus = { workspace = true, features = ["p2p"] }
+
 [lints]
 workspace = true

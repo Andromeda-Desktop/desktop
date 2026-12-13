@@ -373,6 +373,7 @@
     "taken": "Taken"
   },
   "job": {
+    "start-failed": "File operation could not start: {error}",
     "bytes-progress": "{done} of {total}",
     "done": "Done {items}",
     "done-compress": "Compressed {items}",

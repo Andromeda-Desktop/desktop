@@ -9,6 +9,21 @@ use zbus::fdo::{DBusProxy, PropertiesProxy};
 use zbus::names::{BusName, InterfaceName};
 use zbus::{Connection, OwnedVariant};
 
+/// Dropping a Tokio handle detaches its task; the last explicit release must cancel it instead.
+pub struct OwnerWatch(tokio::task::JoinHandle<()>);
+
+impl OwnerWatch {
+    pub fn spawn(task: impl Future<Output = ()> + Send + 'static) -> Self {
+        Self(tokio::spawn(task))
+    }
+}
+
+impl Drop for OwnerWatch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub type Props = HashMap<String, OwnedVariant>;
 
 pub fn get<T: TryFrom<OwnedVariant>>(props: &Props, key: &str) -> Option<T> {

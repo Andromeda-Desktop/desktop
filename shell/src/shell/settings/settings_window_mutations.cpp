@@ -272,9 +272,13 @@ void SettingsWindow::clearSettingOverrides(std::vector<std::vector<std::string>>
 
 void SettingsWindow::mutateSettingOverrides(
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides,
-    std::vector<std::vector<std::string>> clears, std::optional<OverrideStash> stash
+    std::vector<std::vector<std::string>> clears, std::vector<OverrideStash> stashes
 ) {
-  // The compositor is written only after the config commit succeeds; its clears go first, so a set wins.
+  if (m_config == nullptr) {
+    return;
+  }
+  // The compositor is written only after the config commit succeeds; its clears go first, then writes, then restored
+  // values so they win.
   std::vector<std::pair<std::string, std::string>> compositorWrites;
   for (const auto& path : clears) {
     if (const auto key = settings::compositorSettingKey(path)) {
@@ -289,8 +293,14 @@ void SettingsWindow::mutateSettingOverrides(
     }
     return key.has_value();
   });
-  if (m_config == nullptr) {
-    return;
+  for (const OverrideStash& s : stashes) {
+    if (s.op == OverrideStash::Op::Restore) {
+      for (const auto& [path, value] : m_config->stashedOutside(s)) {
+        if (const auto key = settings::compositorSettingKey(path)) {
+          compositorWrites.emplace_back(*key, value);
+        }
+      }
+    }
   }
   bool changed = false;
   const bool needsSceneRebuild = settingPathsNeedSceneRebuild(clears)
@@ -298,8 +308,8 @@ void SettingsWindow::mutateSettingOverrides(
            return settingPathNeedsSceneRebuild(overrideEntry.first);
          });
   const auto previousResetPaths = currentPageResetPaths();
-  if ((!overrides.empty() || !clears.empty() || stash.has_value())
-      && !m_config->mutateOverrides(overrides, clears, &changed, stash ? &*stash : nullptr)) {
+  if ((!overrides.empty() || !clears.empty() || !stashes.empty())
+      && !m_config->mutateOverrides(overrides, clears, &changed, stashes)) {
     kLog.warn("settings: grouped write failed; {} compositor setting(s) not written", compositorWrites.size());
     markSettingsWriteError(settingsMutationError(*m_config, i18n::tr("settings.errors.batch-write")));
     return;

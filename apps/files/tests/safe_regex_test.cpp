@@ -29,6 +29,19 @@ int main() {
   expect(ms.count() < 2000, std::format("2000 names took {} ms", ms.count()));
   expect(matched == 0 && evil->exhausted(), "a runaway pattern reports itself instead of matching");
 
+  // The Text Editor searches a file in 1 MiB chunks with one pattern: a caseless one must cross 5 MiB in the budget.
+  std::string chunk;
+  while (chunk.size() < (1U << 20)) {
+    chunk += "abcdefghijklmnopqrstuvwxyz0123456789 abcdefghijklmnopqrstuvwxyz0123456789 abc\n";
+  }
+  chunk.replace(chunk.size() / 2, 6, "needle");
+  const auto caseless = SafeRegex::compile("NEEDLE", true);
+  int hits = 0;
+  for (int i = 0; i < 5 && caseless; ++i) {
+    caseless->forEachMatch(chunk, [&](std::size_t, std::size_t) { ++hits; });
+  }
+  expect(hits == 5 && !caseless->exhausted(), "a caseless pattern finds every match of 5 MiB within the budget");
+
   const auto swap = SafeRegex::compile("(\\w+)-(\\d+)", false);
   expect(swap && swap->replace("IMG-042", "$2_$1") == "042_IMG", "$1 and $2 replace groups");
   expect(swap && swap->replace("IMG-042", "[$&] $$") == "[IMG-042] $", "$& is the match, $$ a dollar");

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The version of a release unit (core, or an app: files, player, viewer, terminal); never written by hand.
+# The version of a release unit (core, or an app: files, player, viewer, calculator, editor, terminal); never written by hand.
 # A release build sets ANDROMEDA_VERSION from its tag. Any other build is the unit's last tag plus the commit count,
 # which sorts above that release and below the next one (pacman and apt): 2026.11.1.r15800.
 #   tools/unit-version.sh UNIT        print the version
@@ -14,7 +14,7 @@ prefix=$([[ $unit == core ]] && echo v || echo "$unit-v")
 core_units="compositor shell portal greeter preview system greetd power"
 # libdesk and its appd module apps share one counter: they release together (tag libdesk-v*), or one app alone
 # (<app>-v*) against the libdesk ABI already published (tools/libdesk-abi.sh).
-libdesk_group="libdesk files terminal player viewer"
+libdesk_group="libdesk files terminal player viewer calculator editor"
 if [[ " $libdesk_group " == *" $unit "* ]]; then
   unit=libdesk prefix=libdesk-v
 fi

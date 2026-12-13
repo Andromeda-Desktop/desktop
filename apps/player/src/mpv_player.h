@@ -27,11 +27,36 @@ public:
     bool external;
   };
 
+  struct Chapter {
+    double start = 0.0;
+    std::string title;
+  };
+  struct Output {
+    std::string id;
+    std::string description;
+  };
+  static constexpr double kMinRate = 0.5;
+  static constexpr double kMaxRate = 2.0;
+
+  struct SeekRange {
+    double start;
+    double end;
+    [[nodiscard]] bool contains(double time) const { return start <= time && time <= end; }
+  };
   struct State {
     std::string path;
     std::string title;
     double duration = 0.0; // seconds; 0 until known
     double position = 0.0;
+    double cachedUntil = 0.0;
+    bool seekable = false;
+    bool partiallySeekable = false;
+    std::vector<SeekRange> seekRanges;
+    [[nodiscard]] bool fullSeek() const { return seekable && !partiallySeekable; }
+    [[nodiscard]] bool canSeek() const { return !idle && (fullSeek() ? duration > 0.0 : !seekRanges.empty()); }
+    [[nodiscard]] bool canScrub() const { return canSeek() && duration > 0.0; }
+    [[nodiscard]] bool canSeekTo(double time) const;
+    [[nodiscard]] double bufferedUntil() const;
     bool paused = true;
     bool idle = true;      // nothing loaded
     bool hasVideo = false;
@@ -40,11 +65,16 @@ public:
     double volume = 100.0;
     bool muted = false;
     bool eof = false;
-    bool seekable = false; // mpv's `seekable`: a seek on a file that is not would never be answered by a restart
     std::int64_t queuePos = -1; // index in mpv's playlist
     std::int64_t queueCount = 0;
     RequestEpoch media;
     std::vector<Track> tracks;
+    std::vector<Chapter> chapters;
+    std::uint64_t chapterRevision = 0;
+    std::vector<Output> outputs;
+    std::string output;
+    double speed = 1.0;
+    bool repeat = false;
   };
 
   MpvPlayer();
@@ -55,7 +85,9 @@ public:
 
   // Loads libmpv and creates the core; false when libmpv is missing. vo=libmpv: frames go to a render context.
   bool initialize();
-  [[nodiscard]] bool seekPending() const noexcept { return m_seekPending; }
+  [[nodiscard]] bool seekPending() const noexcept {
+    return m_seekPhase == SeekPhase::Requested || m_seekPhase == SeekPhase::CacheRequested || m_seekPhase == SeekPhase::Restart;
+  }
   [[nodiscard]] bool ready() const noexcept { return m_mpv != nullptr; }
   [[nodiscard]] mpv_handle* handle() const noexcept { return m_mpv; }
   [[nodiscard]] const MpvLib* lib() const noexcept { return m_lib; }
@@ -76,6 +108,12 @@ public:
   void selectTrack(TrackKind kind, std::int64_t id);
   void addSubtitle(const std::string& path);
   void toggleMute();
+  void setSpeed(double speed);
+  void setRepeat(bool repeat);
+  void setOutput(const std::string& id);
+  void setSubtitleCeiling(int percent = 150);
+  // A paused, local-only software frame on a worker, independent of the playing handle.
+  [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
   [[nodiscard]] const State& state() const noexcept { return m_state; }
   // After any property change; `seeked` is true for a seek the user or MPRIS made (MPRIS Seeked).
@@ -87,7 +125,9 @@ protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
 
 private:
-  void seek(double seconds, const char* mode);
+  enum class SeekPhase { Idle, Requested, CacheRequested, CacheAccepted, Restart };
+  void seek(double seconds, bool relative);
+  void clearSeekState();
   void onProperty(std::uint64_t id, const mpv_event_property& property);
   bool command(std::initializer_list<const char*> args, std::uint64_t request = 0);
 
@@ -96,9 +136,12 @@ private:
   sys::WakeFd m_wake;
   bool m_voConfigured = false;
   bool m_albumArt = false;
+  bool m_hasCaptions = false;
+  int m_subtitleCeiling = 150;
+  double m_captionBase = -1.0;
+  double m_captionRequested = -1.0;
   LatestRequest m_seekRequest;
-  bool m_seekPending = false;
-  bool m_seekAccepted = false;
+  SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;
   std::function<void(bool)> m_onChanged;
 };

@@ -10,6 +10,7 @@
 
 #include <wayland-server-core.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
@@ -19,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <systemd/sd-bus.h>
 
@@ -90,12 +92,14 @@ namespace andromeda {
     }
   } // namespace
 
-  AppsBus::AppsBus(wl_event_loop* loop, std::function<void()> reloadConfig, std::function<void()> refreshCapChanged)
-      : m_reloadConfig(std::move(reloadConfig)), m_refreshCapChanged(std::move(refreshCapChanged)),
-        m_bus(loop, bus::Kind::User) {
+  AppsBus::AppsBus(wl_display* display, std::function<void()> reloadConfig, std::function<void()> refreshCapChanged)
+      : m_display(display), m_reloadConfig(std::move(reloadConfig)),
+        m_refreshCapChanged(std::move(refreshCapChanged)),
+        m_bus(display != nullptr ? wl_display_get_event_loop(display) : nullptr, bus::Kind::User) {
     if (m_bus.get() == nullptr) {
       kLog.info("no session bus: org.andromeda.Compositor1.Apps is off");
     }
+    wl_event_loop* loop = display != nullptr ? wl_display_get_event_loop(display) : nullptr;
     m_sampleTimer = loop != nullptr ? wl_event_loop_add_timer(loop, onSample, this) : nullptr;
     m_bus.onChange([this](sd_bus* bus) {
       if (bus != nullptr) {
@@ -127,6 +131,7 @@ namespace andromeda {
         SD_BUS_METHOD("SetFreezeHidden", "b", "", onSetFreezeHidden, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("Release", "s", "", onRelease, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("List", "", "a(sbbsbdt)", onList, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_METHOD("Windows", "", "iai", onWindows, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_SIGNAL("AppStats", "a(sbbsbdt)", 0),
         SD_BUS_PROPERTY("Presenting", "b", getPresenting, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("Idle", "b", getIdle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
@@ -445,6 +450,40 @@ namespace andromeda {
     int r = sd_bus_message_new_method_return(message, &reply);
     if (r >= 0) {
       r = self->appendApps(reply);
+    }
+    if (r >= 0) {
+      r = sd_bus_send(nullptr, reply, nullptr);
+    }
+    sd_bus_message_unref(reply);
+    return r;
+  }
+
+  int AppsBus::onWindows(sd_bus_message* message, void* data, sd_bus_error* /*error*/) {
+    const auto* self = static_cast<const AppsBus*>(data);
+    const qos::Registry& registry = qos::registry();
+    // A focused window that has closed since (focus went to the shell or to nothing) is no longer focused.
+    const bool mapped = std::ranges::find(registry.windowPids, registry.focusedPid) != registry.windowPids.end();
+    // Every client, also one without a window (a layer surface, a portal): a frozen client stops reading its socket.
+    std::vector<int> clients = registry.windowPids;
+    if (self->m_display != nullptr) {
+      wl_client* client = nullptr;
+      wl_client_for_each(client, wl_display_get_client_list(self->m_display)) {
+        pid_t pid = 0;
+        wl_client_get_credentials(client, &pid, nullptr, nullptr);
+        if (pid > 0) {
+          clients.push_back(pid);
+        }
+      }
+    }
+    std::ranges::sort(clients);
+    clients.erase(std::ranges::unique(clients).begin(), clients.end());
+    sd_bus_message* reply = nullptr;
+    int r = sd_bus_message_new_method_return(message, &reply);
+    if (r >= 0) {
+      r = sd_bus_message_append(reply, "i", mapped ? registry.focusedPid : 0);
+    }
+    if (r >= 0) {
+      r = sd_bus_message_append_array(reply, 'i', clients.data(), clients.size() * sizeof(int));
     }
     if (r >= 0) {
       r = sd_bus_send(nullptr, reply, nullptr);

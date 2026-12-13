@@ -134,6 +134,8 @@ public:
   [[nodiscard]] virtual std::vector<LauncherResult> queryPrefixed(std::string_view text) const { return query(text); }
 
   virtual bool activate(const LauncherResult& result) = 0;
+  // False when activating `result` brings an open window forward: the launcher zooms no new window from its icon.
+  [[nodiscard]] virtual bool opensWindow(const LauncherResult& result) const { return !result.desktopEntryPath.empty(); }
 
 private:
   std::optional<std::string> m_customPrefix;

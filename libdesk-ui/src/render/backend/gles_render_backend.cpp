@@ -890,22 +890,28 @@ void GlesRenderBackend::writeClipStencil(
 
 void GlesRenderBackend::pushRoundedClip(
     float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-    RenderScissor area, int depth
+    std::span<const RenderScissor> areas, int depth
 ) {
-  writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_INCR, depth - 1);
+  for (const auto& area : areas) {
+    writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_INCR, depth - 1);
+  }
   glStencilFunc(GL_EQUAL, depth, 0xFF);
 }
 
 void GlesRenderBackend::popRoundedClip(
     float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-    RenderScissor area, int depth
+    std::span<const RenderScissor> areas, int depth
 ) {
-  writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_DECR, depth);
   if (depth <= 1) {
+    // The next outer clip clears its area. Submit children while this clip still applies.
+    flushBatches();
     glDisable(GL_STENCIL_TEST);
-  } else {
-    glStencilFunc(GL_EQUAL, depth - 1, 0xFF);
+    return;
   }
+  for (const auto& area : areas) {
+    writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_DECR, depth);
+  }
+  glStencilFunc(GL_EQUAL, depth - 1, 0xFF);
 }
 
 void GlesRenderBackend::drawRect(

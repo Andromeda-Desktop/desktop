@@ -224,7 +224,8 @@ void trimAllocator() {
 }
 
 Application::Application()
-    : m_lockKeysService(m_wayland),
+    : m_calculator(&m_configService, &m_httpClient, &m_dirWatcher),
+      m_lockKeysService(m_wayland),
       m_calendarService(m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher,
                         &m_notificationManager),
       m_gammaService(m_wayland), m_locationService(m_configService, m_httpClient),

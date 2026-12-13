@@ -10,7 +10,7 @@
 // Images: PNG, GIF, WebP, JPEG. Video: MP4/MOV, Matroska/WebM. Audio: MP3 (ID3v2 + Xing or CBR), FLAC, WAV, M4A.
 // Every read is bounds-checked: the input is untrusted.
 struct MediaInfo {
-  std::optional<std::pair<std::uint32_t, std::uint32_t>> size; // width, height in pixels
+  std::optional<std::pair<std::uint32_t, std::uint32_t>> size; // width, height in pixels as shown (JPEG EXIF Orientation and MP4 rotation applied)
   std::optional<double> seconds;                              // duration
   std::string artist;
 };

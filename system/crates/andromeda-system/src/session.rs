@@ -22,7 +22,7 @@ use crate::policy::now_ms;
 use crate::rules::RuleValues;
 use crate::rules::{self, Alert, Scope};
 use crate::state::{AppRow, AppValues, Fields, InstanceRow, InstanceValues, Snapshot};
-use crate::{NAME, crashes, knobs, memory, network, nm, power, procs, startup, storage, thermal, units};
+use crate::{NAME, crashes, guard, jobs, knobs, memory, network, nm, power, procs, startup, storage, thermal, units};
 use andromeda_rt::logged::Logged;
 use andromeda_rt::notify;
 
@@ -45,6 +45,18 @@ const PROCS_EVERY_TICKS: u32 = 5;
 const UNITS_EVERY: Duration = Duration::from_secs(2 * 60);
 /// How often crash counts are read again, so a crash leaves `crash.count` 24 h after it.
 const CRASHES_EVERY: Duration = Duration::from_secs(10 * 60);
+/// The memory job guard reads /proc/meminfo each second once RAM or swap passes `guard::WATCH_LINE` (zram fills
+/// swap in seconds), each 5 s while RAM is more than 60 % used, else each 15 s.
+const GUARD_NEAR_EVERY: Duration = Duration::from_secs(1);
+const GUARD_BUSY_EVERY: Duration = Duration::from_secs(5);
+const GUARD_CALM_EVERY: Duration = Duration::from_secs(15);
+const GUARD_BUSY_LINE: f64 = 0.6;
+/// A paused job's notice that the user closed comes back after this, so the job keeps its Resume and Stop.
+const GUARD_RESHOW_MS: u64 = 60_000;
+/// A compositor slowed by swapping must not hold the guard: past this, its last answer stands.
+const GUARD_WINDOWS_WAIT: Duration = Duration::from_millis(200);
+/// At shutdown the guard gets this long to resume a paused job and close its notice.
+const GUARD_RELEASE_WAIT: Duration = Duration::from_secs(2);
 /// The instance kinds the session part feeds besides `app`.
 const KINDS: [&str; 3] = ["process", "crash", "unit"];
 
@@ -615,6 +627,7 @@ async fn publish(session: &Connection, knob: &str, value: Option<&KnobValue>) {
 struct SessionExplain {
     shared: Shared,
     system: Connection,
+    guard: tokio::sync::mpsc::Sender<GuardUndo>,
 }
 
 #[interface(name = "org.andromeda.System1.Explain")]
@@ -641,13 +654,17 @@ impl SessionExplain {
 
     /// Undoes a session entry here, or passes a system entry to the system part.
     async fn undo(&self, entry: &str, #[zbus(connection)] session: &Connection) -> zbus::fdo::Result<()> {
-        let mut inner = self.shared.lock().await;
-        if let Some(episode) = inner.log.since(0).into_iter().find(|e| e.id == entry).map(|e| e.episode) {
-            return if inner.undo(&self.system, session, episode).await {
-                Ok(())
+        let inner = self.shared.lock().await;
+        if let Some(found) = inner.log.since(0).into_iter().find(|e| e.id == entry) {
+            // The guard logs under the same lock: it must be free before the guard answers.
+            drop(inner);
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let held = if found.rule == GUARD_RULE {
+                self.guard.send((found.episode, reply)).await.is_ok() && answer.await.unwrap_or(false)
             } else {
-                Err(zbus::fdo::Error::Failed("the episode already ended".into()))
+                self.shared.lock().await.undo(&self.system, session, found.episode).await
             };
+            return if held { Ok(()) } else { Err(zbus::fdo::Error::Failed("the episode already ended".into())) };
         }
         drop(inner);
         self.system
@@ -812,8 +829,9 @@ fn save_setting(id: &str, entry: toml::Table) -> Result<()> {
     Ok(())
 }
 
-pub async fn run() -> Result<()> {
+pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     let system = Connection::system().await?;
+    let (guard_undo, guard_undos) = tokio::sync::mpsc::channel(4);
     let (engine, specs, broken) = load_rules();
     let state_dir = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
@@ -833,7 +851,7 @@ pub async fn run() -> Result<()> {
         wake: Arc::new(Notify::new()),
     }));
     let session = zbus::connection::Builder::session()
-        .serve_at(explain::PATH, SessionExplain { shared: shared.clone(), system: system.clone() })
+        .serve_at(explain::PATH, SessionExplain { shared: shared.clone(), system: system.clone(), guard: guard_undo })
         .serve_at(knobs::PATH, SessionKnobs::default())
         .serve_at(RULES, RulesObject { shared: shared.clone(), system: system.clone(), broken })
         .name(NAME)
@@ -842,6 +860,7 @@ pub async fn run() -> Result<()> {
     tokio::spawn(follow_apps(session.clone(), shared.clone()));
     tokio::spawn(follow_presenting(session.clone(), shared.clone()));
     tokio::spawn(follow_procs(shared.clone()));
+    let guard = tokio::spawn(follow_guard(session.clone(), shared.clone(), shutdown.clone(), guard_undos));
     tokio::spawn(follow_units(system.clone(), session.clone(), shared.clone()));
     tokio::spawn(follow_crashes(shared.clone()));
     tokio::spawn(follow_startup(
@@ -852,11 +871,25 @@ pub async fn run() -> Result<()> {
     ));
     let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);
     log::info!("serving {NAME} on the session bus");
+    tokio::select! {
+        result = follow_system(&system, &session, &shared) => result,
+        () = shutdown.cancelled() => {
+            // A frozen job ignores the SIGTERM of a logout until the manager's SIGKILL; the guard resumes it first.
+            if tokio::time::timeout(GUARD_RELEASE_WAIT, guard).await.is_err() {
+                log::warn!("guard: no release within {GUARD_RELEASE_WAIT:?}");
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Follows the system part across its restarts.
+async fn follow_system(system: &Connection, session: &Connection, shared: &Shared) -> Result<()> {
     loop {
-        if let Err(e) = Box::pin(follow(&system, &session, &shared)).await {
+        if let Err(e) = Box::pin(follow(system, session, shared)).await {
             log::warn!("session: {e:#}");
         }
-        bus::appeared(&system, NAME).await?;
+        bus::appeared(system, NAME).await?;
     }
 }
 
@@ -1105,6 +1138,566 @@ async fn follow_procs(shared: Shared) {
         sampler = Some(s);
         ticks = 0;
         set_rows(&shared, "process", rows).await;
+    }
+}
+
+/// The job the guard holds paused, as its notice shows it.
+#[derive(Clone)]
+struct GuardNotice {
+    shown: Shown,
+    key: guard::UnitKey,
+    label: String,
+    bytes: u64,
+    episode: u64,
+}
+
+/// Where a paused job's notice is: a paused job always gets its Resume and Stop back.
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    /// The notification server has not answered yet.
+    Sending,
+    Up(u32),
+    /// Closed by the user, lost with a restarted server, or not shown: shown again at `at`, replacing `replaces`.
+    Down {
+        at: u64,
+        replaces: u32,
+    },
+}
+
+/// A notice call that has not answered in this long is given up and tried again.
+const GUARD_NOTIFY_WAIT: Duration = Duration::from_secs(30);
+const GUARD_NOTIFY_RETRY_MS: u64 = 5_000;
+/// A compositor answer older than this no longer says which processes are Wayland clients.
+const GUARD_WINDOWS_FRESH: Duration = Duration::from_secs(5);
+
+/// Settings' Undo on a running `memory.guard` entry: resume that episode's job; the reply says whether it was held.
+type GuardUndo = (u64, tokio::sync::oneshot::Sender<bool>);
+
+const GUARD_RULE: &str = "memory.guard";
+
+/// The compositor's clients; `None` when it does not answer in time (or runs without `Compositor1.Apps`).
+async fn compositor_windows(session: &Connection) -> Option<jobs::Windows> {
+    let call = session.call_method(Some(COMPOSITOR), APPS_PATH, Some(APPS), "Windows", &());
+    let reply = match tokio::time::timeout(GUARD_WINDOWS_WAIT, call).await {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(e)) => {
+            log::debug!("guard: compositor Windows(): {e}");
+            return None;
+        }
+        Err(_) => {
+            log::debug!("guard: compositor Windows() did not answer in {GUARD_WINDOWS_WAIT:?}");
+            return None;
+        }
+    };
+    let (focused, clients): (i32, Vec<i32>) = reply.body().deserialize().ok()?;
+    Some(jobs::Windows {
+        focused: u32::try_from(focused).unwrap_or(0),
+        clients: clients.into_iter().filter_map(|pid| u32::try_from(pid).ok()).collect(),
+    })
+}
+
+/// The unique bus name that owns the notification service, or empty.
+async fn notifier(session: &Connection) -> String {
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(session).await else { return String::new() };
+    let Ok(name) = zbus::names::BusName::try_from(notify::NAME) else { return String::new() };
+    dbus.get_name_owner(name).await.map(|owner| owner.to_string()).unwrap_or_default()
+}
+
+/// A stream of one interface's signals (`member` all when `None`), optionally of one name's owner changes.
+async fn interface_signals(
+    session: &Connection,
+    interface: &'static str,
+    member: Option<&'static str>,
+    arg0: Option<&'static str>,
+) -> Result<MessageStream> {
+    let mut rule = MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(interface);
+    if let Some(member) = member {
+        rule = rule.member(member);
+    }
+    if let Some(arg0) = arg0 {
+        rule = rule.arg(0, arg0);
+    }
+    Ok(MessageStream::for_match_rule(rule.build()?, session, None).await?)
+}
+
+async fn guard_log(shared: &Shared, session: &Connection, event: &str, notice: &GuardNotice, note: &str) {
+    let time_ms = now_ms();
+    let entry = Entry {
+        id: format!("{time_ms}-{GUARD_RULE}"),
+        time_ms,
+        rule: GUARD_RULE.to_owned(),
+        episode: notice.episode,
+        event: event.to_owned(),
+        trigger: Vec::new(),
+        holds: Vec::new(),
+        changes: Vec::new(),
+        measured: Some(human_bytes(notice.bytes)),
+        note: note.to_owned(),
+        instance: format!("{} {}", notice.label, notice.key.pid),
+    };
+    guard_append(shared, session, &entry).await;
+}
+
+async fn guard_append(shared: &Shared, session: &Connection, entry: &Entry) {
+    if let Err(e) = shared.lock().await.log.append(entry) {
+        log::warn!("explain log: {e}");
+    }
+    if let Ok(emitter) = SignalEmitter::new(session, explain::PATH) {
+        explain::Explain::entry(&emitter, entry.to_dict()).await.logged("emit Explain entry");
+    }
+}
+
+async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32, stopped: bool) -> u32 {
+    let (summary, body, actions): (String, String, &[&str]) = if stopped {
+        (
+            format!("{} was stopped", notice.label),
+            format!(
+                "Memory ran out, so it was stopped to keep your apps and terminals open ({}).",
+                human_bytes(notice.bytes)
+            ),
+            &[],
+        )
+    } else {
+        (
+            format!("{} is paused", notice.label),
+            format!(
+                "Memory is almost full, so it was paused ({}). Resume it when you have closed something, or stop it. \
+                 If memory keeps filling, it is stopped.",
+                human_bytes(notice.bytes)
+            ),
+            &["resume", "Resume", "stop", "Stop"],
+        )
+    };
+    // A paused job's notice stays until the user answers it.
+    let urgency: u8 = if stopped { 1 } else { 2 };
+    let hints = HashMap::from([("urgency", urgency.into()), ("x-andromeda-rule", GUARD_RULE.into())]);
+    let n = notify::Notice {
+        app: "Andromeda",
+        replaces,
+        icon: "dialog-warning",
+        summary: &summary,
+        body: &body,
+        actions,
+        hints,
+    };
+    match notify::notify(session, &n).await {
+        Ok(id) => id,
+        Err(e) => {
+            log::warn!("guard: notice: {e}");
+            0
+        }
+    }
+}
+
+/// The memory job guard (docs/system-health.md §4.4): before systemd-oomd kills a whole terminal tab
+/// or app, the largest job that is not a tab's shell or the focused window is frozen, then killed if memory keeps
+/// filling. One guard per user manager: it holds a lock on `app.slice`. Every way out resumes a paused job.
+async fn follow_guard(
+    session: Connection,
+    shared: Shared,
+    shutdown: andromeda_rt::Shutdown,
+    mut undo: tokio::sync::mpsc::Receiver<GuardUndo>,
+) {
+    let Some(slice) = jobs::app_slice() else {
+        log::warn!("guard: this process is not under a user manager; no memory job guard");
+        return;
+    };
+    let lock = match std::fs::File::open(&slice) {
+        Ok(file) => file,
+        Err(e) => {
+            log::warn!("guard: {}: {e}", slice.display());
+            return;
+        }
+    };
+    let locking = tokio::task::spawn_blocking(move || lock.lock().map(|()| lock));
+    let _lock = tokio::select! {
+        locked = locking => if let Ok(Ok(lock)) = locked {
+            lock
+        } else {
+            log::warn!("guard: could not lock {}", slice.display());
+            return;
+        },
+        () = shutdown.cancelled() => return,
+    };
+    guard_close_open_episodes(&shared, &session).await;
+    // One stream for both notice signals: a click sends ActionInvoked, then NotificationClosed, in this order.
+    let streams = tokio::try_join!(
+        interface_signals(&session, notify::NAME, None, None),
+        interface_signals(&session, "org.freedesktop.DBus", Some("NameOwnerChanged"), Some(notify::NAME)),
+    );
+    let (mut notices, mut owners) = match streams {
+        Ok(streams) => streams,
+        Err(e) => {
+            log::warn!("guard: no notification signals: {e:#}");
+            return;
+        }
+    };
+    let (notified, mut answers) = tokio::sync::mpsc::unbounded_channel();
+    let mut run = GuardRun {
+        notifier: notifier(&session).await,
+        session,
+        shared,
+        slice,
+        clock: Instant::now(),
+        guard: guard::Guard::new(),
+        notice: None,
+        tidy: true,
+        wait: GUARD_NEAR_EVERY,
+        windows: None,
+        notified,
+        calls: Vec::new(),
+    };
+    'run: loop {
+        if !run.tick().await {
+            break;
+        }
+        let next = tokio::time::sleep(run.wait);
+        tokio::pin!(next);
+        loop {
+            tokio::select! {
+                () = &mut next => break,
+                () = shutdown.cancelled() => break 'run,
+                message = notices.next() => {
+                    let Some(Ok(message)) = message else {
+                        log::warn!("guard: notification signals ended");
+                        break 'run;
+                    };
+                    run.notice_signal(&message).await;
+                }
+                message = owners.next() => {
+                    let Some(Ok(message)) = message else {
+                        log::warn!("guard: name owner signals ended");
+                        break 'run;
+                    };
+                    if let Ok((_, _, owner)) = message.body().deserialize::<(String, String, String)>() {
+                        run.notifier_changed(owner);
+                    }
+                }
+                Some((episode, id)) = answers.recv() => run.notified(episode, id),
+                Some((episode, reply)) = undo.recv() => {
+                    let held = run.undo(episode).await;
+                    if reply.send(held).is_err() {
+                        log::debug!("guard: the undo caller left before its answer");
+                    }
+                }
+            }
+        }
+    }
+    run.release(&mut answers).await;
+}
+
+/// A `started` guard entry with no end was left by a guard that did not stop cleanly; the job it paused was resumed
+/// by the restart's tidy pass, so its episode ends here and Settings shows no Undo for it.
+async fn guard_close_open_episodes(shared: &Shared, session: &Connection) {
+    let open: Vec<Entry> = {
+        let inner = shared.lock().await;
+        let all = inner.log.since(0);
+        all.iter()
+            .filter(|e| e.rule == GUARD_RULE && e.event == "started")
+            .filter(|e| !all.iter().any(|o| o.episode == e.episode && o.event != "started"))
+            .cloned()
+            .collect()
+    };
+    for started in open {
+        let time_ms = now_ms();
+        let entry = Entry {
+            id: format!("{time_ms}-{GUARD_RULE}"),
+            time_ms,
+            event: "cleared".to_owned(),
+            note: "resumed".to_owned(),
+            ..started
+        };
+        guard_append(shared, session, &entry).await;
+    }
+}
+
+struct GuardRun {
+    session: Connection,
+    shared: Shared,
+    slice: PathBuf,
+    clock: Instant,
+    guard: guard::Guard,
+    notice: Option<GuardNotice>,
+    /// A frozen cgroup the guard does not hold may be left (at start, after a stop or a failed resume): the next
+    /// pass scans and resumes it.
+    tidy: bool,
+    wait: Duration,
+    /// The compositor's last answer and when it came.
+    windows: Option<(Instant, jobs::Windows)>,
+    /// The unique name of the notification server: only its Resume and Stop count.
+    notifier: String,
+    /// Notice calls run beside the loop, so a slow notification server never holds it; each answers its notice's
+    /// episode and id here.
+    notified: tokio::sync::mpsc::UnboundedSender<(u64, u32)>,
+    calls: Vec<tokio::task::JoinHandle<()>>,
+}
+
+/// A task dropped without `release` (a panic, the runtime's end) still thaws the job it holds.
+impl Drop for GuardRun {
+    fn drop(&mut self) {
+        if let Some(unit) = self.guard.paused()
+            && let Err(e) = jobs::resume(&self.slice, &unit.key.cgroup)
+        {
+            log::warn!("guard: resume {}: {e}", unit.key.cgroup);
+        }
+    }
+}
+
+impl GuardRun {
+    fn ms(&self) -> u64 {
+        u64::try_from(self.clock.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// One look at memory; false when it cannot be read.
+    async fn tick(&mut self) -> bool {
+        let level = self.shared.lock().await.state.value_of("memory.level");
+        let critical = matches!(level, Some(Value::Str(level)) if level == "critical");
+        let meminfo = tokio::fs::read_to_string("/proc/meminfo").await.unwrap_or_default();
+        let Some(pressure) = jobs::pressure(&meminfo, critical) else {
+            log::warn!("guard: /proc/meminfo has no MemTotal or MemAvailable");
+            return false;
+        };
+        let near = self.guard.paused().is_some() || critical || pressure.above(guard::WATCH_LINE);
+        let found = if near || self.tidy { self.scan().await } else { Vec::new() };
+        let units: Vec<guard::Unit> = found.iter().map(|j| j.unit.clone()).collect();
+        let held = self.guard.paused().is_some();
+        let actions = self.guard.tick(self.ms(), pressure, &units);
+        if actions.is_empty() && held && self.guard.paused().is_none() {
+            self.end("exited", false).await;
+        }
+        // Processes the paused job started before the freeze reached them.
+        if let Some(unit) = self.guard.paused()
+            && let Some(job) = found.iter().find(|j| j.unit.key == unit.key)
+            && let Err(e) = jobs::pause(&self.slice, job)
+        {
+            log::warn!("guard: pause {}: {e}", job.label);
+        }
+        self.apply(actions, &found).await;
+        let now = self.ms();
+        if let Some(notice) = self.notice.as_mut()
+            && let Shown::Down { at, replaces } = notice.shown
+            && now >= at
+        {
+            notice.shown = Shown::Sending;
+            let notice = notice.clone();
+            self.send(notice, replaces, false);
+        }
+        // Swap fills only once RAM is full, and zram fills it in seconds: from here each second.
+        self.wait = if near || self.tidy || pressure.ram_used >= guard::WATCH_LINE {
+            GUARD_NEAR_EVERY
+        } else if pressure.ram_used > GUARD_BUSY_LINE {
+            GUARD_BUSY_EVERY
+        } else {
+            GUARD_CALM_EVERY
+        };
+        true
+    }
+
+    /// The jobs of `app.slice`; resumes each frozen cgroup the guard does not hold.
+    async fn scan(&mut self) -> Vec<jobs::Job> {
+        if let Some(windows) = compositor_windows(&self.session).await {
+            self.windows = Some((Instant::now(), windows));
+        }
+        let dir = self.slice.clone();
+        let windows =
+            self.windows.as_ref().filter(|(at, _)| at.elapsed() < GUARD_WINDOWS_FRESH).map(|(_, w)| w.clone());
+        let Ok((found, frozen)) = tokio::task::spawn_blocking(move || jobs::scan(&dir, windows.as_ref())).await else {
+            return Vec::new();
+        };
+        let held = self.guard.paused().map(|u| u.key.cgroup.clone());
+        self.tidy = false;
+        for cgroup in frozen.iter().filter(|c| held.as_ref() != Some(*c)) {
+            if let Err(e) = jobs::resume(&self.slice, cgroup) {
+                log::warn!("guard: resume {cgroup}: {e}");
+                self.tidy = true;
+            }
+        }
+        found
+    }
+
+    async fn apply(&mut self, mut actions: Vec<guard::Action>, found: &[jobs::Job]) {
+        while !actions.is_empty() {
+            for action in std::mem::take(&mut actions) {
+                match action {
+                    guard::Action::Pause(unit) => {
+                        let Some(job) = found.iter().find(|j| j.unit.key == unit.key) else { continue };
+                        if let Err(e) = jobs::pause(&self.slice, job) {
+                            log::warn!("guard: pause {}: {e}", job.label);
+                            actions.extend(self.guard.user_resume(self.ms(), &unit.key));
+                            continue;
+                        }
+                        log::info!("guard: paused {} ({}) in {}", job.label, human_bytes(unit.bytes), unit.key.cgroup);
+                        let notice = GuardNotice {
+                            shown: Shown::Sending,
+                            key: unit.key,
+                            label: job.label.clone(),
+                            bytes: unit.bytes,
+                            episode: now_ms(),
+                        };
+                        self.send(notice.clone(), 0, false);
+                        guard_log(&self.shared, &self.session, "started", &notice, "").await;
+                        self.notice = Some(notice);
+                    }
+                    guard::Action::Resume(key) => {
+                        if let Err(e) = jobs::resume(&self.slice, &key.cgroup) {
+                            log::warn!("guard: resume {}: {e}", key.cgroup);
+                        }
+                        self.end("resumed", false).await;
+                    }
+                    guard::Action::Stop(key) => {
+                        if let Err(e) = jobs::stop(&self.slice, &key.cgroup) {
+                            log::warn!("guard: stop {}: {e}", key.cgroup);
+                        }
+                        self.end("stopped", true).await;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The paused job's episode ends: its notice closes, or says it was stopped. A later pass removes its cgroup.
+    async fn end(&mut self, note: &str, stopped: bool) {
+        self.tidy = true;
+        let Some(notice) = self.notice.take() else { return };
+        log::info!("guard: {note} {} ({})", notice.label, human_bytes(notice.bytes));
+        // A notice still being sent is closed when its id comes (`notified`).
+        let id = match notice.shown {
+            Shown::Up(id) | Shown::Down { replaces: id, .. } => id,
+            Shown::Sending => 0,
+        };
+        if stopped {
+            self.send(notice.clone(), id, true);
+        } else if id != 0 {
+            self.close(id);
+        }
+        guard_log(&self.shared, &self.session, "cleared", &notice, note).await;
+    }
+
+    /// Shows the notice beside the loop; a paused job's notice answers its id to `notified`.
+    fn send(&mut self, notice: GuardNotice, replaces: u32, stopped: bool) {
+        let session = self.session.clone();
+        let notified = self.notified.clone();
+        self.calls.retain(|call| !call.is_finished());
+        self.calls.push(tokio::spawn(async move {
+            let call = guard_notify(&session, &notice, replaces, stopped);
+            let id = tokio::time::timeout(GUARD_NOTIFY_WAIT, call).await.unwrap_or(0);
+            if !stopped {
+                let _ = notified.send((notice.episode, id));
+            }
+        }));
+    }
+
+    fn close(&mut self, id: u32) {
+        let session = self.session.clone();
+        self.calls.retain(|call| !call.is_finished());
+        self.calls.push(tokio::spawn(async move {
+            let call = notify::close(&session, id);
+            if let Ok(result) = tokio::time::timeout(GUARD_NOTIFY_WAIT, call).await {
+                result.logged("close guard notice");
+            }
+        }));
+    }
+
+    /// A notice call answered: the notice is up, or is tried again; one for an episode that ended is closed.
+    fn notified(&mut self, episode: u64, id: u32) {
+        let at = self.ms() + GUARD_NOTIFY_RETRY_MS;
+        match self.notice.as_mut().filter(|n| n.episode == episode && n.shown == Shown::Sending) {
+            Some(notice) => notice.shown = if id == 0 { Shown::Down { at, replaces: 0 } } else { Shown::Up(id) },
+            None if id != 0 => self.close(id),
+            None => {}
+        }
+    }
+
+    /// The notification server restarted or left: the notice it showed is gone, so it is shown again at once.
+    fn notifier_changed(&mut self, owner: String) {
+        self.notifier = owner;
+        let now = self.ms();
+        if let Some(notice) = self.notice.as_mut()
+            && let Shown::Up(id) = notice.shown
+        {
+            notice.shown = Shown::Down { at: now, replaces: id };
+        }
+    }
+
+    /// Resume or Stop on the paused job's notice.
+    async fn answer(&mut self, id: u32, action: &str) {
+        let shown = |n: &&GuardNotice| id != 0 && n.shown == Shown::Up(id);
+        let Some(key) = self.notice.as_ref().filter(shown).map(|n| n.key.clone()) else { return };
+        let actions = match action {
+            "resume" => self.guard.user_resume(self.ms(), &key),
+            "stop" => self.guard.user_stop(self.ms(), &key),
+            _ => return,
+        };
+        self.apply(actions, &[]).await;
+    }
+
+    fn closed(&mut self, id: u32) {
+        let at = self.ms() + GUARD_RESHOW_MS;
+        if let Some(notice) = self.notice.as_mut().filter(|n| id != 0 && n.shown == Shown::Up(id)) {
+            notice.shown = Shown::Down { at, replaces: 0 };
+        }
+    }
+
+    async fn notice_signal(&mut self, message: &zbus::Message) {
+        let header = message.header();
+        // Any client may send these signals; only the notification server's are the user's.
+        if self.notifier.is_empty()
+            || header.sender().map(zbus::names::UniqueName::as_str) != Some(self.notifier.as_str())
+        {
+            return;
+        }
+        match header.member().map(zbus::names::MemberName::as_str) {
+            Some("ActionInvoked") => {
+                if let Ok((id, action)) = message.body().deserialize::<(u32, String)>() {
+                    self.answer(id, &action).await;
+                }
+            }
+            Some("NotificationClosed") => {
+                if let Ok((id, _reason)) = message.body().deserialize::<(u32, u32)>() {
+                    self.closed(id);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Undo in Settings on the paused job's entry: the same as Resume on its notice.
+    async fn undo(&mut self, episode: u64) -> bool {
+        let Some(key) = self.notice.as_ref().filter(|n| n.episode == episode).map(|n| n.key.clone()) else {
+            return false;
+        };
+        let actions = self.guard.user_resume(self.ms(), &key);
+        let held = !actions.is_empty();
+        self.apply(actions, &[]).await;
+        held
+    }
+
+    /// The guard ends: the job it holds runs again and its notice closes, also one still being sent.
+    async fn release(&mut self, answers: &mut tokio::sync::mpsc::UnboundedReceiver<(u64, u32)>) {
+        if let Some(key) = self.guard.paused().map(|u| u.key.clone()) {
+            let actions = self.guard.user_resume(self.ms(), &key);
+            self.apply(actions, &[]).await;
+        }
+        let calls = std::mem::take(&mut self.calls);
+        let pending = tokio::time::timeout(GUARD_RELEASE_WAIT / 2, async {
+            for call in calls {
+                if let Err(e) = call.await {
+                    log::warn!("guard: notice call: {e}");
+                }
+            }
+        });
+        if pending.await.is_err() {
+            log::warn!("guard: notice calls still running at release");
+        }
+        while let Ok((_, id)) = answers.try_recv() {
+            if id != 0 {
+                match tokio::time::timeout(GUARD_RELEASE_WAIT / 4, notify::close(&self.session, id)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => log::warn!("guard: close notice {id}: {e}"),
+                    Err(_) => log::warn!("guard: close notice {id} timed out"),
+                }
+            }
+        }
     }
 }
 

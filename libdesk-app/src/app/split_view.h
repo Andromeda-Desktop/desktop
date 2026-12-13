@@ -68,6 +68,9 @@ public:
             std::uint64_t focused, bool cards);
   // The slot left the scene; the next fill starts without motion.
   void reset();
+  // The slot is now width x height px (the window resized): the cards and drop halves follow in place, without
+  // motion, and the contents settle at their new sizes unless a divider drag holds them.
+  void resize(float width, float height);
 
   [[nodiscard]] bool split() const { return !m_cards.empty(); }
   [[nodiscard]] bool dragging() const { return std::holds_alternative<DividerDrag>(m_drag); }

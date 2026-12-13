@@ -5,6 +5,7 @@
 #include "core/systemd_units.h"
 #include "qos/actuation.h"
 #include "qos/cpu_topology.h"
+#include "qos/file_text.h"
 #include "qos/holds.h"
 
 #include <fcntl.h>
@@ -50,6 +51,18 @@ namespace andromeda::qos {
       return delays;
     }
 
+    // Test-only: ANDROMEDA_QOS_TEST_RECLAIM_MS="<interval>" sets the base interval between memory reclaim passes.
+    ReclaimConfig reclaimConfigFromEnvironment() {
+      ReclaimConfig config;
+      if (const char* value = std::getenv("ANDROMEDA_QOS_TEST_RECLAIM_MS")) {
+        unsigned long long interval = 0;
+        if (std::sscanf(value, "%llu", &interval) == 1 && interval > 0) {
+          config.baseIntervalMs = interval;
+        }
+      }
+      return config;
+    }
+
     const char* tierName(Tier tier) {
       switch (tier) {
       case Tier::Focus:
@@ -70,30 +83,6 @@ namespace andromeda::qos {
         out += (out.empty() ? "" : ",") + std::to_string(cpu);
       }
       return out.empty() ? "none" : out;
-    }
-
-
-    // A /proc file of a process that exits after open fails read() with ESRCH; that reads as an absent file.
-    std::string readFile(const std::string& path) {
-      const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-      if (fd < 0) {
-        return {};
-      }
-      std::string text;
-      char buffer[4096];
-      for (;;) {
-        const ssize_t count = ::read(fd, buffer, sizeof(buffer));
-        if (count > 0) {
-          text.append(buffer, static_cast<std::size_t>(count));
-        } else if (count == 0) {
-          break;
-        } else if (errno != EINTR) {
-          text.clear();
-          break;
-        }
-      }
-      ::close(fd);
-      return text;
     }
 
     // Field 22 of /proc/<pid>/stat (clock ticks since boot): with the pid it names one process, even after pid reuse.
@@ -154,7 +143,8 @@ namespace andromeda::qos {
         m_snapshot(std::move(snapshot)),
         m_efficiencyCpus(efficiencyCpus(m_root + "/sys/devices/system/cpu")),
         m_focusMemoryLow(static_cast<std::uint64_t>(sysconf(_SC_PHYS_PAGES)) * static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE)) / 4),
-        m_delays(delaysFromEnvironment()) {
+        m_delays(delaysFromEnvironment()),
+        m_reclaimer(loop, [this] { schedule(); }, &nowMs, reclaimConfigFromEnvironment()) {
     if (const char* powerSupply = std::getenv("ANDROMEDA_QOS_TEST_POWER_SUPPLY")) {
       m_powerSupply = powerSupply;
     } else {
@@ -258,8 +248,9 @@ namespace andromeda::qos {
     } else if (isTerminalShellScope(unit)) {
       // An app started from a terminal shell: the shell scope holds the user's other jobs, so the app gets its own.
       cgroup.adoptable = true;
-    } else if (unit.starts_with("app-") && unit != m_ownUnit) {
-      // The compositor's own unit (a nested run from a terminal) is never throttled or frozen.
+    } else if ((unit.starts_with("app-") || unit.starts_with("dev-")) && unit != m_ownUnit) {
+      // An app's unit, or a dev tool's own scope (tools/scope.sh: a nested session from `just dev-nested`). The
+      // compositor's own unit (a nested run from a terminal) is never throttled or frozen.
       if (const std::size_t at = path.find("/" + unit); at != std::string::npos) {
         cgroup.dir = m_root + "/sys/fs/cgroup" + path.substr(0, at + 1 + unit.size());
         cgroup.unit = std::move(unit);
@@ -321,6 +312,13 @@ namespace andromeda::qos {
 
   void Controller::evaluate() {
     const Snapshot snapshot = m_snapshot();
+    std::vector<int>& windowPids = registry().windowPids;
+    windowPids.clear();
+    for (const Snapshot::Window& window : snapshot.windows) {
+      if (std::ranges::find(windowPids, window.pid) == windowPids.end()) {
+        windowPids.push_back(window.pid);
+      }
+    }
     struct Gathered {
       AppInputs inputs;
       int windows = 0;
@@ -444,6 +442,7 @@ namespace andromeda::qos {
       Scope& scope = it->second;
       if (m_shellUnits.contains(unit)) {
         kLog.info("{} holds the shell: QoS releases it", unit);
+        m_reclaimer.forget(unit);
         m_actuator.apply(unit, scope.dir, settingsFor(Tier::Visible, m_efficiencyCpus, m_focusMemoryLow), false);
         m_actuator.forget(unit);
         registry().holds.forget(unit);
@@ -460,6 +459,7 @@ namespace andromeda::qos {
         if (!std::filesystem::exists(scope.dir, error)) {
           kLog.debug("{} ended", unit);
           m_actuator.forget(unit);
+          m_reclaimer.forget(unit);
           registry().holds.forget(unit);
           registry().apps.erase(unit);
           if (m_focused == unit) {
@@ -494,6 +494,12 @@ namespace andromeda::qos {
       if (decision.tier != scope.tier || decision.frozen != scope.frozen) {
         kLog.debug("{} {}{}", unit, tierName(decision.tier), decision.frozen ? " frozen" : "");
       }
+      // A running pass is cancelled before the thaw, so it is at most one chunk from stopping when the app wakes.
+      m_reclaimer.observe(
+          unit, scope.dir,
+          {.tier = policy.tier, .hidden = !inputs.visible, .frozen = decision.frozen, .thawIntent = inputs.thawIntent},
+          power.onBattery, now
+      );
       m_actuator.apply(unit, scope.dir, settingsFor(decision.tier, m_efficiencyCpus, m_focusMemoryLow), decision.frozen);
       scope.tier = decision.tier;
       scope.frozen = decision.frozen;
@@ -508,6 +514,9 @@ namespace andromeda::qos {
     }
     if (batteryCanMatter) {
       next = std::min(next.value_or(now + kBatteryRecheckMs), now + kBatteryRecheckMs);
+    }
+    if (const std::optional<std::uint64_t> reclaimDue = m_reclaimer.run(now)) {
+      next = std::min(next.value_or(*reclaimDue), *reclaimDue);
     }
     arm(next, now);
   }

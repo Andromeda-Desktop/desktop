@@ -6,6 +6,7 @@
 #include "i18n/i18n.h"
 #include "launcher/launcher_provider.h"
 #include "shell/panel/panel_manager.h"
+#include "system/app_identity.h"
 #include "system/desktop_entry_launch.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
@@ -364,8 +365,30 @@ std::vector<LauncherResult> AppProvider::query(std::string_view text) const {
   return results;
 }
 
+std::optional<std::string> AppProvider::openAppId(const LauncherResult& result) const {
+  if (m_platform == nullptr || result.desktopEntryPath.empty() || !result.desktopActionId.empty()) {
+    return std::nullopt;
+  }
+  for (const auto& run : app_identity::resolveRunningApps(m_platform->runningAppIds(), desktopEntries())) {
+    if (run.entry.path == result.desktopEntryPath) {
+      return run.runningLower;
+    }
+  }
+  return std::nullopt;
+}
+
+bool AppProvider::opensWindow(const LauncherResult& result) const {
+  return !result.desktopEntryPath.empty() && !openAppId(result).has_value();
+}
+
 bool AppProvider::activate(const LauncherResult& result) {
   refreshEntriesIfNeeded();
+
+  // An app with a window open comes forward, as from the dock; its New Window action opens another.
+  if (const auto appId = openAppId(result)) {
+    m_platform->activateToplevelForAppId(*appId);
+    return true;
+  }
 
   for (const auto& entry : m_entries) {
     if (entry.path != result.desktopEntryPath) {

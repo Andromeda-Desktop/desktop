@@ -21,6 +21,7 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
+#include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
@@ -609,11 +610,12 @@ namespace {
     layoutWidgets(instance.endWidgets);
 
     if (!isVertical) {
-      const auto sectionWidth = [padding](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip) {
+      const auto sectionWidth = [padding](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip,
+                                           std::optional<float> gap = std::nullopt) {
         float width = 0.0F;
         for (const auto& w : widgets) {
           if (w.get() != skip && w->root() != nullptr && w->root()->visible()) {
-            width += w->root()->width() + padding;
+            width += w->root()->width() + gap.value_or(padding);
           }
         }
         return width;
@@ -625,10 +627,20 @@ namespace {
         if (taskbar == nullptr || taskbar->root() == nullptr) {
           continue;
         }
-        const float sides = std::max(sectionWidth(instance.startWidgets, nullptr), sectionWidth(instance.endWidgets, nullptr));
-        taskbar->setStripRoom(
-            std::max(1.0F, barAreaW - 2.0F * padding - 2.0F * sides - sectionWidth(instance.centerWidgets, taskbar) - padding)
-        );
+        const float gap = taskbar->minMenuRoom() > 0.0F ? static_cast<float>(instance.barConfig.widgetSpacing) : padding;
+        const float sides = std::max(sectionWidth(instance.startWidgets, nullptr, gap),
+                                     sectionWidth(instance.endWidgets, nullptr, gap));
+        const auto room = [&] {
+          return barAreaW - 2.0F * padding - 2.0F * sides - sectionWidth(instance.centerWidgets, taskbar, gap) - padding;
+        };
+        for (const auto& item : instance.centerWidgets) {
+          if (auto* search = dynamic_cast<LauncherWidget*>(item.get()); search && item->configName() == "search_pill") {
+            const float full = room() + search->width() - search->searchWidth();
+            search->compactSearch(taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom());
+            search->layout(renderer, barAreaW, barAreaH);
+          }
+        }
+        taskbar->setStripRoom(std::max(1.0F, room()));
         taskbar->layout(renderer, barAreaW, barAreaH);
       }
       // App menus in the start section fill the bar up to the center section, or up to the end section when the
@@ -642,6 +654,16 @@ namespace {
             ? (Tokens::componentIslandCenterRestWidth + 2.0F * Tokens::spaceChromeGap) * instance.barConfig.scale
             : sectionWidth(instance.centerWidgets, nullptr);
         const float edge = center > 0.0F ? (barAreaW - center) * 0.5F : barAreaW - sectionWidth(instance.endWidgets, nullptr);
+        if (menu->attached()) {
+          if (auto* title = dynamic_cast<ActiveWindowWidget*>(instance.startWidgets.front().get())) {
+            const float gap = static_cast<float>(instance.barConfig.widgetSpacing);
+            const float available = barAreaW - 2.0F * padding - sectionWidth(instance.endWidgets, nullptr, gap)
+                - sectionWidth(instance.startWidgets, title, gap);
+            title->setWidthLimit(menu->root()->visible() ? std::max(1.0F, available) : 0.0F);
+            title->layout(renderer, barAreaW, barAreaH);
+          }
+          continue;
+        }
         menu->setMenuSpace(std::max(1.0F, edge - sectionWidth(instance.startWidgets, menu) - 2.0F * padding));
         menu->layout(renderer, barAreaW, barAreaH);
       }
@@ -1379,8 +1401,9 @@ void Bar::updateWidgets(BarInstance& instance) {
   const float barAreaH = barVisual.height;
 
   auto updateSection = [&](std::vector<std::unique_ptr<Widget>>& widgets) {
+    const auto* menu = widgets.size() > 1 ? dynamic_cast<WindowMenuWidget*>(widgets[1].get()) : nullptr;
     for (auto& widget : widgets) {
-      if (widget->root() == nullptr) {
+      if (widget->root() == nullptr || (widget == widgets.front() && menu && menu->holdsAnchor())) {
         continue;
       }
       widget->update(renderer);

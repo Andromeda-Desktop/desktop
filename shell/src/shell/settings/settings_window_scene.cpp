@@ -860,8 +860,8 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
   };
   const auto mutateOverrides = [this](
                                    std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides,
-                                   std::vector<std::vector<std::string>> clears, std::optional<OverrideStash> stash
-                               ) { mutateSettingOverrides(std::move(overrides), std::move(clears), std::move(stash)); };
+                                   std::vector<std::vector<std::string>> clears, std::vector<OverrideStash> stashes
+                               ) { mutateSettingOverrides(std::move(overrides), std::move(clears), std::move(stashes)); };
   const auto resetLane = [this](std::vector<std::string> lanePath) { resetBarLane(std::move(lanePath)); };
   const auto renameWidget = [this](
                                 std::string oldName, std::string newName,

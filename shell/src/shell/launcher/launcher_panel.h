@@ -381,8 +381,6 @@ private:
   bool m_launcherListItemBackground = false;
   bool m_usingAppGrid = false;
   ResultsTransition m_pendingResultsTransition = ResultsTransition::None;
-  bool m_resultsTransitionActive = false;
-  float m_resultsTransitionBaseX = 0.0F;
   float m_launcherRowHeight = 0.0F;
   std::uint64_t m_desktopEntriesVersion = 0;
   ConfigService* m_config = nullptr;
