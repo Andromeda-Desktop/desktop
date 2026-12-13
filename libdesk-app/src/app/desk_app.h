@@ -114,7 +114,8 @@ protected:
   virtual void activate(const std::string& activationToken);
   virtual void open(const std::vector<std::string>& uris, const std::string& activationToken);
   // Opt in before run() for file opens from the host (for example, Finder).
-  void acceptDocumentOpens();
+  void acceptDocumentOpens(std::function<bool(const std::vector<std::string>&)> handler);
+  [[nodiscard]] bool quitting() const { return m_lifecycle == Lifecycle::Quitting; }
   // org.freedesktop.Application.ActivateAction: runs the command with that id unless a subclass takes it first.
   virtual void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken);
   // Called once before the first activate/open, with the loop and bus up.

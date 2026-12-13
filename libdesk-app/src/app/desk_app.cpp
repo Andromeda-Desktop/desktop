@@ -99,6 +99,7 @@ namespace {
     std::vector<std::string> uris;
     bool serviceStart = false; // D-Bus activation: the Activate or Open call that started us makes the window
     std::string action;        // --action=<name>: the files go to action(name, uris) instead of open()
+    std::optional<std::size_t> launchDocument; // -NSOpen's file stays in its original playlist position
   };
 
   LaunchArgs parseLaunchArgs(int argc, char* argv[]) {
@@ -114,6 +115,9 @@ namespace {
         args.action = arg.substr(std::string_view("--action=").size());
       }
       if (argv[i][0] != '-') {
+        if (i > 1 && std::string_view(argv[i - 1]) == "-NSOpen") {
+          args.launchDocument = args.uris.size();
+        }
         args.uris.push_back(toUri(argv[i]));
       }
     }
@@ -160,11 +164,9 @@ DeskApp::~DeskApp() {
   m_loop.removeSource(m_hiddenPressure.get());
 }
 
-void DeskApp::acceptDocumentOpens() {
+void DeskApp::acceptDocumentOpens(std::function<bool(const std::vector<std::string>&)> handler) {
   if (auto* documents = m_loop.display().documentOpen()) {
-    documents->setHandler([this](std::vector<std::string> uris) {
-      whenStarted([this, uris = std::move(uris)] { open(uris, {}); });
-    });
+    documents->setHandler(std::move(handler));
   }
 }
 
@@ -177,15 +179,19 @@ int DeskApp::run(int argc, char* argv[]) {
     kLog.error("{} start: {}", m_info.id, e.what());
     exit = 1;
   }
-  if (!exit) {
+  const bool running = !exit;
+  if (running) {
     exit = m_loop.run();
+  }
+  m_loop.display().setReopenCallback({});
+  if (auto* documents = m_loop.display().documentOpen()) {
+    documents->stop();
+  }
+  if (running) {
     if (m_updater != nullptr) {
       m_updater->quit();
     }
     shutdown();
-  }
-  if (auto* documents = m_loop.display().documentOpen()) {
-    documents->setHandler({});
   }
   beginProcessExit();
   // Window content can call into subclass members, which die before ~DeskApp: close while they live.
@@ -205,7 +211,7 @@ std::filesystem::path DeskApp::fontWarmupDir() {
 
 std::optional<int> DeskApp::start(int argc, char* argv[]) {
   initLogLevelOnce();
-  auto [uris, serviceStart, startAction] = parseLaunchArgs(argc, argv);
+  auto [uris, serviceStart, startAction, launchDocument] = parseLaunchArgs(argc, argv);
   i18n::Service::instance().setLanguage({});
 
   m_services = createAppServices(
@@ -237,8 +243,22 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
   if (const auto dir = fontWarmupDir(); !dir.empty()) {
     CairoTextRenderer::recordFontsTo(dir / m_info.id);
   }
+  // connect() can deliver both Finder opens and Cmd+Q inside finishLaunching.
+  m_loop.display().setQuitCallback([this](Display::Quit how) {
+    quit(0);
+    if (how == Display::Quit::Now) {
+      // The process ends inside this call (logout): a ready update still installs after the exit.
+      if (m_updater != nullptr) {
+        m_updater->quit();
+      }
+      m_state.flush();
+    }
+  });
   if (!m_loop.initialize(m_info.sharedGl, m_info.id)) {
     return 1;
+  }
+  if (quitting()) {
+    return m_exitCode;
   }
   m_loop.setDisconnectHandler([this] { return reconnect(); });
   m_loop.gl().setGraphicsResetCallback([this](RenderGraphicsResetStatus /*status*/) { m_graphicsRecovery.onReset(); });
@@ -267,16 +287,9 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
   m_services->processPendingEvents();
   addStandardCommands();
   m_loop.display().setPointerEventCallback([this](const PointerEvent& event) { routePointer(event); });
-  m_loop.display().setReopenCallback([this] { activate(""); });
-  m_loop.display().setQuitCallback([this](Display::Quit how) {
-    if (how == Display::Quit::Now) {
-      // The process ends inside this call (logout): a ready update still installs after the exit.
-      if (m_updater != nullptr) {
-        m_updater->quit();
-      }
-      m_state.flush();
-    } else {
-      quit(0);
+  m_loop.display().setReopenCallback([this] {
+    if (!quitting()) {
+      activate("");
     }
   });
   m_loop.display().setPinchEventCallback([this](const PinchEvent& event) {
@@ -300,6 +313,10 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
   const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
   const std::string launchToken = token != nullptr ? token : "";
   unsetenv("XDG_ACTIVATION_TOKEN");
+  if (quitting()) {
+    return m_exitCode;
+  }
+  auto* documents = m_loop.display().documentOpen();
   if (serviceStart && uris.empty()) {
     m_serviceQuit.start(std::chrono::seconds(30), [this] {
       if (quitWithLastWindow()) {
@@ -308,7 +325,7 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
     });
   } else if (!startAction.empty()) {
     action(startAction, uris, launchToken);
-  } else if (uris.empty()) {
+  } else if (uris.empty() || (documents != nullptr && documents->bindLaunchSelection(uris, launchDocument))) {
     activate(launchToken);
   } else {
     open(uris, launchToken);
@@ -328,6 +345,9 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
     w->prepareFirstFrame();
   }
   m_loop.renderContext().ensureGl();
+  if (documents != nullptr) {
+    documents->started();
+  }
   return std::nullopt;
 }
 
@@ -481,6 +501,9 @@ void DeskApp::onLifecycle(LifecycleEvent event) {
     kLog.info("waiting for {} lease(s) to end", m_leases);
     return;
   case LifecycleStep::Quit:
+    if (auto* documents = m_loop.display().documentOpen()) {
+      documents->stop();
+    }
     m_loop.quit(m_exitCode);
     return;
   }
