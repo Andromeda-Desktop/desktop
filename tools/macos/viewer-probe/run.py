@@ -1,7 +1,9 @@
 """Run the private document worker against generated fixtures, not user files."""
 
 from pathlib import Path
+import os
 import platform
+import shutil
 import plistlib
 import subprocess
 import tempfile
@@ -11,14 +13,16 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 FILES = ROOT / "libdesk-app/src/files"
 HOST_ID = "dev.andromeda.ViewerProbe"
-WORKER_ID = HOST_ID + ".Documents"
+WORKER_ID = "dev.andromeda.Viewer.Documents"
+PREVIEW = ROOT / "andromeda-preview"
+VIEWER = ROOT / "apps/viewer/src"
 
 
 def run(*args):
     subprocess.run(args, check=True, timeout=90)
 
 
-def build(bundle, identifier, executable, source, frameworks, worker=False):
+def build(bundle, identifier, executable, out, worker=False):
     contents = bundle / "Contents"
     binary = contents / "MacOS" / executable
     binary.parent.mkdir(parents=True)
@@ -34,12 +38,14 @@ def build(bundle, identifier, executable, source, frameworks, worker=False):
     if worker:
         info["XPCService"] = {"ServiceType": "Application"}
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-    flags = [arg for framework in frameworks for arg in ("-framework", framework)]
-    if not worker:
-        flags.extend(["-I", FILES, FILES / "document_snapshot_macos.mm", "-lc++"])
-    run("xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=26.0", "-fobjc-arc", "-Wall",
-        HERE / source, "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "ImageIO",
-        *flags, "-o", binary)
+    if worker:
+        shutil.copy2(out / "andromeda-document-service", binary)
+    else:
+        run("xcrun", "clang++", "-std=c++23", "-arch", "arm64", "-mmacosx-version-min=26.0", "-fobjc-arc",
+            "-I", FILES, "-I", VIEWER, "-I", PREVIEW / "src", "-Wall", "-Werror",
+            HERE / "host.mm", VIEWER / "document_model.cpp", FILES / "document_snapshot_macos.mm",
+            out / "libpreview_documents.a", "-framework", "CoreText", "-framework", "Foundation",
+            "-framework", "CoreGraphics", "-framework", "ImageIO", "-o", binary)
     return binary
 
 
@@ -47,10 +53,14 @@ def main():
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         raise SystemExit("The document probe requires Apple Silicon macOS 26 or newer")
     with tempfile.TemporaryDirectory(prefix="viewer-document-") as tmp:
+        os.environ["MACOSX_DEPLOYMENT_TARGET"] = "26.0"
+        out = Path(tmp) / "build"
+        run(ROOT / "tools/build.sh", "meson", "setup", out, PREVIEW, "--buildtype=release")
+        run(ROOT / "tools/build.sh", "ninja", "-C", out)
         app = Path(tmp) / "Viewer Probe.app"
         service = app / "Contents" / "XPCServices" / (WORKER_ID + ".xpc")
-        host = build(app, HOST_ID, "ViewerProbe", "host.m", ["CoreText"])
-        build(service, WORKER_ID, "Documents", "worker.m", ["PDFKit"], worker=True)
+        host = build(app, HOST_ID, "ViewerProbe", out)
+        build(service, WORKER_ID, "Documents", out, worker=True)
         entitlement = Path(tmp) / "worker.plist"
         entitlement.write_bytes(plistlib.dumps({"com.apple.security.app-sandbox": True}))
         run("/usr/bin/codesign", "--sign", "-", "--force", "--timestamp=none", "--entitlements", entitlement, service)

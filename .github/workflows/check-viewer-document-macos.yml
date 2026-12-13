@@ -1,10 +1,15 @@
-name: Viewer • macOS document worker probe
+name: Viewer • macOS read-only document sessions
 
 on:
   pull_request:
     branches: [standalone-apps-78]
     paths:
       - 'tools/macos/viewer-probe/**'
+      - 'andromeda-preview/meson.build'
+      - 'andromeda-preview/src/macos/**'
+      - 'andromeda-preview/src/image_loader.h'
+      - 'andromeda-preview/src/document_session.h'
+      - 'apps/viewer/src/document_model.*'
       - 'apps/viewer/src/document_input.h'
       - 'apps/viewer/tests/document_input_test.cpp'
       - 'libdesk-app/src/files/document_snapshot_macos.*'
@@ -27,5 +32,10 @@ jobs:
           test "$(uname -m)" = arm64
           sw_vers
           xcodebuild -version
-      - name: Search and select PDF text, then decode a PNG in a private XPC service
+      - name: Install build tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/viewer-build"
+          "$RUNNER_TEMP/viewer-build/bin/pip" install meson==1.7.0 ninja==1.11.1.3
+          echo "$RUNNER_TEMP/viewer-build/bin" >> "$GITHUB_PATH"
+      - name: Check Viewer search against rendered PDF pixels, then open a PNG
         run: python3 tools/macos/viewer-probe/run.py
