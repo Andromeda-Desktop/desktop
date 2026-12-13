@@ -517,9 +517,24 @@ void ControlCenterPanel::layoutTabContainers(float bodyWidth, float bodyHeight) 
 
     float offsetX = 0.0F;
     float opacity = 1.0F;
+    float scale = 1.0F;
     int z = 0;
     const auto tabId = static_cast<TabId>(i);
-    if (m_tabTransition.has_value() && travel > 0.0F) {
+    if (m_tabTransition.has_value() && m_tabTransition->faces) {
+      // Both faces stay in place inside the sheet clip; each scales about its own center as its opacity moves.
+      // Node has no blur, so face_blur is not applied.
+      const float kFaceScale = Tokens::motionFaceScale;
+      if (tabId == m_tabTransition->outgoing) {
+        const float p = m_tabTransition->progress;
+        opacity = 1.0F - p;
+        scale = 1.0F - (1.0F - kFaceScale) * p;
+      } else if (tabId == m_activeTab) {
+        const float p = m_tabTransition->inProgress;
+        opacity = p;
+        scale = kFaceScale + (1.0F - kFaceScale) * p;
+        z = 1;
+      }
+    } else if (m_tabTransition.has_value() && travel > 0.0F) {
       const auto direction = static_cast<float>(m_tabTransition->direction);
       const float p = m_tabTransition->progress;
       const bool outgoing = tabId == m_tabTransition->outgoing;
@@ -546,6 +561,7 @@ void ControlCenterPanel::layoutTabContainers(float bodyWidth, float bodyHeight) 
 
     container->setPosition(offsetX, 0.0F);
     container->setOpacity(opacity);
+    container->setScale(scale);
     if (m_tabTransition.has_value()) {
       container->setZIndex(z);
     } else {
@@ -561,6 +577,7 @@ void ControlCenterPanel::resetTabContainerTransforms() {
     }
     container->setPosition(0.0F, 0.0F);
     container->setOpacity(1.0F);
+    container->setScale(1.0F);
     container->setZIndex(0);
   }
 }
@@ -633,6 +650,90 @@ void ControlCenterPanel::startTabTransition(TabId from, TabId to) {
   , 0.0F, Unit::Progress);
 }
 
+// Rulebook 7.4 Morph. The sheet clip grows out of the tile on the compositor; here the quick face leaves at once on
+// fade_out and the detail face enters on fade once the open spring has covered face_gate of its travel.
+void ControlCenterPanel::startFaceTransition(TabId from, TabId to) {
+  stopTabTransition();
+  m_tabTransition = TabTransition{.outgoing = from, .direction = 1, .deeper = true, .faces = true};
+  for (const auto& meta : kTabs) {
+    if (auto* container = m_tabContainers[tabIndex(meta.id)]; container != nullptr) {
+      container->setVisible(meta.id == from || meta.id == to);
+    }
+  }
+  applyTabTransitionLayout();
+  PanelManager::instance().requestLayout();
+  PanelManager::instance().requestRedraw();
+  PanelManager::instance().requestFrameTick();
+
+  const auto outgoing = m_animations->animateSpring(
+      0.0F, 1.0F, Style::spring(Tokens::springFadeOut),
+      [this](float progress) {
+        if (m_tabTransition.has_value()) {
+          m_tabTransition->progress = progress;
+          applyTabTransitionLayout();
+          PanelManager::instance().requestRedraw();
+        }
+      },
+      [this, from] {
+        if (auto* container = m_tabContainers[tabIndex(from)]; container != nullptr && m_tabTransition.has_value()) {
+          container->setVisible(false);
+        }
+      },
+      m_tabBodies, 0.0F, Unit::Progress
+  );
+  const auto gate = m_animations->animateGated(
+      0.0F, 1.0F, Style::spring(Tokens::springOpen), [](float) {}, Tokens::motionFaceGate,
+      [this] { startIncomingFace(); }, {}, m_tabBodies, 0.0F, Unit::Progress, /*spatial=*/true
+  );
+  if (m_tabTransition.has_value()) {
+    m_tabTransition->animation = outgoing;
+    m_tabTransition->gate = gate;
+  }
+}
+
+void ControlCenterPanel::startIncomingFace() {
+  if (!m_tabTransition.has_value() || !m_tabTransition->faces || m_animations == nullptr) {
+    return;
+  }
+  const auto incoming = m_animations->animateSpring(
+      0.0F, 1.0F, Style::spring(Tokens::springFade),
+      [this](float progress) {
+        if (m_tabTransition.has_value()) {
+          m_tabTransition->inProgress = progress;
+          applyTabTransitionLayout();
+          PanelManager::instance().requestRedraw();
+        }
+      },
+      [this] {
+        finishTabTransition();
+        PanelManager::instance().requestLayout();
+        PanelManager::instance().requestRedraw();
+      },
+      m_tabBodies, 0.0F, Unit::Progress
+  );
+  if (m_tabTransition.has_value()) {
+    m_tabTransition->incoming = incoming;
+  }
+  PanelManager::instance().requestFrameTick();
+}
+
+// Back during the morph: the quick face is gone and the detail face keeps its current opacity for the exit fade.
+void ControlCenterPanel::settleFaceTransition() {
+  if (!m_tabTransition.has_value() || !m_tabTransition->faces) {
+    return;
+  }
+  const TabId outgoing = m_tabTransition->outgoing;
+  stopTabTransition();
+  if (auto* container = m_tabContainers[tabIndex(outgoing)]; container != nullptr) {
+    container->setVisible(false);
+    container->setOpacity(1.0F);
+    container->setScale(1.0F);
+  }
+  if (auto* container = m_tabContainers[tabIndex(m_activeTab)]; container != nullptr) {
+    container->setScale(1.0F);
+  }
+}
+
 void ControlCenterPanel::finishTabTransition() {
   stopTabTransition();
   resetTabContainerTransforms();
@@ -642,6 +743,8 @@ void ControlCenterPanel::finishTabTransition() {
 void ControlCenterPanel::stopTabTransition() {
   if (m_tabTransition.has_value() && m_animations != nullptr) {
     m_animations->cancel(m_tabTransition->animation);
+    m_animations->cancel(m_tabTransition->gate);
+    m_animations->cancel(m_tabTransition->incoming);
   }
   m_tabTransition.reset();
 }
@@ -660,8 +763,11 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated) {
   }
   const TabId previousTab = m_activeTab;
   const bool tabChanged = tab != previousTab;
-  if (animated && tab == TabId::Quick && isDetailTab(previousTab) && beginDetailExit(previousTab)) {
-    return;
+  if (animated && tab == TabId::Quick && isDetailTab(previousTab)) {
+    settleFaceTransition();
+    if (beginDetailExit(previousTab)) {
+      return;
+    }
   }
 
   if (m_tabTransition.has_value()) {
@@ -687,12 +793,13 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated) {
 
   updateTabChrome(tab);
 
-  if (morphSource != nullptr) {
-    PanelManager::instance().morphSheetFrom(*morphSource);
-  } else if (backToPieces) {
+  const bool morphed = morphSource != nullptr && PanelManager::instance().morphSheetFrom(*morphSource);
+  if (!morphed && backToPieces) {
     PanelManager::instance().returnToPieces();
   }
-  if (tabChanged && animated && morphSource == nullptr && !backToPieces && m_animations != nullptr && m_tabBodies != nullptr) {
+  if (morphed && !MotionService::instance().reduced() && m_animations != nullptr && m_tabBodies != nullptr) {
+    startFaceTransition(previousTab, tab);
+  } else if (tabChanged && animated && morphSource == nullptr && !backToPieces && m_animations != nullptr && m_tabBodies != nullptr) {
     startTabTransition(previousTab, tab);
   } else {
     applyTabContainerVisibility(tab);

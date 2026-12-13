@@ -3399,10 +3399,10 @@ void PanelManager::animateMorphClip() {
   );
 }
 
-void PanelManager::morphSheetFrom(const Node& source) {
+bool PanelManager::morphSheetFrom(const Node& source) {
   using Property = DskSurfaceClient::Property;
   if (m_attachedToBar || m_dsk == nullptr || m_lifecycle.closing() || m_morphClipRunning || !MotionService::instance().enabled()) {
-    return;
+    return false;
   }
   float x = 0.0F;
   float y = 0.0F;
@@ -3427,6 +3427,7 @@ void PanelManager::morphSheetFrom(const Node& source) {
       m_surface->requestRedraw();
     }
   });
+  return true;
 }
 
 bool PanelManager::collapseSheetTo(const Node& target, std::function<void()> done) {
