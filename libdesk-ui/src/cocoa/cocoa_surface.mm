@@ -1035,9 +1035,6 @@ void CocoaToplevel::closeRequested() {
 }
 
 void CocoaToplevel::contentResized() {
-  if (m_nativeHeaderHeight > 0.0F) {
-    (void)setNativeWindowControls(m_nativeHeaderHeight);
-  }
   const NSSize size = m_view.bounds.size;
   const auto width = static_cast<std::uint32_t>(std::max(1.0, size.width));
   const auto height = static_cast<std::uint32_t>(std::max(1.0, size.height));
@@ -1052,7 +1049,12 @@ void CocoaToplevel::updateState() {
   if (m_window == nil) {
     return;
   }
+  // AppKit lays the title bar out again on resize, key and fullscreen changes; a layout that was not ready retries here.
+  if (m_nativeHeaderRequest > 0.0F) {
+    (void)setNativeWindowControls(m_nativeHeaderRequest);
+  }
   ToplevelState next;
+  next.nativeControlsInset = m_nativeControlsInset;
   next.fullscreen = (m_window.styleMask & NSWindowStyleMaskFullScreen) != 0;
   next.maximized = !next.fullscreen && m_window.isZoomed;
   // A popup takes key focus from its window, which stays active as on Wayland.
@@ -1097,7 +1099,7 @@ float CocoaToplevel::setNativeWindowControls(float headerHeight) {
     }
     show = show && NSMinX(group) >= 0 && NSMaxX(group) <= NSMidX(m_view.bounds);
   }
-  m_nativeHeaderHeight = show ? headerHeight : 0.0F;
+  m_nativeHeaderRequest = headerHeight;
   // Showing a standard button makes AppKit lay out its siblings again. Finish the visibility
   // change for the whole group before positioning any of them, including on fullscreen exit.
   for (NSButton* button : buttons) {
@@ -1106,6 +1108,7 @@ float CocoaToplevel::setNativeWindowControls(float headerHeight) {
     }
   }
   if (!show) {
+    m_nativeControlsInset = 0.0F;
     return 0.0F;
   }
   for (NSButton* button : buttons) {
@@ -1121,7 +1124,8 @@ float CocoaToplevel::setNativeWindowControls(float headerHeight) {
       }
     }
   }
-  return static_cast<float>(std::ceil(NSMaxX(group) + NSMinX(group)));
+  m_nativeControlsInset = static_cast<float>(std::ceil(NSMaxX(group) + NSMinX(group)));
+  return m_nativeControlsInset;
 }
 
 void CocoaToplevel::beginMove(std::uint32_t /*serial*/) {

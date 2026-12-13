@@ -36,6 +36,7 @@ struct ToplevelState {
   bool tiled = false; // any tiled edge
   bool suspended = false; // xdg suspended: minimized, on another workspace, locked or every output off
   bool resizing = false;  // an interactive resize runs
+  float nativeControlsInset = 0.0F; // what setNativeWindowControls reports now; changes when the host lays its buttons out again
   bool operator==(const ToplevelState&) const = default;
 };
 

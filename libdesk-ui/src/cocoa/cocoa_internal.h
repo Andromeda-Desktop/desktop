@@ -268,7 +268,8 @@ private:
   NSWindow* m_window = nil;
   id m_delegate = nil;
   ToplevelState m_state;
-  float m_nativeHeaderHeight = 0.0F;
+  float m_nativeHeaderRequest = 0.0F;
+  float m_nativeControlsInset = 0.0F;
   std::function<void()> m_closedCallback;
   std::function<void(const ToplevelState&)> m_stateCallback;
 };

@@ -660,7 +660,8 @@ bool AppWindow::open() {
         m_onActive(st.activated);
       }
     }
-    if (st.maximized != wasMaximized || st.fullscreen != wasFullscreen) {
+    if (st.maximized != wasMaximized || st.fullscreen != wasFullscreen ||
+        st.nativeControlsInset != m_nativeControlsInset) {
       wasMaximized = st.maximized;
       wasFullscreen = st.fullscreen;
       m_rebuild = true;
