@@ -414,8 +414,8 @@ namespace capture {
     if (!m_active) {
       return;
     }
-    DeferredCall::callLaterIfAlive(m_alive, [this] {
-      if (!m_active) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+      if (session != m_session || !m_active) {
         return;
       }
       m_abandonedRegion = selectionRectIfValid();
@@ -813,15 +813,27 @@ namespace capture {
       }
       if (m_confirming) {
         if (KeybindMatcher::matches(KeybindAction::Copy, key.sym, key.modifiers)) {
-          DeferredCall::callLaterIfAlive(m_alive, [this] { confirmPendingSelection(ConfirmAction::ForceClipboard); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              confirmPendingSelection(ConfirmAction::ForceClipboard);
+            }
+          });
           return;
         }
         if (KeybindMatcher::matches(KeybindAction::Save, key.sym, key.modifiers)) {
-          DeferredCall::callLaterIfAlive(m_alive, [this] { confirmPendingSelection(ConfirmAction::ForceSave); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              confirmPendingSelection(ConfirmAction::ForceSave);
+            }
+          });
           return;
         }
         if (confirmsSelection(key.sym)) {
-          DeferredCall::callLaterIfAlive(m_alive, [this] { confirmPendingSelection(ConfirmAction::None); });
+          DeferredCall::callLaterIfAlive(m_alive, [this, session = m_session] {
+            if (session == m_session) {
+              confirmPendingSelection(ConfirmAction::None);
+            }
+          });
           return;
         }
       }
@@ -905,7 +917,11 @@ namespace capture {
 
     if (m_fullscreenPick) {
       auto pickerBar = buildFullscreenPickerBar(*m_wayland, [this](wl_output* output) {
-        DeferredCall::callLaterIfAlive(m_alive, [this, output] { completeFullscreenPick(output); });
+        DeferredCall::callLaterIfAlive(m_alive, [this, output, session = m_session] {
+          if (session == m_session) {
+            completeFullscreenPick(output);
+          }
+        });
       });
       Flex* pickerBarPtr = pickerBar.get();
       inst.sceneRoot->addChild(std::move(pickerBar));
