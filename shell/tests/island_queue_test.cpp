@@ -2,14 +2,19 @@
 #include "tests/test_check.h"
 
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <random>
+#include <set>
 #include <tuple>
+#include <vector>
 
 namespace {
 
   struct Banner {
     std::uint32_t id = 0;
-    bool sticky = false;
+    std::int32_t timeoutMs = 5000;
+    bool critical = false;
   };
   struct Osd {
     int value = 0;
@@ -29,6 +34,10 @@ namespace {
     }
   };
 
+  Banner randomBanner(std::mt19937& rng, std::uint32_t id) {
+    return Banner{.id = id, .timeoutMs = (rng() % 4) == 0 ? 0 : 5000, .critical = (rng() % 5) == 0};
+  }
+
   void testRandomSequencesKeepInvariants() {
     std::mt19937 rng(0x15a1);
     for (int run = 0; run < 2000; ++run) {
@@ -40,9 +49,24 @@ namespace {
       bool timedCall = false;
       bool hovered = false;
       bool restless = false;
+      // Banners pushed and not yet reported as ended or released.
+      std::set<std::uint32_t> held;
+      // Arrival order: a push, or an update that changes the urgency, makes the banner the newest of its class.
+      std::map<std::uint32_t, std::uint64_t> arrival;
+      std::uint64_t nextArrival = 1;
       for (int step = 0; step < 60; ++step) {
         Queue::Step result;
         bool pushed = false;
+        bool ended = false;
+        const bool criticalFront = queue.banner().has_value() && queue.banner()->critical;
+        const std::optional<std::uint32_t> front =
+            queue.banner().has_value() ? std::optional(queue.banner()->id) : std::nullopt;
+        std::set<std::uint32_t> normalsBefore;
+        for (const Banner& waiting : queue.queued()) {
+          if (!waiting.critical) {
+            normalsBefore.insert(waiting.id);
+          }
+        }
         const auto before = std::tuple(
             queue.osd().has_value(), queue.banner().has_value() ? queue.banner()->id : 0U, queue.mode()
         );
@@ -67,19 +91,25 @@ namespace {
           restless = (rng() & 1U) != 0;
           result = queue.setActivity(activityHidesBanner(active, timedCall, hovered, restless));
           break;
-        case 4:
-          result = queue.push(Banner{.id = nextId++, .sticky = (rng() % 4) == 0});
+        case 4: {
+          Banner banner = randomBanner(rng, nextId++);
+          held.insert(banner.id);
+          arrival[banner.id] = nextArrival++;
+          result = queue.push(banner);
           pushed = true;
           break;
+        }
         case 5:
           if (!bannerTimer.running) {
             continue;
           }
           bannerTimer.running = false;
           result = queue.endBanner();
+          ended = true;
           break;
         case 6:
           result = queue.endBanner();
+          ended = true;
           break;
         case 7: {
           const std::uint32_t id = nextId > 1 ? 1 + (rng() % (nextId - 1)) : 0;
@@ -88,32 +118,84 @@ namespace {
         }
         default: {
           const std::uint32_t id = nextId > 1 ? 1 + (rng() % (nextId - 1)) : 0;
-          (void)queue.update(Banner{.id = id, .sticky = (rng() & 1U) != 0}, result);
+          const Banner banner = randomBanner(rng, id);
+          std::optional<bool> wasCritical;
+          if (queue.banner().has_value() && queue.banner()->id == id) {
+            wasCritical = queue.banner()->critical;
+          }
+          for (const Banner& waiting : queue.queued()) {
+            if (waiting.id == id) {
+              wasCritical = waiting.critical;
+            }
+          }
+          TEST_CHECK(queue.update(banner, result) == wasCritical.has_value());
+          if (wasCritical.has_value() && *wasCritical != banner.critical) {
+            arrival[id] = nextArrival++;
+          }
           break;
         }
         }
         bannerTimer.apply(result.banner);
         osdTimer.apply(result.osd);
 
+        // Every banner that leaves the island is reported once, so its notification never stays open unseen.
+        std::set<std::uint32_t> released;
+        for (const std::uint32_t id : result.released) {
+          TEST_CHECK(held.erase(id) == 1);
+          released.insert(id);
+        }
+        if (result.ended.has_value()) {
+          TEST_CHECK(held.erase(*result.ended) == 1);
+        }
+        // Only the banner that showed ends; the rest are released to their notification's own clock.
+        TEST_CHECK(result.ended == (ended ? front : std::nullopt));
+        std::set<std::uint32_t> inQueue;
+        if (queue.banner().has_value()) {
+          inQueue.insert(queue.banner()->id);
+        }
+        for (const Banner& waiting : queue.queued()) {
+          inQueue.insert(waiting.id);
+        }
+        TEST_CHECK(inQueue == held);
+        // Newest only: a normal banner is covered only by a newer normal one. Ending a normal front releases the
+        // normal banners behind it; ending a critical front releases none, so the newest normal one shows next.
+        if (ended && front.has_value()) {
+          if (criticalFront) {
+            TEST_CHECK(released.empty());
+          } else {
+            TEST_CHECK(released == normalsBefore);
+            TEST_CHECK(!queue.banner().has_value() || queue.banner()->critical);
+          }
+        }
+        // A normal banner never covers a critical one.
+        if (pushed && criticalFront) {
+          TEST_CHECK(queue.banner().has_value() && queue.banner()->critical);
+        }
+
         // The banner timer runs exactly while the banner shows and can expire; a compact timed call shows it.
         const bool shown = !queue.osd().has_value() && queue.banner().has_value()
                            && (!active || (timedCall && !hovered && !restless));
-        const bool timed = shown && !queue.banner()->sticky;
+        const bool timed = shown && queue.banner()->timeoutMs != 0;
         TEST_CHECK(bannerTimer.running == timed);
         TEST_CHECK(queue.bannerTimerRunning() == timed);
         TEST_CHECK(osdTimer.running == queue.osd().has_value());
         // A free island never leaves banners waiting in the queue.
         TEST_CHECK(queue.osd().has_value() || queue.banner().has_value() || queue.queued().empty());
         TEST_CHECK(!queue.osd().has_value() || !queue.banner().has_value());
-        // Newest first: a push shows the new banner unless an OSD holds the island; the current banner is newer than
-        // every queued one, and the queue runs from newer to older.
-        if (pushed && !queue.osd().has_value()) {
+        // Newest first: a push shows the new banner unless an OSD or a critical banner holds the island; a normal
+        // current banner is newer than every queued one, and the queue runs from newer to older.
+        if (pushed && !queue.osd().has_value() && !criticalFront) {
           TEST_CHECK(queue.banner().has_value() && queue.banner()->id == nextId - 1);
         }
-        std::uint32_t newer = queue.banner().has_value() ? queue.banner()->id : UINT32_MAX;
+        std::uint64_t newerNormal =
+            queue.banner().has_value() && !queue.banner()->critical ? arrival[queue.banner()->id] : UINT64_MAX;
+        std::uint64_t newerCritical = UINT64_MAX;
         for (const Banner& waiting : queue.queued()) {
-          TEST_CHECK(waiting.id < newer);
-          newer = waiting.id;
+          std::uint64_t& newer = waiting.critical ? newerCritical : newerNormal;
+          TEST_CHECK(arrival[waiting.id] < newer);
+          newer = arrival[waiting.id];
+          // A critical banner never waits behind a normal one that shows.
+          TEST_CHECK(!waiting.critical || !queue.banner().has_value() || queue.banner()->critical);
         }
         // A step that reports no change leaves the face as it was.
         const auto after = std::tuple(
@@ -122,6 +204,62 @@ namespace {
         TEST_CHECK(result.changed || before == after);
       }
     }
+  }
+
+  void testBurstShowsNewestOnly() {
+    Queue queue;
+    for (std::uint32_t id = 1; id <= 3; ++id) {
+      (void)queue.push(Banner{.id = id});
+    }
+    TEST_CHECK(queue.banner()->id == 3 && queue.queued().size() == 2);
+    const auto ended = queue.endBanner();
+    TEST_CHECK(ended.ended == 3U);
+    TEST_CHECK((ended.released == std::vector<std::uint32_t>{2, 1}));
+    TEST_CHECK(queue.mode() == Mode::Rest);
+  }
+
+  void testCriticalStaysInFront() {
+    Queue queue;
+    (void)queue.push(Banner{.id = 1});
+    (void)queue.push(Banner{.id = 2, .timeoutMs = 0, .critical = true});
+    (void)queue.push(Banner{.id = 3});
+    TEST_CHECK(queue.banner()->id == 2);
+    (void)queue.push(Banner{.id = 4, .critical = true});
+    TEST_CHECK(queue.banner()->id == 4);
+    // The newer critical ends: the older critical one shows again, without a timer, and the normal ones still wait.
+    auto step = queue.endBanner();
+    TEST_CHECK(step.ended == 4U && step.released.empty());
+    TEST_CHECK(queue.banner()->id == 2 && queue.queued().size() == 2);
+    TEST_CHECK(!queue.bannerTimerRunning());
+    // The last critical ends: the newest normal one, which came during it, shows; the older one waits behind it.
+    step = queue.endBanner();
+    TEST_CHECK(step.ended == 2U && step.released.empty());
+    TEST_CHECK(queue.banner()->id == 3 && queue.bannerTimerRunning());
+    step = queue.endBanner();
+    TEST_CHECK(step.ended == 3U && (step.released == std::vector<std::uint32_t>{1}));
+    TEST_CHECK(queue.mode() == Mode::Rest);
+  }
+
+  void testUrgencyChangeReordersTheBanner() {
+    Queue queue;
+    (void)queue.push(Banner{.id = 1});
+    (void)queue.push(Banner{.id = 2});
+    Queue::Step step;
+    TEST_CHECK(queue.update(Banner{.id = 1, .timeoutMs = 0, .critical = true}, step));
+    TEST_CHECK(step.changed && queue.banner()->id == 1 && queue.banner()->critical);
+    TEST_CHECK(queue.update(Banner{.id = 1}, step));
+    TEST_CHECK(queue.banner()->id == 1 && !queue.banner()->critical);
+    TEST_CHECK(queue.endBanner().released == std::vector<std::uint32_t>{2});
+  }
+
+  void testReplaceRestartsTheShownTimeout() {
+    Queue queue;
+    (void)queue.push(Banner{.id = 1});
+    Queue::Step step;
+    TEST_CHECK(queue.update(Banner{.id = 1}, step) && step.banner == TimerCmd::Start);
+    (void)queue.push(Banner{.id = 2});
+    step = {};
+    TEST_CHECK(queue.update(Banner{.id = 1}, step) && step.banner == TimerCmd::Keep);
   }
 
   void testBannerWaitsBehindActivity() {
@@ -161,6 +299,10 @@ namespace {
 
 int main() {
   testRandomSequencesKeepInvariants();
+  testBurstShowsNewestOnly();
+  testCriticalStaysInFront();
+  testUrgencyChangeReordersTheBanner();
+  testReplaceRestartsTheShownTimeout();
   testBannerWaitsBehindActivity();
   testCompactTimedCallShowsAndExpiresTheBanner();
   testDroppedOsdDrainsTheQueue();

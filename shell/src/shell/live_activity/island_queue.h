@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <optional>
 #include <utility>
+#include <vector>
 
 // A timed activity rests compact (its glyph and elapsed time, ticking each second): a call in any bar, a recording only
 // in a bar lane.
@@ -18,10 +20,13 @@
 
 // What the island shows, and the two timers that end it. An OSD outranks everything; an activity that hides the
 // banner (activityHidesBanner) holds it with its timer paused. Banners are newest first: a new banner takes the island
-// at once, the one it covers waits at the queue front (the island draws the first queued ones as peeks behind it), and
-// ending a banner brings back the next older one.
+// at once, unless it is normal and a critical one shows, and the one it covers waits at the queue front (the island
+// draws the first queued ones as peeks behind it). A normal banner is covered only by a newer normal one: ending a
+// normal banner releases the normal banners behind it (they stay in the notification center), ending a critical one
+// releases none. A waiting critical banner shows before the normal ones.
+// Each banner that leaves the queue is reported once: in Step::ended when it showed and ended, else in Step::released.
 // advance() is the one place that promotes a banner and decides whether the banner timer runs.
-// BannerT needs `std::uint32_t id` and `bool sticky`.
+// BannerT needs `std::uint32_t id`, `std::int32_t timeoutMs` (0 = no timer) and `bool critical`.
 template <typename BannerT, typename OsdT> class IslandQueue {
 public:
   enum class Mode : std::uint8_t { Rest, Osd, Activity, Banner };
@@ -31,6 +36,10 @@ public:
     TimerCmd osd = TimerCmd::Keep;
     // The OSD, the current banner or the activity changed; the island must redraw.
     bool changed = false;
+    // The shown banner ran its course: its timeout, a swipe, a close or an action.
+    std::optional<std::uint32_t> ended;
+    // Banners that left the queue without ending: covered by a newer one, or dropped. Newest first.
+    std::vector<std::uint32_t> released;
   };
 
   [[nodiscard]] Mode mode() const noexcept {
@@ -73,6 +82,10 @@ public:
     return advance(changed);
   }
   Step push(BannerT banner) {
+    if (m_banner.has_value() && m_banner->critical && !banner.critical) {
+      m_queue.push_front(std::move(banner));
+      return advance(false);
+    }
     if (m_banner.has_value()) {
       m_queue.push_front(std::move(*m_banner));
       m_banner.reset();
@@ -80,47 +93,96 @@ public:
     m_queue.push_front(std::move(banner));
     return advance(false);
   }
-  // Replaces the current or queued banner with this id; false when neither holds it.
+  // Replaces the current or queued banner with this id; false when neither holds it. A changed urgency moves it as
+  // a push would, so a critical banner stays in front and a normal one is the newest normal.
   bool update(BannerT banner, Step& step) {
     if (m_banner.has_value() && m_banner->id == banner.id) {
-      m_banner = std::move(banner);
-      step = advance(true);
-      return true;
-    }
-    for (auto& queued : m_queue) {
-      if (queued.id == banner.id) {
-        queued = std::move(banner);
+      if (m_banner->critical != banner.critical) {
+        m_banner.reset();
+        step = push(std::move(banner));
+        step.changed = true;
         return true;
       }
+      m_banner = std::move(banner);
+      step = advance(true);
+      // A replace is new content: its timeout runs again from now.
+      if (m_bannerTiming) {
+        step.banner = TimerCmd::Start;
+      }
+      return true;
     }
-    return false;
+    const auto queued = std::ranges::find_if(m_queue, [&banner](const BannerT& b) { return b.id == banner.id; });
+    if (queued == m_queue.end()) {
+      return false;
+    }
+    if (queued->critical != banner.critical) {
+      m_queue.erase(queued);
+      step = push(std::move(banner));
+      return true;
+    }
+    *queued = std::move(banner);
+    return true;
   }
-  // The banner timer fired, or the user dismissed or acted on the current banner.
+  // The banner timer fired, the user swiped, closed or acted on the current banner, or its notification closed. A
+  // normal banner is newer than every queued normal one (push, advance), so those it covered are released with it.
   Step endBanner() {
-    const bool had = m_banner.has_value();
+    if (!m_banner.has_value()) {
+      return advance(false);
+    }
+    const std::uint32_t ended = m_banner->id;
+    const bool covered = !m_banner->critical;
     m_banner.reset();
-    return advance(had);
+    std::vector<std::uint32_t> released;
+    if (covered) {
+      std::erase_if(m_queue, [&released](const BannerT& b) {
+        if (b.critical) {
+          return false;
+        }
+        released.push_back(b.id);
+        return true;
+      });
+    }
+    Step step = advance(true);
+    step.ended = ended;
+    step.released = std::move(released);
+    return step;
   }
-  // Drops every banner, current and queued, that matches.
+  // Drops every banner, current and queued, that matches; the others stay and the next one shows.
   template <typename Pred> Step dropIf(Pred pred) {
-    std::erase_if(m_queue, pred);
+    std::vector<std::uint32_t> released;
     const bool current = m_banner.has_value() && pred(*m_banner);
     if (current) {
+      released.push_back(m_banner->id);
       m_banner.reset();
     }
-    return advance(current);
+    std::erase_if(m_queue, [&pred, &released](const BannerT& b) {
+      if (!pred(b)) {
+        return false;
+      }
+      released.push_back(b.id);
+      return true;
+    });
+    Step step = advance(current);
+    step.released = std::move(released);
+    return step;
   }
 
 private:
   Step advance(bool changed) {
     bool promoted = false;
     if (!m_osd.has_value() && !m_banner.has_value() && !m_queue.empty()) {
-      m_banner = std::move(m_queue.front());
-      m_queue.pop_front();
+      // A waiting critical banner comes before the newer normal ones.
+      auto next = std::ranges::find_if(m_queue, [](const BannerT& b) { return b.critical; });
+      if (next == m_queue.end()) {
+        next = m_queue.begin();
+      }
+      m_banner = std::move(*next);
+      m_queue.erase(next);
       promoted = true;
     }
-    const bool want = mode() == Mode::Banner && !m_banner->sticky;
-    Step step{.changed = changed || promoted};
+    const bool want = mode() == Mode::Banner && m_banner->timeoutMs != 0;
+    Step step;
+    step.changed = changed || promoted;
     if (want && (!m_bannerTiming || promoted)) {
       step.banner = TimerCmd::Start;
     } else if (!want && m_bannerTiming) {

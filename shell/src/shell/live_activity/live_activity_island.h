@@ -36,6 +36,7 @@ class PipeWireSpectrum;
 class DskSurfaceClient;
 class DskShapeClient;
 class ConfigService;
+class Flex;
 class Glyph;
 class InputArea;
 class NotificationManager;
@@ -258,7 +259,7 @@ private:
     ProgressBar* hoverProgress = nullptr;
     Label* osdValue = nullptr;
     Glyph* bannerGlyph = nullptr;
-    Node* bannerCircle = nullptr;
+    Flex* bannerCircle = nullptr;
     Image* bannerImage = nullptr;
     std::string bannerIconKey; // banner id, icon and entry the icon node shows
     Label* bannerApp = nullptr;
@@ -267,10 +268,11 @@ private:
     Label* bannerBody = nullptr;
     Node* bannerActionRow = nullptr;
     std::array<Button*, 3> bannerActions{};
-    Button* bannerClose = nullptr; // shown while the pointer is over the banner
+    Button* bannerClose = nullptr;
     bool bannerHover = false;
     // The pointer is over the island (rest area or close button), whatever face it shows.
     bool pointerOver = false;
+    bool bannerCloseOn = false; // the close button is shown or fading in
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
@@ -324,9 +326,10 @@ private:
     std::optional<NotificationImageData> imageData;
     // (key, label) of the notification's actions besides "default", at most 3: §9.2 action buttons.
     std::vector<std::pair<std::string, std::string>> actions;
-    // Critical or never expiring: no timeout; it stays until acted on or swiped away.
-    bool sticky = false;
-    bool critical = false; // shows over a fullscreen window
+    // The notification's own timeout, run while the banner shows; 0: it stays until acted on, closed or swiped away.
+    std::int32_t timeoutMs = 0;
+    // Stays in front of normal banners, shows over a fullscreen window, draws the danger tile and its close button.
+    bool critical = false;
     bool respectsDnd = true;
   };
 
@@ -356,6 +359,7 @@ private:
   // Banner hover (close button, paused timeout) follows the pointer and the face: called on enter and leave, and when a
   // banner starts under a pointer that already rests on the island.
   void syncBannerHover(Instance& inst);
+  void syncBannerClose(Instance& inst, bool animate = true);
   void closeBanner();
   void startBannerSpring(Instance& inst, bool dismiss);
   void stepBannerSpring(Instance& inst, float deltaMs);
@@ -437,6 +441,9 @@ private:
   void apply(Queue::Step step);
   void startBannerTimer(std::chrono::milliseconds delay);
   void endBanner();
+  // The user closed or acted on the shown banner: it ends as endBanner does, and the caller closes its notification
+  // (Dismissed) or hands it back with popupEnded. Call only while a banner shows; returns its id.
+  std::uint32_t takeBanner();
   void syncVisibility();
   [[nodiscard]] bool coversAllOutputs() const;
 
@@ -465,11 +472,10 @@ private:
   Timer m_osdTimer;
   Timer m_bannerTimer;
   std::chrono::steady_clock::time_point m_bannerDeadline;
-  // A banner whose timeout a hover paused, with the time each timer had left; they resume with it on leave.
+  // A banner whose timeout a hover paused, with the time it had left.
   struct BannerPause {
     std::uint32_t id = 0;
-    std::chrono::milliseconds banner{0};
-    std::optional<std::int32_t> notificationMs; // nullopt: the notification never expires
+    std::chrono::milliseconds left{0};
   };
   std::optional<BannerPause> m_bannerPausedFor;
   Queue m_queue;

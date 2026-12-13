@@ -402,7 +402,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
   }
 
   if (dispatch.overrideDuration.has_value()) {
-    timeout = normalizeNotifyExpireTimeout(*dispatch.overrideDuration);
+    timeout = normalizeNotifyExpireTimeout(*dispatch.overrideDuration, urgency);
   }
 
   // A matching filter with allow_permanent = false expires otherwise-permanent (timeout 0) notifications.
@@ -468,9 +468,14 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       n.group = std::move(group);
       n.settingsPage = std::move(settingsPage);
       n.receivedTime = now;
-      n.expiryTime = scheduleExpiry(now, timeout);
       n.receivedWallClock = wallNow;
-      n.expiryWallClock = scheduleExpiryWall(wallNow, timeout);
+      if (m_popupClaims.contains(n.id)) {
+        n.expiryTime.reset();
+        n.expiryWallClock.reset();
+      } else {
+        n.expiryTime = scheduleExpiry(now, timeout);
+        n.expiryWallClock = scheduleExpiryWall(wallNow, timeout);
+      }
 
       logNotification(n, "updated");
       if (dispatch.saveHistory) {
@@ -748,6 +753,7 @@ void NotificationManager::emitPendingDBusClose(uint32_t id, CloseReason reason) 
 }
 
 bool NotificationManager::close(uint32_t id, CloseReason reason) {
+  m_popupClaims.erase(id);
   if (m_suppressedIds.erase(id) > 0) {
     kLog.debug(
         "notification closed #{} reason={}", id,
@@ -903,15 +909,38 @@ void NotificationManager::processExpired() {
 
 void NotificationManager::setKeepDismissedInHistory(bool keep) { m_keepDismissedInHistory = keep; }
 
-std::optional<int32_t> NotificationManager::pauseExpiry(uint32_t id) {
+void NotificationManager::claimPopup(uint32_t id) {
   const auto it = m_idToIndex.find(id);
-  if (it == m_idToIndex.end() || !m_notifications[it->second].expiryTime.has_value()) {
-    return std::nullopt;
+  if (it == m_idToIndex.end()) {
+    return;
   }
-  const auto left = std::chrono::ceil<std::chrono::milliseconds>(*m_notifications[it->second].expiryTime - Clock::now());
+  m_popupClaims.insert(id);
   m_notifications[it->second].expiryTime.reset();
   m_notifications[it->second].expiryWallClock.reset();
-  return static_cast<int32_t>(std::max<std::int64_t>(left.count(), 0));
+}
+
+void NotificationManager::popupEnded(uint32_t id) {
+  if (m_popupClaims.erase(id) == 0) {
+    return;
+  }
+  const auto it = m_idToIndex.find(id);
+  if (it == m_idToIndex.end() || m_notifications[it->second].timeout == 0) {
+    return;
+  }
+  (void)close(id, CloseReason::Expired);
+}
+
+void NotificationManager::releasePopup(uint32_t id) {
+  if (m_popupClaims.erase(id) == 0) {
+    return;
+  }
+  const auto it = m_idToIndex.find(id);
+  if (it == m_idToIndex.end()) {
+    return;
+  }
+  Notification& n = m_notifications[it->second];
+  n.expiryTime = scheduleExpiry(Clock::now(), n.timeout);
+  n.expiryWallClock = scheduleExpiryWall(WallClock::now(), n.timeout);
 }
 
 void NotificationManager::setHistoryRetentionHours(int hours) {
@@ -922,22 +951,6 @@ void NotificationManager::setHistoryRetentionHours(int hours) {
     m_historyRetentionTimer.stop();
   }
   cleanupOldHistoryEntries();
-}
-
-void NotificationManager::resumeExpiry(uint32_t id, int32_t remainingMs) {
-  const auto it = m_idToIndex.find(id);
-  if (it == m_idToIndex.end()) {
-    return;
-  }
-  if (remainingMs <= 0) {
-    m_notifications[it->second].expiryTime = Clock::now();
-    m_notifications[it->second].expiryWallClock = WallClock::now();
-    return;
-  }
-  const auto steadyResume = Clock::now();
-  const auto wallResume = WallClock::now();
-  m_notifications[it->second].expiryTime = steadyResume + std::chrono::milliseconds(remainingMs);
-  m_notifications[it->second].expiryWallClock = wallResume + std::chrono::milliseconds(remainingMs);
 }
 
 void NotificationManager::setFilters(std::vector<NotificationFilterConfig> filters) {
