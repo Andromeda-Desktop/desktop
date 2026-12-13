@@ -69,3 +69,28 @@ resuming. Record the package
 digest, platform version, and what actually ran; loader and fixture checks do
 not replace this test. Keep this install unsigned and private until the native
 checks pass and the release owner arranges signing and notarization.
+
+## Player build check
+
+This one-off probe is for a PR from `player/macos-ci-probe` to
+`player/macos-video` in the same repository. Keep it separate from release CI.
+It checks GitHub's merge commit against the integrated d8147094 base.
+The workflow records the merge and parent revisions, host, SDK, input digest,
+launcher digest and private dependency graph. Only text evidence is uploaded.
+
+The build uses the existing arm64 macOS 26 cross file, ANGLE, source-built
+Cairo and libdesk dependency preparer. The Homebrew build tools and runner SDK
+are not frozen. `ci-inputs.json` pins CI bottle archives, **not** a reviewed
+distribution inventory. To refresh, take the ordered closure of `deps.py`'s
+roots plus mpv from one Homebrew formula snapshot, excluding mpv's CLI-only
+yt-dlp and separate MoltenVK runtime. Record the arm64_tahoe (or all) bottle
+SHA-256 values in dependency order, and Cairo's upstream version and digest.
+Check the resulting graph before updating. The original Terminal invocation
+still resolves its own roots.
+
+This check compiles Player, runs the scheduling, document-routing and staging tests,
+then inspects a temporary copy of the real executable and private dylibs
+after relocation. Missing imports, missing libmpv API exports and external
+load paths fail the check. It neither launches the modified binary nor signs
+it. Finder, rendered video, audio and distribution still require the native
+checks and separate reviewed inputs above.
