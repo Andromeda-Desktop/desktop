@@ -18,6 +18,7 @@ class Button;
 class Renderer;
 class Image;
 class Label;
+class MediaSessionMacos;
 class MprisServer;
 class MusicLibrary;
 class ProgressBar;
@@ -98,7 +99,9 @@ private:
   [[nodiscard]] static std::string resumeKey(const std::string& path);
 
   MpvPlayer m_mpv;
-#if !defined(__APPLE__)
+#if defined(__APPLE__)
+  std::unique_ptr<MediaSessionMacos> m_media;
+#else
   std::unique_ptr<MprisServer> m_mpris;
 #endif
   std::unique_ptr<VideoSurface> m_video;

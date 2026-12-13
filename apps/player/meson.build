@@ -37,10 +37,13 @@ test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/vide
   dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
 
 if is_macos
-  executable('andromeda-player', _common_sources + files('src/main.cpp', 'src/video_surface_macos.cpp'),
+  add_languages('objcpp', native: false)
+  executable('andromeda-player',
+    _common_sources + files('src/main.cpp', 'src/media_session_macos.mm', 'src/video_surface_macos.cpp'),
     dependencies: [_desk_app_sp.get_variable('desk_app_dep'), _mpv_headers, dependency('libavformat'),
-      dependency('libavutil'), dependency('egl')],
+      dependency('libavutil'), dependency('egl'), dependency('appleframeworks', modules: ['Foundation', 'MediaPlayer'])],
     cpp_args: _app_args,
+    objcpp_args: ['-std=c++23', '-fobjc-arc'] + _warnings,
     link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
     install: true,
   )

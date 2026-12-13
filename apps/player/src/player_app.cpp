@@ -30,6 +30,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #if defined(__APPLE__)
+#include "media_session_macos.h"
 #include "video_surface_macos.h"
 #else
 #include "video_surface.h"
@@ -91,7 +92,9 @@ void PlayerApp::startup() {
   m_artCache.releaseUnusedOn(loop().renderContext().unusedCacheRelease());
   loop().addSource(&m_artCache);
   m_mpv.setChangedCallback([this](bool seeked) { onPlayerChanged(seeked); });
-#if !defined(__APPLE__)
+#if defined(__APPLE__)
+  m_media = std::make_unique<MediaSessionMacos>(m_mpv);
+#else
   if (bus() != nullptr) {
     m_mpris = MprisServer::tryCreate(
         *bus(), m_mpv,
@@ -236,7 +239,11 @@ void PlayerApp::windowSurfaceLost(AppWindow& window) {
 AppWindow* PlayerApp::videoHost() const { return m_pip != nullptr ? m_pip : m_window; }
 
 void PlayerApp::releaseInhibitor() {
-#if !defined(__APPLE__)
+#if defined(__APPLE__)
+  if (m_media != nullptr) {
+    m_media->setKeepDisplayAwake(false);
+  }
+#else
   if (m_inhibitor != nullptr) {
     zwp_idle_inhibitor_v1_destroy(m_inhibitor);
     m_inhibitor = nullptr;
@@ -566,7 +573,11 @@ void PlayerApp::onPlayerChanged(bool seeked) {
       m_window->requestRebuild();
     }
   }
-#if !defined(__APPLE__)
+#if defined(__APPLE__)
+  if (m_media != nullptr) {
+    m_media->update(seeked);
+  }
+#else
   if (m_mpris != nullptr) {
     m_mpris->update(seeked);
   }
@@ -654,11 +665,17 @@ void PlayerApp::updateTransport() {
 }
 
 void PlayerApp::updateInhibit() {
-#if !defined(__APPLE__)
   const MpvPlayer::State& s = m_mpv.state();
   // Video in front only; audio alone never keeps the screen on (docs/apps.md §5).
   AppWindow* host = videoHost();
   const bool want = host != nullptr && s.hasVideo && !s.paused && !s.idle && !s.eof;
+#if defined(__APPLE__)
+  // The activity is process-wide, so a minimized or hidden video window gives it up here.
+  const bool seen = want && host->surface() != nullptr && !host->surface()->state().suspended;
+  if (m_media != nullptr) {
+    m_media->setKeepDisplayAwake(seen);
+  }
+#else
   if (const int inputs = (host != nullptr) | s.hasVideo << 1 | s.paused << 2 | s.idle << 3 | s.eof << 4;
       inputs != m_inhibitInputs) {
     m_inhibitInputs = inputs;
