@@ -349,11 +349,17 @@ namespace {
 - (void)windowDidEnterFullScreen:(NSNotification*)notification {
   if (_owner != nullptr) {
     _owner->updateState();
+    if (std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+      std::fputs("CI_UX_FULLSCREEN_FINISHED active=1\n", stderr);
+    }
   }
 }
 - (void)windowDidExitFullScreen:(NSNotification*)notification {
   if (_owner != nullptr) {
     _owner->updateState();
+    if (std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+      std::fputs("CI_UX_FULLSCREEN_FINISHED active=0\n", stderr);
+    }
   }
 }
 - (void)windowDidChangeOcclusionState:(NSNotification*)notification {
@@ -564,6 +570,9 @@ namespace {
 
 - (void)keyDown:(NSEvent*)event {
   if (_owner != nullptr) {
+    if (event.keyCode == 53 && std::getenv("ANDROMEDA_CI_PLAYER_UX")) {
+      std::fputs("CI_UX_ESCAPE_RECEIVED\n", stderr);
+    }
     _owner->display().keyboard(keyboardEvent(event, true), &_owner->surface());
   }
 }

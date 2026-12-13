@@ -14,7 +14,7 @@ def make_clip(path):
     w, h, fps = 320, 180, 12
     with path.open("wb") as video:
         video.write(f"YUV4MPEG2 W{w} H{h} F{fps}:1 Ip A1:1 C420jpeg\n".encode())
-        for i in range(fps * 64):
+        for i in range(fps * 80):
             y, u, v = ((155, 67, 47), (101, 192, 214))[(i // (fps * 2)) % 2]
             # Gray border and a moving white square make this a recognizable test clip.
             rgb_mark = (i * 4) % (w - 56) + 12
@@ -37,12 +37,12 @@ def make_media(work):
     make_clip(source)
     # Keep subtitle fixtures out of the screenshot until the user chooses a track.
     for name in ("English", "Nepali"):
-        (work / f"{name}.srt").write_text(f"1\n00:00:00,500 --> 00:01:03,000\n{name} test subtitle\n")
+        (work / f"{name}.srt").write_text(f"1\n00:00:00,500 --> 00:01:19,000\n{name} test subtitle\n")
     clip = work / "Andromeda tracks test.mkv"
     subprocess.run([
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", source,
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=64",
-        "-f", "lavfi", "-i", "sine=frequency=880:duration=64",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=80",
+        "-f", "lavfi", "-i", "sine=frequency=880:duration=80",
         "-i", work / "English.srt", "-i", work / "Nepali.srt",
         "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-map", "4:s",
         "-c:v", "ffv1", "-threads", "2", "-c:a", "pcm_s16le", "-c:s", "srt",
@@ -182,11 +182,13 @@ def ux_test(runner, helper, work, baselines):
     key(53)
     mark = len(events())
     pointer("click", .844, .919)
-    until("fullscreen button enters native fullscreen",
-          lambda: "CI_UX_WINDOW fullscreen=1" in events()[mark:], 8)
+    # The window style bit can change before AppKit is ready for the next transition.
+    until("fullscreen button finishes entering native fullscreen",
+          lambda: "CI_UX_FULLSCREEN_FINISHED active=1" in events()[mark:], 10)
     mark = len(events())
     key(53)
-    until("Escape exits native fullscreen", lambda: "CI_UX_WINDOW fullscreen=0" in events()[mark:], 8)
+    until("Escape finishes exiting native fullscreen",
+          lambda: "CI_UX_FULLSCREEN_FINISHED active=0" in events()[mark:], 10)
 
 
 def request_window(helper, pid):
