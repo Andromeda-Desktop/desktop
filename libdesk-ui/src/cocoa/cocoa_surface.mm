@@ -420,12 +420,15 @@ namespace {
   if (_tracking != nil) {
     [self removeTrackingArea:_tracking];
   }
-  _tracking = [[NSTrackingArea alloc]
-      initWithRect:NSZeroRect
-           options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
-             owner:self
-          userInfo:nil];
-  [self addTrackingArea:_tracking];
+  _tracking = nil;
+  if (_tracksPointer) {
+    _tracking = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:_tracking];
+  }
   [super updateTrackingAreas];
 }
 
@@ -641,8 +644,9 @@ CocoaSurface::CocoaSurface(CocoaDisplay& display) : m_display(display) {}
 
 CocoaSurface::~CocoaSurface() { destroyView(); }
 
-void CocoaSurface::createView(NSView* superview, NSRect frame) {
+void CocoaSurface::createView(NSView* superview, NSRect frame, bool tracksPointer) {
   m_view = [[AndromedaSurfaceView alloc] initWithOwner:this frame:frame];
+  m_view.tracksPointer = tracksPointer;
   m_layer = [CAMetalLayer layer];
   m_layer.opaque = NO;
   m_layer.contentsScale = bufferScale();
@@ -830,15 +834,14 @@ public:
     }
     const auto w = std::max(1L, std::lround(rect.width));
     const auto h = std::max(1L, std::lround(rect.height));
-    m_host = [[AndromedaGlassHostView alloc] initWithFrame:NSZeroRect];
-    m_effect = [[NSGlassEffectView alloc] initWithFrame:NSMakeRect(0, 0, w, h)];
+    m_host = [[AndromedaGlassHostView alloc] initWithFrame:frameFor(rect)];
+    m_effect = [[NSGlassEffectView alloc] initWithFrame:m_host.bounds];
     m_effect.style = NSGlassEffectViewStyleClear;
-    m_effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [m_host addSubview:m_effect];
     [container addSubview:m_host positioned:NSWindowAbove relativeTo:m_parent.view()];
     seedScale(m_parent.window().screen);
     setRenderContext(m_parent.renderContext());
-    createView(m_effect, m_effect.bounds);
+    createView(m_effect, m_effect.bounds, false);
     m_view.translatesAutoresizingMaskIntoConstraints = NO;
     m_effect.contentView = m_view;
     if (std::getenv("ANDROMEDA_CI_TRACE_MOUSE")) {
@@ -859,11 +862,16 @@ public:
   }
 
   void update(const GlassRect& rect, float radius, float opacity) {
-    NSView* parentView = m_parent.view();
-    NSRect frame = [parentView convertRect:NSMakeRect(rect.x, rect.y, rect.width, rect.height)
-                                    toView:parentView.superview];
+    if (bufferScale() != m_parent.bufferScale()) {
+      backingChanged();
+    }
+    const NSRect frame = frameFor(rect);
     if (!NSEqualRects(m_host.frame, frame)) {
       m_host.frame = frame;
+    }
+    // Fit explicitly: autoresizing a pre-sized child from a zero-sized host doubles the material bounds.
+    if (!NSEqualRects(m_effect.frame, m_host.bounds)) {
+      m_effect.frame = m_host.bounds;
     }
     if (m_effect.cornerRadius != radius) {
       m_effect.cornerRadius = radius;
@@ -892,6 +900,12 @@ public:
   [[nodiscard]] const Node* source() const { return m_proxy.source(); }
 
 private:
+  [[nodiscard]] NSRect frameFor(const GlassRect& rect) const {
+    NSView* parentView = m_parent.view();
+    return [parentView convertRect:NSMakeRect(rect.x, rect.y, rect.width, rect.height)
+                            toView:parentView.superview];
+  }
+
   CocoaToplevel& m_parent;
   AndromedaGlassHostView* m_host = nil;
   NSGlassEffectView* m_effect = nil;

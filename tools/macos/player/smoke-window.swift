@@ -109,9 +109,17 @@ if action == "controls" {
         }
         return (changed, light)
     }
-    guard let (bottom, glyphs) = changes(bar), let (middle, _) = changes(mid) else { exit(1) }
-    print("bottom changed: \(bottom), new light details: \(glyphs), middle changed: \(middle)")
-    exit(bottom >= 260 && glyphs >= 6 && middle < 100 ? 0 : 1)
+    // The 720-point capsule in this fixed 960 x 600 test window leaves visible video on either
+    // side and above it. A layer larger than its controls must not pass the screenshot check.
+    let above = CGRect(x: 0.28, y: 0.755, width: 0.44, height: 0.045)
+    let left = CGRect(x: 0.025, y: 0.855, width: 0.06, height: 0.065)
+    let right = CGRect(x: 0.915, y: 0.855, width: 0.06, height: 0.065)
+    guard let (bottom, glyphs) = changes(bar), let (middle, _) = changes(mid),
+          let (upperSpill, _) = changes(above), let (leftSpill, _) = changes(left),
+          let (rightSpill, _) = changes(right) else { exit(1) }
+    print("bottom changed: \(bottom), new light details: \(glyphs), middle changed: \(middle), spill top/left/right: \(upperSpill)/\(leftSpill)/\(rightSpill)")
+    exit(bottom >= 260 && glyphs >= 6 && middle < 100
+         && max(upperSpill, leftSpill, rightSpill) < 65 ? 0 : 1)
 }
 
 guard action == "color",
