@@ -3,7 +3,7 @@
 into a sysroot for cross-builds: headers, dylibs and pkg-config files under PREFIX (default ~/.cache/andromeda-mac/deps).
 Also writes PREFIX/../cross.ini, the meson cross file for arm64-apple-macos26 with the xtool Darwin SDK (DARWIN_SDK).
 Cairo is built from source instead: its bottle links X11 and xcb, which a Mac app never uses.
-Usage: deps.py [PREFIX]"""
+Usage: deps.py [PREFIX [BUILD_INPUTS.json]]"""
 import hashlib
 import json
 import os
@@ -104,24 +104,57 @@ def resolve(roots):
     return seen, order
 
 
-def main():
-    os.makedirs(CACHE, exist_ok=True)
-    shutil.rmtree(PREFIX, ignore_errors=True)
-    os.makedirs(PREFIX)
+def inputs():
+    if len(sys.argv) == 3:
+        with open(sys.argv[2]) as stream:
+            lock = json.load(stream)
+        version = lock["cairo"]["version"]
+        source = {"url": f"https://cairographics.org/releases/cairo-{version}.tar.xz", "checksum": lock["cairo"]["sha256"]}
+        bottles = {name: {"sha256": digest,
+                          "url": f"https://ghcr.io/v2/homebrew/core/{name.replace('@', '/')}/blobs/sha256:{digest}"}
+                   for name, digest in lock[TAG].items()}
+        for name, links in lock.get("omit_tool_symlinks", {}).items():
+            bottles[name]["omit_tool_symlinks"] = links
+        return bottles, {"versions": {"stable": version}, "urls": {"stable": source}}
     infos, order = resolve(ROOTS)
+    bottles = {}
     for name in order:
         if name == "cairo":
             continue
         files = infos[name]["bottle"]["stable"]["files"]
-        bottle = files.get(TAG) or files.get("all")
-        if not bottle:
+        bottles[name] = files.get(TAG) or files.get("all")
+        if not bottles[name]:
             sys.exit(f"{name}: no {TAG} bottle")
+    return bottles, infos["cairo"]
+
+
+def bottle_filter(omit_tool_symlinks):
+    # Pinned bottles sometimes link package-management tools into Homebrew's
+    # global prefix. These exact, unused symlinks aren't part of the app runtime.
+    # The data filter still checks every other archive entry.
+    def filter_member(member, destination):
+        if member.issym() and omit_tool_symlinks.get(member.name) == member.linkname:
+            return None
+        return tarfile.data_filter(member, destination)
+
+    return filter_member
+
+
+def main():
+    bottles, cairo_info = inputs()
+    os.makedirs(CACHE, exist_ok=True)
+    shutil.rmtree(PREFIX, ignore_errors=True)
+    os.makedirs(PREFIX)
+    for name, bottle in bottles.items():
         path = os.path.join(CACHE, f"{name}-{bottle['sha256'][:16]}.tar.gz")
         if not os.path.exists(path):
             fetch(bottle["url"], path, auth=True)
+        with open(path, "rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != bottle["sha256"]:
+                sys.exit(f"{name}: sha256 mismatch for {path}")
         # A bottle holds NAME/VERSION/{include,lib,share}; its contents merge into PREFIX like a Homebrew prefix.
         with tempfile.TemporaryDirectory() as tmp, tarfile.open(path) as tar:
-            tar.extractall(tmp, filter="data")
+            tar.extractall(tmp, filter=bottle_filter(bottle.get("omit_tool_symlinks", {})))
             (version,) = os.listdir(os.path.join(tmp, name))
             shutil.copytree(os.path.join(tmp, name, version), PREFIX, dirs_exist_ok=True, symlinks=True)
         print(name, version)
@@ -178,7 +211,7 @@ cpu_family = 'aarch64'
 cpu = 'arm64'
 endian = 'little'
 """)
-    cairo(infos["cairo"], os.path.join(os.path.dirname(PREFIX), "cross.ini"))
+    cairo(cairo_info, os.path.join(os.path.dirname(PREFIX), "cross.ini"))
 
 
 if __name__ == "__main__":

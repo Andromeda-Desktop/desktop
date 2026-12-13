@@ -37,6 +37,14 @@ test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/vide
   dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
 
 if is_macos
+  add_languages('objcpp', native: false)
+  executable('cocoa_window_controls_test', 'tests/cocoa_window_controls_test.mm',
+    dependencies: _desk_app_sp.get_variable('desk_app_dep'),
+    objcpp_args: ['-std=c++23', '-fobjc-arc', '-fblocks'] + (is_libcxx ? ['-fexperimental-library'] : []),
+    link_language: 'cpp',
+    link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
+    build_by_default: false,
+  )
   executable('andromeda-player', _common_sources + files('src/main.cpp', 'src/video_surface_macos.cpp'),
     dependencies: [_desk_app_sp.get_variable('desk_app_dep'), _mpv_headers, dependency('libavformat'),
       dependency('libavutil'), dependency('egl')],

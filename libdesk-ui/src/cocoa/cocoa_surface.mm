@@ -811,7 +811,7 @@ bool CocoaToplevel::initialize(OutputId output, const ToplevelSurfaceConfig& con
   }
   seedScale(screen);
   const NSRect content = NSMakeRect(0, 0, std::max(1U, config.width), std::max(1U, config.height));
-  // The app draws its own header and window buttons, as on Wayland; AppKit keeps the edges, shadow and corners.
+  // The app opts into native buttons only when it reserves space for them in the header.
   const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
       | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView;
   AndromedaWindow* window = [[AndromedaWindow alloc] initWithContentRect:content
@@ -823,9 +823,6 @@ bool CocoaToplevel::initialize(OutputId output, const ToplevelSurfaceConfig& con
   window.releasedWhenClosed = NO;
   window.titlebarAppearsTransparent = YES;
   window.titleVisibility = NSWindowTitleHidden;
-  for (NSWindowButton button : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton}) {
-    [window standardWindowButton:button].hidden = YES;
-  }
   window.opaque = NO;
   window.backgroundColor = NSColor.clearColor;
   window.tabbingMode = NSWindowTabbingModeDisallowed;
@@ -840,6 +837,7 @@ bool CocoaToplevel::initialize(OutputId output, const ToplevelSurfaceConfig& con
                                        config.maxHeight > 0 ? config.maxHeight : CGFLOAT_MAX);
   }
   m_window = window;
+  (void)setNativeWindowControls(0.0F);
 
   AndromedaWindowDelegate* delegate = [[AndromedaWindowDelegate alloc] init];
   delegate.owner = this;
@@ -877,6 +875,9 @@ void CocoaToplevel::closeRequested() {
 }
 
 void CocoaToplevel::contentResized() {
+  if (m_nativeHeaderHeight > 0.0F) {
+    (void)setNativeWindowControls(m_nativeHeaderHeight);
+  }
   const NSSize size = m_view.bounds.size;
   const auto width = static_cast<std::uint32_t>(std::max(1.0, size.width));
   const auto height = static_cast<std::uint32_t>(std::max(1.0, size.height));
@@ -918,6 +919,43 @@ void CocoaToplevel::setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) 
 void CocoaToplevel::setTitle(const std::string& title) {
   m_window.title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
   setAccessibleTitle(title);
+}
+
+float CocoaToplevel::setNativeWindowControls(float headerHeight) {
+  NSButton* buttons[] = {[m_window standardWindowButton:NSWindowCloseButton],
+                         [m_window standardWindowButton:NSWindowMiniaturizeButton],
+                         [m_window standardWindowButton:NSWindowZoomButton]};
+  bool show = headerHeight > 0.0F && !(m_window.styleMask & NSWindowStyleMaskFullScreen);
+  NSRect group = NSZeroRect;
+  if (show) {
+    for (NSButton* button : buttons) {
+      if (button == nil || button.window != m_window || NSIsEmptyRect(button.bounds)) {
+        show = false;
+        break;
+      }
+      group = NSUnionRect(group, [m_view convertRect:button.bounds fromView:button]);
+    }
+    show = show && NSMinX(group) >= 0 && NSMaxX(group) <= NSMidX(m_view.bounds);
+  }
+  m_nativeHeaderHeight = show ? headerHeight : 0.0F;
+  for (NSButton* button : buttons) {
+    button.hidden = !show;
+    if (!show) {
+      continue;
+    }
+    // Keep the buttons in AppKit's title bar, including its hit region and hover tracking.
+    NSView* parent = button.superview;
+    const NSRect bounds = parent.bounds;
+    const NSRect frame = button.frame;
+    if (NSHeight(bounds) >= NSHeight(frame)) {
+      const NSPoint center = [parent convertPoint:NSMakePoint(0, headerHeight * 0.5) fromView:m_view];
+      const CGFloat y = std::clamp(center.y - NSHeight(frame) * 0.5, NSMinY(bounds), NSMaxY(bounds) - NSHeight(frame));
+      if (y != frame.origin.y) {
+        [button setFrameOrigin:NSMakePoint(frame.origin.x, y)];
+      }
+    }
+  }
+  return show ? static_cast<float>(std::ceil(NSMaxX(group) + NSMinX(group))) : 0.0F;
 }
 
 void CocoaToplevel::beginMove(std::uint32_t /*serial*/) {
