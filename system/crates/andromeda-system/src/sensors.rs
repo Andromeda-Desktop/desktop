@@ -3,7 +3,7 @@
 //! fed by Wi-Fi sensing through the patched iwlmld `wifi_presence`): sensing runs and is read each
 //! second only while a client holds a claim.
 
-use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -14,6 +14,7 @@ use zbus::fdo::Error;
 use zbus::message::Header;
 use zbus::{Connection, interface};
 
+use crate::bus::OwnerWatch;
 use crate::polkit;
 use andromeda_rt::logged::Logged;
 
@@ -36,13 +37,13 @@ pub enum Presence {
 pub struct Sensors {
     root: PathBuf,
     /// Unique bus names that claim presence.
-    claims: BTreeSet<String>,
+    claims: HashMap<String, OwnerWatch>,
     presence: Presence,
 }
 
 impl Default for Sensors {
     fn default() -> Self {
-        Self { root: PathBuf::from("/"), claims: BTreeSet::new(), presence: Presence::Unknown }
+        Self { root: PathBuf::from("/"), claims: HashMap::new(), presence: Presence::Unknown }
     }
 }
 
@@ -82,7 +83,6 @@ impl Sensors {
         self.presence as u32
     }
 
-
     /// Runs presence sensing until `ReleasePresence` or until the caller leaves the bus.
     #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
     async fn claim_presence(
@@ -93,20 +93,19 @@ impl Sensors {
         polkit::check(conn, &header, "org.andromeda.system.presence").await?;
         presence_sensor(&self.root).map_err(|e| Error::NotSupported(format!("{e:#}")))?;
         let owner = header.sender().ok_or_else(|| Error::Failed("no sender".into()))?.to_string();
-        if !self.claims.insert(owner.clone()) {
-            return Ok(());
-        }
-        self.publish_claims();
-        let conn = conn.clone();
-        tokio::spawn(async move {
-            if crate::bus::vanished(&conn, &owner).await.is_ok()
-                && let Ok(iface) = conn.object_server().interface::<_, Sensors>(PATH).await
-            {
-                let mut sensors = iface.get_mut().await;
-                sensors.claims.remove(&owner);
-                sensors.publish_claims();
-            }
+        self.claims.entry(owner.clone()).or_insert_with(|| {
+            let conn = conn.clone();
+            OwnerWatch::spawn(async move {
+                if crate::bus::vanished(&conn, &owner).await.is_ok()
+                    && let Ok(iface) = conn.object_server().interface::<_, Sensors>(PATH).await
+                {
+                    let mut sensors = iface.get_mut().await;
+                    sensors.claims.remove(&owner);
+                    sensors.publish_claims();
+                }
+            })
         });
+        self.publish_claims();
         Ok(())
     }
 
