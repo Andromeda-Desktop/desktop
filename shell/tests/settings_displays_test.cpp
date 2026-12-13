@@ -84,6 +84,12 @@ int main() {
   expectPair("Drag above monitor", snapDisplayPosition(twoDisplays, twoDisplays[0], 1950, -900, 120), {1920, -1080});
   // Drag laptop below monitor -> snaps cleanly to bottom edge (1920, 1440).
   expectPair("Drag below monitor", snapDisplayPosition(twoDisplays, twoDisplays[0], 1950, 1300, 120), {1920, 1440});
+  // Drag laptop under monitor, right edges nearly level -> right edges align (2560, 1440).
+  expectPair(
+      "Drag below, right-aligned", snapDisplayPosition(twoDisplays, twoDisplays[0], 2550, 1450, 120), {2560, 1440}
+  );
+  // Drag laptop left of monitor, bottom edges nearly level -> bottom edges align (0, 360).
+  expectPair("Drag left, bottom-aligned", snapDisplayPosition(twoDisplays, twoDisplays[0], 10, 350, 120), {0, 360});
 
   // A level drag across the monitor stays beside it: left while the laptop's centre is left of the monitor's centre,
   // right after.
