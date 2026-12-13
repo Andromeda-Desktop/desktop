@@ -103,12 +103,23 @@ void Box::setNoAa(bool noAa) {
 
 void Box::setSize(float w, float h) {
   Node::setSize(w, h);
-  m_rect->setFrameSize(w, h);
+  if (m_rect != nullptr) {
+    m_rect->setFrameSize(w, h);
+  }
 }
 
 void Box::setFrameSize(float w, float h) {
   Node::setFrameSize(w, h);
-  m_rect->setFrameSize(w, h);
+  if (m_rect != nullptr) {
+    m_rect->setFrameSize(w, h);
+  }
+}
+
+std::unique_ptr<Node> Box::removeChild(Node* child) {
+  if (child == m_rect) {
+    m_rect = nullptr;
+  }
+  return Node::removeChild(child);
 }
 
 void Box::resolveGlassFill() {
@@ -200,4 +211,11 @@ void Box::setCardStyle(float scale, float fillOpacity, bool showBorder) {
   setRadius(Style::scaledRadiusXl(scale));
 }
 
-void Box::syncStyle() { m_rect->setStyle(m_style); }
+void Box::syncStyle() {
+  if (m_rect == nullptr) {
+    auto rect = std::make_unique<RectNode>();
+    rect->setFrameSize(width(), height());
+    m_rect = static_cast<RectNode*>(insertChildAt(0, std::move(rect)));
+  }
+  m_rect->setStyle(m_style);
+}
