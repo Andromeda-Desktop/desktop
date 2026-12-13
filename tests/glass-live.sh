@@ -211,5 +211,5 @@ while read -r name t0 t1 e0 e1 c0 c1 s0 s1 crss srss; do
 done < "$OUT/scenarios.txt"
 cat "$OUT/scanout.txt" 2> /dev/null | tee -a "$OUT/report.txt"
 echo "buildGaps / setupGaps: intervals >25 ms between logged builds on the same output (steady / other), summed across outputs. Not missed presentations; idle and VRR can cause gaps. n/a = no comparable pair." | tee -a "$OUT/report.txt"
-echo "budget: exec99 (own GPU) <= 4.17 ms (25 % of a 60 Hz frame); p99 adds the submit hand-off and queueing" | tee -a "$OUT/report.txt"
+echo "budget: exec99 (own GPU) <= 4.17 ms (25 % of a 60 Hz frame); buildGaps 0 in animated scenarios; p99 adds the submit hand-off and queueing" | tee -a "$OUT/report.txt"
 echo "stress rows, reported but not budgeted: launcher_typing_over_scroll, worst" | tee -a "$OUT/report.txt"
