@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: ['viewer/macos-window-*']
+  pull_request:
+    branches: ['standalone-apps-78']
     paths:
       - apps/viewer/**
       - andromeda-preview/**
@@ -17,6 +19,7 @@ permissions:
 
 jobs:
   window:
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'viewer/macos-window-')
     runs-on: macos-26
     timeout-minutes: 30
     concurrency:
@@ -51,7 +54,7 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           tools/build.sh meson setup apps/viewer/build-macos apps/viewer --cross-file "$HOME/.cache/andromeda-mac/cross.ini" --buildtype=release
-          tools/build.sh ninja -C apps/viewer/build-macos -k 0
+          tools/build.sh ninja -C apps/viewer/build-macos -k 0 -j 4
           apps/viewer/build-macos/document_model_test
           apps/viewer/build-macos/tab_set_test
       - name: LaunchServices cold PDF and warm image
