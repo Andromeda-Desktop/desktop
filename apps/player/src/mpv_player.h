@@ -93,6 +93,7 @@ public:
   [[nodiscard]] const MpvLib* lib() const noexcept { return m_lib; }
 
   void load(const std::string& path, double startSeconds);
+  void append(const std::string& path);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
   void next();

@@ -87,7 +87,7 @@ void PlayerApp::startup() {
   loop().addSource(&m_artCache);
   m_mpv.setChangedCallback([this](bool seeked) { onPlayerChanged(seeked); });
   if (bus() != nullptr) {
-    m_mpris = std::make_unique<MprisServer>(
+    m_mpris = MprisServer::tryCreate(
         *bus(), m_mpv,
         MprisServer::Actions{
             .raise = [this] {
@@ -379,7 +379,7 @@ void PlayerApp::updatePipProgress() {
 void PlayerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
   DeskApp::activate(activationToken);
   if (!uris.empty()) {
-    play(pathFromUri(uris.front()));
+    play(pathFromUri(uris.front()), std::span(uris).subspan(1));
   }
 }
 
@@ -413,7 +413,7 @@ std::string PlayerApp::resumeKey(const std::string& path) {
   return out;
 }
 
-void PlayerApp::play(const std::string& path) {
+void PlayerApp::play(const std::string& path, std::span<const std::string> remainingUris) {
   if (!m_mpv.initialize()) {
     kLog.warn("libmpv is not available");
     return;
@@ -430,6 +430,9 @@ void PlayerApp::play(const std::string& path) {
   // vo=libmpv needs the render context before the file opens its video output, or mpv turns video off.
   placeVideo();
   m_mpv.load(path, start);
+  for (const auto& uri : remainingUris) {
+    m_mpv.append(pathFromUri(uri));
+  }
   if (m_window != nullptr) {
     m_window->requestRebuild();
   }
