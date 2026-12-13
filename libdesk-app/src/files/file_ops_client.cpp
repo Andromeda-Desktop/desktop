@@ -464,6 +464,7 @@ std::uint64_t FileOpsClient::refresh(const std::string& path) {
         }
         apply(m_jobs[path], all, true);
       });
+  return serial;
 }
 
 void FileOpsClient::notify(const Job& job) {
