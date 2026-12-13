@@ -12,7 +12,7 @@ struct sd_bus;
 struct sd_bus_message;
 struct sd_bus_error;
 struct sd_bus_slot;
-struct wl_event_loop;
+struct wl_display;
 struct wl_event_source;
 
 namespace andromeda {
@@ -24,7 +24,7 @@ namespace andromeda {
   class AppsBus {
   public:
     // `reloadConfig` runs after SetAppRule rewrote the settings file; `refreshCapChanged` after the refresh cap moved.
-    AppsBus(wl_event_loop* loop, std::function<void()> reloadConfig, std::function<void()> refreshCapChanged);
+    AppsBus(wl_display* display, std::function<void()> reloadConfig, std::function<void()> refreshCapChanged);
     ~AppsBus();
     AppsBus(const AppsBus&) = delete;
     AppsBus& operator=(const AppsBus&) = delete;
@@ -54,6 +54,9 @@ namespace andromeda {
     static int onSetFreezeHidden(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onRelease(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onList(sd_bus_message* message, void* data, sd_bus_error* error);
+    // The focused window's process (0: none) and the process of each Wayland client and mapped window: the memory
+    // job guard never freezes them.
+    static int onWindows(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onNames(sd_bus_message* reply, void* data, sd_bus_error* error);
     static int onOwnerChanged(sd_bus_message* message, void* data, sd_bus_error* error);
     static int getPresenting(sd_bus* bus, const char* path, const char* interface, const char* property,
@@ -69,6 +72,7 @@ namespace andromeda {
     int appendApps(sd_bus_message* message);
     void changed();
 
+    wl_display* m_display;
     std::function<void()> m_reloadConfig;
     std::function<void()> m_refreshCapChanged;
     bool m_presenting = false;
