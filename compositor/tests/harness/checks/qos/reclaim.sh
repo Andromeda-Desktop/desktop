@@ -91,22 +91,24 @@ frozen() { [[ $(awk '$1 == "frozen" {print $2}' "$CGROUP/cgroup.events") == "$1"
 start=$(current)
 ((start >= 150 * MIB)) || fail "the client scope holds only $((start / MIB)) MiB, want its 200 MiB of page cache"
 private "$ANDROMEDA" settle > /dev/null
+# Passes are counted from the compositor's log: under host memory pressure the kernel also reclaims the client's page
+# cache, so a fall of memory.current alone does not prove a pass.
+passes() { grep -c "reclaim of $UNIT: the kernel took" "$RUNTIME_DIR/compositor.log" || true; }
 
-# Focused or visible, nothing is reclaimed: the memory stays while the delays pass.
+# Focused or visible, nothing is reclaimed while the delays pass.
 frozen 0 || fail "the focused client scope is frozen"
 sleep 0.7 # real time: a reclaim of the visible window would come within three 0.2 s pass intervals
-((start - $(current) < 4 * MIB)) || fail "the visible window lost $(((start - $(current)) / MIB)) MiB to reclaim"
+(($(passes) == 0)) || fail "the visible window got $(passes) reclaim passes"
 
 # Hidden for good: frozen at T3, then reclaimed once.
 private "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 frozen_now() { frozen 1; }
 await "the hidden client scope never froze" frozen_now
-first_drop() { (($(current) <= start - 30 * MIB)); }
-await "the first reclaim pass never took 30 MiB of the 200 MiB" first_drop
-sleep 0.3 # real time: the pass in flight ends within one chunk
+first_pass() { (($(passes) == 1 && $(current) <= start - 30 * MIB)); }
+await "the first reclaim pass never took 30 MiB of the 200 MiB" first_pass
 after_first=$(current)
 sleep 0.7 # real time: three pass intervals in which a second pass would show
-((after_first - $(current) < 4 * MIB)) || fail "the frozen scope got a second pass in the same freeze: $((after_first / MIB)) MiB, now $(($(current) / MIB)) MiB"
+(($(passes) == 1)) || fail "the frozen scope got $(passes) passes in one freeze"
 
 # Thawed and hidden again: a frozen cgroup cannot fault, so this is the next pass, after the interval since the last.
 private "$ANDROMEDA" msg workspace-switch:1 > /dev/null
@@ -114,15 +116,14 @@ thawed() { frozen 0; }
 await "the client scope did not thaw" thawed
 private "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 await "the hidden client scope never froze again" frozen_now
-second_drop() { (($(current) <= after_first - 10 * MIB)); }
-await "no reclaim pass followed the second freeze" second_drop
+second_pass() { (($(passes) == 2 && $(current) <= after_first - 10 * MIB)); }
+await "no reclaim pass followed the second freeze" second_pass
 
-# Focused again: the scope thaws and no further pass runs. A pass in flight ends within one chunk.
+# Focused again: the scope thaws and no further pass runs.
 private "$ANDROMEDA" msg workspace-switch:1 > /dev/null
 await "the client scope did not thaw" thawed
-sleep 0.3 # real time: a pass in flight stops after its current 64 MiB chunk
 settled=$(current)
 sleep 0.7 # real time: three pass intervals in which a reclaim would show
-((settled - $(current) < 4 * MIB)) || fail "a focused client scope kept losing memory: $((settled / MIB)) MiB, now $(($(current) / MIB)) MiB"
+(($(passes) == 2)) || fail "a focused client scope got another pass: $(passes) in all"
 
 echo "the hidden scope fell from $((start / MIB)) MiB to $((after_first / MIB)) MiB in one pass per freeze, lost more after the next freeze, and stayed at about $((settled / MIB)) MiB once focused"
