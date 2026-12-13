@@ -4,18 +4,25 @@
 class VisibleFrameRequest {
 public:
   void request() noexcept { m_pending = true; }
-  void clear() noexcept { m_pending = false; }
+  void clear() noexcept { m_pending = m_occludedDemand = false; }
+  void observeVisibility(bool visible) noexcept { m_occludedDemand |= m_pending && !visible; }
+  bool takeOcclusionRedraw() noexcept {
+    const bool result = m_occludedDemand;
+    m_occludedDemand = false;
+    return result;
+  }
   [[nodiscard]] bool ready(bool visible) const noexcept { return visible && m_pending; }
   bool take(bool visible) noexcept {
     if (!ready(visible)) {
       return false;
     }
-    clear();
+    m_pending = false;
     return true;
   }
 
 private:
   bool m_pending = false;
+  bool m_occludedDemand = false;
 };
 
 // A draw can consume mpv's update even if no drawable is presented.

@@ -59,6 +59,9 @@ public:
   [[nodiscard]] const MusicAlbum* findAlbum(std::string_view title, std::string_view artist = {}) const;
   [[nodiscard]] const MusicPlaylist* findPlaylist(std::string_view name) const;
 
+  // Conservative, filename-only test used when video output is unavailable.
+  [[nodiscard]] static bool hasAudioExtension(const std::filesystem::path& path);
+
   // Reads the tags of one file (headers only); false when it is not audio. `stop` interrupts a stuck read.
   [[nodiscard]] static bool readTags(const std::filesystem::path& path, MusicTrack& out,
                                      const std::stop_token* stop = nullptr);

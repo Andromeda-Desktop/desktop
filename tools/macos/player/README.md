@@ -26,6 +26,9 @@ and distribution review. There is no automatic download or Homebrew fallback.
 The recipe checks hashes and closure, not legal clearance. Input digests are not
 digests of the staged dylibs: install names are rewritten by bundle-libdesk.sh.
 
+The toolkit's fonts, icons and translations are copied to `Contents/Resources/assets`.
+Like the Terminal bundle, this omits desktop wallpapers.
+
 The executable links avformat and avutil and lazily opens
 `@executable_path/../Frameworks/libmpv.2.dylib`. Finder's MP3 and MPEG-4
 associations are Alternate, never a request to replace the user's default.

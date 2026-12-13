@@ -17,6 +17,8 @@ import tempfile
 from app_definition import APPS, definition, require
 
 TOOLS = Path(__file__).resolve().parent
+TOOLKIT_ASSETS = TOOLS.parent / "libdesk-ui/assets"
+TOOLKIT_IGNORE = shutil.ignore_patterns("*-wallpaper.png")
 UTI = {"audio/mpeg": "public.mp3", "video/mp4": "public.mpeg-4"}
 
 
@@ -120,6 +122,13 @@ def verify(contents, info, target, lock):
     require(seen == set(lock), "unused library in bundle")
     for asset in ("AppIcon.icns", "translations/player/en.json", "fonts/fonts.conf", "licenses/angle/LICENSE"):
         checked(resources / asset, resources)
+    for source in TOOLKIT_ASSETS.rglob("*"):
+        if source.is_file() and source.name not in TOOLKIT_IGNORE(str(source.parent), [source.name]):
+            relative = source.relative_to(TOOLKIT_ASSETS)
+            staged = resources / "assets" / relative
+            require(staged.is_file(), f"missing toolkit asset: {relative}")
+            checked(staged, resources)
+            require(staged.stat().st_size == source.stat().st_size, f"wrong toolkit asset: {relative}")
     require(json.loads((resources / "licenses/Inputs.json").read_text()) == lock, "wrong library receipt")
     require((resources / "translations/player/en.json").read_bytes() ==
             (APPS / "player/translations/en.json").read_bytes(), "wrong Player catalog")
@@ -151,6 +160,7 @@ def stage(args):
         shutil.copyfile(private / "lib" / lazy.name, lazy)
         command("llvm-install-name-tool", "-id", "@rpath/" + lazy.name, lazy)
         command(TOOLS / "macos/bundle-libdesk.sh", contents.parent, "", binary, lazy, env={**os.environ, "HOME": tmp})
+        shutil.copytree(TOOLKIT_ASSETS, res / "assets", ignore=TOOLKIT_IGNORE)
         (res / "translations/player").mkdir(parents=True)
         shutil.copyfile(APPS / "player/translations/en.json", res / "translations/player/en.json")
         command(TOOLS / "macos/icns.py", APPS / "player/data/icons" / (app["id"] + ".svg"), res / "AppIcon.icns")

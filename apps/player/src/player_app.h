@@ -42,7 +42,8 @@ protected:
   void shutdown() override { saveResume(); }
 
 private:
-  void play(const std::string& path, std::span<const std::string> remainingUris = {});
+  bool openSelection(const std::vector<std::string>& uris, const std::string& activationToken);
+  bool play(const std::string& path, std::span<const std::string> remainingUris = {});
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);
@@ -73,7 +74,7 @@ private:
   void onPlayerChanged(bool seeked);
   void saveResume();
   void updateInhibit();
-  void placeVideo();
+  bool placeVideo();
   void openTracks();
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
   void openChapters();

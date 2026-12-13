@@ -4,6 +4,7 @@
 #include "protocols/uri.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/sys/sys.h"
 
 #include <algorithm>
 #include <fstream>
@@ -27,16 +28,9 @@ namespace {
   constexpr Logger kLog("library");
   constexpr int kCacheVersion = 2; // 2: hasArt
 
-  bool audioExtension(const fs::path& path) {
-    std::string ext = path.extension().string();
-    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    static constexpr std::string_view kExts[] = {".flac", ".mp3", ".ogg", ".opus", ".m4a", ".aac", ".wav", ".wv", ".ape", ".alac", ".aiff"};
-    return std::ranges::find(kExts, ext) != std::end(kExts);
-  }
-
   std::int64_t mtimeOf(const fs::path& path) {
     struct stat st {};
-    return ::stat(path.c_str(), &st) == 0 ? st.st_mtim.tv_sec * 1'000'000'000LL + st.st_mtim.tv_nsec : 0;
+    return ::stat(path.c_str(), &st) == 0 ? sys::mtimeNs(st) : 0;
   }
 
   // "3/12" -> 3
@@ -70,6 +64,13 @@ struct MusicLibrary::Result {
   std::vector<MusicAlbum> albums;
   std::vector<MusicPlaylist> playlists;
 };
+
+bool MusicLibrary::hasAudioExtension(const fs::path& path) {
+  std::string ext = path.extension().string();
+  std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  static constexpr std::string_view kExts[] = {".flac", ".mp3", ".ogg", ".opus", ".m4a", ".aac", ".wav", ".wv", ".ape", ".alac", ".aiff"};
+  return std::ranges::find(kExts, ext) != std::end(kExts);
+}
 
 MusicLibrary::MusicLibrary(fs::path root, fs::path cacheFile) : m_root(std::move(root)), m_cacheFile(std::move(cacheFile)) {}
 
@@ -244,7 +245,7 @@ void MusicLibrary::findArt(MusicAlbum& album, const std::vector<MusicTrack>& tra
   g_free(sum);
   struct stat cachedStat{};
   if (::stat(cached.c_str(), &cachedStat) == 0
-      && cachedStat.st_mtim.tv_sec * 1'000'000'000LL + cachedStat.st_mtim.tv_nsec >= source.mtimeNs) {
+      && sys::mtimeNs(cachedStat) >= source.mtimeNs) {
     album.art = cached;
     return;
   }
@@ -351,7 +352,7 @@ void MusicLibrary::scan(std::function<void()> done) {
           pending.push_back(path);
           continue;
         }
-        if (!it->is_regular_file(typeError) || !audioExtension(path)) {
+        if (!it->is_regular_file(typeError) || !hasAudioExtension(path)) {
           continue;
         }
         const std::int64_t mtime = mtimeOf(path);

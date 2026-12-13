@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 
 namespace {
   constexpr Logger kLog("mac-video");
@@ -49,13 +50,22 @@ VideoSurface::~VideoSurface() {
   if (m_render != nullptr) {
     const ContextScope restore(display);
     m_player.lib()->renderSetUpdateCallback(m_render, nullptr, nullptr);
-    if (eglMakeCurrent(display, m_surface, m_surface, m_context) != EGL_TRUE) {
-      kLog.warn("could not restore the video EGL context during teardown");
+    // The window drawable may already have disappeared, but the private context outlives it.
+    if (eglMakeCurrent(display, m_cleanupSurface, m_cleanupSurface, m_context) != EGL_TRUE
+        && eglMakeCurrent(display, m_surface, m_surface, m_context) != EGL_TRUE
+        && eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_context) != EGL_TRUE) {
+      kLog.error("macOS video EGL context lost during teardown");
+      // libmpv requires its original context for renderFree, before the player itself can be destroyed.
+      // If EGL cannot ever bind it, fail this standalone process rather than deleting in the UI context.
+      std::_Exit(EXIT_FAILURE);
     }
     m_player.lib()->renderFree(m_render);
   }
   if (m_surface != EGL_NO_SURFACE) {
     eglDestroySurface(display, m_surface);
+  }
+  if (m_cleanupSurface != EGL_NO_SURFACE) {
+    eglDestroySurface(display, m_cleanupSurface);
   }
   if (m_context != EGL_NO_CONTEXT) {
     eglDestroyContext(display, m_context);
@@ -69,42 +79,72 @@ bool VideoSurface::attach(Surface& parent) {
   }
   const EGLDisplay display = m_gl.display();
   const auto window = reinterpret_cast<EGLNativeWindowType>(plane->resize(1, 1));
-  const EGLSurface next = eglCreateWindowSurface(display, m_gl.config(), window, nullptr);
+  const EGLSurface next = eglCreateWindowSurface(display, m_config, window, nullptr);
   if (next == EGL_NO_SURFACE) {
     kLog.warn("could not create the macOS video drawable (0x{:04x})", eglGetError());
     return false;
   }
-  if (m_surface != EGL_NO_SURFACE) {
-    eglDestroySurface(display, m_surface);
+  if (m_context != EGL_NO_CONTEXT) {
+    bool ready = false;
+    {
+      const ContextScope restore(display);
+      ready = eglMakeCurrent(display, next, next, m_context) == EGL_TRUE && eglSwapInterval(display, 0) == EGL_TRUE;
+    }
+    if (!ready) {
+      kLog.warn("could not prepare the replacement macOS video drawable");
+      eglDestroySurface(display, next);
+      return false;
+    }
   }
-  plane->setFrameCallback([weak = std::weak_ptr<FrameWake>(m_wake)] {
+  plane->setFrameCallback([weak = std::weak_ptr<FrameWake>(m_wake)](bool exposed) {
     if (auto wake = weak.lock(); wake && wake->owner != nullptr) {
       wake->pending.store(false, std::memory_order_relaxed);
+      if (exposed) {
+        // libmpv may have consumed its frame-ready bit while no drawable was available.
+        wake->owner->m_redraw.invalidate();
+      }
       wake->owner->render();
     }
   });
+  if (m_surface != EGL_NO_SURFACE) {
+    eglDestroySurface(display, m_surface);
+  }
   m_surface = next;
   m_plane = std::move(plane);
+  m_parent = &parent;
   m_width = m_height = 0;
   return true;
 }
 
 bool VideoSurface::initialize(Surface& parent) {
-  if (!m_player.ready() || !attach(parent)) {
+  if (!m_player.ready()) {
     return false;
   }
   const EGLDisplay display = m_gl.display();
   const ContextScope restore(display);
-  const EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-  if (eglBindAPI(EGL_OPENGL_ES_API) != EGL_TRUE) {
+  const EGLint format[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
+                           EGL_OPENGL_ES3_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
+  EGLint configCount = 0;
+  if (eglChooseConfig(display, format, &m_config, 1, &configCount) != EGL_TRUE || configCount == 0) {
+    kLog.warn("no compatible macOS video EGL config");
     return false;
   }
-  m_context = eglCreateContext(display, m_gl.config(), EGL_NO_CONTEXT, attributes);
+  const EGLint cleanupSize[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+  m_cleanupSurface = eglCreatePbufferSurface(display, m_config, cleanupSize);
+  if (m_cleanupSurface == EGL_NO_SURFACE || !attach(parent) || eglBindAPI(EGL_OPENGL_ES_API) != EGL_TRUE) {
+    return false;
+  }
+  const EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  m_context = eglCreateContext(display, m_config, EGL_NO_CONTEXT, attributes);
   if (m_context == EGL_NO_CONTEXT || eglMakeCurrent(display, m_surface, m_surface, m_context) != EGL_TRUE) {
     kLog.warn("could not bind the macOS video EGL context (0x{:04x})", eglGetError());
     return false;
   }
-  (void)eglSwapInterval(display, 0);
+
+  if (eglSwapInterval(display, 0) != EGL_TRUE) {
+    kLog.warn("could not set macOS video swap interval");
+    return false;
+  }
 
   mpv_opengl_init_params gl{.get_proc_address = procAddress, .get_proc_address_ctx = nullptr};
   mpv_render_param params[] = {
@@ -121,7 +161,7 @@ bool VideoSurface::initialize(Surface& parent) {
   return true;
 }
 
-bool VideoSurface::reparent(Surface& parent) { return m_render != nullptr && attach(parent); }
+bool VideoSurface::reparent(Surface& parent) { return m_render != nullptr && (m_parent == &parent || attach(parent)); }
 
 void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float scale) {
   if (m_plane == nullptr) {
