@@ -37,13 +37,17 @@ if ["window", "hover", "leave", "at", "click", "drag"].contains(action) {
                   let x = Double(CommandLine.arguments[4]), let y = Double(CommandLine.arguments[5]),
                   let originX = (bounds["X"] as? NSNumber)?.doubleValue,
                   let originY = (bounds["Y"] as? NSNumber)?.doubleValue,
-                  CGPreflightPostEventAccess() else { exit(2) }
+                  CGPreflightPostEventAccess(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == Int32(pid) else { exit(2) }
             func point(_ x: Double, _ y: Double) -> CGPoint {
                 CGPoint(x: originX + Double(w) * x, y: originY + Double(h) * y)
             }
             func owned(_ p: CGPoint, allowPopup: Bool) -> Bool {
                 for candidate in list {
-                    guard let box = candidate[kCGWindowBounds as String] as? [String: NSNumber],
+                    // The same normal-window ownership filter used for first hover. Ignore
+                    // WindowServer effects and system overlays that never receive these events.
+                    guard (candidate[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                          let box = candidate[kCGWindowBounds as String] as? [String: NSNumber],
                           let x = box["X"]?.doubleValue, let y = box["Y"]?.doubleValue,
                           let w = box["Width"]?.doubleValue, let h = box["Height"]?.doubleValue,
                           CGRect(x: x, y: y, width: w, height: h).contains(p) else { continue }
