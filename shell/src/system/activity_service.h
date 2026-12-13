@@ -27,6 +27,7 @@ struct ActivityRow {
   // Rates over the last kRateWindow; 0 until two samples exist.
   double cpuPercent = 0.0; // share of all CPUs
   std::uint64_t memoryBytes = 0;
+  std::uint64_t swapBytes = 0; // memory of the row's units that sits in swap
   std::uint64_t cpuUsageUsec = 0; // cumulative, for averages over the unit's lifetime
   std::uint64_t threads = 0;
   double ioReadBytesPerSec = 0.0;

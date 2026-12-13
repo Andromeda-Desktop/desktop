@@ -34,8 +34,11 @@ struct SystemStats {
   double ramUsagePercent{0.0};
   std::uint64_t ramUsedMb{0};
   std::uint64_t ramTotalMb{0};
+  std::uint64_t cachedMb{0};     // meminfo Active(file) + Inactive(file)
   std::uint64_t swapUsedMb{0};
   std::uint64_t swapTotalMb{0};
+  bool zramAvailable{false};     // a zram device exists
+  std::uint64_t zramUsedMb{0};   // RAM the zram devices hold for their compressed pages
   std::optional<double> cpuTempC;
   bool cpuTempAvailable{false};
   double cpuFreqMhz{0.0};
@@ -59,6 +62,9 @@ struct DiskStats {
   std::uint64_t freeBytes{0};
   std::uint64_t availableBytes{0};
 };
+
+// mem_used_total (third field, bytes) of one /sys/block/zram<N>/mm_stat; nullopt when the line has fewer fields.
+[[nodiscard]] std::optional<std::uint64_t> parseMmStatMemUsedTotal(std::string_view mmStat);
 
 class SystemMonitorService {
 public:
@@ -148,10 +154,13 @@ private:
   struct MemData {
     std::uint64_t totalKb{0};
     std::uint64_t usedKb{0};
+    std::uint64_t cachedKb{0};
     std::uint64_t swapTotalKb{0};
     std::uint64_t swapUsedKb{0};
   };
   [[nodiscard]] static std::optional<MemData> readMemoryKb();
+  // Sum of mem_used_total over /sys/block/zram*, in bytes; nullopt when no zram device reports.
+  [[nodiscard]] static std::optional<std::uint64_t> readZramUsedBytes();
   [[nodiscard]] static std::optional<double> readCpuTempCelsius(const SystemConfig::MonitorConfig& config);
   [[nodiscard]] static NvidiaDisplayDeviceState detectNvidiaPciDisplayDeviceState();
   [[nodiscard]] NvidiaNvmlReader& ensureNvmlReader();

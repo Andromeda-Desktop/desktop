@@ -74,9 +74,18 @@ namespace {
     monitor.releaseSampling();
   }
 
+  void testMmStat() {
+    const auto used = parseMmStatMemUsedTotal("25019691008 7721922560 7899881472        0 9261350912   580354   109321   220\n");
+    expect(used == 7'899'881'472ULL, "mem_used_total is the third mm_stat field");
+    expect(!parseMmStatMemUsedTotal("1 2").has_value(), "a short mm_stat has no mem_used_total");
+    expect(!parseMmStatMemUsedTotal("").has_value(), "an empty mm_stat has no mem_used_total");
+    expect(!parseMmStatMemUsedTotal("1 2 x 4").has_value(), "a non-numeric mem_used_total is rejected");
+  }
+
 } // namespace
 
 int main() {
+  testMmStat();
   SystemConfig::MonitorConfig config;
   config.cpuPollSeconds = 1.0F;
   config.gpuPollSeconds = 0.0F;
