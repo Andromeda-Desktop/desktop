@@ -65,6 +65,7 @@ namespace {
 } // namespace
 
 PlayerApp::PlayerApp() : DeskApp({.id = kAppId, .name = "Player"}) {
+  acceptDocumentOpens();
   i18n::Service::instance().addDomain("player", ANDROMEDA_TRANSLATIONS_DIR);
 }
 

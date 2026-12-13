@@ -166,6 +166,24 @@ std::optional<std::string> cocoaReadPasteboard(NSPasteboard* pasteboard, NSStrin
   return g_display->requestQuit(system ? Display::Quit::Now : Display::Quit::Loop) ? NSTerminateNow : NSTerminateCancel;
 }
 
+- (void)application:(NSApplication*)sender openFiles:(NSArray<NSString*>*)filenames {
+  std::vector<std::string> paths;
+  paths.reserve(filenames.count);
+  for (NSString* filename in filenames) {
+    const char* path = filename.fileSystemRepresentation;
+    if (path == nullptr) {
+      [sender replyToOpenOrPrint:NSApplicationDelegateReplyFailure];
+      return;
+    }
+    paths.emplace_back(path);
+  }
+  const bool accepted = g_display != nullptr && g_display->documentOpen()->submit(std::move(paths));
+  [sender replyToOpenOrPrint:accepted ? NSApplicationDelegateReplySuccess : NSApplicationDelegateReplyFailure];
+  if (accepted && g_display != nullptr) {
+    g_display->wake();
+  }
+}
+
 - (BOOL)applicationShouldHandleReopen:(NSApplication*)sender hasVisibleWindows:(BOOL)visible {
   if (!visible && g_display != nullptr) {
     g_display->reopen();
