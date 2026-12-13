@@ -48,7 +48,9 @@ libdesk statically and does not install the appd module or D-Bus service.
 
 The Cocoa video plane is separate from the UI layer and does not receive input.
 It uses an isolated EGL context with the existing ANGLE backend. libmpv callbacks
-enqueue at most one UI-thread wake at a time; there is no periodic redraw timer.
+enqueue at most one UI-thread wake at a time. A display link services pending
+draws only while the window is visible, and a draw that fails can retry on one
+of the next three visible refreshes. There is no periodic redraw timer.
 The Linux Wayland video surface is unchanged. The first slice does not implement
 macOS screen-sleep inhibition or platform media controls.
 
@@ -56,7 +58,11 @@ On a clean Apple Silicon Mac without Andromeda installed, test a local H.264/AAC
 MP4 from Finder with no network. Check for moving video and audible audio, pause
 and resume, resize while paused (including moving between display scales),
 switch to another file, close during playback, and reopen from Finder. Check that
-controls still accept input while video plays beneath them. Record the package
+controls still accept input while video plays beneath them. Cover or minimize
+the playing window, verify there are no video swaps while hidden, then uncover
+and check that it presents again. Repeat while paused, resize and move to a
+different scale, and confirm that the paused picture redraws without playback
+resuming. Record the package
 digest, platform version, and what actually ran; loader and fixture checks do
 not replace this test. Keep this install unsigned and private until the native
 checks pass and the release owner arranges signing and notarization.
