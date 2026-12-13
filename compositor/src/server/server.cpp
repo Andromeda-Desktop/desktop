@@ -802,6 +802,7 @@ namespace andromeda {
     if (self->m_session->active) {
       // A frame that failed while the session was inactive armed no retry (armFrameRetry): draw again now.
       self->markDirty(Dirty::None);
+      self->lidSessionResumed();
     }
     if (self->m_globalShortcutService != nullptr) {
       if (self->m_session->active) {
@@ -1400,6 +1401,10 @@ namespace andromeda {
     if (m_lidHoldReconcileIdle != nullptr) {
       wl_event_source_remove(m_lidHoldReconcileIdle);
       m_lidHoldReconcileIdle = nullptr;
+    }
+    if (m_lidResumeTimer != nullptr) {
+      wl_event_source_remove(m_lidResumeTimer);
+      m_lidResumeTimer = nullptr;
     }
     if (m_protocolLogger != nullptr) {
       wl_protocol_logger_destroy(m_protocolLogger);

@@ -357,6 +357,9 @@ namespace andromeda {
     void setLidForTest(LidState state);
     // The lid switch goes away, as an unbound ACPI button driver.
     void removeLidForTest();
+    // The lid switch goes away in a libinput suspend, then the session resumes without it.
+    void suspendLidForTest();
+    void resumeSessionForLidTest() { lidSessionResumed(); }
     [[nodiscard]] bool injectPlaneCursor(std::string_view spec, std::string* error);
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
@@ -607,8 +610,6 @@ namespace andromeda {
     [[nodiscard]] bool lidHoldShown(const Output& output);
     // The published lid state as the hold reads it: open while no lid switch is left.
     [[nodiscard]] bool lidClosedForHold() const;
-    void lidSourceAdded();
-    void lidSourceRemoved(LidStateCoordinator::SourceId source);
     // Recompute the mapping for every tablet: focused window, focused output, named output, or full layout. Called at
     // the start of every tablet event so dynamic targets reflect current focus without signal hooks.
     void remapTablets();
@@ -851,6 +852,11 @@ namespace andromeda {
     void scheduleLidHoldReconcile();
     static void onLidHoldReconcileIdle(void* data);
     void reconcileLidHold();
+    void lidSourceRemoved(LidStateCoordinator::SourceId source, bool suspended);
+    // A libinput suspend keeps the hold; a lid switch that has not come back kLidResumeGraceMs after the session resumes
+    // releases it.
+    void lidSessionResumed();
+    static int onLidResumeTimer(void* data);
     // Every output as the lid hold sees it, in m_outputs order.
     [[nodiscard]] std::vector<LidHoldOutput> lidHoldOutputs();
     void applyTabletConfig(TabletDevice& tablet);
@@ -1351,6 +1357,7 @@ namespace andromeda {
     std::unique_ptr<EventPacer> m_ipcOutputsPacer;
     wl_event_source* m_lidStateReconcileIdle = nullptr;
     wl_event_source* m_lidHoldReconcileIdle = nullptr;
+    wl_event_source* m_lidResumeTimer = nullptr;
     // Names of the panels the lid held off when dsk_output_manager_v1 last reported lid_hold.
     std::vector<std::string> m_lidHeldReported;
     // The last lid switch went away while the session was active (not a libinput suspend): no lid holds a panel until

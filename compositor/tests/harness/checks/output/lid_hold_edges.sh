@@ -58,8 +58,37 @@ settled
 enabled_is eDP-9 false "lid closed again"
 "$ANDROMEDA" lid-test gone > /dev/null
 enabled_is eDP-9 true "the lid switch went away"
+# A lid switch that comes back open never takes the panel off, not even for one pass.
+mark=$(wc -l < "$ANDROMEDA_LOG")
+"$ANDROMEDA" lid-test open > /dev/null
+settled
+if tail -n +"$((mark + 1))" "$ANDROMEDA_LOG" | grep -q "eDP-9': lid closed, taking the panel off"; then
+  echo "a lid switch that came back open took the panel off:"
+  tail -n +"$((mark + 1))" "$ANDROMEDA_LOG" | grep -i "lid" | sed 's/^/  | /'
+  exit 1
+fi
+enabled_is eDP-9 true "a lid switch came back open"
+"$ANDROMEDA" lid-test gone > /dev/null
 "$ANDROMEDA" lid-test closed > /dev/null
 enabled_is eDP-9 false "a lid switch came back closed"
+
+# A libinput suspend keeps the hold. A resume whose lid switch comes back closed keeps it; one without a lid switch
+# releases it after the grace.
+"$ANDROMEDA" lid-test suspend > /dev/null
+"$ANDROMEDA" lid-test resume > /dev/null
+"$ANDROMEDA" lid-test closed > /dev/null
+sleep 2.5 # real time: past the 2 s resume grace
+settled
+enabled_is eDP-9 false "a lid switch came back closed after a resume"
+"$ANDROMEDA" lid-test suspend > /dev/null
+settled
+enabled_is eDP-9 false "a libinput suspend"
+"$ANDROMEDA" lid-test resume > /dev/null
+enabled_is eDP-9 false "a resume, inside the grace"
+sleep 2.5 # real time: past the 2 s resume grace
+enabled_is eDP-9 true "a resume with no lid switch"
+"$ANDROMEDA" lid-test closed > /dev/null
+enabled_is eDP-9 false "a lid switch came back closed after the grace"
 
 # The reload turns HEADLESS-1 off and the panel on in one pass: no later lid pass puts it back.
 mark=$(wc -l < "$ANDROMEDA_LOG")

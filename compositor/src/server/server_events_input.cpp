@@ -59,6 +59,8 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("server");
+    // How long a resumed session waits for libinput to add its lid switch again.
+    constexpr int kLidResumeGraceMs = 2000;
     using server_events::applyPointerConfig;
 
     const char* deviceName(const wlr_input_device* device) {
@@ -894,7 +896,6 @@ namespace andromeda {
         // to confirm it. Its queued initial ON event, when present, is handled
         // before the event loop reaches the reconciliation idle callback.
         entry->lidSource = m_lidState.addSource(LidState::Open);
-        lidSourceAdded();
       }
     }
     entry->destroy.notify = onSwitchDestroy;
@@ -916,7 +917,7 @@ namespace andromeda {
     wl_list_remove(&watch->destroy.link);
     wl_list_remove(&watch->toggle.link);
     if (watch->lidSource) {
-      server->lidSourceRemoved(*watch->lidSource);
+      server->lidSourceRemoved(*watch->lidSource, !server->sessionActive());
     }
     std::erase_if(server->m_switchDevices, [watch](const std::unique_ptr<SwitchDevice>& entry) {
       return entry.get() == watch;
@@ -938,7 +939,6 @@ namespace andromeda {
       // Non-libinput switch devices have no capability query. Their first LID
       // event proves that they are a logical lid source.
       watch->lidSource = server->m_lidState.addSource(state);
-      server->lidSourceAdded();
     }
     server->scheduleLidStateReconcile();
   }
@@ -961,6 +961,11 @@ namespace andromeda {
   }
 
   void Server::reconcileLidState() {
+    // A lid switch that came back holds again only from here, after its state is published: an earlier hold pass would
+    // read the state from before the switch went away.
+    if (m_lidState.hasSources() && std::exchange(m_lidSourcesLost, false)) {
+      scheduleLidHoldReconcile();
+    }
     const std::optional<LidState> transition = m_lidState.takeTransition();
     if (!transition) {
       return;
@@ -979,20 +984,50 @@ namespace andromeda {
     }
   }
 
-  void Server::lidSourceRemoved(LidStateCoordinator::SourceId source) {
+  void Server::lidSourceRemoved(LidStateCoordinator::SourceId source, bool suspended) {
     m_lidState.removeSource(source);
     scheduleLidStateReconcile();
     // A libinput suspend removes every device while the session is inactive; that keeps the hold.
-    if (sessionActive() && !m_lidState.hasSources()) {
+    if (!suspended && !m_lidState.hasSources()) {
       m_lidSourcesLost = true;
       scheduleLidHoldReconcile();
     }
   }
 
+  void Server::lidSessionResumed() {
+    if (m_lidSourcesLost || m_lidState.hasSources() || m_lidState.published() != LidState::Closed) {
+      return;
+    }
+    if (m_lidResumeTimer == nullptr) {
+      m_lidResumeTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onLidResumeTimer, this);
+      if (m_lidResumeTimer == nullptr) {
+        kLog.error("failed to register the lid resume timer");
+        return;
+      }
+    }
+    wl_event_source_timer_update(m_lidResumeTimer, kLidResumeGraceMs);
+  }
+
+  int Server::onLidResumeTimer(void* data) {
+    auto* server = static_cast<Server*>(data);
+    if (server->sessionActive() && !server->m_lidState.hasSources() && !server->m_lidSourcesLost) {
+      kLog.info("no lid switch came back after the session resumed; the lid holds no panel");
+      server->m_lidSourcesLost = true;
+      server->scheduleLidHoldReconcile();
+    }
+    return 0;
+  }
+
 #ifdef ANDROMEDA_TEST_IPC
   void Server::removeLidForTest() {
     if (const auto source = std::exchange(m_testLidSource, std::nullopt)) {
-      lidSourceRemoved(*source);
+      lidSourceRemoved(*source, /*suspended=*/false);
+    }
+  }
+
+  void Server::suspendLidForTest() {
+    if (const auto source = std::exchange(m_testLidSource, std::nullopt)) {
+      lidSourceRemoved(*source, /*suspended=*/true);
     }
   }
 
@@ -1001,7 +1036,6 @@ namespace andromeda {
       m_lidState.updateSource(*m_testLidSource, state);
     } else {
       m_testLidSource = m_lidState.addSource(state);
-      lidSourceAdded();
     }
     m_lidState.setReady();
     scheduleLidStateReconcile();

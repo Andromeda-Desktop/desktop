@@ -1254,12 +1254,6 @@ namespace andromeda {
     return m_lidState.published() == LidState::Closed && !m_lidSourcesLost;
   }
 
-  void Server::lidSourceAdded() {
-    if (std::exchange(m_lidSourcesLost, false)) {
-      scheduleLidHoldReconcile();
-    }
-  }
-
   bool Server::lidHoldShown(const Output& output) {
     return !output.desktopEnabled() && policyOutputEnabled(output) && lidHoldsOff(output);
   }
