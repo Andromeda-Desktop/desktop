@@ -38,16 +38,13 @@ def check(launcher):
         subprocess.run(["llvm-install-name-tool", "-id", "@rpath/" + lazy.name, lazy], check=True)
         subprocess.run([TOOLS / "macos/bundle-libdesk.sh", app, "", binary, lazy], check=True)
         direct = loads(binary, True)
-        files = {p.name for p in fw.iterdir()}
-        for stem in target["linked"]:
-            require(any(re.fullmatch(re.escape(stem) + r"(?:\.\d+)*\.dylib", n) for n in direct), stem)
-        require(set(direct) <= files and lazy.name not in direct, "unexpected Player dependency")
-        for name in sorted(files):
-            children = loads(fw / name, False)
-            require(set(children) <= files and lazy.name not in children, f"unexpected dependency of {name}")
+        graph = {p.name: loads(p, False) for p in sorted(fw.iterdir())}
+        print("Player direct:", *direct, flush=True)
+        stage["verify_load_graph"](direct, graph, target)
+        for name, children in graph.items():
             print(name, *children)
         exports(lazy)
-        print(f"{len(files)} private libraries. No playback test.")
+        print(f"{len(graph)} private libraries. No playback test.")
 
 
 if __name__ == "__main__":
