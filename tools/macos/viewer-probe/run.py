@@ -52,7 +52,7 @@ def main():
         run("/usr/bin/codesign", "--sign", "-", "--force", "--timestamp=none", "--entitlements", entitlement, service)
         run("/usr/bin/codesign", "--sign", "-", "--force", "--timestamp=none", app)
         run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
-        signed = subprocess.check_output(["/usr/bin/codesign", "-d", "--entitlements", "-", service], timeout=10)
+        signed = subprocess.check_output(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", service], timeout=10)
         if plistlib.loads(signed) != {"com.apple.security.app-sandbox": True}:
             raise SystemExit("Unexpected document service entitlements")
         run(host)
