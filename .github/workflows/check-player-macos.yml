@@ -1,4 +1,4 @@
-name: Player • macOS native glass probe
+name: Player • macOS Player native glass smoke
 
 on:
   pull_request:
@@ -19,25 +19,73 @@ jobs:
   build:
     if: github.head_ref == 'player/macos-ci-probe' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-26
-    timeout-minutes: 8
+    timeout-minutes: 75
+    env:
+      CI: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
-      - name: Verify exact Mac Player base
+      - name: Check integrated tree and runner
         run: |
           test "$(uname -m)" = arm64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^1)" = d8147094c693b5847f465232eb328a89b9993748
           mkdir -p "$RUNNER_TEMP/evidence"
-          sw_vers
-          xcodebuild -version
-      - name: Measure native Liquid Glass over a video-style Metal plane
-        timeout-minutes: 4
+          {
+            git show -s --format='%H %P'
+            sw_vers
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-version
+            shasum -a 256 tools/macos/player/ci-inputs.json
+          } | tee "$RUNNER_TEMP/evidence/build.txt"
+      - name: Build tools
         run: |
-          xcrun swiftc -parse-as-library -target arm64-apple-macos26 tools/macos/player/native-glass-probe.swift -o "$RUNNER_TEMP/native-glass-probe"
+          brew install bash python@3.13 meson ninja llvm lld pkgconf librsvg coreutils gnu-sed
+          mkdir -p "$RUNNER_TEMP/llvm-tools"
+          for tool in llvm-otool llvm-install-name-tool llvm-strip llvm-ar llvm-nm llvm-mc; do
+            ln -s "$(brew --prefix llvm)/bin/$tool" "$RUNNER_TEMP/llvm-tools/"
+          done
+          echo "$RUNNER_TEMP/llvm-tools" >> "$GITHUB_PATH"
+          for dir in bash/bin python@3.13/libexec/bin lld/bin coreutils/libexec/gnubin gnu-sed/libexec/gnubin; do
+            echo "$(brew --prefix)/opt/$dir" >> "$GITHUB_PATH"
+          done
+          git clone -q https://github.com/nothings/stb "$RUNNER_TEMP/stb-src"
+          git -C "$RUNNER_TEMP/stb-src" checkout -q 31c1ad37456438565541f4919958214b6e762fb4
+          mkdir -p "$RUNNER_TEMP/stb"
+          cp "$RUNNER_TEMP/stb-src/"*.h "$RUNNER_TEMP/stb/"
+      - name: Staging regression (synthetic Mach-O files)
+        run: |
+          /usr/bin/env bash -c '(( BASH_VERSINFO[0] >= 5 ))'
+          tools/tests/player_macos_test.sh
+      - name: Test document routing without a GUI
+        run: |
+          tools/build.sh clang++ -std=c++23 -target arm64-apple-macos26 -Ilibdesk-ui -Ilibdesk-ui/src \
+            libdesk-ui/tests/document_open_test.cpp -o "$RUNNER_TEMP/document-open"
+          "$RUNNER_TEMP/document-open"
+      - name: Build pinned arm64 dependency prefix
+        run: |
+          unset PKG_CONFIG_PATH
+          DARWIN_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          export DARWIN_SDK
+          export STB_INCLUDE="$RUNNER_TEMP/stb"
+          tools/build.sh tools/macos/deps.py "$HOME/.cache/andromeda-mac/deps" tools/macos/player/ci-inputs.json \
+            | tee "$RUNNER_TEMP/evidence/dependencies.txt"
+      - name: Link Player and run the native scheduling test
+        run: |
+          unset PKG_CONFIG_PATH
+          build=apps/player/build-macos
+          tools/build.sh meson setup "$build" apps/player --buildtype=release \
+            --cross-file "$HOME/.cache/andromeda-mac/cross.ini" --wrap-mode=nodownload
+          tools/build.sh ninja -C "$build" andromeda-player video_frame_schedule_test
+          "$build/video_frame_schedule_test"
+          shasum -a 256 "$build/andromeda-player" >> "$RUNNER_TEMP/evidence/build.txt"
+      - name: Inspect dependencies and capture revealed Player controls
+        run: |
+          mkdir -p "$RUNNER_TEMP/player-window"
+          # Exercise the normal-transparency path on this disposable GUI runner and restore its setting afterward.
           domain=com.apple.universalaccess
           previous="$(defaults read "$domain" reduceTransparency 2>/dev/null || true)"
           restore() {
@@ -50,15 +98,22 @@ jobs:
             fi
           }
           trap restore EXIT
-          printf 'Disposable runner Reduce Transparency setting before test: %s\n' "${previous:-inherited}"
           defaults write "$domain" reduceTransparency -bool false
-          printf 'Disposable runner setting for native glass test: '
-          defaults read "$domain" reduceTransparency
-          "$RUNNER_TEMP/native-glass-probe" 2>&1 | tee "$RUNNER_TEMP/evidence/native-glass.txt"
+          xcrun swiftc tools/macos/player/smoke-window.swift -o "$RUNNER_TEMP/find-player-window"
+          python3 tools/macos/player/check-link.py apps/player/build-macos/andromeda-player \
+            --player-window "$RUNNER_TEMP/find-player-window" "$RUNNER_TEMP/player-window/Player-controls.png" \
+            | tee "$RUNNER_TEMP/evidence/window-smoke.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: player-native-glass-metrics
+          name: player-macos-build-evidence
           path: ${{ runner.temp }}/evidence/*.txt
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: player-macos-controls
+          path: ${{ runner.temp }}/player-window/Player-controls.png
+          if-no-files-found: error
+          retention-days: 1

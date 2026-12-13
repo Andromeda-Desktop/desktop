@@ -177,6 +177,12 @@ public:
   virtual void moveGlassCard(const GlassRect& /*rect*/, float /*radius*/, float /*opacity*/) {}
   bool setGlassCard(const GlassCard& card) { return setGlassCards({&card, 1}); }
   virtual void clearGlassCard() { clearBlurRegion(); }
+  // An optional native material above this window's content, painting just the given subtree.
+  // The subtree stays in the primary scene for input, layout and accessibility.
+  virtual bool setInWindowGlass(Node& /*content*/, const GlassRect& /*rect*/, float /*radius*/, float /*opacity*/) {
+    return false;
+  }
+  virtual void clearInWindowGlass() {}
   // Renders at this fraction of the output resolution, for a backdrop that is soft anyway. Needs viewport scaling;
   // without it the surface renders at full resolution.
   void setResolutionScale(float scale);
@@ -271,6 +277,7 @@ protected:
   virtual void cancelFrameCallback() = 0;
   // Commits pending state without a new buffer.
   virtual void commitNative() = 0;
+  virtual void prepareNativeOverlay() {}
   // True when the platform scales the buffer to the logical size (fractional scale), so non-integer scales apply.
   [[nodiscard]] virtual bool scalesByViewport() const noexcept = 0;
   // Sends the buffer scale or viewport size for the current scale and logical size.

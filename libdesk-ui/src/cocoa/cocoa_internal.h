@@ -220,9 +220,13 @@ private:
   bool m_frameRequested = false;
 };
 
+class CocoaGlassOverlay;
+
 class CocoaToplevel final : public CocoaSurface, public Toplevel {
 public:
-  explicit CocoaToplevel(CocoaDisplay& display) : CocoaSurface(display) {}
+  explicit CocoaToplevel(CocoaDisplay& display);
+  bool setInWindowGlass(Node& content, const GlassRect& rect, float radius, float opacity) override;
+  void clearInWindowGlass() override;
   ~CocoaToplevel() override;
 
   bool initialize() override { return false; }
@@ -257,6 +261,8 @@ public:
   void updateState();
 
 private:
+  void prepareNativeOverlay() override;
+  std::unique_ptr<CocoaGlassOverlay> m_glassOverlay;
   NSWindow* m_window = nil;
   id m_delegate = nil;
   ToplevelState m_state;

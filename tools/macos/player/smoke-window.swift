@@ -6,7 +6,7 @@ guard CommandLine.arguments.count >= 3 else { exit(2) }
 let action = CommandLine.arguments[1]
 let input = CommandLine.arguments[2]
 
-if action == "window" || action == "hover" {
+if action == "window" || action == "hover" || action == "leave" {
     guard let pid = Int(input),
           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                kCGNullWindowID) as? [[String: Any]] else { exit(1) }
@@ -17,7 +17,23 @@ if action == "window" || action == "hover" {
               let bounds = entry[kCGWindowBounds as String] as? [String: Any],
               let w = (bounds["Width"] as? NSNumber)?.intValue, w >= 240,
               let h = (bounds["Height"] as? NSNumber)?.intValue, h >= 135 else { continue }
-        if action == "hover" {
+        if action == "leave" {
+            guard let box = entry[kCGWindowBounds as String] as? [String: NSNumber],
+                  let x = box["X"]?.doubleValue, let y = box["Y"]?.doubleValue,
+                  let width = box["Width"]?.doubleValue, let height = box["Height"]?.doubleValue,
+                  let pointer = CGEvent(source: nil)?.location else { exit(2) }
+            let frame = CGRect(x: x, y: y, width: width, height: height)
+            if frame.contains(pointer) {
+                let screen = CGDisplayBounds(CGMainDisplayID()).insetBy(dx: 3, dy: 3)
+                let points = [CGPoint(x: screen.minX, y: screen.minY), CGPoint(x: screen.maxX, y: screen.maxY)]
+                guard CGPreflightPostEventAccess(), let outside = points.first(where: { !frame.contains($0) }),
+                      let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                         mouseCursorPosition: outside, mouseButton: .left) else { exit(3) }
+                move.post(tap: .cghidEventTap)
+                Thread.sleep(forTimeInterval: 0.12)
+                guard let updated = CGEvent(source: nil)?.location, !frame.contains(updated) else { exit(4) }
+            }
+        } else if action == "hover" {
             guard CommandLine.arguments.count == 5, UInt32(CommandLine.arguments[3]) == id,
                   let sequence = Int(CommandLine.arguments[4]),
                   let originX = (bounds["X"] as? NSNumber)?.doubleValue,

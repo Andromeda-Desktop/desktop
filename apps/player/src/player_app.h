@@ -125,6 +125,9 @@ private:
   bool m_choosingSubtitle = false;
   bool m_immersive = false;
   Box* m_capsuleFill = nullptr;
+#if defined(__APPLE__)
+  Node* m_capsuleContents = nullptr;
+#endif
   Node* m_cue = nullptr;
   Image* m_cueImage = nullptr;
   Label* m_cueText = nullptr;

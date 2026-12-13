@@ -10,6 +10,7 @@
 #include "platform/popup_place.h"
 #include "render/backend/native_egl_window.h"
 #include "render/backend/video_frame_schedule.h"
+#include "render/scene/node.h"
 #import <QuartzCore/CATransaction.h>
 
 #include <algorithm>
@@ -801,7 +802,143 @@ void CocoaSurface::setDrop(std::optional<Drop> drop) {
   [m_view registerForDraggedTypes:types];
 }
 
+// This sibling of the main render view is visual only. The primary view still owns all input,
+// including captures and focus, even when the displayed controls use a different render target.
+@interface AndromedaGlassHostView : NSView
+@end
+@implementation AndromedaGlassHostView
+- (NSView*)hitTest:(NSPoint)point {
+  (void)point;
+  return nil;
+}
+@end
+
+class CocoaGlassOverlay final : public CocoaSurface {
+public:
+  explicit CocoaGlassOverlay(CocoaToplevel& parent) : CocoaSurface(parent.display()), m_parent(parent) {}
+  ~CocoaGlassOverlay() override {
+    setSceneRoot(nullptr);
+    destroyView();
+    [m_host removeFromSuperview];
+  }
+
+  bool initialize() override { return false; }
+  bool open(Node& content, const GlassRect& rect, float radius, float opacity) {
+    NSView* container = m_parent.view().superview;
+    if (container == nil || m_parent.renderContext() == nullptr) {
+      return false;
+    }
+    const auto w = std::max(1L, std::lround(rect.width));
+    const auto h = std::max(1L, std::lround(rect.height));
+    m_host = [[AndromedaGlassHostView alloc] initWithFrame:NSZeroRect];
+    m_effect = [[NSGlassEffectView alloc] initWithFrame:NSMakeRect(0, 0, w, h)];
+    m_effect.style = NSGlassEffectViewStyleClear;
+    m_effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [m_host addSubview:m_effect];
+    [container addSubview:m_host positioned:NSWindowAbove relativeTo:m_parent.view()];
+    seedScale(m_parent.window().screen);
+    setRenderContext(m_parent.renderContext());
+    createView(m_effect, m_effect.bounds);
+    m_view.translatesAutoresizingMaskIntoConstraints = NO;
+    m_effect.contentView = m_view;
+    if (std::getenv("ANDROMEDA_CI_TRACE_MOUSE")) {
+      std::fprintf(stderr, "CI_PLAYER_NATIVE_GLASS clear child=%d ReduceTransparency=%d\n",
+                   m_effect.contentView == m_view,
+                   NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency);
+    }
+    m_w = [m_view.widthAnchor constraintEqualToConstant:w];
+    m_h = [m_view.heightAnchor constraintEqualToConstant:h];
+    [NSLayoutConstraint activateConstraints:@[m_w, m_h]];
+    setInputRegion({});
+    setRunning(true);
+    skipFirstFrameHold();
+    m_proxy.setSource(&content);
+    setSceneRoot(&m_proxy);
+    update(rect, radius, opacity);
+    return true;
+  }
+
+  void update(const GlassRect& rect, float radius, float opacity) {
+    NSView* parentView = m_parent.view();
+    NSRect frame = [parentView convertRect:NSMakeRect(rect.x, rect.y, rect.width, rect.height)
+                                    toView:parentView.superview];
+    if (!NSEqualRects(m_host.frame, frame)) {
+      m_host.frame = frame;
+    }
+    if (m_effect.cornerRadius != radius) {
+      m_effect.cornerRadius = radius;
+    }
+    const auto w = static_cast<std::uint32_t>(std::max(1L, std::lround(rect.width)));
+    const auto h = static_cast<std::uint32_t>(std::max(1L, std::lround(rect.height)));
+    if (w != width() || h != height()) {
+      m_w.constant = w;
+      m_h.constant = h;
+      [m_effect layoutSubtreeIfNeeded];
+      onConfigure(w, h);
+      m_proxy.markPaintDirty();
+    }
+    m_host.hidden = opacity <= 0.0F;
+    m_host.alphaValue = std::clamp(opacity, 0.0F, 1.0F);
+  }
+
+  void prepare() {
+    if (!m_host.hidden && m_proxy.source() != nullptr && m_proxy.source()->paintDirty()) {
+      m_proxy.markPaintDirty();
+      // Paint the small foreground once from the already-laid-out controls, not once per video frame.
+      renderNow();
+    }
+  }
+
+  [[nodiscard]] const Node* source() const { return m_proxy.source(); }
+
+private:
+  CocoaToplevel& m_parent;
+  AndromedaGlassHostView* m_host = nil;
+  NSGlassEffectView* m_effect = nil;
+  NSLayoutConstraint* m_w = nil;
+  NSLayoutConstraint* m_h = nil;
+  RenderProxyNode m_proxy;
+};
+
+CocoaToplevel::CocoaToplevel(CocoaDisplay& display) : CocoaSurface(display) {}
+
+bool CocoaToplevel::setInWindowGlass(Node& content, const GlassRect& rect, float radius, float opacity) {
+  if (m_glassOverlay != nullptr && m_glassOverlay->source() != &content) {
+    clearInWindowGlass();
+  }
+  if (m_glassOverlay == nullptr) {
+    if (opacity <= 0.0F) {
+      return false;
+    }
+    auto overlay = std::make_unique<CocoaGlassOverlay>(*this);
+    if (!overlay->open(content, rect, radius, opacity)) {
+      return false;
+    }
+    m_glassOverlay = std::move(overlay);
+    content.setPaintDelegated(true);
+  } else {
+    m_glassOverlay->update(rect, radius, opacity);
+  }
+  return true;
+}
+
+void CocoaToplevel::clearInWindowGlass() {
+  if (m_glassOverlay != nullptr) {
+    if (const Node* content = m_glassOverlay->source()) {
+      const_cast<Node*>(content)->setPaintDelegated(false);
+    }
+    m_glassOverlay.reset();
+  }
+}
+
+void CocoaToplevel::prepareNativeOverlay() {
+  if (m_glassOverlay != nullptr) {
+    m_glassOverlay->prepare();
+  }
+}
+
 CocoaToplevel::~CocoaToplevel() {
+  clearInWindowGlass();
   destroyView();
   if (m_window != nil) {
     static_cast<AndromedaWindowDelegate*>(m_delegate).owner = nullptr;

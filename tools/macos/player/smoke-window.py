@@ -21,6 +21,12 @@ def make_clip(path):
             luma = bytearray(bytes([36]) * w * h)
             for row in range(16, h - 16):
                 luma[row*w+16:row*w+w-16] = bytes([y]) * (w - 32)
+            # Pattern behind the real controls: fine vertical alternating detail on the left,
+            # coarse steps on the right. The center still identifies the video color.
+            for row in range(144, 178):
+                for col in range(12, w - 12):
+                    stripe = (col // (2 if col < w // 2 else 21)) & 1
+                    luma[row*w + col] = max(24, min(226, y + (42 if stripe else -42)))
             for row in range(26, 50):
                 luma[row*w+rgb_mark:row*w+rgb_mark+24] = bytes([235]) * 24
             video.write(b"FRAME\n" + luma + bytes([u]) * (w*h//4) + bytes([v]) * (w*h//4))
@@ -47,7 +53,8 @@ def capture(binary, helper, output):
             found, captured, seen = False, False, set()
             baselines = {}
             motion_time = None
-            movements = 0
+            pointer_outside = False
+            trace_start = 0
             attempts = []
             status = "not attempted"
             diagnostics = ""
@@ -62,6 +69,13 @@ def capture(binary, helper, output):
                     window = request_window(helper, runner.pid)
                     if window:
                         found = True
+                        if not pointer_outside:
+                            leave = subprocess.run([helper, "leave", str(runner.pid)], check=True,
+                                                   capture_output=True, text=True, timeout=5)
+                            if leave.stdout.strip() != window:
+                                raise RuntimeError("The observed Player window changed before pointer setup")
+                            pointer_outside = True
+                            started = time.monotonic()
                         color = None
                         picture.unlink(missing_ok=True)
                         try:
@@ -88,31 +102,38 @@ def capture(binary, helper, output):
                             diagnostics = comparison.stdout.strip()
                             attempts.append(f"{color}: {diagnostics}")
                             if comparison.returncode == 0:
+                                app_log = (work / "player.log").read_bytes()
+                                hover_events = re.findall(rb"CI_WINDOW_POINTER (enter|move)", app_log[trace_start:])
+                                if hover_events != [b"enter"]:
+                                    raise RuntimeError(f"Expected a single pointer entry, got {hover_events!r}")
+                                if b"CI_PLAYER_NATIVE_GLASS clear child=1 ReduceTransparency=0" not in app_log:
+                                    raise RuntimeError("Controls rendered, but native glass was not active")
                                 output.write_bytes(picture.read_bytes())
-                                print("Player controls appeared after pointer movement. " + diagnostics, flush=True)
+                                print("Actual Player: Clear Liquid Glass and controls appeared on first entry. "
+                                      + diagnostics, flush=True)
                                 return
                         if len(baselines) == 2:
-                            if motion_time is None:
-                                motion_time = time.monotonic()
-                            if time.monotonic() - motion_time >= 10:
+                            if motion_time is not None and time.monotonic() - motion_time >= 6:
                                 raise RuntimeError("Video rendered, but controls could not be verified: "
                                                    + "; ".join(attempts))
-                            movement = subprocess.run([helper, "hover", str(runner.pid), window, str(movements)],
-                                                      text=True, capture_output=True, timeout=5)
-                            status = movement.stderr.strip() or movement.stdout.strip()
-                            if movement.returncode:
-                                raise RuntimeError("Could not move pointer over Player: " + status)
-                            movements += 1
-                            print(f"Pointer move {movements}: {status}", flush=True)
-                            time.sleep(.25)
-                            continue
+                            if motion_time is None:
+                                trace_start = (work / "player.log").stat().st_size
+                                motion_time = time.monotonic()
+                                movement = subprocess.run([helper, "hover", str(runner.pid), window, "0"],
+                                                          text=True, capture_output=True, timeout=5)
+                                status = movement.stderr.strip() or movement.stdout.strip()
+                                if movement.returncode:
+                                    raise RuntimeError("Could not move pointer over Player: " + status)
+                                print(f"Single pointer move: {status}", flush=True)
+                                time.sleep(.3)
+                                continue
                     time.sleep(.6)
                 raise RuntimeError(f"No verified video frame (app window observed: {found}; PNG received: "
                                    f"{captured}; expected colors: {sorted(seen)}; pointer input: {status}); no screenshot uploaded")
             finally:
                 print("Cocoa pointer trace:", flush=True)
                 for line in (work / "player.log").read_text(errors="replace").splitlines():
-                    if "CI_WINDOW_POINTER" in line:
+                    if "CI_WINDOW_POINTER" in line or "CI_PLAYER_NATIVE_GLASS" in line:
                         print(line, flush=True)
                 if runner.poll() is None:
                     runner.terminate()
