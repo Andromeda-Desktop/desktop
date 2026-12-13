@@ -1,0 +1,45 @@
+# One-off Ubuntu check of the exact #95 code, not a release workflow.
+name: Viewer document worker verification
+on:
+  push:
+    branches: ['ci/viewer-document-worker-95']
+permissions:
+  contents: read
+jobs:
+  documents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the existing Ubuntu 26.04 image and add the E2E fixture fonts
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t viewer-test:95 - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install --no-install-recommends -y -qq fonts-noto-core
+          DOCKER
+      - name: Compare workers and run the document client with production confinement
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 -e CARGO_TARGET_DIR=/tmp/target -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$HOME/.cache/andromeda-ubuntu/build-26.04/src:/src" -w /src viewer-test:95 bash -euo pipefail -s <<'TESTS'
+          uname -r
+          manifest=/src/andromeda-preview/helper/Cargo.toml
+          meson setup /tmp/doc apps/viewer --prefix=/usr --buildtype=debug -Dandromeda-preview:document_only=true
+          meson setup /tmp/desktop apps/viewer --prefix=/usr --buildtype=debug
+          worker=subprojects/andromeda-preview/andromeda-document-helper
+          legacy=subprojects/andromeda-preview/andromeda-preview-helper
+          ninja -j4 -C /tmp/doc "$worker"
+          ninja -j4 -C /tmp/desktop "$legacy"
+          ldd /tmp/doc/"$worker" > /tmp/doc.ldd
+          if grep -E 'libgst|not found' /tmp/doc.ldd; then exit 1; fi
+          ldd /tmp/desktop/"$legacy" > /tmp/desktop.ldd
+          grep libgstreamer /tmp/desktop.ldd
+          if grep 'not found' /tmp/desktop.ldd; then exit 1; fi
+          rc=0
+          CARGO_TARGET_DIR=/tmp/target/document-only cargo test --locked --manifest-path "$manifest" --no-default-features --no-fail-fast --test decode --test thumbnail --test annotate || rc=1
+          cargo test --locked --manifest-path "$manifest" --no-fail-fast --test decode --test thumbnail --test annotate || rc=1
+          ninja -j4 -C /tmp/doc subprojects/andromeda-preview/helper_client_test subprojects/andromeda-preview/file_kind_test document_model_test tab_set_test
+          meson test -C /tmp/doc --no-rebuild --print-errorlogs helper_client file_kind document_model tab_set || rc=1
+          exit "$rc"
+          TESTS
