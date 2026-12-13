@@ -232,9 +232,8 @@ pub async fn run(conn: Connection) {
         }
     };
     let mut watched = manager::watched();
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
+        let next = manager::next_sample(&mut watched, AREA, Duration::from_secs(1), false);
         // ACPI zone temperatures take seconds to read under EC load; a read on the loop starves the watchdog ping.
         let zones = tokio::task::spawn_blocking(read_zones).await.unwrap_or_default();
         let available = !zones.is_empty();
@@ -242,11 +241,9 @@ pub async fn run(conn: Connection) {
         if let Err(e) = publish(&conn, zones).await.and(manager::set_area(&conn, AREA, available, why).await) {
             log::warn!("thermal: {e}");
         }
-        let sampling = watched.borrow_and_update().contains(AREA);
         tokio::select! {
             () = events.notified() => {}
-            _ = tick.tick(), if sampling => {}
-            r = watched.changed() => if r.is_err() { return },
+            r = next => if r.is_err() { return },
         }
     }
 }
