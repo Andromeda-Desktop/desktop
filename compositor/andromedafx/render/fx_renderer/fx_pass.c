@@ -3312,7 +3312,8 @@ static bool blur_data_equal(const struct blur_data* a, const struct blur_data* b
 // while the backdrop and strength stay the same; NULL when it cannot be rendered, or when it is not stored and render is
 // false.
 static struct fx_framebuffer* strength_blur(
-    struct fx_gles_render_pass* pass, const struct fx_render_blur_pass_options* fx_options, bool render
+    struct fx_gles_render_pass* pass, const struct fx_render_blur_pass_options* fx_options, bool render,
+    const struct fx_framebuffer* keep
 ) {
   struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
   struct wlr_box box = fx_options->tex_options.base.dst_box;
@@ -3337,9 +3338,17 @@ static struct fx_framebuffer* strength_blur(
   if (slot == NULL) {
     for (size_t i = 0; i < slots; i++) {
       struct fx_strength_blur* s = &fbos->strength_blurs[i];
+      // The half-strength lookup runs before the draw samples the full
+      // level. A new full level can be the only unheld slot: do not evict it.
+      if (keep != NULL && s->buffer == keep) {
+        continue;
+      }
       if (slot == NULL || (s->held == slot->held ? s->last_used < slot->last_used : !s->held)) {
         slot = s;
       }
+    }
+    if (slot == NULL) {
+      return NULL;
     }
     pixman_region32_clear(&slot->valid);
     slot->strength = fx_options->blur_strength;
@@ -3659,13 +3668,13 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     level.blur_strength = fx_options->blur_full_strength;
     // A backdrop that changes each frame (video) would blur both levels each frame: keep the single blur then.
     const bool backdrop_still = fbos->optimized_blur_rebuilt_frame + 1 < fbos->frame;
-    struct fx_framebuffer* full = strength_blur(pass, &level, backdrop_still);
+    struct fx_framebuffer* full = strength_blur(pass, &level, backdrop_still, NULL);
     const float fade = fx_options->blur_strength / fx_options->blur_full_strength;
     level.blur_strength = fx_options->blur_full_strength * 0.5f;
     // A light blur leaves no pass at half strength (the sharp backdrop is that level): mix full with sharp then.
     struct blur_data half_data = blur_data_apply_strength(fx_options->blur_data, level.blur_strength);
     struct fx_framebuffer* half = full == NULL ? NULL
-        : is_scene_blur_enabled(&half_data)   ? strength_blur(pass, &level, true)
+        : is_scene_blur_enabled(&half_data)   ? strength_blur(pass, &level, true, full)
                                               : NULL;
     if (full != NULL && !is_scene_blur_enabled(&half_data)) {
       buffer_cached = full;
@@ -3682,7 +3691,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
   }
   if (buffer_cached == NULL && use_optimized && has_strength && !sharp_glass) {
-    buffer_cached = strength_blur(pass, fx_options, true);
+    buffer_cached = strength_blur(pass, fx_options, true, NULL);
   }
   const bool fuse = shared ? pass->shared_blur.fused
                            : (!use_optimized || has_strength) && buffer_cached == NULL
