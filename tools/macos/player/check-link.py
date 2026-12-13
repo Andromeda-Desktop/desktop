@@ -1,6 +1,8 @@
 """Check Player's actual arm64 load graph in scratch space, not a distribution bundle."""
 
+import argparse
 from pathlib import Path
+import plistlib
 import re
 import runpy
 import shutil
@@ -12,7 +14,7 @@ TOOLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TOOLS))
 stage = runpy.run_path(str(TOOLS / "stage-macos.py"))
 target = stage["definition"]("player")[0]["candidates"]["macos-arm64"]
-require, loads = stage["require"], stage["loads"]
+loads = stage["loads"]
 prefix = Path.home() / ".cache/andromeda-mac/deps"
 
 
@@ -25,7 +27,7 @@ def exports(library):
     print(f"{len(required)} libmpv exports verified")
 
 
-def check(launcher):
+def check(launcher, window_helper=None, screenshot=None):
     with tempfile.TemporaryDirectory() as directory:
         app = Path(directory) / "Player audit.app"
         binary = app / "Contents/MacOS/andromeda-player"
@@ -44,8 +46,20 @@ def check(launcher):
         for name, children in graph.items():
             print(name, *children)
         exports(lazy)
-        print(f"{len(graph)} private libraries. No playback test.")
+        print(f"{len(graph)} private libraries.")
+        if screenshot is not None:
+            res = app / "Contents/Resources"
+            shutil.copytree(stage["TOOLKIT_ASSETS"], res / "assets", ignore=stage["TOOLKIT_IGNORE"])
+            (res / "translations/player").mkdir(parents=True)
+            shutil.copyfile(TOOLS.parent / "apps/player/translations/en.json", res / "translations/player/en.json")
+            app_def, documents = stage["definition"]("player")
+            (app / "Contents/Info.plist").write_bytes(plistlib.dumps(stage["metadata"](app_def, documents, target, "0")))
+            runpy.run_path(str(Path(__file__).with_name("smoke-window.py")))["capture"](binary, window_helper, screenshot)
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    parser.add_argument("--player-window", nargs=2, type=Path, metavar=("HELPER", "PNG"))
+    args = parser.parse_args()
+    check(args.launcher, *(args.player_window or (None, None)))
