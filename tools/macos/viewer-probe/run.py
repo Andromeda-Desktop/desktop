@@ -55,8 +55,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="viewer-document-") as tmp:
         os.environ["MACOSX_DEPLOYMENT_TARGET"] = "26.0"
         out = Path(tmp) / "build"
-        # Meson 1.7 validates ObjC++ against the C++ default before applying the target's -std=c++23.
-        run(ROOT / "tools/build.sh", "meson", "setup", out, PREVIEW, "--buildtype=release", "-Dcpp_std=c++20")
+        run(ROOT / "tools/build.sh", "meson", "setup", out, PREVIEW, "--buildtype=release")
         run(ROOT / "tools/build.sh", "ninja", "-C", out)
         app = Path(tmp) / "Viewer Probe.app"
         service = app / "Contents" / "XPCServices" / (WORKER_ID + ".xpc")

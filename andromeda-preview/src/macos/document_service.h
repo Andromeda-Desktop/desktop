@@ -2,13 +2,11 @@
 
 #define DESK_DOCUMENT_SERVICE @"dev.andromeda.Viewer.Documents"
 
-enum {
-    DeskDocumentVersion = 1,
-    DeskDocumentMaxBytes = 32 * 1024 * 1024,
-    DeskDocumentMaxSide = 2048,
-    DeskDocumentMaxPages = 10000,
-    DeskDocumentMaxPoints = 14400
-};
+static const NSInteger DeskDocumentVersion = 1;
+static const NSUInteger DeskDocumentMaxBytes = 32 * 1024 * 1024;
+static const int DeskDocumentMaxSide = 2048;
+static const int DeskDocumentMaxPages = 10000;
+static const int DeskDocumentMaxPoints = 14400;
 
 typedef NS_ENUM(NSInteger, DeskDocumentKind) {
     DeskDocumentInvalid, DeskDocumentPDF, DeskDocumentPNG

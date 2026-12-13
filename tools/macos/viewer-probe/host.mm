@@ -42,7 +42,7 @@ static NSData *pdfFixture(void) {
 static NSData *pngFixture(size_t width, size_t height) {
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef bitmap = CGBitmapContextCreate(NULL, width, height, 8, width * 4, space,
-                                               kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+                                               CGBitmapInfo(kCGImageAlphaPremultipliedLast) | CGBitmapInfo(kCGBitmapByteOrder32Big));
     CGColorSpaceRelease(space);
     check(bitmap != NULL, "fixture bitmap");
     CGContextSetRGBFillColor(bitmap, 1, 0, 0, 1);
