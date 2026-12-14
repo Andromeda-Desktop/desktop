@@ -1,0 +1,50 @@
+name: Viewer locked PDF • Ubuntu
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  viewer:
+    if: github.head_ref == 'fix/viewer-locked-pdf' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare repository build image and test programs
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t viewer-test - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get update && apt-get install --no-install-recommends -y ghostscript dbus dbus-bin libglib2.0-bin grim wtype jq python3-cairo python3-pil libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data procps libei-dev libxcb-xtest0-dev
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+      - name: Check the locked fixture and compile Viewer and Preview
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold -e CARGO_PROFILE_DEV_DEBUG=0 \
+            viewer-test bash -eu -o pipefail -c '
+              tools/build.sh meson setup --prefix=/usr apps/viewer/build-debug apps/viewer
+              cd apps/viewer/build-debug
+              ../../../tools/build.sh ninja -j4 -k0 andromeda-viewer subprojects/andromeda-preview/andromeda-preview subprojects/andromeda-preview/helper_client_test subprojects/andromeda-preview/andromeda-preview-helper document_model_test tab_set_test > /tmp/build.log 2>&1 || { grep -E "error:|error\\[|FAILED:|fatal" /tmp/build.log | head -80; tail -80 /tmp/build.log; exit 1; }
+              ../../../tools/build.sh meson test --no-rebuild --print-errorlogs locked_pdf helper_client document_model tab_set
+            '
+      - name: Exercise the locked state in headless Andromeda
+        run: |
+          gpu=()
+          if [[ -e /dev/udmabuf ]]; then gpu+=(--device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)"); fi
+          docker run --rm --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            viewer-test bash -eu -o pipefail -c '
+              tools/build.sh meson setup -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+              tools/build.sh ninja -C compositor/build-debug -j4 andromeda > /tmp/build.log 2>&1 || { tail -50 /tmp/build.log; exit 1; }
+              bash .github/viewer-lock-check.sh
+            '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: viewer-locked-shots
+          path: artifacts/viewer-audit/*.png
+          retention-days: 7
