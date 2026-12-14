@@ -427,16 +427,21 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
         .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeFootnote.line * scale); },
     }));
   }
-  // The app's first named action (Reply, Open) as a pill under the text; "default" is the card click.
-  Node* actionPtr = nullptr;
-  std::string actionKey;
+  std::vector<std::pair<Node*, std::string>> actions;
   if (m_notifications != nullptr && m_notifications->canInvokeActions(n.id)
       && (m_config == nullptr || m_config->config().notification.showActions)) {
-    for (auto& [key, label] : namedActions(n, 1)) {
-      actionKey = std::move(key);
+    auto row = ui::row({.wrap = true, .gap = Tokens::spaceP8 * scale, .paddingV = Tokens::spaceP4 * scale,
+                        .fillWidth = true});
+    for (auto& [key, label] : namedActions(n, 3)) {
       auto button = pill(label, scale, {});
-      actionPtr = button.get();
-      text->addChild(ui::row({.paddingV = Tokens::spaceP4 * scale}, std::move(button)));
+      if (actions.empty()) {
+        button->setVariant(ButtonVariant::Primary);
+      }
+      actions.emplace_back(button.get(), std::move(key));
+      row->addChild(std::move(button));
+    }
+    if (!actions.empty()) {
+      text->addChild(std::move(row));
     }
   }
   card->addChild(std::move(text));
@@ -461,7 +466,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   };
   area->setOnEnter([show](const InputArea::PointerData&) { show(true); });
   area->setOnLeave([show] { show(false); });
-  area->setOnClick([this, areaPtr = entry.area, clearPtr, actionPtr, actionKey, id = n.id](const InputArea::PointerData& p) {
+  area->setOnClick([this, areaPtr = entry.area, clearPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
     const auto on = [&p, areaPtr](const Node* node) {
       if (node == nullptr || !node->visible()) {
         return false;
@@ -480,7 +485,13 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
       m_notifications->removeHistoryEntry(id);
       requestRebuild();
     } else {
-      activate(id, on(actionPtr) ? actionKey : std::string("default"));
+      for (const auto& [button, key] : actions) {
+        if (on(button)) {
+          activate(id, key);
+          return;
+        }
+      }
+      activate(id, "default");
     }
   });
   card->addChild(std::move(area));
