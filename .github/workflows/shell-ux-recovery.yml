@@ -12,7 +12,7 @@ jobs:
   shell:
     if: github.head_ref == 'shell/ux-batch-a-recovery' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -20,6 +20,7 @@ jobs:
       - name: Build Ubuntu image
         run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
       - name: Compile changed shell code
+        id: compile
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src andromeda-build:ubuntu-26.04 bash -euo pipefail -c '
             just --list
@@ -43,3 +44,87 @@ jobs:
             just core-check
             if [ -f docs/design/design_lint.py ]; then just design-lint; else echo "Design lint script not in checkout"; fi
           '
+      - name: Build compositor and production shell
+        id: binaries
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          docker build --progress=plain -t shell-ux-headless - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim jq wl-clipboard libnotify-bin imagemagick pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core fonts-noto-color-emoji xkb-data procps iproute2 python3-pil tesseract-ocr tesseract-ocr-eng
+          RUN groupadd -o -g $(id -g) suite && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M suite
+          EOF
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src shell-ux-headless bash -euo pipefail -c '
+            tools/build.sh ninja -C shell/build-debug -j4 andromeda-shell andromeda-shell.so subprojects/libdesk-system/noctalia-calc.so
+            tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+            tools/build.sh ninja -C compositor/build-debug -j4 andromeda tests/pointer-client
+          '
+      - name: Get the reviewed shell walkthrough
+        id: script
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5a13b92a461ea1610558666c771dc13e02a552ab
+          path: walkthrough
+          persist-credentials: false
+          sparse-checkout: docs/briefs/shell-ux/scripts
+      - name: More, notifications and empty states
+        if: ${{ !cancelled() && steps.script.outcome == 'success' }}
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -gn)" /dev/udmabuf
+          sudo chmod g+rw /dev/udmabuf
+          python3 - <<'PY'
+          from pathlib import Path
+          script = Path('walkthrough/docs/briefs/shell-ux/scripts/shell-audit.sh').read_text()
+          script = script.replace("boot_headless 1", """boot_headless 1
+          mkdir -p "$RUNTIME/home/.local/share/applications"
+          cat > "$RUNTIME/home/.local/share/applications/scrcpy.desktop" <<'APP'
+          [Desktop Entry]
+          Name=scrcpy
+          Type=Application
+          Comment=Display an Android device
+          Exec=/usr/bin/true
+          APP""")
+          script = script.replace('1.5; tap 1; sleep 0.4', '''1.5
+                  if [[ "$q" = "dark mode" ]]; then tap 28; snap toggled 1.5; fi
+                  tap 1; sleep 0.4''')
+          script = script.replace('snap nc-list 1.5', '''snap nc-list 1.5
+                convert "$OUT/nc-list.png" -resize 300% -colorspace gray -auto-level "$OUT/large.png"
+                tesseract "$OUT/large.png" stdout --psm 11 tsv > "$OUT/ocr.tsv"
+                read -r x y < <(python3 /src/later.py "$OUT/ocr.tsv")
+                ptr move "$x" "$y" pause 200 click 272 pause 400
+                grep -Fx later "$OUT/action.txt"''')
+          Path('walkthrough.sh').write_text(script)
+          PY
+          cat > later.py <<'PY'
+          import csv, sys
+          with open(sys.argv[1], encoding='utf8') as tsv:
+              row = next(r for r in csv.DictReader(tsv, delimiter=chr(9)) if r['text'].lower().strip() == 'later')
+              print((int(row['left']) + int(row['width']) // 2) // 3, (int(row['top']) + int(row['height']) // 2) // 3)
+          PY
+          docker run --rm --user "$(id -u):$(id -g)" --device /dev/udmabuf -e CI=1 -e HOME=/tmp -e WLR_RENDERER_FORCE_SOFTWARE=1 -e WT=/src -e ANDROMEDA=/src/compositor/build-debug/andromeda -e NOCTALIA=/src/shell/build-debug/andromeda-shell -e ANDROMEDA_ASSETS_DIR=/src/libdesk-ui/assets -v "$PWD:/src" -w /src shell-ux-headless bash -euo pipefail -c '
+            rc=0
+            for x in more cc notif; do CASE="$x" bash walkthrough.sh || rc=1; done
+            for shot in more/q-wifi more/q-dark_mode more/toggled more/q-display cc/clip-empty cc/nc-empty notif/nc-list; do
+              echo "$shot"
+              convert "artifacts/shell-ux/$shot.png" -resize 250% -colorspace gray -auto-level png:- | tesseract stdin stdout --psm 11 || rc=1
+            done
+            grep -Fx later artifacts/shell-ux/notif/action.txt || rc=1
+            exit "$rc"
+          '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shell-ux-screens
+          retention-days: 7
+          path: |
+            artifacts/shell-ux/*/*.png
+            artifacts/shell-ux/*/action.txt
+            artifacts/shell-ux/*/result.txt
+            artifacts/shell-ux/*/noctalia.log
+            artifacts/shell-ux/*/andromeda.log
+
