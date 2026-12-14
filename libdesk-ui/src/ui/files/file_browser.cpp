@@ -3820,17 +3820,41 @@ void FileBrowser::invertSelection() {
   notifyChanged();
 }
 
+std::vector<std::size_t> FileBrowser::walkSelection() const {
+  std::vector<std::size_t> set;
+  for (std::size_t i = 0; i < m_rows.size(); ++i) {
+    if (m_selected.contains(m_rows[i]->name)) {
+      set.push_back(i);
+    }
+  }
+  return set;
+}
+
+FileBrowser::WalkPosition FileBrowser::walkPosition(const std::filesystem::path& path) const {
+  const auto cur = cursorIndex();
+  if (!cur || *cur >= m_rows.size() || pathOf(*m_rows[*cur]) != path || m_rows.size() > UINT32_MAX) {
+    return {};
+  }
+  if (m_selected.size() <= 1) {
+    return {static_cast<std::uint32_t>(*cur + 1), static_cast<std::uint32_t>(m_rows.size())};
+  }
+  const auto set = walkSelection();
+  const auto it = std::ranges::find(set, *cur);
+  if (it == set.end()) {
+    return {};
+  }
+  return {static_cast<std::uint32_t>(it - set.begin() + 1), static_cast<std::uint32_t>(set.size())};
+}
+
 void FileBrowser::walk(int delta) {
   if (m_rows.empty()) {
     return;
   }
   // 2+ selected: walk that set; else the folder in view order (FILES-UX 3.6).
   if (m_selected.size() > 1) {
-    std::vector<std::size_t> set;
-    for (std::size_t i = 0; i < m_rows.size(); ++i) {
-      if (m_selected.contains(m_rows[i]->name)) {
-        set.push_back(i);
-      }
+    const auto set = walkSelection();
+    if (set.empty()) {
+      return;
     }
     const auto cur = cursorIndex();
     auto it = std::ranges::find(set, cur.value_or(set.front()));

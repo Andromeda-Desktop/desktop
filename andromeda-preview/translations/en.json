@@ -2,6 +2,7 @@
   "open-with": "Open With {app}",
   "nav": {
     "close": "Close (Space) · F fullscreen",
+    "position": "{current} of {total}",
     "previous": "Previous file (←)",
     "next": "Next file (→)",
     "hint": "← → next file · Space closes",

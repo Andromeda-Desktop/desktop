@@ -23,6 +23,8 @@ public:
   // `uri` is a file:// URI; `parentHandle` an xdg-foreign handle, or "" for an unparented preview. With `toggle`, a
   // call for the file the preview shows closes it. False when the previewer cannot be reached; nothing was sent.
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
+  bool show(const std::string& uri, const std::string& parentHandle, bool toggle,
+            std::uint32_t index, std::uint32_t total);
   void close();
   // The preview's arrow keys: -1 for the previous item, 1 for the next.
   static constexpr std::int32_t selectionStep(std::int32_t direction) noexcept {
@@ -42,6 +44,7 @@ public:
 private:
   sdbus::IProxy* proxy();
 
+  std::uint64_t m_request = 0;
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_proxy;
   std::function<void(std::int32_t)> m_onSelection;

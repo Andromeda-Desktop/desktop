@@ -42,11 +42,34 @@ sdbus::IProxy* QuickLookClient::proxy() {
 }
 
 bool QuickLookClient::show(const std::string& uri, const std::string& parentHandle, bool toggle) {
+  return show(uri, parentHandle, toggle, 0, 0);
+}
+
+bool QuickLookClient::show(const std::string& uri, const std::string& parentHandle, bool toggle,
+                           std::uint32_t index, std::uint32_t total) {
+  const auto request = ++m_request;
   sdbus::IProxy* previewer = proxy();
   if (previewer == nullptr) {
     return false;
   }
   try {
+    if (index > 0 && index <= total) {
+      previewer->callMethodAsync("ShowFileAt")
+          .onInterface(sdbus::InterfaceName{"dev.andromeda.Preview1"})
+          .withArguments(uri, parentHandle, toggle, index, total)
+          .uponReplyInvoke([this, request, uri, parentHandle, toggle](std::optional<sdbus::Error> error) {
+            if (!error || request != m_request) {
+              return;
+            }
+            if (error->getName() == "org.freedesktop.DBus.Error.UnknownMethod" ||
+                error->getName() == "org.freedesktop.DBus.Error.UnknownInterface") {
+              show(uri, parentHandle, toggle);
+            } else {
+              kLog.warn("Quick Look for {} failed: {}", uri, error->what());
+            }
+          });
+      return true;
+    }
     previewer->callMethodAsync("ShowFile")
         .onInterface(kInterface)
         .withArguments(uri, parentHandle, toggle)
@@ -63,6 +86,7 @@ bool QuickLookClient::show(const std::string& uri, const std::string& parentHand
 }
 
 void QuickLookClient::close() {
+  ++m_request;
   sdbus::IProxy* previewer = proxy();
   if (previewer == nullptr) {
     return;

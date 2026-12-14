@@ -52,7 +52,8 @@ namespace preview {
     PreviewWindow& operator=(const PreviewWindow&) = delete;
 
     // Shows `path` (a local file). A second ShowFile for the shown file with closeIfShown closes the window.
-    void show(const std::string& path, const std::string& windowHandle, bool closeIfShown);
+    void show(const std::string& path, const std::string& windowHandle, bool closeIfShown,
+              std::uint32_t index = 0, std::uint32_t total = 0);
     void close();
     [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr || m_pendingOpen.has_value(); }
 
@@ -132,6 +133,7 @@ namespace preview {
     bool m_dragging = false;
     std::optional<float> m_restoreTop;
 
+    std::string m_position;
     std::string m_path;
     std::string m_contentType;
     std::string m_openWith; // the default app's name for this type; empty = none

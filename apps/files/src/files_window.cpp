@@ -897,11 +897,12 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
     });
   }
   const std::string uri = uriFor(path);
-  m_window.exportHandle([this, uri, toggle, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
+  const auto position = m_browser->walkPosition(path);
+  m_window.exportHandle([this, uri, toggle, position, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
     if (alive.expired()) {
       return;
     }
-    if (m_quickLook->show(uri, handle, toggle)) {
+    if (m_quickLook->show(uri, handle, toggle, position.index, position.total)) {
       m_previewOpen = !toggle || !m_previewOpen;
       kLog.debug("quick look {} {}", m_previewOpen ? "show" : "close", uri);
     }

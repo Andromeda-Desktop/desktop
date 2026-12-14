@@ -9,6 +9,7 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "render/core/texture_manager.h"
+#include "render/scene/accessible.h"
 #include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "core/files/file_info.h"
@@ -360,11 +361,14 @@ namespace preview {
     m_live->store(0); // a folder walk still running drops its result without touching this window
   }
 
-  void PreviewWindow::show(const std::string& path, const std::string& windowHandle, bool closeIfShown) {
+  void PreviewWindow::show(const std::string& path, const std::string& windowHandle, bool closeIfShown,
+                           std::uint32_t index, std::uint32_t total) {
     if (isOpen() && path == m_path && closeIfShown) {
       close();
       return;
     }
+    m_position = index > 0 && index <= total
+        ? i18n::tr("preview.nav.position", "current", index, "total", total) : std::string{};
     load(path);
     if (m_surface) {
       m_surface->setParentWindow(windowHandle);
@@ -1453,17 +1457,22 @@ namespace preview {
     auto footer = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP16,
                            .height = kHeaderHeight});
     const ColorSpec hint = colorSpecFromRole(ColorRole::Label2);
+    const char* navHint = !m_pageTops.empty() ? "preview.nav.pages"
+        : m_picture != nullptr ? "preview.nav.zoom" : "preview.nav.hint";
+    const auto detailHint = m_position.empty() ? std::string{} : " · " + i18n::tr(navHint);
     footer->addChild(ui::button({.glyph = std::string("chevron-left"), .glyphSize = Tokens::sizeSymbol,
-                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("preview.nav.previous"),
+                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("preview.nav.previous") + detailHint,
                                  .radius = Tokens::sizeControlS / 2.0F, .width = Tokens::sizeControlS,
                                  .height = Tokens::sizeControlS,
                                  .onClick = [this] { m_callbacks.selection(direction::Left); }}));
-    const char* navHint = !m_pageTops.empty() ? "preview.nav.pages"
-        : m_picture != nullptr ? "preview.nav.zoom" : "preview.nav.hint";
-    footer->addChild(ui::label({.text = i18n::tr(navHint), .fontSize = Style::fontSizeCaption,
-                                .fontWeight = FontWeight::Medium, .color = hint}));
+    auto status = ui::label({.text = m_position.empty() ? i18n::tr(navHint) : m_position,
+                             .fontSize = Style::fontSizeCaption, .fontWeight = FontWeight::Medium, .color = hint});
+    if (!m_position.empty()) {
+      status->setAccessible({.role = AccessibleRole::Label, .name = m_position, .description = m_position});
+    }
+    footer->addChild(std::move(status));
     footer->addChild(ui::button({.glyph = std::string("chevron-right"), .glyphSize = Tokens::sizeSymbol,
-                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("preview.nav.next"),
+                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("preview.nav.next") + detailHint,
                                  .radius = Tokens::sizeControlS / 2.0F, .width = Tokens::sizeControlS,
                                  .height = Tokens::sizeControlS,
                                  .onClick = [this] { m_callbacks.selection(direction::Right); }}));

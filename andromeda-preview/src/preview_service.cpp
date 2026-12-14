@@ -30,12 +30,20 @@ namespace preview {
               sdbus::registerMethod("ShowFile")
                   .withInputParamNames("uri", "window_handle", "close_if_already_visible")
                   .implementedAs([this](const std::string& uri, const std::string& handle, bool closeIfShown) {
-                    m_handlers.showFile(uri, handle, closeIfShown);
+                    m_handlers.showFile(uri, handle, closeIfShown, 0, 0);
                   }),
               sdbus::registerMethod("Close").implementedAs([this] { m_handlers.close(); }),
               sdbus::registerSignal("SelectionEvent").withParameters<std::int32_t>("direction")
           )
           .forInterface(kInterface);
+      m_object->addVTable(
+          sdbus::registerMethod("ShowFileAt")
+              .withInputParamNames("uri", "window_handle", "close_if_already_visible", "index", "total")
+              .implementedAs([this](const std::string& uri, const std::string& handle, bool toggle,
+                                    std::uint32_t index, std::uint32_t total) {
+                m_handlers.showFile(uri, handle, toggle, index, total);
+              })
+      ).forInterface(sdbus::InterfaceName{"dev.andromeda.Preview1"});
       m_connection.requestName(kBusName);
     } catch (const sdbus::Error& e) {
       kLog.warn("cannot own {}: {}", std::string{kBusName}, e.getMessage());
