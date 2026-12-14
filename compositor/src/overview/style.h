@@ -2,6 +2,7 @@
 
 #include "overview/arrange.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,8 +15,8 @@ namespace andromeda::ov {
 
   // `overview.style`. Spaces = workspace thumbs on top, current workspace below (macOS Mission Control). TaskView =
   // the current workspace's windows spread out, desktops along the bottom (Windows 11). Strip = one zoomed row per
-  // workspace stacked vertically (niri).
-  enum class Style : uint8_t { Spaces, TaskView, Strip };
+  // workspace stacked vertically (niri). Deck = workspaces fanned along a horizontal perspective carousel.
+  enum class Style : uint8_t { Spaces, TaskView, Strip, Deck };
 
   [[nodiscard]] std::string_view styleName(Style style);
   [[nodiscard]] std::optional<Style> styleNamed(std::string_view name);
@@ -113,7 +114,40 @@ namespace andromeda::ov {
     std::vector<WindowPlace> currentThumb;
   };
 
+  struct DeckCard {
+    size_t workspace = 0;
+    bool plus = false;
+    double distance = 0;
+    double centerX = 0;
+    double centerY = 0;
+    double width = 0;
+    double height = 0;
+    double scale = 1;
+    double angle = 0;
+    double opacity = 1;
+    bool visible = false;
+    // Row-major 3x3 homography mapping normalized card coords [0, 1]^2 -> output-local layout px, and its inverse.
+    std::array<double, 9> homography{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    std::array<double, 9> inverseHomography{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    // Projected quad corners in clockwise order from top-left: (0,0), (1,0), (1,1), (0,1).
+    std::array<Point, 4> corners{};
+    Rect bounds;
+  };
+
+  struct DeckPlacement {
+    std::vector<DeckCard> cards;
+    std::optional<DeckCard> plus;
+    std::optional<Point> filter;
+    double restScale = 0.38;
+    double gap = 32;
+    double centerY = 0;
+  };
+
   inline constexpr double kFilterWidth = 320;
+
+  [[nodiscard]] DeckPlacement placeDeck(const Input& input, double row, double unfold = 1.0);
+  [[nodiscard]] std::optional<Point> projectDeckPoint(const DeckCard& card, double u, double v);
+  [[nodiscard]] std::optional<Point> unprojectDeckPoint(const DeckCard& card, double x, double y);
 
   [[nodiscard]] Placement place(Style style, const Input& input);
   [[nodiscard]] const WindowPlace* findWindow(const Placement& placement, uint32_t id);

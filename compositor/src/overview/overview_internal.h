@@ -66,6 +66,7 @@ namespace andromeda::ovimpl {
   inline constexpr double kAppearScaleOut = 0.96;
 
   static_assert(static_cast<int>(OverviewStyle::Strip) == static_cast<int>(ov::Style::Strip));
+  static_assert(static_cast<int>(OverviewStyle::Deck) == static_cast<int>(ov::Style::Deck));
   inline ov::Style configuredStyle() { return static_cast<ov::Style>(config().overview.style); }
 
   inline std::string_view arrangementLabel(LayoutMode mode) {
