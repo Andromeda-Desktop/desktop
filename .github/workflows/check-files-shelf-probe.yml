@@ -25,17 +25,29 @@ jobs:
         with:
           path: ~/.cache/shelf-probe
           key: shelf-probe-106-ubuntu2604-1
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        id: vt
+        with:
+          path: libdesk-term/libghostty-vt
+          key: shelf-vt-106-${{ hashFiles('tools/build-libghostty.sh', 'libdesk-term/libghostty-patches/*.patch') }}
       - name: Source and test harness
         run: |
           bash -n tests/e2e/files_shelf.sh
           test -f compositor/protocols/uri.h
-          tools/build.sh tools/build-libghostty.sh
+          tools/build.sh tools/build-libghostty.sh &
+          vtp=$!
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t shelf-check - <<EOF
           FROM andromeda-build:ubuntu-26.04
           RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends dbus dbus-bin libglib2.0-bin grim jq python3-gi gir1.2-gtk-4.0 libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core fonts-noto-color-emoji xkb-data procps iproute2 systemd libxcb-xtest0-dev
           RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
           EOF
+          wait "$vtp"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: steps.vt.outputs.cache-hit != 'true'
+        with:
+          path: libdesk-term/libghostty-vt
+          key: shelf-vt-106-${{ hashFiles('tools/build-libghostty.sh', 'libdesk-term/libghostty-patches/*.patch') }}
       - name: Compile matched clients and run focused tests
         run: |
           mkdir -p "$HOME/.cache/shelf-probe"

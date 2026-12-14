@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <wayland-client.h>
 
 namespace shelf {
   using Property = DskSurfaceClient::Property;
@@ -162,7 +163,7 @@ namespace shelf {
       });
       receiver.released = [this] {
         m_pending = true;
-        m_surface->setInputRegion({});
+        m_surface->setClickThrough(true);
       };
       dnd->setReceiver(surface, std::move(receiver));
     }
@@ -181,7 +182,7 @@ namespace shelf {
   void Edge::landed() {
     if (!m_surface || m_closing) return;
     m_receipt = true;
-    m_surface->setInputRegion({});
+    m_surface->setClickThrough(true);
     m_store.remember(m_connector, m_right, m_store.files().position);
     arm(false);
     m_surface->requestLayout();
@@ -194,8 +195,13 @@ namespace shelf {
     m_closing = true;
     m_surface->setInputRegion({});
     if (spatial()) m_glass.animate(Property::Translate, Curve::SpringClose, {(m_right ? 1.0 : -1.0) * (m_surface->width() + m_inset)});
-    const auto done = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { reset(); sync(); }); };
-    if (!m_glass.animate(Property::Opacity, Curve::SpringClose, {}, [done](auto) { done(); })) done();
+    const auto done = [this, alive = std::weak_ptr(m_alive)] {
+      if (!alive.expired()) DeferredCall::callLaterIfAlive(m_alive, [this] { reset(); sync(); });
+    };
+    if (!m_glass.animate(Property::Opacity, Curve::SpringClose, {}, [done](auto) { done(); })) return done();
+    // State-only close: the receipt is already at rest. Without a commit neither the animation nor its
+    // completion is dispatched, and the 128-wide drop surface never gives way to the parked pill.
+    wl_surface_commit(m_surface->wlSurface());
   }
 
   bool Edge::pointer(const PointerEvent& event) {

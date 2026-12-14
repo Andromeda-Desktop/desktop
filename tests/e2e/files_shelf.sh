@@ -19,6 +19,7 @@ export STATE=$H/.local/state/andromeda/shell/shelf.json
 with_noctalia '
   set -euo pipefail
   WAIT_S=8
+  fail() { echo "FAIL: $1"; "$ANDROMEDA" layers --json; "$NOCTALIA" msg panel-state || true; if test -f "$STATE"; then cat "$STATE"; fi; }
   export DESK_FILES_GEOMETRY=1
   "$FILES" "$H/Docs" > "$OUT/files.log" 2>&1 &
   mapped() {
@@ -50,6 +51,7 @@ with_noctalia '
 with_noctalia '
   set -euo pipefail
   WAIT_S=8
+  fail() { echo "FAIL: $1"; "$ANDROMEDA" layers --json; "$NOCTALIA" msg panel-state || true; if test -f "$STATE"; then cat "$STATE"; fi; }
   ptr() { "$POINTER" 1280 720 "$@" > /dev/null; }
   opened() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
