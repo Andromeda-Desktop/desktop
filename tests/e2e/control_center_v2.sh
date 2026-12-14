@@ -113,7 +113,8 @@ PY
 
   # The footer moves with the number of live sliders and device cards.
   read -r px py pw ph _ <<< "$("$NOCTALIA" msg panel-rect)"
-  step 7-edit "$((px + pw / 2 - 24))" "$((py + ph - 32))"
+  # Edit is the third of the four 40 px round buttons from the right end of the footer (gap 8, sheet padding 12).
+  step 7-edit "$((px + pw - 12 - 116))" "$((py + ph - 32))"
   step 8-removed 932 108
   step 9-done 1235 64
 

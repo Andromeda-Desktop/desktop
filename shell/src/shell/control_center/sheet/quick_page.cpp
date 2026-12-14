@@ -1057,11 +1057,62 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
   footer->setMinHeight(kFooterHeight * s);
   footer->setGap(Tokens::componentSheetGap * s);
   const float footPill = kFooterHeight * s * 0.5F;
-  footer->setJustify(FlexJustify::Center);
+  // Battery and power profile share one glass pill at the start; the round buttons end the row.
+  auto status = std::make_unique<Flex>();
+  status->setDirection(FlexDirection::Horizontal);
+  status->setAlign(FlexAlign::Center);
+  status->setGap(Tokens::spaceP8 * s);
+  status->setMinHeight(kFooterHeight * s);
+  status->setFlexShrink(1.0F);
+  status->setClipChildren(true);
+  status->setPadding(0.0F, Tokens::componentTilePadding * s, 0.0F, Tokens::componentTilePadding * s);
+  status->setRadius(footPill);
+  status->setGlassPiece(footPill);
+  m_footer = footer.get();
+  m_footerStatus = status.get();
+
+  auto battery = std::make_unique<Flex>();
+  battery->setDirection(FlexDirection::Horizontal);
+  battery->setAlign(FlexAlign::Center);
+  battery->setGap(Tokens::spaceP8 * s);
+  battery->setFlexShrink(1.0F);
+  battery->setMinWidth((Tokens::componentRoundIconGlyph + Tokens::spaceP8) * s);
+  m_batteryBox = battery.get();
+  auto batteryGlyph = std::make_unique<Glyph>();
+  batteryGlyph->setGlyphSize(Tokens::componentRoundIconGlyph * s);
+  batteryGlyph->setColor(colorSpecFromRole(ColorRole::Label2));
+  m_batteryGlyph = batteryGlyph.get();
+  battery->addChild(std::move(batteryGlyph));
+  battery->addChild(makeLabel(m_batteryText, Tokens::typeFootnote, s, ColorRole::Label2));
+  m_batteryText->setEllipsize(TextEllipsize::End);
+  m_batteryText->setFlexShrink(1.0F);
+  status->addChild(std::move(battery));
+
+  auto profile = std::make_unique<Button>();
+  // Plain footer text like the battery status, not a filled chip.
+  profile->setVariant(ButtonVariant::Ghost);
+  profile->setStateFillless(true);
+  profile->setDirection(FlexDirection::Horizontal);
+  profile->setAlign(FlexAlign::Center);
+  profile->setPadding(0.0F);
+  profile->setGap(Tokens::spaceP8 * s);
+  profile->setOnClick([this] { m_openTab("detail-power"); });
+  profile->setOnRightClick([this] {
+    if (m_profile != nullptr) {
+      m_profile->onClick();
+    }
+  });
+  profile->setFlexShrink(1.0F);
+  m_profileBox = profile.get();
+  profile->addChild(makeLabel(m_profileText, Tokens::typeFootnote, s, ColorRole::Label2));
+  m_profileText->setEllipsize(TextEllipsize::End);
+  m_profileText->setFlexShrink(1.0F);
+  status->addChild(std::move(profile));
+  footer->addChild(std::move(status));
   auto actions = std::make_unique<Flex>();
   actions->setDirection(FlexDirection::Horizontal);
   actions->setAlign(FlexAlign::Center);
-  actions->setJustify(FlexJustify::Center);
+  actions->setJustify(FlexJustify::End);
   actions->setGap(Tokens::componentSheetGap * s);
   m_footerActions = actions.get();
 
@@ -1123,7 +1174,12 @@ float QuickPage::editGridMargin() const { return Tokens::spaceP8 * contentScale(
 void QuickPage::sizeFooter(float width) {
   const float s = contentScale();
   const float gap = Tokens::componentSheetGap * s;
-  const auto layout = quickFooterLayout(width, Tokens::componentRoundIconSize * s, gap, m_footerActions->children().size());
+  const float minStatus = (2.0F * Tokens::componentTilePadding + Tokens::componentRoundIconGlyph
+                           + Tokens::spaceP8) * s;
+  const QuickFooterLayout layout = quickFooterLayout(width, Tokens::componentRoundIconSize * s, gap,
+      m_footerActions->children().size(), minStatus, m_batteryBox->visible() || m_profileBox->visible());
+  m_footerStatus->setVisible(layout.showStatus);
+  m_footer->setJustify(layout.showStatus ? FlexJustify::SpaceBetween : FlexJustify::End);
   m_footerActions->setWrap(layout.wrapActions);
   m_footerActions->setFlexGrow(layout.wrapActions ? 1.0F : 0.0F);
   for (const auto& action : m_footerActions->children()) {
@@ -1137,6 +1193,7 @@ void QuickPage::sizePages(Renderer& renderer, float width) {
   if (m_pager == nullptr || m_pages.empty()) {
     return;
   }
+  m_footerWidth = width;
   sizeFooter(width);
   m_pageStep = width + 2.0F * Tokens::componentSheetPadding * contentScale();
   m_pager->setPaging(m_pageStep);
@@ -1414,6 +1471,27 @@ void QuickPage::syncExtras() {
 }
 
 void QuickPage::syncFooter() {
+  const UPowerState* state = m_services.upower != nullptr ? &m_services.upower->state() : nullptr;
+  const auto reading = state != nullptr
+      ? control_center::batteryReading(*state, control_center::chargeCapped(m_services.upower->defaultSystemBattery()))
+      : control_center::BatteryReading{};
+  const bool battery = reading.percent.has_value();
+  const bool profile = m_services.powerProfiles != nullptr && !m_services.powerProfiles->activeProfile().empty();
+  m_batteryBox->setVisible(battery);
+  m_profileBox->setVisible(profile);
+  sizeFooter(m_footerWidth);
+  if (battery) {
+    m_batteryGlyph->setGlyph(batteryGlyphName(*reading.percent, state->state));
+    // The glyph already shows the charge state (plugged in, charging), so the text is the level only.
+    m_batteryText->setText(std::format("{} %", *reading.percent));
+  }
+  if (profile && m_profile != nullptr) {
+    const auto label = m_profile->displayLabel();
+    if (m_profileText->text() != label) {
+      m_profileText->setText(label);
+      m_profileBox->setTooltip(label);
+    }
+  }
   const std::size_t unread = m_services.notifications != nullptr ? m_services.notifications->unreadNotificationCount() : 0;
   m_unreadBadge->setVisible(unread > 0);
   if (unread > 0) {

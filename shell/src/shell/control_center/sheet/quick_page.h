@@ -151,7 +151,10 @@ private:
   float m_pageStep = 0.0F; // page width + the gap between pages
   std::size_t m_page = 0;
 
+  Flex* m_footer = nullptr;
+  Flex* m_footerStatus = nullptr;
   Flex* m_footerActions = nullptr;
+  float m_footerWidth = 0.0F;
   Button* m_editButton = nullptr;
   Button* m_powerButton = nullptr;
   bool m_editing = false;
@@ -196,6 +199,11 @@ private:
   float m_pressY = 0.0F;
   float m_pressX = 0.0F;
   bool m_dragMoved = false;
+  Flex* m_batteryBox = nullptr;
+  Glyph* m_batteryGlyph = nullptr;
+  Label* m_batteryText = nullptr;
+  Button* m_profileBox = nullptr;
+  Label* m_profileText = nullptr;
   std::unique_ptr<Shortcut> m_profile;
 
   bool m_syncingSliders = false;
