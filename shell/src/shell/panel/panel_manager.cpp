@@ -19,6 +19,7 @@
 #include "scripting/plugin_id.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/panel/glass_piece.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
@@ -2867,6 +2868,12 @@ void PanelManager::syncGlassPieces(bool material) {
   m_pieceShapes.resize(pieces.size());
   m_pieceClips.resize(pieces.size());
   m_pieceOpacity.resize(pieces.size(), -1.0F);
+  glass::Material selected;
+  if (material) {
+    const bool fixedPanel = m_activePanelId == "control-center"
+        || (m_activePanelId == "launcher" && !m_activePanel->usesAdaptiveGlass());
+    selected = fixedPanel ? fixedPanelGlass() : m_compactAppearance.material();
+  }
   for (std::size_t i = 0; i < pieces.size(); ++i) {
     DskShapeClient& shape = *m_pieceShapes[i];
     if (pieces[i].clip != m_pieceClips[i]) {
@@ -2885,7 +2892,10 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      m_compactAppearance.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
+      setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &selected);
+      if (m_dsk->hasTintProperty()) {
+        m_compactAppearance.sendTint(shape, compositorTint() ? selected.tint : 0.0F, m_sceneRoot.get());
+      }
     }
   }
 }
