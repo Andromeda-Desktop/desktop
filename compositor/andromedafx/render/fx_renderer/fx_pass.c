@@ -2894,8 +2894,8 @@ static struct fx_framebuffer* cached_box_shadow(
 ) {
   struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
   const struct wlr_box* box = &options->box;
-  // Larger shadows are panels: their interior is cut on the CPU and they rarely redraw.
-  if (fbos == NULL || (int64_t)box->width * box->height > 128 * 1024) {
+  const int64_t pixels = (int64_t)box->width * box->height;
+  if (fbos == NULL || pixels > 192 * 1024) {
     return NULL;
   }
   struct fx_shadow_key key;
@@ -2917,7 +2917,8 @@ static struct fx_framebuffer* cached_box_shadow(
   }
   key.linear = pass->has_color_transform;
 
-  const size_t n = sizeof(fbos->shadows) / sizeof(fbos->shadows[0]);
+  // Only four slots can grow to fit wide panels. Small shadows can still use every slot.
+  const size_t n = pixels > 128 * 1024 ? 4 : sizeof(fbos->shadows) / sizeof(fbos->shadows[0]);
   struct fx_shadow_cache* entry = NULL;
   struct fx_shadow_cache* oldest = &fbos->shadows[0];
   for (size_t i = 0; i < n && entry == NULL; i++) {
@@ -2935,7 +2936,7 @@ static struct fx_framebuffer* cached_box_shadow(
     oldest->last_used = frame;
     return NULL;
   }
-  const bool repeated = frame - entry->last_used <= 2;
+  const bool repeated = frame != entry->last_used && frame - entry->last_used <= 2;
   entry->last_used = frame;
   if (entry->filled) {
     return entry->buffer;
