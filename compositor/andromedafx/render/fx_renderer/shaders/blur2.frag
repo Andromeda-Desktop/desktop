@@ -291,8 +291,10 @@ void main() {
   if (lens_weight > 0.0) {
     color = mix(color, lens_sample(lens_tex, lens_uv, lens_bend), lens_weight);
   }
-  color.rgb = max(vibrancy * color.rgb, 0.0);
-  color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+  if (vibrancy != mat3(1.0) || tint_mix.a != 0.0) {
+    color.rgb = max(vibrancy * color.rgb, 0.0);
+    color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+  }
   color.rgb *= 1.0 - shade;
   // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.
   color.rgb += specular * (color.a - color.rgb);

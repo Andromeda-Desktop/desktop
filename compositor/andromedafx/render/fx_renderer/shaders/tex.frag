@@ -316,30 +316,27 @@ void main() {
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
     }
   }
+#endif
   vec4 base = sample_texture(uv);
   if (source_mix > 0.0) {
     base = mix(base, texture2D(source_tex, uv), source_mix);
   }
+#if EFFECTS
   // The outer bezel shows the sharp backdrop copy, bent, over the blur.
   if (lens_weight > 0.0) {
     base = mix(base, lens_sample(lens_tex, lens_uv, lens_bend), lens_weight);
   }
+#endif
   vec4 color = convert_color(base);
-  color.rgb = max(vibrancy * color.rgb, 0.0);
-  color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+  // A neutral grade must preserve negative scRGB channels until output conversion.
+  if (vibrancy != mat3(1.0) || tint_mix.a != 0.0) {
+    color.rgb = max(vibrancy * color.rgb, 0.0);
+    color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+  }
+#if EFFECTS
   color.rgb *= 1.0 - shade;
   // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.
   color.rgb += specular * (color.a - color.rgb);
-#else
-  vec4 base = sample_texture(uv);
-  if (source_mix > 0.0) {
-    base = mix(base, texture2D(source_tex, uv), source_mix);
-  }
-  vec4 color = convert_color(base);
-  color.rgb = max(vibrancy * color.rgb, 0.0);
-  color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
-#endif
-#if EFFECTS
   float quad_corner_alpha = corner_alpha(
       size - 0.5, position + 0.25, false, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
   );
