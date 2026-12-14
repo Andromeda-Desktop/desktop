@@ -27,7 +27,7 @@ server(){
   run ninja -j3 -C compositor/build-debug tests/border-ring-test
   run meson test -C compositor/build-debug --no-rebuild -v border-ring
   test -c /dev/udmabuf || { echo 'No headless allocator'; exit 1; }
-  run ninja -C compositor/build-debug -j4 andromeda tests/pointer-client tests/global-client tests/layer-client tests/subsurface-client
+  run ninja -C compositor/build-debug -j4 andromeda tests/pointer-client tests/global-client tests/background-client tests/layer-client tests/subsurface-client
   cd compositor
   bash tests/harness/check.sh build-debug/andromeda render/card_frame protocol/dsk_surface -j1 -v
 }

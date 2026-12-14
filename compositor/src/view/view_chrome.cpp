@@ -258,7 +258,9 @@ namespace andromeda {
     // lands on the window's corners whichever surface (main or subsurface) draws them. Popups are excluded: their
     // surface is its own root.
     const int radius = surfaceRadius();
-    if (m_cardFrame.has_value() && mapped() && m_server->dskSurfaces() != nullptr) {
+    // Mapping briefly has no ring; that is not a transition to a square frame.
+    if (m_cardFrame.has_value() && mapped() && (decorated() || scheduledFullscreen() || maximizedToEdges())
+        && m_server->dskSurfaces() != nullptr) {
       m_server->dskSurfaces()->sendFrameRadius(rootSurface(), radius);
     }
     // Layout targets, resize animations, and pending floating restores can lead committed geometry. Round the
