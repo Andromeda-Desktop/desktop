@@ -25,6 +25,18 @@ public:
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
   void close();
   // The preview's arrow keys: -1 for the previous item, 1 for the next.
+  static constexpr std::int32_t selectionStep(std::int32_t direction) noexcept {
+    switch (direction) {
+    case 2: // GTK_DIR_UP
+    case 4: // GTK_DIR_LEFT
+      return -1;
+    case 3: // GTK_DIR_DOWN
+    case 5: // GTK_DIR_RIGHT
+      return 1;
+    default:
+      return 0;
+    }
+  }
   void setOnSelection(std::function<void(std::int32_t direction)> onSelection);
 
 private:

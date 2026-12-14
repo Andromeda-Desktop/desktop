@@ -890,7 +890,7 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
       if (!m_previewOpen) {
         return;
       }
-      m_browser->walk(direction < 0 ? -1 : 1);
+      m_browser->walk(direction);
       if (const auto next = m_browser->cursorPath()) {
         quickLook(*next, false);
       }
