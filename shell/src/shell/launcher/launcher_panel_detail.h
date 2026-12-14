@@ -1277,8 +1277,6 @@ namespace launcher_detail {
         if (!row.glyphName.empty()) {
           m_headerGlyph->setGlyph(row.glyphName);
         }
-        m_headerGlyph->setVisible(!row.glyphName.empty());
-        m_headerGlyph->setParticipatesInLayout(!row.glyphName.empty());
         const bool empty = !row.emptyMessage.empty();
         m_header->setJustify(empty ? FlexJustify::Center : FlexJustify::Start);
         m_headerGlyph->setVisible(empty || !row.glyphName.empty());
@@ -1289,6 +1287,9 @@ namespace launcher_detail {
           m_headerGlyph->setGlyph("mood-smile");
           m_headerLabel->setFontSize(Tokens::typeBody.size * m_style.scale);
           m_headerLabel->setColor(colorSpecFromRole(ColorRole::Label1));
+        } else {
+          m_headerLabel->setFontSize((m_pillStyle ? Style::fontSizeCaption : Style::fontSizeBody) * m_style.scale);
+          m_headerLabel->setColor(colorSpecFromRole(m_pillStyle ? ColorRole::Label3 : ColorRole::Label1));
         }
         m_headerLabel->setText(empty ? row.emptyMessage : row.label);
         m_headerLabel->setMaxWidth(std::max(0.0F, width - Style::controlHeight * m_style.scale));

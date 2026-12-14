@@ -1,0 +1,45 @@
+name: Shell UX recovery
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: shell-ux-recovery-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shell:
+    if: github.head_ref == 'shell/ux-batch-a-recovery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Ubuntu image
+        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+      - name: Compile changed shell code
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src andromeda-build:ubuntu-26.04 bash -euo pipefail -c '
+            just --list
+            tools/build.sh meson setup --buildtype=debug -Dtests=enabled shell/build-debug shell
+            cd shell/build-debug
+            mapfile -t changed < <(../../tools/build.sh ninja -t targets all | cut -d: -f1 | grep -E "(launcher_settings_test|settings_provider|settings_search|settings_window|panel_provider|klipy_provider|application_ui|launcher_panel(_(navigation|modes|input|start))?|notification_center_panel)\.cpp\.o$")
+            printf "%s\n" "${changed[@]}"
+            test "${#changed[@]}" -ge 10
+            ../../tools/build.sh ninja -j3 -k0 "${changed[@]}"
+          '
+      - name: Build and run launcher and notification tests
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src andromeda-build:ubuntu-26.04 bash -euo pipefail -c '
+            tools/build.sh ninja -C shell/build-debug -j4 launcher_settings_test launcher_view_test notification_center_model_test settings_pages_test
+            tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs launcher_settings launcher_view notification_center_model settings_pages
+          '
+      - name: Repository checks
+        if: always()
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src andromeda-build:ubuntu-26.04 bash -eu -c '
+            just core-check
+            if [ -f docs/design/design_lint.py ]; then just design-lint; else echo "Design lint script not in checkout"; fi
+          '
