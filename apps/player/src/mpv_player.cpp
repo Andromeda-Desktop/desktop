@@ -16,7 +16,7 @@
 namespace {
   constexpr Logger kLog("mpv");
 
-  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVoConfigured, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
+  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVideoTrack, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
                                   kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache };
 
   template <typename T, typename Read>
@@ -205,7 +205,7 @@ bool MpvPlayer::initialize() {
       {kSeekable, {"seekable", MPV_FORMAT_FLAG}},   {kPartial, {"partially-seekable", MPV_FORMAT_FLAG}},
       {kCache, {"demuxer-cache-state", MPV_FORMAT_NODE}},
       {kPause, {"pause", MPV_FORMAT_FLAG}},          {kIdle, {"idle-active", MPV_FORMAT_FLAG}},
-      {kWidth, {"width", MPV_FORMAT_INT64}},           {kVoConfigured, {"vo-configured", MPV_FORMAT_FLAG}},
+      {kWidth, {"width", MPV_FORMAT_INT64}},           {kVideoTrack, {"current-tracks/video/id", MPV_FORMAT_INT64}},
       {kAlbumArt, {"current-tracks/video/albumart", MPV_FORMAT_FLAG}},
       {kTracks, {"track-list", MPV_FORMAT_NODE}}, {kChapters, {"chapter-list", MPV_FORMAT_NODE}},
       {kOutputs, {"audio-device-list", MPV_FORMAT_NODE}}, {kOutput, {"audio-device", MPV_FORMAT_STRING}},
@@ -326,8 +326,8 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kWidth:
     m_state.width = i64();
     break;
-  case kVoConfigured:
-    m_voConfigured = flag();
+  case kVideoTrack:
+    m_videoTrack = has;
     break;
   case kAlbumArt:
     m_albumArt = flag();
@@ -388,8 +388,8 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kPartial: m_state.partiallySeekable = flag(); break;
   default: break;
   }
-  // A configured output that is not a cover picture: a video track plays.
-  m_state.hasVideo = m_voConfigured && !m_albumArt;
+  // The selected video track is known when the file opens, before the first frame; a cover picture is not video.
+  m_state.hasVideo = m_videoTrack && !m_albumArt;
 }
 
 void MpvPlayer::cycleSubtitles() {

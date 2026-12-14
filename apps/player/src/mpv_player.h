@@ -136,7 +136,7 @@ private:
   const MpvLib* m_lib = nullptr;
   mpv_handle* m_mpv = nullptr;
   sys::WakeFd m_wake;
-  bool m_voConfigured = false;
+  bool m_videoTrack = false;
   bool m_albumArt = false;
   bool m_hasCaptions = false;
   int m_subtitleCeiling = 150;
