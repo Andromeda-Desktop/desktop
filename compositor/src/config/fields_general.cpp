@@ -227,7 +227,8 @@ namespace andromeda {
               "style", &O::style,
               {{"spaces", OverviewStyle::Spaces},
                {"taskview", OverviewStyle::TaskView},
-               {"strip", OverviewStyle::Strip}}
+               {"strip", OverviewStyle::Strip},
+               {"deck", OverviewStyle::Deck}}
           ),
           registry::choice(
               "titles", &O::titles, {{"hover", OverviewTitles::Hover}, {"always", OverviewTitles::Always}}
