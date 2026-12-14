@@ -1,47 +1,84 @@
-name: Verify Terminal pager
+name: Terminal UX walkthrough
 on:
   pull_request:
     branches: [terminal/sidebar-prefs-scrollback-close]
 permissions:
   contents: read
 jobs:
-  pager:
+  walkthrough:
     if: github.head_ref == 'ci/check-terminal-ux-a' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     steps:
-      - name: Exercise escape in a real PTY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/andromeda-ubuntu/build-26.04/ccache
+            ~/.cache/andromeda-ubuntu/build-26.04/cargo
+            ~/.cache/andromeda-ubuntu/build-26.04/target
+          key: ubuntu-26.04-build-${{ github.run_id }}
+          restore-keys: ubuntu-26.04-build-
+      - name: Ubuntu test image
         run: |
-          docker run --rm -i ubuntu:26.04 bash -es <<'DOCKER'
-          apt-get update -qq
-          apt-get install -qqy less python3
-          less --version
-          python3 - <<'PY'
-          import pty,os,select,time,fcntl,termios,struct
-          open('/tmp/a','w').write("Term output\n"*50)
-          for name,key,data in [("escape","^[ quit",b"\x1b"),("escape","^[ quit",b"\x1b\x1b"),("escape","^[ quit",b"\x1b[A"),("plain","z quit",b"z"),("escq","^[q quit",b"\x1bq"),("ctrl-T","^T quit",b"\x14"),("env","^[ quit",b"\x1b"),("env","z quit",b"z"),("noeq","^[ quit",b"\x1b"),("noeq","z quit",b"z"),("normal","q quit",b"q"),("stop","^[ quit;#stop",b"\x1b"),("csi","^[[27u quit",b"\x1b[27u")]:
-              pid,fd=pty.fork()
-              if not pid:
-                  os.environ.update(TERM="xterm-256color", LESSCHARSET="utf-8")
-                  fcntl.ioctl(0,termios.TIOCSWINSZ,struct.pack("HHHH",24,80,0,0))
-                  args=["--lesskey-content="+key]
-                  if name == "env":
-                      os.environ["LESSKEY_CONTENT"]=key
-                      args=[]
-                  if name == "noeq": args=["--lesskey-content",key]
-                  os.execvp("less",["less","+G","-P","sScrollback · ~ · q closes",*args,"/tmp/a"])
-              time.sleep(.25)
-              prompt=os.read(fd,8192)
-              os.write(fd,data)
-              time.sleep(.55)
-              status=os.waitpid(pid,os.WNOHANG)
-              print(name,repr(key),repr(data),bool(status[0]),prompt[-45:])
-              if not status[0]:
-                  os.write(fd,b'q')
-                  time.sleep(.25)
-                  if not os.waitpid(pid,os.WNOHANG)[0]:
-                      os.kill(pid,9)
-                      os.waitpid(pid,0)
-              os.close(fd)
-          PY
-          DOCKER
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t terminal-ux - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core fonts-noto-color-emoji xkb-data procps vim less tesseract-ocr tesseract-ocr-eng ncurses-bin
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+      - name: Project checks
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 terminal-ux bash -ec 'just --list; just core-check; just design-lint'
+      - name: Terminal build and sidebar regression
+        run: |
+          out="$HOME/.cache/andromeda-ubuntu/build-26.04"
+          [ ! -f "$out/target/libghostty-vt/.version" ] || cp -a "$out/target/libghostty-vt" "$out/src/libdesk-term/"
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$out/src:/src" -w /src \
+            -v "$out/ccache:/ccache" -e CCACHE_DIR=/ccache -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
+            -v "$out/cargo:/tmp/.cargo" -v "$out/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=0 \
+            terminal-ux bash -ec '
+              tools/build-libghostty.sh
+              tools/build.sh meson setup --prefix=/usr apps/terminal/build apps/terminal
+              tools/build.sh ninja -j4 -C apps/terminal/build session_list_test andromeda-terminal
+              tools/build.sh meson test --no-rebuild -C apps/terminal/build --print-errorlogs --repeat 3 session_list
+              ccache -s'
+      - name: Build Andromeda compositor and pointer client
+        run: |
+          out="$HOME/.cache/andromeda-ubuntu/build-26.04"
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$out/src:/src" -w /src \
+            -v "$out/ccache:/ccache" -e CCACHE_DIR=/ccache -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
+            terminal-ux bash -ec '
+              tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+              tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client'
+      - name: Replay sessions, redo and close
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe udmabuf; }
+          sudo chmod g+rw /dev/udmabuf
+          out="$HOME/.cache/andromeda-ubuntu/build-26.04"
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$out/src:/src" -w /src \
+            --device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)" -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e ANDROMEDA=/src/compositor/build-debug/andromeda -e TERMINAL_APP=/src/apps/terminal/build/andromeda-terminal \
+            terminal-ux bash -ec '
+              mkdir -p "$HOME/.terminfo"; tic -x -o "$HOME/.terminfo" apps/terminal/data/andromeda.terminfo
+              export TERMINFO="$HOME/.terminfo"
+              less --version
+              status=0
+              for c in redo sessions close; do
+                CASE="$c" timeout 150 bash docs/briefs/terminal-ux/scripts/term-audit.sh || status=1
+                d="artifacts/term-audit/$c"
+                for log in "$d"/*.log; do tail -n 15 "$log"; done
+                for shot in "$d"/*.png; do
+                  test -f "$shot" || continue
+                  echo "== $shot"; echo "BEGIN_FRAME $shot"; base64 -w 1024 "$shot"; echo "END_FRAME"
+                done
+              done
+              exit "$status"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: terminal-walkthrough
+          path: ~/.cache/andromeda-ubuntu/build-26.04/src/artifacts/term-audit/
+          retention-days: 5

@@ -1643,8 +1643,14 @@ namespace term {
         .argv = sys::shellArgv(R"(trap 'rm -f "$1"' EXIT HUP TERM
 if [ -n "$PAGER" ]; then
   $PAGER "$1"
-elif less --version 2>/dev/null | awk 'NR == 1 {ok = ($2 + 0 >= 643)} END {exit !ok}'; then
-  less +G -P "s$2" --lesskey-content='^[ quit' "$1"
+  exit $?
+fi
+export LESSCHARSET=utf-8
+if less --version 2>/dev/null | awk 'NR == 1 {ok = ($2 + 0 >= 643)} END {exit !ok}'; then
+  # Disambiguate Escape from the prefix of arrows and keypad Enter while less owns the alternate screen.
+  export LESS_TERMCAP_ti=$(printf '\033[?1049h\033[>1u')
+  export LESS_TERMCAP_te=$(printf '\033[<u\033[?1049l')
+  less +G -P "s$2" --lesskey-content='^[[27u quit' "$1"
 else
   less +G -P "s$2" "$1"
 fi)", {path, prompt})});

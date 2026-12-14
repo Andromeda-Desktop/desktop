@@ -68,7 +68,8 @@ case $CASE in
     key -M ctrl -M shift -k b -m shift -m ctrl; snap sidebar-hidden
     key -M ctrl -M shift -k b -m shift -m ctrl
     ptr move 140 140 pause 50 click 273 pause 400; snap row-menu; key -k Escape
-    for _ in 1 2 3 4 5 6 7; do key -M ctrl -M shift -k t -m shift -m ctrl; done; snap twelve ;;
+    for _ in 1 2 3 4 5 6 7; do key -M ctrl -M shift -k t -m shift -m ctrl; done; snap twelve
+    key -M ctrl -M shift -k k -m shift -m ctrl; run wtype -s 20 "src"; key -k Return; snap after-enter ;;
   prefs)
     start
     key -M ctrl -k comma -m ctrl; sleep 1.5; snap prefs-open
@@ -94,8 +95,13 @@ case $CASE in
     ptr move $((WX + 330)) $((WY + 66)) pause 600; snap hover-link
     ptr click 273 pause 400; snap menu-link; key -k Escape
     ptr move $((WX + 100)) $((WY + 66)) pause 50 click 273 pause 400; snap row-menu; key -k Escape
+    ptr move 815 510 pause 400
     key -M ctrl -M shift -k h -m shift -m ctrl; snap scrollback 1.5
+    pgrep -x less >/dev/null
+    key -k Up; snap scrollback-up
+    pgrep -x less >/dev/null || { note "Up closed the pager"; exit 1; }
     key -k Escape; snap scrollback-quit
+    if pgrep -x less >/dev/null; then note "Escape did not close the pager"; exit 1; fi
     key -M ctrl -k comma -m ctrl; sleep 1.5; run wtype -s 20 "font"; snap prefs-type ;;
   finish)
     start; type_line "sleep 12; false" 0.5
