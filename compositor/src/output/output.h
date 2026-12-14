@@ -118,7 +118,8 @@ namespace andromeda {
     // The one frame request from outside Output. Skips the idle wakeup when no frame can follow: wlroots drops frame
     // events of a disabled or powered-off output, handleFrame those of an inactive session or a stopping server.
     void requestFrame();
-    // requestFrame for the Output behind a wlr_output; none for a wlr_output no Output owns.
+    // requestFrame for the Output behind a wlr_output; a wlr_output no Output owns (a card bake's) is scheduled
+    // directly.
     static void requestFrameOn(wlr_output* output);
     // Asks for a frame on behalf of persistent effects.
     void scheduleEffectFrame();

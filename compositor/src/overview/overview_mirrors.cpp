@@ -202,7 +202,9 @@ namespace andromeda {
     auto* event = static_cast<wlr_scene_output_sample_event*>(data);
     wlr_surface* surface = mirror->source->surface;
     // No wl_surface.enter here: a mirrored surface leaves its outputs exactly as a window behind a card does.
-    if (event->direct_scanout) {
+    if (isDeckOutput(*mirror->source->state, event->output->output)) {
+      // A baker is no output the client can be presented on.
+    } else if (event->direct_scanout) {
       wlr_presentation_surface_scanned_out_on_output(surface, event->output->output);
     } else {
       wlr_presentation_surface_textured_on_output(surface, event->output->output);

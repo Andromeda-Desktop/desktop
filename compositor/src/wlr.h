@@ -3,6 +3,7 @@
 
 extern "C" {
 #include <andromedafx/render/fx_renderer/fx_renderer.h>
+#include <andromedafx/types/card_bake.h>
 #include <andromedafx/types/linux_drm_syncobj.h>
 #include <andromedafx/types/scene_capture.h>
 #include <andromedafx/types/wlr_scene.h>

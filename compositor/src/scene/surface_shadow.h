@@ -39,6 +39,11 @@ namespace andromeda {
   // One elevation token as a style: softness is the token's CSS blur radius (the shader halves it into a sigma).
   [[nodiscard]] ShadowStyle shadowStyle(const Tokens::Elevation& elevation);
 
+  // The active scheme's design-token shadow colour (straight alpha) at `opacity`; a measured backdrop luminance, when
+  // given, picks the opacity between its dark and light values.
+  [[nodiscard]] std::array<float, 4>
+  schemeShadowColor(ShadowOpacity opacity, std::optional<float> backdrop = std::nullopt);
+
   // A scaled copy of `source` in `parent`: edges and the clipped hole map by (sx, sy), blur and corners by `zoom`, the
   // colour alpha by `alpha`. Creates `copy` when null; false when it cannot.
   bool mirrorShadow(

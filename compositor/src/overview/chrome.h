@@ -4,6 +4,7 @@
 
 #include "overview/style.h"
 #include "scene/glass_panel.h"
+#include "wlr.h"
 
 #include <array>
 #include <cstddef>
@@ -32,7 +33,8 @@ namespace andromeda::ov {
     wlr_box card{}; // layout coordinates, as drawn this frame
     CardKind kind = CardKind::Thumb;
     bool shown = false;
-    bool empty = false; // holds no window: the card reads "No windows"
+    bool empty = false;   // holds no window: the card reads "No windows"
+    float opacity = 1.0F; // the card's own fade (Deck cards far from the chosen one)
   };
 
   // One window card as drawn this frame.
@@ -47,6 +49,17 @@ namespace andromeda::ov {
     float opacity = 1.0F;
     bool selected = false;
     bool dragged = false;
+  };
+
+  // The Deck's new-desktop card, seen through the same perspective as the workspace cards: the card (lengths in card
+  // px, `card.homography` in layout coordinates) and its "+" glyph, a quad of logical px centred on it. `width` and
+  // `height` are the flat card's size in layout px, the scale the glyph keeps while the card foreshortens.
+  struct ChromePlusCard {
+    wlr_scene_buffer_perspective card{};
+    float width = 0.0F;
+    float height = 0.0F;
+    float opacity = 1.0F;
+    wlr_box flat{}; // the card as if it faced the viewer, layout coordinates: the name sits under it
   };
 
   // Rows of the arrangement menu, top to bottom.
@@ -79,7 +92,8 @@ namespace andromeda::ov {
     double scale = 1; // device-pixel scale text renders at
     double ui = 1;    // the shell's ui_scale: every chrome size and font is in logical px times this
     const Placement* placement = nullptr;
-    size_t current = 0; // the chosen workspace
+    std::optional<ChromePlusCard> plusCard; // Deck only
+    size_t current = 0;                     // the chosen workspace
     std::span<const ChromeWorkspace> workspaces;
     std::span<const ChromeWindow> windows;
     bool titlesAlways = true;
@@ -188,7 +202,18 @@ namespace andromeda::ov {
     std::vector<std::unique_ptr<GlassPanel>> m_emptyGlass; // the island glass under each m_empties capsule
     Label m_plusMark;
     Frame m_plus;
-    Frame m_current; // ink ring around the shown workspace's thumb, row or tile
+    // The Deck's new-desktop card: a one-pixel fill seen through a perspective, its glyph, and its name under it.
+    void placePlusCard(
+        const ChromePlusCard& card, const std::array<float, 4>& fill, const std::array<float, 4>& ink, double scale
+    );
+    void hidePlusCard();
+    wlr_scene_buffer* m_plusFace = nullptr;
+    wlr_buffer* m_plusFill = nullptr;
+    std::array<float, 4> m_plusFillColor{};
+    Label m_plusGlyph;
+    Label m_plusName;
+    std::optional<wlr_box> m_plusBox; // where the + target is hit, as drawn by the last update
+    Frame m_current;                  // ink ring around the shown workspace's thumb, row or tile
     std::unordered_map<const void*, Label> m_titles;
     Label m_close;
     Label m_closeHot; // the same button under the pointer: red, white mark

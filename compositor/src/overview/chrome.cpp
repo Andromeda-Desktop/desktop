@@ -123,6 +123,83 @@ namespace andromeda::ov {
     if (m_searchIcon != nullptr) {
       wlr_buffer_drop(m_searchIcon);
     }
+    if (m_plusFill != nullptr) {
+      wlr_buffer_drop(m_plusFill);
+    }
+  }
+
+  void Chrome::hidePlusCard() {
+    if (m_plusFace != nullptr) {
+      wlr_scene_node_set_enabled(&m_plusFace->node, false);
+    }
+    placeLabel(m_plusGlyph, 0, 0, 0.0F);
+    placeLabel(m_plusName, 0, 0, 0.0F);
+  }
+
+  void Chrome::placePlusCard(
+      const ChromePlusCard& card, const std::array<float, 4>& fill, const std::array<float, 4>& ink, double scale
+  ) {
+    if (m_tree == nullptr) {
+      return;
+    }
+    if (m_plusFace == nullptr) {
+      m_plusFace = wlr_scene_buffer_create(m_tree, nullptr);
+      if (m_plusFace == nullptr) {
+        return;
+      }
+      m_plusFace->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
+      wlr_scene_buffer_set_filter_mode(m_plusFace, WLR_SCALE_FILTER_BILINEAR);
+    }
+    if (m_plusFill == nullptr || fill != m_plusFillColor) {
+      cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+      auto* pixel = reinterpret_cast<std::uint32_t*>(cairo_image_surface_get_data(surface));
+      const auto byte = [&fill](size_t channel) {
+        return static_cast<std::uint32_t>(std::lround(std::clamp(fill[channel] * fill[3], 0.0F, 1.0F) * 255.0F));
+      };
+      *pixel = static_cast<std::uint32_t>(std::lround(fill[3] * 255.0F)) << 24 | byte(0) << 16 | byte(1) << 8 | byte(2);
+      cairo_surface_mark_dirty(surface);
+      wlr_buffer* buffer = imageBuffer(surface);
+      cairo_surface_destroy(surface);
+      if (buffer == nullptr) {
+        return;
+      }
+      wlr_scene_buffer_set_buffer(m_plusFace, buffer);
+      if (m_plusFill != nullptr) {
+        wlr_buffer_drop(m_plusFill);
+      }
+      m_plusFill = buffer;
+      m_plusFillColor = fill;
+    }
+    wlr_scene_buffer_set_opacity(m_plusFace, card.opacity);
+    const bool posed = card.opacity > 0.004F && wlr_scene_buffer_set_perspective(m_plusFace, &card.card);
+    wlr_scene_node_set_enabled(&m_plusFace->node, posed);
+
+    setLabel(m_plusGlyph, span(ink, "500", "+"), {.font = tokenFont(Tokens::typeLarge, m_ui)}, scale);
+    const bool glyph =
+        posed && m_plusGlyph.tree != nullptr && m_plusGlyph.text != nullptr && card.width > 0.0F && card.height > 0.0F;
+    if (m_plusGlyph.tree != nullptr) {
+      wlr_scene_node_set_enabled(&m_plusGlyph.tree->node, glyph);
+    }
+    if (!glyph) {
+      return;
+    }
+    // The glyph keeps its logical size on the card: its unit square mapped into the card's, about the centre.
+    const float a = static_cast<float>(m_plusGlyph.textWidth) / card.width;
+    const float b = static_cast<float>(m_plusGlyph.textHeight) / card.height;
+    const float tx = 0.5F - 0.5F * a;
+    const float ty = 0.5F - 0.5F * b;
+    wlr_scene_buffer_perspective glyphPose{};
+    const auto& h = card.card.homography;
+    for (int row = 0; row < 3; ++row) {
+      glyphPose.homography[3 * row] = a * h[3 * row];
+      glyphPose.homography[3 * row + 1] = b * h[3 * row + 1];
+      glyphPose.homography[3 * row + 2] = tx * h[3 * row] + ty * h[3 * row + 1] + h[3 * row + 2];
+    }
+    glyphPose.card_width = static_cast<float>(m_plusGlyph.textWidth);
+    glyphPose.card_height = static_cast<float>(m_plusGlyph.textHeight);
+    wlr_scene_node_set_position(&m_plusGlyph.tree->node, 0, 0);
+    wlr_scene_buffer_set_opacity(m_plusGlyph.text, card.opacity);
+    wlr_scene_node_set_enabled(&m_plusGlyph.text->node, wlr_scene_buffer_set_perspective(m_plusGlyph.text, &glyphPose));
   }
 
   void Chrome::raise() {
@@ -167,7 +244,7 @@ namespace andromeda::ov {
   bool Chrome::menuContains(double lx, double ly) const { return m_menuBox.has_value() && boxHolds(*m_menuBox, lx, ly); }
 
   bool Chrome::plusAt(double lx, double ly) const {
-    return m_plusInteractive && m_plus.tree != nullptr && m_plus.tree->node.enabled && boxHolds(m_plus.box, lx, ly);
+    return m_plusInteractive && m_plusBox.has_value() && boxHolds(*m_plusBox, lx, ly);
   }
 
   int Chrome::windowMenuRowAt(double lx, double ly) const {
@@ -384,6 +461,7 @@ namespace andromeda::ov {
     const double scale = frame.scale;
     const float shown = static_cast<float>(std::clamp(frame.progress, 0.0, 1.0));
     const float late = frame.appearAlpha;
+    const bool deck = frame.style == Style::Deck;
     const auto thumbInteractive = [&](CardKind kind) {
       return kind != CardKind::Thumb || ov::thumbInteractive(frame.style, frame.thumbAlpha);
     };
@@ -427,8 +505,10 @@ namespace andromeda::ov {
       // A thumb's name is plain text centred under it; a row name carries its arrangement chip. The shown workspace's
       // name turns into a text field with an accent ring while it is renamed (F2); the caret ends the text.
       const bool renaming = frame.renaming.has_value() && index == frame.current;
-      const bool chip = workspace.kind != CardKind::Thumb && !workspace.arrangement.empty() && !renaming;
+      const bool chip = !deck && workspace.kind != CardKind::Thumb && !workspace.arrangement.empty() && !renaming;
+      const bool receded = deck && index != frame.current;
       std::string markup = renaming ? span(l1, "600", *frame.renaming) + span(colors.accentPrimary, "normal", "▏")
+          : receded                 ? span(l2, "normal", workspace.name)
                                     : span(l1, "600", workspace.name);
       if (chip) {
         markup += span(l2, "500", std::format("  ·  {}  ▾", workspace.arrangement));
@@ -444,10 +524,13 @@ namespace andromeda::ov {
           scale
       );
       const wlr_box& card = workspace.card;
-      const bool above = workspace.kind == CardKind::Frame || frame.style == Style::TaskView;
-      const int x = workspace.kind == CardKind::Thumb ? card.x + (card.width - label.width) / 2 : card.x;
-      const int y = above ? card.y - label.height - u(kNameGap) : card.y + card.height + u(kNameGap);
-      const float alpha = labelAlpha(workspace.kind);
+      const bool above = !deck && (workspace.kind == CardKind::Frame || frame.style == Style::TaskView);
+      const int x = workspace.kind == CardKind::Thumb || deck ? card.x + (card.width - label.width) / 2 : card.x;
+      const int y =
+          above ? card.y - label.height - u(kNameGap) : card.y + card.height + u(deck ? Tokens::spaceP16 : kNameGap);
+      // Deck names come in over the card's unfold (desktop-deck.html .desk-label).
+      const float alpha =
+          (deck ? std::clamp((shown - 0.35F) / 0.65F, 0.0F, 1.0F) : labelAlpha(workspace.kind)) * workspace.opacity;
       placeLabel(label, x, y, alpha);
       const wlr_box box{x, y, label.width, label.height};
       if (chip && shown > 0.5F) {
@@ -534,7 +617,9 @@ namespace andromeda::ov {
       const wlr_box& card = workspace->card;
       const int x = card.x + (card.width - label.width) / 2;
       const int y = card.y + (card.height - label.height) / 2;
-      const float alpha = workspace->kind == CardKind::Thumb ? frame.thumbAlpha : late;
+      const float unfolded = deck ? std::clamp((shown - 0.4F) / 0.6F, 0.0F, 1.0F) : 1.0F;
+      const float alpha =
+          (workspace->kind == CardKind::Thumb ? frame.thumbAlpha : late * unfolded) * workspace->opacity;
       placeLabel(label, x, y, alpha);
       glass.setEnabled(alpha > 0.004F);
       glass.place({x, y, label.width, label.height}, label.height / 2, alpha);
@@ -561,7 +646,8 @@ namespace andromeda::ov {
 
     // The shown workspace's card carries a 2 px ink ring just outside it (overview.css .ov-ws.cur; the handoff's 3 px
     // accent is the hover ring, docs/design/deviations.md).
-    if (current != nullptr && current->shown && current->card.width > 0) {
+    // A Deck card draws its own ring inside the perspective.
+    if (!deck && current != nullptr && current->shown && current->card.width > 0) {
       const int width = 2;
       const wlr_box& card = current->card;
       const wlr_box box{card.x - width, card.y - width, card.width + 2 * width, card.height + 2 * width};
@@ -571,16 +657,42 @@ namespace andromeda::ov {
     }
 
     m_plusInteractive = ov::thumbInteractive(frame.style, frame.thumbAlpha);
+    m_plusBox.reset();
     if (placement.plus.has_value()) {
       const Rect& plus = *placement.plus;
       const wlr_box box = rideStrip(plus);
-      placeFrame(m_plus, box, u(kPlusRadius), 2, {0.5F, 0.5F, 0.5F, 0.08F}, l3, frame.thumbAlpha);
-      setLabel(m_plusMark, span(l2, "normal", "+"), {.font = tokenFont(Tokens::typeLarge, m_ui)}, scale);
-      placeLabel(
-          m_plusMark, box.x + (box.width - m_plusMark.width) / 2, box.y + (box.height - m_plusMark.height) / 2,
-          frame.thumbAlpha
-      );
+      if (frame.thumbAlpha > 0.004F && box.width > 0 && box.height > 0) {
+        m_plusBox = box;
+      }
+      if (deck) {
+        placeFrame(m_plus, {}, u(kPlusRadius), 2, {}, {}, 0.0F);
+        placeLabel(m_plusMark, 0, 0, 0.0F);
+        if (frame.plusCard.has_value()) {
+          placePlusCard(*frame.plusCard, rgba(scheme.fill1), l2, scale);
+          setLabel(
+              m_plusName, span(l2, "normal", strings::tr("compositor.overview.new-desktop")),
+              {.font = tokenFont(Tokens::typeBody, m_ui), .maxWidth = u(280)}, scale
+          );
+          // Named like the workspace cards, under the card (desktop-deck.html .desk-label).
+          placeLabel(
+              m_plusName, frame.plusCard->flat.x + (frame.plusCard->flat.width - m_plusName.width) / 2,
+              frame.plusCard->flat.y + frame.plusCard->flat.height + u(Tokens::spaceP16),
+              std::clamp((shown - 0.35F) / 0.65F, 0.0F, 1.0F) * std::min(frame.thumbAlpha, frame.plusCard->opacity)
+          );
+        } else {
+          hidePlusCard();
+        }
+      } else {
+        hidePlusCard();
+        placeFrame(m_plus, box, u(kPlusRadius), 2, {0.5F, 0.5F, 0.5F, 0.08F}, l3, frame.thumbAlpha);
+        setLabel(m_plusMark, span(l2, "normal", "+"), {.font = tokenFont(Tokens::typeLarge, m_ui)}, scale);
+        placeLabel(
+            m_plusMark, box.x + (box.width - m_plusMark.width) / 2, box.y + (box.height - m_plusMark.height) / 2,
+            frame.thumbAlpha
+        );
+      }
     } else {
+      hidePlusCard();
       placeFrame(m_plus, {}, u(kPlusRadius), 2, {}, {}, 0.0F);
       placeLabel(m_plusMark, 0, 0, 0.0F);
     }

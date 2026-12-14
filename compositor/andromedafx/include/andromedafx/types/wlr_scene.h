@@ -346,6 +346,33 @@ struct wlr_scene_frame_done_event {
   struct timespec when;
 };
 
+struct wlr_scene_buffer_perspective_shadow {
+  float offset_y;
+  float blur_sigma;
+  // Straight (not premultiplied) colour.
+  float color[4];
+};
+
+/**
+ * A buffer drawn as a flat card seen through a perspective homography.
+ * All lengths are card pixels unless stated: the card is `card_width` x `card_height` and the buffer fills it.
+ */
+struct wlr_scene_buffer_perspective {
+  // Row-major 3x3 homography mapping the unit card [0, 1]^2 to the parent tree's coordinates.
+  float homography[9];
+  float card_width;
+  float card_height;
+  // Top left, top right, bottom right, bottom left.
+  float corner_radii[4];
+  float border_width;
+  float border_color[4];
+  float hairline_width;
+  float hairline_color[4];
+  // Drawn under the card, first to last.
+  struct wlr_scene_buffer_perspective_shadow shadows[2];
+  int shadow_count;
+};
+
 /** A scene-graph node displaying a buffer */
 struct wlr_scene_buffer {
   struct wlr_scene_node node;
@@ -427,6 +454,11 @@ struct wlr_scene_buffer {
   struct wlr_box corner_box;
   // Part of the destination the source fills (wlr_scene_buffer_set_fill_box); empty = all of it.
   struct wlr_box fill_box;
+
+  // Drawn through the homography; the node's position and size are the bounds of everything it draws. The node
+  // casts no opaque region and is never a scanout candidate.
+  bool has_perspective;
+  struct wlr_scene_buffer_perspective perspective;
   struct linked_node blur;
 
   /**
@@ -1357,6 +1389,16 @@ void wlr_scene_buffer_set_corner_radii(struct wlr_scene_buffer* scene_buffer, st
 void wlr_scene_buffer_set_corner_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_box* box);
 
 /**
+ * Draws this buffer as a card through `perspective` (NULL restores the flat draw). The node's position becomes the
+ * integer bounds origin of the card, its ring, hairline, shadows and antialiasing, and its destination size those
+ * bounds' size, so damage, visibility and culling follow what is drawn. Assumes an output scale of at least 1.
+ * Returns false, changing nothing, when the card is degenerate or reaches the eye plane: the caller hides the node.
+ */
+bool wlr_scene_buffer_set_perspective(
+    struct wlr_scene_buffer* scene_buffer, const struct wlr_scene_buffer_perspective* perspective
+);
+
+/**
  * Set the buffer's declared transfer function. Zero follows output SDR policy;
  * WLR_COLOR_TRANSFER_FUNCTION_SRGB explicitly selects the piecewise sRGB curve.
  */
@@ -1485,6 +1527,12 @@ struct wlr_scene_output_state_options {
    * wlr_output_state or output size if not specified.
    */
   struct wlr_swapchain* swapchain;
+
+  /**
+   * Renders into this buffer instead of one acquired from a swapchain, so its owner keeps a single buffer for the
+   * output. The buffer's size must match the output's pending size. Takes precedence over `swapchain`.
+   */
+  struct wlr_buffer* buffer;
 
   /**
    * A screencopy or image-copy client will read this frame. With a visible
