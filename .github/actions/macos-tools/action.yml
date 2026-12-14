@@ -1,0 +1,22 @@
+name: macOS build tools
+description: The Homebrew tools and stb headers that the Linux cross-build scripts in tools/macos expect on a Mac.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        brew install meson ninja llvm lld pkgconf librsvg jq ncurses coreutils gnu-sed gnupg
+        # The scripts call GNU sed and sha256sum, and the LLVM Mach-O tools by their Linux names. Compiling stays
+        # with Apple clang: brew clang brings its own libc++ headers.
+        mkdir -p /tmp/llvm-tools
+        for tool in llvm-otool llvm-install-name-tool llvm-strip llvm-ar llvm-nm llvm-ranlib llvm-mc; do
+          ln -sf "$(brew --prefix)/opt/llvm/bin/$tool" /tmp/llvm-tools/
+        done
+        echo /tmp/llvm-tools >> "$GITHUB_PATH"
+        for dir in lld/bin ncurses/bin coreutils/libexec/gnubin gnu-sed/libexec/gnubin; do
+          echo "$(brew --prefix)/opt/$dir" >> "$GITHUB_PATH"
+        done
+        # The stb of the Arch package; later upstream commits move stb_image_resize2.h to deprecated/.
+        git clone -q https://github.com/nothings/stb /tmp/stb-src
+        git -C /tmp/stb-src checkout -q 31c1ad37456438565541f4919958214b6e762fb4
+        mkdir -p /tmp/stb && cp /tmp/stb-src/*.h /tmp/stb/

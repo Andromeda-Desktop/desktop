@@ -14,7 +14,7 @@ on:
     inputs:
       publish: { description: "Push the tags and publish after the gate", type: boolean, default: true }
   workflow_run:
-    workflows: [check-arch, check-ubuntu, check-macos, check-windows, check-link]
+    workflows: [check-arch, check-ubuntu, check-macos, check-macos-player, check-windows, check-link]
     types: [completed]
     branches: [main]
 
@@ -173,10 +173,15 @@ jobs:
           zip=Andromeda-Terminal-$LIBDESK-macos-arm64.zip
           cp artifacts/terminal-macos/Andromeda-Terminal.zip "$zip"
           tools/release-publish.sh "terminal-v$LIBDESK" terminal "$LIBDESK" "$zip"
+          player_zip=Andromeda-Player-$LIBDESK-macos-arm64.zip
+          cp artifacts/player-macos/Andromeda-Player.zip "$player_zip"
+          tools/release-publish.sh "player-v$LIBDESK" player "$LIBDESK" "$player_zip"
           tools/release-publish.sh "v$CORE" - "$CORE" artifacts/core/* artifacts/apt-26.04/* install.sh andromeda-release.asc
           # The Latest release (repo) serves fixed links: releases/latest/download/<name>.
           cp "$zip" Andromeda-Terminal-macos-arm64.zip
-          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber install.sh andromeda-release.asc Andromeda-Terminal-macos-arm64.zip
+          cp "$player_zip" Andromeda-Player-macos-arm64.zip
+          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber install.sh andromeda-release.asc \
+            Andromeda-Terminal-macos-arm64.zip Andromeda-Player-macos-arm64.zip
           gh release view debian -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create debian -R "$GITHUB_REPOSITORY" \
             --latest=false --title "Debian apt repository" --notes "Rolling apt repository for Debian testing, sid and Kali. See README.md."
 

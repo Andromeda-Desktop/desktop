@@ -3,7 +3,10 @@
 into a sysroot for cross-builds: headers, dylibs and pkg-config files under PREFIX (default ~/.cache/andromeda-mac/deps).
 Also writes PREFIX/../cross.ini, the meson cross file for arm64-apple-macos26 with the xtool Darwin SDK (DARWIN_SDK).
 Cairo is built from source instead: its bottle links X11 and xcb, which a Mac app never uses.
-Usage: deps.py [PREFIX]"""
+--media adds the Player's media stack: FFmpeg and mpv built from pinned sources under the LGPL against the libplacebo,
+libass and dav1d bottles (Homebrew's ffmpeg and mpv are GPL), cached in PREFIX/../media by recipe hash.
+PREFIX/share/licenses/Inventory.json gives each dylib in PREFIX/lib its sha256, source, licence and notice file.
+Usage: deps.py [--media] [PREFIX]"""
 import hashlib
 import json
 import os
@@ -28,8 +31,26 @@ SDK = os.environ.get("DARWIN_SDK", os.path.expanduser(
 ANGLE_URL = "https://github.com/kivy/angle-builder/releases/download/chromium-7151_rev1/angle-macos-arm64.tar.gz"
 ANGLE_SHA256 = "fea89ee72ebb3426ef8fd5ec90db463f9b06beb74ea858a1091bcef5a2e99b73"
 API = "https://formulae.brew.sh/api/formula/{}.json"
-PREFIX = os.path.abspath(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/.cache/andromeda-mac/deps"))
+MEDIA = "--media" in sys.argv[1:]
+ARGS = [arg for arg in sys.argv[1:] if arg != "--media"]
+PREFIX = os.path.abspath(os.path.expanduser(ARGS[0] if ARGS else "~/.cache/andromeda-mac/deps"))
 CACHE = os.path.join(os.path.dirname(PREFIX), "bottles")
+MEDIA_ROOTS = ["libplacebo", "libass", "dav1d"]
+FFMPEG = ("https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+          "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433", "LGPL-2.1-or-later")
+MPV = ("https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz",
+       "bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd", "LGPL-2.1-or-later")
+# --disable-autodetect also drops threads, so pthreads is named. No --enable-gpl, --enable-version3 or --enable-nonfree.
+FFMPEG_FLAGS = ["--enable-shared", "--disable-static", "--disable-programs", "--disable-doc", "--disable-debug",
+                "--disable-avdevice", "--disable-autodetect", "--enable-pthreads", "--enable-videotoolbox",
+                "--enable-audiotoolbox", "--enable-libdav1d", "--enable-zlib", "--enable-iconv"]
+# The Player draws through the render API on its own ANGLE context (plain-gl); its Cocoa code owns the window.
+MPV_FLAGS = ["-Dgpl=false", "-Dlibmpv=true", "-Dcplayer=false", "-Dbuild-date=false", "-Dtests=false",
+             "-Dauto_features=disabled", "-Dgl=enabled", "-Dplain-gl=enabled", "-Dcoreaudio=enabled", "-Diconv=enabled",
+             "-Dzlib=enabled", "-Dlcms2=enabled", "-Dvector=enabled"]
+LICENCE_FILE = re.compile(r"(COPYING|LICEN[CS]E|NOTICE|COPYRIGHT|UNLICENSE)", re.IGNORECASE)
+# Dylib basename -> where it came from, for Inventory.json.
+ORIGIN = {}
 
 
 def urlopen(req, attempts=5):
@@ -57,6 +78,62 @@ def fetch(url, path, auth=False):
     os.replace(path + ".part", path)
 
 
+def verified(url, sha256):
+    path = os.path.join(CACHE, f"{sha256[:16]}-{os.path.basename(url)}")
+    if not os.path.exists(path):
+        fetch(url, path)
+    with open(path, "rb") as f:
+        if hashlib.sha256(f.read()).hexdigest() != sha256:
+            sys.exit(f"{path}: sha256 mismatch")
+    return path
+
+
+def licence_files(root):
+    """The licence texts at the top of a source tree or keg, else those in its share/doc/NAME."""
+    def found(d):
+        return [os.path.join(d, f) for f in sorted(os.listdir(d))
+                if LICENCE_FILE.match(f) and os.path.isfile(os.path.join(d, f))]
+
+    doc = os.path.join(root, "share", "doc")
+    docs = [os.path.join(doc, d) for d in sorted(os.listdir(doc)) if os.path.isdir(os.path.join(doc, d))] \
+        if os.path.isdir(doc) else []
+    return found(root) or [path for d in docs for path in found(d)]
+
+
+def record(name, header, files, libs, licence, source, base=PREFIX):
+    """Writes BASE/share/licenses/NAME/NOTICE.txt and returns the origin of each lib. Without a licence text there is
+    no notice file, so staging an app that ships one of LIBS fails."""
+    notice = os.path.join(name, "NOTICE.txt")
+    if files:
+        os.makedirs(os.path.join(base, "share", "licenses", name), exist_ok=True)
+        with open(os.path.join(base, "share", "licenses", notice), "w") as out:
+            out.write(header + "\n")
+            for path in files:
+                with open(path, errors="replace") as f:
+                    out.write(f"\n==> {os.path.basename(path)} <==\n{f.read()}")
+    else:
+        print(f"{name}: no licence text, its dylibs cannot ship", file=sys.stderr)
+    origin = {lib: {"source": source, "licence": licence or "NOASSERTION", "notice": notice} for lib in libs}
+    ORIGIN.update(origin)
+    return origin
+
+
+def dylibs(lib_dir):
+    return sorted(f for f in os.listdir(lib_dir) if f.endswith(".dylib")) if os.path.isdir(lib_dir) else []
+
+
+def run(args, log, failure_logs=(), **kwargs):
+    """Runs a build step with its output in LOG; on failure prints the end of LOG and FAILURE_LOGS, then exits."""
+    with open(log, "w") as out:
+        result = subprocess.run(args, stdout=out, stderr=subprocess.STDOUT, **kwargs)
+    if result.returncode:
+        for path in [log, *failure_logs]:
+            if os.path.exists(path):
+                with open(path, errors="replace") as f:
+                    print(f"==> {path} <==\n" + "".join(f.readlines()[-60:]), file=sys.stderr)
+        sys.exit(f"{args[0]} failed ({result.returncode})")
+
+
 def angle(pc_dir):
     path = os.path.join(CACHE, f"angle-{ANGLE_SHA256[:16]}.tar.gz")
     if not os.path.exists(path):
@@ -66,6 +143,9 @@ def angle(pc_dir):
             sys.exit(f"{path}: sha256 mismatch")
     with tempfile.TemporaryDirectory() as tmp, tarfile.open(path) as tar:
         tar.extractall(tmp, filter="data")
+        record("angle", f"ANGLE chromium/7151 (BSD-3-Clause)\nbuild: {ANGLE_URL} sha256 {ANGLE_SHA256}",
+               [os.path.join(tmp, "LICENSE")], ["libEGL.dylib", "libGLESv2.dylib"], "BSD-3-Clause",
+               f"https://chromium.googlesource.com/angle/angle/+/chromium/7151; build {ANGLE_URL} sha256 {ANGLE_SHA256}")
         for h in ("EGL", "GLES2", "GLES3", "KHR"):
             shutil.copytree(os.path.join(tmp, "include", h), os.path.join(PREFIX, "include", h), dirs_exist_ok=True)
         os.makedirs(os.path.join(PREFIX, "share", "licenses", "angle"), exist_ok=True)
@@ -84,12 +164,8 @@ def angle(pc_dir):
 def cairo(info, cross):
     """Builds the bottle's cairo version without xlib and xcb; quartz stays, as the pangocairo bottle calls it."""
     version, src = info["versions"]["stable"], info["urls"]["stable"]
-    tarball = os.path.join(CACHE, os.path.basename(src["url"]))
-    if not os.path.exists(tarball):
-        fetch(src["url"], tarball)
-    with open(tarball, "rb") as f:
-        if hashlib.sha256(f.read()).hexdigest() != src["checksum"]:
-            sys.exit(f"cairo: sha256 mismatch for {tarball}")
+    tarball = verified(src["url"], src["checksum"])
+    before = set(dylibs(os.path.join(PREFIX, "lib")))
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
         with tarfile.open(tarball) as tar:
             tar.extractall(tmp, filter="data")
@@ -105,7 +181,118 @@ def cairo(info, cross):
             sys.exit("cairo: meson setup failed\n" + "\n".join(setup.stdout.splitlines()[-20:])
                      + "\n--- meson-log.txt tail ---\n" + "\n".join(tail))
         subprocess.run(["meson", "install", "-C", build, "--quiet"], check=True, stdout=subprocess.DEVNULL)
+        source_ref = f"{src['url']} sha256 {src['checksum']}"
+        record("cairo", f"cairo {version} ({info['license']}), built without X11\nsource: {source_ref}",
+               licence_files(source), sorted(set(dylibs(os.path.join(PREFIX, "lib"))) - before), info["license"],
+               source_ref)
     print("cairo", version, "(source, no X11)")
+
+
+def closure(infos, roots):
+    order = []
+
+    def visit(name):
+        if name not in order:
+            for dep in infos[name]["dependencies"]:
+                visit(dep)
+            order.append(name)
+
+    for root in roots:
+        visit(root)
+    return order
+
+
+def bottle_of(info):
+    files = info["bottle"]["stable"]["files"]
+    bottle = files.get(TAG) or files.get("all")
+    if not bottle:
+        sys.exit(f"{info['name']}: no {TAG} bottle")
+    return bottle
+
+
+def extract_source(url, sha256, into):
+    with tarfile.open(verified(url, sha256)) as tar:
+        (top,) = {member.name.split("/")[0] for member in tar.getmembers()}
+        tar.extractall(into, filter="data")
+    return os.path.join(into, top)
+
+
+def build_media(dest, cross):
+    """FFmpeg, then libmpv against it, installed into DEST with their notices and DEST/origins.json."""
+    env = {**os.environ, "PKG_CONFIG_LIBDIR": f"{PREFIX}/lib/pkgconfig:{PREFIX}/share/pkgconfig"}
+    origins = {}
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
+        src = extract_source(*FFMPEG[:2], tmp)
+        flags = f"-target {TARGET} -isysroot {SDK}"
+        configure = ["./configure", f"--prefix={dest}", "--install-name-dir=@rpath", "--enable-cross-compile",
+                     "--target-os=darwin", "--arch=aarch64", "--cc=clang", "--cxx=clang++", "--nm=llvm-nm",
+                     "--ar=llvm-ar", "--ranlib=llvm-ranlib", "--strip=llvm-strip", "--pkg-config=pkg-config",
+                     f"--extra-cflags={flags} -I{PREFIX}/include", f"--extra-ldflags={flags} -fuse-ld=lld -L{PREFIX}/lib",
+                     *FFMPEG_FLAGS]
+        run(configure, os.path.join(tmp, "ffmpeg-configure.log"), [os.path.join(src, "ffbuild", "config.log")],
+            cwd=src, env=env)
+        with open(os.path.join(src, "config.h")) as f:
+            licence = re.search(r'#define FFMPEG_LICENSE "([^"]*)"', f.read())
+        if not licence or licence.group(1) != "LGPL version 2.1 or later":
+            sys.exit(f"ffmpeg: configured licence is {licence and licence.group(1)!r}, not LGPL 2.1 or later")
+        run(["make", f"-j{os.cpu_count()}", "install"], os.path.join(tmp, "ffmpeg-make.log"), cwd=src, env=env)
+        origins |= record("ffmpeg", f"FFmpeg ({FFMPEG[2]})\nsource: {FFMPEG[0]} sha256 {FFMPEG[1]}\n"
+                          f"configure: {' '.join(FFMPEG_FLAGS)}", licence_files(src), dylibs(os.path.join(dest, "lib")),
+                          FFMPEG[2], f"{FFMPEG[0]} sha256 {FFMPEG[1]}", dest)
+        print("ffmpeg", os.path.basename(src), "(source, LGPL)")
+
+        src, build = extract_source(*MPV[:2], tmp), os.path.join(tmp, "mpv-build")
+        before = set(dylibs(os.path.join(dest, "lib")))
+        run(["meson", "setup", build, src, "--cross-file", cross, "--prefix", dest, "--libdir", "lib",
+             "--buildtype=release", f"-Dpkg_config_path={dest}/lib/pkgconfig", *MPV_FLAGS],
+            os.path.join(tmp, "mpv-setup.log"), [os.path.join(build, "meson-logs", "meson-log.txt")], env=env)
+        with open(os.path.join(build, "config.h")) as f:
+            if not re.search(r"(?m)^#define HAVE_GPL 0$", f.read()):
+                sys.exit("mpv: config.h does not show HAVE_GPL 0")
+        run(["meson", "install", "-C", build], os.path.join(tmp, "mpv-install.log"), env=env)
+        origins |= record("mpv", f"mpv ({MPV[2]}), built -Dgpl=false\nsource: {MPV[0]} sha256 {MPV[1]}\n"
+                          f"meson: {' '.join(MPV_FLAGS)}", licence_files(src),
+                          sorted(set(dylibs(os.path.join(dest, "lib"))) - before), MPV[2], f"{MPV[0]} sha256 {MPV[1]}",
+                          dest)
+        print("mpv", os.path.basename(src), "(source, LGPL)")
+    with open(os.path.join(dest, "origins.json"), "w") as f:
+        json.dump(origins, f, indent=2)
+
+
+def media(infos, cross):
+    """Builds FFmpeg and mpv once per recipe (pins, flags and the bottles they link) and merges them into PREFIX."""
+    bottles = {name: bottle_of(infos[name])["sha256"] for name in closure(infos, MEDIA_ROOTS)}
+    recipe = json.dumps([FFMPEG, MPV, FFMPEG_FLAGS, MPV_FLAGS, TARGET, sorted(bottles.items())])
+    dest = os.path.join(os.path.dirname(PREFIX), "media", hashlib.sha256(recipe.encode()).hexdigest()[:16])
+    if not os.path.exists(os.path.join(dest, "origins.json")):
+        shutil.rmtree(dest, ignore_errors=True)
+        build_media(dest, cross)
+    for old in os.listdir(os.path.dirname(dest)):
+        if old != os.path.basename(dest):
+            shutil.rmtree(os.path.join(os.path.dirname(dest), old))
+    for sub in ("include", "lib", os.path.join("share", "licenses")):
+        shutil.copytree(os.path.join(dest, sub), os.path.join(PREFIX, sub), dirs_exist_ok=True, symlinks=True)
+    pc_dir = os.path.join(PREFIX, "lib", "pkgconfig")
+    for name in os.listdir(os.path.join(dest, "lib", "pkgconfig")):
+        path = os.path.join(pc_dir, name)
+        with open(path) as f:
+            text = f.read().replace(dest, PREFIX)
+        with open(path, "w") as f:
+            f.write(text)
+    with open(os.path.join(dest, "origins.json")) as f:
+        ORIGIN.update(json.load(f))
+    print("media", os.path.basename(dest))
+
+
+def inventory():
+    lib, out = os.path.join(PREFIX, "lib"), {}
+    for name in dylibs(lib):
+        if name not in ORIGIN:
+            sys.exit(f"{name}: in {lib} with no recorded origin")
+        with open(os.path.join(lib, name), "rb") as f:
+            out[name] = {"sha256": hashlib.sha256(f.read()).hexdigest(), **ORIGIN[name]}
+    with open(os.path.join(PREFIX, "share", "licenses", "Inventory.json"), "w") as f:
+        json.dump(out, f, indent=2)
 
 
 def formula(name):
@@ -139,14 +326,11 @@ def main():
     os.makedirs(CACHE, exist_ok=True)
     shutil.rmtree(PREFIX, ignore_errors=True)
     os.makedirs(PREFIX)
-    infos, order = resolve(ROOTS)
+    infos, order = resolve(ROOTS + (MEDIA_ROOTS if MEDIA else []))
     for name in order:
         if name == "cairo":
             continue
-        files = infos[name]["bottle"]["stable"]["files"]
-        bottle = files.get(TAG) or files.get("all")
-        if not bottle:
-            sys.exit(f"{name}: no {TAG} bottle")
+        info, bottle = infos[name], bottle_of(infos[name])
         path = os.path.join(CACHE, f"{name}-{bottle['sha256'][:16]}.tar.gz")
         if not os.path.exists(path):
             fetch(bottle["url"], path, auth=True)
@@ -154,7 +338,13 @@ def main():
         with tempfile.TemporaryDirectory() as tmp, tarfile.open(path) as tar:
             tar.extractall(tmp, filter="data")
             (version,) = os.listdir(os.path.join(tmp, name))
-            shutil.copytree(os.path.join(tmp, name, version), PREFIX, dirs_exist_ok=True, symlinks=True)
+            keg = os.path.join(tmp, name, version)
+            src = info["urls"]["stable"]
+            source = f"{src['url']}" + (f" sha256 {src['checksum']}" if src.get("checksum") else "")
+            source += f"; bottle {bottle['url']} sha256 {bottle['sha256']}"
+            record(name, f"{name} {version} ({info['license']})\nsource: {source}", licence_files(keg),
+                   dylibs(os.path.join(keg, "lib")), info["license"], source)
+            shutil.copytree(keg, PREFIX, dirs_exist_ok=True, symlinks=True)
         print(name, version)
     # Bottle .pc files name @@HOMEBREW_PREFIX@@/opt/NAME and @@HOMEBREW_CELLAR@@/NAME/VERSION; all merge into PREFIX.
     pc_dir = os.path.join(PREFIX, "lib", "pkgconfig")
@@ -210,6 +400,9 @@ cpu = 'arm64'
 endian = 'little'
 """)
     cairo(infos["cairo"], cross + ".part")
+    if MEDIA:
+        media(infos, cross + ".part")
+    inventory()
     os.replace(cross + ".part", cross)
 
 

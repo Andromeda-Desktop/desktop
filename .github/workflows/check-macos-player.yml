@@ -1,0 +1,89 @@
+name: check-macos-player
+
+# Builds "Andromeda Player.app" on a Mac: the LGPL media stack (tools/macos/deps.py --media, cached by its recipe), the
+# Darwin Player and its bundle (tools/macos/player.sh), then plays local clips in it (tools/macos/player-smoke.sh).
+# release-apps.yml calls it for a libdesk-v* or player-v* tag: then the zipped app goes into that tag's release.
+on:
+  workflow_call:
+    inputs:
+      ref: { type: string, required: true }
+      version: { description: "Release version YYYY.M.N", type: string, required: true }
+      tag: { description: "Release to upload the app to; empty: no upload", type: string, required: false, default: "" }
+  workflow_dispatch:
+  push:
+    branches: [main, "ci/**"]
+    paths:
+      - apps/player/**
+      - libdesk-ui/**
+      - libdesk-app/**
+      - libdesk-system/**
+      - tools/macos/**
+      - tools/stage-macos.py
+      - tools/app_definition.py
+      - tools/tests/player_macos_test.sh
+      - .github/actions/macos-tools/**
+      - .github/workflows/check-macos-player.yml
+
+jobs:
+  player:
+    runs-on: macos-26
+    timeout-minutes: 60
+    # As check-macos: a newer push to a branch cancels the job before it; a release's call is never cancelled.
+    concurrency:
+      group: check-macos-player-${{ github.event_name }}-${{ github.ref }}-${{ inputs.tag }}
+      cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
+    env:
+      CI: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tools/unit-version.sh counts from the last tag
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/macos-tools
+      # deps.py keeps one FFmpeg + mpv build per recipe in ~/.cache/andromeda-mac/media/<recipe>.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/andromeda-mac/media
+          key: macos-media-${{ github.run_id }}
+          restore-keys: macos-media-
+      - name: Dependencies
+        id: deps
+        run: |
+          DARWIN_SDK=$(xcrun --show-sdk-path) STB_INCLUDE=/tmp/stb tools/macos/deps.py --media
+          echo "recipe=$(ls ~/.cache/andromeda-mac/media)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/andromeda-mac/media
+          key: macos-media-${{ steps.deps.outputs.recipe }}
+      - name: Stager fixtures
+        run: tools/tests/player_macos_test.sh
+      - name: Bundle
+        run: tools/macos/player.sh
+      - name: Smoke
+        run: |
+          brew install ffmpeg
+          tools/macos/player-smoke.sh
+      - name: Pack
+        if: always()
+        run: |
+          app="/var/tmp/andromeda-macos/Andromeda Player.app"
+          mkdir -p /var/tmp/andromeda-macos/player-smoke
+          [ -d "$app" ] && ditto -c -k --keepParent "$app" /var/tmp/andromeda-macos/player-smoke/Andromeda-Player.zip || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: player-macos
+          path: /var/tmp/andromeda-macos/player-smoke
+          if-no-files-found: ignore
+      - name: Release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          zip="/var/tmp/Andromeda-Player-${{ inputs.version }}-macos-arm64.zip"
+          cp /var/tmp/andromeda-macos/player-smoke/Andromeda-Player.zip "$zip"
+          tools/release-publish.sh "$TAG" player "${{ inputs.version }}" "$zip"
+          # The Latest release (repo) serves a fixed link to the newest Mac build: releases/latest/download/<name>.
+          cp "$zip" /var/tmp/Andromeda-Player-macos-arm64.zip
+          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber /var/tmp/Andromeda-Player-macos-arm64.zip

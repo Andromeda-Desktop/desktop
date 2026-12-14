@@ -1,4 +1,4 @@
-"""Stage an unsigned arm64 Player candidate from a prebuilt launcher and a reviewed library inventory."""
+"""Stage an unsigned arm64 Player candidate from a prebuilt launcher and a library inventory (deps.py --media)."""
 
 import argparse
 import configparser
@@ -47,26 +47,42 @@ def checked(path, root):
     return path
 
 
-def prepare(prefix, lock, private, licenses):
+def prepare(prefix, inventory, private):
     (private / "lib").mkdir(parents=True)
-    licenses.mkdir(parents=True)
-    notices = prefix / "share/licenses"
-    for name, spec in lock.items():
+    for name, spec in inventory.items():
         require(re.fullmatch(r"lib[\w.+-]+\.dylib", name) and spec["source"].strip(), f"invalid input: {name}")
         lib = checked(prefix / "lib" / name, prefix)
-        notice = checked(notices / spec["notice"], notices)
         copy = private / "lib" / name
         shutil.copyfile(lib, copy)
         with copy.open("rb") as stream:
             require(hashlib.file_digest(stream, "sha256").hexdigest() == spec["sha256"], f"hash mismatch: {name}")
-        shutil.copyfile(notice, licenses / (name + ".txt"))
-    (licenses / "Inputs.json").write_text(json.dumps(lock, indent=2) + "\n")
     for item in ("fontconfig/conf.avail", "licenses/angle"):
         source = (prefix / "share" / item).resolve(strict=True)
         require(source.is_relative_to(prefix), f"external resource directory: {item}")
         destination = private / "share" / item
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.symlink_to(source)
+
+
+def permitted(licence):
+    """An SPDX expression the bundle may ship: some OR alternative names no GPL or AGPL (LGPL is fine)."""
+    return licence.strip() not in ("", "NOASSERTION") and any(
+        not re.search(r"(?<!L)GPL", alternative) for alternative in re.split(r"\s+OR\s+", licence))
+
+
+def receipt(prefix, inventory, fw, licenses):
+    """The inventory entries of the libraries in FW, with their notices copied to LICENSES."""
+    lock = {}
+    notices = prefix / "share/licenses"
+    licenses.mkdir(parents=True, exist_ok=True)
+    for name in sorted(item.name for item in fw.iterdir()):
+        require(name in inventory, f"unresolved library: {name}")
+        spec = inventory[name]
+        require(permitted(spec["licence"]), f"licence not permitted in the bundle: {name} ({spec['licence']})")
+        shutil.copyfile(checked(notices / spec["notice"], notices), licenses / (name + ".txt"))
+        lock[name] = spec
+    (licenses / "Inputs.json").write_text(json.dumps(lock, indent=2) + "\n")
+    return lock
 
 
 def loads(path, executable):
@@ -158,8 +174,9 @@ def stage(args):
             and target["linked"] == ["libavformat", "libavutil"], "unsupported media components")
     version = command(TOOLS / "unit-version.sh", "player").strip().split(".r")[0]
     info = metadata(app, documents, target, version)
-    lock = json.loads(args.lock.read_text())
-    require(target["lazy"] in lock and len({name.casefold() for name in lock}) == len(lock), "missing mpv or ambiguous libraries")
+    inventory = json.loads(args.inventory.read_text())
+    require(target["lazy"] in inventory and len({name.casefold() for name in inventory}) == len(inventory),
+            "missing mpv or ambiguous libraries")
     output = args.output.resolve() / (info["CFBundleName"] + ".app")
     require(not os.path.lexists(output), f"refusing to overwrite {output}")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -168,8 +185,9 @@ def stage(args):
         fw, res = contents / "Frameworks", contents / "Resources"
         binary = contents / "MacOS" / app["executable"]
         private = home / ".cache/andromeda-mac/deps"
-        prepare(args.prefix.resolve(strict=True), lock, private, res / "licenses")
-        binary.parent.mkdir()
+        prefix = args.prefix.resolve(strict=True)
+        prepare(prefix, inventory, private)
+        binary.parent.mkdir(parents=True)
         fw.mkdir()
         shutil.copy(args.launcher, binary)
         binary.chmod(0o755)
@@ -177,6 +195,7 @@ def stage(args):
         shutil.copyfile(private / "lib" / lazy.name, lazy)
         command("llvm-install-name-tool", "-id", "@rpath/" + lazy.name, lazy)
         command(TOOLS / "macos/bundle-libdesk.sh", contents.parent, "", binary, lazy, env={**os.environ, "HOME": tmp})
+        lock = receipt(prefix, inventory, fw, res / "licenses")
         shutil.copytree(TOOLKIT_ASSETS, res / "assets", ignore=TOOLKIT_IGNORE)
         (res / "translations/player").mkdir(parents=True)
         shutil.copyfile(APPS / "player/translations/en.json", res / "translations/player/en.json")
@@ -189,7 +208,7 @@ def stage(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for argument in ("launcher", "prefix", "lock", "output"):
+    for argument in ("launcher", "prefix", "inventory", "output"):
         parser.add_argument(argument, type=Path)
     try:
         stage(parser.parse_args())

@@ -24,4 +24,11 @@ curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Andromeda-Desk
 Or download [Andromeda-Terminal-$version-macos-arm64.zip]($releases/download/terminal-v$version/Andromeda-Terminal-$version-macos-arm64.zip) and drag **Andromeda Terminal** to Applications.
 The app is not notarized, so macOS blocks a downloaded copy on first launch: open **System Settings > Privacy & Security** and click **Open Anyway**.
 EOF
+elif [[ $app == player ]]; then
+  cat <<EOF
+
+**macOS** (Apple silicon, macOS 26 or later). Download [Andromeda-Player-$version-macos-arm64.zip]($releases/download/player-v$version/Andromeda-Player-$version-macos-arm64.zip) and drag **Andromeda Player** to Applications.
+The app is not notarized, so macOS blocks a downloaded copy on first launch: open **System Settings > Privacy & Security** and click **Open Anyway**.
+It ships FFmpeg and mpv under the LGPL; their sources and notices are listed in the app's Contents/Resources/licenses.
+EOF
 fi

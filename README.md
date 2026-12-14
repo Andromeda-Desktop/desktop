@@ -29,6 +29,7 @@ surface follows one design and feels like one system.
 | --- | --- |
 | **Andromeda desktop** (Arch, Ubuntu 26.04, Debian testing, Kali) | One command, see [Install](#install). The apps (Files, Player, Viewer, Terminal) are separate packages, see [Apps](#apps). |
 | **Terminal for macOS** (Apple silicon, macOS 26+) | [Andromeda-Terminal-macos-arm64.zip](https://github.com/Andromeda-Desktop/desktop/releases/latest/download/Andromeda-Terminal-macos-arm64.zip), see [Terminal on macOS](#terminal-on-macos) |
+| **Player for macOS** (Apple silicon, macOS 26+) | [Andromeda-Player-macos-arm64.zip](https://github.com/Andromeda-Desktop/desktop/releases/latest/download/Andromeda-Player-macos-arm64.zip), installed like the [Terminal on macOS](#terminal-on-macos) |
 | **Link phone app** (Android 10+) | [app-release.apk](https://github.com/Andromeda-Desktop/link/releases/latest/download/app-release.apk), see [Phone app](#phone-app) |
 | **Link for other desktops** | [macOS](https://github.com/Andromeda-Desktop/link/releases/latest/download/Andromeda-Link-macos-arm64.zip), [Flatpak](https://github.com/Andromeda-Desktop/link/releases/latest/download/andromeda-link.flatpak); Arch, deb and rpm packages on the [Link release page](https://github.com/Andromeda-Desktop/link/releases/latest) |
 

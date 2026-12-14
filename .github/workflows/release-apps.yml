@@ -4,8 +4,8 @@
 # own release holds its Arch packages and is never marked latest. The tag is <app>-vYYYY.M.N from tools/unit-version.sh <app> next.
 # libdesk-v* releases libdesk, Files, Terminal, Player, Viewer, Calculator and Text Editor together (appd modules on libdesk shared); the
 # preview releases with the core. files-v*, terminal-v*, player-v*, viewer-v*, calculator-v* or editor-v* releases that app alone: it depends on the libdesk
-# ABI (tools/libdesk-abi.sh), so the served libdesk must have the commit's ABI (tools/app-release-gate.sh). Terminal's macOS app holds
-# its own libdesk: with a changed ABI a terminal-v* tag ships the macOS app only.
+# ABI (tools/libdesk-abi.sh), so the served libdesk must have the commit's ABI (tools/app-release-gate.sh). The Terminal's and Player's macOS
+# apps hold their own libdesk: with a changed ABI a terminal-v* or player-v* tag ships the macOS app only.
 # A v* release with the app package split must exist first: andromeda 0.2.8 and older own the app files.
 # Dry run: run by hand with publish off; the packages stay as workflow artifacts.
 name: release-apps
@@ -67,7 +67,7 @@ jobs:
               units=$app
               if ! why=$(tools/app-release-gate.sh HEAD); then
                 fix="push libdesk-v$(tools/unit-version.sh libdesk next)"
-                [[ $app == terminal ]] || { echo "::error::$why: $fix"; exit 1; }
+                [[ $app == terminal || $app == player ]] || { echo "::error::$why: $fix"; exit 1; }
                 echo "::warning::$why: this release ships the macOS app only; for Linux, $fix"
                 linux=false
               fi
@@ -106,6 +106,18 @@ jobs:
       version: ${{ needs.version.outputs.version }}
       # Empty in a dry run: the app stays a workflow artifact.
       tag: ${{ (github.event_name == 'push' || inputs.publish) && format('terminal-v{0}', needs.version.outputs.version) || '' }}
+
+  # The Player ships as a macOS app too, with its LGPL FFmpeg and libmpv.
+  macos-player:
+    needs: version
+    if: needs.version.outputs.app == 'libdesk' || needs.version.outputs.app == 'player'
+    uses: ./.github/workflows/check-macos-player.yml
+    permissions:
+      contents: write
+    with:
+      ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
+      version: ${{ needs.version.outputs.version }}
+      tag: ${{ (github.event_name == 'push' || inputs.publish) && format('player-v{0}', needs.version.outputs.version) || '' }}
 
   arch:
     needs: [version]

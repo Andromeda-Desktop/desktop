@@ -1,30 +1,42 @@
-# Unsigned Player candidate (arm64, macOS 26)
+# Player for macOS (arm64, macOS 26)
 
-This is an offline staging step, not a supported target or a release. Start from a
-Cocoa Player executable, not the Linux appd module. A cross-built stage is not
-evidence of playback. Do not distribute the fixture or treat the test manifest
-as a production dependency list.
+`.github/workflows/check-macos-player.yml` builds the app on a Mac, smoke-tests it
+and, for a libdesk-v* or player-v* tag, uploads Andromeda-Player-VERSION-macos-arm64.zip
+to that release and Andromeda-Player-macos-arm64.zip to the Latest release. Like the
+Terminal it is signed ad hoc and not notarized. Start from a Cocoa Player executable,
+not the Linux appd module. A cross-built stage is not evidence of playback. Do not
+distribute the fixture or treat the test manifest as a production dependency list.
 
 From the repository root, with the same Linux LLVM and librsvg tools as Terminal:
 
 ```
-python3 tools/stage-macos.py /path/to/andromeda-player /path/to/prefix reviewed.json output-directory
+tools/macos/deps.py --media
+python3 tools/stage-macos.py /path/to/andromeda-player ~/.cache/andromeda-mac/deps \
+  ~/.cache/andromeda-mac/deps/share/licenses/Inventory.json output-directory
 ```
+
+`tools/macos/player.sh` runs both and builds the launcher. `deps.py --media` builds
+FFmpeg and libmpv from the source archives pinned in it, under the LGPL: FFmpeg
+without --enable-gpl, --enable-version3 or --enable-nonfree, mpv with -Dgpl=false;
+the build stops when FFmpeg's configured licence or mpv's config.h says otherwise.
+libplacebo, libass and dav1d come from Homebrew bottles like the toolkit's dependencies.
 
 The output directory must exist. The tool never overwrites an existing Andromeda
 Player.app. The prefix supplies lib/, share/fontconfig/conf.avail and
-share/licenses/angle/LICENSE as in tools/macos/deps.py. Provide a reviewed JSON
-object keyed by **every** private dylib basename (including transitive dependencies).
+share/licenses/angle/LICENSE as in tools/macos/deps.py. The inventory is a JSON
+object keyed by private dylib basename; it may list more than the app loads.
 Each value has these fields:
 
 - sha256: lowercase digest of the original, unmodified file under lib/
-- source: the corresponding source revision or source archive reference
+- source: the corresponding source archive reference (and the bottle, if one)
+- licence: SPDX expression; a shipped library needs an alternative without GPL or AGPL
 - notice: path relative to share/licenses/ for its license and build notices
 
-The media owner must supply the actual pinned FFmpeg/libmpv build, notices, patches
-and distribution review. There is no automatic download or Homebrew fallback.
-The recipe checks hashes and closure, not legal clearance. Input digests are not
-digests of the staged dylibs: install names are rewritten by bundle-libdesk.sh.
+The bundle gets the libraries that bundle-libdesk.sh finds in the launcher's and
+libmpv's closure; `Contents/Resources/licenses/Inputs.json` lists exactly those
+entries, with one notice per library. The recipe checks hashes, closure and SPDX
+expressions, not legal clearance. Input digests are not digests of the staged
+dylibs: install names are rewritten by bundle-libdesk.sh.
 
 The toolkit's fonts, icons and translations are copied to `Contents/Resources/assets`.
 Like the Terminal bundle, this omits desktop wallpapers.
@@ -32,14 +44,14 @@ Like the Terminal bundle, this omits desktop wallpapers.
 The executable links avformat and avutil and lazily opens
 `@executable_path/../Frameworks/libmpv.2.dylib`. Finder's MP3 and MPEG-4
 associations are Alternate, never a request to replace the user's default.
-The app definition retains linux-native as its only supported target.
+app.toml keeps these settings under `candidates.macos-arm64`; its `targets` list
+only the Linux staging of tools/stage-app.py.
 
 Run `tools/tests/player_macos_test.sh` with llvm-mc and ld64.lld to exercise the
-stager with minimal Mach-O fixtures. Before enabling the target, prove the actual
-Cocoa build, native video surface, Finder cold and running opens, relocation,
-offline playback and track switching on a clean Mac. Audit receipt and runtime
-loads, then sign nested code and the bundle, notarize and verify Gatekeeper
-through the release owner separately.
+stager with minimal Mach-O fixtures. `tools/macos/player-smoke.sh` runs on the CI
+Mac: a cold Launch Services open of a local H.264/AAC clip, a drawn video frame,
+decoded audio, and a second clip opened into the running app. The native check
+below covers what CI cannot see or hear.
 
 
 ## Native video check
@@ -67,5 +79,4 @@ and check that it presents again. Repeat while paused, resize and move to a
 different scale, and confirm that the paused picture redraws without playback
 resuming. Record the package
 digest, platform version, and what actually ran; loader and fixture checks do
-not replace this test. Keep this install unsigned and private until the native
-checks pass and the release owner arranges signing and notarization.
+not replace this test.
