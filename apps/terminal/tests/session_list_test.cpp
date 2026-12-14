@@ -1,5 +1,6 @@
 #include "session_layout.h"
 #include "session_list.h"
+#include "sidebar_filter.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -106,6 +107,25 @@ SessionListEvent randomEvent(std::mt19937& rng, SessionClock::time_point now) {
 } // namespace
 
 int main() {
+  {
+    SessionList sessions;
+    sessions.apply(Open{1, SessionKind::Shell, "", "~/project/Src"});
+    sessions.apply(Open{2, SessionKind::Shell, "", "/etc"});
+    SidebarFilter filter;
+    filter.set("src");
+    sessions.apply(Open{3, SessionKind::Shell, "", "~"});
+    CHECK(filter.matches(*sessions.find(1)));
+    CHECK(!filter.matches(*sessions.find(2)));
+    CHECK(!filter.matches(*sessions.find(3)));
+    sessions.apply(Rename{3, "Src build"});
+    CHECK(filter.matches(*sessions.find(3)));
+    filter.clear();
+    CHECK(filter.query().empty());
+    for (const auto& session : sessions.sessions()) {
+      CHECK(filter.matches(session));
+    }
+  }
+
   for (seed = 1; seed <= 300; ++seed) {
     std::mt19937 rng(seed);
     SessionList list;

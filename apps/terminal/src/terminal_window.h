@@ -7,6 +7,7 @@
 #include "core/timer_manager.h"
 #include "session_layout.h"
 #include "session_list.h"
+#include "sidebar_filter.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/status_row.h"
 #include "terminal_view.h"
@@ -295,7 +296,7 @@ namespace term {
     SessionList m_sessions;
     static inline std::uint32_t s_nextWindowId = 1;
     const std::uint32_t m_windowId = s_nextWindowId++;
-    std::string m_filter; // the sidebar search text
+    SidebarFilter m_filter;
     std::optional<std::string> m_name; // the user's name for the window; nullopt: the shown session's row name
     std::string m_publishedName;
     std::function<void()> m_nameChanged;
@@ -342,7 +343,7 @@ namespace term {
     // On a row hover: the session's memory use, measured off the UI thread, becomes the row's tooltip detail.
     void sampleMemory(std::uint64_t id);
     std::unordered_set<std::uint64_t> m_memorySampling; // sessions with a measure running
-    [[nodiscard]] bool matches(const SessionInfo& session) const;
+    void finishSearch();
     void setFilter(const std::string& text);
     void applyFilter();
     void openFirstMatch();

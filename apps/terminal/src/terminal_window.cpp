@@ -58,7 +58,6 @@
 #include <csignal>
 #include <format>
 #include <ranges>
-#include <cctype>
 #include <cmath>
 #include <cerrno>
 #include <cstdlib>
@@ -217,7 +216,7 @@ namespace term {
             .out = &m_search,
             .placeholder = i18n::tr("terminal.sidebar.sessions"),
             .scale = s,
-            .value = m_filter,
+            .value = m_filter.query(),
             .flexGrow = 1.0F,
             .onChange = [this](const std::string& text) { setFilter(text); },
             .onSubmit = [this](const std::string& /*text*/) { openFirstMatch(); },
@@ -226,7 +225,7 @@ namespace term {
               if (sym != kEscape) {
                 return false;
               }
-              focusGrid();
+              finishSearch();
               return true;
             },
         }));
@@ -1072,7 +1071,13 @@ namespace term {
         m_rows.emplace_back(id, row.get());
         m_rowList->insertAnimated(std::move(row), m_rowList->children().size() - 1,
                                   Tokens::sizeRowTwoCompact * m_window.uiScale());
+        if (!m_filter.query().empty()) {
+          applyFilter();
+        }
       });
+    } else if (!m_filter.query().empty() && (std::holds_alternative<session_event::Rename>(event) ||
+                                            std::holds_alternative<session_event::Cwd>(event))) {
+      applyFilter();
     }
     if (const auto* close = std::get_if<session_event::Close>(&event); close != nullptr && m_rowList != nullptr && !regroup) {
       if (const auto it = std::ranges::find(m_rows, close->id, &std::pair<std::uint64_t, StatusRow*>::first);
@@ -2088,18 +2093,18 @@ namespace term {
     syncTitle();
   }
 
-  bool TerminalWindow::matches(const SessionInfo& session) const {
-    const auto lower = [](std::string text) {
-      std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-      return text;
-    };
-    const std::string needle = lower(m_filter);
-    return needle.empty() || lower(session.name).find(needle) != std::string::npos ||
-           lower(session.cwd).find(needle) != std::string::npos;
+  void TerminalWindow::finishSearch() {
+    m_filter.clear();
+    if (m_search != nullptr) {
+      m_search->setValue("");
+    }
+    applyFilter();
+    focusGrid();
+    m_window.invalidate();
   }
 
   void TerminalWindow::setFilter(const std::string& text) {
-    m_filter = text;
+    m_filter.set(text);
     applyFilter();
     m_window.invalidate();
   }
@@ -2108,7 +2113,7 @@ namespace term {
   void TerminalWindow::applyFilter() {
     for (const auto& [id, row] : m_rows) {
       const SessionInfo* session = m_sessions.find(id);
-      const bool visible = session != nullptr && matches(*session);
+      const bool visible = session != nullptr && m_filter.matches(*session);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
@@ -2116,7 +2121,7 @@ namespace term {
       SessionInfo shown;
       shown.name = held.program;
       shown.cwd = held.cwd;
-      const bool visible = matches(shown);
+      const bool visible = m_filter.matches(shown);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
@@ -2127,12 +2132,12 @@ namespace term {
 
   void TerminalWindow::openFirstMatch() {
     for (const SessionInfo& session : m_sessions.sessions()) {
-      if (matches(session)) {
+      if (m_filter.matches(session)) {
         apply(session_event::Show{session.id});
         break;
       }
     }
-    focusGrid();
+    finishSearch();
   }
 
   void TerminalWindow::focusGrid() {
