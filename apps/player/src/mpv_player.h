@@ -137,7 +137,8 @@ private:
   mpv_handle* m_mpv = nullptr;
   sys::WakeFd m_wake;
   bool m_videoTrack = false;
-  bool m_albumArt = false;  bool m_hasCaptions = false;
+  bool m_albumArt = false;
+  bool m_hasCaptions = false;
   int m_subtitleCeiling = 150;
   double m_captionBase = -1.0;
   double m_captionRequested = -1.0;
