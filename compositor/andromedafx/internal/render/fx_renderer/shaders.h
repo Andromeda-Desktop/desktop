@@ -144,6 +144,7 @@ struct tex_shader_variant {
   bool effects;
   bool sample_clamp;
   bool flares;
+  bool perspective;
   bool link_failed;
 };
 
@@ -151,6 +152,7 @@ struct tex_shader {
   GLuint program;
   struct tex_shader_variant variant;
   GLint proj;
+  GLint mvp;
   GLint tex_proj;
   GLint tex;
   GLint alpha;
@@ -201,11 +203,21 @@ struct tex_shader {
     GLint liquid_radii;
     GLint liquid_merge;
   } effects;
+
+  struct {
+    GLint card_size;
+    struct shader_corner_radii radius;
+    GLint border_width;
+    GLint border_color;
+    GLint hairline_width;
+    GLint hairline_color;
+  } persp;
 };
 
 // `flares`: corners may be negative (concave flares, corner_alpha.frag CORNER_FLARES).
 bool link_tex_program(
-    struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares
+    struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares,
+    bool perspective
 );
 // Links the recorded variant if it has no program yet: each linked variant holds about 0.6 MiB of driver memory.
 // A failed link is logged once and never retried.

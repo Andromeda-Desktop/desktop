@@ -104,6 +104,9 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.tex_clamp_effects_rgba.program);
   glDeleteProgram(renderer->shaders.tex_clamp_effects_rgbx.program);
   glDeleteProgram(renderer->shaders.tex_clamp_effects_ext.program);
+  glDeleteProgram(renderer->shaders.tex_persp_rgba.program);
+  glDeleteProgram(renderer->shaders.tex_persp_rgbx.program);
+  glDeleteProgram(renderer->shaders.tex_persp_ext.program);
   glDeleteProgram(renderer->shaders.output.program);
   glDeleteProgram(renderer->shaders.box_shadow.program);
   glDeleteProgram(renderer->shaders.blur1.program);
@@ -640,7 +643,7 @@ static bool link_shaders(struct fx_renderer* renderer) {
   }
 
   // Basic fragment shaders
-  if (!link_tex_program(&renderer->shaders.tex_rgba, SHADER_SOURCE_TEXTURE_RGBA, false, false, false)) {
+  if (!link_tex_program(&renderer->shaders.tex_rgba, SHADER_SOURCE_TEXTURE_RGBA, false, false, false, false)) {
     wlr_log(WLR_ERROR, "Could not link tex_RGBA shader");
     goto error;
   }
@@ -659,6 +662,9 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.tex_clamp_effects_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, true, true, false};
   renderer->shaders.tex_clamp_effects_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, true, true, false};
   renderer->shaders.tex_clamp_effects_ext.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_EXTERNAL, true, true, false};
+  renderer->shaders.tex_persp_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, false, true, false, true};
+  renderer->shaders.tex_persp_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, true, false, true};
+  renderer->shaders.tex_persp_ext.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_EXTERNAL, false, true, false, true};
   if (!link_output_program(&renderer->shaders.output)) {
     wlr_log(WLR_ERROR, "Could not link output shader");
     goto error;

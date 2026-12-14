@@ -9,6 +9,9 @@
 
 struct fx_render_texture_options fx_render_texture_options_default(const struct wlr_render_texture_options* base);
 
+struct fx_render_perspective_texture_options
+fx_render_perspective_texture_options_default(const struct wlr_render_texture_options* base);
+
 struct fx_render_rect_options fx_render_rect_options_default(const struct wlr_render_rect_options* base);
 
 struct fx_gles_render_pass* fx_begin_buffer_pass(

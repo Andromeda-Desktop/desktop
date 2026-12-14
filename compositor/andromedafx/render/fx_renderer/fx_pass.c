@@ -50,6 +50,17 @@ struct fx_render_texture_options fx_render_texture_options_default(const struct 
   return options;
 }
 
+struct fx_render_perspective_texture_options
+fx_render_perspective_texture_options_default(const struct wlr_render_texture_options* base) {
+  struct fx_render_perspective_texture_options options = {
+      .homography = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+  };
+  if (base != NULL) {
+    memcpy(&options.base, base, sizeof(*base));
+  }
+  return options;
+}
+
 struct fx_render_rect_options fx_render_rect_options_default(const struct wlr_render_rect_options* base) {
   struct fx_render_rect_options options = {
       .base = *base,
@@ -2293,6 +2304,33 @@ static bool rim_on_liquid(
       || fabsf(corners->bottom_left - r) > 0.5f || fabsf(corners->bottom_right - r) > 0.5f;
 }
 
+static struct tex_shader* select_tex_shader(
+    struct fx_renderer* renderer, const struct fx_texture* texture, bool use_effects, bool use_clamp,
+    bool use_perspective
+) {
+  switch (texture->target) {
+  case GL_TEXTURE_2D:
+    if (use_perspective) {
+      return texture->has_alpha ? &renderer->shaders.tex_persp_rgba : &renderer->shaders.tex_persp_rgbx;
+    }
+    if (texture->has_alpha) {
+      return use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_rgba : &renderer->shaders.tex_clamp_rgba)
+                       : (use_effects ? &renderer->shaders.tex_effects_rgba : &renderer->shaders.tex_rgba);
+    }
+    return use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_rgbx : &renderer->shaders.tex_clamp_rgbx)
+                     : (use_effects ? &renderer->shaders.tex_effects_rgbx : &renderer->shaders.tex_rgbx);
+  case GL_TEXTURE_EXTERNAL_OES:
+    assert(renderer->exts.OES_egl_image_external);
+    if (use_perspective) {
+      return &renderer->shaders.tex_persp_ext;
+    }
+    return use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_ext : &renderer->shaders.tex_clamp_ext)
+                     : (use_effects ? &renderer->shaders.tex_effects_ext : &renderer->shaders.tex_ext);
+  default:
+    abort();
+  }
+}
+
 bool fx_render_pass_wait_timeline(
     struct fx_gles_render_pass* pass, struct wlr_drm_syncobj_timeline* timeline, uint64_t point
 ) {
@@ -2317,6 +2355,100 @@ bool fx_render_pass_wait_timeline(
   return ok;
 }
 
+struct tex_common_state {
+  const float* sample_bounds;
+  const struct wlr_color_luminances* luminances;
+  const float* tint_mix;
+  const float* transmission;
+  struct wlr_texture* source_texture;
+  float source_mix;
+  float discard_transparent;
+  bool use_clamp;
+  bool map_hdr_to_sdr;
+};
+
+static bool bind_tex_common(
+    struct fx_gles_render_pass* pass, const struct tex_shader* shader, const struct fx_texture* texture,
+    const struct wlr_render_texture_options* options, float alpha, const struct tex_common_state* common
+) {
+  glUseProgram(shader->program);
+
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(texture->target, texture->tex);
+
+  switch (options->filter_mode) {
+  case WLR_SCALE_FILTER_BILINEAR:
+    glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    break;
+  case WLR_SCALE_FILTER_NEAREST:
+    glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    break;
+  }
+
+  glUniform1i(shader->tex, 0);
+  glUniform1f(shader->alpha, alpha);
+
+  struct wlr_color_primaries primaries_srgb;
+  wlr_color_primaries_from_named(&primaries_srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
+  const float lum_multiplier = options->luminance_multiplier != NULL ? *options->luminance_multiplier : 1.0f;
+  const bool primaries_passthrough =
+      options->primaries == NULL || color_primaries_equal(options->primaries, &primaries_srgb);
+  // Only untagged content inherits the pass's SDR curve. Explicit sRGB is
+  // the piecewise curve requested by compound_power_2_4 in color-management-v1.
+  enum wlr_color_transfer_function source_tf = options->transfer_function;
+  if (source_tf == 0) {
+    source_tf = pass->sdr_tf;
+  }
+  const enum wlr_color_transfer_function target_tf =
+      pass->has_color_transform ? WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR : pass->sdr_tf;
+  const bool color_passthrough =
+      source_tf == target_tf && primaries_passthrough && lum_multiplier == 1.0f && !common->map_hdr_to_sdr;
+
+  float primaries_matrix[9];
+  if (primaries_passthrough) {
+    wlr_matrix_identity(primaries_matrix);
+  } else {
+    float matrix[9];
+    color_primaries_transform_relative_colorimetric(options->primaries, &primaries_srgb, matrix);
+    transpose_color_matrix(primaries_matrix, matrix);
+  }
+  glUniform1i(shader->source_tf, color_passthrough ? 0 : source_tf);
+  glUniformMatrix3fv(shader->primaries_matrix, 1, GL_FALSE, primaries_matrix);
+  glUniform1f(shader->lum_multiplier, lum_multiplier);
+  glUniform2f(
+      shader->source_luminances, common->luminances != NULL ? common->luminances->min : 0.01f,
+      common->luminances != NULL ? common->luminances->max : 100.0f
+  );
+  glUniform1i(shader->target_tf, color_passthrough ? 0 : target_tf);
+  glUniform1i(shader->map_hdr_to_sdr, common->map_hdr_to_sdr);
+
+  glUniform1f(shader->discard_transparent, common->discard_transparent);
+  glUniform4f(
+      shader->tint_mix, common->tint_mix[0], common->tint_mix[1], common->tint_mix[2], common->tint_mix[3]
+  );
+  glUniform3f(shader->transmission, common->transmission[0], common->transmission[1], linear_sdr_tf(pass));
+  // Unit 3: units 0 to 2 hold the source, the colour LUT and the lens.
+  const bool source = common->source_texture != NULL && common->source_mix > 0.0f;
+  glUniform1i(shader->source_tex, 3);
+  glUniform1f(shader->source_mix, source ? common->source_mix : 0.0f);
+  if (source) {
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, fx_get_texture(common->source_texture)->tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glActiveTexture(GL_TEXTURE0);
+  }
+  if (common->use_clamp) {
+    glUniform4f(
+        shader->sample_bounds, common->sample_bounds[0], common->sample_bounds[1], common->sample_bounds[2],
+        common->sample_bounds[3]
+    );
+  }
+  return source;
+}
+
 void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
   if (render_texture_corner_split(pass, fx_options) || render_texture_glass_split(pass, fx_options)) {
     return;
@@ -2324,8 +2456,6 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   const struct wlr_render_texture_options* options = &fx_options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
   struct fx_texture* texture = fx_get_texture(options->texture);
-
-  struct tex_shader* shader = NULL;
 
   bool use_effects = !fx_corner_fradii_is_empty(&fx_options->corners)
       || clipped_fregion_is_valid(&fx_options->clipped_region)
@@ -2339,26 +2469,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   // the same fetch as before the clamp existed, so a driver only ever sees
   // the extra uniform on fractionally cropped surfaces.
   bool use_clamp = !wlr_fbox_empty(&fx_options->sample_box);
-  switch (texture->target) {
-  case GL_TEXTURE_2D:
-    if (texture->has_alpha) {
-      shader = use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_rgba : &renderer->shaders.tex_clamp_rgba)
-                         : (use_effects ? &renderer->shaders.tex_effects_rgba : &renderer->shaders.tex_rgba);
-    } else {
-      shader = use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_rgbx : &renderer->shaders.tex_clamp_rgbx)
-                         : (use_effects ? &renderer->shaders.tex_effects_rgbx : &renderer->shaders.tex_rgbx);
-    }
-    break;
-  case GL_TEXTURE_EXTERNAL_OES:
-    // EGL_EXT_image_dma_buf_import_modifiers requires
-    // GL_OES_EGL_image_external
-    assert(renderer->exts.OES_egl_image_external);
-    shader = use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_ext : &renderer->shaders.tex_clamp_ext)
-                       : (use_effects ? &renderer->shaders.tex_effects_ext : &renderer->shaders.tex_ext);
-    break;
-  default:
-    abort();
-  }
+  struct tex_shader* shader = select_tex_shader(renderer, texture, use_effects, use_clamp, false);
   // Glass of a joined shape: a blur texture has no sample box; the strength and optimized blur buffers are RGBX.
   if (corners_flared(&fx_options->corners)) {
     if (shader == &renderer->shaders.tex_effects_rgba) {
@@ -2434,79 +2545,18 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   apply_clip_region(&clip_region, &clipped_region_box, &clipped_region_corners);
   render_pass_mark_updated(pass, &dst_box, &clip_region);
 
-  glUseProgram(shader->program);
-
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(texture->target, texture->tex);
-
-  switch (options->filter_mode) {
-  case WLR_SCALE_FILTER_BILINEAR:
-    glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    break;
-  case WLR_SCALE_FILTER_NEAREST:
-    glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    break;
-  }
-
-  glUniform1i(shader->tex, 0);
-  glUniform1f(shader->alpha, alpha);
-
-  struct wlr_color_primaries primaries_srgb;
-  wlr_color_primaries_from_named(&primaries_srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
-  const float lum_multiplier = options->luminance_multiplier != NULL ? *options->luminance_multiplier : 1.0f;
-  const bool primaries_passthrough =
-      options->primaries == NULL || color_primaries_equal(options->primaries, &primaries_srgb);
-  // Only untagged content inherits the pass's SDR curve. Explicit sRGB is
-  // the piecewise curve requested by compound_power_2_4 in color-management-v1.
-  enum wlr_color_transfer_function source_tf = options->transfer_function;
-  if (source_tf == 0) {
-    source_tf = pass->sdr_tf;
-  }
-  const enum wlr_color_transfer_function target_tf =
-      pass->has_color_transform ? WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR : pass->sdr_tf;
-  const bool color_passthrough =
-      source_tf == target_tf && primaries_passthrough && lum_multiplier == 1.0f && !fx_options->map_hdr_to_sdr;
-
-  float primaries_matrix[9];
-  if (primaries_passthrough) {
-    wlr_matrix_identity(primaries_matrix);
-  } else {
-    float matrix[9];
-    color_primaries_transform_relative_colorimetric(options->primaries, &primaries_srgb, matrix);
-    transpose_color_matrix(primaries_matrix, matrix);
-  }
-  glUniform1i(shader->source_tf, color_passthrough ? 0 : source_tf);
-  glUniformMatrix3fv(shader->primaries_matrix, 1, GL_FALSE, primaries_matrix);
-  glUniform1f(shader->lum_multiplier, lum_multiplier);
-  glUniform2f(
-      shader->source_luminances, fx_options->luminances != NULL ? fx_options->luminances->min : 0.01f,
-      fx_options->luminances != NULL ? fx_options->luminances->max : 100.0f
-  );
-  glUniform1i(shader->target_tf, color_passthrough ? 0 : target_tf);
-  glUniform1i(shader->map_hdr_to_sdr, fx_options->map_hdr_to_sdr);
-
-  glUniform1f(shader->discard_transparent, fx_options->discard_transparent);
-  glUniform4f(
-      shader->tint_mix, fx_options->tint_mix[0], fx_options->tint_mix[1], fx_options->tint_mix[2],
-      fx_options->tint_mix[3]
-  );
-  glUniform3f(shader->transmission, fx_options->transmission[0], fx_options->transmission[1], linear_sdr_tf(pass));
-  // Unit 3: units 0 to 2 hold the source, the colour LUT and the lens.
-  const bool source = fx_options->source_texture != NULL && fx_options->source_mix > 0.0f;
-  glUniform1i(shader->source_tex, 3);
-  glUniform1f(shader->source_mix, source ? fx_options->source_mix : 0.0f);
-  if (source) {
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_2D, fx_get_texture(fx_options->source_texture)->tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glActiveTexture(GL_TEXTURE0);
-  }
-  if (use_clamp) {
-    glUniform4f(shader->sample_bounds, sample_bounds[0], sample_bounds[1], sample_bounds[2], sample_bounds[3]);
-  }
+  const struct tex_common_state common = {
+      .sample_bounds = sample_bounds,
+      .luminances = fx_options->luminances,
+      .tint_mix = fx_options->tint_mix,
+      .transmission = fx_options->transmission,
+      .source_texture = fx_options->source_texture,
+      .source_mix = fx_options->source_mix,
+      .discard_transparent = fx_options->discard_transparent,
+      .use_clamp = use_clamp,
+      .map_hdr_to_sdr = fx_options->map_hdr_to_sdr,
+  };
+  const bool source = bind_tex_common(pass, shader, texture, options, alpha, &common);
 
   if (use_effects) {
     struct fx_corner_fradii corners = fx_options->corners;
@@ -2584,6 +2634,201 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
   }
+  glBindTexture(texture->target, 0);
+
+  pop_fx_debug(renderer);
+  TRACY_BOTH_ZONES_END;
+}
+
+void fx_render_pass_add_perspective_texture(
+    struct fx_gles_render_pass* pass, const struct fx_render_perspective_texture_options* options
+) {
+  if (pass == NULL || options == NULL || options->base.texture == NULL || options->card_width <= 0.0f
+      || options->card_height <= 0.0f) {
+    return;
+  }
+
+  float h[9];
+  memcpy(h, options->homography, sizeof(h));
+  const float center_w = h[6] * 0.5f + h[7] * 0.5f + h[8];
+  if (fabsf(center_w) <= 1e-6f) {
+    return;
+  }
+  if (center_w < 0.0f) {
+    for (int i = 0; i < 9; i++) {
+      h[i] = -h[i];
+    }
+  }
+
+  static const float unit_uv[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
+  float unpadded_x[4], unpadded_y[4];
+  for (int i = 0; i < 4; i++) {
+    const float u = unit_uv[i][0], v = unit_uv[i][1];
+    const float w = h[6] * u + h[7] * v + h[8];
+    if (w <= 1e-4f) {
+      return;
+    }
+    unpadded_x[i] = (h[0] * u + h[1] * v + h[2]) / w;
+    unpadded_y[i] = (h[3] * u + h[4] * v + h[5]) / w;
+  }
+
+  const float min_buf_w = fminf(
+      hypotf(unpadded_x[1] - unpadded_x[0], unpadded_y[1] - unpadded_y[0]),
+      hypotf(unpadded_x[2] - unpadded_x[3], unpadded_y[2] - unpadded_y[3])
+  );
+  const float min_buf_h = fminf(
+      hypotf(unpadded_x[3] - unpadded_x[0], unpadded_y[3] - unpadded_y[0]),
+      hypotf(unpadded_x[2] - unpadded_x[1], unpadded_y[2] - unpadded_y[1])
+  );
+  const float border_px = fmaxf(options->border_width, 0.0f);
+  const float pad_u = fminf((border_px / options->card_width) + 2.0f / fmaxf(min_buf_w, 1.0f), 0.45f);
+  const float pad_v = fminf((border_px / options->card_height) + 2.0f / fmaxf(min_buf_h, 1.0f), 0.45f);
+
+  const float u0 = -pad_u, v0 = -pad_v, u1 = 1.0f + pad_u, v1 = 1.0f + pad_v;
+  const float pad_uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+  float min_x = INFINITY, min_y = INFINITY, max_x = -INFINITY, max_y = -INFINITY;
+  for (int i = 0; i < 4; i++) {
+    const float w = h[6] * pad_uv[i][0] + h[7] * pad_uv[i][1] + h[8];
+    if (w <= 1e-4f) {
+      return;
+    }
+    const float sx = (h[0] * pad_uv[i][0] + h[1] * pad_uv[i][1] + h[2]) / w;
+    const float sy = (h[3] * pad_uv[i][0] + h[4] * pad_uv[i][1] + h[5]) / w;
+    min_x = fminf(min_x, sx);
+    min_y = fminf(min_y, sy);
+    max_x = fmaxf(max_x, sx);
+    max_y = fmaxf(max_y, sy);
+  }
+  const int x0 = (int)floorf(min_x);
+  const int y0 = (int)floorf(min_y);
+  const int x1 = (int)ceilf(max_x);
+  const int y1 = (int)ceilf(max_y);
+  if (x1 <= x0 || y1 <= y0) {
+    return;
+  }
+
+  const struct wlr_render_texture_options* base = &options->base;
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  struct fx_texture* texture = fx_get_texture(base->texture);
+  struct tex_shader* shader = select_tex_shader(renderer, texture, false, true, true);
+  if (!ensure_tex_program(shader)) {
+    return;
+  }
+
+  const struct wlr_box dst_box = {.x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0};
+  pixman_region32_t clip_region;
+  pixman_region32_init_rect(&clip_region, dst_box.x, dst_box.y, dst_box.width, dst_box.height);
+  if (base->clip != NULL) {
+    pixman_region32_intersect(&clip_region, &clip_region, base->clip);
+  }
+  int rects_len = 0;
+  const pixman_box32_t* rects = pixman_region32_rectangles(&clip_region, &rects_len);
+  if (rects_len == 0) {
+    pixman_region32_fini(&clip_region);
+    return;
+  }
+
+  struct wlr_fbox src_fbox;
+  wlr_render_texture_options_get_src_box(base, &src_fbox);
+  src_fbox.x /= base->texture->width;
+  src_fbox.y /= base->texture->height;
+  src_fbox.width /= base->texture->width;
+  src_fbox.height /= base->texture->height;
+
+  float tex_matrix[9];
+  make_tex_matrix(tex_matrix, base->transform, &src_fbox);
+
+  float sample_bounds[4];
+  if (!wlr_fbox_empty(&options->sample_box)) {
+    sample_bounds[0] = (options->sample_box.x + 0.5f) / base->texture->width;
+    sample_bounds[1] = (options->sample_box.y + 0.5f) / base->texture->height;
+    sample_bounds[2] = (options->sample_box.x + options->sample_box.width - 0.5f) / base->texture->width;
+    sample_bounds[3] = (options->sample_box.y + options->sample_box.height - 0.5f) / base->texture->height;
+  } else {
+    float umin = INFINITY, vmin = INFINITY, umax = -INFINITY, vmax = -INFINITY;
+    for (int i = 0; i < 4; i++) {
+      const float tu = tex_matrix[0] * unit_uv[i][0] + tex_matrix[1] * unit_uv[i][1] + tex_matrix[2];
+      const float tv = tex_matrix[3] * unit_uv[i][0] + tex_matrix[4] * unit_uv[i][1] + tex_matrix[5];
+      umin = fminf(umin, tu);
+      vmin = fminf(vmin, tv);
+      umax = fmaxf(umax, tu);
+      vmax = fmaxf(vmax, tv);
+    }
+    const float hx = 0.5f / (float)base->texture->width;
+    const float hy = 0.5f / (float)base->texture->height;
+    sample_bounds[0] = fminf(umin + hx, umax - hx);
+    sample_bounds[1] = fminf(vmin + hy, vmax - hy);
+    sample_bounds[2] = fmaxf(umin + hx, umax - hx);
+    sample_bounds[3] = fmaxf(vmin + hy, vmax - hy);
+  }
+
+  TRACY_BOTH_ZONES_START(renderer);
+  TRACY_ZONE_TEXT_f("persp dst_box (WxH, X, Y): %dx%d, %d, %d", dst_box.width, dst_box.height, dst_box.x, dst_box.y);
+  push_fx_debug(renderer);
+
+  if (base->wait_timeline != NULL && !fx_render_pass_wait_timeline(pass, base->wait_timeline, base->wait_point)) {
+    pixman_region32_fini(&clip_region);
+    TRACY_BOTH_ZONES_END_FAIL;
+    return;
+  }
+
+  float alpha = wlr_render_texture_options_get_alpha(base);
+  setup_blending(base->blend_mode);
+  render_pass_mark_updated(pass, &dst_box, &clip_region);
+
+  static const float kNoTint[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  static const float kNoTransmission[2] = {0.0f, 0.0f};
+  const struct tex_common_state common = {
+      .sample_bounds = sample_bounds,
+      .luminances = options->luminances,
+      .tint_mix = kNoTint,
+      .transmission = kNoTransmission,
+      .source_texture = NULL,
+      .source_mix = 0.0f,
+      .discard_transparent = options->discard_transparent,
+      .use_clamp = true,
+      .map_hdr_to_sdr = options->map_hdr_to_sdr,
+  };
+  bind_tex_common(pass, shader, texture, base, alpha, &common);
+  glUniformMatrix3fv(shader->tex_proj, 1, GL_FALSE, tex_matrix);
+
+  float m3[9];
+  wlr_matrix_multiply(m3, pass->projection_matrix, h);
+  const float mvp[16] = {
+      m3[0], m3[1], 0.0f, m3[2],
+      m3[3], m3[4], 0.0f, m3[5],
+      0.0f,  0.0f,  1.0f, 0.0f,
+      m3[6], m3[7], 0.0f, m3[8],
+  };
+  glUniformMatrix4fv(shader->mvp, 1, GL_FALSE, mvp);
+
+  const struct wlr_render_color border_col = pass_color(pass, &options->border_color);
+  const struct wlr_render_color hairline_col = pass_color(pass, &options->hairline_color);
+  glUniform2f(shader->persp.card_size, options->card_width, options->card_height);
+  uniform_corner_radii_set(&shader->persp.radius, &options->corners);
+  glUniform1f(shader->persp.border_width, border_px);
+  glUniform4f(shader->persp.border_color, border_col.r, border_col.g, border_col.b, border_col.a);
+  glUniform1f(shader->persp.hairline_width, fmaxf(options->hairline_width, 0.0f));
+  glUniform4f(shader->persp.hairline_color, hairline_col.r, hairline_col.g, hairline_col.b, hairline_col.a);
+
+  const GLfloat verts[12] = {
+      u0, v0, u1, v0, u0, v1,
+      u1, v0, u1, v1, u0, v1,
+  };
+  glEnableVertexAttribArray(shader->pos_attrib);
+  glVertexAttribPointer(shader->pos_attrib, 2, GL_FLOAT, GL_FALSE, 0, verts);
+
+  // One full quad per scissor box keeps 1/w hardware interpolation continuous across partial damage.
+  glEnable(GL_SCISSOR_TEST);
+  for (int i = 0; i < rects_len; i++) {
+    const pixman_box32_t* r = &rects[i];
+    glScissor(r->x1, r->y1, r->x2 - r->x1, r->y2 - r->y1);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+  }
+  glDisable(GL_SCISSOR_TEST);
+  glDisableVertexAttribArray(shader->pos_attrib);
+
+  pixman_region32_fini(&clip_region);
   glBindTexture(texture->target, 0);
 
   pop_fx_debug(renderer);
