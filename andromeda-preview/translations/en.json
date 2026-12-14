@@ -1,10 +1,12 @@
 {
   "open-with": "Open With {app}",
   "nav": {
-    "close": "Close (Space)",
+    "close": "Close (Space) · F fullscreen",
     "previous": "Previous file (←)",
     "next": "Next file (→)",
-    "hint": "← → next file · Space closes"
+    "hint": "← → next file · Space closes",
+    "pages": "PgUp PgDn pages · Ctrl +/− zoom · F fullscreen",
+    "zoom": "Ctrl +/− zoom · Ctrl 0 reset · F fullscreen"
   },
   "media": {
     "play": "Play (K)",
@@ -12,7 +14,7 @@
   },
   "pdf": {
     "page-of": "Page {current} of {total}",
-    "page": "Page {number}"
+    "page": "Page {number} (PgUp / PgDn)"
   },
   "text": {
     "lines": "{count} line",

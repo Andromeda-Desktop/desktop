@@ -30,6 +30,7 @@ class ScrollView;
 class ToplevelSurface;
 struct KeyboardEvent;
 struct PointerEvent;
+struct PinchEvent;
 struct WaylandOutput;
 
 namespace preview {
@@ -92,6 +93,10 @@ namespace preview {
     void invalidate();
     void openInDefaultApp();
     void onKeyboard(const KeyboardEvent& event);
+    void goToPage(std::size_t index);
+    void zoomTo(float zoom, float x, float y);
+    void applyPan();
+    void onPinch(const PinchEvent& event);
     void onPointer(const PointerEvent& event);
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> windowSizeFor(const WaylandOutput* output) const;
 
@@ -108,11 +113,24 @@ namespace preview {
     std::vector<Flex*> m_stripFrames;
     std::vector<Image*> m_stripImages;
     Label* m_pageLabel = nullptr;
-    float m_pageStep = 0.0F; // one page plus its gap in the main scroll, logical px
     std::size_t m_currentPage = 0;
     std::vector<std::size_t> m_pendingUploads;
     bool m_dirty = true;
     bool m_pointerInside = false;
+    Image* m_picture = nullptr;
+    std::vector<Flex*> m_sheets;
+    std::vector<float> m_pageTops;
+    float m_zoom = 1.0F;
+    float m_panX = 0.0F;
+    float m_panY = 0.0F;
+    float m_dragX = 0.0F;
+    float m_dragY = 0.0F;
+    float m_pinchStart = 0.0F;
+    float m_pinchScale = 1.0F;
+    float m_anchorX = 0.0F;
+    float m_anchorY = 0.0F;
+    bool m_dragging = false;
+    std::optional<float> m_restoreTop;
 
     std::string m_path;
     std::string m_contentType;

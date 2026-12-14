@@ -4,6 +4,7 @@
 #include "app/app_loop.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/input/key_modifiers.h"
 #include "preview_service.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
@@ -347,10 +348,14 @@ namespace preview {
   PreviewWindow::PreviewWindow(AppLoop& loop, FileOpsClient& fileOps, Callbacks callbacks)
       : m_loop(loop), m_fileOps(fileOps), m_callbacks(std::move(callbacks)) {
     m_loop.wayland().setKeyboardEventCallback([this](const KeyboardEvent& event) { onKeyboard(event); });
+    m_loop.wayland().setPinchEventCallback([this](const PinchEvent& event) { onPinch(event); });
     m_loop.wayland().setPointerEventCallback([this](const PointerEvent& event) { onPointer(event); });
   }
 
   PreviewWindow::~PreviewWindow() {
+    m_loop.wayland().setPinchEventCallback({});
+    m_loop.wayland().setKeyboardEventCallback({});
+    m_loop.wayland().setPointerEventCallback({});
     close();
     m_live->store(0); // a folder walk still running drops its result without touching this window
   }
@@ -421,6 +426,14 @@ namespace preview {
     m_folderCut = false;
     m_folderPeek.clear();
     m_currentPage = 0;
+    m_zoom = 1.0F;
+    m_panX = m_panY = m_pinchStart = 0.0F;
+    m_dragging = false;
+    m_restoreTop = 0.0F;
+    m_scroll = nullptr;
+    m_picture = nullptr;
+    m_pageTops.clear();
+    m_sheets.clear();
     m_failed = false;
     m_loading = true;
     m_dirty = true;
@@ -1116,11 +1129,16 @@ namespace preview {
     if (m_scroll == nullptr || m_pages.empty()) {
       return;
     }
-    const float pageHeight = kDocumentWidth * m_pageAspect + kPageGap;
+    if (m_pageTops.empty()) {
+      return;
+    }
+    const auto pageAt = [this](float y) {
+      return static_cast<std::size_t>(std::max<std::ptrdiff_t>(0,
+          std::upper_bound(m_pageTops.begin(), m_pageTops.end(), y) - m_pageTops.begin() - 1));
+    };
     const float top = m_scroll->scrollOffset();
-    const float bottom = top + m_scroll->height() * 2.0F;
-    const auto first = static_cast<std::size_t>(std::max(0.0F, top / pageHeight));
-    const auto last = static_cast<std::size_t>(std::max(0.0F, bottom / pageHeight));
+    const auto first = pageAt(top);
+    const auto last = pageAt(top + m_scroll->height() * 2.0F);
     for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
       requestPage(i);
     }
@@ -1264,6 +1282,9 @@ namespace preview {
       m_surface->setSceneRoot(nullptr);
     }
     m_scroll = nullptr;
+    m_picture = nullptr;
+    m_pageTops.clear();
+    m_sheets.clear();
     m_pageImages.clear();
     m_pendingUploads.clear();
     m_decoder.cancel();
@@ -1297,12 +1318,12 @@ namespace preview {
     }
     m_loop.renderContext().makeCurrent(m_surface->renderTarget());
     Renderer& renderer = m_surface->renderTarget().renderer();
-    if (!m_root || m_dirty) {
+    if (!m_root || m_dirty || m_root->width() != width || m_root->height() != height) {
       m_dirty = false;
       buildScene(renderer, width, height);
     } else {
       uploadPendingPages(renderer);
-      if (needsLayout || m_root->width() != width || m_root->height() != height) {
+      if (needsLayout) {
         m_root->setSize(width, height);
         m_root->layout(renderer);
       }
@@ -1348,11 +1369,15 @@ namespace preview {
   }
 
   void PreviewWindow::buildScene(Renderer& renderer, float width, float height) {
-    const float offset = m_scroll != nullptr ? m_scroll->scrollOffset() : 0.0F;
+    const float offset = m_restoreTop.value_or(m_scroll != nullptr ? m_scroll->scrollOffset() : 0.0F);
+    m_restoreTop.reset();
     // The old tree's code list points at the old adapter: it goes only after the tree is replaced.
     const std::unique_ptr<CodeLines> retired = std::move(m_code);
     m_input.setSceneRoot(nullptr);
     m_scroll = nullptr;
+    m_picture = nullptr;
+    m_pageTops.clear();
+    m_sheets.clear();
     m_videoBox = nullptr;
     m_videoCorners = {};
     m_letterbox = {};
@@ -1433,7 +1458,9 @@ namespace preview {
                                  .radius = Tokens::sizeControlS / 2.0F, .width = Tokens::sizeControlS,
                                  .height = Tokens::sizeControlS,
                                  .onClick = [this] { m_callbacks.selection(direction::Left); }}));
-    footer->addChild(ui::label({.text = i18n::tr("preview.nav.hint"), .fontSize = Style::fontSizeCaption,
+    const char* navHint = !m_pageTops.empty() ? "preview.nav.pages"
+        : m_picture != nullptr ? "preview.nav.zoom" : "preview.nav.hint";
+    footer->addChild(ui::label({.text = i18n::tr(navHint), .fontSize = Style::fontSizeCaption,
                                 .fontWeight = FontWeight::Medium, .color = hint}));
     footer->addChild(ui::button({.glyph = std::string("chevron-right"), .glyphSize = Tokens::sizeSymbol,
                                  .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("preview.nav.next"),
@@ -1451,6 +1478,8 @@ namespace preview {
     if (m_scroll != nullptr && offset > 0.0F) {
       m_scroll->setScrollOffset(offset);
     }
+    applyPan();
+    requestVisiblePages();
     m_input.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
       m_loop.wayland().setCursorShape(serial, std::to_underlying(shape));
     });
@@ -1463,11 +1492,18 @@ namespace preview {
   }
 
   void PreviewWindow::markCurrentPage() {
-    if (m_scroll == nullptr || m_stripFrames.empty() || m_pageStep <= 0.0F) {
+    if (m_scroll == nullptr || m_stripFrames.empty()) {
       return;
     }
-    const auto current = std::min(static_cast<std::size_t>(std::lround(m_scroll->scrollOffset() / m_pageStep)),
-                                  m_stripFrames.size() - 1);
+    if (m_pageTops.size() != m_stripFrames.size()) {
+      return;
+    }
+    const float top = m_scroll->scrollOffset();
+    auto at = std::lower_bound(m_pageTops.begin(), m_pageTops.end(), top);
+    if (at != m_pageTops.begin() && (at == m_pageTops.end() || top - at[-1] < *at - top)) {
+      --at;
+    }
+    const auto current = static_cast<std::size_t>(at - m_pageTops.begin());
     for (std::size_t i = 0; i < m_stripFrames.size(); ++i) {
       if (i == current) {
         m_stripFrames[i]->setBorder(colorSpecFromRole(ColorRole::Accent), 2.0F);
@@ -1533,6 +1569,7 @@ namespace preview {
     switch (m_kind == FileKind::Office && !m_pages.empty() ? FileKind::Pdf : m_kind) {
     case FileKind::Image: {
       auto image = ui::image({.fit = ImageFit::Contain, .padding = Style::spaceLg, .flexGrow = 1.0F});
+      m_picture = image.get();
       image->setSourceRaw(renderer, m_image.bytes.data(), m_image.bytes.size(), static_cast<int>(m_image.width),
                           static_cast<int>(m_image.height), static_cast<int>(m_image.stride), PixmapFormat::RGBA);
       return image;
@@ -1564,9 +1601,7 @@ namespace preview {
         auto hit = ui::inputArea({.tooltip = i18n::tr("preview.pdf.page", "number", i + 1), .width = thumbWidth,
                                   .height = kStripPageHeight,
                                   .onClick = [this, i](const InputArea::PointerData&) {
-                                    if (m_scroll != nullptr) {
-                                      m_scroll->scrollBy(static_cast<float>(i) * m_pageStep - m_scroll->scrollOffset());
-                                    }
+                                    goToPage(i);
                                   }});
         hit->addChild(std::move(frame));
         strip->content()->addChild(std::move(hit));
@@ -1577,8 +1612,9 @@ namespace preview {
       scroll->setFlexGrow(1.0F);
       scroll->content()->setGap(kPageGap);
       scroll->content()->setAlign(FlexAlign::Center);
-      const float pageWidth = std::min(kDocumentWidth, width - kStripWidth - Tokens::spaceP8 - 2 * Style::spaceLg);
-      m_pageStep = pageWidth * m_pageAspect + kPageGap;
+      const float pageWidth = std::max(1.0F, std::min(kDocumentWidth,
+          width - kStripWidth - Tokens::spaceP8 - 2 * Style::spaceLg)) * m_zoom;
+      float pageTop = 0.0F;
       for (const Page& page : m_pages) {
         const float pageHeight = page.pixels != nullptr
             ? pageWidth * static_cast<float>(page.height) / static_cast<float>(page.width)
@@ -1591,6 +1627,10 @@ namespace preview {
           image->setSourceRaw(renderer, bytes.data(), bytes.size(), static_cast<int>(page.width),
                               static_cast<int>(page.height), static_cast<int>(page.stride), PixmapFormat::BGRA);
         }
+        m_pageTops.push_back(pageTop);
+        pageTop += pageHeight + kPageGap;
+        sheet->setMinWidth(pageWidth);
+        m_sheets.push_back(sheet.get());
         m_pageImages.push_back(image.get());
         sheet->addChild(std::move(image));
         scroll->content()->addChild(std::move(sheet));
@@ -1745,12 +1785,143 @@ namespace preview {
     DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
   }
 
+  void PreviewWindow::goToPage(std::size_t index) {
+    if (m_scroll != nullptr && index < m_pageTops.size()) {
+      m_scroll->setScrollOffset(m_pageTops[index]);
+      markCurrentPage();
+      requestVisiblePages();
+      m_surface->requestRedraw();
+    }
+  }
+
+  void PreviewWindow::applyPan() {
+    if (m_picture == nullptr && (m_sheets.empty() || m_scroll == nullptr)) {
+      return;
+    }
+    if (m_picture != nullptr) {
+      const float dx = std::max(0.0F, m_picture->width() * (m_zoom - 1.0F) / 2.0F);
+      const float dy = std::max(0.0F, m_picture->height() * (m_zoom - 1.0F) / 2.0F);
+      m_panX = std::clamp(m_panX, -dx, dx);
+      m_panY = std::clamp(m_panY, -dy, dy);
+      m_picture->setScale(m_zoom);
+      m_picture->setTranslation(m_panX, m_panY);
+    } else {
+      const float dx = std::max(0.0F, (m_sheets.front()->width() - m_scroll->content()->width()) / 2.0F);
+      m_panX = std::clamp(m_panX, -dx, dx);
+      for (auto* sheet : m_sheets) {
+        sheet->setTranslation(m_panX, 0.0F);
+      }
+    }
+    m_surface->requestRedraw();
+  }
+
+  void PreviewWindow::zoomTo(float zoom, float x, float y) {
+    if (!std::isfinite(zoom) || (!m_picture && (m_sheets.empty() || !m_scroll))) {
+      return;
+    }
+    zoom = std::clamp(zoom, 0.5F, 4.0F);
+    const float ratio = zoom / m_zoom;
+    m_zoom = zoom;
+    m_panX = (m_panX - x) * ratio + x;
+    if (m_picture) {
+      m_panY = (m_panY - y) * ratio + y;
+      applyPan();
+    } else {
+      const float anchor = m_restoreTop.value_or(m_scroll->scrollOffset()) + y;
+      const float gaps = static_cast<float>(m_currentPage) * kPageGap;
+      m_restoreTop = std::max(0.0F, (anchor - gaps) * ratio + gaps - y);
+      invalidate();
+    }
+  }
+
+  void PreviewWindow::onPinch(const PinchEvent& event) {
+    if (!m_surface || event.surface != m_surface.get() || (!m_picture && (m_sheets.empty() || !m_scroll))) {
+      return;
+    }
+    Node* target = m_picture ? static_cast<Node*>(m_picture) : static_cast<Node*>(m_scroll->content());
+    if (event.phase == PinchEvent::Phase::Begin) {
+      const Node* view = m_picture ? static_cast<Node*>(m_picture) : static_cast<Node*>(m_scroll);
+      if (!Node::mapFromScene(view, static_cast<float>(event.sx), static_cast<float>(event.sy), m_anchorX, m_anchorY)
+          || m_anchorX < 0 || m_anchorY < 0 || m_anchorX > view->width() || m_anchorY > view->height()) {
+        return;
+      }
+      m_anchorX -= view->width() / 2.0F;
+      if (m_picture) {
+        m_anchorX = m_anchorX * m_zoom + m_panX;
+        m_anchorY = (m_anchorY - view->height() / 2.0F) * m_zoom + m_panY;
+      } else {
+        m_anchorY -= Style::spaceLg;
+      }
+      m_pinchStart = m_zoom;
+      m_pinchScale = 1.0F;
+    } else if (m_pinchStart > 0.0F && event.phase == PinchEvent::Phase::Update && std::isfinite(event.scale)) {
+      m_pinchScale = std::clamp(static_cast<float>(event.scale), 0.5F / m_pinchStart, 4.0F / m_pinchStart);
+      if (m_picture) {
+        zoomTo(m_pinchStart * m_pinchScale, m_anchorX, m_anchorY);
+      } else {
+        target->setTransformOrigin(target->width() / 2.0F + m_anchorX, m_scroll->scrollOffset() + m_anchorY);
+        target->setScale(m_pinchScale);
+        m_surface->requestRedraw();
+      }
+    } else if (m_pinchStart > 0.0F && event.phase == PinchEvent::Phase::End) {
+      if (!m_picture) {
+        target->setScale(1.0F);
+      }
+      zoomTo(m_pinchStart * (event.cancelled ? 1.0F : m_pinchScale), m_anchorX, m_anchorY);
+      m_pinchStart = 0.0F;
+    }
+  }
+
   void PreviewWindow::onKeyboard(const KeyboardEvent& event) {
     if (!m_surface || !event.pressed || m_loop.wayland().lastKeyboardSurface() != m_surface->wlSurface()) {
       return;
     }
+    if ((event.modifiers & KeyMod::Ctrl) != 0 && (m_picture || !m_sheets.empty())) {
+      const float y = m_picture ? 0.0F : m_scroll->height() / 2.0F - Style::spaceLg;
+      switch (event.sym) {
+      case XKB_KEY_equal:
+      case XKB_KEY_plus:
+      case XKB_KEY_KP_Add:
+        zoomTo(m_zoom * 1.25F, 0.0F, y);
+        return;
+      case XKB_KEY_minus:
+      case XKB_KEY_KP_Subtract:
+        zoomTo(m_zoom / 1.25F, 0.0F, y);
+        return;
+      case XKB_KEY_0:
+      case XKB_KEY_KP_0:
+        m_panX = m_panY = 0.0F;
+        zoomTo(1.0F, 0.0F, y);
+        return;
+      }
+    }
     switch (event.sym) {
+    case XKB_KEY_Page_Up:
+      goToPage(m_currentPage == 0 ? 0 : m_currentPage - 1);
+      break;
+    case XKB_KEY_Page_Down:
+      goToPage(m_currentPage + 1);
+      break;
+    case XKB_KEY_Home:
+      goToPage(0);
+      break;
+    case XKB_KEY_End:
+      if (!m_pageTops.empty()) {
+        goToPage(m_pageTops.size() - 1);
+      }
+      break;
+    case XKB_KEY_f:
+    case XKB_KEY_F:
+      if (!event.repeat) {
+        m_surface->setFullscreen(!m_surface->state().fullscreen);
+      }
+      break;
     case XKB_KEY_Escape:
+      if (m_surface->state().fullscreen) {
+        m_surface->setFullscreen(false);
+        break;
+      }
+      [[fallthrough]];
     case XKB_KEY_space:
       DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
       break;
@@ -1796,19 +1967,38 @@ namespace preview {
       break;
     case PointerEvent::Type::Leave:
       if (onThis) {
+        m_dragging = false;
         m_pointerInside = false;
         m_input.pointerLeave();
       }
       break;
     case PointerEvent::Type::Motion:
-      if (m_pointerInside) {
+      if (m_pointerInside && m_dragging) {
+        m_panX += x - m_dragX;
+        if (m_picture) {
+          m_panY += y - m_dragY;
+        } else if (m_scroll) {
+          m_scroll->setScrollOffset(m_scroll->scrollOffset() + m_dragY - y);
+        }
+        m_dragX = x;
+        m_dragY = y;
+        applyPan();
+      } else if (m_pointerInside) {
         m_input.pointerMotion(x, y, event.serial);
       }
       break;
     case PointerEvent::Type::Button:
       if (m_pointerInside) {
         m_input.pointerMotion(x, y, event.serial);
-        if (event.pressed && event.button == BTN_LEFT && m_video && m_video->contains(x, y)) {
+        if (event.button == BTN_LEFT && !event.pressed && m_dragging) {
+          m_dragging = false;
+        } else if (event.pressed && event.button == BTN_LEFT && m_zoom > 1.0F &&
+                   ((m_picture && y > kHeaderHeight && y < static_cast<float>(m_surface->height()) - kHeaderHeight)
+                    || (!m_sheets.empty() && m_scroll && m_scroll->containsScenePoint(x, y)))) {
+          m_dragging = true;
+          m_dragX = x;
+          m_dragY = y;
+        } else if (event.pressed && event.button == BTN_LEFT && m_video && m_video->contains(x, y)) {
           togglePlayback();
         } else if (event.pressed && event.button == BTN_LEFT && y < kHeaderHeight && m_input.hoveredArea() == nullptr) {
           m_surface->beginMove(event.serial);
