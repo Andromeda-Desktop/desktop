@@ -96,7 +96,8 @@ namespace viewer {
     std::unordered_set<std::uint64_t> m_pendingPanes; // panes that rebuild after the current event
     bool m_dragGhost = false; // a dragged Documents row shows its ghost
     float m_rowWidth = 0.0F;  // a Documents row's width, for its drag ghost
-    bool m_allDocuments = false; // the Documents group shows every row, not the first 3
+    bool m_allDocuments = false;
+    std::size_t m_rowStart = 0;
     bool m_sidebarBeforeImmersive = true;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };

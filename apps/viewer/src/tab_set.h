@@ -62,6 +62,7 @@ namespace viewer {
     // The panes on screen in layout order: the focused tab's split, or the focused tab alone.
     [[nodiscard]] std::vector<std::uint64_t> visible() const;
     [[nodiscard]] bool contains(std::uint64_t id) const;
+    [[nodiscard]] std::size_t rowStart(std::size_t first, std::size_t count) const;
 
   private:
     void removeFromSplit(std::uint64_t id);

@@ -44,6 +44,15 @@ namespace viewer {
     return split != nullptr ? *split : std::vector<std::uint64_t>{*m_focused};
   }
 
+  std::size_t TabSet::rowStart(std::size_t first, std::size_t count) const {
+    if (!m_focused || count == 0 || m_tabs.size() <= count) {
+      return 0;
+    }
+    const auto active = static_cast<std::size_t>(std::ranges::find(m_tabs, *m_focused) - m_tabs.begin());
+    const auto low = active + 1 > count ? active + 1 - count : 0;
+    return std::clamp(first, low, std::min(active, m_tabs.size() - count));
+  }
+
   void TabSet::removeFromSplit(std::uint64_t id) {
     for (auto& split : m_splits) {
       std::erase(split, id);

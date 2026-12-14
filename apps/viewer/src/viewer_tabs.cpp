@@ -536,11 +536,9 @@ namespace viewer {
         }
       });
     };
-    // The active document always shows: past the cut it takes the last shown row.
-    std::vector<std::uint64_t> rows(tabs.begin(), cut ? tabs.begin() + kShown : tabs.end());
-    if (cut && std::ranges::find(rows, *m_set.focused()) == rows.end()) {
-      rows.back() = *m_set.focused();
-    }
+    m_rowStart = m_set.rowStart(m_rowStart, kShown);
+    const auto first = cut ? tabs.begin() + static_cast<std::ptrdiff_t>(m_rowStart) : tabs.begin();
+    const std::vector<std::uint64_t> rows(first, cut ? first + kShown : tabs.end());
     m_rowWidth = width;
     const auto row = [&](std::string glyph, std::string text, bool on, ColorRole ink, std::function<void(ViewerTabs&)> run,
                          std::string name, std::optional<std::uint64_t> doc = std::nullopt) {

@@ -56,6 +56,18 @@ int main() {
     expect(set.tabs().size() == 2 && set.focused() == 0, "A, B, A focuses the first file by device and inode", 0);
   }
 
+  {
+    viewer::TabSet set;
+    for (std::uint64_t id = 1; id <= 5; ++id) {
+      set.apply(Open{id});
+    }
+    expect(set.rowStart(0, 3) == 2, "the last document shows rows 3, 4 and 5", 0);
+    set.apply(Focus{3});
+    expect(set.rowStart(2, 3) == 2, "focus within the slice does not move any rows", 0);
+    set.apply(Focus{2});
+    expect(set.rowStart(2, 3) == 1, "focus before the slice moves it only one row", 0);
+  }
+
   // Random event sequences over a small id space reach every mode: blank, one tab, split, full split, focus outside.
   std::mt19937 rng(7);
   for (unsigned run = 0; run < 200; ++run) {
