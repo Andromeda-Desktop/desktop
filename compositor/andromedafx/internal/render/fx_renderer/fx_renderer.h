@@ -365,6 +365,9 @@ struct fx_renderer {
     struct tex_shader tex_clamp_effects_rgba;
     struct tex_shader tex_clamp_effects_rgbx;
     struct tex_shader tex_clamp_effects_ext;
+    struct tex_shader tex_persp_rgba;
+    struct tex_shader tex_persp_rgbx;
+    struct tex_shader tex_persp_ext;
     struct output_shader output;
 
     struct box_shadow_shader box_shadow;

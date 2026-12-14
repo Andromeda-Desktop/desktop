@@ -3,6 +3,7 @@
 // returns 77 without an FP16-capable render node.
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/fx_renderer/effect.h"
+#include "render/pass.h"
 #include "render_fixture.h"
 #include "andromedafx/render/effect.h"
 #include "andromedafx/render/frame_stats.h"
@@ -4154,6 +4155,221 @@ static bool test_output_effects(struct fixture* fixture) {
   return ok;
 }
 
+static void persp_project(const float h[9], float u, float v, float* out_x, float* out_y) {
+  const float w = h[6] * u + h[7] * v + h[8];
+  *out_x = (h[0] * u + h[1] * v + h[2]) / w;
+  *out_y = (h[3] * u + h[4] * v + h[5]) / w;
+}
+
+static bool persp_unproject(const float h[9], float x, float y, float* out_u, float* out_v) {
+  const double c00 = (double)h[4] * h[8] - (double)h[5] * h[7];
+  const double c01 = (double)h[5] * h[6] - (double)h[3] * h[8];
+  const double c02 = (double)h[3] * h[7] - (double)h[4] * h[6];
+  const double det = (double)h[0] * c00 + (double)h[1] * c01 + (double)h[2] * c02;
+  if (fabs(det) <= 1e-12) {
+    return false;
+  }
+  const double inv[9] = {
+      c00 / det,
+      ((double)h[2] * h[7] - (double)h[1] * h[8]) / det,
+      ((double)h[1] * h[5] - (double)h[2] * h[4]) / det,
+      c01 / det,
+      ((double)h[0] * h[8] - (double)h[2] * h[6]) / det,
+      ((double)h[2] * h[3] - (double)h[0] * h[5]) / det,
+      c02 / det,
+      ((double)h[1] * h[6] - (double)h[0] * h[7]) / det,
+      ((double)h[0] * h[4] - (double)h[1] * h[3]) / det,
+  };
+  const double w = inv[6] * x + inv[7] * y + inv[8];
+  if (w <= 1e-6) {
+    return false;
+  }
+  *out_u = (float)((inv[0] * x + inv[1] * y + inv[2]) / w);
+  *out_v = (float)((inv[3] * x + inv[4] * y + inv[5]) / w);
+  return true;
+}
+
+static bool render_persp_case(
+    struct fixture* fixture, struct wlr_texture* src, const float h[9], float card_size, float corner_r,
+    float hairline_w, struct wlr_render_color hairline_col, float border_w, struct wlr_render_color border_col,
+    struct wlr_render_color clear_col, enum wl_output_transform transform, const pixman_region32_t* clip,
+    uint8_t out[128 * 128 * 4]
+) {
+  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 128, 128);
+  if (!check(target != NULL, "perspective target buffer")) {
+    return false;
+  }
+  struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL);
+  if (!check(pass != NULL, "perspective render pass")) {
+    wlr_buffer_drop(target);
+    return false;
+  }
+  wlr_render_pass_add_rect(
+      pass,
+      &(struct wlr_render_rect_options){
+          .box = {.x = 0, .y = 0, .width = 128, .height = 128},
+          .color = clear_col,
+          .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+      }
+  );
+  struct wlr_render_texture_options base = {
+      .texture = src,
+      .filter_mode = WLR_SCALE_FILTER_BILINEAR,
+      .transform = transform,
+      .clip = clip,
+      .blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+  };
+  struct fx_render_perspective_texture_options opts = fx_render_perspective_texture_options_default(&base);
+  memcpy(opts.homography, h, sizeof(opts.homography));
+  opts.card_width = card_size;
+  opts.card_height = card_size;
+  opts.corners = (struct fx_corner_fradii){corner_r, corner_r, corner_r, corner_r};
+  opts.hairline_width = hairline_w;
+  opts.hairline_color = hairline_col;
+  opts.border_width = border_w;
+  opts.border_color = border_col;
+  fx_render_pass_add_perspective_texture(fx_get_render_pass(pass), &opts);
+
+  bool ok = check(wlr_render_pass_submit(pass), "perspective pass submit");
+  ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, 128 * 4, out), "perspective pixel readback");
+  wlr_buffer_drop(target);
+  return ok;
+}
+
+static bool test_perspective_quad(struct fixture* fixture) {
+  static uint8_t src_pixels[64 * 64 * 4];
+  for (int y = 0; y < 64; y++) {
+    for (int x = 0; x < 64; x++) {
+      uint8_t* p = &src_pixels[(y * 64 + x) * 4];
+      p[0] = (uint8_t)lroundf(((float)x + 0.5f) / 64.0f * 255.0f);
+      p[1] = (uint8_t)lroundf(((float)y + 0.5f) / 64.0f * 255.0f);
+      p[2] = 40;
+      p[3] = 255;
+    }
+  }
+  struct wlr_texture* src = wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, 64 * 4, 64, 64, src_pixels);
+  if (!check(src != NULL, "perspective gradient texture")) {
+    return false;
+  }
+
+  const float theta = -0.68f;
+  const float k = 0.29f * sinf(theta);
+  const float cos_t = cosf(theta);
+  const float half = 40.0f;
+  const float cx = 64.0f;
+  const float cy = 64.0f;
+  const float H[9] = {
+      2.0f * k * cx + 2.0f * half * cos_t, 0.0f, (1.0f - k) * cx - half * cos_t,
+      2.0f * k * cy, 2.0f * half, (1.0f - k) * cy - half,
+      2.0f * k, 0.0f, 1.0f - k,
+  };
+
+  static uint8_t clear_out[128 * 128 * 4];
+  static uint8_t ring_out[128 * 128 * 4];
+  static uint8_t clip_out[128 * 128 * 4];
+  static uint8_t rot_out[128 * 128 * 4];
+
+  const struct wlr_render_color kNoColor = {0};
+  const struct wlr_render_color kTransparent = {0, 0, 0, 0};
+  const struct wlr_render_color kBlack = {0, 0, 0, 1};
+  const struct wlr_render_color kMagenta = {1, 0, 1, 1};
+  const struct wlr_render_color kRed = {1, 0, 0, 1};
+  const struct wlr_render_color kCyan = {0, 1, 1, 1};
+
+  bool ok = render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent, WL_OUTPUT_TRANSFORM_NORMAL, NULL,
+      clear_out
+  );
+
+  // True 1/w perspective interpolation across both quad triangles: check multiple points against H^{-1}.
+  static const float kProbes[][2] = {{0.22f, 0.25f}, {0.50f, 0.20f}, {0.50f, 0.50f}, {0.50f, 0.80f}, {0.80f, 0.72f}};
+  for (size_t i = 0; ok && i < sizeof(kProbes) / sizeof(kProbes[0]); i++) {
+    float sx, sy, eu, ev;
+    persp_project(H, kProbes[i][0], kProbes[i][1], &sx, &sy);
+    const int px = (int)floorf(sx);
+    const int py = (int)floorf(sy);
+    ok &= check(persp_unproject(H, (float)px + 0.5f, (float)py + 0.5f, &eu, &ev), "unproject sample pixel");
+    const uint8_t* p = &clear_out[(py * 128 + px) * 4];
+    const int err_r = abs((int)p[0] - (int)lroundf(eu * 255.0f));
+    const int err_g = abs((int)p[1] - (int)lroundf(ev * 255.0f));
+    ok &= check(err_r <= 4 && err_g <= 4 && p[3] == 255, "1/w perspective UV matches exact inverse homography");
+  }
+  // At screen center (64, 64), affine interpolation would read u ≈ 0.41 (R ≈ 104), while 1/w reads u ≈ 0.506 (R ≈ 129).
+  ok &= check(clear_out[(64 * 128 + 64) * 4 + 0] >= 123, "screen center avoids affine shearing");
+
+  // Card-local rounded corners clear pixels inside the unrounded quad corner.
+  float corner_x, corner_y;
+  persp_project(H, 0.02f, 0.02f, &corner_x, &corner_y);
+  ok &= check(clear_out[((int)floorf(corner_y) * 128 + (int)floorf(corner_x)) * 4 + 3] == 0,
+              "card-local rounded corner cuts out corner");
+
+  // Derivative AA along the tilted left edge around row y = 64 produces fractional coverage.
+  bool saw_aa = false;
+  for (int x = 34; x < 44; x++) {
+    const uint8_t a = clear_out[(64 * 128 + x) * 4 + 3];
+    if (a > 0 && a < 255) {
+      saw_aa = true;
+      break;
+    }
+  }
+  ok &= check(saw_aa, "tilted edge shows smooth derivative antialiasing");
+
+  // Outward concentric border (cyan) + inward hairline (red) over opaque black.
+  ok &= render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, kBlack, WL_OUTPUT_TRANSFORM_NORMAL, NULL, ring_out
+  );
+  float bx, by, hx, hy, ox, oy;
+  persp_project(H, -2.0f / 80.0f, 0.5f, &bx, &by);
+  persp_project(H, 1.5f / 80.0f, 0.5f, &hx, &hy);
+  persp_project(H, -10.0f / 80.0f, 0.5f, &ox, &oy);
+  const uint8_t* pb = &ring_out[((int)floorf(by) * 128 + (int)floorf(bx)) * 4];
+  const uint8_t* ph = &ring_out[((int)floorf(hy) * 128 + (int)floorf(hx)) * 4];
+  const uint8_t* po = &ring_out[((int)floorf(oy) * 128 + (int)floorf(ox)) * 4];
+  ok &= check(pb[0] < 30 && pb[1] > 210 && pb[2] > 210, "outward border draws outside card edge");
+  ok &= check(ph[0] > 210 && ph[1] < 30 && ph[2] < 30, "inward hairline draws inside card edge");
+  ok &= check(po[0] == 0 && po[1] == 0 && po[2] == 0, "backdrop outside padded border stays untouched");
+
+  // Scissored partial damage confines draws to clip rects while keeping 1/w exact across clips.
+  pixman_region32_t clip;
+  pixman_region32_init_rect(&clip, 24, 24, 44, 34);
+  pixman_region32_union_rect(&clip, &clip, 64, 68, 44, 36);
+  ok &= render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, kMagenta, WL_OUTPUT_TRANSFORM_NORMAL, &clip,
+      clip_out
+  );
+  pixman_region32_fini(&clip);
+  float unclipped_x, unclipped_y, in_a_x, in_a_y, in_b_x, in_b_y;
+  persp_project(H, 0.25f, 0.80f, &unclipped_x, &unclipped_y);
+  persp_project(H, 0.35f, 0.30f, &in_a_x, &in_a_y);
+  persp_project(H, 0.78f, 0.82f, &in_b_x, &in_b_y);
+  const uint8_t* pu = &clip_out[((int)floorf(unclipped_y) * 128 + (int)floorf(unclipped_x)) * 4];
+  ok &= check(pu[0] == 255 && pu[1] == 0 && pu[2] == 255 && pu[3] == 255,
+              "pixels outside scissored damage clip remain untouched");
+  const int ax = (int)floorf(in_a_x), ay = (int)floorf(in_a_y);
+  const int bx_c = (int)floorf(in_b_x), by_c = (int)floorf(in_b_y);
+  ok &= check(
+      abs((int)clip_out[(ay * 128 + ax) * 4 + 0] - (int)clear_out[(ay * 128 + ax) * 4 + 0]) <= 1
+          && abs((int)clip_out[(by_c * 128 + bx_c) * 4 + 0] - (int)clear_out[(by_c * 128 + bx_c) * 4 + 0]) <= 1,
+      "clipped fragments match full-quad 1/w projection"
+  );
+
+  // 90-degree source transform swaps U/V gradients via tex_proj and clamped sample_bounds.
+  ok &= render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent, WL_OUTPUT_TRANSFORM_90, NULL, rot_out
+  );
+  float rx, ry, ru, rv;
+  persp_project(H, 0.25f, 0.70f, &rx, &ry);
+  const int rpx = (int)floorf(rx), rpy = (int)floorf(ry);
+  ok &= check(persp_unproject(H, (float)rpx + 0.5f, (float)rpy + 0.5f, &ru, &rv), "unproject rotated sample");
+  const uint8_t* pr = &rot_out[(rpy * 128 + rpx) * 4];
+  ok &= check(abs((int)pr[0] - (int)lroundf((1.0f - rv) * 255.0f)) <= 5
+                  && abs((int)pr[1] - (int)lroundf(ru * 255.0f)) <= 5,
+              "90-degree transform maps U/V across tilted quad");
+
+  wlr_texture_destroy(src);
+  return ok;
+}
+
 #include "workspace_reveal.h"
 
 int main(int argc, char* argv[]) {
@@ -4276,6 +4492,8 @@ int main(int argc, char* argv[]) {
     ok = test_glass_rotated_probe(&fixture);
   } else if (strcmp(argv[1], "glass-turned-output-probe") == 0) {
     ok = test_glass_turned_output_probe(&fixture);
+  } else if (strcmp(argv[1], "perspective-quad") == 0) {
+    ok = test_perspective_quad(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {
