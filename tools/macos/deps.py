@@ -43,7 +43,7 @@ MPV = ("https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz",
 # --disable-autodetect also drops threads, so pthreads is named. No --enable-gpl, --enable-version3 or --enable-nonfree.
 FFMPEG_FLAGS = ["--enable-shared", "--disable-static", "--disable-programs", "--disable-doc", "--disable-debug",
                 "--disable-avdevice", "--disable-autodetect", "--enable-pthreads", "--enable-videotoolbox",
-                "--enable-audiotoolbox", "--enable-libdav1d", "--enable-zlib", "--enable-iconv"]
+                "--enable-audiotoolbox", "--enable-libdav1d", "--enable-zlib"]
 # The Player draws through the render API on its own ANGLE context (plain-gl); its Cocoa code owns the window.
 MPV_FLAGS = ["-Dgpl=false", "-Dlibmpv=true", "-Dcplayer=false", "-Dbuild-date=false", "-Dtests=false",
              "-Dauto_features=disabled", "-Dgl=enabled", "-Dplain-gl=enabled", "-Dcoreaudio=enabled", "-Diconv=enabled",
@@ -98,6 +98,18 @@ def licence_files(root):
     docs = [os.path.join(doc, d) for d in sorted(os.listdir(doc)) if os.path.isdir(os.path.join(doc, d))] \
         if os.path.isdir(doc) else []
     return found(root) or [path for d in docs for path in found(d)]
+
+
+def source_licences(src, into):
+    """The licence texts at the top of a formula's source archive or in its LICENSES/, extracted into INTO."""
+    if not src.get("checksum"):
+        return []
+    with tarfile.open(verified(src["url"], src["checksum"])) as tar:
+        parts = {m: m.name.split("/") for m in tar.getmembers() if m.isfile()}
+        members = [m for m, p in parts.items()
+                   if len(p) == 2 and LICENCE_FILE.match(p[1]) or len(p) == 3 and p[1] == "LICENSES"]
+        tar.extractall(into, members=members, filter="data")
+    return [os.path.join(into, m.name) for m in members]
 
 
 def record(name, header, files, libs, licence, source, base=PREFIX):
@@ -342,8 +354,9 @@ def main():
             src = info["urls"]["stable"]
             source = f"{src['url']}" + (f" sha256 {src['checksum']}" if src.get("checksum") else "")
             source += f"; bottle {bottle['url']} sha256 {bottle['sha256']}"
-            record(name, f"{name} {version} ({info['license']})\nsource: {source}", licence_files(keg),
-                   dylibs(os.path.join(keg, "lib")), info["license"], source)
+            libs = dylibs(os.path.join(keg, "lib"))
+            texts = licence_files(keg) or (source_licences(src, os.path.join(tmp, "source")) if libs else [])
+            record(name, f"{name} {version} ({info['license']})\nsource: {source}", texts, libs, info["license"], source)
             shutil.copytree(keg, PREFIX, dirs_exist_ok=True, symlinks=True)
         print(name, version)
     # Bottle .pc files name @@HOMEBREW_PREFIX@@/opt/NAME and @@HOMEBREW_CELLAR@@/NAME/VERSION; all merge into PREFIX.
