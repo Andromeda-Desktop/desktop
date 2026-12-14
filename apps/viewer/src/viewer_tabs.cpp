@@ -104,7 +104,7 @@ namespace viewer {
     });
     m_window.setLayoutCallback([this] {
       for (const std::uint64_t id : m_set.visible()) {
-        m_docs.at(id)->onLayout();
+        m_docs.at(id)->onLayout(m_set.focused() == id);
       }
     });
     m_window.setCloseGuard([this] {
@@ -342,7 +342,7 @@ namespace viewer {
 
   void ViewerTabs::rebuildPane(std::uint64_t id) {
     if (m_split.rebuildContent(id)) {
-      m_docs.at(id)->onLayout();
+      m_docs.at(id)->onLayout(m_set.focused() == id);
     } else {
       m_window.requestRebuild();
     }
@@ -420,7 +420,7 @@ namespace viewer {
               if (m_docs.at(id)->builtWidth() != width || m_docs.at(id)->builtHeight() != height) {
                 schedulePane(id);
               } else {
-                m_docs.at(id)->onLayout();
+                m_docs.at(id)->onLayout(m_set.focused() == id);
               }
             },
         .ring = [] { return true; },

@@ -131,10 +131,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(1);
             }
         },
-        "pdf" => if let Ok(pdf) = decode::Pdf::open(file) { Source::Pdf(pdf) } else {
-            eprintln!("andromeda-preview-helper: not a readable PDF");
-            return ExitCode::from(1);
-        },
+        "pdf" => Source::OpeningPdf(file),
         "media" | "media-sw" => match pipeline.map(|p| andromeda_preview_helper::media::Media::open(p, file)).unwrap_or(Err(0)) {
             Ok(media) => Source::Media(media),
             Err(_) => {

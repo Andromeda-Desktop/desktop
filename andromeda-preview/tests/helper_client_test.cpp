@@ -15,9 +15,33 @@ namespace {
   }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   using namespace preview;
   int failures = 0;
+  if (argc == 2) {
+    const auto open = [path = argv[1]](const std::string& password) {
+      HelperMsg result{};
+      if (auto helper = HelperClient::start(HelperKind::Pdf, path)) {
+        const std::vector<std::uint8_t> bytes(password.begin(), password.end());
+        helper->request({.op = op::Info}, bytes, [&](const HelperReply& reply) { result = reply.msg; });
+        helper->drain();
+      }
+      return result;
+    };
+    for (const char* attempt : {"", "wrong"}) {
+      const auto locked = open(attempt);
+      if (locked.op != op::Error || locked.a != kPasswordRequired) {
+        std::fprintf(stderr, "FAIL locked PDF: expected password challenge\n");
+        return 1;
+      }
+    }
+    const auto unlocked = open("secret");
+    if (unlocked.op != op::InfoReply || unlocked.b != 1 || !unlocked.c || !unlocked.d) {
+      std::fprintf(stderr, "FAIL locked PDF: expected one readable page\n");
+      return 1;
+    }
+    return 0;
+  }
 
   const std::string textPath = writeTemp("preview-text", "line one\nline two\n");
   auto text = HelperClient::start(HelperKind::Text, textPath);

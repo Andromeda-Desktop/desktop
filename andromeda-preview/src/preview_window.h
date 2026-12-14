@@ -147,6 +147,8 @@ namespace preview {
     ImageDecoder m_decoder;
     Pixels m_image;
     std::vector<Page> m_pages;
+    bool m_locked = false;
+    bool m_viewerUnavailable = false;
     float m_pageAspect = 1.414F;
     std::string m_text;
     bool m_textTruncated = false;

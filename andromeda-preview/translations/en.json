@@ -20,6 +20,11 @@
     "lines-truncated": "{count} line+",
     "lines-truncated-plural": "{count} lines+"
   },
+  "locked": {
+    "title": "This document is locked",
+    "open": "Open in Viewer",
+    "failed": "Viewer could not be opened"
+  },
   "folder": {
     "summary": "{count} item · {size}",
     "summary-plural": "{count} items · {size}",

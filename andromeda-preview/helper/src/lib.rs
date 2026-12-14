@@ -16,6 +16,7 @@ use std::fs::File;
 
 pub enum Source {
     Text(File),
+    OpeningPdf(File),
     Pdf(decode::Pdf),
     Media(media::Media),
     Font(font::Font),
@@ -26,7 +27,26 @@ pub enum Source {
 /// # Errors
 /// A socket error.
 pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
-    while let Some((req, payload, req_fd)) = proto::recv_with(sock)? {
+    while let Some((req, mut payload, req_fd)) = proto::recv_with(sock)? {
+        if let Source::OpeningPdf(file) = source {
+            let opened = if req.op == OP_INFO {
+                let result = decode::Pdf::open_with_password(file, &payload);
+                payload.fill(0);
+                std::hint::black_box(&payload);
+                result
+            } else {
+                decode::Pdf::open(file)
+            };
+            match opened {
+                Ok(pdf) => source = Source::Pdf(pdf),
+                Err(code) => {
+                    if code == proto::ERR_PASSWORD {
+                        proto::send(sock, &Msg::error(code), None)?;
+                    }
+                    return Ok(());
+                }
+            }
+        }
         if let Source::Media(m) = &mut source {
             match req.op {
                 OP_AUDIO => match m.start_audio(req_fd) {

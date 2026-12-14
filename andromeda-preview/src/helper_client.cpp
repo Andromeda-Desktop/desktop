@@ -3,6 +3,7 @@
 #include "protocols/ipc_channel.h"
 
 #include "core/log.h"
+#include "util/secure_wipe.h"
 #include "core/process/process.h"
 
 #include <algorithm>
@@ -28,7 +29,6 @@ namespace preview {
   namespace {
     constexpr Logger kLog("preview-helper");
     constexpr std::size_t kMsgSize = 24;
-    constexpr std::size_t kMaxPayload = 256;
     constexpr std::size_t kMaxFds = 4;
     constexpr int kHelperSocketFd = 3;
 
@@ -143,7 +143,11 @@ namespace preview {
     const auto head = encode(msg);
     std::vector<std::uint8_t> bytes(head.begin(), head.end());
     bytes.insert(bytes.end(), payload.begin(), payload.end());
-    if (send(m_fd, bytes.data(), bytes.size(), MSG_NOSIGNAL | MSG_DONTWAIT) != static_cast<ssize_t>(bytes.size())) {
+    const auto sent = send(m_fd, bytes.data(), bytes.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (msg.op == op::Info && !payload.empty()) {
+      util::secureWipe(bytes.data() + kMsgSize, payload.size());
+    }
+    if (sent != static_cast<ssize_t>(bytes.size())) {
       callback(HelperReply{});
       fail();
       return;

@@ -38,6 +38,14 @@
     "file-open": "This file cannot be opened.",
     "image-open": "This image cannot be opened."
   },
+  "locked": {
+    "title": "This document is locked",
+    "caption": "Type the password to open {name}.",
+    "password": "Password",
+    "unlock": "Unlock",
+    "wrong": "Wrong password",
+    "invalid": "Enter a password of up to {limit} bytes without null characters."
+  },
   "empty": {
     "title": "Open a document or image",
     "caption": "or drop a file here"

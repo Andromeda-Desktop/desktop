@@ -99,6 +99,8 @@ pub const ERR_TOO_LARGE: u32 = 4;
 pub const ERR_BINARY: u32 = 5;
 /// The window holds too many frames: release some first.
 pub const ERR_BUSY: u32 = 6;
+/// A fresh PDF helper accepts a UTF-8 password in the first OP_INFO payload.
+pub const ERR_PASSWORD: u32 = 7;
 
 pub const WORDS: usize = 6;
 pub const SIZE: usize = WORDS * 4;
@@ -210,5 +212,11 @@ pub fn recv_with(sock: BorrowedFd<'_>) -> std::io::Result<Option<Received>> {
         return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
     }
     let header: &[u8; SIZE] = bytes[..SIZE].try_into().map_err(|_| std::io::ErrorKind::InvalidData)?;
-    Ok(Some((Msg::decode(header), bytes[SIZE..got.bytes].to_vec(), fd)))
+    let msg = Msg::decode(header);
+    let payload = bytes[SIZE..got.bytes].to_vec();
+    if msg.op == OP_INFO && !payload.is_empty() {
+        bytes[SIZE..got.bytes].fill(0);
+        std::hint::black_box(&bytes);
+    }
+    Ok(Some((msg, payload, fd)))
 }

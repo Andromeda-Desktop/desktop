@@ -375,10 +375,21 @@ impl Pdf {
     }
 
     /// # Errors
-    /// `ERR_DECODE` when poppler cannot parse the file (encrypted files included).
+    /// `ERR_PASSWORD` for a locked document; `ERR_DECODE` for a parse failure.
     pub fn open(file: File) -> Result<Self, u32> {
+        Self::open_with_password(file, &[])
+    }
+
+    pub(crate) fn open_with_password(file: File, bytes: &[u8]) -> Result<Self, u32> {
         use std::os::fd::IntoRawFd;
-        let doc = poppler::Document::from_fd(file.into_raw_fd(), None).map_err(|_| ERR_DECODE)?;
+        let password = match bytes {
+            [] => None,
+            _ if bytes.contains(&0) => return Err(ERR_BAD_REQUEST),
+            _ => Some(std::str::from_utf8(bytes).map_err(|_| ERR_BAD_REQUEST)?),
+        };
+        let doc = poppler::Document::from_fd(file.into_raw_fd(), password).map_err(|err| {
+            if err.matches(poppler::Error::Encrypted) { crate::proto::ERR_PASSWORD } else { ERR_DECODE }
+        })?;
         Ok(Self { doc, annots: Vec::new() })
     }
 

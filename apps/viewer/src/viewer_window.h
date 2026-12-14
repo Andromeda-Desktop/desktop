@@ -87,7 +87,7 @@ namespace viewer {
     // The sidebar's switch (Pages, Outline, Results) and its list; null when there is no page list.
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
-    void onLayout();
+    void onLayout(bool active);
     [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
@@ -108,7 +108,7 @@ namespace viewer {
     void askSaveBeforeClose(std::function<void()> close);
 
   private:
-    enum class Mode : std::uint8_t { Empty, Loading, Pdf, Image, Error };
+    enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Image, Error };
     struct Page {
       std::shared_ptr<preview::MappedFd> pixels;
       std::uint32_t width = 0;
@@ -173,7 +173,8 @@ namespace viewer {
     [[nodiscard]] std::optional<std::size_t> currentEntry() const;
     [[nodiscard]] std::unique_ptr<Node> buildMessage(const std::string& title, const std::string& caption);
 
-    void openPdf();
+    void openPdf(const std::string& password = {});
+    void unlock();
     void openImage();
     void loadFolder();
     void fail(std::string reason);
@@ -256,6 +257,8 @@ namespace viewer {
     Mode m_mode = Mode::Empty;
     std::filesystem::path m_path;
     std::string m_error;
+    Input* m_password = nullptr;
+    bool m_focusPassword = false;
     std::uint64_t m_generation = 0;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run
     RequestEpoch m_search;

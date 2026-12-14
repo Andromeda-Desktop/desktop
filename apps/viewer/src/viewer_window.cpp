@@ -1,4 +1,5 @@
 #include "viewer_window.h"
+#include "util/secure_wipe.h"
 #include "core/input/pointer_axis.h"
 
 #include "app/app_loop.h"
@@ -199,7 +200,11 @@ namespace viewer {
   }
 
   // A rebuilt ScrollView clamps its offset to its content, which is empty until the first layout: restore after it.
-  void ViewerWindow::onLayout() {
+  void ViewerWindow::onLayout(bool active) {
+    if (active && m_focusPassword && m_password != nullptr) {
+      m_focusPassword = false;
+      m_window.input().setFocus(m_password->inputArea());
+    }
     // Once per rebuild: a document shorter than the old offset clamps, and must not loop.
     // A placed note's field takes the keys at once.
     if (m_focusNote && m_noteInput != nullptr) {
@@ -299,7 +304,24 @@ namespace viewer {
     rebuild();
   }
 
-  void ViewerWindow::openPdf() {
+  void ViewerWindow::unlock() {
+    if (m_mode != Mode::Locked || m_password == nullptr || m_password->value().empty()) {
+      return;
+    }
+    const auto& value = m_password->value();
+    if (value.size() > preview::kMaxPayload || value.find('\0') != std::string::npos) {
+      m_error = i18n::tr("viewer.locked.invalid", "limit", preview::kMaxPayload);
+      m_focusPassword = true;
+      rebuild();
+    } else {
+      ++m_generation;
+      dropHelper();
+      openPdf(value);
+    }
+    m_password->setValue("");
+  }
+
+  void ViewerWindow::openPdf(const std::string& password) {
     m_mode = Mode::Loading;
     m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_path.string());
     if (!m_helper) {
@@ -307,7 +329,9 @@ namespace viewer {
       return;
     }
     m_loop.addSource(m_helper.get());
-    m_helper->request({.op = preview::op::Info}, [this, generation = m_generation](const preview::HelperReply& reply) {
+    std::vector<std::uint8_t> bytes(password.begin(), password.end());
+    m_helper->request({.op = preview::op::Info}, bytes,
+                      [this, generation = m_generation, retry = !password.empty()](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
       }
@@ -317,9 +341,17 @@ namespace viewer {
             dropHelper();
           }
         });
-        fail(i18n::tr("viewer.errors.file-open"));
+        if (reply.msg.op == preview::op::Error && reply.msg.a == preview::kPasswordRequired) {
+          m_mode = Mode::Locked;
+          m_focusPassword = true;
+          m_error = retry ? i18n::tr("viewer.locked.wrong") : "";
+          rebuild();
+        } else {
+          fail(i18n::tr("viewer.errors.file-open"));
+        }
         return;
       }
+      m_error.clear();
       m_model.reset(std::min<std::uint32_t>(reply.msg.b, 100000), static_cast<float>(reply.msg.c) / 100.0F,
                     static_cast<float>(reply.msg.d) / 100.0F);
       m_pages.assign(m_model.pageCount(), {});
@@ -332,6 +364,9 @@ namespace viewer {
       kLog.info("opened pdf {} pages", m_model.pageCount());
       rebuild();
     });
+    if (!bytes.empty()) {
+      util::secureWipe(bytes.data(), bytes.size());
+    }
   }
 
   void ViewerWindow::loadFolder() {
@@ -1420,6 +1455,7 @@ namespace viewer {
     m_hscroll = nullptr;
     m_column = nullptr;
     m_noteInput = nullptr;
+    m_password = nullptr;
     for (auto& [key, tile] : m_tiles) {
       tile.node = nullptr;
     }
@@ -1464,6 +1500,10 @@ namespace viewer {
       break;
     case Mode::Loading:
       root->addChild(ui::node({.flexGrow = 1.0F}));
+      break;
+    case Mode::Locked:
+      root->addChild(buildMessage(i18n::tr("viewer.locked.title"),
+                                  i18n::tr("viewer.locked.caption", "name", m_path.filename().string())));
       break;
     case Mode::Error:
       root->addChild(buildMessage(m_path.filename().string(), m_error));
@@ -2566,7 +2606,8 @@ namespace viewer {
     const float s = m_window.uiScale();
     auto box = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = 0.0F, .flexGrow = 1.0F});
     auto column = ui::column({.align = FlexAlign::Center, .gap = 0.0F, .maxWidth = Tokens::componentEmptyMaxWidth * s});
-    column->addChild(ui::glyph({.glyph = std::string("file"), .glyphSize = Tokens::componentEmptySymbol * s,
+    const bool locked = m_mode == Mode::Locked;
+    column->addChild(ui::glyph({.glyph = std::string(locked ? "lock" : "file"), .glyphSize = Tokens::componentEmptySymbol * s,
                                 .color = colorSpecFromRole(ColorRole::Label3)}));
     column->addChild(ui::node({.height = Tokens::spaceP16 * s}));
     auto heading = ui::label({.text = title, .fontSize = Tokens::typeTitle3.size * s, .fontWeight = FontWeight::SemiBold,
@@ -2581,7 +2622,28 @@ namespace viewer {
     body->setLineHeight(Tokens::typeParagraph.line * s);
     column->addChild(std::move(body));
     column->addChild(ui::node({.height = Tokens::spaceP16 * s}));
-    column->addChild(ui::button({.text = i18n::tr("viewer.commands.open"), .onClick = [this] { m_window.commands().run("file.open"); }}));
+    if (locked) {
+      auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s,
+                          .width = std::min(Tokens::componentEmptyMaxWidth * s, m_areaWidth)});
+      row->addChild(ui::input({.out = &m_password, .placeholder = i18n::tr("viewer.locked.password"),
+                               .fontSize = Style::fontSizeBody * s, .controlHeight = Tokens::sizeControlM * s,
+                               .passwordMode = true, .invalid = !m_error.empty(), .minLayoutWidth = 0.0F,
+                               .flexGrow = 1.0F, .onSubmit = [this](const std::string&) { unlock(); },
+                               .submitOnFocusLoss = false}));
+      row->addChild(ui::button({.text = i18n::tr("viewer.locked.unlock"), .fontSize = Style::fontSizeBody * s,
+                                .variant = ButtonVariant::Primary, .height = Tokens::sizeControlM * s,
+                                .onClick = [this] { unlock(); }}));
+      column->addChild(std::move(row));
+      if (!m_error.empty()) {
+        column->addChild(ui::node({.height = Tokens::spaceP8 * s}));
+        column->addChild(ui::label({.text = m_error, .fontSize = Style::fontSizeBody * s,
+                                    .color = colorSpecFromRole(ColorRole::DangerText), .maxLines = 2,
+                                    .textAlign = TextAlign::Center}));
+      }
+    } else {
+      column->addChild(ui::button({.text = i18n::tr("viewer.commands.open"),
+                                   .onClick = [this] { m_window.commands().run("file.open"); }}));
+    }
     box->addChild(std::move(column));
     return box;
   }
