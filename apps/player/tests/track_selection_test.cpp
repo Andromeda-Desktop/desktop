@@ -99,14 +99,15 @@ int main(int argc, char** argv) {
   };
   const auto initialFont = property("sub-font");
   const auto initialSize = property("sub-font-size");
-  const auto initialOutline = property("sub-border-size");
+  const auto* outline = property("sub-outline-size").empty() ? "sub-border-size" : "sub-outline-size";
+  const auto initialOutline = property(outline);
   const auto initialBackground = property("sub-back-color");
   const auto initialBorder = property("sub-border-style");
   using Style = MpvPlayer::SubtitleStyle;
   Style style{.font = Style::Font::Mono, .size = 120, .edge = Style::Edge::Outline, .lift = 20};
   if (!player.setSubtitleStyle(style) || !wait("style changes without restarting playback", [&] {
         return caption() == 72.0 && property("sub-font") == "monospace" && property("sub-font-size") != initialSize
-            && property("sub-border-size") != initialOutline && active(Kind::Audio) == 2 && state.paused;
+            && property(outline) != initialOutline && active(Kind::Audio) == 2 && state.paused;
       })) {
     return 1;
   }
@@ -120,7 +121,7 @@ int main(int argc, char** argv) {
   }
   if (!player.setSubtitleStyle({}) || !wait("reset keeps controls clear and restores mpv settings", [&] {
         return caption() == 80.0 && property("sub-font") == initialFont && property("sub-font-size") == initialSize
-            && property("sub-border-size") == initialOutline && property("sub-back-color") == initialBackground
+            && property(outline) == initialOutline && property("sub-back-color") == initialBackground
             && property("sub-border-style") == initialBorder;
       })) {
     return 1;

@@ -10,8 +10,8 @@
 #include <algorithm>
 
 float TrackPanel::pageHeight() {
-  return 2.0F * Tokens::spaceP12 + 8.0F * Tokens::spaceP4 + 5.0F * Tokens::sizeControlM
-      + 2.0F * Tokens::sizeControlM + 3.0F * Tokens::sizeControlS;
+  return 2.0F * Tokens::spaceP12 + 8.0F * Tokens::spaceP4
+      + 7.0F * Tokens::sizeControlM + 3.0F * Tokens::sizeControlS;
 }
 
 TrackPanel::TrackPanel(float scale, int direction, const std::vector<ContextMenuControlEntry>& entries,
@@ -48,6 +48,9 @@ void TrackPanel::doLayout(Renderer& renderer) {
   Node* page = children().front().get();
   page->setSize(width(), height());
   page->layout(renderer);
+  if (m_outline != nullptr && m_outline->visible()) {
+    m_outline->arrange(renderer, {.x = m_text->x(), .y = m_text->y(), .width = m_text->width(), .height = m_text->height()});
+  }
   if (m_direction != 0 && animationManager() != nullptr) {
     const float offset = Tokens::spaceP16 * m_scale * static_cast<float>(Style::rtl() ? -m_direction : m_direction);
     m_direction = 0;
@@ -114,12 +117,17 @@ void TrackPanel::buildAppearance() {
       ui::button({.text = i18n::tr("player.appearance.reset"), .fontSize = small, .controlHeight = row,
                   .variant = ButtonVariant::Ghost, .paddingH = Tokens::spaceP4 * s, .onClick = [this] { edit({}); }})));
   auto preview = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center,
-                          .fill = colorSpecFromRole(ColorRole::Fill2),
+                          .fill = colorSpecFromRole(ColorRole::SolidRegular),
                           .radius = Style::scaledRadius(Tokens::radiusR16, s), .height = 2.0F * row},
       ui::row({.out = &m_sample, .paddingV = Tokens::spaceP4 * s, .paddingH = Tokens::spaceP8 * s},
           ui::label({.out = &m_text, .text = i18n::tr("player.appearance.sample"), .fontSize = body,
                      .color = colorSpecFromRole(ColorRole::Label1), .maxWidth = (Tokens::componentMenuMaxWidth - 4.0F * Tokens::spaceP12) * s,
                      .maxLines = 1, .ellipsize = TextEllipsize::End})));
+  auto outline = ui::label({.out = &m_outline, .text = i18n::tr("player.appearance.sample"), .fontSize = body,
+                            .color = colorSpecFromRole(ColorRole::Shadow), .maxLines = 1,
+                            .ellipsize = TextEllipsize::End, .participatesInLayout = false});
+  outline->setZIndex(-1);
+  m_sample->addChild(std::move(outline));
   preview->setPaletteTone(PaletteTone::Dark);
   page->addChild(std::move(preview));
   const auto options = [&](Segmented** target, std::size_t value, std::vector<ui::SegmentedOption> items,
@@ -173,15 +181,14 @@ void TrackPanel::sync() {
   m_size->setValue(m_style.size);
   m_lift->setValue(m_style.lift);
   m_syncing = false;
-  m_text->setFontFamily(m_style.family());
-  m_text->setFontSize(Tokens::typeBody.size * m_scale * static_cast<float>(m_style.size) / 100.0F);
-  if (m_style.edge == Caption::Edge::Outline || m_style.edge == Caption::Edge::Default) {
-    m_text->setShadow(colorSpecFromRole(ColorRole::Shadow), 0.0F, Style::borderWidth * m_scale);
-  } else {
-    m_text->clearShadow();
+  for (Label* line : {m_text, m_outline}) {
+    line->setFontFamily(m_style.family());
+    line->setFontSize(Tokens::typeBody.size * m_scale * static_cast<float>(m_style.size) / 100.0F);
   }
+  m_outline->setVisible(m_style.edge == Caption::Edge::Outline || m_style.edge == Caption::Edge::Default);
+  m_outline->setStroke(m_style.edge == Caption::Edge::Outline ? 0.13F : 0.08F);
   if (m_style.edge == Caption::Edge::Background) {
-    m_sample->setFill(colorSpecFromRole(ColorRole::SolidRegular));
+    m_sample->setFill(colorSpecFromRole(ColorRole::Shadow));
   } else {
     m_sample->clearFill();
   }

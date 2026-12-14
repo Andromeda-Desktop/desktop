@@ -157,6 +157,7 @@ private:
   std::string m_defaultFont;
   std::string m_defaultBorder;
   std::string m_defaultBackground;
+  const char* m_outlineProperty = "sub-outline-size";
   double m_defaultOutline = 0.0;
   double m_defaultSize = 0.0;
   double m_captionBase = -1.0;

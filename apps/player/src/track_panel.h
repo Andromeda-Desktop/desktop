@@ -38,6 +38,7 @@ private:
   std::size_t m_appearanceIndex = ContextMenuControl::kNoHighlight;
   Flex* m_sample = nullptr;
   Label* m_text = nullptr;
+  Label* m_outline = nullptr;
   Label* m_hint = nullptr;
   Segmented* m_font = nullptr;
   Segmented* m_edge = nullptr;

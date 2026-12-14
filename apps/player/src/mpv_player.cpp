@@ -212,7 +212,10 @@ bool MpvPlayer::initialize() {
   m_defaultBorder = readString("sub-border-style");
   m_defaultBackground = readString("sub-back-color");
   m_lib->getProperty(m_mpv, "sub-font-size", MPV_FORMAT_DOUBLE, &m_defaultSize);
-  m_lib->getProperty(m_mpv, "sub-border-size", MPV_FORMAT_DOUBLE, &m_defaultOutline);
+  if (m_lib->getProperty(m_mpv, m_outlineProperty, MPV_FORMAT_DOUBLE, &m_defaultOutline) < 0) {
+    m_outlineProperty = "sub-border-size";
+    m_lib->getProperty(m_mpv, m_outlineProperty, MPV_FORMAT_DOUBLE, &m_defaultOutline);
+  }
   const std::pair<std::uint64_t, std::pair<const char*, mpv_format>> props[] = {
       {kPath, {"path", MPV_FORMAT_STRING}},          {kTitle, {"media-title", MPV_FORMAT_STRING}},
       {kDuration, {"duration", MPV_FORMAT_DOUBLE}},  {kPosition, {"time-pos", MPV_FORMAT_DOUBLE}},
@@ -562,7 +565,7 @@ bool MpvPlayer::setSubtitleStyle(SubtitleStyle style) {
       if (!m_defaultBorder.empty() && !set("sub-border-style", reset ? m_defaultBorder : box ? "background-box" : "outline-and-shadow")) {
         return false;
       }
-      if (!set("sub-border-size", std::format("{}", outline))
+      if (!set(m_outlineProperty, std::format("{}", outline))
           || !set("sub-back-color", reset ? m_defaultBackground : box ? "#B0000000" : "#00000000")) {
         return false;
       }

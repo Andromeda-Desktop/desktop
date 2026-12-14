@@ -16,18 +16,118 @@ jobs:
       - name: Prepare Ubuntu 26.04 with real mpv
         run: |
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
-          docker build -t player-test - <<'EOF'
+          docker build --build-arg TEST_UID="$(id -u)" --build-arg TEST_GID="$(id -g)" -t player-test - <<'EOF'
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get install -y --no-install-recommends ffmpeg
+          RUN apt-get install -y --no-install-recommends ffmpeg sway dbus dbus-bin grim wtype jq libgl1-mesa-dri fonts-noto-core python3-pil tesseract-ocr tesseract-ocr-eng
+          ARG TEST_UID
+          ARG TEST_GID
+          RUN groupadd -o -g "$TEST_GID" testplayer && useradd -o -u "$TEST_UID" -g "$TEST_GID" -d /tmp -M testplayer
           EOF
       - name: Build Player and exercise track changes three times
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e CI=1 -e HOME=/tmp -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold player-test bash -euxc '
+          cat >/tmp/verify-player.sh <<'ENDPLAYER'
+          #!/usr/bin/env bash
+          set -eu
+          cd /tmp
+          export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_RUNTIME_DIR=/tmp/player-runtime XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          printf 'output * mode 1280x800\nxwayland disable\ndefault_border none\nfocus_follows_mouse no\n' >/tmp/sway-config
+          sway -c /tmp/sway-config >/tmp/sway-log 2>&1 &
+          cleanup() {
+            tail -40 /tmp/player.log 2>/dev/null || :
+            tail -25 /tmp/sway-log
+            swaymsg exit >/dev/null || :
+          }
+          trap cleanup EXIT
+          sleep 3
+          SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*.sock' -print -quit)
+          WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -printf '%f' -quit)
+          export SWAYSOCK WAYLAND_DISPLAY
+          swaymsg -t get_outputs | jq -c '[.[]|{name,rect}]'
+          printf '1\n00:00:00,000 --> 00:00:35,000\nAndromeda\n' >/tmp/clip.srt
+          ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=0x204050:s=640x360:r=2:d=35' -f lavfi -i 'anullsrc=r=48000:cl=stereo' -i /tmp/clip.srt -map 0:v -map 1:a -map 2:s -t 35 -c:v ffv1 -c:a pcm_s16le -c:s srt /tmp/movie.mkv
+          export ANDROMEDA_PLAYER_MPV_OPTIONS='ao=null,hwdec=no,input-ipc-server=/tmp/player.ipc,sid=1'
+          /tmp/player/andromeda-player /tmp/movie.mkv >/tmp/player.log 2>&1 &
+          sleep 4
+          python3 -u - <<'PY'
+          import json,socket,time,subprocess,os
+          from PIL import Image
+          def run(*a):
+              return subprocess.check_output(a,text=True)
+          def mpv(*a):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+                  s.settimeout(3); s.connect('/tmp/player.ipc')
+                  s.sendall(json.dumps(dict(command=a,request_id=5)).encode()+b'\n')
+                  for raw in s.makefile():
+                      data=json.loads(raw)
+                      if data.get('request_id')==5:
+                          assert data['error']=='success',data
+                          return data.get('data')
+          def key(*keys):
+              for k in keys:
+                  run('wtype','-k',k)
+                  time.sleep(.17)
+          def click(x,y):
+              print('click',x,y)
+              for step in [f'set {x} {y}','press button1','release button1']:
+                  run('swaymsg','seat seat0 cursor '+step)
+                  time.sleep(.15)
+          def screen(label):
+              time.sleep(.9)
+              run('grim',label+'.png')
+              img=Image.open(label+'.png')
+              img.resize((img.width*2,img.height*2)).save('ocr.png')
+              raw=run('tesseract','ocr.png','stdout','--psm','11','tsv')
+              boxes={}
+              for l in raw.splitlines()[1:]:
+                  values=l.split('\t')
+                  if len(values)!=12 or not values[11]:continue
+                  x,y,w,h=map(int,values[6:10])
+                  boxes[values[11].lower().strip('.')]=(int((x+w/2)/2),int((y+h/2)/2))
+              print(label,boxes)
+              return boxes
+          def get(name):return mpv('get_property',name)
+          assert get('sid')==1
+          mpv('set_property','pause',True)
+          key('f')
+          base=get('sub-font')
+          bar=screen('bar')
+          click(*bar.get('tracks',(806,752)))
+          tracks=screen('tracks')
+          if 'appearance' in tracks:click(*tracks['appearance'])
+          else:key('End','Up','Return')
+          page=screen('appearance')
+          if 'mono' in page:click(*page['mono'])
+          else:key('Tab','Tab','Tab','Right','Right','Right')
+          time.sleep(.5)
+          print('font before and after',base,get('sub-font'))
+          assert get('sub-font')=='monospace'
+          after=screen('monospace')
+          if 'box' in after:
+              click(*after['box'])
+              print('border',get('sub-border-style'))
+              assert get('sub-border-style')=='background-box'
+          if 'reset' in after:
+              click(*after['reset'])
+              assert get('sub-font')==base
+          else:raise RuntimeError('Reset not readable')
+          key('Escape')
+          back=screen('back')
+          assert 'appearance' in back or 'subtitles' in back
+          key('Home','Return')
+          time.sleep(.5)
+          assert get('sid') is False or get('sid')=='no'
+          print('PASS Tracks -> Appearance -> Mono -> Reset -> Back -> Off')
+          PY
+          ENDPLAYER
+          docker run --rm -v /tmp/verify-player.sh:/verify-player.sh:ro --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e CI=1 -e HOME=/tmp -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold player-test bash -euxc '
             just --list
             tools/build.sh meson setup /tmp/player apps/player
             tools/build.sh ninja -C /tmp/player -j4
             tools/build.sh meson test -C /tmp/player --print-errorlogs
             for iteration in 1 2 3; do
-              apps/player/tests/track_selection.sh /tmp/player/track_selection_test
+              bash apps/player/tests/track_selection.sh /tmp/player/track_selection_test
             done
+            timeout 100 dbus-run-session -- bash /verify-player.sh
           '
