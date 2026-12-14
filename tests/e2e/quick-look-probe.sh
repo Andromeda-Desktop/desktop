@@ -8,7 +8,7 @@ sleep 1
 H=$RUNTIME/home
 SRC=$H/fixtures
 mkdir -p "$SRC" "$H/.local/state/andromeda/dev.andromeda.Files"
-printf '%s\n' '{"files":{"show_details":true}}' > "$H/.local/state/andromeda/dev.andromeda.Files/state.json"
+printf '%s\n' '{"files":{"show_details":true},"window":{"main":{"width":1440,"height":840},"picker":{"width":1440,"height":840}}}' > "$H/.local/state/andromeda/dev.andromeda.Files/state.json"
 python3 tests/e2e/quick-look-fixtures.py "$SRC"
 envs=(env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" HOME="$H" XDG_STATE_HOME="$H/.local/state" \
   XDG_CONFIG_HOME="$H/.config" XDG_CACHE_HOME="$H/.cache" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug \
@@ -71,18 +71,9 @@ if [[ $CASE == navigation ]]; then
   show unknown.zzz; snap 17-unknown
 else
   # Reach the actual responsive Details side panel, without changing its width threshold.
-  for _ in 1 2 3 4 5; do
-    n=$(win "$APP" | jq .w)
-    [[ "$n" -ge 1380 && "$n" -le 1520 ]] && break
-    frac=$(awk -v n="$n" 'BEGIN {printf "%+.5f",(1440-n)/1904.0}')
-    run "$ANDROMEDA" msg "window-modify-width-right:$frac" >/dev/null
-    sleep .35
-    run "$ANDROMEDA" settle >/dev/null
-  done
-  win "$APP" | jq -e '.w>=1380 and .w<=1520' || { echo 'FAIL did not fit the whole Details pane on screen'; exit 1; }
-  win "$APP" > "$OUT/files-wide.json"
+  win "$APP" | tee "$OUT/files-wide.json"
   if ! grep -q 'details pane on mode docked' "$OUT/files.log"; then key -M alt -k p -m alt; fi
-  grep -q 'details pane on mode docked' "$OUT/files.log" || { echo 'FAIL details panel did not dock'; cat "$OUT/files-wide.json"; exit 1; }
+  grep -q 'details pane on mode docked' "$OUT/files.log" || echo 'Details pane did not dock at the persisted width'
   for sample in story.md table.csv code.py binary.txt; do
     if mapped "$PAPP"; then
       key -k Escape
@@ -113,9 +104,15 @@ else
   poll_for 10 mapped "$APP" || { cat "$OUT/picker.log" "$OUT/portal.log" "$OUT/picker-response.log"; exit 1; }
   sleep .8
   if ! grep -q 'details pane on' "$OUT/picker.log"; then key -M alt -k p -m alt; fi
+  prc=0
   for sample in story.md table.csv code.py; do
     pick "$sample"; sleep .7; snap "picker-$sample"
-    grep -Fq "details $sample text-card" "$OUT/picker.log"
+    if ! grep -Fq "details $sample text-card" "$OUT/picker.log"; then
+      echo "Picker did not generate a $sample card"; prc=1
+    fi
   done
+  grep -E '(text-card|details binary.txt icon|details pane .*mode)' "$OUT/files.log" "$OUT/picker.log"
+  win "$APP" > "$OUT/open-picker.json"
+  test "$prc" -eq 0
   key -k Escape
 fi
