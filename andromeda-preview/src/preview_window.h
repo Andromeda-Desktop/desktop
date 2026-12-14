@@ -6,6 +6,7 @@
 #include "helper_client.h"
 #include "audio_out.h"
 #include "image_loader.h"
+#include "text_card.h"
 #include "video_view.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/animation/animation_manager.h"
@@ -33,8 +34,6 @@ struct PointerEvent;
 struct WaylandOutput;
 
 namespace preview {
-
-  class CodeLines;
 
   // The Quick Look window: one file at a time, decoded off the window process (helper) or by glycin.
   class PreviewWindow {
@@ -148,10 +147,7 @@ namespace preview {
     Pixels m_image;
     std::vector<Page> m_pages;
     float m_pageAspect = 1.414F;
-    std::string m_text;
-    bool m_textTruncated = false;
-    // Code with line numbers and colours; the list view it feeds holds a raw pointer, so it outlives m_root.
-    std::unique_ptr<CodeLines> m_code;
+    std::optional<TextCard> m_card;
     struct ArchiveRow {
       std::string path;
       std::int64_t size = 0;

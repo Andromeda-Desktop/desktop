@@ -42,6 +42,8 @@ helper_path = get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'a
 _core = static_library('preview_core',
   'src/file_kind.cpp',
   'src/helper_client.cpp',
+  'src/text_card.cpp',
+  'src/text_card_view.cpp',
   'protocols/ipc_channel.cpp',
   include_directories: include_directories('.'),
   dependencies: [_desk_headers, gio_dep],
@@ -152,6 +154,9 @@ configure_file(
 
 test('file_kind', executable('file_kind_test', 'tests/file_kind_test.cpp', link_with: _core,
   dependencies: [desk_app_dep, gio_dep]))
+test('text_card', executable('text_card_test', 'tests/text_card_test.cpp', link_with: _core,
+  dependencies: [desk_app_dep, gio_dep]), env: ['ANDROMEDA_PREVIEW_HELPER=' + helper_bin.full_path()],
+  depends: helper_bin)
 test('frame_pool', executable('frame_pool_test', 'tests/frame_pool_test.cpp'))
 test('helper_client', executable('helper_client_test', 'tests/helper_client_test.cpp', link_with: _core,
   dependencies: [desk_app_dep, gio_dep]), env: ['ANDROMEDA_PREVIEW_HELPER=' + helper_bin.full_path()],
