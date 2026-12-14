@@ -86,11 +86,16 @@ namespace {
 
   void checkQuickFooter() {
     for (const float scale : {1.0F, 1.25F, 1.5F, 2.0F}) {
-      const auto plan = [scale](float available) { return quickFooterLayout(available, 40 * scale, 8 * scale, 4); };
-      TEST_CHECK(!plan(336 * scale).wrapActions);
-      TEST_CHECK(!plan(184 * scale).wrapActions);
-      TEST_CHECK(plan(183 * scale).wrapActions && plan(183 * scale).actionWidth == 40 * scale);
-      TEST_CHECK(plan(32 * scale).wrapActions && plan(32 * scale).actionWidth == 32 * scale);
+      const auto plan = [scale](float available, bool hasStatus = true) {
+        return quickFooterLayout(available * scale, 40 * scale, 8 * scale, 4, 96 * scale, hasStatus);
+      };
+      // Four actions take 184 units; status needs another 8-unit gap and 96 units.
+      TEST_CHECK(!plan(336).wrapActions && plan(336).showStatus);
+      TEST_CHECK(plan(288).showStatus && !plan(287).showStatus);
+      TEST_CHECK(!plan(336, false).showStatus);
+      TEST_CHECK(!plan(184).wrapActions && !plan(184).showStatus);
+      TEST_CHECK(plan(183).wrapActions && plan(183).actionWidth == 40 * scale);
+      TEST_CHECK(plan(32).wrapActions && plan(32).actionWidth == 32 * scale);
     }
   }
 
