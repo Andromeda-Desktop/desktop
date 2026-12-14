@@ -1,0 +1,33 @@
+name: Player subtitle appearance
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  player:
+    if: github.head_ref == 'player/subtitle-appearance' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare Ubuntu 26.04 with real mpv
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t player-test - <<'EOF'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get install -y --no-install-recommends ffmpeg
+          EOF
+      - name: Build Player and exercise track changes three times
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e CI=1 -e HOME=/tmp -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold player-test bash -euxc '
+            just --list
+            tools/build.sh meson setup /tmp/player apps/player
+            tools/build.sh ninja -C /tmp/player -j4
+            tools/build.sh meson test -C /tmp/player --print-errorlogs
+            for iteration in 1 2 3; do
+              apps/player/tests/track_selection.sh /tmp/player/track_selection_test
+            done
+          '
