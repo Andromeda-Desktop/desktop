@@ -1112,7 +1112,10 @@ namespace viewer {
     if (m_searchText.empty()) {
       m_model.clearSearch();
     } else {
-      m_model.startSearch(m_searchText);
+      const float top = m_scroll != nullptr ? m_scroll->scrollOffset() : m_scrollOffset;
+      const auto page = m_model.pageAt(top + 1.0F);
+      const float y = m_model.pageCount() ? (top - m_model.pageBox(page).y0) / m_model.zoom() : 0.0F;
+      m_model.startSearch(m_searchText, page, y);
       // With a find of the old search in flight, its reply starts the new scan.
       scanNext();
     }
@@ -1143,9 +1146,8 @@ namespace viewer {
               && reply.data->bytes().size() >= static_cast<std::size_t>(reply.msg.b) * sizeof(RectF)) {
             hits = readRects(reply.data->bytes().data(), reply.msg.b);
           }
-          const bool first = m_model.hitCount() == 0 && !hits.empty();
           m_model.setHits(page, std::move(hits));
-          if (first && m_model.nextHit(currentPage())) {
+          if (m_model.selectInitialHit()) {
             showCurrentHit();
           }
           if (m_model.searchDone()) {

@@ -38,6 +38,29 @@ int main() {
     expect(photo.bounds().x0 == 100 && photo.bounds().x1 == 600, "fit recentres when the sidebar closes");
   }
 
+  {
+    DocumentModel model;
+    model.reset(6, 600.0F, 800.0F);
+    model.startSearch("latency", 3);
+    for (std::size_t page = 0; page < 6; ++page) {
+      model.setHits(page, hits(page == 0 || page == 3 || page == 5 ? 1 : 0));
+      expect(model.selectInitialHit() == (page == 3), "page 4 is selected once, never page 1");
+    }
+    expect(model.hitCount() == 3 && model.currentOrdinal() == 2, "the count still includes all pages");
+    model.startSearch("latency", 3, 20.0F);
+    for (std::size_t page = 0; page < 6; ++page) {
+      model.setHits(page, page == 3 ? std::vector<RectF>{{0, 2, 3, 4}, {0, 32, 3, 34}} : hits(0));
+      model.selectInitialHit();
+    }
+    expect(model.currentOrdinal() == 2, "the first visible match wins on a partially visible page");
+    model.startSearch("latency", 3);
+    for (std::size_t page = 0; page < 6; ++page) {
+      model.setHits(page, hits(page == 0 ? 1 : 0));
+      expect(model.selectInitialHit() == (page == 5), "wrap only after the end of the scan");
+    }
+    expect(model.currentOrdinal() == 1, "a sole earlier match is not missed");
+  }
+
   // Search walks hits in page order, skips pages without hits and wraps at the end.
   {
     DocumentModel model;

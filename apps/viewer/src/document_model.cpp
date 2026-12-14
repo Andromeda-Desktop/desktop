@@ -173,10 +173,31 @@ namespace viewer {
     return {pageAt(top), pageAt(bottom)};
   }
 
-  void DocumentModel::startSearch(std::string query) {
+  void DocumentModel::startSearch(std::string query, std::size_t page, float topPt) {
     clearSearch();
+    m_searchPage = page;
+    m_searchTop = topPt;
     m_query = std::move(query);
     m_hits.assign(m_pageCount, {});
+  }
+
+  bool DocumentModel::selectInitialHit() {
+    if (m_current || !m_scanned) {
+      return false;
+    }
+    // Called after each ordered reply. Earlier pages count, but do not
+    // steal focus while there may still be a match ahead of the viewport.
+    const auto page = m_scanned - 1;
+    if (page >= m_searchPage) {
+      const auto& hits = m_hits[page];
+      for (std::size_t i = 0; i < hits.size(); ++i) {
+        if (page > m_searchPage || hits[i].y0 >= m_searchTop) {
+          m_current = HitRef{page, i};
+          return true;
+        }
+      }
+    }
+    return searchDone() && nextHit(0);
   }
 
   void DocumentModel::clearSearch() {
