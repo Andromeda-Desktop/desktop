@@ -26,7 +26,7 @@ jobs:
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t viewer-test - <<EOF
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get update && apt-get install --no-install-recommends -y ghostscript imagemagick wl-clipboard tesseract-ocr dbus dbus-bin libglib2.0-bin grim wtype jq python3-cairo python3-pil libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data procps libei-dev libxcb-xtest0-dev
+          RUN apt-get -o Acquire::Retries=3 update && apt-get install --no-install-recommends -y ghostscript imagemagick wl-clipboard tesseract-ocr dbus dbus-bin libglib2.0-bin grim wtype jq python3-cairo python3-pil libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data procps libei-dev libxcb-xtest0-dev
           RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
           EOF
       - name: Check the locked fixture and compile Viewer and Preview
@@ -45,6 +45,15 @@ jobs:
       - name: Exercise the locked state in headless Andromeda
         if: always() && hashFiles('apps/viewer/build-debug/andromeda-viewer') != ''
         run: |
+          if [[ ! -e /dev/udmabuf ]]; then
+            sudo modprobe udmabuf || {
+              sudo apt-get -o Acquire::Retries=5 update -qq
+              sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null
+              sudo modprobe udmabuf
+            }
+          fi
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod g+rw /dev/udmabuf
           gpu=()
           if [[ -e /dev/udmabuf ]]; then gpu+=(--device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)"); fi
           docker run --rm --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
@@ -58,12 +67,34 @@ jobs:
               bash .github/viewer-lock-check.sh || result=$?
               test -f artifacts/viewer-audit/locked.png || exit 1
               scripts=docs/briefs/viewer-ux/scripts
-              OUT=$PWD/artifacts/states bash "$scripts/viewer-audit.sh"
-              bash "$scripts/viewer-audit2.sh"
-              for CASE in cli dup mixed state; do CASE=$CASE bash "$scripts/viewer-multi.sh"; done
-              for CASE in select annotate sign split; do CASE=$CASE bash "$scripts/viewer-edit.sh"; done
+              bash .github/viewer-photo-check.sh || result=1
+              OUT=$PWD/artifacts/states bash "$scripts/viewer-audit.sh" || result=1
+              bash "$scripts/viewer-audit2.sh" || result=1
+              for CASE in cli dup mixed state; do CASE=$CASE bash "$scripts/viewer-multi.sh" || result=1; done
+              for CASE in select annotate sign split; do CASE=$CASE bash "$scripts/viewer-edit.sh" || result=1; done
               exit "$result"
             '
+      - name: Check the Files open-selection entry point
+        if: always() && hashFiles('apps/viewer/build-debug/andromeda-viewer') != ''
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
+            viewer-test bash -eu -o pipefail -c '
+              tools/build-libghostty.sh
+              tools/build.sh meson setup /tmp/files-build apps/files
+              tools/build.sh ninja -C /tmp/files-build -j4 libandromeda-files.so.p/src_files_window.cpp.o
+            '
+      - name: Capture visual evidence from the generated test documents
+        if: always() && hashFiles('artifacts/viewer-audit/locked.png') != ''
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/artifacts:/shots:ro" -w /shots viewer-test bash -eu -c '
+            for name in viewer-audit/locked viewer-audit/wrong-password viewer-audit/unlocked viewer-audit/browse viewer-audit/collapsed states/error states/empty viewer-audit2/image-hover-left viewer-edit/split/row-dropped viewer-edit/sign/sign-fast viewer-multi/cli/cli viewer-multi/mixed/mixed; do
+              [[ -s "$name.png" ]] || continue
+              echo "VIEWER_$name.jpg"
+              magick "$name.png" -quality 85 jpg:- | base64 -w 2048
+              echo "END_VIEWER"
+            done
+          '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
