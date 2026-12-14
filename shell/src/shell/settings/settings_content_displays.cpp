@@ -71,9 +71,9 @@ namespace {
         m_renderScale = renderScale;
         m_drawnWidth = width();
         m_drawnHeight = height();
-        (void)m_image->setSourceFile(
+        (void)m_image->load(
             renderer, "data:image/svg+xml," + m_draw(width(), height()),
-            static_cast<int>(std::ceil(std::max(width(), height()))), true
+            {.targetSize = static_cast<int>(std::ceil(std::max(width(), height()))), .mipmap = true}
         );
       }
       Flex::doLayout(renderer);
