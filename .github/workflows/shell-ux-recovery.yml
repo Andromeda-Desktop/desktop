@@ -17,6 +17,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check headless software-renderer support
+        run: |
+          uname -r
+          if ! test -c /dev/udmabuf; then
+            sudo modprobe udmabuf || {
+              sudo apt-get -o Acquire::Retries=5 update -qq
+              sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+              sudo modprobe udmabuf
+            }
+          fi
+          test -c /dev/udmabuf
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod g+rw /dev/udmabuf
       - name: Build Ubuntu image
         run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
       - name: Compile changed shell code
@@ -38,7 +51,7 @@ jobs:
             tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs launcher_settings launcher_view notification_center_model settings_pages
           '
       - name: Repository checks
-        if: always()
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src andromeda-build:ubuntu-26.04 bash -eu -c '
             just core-check
@@ -70,13 +83,6 @@ jobs:
       - name: More, notifications and empty states
         if: ${{ !cancelled() && steps.script.outcome == 'success' }}
         run: |
-          sudo modprobe udmabuf 2>/dev/null || {
-            sudo apt-get -o Acquire::Retries=5 update -qq
-            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
-            sudo modprobe udmabuf
-          }
-          sudo chgrp "$(id -gn)" /dev/udmabuf
-          sudo chmod g+rw /dev/udmabuf
           python3 - <<'PY'
           from pathlib import Path
           script = Path('walkthrough/docs/briefs/shell-ux/scripts/shell-audit.sh').read_text()
@@ -94,8 +100,11 @@ jobs:
                   tap 1; sleep 0.4''')
           script = script.replace('snap nc-list 1.5', '''snap nc-list 1.5
                 convert "$OUT/nc-list.png" -resize 300% -colorspace gray -auto-level "$OUT/large.png"
-                tesseract "$OUT/large.png" stdout --psm 11 tsv > "$OUT/ocr.tsv"
-                read -r x y < <(python3 /src/later.py "$OUT/ocr.tsv")
+                for psm in 11 6 12 3; do
+                  tesseract "$OUT/large.png" stdout --psm "$psm" tsv > "$OUT/ocr.tsv"
+                  if read -r x y < <(python3 /src/later.py "$OUT/ocr.tsv"); then break; fi
+                done
+                test -n "$x" && test -n "$y" || exit 1
                 ptr move "$x" "$y" pause 200 click 272 pause 400
                 grep -Fx later "$OUT/action.txt"''')
           Path('walkthrough.sh').write_text(script)
@@ -109,6 +118,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" --device /dev/udmabuf -e CI=1 -e HOME=/tmp -e WLR_RENDERER_FORCE_SOFTWARE=1 -e WT=/src -e ANDROMEDA=/src/compositor/build-debug/andromeda -e NOCTALIA=/src/shell/build-debug/andromeda-shell -e ANDROMEDA_ASSETS_DIR=/src/libdesk-ui/assets -v "$PWD:/src" -w /src shell-ux-headless bash -euo pipefail -c '
             rc=0
             for x in more cc notif; do CASE="$x" bash walkthrough.sh || rc=1; done
+            for log in artifacts/shell-ux/*/result.txt; do test ! -f "$log" || cat "$log"; done
             for shot in more/q-wifi more/q-dark_mode more/toggled more/q-display cc/clip-empty cc/nc-empty notif/nc-list; do
               echo "$shot"
               convert "artifacts/shell-ux/$shot.png" -resize 250% -colorspace gray -auto-level png:- | tesseract stdin stdout --psm 11 || rc=1
