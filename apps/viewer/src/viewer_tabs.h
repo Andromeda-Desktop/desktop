@@ -56,6 +56,7 @@ namespace viewer {
     [[nodiscard]] std::optional<std::uint64_t> firstUnsaved() const;
     // Asks for each tab with unsaved edits in turn, then closes the window.
     void continueClose();
+    void closeRows(std::vector<std::uint64_t> rows);
     void remove(std::uint64_t id);
     [[nodiscard]] std::optional<std::uint64_t> idOf(const ViewerWindow* tab) const;
     void step(int direction);
