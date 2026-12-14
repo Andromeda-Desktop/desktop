@@ -343,7 +343,15 @@ namespace andromeda {
 
   int View::pollBackdrop() {
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
-    return dsk != nullptr && rootSurface() != nullptr ? m_decoration.pollDensity(rootSurface(), *dsk) : 0;
+    if (dsk == nullptr || rootSurface() == nullptr) {
+      return 0;
+    }
+    const int recheckMs = m_decoration.pollDensity(rootSurface(), *dsk);
+    // A density glide of the shape glass moves its tint over a still window.
+    if (m_decoration.shapeDensityAnimating()) {
+      scheduleFrame();
+    }
+    return recheckMs;
   }
 
   void View::updateShadow() {

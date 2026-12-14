@@ -7,6 +7,7 @@ set -euo pipefail
 readonly CLIENT="${ANDROMEDA_SUBSURFACE_CLIENT:-./build-debug/tests/subsurface-client}"
 readonly CLIENT_LOG="$ANDROMEDA_RUNTIME_DIR/window-shape-glass.log"
 readonly SCREENSHOT="$ANDROMEDA_RUNTIME_DIR/window-shape-glass.png"
+readonly WINDOW_SHOT="$ANDROMEDA_RUNTIME_DIR/window-shape-glass-capture.png"
 
 if [[ ! -x $CLIENT ]]; then
   echo "subsurface client not built at $CLIENT"
@@ -57,9 +58,10 @@ fi
 read -r win_x win_y <<< "$(window_box)"
 grim "$SCREENSHOT"
 
-sample() {
-  magick "$SCREENSHOT" -crop "1x1+$1+$2" -format '%[fx:round(255*mean.r)] %[fx:round(255*mean.g)] %[fx:round(255*mean.b)]' info:
+sample_in() {
+  magick "$1" -crop "1x1+$2+$3" -format '%[fx:round(255*mean.r)] %[fx:round(255*mean.g)] %[fx:round(255*mean.b)]' info:
 }
+sample() { sample_in "$SCREENSHOT" "$1" "$2"; }
 
 read -r in_r in_g in_b <<< "$(sample $((win_x + 200)) $((win_y + 150)))"
 if (( in_r < 180 || in_g < 180 )); then
@@ -72,4 +74,13 @@ if (( out_b < 200 || out_r > 60 )); then
   exit 1
 fi
 
-echo "window glass shape drawn over its subsurface: inside rgb=$in_r,$in_g,$in_b, outside rgb=$out_r,$out_g,$out_b"
+# A window capture (screen share, thumbnails) shows the window as the screen does, glass included.
+window_id=$("$ANDROMEDA" windows --json | jq -r '.[] | select(.title == "window-shape-glass") | .id')
+grim -T "$window_id" "$WINDOW_SHOT"
+read -r cap_r cap_g cap_b <<< "$(sample_in "$WINDOW_SHOT" 200 150)"
+if (( cap_r < 180 || cap_g < 180 )); then
+  echo "glass shape missing from the window capture: rgb=$cap_r,$cap_g,$cap_b at the shape centre"
+  exit 1
+fi
+
+echo "window glass shape drawn over its subsurface: inside rgb=$in_r,$in_g,$in_b, outside rgb=$out_r,$out_g,$out_b, capture rgb=$cap_r,$cap_g,$cap_b"

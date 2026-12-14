@@ -150,6 +150,9 @@ namespace andromeda {
     // shadows get their opacity from captured pixels instead of this multiplier.
     const float shadowOpacity = fadeComposited() ? effective * m_fadeAlpha : effective;
     m_decoration.setAlpha(shadowOpacity, m_fadeAlpha * m_overviewOpacity);
+    if (shapeGlassState() != nullptr) {
+      updateShapeGlass();
+    }
     if (m_chromeAttachment != nullptr) {
       m_chromeAttachment->setAlpha(chromeAlpha());
     }
@@ -1181,7 +1184,7 @@ namespace andromeda {
       return false;
     }
     // Loops never settle: they get frames only while the window shows (dsk_shape_v1.loop).
-    const bool shows = mapped();
+    const bool shows = presenceFacts().presence == Presence::Shown;
     return std::ranges::any_of(state->shapes, [shows](const SurfaceMotion* shape) {
       return shape->settling() || (shows && shape->looping());
     });
@@ -1195,8 +1198,9 @@ namespace andromeda {
     }
     wlr_surface* surface = rootSurface();
     m_decoration.updateShapeGlass(
-        wlr_scene_subsurface_tree_get_glass_tree(&m_contentTree->node), surface, state,
-        wlr_box{0, 0, surface->current.width, surface->current.height}
+        wlr_scene_subsurface_tree_get_glass_tree(&m_contentTree->node),
+        m_captureScene != nullptr ? wlr_scene_subsurface_tree_get_glass_tree(&m_captureScene->tree.node) : nullptr,
+        surface, state, wlr_box{0, 0, surface->current.width, surface->current.height}
     );
   }
 
@@ -1274,9 +1278,23 @@ namespace andromeda {
       int rootX;
       int rootY;
       int buffersCopied;
+      // The shown shape glass, copied just below the root surface's buffer as it lies in the live tree.
+      wlr_surface* root;
+      const ViewDecoration* decoration;
+      wlr_scene_tree* glass;
+      wlr_scene_node* contentNode;
     };
     CopyCtx ctx{
-        content, m_server->colorManager(), m_server->dskSurfaces(), m_contentTree->node.x, m_contentTree->node.y, 0
+        content,
+        m_server->colorManager(),
+        m_server->dskSurfaces(),
+        m_contentTree->node.x,
+        m_contentTree->node.y,
+        0,
+        rootSurface(),
+        &m_decoration,
+        m_decoration.shapeGlassShown() ? wlr_scene_subsurface_tree_get_glass_tree(&m_contentTree->node) : nullptr,
+        &m_contentTree->node,
     };
     wlr_scene_node_for_each_buffer(
         &m_contentTree->node,
@@ -1288,6 +1306,21 @@ namespace andromeda {
           wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(src);
           if (sceneSurface == nullptr) {
             return;
+          }
+          if (c->glass != nullptr && sceneSurface->surface == c->root) {
+            if (wlr_scene_tree* glass = wlr_scene_tree_create(c->snap)) {
+              // Content-local, as the buffer copies: the offset from the content tree.
+              int gx = 0;
+              int gy = 0;
+              for (wlr_scene_node* node = &c->glass->node; node != c->contentNode; node = &node->parent->node) {
+                gx += node->x;
+                gy += node->y;
+              }
+              wlr_scene_node_set_position(&glass->node, gx, gy);
+              wlr_scene_node_set_clip_region(&glass->node, wlr_scene_node_get_clip_region(&c->glass->node));
+              c->decoration->copyShapeGlassInto(glass);
+            }
+            c->glass = nullptr;
           }
           wlr_scene_buffer* copy = wlr_scene_buffer_create(c->snap, src->buffer);
           if (copy == nullptr) {

@@ -28,7 +28,7 @@ namespace andromeda {
 
   DskGlass drawDskShape(
       SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
-      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options
+      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha
   ) {
     const DskGlass glass = readDskGlass(state, shape);
     const auto& clip = shape.value(SurfaceMotion::Property::Clip);
@@ -53,7 +53,7 @@ namespace andromeda {
         static_cast<float>(rotation)
     );
     const int radius = precise || rotation != 0.0 ? 0 : static_cast<int>(std::ceil(cardRadius)) + 1;
-    const auto alpha = static_cast<float>(opacity);
+    alpha *= static_cast<float>(opacity);
     blur.setAlpha(alpha);
     blur.setLiquid(glass.liquid);
     blur.setClarity(glass.clarity);

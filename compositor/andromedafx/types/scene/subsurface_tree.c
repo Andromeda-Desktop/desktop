@@ -106,6 +106,20 @@ static bool subsurface_tree_reconfigure_clip(struct wlr_scene_subsurface_tree* s
     };
   }
 
+  if (subsurface_tree->glass != NULL) {
+    if (wlr_box_empty(&subsurface_tree->clip)) {
+      wlr_scene_node_set_clip_region(&subsurface_tree->glass->node, NULL);
+    } else {
+      pixman_region32_t region;
+      pixman_region32_init_rect(
+          &region, subsurface_tree->clip.x, subsurface_tree->clip.y, (unsigned)subsurface_tree->clip.width,
+          (unsigned)subsurface_tree->clip.height
+      );
+      wlr_scene_node_set_clip_region(&subsurface_tree->glass->node, &region);
+      pixman_region32_fini(&region);
+    }
+  }
+
   if (wlr_box_empty(&subsurface_tree->clip)) {
     scene_surface_set_clip(subsurface_tree->scene_surface, NULL);
     wlr_scene_node_set_enabled(&subsurface_tree->scene_surface->buffer->node, true);
