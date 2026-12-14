@@ -123,6 +123,10 @@ namespace andromeda {
   }
 
   bool Overview::workspaceViewContains(const OutputState& state, size_t index, double lx, double ly) {
+    if (state.placedStyle == ov::Style::Deck) {
+      const std::optional<DeckHit> hit = deckHitAt(state, lx, ly);
+      return hit.has_value() && hit->workspace == index;
+    }
     if (state.mainBox.has_value() && index == state.mainWorkspace && boxContains(*state.mainBox, lx, ly)) {
       return true;
     }
@@ -183,7 +187,6 @@ namespace andromeda {
       syncCardEffects(card);
       return;
     }
-    wlr_scene_node_set_enabled(&card.tree->node, true);
 
     const double z = card.scale;
     // A placed card keeps the box its edges snapped to: recomputing the size from the scale rounds it a second time
@@ -246,8 +249,13 @@ namespace andromeda {
       wlr_scene_border_set_colors(card.border, innerColor.data(), outerColor.data());
     }
     // Rulebook §11: a 2 px accent ring, 2 px outside the card's decorated edge and concentric with it.
-    const bool ringShown = card.role == CardRole::Window && m_focusRing == FocusRing::Shown && interactive() &&
-                           view == liveTarget && cardMatches(card);
+    // The Deck draws its selection's ring over the card (layoutDeck), where a baked ring would shrink with the card.
+    const bool ringShown = card.role == CardRole::Window
+        && !card.inDeck
+        && m_focusRing == FocusRing::Shown
+        && interactive()
+        && view == liveTarget
+        && cardMatches(card);
     wlr_scene_node_set_enabled(&card.focusRing->node, ringShown);
     if (ringShown) {
       constexpr int kRingGap = 2;
@@ -269,7 +277,6 @@ namespace andromeda {
       wlr_scene_border_set_colors(card.focusRing, ring.data(), ring.data());
     }
     layoutCardChrome(card, world, decorated ? total : 0, z, presentedOpacity);
-    syncCardEffects(card);
 
     // Every surface of the card rounds against the card's content box, the same rule the live window uses, so a
     // client that draws its corners from a subsurface keeps them rounded in the thumbnail.
@@ -397,6 +404,10 @@ namespace andromeda {
     if (!blurUpdated) {
       card.blur.hide();
     }
+    // Shown last: a tree enabled before its place and its surfaces are set damages where it last was, the origin for a
+    // new card.
+    wlr_scene_node_set_enabled(&card.tree->node, true);
+    syncCardEffects(card);
   }
 
   void Overview::layoutCardChrome(Card& card, const wlr_box& world, int borderInset, double zoom, float alpha) const {
@@ -477,8 +488,26 @@ namespace andromeda {
     card.shadow = nullptr;
   }
 
+  void Overview::releaseLayoutHold() {
+    if (--m_layoutHolds > 0) {
+      return;
+    }
+    for (OutputState* held : std::exchange(m_heldLayouts, {})) {
+      const bool alive = std::ranges::any_of(m_outputs, [held](const auto& state) { return state.get() == held; });
+      if (alive) {
+        layoutOutput(*held);
+      }
+    }
+  }
+
   void Overview::layoutOutput(OutputState& state) {
     ANDROMEDA_ZONE("Overview::layoutOutput");
+    if (m_layoutHolds > 0) {
+      if (std::ranges::find(m_heldLayouts, &state) == m_heldLayouts.end()) {
+        m_heldLayouts.push_back(&state);
+      }
+      return;
+    }
     if (!refreshOutputBoxes(state)) {
       return;
     }
@@ -982,12 +1011,10 @@ namespace andromeda {
     }
     const size_t current = m_chromeWorkspaces.empty()
         ? 0
-        : static_cast<size_t>(
-              std::clamp(
-                  std::lround(ov::shownRow(rowJump(state), state.rowScroll.current())), 0L,
-                  static_cast<long>(m_chromeWorkspaces.size() - 1)
-              )
-          );
+        : static_cast<size_t>(std::clamp(
+              std::lround(ov::shownRow(rowJump(state), state.rowScroll.current(), state.placedStyle)), 0L,
+              static_cast<long>(m_chromeWorkspaces.size() - 1)
+          ));
     state.chrome->update({
         .style = state.placedStyle,
         .progress = m_progress,
@@ -1625,7 +1652,7 @@ namespace andromeda {
     // carries each card from where it is drawn.
     const std::optional<ov::RowJump> running = rowJump(state);
     if (!running.has_value() || (std::abs(target - ov::jumpStart(*running)) > 1e-6 && target != running->to)) {
-      const double shown = ov::shownRow(running, state.rowScroll.current());
+      const double shown = ov::shownRow(running, state.rowScroll.current(), configuredStyle());
       if (shown != state.rowScroll.current()) {
         state.rowScroll.snap(std::round(shown));
         state.rowJumped = true;

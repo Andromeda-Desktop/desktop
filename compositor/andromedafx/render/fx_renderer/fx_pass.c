@@ -159,6 +159,11 @@ struct fx_frame_stats fx_frame_stats_take(void) {
   return taken;
 }
 
+void fx_frame_stats_add_card_bake(uint64_t px) {
+  frame_stats.card_bakes++;
+  frame_stats.card_bake_px += px;
+}
+
 static uint64_t fence_wait_ns;
 
 uint64_t fx_fence_wait_ns(void) {
@@ -2764,10 +2769,11 @@ void fx_render_pass_add_perspective_texture(
   static const float unit_uv[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
   float pad_uv[4];
   struct wlr_box dst_box;
-  if (!persp_texture_quad(h, options->card_width, options->card_height, options->border_width, pad_uv, &dst_box)) {
+  const float border_px = fmaxf(options->border_width, 0.0f);
+  const float halo_px = fmaxf(options->halo_width, 0.0f);
+  if (!persp_texture_quad(h, options->card_width, options->card_height, border_px + halo_px, pad_uv, &dst_box)) {
     return;
   }
-  const float border_px = fmaxf(options->border_width, 0.0f);
   const float u0 = pad_uv[0], v0 = pad_uv[1], u1 = pad_uv[2], v1 = pad_uv[3];
 
   const struct wlr_render_texture_options* base = &options->base;
@@ -2859,11 +2865,14 @@ void fx_render_pass_add_perspective_texture(
   glUniformMatrix4fv(shader->mvp, 1, GL_FALSE, mvp);
 
   const struct wlr_render_color border_col = pass_color(pass, &options->border_color);
+  const struct wlr_render_color halo_col = pass_color(pass, &options->halo_color);
   const struct wlr_render_color hairline_col = pass_color(pass, &options->hairline_color);
   glUniform2f(shader->persp.card_size, options->card_width, options->card_height);
   uniform_corner_radii_set(&shader->persp.radius, &options->corners);
   glUniform1f(shader->persp.border_width, border_px);
   glUniform4f(shader->persp.border_color, border_col.r, border_col.g, border_col.b, border_col.a);
+  glUniform1f(shader->persp.halo_width, halo_px);
+  glUniform4f(shader->persp.halo_color, halo_col.r, halo_col.g, halo_col.b, halo_col.a);
   glUniform1f(shader->persp.hairline_width, fmaxf(options->hairline_width, 0.0f));
   glUniform4f(shader->persp.hairline_color, hairline_col.r, hairline_col.g, hairline_col.b, hairline_col.a);
 

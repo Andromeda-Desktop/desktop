@@ -352,11 +352,13 @@ namespace andromeda::ov {
       return;
     }
     const bool on = alpha > 0.004F && label.text != nullptr;
-    wlr_scene_node_set_enabled(&label.tree->node, on);
     if (!on) {
+      wlr_scene_node_set_enabled(&label.tree->node, false);
       return;
     }
+    // Placed before it is shown: a label shown first would damage where it last was (the origin for a new one).
     wlr_scene_node_set_position(&label.tree->node, x, y);
+    wlr_scene_node_set_enabled(&label.tree->node, true);
     if (alpha == label.alpha) {
       return;
     }
@@ -583,8 +585,8 @@ namespace andromeda::ov {
       const int fy = oy + px(placement.filter->y);
       placeLabel(m_filter, fx, fy, filterAlpha);
       if (m_filterGlass != nullptr) {
-        m_filterGlass->setEnabled(true);
         m_filterGlass->place({fx, fy, u(kFilterWidth), u(kFieldHeight)}, u(kFieldHeight) / 2, filterAlpha);
+        m_filterGlass->setEnabled(true);
       }
     } else {
       placeLabel(m_filter, 0, 0, 0.0F);
@@ -621,8 +623,8 @@ namespace andromeda::ov {
       const float alpha =
           (workspace->kind == CardKind::Thumb ? frame.thumbAlpha : late * unfolded) * workspace->opacity;
       placeLabel(label, x, y, alpha);
-      glass.setEnabled(alpha > 0.004F);
       glass.place({x, y, label.width, label.height}, label.height / 2, alpha);
+      glass.setEnabled(alpha > 0.004F);
     }
 
     const ChromeWorkspace* chosen = frame.current < frame.workspaces.size() ? &frame.workspaces[frame.current] : nullptr;

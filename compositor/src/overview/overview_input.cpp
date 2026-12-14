@@ -12,9 +12,32 @@ namespace andromeda {
     // Hit testing uses the same card and output clips as rendering. The dragged card is
     // reparented to the unclipped root and hits everywhere.
     for (const auto& state : std::views::reverse(m_outputs)) {
-      for (const auto& card : std::views::reverse(state->cards)) {
+      // The Deck's cards sit in baked slots, tilted: a window is hit where the card under the point shows it, through
+      // the card's inverse homography, not by its box.
+      const bool deck = state->placedStyle == ov::Style::Deck;
+      const std::optional<DeckHit> deckHit = deck ? deckHitAt(*state, lx, ly) : std::nullopt;
+      for (size_t k = state->cards.size(); k-- > 0;) {
+        const auto& card = state->cards[k];
         if (card.get() == skip || card->tree == nullptr || !card->tree->node.enabled
             || (cardInThumb(*card) && !ov::thumbInteractive(state->placedStyle, state->thumbAlpha))) {
+          continue;
+        }
+        if (deck && card.get() != dragCard()) {
+          const ov::WindowPlace* place = k < state->placeOf.size() ? state->placeOf[k] : nullptr;
+          if (!deckHit.has_value()
+              || place == nullptr
+              || place->workspace != deckHit->workspace
+              || card->view == nullptr
+              || !laidOut(card->view)) {
+            continue;
+          }
+          const ov::Rect window = localRect(card->view->presentedBox(), state->outputBox);
+          if (deckHit->local.x >= window.x
+              && deckHit->local.x < window.x + window.w
+              && deckHit->local.y >= window.y
+              && deckHit->local.y < window.y + window.h) {
+            return card.get();
+          }
           continue;
         }
         wlr_box shown = card->box;
@@ -86,7 +109,11 @@ namespace andromeda {
     const bool strip = configuredStyle() == ov::Style::Strip;
     for (const auto& state : m_outputs) {
       WorkspaceGroup* group = state->output->workspaceGroup();
-      if (group == nullptr || !group->dynamic() || group->workspaceCount() >= kMaxWorkspaces
+      // The Deck's cards overlap and tilt: it has no insertion gaps, only its + card appends a desktop.
+      if (group == nullptr
+          || !group->dynamic()
+          || group->workspaceCount() >= kMaxWorkspaces
+          || state->placedStyle == ov::Style::Deck
           || !ov::thumbInteractive(state->placedStyle, state->thumbAlpha)) {
         continue;
       }
@@ -222,7 +249,10 @@ namespace andromeda {
       if (Card* tab = m_pointer.tabPressed()) {
         m_pointer.release();
         // Sliding off the slot before letting go cancels, like the close button.
-        if (tab->view != nullptr && tab->view->mapped() && tabBarTabAt(lx, ly) == tab->view) {
+        if (tab->view != nullptr
+            && tab->view->mapped()
+            && tabBarTabAt(lx, ly) == tab->view
+            && !glideDeckTo(tab->view->workspace())) {
           closeToWorkspace(tab->view->workspace(), tab->view);
         }
         return true;
@@ -252,6 +282,12 @@ namespace andromeda {
         if (OutputState* state = stateFor(thumbGroup->output())) {
           animateRow(*state, static_cast<double>(workspace->index()));
         }
+        return true;
+      }
+      // A side card of the Deck glides to the centre; only the centre card's desktop is entered.
+      if (glideDeckTo(
+              card != nullptr && card->view != nullptr && card->view->mapped() ? card->view->workspace() : workspace
+          )) {
         return true;
       }
       if (card != nullptr && card->view != nullptr && card->view->mapped()) {
@@ -496,7 +532,10 @@ namespace andromeda {
 
   View* Overview::tabBarTabAt(double lx, double ly) const {
     for (const auto& state : std::views::reverse(m_outputs)) {
-      for (const auto& card : std::views::reverse(state->cards)) {
+      const bool deck = state->placedStyle == ov::Style::Deck;
+      const std::optional<DeckHit> deckHit = deck ? deckHitAt(*state, lx, ly) : std::nullopt;
+      for (size_t k = state->cards.size(); k-- > 0;) {
+        const auto& card = state->cards[k];
         if (card->tree == nullptr
             || !card->tree->node.enabled
             || card->view == nullptr
@@ -505,14 +544,38 @@ namespace andromeda {
             || cardInThumb(*card)) {
           continue;
         }
-        const double localX = (lx - card->box.x) / card->scale;
-        const double localY = (ly - card->box.y) / card->scale;
+        double localX = (lx - card->box.x) / card->scale;
+        double localY = (ly - card->box.y) / card->scale;
+        if (deck && card->frameOutput != nullptr) {
+          // A baked card's box is in its bake, at the desktop's own size: the press reaches it through the card's
+          // inverse homography, as a press on its window does.
+          const ov::WindowPlace* place = k < state->placeOf.size() ? state->placeOf[k] : nullptr;
+          if (!deckHit.has_value()
+              || place == nullptr
+              || place->workspace != deckHit->workspace
+              || !laidOut(card->view)) {
+            continue;
+          }
+          const ov::Rect window = localRect(card->view->presentedBox(), state->outputBox);
+          localX = deckHit->local.x - window.x;
+          localY = deckHit->local.y - window.y;
+        }
         if (View* tab = card->view->workspace()->tabs().tabAtBarOf(card->view, localX, localY)) {
           return tab;
         }
       }
     }
     return nullptr;
+  }
+
+  bool Overview::glideDeckTo(Workspace* target) {
+    WorkspaceGroup* group = target != nullptr ? target->group() : nullptr;
+    const OutputState* state = group != nullptr ? stateFor(group->output()) : nullptr;
+    if (state == nullptr || state->placedStyle != ov::Style::Deck || group->active() == target) {
+      return false;
+    }
+    group->select(target);
+    return true;
   }
 
   const View* Overview::closeButtonAt(double lx, double ly) const {
@@ -909,8 +972,10 @@ namespace andromeda {
     const WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
     const bool horizontalWorkspaces = group != nullptr && group->workspaceAxis() == WorkspaceAxis::Horizontal;
     const int sign = direction < 0 ? -1 : 1;
-    // Wheel input commits discrete targets on its physical axis, unlike continuous touchpad navigation.
-    if (vertical != horizontalWorkspaces) {
+    const OutputState* state = output != nullptr ? stateFor(output) : nullptr;
+    // Wheel input commits discrete targets on its physical axis, unlike continuous touchpad navigation. The Deck has
+    // one row of cards, so either wheel axis steps it.
+    if ((state != nullptr && state->placedStyle == ov::Style::Deck) || vertical != horizontalWorkspaces) {
       selectRelativeWorkspace(sign, output);
       return true;
     }
@@ -967,7 +1032,11 @@ namespace andromeda {
       return;
     }
     m_navigationOutput = output;
-    m_navigationHorizontalWorkspaces = output->workspaceGroup()->workspaceAxis() == WorkspaceAxis::Horizontal;
+    // The Deck's one row of cards runs sideways whatever the group's axis.
+    const OutputState* state = stateFor(output);
+    m_navigationDeck = state != nullptr && state->placedStyle == ov::Style::Deck;
+    m_navigationHorizontalWorkspaces =
+        m_navigationDeck || output->workspaceGroup()->workspaceAxis() == WorkspaceAxis::Horizontal;
     m_navigationWorkspace = workspaceAtPoint(lx, ly, nullptr, nullptr, true);
     if (m_navigationWorkspace == nullptr || m_navigationWorkspace->group() != output->workspaceGroup()) {
       m_navigationWorkspace = output->workspaceGroup()->active();
@@ -1022,7 +1091,7 @@ namespace andromeda {
       return;
     }
     Workspace* workspace = navigationWorkspace();
-    ScrollingLayout* scrolling = workspace != nullptr ? workspace->scrollingLayout() : nullptr;
+    ScrollingLayout* scrolling = workspace != nullptr && !m_navigationDeck ? workspace->scrollingLayout() : nullptr;
     if (scrolling == nullptr) {
       return;
     }
@@ -1245,7 +1314,22 @@ namespace andromeda {
     return ov::filterMatches(m_filter, title != nullptr ? title : "", appId != nullptr ? appId : "");
   }
 
-  std::vector<Overview::Card*> Overview::selectableCards() {
+  ov::Point Overview::selectionCentre(const Card& card) {
+    if (card.owner != nullptr && card.owner->placedStyle == ov::Style::Deck) {
+      const ov::Rect window = localRect(card.view->presentedBox(), card.owner->outputBox);
+      return {window.x + window.w / 2.0, window.y + window.h / 2.0};
+    }
+    return {card.box.x + card.box.width / 2.0, card.box.y + card.box.height / 2.0};
+  }
+
+  bool Overview::deckKeysActive() {
+    const Workspace* workspace = preferredWorkspace();
+    const OutputState* state =
+        workspace != nullptr && workspace->group() != nullptr ? stateFor(workspace->group()->output()) : nullptr;
+    return state != nullptr && state->placedStyle == ov::Style::Deck;
+  }
+
+  std::vector<Overview::Card*> Overview::selectableCards(bool stepping) {
     Output* preferred = m_server->outputFromWlr(m_server->preferredOutput());
     struct Entry {
       Card* card;
@@ -1263,11 +1347,15 @@ namespace andromeda {
           continue;
         }
         const bool onActive = active != nullptr && card.view->workspace() == active;
+        if (stepping && !onActive && state.placedStyle == ov::Style::Deck) {
+          continue;
+        }
+        const ov::Point centre = selectionCentre(card);
         entries.push_back({
             .card = &card,
             .key = {
                 state.output != preferred, outputIndex, !onActive, card.workspaceIndex,
-                card.box.y + card.box.height / 2, card.box.x + card.box.width / 2
+                static_cast<int>(std::lround(centre.y)), static_cast<int>(std::lround(centre.x))
             },
         });
       }
@@ -1341,18 +1429,15 @@ namespace andromeda {
   }
 
   bool Overview::moveSelection(int dx, int dy) {
-    const std::vector<Card*> cards = selectableCards();
+    const std::vector<Card*> cards = selectableCards(true);
     if (cards.empty()) {
       return true;
     }
     const Card* from = selectedCard();
-    if (from == nullptr) {
+    if (from == nullptr || std::ranges::find(cards, from) == cards.end()) {
       selectCard(*cards.front());
       return true;
     }
-    const auto centre = [](const Card& card) {
-      return ov::Point{card.box.x + card.box.width / 2.0, card.box.y + card.box.height / 2.0};
-    };
     std::vector<Card*> others;
     std::vector<ov::Point> centres;
     others.reserve(cards.size());
@@ -1360,22 +1445,36 @@ namespace andromeda {
     for (Card* card : cards) {
       if (card != from) {
         others.push_back(card);
-        centres.push_back(centre(*card));
+        centres.push_back(selectionCentre(*card));
       }
     }
     const ov::Direction direction = dx < 0 ? ov::Direction::Left
         : dx > 0                           ? ov::Direction::Right
         : dy < 0                           ? ov::Direction::Up
                                            : ov::Direction::Down;
-    const int pick = ov::pickInDirection(centres, centre(*from), direction);
+    const int pick = ov::pickInDirection(centres, selectionCentre(*from), direction);
     if (pick >= 0) {
       selectCard(*others[static_cast<size_t>(pick)]);
     }
     return true;
   }
 
+  bool Overview::glideDeckSelection(int delta) {
+    if (!selectRelativeWorkspace(delta, nullptr)) {
+      return true;
+    }
+    const Workspace* arrived = preferredWorkspace();
+    for (Card* card : selectableCards(true)) {
+      if (card->view->workspace() == arrived) {
+        selectCard(*card);
+        break;
+      }
+    }
+    return true;
+  }
+
   bool Overview::cycleSelection(int step) {
-    const std::vector<Card*> cards = selectableCards();
+    const std::vector<Card*> cards = selectableCards(true);
     if (cards.empty()) {
       return true;
     }
@@ -1469,6 +1568,16 @@ namespace andromeda {
         }
       }
       return true;
+    }
+    // The Deck's cards glide sideways whatever the group's axis and a filter; Up and Down step the centre card's
+    // windows.
+    if (deckKeysActive()) {
+      if (keysym == XKB_KEY_Left || keysym == XKB_KEY_Right) {
+        return glideDeckSelection(keysym == XKB_KEY_Right ? 1 : -1);
+      }
+      if (keysym == XKB_KEY_Up || keysym == XKB_KEY_Down) {
+        return moveSelection(0, keysym == XKB_KEY_Up ? -1 : 1);
+      }
     }
     if (!m_filter.empty()) {
       switch (keysym) {

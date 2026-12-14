@@ -366,6 +366,9 @@ struct wlr_scene_buffer_perspective {
   float corner_radii[4];
   float border_width;
   float border_color[4];
+  // A band outside the border.
+  float halo_width;
+  float halo_color[4];
   float hairline_width;
   float hairline_color[4];
   // Drawn under the card, first to last.

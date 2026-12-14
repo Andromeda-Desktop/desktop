@@ -3889,7 +3889,8 @@ void wlr_scene_buffer_set_corner_box(struct wlr_scene_buffer* scene_buffer, cons
 
 // Integer bounds, in the homography's space, of everything the perspective draw paints.
 static bool perspective_bounds(const struct wlr_scene_buffer_perspective* p, struct wlr_box* bounds) {
-  if (!fx_perspective_texture_bounds(p->homography, p->card_width, p->card_height, p->border_width, bounds)) {
+  const float ring_reach = fmaxf(p->border_width, 0.0f) + fmaxf(p->halo_width, 0.0f);
+  if (!fx_perspective_texture_bounds(p->homography, p->card_width, p->card_height, ring_reach, bounds)) {
     return false;
   }
   int x2 = bounds->x + bounds->width;
@@ -4501,6 +4502,9 @@ static void scene_buffer_render_perspective(
   options.border_width = p->border_width;
   options.border_color =
       (struct wlr_render_color){p->border_color[0], p->border_color[1], p->border_color[2], p->border_color[3]};
+  options.halo_width = p->halo_width;
+  options.halo_color =
+      (struct wlr_render_color){p->halo_color[0], p->halo_color[1], p->halo_color[2], p->halo_color[3]};
   options.hairline_width = p->hairline_width;
   options.hairline_color =
       (struct wlr_render_color){p->hairline_color[0], p->hairline_color[1], p->hairline_color[2], p->hairline_color[3]};

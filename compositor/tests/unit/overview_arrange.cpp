@@ -2,7 +2,10 @@
 #include "overview/arrange.h"
 #include "overview/style.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 using namespace andromeda::ov;
 
@@ -403,11 +406,76 @@ ANDROMEDA_TEST(deckContinuousAcrossFractionalGlideAndRowJump) {
     CHECK(d.plus.has_value() && std::abs((d.plus->corners[0].x - d.cards.back().corners[1].x) - 32.0) < 1e-6);
   }
 
+  // A move that passes no row outside the cards in view at either end is the plain glide.
   in.jump = RowJump{.from = 0.0, .to = 4.0};
-  const DeckPlacement jumping = placeDeck(in, 2.0, 1.0);
-  CHECK(jumping.cards[0].visible && jumping.cards[4].visible);
-  CHECK(!jumping.cards[1].visible && !jumping.cards[2].visible && !jumping.cards[3].visible);
-  CHECK(std::abs((jumping.cards[4].corners[0].x - jumping.cards[0].corners[1].x) - 32.0) < 1e-6);
+  for (double row = 0.0; row <= 4.0; row += 0.25) {
+    Input plain = in;
+    plain.jump.reset();
+    const DeckPlacement jumping = placeDeck(in, row, 1.0);
+    const DeckPlacement gliding = placeDeck(plain, row, 1.0);
+    for (size_t i = 0; i < 5; ++i) {
+      CHECK(std::abs(jumping.cards[i].centerX - gliding.cards[i].centerX) < 1e-9);
+      CHECK_EQ(jumping.cards[i].visible, gliding.cards[i].visible);
+    }
+  }
+  CHECK_EQ(shownRow(in.jump, 1.0, Style::Deck), 1.0);
+  CHECK_EQ(shownRow(in.jump, 1.0, Style::Spaces), 0.0);
+}
+
+// A multi-row move keeps every card in view where it is and slides it off with the glide; the cards in view at the end
+// slide in from beyond the far edge; only the rows outside both bands collapse. Nothing pops: a card appears or
+// disappears only where its distance fades it, and no two cards share a pose.
+ANDROMEDA_TEST(deckRowJumpSlidesCardsOffAndInFromBeyondTheEdge) {
+  for (const double width : {1280.0, 1920.0}) {
+    for (const auto& [from, to] :
+         {std::pair{0.0, 10.0}, std::pair{11.0, 1.0}, std::pair{2.4, 9.0}, std::pair{0.0, 6.0}}) {
+      Input in = deckInput(width, width * 9.0 / 16.0, 12);
+      in.jump = RowJump{.from = from, .to = to};
+      Input plain = in;
+      plain.jump.reset();
+
+      const auto sameAsPlain = [&](double row, const DeckPlacement& jumping, const DeckPlacement& gliding) {
+        for (size_t i = 0; i < jumping.cards.size(); ++i) {
+          CHECK_EQ(jumping.cards[i].visible, gliding.cards[i].visible);
+          if (gliding.cards[i].visible) {
+            CHECK(std::abs(jumping.cards[i].centerX - gliding.cards[i].centerX) < 1e-6);
+            CHECK(std::abs(jumping.cards[i].opacity - gliding.cards[i].opacity) < 1e-9);
+          }
+        }
+        (void)row;
+      };
+      sameAsPlain(from, placeDeck(in, from, 1.0), placeDeck(plain, from, 1.0));
+      sameAsPlain(to, placeDeck(in, to, 1.0), placeDeck(plain, to, 1.0));
+
+      constexpr int kSteps = 400;
+      DeckPlacement prev = placeDeck(in, from, 1.0);
+      for (int step = 1; step <= kSteps; ++step) {
+        const double row = from + (to - from) * step / kSteps;
+        const DeckPlacement cur = placeDeck(in, row, 1.0);
+        std::vector<double> poses;
+        for (size_t i = 0; i < cur.cards.size(); ++i) {
+          const DeckCard& a = prev.cards[i];
+          const DeckCard& b = cur.cards[i];
+          if (a.visible && b.visible) {
+            CHECK(std::abs(a.centerX - b.centerX) < 0.03 * width);
+            CHECK(std::abs(a.opacity - b.opacity) < 0.1);
+          } else if (a.visible != b.visible) {
+            const DeckCard& edge = a.visible ? a : b;
+            const bool atScreenEdge = edge.bounds.x + edge.bounds.w < 0.03 * width || edge.bounds.x > 0.97 * width;
+            CHECK(atScreenEdge || (std::abs(edge.distance) >= 2.0 && edge.opacity < 0.5));
+          }
+          if (b.visible) {
+            poses.push_back(b.centerX);
+          }
+        }
+        std::ranges::sort(poses);
+        for (size_t i = 1; i < poses.size(); ++i) {
+          CHECK(poses[i] - poses[i - 1] > 1.0);
+        }
+        prev = cur;
+      }
+    }
+  }
 }
 
 ANDROMEDA_TEST(deckHomographyAndInverseRoundTrip) {
@@ -428,6 +496,57 @@ ANDROMEDA_TEST(deckHomographyAndInverseRoundTrip) {
   // Behind the vanishing horizon of the left card (H[6]*u + H[8] = 0 -> x to the far right).
   const DeckCard& tiltedLeft = deck.cards[0];
   CHECK(!unprojectDeckPoint(tiltedLeft, tiltedLeft.centerX + 50000.0, tiltedLeft.centerY).has_value());
+}
+
+ANDROMEDA_TEST(deckPickHitsTheQuadAndNothingBesideIt) {
+  const double w = 1920.0;
+  const double h = 1080.0;
+  const Input in = deckInput(w, h, 5, 1.0, 2);
+  const DeckPlacement deck = placeDeck(in, 2.0, 1.0);
+  for (const DeckCard& card : deck.cards) {
+    const auto centre = projectDeckPoint(card, 0.5, 0.5);
+    CHECK(centre.has_value());
+    const auto hit = pickDeckCard(card, w, h, 0.0, centre->x, centre->y);
+    CHECK(hit.has_value());
+    CHECK(std::abs(hit->x - 0.5 * w) < 1e-6 && std::abs(hit->y - 0.5 * h) < 1e-6);
+    const auto inner = projectDeckPoint(card, 0.02, 0.02);
+    CHECK(inner.has_value());
+    CHECK(pickDeckCard(card, w, h, 0.0, inner->x, inner->y).has_value());
+    CHECK(!pickDeckCard(card, w, h, 0.0, card.bounds.x - 5.0, card.bounds.y - 5.0).has_value());
+  }
+  // A tilted card's bounding box has two corners that no part of the card reaches.
+  for (const DeckCard* tilted : {&deck.cards[1], &deck.cards[3]}) {
+    int missed = 0;
+    for (const double x : {tilted->bounds.x + 1.0, tilted->bounds.x + tilted->bounds.w - 1.0}) {
+      for (const double y : {tilted->bounds.y + 1.0, tilted->bounds.y + tilted->bounds.h - 1.0}) {
+        missed += pickDeckCard(*tilted, w, h, 0.0, x, y).has_value() ? 0 : 1;
+      }
+    }
+    CHECK_EQ(missed, 2);
+  }
+  // A corner point inside the quad but outside the rounded corner hits nothing.
+  const DeckCard& centre = deck.cards[2];
+  const auto corner = projectDeckPoint(centre, 0.001, 0.001);
+  CHECK(corner.has_value());
+  CHECK(pickDeckCard(centre, w, h, 0.0, corner->x, corner->y).has_value());
+  CHECK(!pickDeckCard(centre, w, h, 40.0, corner->x, corner->y).has_value());
+  // Behind the horizon of a tilted card.
+  const DeckCard& left = deck.cards[0];
+  CHECK(!pickDeckCard(left, w, h, 0.0, left.centerX + 50000.0, left.centerY).has_value());
+}
+
+ANDROMEDA_TEST(deckCardsOutsideTheBandAreNotInIt) {
+  const Input in = deckInput(1920.0, 1080.0, 12, 1.0, 0);
+  for (const double row : {0.0, 0.4, 3.0, 5.5, 11.0}) {
+    const DeckPlacement deck = placeDeck(in, row, 1.0);
+    for (const DeckCard& card : deck.cards) {
+      CHECK_EQ(card.inBand, std::abs(card.distance) <= kDeckVisibleCutoff);
+      CHECK(!card.visible || card.inBand);
+    }
+  }
+  const DeckPlacement rest = placeDeck(in, 0.0, 1.0);
+  CHECK(rest.cards[2].inBand);
+  CHECK(!rest.cards[3].inBand);
 }
 
 int main() { return RUN_TESTS(); }
