@@ -1,6 +1,7 @@
 #include "tab_set.h"
 
 #include <algorithm>
+#include <sys/stat.h>
 
 namespace viewer {
 
@@ -9,6 +10,24 @@ namespace viewer {
       using F::operator()...;
     };
   } // namespace
+
+  std::optional<FileId> FileId::read(const std::filesystem::path& path) {
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+      return std::nullopt;
+    }
+    return FileId{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino)};
+  }
+
+  std::optional<std::uint64_t> TabSet::findFile(
+      FileId file, const std::function<std::optional<FileId>(std::uint64_t)>& identity) const {
+    for (const auto id : m_tabs) {
+      if (identity(id) == file) {
+        return id;
+      }
+    }
+    return std::nullopt;
+  }
 
   bool TabSet::contains(std::uint64_t id) const { return std::ranges::find(m_tabs, id) != m_tabs.end(); }
 

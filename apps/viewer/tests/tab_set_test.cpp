@@ -38,6 +38,24 @@ namespace {
 int main() {
   using namespace viewer::tab_event;
 
+  {
+    viewer::TabSet set;
+    std::vector<viewer::FileId> files;
+    const auto open = [&](viewer::FileId file) {
+      const auto existing = set.findFile(file, [&](std::uint64_t id) { return files.at(id); });
+      if (existing) {
+        set.apply(Focus{*existing});
+      } else {
+        set.apply(Open{files.size()});
+        files.push_back(file);
+      }
+    };
+    open({3, 27});
+    open({4, 27});
+    open({3, 27});
+    expect(set.tabs().size() == 2 && set.focused() == 0, "A, B, A focuses the first file by device and inode", 0);
+  }
+
   // Random event sequences over a small id space reach every mode: blank, one tab, split, full split, focus outside.
   std::mt19937 rng(7);
   for (unsigned run = 0; run < 200; ++run) {

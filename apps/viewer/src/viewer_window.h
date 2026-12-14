@@ -3,6 +3,7 @@
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "document_model.h"
+#include "tab_set.h"
 #include "file_kind.h"
 #include "helper_client.h"
 #include "image_loader.h"
@@ -54,7 +55,8 @@ namespace viewer {
     ViewerWindow(const ViewerWindow&) = delete;
     ViewerWindow& operator=(const ViewerWindow&) = delete;
 
-    void open(const std::filesystem::path& path);
+    void open(const std::filesystem::path& path, std::optional<FileId> file);
+    [[nodiscard]] std::optional<FileId> identity() const { return m_identity; }
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 
     // Commands (the app's command table calls these for the active window).
@@ -256,6 +258,7 @@ namespace viewer {
     std::string m_documentKey; // SHA-1 of the canonical path: the entry under /viewer/documents
     Mode m_mode = Mode::Empty;
     std::filesystem::path m_path;
+    std::optional<FileId> m_identity;
     std::string m_error;
     Input* m_password = nullptr;
     bool m_focusPassword = false;

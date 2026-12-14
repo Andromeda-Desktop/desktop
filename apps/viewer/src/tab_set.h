@@ -2,11 +2,20 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <optional>
 #include <variant>
 #include <vector>
 
 namespace viewer {
+
+  struct FileId {
+    std::uint64_t device;
+    std::uint64_t inode;
+    bool operator==(const FileId&) const = default;
+    static std::optional<FileId> read(const std::filesystem::path& path);
+  };
 
   namespace tab_event {
     // Adds `id` after the focused tab and focuses it.
@@ -43,6 +52,8 @@ namespace viewer {
   public:
     // False when the event does not apply (an unknown id, a full split, a member joining again); nothing changes.
     bool apply(const TabEvent& event);
+    [[nodiscard]] std::optional<std::uint64_t> findFile(
+        FileId file, const std::function<std::optional<FileId>(std::uint64_t)>& identity) const;
 
     [[nodiscard]] const std::vector<std::uint64_t>& tabs() const { return m_tabs; }
     [[nodiscard]] std::optional<std::uint64_t> focused() const { return m_focused; }

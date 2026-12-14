@@ -277,7 +277,8 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::open(const std::filesystem::path& path) {
+  void ViewerWindow::open(const std::filesystem::path& path, std::optional<FileId> file) {
+    m_identity = file;
     ++m_generation;
     m_decoder.cancel();
     dropHelper();
@@ -443,6 +444,7 @@ namespace viewer {
       ++m_generation;
       m_decoder.cancel();
       m_path = path;
+      m_identity = FileId::read(m_path);
       m_folderIndex = static_cast<std::size_t>(next);
       m_error.clear();
       updateTitle();
@@ -2695,6 +2697,7 @@ namespace viewer {
                   kLog.warn("saving {} failed", m_path.string());
                   return;
                 }
+                m_identity = FileId::read(m_path);
                 m_savedDepth = depth;
                 kLog.info("saved {}", m_path.string());
                 updateTitle();

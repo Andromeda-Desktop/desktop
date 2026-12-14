@@ -158,7 +158,7 @@ namespace viewer {
       m_chooser->openFile(parent, i18n::tr("viewer.commands.open-title"), [this, window](std::optional<std::filesystem::path> path) {
         // The window may have closed while the dialog showed.
         if (const auto it = m_windows.find(window); path && it != m_windows.end()) {
-          it->second->add(*path);
+          openPaths(window, {*path}, {});
         }
       });
     });
@@ -175,30 +175,54 @@ namespace viewer {
                                        .headerWhenFullscreen = false,
                                        .sidebarToggle = true});
     m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state());
+    m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
+      openPaths(target, paths, {});
+    };
     return window;
   }
 
   void ViewerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
+    std::vector<std::filesystem::path> paths;
     for (const std::string& uri : uris) {
       const auto path = pathFromUri(uri);
       if (path.empty()) {
         kLog.warn("cannot open {}", uri);
         continue;
       }
-      // A file opens as a tab of the active window, else of any open one, else of a new window.
-      AppWindow* window = activeWindow();
-      if (window == nullptr && !m_windows.empty()) {
-        window = m_windows.begin()->first;
+      paths.push_back(path);
+    }
+    openPaths(activeWindow(), paths, activationToken);
+  }
+
+  void ViewerApp::openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token) {
+    if (target == nullptr && !m_windows.empty()) {
+      target = m_windows.begin()->first;
+    }
+    for (const auto& path : paths) {
+      const auto file = FileId::read(path);
+      AppWindow* existing = nullptr;
+      if (file) {
+        for (auto& [window, tabs] : m_windows) {
+          if (const auto id = tabs->find(*file)) {
+            tabs->select(*id);
+            existing = window;
+            break;
+          }
+        }
       }
-      const bool fresh = window == nullptr;
+      if (existing != nullptr) {
+        existing->activate(token);
+        continue;
+      }
+      const bool fresh = target == nullptr;
       if (fresh) {
-        window = &createWindow();
+        target = &createWindow();
       }
-      m_windows[window]->add(path);
+      m_windows.at(target)->add(path, file);
       if (fresh) {
-        window->open();
+        target->open();
       }
-      window->activate(activationToken);
+      target->activate(token);
     }
   }
 

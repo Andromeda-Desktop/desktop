@@ -142,6 +142,7 @@ namespace viewer {
                 return;
               }
               std::istringstream lines(data);
+              std::vector<std::filesystem::path> paths;
               for (std::string line; std::getline(lines, line);) {
                 if (!line.empty() && line.back() == '\r') {
                   line.pop_back();
@@ -150,17 +151,24 @@ namespace viewer {
                   continue;
                 }
                 if (const auto path = uri::pathFromFileUri(line)) {
-                  add(*path);
+                  paths.emplace_back(*path);
                 }
+              }
+              if (openDropped && !paths.empty()) {
+                openDropped(paths);
               }
             },
     });
   }
 
-  void ViewerTabs::add(const std::filesystem::path& path) {
+  std::optional<std::uint64_t> ViewerTabs::find(FileId file) const {
+    return m_set.findFile(file, [this](std::uint64_t id) { return m_docs.at(id)->identity(); });
+  }
+
+  void ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
     tab->setTitleChanged([this] { updateTitle(); });
-    tab->open(path);
+    tab->open(path, file);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
     }
