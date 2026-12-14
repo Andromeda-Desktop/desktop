@@ -30,7 +30,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_TARGET_DIR=/target -w /src \
             -v "$PWD:/src" -v "$HOME/.cache/andromeda-ubuntu/build-26.04/target:/target" \
             -v "$HOME/.cache/andromeda-ubuntu/build-26.04/cargo:/tmp/.cargo" \
-            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
+            -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
             andromeda-build:ubuntu-26.04 bash -euxc '
               tools/build-libghostty.sh
               tools/build.sh meson setup /tmp/files-build apps/files
