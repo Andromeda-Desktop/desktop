@@ -37,6 +37,35 @@ int main() {
     assert(!reconnect->appliesTo(graph));
   }
 
+  // Exact ALSA UCM shape from a running DSP-backed speaker, with missing port.type.
+  AudioNode ucm = speaker;
+  ucm.name = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink";
+  ucm.portType.clear();
+  AudioNode processor = dsp;
+  processor.name = "andromeda_speakers";
+  processor.enhances = ucm.name;
+  for (bool useDsp : {false, true}) {
+    HdmiAudioSwitch ucmPolicy;
+    AudioState ucmGraph{.sinks = {ucm, processor}, .defaultSinkId = useDsp ? processor.id : ucm.id, .playing = true};
+    assert(!ucmPolicy.observe(ucmGraph, true, true, start));
+    ucmGraph.sinks.push_back(buds);
+    const auto handoff = ucmPolicy.observe(ucmGraph, true, true, start + 1s);
+    assert(handoff && handoff->targetId == buds.id && handoff->appliesTo(ucmGraph));
+    ucmGraph.sinks[0].portType = "hdmi";
+    assert(!handoff->appliesTo(ucmGraph));
+    ucmGraph.sinks[0].portType.clear();
+    ucmGraph.sinks[0].name = "alsa_output.example.HiFi__HDMI1__sink";
+    ucmGraph.sinks[1].enhances = ucmGraph.sinks[0].name;
+    assert(!handoff->appliesTo(ucmGraph));
+  }
+  {
+    HdmiAudioSwitch displayPolicy;
+    AudioState ucmGraph{.sinks = {ucm}, .defaultSinkId = ucm.id, .playing = true};
+    assert(!displayPolicy.observe(ucmGraph, true, true, start));
+    ucmGraph.sinks.push_back(display);
+    assert(!displayPolicy.observe(ucmGraph, true, true, start + 6s));
+  }
+
   HdmiAudioSwitch policy;
   AudioState graph{.sinks = {speaker, buds}, .defaultSinkId = 1};
   assert(!policy.observe(graph, true, false, start));

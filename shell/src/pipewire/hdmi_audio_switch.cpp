@@ -15,6 +15,11 @@ namespace {
   bool isDisplayPort(const AudioNode& sink) { return sink.portType == "hdmi" || sink.portType == "displayport"; }
   bool isBluetooth(const AudioNode& sink) { return sink.name.starts_with("bluez_output."); }
 
+  // ALSA UCM can expose a dedicated speaker sink before supplying port.type on the active route.
+  bool isUcmSpeaker(const AudioNode& sink) {
+    return sink.portType.empty() && sink.name.starts_with("alsa_output.") && sink.name.ends_with(".HiFi__Speaker__sink");
+  }
+
   const AudioNode* sinkById(const AudioState& state, std::uint32_t id) {
     const auto it = std::ranges::find(state.sinks, id, &AudioNode::id);
     return it == state.sinks.end() ? nullptr : &*it;
@@ -37,10 +42,14 @@ bool HdmiAudioSwitch::Switch::appliesTo(const AudioState& state) const {
     return false;
   }
   const auto* output = physicalSink(state, current);
-  return output != nullptr && output->deviceId != 0
-      && (output->portType == "speaker" || output->portType == "headphones")
-      && (isBluetooth(*target)
-          || (isDisplayPort(*target) && target->portConnected && output->deviceId == target->deviceId));
+  if (output == nullptr || output->deviceId == 0) {
+    return false;
+  }
+  const bool analogPort = output->portType == "speaker" || output->portType == "headphones";
+  if (isBluetooth(*target)) {
+    return analogPort || isUcmSpeaker(*output);
+  }
+  return analogPort && isDisplayPort(*target) && target->portConnected && output->deviceId == target->deviceId;
 }
 
 std::optional<HdmiAudioSwitch::Switch>
@@ -93,7 +102,7 @@ HdmiAudioSwitch::observe(const AudioState& state, bool enabled, bool registryRea
     request.from = current->name;
   }
   const auto* output = physicalSink(state, current);
-  if (isBluetooth(*target) && (!target->available || !output || output->portType.empty())) {
+  if (isBluetooth(*target) && (!target->available || !output || (output->portType.empty() && !isUcmSpeaker(*output)))) {
     return {};
   }
   auto result = std::move(request);
