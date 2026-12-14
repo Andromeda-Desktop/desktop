@@ -101,7 +101,7 @@ namespace shelf {
     const float s = scale();
     const auto width = static_cast<std::uint32_t>(std::ceil((pill ? 64 : 128) * s));
     const auto height = static_cast<std::uint32_t>(std::ceil((pill ? 88 : 152) * s));
-    const int inset = std::lround(Tokens::spaceP8 * s);
+    const int inset = static_cast<int>(std::lround(Tokens::spaceP8 * s));
     const int left = right ? out.effectiveLogicalWidth() - inset - static_cast<int>(width) : inset;
     const int range = std::max(0, out.effectiveLogicalHeight() - static_cast<int>(height) - inset * 2);
     if (m_surface && !m_closing && m_output == out.output && right == m_right && pill == m_pill &&
@@ -119,7 +119,7 @@ namespace shelf {
     m_inset = inset;
     m_left = left;
     m_range = range;
-    m_top = inset + std::lround(range * (pill ? m_store.files().position : 0.5));
+    m_top = inset + static_cast<int>(std::lround(range * (pill ? m_store.files().position : 0.5)));
     m_surface = std::make_unique<LayerSurface>(m_wayland, LayerSurfaceConfig{
         .nameSpace = "andromeda-shelf", .layer = LayerShellLayer::Overlay,
         .anchor = LayerShellAnchor::Top | (right ? LayerShellAnchor::Right : LayerShellAnchor::Left),
@@ -194,9 +194,9 @@ namespace shelf {
         if (m_moved) {
           m_store.remember(m_connector, m_right, m_range ? static_cast<double>(m_top - m_inset) / m_range : 0.5);
         } else {
-          const float w = m_surface->width(), h = m_surface->height();
+          const float w = static_cast<float>(m_surface->width()), h = static_cast<float>(m_surface->height());
           PanelManager::instance().togglePanel("shelf", {
-              .output = m_output, .anchorX = m_left + w * 0.5F, .anchorY = m_top + h * 0.5F,
+              .output = m_output, .anchorX = float(m_left) + w * 0.5F, .anchorY = float(m_top) + h * 0.5F,
               .hasExplicitAnchor = true, .hasAnchorPosition = true, .sourceSurface = m_surface->wlSurface(),
               .sourceRect = {0, 0, w, h}, .sourceOutputRect = std::array<float, 4>{float(m_left), float(m_top), w, h},
           });
@@ -212,7 +212,7 @@ namespace shelf {
   }
 
   void Edge::prepare() {
-    const float w = m_surface->width(), h = m_surface->height();
+    const float w = static_cast<float>(m_surface->width()), h = static_cast<float>(m_surface->height());
     if (w <= 0 || h <= 0) return;
     m_context.makeCurrent(m_surface->renderTarget());
     auto& renderer = m_surface->renderTarget().renderer();

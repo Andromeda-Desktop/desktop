@@ -24,6 +24,7 @@ jobs:
         run: |
           bash -n tests/e2e/files_shelf.sh
           test -f compositor/protocols/uri.h
+          tools/build.sh tools/build-libghostty.sh
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t shelf-check - <<EOF
           FROM andromeda-build:ubuntu-26.04
@@ -36,6 +37,8 @@ jobs:
           build() { tools/build.sh "$@"; }
           setup() { build meson setup --buildtype=debug -Ddebug=false "$@"; }
           compile() { build ninja -C "$1" -j"$(nproc)" -k 10 "${@:2}"; }
+          setup apps/files/build apps/files
+          compile apps/files/build andromeda-files
           setup indexer/build indexer
           compile indexer/build index_core_test andromeda-index
           build meson test -C indexer/build --no-rebuild --print-errorlogs index_core
@@ -45,8 +48,6 @@ jobs:
           setup -Dtests=enabled shell/build-debug shell
           compile shell/build-debug andromeda-shell shelf_test pipe_io_test virtual_grid_view_gesture_test
           build meson test -C shell/build-debug --no-rebuild --print-errorlogs shelf pipe_io virtual_grid_view_gesture
-          setup apps/files/build apps/files
-          compile apps/files/build andromeda-files
           EOF
       - name: Headless Files to Shelf to GTK
         run: |

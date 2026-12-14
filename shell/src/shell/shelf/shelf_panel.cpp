@@ -517,13 +517,14 @@ namespace shelf {
       if (!event.pressed) return false;
       m_dragIds.clear();
       m_dragData.clear();
+      const auto sx = static_cast<float>(event.sx), sy = static_cast<float>(event.sy);
       float x = 0, y = 0;
-      if (m_header->visible() && Node::mapFromScene(m_bundle, event.sx, event.sy, x, y) &&
+      if (m_header->visible() && Node::mapFromScene(m_bundle, sx, sy, x, y) &&
           x >= 0 && y >= 0 && x < m_bundle->width() && y < m_bundle->height()) {
         m_dragIds = m_ids;
-      } else if (auto i = m_tray->indexAtScene(event.sx, event.sy); m_tray->visible() && i && *i < m_ids.size()) {
+      } else if (auto i = m_tray->indexAtScene(sx, sy); m_tray->visible() && i && *i < m_ids.size()) {
         m_dragIds = {m_ids[*i]};
-      } else if (auto row = m_grid->indexAtScene(event.sx, event.sy); row && *row < m_listing.paths.size()) {
+      } else if (auto row = m_grid->indexAtScene(sx, sy); row && *row < m_listing.paths.size()) {
         m_dragData = uri::joinUriList({uri::fileUri(m_listing.paths[*row].string())});
       } else return false;
       if (!m_dragIds.empty()) m_dragData = m_store.files().uris(m_dragIds);
@@ -542,12 +543,12 @@ namespace shelf {
     auto icon = std::make_unique<DragIconSurface>(m_wayland, size, size, std::max(1, int(std::ceil(contentScale()))));
     icon->setRenderContext(&context);
     m_face = ui::node({});
-    m_face->setSize(size, size);
+    m_face->setSize(static_cast<float>(size), static_cast<float>(size));
     auto faces = m_dragIds.size() > 1 ? m_store.fan() : std::vector<std::string>{""};
     icon->setPrepareFrameCallback([this, &context, raw = icon.get(), faces = std::move(faces), size](bool, bool) {
       if (!m_face || !m_face->children().empty()) return;
       context.makeCurrent(raw->renderTarget());
-      auto fan = DragIconSurface::fileFan(raw->renderTarget().renderer(), faces, size);
+      auto fan = DragIconSurface::fileFan(raw->renderTarget().renderer(), faces, static_cast<float>(size));
       fan->setScale(1.04F);
       m_face->addChild(std::move(fan));
     });
