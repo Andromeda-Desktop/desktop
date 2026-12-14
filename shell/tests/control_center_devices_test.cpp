@@ -86,7 +86,8 @@ namespace {
 
   void checkQuickFooter() {
     for (const float scale : {1.0F, 1.25F, 1.5F, 2.0F}) {
-      const auto plan = [scale](float available) { return quickFooterLayout(available, 40 * scale, 8 * scale, 4); };
+      const auto plan = [scale](float available) { return quickFooterLayout(available, 40 * scale, 8 * scale, 4, 48 * scale, false);
+      };
       TEST_CHECK(!plan(336 * scale).wrapActions);
       TEST_CHECK(!plan(184 * scale).wrapActions);
       TEST_CHECK(plan(183 * scale).wrapActions && plan(183 * scale).actionWidth == 40 * scale);
