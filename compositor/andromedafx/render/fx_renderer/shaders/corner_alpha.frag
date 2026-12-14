@@ -120,6 +120,13 @@ float hard_key_lit(float l) {
   return max(rim_key_lighting(l), TOKEN_LENS_RIM_AMBIENT);
 }
 
+float liquid_key_lit(vec2 normal) {
+  // Interpolate the adjacent edge lights where the diagonal keys cancel.
+  vec2 toward_key = min(normal, 0.0);
+  float ambient = mix(TOKEN_LENS_RIM_AMBIENT, 0.5, dot(toward_key, toward_key));
+  return max(ambient, rim_key_lighting(dot(normal, vec2(-0.70710678))));
+}
+
 float rim_facing(vec2 normal, float near, bool soft) {
   float l = dot(normal, vec2(-0.70710678));
   float keys = hard_key_lit(l);
@@ -141,8 +148,7 @@ float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
     return 0.0;
   }
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
-  float l = dot(normal, vec2(-0.70710678));
-  float lit = hard_key_lit(l);
+  float lit = liquid_key_lit(normal);
   return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(lit, 1.0));
 }
 
@@ -151,8 +157,7 @@ float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
 float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
   if (liquid > 0.0 && !soft) {
-    float l = dot(normal, vec2(-0.70710678));
-    float key = rim_key_lighting(l);
+    float key = liquid_key_lit(normal);
     float facing = key * key + TOKEN_LENS_RIM_POINTER_BOOST * near;
     float edge = rim_edge(d, scale, false);
     return shine * (0.65 * edge * min(facing, 1.0) + 0.16 * glow * glow * (key + near));
