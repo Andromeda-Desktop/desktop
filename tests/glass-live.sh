@@ -25,12 +25,20 @@ mkdir -p "$OUT"
 export YDOTOOL_SOCKET=${YDOTOOL_SOCKET:-$XDG_RUNTIME_DIR/.ydotool_socket}
 type_text() { ydotool type --key-delay "$1" "$2" > /dev/null 2>&1; }
 backspaces() { for _ in $(seq "$1"); do ydotool key 14:1 14:0 > /dev/null 2>&1; done; }
-for t in foot mpv ffmpeg ydotool notify-send; do command -v "$t" > /dev/null || { echo "missing $t" >&2; exit 2; }; done
+for t in foot mpv ffmpeg ydotool notify-send busctl; do command -v "$t" > /dev/null || { echo "missing $t" >&2; exit 2; }; done
 
 comp=$(pgrep -xn -u "$(id -u)" andromeda); shellpid=$(pgrep -xn -u "$(id -u)" andromeda-shell)
 glass0=$(sed -n 's/^glass *= *//p' "$SETTINGS" | head -1); scheme0=$(sed -n "s/^scheme *= *'\?\([a-z]*\)'\?/\1/p" "$SETTINGS" | head -1)
 reduce0=$(sed -n 's/^reduce_transparency *= *\([a-z]*\).*/\1/p' "$SETTINGS" | head -1)
+banner=0
+close_banner() {
+  if ((banner)); then
+    busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications CloseNotification u "$banner"
+    banner=0
+  fi
+}
 restore() {
+  close_banner
   if [[ -n $reduce0 ]]; then set_reduce "$reduce0"; else sed -i '/^reduce_transparency *=/d' "$SETTINGS"; fi
   [[ -f $SHELL_CONF.glass-live ]] && mv "$SHELL_CONF.glass-live" "$SHELL_CONF"
   [[ -f $SHELL_CONF.glass-live-none ]] && rm -f "$SHELL_CONF" "$SHELL_CONF.glass-live-none"
@@ -132,9 +140,15 @@ s_notifications() {
   edges
   for i in $(seq "$SECONDS_PER"); do notify-send -a glass-live -h "string:x-canonical-private-synchronous:glass$i" "Glass test $i" "Banner over the still wallpaper"; sleep 1; done
 }
+# Only critical banners appear over fullscreen video. Replace one sticky banner so it cannot queue behind itself.
+video_banner() {
+  banner=$(notify-send -p -r "$banner" -u critical -a glass-live "$1" "$2") || exit 1
+}
 s_notifications_over_video() {
   local v; v=$(video); edges
-  for i in $(seq "$SECONDS_PER"); do notify-send -a glass-live -h "string:x-canonical-private-synchronous:glass$i" "Glass test $i" "Banner over moving video"; sleep 1; done
+  for i in $(seq "$SECONDS_PER"); do video_banner "Glass test $i" "Banner over moving video"; sleep 1; done
+  grim -s 0.5 "$OUT/banner.png"
+  close_banner
   kill "$v"
 }
 s_slider_sweep_over_video() {
@@ -169,7 +183,8 @@ s_worst() {
   msg panel-open launcher
   local end=$((SECONDS + SECONDS_PER))
   while ((SECONDS < end)); do type_text 40 "glass"; backspaces 5
-    notify-send -a glass-live -h string:x-canonical-private-synchronous:worst "Worst case" "$SECONDS"; done
+    video_banner "Worst case" "$SECONDS"; done
+  close_banner
   msg panel-close launcher; kill "$v"
 }
 
