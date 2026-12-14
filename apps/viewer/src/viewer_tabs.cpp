@@ -462,9 +462,9 @@ namespace viewer {
               }
             },
         .ring = [] { return true; },
-        .fitAccessory = [this](Renderer& renderer, std::uint64_t id, float width) {
-          if (m_caption && m_docs.contains(id)) {
-            m_docs.at(id)->fitCaption(renderer, *m_caption, width);
+        .fitAccessory = [this](Renderer& renderer, std::uint64_t id, Node& caption, float width) {
+          if (m_docs.contains(id)) {
+            m_docs.at(id)->fitCaption(renderer, caption, width);
           }
         },
     };

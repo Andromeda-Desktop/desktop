@@ -55,7 +55,7 @@ public:
     enum class DragPhase : std::uint8_t { Move, Drop, Cancel };
     std::function<void(std::uint64_t id, DragPhase phase, float sceneX, float sceneY)> drag;
     // Optional: fold the focused item's controls before the title gives way.
-    std::function<void(Renderer&, std::uint64_t id, float available)> fitAccessory;
+    std::function<void(Renderer&, std::uint64_t id, Node&, float available)> fitAccessory;
   };
 
   SplitView(AppWindow& window, Callbacks callbacks);

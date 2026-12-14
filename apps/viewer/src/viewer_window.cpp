@@ -587,7 +587,7 @@ namespace viewer {
       return;
     }
     m_links[page].state = PageLinks::State::Asked;
-    m_helper->request({.op = preview::op::Links, .a = static_cast<std::uint32_t>(page)}, {},
+    m_helper->request({.op = preview::op::Links, .a = static_cast<std::uint32_t>(page)},
                       [this, page, generation = m_generation](const preview::HelperReply& reply) {
                         if (generation != m_generation || page >= m_links.size()) {
                           return;
@@ -2373,7 +2373,7 @@ namespace viewer {
   }
 
   void ViewerWindow::requestOutline() {
-    m_helper->request({.op = preview::op::Outline}, {}, [this, generation = m_generation](const preview::HelperReply& reply) {
+    m_helper->request({.op = preview::op::Outline}, [this, generation = m_generation](const preview::HelperReply& reply) {
       if (generation != m_generation || reply.msg.op != preview::op::OutlineReply || reply.data == nullptr) {
         return;
       }
