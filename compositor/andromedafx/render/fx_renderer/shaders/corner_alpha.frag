@@ -17,12 +17,15 @@ float rounded_rect_distance_at(
   float s = radius > 0.0 ? clamp((max_r / radius - 1.0) / 0.88, 0.0, TOKEN_RADIUS_SMOOTHING) : 0.0;
   float e = min(radius * (1.0 + 0.88 * s), max_r);
   vec2 q = abs(centered_pos) - (half_size - vec2(e));
-  if (s > 0.001 && q.x > 0.0 && q.y > 0.0) {
+  if (min(q.x, q.y) <= 0.0) {
+    return max(q.x, q.y) - e;
+  }
+  if (s > 0.001) {
     float n = 2.0 + 5.0 * s;
     vec2 u = q / e;
     return (pow(pow(u.x, n) + pow(u.y, n), 1.0 / n) - 1.0) * e;
   }
-  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - e;
+  return length(q) - e;
 }
 
 // The outward unit gradient of rounded_rect_distance_at, in closed form: one pow in a smoothed corner instead of the
