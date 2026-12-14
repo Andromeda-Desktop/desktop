@@ -101,7 +101,9 @@ else
   spawn "${envs[@]}" "$FILES" --picker > "$OUT/picker.log" 2>&1
   PORTAL=org.freedesktop.impl.portal.desktop.andromeda.Files
   poll_for 10 bus_owner "$PORTAL"
-  portal="$(dpkg -L xdg-desktop-portal | grep -E '/(libexec|lib)/xdg-desktop-portal XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" \
+  portal="$(dpkg -L xdg-desktop-portal | awk '/\/(libexec|lib)\/xdg-desktop-portal$/ {print; exit}')"
+  [[ -n "$portal" && -x "$portal" ]] || { dpkg -L xdg-desktop-portal; exit 1; }
+  spawn "${envs[@]}" XDG_CURRENT_DESKTOP=andromeda XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" \
     "$portal" --verbose > "$OUT/portal.log" 2>&1
   poll_for 10 bus_owner org.freedesktop.portal.Desktop || { cat "$OUT/portal.log"; exit 1; }
   sed '/dialog.set_filters(filters)/d' "$ROOT/tests/e2e/gtk_file_dialog.py" > "$RUNTIME/gtk-probe.py"
@@ -111,21 +113,9 @@ else
   poll_for 10 mapped "$APP" || { cat "$OUT/picker.log" "$OUT/portal.log" "$OUT/picker-response.log"; exit 1; }
   sleep .8
   if ! grep -q 'details pane on' "$OUT/picker.log"; then key -M alt -k p -m alt; fi
-  for sample in story.md table.csv code.py; do pick "$sample"; sleep .7; snap "picker-$sample"; done
-  key -k Escape
-fi
- | tail -n 1)"
-  [[ -n "$portal" && -x "$portal" ]] || { dpkg -L xdg-desktop-portal; exit 1; }
-  spawn "${envs[@]}" XDG_CURRENT_DESKTOP=andromeda XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" \
-    /usr/lib/xdg-desktop-portal --verbose > "$OUT/portal.log" 2>&1
-  poll_for 10 bus_owner org.freedesktop.portal.Desktop || { cat "$OUT/portal.log"; exit 1; }
-  sed '/dialog.set_filters(filters)/d' "$ROOT/tests/e2e/gtk_file_dialog.py" > "$RUNTIME/gtk-probe.py"
-  spawn "${envs[@]}" GTK_A11Y=none GDK_DEBUG=portals python3 "$RUNTIME/gtk-probe.py" open "$SRC" \
-    > "$OUT/picker-response.log" 2>&1
-  APP=dev.andromeda.Files.Picker
-  poll_for 10 mapped "$APP" || { cat "$OUT/picker.log" "$OUT/portal.log" "$OUT/picker-response.log"; exit 1; }
-  sleep .8
-  if ! grep -q 'details pane on' "$OUT/picker.log"; then key -M alt -k p -m alt; fi
-  for sample in story.md table.csv code.py; do pick "$sample"; sleep .7; snap "picker-$sample"; done
+  for sample in story.md table.csv code.py; do
+    pick "$sample"; sleep .7; snap "picker-$sample"
+    grep -Fq "details $sample text-card" "$OUT/picker.log"
+  done
   key -k Escape
 fi
