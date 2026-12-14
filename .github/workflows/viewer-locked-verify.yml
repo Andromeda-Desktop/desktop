@@ -18,7 +18,7 @@ jobs:
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t viewer-test - <<EOF
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get update && apt-get install --no-install-recommends -y ghostscript dbus dbus-bin libglib2.0-bin grim wtype jq python3-cairo python3-pil libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data procps libei-dev libxcb-xtest0-dev
+          RUN apt-get update && apt-get install --no-install-recommends -y ghostscript tesseract-ocr dbus dbus-bin libglib2.0-bin grim wtype jq python3-cairo python3-pil libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data procps libei-dev libxcb-xtest0-dev
           RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
           EOF
       - name: Check the locked fixture and compile Viewer and Preview
@@ -39,7 +39,7 @@ jobs:
             -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold -e WLR_RENDERER_FORCE_SOFTWARE=1 \
             viewer-test bash -eu -o pipefail -c '
               tools/build.sh meson setup -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
-              tools/build.sh ninja -C compositor/build-debug -j4 andromeda > /tmp/build.log 2>&1 || { tail -50 /tmp/build.log; exit 1; }
+              tools/build.sh ninja -C compositor/build-debug -j4 andromeda tests/pointer-client > /tmp/build.log 2>&1 || { tail -50 /tmp/build.log; exit 1; }
               bash .github/viewer-lock-check.sh
             '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -5,7 +5,7 @@ export VIEWER=$PWD/apps/viewer/build-debug/andromeda-viewer
 export ANDROMEDA_PREVIEW_HELPER=$PWD/apps/viewer/build-debug/subprojects/andromeda-preview/andromeda-preview-helper
 source tests/e2e/lib.sh
 boot_headless 1
-gs -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite -sOwnerPassword=owner -sUserPassword=secret \
+gs -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=595 -dDEVICEHEIGHTPOINTS=842 -dFIXEDMEDIA -sOwnerPassword=owner -sUserPassword=secret \
   -sOutputFile="$RUNTIME/lease-2026-signed.pdf" -c '72 72 moveto 140 140 lineto stroke showpage'
 spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" "$VIEWER" "$RUNTIME/lease-2026-signed.pdf"
 pid=$!
@@ -32,3 +32,10 @@ for a,b in [(before,wrong),(wrong,after)]:
     print("changed pixels",count)
     assert count > 200
 PY
+run wtype -k F9
+sleep 2
+shot collapsed
+run wtype -k F9
+sleep 2
+shot browse
+python3 apps/viewer/tests/zoom_readout.py "$OUT/browse.png" "$OUT/collapsed.png"
