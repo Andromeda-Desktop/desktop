@@ -393,7 +393,10 @@ impl Pdf {
             let lower = detail.to_ascii_lowercase();
             let code = if lower.contains("unsupported") && (lower.contains("encrypt") || lower.contains("security handler")) {
                 ERR_ENCRYPTION
-            } else if err.matches(poppler::Error::Encrypted) {
+            } else if err.matches(poppler::Error::Encrypted)
+                || (password.is_some() && (err.matches(poppler::Error::Damaged) || err.matches(poppler::Error::BadCatalog)))
+            {
+                // Ubuntu's Poppler can report Damaged for a wrong password on a previously locked file.
                 ERR_PASSWORD
             } else if err.matches(poppler::Error::Invalid) {
                 ERR_NOT_PDF
