@@ -30,6 +30,8 @@ public:
   static constexpr int kLimit = 8;
   // The Files scope ("Show all files"): more rows, newest first.
   static constexpr int kScopedLimit = 50;
+  using RecentEntry = std::pair<std::int64_t, std::string>;
+  static std::shared_ptr<const std::vector<RecentEntry>> recentEntries();
   // Id of the "Show all files" row after the section's files.
   static constexpr std::string_view kShowAllId = "files:show-all";
 

@@ -28,6 +28,8 @@ namespace {
 
 } // namespace
 
+#include "shell/shelf/shelf_store.h"
+
 namespace shell::dock {
 
   wl_output* dockFilterOutput(const DockConfig& cfg, wl_output* instanceOutput) {
@@ -171,11 +173,29 @@ namespace shell::dock {
     return snapshot;
   }
 
+  // Not applications: no pin, launch, window lookup or notification semantics.
+  void appendStacks(DockSnapshot& snapshot, const shelf::Store& store) {
+    if (!store.enabled()) return;
+    auto& downloads = snapshot.items.emplace_back();
+    downloads.stack = Stack::Downloads;
+    downloads.idLower = downloads.entry.id = "shelf:/downloads";
+    downloads.entry.name = "Downloads";
+    downloads.entry.icon = "folder-download";
+    const auto count = store.files().entries().size();
+    if (!count && !store.canReceive()) return;
+    auto& held = snapshot.items.emplace_back();
+    held.stack = Stack::Held;
+    held.idLower = held.entry.id = "shelf:/held";
+    held.entry.name = "Shelf";
+    held.held = count;
+  }
+
   bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b) {
     if (a.items.size() != b.items.size()) {
       return false;
     }
     for (std::size_t i = 0; i < a.items.size(); ++i) {
+      if (a.items[i].stack != b.items[i].stack) return false;
       if (a.items[i].entry.id != b.items[i].entry.id) {
         return false;
       }

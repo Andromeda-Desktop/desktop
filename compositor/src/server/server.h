@@ -584,6 +584,7 @@ namespace andromeda {
     // is saved to displays.toml.
     void setOutputMirror(Output& target, Output* source);
     [[nodiscard]] DesktopOutputManager* desktopOutputManager() const { return m_desktopOutputManager.get(); }
+    [[nodiscard]] bool isSessionShell(const wl_client* client);
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
     [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
     [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }

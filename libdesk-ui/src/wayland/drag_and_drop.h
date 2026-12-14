@@ -34,9 +34,18 @@ public:
     wl_surface* icon = nullptr; // the drag image, or none
     // The action the target took and whether it dropped; called once.
     std::function<void(std::uint32_t action, bool dropped)> finished;
+    std::function<void(bool performed, bool finished, std::uint32_t action)> receipt;
   };
 
   using Target = DropTarget;
+  struct Receiver {
+    std::vector<std::string> accepted;
+    std::function<bool(float, float)> contains;
+    std::function<std::size_t(std::string_view)> limit;
+    using Commit = std::function<void(std::string, std::string, std::function<void(bool)>)>;
+    std::function<Commit()> begin;
+    std::function<void()> released;
+  };
 
   [[nodiscard]] static std::unique_ptr<DragAndDrop> create(WaylandConnection& connection,
                                                            wl_data_device_manager* manager);
@@ -46,6 +55,9 @@ public:
   bool startDrag(wl_surface* origin, std::uint32_t serial, Drag drag);
   [[nodiscard]] bool dragging() const noexcept { return m_source != nullptr; }
   void setTarget(wl_surface* surface, Target target);
+  void setReceiver(wl_surface* surface, Receiver receiver) { m_receivers[surface] = std::move(receiver); }
+  void onSourcePerformed() { m_performed = true; }
+  std::string ownedSelectionData(const std::string& mime) const;
   void clearTarget(wl_surface* surface);
   // The types the target accepts, best first.
   void setAcceptedTypes(std::vector<std::string> types) { m_accepted = std::move(types); }
@@ -111,6 +123,10 @@ private:
   std::string m_mime;
   std::vector<std::string> m_accepted{uri::kUriListMime};
   std::map<wl_surface*, Target> m_targets;
+  std::map<wl_surface*, Receiver> m_receivers;
+  bool m_performed = false;
+  bool m_receiving = false;
+  bool m_defaultType = false;
   wl_data_source* m_selectionSource = nullptr;
   Selection m_selection;
   wl_data_offer* m_selectionOffer = nullptr; // the clipboard of another client

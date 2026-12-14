@@ -67,6 +67,7 @@ namespace andromeda::index {
     void update(std::int64_t id, std::int64_t mtime, std::int64_t size);
     // Makes a folder a Repo or a plain Folder again.
     void setType(std::int64_t id, EntryType type);
+    [[nodiscard]] std::vector<FileRow> newestFiles(std::string_view folder, int limit) const;
     [[nodiscard]] std::vector<Child> children(std::int64_t parent) const;
     // Every indexed folder with its absolute path, roots first.
     [[nodiscard]] std::vector<Folder> folders() const;

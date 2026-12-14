@@ -70,6 +70,19 @@ int main() {
     IndexDb db(root / "state/index.db", true);
     check(db.ok(), "database opens");
     crawl(db, root);
+    const auto folder = (root / "Documents").string();
+    const auto report = db.idOf(folder + "/Quarterly Report.pdf");
+    check(report.has_value(), "indexed report");
+    if (report) db.update(*report, 9000000000000000000LL, 10);
+    const auto newest = db.newestFiles(folder, 1);
+    check(newest.size() == 1 && newest.front().name == "Quarterly Report.pdf", "most recent direct file");
+    const auto direct = db.newestFiles(folder, 100);
+    check(std::ranges::all_of(direct, [&](const FileRow& row) {
+      return row.type == EntryType::File && fs::path(row.path).parent_path() == folder && !row.name.starts_with('.');
+    }), "exclude subfolders and hidden entries");
+    check(db.newestFiles(folder + "/absent", 100).empty(), "no fallback to other folders");
+    QueryServer shelf(db, -1);
+    check(shelf.answer("newest 1 " + folder).starts_with(folder + "/Quarterly Report.pdf\t"), "folder query over IPC");
 
     check(found(db, "report", "Quarterly Report.pdf"), "substring match, case-insensitive");
     check(found(db, "quart", "Quarterly Report.pdf"), "name prefix");

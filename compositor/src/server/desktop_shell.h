@@ -30,6 +30,8 @@ namespace andromeda {
     DesktopShell(const DesktopShell&) = delete;
     DesktopShell& operator=(const DesktopShell&) = delete;
 
+    bool sendDragLocation(uint32_t id, const char* output, bool right, uint32_t kinds, wl_client* source);
+    void sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source);
     // False when no shell is bound. An Input command reaches a version 8 shell as user_action with a fresh grant.
     bool sendAction(std::string_view command, KeybindSource source);
     // False when no bound shell speaks version 2.

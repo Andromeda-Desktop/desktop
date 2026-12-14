@@ -165,7 +165,8 @@ numlock_toggle = true
 "Mod" = "shell:panel-toggle launcher"
 "Mod+Space" = { action = "shell:panel-toggle launcher", repeat = false }
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
-"Mod+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
+"Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
+"Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notifications", repeat = false }

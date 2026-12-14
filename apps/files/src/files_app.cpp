@@ -657,6 +657,12 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
     return;
   }
   for (const std::string& uri : uris) {
+    if (uri == "recent:///") {
+      auto& recent = openWindow({});
+      recent.goRecents();
+      if (auto* window = windows().back().get(); window->isOpen()) window->activate(activationToken);
+      continue;
+    }
     fs::path path = pathFromUri(uri);
     if (path.empty()) {
       kLog.warn("cannot open {}", uri);

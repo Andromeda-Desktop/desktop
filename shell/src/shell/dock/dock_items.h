@@ -17,6 +17,7 @@ class IconResolver;
 class Image;
 class InputArea;
 class Label;
+class Node;
 class RenderContext;
 struct DockConfig;
 
@@ -33,7 +34,7 @@ namespace shell::dock {
     Label* badgeLabel = nullptr;
     std::string tooltipText;
     Image* iconImage = nullptr;
-    Glyph* iconGlyph = nullptr;
+    Node* iconFallback = nullptr;
     float restMainPos = 0.0F;
     float restCrossPos = 0.0F;
     float hoverMainOffset = 0.0F;
@@ -75,7 +76,7 @@ namespace shell::dock {
 
   struct DockItemCallbacks {
     std::function<void(DockInstance&, const DockItemAction&)> activateOrLaunch;
-    std::function<void(DockInstance&)> toggleLauncher;
+    std::function<void(DockInstance&, Node*, std::string_view)> togglePanel;
     std::function<void(DockInstance&)> openTrash;
     std::function<void(DockInstance&)> openTrashMenu;
     std::function<void(DockInstance&, const DockItemAction&)> openItemMenu;

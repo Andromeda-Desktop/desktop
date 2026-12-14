@@ -29,7 +29,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 8;
+  constexpr std::uint32_t kDesktopShellVersion = 9;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -91,6 +91,12 @@ namespace {
       .restarted = shellRestarted,
       .frame_frozen = shellFrameFrozen,
       .user_action = shellUserAction,
+      .drag_location = [](void* data, dsk_shell_v1*, uint32_t id, const char* output, uint32_t right, uint32_t, uint32_t own) {
+        static_cast<ShellWaylandConnection*>(data)->onShelfDrag({.id = id, .output = output, .right = right != 0, .own = own != 0});
+      },
+      .drag_ended = [](void* data, dsk_shell_v1*, uint32_t id, uint32_t dropped, uint32_t alt) {
+        static_cast<ShellWaylandConnection*>(data)->onShelfDrag({.id = id, .ended = true, .dropped = dropped != 0, .alt = alt != 0});
+      },
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {

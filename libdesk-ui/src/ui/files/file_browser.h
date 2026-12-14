@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "render/core/color.h"
 #include "ui/controls/context_menu.h"
+#include "ui/controls/scroll_view.h"
 #include "ui/files/file_gallery.h"
 #include "ui/files/type_ahead.h"
 #include "ui/palette.h"
@@ -518,9 +519,7 @@ private:
   };
   std::optional<SpringFrom> m_springFrom;
   Timer m_springTimer;
-  Timer m_edgeScroll;     // a drag at a view edge scrolls it (FILES-UX §2.3)
-  float m_edgeSpeed = 0.0F; // px/s, negative = up
-  std::chrono::steady_clock::time_point m_edgeLast; // the last edge-scroll step
+  ScrollView::DragHover m_edgeScroll;
   void updateEdgeScroll(float sceneX, float sceneY);
   std::optional<DropTarget> m_lastDrop;
 

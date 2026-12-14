@@ -167,6 +167,40 @@ void ScrollView::scrollBy(float delta) {
   animateScrollTo(clampOffset(base + delta));
 }
 
+void ScrollView::dragHover(DragHover& token, float sceneX, float sceneY) {
+  float x = 0.0F;
+  float y = 0.0F;
+  if (animationManager() == nullptr || !scrollable() || !Node::mapFromScene(this, sceneX, sceneY, x, y)) {
+    if (token && *token == this) token.reset();
+    return;
+  }
+  if (!token) token = std::make_shared<const ScrollView*>(this);
+  *token = this;
+  m_hoverToken = token;
+  const float band = std::min(Tokens::spaceP32 * m_contentScale, height() * 0.5F);
+  if (band <= 0.0F) return;
+  const float near = std::max(0.0F, band - y);
+  const float far = std::max(0.0F, y - (height() - band));
+  m_hoverSpeed = 1600.0F * m_contentScale * (far - near) / band;
+  if (m_hoverAnim || m_hoverSpeed == 0.0F) return;
+  stopScrollAnimation();
+  constexpr float duration = 3600000.0F;
+  m_hoverAnim = animationManager()->animateTimer(
+      0.0F, duration, duration, Easing::Linear, [this, last = 0.0F](float elapsed) mutable {
+        auto owner = m_hoverToken.lock();
+        const float dt = static_cast<float>(desk::motion::frameStepMs(elapsed - last) / 1000.0);
+        last = elapsed;
+        if (!owner || *owner != this || m_hoverSpeed == 0.0F ||
+            (m_hoverSpeed < 0.0F ? m_scrollOffset <= 0.0F : m_scrollOffset >= m_maxScrollOffset)) {
+          animationManager()->cancel(std::exchange(m_hoverAnim, 0));
+          return;
+        }
+        applyScrollOffsetValue(m_scrollOffset + m_hoverSpeed * dt);
+      },
+      [this] { m_hoverAnim = 0; }, this);
+  markPaintDirty();
+}
+
 void ScrollView::stopScrollAnimation() {
   if (m_scrollAnimId != 0 && animationManager() != nullptr) {
     animationManager()->cancel(m_scrollAnimId);

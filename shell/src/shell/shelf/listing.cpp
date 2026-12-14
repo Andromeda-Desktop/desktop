@@ -1,0 +1,113 @@
+#include "shell/shelf/listing.h"
+#include "launcher/files_provider.h"
+#include "system/index_client.h"
+#include "util/file_utils.h"
+#include "util/string_utils.h"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <ctime>
+#include <glib.h>
+#include <poll.h>
+
+namespace shelf {
+  namespace fs = std::filesystem;
+  namespace {
+    using Entries = std::vector<FilesProvider::RecentEntry>;
+    constexpr int kResults = 100;
+    constexpr int kScan = 20000;
+
+    bool indexed(const fs::path& dir, Entries& entries) {
+      IndexClient client;
+      if (!client.newestFiles(kResults, dir.string())) return false;
+      bool done = false;
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+      while (!done && std::chrono::steady_clock::now() < deadline) {
+        pollfd fd{client.fd(), client.pollEvents(), 0};
+        if (::poll(&fd, 1, 250) <= 0) break;
+        if (!client.dispatch(fd.revents, [&](const auto& rows) {
+          done = true;
+          for (const auto& row : rows) {
+            const auto offset = row.find('\t');
+            if (offset == row.npos || entries.size() >= kResults) continue;
+            const auto path = row.substr(0, offset);
+            if (!validPath(path) || fs::path(path).parent_path() != dir) continue;
+            Time stamp{};
+            if (std::from_chars(row.data() + offset + 1, row.data() + row.size(), stamp).ec != std::errc{}) continue;
+            entries.emplace_back(stamp / 1000000000, path);
+          }
+        })) break;
+      }
+      return !entries.empty();
+    }
+
+    std::string day(Time time) {
+      const auto now = std::time(nullptr);
+      std::tm today{}, stamp{};
+      localtime_r(&now, &today);
+      localtime_r(&time, &stamp);
+      if (stamp.tm_year == today.tm_year && stamp.tm_yday == today.tm_yday) return "Today";
+      --today.tm_mday;
+      today.tm_isdst = -1;
+      std::mktime(&today);
+      if (stamp.tm_year == today.tm_year && stamp.tm_yday == today.tm_yday) return "Yesterday";
+      char label[80]{};
+      std::strftime(label, sizeof(label), "%b %e, %Y", &stamp);
+      return label;
+    }
+  }
+
+  fs::path folder(Tab tab, const std::string& screenshots) {
+    if (tab == Tab::Screenshots) return screenshots.empty() ? FileUtils::defaultPicturesDirectory()
+                                                           : FileUtils::expandUserPath(screenshots);
+    if (tab == Tab::Downloads) {
+      const auto* downloads = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+      if (downloads && *downloads) return downloads;
+      return fs::path(g_get_home_dir()) / "Downloads";
+    }
+    return {};
+  }
+
+  Listing list(Tab tab, const std::string& screenshots, const std::string& needle) {
+    Listing out;
+    Entries rows;
+    const auto search = StringUtils::toLower(needle);
+    const auto matches = [&](const fs::path& path) {
+      return search.empty() || StringUtils::toLower(path.filename().string()).contains(search);
+    };
+    std::error_code ec;
+    if (tab == Tab::Recent) {
+      const auto recent = FilesProvider::recentEntries();
+      for (const auto& entry : *recent) {
+        if (validPath(entry.second) && matches(entry.second) && fs::is_regular_file(entry.second, ec)) rows.push_back(entry);
+        if (rows.size() == kResults) break;
+      }
+    } else {
+      const auto dir = folder(tab, screenshots);
+      if (!validPath(dir)) return out;
+      if (!search.empty() || !indexed(dir, rows)) {
+        int scanned = 0;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+          if (++scanned > kScan) { out.limited = true; break; }
+          const auto& path = it->path();
+          if (path.filename().native().starts_with('.') || !matches(path) || !it->is_regular_file(ec)) continue;
+          const auto time = it->last_write_time(ec);
+          if (!ec) rows.emplace_back(std::chrono::system_clock::to_time_t(fs::file_time_type::clock::to_sys(time)), path.string());
+        }
+        std::ranges::partial_sort(rows, rows.begin() + std::min<std::size_t>(rows.size(), kResults), std::greater<>{});
+      }
+    }
+    out.limited |= rows.size() >= kResults;
+    for (const auto& [time, path] : rows) {
+      if (out.paths.size() >= kResults) break;
+      const auto label = day(time);
+      if (out.groups.empty() || out.groups.back() != label) {
+        out.groups.push_back(label);
+        out.starts.push_back(out.paths.size());
+      }
+      out.paths.emplace_back(path);
+    }
+    return out;
+  }
+}

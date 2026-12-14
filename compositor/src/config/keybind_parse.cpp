@@ -1048,7 +1048,13 @@ namespace andromeda {
     add(KeybindAction::WindowMoveDown, XKB_KEY_j, WLR_MODIFIER_SHIFT);
 
     add(KeybindAction::WindowConsumeLeft, XKB_KEY_comma);
-    add(KeybindAction::WindowConsumeRight, XKB_KEY_period);
+    add(KeybindAction::WindowConsumeRight, XKB_KEY_period, WLR_MODIFIER_SHIFT);
+    auto& shelf = add(KeybindAction::Shell, XKB_KEY_period);
+    shelf.payload = SpawnArg{.command = "panel-toggle shelf"};
+    shelf.repeat = false;
+    auto& emoji = add(KeybindAction::Shell, XKB_KEY_period, WLR_MODIFIER_ALT);
+    emoji.payload = SpawnArg{.command = "panel-toggle launcher /emo"};
+    emoji.repeat = false;
     add(KeybindAction::WindowConsumeFromLeft, XKB_KEY_comma, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowConsumeFromRight, XKB_KEY_period, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowCyclePrimaryExtent, XKB_KEY_r);

@@ -49,6 +49,8 @@ namespace shell::dock {
   static_assert(std::is_same_v<DockVisibility::AnimId, AnimationManager::Id>);
 
   struct DockInstance {
+    shelf::Store* shelf = nullptr;
+    std::function<void()> visibilityChanged;
     std::uint32_t outputName = 0;
     wl_output* output = nullptr;
     std::int32_t scale = 1;
@@ -94,6 +96,7 @@ namespace shell::dock {
     InputDispatcher inputDispatcher;
     std::vector<shell::dock::DockItemView> items;
     DockSnapshot snapshot;
+    std::uint64_t fanRevision = 0;
     bool pointerInside = false;
     float hoverPointerMain = 0.0F;
     bool hoverPointerValid = false;

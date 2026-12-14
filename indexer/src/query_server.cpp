@@ -120,7 +120,8 @@ namespace andromeda::index {
   }
 
   std::string QueryServer::answer(std::string_view line) const {
-    constexpr std::string_view kQuery = "query ";
+    const bool listing = line.starts_with("newest ");
+    const std::string_view kQuery = listing ? "newest " : "query ";
     if (!line.starts_with(kQuery)) {
       return "\n";
     }
@@ -130,10 +131,11 @@ namespace andromeda::index {
     if (error != std::errc{} || rest == line.data() + line.size() || *rest != ' ') {
       return "\n";
     }
+    const auto arg = line.substr(static_cast<std::size_t>(rest - line.data()) + 1);
     // A kind:<word> token filters by kind; the other words are the text.
     std::string text;
     FileKind kind = FileKind::Any;
-    for (std::string_view words = line.substr(static_cast<std::size_t>(rest - line.data()) + 1); !words.empty();) {
+    for (std::string_view words = listing ? std::string_view{} : arg; !words.empty();) {
       const std::string_view word = words.substr(0, words.find(' '));
       words.remove_prefix(std::min(words.size(), word.size() + 1));
       if (word.empty()) {
@@ -151,7 +153,7 @@ namespace andromeda::index {
       kind = *parsed;
     }
     limit = std::clamp(limit, 1, kMaxLimit);
-    std::vector<FileRow> names = m_db.queryNames(text, limit, kind);
+    std::vector<FileRow> names = listing ? m_db.newestFiles(arg, limit) : m_db.queryNames(text, limit, kind);
     std::vector<std::string> named;
     named.reserve(names.size());
     for (const FileRow& row : names) {

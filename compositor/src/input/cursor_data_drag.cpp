@@ -66,6 +66,7 @@ namespace andromeda {
   }
 
   void Cursor::updateDataDragEdgeScroll() {
+    m_server->seat()->updateShelfDrag();
     const Config::Input::DragEdgeScroll& edge = config().input.dragEdgeScroll;
     double speed = 0;
     Workspace* workspace = dataDragEdgeScrollTarget(&speed);

@@ -17,8 +17,8 @@ namespace shell::dock {
   [[nodiscard]] std::optional<std::size_t> itemAt(const DockInstance& instance, float x, float y);
   // True when the surface point is over the Trash cell.
   [[nodiscard]] bool onTrash(const DockInstance& instance, float x, float y);
-  // The local paths of a dropped text/uri-list.
-  [[nodiscard]] std::vector<std::filesystem::path> localPaths(const std::string& uriList);
+  // The Shelf must reject mixed drops as a unit. Apps can still open just the local files.
+  [[nodiscard]] std::vector<std::filesystem::path> localPaths(const std::string& uriList, bool requireAll = false);
   // True when the app's Exec takes files or URIs (%f %F %u %U).
   [[nodiscard]] bool takesFiles(const DesktopEntry& entry);
   // The Exec lines that open a dropped text/uri-list (Desktop Entry spec): %F/%U get every item, %f/%u one item per

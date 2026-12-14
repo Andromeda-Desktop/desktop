@@ -103,6 +103,7 @@ namespace settings {
             {"launcher", "Launcher"},         {"clipboard", "Clipboard"},
             {"control-center", "Control Center"}, {"notifications", "Notifications"},
             {"session", "Power Menu"},        {"wallpaper", "Wallpaper"},
+            {"shelf", "Files Shelf"},
             {"display-mode", "Display Mode"},
         };
         const std::string panel = firstWord(rest);
@@ -355,7 +356,7 @@ namespace settings {
 
     // What "+ Add…" offers in a category that is neither Apps nor a custom command.
     std::vector<Choice> actionChoices(const SettingsShortcutsContext& ctx, std::string_view category) {
-      static constexpr std::array<std::string_view, 25> kShell{
+      static constexpr std::array<std::string_view, 26> kShell{
           "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
           "panel-toggle control-center", "panel-toggle notifications",  "panel-toggle session",
           "panel-toggle wallpaper",      "settings-toggle",             "activity-open",
@@ -364,7 +365,7 @@ namespace settings {
           "screen-record-toggle",        "volume-up",                   "volume-down",
           "volume-mute",                 "mic-mute",                    "media toggle",
           "media next",                  "media previous",              "brightness-up",
-          "brightness-down",
+          "brightness-down",            "panel-toggle shelf",
       };
       std::vector<Choice> out;
       for (std::string_view command : kShell) {

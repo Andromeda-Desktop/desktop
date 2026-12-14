@@ -4,6 +4,10 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "core/input/input_codes.h"
+#include "platform/input_events.h"
+#include "render/scene/accessible.h"
+#include <utility>
 #include "core/ui_phase.h"
 #include "ipc/ipc_service.h"
 #include "render/core/renderer.h"
@@ -56,9 +60,23 @@ float ToastOverlay::uiScale() const {
   return m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
 }
 
-void ToastOverlay::show(std::string text) {
+bool ToastOverlay::undo(Receipt receipt) {
+  if (!m_undo || receipt != m_receipt || m_phase != Phase::Shown) return false;
+  auto action = std::exchange(m_undo, {});
+  startHide();
+  action();
+  return true;
+}
+
+bool ToastOverlay::onPointerEvent(const PointerEvent& event) {
+  if (!m_surface || event.nativeSurface != m_surface->wlSurface() || !m_undo) return false;
+  if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT && event.pressed) undo(m_receipt);
+  return true;
+}
+
+ToastOverlay::Receipt ToastOverlay::show(std::string text, std::function<void()> undo) {
   if (m_wayland == nullptr || m_renderContext == nullptr) {
-    return;
+    return 0;
   }
   m_text = std::move(text);
   m_textChanged = true;
@@ -66,7 +84,7 @@ void ToastOverlay::show(std::string text) {
   case Phase::Hidden:
     createSurface();
     if (m_surface == nullptr) {
-      return;
+      return 0;
     }
     break;
   case Phase::Hiding:
@@ -76,15 +94,20 @@ void ToastOverlay::show(std::string text) {
   case Phase::Shown:
     break;
   }
+  m_surface->setInputRegion({});
+  m_undo = std::move(undo);
   m_phase = Phase::Shown;
   m_surface->requestLayout();
-  m_timeout.start(std::chrono::milliseconds(Tokens::componentToastTimeoutMs), [this] { startHide(); });
+  m_timeout.start(std::chrono::milliseconds(m_undo ? 5000 : Tokens::componentToastTimeoutMs), [this] { startHide(); });
+  return ++m_receipt;
 }
 
 void ToastOverlay::startHide() {
   if (m_phase != Phase::Shown) {
     return;
   }
+  m_undo = {};
+  m_surface->setInputRegion({});
   m_phase = Phase::Hiding;
   const bool animated = m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffectsFast, scalar(0.0), [this](auto reason) {
     if (reason != DskSurfaceClient::EndReason::Finished) {
@@ -149,6 +172,8 @@ void ToastOverlay::destroySurface() {
   m_glassConn = {};
   m_root.reset();
   m_capsule = nullptr;
+  m_action = nullptr;
+  m_undo = {};
   m_label = nullptr;
   m_glyph = nullptr;
   m_glass.reset();
@@ -196,11 +221,21 @@ void ToastOverlay::prepareFrame() {
         .maxWidth = width - 2.0F * Tokens::spaceP16 * s - Tokens::sizeSymbol * s,
         .maxLines = 1,
     }));
+    row->addChild(ui::label({
+        .out = &m_action,
+        .text = "Undo",
+        .fontSize = Tokens::typeBody.size * s,
+        .color = colorSpecFromRole(ColorRole::AccentText),
+    }));
+    m_action->setAccessible({.role = AccessibleRole::Button, .name = "Undo", .actionName = "Undo"});
     m_capsule = row;
     m_surface->setSceneRoot(m_root.get());
   }
   m_root->setSize(width, height);
   if (m_textChanged) {
+    m_action->setVisible(static_cast<bool>(m_undo));
+    const auto reserve = Tokens::spaceP16 * 2 + Tokens::sizeSymbol + (m_undo ? Tokens::spaceP64 : 0);
+    m_label->setMaxWidth(std::max(1.0F, width - reserve * s));
     m_label->setText(m_text);
     m_textChanged = false;
   }
@@ -208,6 +243,11 @@ void ToastOverlay::prepareFrame() {
   row->layout(renderer);
   const float x = std::round((width - row->width()) * 0.5F);
   row->setPosition(x, 0.0F);
+  if (m_undo) {
+    const float pad = Tokens::spaceP8 * s;
+    m_surface->setInputRegion({InputRect{static_cast<int>(x + m_action->x() - pad), 0,
+                                         static_cast<int>(m_action->width() + pad * 2), static_cast<int>(height)}});
+  }
   const glass::Material material = Style::islandGlass();
   const bool compositorTint = m_surface->setGlassCard(GlassCard{
       .rect = GlassRect::from({static_cast<int>(x), 0, static_cast<int>(std::ceil(row->width())), static_cast<int>(height)}),

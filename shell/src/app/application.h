@@ -183,6 +183,8 @@ struct BluetoothState;
 struct NetworkState;
 struct PowerProfilesState;
 
+namespace shelf { class ShelfPanel; }
+
 class Application {
 public:
   Application();
@@ -528,6 +530,7 @@ private:
   WallpaperScanner m_wallpaperScanner;
   Bar m_bar;
   Dock m_dock;
+  shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

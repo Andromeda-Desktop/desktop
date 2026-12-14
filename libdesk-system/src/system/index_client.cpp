@@ -30,6 +30,17 @@ std::string IndexClient::socketPath() {
 bool IndexClient::reachable() { return static_cast<bool>(connectToDaemon()); }
 
 bool IndexClient::query(int limit, std::string_view words, std::string_view kind) {
+  std::string text(words);
+  std::ranges::replace(text, '\n', ' ');
+  return request(std::format("query {} {}{}{}\n", limit, kind.empty() ? "" : "kind:", kind, kind.empty() ? text : " " + text));
+}
+
+bool IndexClient::newestFiles(int limit, std::string_view directory) {
+  if (!directory.starts_with('/') || directory.find_first_of("\t\r\n") != std::string_view::npos) return false;
+  return request(std::format("newest {} {}\n", limit, directory));
+}
+
+bool IndexClient::request(std::string line) {
   if (!m_fd) {
     m_fd = connectToDaemon();
     if (!m_fd || fcntl(m_fd.get(), F_SETFL, fcntl(m_fd.get(), F_GETFL) | O_NONBLOCK) != 0) {
@@ -37,9 +48,7 @@ bool IndexClient::query(int limit, std::string_view words, std::string_view kind
       return false;
     }
   }
-  std::string text(words);
-  std::ranges::replace(text, '\n', ' ');
-  m_out += std::format("query {} {}{}{}\n", limit, kind.empty() ? "" : "kind:", kind, kind.empty() ? text : " " + text);
+  m_out += line;
   if (!flush()) {
     close();
     return false;
