@@ -20,6 +20,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        id: objects
+        with:
+          path: ~/.cache/shelf-probe
+          key: shelf-probe-106-ubuntu2604-1
       - name: Source and test harness
         run: |
           bash -n tests/e2e/files_shelf.sh
@@ -33,7 +38,9 @@ jobs:
           EOF
       - name: Compile matched clients and run focused tests
         run: |
-          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -e CC_LD=mold -e CXX_LD=mold -v "$PWD:/src" -w /src shelf-check bash -euo pipefail <<'EOF'
+          mkdir -p "$HOME/.cache/shelf-probe"
+          docker run --rm -i -v "$HOME/.cache/shelf-probe:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=600M --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -e CC_LD=mold -e CXX_LD=mold -v "$PWD:/src" -w /src shelf-check bash -euo pipefail <<'EOF'
+          export PATH=/usr/lib/ccache/bin:$PATH
           build() { tools/build.sh "$@"; }
           setup() { build meson setup --buildtype=debug -Ddebug=false "$@"; }
           compile() { build ninja -C "$1" -j"$(nproc)" -k 10 "${@:2}"; }
@@ -46,9 +53,14 @@ jobs:
           compile compositor/build-debug tests/keybind-parse-test andromeda tests/pointer-client tests/desktop-client
           build meson test -C compositor/build-debug --no-rebuild --print-errorlogs keybind-parse
           setup -Dtests=enabled shell/build-debug shell
-          compile shell/build-debug andromeda-shell shelf_test pipe_io_test virtual_grid_view_gesture_test
+          compile shell/build-debug andromeda-shell andromeda-shell.so shelf_test pipe_io_test virtual_grid_view_gesture_test
           build meson test -C shell/build-debug --no-rebuild --print-errorlogs shelf pipe_io virtual_grid_view_gesture
           EOF
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: steps.objects.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/shelf-probe
+          key: shelf-probe-106-ubuntu2604-1
       - name: Headless Files to Shelf to GTK
         run: |
           if ! test -c /dev/udmabuf; then
@@ -60,7 +72,7 @@ jobs:
       - name: Fixture diagnostics
         if: failure()
         run: |
-          for f in artifacts/files-shelf/*.log; do test ! -f "$f" || tail -n 40 "$f"; done
+          for f in artifacts/files-shelf/*.log; do test ! -f "$f" || tail -n 100 "$f"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
