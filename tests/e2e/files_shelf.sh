@@ -21,6 +21,10 @@ with_noctalia '
   WAIT_S=8
   export DESK_FILES_GEOMETRY=1
   "$FILES" "$H/Docs" > "$OUT/files.log" 2>&1 &
+  mapped() {
+    "$ANDROMEDA" windows --json | jq -e "any(.. | objects; .app_id? == \"dev.andromeda.Files\" and .w > 0)" > /dev/null
+  }
+  wait_for "Files window did not map" mapped
   wait_for "Files did not list one.txt" grep -q "geometry item one.txt " "$OUT/files.log"
   settle_shell
   park() {
@@ -30,13 +34,15 @@ with_noctalia '
     x=$((x + $(jq .x <<< "$win"))); y=$((y + $(jq .y <<< "$win")))
     "$POINTER" 1280 720 move "$x" "$y" pause 450 press 272 move "$((x+6))" "$((y+6))" \
         move "$((x+24))" "$((y+22))" move 920 360 pause 450 move 1198 360 pause 300 move 1200 360 pause 180 release 272
+    "$ANDROMEDA" layers --json > "$OUT/layers-$name.log"
     wait_for "drop did not persist $name.txt" jq -e "(.held|length)==$count and (.[\"held\"][0][0] | endswith(\"/$name.txt\"))" "$STATE"
     test -f "$H/Docs/$name.txt"
   }
   park one 1
   park two 2
   park three 3
-  "$ANDROMEDA" layers --json | jq -e "any(.[]; .namespace == \"andromeda-shelf\" and .mapped and .w == 64)"
+  parked() { "$ANDROMEDA" layers --json | jq -e "any(.. | objects; .namespace? == \"andromeda-shelf\" and .mapped and (.w // .width) == 64)" >/dev/null; }
+  wait_for "dock-off pill did not appear" parked
   grim "$OUT/pill.png"
   cp "$OUT/noctalia.log" "$OUT/first-shell.log"
 '
@@ -47,7 +53,7 @@ with_noctalia '
   ptr() { "$POINTER" 1280 720 "$@" > /dev/null; }
   opened() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
-  pill() { "$ANDROMEDA" layers --json | jq -e "any(.[]; .namespace == \"andromeda-shelf\" and .mapped and .w == 64)" > /dev/null; }
+  pill() { "$ANDROMEDA" layers --json | jq -e "any(.. | objects; .namespace? == \"andromeda-shelf\" and .mapped and (.w // .width) == 64)" > /dev/null; }
   open() {
     local n=$1 line count
     line=$(wc -l < "$OUT/noctalia.log")
