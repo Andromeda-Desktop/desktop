@@ -59,6 +59,7 @@
 #include "launcher/emoji_provider.h"
 #include "launcher/math_provider.h"
 #include "launcher/panel_provider.h"
+#include "launcher/settings_provider.h"
 #include "launcher/plugin_launcher_provider.h"
 #include "launcher/session_provider.h"
 #include "launcher/files_provider.h"
@@ -758,7 +759,7 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel("display-mode", std::make_unique<DisplayModePanel>(m_wayland));
   m_panelManager.registerPanel("test", std::make_unique<TestPanel>());
   m_panelManager.registerPanel("phone", std::make_unique<PhonePanel>(m_linkService.get()));
-  auto controlCenterPanel = std::make_unique<ControlCenterPanel>(ControlCenterServices{
+  const ControlCenterServices controlCenterServices{
       .notifications = &m_notificationManager,
       .audio = pipewire(),
       .easyEffects = m_easyEffectsService.get(),
@@ -796,7 +797,8 @@ void Application::initPanelManagerAndPanels() {
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
       .softwareUpdates = [this] { return softwareUpdateService(); },
-  });
+  };
+  auto controlCenterPanel = std::make_unique<ControlCenterPanel>(controlCenterServices);
   ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();
   m_panelManager.registerPanel("control-center", std::move(controlCenterPanel));
   {
@@ -809,8 +811,11 @@ void Application::initPanelManagerAndPanels() {
         std::make_unique<MenuProvider>(&m_compositorPlatform, m_bus.get(), m_appMenuRegistrar.get())
     );
     launcherPanel->addProvider(
-        std::make_unique<PanelProvider>(&m_panelManager, controlCenterPanelPtr, &m_configService)
+        std::make_unique<PanelProvider>(
+            &m_panelManager, controlCenterPanelPtr, &m_configService, controlCenterServices.shortcutServices()
+        )
     );
+    launcherPanel->addProvider(std::make_unique<SettingsProvider>(m_panelManager, m_configService));
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));

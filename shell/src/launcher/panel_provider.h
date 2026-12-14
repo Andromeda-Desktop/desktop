@@ -2,6 +2,9 @@
 
 #include "launcher/launcher_provider.h"
 
+#include "shell/control_center/shortcut_registry.h"
+#include "shell/control_center/shortcut_services.h"
+
 class PanelManager;
 class ControlCenterPanel;
 class ConfigService;
@@ -12,20 +15,28 @@ class ConfigService;
 // shell.launcher.panels.ignored are left out.
 class PanelProvider : public LauncherProvider {
 public:
-  PanelProvider(PanelManager* panelManager, ControlCenterPanel* controlCenterPanel, ConfigService* config);
+  PanelProvider(PanelManager* panelManager, ControlCenterPanel* controlCenterPanel, ConfigService* config,
+                ShortcutServices shortcuts = {});
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "pan"; }
   [[nodiscard]] std::string_view id() const override { return "Panels"; }
   [[nodiscard]] std::string displayName() const override;
   [[nodiscard]] std::string_view defaultGlyphName() const override { return "rectangle"; }
+  [[nodiscard]] bool defaultIncludeInGlobalSearch() const override { return true; }
+  void setResultsChangedCallback(std::function<void()> callback) override { m_changed = std::move(callback); }
   [[nodiscard]] bool supportsGrid() const override { return false; }
   [[nodiscard]] bool trackUsage() const override { return true; }
 
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
 
+  [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
+
   bool activate(const LauncherResult& result) override;
 
 private:
+  [[nodiscard]] std::vector<LauncherResult> panels(std::string_view text, bool prefixed) const;
+  std::vector<std::unique_ptr<Shortcut>> m_shortcuts;
+  std::function<void()> m_changed;
   PanelManager* m_panelManager = nullptr;
   ControlCenterPanel* m_controlCenterPanel = nullptr;
   ConfigService* m_config = nullptr;

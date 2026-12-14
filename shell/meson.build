@@ -472,6 +472,7 @@ _noctalia_source_paths = [
   'src/calculator/calculator_service.cpp',
   'src/launcher/panel_catalog.cpp',
   'src/launcher/panel_provider.cpp',
+  'src/launcher/settings_provider.cpp',
   'src/launcher/plugin_launcher_provider.cpp',
   'src/launcher/session_provider.cpp',
   'src/launcher/klipy_provider.cpp',
@@ -1467,6 +1468,7 @@ if build_tests
     'workspaces_widget',
     'xdg_autostart',
     'launcher_view',
+    'launcher_settings',
     'menu_provider',
     'notification_center_model',
     'link_commands',
@@ -1482,7 +1484,7 @@ if build_tests
       override_options: ['b_ndebug=false'],
     )
     test_args = []
-    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider'
+    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']

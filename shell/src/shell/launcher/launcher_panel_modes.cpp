@@ -355,8 +355,10 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   m_ui.previewGlyph->setGlyph(result.glyphName.empty() ? "app-window" : result.glyphName);
   m_ui.previewGlyph->setVisible(!imageReady && !emoji);
   m_ui.previewGlyph->setParticipatesInLayout(!imageReady && !emoji);
+  const bool toggle = result.presentation == "quick-toggle";
   m_ui.previewOpen->setText(
       i18n::tr(
+          toggle ? "launcher.pill.toggle" :
           emoji || (pasteModeActive() && result.presentation != "action") ? "launcher.pill.paste-hint"
                                                                                   : "launcher.pill.open-hint"
       )
@@ -382,7 +384,7 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   }
   const bool clip = result.presentation.starts_with("clipboard");
   const bool file = result.providerId == "Files" && result.id != FilesProvider::kShowAllId;
-  const bool hasAction = clip || file || (entry != nullptr && !entry->actions.empty());
+  const bool hasAction = toggle || clip || file || (entry != nullptr && !entry->actions.empty());
   const bool clipImage = result.presentation == "clipboard-image";
   const bool clipFiles = result.presentation == "clipboard-files";
   m_ui.previewOpenImage->setText(i18n::tr(clipFiles ? "launcher.files.reveal" : "launcher.clipboard.open"));
@@ -392,7 +394,9 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   m_ui.previewCopyPath->setParticipatesInLayout(clipFiles);
   m_ui.previewAction->setVisible(hasAction);
   m_ui.previewAction->setParticipatesInLayout(hasAction);
-  if (clip) {
+  if (toggle) {
+    m_ui.previewAction->setText(i18n::tr("launcher.pill.open-controls"));
+  } else if (clip) {
     m_ui.previewAction->setText(i18n::tr(result.pinned ? "launcher.clipboard.unpin" : "launcher.clipboard.pin"));
   } else if (file) {
     m_ui.previewAction->setText(i18n::tr("launcher.files.reveal"));
@@ -612,6 +616,13 @@ FilesProvider* LauncherPanel::filesProvider() const {
 
 void LauncherPanel::activatePreviewAction() {
   if (m_selectedIndex >= m_results.size()) {
+    return;
+  }
+  if (m_results[m_selectedIndex].presentation == "quick-toggle") {
+    auto it = std::ranges::find(m_providers, "Panels", [](const auto& p) { return p->id(); });
+    if (it != m_providers.end() && (*it)->activate(LauncherResult{.id = "control-center", .providerId = "Panels"})) {
+      finishActivation(**it, "control-center", false);
+    }
     return;
   }
   if (auto* files = filesProvider(); files != nullptr && m_results[m_selectedIndex].providerId == "Files") {

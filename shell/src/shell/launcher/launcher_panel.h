@@ -367,7 +367,8 @@ private:
   [[nodiscard]] bool filesScope() const noexcept { return m_view.is<launcher_view::Files>(); }
   [[nodiscard]] bool appsView() const noexcept { return m_view.is<launcher_view::Apps>(); }
   // Only the clipboard shows the list in a 360 pane beside a preview; every other list is full width.
-  [[nodiscard]] bool previewSplit() const noexcept { return m_view.mediaProviderId() == "Clipboard"; }
+  [[nodiscard]] bool previewSplit() const noexcept { return m_view.mediaProviderId() == "Clipboard"
+      || (!m_results.empty() && m_results.front().presentation == "quick-toggle"); }
   [[nodiscard]] std::string_view modeProviderId() const noexcept { return m_view.mediaProviderId(); }
   // A paste mode (clipboard, emoji, ...) shows the mode tabs and pastes; the power mode runs its rows.
   [[nodiscard]] bool pasteModeActive() const noexcept;

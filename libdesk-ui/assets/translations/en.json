@@ -1370,6 +1370,7 @@
         "actions": "Actions",
         "all-apps": "All Apps",
         "commands": "Commands",
+        "controls": "Controls",
         "other-apps": "Other Apps",
         "pinned": "Pinned",
         "providers": "Providers",
@@ -1506,6 +1507,8 @@
       "copied-toast": "Copied to the clipboard"
     },
     "pill": {
+      "toggle": "Toggle",
+      "open-controls": "Open in Control Center",
       "actions-hint": "Actions",
       "back-hint": "Back",
       "kind-hint": "Kind",

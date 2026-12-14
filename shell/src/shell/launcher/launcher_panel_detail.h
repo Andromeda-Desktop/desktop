@@ -1034,6 +1034,7 @@ namespace launcher_detail {
       row->addChild(std::move(text));
       auto actions = ui::row({.out = &m_actions, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
       actions->addChild(ui::button({
+          .out = &m_open,
           .text = i18n::tr("launcher.pill.open"),
           .fontSize = Tokens::typeBody.size * scale,
           .controlHeight = Tokens::sizeControlM * scale,
@@ -1069,6 +1070,7 @@ namespace launcher_detail {
       m_title->setText(result.title);
       m_subtitle->setText(subtitle);
       m_subtitle->setVisible(!subtitle.empty());
+      m_open->setText(i18n::tr(result.presentation == "quick-toggle" ? "launcher.pill.toggle" : "launcher.pill.open"));
       m_newWindow->setVisible(newWindow);
       m_newWindow->setParticipatesInLayout(newWindow);
       auto& accessible = accessibleState();
@@ -1111,6 +1113,7 @@ namespace launcher_detail {
     Label* m_title = nullptr;
     Label* m_subtitle = nullptr;
     Flex* m_actions = nullptr;
+    Button* m_open = nullptr;
     Button* m_newWindow = nullptr;
   };
 
