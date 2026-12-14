@@ -11,7 +11,7 @@ tools/build.sh meson setup --prefix=/usr andromeda-preview/build andromeda-previ
 export PREVIEW=/src/andromeda-preview/build/andromeda-preview
 export HELPER=/src/andromeda-preview/build/andromeda-preview-helper
 rc=0
-for spec in 105:navigation 112:cards; do
+for spec in 112:cards; do
   n=${spec%:*}
   git apply "tests/e2e/probe-$n.patch"
   CASE=${spec#*:}

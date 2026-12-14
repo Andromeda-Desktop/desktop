@@ -2,6 +2,9 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 boot_headless 1
+printf '\n[output.HEADLESS-1]\nmode = "1920x1080@60"\nscale = 1\n' >> "$RUNTIME/andromeda.toml"
+run "$ANDROMEDA" msg config-reload >/dev/null
+sleep 1
 H=$RUNTIME/home
 SRC=$H/fixtures
 mkdir -p "$SRC" "$H/.local/state/andromeda/dev.andromeda.Files"
@@ -67,6 +70,12 @@ if [[ $CASE == navigation ]]; then
   show broken.pdf; snap 16-broken
   show unknown.zzz; snap 17-unknown
 else
+  # Reach the actual responsive Details side panel, without changing its width threshold.
+  run "$ANDROMEDA" msg "window-modify-width-right:+0.40" >/dev/null
+  sleep 1
+  win "$APP" > "$OUT/files-wide.json"
+  if ! grep -q 'details pane on mode docked' "$OUT/files.log"; then key -M alt -k p -m alt; fi
+  grep -q 'details pane on mode docked' "$OUT/files.log" || { echo 'FAIL details panel did not dock'; cat "$OUT/files-wide.json"; exit 1; }
   for sample in story.md table.csv code.py binary.txt; do
     if mapped "$PAPP"; then
       key -k Escape
@@ -77,16 +86,24 @@ else
     show "$sample"; snap "quick-look-$sample"
   done
   key -k Escape; poll_for 5 unmapped "$PAPP" || exit 1
-  # Use the native FileChooser request and the real picker without relying on the desktop portal's service activation files.
+  # Go through the real public portal. The private backend correctly rejects direct callers.
+  mkdir -p "$RUNTIME/portals" "$H/.config/xdg-desktop-portal"
+  cp "$ROOT/apps/files/data/andromeda-files.portal" "$RUNTIME/portals/"
+  printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.FileChooser=andromeda-files\n' \
+    > "$H/.config/xdg-desktop-portal/andromeda-portals.conf"
   spawn "${envs[@]}" "$FILES" --picker > "$OUT/picker.log" 2>&1
   PORTAL=org.freedesktop.impl.portal.desktop.andromeda.Files
   poll_for 10 bus_owner "$PORTAL"
-  opts=$(python3 -c 'import os,sys; print("{\x27current_folder\x27: <["+ ", ".join("byte "+str(x) for x in os.fsencode(sys.argv[1])+b"\0") + "]>}")' "$SRC")
-  DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" gdbus call --session -d "$PORTAL" -o /org/freedesktop/portal/desktop \
-    -m org.freedesktop.impl.portal.FileChooser.OpenFile /org/freedesktop/portal/desktop/request/andromeda/probe \
-    dev.andromeda.Probe "" "Open" "$opts" > "$OUT/picker-response.log" 2>&1 &
+  spawn "${envs[@]}" XDG_CURRENT_DESKTOP=andromeda XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" \
+    /usr/lib/xdg-desktop-portal --verbose > "$OUT/portal.log" 2>&1
+  poll_for 10 bus_owner org.freedesktop.portal.Desktop || { cat "$OUT/portal.log"; exit 1; }
+  sed '/dialog.set_filters(filters)/d' "$ROOT/tests/e2e/gtk_file_dialog.py" > "$RUNTIME/gtk-probe.py"
+  spawn "${envs[@]}" GTK_A11Y=none GDK_DEBUG=portals python3 "$RUNTIME/gtk-probe.py" open "$SRC" \
+    > "$OUT/picker-response.log" 2>&1
   APP=dev.andromeda.Files.Picker
-  poll_for 10 mapped "$APP" || { cat "$OUT/picker.log" "$OUT/picker-response.log"; exit 1; }
-  sleep 1
+  poll_for 10 mapped "$APP" || { cat "$OUT/picker.log" "$OUT/portal.log" "$OUT/picker-response.log"; exit 1; }
+  sleep .8
+  if ! grep -q 'details pane on' "$OUT/picker.log"; then key -M alt -k p -m alt; fi
   for sample in story.md table.csv code.py; do pick "$sample"; sleep .7; snap "picker-$sample"; done
+  key -k Escape
 fi
