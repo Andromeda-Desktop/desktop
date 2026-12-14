@@ -1,24 +1,42 @@
-name: Review clean Terminal fixture captures
+name: Verify Terminal pager
 on:
   pull_request:
     branches: [terminal/sidebar-prefs-scrollback-close]
 permissions:
-  actions: read
   contents: read
 jobs:
-  review:
+  pager:
     if: github.head_ref == 'ci/check-terminal-ux-a' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 5
     steps:
-      - name: Inspect the screenshots generated on this branch
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Exercise escape in a real PTY
         run: |
-          gh run download 49345468664 --repo Andromeda-Desktop/desktop -n terminal-walkthrough -D shots
-          cd shots
-          for f in sessions/{five,search-sessions,after-escape} redo/{scrollback,scrollback-quit,prefs-type} close/{close-running,close-vim}; do
-            echo "BEGIN_FRAME $f"
-            base64 -w 1024 "$f.png"
-            echo "END_FRAME"
-          done
+          docker run --rm -i ubuntu:26.04 bash -es <<'DOCKER'
+          apt-get update -qq
+          apt-get install -qqy less python3
+          less --version
+          python3 - <<'PY'
+          import pty,os,select,time,fcntl,termios,struct
+          open('/tmp/a','w').write("Term output\n"*50)
+          for key in ["^[ quit", r"\e quit",r"\033 quit","^[ quit\n","^[ quit\n^Q quit\n", "q quit\n^[ quit"]:
+              pid,fd=pty.fork()
+              if not pid:
+                  os.environ.update(TERM="xterm-256color", LESSCHARSET="utf-8")
+                  fcntl.ioctl(0,termios.TIOCSWINSZ,struct.pack("HHHH",24,80,0,0))
+                  os.execvp("less",["less","+G","-P","sScrollback · ~ · q closes","--lesskey-content="+key,"/tmp/a"])
+              time.sleep(.25)
+              print(repr(key),os.read(fd,8192)[-100:])
+              os.write(fd,b'\x1b')
+              time.sleep(.5)
+              status=os.waitpid(pid,os.WNOHANG)
+              print('exit',status)
+              if not status[0]:
+                  os.write(fd,b'q')
+                  time.sleep(.25)
+                  if not os.waitpid(pid,os.WNOHANG)[0]:
+                      os.kill(pid,9)
+                      os.waitpid(pid,0)
+              os.close(fd)
+          PY
+          DOCKER
