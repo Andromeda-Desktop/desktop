@@ -63,9 +63,11 @@ float liquid_band(vec2 size, float liquid, float scale) {
   return min(min(size.x, size.y) * 0.25, (16.0 + 48.0 * liquid) * scale);
 }
 
-// Snell's law in slope form for a cubic bezel with zero slope and curvature at the flat body.
+float bezel_slope(float t) { return 1.5 * t * t; }
+
+// Snell's law and Fresnel reflection use the same cubic bezel slope.
 float lens_shift(float t) {
-  float slope = 1.5 * t * t;
+  float slope = bezel_slope(t);
   float height = TOKEN_LENS_DEPTH + 1.5 - slope * t / 3.0;
   float n2 = TOKEN_LENS_IOR * TOKEN_LENS_IOR;
   float ray = sqrt(n2 + (n2 - 1.0) * slope * slope);
@@ -160,7 +162,10 @@ float glass_specular(float shine, float d, float band, float scale, vec2 normal,
     float key = liquid_key_lit(normal);
     float facing = key * key + TOKEN_LENS_RIM_POINTER_BOOST * near;
     float edge = rim_edge(d, scale, false);
-    return shine * (0.65 * edge * min(facing, 1.0) + 0.16 * glow * glow * (key + near));
+    float slope = bezel_slope(clamp(1.0 + d / band, 0.0, 1.0));
+    float x = 1.0 - inversesqrt(1.0 + slope * slope);
+    float highlight = 0.65 * edge * min(facing, 1.0) + 0.16 * glow * glow * (key + near);
+    return shine * mix(highlight, 1.0, x * x * x * x * x);
   }
   return shine * (0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft)) * rim_facing(normal, near, soft);
 }

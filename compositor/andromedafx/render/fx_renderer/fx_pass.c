@@ -3844,6 +3844,20 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
   }
 
+  // Fold both faces' normal-incidence reflection into the tint before the plain interior and bezel split.
+  struct fx_render_blur_pass_options lit;
+  if (fx_options->liquid > 0.0f && fx_options->rim > 0.0f && fx_options->tint_mix[3] < 1.0f) {
+    lit = *fx_options;
+    const float n = TOKEN_LENS_IOR;
+    const float f = (n - 1.0f) * (n - 1.0f) / (n * n + 1.0f);
+    const float a = lit.tint_mix[3];
+    const float reflected = f * lit.rim * (1.0f - a);
+    lit.tint_mix[3] = a + reflected;
+    for (int i = 0; i < 3; ++i) {
+      lit.tint_mix[i] = (a * lit.tint_mix[i] + reflected) / lit.tint_mix[3];
+    }
+    fx_options = &lit;
+  }
   if (fuse) {
     render_blur_composite(pass, fx_options, buffer, blur_texture, &final_upsample, glass, lens);
   } else {
