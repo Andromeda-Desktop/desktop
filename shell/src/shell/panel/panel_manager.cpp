@@ -19,6 +19,7 @@
 #include "scripting/plugin_id.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/panel/glass_piece.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
@@ -446,7 +447,10 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
       sendSheetTint();
     }
   });
-  m_glassToneConn = bindIslandTone(m_sceneRoot, [this] {
+  m_glassToneConn = Style::glassChanged().connect([this] {
+    if (m_sceneRoot != nullptr && !m_compactProbe) {
+      applyIslandTone(*m_sceneRoot);
+    }
     if (isOpen()) {
       updateGlassDensity();
       sendSheetTint();
@@ -1874,6 +1878,8 @@ void PanelManager::destroyPanel() {
   m_pieceOpacity.clear();
   m_pieceRest.clear();
   m_piecesShown = false;
+  m_compactProbe = false;
+  m_compactAppearance.reset();
   m_dsk = nullptr;
   m_sheetElevated = false;
   m_restClip = {};
@@ -2752,6 +2758,18 @@ bool PanelManager::piecesActive() const {
 
 void PanelManager::syncGlassPieces(bool material) {
   const bool active = piecesActive() && m_sceneRoot != nullptr;
+  const bool probe = active && !m_lifecycle.closing() && m_activePanel->usesAdaptiveGlass()
+      && adaptiveLiquid(compositorTint());
+  if (probe != m_compactProbe && m_dsk != nullptr) {
+    m_compactProbe = m_dsk->setBackdropProbe(probe) && probe;
+    material = true;
+  }
+  if (!m_compactProbe) {
+    m_compactAppearance.reset();
+  }
+  if (m_sceneRoot != nullptr) {
+    m_compactAppearance.apply(*m_sceneRoot);
+  }
   if (active != m_piecesShown) {
     m_piecesShown = active;
     // The sheet chrome (fill, hairline, shadow) shows only while the panel has no pieces.
@@ -2840,12 +2858,22 @@ void PanelManager::syncGlassPieces(bool material) {
     material = true;
   }
   while (m_pieceShapes.size() < pieces.size()) {
-    m_pieceShapes.push_back(std::make_unique<DskShapeClient>(*m_dsk));
+    auto shape = std::make_unique<DskShapeClient>(*m_dsk);
+    if (m_pieceShapes.empty() && m_activePanelId == "launcher") {
+      shape->setOnLuminance([this](glass::BackdropSample sample) { onCompactBackdrop(sample); });
+    }
+    m_pieceShapes.push_back(std::move(shape));
     m_pieceClips.push_back({});
   }
   m_pieceShapes.resize(pieces.size());
   m_pieceClips.resize(pieces.size());
   m_pieceOpacity.resize(pieces.size(), -1.0F);
+  glass::Material selected;
+  if (material) {
+    const bool fixedPanel = m_activePanelId == "control-center"
+        || (m_activePanelId == "launcher" && !m_activePanel->usesAdaptiveGlass());
+    selected = fixedPanel ? fixedPanelGlass() : m_compactAppearance.material();
+  }
   for (std::size_t i = 0; i < pieces.size(); ++i) {
     DskShapeClient& shape = *m_pieceShapes[i];
     if (pieces[i].clip != m_pieceClips[i]) {
@@ -2864,9 +2892,10 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      // Every piece is the island's material (tint_regular), the launcher results card too.
-      sendIslandGlass(shape, *m_dsk, true);
-      shape.set(DskSurfaceClient::Property::Tint, islandGlassTint(compositorTint(), m_sceneRoot.get()));
+      setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &selected);
+      if (m_dsk->hasTintProperty()) {
+        m_compactAppearance.sendTint(shape, compositorTint() ? selected.tint : 0.0F, m_sceneRoot.get());
+      }
     }
   }
 }
@@ -2876,12 +2905,23 @@ void PanelManager::bindBackdrop() {
     return;
   }
   m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
+  if (m_activePanelId == "launcher" && !m_dsk->hasShapeLuminance()) {
+    m_dsk->setOnLuminance([this](float value) { onCompactBackdrop({value, value, value}); });
+  }
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
     sendIslandGlass(*m_dsk, *m_dsk, true);
   }
   sendSheetTint();
+}
+
+void PanelManager::onCompactBackdrop(glass::BackdropSample sample) {
+  if (m_compactProbe && m_activePanel != nullptr && m_activePanel->usesAdaptiveGlass()
+      && adaptiveLiquid(compositorTint()) && !m_lifecycle.closing() && m_compactAppearance.sample(sample)) {
+    syncGlassPieces(true);
+    m_surface->requestRedraw();
+  }
 }
 
 void PanelManager::onGlassDensity(float density) {

@@ -358,6 +358,7 @@ namespace {
       },
       .presence = [](void*, dsk_surface_v1*, uint32_t) {},
       .backdrop_luminance = [](void*, dsk_surface_v1*, wl_fixed_t) {},
+      .shape_luminance = [](void*, dsk_surface_v1*, dsk_shape_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
   };
 
   constexpr wl_registry_listener kRegistryListener = {

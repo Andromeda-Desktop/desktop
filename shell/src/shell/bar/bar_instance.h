@@ -10,11 +10,13 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/bar/widget.h"
+#include "shell/chrome_transition.h"
 #include "shell/panel/attached_panel_context.h"
 #include "ui/signal.h"
 #include "shell/bar/bar_ink.h"
 #include "shell/bar/bar_scrim.h"
 #include "wayland/dsk_surface_client.h"
+#include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
 
 #include <array>
@@ -97,6 +99,7 @@ struct BarInstance {
   bar_scrim::Rect scrimMenu;
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
+  std::array<LiquidAppearance, 3> islandAppearances;
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
   // dsk v17: last content region sent (the island rects; nullopt = none, the whole bar draws).
   std::optional<std::vector<DskSurfaceClient::Value>> contentRects;
@@ -105,6 +108,11 @@ struct BarInstance {
   // bar-auto-hide-set off keeps autoHide true until the reveal completes; block hover helpers from replacing it.
   bool autoHideDisablePending = false;
   Timer autoHideDelayTimer;
+  // Look transition (shell/chrome_transition.h): this instance's record, the offset toward its own edge that it
+  // arrives from and leaves to, and the wait before it arrives.
+  shell::ChromeTransition::Id transitionId = 0;
+  shell::ChromeOffset chromeOffset;
+  Timer arrivalTimer;
   // smart_auto_hide: active workspace empty (or overview open) — keep the bar visible.
   bool smartAutoHidePinnedVisible = false;
   bool pointerInside = false;

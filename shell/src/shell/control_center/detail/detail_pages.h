@@ -252,6 +252,7 @@ namespace control_center {
     Input* m_reply = nullptr;
     Toggle* m_toggle = nullptr;
     std::uint32_t m_replyId = 0;
+    bool m_focusReply = false;
     bool m_active = false;
     bool m_photosAsked = false;
     std::size_t m_thumbsReady = 0;

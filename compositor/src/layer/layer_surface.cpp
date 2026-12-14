@@ -167,25 +167,25 @@ namespace andromeda {
     }
 
     // Groups liquid shapes that `same` pairs and that lie within `reach` px of a group member, at most 4 per group, in
-    // shape order. merges[leader] lists its group (2 or more); mergedAway marks the other members.
+    // shape order. merges[leader] lists its group (2 or more); mergedInto maps each other member to its leader.
     void groupMergedShapes(
         const std::vector<RoundedShape>& shapes, const std::vector<wlr_box>& clips, double scale, int reach,
         const std::function<bool(std::size_t, std::size_t)>& same,
-        std::vector<std::vector<SurfaceBlur::MergedShape>>& merges, std::vector<bool>& mergedAway
+        std::vector<std::vector<SurfaceBlur::MergedShape>>& merges, std::vector<std::optional<std::size_t>>& mergedInto
     ) {
       merges.assign(shapes.size(), {});
-      mergedAway.assign(shapes.size(), false);
+      mergedInto.resize(shapes.size());
       for (std::size_t lead = 0; lead < shapes.size(); ++lead) {
-        if (mergedAway[lead] || shapes[lead].flare > 0 || shapes[lead].corners) {
+        if (mergedInto[lead] || shapes[lead].flare > 0 || shapes[lead].corners) {
           continue;
         }
         std::vector<std::size_t> group{lead};
         for (std::size_t next = 0; next < group.size() && group.size() < 4; ++next) {
           for (std::size_t other = lead + 1; other < shapes.size() && group.size() < 4; ++other) {
-            if (!mergedAway[other] && shapes[other].flare == 0 && !shapes[other].corners && std::ranges::find(group, other) == group.end()
+            if (!mergedInto[other] && shapes[other].flare == 0 && !shapes[other].corners && std::ranges::find(group, other) == group.end()
                 && same(lead, other) && boxGap(clips[group[next]], clips[other]) < reach) {
               group.push_back(other);
-              mergedAway[other] = true;
+              mergedInto[other] = lead;
             }
           }
         }
@@ -1020,12 +1020,28 @@ namespace andromeda {
   void LayerSurface::sendLuminance() {
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
-    if (state == nullptr || !state->probe
-        || (m_sentLuminance && std::abs(*m_sentLuminance - m_backdropLuminance) < glass::kAdaptDeadband)) {
+    if (state == nullptr || !state->probe) {
       return;
     }
-    m_sentLuminance = m_backdropLuminance;
-    dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
+    if (!m_sentLuminance || std::abs(*m_sentLuminance - m_backdropLuminance) >= glass::kAdaptDeadband) {
+      m_sentLuminance = m_backdropLuminance;
+      dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
+    }
+    for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
+      auto& probe = m_shapeProbes[i];
+      const auto& sample = m_nodeLuminance[probe.node];
+      if (!sample || m_nodeArea[probe.node] <= 0) {
+        continue;
+      }
+      if (probe.sent && std::abs(probe.sent->mean - sample->mean) < glass::kAdaptDeadband
+          && std::abs(probe.sent->darkest - sample->darkest) < glass::kAdaptDeadband
+          && std::abs(probe.sent->brightest - sample->brightest) < glass::kAdaptDeadband) {
+        continue;
+      }
+      probe.sent = sample;
+      dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
+                              sample->mean, sample->darkest, sample->brightest);
+    }
   }
 
   void LayerSurface::densityChanged(bool glides) {
@@ -1088,8 +1104,6 @@ namespace andromeda {
     m_blur.setRim(m_glass.rim);
     m_blur.setSoftRim(m_glass.softRim);
     m_blur.setLens(m_glass.lens);
-    // Density follows the backdrop of any see-through glass, Frosted without an edge reflection too.
-    m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     if (state != nullptr) {
       const auto& c = state->motion.value(SurfaceMotion::Property::Clip);
       const double scale = shownScale(state->motion, m_layerSurface->surface);
@@ -1125,7 +1139,7 @@ namespace andromeda {
     std::vector<wlr_box> shapeClips;
     // Merged glass (kMergeReach): the shapes a group leader draws as one; a member that is not its leader draws nothing.
     std::vector<std::vector<SurfaceBlur::MergedShape>> merges;
-    std::vector<bool> mergedAway;
+    std::vector<std::optional<std::size_t>> mergedInto;
     const char* ns = m_layerSurface->namespace_;
     // The switcher's cards are a stack of separate rounded glasses: they never merge, and a card hides the glass under it.
     const bool switcher = ns != nullptr && std::string_view(ns) == kWindowSwitcherNamespace;
@@ -1158,7 +1172,8 @@ namespace andromeda {
     // dsk_shape_v1 (v10): the client names its glass shapes, so its blur region is not used for glass.
     m_shapeMaterials.clear();
     if (state != nullptr && m_rule.blur.value_or(true)) {
-      for (const SurfaceMotion* shape : state->shapes) {
+      for (std::size_t source = 0; source < state->shapes.size(); ++source) {
+        const SurfaceMotion* shape = state->shapes[source];
         const auto& c = shape->value(SurfaceMotion::Property::Clip);
         // A fill makes a flat shape (applySurfaceMotion): no glass, and the surface keeps its own.
         if (c[2] <= 0.0 || c[3] <= 0.0 || shape->value(SurfaceMotion::Property::Fill)[3] > 0.0) {
@@ -1210,6 +1225,7 @@ namespace andromeda {
         }
         shapes.push_back(rounded);
         m_shapeMaterials.push_back(ShapeMaterial{
+            .source = source,
             .glass = readDskGlass(*state, *shape),
             .opacity = static_cast<float>(shapeOpacity(*state, *shape)),
             .solo = rounded.rotation != 0.0 || shape->value(SurfaceMotion::Property::Solo)[0] >= 0.5,
@@ -1254,9 +1270,9 @@ namespace andromeda {
       };
       if (switcher) {
         merges.resize(shapes.size());
-        mergedAway.resize(shapes.size());
+        mergedInto.resize(shapes.size());
       } else {
-        groupMergedShapes(shapes, shapeClips, motionScale, mergeReach, same, merges, mergedAway);
+        groupMergedShapes(shapes, shapeClips, motionScale, mergeReach, same, merges, mergedInto);
       }
       for (std::size_t i = 0; i < shapes.size(); ++i) {
         if (merges[i].size() >= 2) {
@@ -1313,7 +1329,6 @@ namespace andromeda {
       m_blur.setRim(m_glass.rim);
       m_blur.setSoftRim(m_glass.softRim);
       m_blur.setLens(m_glass.lens);
-      m_blur.setBackdropSampling(m_glass.liquid > 0.0F || m_glass.rim > 0.0F || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     } else if (m_rule.blur.value_or(true) && dskClip
                && (clipGlass || (region != nullptr && dskClipRounded && pixman_region32_not_empty(region)))) {
       // The clip and its corner radius are the exact shape; a client region is a pixel staircase that shows past the
@@ -1415,9 +1430,21 @@ namespace andromeda {
     // nothing; the probe reads the clip box, so the whole surface stands in for a missing clip.
     const bool probe = state != nullptr && state->probe;
     m_blur.setProbe(probe);
-    if (probe) {
-      m_blur.setBackdropSampling(true);
+    m_shapeProbes.resize(probe && state->version >= 28 ? m_shapeMaterials.size() : 0);
+    for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
+      auto& target = m_shapeProbes[i];
+      const auto identity = state->shapes[m_shapeMaterials[i].source]->identity;
+      const auto node = mergedInto[i].value_or(i);
+      if (target.identity != identity || target.node != node) {
+        target = {.identity = identity, .node = node, .sent = std::nullopt};
+        // A reused blur node can still have the previous shape's readback in flight.
+        if (i < m_nodeLuminance.size()) {
+          m_nodeLuminance[i].reset();
+          (i == 0 ? m_blur : m_shapeBlurs[i - 1]).setBackdropSampling(false);
+        }
+      }
     }
+    m_blur.setBackdropSampling(probe || m_glass.seeThrough() || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
     if (probe && !clip) {
       clip = nodeBox;
       m_nodeArea[0] = nodeBox.width * nodeBox.height;
@@ -1446,10 +1473,6 @@ namespace andromeda {
         m_scene->tree, m_layerSurface->surface, nodeBox, box, corners, clip ? &*clip : nullptr, options, 1.0F, nullptr,
         region, glassOcclusion.empty() ? nullptr : &glassOcclusion.front()
     );
-    // A glass that already samples may see no new sample after the probe turns on: send the value it holds.
-    if (probe && !m_sentLuminance && m_density.measured()) {
-      sendLuminance();
-    }
     m_glassMask.update(m_scene->tree, m_layerSurface->surface, state);
     pixman_region32_fini(&scaledRegion);
     pixman_region32_fini(&rest);
@@ -1462,7 +1485,7 @@ namespace andromeda {
     for (std::size_t i = 0; i < m_shapeBlurs.size(); ++i) {
       SurfaceBlur& blur = m_shapeBlurs[i];
       const std::size_t shape = i + firstShapeBlur;
-      if (shape >= shapes.size() || (shape < mergedAway.size() && mergedAway[shape])) {
+      if (shape >= shapes.size() || (shape < mergedInto.size() && mergedInto[shape])) {
         blur.setBackdropSampling(false);
         m_nodeArea[i + 1] = 0;
         m_nodeLuminance[i + 1].reset();
@@ -1501,6 +1524,10 @@ namespace andromeda {
           merged ? corner_radii_all(0) : shapeCorners(shapes[shape], motionScale, kBlurCornerSlack), &shapeClips[shape],
           options, 1.0F, nullptr, nullptr, glassOcclusion.empty() ? nullptr : &glassOcclusion[shape]
       );
+    }
+    // A glass that already samples may see no new sample after the probe turns on.
+    if (probe && !m_sentLuminance && m_density.measured()) {
+      sendLuminance();
     }
     for (auto& covered : glassOcclusion) {
       pixman_region32_fini(&covered);
@@ -1622,6 +1649,8 @@ namespace andromeda {
       blur.hide();
     }
     m_density.reset();
+    m_shapeProbes.clear();
+    m_sentLuminance.reset();
     m_fade.snap(1.0);
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);

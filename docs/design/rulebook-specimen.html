@@ -303,6 +303,7 @@ canvas.plot { width: 100%; height: 120px; display: block; }
   <symbol id="next" viewBox="0 0 24 24"><path d="M3 5v14l8-7zM14 5v14l8-7z"/></symbol>
   <symbol id="prev" viewBox="0 0 24 24"><path d="M21 5v14l-8-7zM10 5v14l-8-7z"/></symbol>
   <symbol id="x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
@@ -543,6 +544,21 @@ canvas.plot { width: 100%; height: 120px; display: block; }
         <span class="app" style="width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#7ee0a1,#2b9e63);flex:none"></span>
         <div class="tt" style="flex:1"><div style="display:flex"><span class="cap11 lab2">Messages</span><span class="cap11 lab3" style="margin-left:auto">now</span></div>
           <div class="hl">Anna</div><div class="fn lab2" style="white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">Are we still on for 7? I booked the place by the river, the one with the long tables.</div></div></div>
+      <div class="face" data-face="banner-act" style="width:360px;height:116px;display:flex;flex-direction:column;padding:12px">
+        <div style="display:flex;gap:12px"><span class="app" style="width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#7ee0a1,#2b9e63);flex:none"></span>
+          <div class="tt" style="flex:1"><div style="display:flex"><span class="cap11 lab2">Link</span><span class="cap11 lab3" style="margin-left:auto">now</span></div>
+          <div class="hl">Maya</div><div class="fn lab2">Landed! See you at the pier at 6</div></div></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:12px;height:32px"><span class="btn m primary" style="flex:1">Reply</span><span class="btn m secondary" style="flex:1">Mark as Read</span></div></div>
+      <div class="face" data-face="banner-reply" style="width:360px;height:116px;display:flex;flex-direction:column;padding:12px">
+        <div style="display:flex;gap:12px"><span class="app" style="width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#7ee0a1,#2b9e63);flex:none"></span>
+          <div class="tt" style="flex:1"><div style="display:flex"><span class="cap11 lab2">Link</span><span class="cap11 lab3" style="margin-left:auto">now</span></div>
+          <div class="hl">Maya</div><div class="fn lab2">Landed! See you at the pier at 6</div></div></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:12px;height:32px"><span class="field" style="flex:1;width:auto;color:var(--l1)">See you there<i style="width:1px;height:16px;background:var(--acc);margin-left:-6px"></i></span><span class="ri" style="background:var(--acc);color:#fff"><svg class="i"><use href="#up"/></svg></span></div></div>
+      <div class="face" data-face="banner-sent" style="width:360px;height:116px;display:flex;flex-direction:column;padding:12px">
+        <div style="display:flex;gap:12px"><span class="app" style="width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#7ee0a1,#2b9e63);flex:none"></span>
+          <div class="tt" style="flex:1"><div style="display:flex"><span class="cap11 lab2">Link</span><span class="cap11 lab3" style="margin-left:auto">now</span></div>
+          <div class="hl">Maya</div><div class="fn lab2">Landed! See you at the pier at 6</div></div></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:12px;height:32px"><svg class="i" style="color:var(--acc)"><use href="#check"/></svg><span class="fn lab2">Sent</span></div></div>
     </div>
     <div class="island glass" style="position:absolute;right:8px;top:8px;padding:0 12px 0 12px;cursor:pointer" id="rightIsl">
       <span class="g12" id="rightFace" style="margin-left:-4px"><span class="g8"><svg class="i"><use href="#wifi"/></svg><svg class="i"><use href="#vol"/></svg><svg class="i"><use href="#bat"/></svg></span><span class="hl">14:05</span></span></div>
@@ -568,7 +584,7 @@ canvas.plot { width: 100%; height: 120px; display: block; }
     </div>
   </div>
   <div class="btnbar"><button class="sbtn" data-cs="rest">Rest</button><button class="sbtn" data-cs="osd">OSD</button><button class="sbtn" data-cs="live">Live activity</button>
-    <button class="sbtn" data-cs="banner">Banner</button><button class="sbtn" id="pushBanner">P8 Stack a banner</button><button class="sbtn" id="sheetToggle">P5 Sheet</button></div>
+    <button class="sbtn" data-cs="banner">Banner</button><button class="sbtn" data-cs="banner-act">Banner actions</button><button class="sbtn" data-cs="banner-reply">Reply field</button><button class="sbtn" data-cs="banner-sent">Sent</button><button class="sbtn" id="pushBanner">P8 Stack a banner</button><button class="sbtn" id="sheetToggle">P5 Sheet</button></div>
 </section>
 
 <section class="demo">
@@ -935,7 +951,7 @@ $('#sheetToggle').onclick = () => setSheet(!sheetOpen);
 
 /* ---------- P7 center island morph ---------- */
 const center = $('#center'), faces = Object.fromEntries($$('#center .face').map(f => [f.dataset.face, f]));
-const CS = { rest: [160, 32, 16], osd: [240, 40, 20], live: [360, 56, 28], banner: [360, 88, 24] };
+const CS = { rest: [160, 32, 16], osd: [240, 40, 20], live: [360, 56, 28], banner: [360, 88, 24], 'banner-act': [360, 116, 24], 'banner-reply': [360, 116, 24], 'banner-sent': [360, 116, 24] };
 let cstate = 'rest', startW = 160;
 const cw = new Spring(160, .3), ch = new Spring(32, .3), cr = new Spring(16, .3);
 const fo = Object.fromEntries(Object.keys(faces).map(k => [k, new Spring(k === 'rest' ? 1 : 0, .004)]));

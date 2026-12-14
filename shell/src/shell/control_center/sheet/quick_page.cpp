@@ -546,11 +546,7 @@ std::unique_ptr<Flex> QuickPage::makePill(
   pill->setGap(Tokens::componentSliderInset * s);
   pill->setPadding(0.0F, Tokens::componentSliderInset * s, 0.0F, Tokens::componentSliderInset * s);
   pill->setMinHeight(kPillHeight * s);
-  pill->setRadius(capsule);
-  pill->setGlassPiece(capsule);
-  if (!Style::compositorDrawsTint()) {
-    pill->setFill(colorSpecFromRole(ColorRole::SliderTrack));
-  }
+  styleGlassPiece(*pill, capsule, s, panelCardOpacity());
 
   auto bar = std::make_unique<Slider>();
   bar->setRange(0.0, 1.0);
@@ -1066,8 +1062,7 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
   status->setFlexShrink(1.0F);
   status->setClipChildren(true);
   status->setPadding(0.0F, Tokens::componentTilePadding * s, 0.0F, Tokens::componentTilePadding * s);
-  status->setRadius(footPill);
-  status->setGlassPiece(footPill);
+  styleGlassPiece(*status, footPill, s, panelCardOpacity());
   m_footer = footer.get();
   m_footerStatus = status.get();
 
@@ -1118,9 +1113,17 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
 
   const auto iconButton = [&](Button*& out, std::string_view glyph, std::function<void()> click) {
     auto b = makeGlyphButton(out, glyph, s, std::move(click), kFooterHeight, ButtonVariant::Ghost);
-    b->setRadius(footPill);
-    b->setGlassPiece(footPill);
-    actions->addChild(std::move(b));
+    if (Style::compositorDrawsTint()) {
+      b->setGlassPiece(footPill);
+      actions->addChild(std::move(b));
+    } else {
+      auto piece = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center});
+      styleGlassPiece(*piece, footPill, s, panelCardOpacity());
+      b->setMinWidth(0.0F);
+      b->setFlexGrow(1.0F);
+      piece->addChild(std::move(b));
+      actions->addChild(std::move(piece));
+    }
   };
   iconButton(m_notificationsButton, "bell", [] { PanelManager::instance().togglePanel("notification-center"); });
   m_notificationsButton->setTooltip(i18n::tr("control-center.tabs.notifications"));
@@ -1183,9 +1186,9 @@ void QuickPage::sizeFooter(float width) {
   m_footerActions->setWrap(layout.wrapActions);
   m_footerActions->setFlexGrow(layout.wrapActions ? 1.0F : 0.0F);
   for (const auto& action : m_footerActions->children()) {
-    auto* button = static_cast<Button*>(action.get());
-    button->setMinWidth(layout.actionWidth);
-    button->setMaxWidth(layout.actionWidth);
+    auto* piece = static_cast<Flex*>(action.get());
+    piece->setMinWidth(layout.actionWidth);
+    piece->setMaxWidth(layout.actionWidth);
   }
 }
 
