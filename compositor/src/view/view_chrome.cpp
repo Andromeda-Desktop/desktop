@@ -310,6 +310,7 @@ namespace andromeda {
     ANDROMEDA_ZONE("View::updateBlur");
     if (m_ssdFrame != nullptr)
       m_ssdFrame->setBlurOptions(blurOptions());
+    updateShapeGlass();
     if (currentFullscreen() && fullscreenOpaque()) {
       m_decoration.hideBlur();
       return;

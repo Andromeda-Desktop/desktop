@@ -59,45 +59,10 @@ namespace andromeda {
     if (state == nullptr) {
       return false;
     }
-    const SurfaceMotion& shape = *state->shapes.front();
-    m_glass = readDskGlass(*state, shape);
-    const auto& clip = shape.value(SurfaceMotion::Property::Clip);
-    const double rotation = shape.value(SurfaceMotion::Property::Rotation)[0];
-    const wlr_fbox exact{clip[0], clip[1], clip[2], clip[3]};
-    const bool motion = state->version >= 27;
-    const double opacity = motion ? std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0) : 1.0;
-    const bool pixelAligned = std::ranges::all_of(clip, [](double v) { return v == std::round(v); });
-    // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
-    const bool precise = motion && (opacity < 1.0 || !pixelAligned);
-    // A rotated shape's box bounds it; the shader draws its outline.
-    const auto x = static_cast<int>(std::floor(exact.x));
-    const auto y = static_cast<int>(std::floor(exact.y));
-    const wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
-        : precise ? wlr_box{x, y, static_cast<int>(std::ceil(exact.x + exact.width)) - x,
-                           static_cast<int>(std::ceil(exact.y + exact.height)) - y}
-                  : wlr_box{static_cast<int>(std::lround(clip[0])), static_cast<int>(std::lround(clip[1])),
-                            static_cast<int>(std::lround(clip[2])), static_cast<int>(std::lround(clip[3]))};
-    const auto cardRadius = static_cast<float>(shape.value(SurfaceMotion::Property::Radius)[0]);
-    m_blur.setExactShape(
-        precise || rotation != 0.0 ? std::optional<wlr_fbox>{exact} : std::nullopt, cardRadius,
-        static_cast<float>(rotation)
-    );
-    const int radius = precise || rotation != 0.0 ? 0 : static_cast<int>(std::ceil(cardRadius)) + 1;
-    const auto alpha = static_cast<float>(opacity);
-    m_blur.setAlpha(alpha);
-    m_blur.setLiquid(m_glass.liquid);
-    m_blur.setClarity(m_glass.clarity);
-    m_blur.setRim(m_glass.rim);
-    m_blur.setSoftRim(m_glass.softRim);
-    m_blur.setLens(m_glass.lens);
-    m_blur.setBackdropSampling(m_glass.seeThrough() || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
-    SurfaceBlurOptions shapeOptions = options;
-    shapeOptions.enabled = alpha > 0.0F;
-    shapeOptions.ignoreAlpha = 0.0F;
     const wlr_box& geometry = m_popup->base->geometry;
-    m_blur.update(
-        static_cast<wlr_scene_tree*>(m_popup->base->data), m_popup->base->surface,
-        wlr_box{0, 0, geometry.width, geometry.height}, geometry, corner_radii_all(radius), &box, shapeOptions
+    m_glass = drawDskShape(
+        m_blur, *state, *state->shapes.front(), static_cast<wlr_scene_tree*>(m_popup->base->data),
+        m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry, options
     );
     densityChanged(m_density.retint(m_glass));
     return true;

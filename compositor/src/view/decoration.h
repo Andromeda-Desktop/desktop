@@ -75,6 +75,16 @@ namespace andromeda {
     // Sends `surface` a new density target when a backdrop sample moves it. Returns the recheck delay in ms, 0 idle.
     int pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk);
     void setBlurLive(bool live) { m_blur.setLive(live); }
+    // The client's dsk glass shape over its own content (its first dsk_shape_v1), drawn in `glassTree`: between the
+    // sub-surfaces below the root surface (a video) and the surface, so it blurs them. surfaceBox: the root surface's
+    // box in glassTree coordinates. Hidden when `state` declares no shape. The shape then owns the surface's density.
+    void updateShapeGlass(
+        wlr_scene_tree* glassTree, wlr_surface* surface, const DskSurfaceManager::State* state, const wlr_box& surfaceBox
+    );
+    void hideShapeGlass();
+    // Advances the shape's density glide; true while it moves.
+    bool tickShapeDensity(double nowMsec);
+    [[nodiscard]] bool shapeDensityAnimating() const { return m_shapeDensity.animating(); }
 
     // Shadow
     void createShadow(wlr_scene_tree* frame);
@@ -115,6 +125,10 @@ namespace andromeda {
     SurfaceBlur m_blur;
     GlassDensity m_density;
     bool m_densityProbe = false;
+    SurfaceBlur m_shapeGlass;
+    DskGlass m_shapeStyle;
+    GlassDensity m_shapeDensity;
+    bool m_shapeShown = false;
     SurfaceBlurOptions m_blurOptions;
     std::optional<bool> m_ruleBlur;
     SurfaceBlurOptions m_popupBlurOptions;

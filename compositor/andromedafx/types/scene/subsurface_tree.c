@@ -36,6 +36,9 @@ struct wlr_scene_subsurface_tree {
   // New subsurfaces inherit it when their scene nodes are created.
   wlr_scene_buffer_point_accepts_input_func_t point_accepts_input;
 
+  // wlr_scene_subsurface_tree_get_glass_tree(): between the sub-surfaces below the surface and the surface; NULL until asked.
+  struct wlr_scene_tree* glass;
+
   // Only valid if the surface is a sub-surface
 
   struct wlr_addon surface_addon;
@@ -150,6 +153,15 @@ static void subsurface_tree_reconfigure(struct wlr_scene_subsurface_tree* subsur
     if (has_clip) {
       subsurface_tree_reconfigure_clip(child);
     }
+  }
+
+  if (subsurface_tree->glass != NULL) {
+    if (prev != NULL) {
+      wlr_scene_node_place_above(&subsurface_tree->glass->node, prev);
+    } else {
+      wlr_scene_node_place_below(&subsurface_tree->glass->node, &subsurface_tree->scene_surface->buffer->node);
+    }
+    prev = &subsurface_tree->glass->node;
   }
 
   if (prev != NULL) {
@@ -354,6 +366,38 @@ void scene_subsurface_tree_set_point_accepts_input(
   struct wlr_scene_subsurface_tree* subsurface_tree = get_subsurface_tree_from_node(&tree->node);
   assert(subsurface_tree != NULL);
   subsurface_tree_set_point_accepts_input(subsurface_tree, point_accepts_input);
+}
+
+static struct wlr_scene_subsurface_tree* find_root_subsurface_tree(struct wlr_scene_node* node) {
+  if (node->type != WLR_SCENE_NODE_TREE) {
+    return NULL;
+  }
+  struct wlr_scene_subsurface_tree* tree = get_subsurface_tree_from_node(node);
+  if (tree != NULL) {
+    return tree->parent == NULL ? tree : NULL;
+  }
+  struct wlr_scene_node* child;
+  wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
+    if ((tree = find_root_subsurface_tree(child)) != NULL) {
+      return tree;
+    }
+  }
+  return NULL;
+}
+
+struct wlr_scene_tree* wlr_scene_subsurface_tree_get_glass_tree(struct wlr_scene_node* node) {
+  struct wlr_scene_subsurface_tree* tree = find_root_subsurface_tree(node);
+  if (tree == NULL) {
+    return NULL;
+  }
+  if (tree->glass == NULL) {
+    tree->glass = wlr_scene_tree_create(tree->tree);
+    if (tree->glass == NULL) {
+      return NULL;
+    }
+    subsurface_tree_reconfigure(tree);
+  }
+  return tree->glass;
 }
 
 static bool subsurface_tree_set_clip(struct wlr_scene_node* node, const struct wlr_box* clip) {

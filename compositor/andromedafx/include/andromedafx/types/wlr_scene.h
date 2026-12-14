@@ -1585,6 +1585,15 @@ void wlr_scene_subsurface_tree_set_clip(struct wlr_scene_node* node, const struc
 void wlr_scene_subsurface_tree_set_scale(struct wlr_scene_node* node, double scale);
 
 /**
+ * Gets the glass tree of the first root subsurface tree under this scene node,
+ * creating it on first use: a tree drawn above the root surface's sub-surfaces
+ * placed below it and under the surface itself, at the surface origin in scene
+ * units. It lives as long as the subsurface tree. NULL when no root subsurface
+ * tree is under the node.
+ */
+struct wlr_scene_tree* wlr_scene_subsurface_tree_get_glass_tree(struct wlr_scene_node* node);
+
+/**
  * Gets the size a scene surface is shown at, in scene units: its surface size
  * divided by its scale (see wlr_scene_subsurface_tree_set_scale()).
  */

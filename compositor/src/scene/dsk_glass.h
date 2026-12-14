@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/animation.h"
+#include "scene/surface_blur.h"
 #include "server/dsk_surface.h"
 
 #include <array>
@@ -28,6 +29,13 @@ namespace andromeda {
 
   // The glass `motion` (the surface's or one shape's) declares, for a client at `state`'s protocol version.
   [[nodiscard]] DskGlass readDskGlass(const DskSurfaceManager::State& state, const SurfaceMotion& motion);
+
+  // Draws one dsk_shape_v1 of `state` with `blur` as a child of `parent`, whose coordinates are the shape's clip
+  // coordinates; nodeBox bounds it and surfaceBox is the surface's own box (SurfaceBlur::update). The glass it read.
+  DskGlass drawDskShape(
+      SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
+      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options
+  );
 
   // How far a glass surface raises its tint over its backdrop (glass::adaptDensity), gliding over glass::kAdaptFadeMs.
   // Light glass (dark ink) answers its darkest backdrop spot, dark glass its brightest.

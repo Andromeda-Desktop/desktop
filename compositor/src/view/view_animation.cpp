@@ -1126,6 +1126,13 @@ namespace andromeda {
       releaseOpeningPresentation(true);
       active = hasActiveAnimations() || active;
     }
+    // dsk_shape_v1 animations the client hands over move the shape glass between commits.
+    if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
+        dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), static_cast<uint32_t>(nowMsec))) {
+      updateShapeGlass();
+    }
+    m_decoration.tickShapeDensity(nowMsec);
+    active = shapeGlassAnimating() || active;
     syncAnimationEffects();
     if (!active && mapped() && m_xsurface != nullptr) {
       syncXwaylandConfigure();
@@ -1154,7 +1161,43 @@ namespace andromeda {
         || m_borderColorAnim.animating()
         || m_focusDim.animating()
         || m_modalShadeAlpha.animating()
-        || m_dragPhysics.active();
+        || m_dragPhysics.active()
+        || shapeGlassAnimating();
+  }
+
+  const DskSurfaceManager::State* View::shapeGlassState() const {
+    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    wlr_surface* surface = rootSurface();
+    const DskSurfaceManager::State* state = dsk != nullptr && surface != nullptr ? dsk->state(surface) : nullptr;
+    return state != nullptr && !state->shapes.empty() ? state : nullptr;
+  }
+
+  bool View::shapeGlassAnimating() const {
+    if (m_decoration.shapeDensityAnimating()) {
+      return true;
+    }
+    const DskSurfaceManager::State* state = shapeGlassState();
+    if (state == nullptr) {
+      return false;
+    }
+    // Loops never settle: they get frames only while the window shows (dsk_shape_v1.loop).
+    const bool shows = mapped();
+    return std::ranges::any_of(state->shapes, [shows](const SurfaceMotion* shape) {
+      return shape->settling() || (shows && shape->looping());
+    });
+  }
+
+  void View::updateShapeGlass() {
+    const DskSurfaceManager::State* state = mapped() && m_toplevel != nullptr ? shapeGlassState() : nullptr;
+    if (state == nullptr) {
+      m_decoration.hideShapeGlass();
+      return;
+    }
+    wlr_surface* surface = rootSurface();
+    m_decoration.updateShapeGlass(
+        wlr_scene_subsurface_tree_get_glass_tree(&m_contentTree->node), surface, state,
+        wlr_box{0, 0, surface->current.width, surface->current.height}
+    );
   }
 
   wlr_box View::fullscreenArea() const {
