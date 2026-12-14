@@ -213,6 +213,9 @@ namespace andromeda {
   // A thumbnail redraws at half its output's frame rate, and cards of the two phases on alternate frames: a client's new
   // buffer (a full-size shm upload for a scrolling terminal) then costs one card's upload per frame, not every card's.
   void Overview::onCardBufferFrameDone(CardSurface* entry, void* data) {
+    if (entry->card->deckGated) {
+      return;
+    }
     auto* event = static_cast<wlr_scene_frame_done_event*>(data);
     const bool baked = entry->card->frameOutput != nullptr;
     wlr_output* output = baked ? entry->card->frameOutput : entry->card->owner->output->wlr();
@@ -268,6 +271,8 @@ namespace andromeda {
     if (card->tree == nullptr) {
       return nullptr;
     }
+    // Hidden until the layout places it: shown at the tree's origin it would damage a window-sized rect there.
+    wlr_scene_node_set_enabled(&card->tree->node, false);
     card->surfaceTree = wlr_scene_tree_create(card->tree);
     if (card->surfaceTree == nullptr) {
       wlr_scene_node_destroy(&card->tree->node);
@@ -512,7 +517,9 @@ namespace andromeda {
       return false;
     }
     return std::ranges::any_of(m_outputs, [view](const auto& state) {
-      return std::ranges::any_of(state->cards, [view](const auto& card) { return card->view == view; });
+      return std::ranges::any_of(state->cards, [view](const auto& card) {
+        return card->view == view && !card->deckGated;
+      });
     });
   }
 

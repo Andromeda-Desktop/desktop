@@ -65,6 +65,8 @@ uniform float radius_bottom_right;
 uniform vec2 card_size;
 uniform float border_width;
 uniform vec4 border_color;
+uniform float halo_width;
+uniform vec4 halo_color;
 uniform float hairline_width;
 uniform vec4 hairline_color;
 #endif
@@ -402,6 +404,12 @@ void main() {
   if (border_width > 0.0) {
     float outer_cov = 1.0 - smoothstep(border_width - aa, border_width + aa, d);
     out_col += border_color * max(0.0, outer_cov - body_cov);
+  }
+  if (halo_width > 0.0) {
+    float reach = max(border_width, 0.0);
+    float inner_cov = border_width > 0.0 ? 1.0 - smoothstep(reach - aa, reach + aa, d) : body_cov;
+    float halo_cov = 1.0 - smoothstep(reach + halo_width - aa, reach + halo_width + aa, d);
+    out_col += halo_color * max(0.0, halo_cov - inner_cov);
   }
   gl_FragColor = out_col * alpha;
 #elif EFFECTS

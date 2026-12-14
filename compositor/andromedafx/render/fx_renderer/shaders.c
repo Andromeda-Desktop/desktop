@@ -464,6 +464,8 @@ bool link_tex_program(
     shader->persp.radius.bottom_right = glGetUniformLocation(prog, "radius_bottom_right");
     shader->persp.border_width = glGetUniformLocation(prog, "border_width");
     shader->persp.border_color = glGetUniformLocation(prog, "border_color");
+    shader->persp.halo_width = glGetUniformLocation(prog, "halo_width");
+    shader->persp.halo_color = glGetUniformLocation(prog, "halo_color");
     shader->persp.hairline_width = glGetUniformLocation(prog, "hairline_width");
     shader->persp.hairline_color = glGetUniformLocation(prog, "hairline_color");
     return true;

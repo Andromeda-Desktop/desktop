@@ -54,7 +54,6 @@ namespace andromeda::ov {
     constexpr double kDeckShrinkFactor = 0.13;
     constexpr double kDeckDepthFactor = 0.29;
     constexpr double kDeckFadeStart = 2.0;
-    constexpr double kDeckVisibleCutoff = 2.5;
     constexpr double kDeckHorizonEps = 1e-6;
 
     double deckTheta(double d, double unfoldClamped) {
@@ -248,6 +247,38 @@ namespace andromeda::ov {
       return std::clamp((row - jump.from) / (jump.to - jump.from), 0.0, 1.0);
     }
 
+    // The Deck's view of a jump: every card in view at its start keeps its place and slides off with the glide,
+    // every card in view at its end slides in from beyond the far edge, and only the rows between those two bands
+    // collapse. `near` and `far` are the last row of the first band and the first row of the second.
+    struct DeckJump {
+      bool collapses = false;
+      double dir = 1.0;
+      double near = 0.0;
+      double far = 0.0;
+      double skipped = 0.0;
+    };
+
+    DeckJump deckJump(const std::optional<RowJump>& jump) {
+      DeckJump out;
+      if (!jump.has_value()) {
+        return out;
+      }
+      out.dir = jump->to > jump->from ? 1.0 : -1.0;
+      constexpr double kEps = 1e-6;
+      out.near = out.dir > 0.0 ? std::floor(jump->from + kDeckVisibleCutoff + kEps)
+                               : std::ceil(jump->from - kDeckVisibleCutoff - kEps);
+      out.far = out.dir > 0.0 ? std::ceil(jump->to - kDeckVisibleCutoff - kEps)
+                              : std::floor(jump->to + kDeckVisibleCutoff + kEps);
+      const double rows = out.dir * (out.far - out.near);
+      out.collapses = rows > 1.0 + kEps;
+      out.skipped = out.collapses ? rows - 1.0 : 0.0;
+      return out;
+    }
+
+    bool collapsesRows(Style style, const std::optional<RowJump>& jump) {
+      return style == Style::Deck ? deckJump(jump).collapses : skipsRows(jump);
+    }
+
     // Row i's distance from the shown row, in rows. A jump closes the gap of the rows it skips, so they never cross
     // the screen: they wait three rows out, where nothing is drawn.
     double rowOffset(const Input& in, double row, double i) {
@@ -425,6 +456,27 @@ namespace andromeda::ov {
     return applyHomography(card.inverseHomography, x, y);
   }
 
+  std::optional<std::array<double, 9>> invertHomography(const std::array<double, 9>& homography) {
+    return invert3x3(homography);
+  }
+
+  std::optional<Point>
+  pickDeckCard(const DeckCard& card, double width, double height, double radius, double x, double y) {
+    const std::optional<Point> uv = unprojectDeckPoint(card, x, y);
+    if (!uv.has_value() || uv->x < 0.0 || uv->x > 1.0 || uv->y < 0.0 || uv->y > 1.0) {
+      return std::nullopt;
+    }
+    const Point local{uv->x * width, uv->y * height};
+    const double r = std::clamp(radius, 0.0, 0.5 * std::min(width, height));
+    // The distance past the corner arc's centre, on the corner's side, decides a corner point.
+    const double dx = std::max(r - local.x, local.x - (width - r));
+    const double dy = std::max(r - local.y, local.y - (height - r));
+    if (dx > 0.0 && dy > 0.0 && std::hypot(dx, dy) > r) {
+      return std::nullopt;
+    }
+    return local;
+  }
+
   DeckPlacement placeDeck(const Input& input, double row, double unfold) {
     DeckPlacement out;
     if (input.width <= 0 || input.height <= 0) {
@@ -463,17 +515,13 @@ namespace andromeda::ov {
     std::vector<Slot> active;
     active.reserve(n + 1);
 
-    const bool jumpActive = skipsRows(input.jump) && !behindJump(*input.jump, row);
+    const DeckJump collapse = deckJump(input.jump);
+    const bool jumpActive = collapse.collapses && !behindJump(*input.jump, row);
     double focus = row;
-    double dir = 1.0;
-    double near = 0.0;
-    double skipped = 0.0;
+    const double dir = collapse.dir;
     if (jumpActive) {
       const RowJump& jump = *input.jump;
-      dir = jump.to > jump.from ? 1.0 : -1.0;
-      near = jumpNear(jump);
-      skipped = std::abs(jump.to - near) - 1.0;
-      focus = jump.from + jumpProgress(jump, row) * (jump.to - dir * skipped - jump.from);
+      focus = jump.from + jumpProgress(jump, row) * (jump.to - dir * collapse.skipped - jump.from);
     }
 
     for (size_t k = 0; k <= n; ++k) {
@@ -481,10 +529,10 @@ namespace andromeda::ov {
       double effPos = static_cast<double>(k);
       if (jumpActive) {
         const double kd = static_cast<double>(k);
-        if (dir * (kd - near) <= 0.0) {
+        if (dir * (kd - collapse.near) <= 0.0) {
           effPos = kd;
-        } else if (dir * (kd - input.jump->to) >= 0.0) {
-          effPos = kd - dir * skipped;
+        } else if (dir * (kd - collapse.far) >= 0.0) {
+          effPos = kd - dir * collapse.skipped;
         } else {
           if (!plus) {
             out.cards[k].workspace = k;
@@ -577,7 +625,8 @@ namespace andromeda::ov {
       }
       card.bounds = {minX, minY, maxX - minX, maxY - minY};
       const bool onscreen = card.bounds.x + card.bounds.w > 0.0 && card.bounds.x < input.width;
-      card.visible = absD <= kDeckVisibleCutoff && onscreen && card.opacity > 0.0;
+      card.inBand = absD <= kDeckVisibleCutoff;
+      card.visible = card.inBand && onscreen && card.opacity > 0.0;
 
       if (slot.plus) {
         out.plus = card;
@@ -600,10 +649,10 @@ namespace andromeda::ov {
       return place(style, input);
     }
     row = std::clamp(row, 0.0, static_cast<double>(n - 1));
-    if (!skipsRows(input.jump) || behindJump(*input.jump, row)) {
+    if (!collapsesRows(style, input.jump) || behindJump(*input.jump, row)) {
       input.jump.reset();
     }
-    input.current = static_cast<size_t>(std::lround(shownRow(input.jump, row)));
+    input.current = static_cast<size_t>(std::lround(shownRow(input.jump, row, style)));
     input.stripRow = row;
     if (style != Style::Spaces && style != Style::TaskView) {
       return place(style, input);
@@ -628,8 +677,8 @@ namespace andromeda::ov {
     return jump.to > jump.from ? std::floor(jump.from + 1e-6) : std::ceil(jump.from - 1e-6);
   }
 
-  double shownRow(const std::optional<RowJump>& jump, double row) {
-    if (!skipsRows(jump) || behindJump(*jump, row)) {
+  double shownRow(const std::optional<RowJump>& jump, double row, Style style) {
+    if (!collapsesRows(style, jump) || behindJump(*jump, row)) {
       return row;
     }
     return jumpProgress(*jump, row) < 0.5 ? jump->from : jump->to;

@@ -184,6 +184,7 @@ namespace andromeda {
     Listener m_navigationDeviceDestroy;
     NavigationSource m_navigationSource = NavigationSource::Scroll;
     bool m_navigationHorizontalWorkspaces = false;
+    bool m_navigationDeck = false; // the gesture drives the Deck's row of cards, which has no strip to pan
     bool m_navigationStarted = false;
     double m_navigationStart = 0;
     double m_navigationScale = 1;
@@ -270,6 +271,8 @@ namespace andromeda {
       // that reaches one of its corners rounds the same corner, as the baked card does.
       std::optional<wlr_box> deckArea;
       int deckRadius = 0;
+      // Deck: the card's desktop is beyond the cards in view, so the client is not asked to draw for it.
+      bool deckGated = false;
     };
 
     // One surface of the output's mirrored stack: a background- or bottom-layer surface copied into every workspace
@@ -350,6 +353,19 @@ namespace andromeda {
       Listener baked;
     };
 
+    // Deck: a drawn card as the pointer sees it. `card.inverseHomography` maps layout coordinates onto the unit card;
+    // `radius` is the card's corner radius in card pixels.
+    struct DeckPick {
+      ov::DeckCard card;
+      double radius = 0.0;
+    };
+
+    // A point on a drawn Deck card: the desktop it shows and the point's place on that desktop, output-local.
+    struct DeckHit {
+      size_t workspace = 0;
+      ov::Point local;
+    };
+
     struct OutputState {
       Output* output = nullptr;
       // Refreshed by every layoutOutput. `usableBox` is the output minus the layer-shell exclusive zones: panels of
@@ -397,6 +413,10 @@ namespace andromeda {
       // Deck: the bake trees' parent, unclipped and above no real output, and the slots of the cards in view.
       wlr_scene_tree* deckTree = nullptr;
       std::vector<std::unique_ptr<DeckSlot>> deck;
+      // The cards drawn this frame, nearest first: what a pointer point is tested against.
+      std::vector<DeckPick> deckPicks;
+      // The selected window's ring on the centre card: a quad with no content, shown only while the ring does.
+      wlr_scene_buffer* deckSelection = nullptr;
       // The new-desktop card's pose this frame; the chrome draws it.
       std::optional<ov::ChromePlusCard> plusCard;
       // The pose the card was last drawn in, and while it fades out after it left the view.
@@ -472,6 +492,9 @@ namespace andromeda {
     [[nodiscard]] const View* closeButtonAt(double lx, double ly) const;
     // The tab under a point on the group tab bar a live window card draws outside its content box.
     [[nodiscard]] View* tabBarTabAt(double lx, double ly) const;
+    // A click on a side card of the Deck selects its desktop and glides the row there; false for the centre desktop and
+    // for every other style, where the click enters.
+    bool glideDeckTo(Workspace* target);
     // The arrangement menu, open under a workspace's chip on one output. Compared, never dereferenced.
     struct ArrangementMenu {
       const Output* output = nullptr;
@@ -535,6 +558,21 @@ namespace andromeda {
     // Applies `alpha` to every pinned window and full opacity to every other.
     void applyPinnedOpacity(float alpha) const;
     void layoutOutput(OutputState& state);
+    // While one is alive, layoutOutput only notes its output; the last one released lays each noted output out once, so
+    // a change made in several steps lays out (and bakes) the deck once.
+    class LayoutHold {
+    public:
+      explicit LayoutHold(Overview& overview) : m_overview(overview) { ++m_overview.m_layoutHolds; }
+      LayoutHold(const LayoutHold&) = delete;
+      LayoutHold& operator=(const LayoutHold&) = delete;
+      ~LayoutHold() { m_overview.releaseLayoutHold(); }
+
+    private:
+      Overview& m_overview;
+    };
+    void releaseLayoutHold();
+    int m_layoutHolds = 0;
+    std::vector<OutputState*> m_heldLayouts;
     // Lays out one mirrored background: its fill, then its desktop mirrors scaled by `z` into `full`.
     void layoutMirrored(
         const OutputState& state, const WorkspaceBackground& background, const wlr_box& full, double z,
@@ -563,6 +601,9 @@ namespace andromeda {
     void layoutCard(Card& card, const View* liveTarget);
     // The workspace whose card or main area holds the point, on its output only.
     [[nodiscard]] static bool workspaceViewContains(const OutputState& state, size_t index, double lx, double ly);
+    // Deck: the nearest drawn card whose quad holds the point, through its inverse homography; nothing behind a card's
+    // horizon or outside every card.
+    [[nodiscard]] static std::optional<DeckHit> deckHitAt(const OutputState& state, double lx, double ly);
     // Refreshes a card's animation and persistent effect slots from its view.
     void syncCardEffects(Card& card);
     void syncCardEffects();
@@ -574,8 +615,15 @@ namespace andromeda {
     [[nodiscard]] std::array<float, 4> cardBorderColor(const Card& card, const View* liveTarget) const;
     // Type-to-filter: `m_filter` dims the cards whose title and app id miss it and moves the selection onto a match.
     [[nodiscard]] bool cardMatches(const Card& card) const;
-    // Live window cards in reading order, the active workspace on the pointer's output first; matches only.
-    [[nodiscard]] std::vector<Card*> selectableCards();
+    // Live window cards in reading order, the active workspace on the pointer's output first; matches only. With
+    // `stepping`, the Deck's output contributes only its centre desktop's windows, the ones a key can step through.
+    [[nodiscard]] std::vector<Card*> selectableCards(bool stepping = false);
+    // The centre of a card's window as reading order and key steps compare them: the Deck's centre card at rest shows
+    // its desktop scaled and shifted, so its windows keep their desktop order there.
+    [[nodiscard]] static ov::Point selectionCentre(const Card& card);
+    // The Deck's Left and Right: glide the row one desktop and select the first window of the desktop that arrives.
+    bool glideDeckSelection(int delta);
+    [[nodiscard]] bool deckKeysActive();
     [[nodiscard]] Card* cardOf(const View* view);
     // The window Enter, Delete and Tab act on: the live target while it matches the filter.
     [[nodiscard]] Card* selectedCard();
@@ -626,6 +674,9 @@ namespace andromeda {
     [[nodiscard]] Workspace* rowThumbAt(double lx, double ly, wlr_box* outBox);
     // Recomputes the drop target under the pointer without moving the dragged card: rows can slide under a still one.
     void retargetDrop(double lx, double ly);
+    // Deck: the card under the point is the target and gets the accent ring. False when the point is on no Deck output
+    // or on its + card, which retargetDrop then handles as in the other styles.
+    bool retargetDeckDrop(double lx, double ly);
     // Edge auto-scroll: holding a dragged card within kEdgeZone of an output edge steps the rows along the workspace
     // axis (Strip) or pans a scrolling workspace across it, after kEdgeDelayMs and then every kEdgeRepeatMs.
     void updateEdgeScroll(double lx, double ly);

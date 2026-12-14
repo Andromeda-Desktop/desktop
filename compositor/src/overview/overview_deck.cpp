@@ -16,12 +16,21 @@ namespace andromeda {
     constexpr size_t kPlaneColumns = 8;
     // Slots kept with no workspace, so a card scrolling into view reuses a buffer instead of allocating one.
     constexpr size_t kSpareSlots = 2;
+    // Desktops baked beyond the cards in view, and how far past the band's edge, in card distances, one is looked for.
+    constexpr size_t kWarmSlots = 2;
+    constexpr double kPrewarmReach = 1.0;
     constexpr double kUnfolded = 0.999;
     // The chosen card, the one that zooms in and out of the desktop: its pose is flat and unrotated.
     constexpr double kChosenDistance = 1e-6;
     // A card that left the view fades out as a ghost only when its fade is visible, not at a fraction of one level.
     constexpr float kGhostMinOpacity = 0.1F;
     constexpr float kRingWidth = 2.0F;
+    // Rulebook §11: the selected window's ring stands 2 px off its decorated edge.
+    constexpr float kSelectionGap = 2.0F;
+    // desktop-deck.html: the card a dragged window would land on.
+    constexpr float kDropRingWidth = 3.0F;
+    constexpr float kDropHaloWidth = 2.0F;
+    constexpr float kDropHaloAlpha = 0.25F;
     constexpr float kHairlineWidth = 0.5F;
     // desktop-deck.html: the current card's ring and the shadow follow the unfold.
     constexpr double kRingUnfoldFrom = 0.5;
@@ -82,6 +91,19 @@ namespace andromeda {
     return std::ranges::any_of(state.deck, [output](const std::unique_ptr<DeckSlot>& slot) {
       return slot->bake != nullptr && slot->bake->output == output;
     });
+  }
+
+  std::optional<Overview::DeckHit> Overview::deckHitAt(const OutputState& state, double lx, double ly) {
+    if (!boxContains(state.outputBox, lx, ly)) {
+      return std::nullopt;
+    }
+    for (const DeckPick& pick : state.deckPicks) {
+      if (const auto local =
+              ov::pickDeckCard(pick.card, state.outputBox.width, state.outputBox.height, pick.radius, lx, ly)) {
+        return DeckHit{pick.card.workspace, *local};
+      }
+    }
+    return std::nullopt;
   }
 
   wlr_buffer* Overview::clearPixel() {
@@ -224,10 +246,21 @@ namespace andromeda {
       wlr_scene_node_destroy(&state.deckTree->node);
       state.deckTree = nullptr;
     }
+    bool ungated = false;
     for (const auto& card : state.cards) {
       card->inDeck = false;
       card->frameOutput = nullptr;
       card->deckArea.reset();
+      ungated = ungated || card->deckGated;
+      card->deckGated = false;
+    }
+    if (ungated) {
+      m_server->scheduleSuspensionSync();
+    }
+    state.deckPicks.clear();
+    if (state.deckSelection != nullptr) {
+      wlr_scene_node_destroy(&state.deckSelection->node);
+      state.deckSelection = nullptr;
     }
     state.plusLast.reset();
     state.plusGhost.reset();
@@ -361,6 +394,50 @@ namespace andromeda {
       keys[index] = workspaceKey(index);
     }
     std::vector<DeckSlot*> slotOf(count, nullptr);
+
+    // Desktops just beyond the cards in view, nearest first. One already holding a slot stays baked, so a glide back
+    // finds it ready; while the row glides, one more is baked per layout on the side it travels toward, so the card
+    // that enters the view next is ready before it appears. A settled deck bakes nothing ahead.
+    std::vector<const ov::DeckCard*> beyond;
+    for (const ov::DeckCard& dc : deck.cards) {
+      if (dc.workspace < count
+          && !(dc.visible && dc.opacity > 0.0)
+          && dc.width > 0.0
+          && std::abs(dc.distance) <= ov::kDeckVisibleCutoff + kPrewarmReach) {
+        beyond.push_back(&dc);
+      }
+    }
+    std::ranges::sort(beyond, [](const ov::DeckCard* a, const ov::DeckCard* b) {
+      return std::abs(a->distance) < std::abs(b->distance);
+    });
+    const auto holdsSlot = [&](const ov::DeckCard* dc) {
+      return std::ranges::any_of(state.deck, [&](const std::unique_ptr<DeckSlot>& slot) {
+        return slot->workspace != DeckSlot::kSpare
+            && slot->workspace != DeckSlot::kGhost
+            && slot->key == keys[dc->workspace];
+      });
+    };
+    std::vector<const ov::DeckCard*> warmed;
+    for (const ov::DeckCard* dc : beyond) {
+      if (warmed.size() < kWarmSlots && holdsSlot(dc)) {
+        warmed.push_back(dc);
+      }
+    }
+    if (state.rowScroll.animating() && warmed.size() < kWarmSlots) {
+      const double travel = state.rowScroll.target() - state.rowScroll.current();
+      const auto next = std::ranges::find_if(beyond, [&](const ov::DeckCard* dc) {
+        return (dc->distance > 0.0) == (travel > 0.0) && !holdsSlot(dc);
+      });
+      if (next != beyond.end()) {
+        warmed.push_back(*next);
+      }
+    }
+    std::vector<const ov::DeckCard*> baked = visible;
+    baked.insert(baked.end(), warmed.begin(), warmed.end());
+    std::vector<bool> warmOf(count, false);
+    for (const ov::DeckCard* dc : warmed) {
+      warmOf[dc->workspace] = true;
+    }
     for (const auto& slot : std::vector<DeckSlot*>(
              state.deck
              | std::views::transform([](const auto& slot) { return slot.get(); })
@@ -376,8 +453,8 @@ namespace andromeda {
         continue;
       }
       const auto drawn =
-          std::ranges::find_if(visible, [&](const ov::DeckCard* dc) { return keys[dc->workspace] == slot->key; });
-      if (drawn != visible.end()) {
+          std::ranges::find_if(baked, [&](const ov::DeckCard* dc) { return keys[dc->workspace] == slot->key; });
+      if (drawn != baked.end()) {
         slot->workspace = (*drawn)->workspace;
         slotOf[slot->workspace] = slot;
       } else if (
@@ -393,7 +470,7 @@ namespace andromeda {
         releaseDeckSlot(state, *slot);
       }
     }
-    for (const ov::DeckCard* dc : visible) {
+    for (const ov::DeckCard* dc : baked) {
       if (slotOf[dc->workspace] == nullptr) {
         slotOf[dc->workspace] = acquireDeckSlot(state, dc->workspace, keys[dc->workspace]);
       }
@@ -441,7 +518,37 @@ namespace andromeda {
       layoutMirrored(state, background, {0, 0, outputBox.width, outputBox.height}, 1.0, 0, fill, 1.0F, false);
     }
 
+    // Where a window's place on its desktop's card lies on the screen, in layout coordinates: the flat box around the
+    // window's corners seen through the card's tilt.
+    const auto returnTarget = [&](const Card& card, size_t workspace) -> std::optional<ov::Rect> {
+      const ov::DeckCard& dc = deck.cards[workspace];
+      const ov::Rect window = localRect(card.view->presentedBox(), outputBox);
+      if (!dc.visible || in.width <= 0.0 || in.height <= 0.0) {
+        return std::nullopt;
+      }
+      double left = std::numeric_limits<double>::infinity();
+      double top = left;
+      double right = -left;
+      double bottom = -left;
+      for (const auto& [u, v] :
+           {std::pair{window.x, window.y},
+            {window.x + window.w, window.y},
+            {window.x + window.w, window.y + window.h},
+            {window.x, window.y + window.h}}) {
+        const std::optional<ov::Point> point = ov::projectDeckPoint(dc, u / in.width, v / in.height);
+        if (!point.has_value()) {
+          return std::nullopt;
+        }
+        left = std::min(left, point->x);
+        top = std::min(top, point->y);
+        right = std::max(right, point->x);
+        bottom = std::max(bottom, point->y);
+      }
+      return ov::Rect{left + outputBox.x, top + outputBox.y, right - left, bottom - top};
+    };
+
     std::vector<wlr_scene_node*> liveCards;
+    bool gatingChanged = false;
     for (size_t k = 0; k < state.cards.size(); ++k) {
       Card& card = *state.cards[k];
       card.deckArea.reset();
@@ -450,12 +557,47 @@ namespace andromeda {
         layoutCard(*card.thumb, liveTarget);
       }
       const ov::WindowPlace* place = k < state.placeOf.size() ? state.placeOf[k] : nullptr;
-      if (&card == dragCard()) {
+      const bool gated = &card != dragCard()
+          && place != nullptr
+          && place->workspace < deck.cards.size()
+          && !deck.cards[place->workspace].inBand;
+      gatingChanged = gatingChanged || gated != card.deckGated;
+      card.deckGated = gated;
+      const ReflowKey returnKey{.owner = card.view};
+      std::optional<ov::Rect> flying;
+      if (&card != dragCard()
+          && place != nullptr
+          && place->workspace < deck.cards.size()
+          && ((m_return.has_value() && m_return->view.get() == card.view) || m_reflows.contains(returnKey))) {
+        if (const auto target = returnTarget(card, place->workspace)) {
+          const ov::Rect shown = reflowRect(returnKey, *target, reflowed);
+          if (m_reflows.contains(returnKey)) {
+            flying = shown;
+          }
+        }
+      }
+      if (&card == dragCard() || flying.has_value()) {
         card.inDeck = false;
         card.frameOutput = nullptr;
-        placeDragCard(card);
+        if (flying.has_value()) {
+          // A released window flies flat over the deck to its place, then joins its card's bake.
+          if (card.tree->node.parent != m_tree) {
+            wlr_scene_node_reparent(&card.tree->node, m_tree);
+          }
+          wlr_scene_node_raise_to_top(&card.tree->node);
+          const wlr_box& world = card.view->presentedBox();
+          card.scale = world.width > 0 ? flying->w / world.width : 1.0;
+          card.box = {
+              static_cast<int>(std::lround(flying->x)), static_cast<int>(std::lround(flying->y)),
+              std::max(1, static_cast<int>(std::lround(flying->w))),
+              std::max(1, static_cast<int>(std::lround(flying->h)))
+          };
+        } else {
+          placeDragCard(card);
+        }
         driveCardFilter(card);
-        card.opacity = static_cast<float>(card.filter.current());
+        card.opacity =
+            static_cast<float>(card.filter.current()) * (flying.has_value() ? reflowOpacity(returnKey) : 1.0F);
         card.cut.reset();
         layoutCard(card, liveTarget);
         continue;
@@ -502,12 +644,23 @@ namespace andromeda {
       card.inDeck = true;
       card.frameOutput = slot->bake->output;
       // The desktop at its own size: the card's texture is what shrinks it.
-      card.box = layoutBox(localRect(card.view->presentedBox(), outputBox), origin);
+      const ov::Rect desk = localRect(card.view->presentedBox(), outputBox);
+      card.box = layoutBox(desk, origin);
       card.scale = 1.0;
       card.cut.reset();
       driveCardFilter(card);
-      card.opacity = place->opacity > 0.0 ? static_cast<float>(card.filter.current()) : 0.0F;
+      // A warm desktop is placed at no opacity (it is not in view); its window still bakes if it is on the output.
+      const bool shownInBake = warmOf[place->workspace] ? !card.view->minimized()
+              && desk.x < outputBox.width
+              && desk.x + desk.w > 0
+              && desk.y < outputBox.height
+              && desk.y + desk.h > 0
+                                                        : place->opacity > 0.0;
+      card.opacity = shownInBake ? static_cast<float>(card.filter.current()) : 0.0F;
       layoutCard(card, liveTarget);
+    }
+    if (gatingChanged) {
+      m_server->scheduleSuspensionSync();
     }
 
     // The shadow of the elevation token E3 under every card, one key and one contact.
@@ -516,11 +669,13 @@ namespace andromeda {
     const Tokens::Scheme& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
     const std::array<float, 4> edge = unpacked(scheme.edge);
     const std::array<float, 4> ink = unpacked(scheme.label1);
+    const std::array<float, 4> accent = unpacked(scheme.accent);
 
     // A card seen through its homography with its slide: lengths are card pixels, a screen length over the card's
     // scale, and `cardWidth` x `cardHeight` its flat size in them.
     const auto perspectiveOf = [&](const ov::DeckCard& dc, const Slide& slide, float cardWidth, float cardHeight,
-                                   double ring, float hairline, const std::array<float, 4>& hairlineColor) {
+                                   double ring, float hairline, const std::array<float, 4>& hairlineColor,
+                                   bool dropTarget = false) {
       const double drawnScale = dc.scale * slide.scale;
       const auto cardPx = [drawnScale](double screen) { return static_cast<float>(screen / drawnScale); };
       wlr_scene_buffer_perspective persp{};
@@ -532,7 +687,12 @@ namespace andromeda {
       persp.card_width = cardWidth;
       persp.card_height = cardHeight;
       std::ranges::fill(persp.corner_radii, cardPx(cornerRadius));
-      if (ring > 0.004) {
+      if (dropTarget) {
+        persp.border_width = cardPx(kDropRingWidth);
+        premultiplied(persp.border_color, accent, 1.0F);
+        persp.halo_width = cardPx(kDropHaloWidth);
+        premultiplied(persp.halo_color, accent, kDropHaloAlpha);
+      } else if (ring > 0.004) {
         persp.border_width = cardPx(kRingWidth);
         premultiplied(persp.border_color, ink, static_cast<float>(ring));
       }
@@ -553,6 +713,92 @@ namespace andromeda {
       addShadow(shadows.offsetY, shadows.softness, shadows.opacity);
       addShadow(shadows.contactOffsetY, shadows.contactSoftness, shadows.contactOpacity);
       return persp;
+    };
+
+    // The card as drawn, with the slide in its homography, for the pointer to be unprojected through.
+    const auto deckPickOf = [](const ov::DeckCard& dc,
+                               const wlr_scene_buffer_perspective& persp) -> std::optional<DeckPick> {
+      DeckPick pick{.card = dc, .radius = static_cast<double>(persp.corner_radii[0])};
+      std::ranges::copy(persp.homography, pick.card.homography.begin());
+      const auto inverse = ov::invertHomography(pick.card.homography);
+      if (!inverse.has_value()) {
+        return std::nullopt;
+      }
+      pick.card.inverseHomography = *inverse;
+      return pick;
+    };
+
+    // The window the keyboard selected, while the ring shows: its ring is a quad with no content over the centre card,
+    // the card's homography taken to the window's rect, so it follows the card's pose and scale.
+    const Card* selected = nullptr;
+    size_t selectedWorkspace = 0;
+    if (m_focusRing == FocusRing::Shown && interactive() && liveTarget != nullptr) {
+      for (size_t k = 0; k < state.cards.size() && selected == nullptr; ++k) {
+        const Card& card = *state.cards[k];
+        const ov::WindowPlace* place = k < state.placeOf.size() ? state.placeOf[k] : nullptr;
+        if (card.view == liveTarget
+            && card.role == CardRole::Window
+            && place != nullptr
+            && laidOut(card.view)
+            && cardMatches(card)) {
+          selected = &card;
+          selectedWorkspace = place->workspace;
+        }
+      }
+    }
+    const auto drawSelection = [&](const ov::DeckCard& dc, const Slide& slide, float opacity) -> wlr_scene_node* {
+      wlr_buffer* clear = clearPixel();
+      if (clear == nullptr) {
+        return nullptr;
+      }
+      if (state.deckSelection == nullptr) {
+        state.deckSelection = wlr_scene_buffer_create(state.tree, nullptr);
+        if (state.deckSelection == nullptr) {
+          return nullptr;
+        }
+        state.deckSelection->point_accepts_input = rejectInput;
+        wlr_scene_buffer_set_filter_mode(state.deckSelection, WLR_SCALE_FILTER_BILINEAR);
+        wlr_scene_buffer_set_buffer(state.deckSelection, clear);
+      }
+      const View* view = selected->view;
+      const bool decorated = view->decorated() && !view->currentFullscreen() && !view->maximizedToEdges();
+      const ov::Rect window = localRect(view->presentedBox(), outputBox);
+      const double border = decorated ? view->decorationBorderWidth() + view->decorationOuterBorderWidth() : 0;
+      const double title = view->titleBarHeight();
+      const double drawnScale = dc.scale * slide.scale;
+      const auto cardPx = [drawnScale](double screen) { return static_cast<float>(screen / drawnScale); };
+      const double reach = border + cardPx(kSelectionGap);
+      const double x = window.x - reach;
+      const double y = window.y - title - reach;
+      const double w = window.w + 2.0 * reach;
+      const double h = window.h + title + 2.0 * reach;
+      wlr_scene_buffer_perspective ring = perspectiveOf(
+          dc, slide, static_cast<float>(outputBox.width), static_cast<float>(outputBox.height), 0.0, 0.0F, edge
+      );
+      ring.shadow_count = 0;
+      ring.card_width = static_cast<float>(w);
+      ring.card_height = static_cast<float>(h);
+      const int windowRadius = decorated ? view->decorationCornerRadius() : 0;
+      std::ranges::fill(
+          ring.corner_radii, windowRadius > 0 ? static_cast<float>(windowRadius) + cardPx(kSelectionGap) : 0.0F
+      );
+      ring.border_width = cardPx(kRingWidth);
+      premultiplied(ring.border_color, accent, 1.0F);
+      // The card's unit square to the ring's: the same step the quad's own corners take.
+      const double scaleX = w / outputBox.width;
+      const double scaleY = h / outputBox.height;
+      const double shiftX = x / outputBox.width;
+      const double shiftY = y / outputBox.height;
+      for (int row = 0; row < 3; ++row) {
+        const float a = ring.homography[3 * row];
+        const float b = ring.homography[3 * row + 1];
+        ring.homography[3 * row] = static_cast<float>(a * scaleX);
+        ring.homography[3 * row + 1] = static_cast<float>(b * scaleY);
+        ring.homography[3 * row + 2] += static_cast<float>(a * shiftX + b * shiftY);
+      }
+      wlr_scene_buffer_set_opacity(state.deckSelection, opacity);
+      const bool posed = wlr_scene_buffer_set_perspective(state.deckSelection, &ring);
+      return posed ? &state.deckSelection->node : nullptr;
     };
 
     const bool plusDrawn = deck.plus.has_value() && deck.plus->visible && deck.plus->scale > 0.0;
@@ -611,6 +857,8 @@ namespace andromeda {
     });
 
     std::vector<wlr_scene_node*> faces;
+    bool selectionDrawn = false;
+    state.deckPicks.clear();
     for (const Pose& pose : order | std::views::reverse) {
       DeckSlot* slot = pose.slot;
       if (pose.card == nullptr) {
@@ -661,14 +909,21 @@ namespace andromeda {
       const double ring = std::abs(dc.distance) < 0.5 ? std::clamp(1.0 - 2.0 * std::abs(dc.distance), 0.0, 1.0)
               * std::clamp((unfold - kRingUnfoldFrom) / (1.0 - kRingUnfoldFrom), 0.0, 1.0)
                                                       : 0.0;
+      const bool dropTarget =
+          group != nullptr && m_dropThumb != nullptr && group->workspaceAt(dc.workspace) == m_dropThumb.get();
       const wlr_scene_buffer_perspective persp = perspectiveOf(
           dc, slide, static_cast<float>(outputBox.width), static_cast<float>(outputBox.height), ring, kHairlineWidth,
-          edge
+          edge, dropTarget
       );
 
       const float opacity = static_cast<float>(dc.opacity) * motionFade * slide.opacity;
       wlr_scene_buffer_set_opacity(slot->face, opacity);
       const bool posed = opacity >= kHiddenOpacity && wlr_scene_buffer_set_perspective(slot->face, &persp);
+      if (posed) {
+        if (auto pick = deckPickOf(dc, persp)) {
+          state.deckPicks.push_back(std::move(*pick));
+        }
+      }
       wlr_scene_node_set_enabled(&slot->face->node, posed);
       slot->pose = persp;
       slot->poseOpacity = opacity;
@@ -691,7 +946,35 @@ namespace andromeda {
         }
       }
       faces.push_back(&slot->face->node);
+      if (selected != nullptr && dc.workspace == selectedWorkspace) {
+        if (wlr_scene_node* ring = drawSelection(dc, slide, opacity)) {
+          faces.push_back(ring);
+          selectionDrawn = true;
+        }
+      }
     }
+    if (state.deckSelection != nullptr) {
+      wlr_scene_node_set_enabled(&state.deckSelection->node, selectionDrawn);
+    }
+    for (const ov::DeckCard* dc : warmed) {
+      DeckSlot* slot = slotOf[dc->workspace];
+      if (slot == nullptr) {
+        continue;
+      }
+      if (slot->live) {
+        slot->live = false;
+        wlr_scene_buffer_set_buffer(slot->face, nullptr);
+        andromedafx_card_bake_set_frozen(slot->bake, false);
+      }
+      wlr_scene_node_set_enabled(&slot->face->node, false);
+      slot->shown = false;
+      slot->region = planeRegion(slot->index, outputBox.width, outputBox.height);
+      slot->scale = static_cast<float>(deck.restScale * outputScale);
+      andromedafx_card_bake_set_region(slot->bake, &slot->region, slot->scale);
+      andromedafx_card_bake_flush(slot->bake);
+    }
+    // The loop drew far to near; a point belongs to the nearest card that covers it.
+    std::ranges::reverse(state.deckPicks);
     // Far cards first, so a near one draws over them; restacked only when the order changed, as a raise damages.
     std::vector<wlr_scene_node*> stacked;
     wlr_scene_node* child = nullptr;
