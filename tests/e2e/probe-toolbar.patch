@@ -1,0 +1,137 @@
+diff --git a/apps/files/src/files_app.cpp b/apps/files/src/files_app.cpp
+index 420fd2ad9..a42229101 100644
+--- a/apps/files/src/files_app.cpp
++++ b/apps/files/src/files_app.cpp
+@@ -529,6 +529,7 @@ AppWindow& FilesApp::createWindow() {
+       .sidebarWidth = 240.0F,
+       .moreMenu = true,
+       .contentFollowsSize = true,
++      .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
+       .firstWidth = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstWidthFraction,
+                      .minimum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMinWidth),
+                      .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxWidth)},
+diff --git a/libdesk-app/src/app/app_window.cpp b/libdesk-app/src/app/app_window.cpp
+index 48e3a901c..a74a6f8bc 100644
+--- a/libdesk-app/src/app/app_window.cpp
++++ b/libdesk-app/src/app/app_window.cpp
+@@ -1325,7 +1325,8 @@ void AppWindow::applySceneFills() {
+ }
+ 
+ float AppWindow::headerHeight() const noexcept {
+-  return (m_config.contentCard ? Tokens::componentWindowCaption : Tokens::componentWindowHeader) * m_uiScale;
++  const float row = m_config.contentCard ? Tokens::componentWindowCaption : Tokens::componentWindowHeader;
++  return window_header::vertical(row, m_config.headerTopInset, m_uiScale).height;
+ }
+ 
+ void AppWindow::setMainFill(std::optional<ColorSpec> fill) {
+@@ -1673,7 +1674,8 @@ void AppWindow::updateHeaderInset(float sidebarWidth) {
+   }
+   const float right = kNavInset * m_uiScale;
+   const float left = m_config.contentCard ? Tokens::spaceP16 * m_uiScale : right;
+-  m_headerNode->setPadding(0.0F, right, 0.0F, window_header::leadingPadding(m_nativeControlsInset, sidebarWidth, left));
++  const float top = window_header::vertical(0.0F, m_config.headerTopInset, m_uiScale).top;
++  m_headerNode->setPadding(top, right, 0.0F, window_header::leadingPadding(m_nativeControlsInset, sidebarWidth, left));
+ }
+ 
+ std::unique_ptr<Flex> AppWindow::buildHeader() {
+@@ -1683,11 +1685,9 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
+   header->setAlign(FlexAlign::Center);
+   header->setGap(kHeaderGap * s);
+   // A card's header is its caption: 0 8 0 16 (split mockup .cap); window buttons on the left take the 8 there.
+-  if (m_config.contentCard) {
+-    header->setPadding(0.0F, kNavInset * s, 0.0F, (Style::windowButtonsLeft() ? kNavInset : Tokens::spaceP16) * s);
+-  } else {
+-    header->setPadding(0.0F, kNavInset * s);
+-  }
++  const float top = window_header::vertical(0.0F, m_config.headerTopInset, s).top;
++  const float right = m_config.contentCard && !Style::windowButtonsLeft() ? Tokens::spaceP16 : kNavInset;
++  header->setPadding(top, kNavInset * s, 0.0F, right * s);
+   header->setFillWidth(true);
+   header->setMinHeight(headerHeight());
+   header->setMaxHeight(headerHeight());
+diff --git a/libdesk-app/src/app/app_window.h b/libdesk-app/src/app/app_window.h
+index 19dabbb58..8f0d4092b 100644
+--- a/libdesk-app/src/app/app_window.h
++++ b/libdesk-app/src/app/app_window.h
+@@ -84,6 +84,7 @@ class AppWindow {
+     // The content builder lays out for the width and height it gets: a size change rebuilds the scene, once an
+     // interactive resize ends.
+     bool contentFollowsSize = false;
++    float headerTopInset = 0.0F; // extra logical space above the header row
+     FirstSizeAxis firstWidth;
+     FirstSizeAxis firstHeight;
+   };
+diff --git a/libdesk-app/src/app/window_header.h b/libdesk-app/src/app/window_header.h
+index d559df476..5adcd96e9 100644
+--- a/libdesk-app/src/app/window_header.h
++++ b/libdesk-app/src/app/window_header.h
+@@ -3,6 +3,15 @@
+ #include <algorithm>
+ 
+ namespace window_header {
++  struct Vertical {
++    float height;
++    float top;
++  };
++
++  constexpr Vertical vertical(float row, float topInset, float scale) {
++    return {(row + topInset) * scale, topInset * scale};
++  }
++
+   // Host controls stay at the window edge as a docked sidebar slides past them.
+   constexpr float leadingPadding(float inset, float sidebarWidth, float padding) {
+     return std::max(padding, inset - sidebarWidth);
+diff --git a/libdesk-app/tests/window_header_test.cpp b/libdesk-app/tests/window_header_test.cpp
+index 8aeedeb0a..7236b72ac 100644
+--- a/libdesk-app/tests/window_header_test.cpp
++++ b/libdesk-app/tests/window_header_test.cpp
+@@ -8,6 +8,12 @@ using window_header::leadingPadding;
+ constexpr bool fits(float s) {
+   const float normal = 8 * s;
+   const float native = 80 * s;
++  const auto plain = window_header::vertical(Tokens::componentWindowHeader, 0.0F, s);
++  const auto files = window_header::vertical(Tokens::componentWindowHeader, Tokens::spaceP4, s);
++  if (plain.height != 36 * s || plain.top != 0.0F || files.height != 40 * s || files.top != 4 * s
++      || files.height - files.top != plain.height) {
++    return false;
++  }
+   for (int visible = 0; visible <= 240; ++visible) {
+     const float sidebar = static_cast<float>(visible) * s;
+     if (leadingPadding(0, sidebar, normal) != normal || sidebar + leadingPadding(native, sidebar, normal) < native) {
+diff --git a/libdesk-ui/src/ui/files/file_browser.cpp b/libdesk-ui/src/ui/files/file_browser.cpp
+index c75b20d34..546848c4f 100644
+--- a/libdesk-ui/src/ui/files/file_browser.cpp
++++ b/libdesk-ui/src/ui/files/file_browser.cpp
+@@ -646,6 +646,7 @@ namespace {
+     InputArea* searchHit = nullptr; // over the collapsed capsule: a click opens the search
+     float searchMin = 0.0F;
+     float searchMax = 0.0F;
++    float searchPadding = 0.0F;
+     float iconWidth = 0.0F;
+     std::size_t hostBegin = 1; // tools children [hostBegin, hostEnd) are the host's; the last child is sort
+     std::size_t hostEnd = 1;
+@@ -658,6 +659,7 @@ namespace {
+       Flex* capsule = *search;
+       capsule->setMinWidth(collapsed ? iconWidth : searchMin);
+       capsule->setMaxWidth(collapsed ? iconWidth : searchMax);
++      capsule->setPadding(0.0F, collapsed ? 0.0F : searchPadding);
+       capsule->setJustify(collapsed ? FlexJustify::Center : FlexJustify::Start);
+       if (searchField != nullptr && *searchField != nullptr) {
+         (*searchField)->setVisible(!collapsed);
+@@ -771,6 +773,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
+                    Tokens::sizeControlM * s);
+   row->searchMin = Tokens::componentFilesSearchWidthMin * s;
+   row->searchMax = Tokens::componentFilesSearchWidth * s;
++  row->searchPadding = Tokens::spaceP12 * s;
+   row->iconWidth = Tokens::sizeControlM * s;
+   row->tools = &m_ui->tools;
+   row->search = &m_ui->search;
+@@ -888,7 +891,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
+   // search mode.
+   const float searchH = Tokens::sizeControlM * s;
+   auto search = ui::row({.out = &m_ui->search, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s,
+-                         .paddingH = Tokens::spaceP12 * s, .fill = colorSpecFromRole(ColorRole::Fill2),
++                         .paddingH = row->searchPadding, .fill = colorSpecFromRole(ColorRole::Fill2),
+                          .radius = searchH / 2.0F, .height = searchH, .flexGrow = 1.0F});
+   search->addChild(ui::glyph({.glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
+                               .color = colorSpecFromRole(ColorRole::Label1)}));
