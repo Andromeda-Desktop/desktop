@@ -1,0 +1,28 @@
+name: App frame verification
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  frame:
+    if: github.head_ref == 'fix/app-window-frame-contour' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare Ubuntu 26.04
+        id: image
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04 > /tmp/image.log 2>&1 || { tail -50 /tmp/image.log; exit 1; }
+          docker build -t frame-test - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -y -qq install --no-install-recommends dbus-daemon
+          DOCKER
+      - name: libdesk app, shared header and Wayland round trips
+        run: docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src frame-test bash .github/frame-ci.sh client
+      - name: Compositor and border ring
+        if: always() && steps.image.outcome == 'success'
+        run: docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src frame-test bash .github/frame-ci.sh server
