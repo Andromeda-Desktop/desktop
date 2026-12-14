@@ -59,11 +59,12 @@ void sendIslandGlass(Target& target, const DskSurfaceClient& surface, bool on) {
   setGlassMaterial(target, surface, on && !Style::reduceTransparency() ? &material : nullptr);
 }
 
-// Asks for the soft rim on `target` (`surface` or one of its shapes): one wide edge reflection, no hairline. A compositor
-// before v26 draws the standard rim.
+// Refracting glass uses the same directional reflection on every surface and shape.
 template <typename Target> void setSoftRim(Target& target, const DskSurfaceClient& surface, bool soft) {
   if (surface.hasSoftRimProperty()) {
-    target.set(DskSurfaceClient::Property::SoftRim, {soft ? 1.0 : 0.0, 0.0, 0.0, 0.0});
+    const auto style = Style::glassStyle();
+    const bool wide = soft && (style == glass::Style::Frosted || style == glass::Style::Tinted);
+    target.set(DskSurfaceClient::Property::SoftRim, {wide ? 1.0 : 0.0, 0.0, 0.0, 0.0});
   }
 }
 
