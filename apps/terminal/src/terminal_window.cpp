@@ -1789,21 +1789,45 @@ fi)", {path, prompt})});
         apply(session_event::Close{target});
       }
     };
-    const auto running = std::ranges::count_if(ids, [this](std::uint64_t target) {
+    std::size_t running = 0;
+    std::string commands;
+    for (const auto target : ids) {
       const SessionInfo* session = m_sessions.find(target);
-      return session != nullptr && runsCommand(*session);
-    });
+      if (session == nullptr || !runsCommand(*session)) {
+        continue;
+      }
+      if (++running > 3) {
+        continue;
+      }
+      const auto* job = std::get_if<CommandRunning>(&session->command);
+      std::string name;
+      if (job != nullptr && !m_secureEntry && !m_secretSessions.contains(target)) {
+        const std::string_view command = job->command;
+        const auto line = command.substr(0, command.find_first_of("\r\n"));
+        name = StringUtils::truncateUtf8CodePoints(line, 28);
+        if (!name.empty() && name.size() < command.size()) {
+          name += "…";
+        }
+      }
+      if (!commands.empty()) {
+        commands += ", ";
+      }
+      commands += name.empty() ? i18n::tr("terminal.close.command") : name;
+    }
     if (running == 0) {
       close(ids);
       return;
+    }
+    if (running > 3) {
+      commands = i18n::tr("terminal.close.more", "commands", commands, "count", running - 3);
     }
     const bool one = ids.size() == 1;
     m_window.presentAlert(
         {.title = window ? std::string(i18n::tr("terminal.close.window-title"))
                   : one  ? std::string(i18n::tr("terminal.close.session-title"))
                          : i18n::tr("terminal.close.sessions-title", "count", ids.size()),
-         .body = running == 1 ? std::string(i18n::tr("terminal.close.one-running"))
-                              : i18n::tr("terminal.close.many-running", "count", running),
+         .body = i18n::tr(running == 1 ? "terminal.close.one-running" : "terminal.close.many-running",
+                          "commands", commands),
          .buttons = {{.text = i18n::tr("terminal.common.cancel"), .onClick = [this] { m_window.dismissSheet(); }},
                      {.text = i18n::tr("terminal.common.close"), .variant = ButtonVariant::Destructive,
                       .onClick =

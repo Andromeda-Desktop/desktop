@@ -187,9 +187,11 @@
   "close": {
     "window-title": "Close this window?",
     "session-title": "Close this session?",
-    "one-running": "A command is still running. Closing stops it.",
+    "command": "A command",
+    "more": "{commands} and {count} more",
+    "one-running": "{commands} is still running. Closing stops it.",
     "sessions-title": "Close {count} sessions?",
-    "many-running": "Commands still run in {count} sessions. Closing stops them."
+    "many-running": "{commands} are still running. Closing stops them."
   },
   "paste": {
     "title-one": "Paste and run this line?",
