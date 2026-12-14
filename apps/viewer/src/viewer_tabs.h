@@ -35,7 +35,7 @@ namespace viewer {
     ViewerTabs& operator=(const ViewerTabs&) = delete;
 
     // Opens `path` in a new tab after the active one and shows it.
-    void add(const std::filesystem::path& path, std::optional<FileId> file);
+    std::uint64_t add(const std::filesystem::path& path, std::optional<FileId> file);
     [[nodiscard]] std::optional<std::uint64_t> find(FileId file) const;
     std::function<void(const std::vector<std::filesystem::path>&)> openDropped;
     [[nodiscard]] ViewerWindow* active() const;

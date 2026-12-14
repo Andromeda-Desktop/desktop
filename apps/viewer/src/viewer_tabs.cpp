@@ -165,7 +165,7 @@ namespace viewer {
     return m_set.findFile(file, [this](std::uint64_t id) { return m_docs.at(id)->identity(); });
   }
 
-  void ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file) {
+  std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
     tab->setTitleChanged([this] { updateTitle(); });
     tab->open(path, file);
@@ -180,6 +180,7 @@ namespace viewer {
     m_docs.emplace(id, std::move(tab));
     m_set.apply(tab_event::Open{id});
     changed();
+    return id;
   }
 
   ViewerWindow* ViewerTabs::active() const {

@@ -198,31 +198,44 @@ namespace viewer {
     if (target == nullptr && !m_windows.empty()) {
       target = m_windows.begin()->first;
     }
+    AppWindow* first = nullptr;
+    std::uint64_t firstTab = 0;
     for (const auto& path : paths) {
       const auto file = FileId::read(path);
       AppWindow* existing = nullptr;
       if (file) {
         for (auto& [window, tabs] : m_windows) {
           if (const auto id = tabs->find(*file)) {
-            tabs->select(*id);
+            if (!first) {
+              first = window;
+              firstTab = *id;
+            }
             existing = window;
             break;
           }
         }
       }
       if (existing != nullptr) {
-        existing->activate(token);
         continue;
       }
       const bool fresh = target == nullptr;
       if (fresh) {
         target = &createWindow();
       }
-      m_windows.at(target)->add(path, file);
+      const auto id = m_windows.at(target)->add(path, file);
+      if (!first) {
+        first = target;
+        firstTab = id;
+      }
       if (fresh) {
         target->open();
       }
-      target->activate(token);
+    }
+    // A launch carries one activation token. Keep insertion order and
+    // activate only the first document, even when it was already open.
+    if (first) {
+      m_windows.at(first)->select(firstTab);
+      first->activate(token);
     }
   }
 
