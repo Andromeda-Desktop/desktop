@@ -239,7 +239,7 @@ namespace viewer {
     void forgetSidebar();
     // `then` runs once the file on disk holds every edit.
     void saveThen(std::function<void()> then);
-    [[nodiscard]] std::unique_ptr<Node> buildSignaturePad();
+    [[nodiscard]] std::unique_ptr<Node> buildSignaturePad(Renderer& renderer);
 
     // Per document (key: SHA-1 of the path): page, fit and zoom, for the 50 documents changed last.
     struct ViewState {

@@ -1642,7 +1642,7 @@ namespace viewer {
       break;
     case Mode::Pdf: {
       if (m_signing) {
-        root->addChild(buildSignaturePad());
+        root->addChild(buildSignaturePad(renderer));
         break;
       }
       root->addChild(buildPages(renderer));
@@ -2803,7 +2803,7 @@ namespace viewer {
         [this] { m_window.dismissSheet(); });
   }
 
-  std::unique_ptr<Node> ViewerWindow::buildSignaturePad() {
+  std::unique_ptr<Node> ViewerWindow::buildSignaturePad(Renderer& renderer) {
     const float s = m_window.uiScale();
     constexpr float kPadWidth = 480.0F;
     constexpr float kPadHeight = 200.0F;
@@ -2818,31 +2818,23 @@ namespace viewer {
                           .height = kPadHeight * s});
     paper->setParticipatesInLayout(false);
     pad->addChild(std::move(paper));
-    for (const auto& stroke : m_padStrokes) {
-      for (const annot::Point& p : stroke) {
-        auto dot = ui::box({.fill = colorSpecFromRole(ColorRole::Label1), .radius = 1.5F * s, .width = 3.0F * s,
-                            .height = 3.0F * s});
-        dot->setParticipatesInLayout(false);
-        dot->setPosition((p.x - 1.5F) * s, (p.y - 1.5F) * s);
-        pad->addChild(std::move(dot));
+    auto ink = ui::image({.fit = ImageFit::Stretch, .width = kPadWidth * s, .height = kPadHeight * s});
+    ink->setParticipatesInLayout(false);
+    ink->setForegroundTint(colorSpecFromRole(ColorRole::Label1));
+    const auto paint = [this, image = ink.get(), kPadWidth, kPadHeight](Renderer& target) {
+      const auto pixels = annot::drawSignature(m_padStrokes, static_cast<std::uint32_t>(kPadWidth),
+                                               static_cast<std::uint32_t>(kPadHeight));
+      if (!pixels.pixels.empty()) {
+        // Black on transparent: BGRA and RGBA have identical bytes.
+        image->setSourceRaw(target, pixels.pixels.data(), pixels.pixels.size(), static_cast<int>(pixels.width),
+                            static_cast<int>(pixels.height), static_cast<int>(pixels.width * 4), PixmapFormat::RGBA);
       }
+    };
+    if (!m_padStrokes.empty()) {
+      paint(renderer);
     }
-    pad->setOnPress([this, s](const InputArea::PointerData& d) {
-      if (d.button != BTN_LEFT) {
-        return;
-      }
-      m_padDrawing = d.pressed;
-      if (d.pressed) {
-        m_padStrokes.push_back({{d.localX / s, d.localY / s}});
-        rebuild();
-      }
-    });
-    pad->setOnMotion([this, s](const InputArea::PointerData& d) {
-      if (m_padDrawing && !m_padStrokes.empty() && m_padStrokes.back().size() < 4096) {
-        m_padStrokes.back().push_back({d.localX / s, d.localY / s});
-        rebuild();
-      }
-    });
+    pad->addChild(std::move(ink));
+    auto* input = pad.get();
     sheet->addChild(std::move(pad));
     auto buttons = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s});
     buttons->addChild(ui::button({.text = i18n::tr("viewer.signature.clear"), .variant = ButtonVariant::Ghost, .onClick = [this] {
@@ -2854,7 +2846,8 @@ namespace viewer {
       m_pendingSign.reset();
       rebuild();
     }}));
-    buttons->addChild(ui::button({.text = i18n::tr("viewer.commands.save"), .enabled = !m_padStrokes.empty(),
+    Button* save = nullptr;
+    buttons->addChild(ui::button({.out = &save, .text = i18n::tr("viewer.commands.save"), .enabled = !m_padStrokes.empty(),
                                   .variant = ButtonVariant::Primary, .onClick = [this, kPadWidth, kPadHeight] {
       m_signing = false;
       if (annot::saveSignature(m_padStrokes, static_cast<std::uint32_t>(kPadWidth), static_cast<std::uint32_t>(kPadHeight))
@@ -2864,6 +2857,24 @@ namespace viewer {
       m_pendingSign.reset();
       rebuild();
     }}));
+    input->setOnPress([this, s, paint, save](const InputArea::PointerData& d) {
+      if (d.button != BTN_LEFT) {
+        return;
+      }
+      m_padDrawing = d.pressed;
+      if (d.pressed) {
+        m_padStrokes.push_back({{d.localX / s, d.localY / s}});
+        save->setEnabled(true);
+        m_window.updateInPlace(paint);
+      }
+    });
+    input->setOnCancel([this] { m_padDrawing = false; });
+    input->setOnMotion([this, s, paint](const InputArea::PointerData& d) {
+      if (m_padDrawing && !m_padStrokes.empty() && m_padStrokes.back().size() < 4096) {
+        m_padStrokes.back().push_back({d.localX / s, d.localY / s});
+        m_window.updateInPlace(paint);
+      }
+    });
     sheet->addChild(std::move(buttons));
     return sheet;
   }
