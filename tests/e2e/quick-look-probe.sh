@@ -71,8 +71,15 @@ if [[ $CASE == navigation ]]; then
   show unknown.zzz; snap 17-unknown
 else
   # Reach the actual responsive Details side panel, without changing its width threshold.
-  run "$ANDROMEDA" msg "window-modify-width-right:+0.40" >/dev/null
-  sleep 1
+  for _ in 1 2 3 4 5; do
+    n=$(win "$APP" | jq .w)
+    [[ "$n" -ge 1380 && "$n" -le 1520 ]] && break
+    frac=$(awk -v n="$n" 'BEGIN {printf "%+.5f",(1440-n)/1904.0}')
+    run "$ANDROMEDA" msg "window-modify-width-right:$frac" >/dev/null
+    sleep .35
+    run "$ANDROMEDA" settle >/dev/null
+  done
+  win "$APP" | jq -e '.w>=1380 and .w<=1520' || { echo 'FAIL did not fit the whole Details pane on screen'; exit 1; }
   win "$APP" > "$OUT/files-wide.json"
   if ! grep -q 'details pane on mode docked' "$OUT/files.log"; then key -M alt -k p -m alt; fi
   grep -q 'details pane on mode docked' "$OUT/files.log" || { echo 'FAIL details panel did not dock'; cat "$OUT/files-wide.json"; exit 1; }
