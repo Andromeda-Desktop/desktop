@@ -131,7 +131,15 @@ public:
 
   template <typename Target>
   void send(Target& target, const DskSurfaceClient& surface, bool liquid, bool compositorTint, const Node* node) const {
-    const auto selected = material();
+    send(target, surface, material(), liquid, compositorTint, node);
+  }
+
+  // send with `selected` in place of this appearance's own material (a fixed panel glass); the tint keeps its tone.
+  template <typename Target>
+  void send(
+      Target& target, const DskSurfaceClient& surface, const glass::Material& selected, bool liquid, bool compositorTint,
+      const Node* node
+  ) const {
     setGlassMaterial(target, surface, liquid ? &selected : nullptr);
     if (surface.hasTintProperty()) {
       sendTint(target, compositorTint ? selected.tint : 0.0F, node);

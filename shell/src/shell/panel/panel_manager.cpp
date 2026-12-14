@@ -2892,10 +2892,9 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &selected);
-      if (m_dsk->hasTintProperty()) {
-        m_compactAppearance.sendTint(shape, compositorTint() ? selected.tint : 0.0F, m_sceneRoot.get());
-      }
+      m_compactAppearance.send(
+          shape, *m_dsk, selected, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get()
+      );
     }
   }
 }
