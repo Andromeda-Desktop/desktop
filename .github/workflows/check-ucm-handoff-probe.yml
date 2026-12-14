@@ -1,0 +1,35 @@
+name: Bluetooth UCM handoff • Ubuntu replay
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  handoff:
+    if: github.head_ref == 'fix/bluetooth-ucm-speaker-handoff' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check old and new production Bluetooth output selection
+        run: |
+          scratch="$(mktemp -d)"
+          git show HEAD^1:shell/src/pipewire/hdmi_audio_switch.cpp > "$scratch/baseline.cpp"
+          docker run --rm -v "$PWD:/src:ro" -v "$scratch:/baseline:ro" -w /src ubuntu:26.04 bash -euxc '
+            ulimit -c 0
+            apt-get update -qq
+            apt-get install -y --no-install-recommends g++ pkgconf libpipewire-0.3-dev
+            flags=(-std=c++23 -ffunction-sections -fdata-sections -Wl,--gc-sections -Ishell/src -Ilibdesk-ui/src -Ilibdesk-system/src)
+            flags+=($(pkg-config --cflags libspa-0.2))
+            test=shell/tests/hdmi_audio_switch_test.cpp
+            g++ "${flags[@]}" /baseline/baseline.cpp "$test" -o /tmp/baseline
+            if /tmp/baseline >/tmp/baseline.log 2>&1; then
+              echo "Missing metadata was not reproduced"; exit 1
+            fi
+            grep -F "handoff && handoff->targetId == buds.id" /tmp/baseline.log
+            g++ "${flags[@]}" shell/src/pipewire/hdmi_audio_switch.cpp "$test" -o /tmp/replay
+            for n in 1 2 3; do /tmp/replay; echo "PASS handoff replay $n"; done
+          '
