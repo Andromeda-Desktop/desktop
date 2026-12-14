@@ -1174,6 +1174,7 @@ void Surface::render() {
 
   prepareNativeOverlay();
   const bool subsurfaceWaits = m_beforePresentCallback && m_beforePresentCallback();
+  prepareNativeRender();
 
   const auto now = std::chrono::steady_clock::now();
   const bool callbackInFlight = frameCallbackPending();

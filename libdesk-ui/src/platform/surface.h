@@ -76,6 +76,7 @@ struct GlassCard {
   float opacity = 1.0F; // multiplies blur, tint and reflection together
   const Node* node = nullptr;
   std::function<void(float)> onDensity;
+  Node* adaptiveRoot = nullptr;
 };
 
 struct SurfaceIdleProfileEntry {
@@ -276,6 +277,7 @@ protected:
   // Asks for one frame callback with the next commit; it arrives as frameDone().
   virtual void requestFrameCallback() = 0;
   virtual void cancelFrameCallback() = 0;
+  virtual void prepareNativeRender() {}
   // Commits pending state without a new buffer.
   virtual void commitNative() = 0;
   virtual void prepareNativeOverlay() {}

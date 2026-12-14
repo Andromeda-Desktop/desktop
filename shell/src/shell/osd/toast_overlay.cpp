@@ -32,6 +32,11 @@ namespace {
 
 } // namespace
 
+ToastOverlay::~ToastOverlay() {
+  m_alive.reset();
+  destroySurface();
+}
+
 void ToastOverlay::initialize(
     WaylandConnection& wayland, CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext
 ) {
@@ -147,12 +152,12 @@ void ToastOverlay::destroySurface() {
   m_timeout.stop();
   m_animations.cancelAll();
   m_glassConn = {};
+  m_glass.reset();
+  m_surface.reset();
   m_root.reset();
   m_capsule = nullptr;
   m_label = nullptr;
   m_glyph = nullptr;
-  m_glass.reset();
-  m_surface.reset();
   m_phase = Phase::Hidden;
 }
 
@@ -214,6 +219,7 @@ void ToastOverlay::prepareFrame() {
       .radius = height * 0.5F,
       .material = material,
       .node = row,
+      .adaptiveRoot = row,
   });
   row->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   m_glass.apply(*m_surface, GlassSurface::Kind::Shape);

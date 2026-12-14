@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/glass_material.h"
+
 #include <string>
 
 #include <array>
@@ -8,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct wl_surface;
@@ -41,6 +44,7 @@ public:
   enum class Elevation : uint32_t { None, E2, E3 };
   enum class EndReason : uint32_t { Finished, Retargeted, Cancelled };
   using Value = std::array<double, 4>;
+  using AdaptiveTint = std::optional<std::pair<glass::Tone, Value>>;
   using DoneCallback = std::function<void(EndReason)>;
   // CLOCK_MONOTONIC ms of the animation's first presented frame; the curve and start value give every later value.
   using StartedCallback = std::function<void(uint32_t timeMs)>;
@@ -57,9 +61,11 @@ public:
   // Protocol version 21: the compositor measures the backdrop under a surface with no glass (setOnLuminance). Layer-shell
   // surfaces only (another role is a protocol error). False on an older compositor.
   bool setBackdropProbe(bool enabled);
+  [[nodiscard]] bool hasShapeLuminance() const;
   // v25: scope probe-only measurement to a local rectangle without changing pixels or input.
   bool setBackdropProbeRect(const InputRect& rect);
   void set(Property property, const Value& value);
+  void setAdaptiveTint(glass::Tone tone, const Value& value);
   // Runs from the property's current value; `onDone` fires once when it settles, is retargeted or is cancelled.
   void animate(Property property, Curve curve, const Value& to, DoneCallback onDone = {}, StartedCallback onStarted = {});
   // Protocol version 4: the shadow level (0 none, 1 e1, 2 e2, fractions between) is a property that set and animate move.
@@ -138,6 +144,9 @@ private:
   static void handleDensity(void* data, dsk_surface_v1* surface, int32_t density);
   static void handlePresence(void* data, dsk_surface_v1* surface, uint32_t presence);
   static void handleBackdropLuminance(void* data, dsk_surface_v1* surface, int32_t luminance);
+  static void handleShapeLuminance(
+      void* data, dsk_surface_v1* surface, dsk_shape_v1* shape, int32_t mean, int32_t darkest, int32_t brightest
+  );
   friend class DskTrackerClient;
   void noteClip(bool set);
 
@@ -154,6 +163,7 @@ private:
   std::function<void(float)> m_onDensity;
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(float)> m_onLuminance;
+  AdaptiveTint m_adaptiveTint;
   std::unordered_map<uint32_t, DoneCallback> m_pending;
   std::unordered_map<uint32_t, StartedCallback> m_started;
 };
@@ -174,6 +184,8 @@ public:
   DskShapeClient& operator=(const DskShapeClient&) = delete;
 
   void set(Property property, const Value& value);
+  void setAdaptiveTint(glass::Tone tone, const Value& value);
+  void setOnLuminance(std::function<void(glass::BackdropSample)> callback) { m_onLuminance = std::move(callback); }
   void animate(Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone = {});
   // Values match dsk_shape_v1.wave.
   enum class Wave : uint32_t { Sine, Noise };
@@ -183,6 +195,7 @@ public:
   [[nodiscard]] bool loop(Property property, Wave wave, uint32_t periodMs, uint32_t seed, const Value& high);
 
 private:
+  friend class DskSurfaceClient;
   static const dsk_shape_v1_listener kListener;
   static void handleStarted(void* data, dsk_shape_v1* shape, uint32_t serial, uint32_t time);
   static void handleDone(void* data, dsk_shape_v1* shape, uint32_t serial, uint32_t reason);
@@ -190,6 +203,8 @@ private:
   dsk_shape_v1* m_shape = nullptr;
   wl_surface* m_wlSurface = nullptr;
   uint32_t m_nextSerial = 1;
+  DskSurfaceClient::AdaptiveTint m_adaptiveTint;
+  std::function<void(glass::BackdropSample)> m_onLuminance;
   std::unordered_map<uint32_t, DskSurfaceClient::DoneCallback> m_pending;
 };
 

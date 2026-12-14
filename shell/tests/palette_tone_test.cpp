@@ -3,6 +3,7 @@
 #include "render/scene/rect_node.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
+#include "wayland/glass_surface.h"
 
 #include <algorithm>
 #include <chrono>
@@ -150,6 +151,42 @@ int main() {
     advance(16);
   }
   expect(!fadeRoot.paletteToneFade().has_value(), "a fade settles");
+
+  Style::setGlass(glass::Settings{}, true);
+  LiquidAppearance appearance;
+  expect(appearance.paletteTone() == PaletteTone::Scheme, "compact Liquid starts in the scheme");
+  PaletteTone compact = PaletteTone::Scheme;
+  for (int step = 0; step < 1000; ++step) {
+    if (random() % 17 == 0) {
+      appearance.reset();
+      compact = PaletteTone::Scheme;
+    }
+    const float mean = static_cast<float>(random() % 257) / 256.0F;
+    const float darkest = mean * 0.5F;
+    const float brightest = (mean + 1.0F) * 0.5F;
+    if (mean <= 0.35F) {
+      compact = PaletteTone::Dark;
+    } else if (mean >= 0.55F) {
+      compact = PaletteTone::Light;
+    }
+    appearance.sample({mean, darkest, brightest});
+    expect(appearance.paletteTone() == compact, "compact Liquid keeps its polarity within the deadband");
+    expect(!appearance.sample({mean, darkest, brightest}), "a repeated backdrop sample leaves a settled appearance");
+    const auto material = appearance.material();
+    const auto tint = colorForRole(materialRole(), compact);
+    const Color ink = colorForRole(ColorRole::Label1, compact);
+    for (const float gray : {darkest, brightest}) {
+      const Color over = rgba(
+          std::lerp(gray, tint.r, material.tint), std::lerp(gray, tint.g, material.tint),
+          std::lerp(gray, tint.b, material.tint), 1.0F
+      );
+      const Color visibleInk = rgba(
+          std::lerp(over.r, ink.r, ink.a), std::lerp(over.g, ink.g, ink.a), std::lerp(over.b, ink.b, ink.a), 1.0F
+      );
+      expect(contrastRatio(visibleInk, over) >= 4.5, "compact Liquid's primary ink reads over the measured range");
+    }
+  }
+  expect(!appearance.sample({-1.0F, 0.0F, 1.0F}), "compact Liquid ignores invalid samples");
 
   return g_ok ? 0 : 1;
 }

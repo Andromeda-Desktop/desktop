@@ -24,9 +24,21 @@
 struct WaylandSurface::CardShape {
   std::unique_ptr<DskShapeClient> client;
   std::array<std::optional<DskSurfaceClient::Value>, DskSurfaceClient::kPropertyCount> sent{};
+  LiquidAppearance appearance;
+  Node* adaptiveRoot = nullptr;
+  float tint = 0.0F;
 
   void set(DskSurfaceClient::Property property, const DskSurfaceClient::Value& value);
+  void adapt(DskSurfaceClient& surface);
 };
+
+void WaylandSurface::CardShape::adapt(DskSurfaceClient& surface) {
+  adaptiveRoot->setPaletteTone(appearance.paletteTone());
+  const auto material = appearance.material(tint);
+  setGlassMaterial(*this, surface, &material);
+  sent[static_cast<std::size_t>(DskSurfaceClient::Property::Tint)].reset();
+  appearance.sendTint(*client, material.tint, adaptiveRoot);
+}
 
 namespace {
 
@@ -133,6 +145,23 @@ namespace {
 WaylandSurface::WaylandSurface(WaylandConnection& connection) : m_connection(connection) {}
 
 WaylandSurface::~WaylandSurface() { destroySurface(); }
+
+void WaylandSurface::stageGlassTint(const void* target, std::function<void()> send) {
+  if (send) {
+    m_glassTints.insert_or_assign(target, std::move(send));
+  } else {
+    m_glassTints.erase(target);
+  }
+}
+
+void WaylandSurface::prepareNativeRender() {
+  // A state-only commit may run while a frame callback still holds the old ink buffer.
+  if (!m_glassTints.empty()) {
+    for (const auto& [target, send] : std::exchange(m_glassTints, {})) {
+      send();
+    }
+  }
+}
 
 void WaylandSurface::setOutputChangedCallback(OutputChangedCallback callback) {
   m_outputChangedCallback = std::move(callback);
@@ -479,17 +508,51 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
   }
   m_cardMode = CardMode::Shapes;
   while (m_cardShapes.size() < cards.size()) {
-    m_cardShapes.push_back(CardShape{.client = std::make_unique<DskShapeClient>(*client)});
+    const auto i = m_cardShapes.size();
+    auto shape = std::make_unique<DskShapeClient>(*client);
+    if (client->hasShapeLuminance()) {
+      shape->setOnLuminance([this, i](glass::BackdropSample sample) {
+        auto& current = m_cardShapes[i];
+        if (current.adaptiveRoot != nullptr && current.appearance.sample(sample)) {
+          current.adapt(*m_dsk);
+          requestRedraw();
+        }
+      });
+    }
+    m_cardShapes.push_back(CardShape{.client = std::move(shape)});
   }
   const bool compositorTint = m_dsk->hasTintProperty() && Style::compositorDrawsTint();
+  const bool probe = adaptiveLiquid(compositorTint) && (m_dsk->hasShapeLuminance() || cards.size() == 1)
+      && std::ranges::any_of(cards, [](const GlassCard& card) { return card.adaptiveRoot != nullptr; });
+  if (probe != m_cardProbe) {
+    m_cardProbe = m_dsk->setBackdropProbe(probe) && probe;
+    if (m_cardProbe && !m_dsk->hasShapeLuminance()) {
+      m_dsk->setOnLuminance([this](float value) {
+        auto& shape = m_cardShapes.front();
+        if (m_cardProbe && shape.adaptiveRoot != nullptr && shape.appearance.sample({value, value, value})) {
+          shape.adapt(*m_dsk);
+          requestRedraw();
+        }
+      });
+    }
+  }
   std::function<void(float)> onDensity;
   for (std::size_t i = 0; i < m_cardShapes.size(); ++i) {
     CardShape& shape = m_cardShapes[i];
     if (i >= cards.size()) {
+      shape.adaptiveRoot = nullptr;
+      shape.appearance.reset();
       shape.set(DskSurfaceClient::Property::Clip, {});
       continue;
     }
     const GlassCard& card = cards[i];
+    shape.adaptiveRoot = m_cardProbe ? card.adaptiveRoot : nullptr;
+    if (shape.adaptiveRoot == nullptr) {
+      shape.appearance.reset();
+      if (card.adaptiveRoot != nullptr) {
+        applyIslandTone(*card.adaptiveRoot);
+      }
+    }
     const double w = card.rect.width;
     const double h = card.rect.height;
     shape.set(DskSurfaceClient::Property::Clip, {card.rect.x, card.rect.y, w, h});
@@ -507,16 +570,23 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
       shape.set(DskSurfaceClient::Property::Corners, {c.tl, c.tr, c.br, c.bl});
       shape.set(DskSurfaceClient::Property::Join, {0.0, 0.0, corners.flareAcross ? 1.0 : 0.0, 0.0});
     }
-    setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &card.material);
+    if (shape.adaptiveRoot == nullptr) {
+      setGlassMaterial(shape, *m_dsk, Style::reduceTransparency() ? nullptr : &card.material);
+    }
     setSoftRim(shape, *m_dsk, card.softRim);
     if (m_dsk->hasPopupGlassMotion()) {
       shape.set(DskSurfaceClient::Property::Opacity, {std::clamp(card.opacity, 0.0F, 1.0F), 0.0, 0.0, 0.0});
     }
     if (m_dsk->hasTintProperty()) {
-      shape.set(
-          DskSurfaceClient::Property::Tint,
-          glassTintValue(materialRole(), compositorTint ? card.material.tint : 0.0F, card.node)
-      );
+      if (shape.adaptiveRoot == nullptr) {
+        shape.set(
+            DskSurfaceClient::Property::Tint,
+            glassTintValue(materialRole(), compositorTint ? card.material.tint : 0.0F, card.node)
+        );
+      } else {
+        shape.tint = card.material.tint;
+        shape.adapt(*m_dsk);
+      }
     }
     if (!onDensity && card.onDensity) {
       onDensity = card.onDensity;
@@ -542,7 +612,13 @@ void WaylandSurface::clearGlassCard() {
 }
 
 void WaylandSurface::hideCardShapes() {
+  if (m_cardProbe) {
+    m_dsk->setBackdropProbe(false);
+    m_cardProbe = false;
+  }
   for (CardShape& shape : m_cardShapes) {
+    shape.adaptiveRoot = nullptr;
+    shape.appearance.reset();
     shape.set(DskSurfaceClient::Property::Clip, {});
   }
 }
@@ -565,8 +641,10 @@ void WaylandSurface::destroySurface() {
   cancelFrameCallback();
   releaseRenderState();
   m_cardShapes.clear();
+  m_cardProbe = false;
   m_cardMode = CardMode::None;
   m_dsk.reset();
+  m_glassTints.clear();
 
   if (m_backgroundEffect != nullptr) {
     ext_background_effect_surface_v1_destroy(m_backgroundEffect);

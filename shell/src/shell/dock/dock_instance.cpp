@@ -219,15 +219,23 @@ namespace shell::dock {
     applyDockCompositorBlur(instance, cfg);
   }
 
+  namespace {
+    bool dockGlassVisible(const DockInstance& instance, const DockConfig& cfg) {
+      return cfg.compositorBlur && instance.hideOpacity >= 0.02F;
+    }
+  }
+
   void applyDockCompositorBlur(DockInstance& instance, const DockConfig& cfg) {
     if (instance.surface == nullptr) {
       return;
     }
     // Compositor blur is independent of scene opacity — clear it while auto-hide
     // has faded the dock out so a transparent buffer does not leave a blur halo.
-    constexpr float kBlurVisibleOpacity = 0.02F;
-    const bool hidden = !cfg.compositorBlur || instance.hideOpacity < kBlurVisibleOpacity;
-    if (hidden) {
+    const bool visible = dockGlassVisible(instance, cfg);
+    if (instance.dsk != nullptr) {
+      instance.dsk->setBackdropProbe(visible && adaptiveLiquid(instance.dsk->hasTintProperty()));
+    }
+    if (!visible) {
       if (instance.shape != nullptr) {
         setDockShapeClip(instance, cfg, {});
       } else {
@@ -271,9 +279,24 @@ namespace shell::dock {
     }
     if (instance.dsk == nullptr) {
       instance.dsk = instance.surface->dsk();
+      if (instance.dsk != nullptr && !instance.dsk->hasShapeLuminance()) {
+        instance.dsk->setOnLuminance([inst = &instance](float value) {
+          if (dockGlassVisible(*inst, inst->config) && adaptiveLiquid(true)
+              && inst->liquidAppearance.sample({value, value, value})) {
+            applyPanelPalette(*inst, inst->config);
+            inst->surface->requestRedraw();
+          }
+        });
+      }
     }
     if (instance.dsk != nullptr && instance.dsk->hasShapes() && instance.shape == nullptr) {
       instance.shape = std::make_unique<DskShapeClient>(*instance.dsk);
+      instance.shape->setOnLuminance([inst = &instance](glass::BackdropSample sample) {
+        if (dockGlassVisible(*inst, inst->config) && adaptiveLiquid(true) && inst->liquidAppearance.sample(sample)) {
+          applyPanelPalette(*inst, inst->config);
+          inst->surface->requestRedraw();
+        }
+      });
     }
 
     Renderer& renderer = instance.surface->renderTarget().renderer();
@@ -493,34 +516,33 @@ namespace shell::dock {
       if (inst->surface)
         inst->surface->requestRedraw();
     });
-    instance.glassConn = bindIslandTone(instance.sceneRoot);
+    instance.glassConn = Style::glassChanged().connect([inst = &instance] {
+      applyPanelPalette(*inst, inst->config);
+      applyDockCompositorBlur(*inst, inst->config);
+      inst->surface->requestRedraw();
+    });
 
     if (callbacks.updateVisuals) {
       callbacks.updateVisuals(instance);
     }
   }
 
-  // The dock keeps the fixed shape tone: a row of icons does not flip with its backdrop (user, 2026-11-18).
   void applyPanelPalette(DockInstance& instance, const DockConfig& cfg) {
     if (instance.panel == nullptr)
       return;
-    if (instance.sceneRoot != nullptr) {
-      applyIslandTone(*instance.sceneRoot);
-    }
-    // A small shape: liquid glass with the launcher pill's clear tint.
     const bool liquid = instance.dsk != nullptr && instance.dsk->hasLiquidProperty() && !Style::reduceTransparency();
-    bool compositorTint = false;
+    const bool compositorTint = liquid && instance.dsk->hasTintProperty() && cfg.compositorBlur && Style::compositorDrawsTint();
+    auto& appearance = instance.liquidAppearance;
+    if (!adaptiveLiquid(compositorTint)) {
+      appearance.reset();
+    }
+    if (instance.sceneRoot != nullptr) {
+      appearance.apply(*instance.sceneRoot);
+    }
     if (instance.shape != nullptr) {
-      // A surface with shapes draws no surface glass: the material goes on the shape.
-      compositorTint = liquid && cfg.compositorBlur && Style::compositorDrawsTint();
-      sendIslandGlass(*instance.shape, *instance.dsk, liquid);
-      instance.shape->set(DskSurfaceClient::Property::Tint, islandGlassTint(compositorTint, instance.sceneRoot.get()));
+      appearance.send(*instance.shape, *instance.dsk, liquid, compositorTint, instance.sceneRoot.get());
     } else if (instance.dsk != nullptr && instance.dsk->hasLiquidProperty()) {
-      sendIslandGlass(*instance.dsk, *instance.dsk, liquid);
-      if (instance.dsk->hasTintProperty()) {
-        compositorTint = liquid && cfg.compositorBlur && Style::compositorDrawsTint();
-        instance.dsk->set(DskSurfaceClient::Property::Tint, islandGlassTint(compositorTint, instance.sceneRoot.get()));
-      }
+      appearance.send(*instance.dsk, *instance.dsk, liquid, compositorTint, instance.sceneRoot.get());
     }
     // The compositor draws the tint (dsk v9): the dock paints no material fill.
     const float opacity = compositorTint ? 0.0F

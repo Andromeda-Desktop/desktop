@@ -1720,8 +1720,9 @@ void WaylandConnection::bindGlobal(
     return;
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
-    m_dskSurfaceManager =
-        static_cast<dsk_surface_manager_v1*>(wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 27U)));
+    m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 28U))
+    );
     return;
   }
 

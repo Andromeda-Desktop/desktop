@@ -12,6 +12,7 @@
 #include "shell/live_activity/island_queue.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
+#include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
 #include "ui/signal.h"
 
@@ -202,6 +203,8 @@ private:
     std::unique_ptr<LayerSurface> surface;
     // Our compositor morphs the island (clip and radius) and draws its shadow; null on other compositors.
     DskSurfaceClient* dsk = nullptr; // surface's own
+    LiquidAppearance restAppearance;
+    LiquidAppearance cardAppearance;
     // On our compositor the island glass is shapes and the surface clip spans the surface: in a bar lane the pill and
     // the card are two shapes, so the pill stays beside its card; in a row one card shape morphs between the faces
     // (rowGlass). The banner peeks are created last, so they draw under both. Null elsewhere. After `dsk`, so
@@ -392,6 +395,8 @@ private:
   void startRestChange(Instance& inst, bool grow);
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
+  void syncAppearance(Instance& inst);
+  void onBackdrop(Instance& inst, Face face, glass::BackdropSample sample);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);

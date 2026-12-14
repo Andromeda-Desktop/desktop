@@ -34,6 +34,16 @@ namespace glass {
   const float kLiquidTint[2] = {0.10F, 0.16F};
   const float kAdaptDeadband = 0.04F;
 
+  Tone compactTone(Tone current, float luminance) noexcept {
+    if (luminance >= 0.0F && luminance <= 0.35F) {
+      return Tone::Dark;
+    }
+    if (luminance >= 0.55F && luminance <= 1.0F) {
+      return Tone::Light;
+    }
+    return current;
+  }
+
   float denseLift(Kind kind, Style style, bool lightGlass) noexcept {
     const float lift = kDenseOverlay[static_cast<int>(style)][lightGlass ? 0 : 1];
     return kind == Kind::Tooltip ? 0.5F * lift : lift;

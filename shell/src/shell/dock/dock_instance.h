@@ -13,6 +13,7 @@
 #include "shell/dock/dock_state.h"
 #include "ui/signal.h"
 #include "ui/style.h"
+#include "wayland/glass_surface.h"
 #include "wayland/surface.h"
 
 #include <cstdint>
@@ -72,6 +73,7 @@ namespace shell::dock {
     std::unique_ptr<LayerSurface> surface;
     // Liquid glass on the dock (dsk_surface_v1 v5); declared after `surface`: destroyed first.
     DskSurfaceClient* dsk = nullptr; // surface's own
+    LiquidAppearance liquidAppearance;
     // The dock glass as one dsk shape (v10): the compositor draws its blur, tint, concave join and shadow.
     std::unique_ptr<DskShapeClient> shape;
     std::array<double, 4> shapeClip{};
