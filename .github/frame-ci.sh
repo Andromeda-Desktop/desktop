@@ -22,9 +22,13 @@ client(){
   timeout 20s /tmp/frame-check
 }
 server(){
-  run meson setup /tmp/comp compositor --prefix=/usr -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false
-  compile /tmp/comp 'server_dsk_surface|view_decoration|view_view_chrome|view_view_rules|view_view_lifecycle'
-  run ninja -j3 -C /tmp/comp tests/border-ring-test
-  run meson test -C /tmp/comp --no-rebuild -v border-ring
+  run meson setup compositor/build-debug compositor --prefix=/usr -Dtests=enabled -Dtest_ipc=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false
+  compile compositor/build-debug 'server_dsk_surface|view_decoration|view_view_chrome|view_view_rules|view_view_lifecycle'
+  run ninja -j3 -C compositor/build-debug tests/border-ring-test
+  run meson test -C compositor/build-debug --no-rebuild -v border-ring
+  test -c /dev/udmabuf || { echo 'No headless allocator'; exit 1; }
+  run ninja -C compositor/build-debug -j4 andromeda tests/pointer-client tests/global-client tests/layer-client tests/subsurface-client
+  cd compositor
+  bash tests/harness/check.sh build-debug/andromeda render/card_frame protocol/dsk_surface -j1 -v
 }
 "$1"

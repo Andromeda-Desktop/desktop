@@ -1521,7 +1521,7 @@ float AppWindow::cardRadius() const noexcept {
   if (!m_frameRadius || (*m_frameRadius == 0 && (m_surface->state().maximized || m_surface->state().fullscreen))) {
     return Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
   }
-  return *m_frameRadius == 0 ? 0.0F : std::max(Tokens::radiusR4 * m_uiScale, frameRadius() - m_cardGap);
+  return *m_frameRadius == 0 ? 0.0F : std::max(Style::scaledRadius(Tokens::radiusR4, m_uiScale), frameRadius() - m_cardGap);
 }
 
 void AppWindow::syncBlur() {

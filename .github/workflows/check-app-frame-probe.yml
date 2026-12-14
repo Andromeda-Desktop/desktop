@@ -8,21 +8,36 @@ jobs:
   frame:
     if: github.head_ref == 'fix/app-window-frame-contour' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check shared ownership rules
+        run: python3 tools/core-check.py
       - name: Prepare Ubuntu 26.04
+        if: always()
         id: image
         run: |
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04 > /tmp/image.log 2>&1 || { tail -50 /tmp/image.log; exit 1; }
           docker build -t frame-test - <<'DOCKER'
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get -y -qq install --no-install-recommends dbus-daemon
+          RUN apt-get -y -qq install --no-install-recommends libxcb-xtest0-dev libei-dev dbus-daemon grim jq imagemagick libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data procps
+          RUN groupadd -o -g 1001 ciuser && useradd -o -u 1001 -g 1001 -d /tmp -M ciuser
           DOCKER
       - name: libdesk app, shared header and Wayland round trips
-        run: docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src frame-test bash .github/frame-ci.sh client
-      - name: Compositor and border ring
         if: always() && steps.image.outcome == 'success'
-        run: docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src frame-test bash .github/frame-ci.sh server
+        run: docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src frame-test bash .github/frame-ci.sh client
+      - name: Headless allocator
+        id: allocator
+        if: always() && steps.image.outcome == 'success'
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || { sudo apt-get -o Acquire::Retries=3 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe udmabuf; }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod g+rw /dev/udmabuf
+      - name: Compositor, border ring and headless pixels
+        if: always() && steps.image.outcome == 'success'
+        run: |
+          args=()
+          if test -c /dev/udmabuf; then args+=(--device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)"); fi
+          docker run --rm --user "$(id -u):$(id -g)" "${args[@]}" -e WLR_RENDERER_FORCE_SOFTWARE=1 -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src frame-test bash .github/frame-ci.sh server
