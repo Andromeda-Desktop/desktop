@@ -2851,6 +2851,7 @@ namespace viewer {
       }
     } else {
       column->addChild(ui::button({.text = i18n::tr("viewer.commands.open"),
+                                   .variant = m_mode == Mode::Empty ? ButtonVariant::Primary : ButtonVariant::Default,
                                    .onClick = [this] { m_window.commands().run("file.open"); }}));
     }
     box->addChild(std::move(column));
