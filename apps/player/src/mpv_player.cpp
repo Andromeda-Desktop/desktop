@@ -286,6 +286,17 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       m_state.media.advance();
       changed = true;
       break;
+    case MPV_EVENT_FILE_LOADED: {
+      // The tracks are selected by now, while their property changes still trail this event.
+      std::int64_t id = 0;
+      int albumArt = 0;
+      m_videoTrack = m_lib->getProperty(m_mpv, "current-tracks/video/id", MPV_FORMAT_INT64, &id) >= 0;
+      m_albumArt = m_lib->getProperty(m_mpv, "current-tracks/video/albumart", MPV_FORMAT_FLAG, &albumArt) >= 0
+          && albumArt != 0;
+      m_state.hasVideo = m_videoTrack && !m_albumArt;
+      changed = true;
+      break;
+    }
     case MPV_EVENT_END_FILE:
       clearSeekState();
       if (const auto* end = static_cast<const mpv_event_end_file*>(event->data); end->reason == MPV_END_FILE_REASON_ERROR) {
@@ -321,16 +332,23 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
     m_state.idle = flag();
     if (m_state.idle) {
       clearSeekState();
+      m_videoTrack = false;
+      m_albumArt = false;
     }
     break;
   case kWidth:
     m_state.width = i64();
     break;
+  // Between files both read as unset, before or after end-file; each file's values are read at its file-loaded.
   case kVideoTrack:
-    m_videoTrack = has;
+    if (has) {
+      m_videoTrack = true;
+    }
     break;
   case kAlbumArt:
-    m_albumArt = flag();
+    if (has) {
+      m_albumArt = flag();
+    }
     break;
   case kTracks: {
     m_state.tracks = readTracks(has ? static_cast<mpv_node*>(p.data) : nullptr);
