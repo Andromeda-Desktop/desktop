@@ -47,6 +47,49 @@ jobs:
           swaymsg -t get_outputs | jq -c '[.[]|{name,rect}]'
           printf '1\n00:00:00,000 --> 00:00:35,000\nAndromeda\n' >/tmp/clip.srt
           ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=0x204050:s=640x360:r=2:d=35' -f lavfi -i 'anullsrc=r=48000:cl=stereo' -i /tmp/clip.srt -map 0:v -map 1:a -map 2:s -t 35 -c:v ffv1 -c:a pcm_s16le -c:s srt /tmp/movie.mkv
+          xml=/src/protocol/wlr-virtual-pointer-unstable-v1.xml
+          wayland-scanner client-header "$xml" pointer.h
+          wayland-scanner private-code "$xml" pointer.c
+          cat >pointer-test.c <<'C'
+          #include "pointer.h"
+          #include <stdio.h>
+          #include <string.h>
+          #include <unistd.h>
+          static struct zwlr_virtual_pointer_manager_v1 *manager;
+          static void add(void *ctx,struct wl_registry *reg,uint32_t id,const char *name,uint32_t version) {
+            if (!strcmp(name,zwlr_virtual_pointer_manager_v1_interface.name))
+              manager=wl_registry_bind(reg,id,&zwlr_virtual_pointer_manager_v1_interface,1);
+          }
+          static void remove_id(void *ctx,struct wl_registry *reg,uint32_t id) {}
+          int main(void) {
+            struct wl_display *display=wl_display_connect(NULL);
+            struct wl_registry *registry=wl_display_get_registry(display);
+            const struct wl_registry_listener listener={add,remove_id};
+            wl_registry_add_listener(registry,&listener,NULL);
+            wl_display_roundtrip(display);
+            if(!manager)return 3;
+            struct zwlr_virtual_pointer_v1 *pointer=zwlr_virtual_pointer_manager_v1_create_virtual_pointer(manager,NULL);
+            wl_display_roundtrip(display);
+            unsigned x,y,time=10000;
+            while(scanf("%u %u",&x,&y)==2) {
+              zwlr_virtual_pointer_v1_motion_absolute(pointer,time+=1200,x,y,1280,800);
+              zwlr_virtual_pointer_v1_frame(pointer);
+              wl_display_roundtrip(display);
+              usleep(180000);
+              for(int pressed=1;pressed>=0;--pressed) {
+                zwlr_virtual_pointer_v1_button(pointer,time+=110,0x110,pressed);
+                zwlr_virtual_pointer_v1_frame(pointer);
+                wl_display_roundtrip(display);
+                usleep(110000);
+              }
+              puts("clicked");
+              fflush(stdout);
+            }
+          }
+          C
+          cc pointer.c pointer-test.c -lwayland-client -o /tmp/pointer-test
+          wtype -s 60000 &
+          sleep .3
           export ANDROMEDA_PLAYER_MPV_OPTIONS='ao=null,hwdec=no,input-ipc-server=/tmp/player.ipc,sid=1'
           /tmp/player/andromeda-player /tmp/movie.mkv >/tmp/player.log 2>&1 &
           sleep 4
@@ -66,13 +109,15 @@ jobs:
                           return data.get('data')
           def key(*keys):
               for k in keys:
-                  run('wtype','-k',k)
+                  run('wtype','-s','150','-k',k,'-s','150')
                   time.sleep(.17)
+          pointer=subprocess.Popen(['/tmp/pointer-test'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+          time.sleep(.6)
           def click(x,y):
               print('click',x,y)
-              for step in [f'set {x} {y}','press button1','release button1']:
-                  run('swaymsg','seat seat0 cursor '+step)
-                  time.sleep(.15)
+              print(x,y,file=pointer.stdin,flush=True)
+              assert pointer.stdout.readline().strip()=='clicked'
+              time.sleep(.25)
           def screen(label):
               time.sleep(.9)
               run('grim',label+'.png')
@@ -90,7 +135,7 @@ jobs:
           def get(name):return mpv('get_property',name)
           assert get('sid')==1
           mpv('set_property','pause',True)
-          key('f')
+          time.sleep(.5)
           base=get('sub-font')
           bar=screen('bar')
           click(*bar.get('tracks',(806,752)))
@@ -99,7 +144,7 @@ jobs:
           else:key('End','Up','Return')
           page=screen('appearance')
           if 'mono' in page:click(*page['mono'])
-          else:key('Tab','Tab','Tab','Right','Right','Right')
+          else:click(800,542)
           time.sleep(.5)
           print('font before and after',base,get('sub-font'))
           assert get('sub-font')=='monospace'
@@ -111,7 +156,9 @@ jobs:
           if 'reset' in after:
               click(*after['reset'])
               assert get('sub-font')==base
-          else:raise RuntimeError('Reset not readable')
+          else:
+              click(794,411)
+              assert get('sub-font')==base
           key('Escape')
           back=screen('back')
           assert 'appearance' in back or 'subtitles' in back
