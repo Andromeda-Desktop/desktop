@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 class SessionBus;
 
@@ -26,6 +27,7 @@ public:
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle,
             std::uint32_t index, std::uint32_t total);
   void close();
+  void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // The preview's arrow keys: -1 for the previous item, 1 for the next.
   static constexpr std::int32_t selectionStep(std::int32_t direction) noexcept {
     switch (direction) {
@@ -48,4 +50,5 @@ private:
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_proxy;
   std::function<void(std::int32_t)> m_onSelection;
+  std::function<void()> m_onClosed;
 };

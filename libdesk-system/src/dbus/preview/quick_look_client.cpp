@@ -29,6 +29,11 @@ sdbus::IProxy* QuickLookClient::proxy() {
     m_proxy = sdbus::createProxy(
         m_bus.connection(), sdbus::ServiceName{kService}, sdbus::ObjectPath{"/org/gnome/NautilusPreviewer"}
     );
+    m_proxy->uponSignal("Closed").onInterface(sdbus::InterfaceName{"dev.andromeda.Preview1"}).call([this] {
+      if (m_onClosed) {
+        m_onClosed();
+      }
+    });
     m_proxy->uponSignal("SelectionEvent").onInterface(kInterface).call([this](std::int32_t direction) {
       if (const auto step = selectionStep(direction); step != 0 && m_onSelection) {
         m_onSelection(step);

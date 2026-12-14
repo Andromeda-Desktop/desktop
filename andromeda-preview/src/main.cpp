@@ -48,7 +48,12 @@ int main(int argc, char* argv[]) {
   preview::PreviewService* servicePtr = nullptr;
   preview::PreviewWindow window(
       loop, fileOps,
-      {.closed = [&] { armIdleExit(); },
+      {.closed = [&] {
+         armIdleExit();
+         if (servicePtr) {
+           servicePtr->emitClosed();
+         }
+       },
        .selection = [&](std::int32_t direction) {
          if (servicePtr != nullptr) {
            servicePtr->emitSelectionEvent(direction);
@@ -110,6 +115,7 @@ int main(int argc, char* argv[]) {
     armIdleExit();
   }
   const int code = loop.run();
+  servicePtr = nullptr;
   loop.removeSource(&busSource);
   return code;
 }

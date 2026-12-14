@@ -886,6 +886,7 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
   if (m_quickLook == nullptr) {
     m_quickLook = std::make_unique<QuickLookClient>(*bus);
     // The preview's arrow keys walk our selection; we answer with the new item (FILES-UX 3.6).
+    m_quickLook->setOnClosed([this] { m_previewOpen = false; });
     m_quickLook->setOnSelection([this](std::int32_t direction) {
       if (!m_previewOpen) {
         return;
@@ -903,8 +904,8 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
       return;
     }
     if (m_quickLook->show(uri, handle, toggle, position.index, position.total)) {
-      m_previewOpen = !toggle || !m_previewOpen;
-      kLog.debug("quick look {} {}", m_previewOpen ? "show" : "close", uri);
+      m_previewOpen = true;
+      kLog.debug("quick look request {}", uri);
     }
   });
 }

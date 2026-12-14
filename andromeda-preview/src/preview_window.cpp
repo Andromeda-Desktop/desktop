@@ -444,9 +444,11 @@ namespace preview {
     m_picture = nullptr;
     m_pageTops.clear();
     m_sheets.clear();
+    m_shownNote.clear();
     m_failed = m_denied;
     m_loading = !m_denied;
     if (m_denied) {
+      m_shownNote = "shown no permission";
       m_spinnerTimer.stop();
       return;
     }
@@ -1510,7 +1512,7 @@ namespace preview {
     }
   }
 
-  void PreviewWindow::markCurrentPage() {
+  void PreviewWindow::markCurrentPage(std::optional<std::size_t> requested) {
     if (m_scroll == nullptr || m_stripFrames.empty()) {
       return;
     }
@@ -1522,7 +1524,7 @@ namespace preview {
     if (at != m_pageTops.begin() && (at == m_pageTops.end() || top - at[-1] < *at - top)) {
       --at;
     }
-    const auto current = static_cast<std::size_t>(at - m_pageTops.begin());
+    const auto current = requested.value_or(static_cast<std::size_t>(at - m_pageTops.begin()));
     for (std::size_t i = 0; i < m_stripFrames.size(); ++i) {
       if (i == current) {
         m_stripFrames[i]->setBorder(colorSpecFromRole(ColorRole::Accent), 2.0F);
@@ -1563,7 +1565,7 @@ namespace preview {
       }
       const auto info = statFile(std::filesystem::path(m_path));
       if (info) {
-        auto icon = std::make_unique<FileIcon>(Tokens::componentFilesPreviewArt / 2.0F);
+        auto icon = std::make_unique<FileIcon>(Tokens::componentFilesIconMax);
         icon->bind(renderer, *info, m_path, nullptr);
         box->addChild(std::move(icon));
       }
@@ -1839,7 +1841,8 @@ namespace preview {
   void PreviewWindow::goToPage(std::size_t index) {
     if (m_scroll != nullptr && index < m_pageTops.size()) {
       m_scroll->setScrollOffset(m_pageTops[index]);
-      markCurrentPage();
+      // A short last page cannot always reach the viewport top.
+      markCurrentPage(index);
       requestVisiblePages();
       m_surface->requestRedraw();
     }

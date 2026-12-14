@@ -8,6 +8,7 @@ namespace preview {
     constexpr Logger kLog("preview-dbus");
     const sdbus::ServiceName kBusName{"org.gnome.NautilusPreviewer"};
     const sdbus::ObjectPath kObjectPath{"/org/gnome/NautilusPreviewer"};
+    const sdbus::InterfaceName kPreview{"dev.andromeda.Preview1"};
     const sdbus::InterfaceName kInterface{"org.gnome.NautilusPreviewer2"};
   } // namespace
 
@@ -42,8 +43,9 @@ namespace preview {
               .implementedAs([this](const std::string& uri, const std::string& handle, bool toggle,
                                     std::uint32_t index, std::uint32_t total) {
                 m_handlers.showFile(uri, handle, toggle, index, total);
-              })
-      ).forInterface(sdbus::InterfaceName{"dev.andromeda.Preview1"});
+              }),
+          sdbus::registerSignal("Closed")
+      ).forInterface(kPreview);
       m_connection.requestName(kBusName);
     } catch (const sdbus::Error& e) {
       kLog.warn("cannot own {}: {}", std::string{kBusName}, e.getMessage());
@@ -51,6 +53,12 @@ namespace preview {
       return false;
     }
     return true;
+  }
+
+  void PreviewService::emitClosed() {
+    if (m_object) {
+      m_object->emitSignal("Closed").onInterface(kPreview);
+    }
   }
 
   void PreviewService::emitSelectionEvent(std::int32_t direction) {

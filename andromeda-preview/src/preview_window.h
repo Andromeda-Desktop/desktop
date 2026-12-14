@@ -81,7 +81,7 @@ namespace preview {
     void updateProgress();
     void dropHelper();
     void requestVisiblePages();
-    void markCurrentPage();
+    void markCurrentPage(std::optional<std::size_t> requested = std::nullopt);
     void onPage(std::size_t index, const HelperReply& reply);
     void uploadPendingPages(Renderer& renderer);
     void helperFailed();

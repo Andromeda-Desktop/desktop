@@ -28,6 +28,7 @@ namespace preview {
 
     // Arrow keys in the preview: the caller moves its selection and calls ShowFile again.
     void emitSelectionEvent(std::int32_t direction);
+    void emitClosed();
 
   private:
     sdbus::IConnection& m_connection;
