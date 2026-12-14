@@ -199,6 +199,20 @@ bool MpvPlayer::initialize() {
   if (m_lib->getProperty(m_mpv, "sub-pos", MPV_FORMAT_DOUBLE, &m_captionBase) >= 0) {
     m_captionRequested = m_captionBase;
   }
+  const auto readString = [this](const char* name) {
+    char* raw = nullptr;
+    if (m_lib->getProperty(m_mpv, name, MPV_FORMAT_STRING, &raw) < 0 || raw == nullptr) {
+      return std::string{};
+    }
+    std::string value(raw);
+    m_lib->free(raw);
+    return value;
+  };
+  m_defaultFont = readString("sub-font");
+  m_defaultBorder = readString("sub-border-style");
+  m_defaultBackground = readString("sub-back-color");
+  m_lib->getProperty(m_mpv, "sub-font-size", MPV_FORMAT_DOUBLE, &m_defaultSize);
+  m_lib->getProperty(m_mpv, "sub-border-size", MPV_FORMAT_DOUBLE, &m_defaultOutline);
   const std::pair<std::uint64_t, std::pair<const char*, mpv_format>> props[] = {
       {kPath, {"path", MPV_FORMAT_STRING}},          {kTitle, {"media-title", MPV_FORMAT_STRING}},
       {kDuration, {"duration", MPV_FORMAT_DOUBLE}},  {kPosition, {"time-pos", MPV_FORMAT_DOUBLE}},
@@ -509,12 +523,68 @@ std::vector<std::uint8_t> MpvPlayer::preview(const std::string& path, int second
   return {};
 }
 
+const char* MpvPlayer::SubtitleStyle::family() const {
+  switch (font) {
+  case Font::Sans: return "sans-serif";
+  case Font::Serif: return "serif";
+  case Font::Mono: return "monospace";
+  default: return "";
+  }
+}
+
+bool MpvPlayer::setSubtitleStyle(SubtitleStyle style) {
+  using Font = SubtitleStyle::Font;
+  using Edge = SubtitleStyle::Edge;
+  if (m_mpv == nullptr || style.font < Font::Default || style.font > Font::Mono
+      || style.edge < Edge::Default || style.edge > Edge::Background) {
+    return false;
+  }
+  style.size = std::clamp(style.size, 70, 160);
+  style.lift = std::clamp(style.lift, 0, 40);
+  const auto set = [this](const char* name, const std::string& value) {
+    if (const int err = m_lib->setPropertyString(m_mpv, name, value.c_str()); err < 0) {
+      kLog.warn("subtitle option {}: {}", name, m_lib->errorString(err));
+      return false;
+    }
+    return true;
+  };
+  const auto apply = [&](const SubtitleStyle& next, const SubtitleStyle& last) {
+    if (next.font != last.font && !set("sub-font", next.font == Font::Default ? m_defaultFont : next.family())) {
+      return false;
+    }
+    if (next.size != last.size && (m_defaultSize <= 0.0 || !set("sub-font-size", std::format("{}", m_defaultSize * next.size / 100.0)))) {
+      return false;
+    }
+    if (next.edge != last.edge) {
+      const bool reset = next.edge == Edge::Default;
+      const bool box = next.edge == Edge::Background;
+      const double outline = reset ? m_defaultOutline : next.edge == Edge::Outline ? 2.5 : 0.0;
+      if (!m_defaultBorder.empty() && !set("sub-border-style", reset ? m_defaultBorder : box ? "background-box" : "outline-and-shadow")) {
+        return false;
+      }
+      if (!set("sub-border-size", std::format("{}", outline))
+          || !set("sub-back-color", reset ? m_defaultBackground : box ? "#B0000000" : "#00000000")) {
+        return false;
+      }
+    }
+    return true;
+  };
+  if (!apply(style, m_style)) {
+    apply(m_style, style);
+    return false;
+  }
+  m_style = style;
+  setSubtitleCeiling(m_subtitleCeiling);
+  return true;
+}
+
 void MpvPlayer::setSubtitleCeiling(int percent) {
   m_subtitleCeiling = std::clamp(percent, 0, 150);
   if (m_mpv == nullptr || m_captionBase < 0.0) {
     return;
   }
-  const double target = m_hasCaptions ? std::min(m_captionBase, static_cast<double>(m_subtitleCeiling)) : m_captionBase;
+  const double preferred = std::max(0.0, m_captionBase - m_style.lift);
+  const double target = m_hasCaptions ? std::min(preferred, static_cast<double>(m_subtitleCeiling)) : m_captionBase;
   if (target != m_captionRequested) {
     const std::string value = std::format("{}", target);
     if (command({"set", "sub-pos", value.c_str()})) {

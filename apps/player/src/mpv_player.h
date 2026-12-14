@@ -27,6 +27,19 @@ public:
     bool external;
   };
 
+  struct SubtitleStyle {
+    enum class Font { Default, Sans, Serif, Mono };
+    enum class Edge { Default, Plain, Outline, Background };
+    Font font = Font::Default;
+    int size = 100;
+    Edge edge = Edge::Default;
+    int lift = 0;
+    [[nodiscard]] const char* family() const;
+    bool operator==(const SubtitleStyle&) const = default;
+  };
+  [[nodiscard]] const SubtitleStyle& subtitleStyle() const { return m_style; }
+  bool setSubtitleStyle(SubtitleStyle style);
+
   struct Chapter {
     double start = 0.0;
     std::string title;
@@ -140,6 +153,12 @@ private:
   bool m_albumArt = false;
   bool m_hasCaptions = false;
   int m_subtitleCeiling = 150;
+  SubtitleStyle m_style;
+  std::string m_defaultFont;
+  std::string m_defaultBorder;
+  std::string m_defaultBackground;
+  double m_defaultOutline = 0.0;
+  double m_defaultSize = 0.0;
   double m_captionBase = -1.0;
   double m_captionRequested = -1.0;
   LatestRequest m_seekRequest;

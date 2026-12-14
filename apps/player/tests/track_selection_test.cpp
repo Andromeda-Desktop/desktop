@@ -88,7 +88,43 @@ int main(int argc, char** argv) {
   if (!wait("restore configured subtitle position", [&] { return caption() == 92.0; })) {
     return 1;
   }
+  const auto property = [&](const char* name) {
+    char* raw = nullptr;
+    if (player.lib()->getProperty(player.handle(), name, MPV_FORMAT_STRING, &raw) < 0 || raw == nullptr) {
+      return std::string{};
+    }
+    std::string result(raw);
+    player.lib()->free(raw);
+    return result;
+  };
+  const auto initialFont = property("sub-font");
+  const auto initialSize = property("sub-font-size");
+  const auto initialOutline = property("sub-border-size");
+  const auto initialBackground = property("sub-back-color");
+  const auto initialBorder = property("sub-border-style");
+  using Style = MpvPlayer::SubtitleStyle;
+  Style style{.font = Style::Font::Mono, .size = 120, .edge = Style::Edge::Outline, .lift = 20};
+  if (!player.setSubtitleStyle(style) || !wait("style changes without restarting playback", [&] {
+        return caption() == 72.0 && property("sub-font") == "monospace" && property("sub-font-size") != initialSize
+            && property("sub-border-size") != initialOutline && active(Kind::Audio) == 2 && state.paused;
+      })) {
+    return 1;
+  }
   player.setSubtitleCeiling(80);
+  style.edge = Style::Edge::Background;
+  if (!player.setSubtitleStyle(style) || !wait("lift survives controls; box replaces outline", [&] {
+        return caption() == 72.0 && property("sub-back-color") != initialBackground
+            && (initialBorder.empty() || property("sub-border-style") == "background-box");
+      })) {
+    return 1;
+  }
+  if (!player.setSubtitleStyle({}) || !wait("reset keeps controls clear and restores mpv settings", [&] {
+        return caption() == 80.0 && property("sub-font") == initialFont && property("sub-font-size") == initialSize
+            && property("sub-border-size") == initialOutline && property("sub-back-color") == initialBackground
+            && property("sub-border-style") == initialBorder;
+      })) {
+    return 1;
+  }
   player.selectTrack(Kind::Subtitle, 0);
   if (!wait("Off does not mute audio", [&] { return active(Kind::Subtitle) == 0 && active(Kind::Audio) == 2 && caption() == 92.0; })) {
     return 1;
