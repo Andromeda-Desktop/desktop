@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
     for (const char* attempt : {"", "wrong"}) {
       const auto locked = open(attempt);
       if (locked.op != op::Error || locked.a != kPasswordRequired) {
-        std::fprintf(stderr, "FAIL locked PDF: expected password challenge\n");
+        std::fprintf(stderr, "FAIL locked PDF: expected password challenge; op=%u, reason=%u, retry=%d\n", locked.op, locked.a, *attempt != 0);
         return 1;
       }
     }

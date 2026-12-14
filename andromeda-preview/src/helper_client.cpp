@@ -133,7 +133,7 @@ namespace preview {
     }
   }
 
-  void HelperClient::request(const HelperMsg& msg, ReplyCallback callback) { request(msg, {}, std::move(callback)); }
+  void HelperClient::request(const HelperMsg& msg, ReplyCallback callback) { request(msg, std::vector<std::uint8_t>{}, std::move(callback)); }
 
   void HelperClient::request(const HelperMsg& msg, const std::vector<std::uint8_t>& payload, ReplyCallback callback) {
     if (m_fd < 0 || payload.size() > kMaxPayload) {
