@@ -101,6 +101,11 @@ pub const ERR_BINARY: u32 = 5;
 pub const ERR_BUSY: u32 = 6;
 /// A fresh PDF helper accepts a UTF-8 password in the first OP_INFO payload.
 pub const ERR_PASSWORD: u32 = 7;
+pub const ERR_NOT_PDF: u32 = 8;
+pub const ERR_DAMAGED: u32 = 9;
+pub const ERR_ENCRYPTION: u32 = 10;
+pub const ERR_PERMISSION: u32 = 11;
+pub const ERR_MISSING: u32 = 12;
 
 pub const WORDS: usize = 6;
 pub const SIZE: usize = WORDS * 4;

@@ -83,6 +83,11 @@ namespace preview {
   } // namespace op
 
   inline constexpr std::uint32_t kPasswordRequired = 7;
+  inline constexpr std::uint32_t kNotPdf = 8;
+  inline constexpr std::uint32_t kDamaged = 9;
+  inline constexpr std::uint32_t kEncryption = 10;
+  inline constexpr std::uint32_t kPermission = 11;
+  inline constexpr std::uint32_t kMissing = 12;
   inline constexpr std::size_t kMaxPayload = 256;
   inline constexpr std::uint32_t kSelectGlyph = 0;
   inline constexpr std::uint32_t kSelectWord = 1;

@@ -36,6 +36,14 @@
   "errors": {
     "unsupported": "This file type cannot be shown",
     "file-open": "This file cannot be opened.",
+    "missing": "The file is no longer here.",
+    "permission": "You don’t have permission to read this file.",
+    "helper": "The document reader did not respond.",
+    "not-pdf": "The file is not a PDF.",
+    "damaged": "The PDF is damaged.",
+    "encryption": "This PDF uses unsupported encryption.",
+    "invalid-pdf": "The file is not a PDF or it is damaged.",
+    "details": "{reason} ({detail})",
     "image-open": "This image cannot be opened."
   },
   "locked": {

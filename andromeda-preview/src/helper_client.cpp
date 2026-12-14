@@ -203,7 +203,9 @@ namespace preview {
     std::array<std::uint8_t, kMsgSize> head{};
     std::memcpy(head.data(), bytes.data(), kMsgSize);
     HelperReply reply{.msg = decode(head), .data = nullptr, .payload = {}, .fds = {}};
-    if (reply.msg.op == op::FrameReply) {
+    if (reply.msg.op == op::Error) {
+      reply.payload.assign(bytes.begin() + kMsgSize, bytes.begin() + got);
+    } else if (reply.msg.op == op::FrameReply) {
       reply.payload.assign(bytes.begin() + kMsgSize, bytes.begin() + got);
       reply.fds = std::move(fds);
     } else if (fds.size() == 1) {

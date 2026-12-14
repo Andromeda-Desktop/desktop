@@ -61,15 +61,17 @@ int main(int argc, char** argv) {
     ++failures;
   }
 
-  // A file poppler rejects: the helper exits, and the pending request gets the failure reply.
+  // A rejected document has a typed error, distinct from a dead helper.
   const std::string pdfPath = writeTemp("preview-bad", "%PDF-1.7\nbroken");
   auto pdf = HelperClient::start(HelperKind::Pdf, pdfPath);
   bool failed = false;
   if (pdf) {
-    pdf->request({.op = op::Info}, [&](const HelperReply& reply) { failed = !reply.ok(); });
+    pdf->request({.op = op::Info}, [&](const HelperReply& reply) {
+      failed = reply.msg.op == op::Error && reply.msg.a != kPasswordRequired && !reply.payload.empty();
+    });
     pdf->drain();
   }
-  if (!failed || (pdf && pdf->alive())) {
+  if (!failed) {
     std::fprintf(stderr, "FAIL broken pdf: failed=%d\n", failed);
     ++failures;
   }

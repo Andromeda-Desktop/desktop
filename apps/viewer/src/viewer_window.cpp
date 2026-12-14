@@ -75,10 +75,36 @@ namespace viewer {
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
 
-    std::string contentTypeOf(const std::filesystem::path& path) {
+    std::string pdfFailure(const preview::HelperReply& reply) {
+      if (reply.msg.op != preview::op::Error) {
+        return i18n::tr("viewer.errors.helper");
+      }
+      const auto reason = [&] {
+        switch (reply.msg.a) {
+        case preview::kNotPdf: return i18n::tr("viewer.errors.not-pdf");
+        case preview::kDamaged: return i18n::tr("viewer.errors.damaged");
+        case preview::kEncryption: return i18n::tr("viewer.errors.encryption");
+        case preview::kPermission: return i18n::tr("viewer.errors.permission");
+        case preview::kMissing: return i18n::tr("viewer.errors.missing");
+        default: return i18n::tr("viewer.errors.invalid-pdf");
+        }
+      }();
+      const std::string detail(reply.payload.begin(), reply.payload.end());
+      return detail.empty() || !g_utf8_validate(detail.c_str(), static_cast<gssize>(detail.size()), nullptr)
+          ? reason : i18n::tr("viewer.errors.details", "reason", reason, "detail", detail);
+    }
+
+    std::string contentTypeOf(const std::filesystem::path& path, std::string& failure) {
       GFile* file = g_file_new_for_path(path.c_str());
+      GError* error = nullptr;
       GFileInfo* info = g_file_query_info(file, G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE, G_FILE_QUERY_INFO_NONE,
-                                          nullptr, nullptr);
+                                          nullptr, &error);
+      if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED)) {
+        failure = i18n::tr("viewer.errors.permission");
+      } else if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND)) {
+        failure = i18n::tr("viewer.errors.missing");
+      }
+      g_clear_error(&error);
       std::string type;
       if (info != nullptr) {
         if (const char* t = g_file_info_get_content_type(info); t != nullptr) {
@@ -288,8 +314,11 @@ namespace viewer {
     m_hOffset = 0.0F;
     m_error.clear();
     updateTitle();
-    const auto kind = preview::kindForContentType(contentTypeOf(path));
-    if (kind == preview::FileKind::Pdf) {
+    std::string failure;
+    const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
+    if (!failure.empty()) {
+      fail(std::move(failure));
+    } else if (kind == preview::FileKind::Pdf || g_ascii_strcasecmp(path.extension().c_str(), ".pdf") == 0) {
       openPdf();
     } else if (kind == preview::FileKind::Image) {
       loadFolder();
@@ -327,7 +356,7 @@ namespace viewer {
     m_mode = Mode::Loading;
     m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_path.string());
     if (!m_helper) {
-      fail(i18n::tr("viewer.errors.file-open"));
+      fail(i18n::tr("viewer.errors.helper"));
       return;
     }
     m_loop.addSource(m_helper.get());
@@ -349,7 +378,7 @@ namespace viewer {
           m_error = retry ? i18n::tr("viewer.locked.wrong") : "";
           rebuild();
         } else {
-          fail(i18n::tr("viewer.errors.file-open"));
+          fail(pdfFailure(reply));
         }
         return;
       }
@@ -1554,7 +1583,7 @@ namespace viewer {
                                   i18n::tr("viewer.locked.caption", "name", m_path.filename().string())));
       break;
     case Mode::Error:
-      root->addChild(buildMessage(m_path.filename().string(), m_error));
+      root->addChild(buildMessage(i18n::tr("viewer.errors.file-open"), m_error));
       break;
     case Mode::Image:
       root->addChild(buildPhoto(renderer));

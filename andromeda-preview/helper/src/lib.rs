@@ -35,14 +35,12 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 std::hint::black_box(&payload);
                 result
             } else {
-                decode::Pdf::open(file)
+                decode::Pdf::open_with_password(file, &[])
             };
             match opened {
                 Ok(pdf) => source = Source::Pdf(pdf),
-                Err(code) => {
-                    if code == proto::ERR_PASSWORD {
-                        proto::send(sock, &Msg::error(code), None)?;
-                    }
+                Err((code, detail)) => {
+                    proto::send_with(sock, &Msg::error(code), detail.as_bytes(), &[])?;
                     return Ok(());
                 }
             }
