@@ -19,18 +19,23 @@ jobs:
           python3 - <<'PY'
           import pty,os,select,time,fcntl,termios,struct
           open('/tmp/a','w').write("Term output\n"*50)
-          for key in ["^[ quit", r"\e quit",r"\033 quit","^[ quit\n","^[ quit\n^Q quit\n", "q quit\n^[ quit"]:
+          for name,key,data in [("escape","^[ quit",b"\x1b"),("escape","^[ quit",b"\x1b\x1b"),("escape","^[ quit",b"\x1b[A"),("plain","z quit",b"z"),("escq","^[q quit",b"\x1bq"),("ctrl-T","^T quit",b"\x14"),("env","^[ quit",b"\x1b"),("env","z quit",b"z"),("noeq","^[ quit",b"\x1b"),("noeq","z quit",b"z"),("normal","q quit",b"q"),("stop","^[ quit;#stop",b"\x1b"),("csi","^[[27u quit",b"\x1b[27u")]:
               pid,fd=pty.fork()
               if not pid:
                   os.environ.update(TERM="xterm-256color", LESSCHARSET="utf-8")
                   fcntl.ioctl(0,termios.TIOCSWINSZ,struct.pack("HHHH",24,80,0,0))
-                  os.execvp("less",["less","+G","-P","sScrollback · ~ · q closes","--lesskey-content="+key,"/tmp/a"])
+                  args=["--lesskey-content="+key]
+                  if name == "env":
+                      os.environ["LESSKEY_CONTENT"]=key
+                      args=[]
+                  if name == "noeq": args=["--lesskey-content",key]
+                  os.execvp("less",["less","+G","-P","sScrollback · ~ · q closes",*args,"/tmp/a"])
               time.sleep(.25)
-              print(repr(key),os.read(fd,8192)[-100:])
-              os.write(fd,b'\x1b')
-              time.sleep(.5)
+              prompt=os.read(fd,8192)
+              os.write(fd,data)
+              time.sleep(.55)
               status=os.waitpid(pid,os.WNOHANG)
-              print('exit',status)
+              print(name,repr(key),repr(data),bool(status[0]),prompt[-45:])
               if not status[0]:
                   os.write(fd,b'q')
                   time.sleep(.25)
