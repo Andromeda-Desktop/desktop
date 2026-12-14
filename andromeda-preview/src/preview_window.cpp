@@ -43,6 +43,7 @@
 #include <unordered_map>
 #include <array>
 #include <cctype>
+#include <cerrno>
 #include <optional>
 #include <cmath>
 #include <cstdlib>
@@ -414,7 +415,12 @@ namespace preview {
     m_pendingUploads.clear();
     dropHelper();
     m_path = path;
-    m_contentType = guessContentType(path);
+    const int probe = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+    m_denied = probe < 0 && (errno == EACCES || errno == EPERM);
+    if (probe >= 0) {
+      ::close(probe);
+    }
+    m_contentType = m_denied ? std::string{} : guessContentType(path);
     m_kind = kindForContentType(m_contentType);
     m_openWith = defaultAppName(m_contentType);
     m_image = {};
@@ -438,8 +444,12 @@ namespace preview {
     m_picture = nullptr;
     m_pageTops.clear();
     m_sheets.clear();
-    m_failed = false;
-    m_loading = true;
+    m_failed = m_denied;
+    m_loading = !m_denied;
+    if (m_denied) {
+      m_spinnerTimer.stop();
+      return;
+    }
     m_dirty = true;
     const auto generation = m_generation;
     m_spinner = false;
@@ -1538,25 +1548,34 @@ namespace preview {
                                .color = colorSpecFromRole(ColorRole::Label2)}));
       return box;
     };
-    // Mockup §24: the file's page art, one line, and Open With; with no default app the line says so instead.
-    auto state = [&](const std::string& text) {
-      auto box = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP12,
+    auto state = [&] {
+      auto box = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8,
                              .flexGrow = 1.0F});
-      auto icon = std::make_unique<FileIcon>(Tokens::componentFilesPreviewArt / 2.0F);
-      if (const auto info = statFile(std::filesystem::path(m_path)); info.has_value()) {
-        icon->bind(renderer, *info, m_path, nullptr);
+      const float room = std::max(1.0F, width - 2 * Tokens::spaceP16);
+      const auto line = [&](const std::string& value, ColorRole role) {
+        box->addChild(ui::label({.text = value, .fontSize = Style::fontSizeBody, .fontWeight = FontWeight::Medium,
+                                 .color = colorSpecFromRole(role), .maxWidth = room, .maxLines = 1,
+                                 .textAlign = TextAlign::Center, .ellipsize = TextEllipsize::Middle}));
+      };
+      if (m_denied) {
+        line(i18n::tr("preview.state.no-permission"), ColorRole::Label1);
+        return box;
       }
-      box->addChild(std::move(icon));
-      box->addChild(ui::label({.text = text, .fontSize = Style::fontSizeCaption, .fontWeight = FontWeight::Medium,
-                               .color = colorSpecFromRole(ColorRole::Label2), .maxWidth = width - 2 * Tokens::spaceP16,
-                               .maxLines = 2, .textAlign = TextAlign::Center}));
-      if (m_openWith.empty()) {
-        box->addChild(ui::label({.text = i18n::tr("preview.state.no-app"),
-                                 .fontSize = Style::fontSizeCaption, .color = colorSpecFromRole(ColorRole::Label2)}));
-      } else {
-        box->addChild(ui::button({.text = i18n::tr("preview.open-with", "app", m_openWith), .fontSize = Style::fontSizeBody,
+      const auto info = statFile(std::filesystem::path(m_path));
+      if (info) {
+        auto icon = std::make_unique<FileIcon>(Tokens::componentFilesPreviewArt / 2.0F);
+        icon->bind(renderer, *info, m_path, nullptr);
+        box->addChild(std::move(icon));
+      }
+      line(baseName(m_path), ColorRole::Label1);
+      if (info) {
+        line(fileKindLabel(*info) + " · " + formatFileSize(info->size), ColorRole::Label2);
+      }
+      line(i18n::tr("preview.state.failed"), ColorRole::Label2);
+      if (info) {
+        box->addChild(ui::button({.text = i18n::tr("preview.state.choose"), .fontSize = Style::fontSizeBody,
                                   .variant = ButtonVariant::Default, .radius = Tokens::radiusR8,
-                                  .height = Tokens::sizeControlM, .onClick = [this] { openInDefaultApp(); }}));
+                                  .height = Tokens::sizeControlM, .onClick = [this] { chooseApplication(); }}));
       }
       return box;
     };
@@ -1572,7 +1591,7 @@ namespace preview {
       return box;
     }
     if (m_failed) {
-      return state(i18n::tr("preview.state.failed"));
+      return state();
     }
     // An Office file shows its converted PDF pages; without LibreOffice it has none and shows the file card.
     switch (m_kind == FileKind::Office && !m_pages.empty() ? FileKind::Pdf : m_kind) {
@@ -1774,11 +1793,34 @@ namespace preview {
       }
       return message(i18n::tr("preview.state.video"));
     default:
-      return state(i18n::tr("preview.state.no-preview", "name", baseName(m_path)));
+      return state();
+    }
+  }
+
+  void PreviewWindow::chooseApplication() {
+    if (!m_callbacks.chooseApplication || m_denied) {
+      return;
+    }
+    const int fd = ::open(m_path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+    if (fd < 0) {
+      if (errno == EACCES || errno == EPERM) {
+        m_denied = true;
+        m_openWith.clear();
+        invalidate();
+      }
+      return;
+    }
+    const bool sent = m_callbacks.chooseApplication(fd);
+    ::close(fd);
+    if (sent) {
+      DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
     }
   }
 
   void PreviewWindow::openInDefaultApp() {
+    if (m_denied) {
+      return;
+    }
     GFile* file = g_file_new_for_path(m_path.c_str());
     char* uri = g_file_get_uri(file);
     GError* error = nullptr;

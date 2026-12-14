@@ -43,6 +43,7 @@ namespace preview {
     struct Callbacks {
       std::function<void()> closed;
       std::function<void(std::int32_t direction)> selection;
+      std::function<bool(int)> chooseApplication;
     };
 
     // fileOps lists archives (FileOps1 ListArchive): the daemon parses them, the window only shows the names.
@@ -93,6 +94,7 @@ namespace preview {
     [[nodiscard]] std::unique_ptr<Node> buildBody(Renderer& renderer, float width);
     void invalidate();
     void openInDefaultApp();
+    void chooseApplication();
     void onKeyboard(const KeyboardEvent& event);
     void goToPage(std::size_t index);
     void zoomTo(float zoom, float x, float y);
@@ -193,6 +195,7 @@ namespace preview {
     Timer m_firstSizeTimer;
     std::optional<std::string> m_pendingOpen;
     bool m_failed = false;
+    bool m_denied = false;
     std::string m_shownNote;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };

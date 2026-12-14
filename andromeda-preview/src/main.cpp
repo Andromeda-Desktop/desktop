@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <map>
 #include <gio/gio.h>
 
 namespace {
@@ -43,6 +44,7 @@ int main(int argc, char* argv[]) {
   Timer idleExit;
   auto armIdleExit = [&] { idleExit.start(kIdleExit, [&] { loop.quit(0); }); };
 
+  std::unique_ptr<sdbus::IProxy> portal;
   preview::PreviewService* servicePtr = nullptr;
   preview::PreviewWindow window(
       loop, fileOps,
@@ -50,6 +52,27 @@ int main(int argc, char* argv[]) {
        .selection = [&](std::int32_t direction) {
          if (servicePtr != nullptr) {
            servicePtr->emitSelectionEvent(direction);
+         }
+       },
+       .chooseApplication = [&](int fd) {
+         try {
+           if (!portal) {
+             portal = sdbus::createProxy(bus.connection(), sdbus::ServiceName{"org.freedesktop.portal.Desktop"},
+                                         sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
+           }
+           const std::map<std::string, sdbus::Variant> options{{"ask", sdbus::Variant{true}}};
+           portal->callMethodAsync("OpenFile")
+               .onInterface(sdbus::InterfaceName{"org.freedesktop.portal.OpenURI"})
+               .withArguments(std::string{}, sdbus::UnixFd{fd}, options)
+               .uponReplyInvoke([](std::optional<sdbus::Error> error, const sdbus::ObjectPath&) {
+                 if (error) {
+                   kLog.warn("Open With failed: {}", error->what());
+                 }
+               });
+           return true;
+         } catch (const sdbus::Error& error) {
+           kLog.warn("Open With not sent: {}", error.what());
+           return false;
          }
        }}
   );

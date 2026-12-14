@@ -34,9 +34,9 @@
     "empty": "This archive is empty"
   },
   "state": {
-    "no-app": "No app is set to open this kind of file",
-    "failed": "This file cannot be previewed",
-    "video": "Video",
-    "no-preview": "No preview for “{name}”"
+    "choose": "Open With…",
+    "no-permission": "No permission",
+    "failed": "Can't preview this file",
+    "video": "Video"
   }
 }
