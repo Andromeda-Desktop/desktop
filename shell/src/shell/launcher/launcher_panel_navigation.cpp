@@ -132,7 +132,8 @@ namespace {
     if (recent.size() > kEmojiColumns * 2) {
       recent.resize(kEmojiColumns * 2);
     }
-    sections.push_back({.label = i18n::tr("launcher.pill.recent"), .glyphName = {}, .resultIndices = std::move(recent)});
+    sections.push_back({.label = i18n::tr("launcher.pill.recent"), .glyphName = {}, .resultIndices = std::move(recent),
+                        .emptyMessage = i18n::tr("launcher.empty.emoji")});
     const auto emoji = std::ranges::find(providers, "Emoji", [](const auto& p) { return p->id(); });
     if (emoji == providers.end()) {
       return sections;

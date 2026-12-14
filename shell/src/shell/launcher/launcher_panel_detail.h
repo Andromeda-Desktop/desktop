@@ -983,6 +983,7 @@ namespace launcher_detail {
 
     Kind kind = Kind::Header;
     std::string label;
+    std::string emptyMessage;
     std::string glyphName;
     std::array<std::size_t, kMaxSectionColumns> resultIndices{};
     std::size_t resultCount = 0;
@@ -1278,7 +1279,18 @@ namespace launcher_detail {
         }
         m_headerGlyph->setVisible(!row.glyphName.empty());
         m_headerGlyph->setParticipatesInLayout(!row.glyphName.empty());
-        m_headerLabel->setText(row.label);
+        const bool empty = !row.emptyMessage.empty();
+        m_header->setJustify(empty ? FlexJustify::Center : FlexJustify::Start);
+        m_headerGlyph->setVisible(empty || !row.glyphName.empty());
+        m_headerGlyph->setParticipatesInLayout(empty || !row.glyphName.empty());
+        m_headerGlyph->setGlyphSize((empty ? Tokens::componentLauncherRowIcon : Style::fontSizeTitle) * m_style.scale);
+        m_headerGlyph->setColor(colorSpecFromRole(empty ? ColorRole::Label2 : ColorRole::AccentText));
+        if (empty) {
+          m_headerGlyph->setGlyph("mood-smile");
+          m_headerLabel->setFontSize(Tokens::typeBody.size * m_style.scale);
+          m_headerLabel->setColor(colorSpecFromRole(ColorRole::Label1));
+        }
+        m_headerLabel->setText(empty ? row.emptyMessage : row.label);
         m_headerLabel->setMaxWidth(std::max(0.0F, width - Style::controlHeight * m_style.scale));
       }
 

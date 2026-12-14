@@ -86,6 +86,7 @@ void NotificationCenterPanel::onClose() {
   }
   m_eventToken.reset();
   m_openGroups.clear();
+  m_clearAll = nullptr;
   m_column = nullptr;
   m_scroll = nullptr;
   m_list = nullptr;
@@ -111,12 +112,14 @@ void NotificationCenterPanel::create() {
           .fontSize = Tokens::typeHeadline.size * scale,
           .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::Label1),
-      }),
-      pill(i18n::tr("control-center.detail.notifications.clear-all"), scale, [this] {
-        m_notifications->clearHistory();
-        requestRebuild();
       })
   );
+  auto clearAll = pill(i18n::tr("control-center.detail.notifications.clear-all"), scale, [this] {
+    m_notifications->clearHistory();
+    requestRebuild();
+  });
+  m_clearAll = clearAll.get();
+  head->addChild(std::move(clearAll));
   head->setPadding(0.0F, 0.0F, 0.0F, Tokens::spaceP4 * scale);
   column->addChild(std::move(head));
 
@@ -284,6 +287,8 @@ void NotificationCenterPanel::rebuild() {
   std::vector<nc::Group> groups =
       m_notifications != nullptr ? nc::buildGroups(m_notifications->history(), m_openGroups) : std::vector<nc::Group>{};
   m_key = contentKey();
+  m_clearAll->setVisible(!groups.empty());
+  m_clearAll->setParticipatesInLayout(!groups.empty());
   if (groups.empty()) {
     auto empty = ui::row(
         {.align = FlexAlign::Center,

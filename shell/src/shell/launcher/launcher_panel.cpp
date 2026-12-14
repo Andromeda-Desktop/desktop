@@ -1,4 +1,5 @@
 #include "shell/launcher/launcher_panel.h"
+#include "launcher/klipy_provider.h"
 #include "shell/panel/glass_piece.h"
 #include "wayland/drag_icon_surface.h"
 
@@ -42,6 +43,13 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
   const float field = Tokens::componentLauncherSearch * scale;
   if (!pillExpanded()) {
     return field;
+  }
+  if (m_browserMode && m_results.empty() && m_ui.emptyState && m_ui.emptyGlyph && m_ui.emptyGlyph->visible()) {
+    const float strip = m_ui.emojiStrip && m_ui.emojiStrip->visible() ? Tokens::componentLauncherTabs : 0.0F;
+    return field + (Tokens::spaceP8 + 2.0F * Tokens::componentLauncherResultsPadding
+        + Tokens::componentLauncherTabs + strip + Tokens::componentLauncherFooter
+        + 2.0F * Tokens::spaceP24 + Tokens::componentLauncherRowIcon + 2.0F * Tokens::spaceP8
+        + Tokens::typeBody.line + Tokens::typeFootnote.line) * scale;
   }
   if (!shouldUseLauncherSections() || m_launcherSectionsAdapter == nullptr || m_results.empty()) {
     return usesBrowserLayout() ? scaled(launcherSheetHeight()) : preferredHeight();
@@ -480,15 +488,17 @@ void LauncherPanel::create() {
   );
   resultsViewport->addChild(std::move(detailScroll));
 
-  resultsViewport->addChild(
-      ui::label({
-          .out = &m_ui.emptyLabel,
-          .fontSize = Style::fontSizeCaption * scale,
-          .color = colorSpecFromRole(ColorRole::Label2),
-          .visible = false,
-          .participatesInLayout = false,
-      })
-  );
+  resultsViewport->addChild(ui::column(
+      {.out = &m_ui.emptyState, .align = FlexAlign::Center, .justify = FlexJustify::Center,
+       .gap = Tokens::spaceP8 * scale, .fillWidth = true, .flexGrow = 1.0F,
+       .visible = false, .participatesInLayout = false},
+      ui::glyph({.out = &m_ui.emptyGlyph, .glyphSize = Tokens::componentLauncherRowIcon * scale,
+                 .color = colorSpecFromRole(ColorRole::Label2)}),
+      ui::label({.out = &m_ui.emptyLabel, .fontSize = Tokens::typeBody.size * scale,
+                 .color = colorSpecFromRole(ColorRole::Label1)}),
+      ui::label({.out = &m_ui.emptyHint, .fontSize = Tokens::typeFootnote.size * scale,
+                 .color = colorSpecFromRole(ColorRole::Label2)})
+  ));
   if (m_browserMode) {
     auto appsRow = ui::row({
         .align = FlexAlign::Stretch,
@@ -1500,8 +1510,8 @@ void LauncherPanel::applyEmptyState() {
     m_ui.detailScroll->setVisible(detail);
     m_ui.detailScroll->setParticipatesInLayout(detail);
   }
-  m_ui.emptyLabel->setVisible(empty);
-  m_ui.emptyLabel->setParticipatesInLayout(empty);
+  m_ui.emptyState->setVisible(empty);
+  m_ui.emptyState->setParticipatesInLayout(empty);
   syncEmojiStrip();
   syncPackStrip();
   if (m_browserMode && m_ui.body != nullptr && m_ui.resultsPiece != nullptr && m_ui.pillFooter != nullptr) {
@@ -1532,17 +1542,41 @@ void LauncherPanel::applyEmptyState() {
       }
     }
     const bool pasteMode = pasteModeActive();
-    m_ui.pillOpenHint->setText(i18n::tr(pasteMode ? "launcher.pill.paste" : "launcher.pill.open"));
+    const bool toggle = m_selectedIndex < m_results.size() && m_results[m_selectedIndex].presentation == "quick-toggle";
+    m_ui.pillOpenHint->setText(i18n::tr(toggle ? "launcher.pill.toggle" : pasteMode ? "launcher.pill.paste" : "launcher.pill.open"));
   }
   if (empty) {
-    if (m_anyProviderLoading && !m_query.empty()) {
-      m_ui.emptyLabel->setText(i18n::tr("launcher.empty.loading"));
-    } else {
-      m_ui.emptyLabel->setText(
-          m_query.empty() ? i18n::tr("launcher.empty.type-to-search") : i18n::tr("launcher.empty.no-results")
-      );
+    std::string glyph;
+    std::string hint;
+    const auto mode = modeProviderId();
+    std::string title = i18n::tr(m_query.empty() ? "launcher.empty.type-to-search" : "launcher.empty.no-results");
+    if (m_anyProviderLoading) {
+      title = i18n::tr("launcher.empty.loading");
+    } else if (mode == "Clipboard" && m_query.empty()) {
+      glyph = "clipboard";
+      title = i18n::tr("launcher.empty.clipboard");
+      hint = i18n::tr("launcher.empty.clipboard-hint");
+    } else if (mode == "Emoji" && m_query.empty()) {
+      glyph = "mood-smile";
+      title = i18n::tr("launcher.empty.emoji");
+    } else if (mode == "Gifs") {
+      const auto it = std::ranges::find(m_providers, "Gifs", [](const auto& p) { return p->id(); });
+      const auto* gifs = it == m_providers.end() ? nullptr : dynamic_cast<const KlipyProvider*>(it->get());
+      if (gifs != nullptr && !gifs->failure().empty()) {
+        glyph = "gif";
+        title = i18n::tr("launcher.empty.gifs");
+        hint = gifs->failure();
+      }
     }
-  }  if (usesStartLayout()) {
+    m_ui.emptyLabel->setText(title);
+    m_ui.emptyGlyph->setGlyph(glyph);
+    m_ui.emptyGlyph->setVisible(!glyph.empty());
+    m_ui.emptyGlyph->setParticipatesInLayout(!glyph.empty());
+    m_ui.emptyHint->setText(hint);
+    m_ui.emptyHint->setVisible(!hint.empty());
+    m_ui.emptyHint->setParticipatesInLayout(!hint.empty());
+  }
+  if (usesStartLayout()) {
     syncStartSheet();
   }
 }
