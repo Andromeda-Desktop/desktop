@@ -1,0 +1,180 @@
+name: Player subtitle appearance
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  player:
+    if: github.head_ref == 'player/subtitle-appearance' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare Ubuntu 26.04 with real mpv
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build --build-arg TEST_UID="$(id -u)" --build-arg TEST_GID="$(id -g)" -t player-test - <<'EOF'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get install -y --no-install-recommends ffmpeg sway dbus dbus-bin grim wtype jq libgl1-mesa-dri fonts-noto-core python3-pil tesseract-ocr tesseract-ocr-eng
+          ARG TEST_UID
+          ARG TEST_GID
+          RUN groupadd -o -g "$TEST_GID" testplayer && useradd -o -u "$TEST_UID" -g "$TEST_GID" -d /tmp -M testplayer
+          EOF
+      - name: Build Player and exercise track changes three times
+        run: |
+          cat >/tmp/verify-player.sh <<'ENDPLAYER'
+          #!/usr/bin/env bash
+          set -eu
+          cd /tmp
+          export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_RUNTIME_DIR=/tmp/player-runtime XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          printf 'output * mode 1280x800\nxwayland disable\ndefault_border none\nfocus_follows_mouse no\n' >/tmp/sway-config
+          sway -c /tmp/sway-config >/tmp/sway-log 2>&1 &
+          cleanup() {
+            tail -40 /tmp/player.log 2>/dev/null || :
+            tail -25 /tmp/sway-log
+            swaymsg exit >/dev/null || :
+          }
+          trap cleanup EXIT
+          sleep 3
+          SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*.sock' -print -quit)
+          WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -printf '%f' -quit)
+          export SWAYSOCK WAYLAND_DISPLAY
+          swaymsg -t get_outputs | jq -c '[.[]|{name,rect}]'
+          printf '1\n00:00:00,000 --> 00:00:35,000\nAndromeda\n' >/tmp/clip.srt
+          ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=0x204050:s=640x360:r=2:d=35' -f lavfi -i 'anullsrc=r=48000:cl=stereo' -i /tmp/clip.srt -map 0:v -map 1:a -map 2:s -t 35 -c:v ffv1 -c:a pcm_s16le -c:s srt /tmp/movie.mkv
+          xml=/src/protocol/wlr-virtual-pointer-unstable-v1.xml
+          wayland-scanner client-header "$xml" pointer.h
+          wayland-scanner private-code "$xml" pointer.c
+          cat >pointer-test.c <<'C'
+          #include "pointer.h"
+          #include <stdio.h>
+          #include <string.h>
+          #include <unistd.h>
+          static struct zwlr_virtual_pointer_manager_v1 *manager;
+          static void add(void *ctx,struct wl_registry *reg,uint32_t id,const char *name,uint32_t version) {
+            if (!strcmp(name,zwlr_virtual_pointer_manager_v1_interface.name))
+              manager=wl_registry_bind(reg,id,&zwlr_virtual_pointer_manager_v1_interface,1);
+          }
+          static void remove_id(void *ctx,struct wl_registry *reg,uint32_t id) {}
+          int main(void) {
+            struct wl_display *display=wl_display_connect(NULL);
+            struct wl_registry *registry=wl_display_get_registry(display);
+            const struct wl_registry_listener listener={add,remove_id};
+            wl_registry_add_listener(registry,&listener,NULL);
+            wl_display_roundtrip(display);
+            if(!manager)return 3;
+            struct zwlr_virtual_pointer_v1 *pointer=zwlr_virtual_pointer_manager_v1_create_virtual_pointer(manager,NULL);
+            wl_display_roundtrip(display);
+            unsigned x,y,time=10000;
+            while(scanf("%u %u",&x,&y)==2) {
+              zwlr_virtual_pointer_v1_motion_absolute(pointer,time+=1200,x,y,1280,800);
+              zwlr_virtual_pointer_v1_frame(pointer);
+              wl_display_roundtrip(display);
+              usleep(180000);
+              for(int pressed=1;pressed>=0;--pressed) {
+                zwlr_virtual_pointer_v1_button(pointer,time+=110,0x110,pressed);
+                zwlr_virtual_pointer_v1_frame(pointer);
+                wl_display_roundtrip(display);
+                usleep(110000);
+              }
+              puts("clicked");
+              fflush(stdout);
+            }
+          }
+          C
+          cc pointer.c pointer-test.c -lwayland-client -o /tmp/pointer-test
+          wtype -s 60000 &
+          sleep .3
+          export ANDROMEDA_PLAYER_MPV_OPTIONS='ao=null,hwdec=no,input-ipc-server=/tmp/player.ipc,sid=1'
+          /tmp/player/andromeda-player /tmp/movie.mkv >/tmp/player.log 2>&1 &
+          sleep 4
+          python3 -u - <<'PY'
+          import json,socket,time,subprocess,os
+          from PIL import Image
+          def run(*a):
+              return subprocess.check_output(a,text=True)
+          def mpv(*a):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+                  s.settimeout(3); s.connect('/tmp/player.ipc')
+                  s.sendall(json.dumps(dict(command=a,request_id=5)).encode()+b'\n')
+                  for raw in s.makefile():
+                      data=json.loads(raw)
+                      if data.get('request_id')==5:
+                          assert data['error']=='success',data
+                          return data.get('data')
+          def key(*keys):
+              for k in keys:
+                  run('wtype','-s','150','-k',k,'-s','150')
+                  time.sleep(.17)
+          pointer=subprocess.Popen(['/tmp/pointer-test'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+          time.sleep(.6)
+          def click(x,y):
+              print('click',x,y)
+              print(x,y,file=pointer.stdin,flush=True)
+              assert pointer.stdout.readline().strip()=='clicked'
+              time.sleep(.25)
+          def screen(label):
+              time.sleep(.9)
+              run('grim',label+'.png')
+              img=Image.open(label+'.png')
+              img.resize((img.width*2,img.height*2)).save('ocr.png')
+              raw=run('tesseract','ocr.png','stdout','--psm','11','tsv')
+              boxes={}
+              for l in raw.splitlines()[1:]:
+                  values=l.split('\t')
+                  if len(values)!=12 or not values[11]:continue
+                  x,y,w,h=map(int,values[6:10])
+                  boxes[values[11].lower().strip('.')]=(int((x+w/2)/2),int((y+h/2)/2))
+              print(label,boxes)
+              return boxes
+          def get(name):return mpv('get_property',name)
+          assert get('sid')==1
+          mpv('set_property','pause',True)
+          time.sleep(.5)
+          base=get('sub-font')
+          bar=screen('bar')
+          click(*bar.get('tracks',(806,752)))
+          tracks=screen('tracks')
+          if 'appearance' in tracks:click(*tracks['appearance'])
+          else:key('End','Up','Return')
+          page=screen('appearance')
+          if 'mono' in page:click(*page['mono'])
+          else:click(800,542)
+          time.sleep(.5)
+          print('font before and after',base,get('sub-font'))
+          assert get('sub-font')=='monospace'
+          after=screen('monospace')
+          click(*after.get('box',(793,625)))
+          print('border',get('sub-border-style'))
+          assert get('sub-border-style')=='background-box'
+          if 'reset' in after:
+              click(*after['reset'])
+              assert get('sub-font')==base
+          else:
+              click(794,411)
+              assert get('sub-font')==base
+          key('Escape')
+          back=screen('back')
+          assert get('sid')==1, 'Back must preserve the selected track'
+          key('Home','Return')
+          time.sleep(.5)
+          print('subtitle id after selecting Off from Tracks:',get('sid'))
+          assert get('sid') is False or get('sid')=='no'
+          print('PASS Tracks -> Appearance -> Mono -> Reset -> Back -> Off')
+          PY
+          ENDPLAYER
+          docker run --rm -v /tmp/verify-player.sh:/verify-player.sh:ro --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e CI=1 -e HOME=/tmp -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold player-test bash -euxc '
+            just --list
+            tools/build.sh meson setup /tmp/player apps/player
+            tools/build.sh ninja -C /tmp/player -j4
+            tools/build.sh meson test -C /tmp/player --print-errorlogs
+            for iteration in 1 2 3; do
+              bash apps/player/tests/track_selection.sh /tmp/player/track_selection_test
+            done
+            timeout 100 dbus-run-session -- bash /verify-player.sh
+          '
