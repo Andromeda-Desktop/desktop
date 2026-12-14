@@ -165,6 +165,7 @@ foreach shader : [
   'border.frag',
   'box_shadow.frag',
   'common.vert',
+  'common_persp.vert',
   'effect_light.frag',
   'gradient.frag',
   'output.frag',
@@ -363,6 +364,7 @@ if build_tests
     'glass-rotated-probe',
     'glass-flare-across',
     'glass-turned-output-probe',
+    'perspective-quad',
   ]
     test('effects-' + case_name, andromedafx_effects_test, args: case_name, suite: 'andromedafx')
   endforeach

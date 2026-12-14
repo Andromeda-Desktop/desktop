@@ -314,6 +314,27 @@ void fx_render_pass_add_texture(
     struct fx_gles_render_pass* render_pass, const struct fx_render_texture_options* options
 );
 
+struct fx_render_perspective_texture_options {
+  struct wlr_render_texture_options base;
+  // Row-major 3x3 homography mapping normalized card coords [0, 1]^2 -> buffer coords.
+  float homography[9];
+  float card_width;
+  float card_height;
+  struct fx_corner_fradii corners;
+  float border_width;
+  struct wlr_render_color border_color;
+  float hairline_width;
+  struct wlr_render_color hairline_color;
+  float discard_transparent;
+  struct wlr_fbox sample_box;
+  const struct wlr_color_luminances* luminances;
+  bool map_hdr_to_sdr;
+};
+
+void fx_render_pass_add_perspective_texture(
+    struct fx_gles_render_pass* render_pass, const struct fx_render_perspective_texture_options* options
+);
+
 /**
  * Render a rectangle.
  */

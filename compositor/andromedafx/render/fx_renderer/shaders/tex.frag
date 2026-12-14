@@ -1,12 +1,13 @@
 #define SOURCE % d
 #define EFFECTS % d
 #define SAMPLE_CLAMP % d
+#define PERSPECTIVE % d
 
 #define SOURCE_TEXTURE_RGBA 1
 #define SOURCE_TEXTURE_RGBX 2
 #define SOURCE_TEXTURE_EXTERNAL 3
 
-#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP)
+#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP) || !defined(PERSPECTIVE)
 #error "Missing shader preamble"
 #endif
 
@@ -14,9 +15,16 @@
 #extension GL_OES_EGL_image_external : require
 #endif
 
+#if PERSPECTIVE
+#extension GL_OES_standard_derivatives : enable
+#endif
+
 precision highp float;
 
 varying vec2 v_texcoord;
+#if PERSPECTIVE
+varying vec2 v_card_uv;
+#endif
 
 #if SOURCE == SOURCE_TEXTURE_EXTERNAL
 uniform samplerExternalOES tex;
@@ -46,13 +54,24 @@ uniform float source_mix;
 #define TRANSFER_FUNCTION_GAMMA22 8
 #define TRANSFER_FUNCTION_BT1886 16
 
-#if EFFECTS
-uniform vec2 size;
-uniform vec2 position;
+#if EFFECTS || PERSPECTIVE
 uniform float radius_top_left;
 uniform float radius_top_right;
 uniform float radius_bottom_left;
 uniform float radius_bottom_right;
+#endif
+
+#if PERSPECTIVE
+uniform vec2 card_size;
+uniform float border_width;
+uniform vec4 border_color;
+uniform float hairline_width;
+uniform vec4 hairline_color;
+#endif
+
+#if EFFECTS
+uniform vec2 size;
+uniform vec2 position;
 
 uniform vec2 clip_size;
 uniform vec2 clip_position;
@@ -208,13 +227,16 @@ vec4 convert_color(vec4 color) {
   return vec4(rgb * color_alpha, color_alpha);
 }
 
+#if EFFECTS || PERSPECTIVE
+float rounded_rect_distance_at(
+    vec2 point, vec2 size, vec2 position, float radius_tl, float radius_tr, float radius_bl, float radius_br
+);
+#endif
+
 #if EFFECTS
 float surface_alpha(vec2 size, vec2 position, float tl, float tr, float bl, float br);
 float corner_alpha(
     vec2 size, vec2 position, bool is_cutout, float radius_tl, float radius_tr, float radius_bl, float radius_br
-);
-float rounded_rect_distance_at(
-    vec2 point, vec2 size, vec2 position, float radius_tl, float radius_tr, float radius_bl, float radius_br
 );
 float body_distance_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
 vec2 rounded_rect_normal_at(
@@ -363,7 +385,26 @@ void main() {
     color.rgb = max(vibrancy * color.rgb, 0.0);
     color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
   }
-#if EFFECTS
+#if PERSPECTIVE
+  vec2 card_pos = v_card_uv * card_size;
+  float d = rounded_rect_distance_at(
+      card_pos, card_size, vec2(0.0), radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
+  );
+  float aa = max(length(vec2(dFdx(d), dFdy(d))), 1e-3) * 0.5;
+  float body_cov = 1.0 - smoothstep(-aa, aa, d);
+  vec4 card_col = color;
+  if (hairline_width > 0.0) {
+    float hl_cov = clamp(smoothstep(-aa, aa, d + hairline_width), 0.0, 1.0);
+    vec4 hl = hairline_color * hl_cov;
+    card_col = hl + card_col * (1.0 - hl.a);
+  }
+  vec4 out_col = card_col * body_cov;
+  if (border_width > 0.0) {
+    float outer_cov = 1.0 - smoothstep(border_width - aa, border_width + aa, d);
+    out_col += border_color * max(0.0, outer_cov - body_cov);
+  }
+  gl_FragColor = out_col * alpha;
+#elif EFFECTS
   color.rgb *= 1.0 - shade;
   // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.
   color.rgb += specular * (color.a - color.rgb);
