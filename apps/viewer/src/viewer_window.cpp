@@ -1329,8 +1329,8 @@ namespace viewer {
     share.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = i18n::tr("viewer.commands.copy-path")});
     float x = 0.0F;
     float y = 0.0F;
-    if (m_shareButton != nullptr) {
-      Node::mapToScene(m_shareButton, 0.0F, m_shareButton->height(), x, y);
+    if (Button* anchor = m_shareButton && m_shareButton->visible() ? m_shareButton : m_zoomLabel) {
+      Node::mapToScene(anchor, 0.0F, anchor->height(), x, y);
     }
     m_window.openContextMenu(std::move(share.children), x, y, [window = &m_window, ids, link, path = m_path](std::int32_t id) {
       if (id <= 0 || static_cast<std::size_t>(id) > ids.size()) {
@@ -1593,6 +1593,7 @@ namespace viewer {
   void ViewerWindow::forgetCaption() {
     m_pageInput = nullptr;
     m_zoomLabel = nullptr;
+    m_zoomOut = m_zoomIn = nullptr;
     m_shareButton = nullptr;
   }
 
@@ -1792,6 +1793,53 @@ namespace viewer {
     }
   }
 
+  void ViewerWindow::fitCaption(Renderer& renderer, Node& caption, float available) {
+    if (!m_zoomOut || !m_zoomIn || !m_shareButton) {
+      return;
+    }
+    const float s = m_window.uiScale();
+    const float reserve = 12.0F * Style::fontSizeCaption * 0.6F * s;
+    const float buttons = 2.0F * Tokens::sizeControlS * s;
+    const float share = (Tokens::sizeControlM + Tokens::spaceP8) * s;
+    const float full = caption.measure(renderer, {}).width + (m_zoomOut->visible() ? 0.0F : buttons)
+        + (m_shareButton->visible() ? 0.0F : share);
+    const float budget = available - reserve;
+    m_zoomOut->setVisible(full <= budget);
+    m_zoomIn->setVisible(full <= budget);
+    m_shareButton->setVisible(full - buttons <= budget);
+  }
+
+  void ViewerWindow::zoomMenu() {
+    if (!m_zoomLabel || !m_zoomOut || m_zoomOut->visible()) {
+      zoomFit();
+      return;
+    }
+    std::vector<ContextMenuControlEntry> entries;
+    const auto add = [&](std::int32_t id, const char* command) {
+      if (const auto* c = m_window.commands().find(command)) {
+        entries.push_back({.id = id, .label = c->label,
+                           .shortcut = c->shortcut ? keyChordDisplayLabel(*c->shortcut) : std::string{}});
+      }
+    };
+    add(1, "view.zoom-out");
+    add(2, "view.zoom-fit");
+    add(3, "view.zoom-in");
+    if (m_shareButton && !m_shareButton->visible()) {
+      add(4, "file.share");
+    }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(m_zoomLabel, 0.0F, m_zoomLabel->height(), x, y);
+    m_window.openContextMenu(std::move(entries), x, y, [window = &m_window](std::int32_t id) {
+      switch (id) {
+      case 1: window->commands().run("view.zoom-out"); break;
+      case 2: window->commands().run("view.zoom-fit"); break;
+      case 3: window->commands().run("view.zoom-in"); break;
+      case 4: window->commands().run("file.share"); break;
+      }
+    }, AppWindow::ContextMenuOrigin::Button);
+  }
+
   std::unique_ptr<Node> ViewerWindow::buildCaption() {
     forgetCaption();
     const float s = m_window.uiScale();
@@ -1838,18 +1886,18 @@ namespace viewer {
     const float small = Tokens::sizeControlS * s;
     auto zoom = ui::row({.align = FlexAlign::Center, .fill = colorSpecFromRole(ColorRole::Fill1),
                          .radius = Style::scaledRadius(Tokens::radiusR8, s)});
-    const auto zoomButton = [&](const char* glyph, const std::string& tip, void (ViewerWindow::*run)()) {
-      zoom->addChild(ui::button({.glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbolInline * s,
+    const auto zoomButton = [&](Button** button, const char* glyph, const std::string& tip, void (ViewerWindow::*run)()) {
+      zoom->addChild(ui::button({.out = button, .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbolInline * s,
                                  .variant = ButtonVariant::Ghost, .tooltip = std::string(tip),
                                  .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = small, .height = small,
                                  .onClick = [this, run] { (this->*run)(); }}));
     };
-    zoomButton("minus", i18n::tr("viewer.commands.zoom-out"), &ViewerWindow::zoomOut);
+    zoomButton(&m_zoomOut, "minus", i18n::tr("viewer.commands.zoom-out"), &ViewerWindow::zoomOut);
     zoom->addChild(ui::button({.out = &m_zoomLabel, .text = zoomText(),
                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.zoom-fit"),
                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = small,
-                               .onClick = [this] { zoomFit(); }}));
-    zoomButton("plus", i18n::tr("viewer.commands.zoom-in"), &ViewerWindow::zoomIn);
+                               .onClick = [this] { zoomMenu(); }}));
+    zoomButton(&m_zoomIn, "plus", i18n::tr("viewer.commands.zoom-in"), &ViewerWindow::zoomIn);
     bar->addChild(std::move(zoom));
     if (m_mode == Mode::Image) {
       addShare();

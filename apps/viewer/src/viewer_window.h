@@ -83,6 +83,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
     // The caption's tools: page, zoom, tool picker; a find button while the sidebar is hidden.
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
+    void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
@@ -337,6 +338,9 @@ namespace viewer {
     std::vector<Node*> m_markLayers;
     Input* m_pageInput = nullptr;
     Button* m_zoomLabel = nullptr;
+    Button* m_zoomOut = nullptr;
+    Button* m_zoomIn = nullptr;
+    void zoomMenu();
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
     float m_hOffset = 0.0F;
