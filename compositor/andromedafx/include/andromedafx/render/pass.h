@@ -335,6 +335,28 @@ void fx_render_pass_add_perspective_texture(
     struct fx_gles_render_pass* render_pass, const struct fx_render_perspective_texture_options* options
 );
 
+struct fx_render_perspective_shadow_options {
+  /* Clip region in buffer coords, leave NULL to disable clipping */
+  const pixman_region32_t* clip;
+  // Row-major 3x3 homography mapping card pixels / card size -> buffer coords, as for the perspective texture.
+  float homography[9];
+  float card_width;
+  float card_height;
+  // The shadow's caster is the card rectangle shifted by this many card pixels.
+  float offset_x;
+  float offset_y;
+  float corner_radius;
+  float blur_sigma;
+  struct wlr_render_color color;
+};
+
+/**
+ * Render the gaussian shadow of a card through the card's homography, drawn only inside the quad's padded bounds.
+ */
+void fx_render_pass_add_perspective_box_shadow(
+    struct fx_gles_render_pass* render_pass, const struct fx_render_perspective_shadow_options* options
+);
+
 /**
  * Render a rectangle.
  */

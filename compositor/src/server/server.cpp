@@ -3312,7 +3312,21 @@ namespace andromeda {
     }
   }
 
+  void Server::CloseSnapshot::drop(wlr_scene_tree* parking) {
+    m_dropped = true;
+    m_hold = Hold::None;
+    for (wlr_scene_tree* tree : {m_tree, m_shadow.tree}) {
+      if (tree != nullptr) {
+        wlr_scene_node_set_enabled(&tree->node, false);
+        wlr_scene_node_reparent(&tree->node, parking);
+      }
+    }
+  }
+
   void Server::CloseSnapshot::applyPresentation() {
+    if (m_dropped) {
+      return;
+    }
     if (!m_visible) {
       // An empty output clip keeps a custom shader's feedback history alive without compositing; a plain snapshot is
       // disabled.
@@ -3381,6 +3395,9 @@ namespace andromeda {
   }
 
   bool Server::CloseSnapshot::tickAnimations(double nowMsec) {
+    if (m_dropped) {
+      return false;
+    }
     if (m_hold == Hold::Armed) {
       m_hold = Hold::Timing;
       m_heldSinceMsec = nowMsec;
@@ -3476,9 +3493,11 @@ namespace andromeda {
     m_animatablesScratch.assign(m_animatables.begin(), m_animatables.end());
     {
       const SceneUpdateBatch batch(m_scene);
+      m_tickingAnimations = true;
       for (Animatable* owner : m_animatablesScratch) {
         active = owner->tickAnimations(nowMsec) || active;
       }
+      m_tickingAnimations = false;
     }
 
     std::erase_if(m_launchFeedback, [](const auto& entry) { return entry.second->finished(); });
@@ -3709,6 +3728,21 @@ namespace andromeda {
         return;
       }
     }
+  }
+
+  void Server::dropCloseSnapshot(CloseSnapshotId id) {
+    const auto found = std::ranges::find_if(m_closeSnapshots, [id](const std::unique_ptr<CloseSnapshot>& snapshot) {
+      return snapshot->id() == id;
+    });
+    if (found == m_closeSnapshots.end()) {
+      return;
+    }
+    if (m_tickingAnimations) {
+      (*found)->drop(&m_scene->tree);
+      return;
+    }
+    unregisterAnimatable(found->get());
+    m_closeSnapshots.erase(found);
   }
 
   void Server::setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box) {

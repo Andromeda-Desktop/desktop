@@ -728,6 +728,9 @@ namespace andromeda {
     [[nodiscard]] bool closeSnapshotAlive(CloseSnapshotId id) const;
     // End a held snapshot; it is reaped at the end of the current animation tick.
     void releaseCloseSnapshot(CloseSnapshotId id);
+    // Ends a snapshot for an owner whose scene tree goes first. During an animation tick it is hidden, moved off the
+    // owner's tree and reaped at the end of that tick; outside one it is freed at once.
+    void dropCloseSnapshot(CloseSnapshotId id);
     // The snapshot moves and scales into `box` (layout coordinates) as it fades, instead of shrinking in place.
     void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box);
     // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
@@ -1190,6 +1193,8 @@ namespace andromeda {
 
       [[nodiscard]] CloseSnapshotId id() const { return m_id; }
       void release() { m_hold = Hold::None; }
+      // Ends the snapshot: hidden and moved under `parking`, so its owner's tree can go. It is reaped as a settled one.
+      void drop(wlr_scene_tree* parking);
       // Minimize: move, scale and fade into the dock icon box on one spring.close (rulebook P16 Return, proto windows.js).
       void setTarget(const wlr_box& box);
       // Place the captured box at a canvas origin in output-root coordinates, or hide it while its workspace is not
@@ -1199,7 +1204,7 @@ namespace andromeda {
       [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
       bool tickAnimations(double nowMsec) override;
       [[nodiscard]] bool hasActiveAnimations() const override {
-        return m_hold != Hold::None || m_alpha.animating() || m_slide.animating();
+        return !m_dropped && (m_hold != Hold::None || m_alpha.animating() || m_slide.animating());
       }
       [[nodiscard]] bool animatesOn(const Output* output) const override { return m_output == output; }
 
@@ -1255,6 +1260,7 @@ namespace andromeda {
       // A held snapshot stays as captured until released, or until kMaxCloseHoldMs after its first tick (Timing).
       enum class Hold : uint8_t { None, Armed, Timing };
       Hold m_hold = Hold::None;
+      bool m_dropped = false;
       double m_heldSinceMsec = 0.0;
       std::vector<BorderSnapshot> m_borders;
       ShadowSnapshot m_shadow;
@@ -1270,6 +1276,7 @@ namespace andromeda {
     CloseSnapshotId m_nextCloseSnapshotId = 1;
     std::vector<Animatable*> m_animatables;
     std::vector<Animatable*> m_animatablesScratch;
+    bool m_tickingAnimations = false;
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;

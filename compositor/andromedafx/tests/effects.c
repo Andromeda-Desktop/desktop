@@ -4370,6 +4370,95 @@ static bool test_perspective_quad(struct fixture* fixture) {
   return ok;
 }
 
+// A perspective card in a scene lands where the logical layout puts it on every output transform: its four
+// quadrants keep their orientation and nothing it draws leaves the node bounds that damage follows.
+static bool test_perspective_output_transforms(struct fixture* fixture) {
+  static const enum wl_output_transform transforms[] = {
+      WL_OUTPUT_TRANSFORM_NORMAL,     WL_OUTPUT_TRANSFORM_90,         WL_OUTPUT_TRANSFORM_180,
+      WL_OUTPUT_TRANSFORM_270,        WL_OUTPUT_TRANSFORM_FLIPPED,    WL_OUTPUT_TRANSFORM_FLIPPED_90,
+      WL_OUTPUT_TRANSFORM_FLIPPED_180, WL_OUTPUT_TRANSFORM_FLIPPED_270,
+  };
+  static const char* const names[] = {"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"};
+
+  struct wlr_buffer* content = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 8, 4);
+  struct wlr_render_pass* pass =
+      content != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, content, NULL) : NULL;
+  if (!check(pass != NULL, "perspective quadrant source")) {
+    if (content != NULL) {
+      wlr_buffer_drop(content);
+    }
+    return false;
+  }
+  static const struct wlr_render_color quadrant_colours[4] = {
+      {1, 0, 0, 1}, {0, 1, 0, 1}, {1, 1, 0, 1}, {1, 1, 1, 1}
+  };
+  for (int quadrant = 0; quadrant < 4; quadrant++) {
+    wlr_render_pass_add_rect(
+        pass,
+        &(struct wlr_render_rect_options){
+            .box = {.x = (quadrant % 2) * 4, .y = (quadrant / 2) * 2, .width = 4, .height = 2},
+            .color = quadrant_colours[quadrant],
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+        }
+    );
+  }
+  bool ok = check(wlr_render_pass_submit(pass), "perspective quadrant source submit");
+
+  // An untilted 12x6 card at (2,5): quadrants are 6x3 logical pixels.
+  struct wlr_scene_buffer_perspective perspective = {
+      .homography = {12, 0, 2, 0, 6, 5, 0, 0, 1},
+      .card_width = 12,
+      .card_height = 6,
+  };
+  static const int probes[4][2] = {{4, 6}, {11, 6}, {4, 9}, {11, 9}};
+  static const char* const quadrant_names[4] = {"top left", "top right", "bottom left", "bottom right"};
+  const float blue[4] = {0, 0, 1, 1};
+  for (size_t t = 0; ok && t < sizeof(transforms) / sizeof(transforms[0]); t++) {
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+    wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, blue);
+    struct wlr_scene_buffer* card = wlr_scene_buffer_create(&scene->tree, content);
+    ok &= check(wlr_scene_buffer_set_perspective(card, &perspective), "perspective card accepted");
+    struct wlr_buffer* rendered = render_transformed(fixture, scene_output, 1, transforms[t]);
+    ok &= check(rendered != NULL, names[t]);
+    if (rendered != NULL) {
+      char message[96];
+      for (int quadrant = 0; quadrant < 4; quadrant++) {
+        struct wlr_box box = {.x = probes[quadrant][0], .y = probes[quadrant][1], .width = 1, .height = 1};
+        wlr_box_transform(&box, &box, wlr_output_transform_invert(transforms[t]), TEST_WIDTH, TEST_HEIGHT);
+        uint8_t pixel[4];
+        snprintf(message, sizeof(message), "%s output: the card's %s quadrant keeps its place", names[t], quadrant_names[quadrant]);
+        ok &= fixture_read_pixel(fixture, rendered, box.x, box.y, pixel)
+            && is_colour(
+                pixel, (int)(quadrant_colours[quadrant].r * 255), (int)(quadrant_colours[quadrant].g * 255),
+                (int)(quadrant_colours[quadrant].b * 255), message
+            );
+      }
+      int outside = 0;
+      for (int y = 0; y < TEST_HEIGHT; y++) {
+        for (int x = 0; x < TEST_WIDTH; x++) {
+          struct wlr_box box = {.x = x, .y = y, .width = 1, .height = 1};
+          wlr_box_transform(&box, &box, wlr_output_transform_invert(transforms[t]), TEST_WIDTH, TEST_HEIGHT);
+          uint8_t pixel[4];
+          ok &= fixture_read_pixel(fixture, rendered, box.x, box.y, pixel);
+          const bool background = pixel[2] == 0 && pixel[1] == 0 && pixel[0] == 255;
+          const bool in_bounds = x >= card->node.x && x < card->node.x + card->dst_width && y >= card->node.y
+              && y < card->node.y + card->dst_height;
+          if (!background && !in_bounds) {
+            outside++;
+          }
+        }
+      }
+      snprintf(message, sizeof(message), "%s output: the card draws only inside its damage bounds", names[t]);
+      ok &= check(outside == 0, message);
+      wlr_buffer_unlock(rendered);
+    }
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  wlr_buffer_drop(content);
+  return ok;
+}
+
 #include "workspace_reveal.h"
 
 int main(int argc, char* argv[]) {
@@ -4494,6 +4583,7 @@ int main(int argc, char* argv[]) {
     ok = test_glass_turned_output_probe(&fixture);
   } else if (strcmp(argv[1], "perspective-quad") == 0) {
     ok = test_perspective_quad(&fixture);
+    ok &= test_perspective_output_transforms(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {

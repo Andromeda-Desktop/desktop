@@ -6,6 +6,7 @@
 #include "render/fx_renderer/animation_history.h"
 #include "render/fx_renderer/effect.h"
 #include "render/fx_renderer/fx_renderer.h"
+#include "render/pass.h"
 #include "render/tracy.h"
 #include "types/fx/clipped_region.h"
 #include "types/wlr_output.h"
@@ -1041,6 +1042,11 @@ static void scene_node_opaque_region(
     struct wlr_scene_buffer* scene_buffer = wlr_scene_buffer_from_node(node);
 
     if (!scene_buffer->buffer) {
+      return;
+    }
+
+    // Tilted edges and rounded corners leave what lies under the bounds visible.
+    if (scene_buffer->has_perspective) {
       return;
     }
 
@@ -3545,7 +3551,8 @@ void wlr_scene_buffer_set_buffer_with_options(
   pixman_region32_t fallback_damage;
   pixman_region32_init_rect(&fallback_damage, 0, 0, buffer->width, buffer->height);
   const pixman_region32_t* damage = options->damage;
-  if (!damage) {
+  // A changed texel moves pixels anywhere in the card's bounds.
+  if (!damage || scene_buffer->has_perspective) {
     damage = &fallback_damage;
   }
 
@@ -3878,6 +3885,79 @@ void wlr_scene_buffer_set_corner_box(struct wlr_scene_buffer* scene_buffer, cons
 
   scene_buffer->corner_box = next;
   scene_node_update(&scene_buffer->node, NULL);
+}
+
+// Integer bounds, in the homography's space, of everything the perspective draw paints.
+static bool perspective_bounds(const struct wlr_scene_buffer_perspective* p, struct wlr_box* bounds) {
+  if (!fx_perspective_texture_bounds(p->homography, p->card_width, p->card_height, p->border_width, bounds)) {
+    return false;
+  }
+  int x2 = bounds->x + bounds->width;
+  int y2 = bounds->y + bounds->height;
+  for (int i = 0; i < p->shadow_count && i < 2; i++) {
+    struct wlr_box shadow;
+    if (!fx_perspective_shadow_bounds(
+            p->homography, p->card_width, p->card_height, 0.0f, p->shadows[i].offset_y, p->shadows[i].blur_sigma,
+            &shadow
+        )) {
+      continue;
+    }
+    bounds->x = shadow.x < bounds->x ? shadow.x : bounds->x;
+    bounds->y = shadow.y < bounds->y ? shadow.y : bounds->y;
+    x2 = shadow.x + shadow.width > x2 ? shadow.x + shadow.width : x2;
+    y2 = shadow.y + shadow.height > y2 ? shadow.y + shadow.height : y2;
+  }
+  bounds->width = x2 - bounds->x;
+  bounds->height = y2 - bounds->y;
+  return true;
+}
+
+bool wlr_scene_buffer_set_perspective(
+    struct wlr_scene_buffer* scene_buffer, const struct wlr_scene_buffer_perspective* perspective
+) {
+  if (perspective == NULL) {
+    if (!scene_buffer->has_perspective) {
+      return true;
+    }
+    scene_buffer->has_perspective = false;
+    memset(&scene_buffer->perspective, 0, sizeof(scene_buffer->perspective));
+    scene_buffer->dst_width = 0;
+    scene_buffer->dst_height = 0;
+    scene_node_update(&scene_buffer->node, NULL);
+    return true;
+  }
+
+  struct wlr_box bounds;
+  if (!perspective_bounds(perspective, &bounds)) {
+    return false;
+  }
+
+  // The node sits at the bounds origin, so its homography is relative to that corner.
+  struct wlr_scene_buffer_perspective next = *perspective;
+  for (int i = 0; i < 3; i++) {
+    next.homography[i] -= (float)bounds.x * next.homography[6 + i];
+    next.homography[3 + i] -= (float)bounds.y * next.homography[6 + i];
+  }
+
+  const bool moved = scene_buffer->node.x != bounds.x || scene_buffer->node.y != bounds.y;
+  if (!moved
+      && scene_buffer->has_perspective
+      && scene_buffer->dst_width == bounds.width
+      && scene_buffer->dst_height == bounds.height
+      && memcmp(&scene_buffer->perspective, &next, sizeof(next)) == 0) {
+    return true;
+  }
+
+  scene_buffer->has_perspective = true;
+  scene_buffer->perspective = next;
+  scene_buffer->dst_width = bounds.width;
+  scene_buffer->dst_height = bounds.height;
+  if (moved) {
+    wlr_scene_node_set_position(&scene_buffer->node, bounds.x, bounds.y);
+  } else {
+    scene_node_update(&scene_buffer->node, NULL);
+  }
+  return true;
 }
 
 static struct wlr_texture*
@@ -4318,6 +4398,115 @@ static struct wlr_box rotated_inner_box(struct wlr_fbox box, float rotation) {
   };
 }
 
+// Row-major 3x3 affine map from output-local logical coordinates to render-target pixels.
+static void logical_to_buffer_matrix(float m[9], const struct render_data* data) {
+  const float w = data->trans_width, h = data->trans_height;
+  float t[9];
+  switch (wlr_output_transform_invert(data->transform)) {
+  case WL_OUTPUT_TRANSFORM_90:
+    memcpy(t, (float[9]){0, -1, h, 1, 0, 0, 0, 0, 1}, sizeof(t));
+    break;
+  case WL_OUTPUT_TRANSFORM_180:
+    memcpy(t, (float[9]){-1, 0, w, 0, -1, h, 0, 0, 1}, sizeof(t));
+    break;
+  case WL_OUTPUT_TRANSFORM_270:
+    memcpy(t, (float[9]){0, 1, 0, -1, 0, w, 0, 0, 1}, sizeof(t));
+    break;
+  case WL_OUTPUT_TRANSFORM_FLIPPED:
+    memcpy(t, (float[9]){-1, 0, w, 0, 1, 0, 0, 0, 1}, sizeof(t));
+    break;
+  case WL_OUTPUT_TRANSFORM_FLIPPED_90:
+    memcpy(t, (float[9]){0, 1, 0, 1, 0, 0, 0, 0, 1}, sizeof(t));
+    break;
+  case WL_OUTPUT_TRANSFORM_FLIPPED_180:
+    memcpy(t, (float[9]){1, 0, 0, 0, -1, h, 0, 0, 1}, sizeof(t));
+    break;
+  case WL_OUTPUT_TRANSFORM_FLIPPED_270:
+    memcpy(t, (float[9]){0, -1, h, -1, 0, w, 0, 0, 1}, sizeof(t));
+    break;
+  case WL_OUTPUT_TRANSFORM_NORMAL:
+  default:
+    memcpy(t, (float[9]){1, 0, 0, 0, 1, 0, 0, 0, 1}, sizeof(t));
+    break;
+  }
+  const float scale_matrix[9] = {data->scale, 0, 0, 0, data->scale, 0, 0, 0, 1};
+  const float capture_matrix[9] = {1, 0, (float)data->capture_x, 0, 1, (float)data->capture_y, 0, 0, 1};
+  float scaled_transform[9];
+  wlr_matrix_multiply(scaled_transform, t, scale_matrix);
+  wlr_matrix_multiply(m, capture_matrix, scaled_transform);
+}
+
+// Draws a perspective card node: its shadows, then the texture through the homography. (x, y) is the node's
+// output-local logical position and `region` the buffer-space area still to paint.
+static void scene_buffer_render_perspective(
+    struct fx_gles_render_pass* fx_pass, struct wlr_scene_buffer* scene_buffer, struct wlr_texture* texture, int x,
+    int y, const struct render_data* data, const pixman_region32_t* region
+) {
+  const struct wlr_scene_buffer_perspective* p = &scene_buffer->perspective;
+
+  float to_buffer[9];
+  logical_to_buffer_matrix(to_buffer, data);
+  const float place[9] = {1, 0, (float)x, 0, 1, (float)y, 0, 0, 1};
+  float placed[9], homography[9];
+  wlr_matrix_multiply(placed, to_buffer, place);
+  wlr_matrix_multiply(homography, placed, p->homography);
+
+  const float shadow_radius =
+      fmaxf(fmaxf(p->corner_radii[0], p->corner_radii[1]), fmaxf(p->corner_radii[2], p->corner_radii[3]));
+  for (int i = 0; i < p->shadow_count && i < 2; i++) {
+    const struct wlr_scene_buffer_perspective_shadow* shadow = &p->shadows[i];
+    struct fx_render_perspective_shadow_options shadow_options = {
+        .clip = region,
+        .card_width = p->card_width,
+        .card_height = p->card_height,
+        .offset_y = shadow->offset_y,
+        .corner_radius = shadow_radius,
+        .blur_sigma = shadow->blur_sigma,
+        .color = {shadow->color[0], shadow->color[1], shadow->color[2], shadow->color[3] * scene_buffer->opacity},
+    };
+    memcpy(shadow_options.homography, homography, sizeof(homography));
+    fx_render_pass_add_perspective_box_shadow(fx_pass, &shadow_options);
+  }
+
+  enum wlr_color_named_primaries named_primaries = scene_buffer->primaries;
+  if (named_primaries == 0) {
+    named_primaries = WLR_COLOR_NAMED_PRIMARIES_SRGB;
+  }
+  struct wlr_color_primaries primaries;
+  wlr_color_primaries_from_named(&primaries, named_primaries);
+
+  struct fx_render_perspective_texture_options options =
+      fx_render_perspective_texture_options_default(&(struct wlr_render_texture_options){
+          .texture = texture,
+          .src_box = scene_buffer->src_box,
+          .clip = region,
+          .alpha = &scene_buffer->opacity,
+          .filter_mode = scene_buffer->filter_mode,
+          .blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+          .transfer_function = scene_buffer->transfer_function,
+          .primaries = &primaries,
+          .color_encoding = scene_buffer->color_encoding,
+          .color_range = scene_buffer->color_range,
+      });
+  options.sample_box = scene_buffer->src_box;
+  memcpy(options.homography, homography, sizeof(options.homography));
+  options.card_width = p->card_width;
+  options.card_height = p->card_height;
+  options.corners = (struct fx_corner_fradii){
+      .top_left = p->corner_radii[0],
+      .top_right = p->corner_radii[1],
+      .bottom_right = p->corner_radii[2],
+      .bottom_left = p->corner_radii[3],
+  };
+  options.border_width = p->border_width;
+  options.border_color =
+      (struct wlr_render_color){p->border_color[0], p->border_color[1], p->border_color[2], p->border_color[3]};
+  options.hairline_width = p->hairline_width;
+  options.hairline_color =
+      (struct wlr_render_color){p->hairline_color[0], p->hairline_color[1], p->hairline_color[2], p->hairline_color[3]};
+  fx_render_pass_add_perspective_texture(fx_pass, &options);
+}
+
 static void scene_entry_render(struct render_list_entry* entry, const struct render_data* data) {
   struct wlr_scene_node* node = entry->node;
   // Backdrop effects are not part of a window's shadow caster. Shadows are
@@ -4529,6 +4718,11 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     if (texture == NULL) {
       fx_pass->animation_failed = true;
       scene_output_damage(data->output, &render_region);
+      break;
+    }
+
+    if (scene_buffer->has_perspective) {
+      scene_buffer_render_perspective(fx_pass, scene_buffer, texture, x, y, data, &render_region);
       break;
     }
 
@@ -7248,7 +7442,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
   }
 
   struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(node);
-  if (buffer->buffer == NULL) {
+  if (buffer->buffer == NULL || buffer->has_perspective) {
     *status = WLR_SCENE_DIRECT_SCANOUT_NO_CANDIDATE;
     return SCANOUT_INELIGIBLE;
   }
@@ -7441,6 +7635,7 @@ static bool overlay_video_layer_state(
   struct wlr_scene_buffer* scene_buffer = wlr_scene_buffer_from_node(entry->node);
   struct wlr_buffer* buffer = scene_buffer->buffer;
   if (buffer == NULL
+      || scene_buffer->has_perspective
       || scene_buffer->transform != data->transform
       || scene_buffer->opacity != 1
       || !fx_corner_radii_is_empty(&scene_buffer->corners)
@@ -8657,6 +8852,8 @@ static bool scene_output_build_state(
   struct wlr_buffer* buffer = NULL;
   if (overlay) {
     buffer = wlr_buffer_lock(scene_output->overlay_layer_states[1].buffer);
+  } else if (options->buffer != NULL) {
+    buffer = wlr_buffer_lock(options->buffer);
   } else {
     struct wlr_swapchain* swapchain = options->swapchain;
     if (!swapchain) {

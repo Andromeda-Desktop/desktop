@@ -109,6 +109,7 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.tex_persp_ext.program);
   glDeleteProgram(renderer->shaders.output.program);
   glDeleteProgram(renderer->shaders.box_shadow.program);
+  glDeleteProgram(renderer->shaders.box_shadow_persp.program);
   glDeleteProgram(renderer->shaders.blur1.program);
   glDeleteProgram(renderer->shaders.blur2.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects.base.program);
@@ -670,6 +671,11 @@ static bool link_shaders(struct fx_renderer* renderer) {
   // box shadow shader
   if (!link_box_shadow_program(&renderer->shaders.box_shadow)) {
     wlr_log(WLR_ERROR, "Could not link box shadow shader");
+    goto error;
+  }
+
+  if (!link_box_shadow_persp_program(&renderer->shaders.box_shadow_persp)) {
+    wlr_log(WLR_ERROR, "Could not link perspective box shadow shader");
     goto error;
   }
 

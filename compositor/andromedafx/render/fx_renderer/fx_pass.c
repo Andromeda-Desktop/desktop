@@ -2624,33 +2624,67 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   TRACY_BOTH_ZONES_END;
 }
 
-void fx_render_pass_add_perspective_texture(
-    struct fx_gles_render_pass* pass, const struct fx_render_perspective_texture_options* options
-) {
-  if (pass == NULL || options == NULL || options->base.texture == NULL || options->card_width <= 0.0f
-      || options->card_height <= 0.0f) {
-    return;
-  }
-
-  float h[9];
-  memcpy(h, options->homography, sizeof(h));
-  const float center_w = h[6] * 0.5f + h[7] * 0.5f + h[8];
+// Copies the homography with the sign that gives the card centre a positive w; false when it is degenerate.
+static bool persp_normalize(const float in[9], float out[9]) {
+  const float center_w = in[6] * 0.5f + in[7] * 0.5f + in[8];
   if (fabsf(center_w) <= 1e-6f) {
-    return;
+    return false;
   }
-  if (center_w < 0.0f) {
-    for (int i = 0; i < 9; i++) {
-      h[i] = -h[i];
-    }
+  const float sign = center_w < 0.0f ? -1.0f : 1.0f;
+  for (int i = 0; i < 9; i++) {
+    out[i] = sign * in[i];
   }
+  return true;
+}
 
+// Buffer-space bounds of the unit-card rectangle [u0, u1] x [v0, v1]; false when a corner reaches the eye plane.
+static bool persp_project_bounds(const float h[9], float u0, float v0, float u1, float v1, struct wlr_box* box) {
+  const float uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+  float min_x = INFINITY, min_y = INFINITY, max_x = -INFINITY, max_y = -INFINITY;
+  for (int i = 0; i < 4; i++) {
+    const float w = h[6] * uv[i][0] + h[7] * uv[i][1] + h[8];
+    if (w <= 1e-4f) {
+      return false;
+    }
+    const float sx = (h[0] * uv[i][0] + h[1] * uv[i][1] + h[2]) / w;
+    const float sy = (h[3] * uv[i][0] + h[4] * uv[i][1] + h[5]) / w;
+    min_x = fminf(min_x, sx);
+    min_y = fminf(min_y, sy);
+    max_x = fmaxf(max_x, sx);
+    max_y = fmaxf(max_y, sy);
+  }
+  const int x0 = (int)floorf(min_x);
+  const int y0 = (int)floorf(min_y);
+  const int x1 = (int)ceilf(max_x);
+  const int y1 = (int)ceilf(max_y);
+  if (x1 <= x0 || y1 <= y0) {
+    return false;
+  }
+  *box = (struct wlr_box){.x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0};
+  return true;
+}
+
+static void persp_mvp(float mvp[16], const float projection[9], const float h[9]) {
+  float m3[9];
+  wlr_matrix_multiply(m3, projection, h);
+  const float out[16] = {
+      m3[0], m3[1], 0.0f, m3[2], m3[3], m3[4], 0.0f, m3[5], 0.0f, 0.0f, 1.0f, 0.0f, m3[6], m3[7], 0.0f, m3[8],
+  };
+  memcpy(mvp, out, sizeof(out));
+}
+
+// The padded unit-card rectangle the perspective texture draws (room for the ring and edge antialiasing) and its
+// bounds; `h` is normalized.
+static bool persp_texture_quad(
+    const float h[9], float card_width, float card_height, float border_width, float uv[4], struct wlr_box* box
+) {
   static const float unit_uv[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
   float unpadded_x[4], unpadded_y[4];
   for (int i = 0; i < 4; i++) {
     const float u = unit_uv[i][0], v = unit_uv[i][1];
     const float w = h[6] * u + h[7] * v + h[8];
     if (w <= 1e-4f) {
-      return;
+      return false;
     }
     unpadded_x[i] = (h[0] * u + h[1] * v + h[2]) / w;
     unpadded_y[i] = (h[3] * u + h[4] * v + h[5]) / w;
@@ -2664,32 +2698,77 @@ void fx_render_pass_add_perspective_texture(
       hypotf(unpadded_x[3] - unpadded_x[0], unpadded_y[3] - unpadded_y[0]),
       hypotf(unpadded_x[2] - unpadded_x[1], unpadded_y[2] - unpadded_y[1])
   );
-  const float border_px = fmaxf(options->border_width, 0.0f);
-  const float pad_u = fminf((border_px / options->card_width) + 2.0f / fmaxf(min_buf_w, 1.0f), 0.45f);
-  const float pad_v = fminf((border_px / options->card_height) + 2.0f / fmaxf(min_buf_h, 1.0f), 0.45f);
+  const float border_px = fmaxf(border_width, 0.0f);
+  const float pad_u = fminf((border_px / card_width) + 2.0f / fmaxf(min_buf_w, 1.0f), 0.45f);
+  const float pad_v = fminf((border_px / card_height) + 2.0f / fmaxf(min_buf_h, 1.0f), 0.45f);
 
-  const float u0 = -pad_u, v0 = -pad_v, u1 = 1.0f + pad_u, v1 = 1.0f + pad_v;
-  const float pad_uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
-  float min_x = INFINITY, min_y = INFINITY, max_x = -INFINITY, max_y = -INFINITY;
-  for (int i = 0; i < 4; i++) {
-    const float w = h[6] * pad_uv[i][0] + h[7] * pad_uv[i][1] + h[8];
-    if (w <= 1e-4f) {
-      return;
-    }
-    const float sx = (h[0] * pad_uv[i][0] + h[1] * pad_uv[i][1] + h[2]) / w;
-    const float sy = (h[3] * pad_uv[i][0] + h[4] * pad_uv[i][1] + h[5]) / w;
-    min_x = fminf(min_x, sx);
-    min_y = fminf(min_y, sy);
-    max_x = fmaxf(max_x, sx);
-    max_y = fmaxf(max_y, sy);
-  }
-  const int x0 = (int)floorf(min_x);
-  const int y0 = (int)floorf(min_y);
-  const int x1 = (int)ceilf(max_x);
-  const int y1 = (int)ceilf(max_y);
-  if (x1 <= x0 || y1 <= y0) {
+  uv[0] = -pad_u;
+  uv[1] = -pad_v;
+  uv[2] = 1.0f + pad_u;
+  uv[3] = 1.0f + pad_v;
+  return persp_project_bounds(h, uv[0], uv[1], uv[2], uv[3], box);
+}
+
+// The rectangle the perspective shadow draws and its bounds: the caster shifted by the offset plus three sigma on
+// every side; `h` is normalized.
+static bool persp_shadow_quad(
+    const float h[9], float card_width, float card_height, float offset_x, float offset_y, float blur_sigma,
+    float uv[4], struct wlr_box* box
+) {
+  const float reach = 3.0f * blur_sigma;
+  uv[0] = -fmaxf(reach - offset_x, 0.0f) / card_width;
+  uv[1] = -fmaxf(reach - offset_y, 0.0f) / card_height;
+  uv[2] = 1.0f + fmaxf(reach + offset_x, 0.0f) / card_width;
+  uv[3] = 1.0f + fmaxf(reach + offset_y, 0.0f) / card_height;
+  return persp_project_bounds(h, uv[0], uv[1], uv[2], uv[3], box);
+}
+
+bool fx_perspective_texture_bounds(
+    const float homography[9], float card_width, float card_height, float border_width, struct wlr_box* box
+) {
+  float h[9], uv[4];
+  return card_width > 0.0f
+      && card_height > 0.0f
+      && persp_normalize(homography, h)
+      && persp_texture_quad(h, card_width, card_height, border_width, uv, box);
+}
+
+bool fx_perspective_shadow_bounds(
+    const float homography[9], float card_width, float card_height, float offset_x, float offset_y, float blur_sigma,
+    struct wlr_box* box
+) {
+  float h[9], uv[4];
+  return card_width > 0.0f
+      && card_height > 0.0f
+      && blur_sigma > 0.0f
+      && persp_normalize(homography, h)
+      && persp_shadow_quad(h, card_width, card_height, offset_x, offset_y, blur_sigma, uv, box);
+}
+
+void fx_render_pass_add_perspective_texture(
+    struct fx_gles_render_pass* pass, const struct fx_render_perspective_texture_options* options
+) {
+  if (pass == NULL
+      || options == NULL
+      || options->base.texture == NULL
+      || options->card_width <= 0.0f
+      || options->card_height <= 0.0f) {
     return;
   }
+
+  float h[9];
+  if (!persp_normalize(options->homography, h)) {
+    return;
+  }
+
+  static const float unit_uv[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
+  float pad_uv[4];
+  struct wlr_box dst_box;
+  if (!persp_texture_quad(h, options->card_width, options->card_height, options->border_width, pad_uv, &dst_box)) {
+    return;
+  }
+  const float border_px = fmaxf(options->border_width, 0.0f);
+  const float u0 = pad_uv[0], v0 = pad_uv[1], u1 = pad_uv[2], v1 = pad_uv[3];
 
   const struct wlr_render_texture_options* base = &options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
@@ -2699,7 +2778,6 @@ void fx_render_pass_add_perspective_texture(
     return;
   }
 
-  const struct wlr_box dst_box = {.x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0};
   pixman_region32_t clip_region;
   pixman_region32_init_rect(&clip_region, dst_box.x, dst_box.y, dst_box.width, dst_box.height);
   if (base->clip != NULL) {
@@ -2776,14 +2854,8 @@ void fx_render_pass_add_perspective_texture(
   bind_tex_common(pass, shader, texture, base, alpha, &common);
   glUniformMatrix3fv(shader->tex_proj, 1, GL_FALSE, tex_matrix);
 
-  float m3[9];
-  wlr_matrix_multiply(m3, pass->projection_matrix, h);
-  const float mvp[16] = {
-      m3[0], m3[1], 0.0f, m3[2],
-      m3[3], m3[4], 0.0f, m3[5],
-      0.0f,  0.0f,  1.0f, 0.0f,
-      m3[6], m3[7], 0.0f, m3[8],
-  };
+  float mvp[16];
+  persp_mvp(mvp, pass->projection_matrix, h);
   glUniformMatrix4fv(shader->mvp, 1, GL_FALSE, mvp);
 
   const struct wlr_render_color border_col = pass_color(pass, &options->border_color);
@@ -2814,6 +2886,89 @@ void fx_render_pass_add_perspective_texture(
 
   pixman_region32_fini(&clip_region);
   glBindTexture(texture->target, 0);
+
+  pop_fx_debug(renderer);
+  TRACY_BOTH_ZONES_END;
+}
+
+void fx_render_pass_add_perspective_box_shadow(
+    struct fx_gles_render_pass* pass, const struct fx_render_perspective_shadow_options* options
+) {
+  if (pass == NULL
+      || options == NULL
+      || options->card_width <= 0.0f
+      || options->card_height <= 0.0f
+      || options->blur_sigma <= 0.0f
+      || options->color.a <= 0.0f) {
+    return;
+  }
+
+  float h[9];
+  if (!persp_normalize(options->homography, h)) {
+    return;
+  }
+
+  float quad[4];
+  struct wlr_box box;
+  if (!persp_shadow_quad(
+          h, options->card_width, options->card_height, options->offset_x, options->offset_y, options->blur_sigma, quad,
+          &box
+      )) {
+    return;
+  }
+  const float u0 = quad[0], v0 = quad[1], u1 = quad[2], v1 = quad[3];
+
+  pixman_region32_t clip_region;
+  pixman_region32_init_rect(&clip_region, box.x, box.y, box.width, box.height);
+  if (options->clip != NULL) {
+    pixman_region32_intersect(&clip_region, &clip_region, options->clip);
+  }
+  int rects_len = 0;
+  const pixman_box32_t* rects = pixman_region32_rectangles(&clip_region, &rects_len);
+  if (rects_len == 0) {
+    pixman_region32_fini(&clip_region);
+    return;
+  }
+
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  const struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
+  const struct wlr_render_color color = pass_color(pass, &options->color);
+
+  TRACY_BOTH_ZONES_START(renderer);
+  TRACY_ZONE_TEXT_f("persp shadow box (WxH, X, Y): %dx%d, %d, %d", box.width, box.height, box.x, box.y);
+  push_fx_debug(renderer);
+
+  render_pass_mark_updated(pass, &box, &clip_region);
+  setup_blending(WLR_RENDER_BLEND_MODE_PREMULTIPLIED);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+  glUseProgram(shader->program);
+  float mvp[16];
+  persp_mvp(mvp, pass->projection_matrix, h);
+  glUniformMatrix4fv(shader->mvp, 1, GL_FALSE, mvp);
+  glUniform4f(shader->color, color.r, color.g, color.b, color.a);
+  glUniform2f(shader->card_size, options->card_width, options->card_height);
+  glUniform2f(shader->shadow_offset, options->offset_x, options->offset_y);
+  glUniform1f(shader->blur_sigma, options->blur_sigma);
+  glUniform1f(shader->corner_radius, options->corner_radius);
+
+  const GLfloat verts[12] = {
+      u0, v0, u1, v0, u0, v1, u1, v0, u1, v1, u0, v1,
+  };
+  glEnableVertexAttribArray(shader->pos_attrib);
+  glVertexAttribPointer(shader->pos_attrib, 2, GL_FLOAT, GL_FALSE, 0, verts);
+
+  glEnable(GL_SCISSOR_TEST);
+  for (int i = 0; i < rects_len; i++) {
+    const pixman_box32_t* r = &rects[i];
+    glScissor(r->x1, r->y1, r->x2 - r->x1, r->y2 - r->y1);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+  }
+  glDisable(GL_SCISSOR_TEST);
+  glDisableVertexAttribArray(shader->pos_attrib);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+  pixman_region32_fini(&clip_region);
 
   pop_fx_debug(renderer);
   TRACY_BOTH_ZONES_END;

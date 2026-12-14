@@ -45,6 +45,7 @@ andromedafx_sources = files(
   'types/linux_drm_syncobj.c',
   'types/output/output.c',
   'types/scene/capture.c',
+  'types/scene/card_bake.c',
   'types/scene/drag_icon.c',
   'types/scene/layer_shell_v1.c',
   'types/scene/linked_node.c',
@@ -164,6 +165,7 @@ foreach shader : [
   'blur2.frag',
   'border.frag',
   'box_shadow.frag',
+  'box_shadow_persp.frag',
   'common.vert',
   'common_persp.vert',
   'effect_light.frag',
@@ -173,6 +175,7 @@ foreach shader : [
   'quad_grad.frag',
   'quad_grad_round.frag',
   'quad_round.frag',
+  'shadow_integral.frag',
   'tex.frag',
 ]
   andromedafx_sources += custom_target(

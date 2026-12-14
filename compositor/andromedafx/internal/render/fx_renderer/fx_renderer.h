@@ -371,6 +371,7 @@ struct fx_renderer {
     struct output_shader output;
 
     struct box_shadow_shader box_shadow;
+    struct box_shadow_persp_shader box_shadow_persp;
     struct blur_shader blur1;
     struct blur_shader blur2;
     struct blur2_with_effects_shader blur2_with_effects;
