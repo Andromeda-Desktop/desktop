@@ -2178,6 +2178,30 @@ static bool liquid_outline_clips(
       && (frac[0] != 0.0f || frac[1] != 0.0f || frac[2] != 0.0f || frac[3] != 0.0f));
 }
 
+bool fx_render_pass_wait_timeline(
+    struct fx_gles_render_pass* pass, struct wlr_drm_syncobj_timeline* timeline, uint64_t point
+) {
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  // The export + EGL wait costs about 12 syscalls; a point that has already signalled (always so for commits the
+  // acquire barrier released) needs one check.
+  bool signalled = false;
+  if (wlr_drm_syncobj_timeline_check(timeline, point, 0, &signalled) && signalled) {
+    return true;
+  }
+  int sync_file_fd = wlr_drm_syncobj_timeline_export_sync_file(timeline, point);
+  if (sync_file_fd < 0) {
+    return false;
+  }
+  EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, sync_file_fd);
+  close(sync_file_fd);
+  if (sync == EGL_NO_SYNC_KHR) {
+    return false;
+  }
+  bool ok = wlr_egl_wait_sync(renderer->egl, sync);
+  wlr_egl_destroy_sync(renderer->egl, sync);
+  return ok;
+}
+
 void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
   if (render_texture_corner_split(pass, fx_options) || render_texture_glass_split(pass, fx_options)) {
     return;
@@ -2271,31 +2295,10 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   );
   push_fx_debug(renderer);
 
-  // The export + EGL wait costs about 12 syscalls; a point that has already signalled (always so for commits the
-  // acquire barrier released) needs one check.
-  bool wait_signalled = false;
   if (options->wait_timeline != NULL
-      && !(wlr_drm_syncobj_timeline_check(options->wait_timeline, options->wait_point, 0, &wait_signalled)
-           && wait_signalled)) {
-    int sync_file_fd = wlr_drm_syncobj_timeline_export_sync_file(options->wait_timeline, options->wait_point);
-    if (sync_file_fd < 0) {
-      TRACY_BOTH_ZONES_END_FAIL;
-      return;
-    }
-
-    EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, sync_file_fd);
-    close(sync_file_fd);
-    if (sync == EGL_NO_SYNC_KHR) {
-      TRACY_BOTH_ZONES_END_FAIL;
-      return;
-    }
-
-    bool ok = wlr_egl_wait_sync(renderer->egl, sync);
-    wlr_egl_destroy_sync(renderer->egl, sync);
-    if (!ok) {
-      TRACY_BOTH_ZONES_END_FAIL;
-      return;
-    }
+      && !fx_render_pass_wait_timeline(pass, options->wait_timeline, options->wait_point)) {
+    TRACY_BOTH_ZONES_END_FAIL;
+    return;
   }
 
   bool has_alpha = texture->has_alpha || alpha < 1.0 || use_effects;

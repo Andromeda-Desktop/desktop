@@ -209,6 +209,11 @@ namespace andromeda {
     refreshSurfaceScales();
     scheduleDisplayLayoutRestore();
     scheduleLidHoldReconcile();
+    // Startup shows every output's diagnostics once the banner exists; a later hotplug may bring a shadowed table.
+    if (m_configBanner != nullptr
+        && !shadowedRootOutputTables(config(), configRootOutputTables(), m_outputs.back()->identity()).empty()) {
+      showConfigDiagnostics();
+    }
   }
 
   void Server::removeOutput(Output* output) {

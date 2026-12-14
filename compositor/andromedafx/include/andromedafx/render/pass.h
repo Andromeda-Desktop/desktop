@@ -296,6 +296,13 @@ bool fx_render_pass_init_offscreen_buffers(struct wlr_render_pass* render_pass, 
 struct fx_framebuffer* fx_render_pass_blur_saved_pixels_buffer(struct fx_gles_render_pass* pass);
 
 /**
+ * Makes the pass's later GPU commands, and the fence its submit signals, wait for a materialized timeline point.
+ */
+bool fx_render_pass_wait_timeline(
+    struct fx_gles_render_pass* render_pass, struct wlr_drm_syncobj_timeline* timeline, uint64_t point
+);
+
+/**
  * Render a fx texture.
  */
 void fx_render_pass_add_texture(
