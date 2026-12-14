@@ -738,6 +738,10 @@ namespace andromeda {
     void updateBlur(int contentWidth, int contentHeight);
     // Backdrop probe for the window glass density (ViewDecoration::pollDensity). Returns the recheck delay in ms.
     int pollBackdrop();
+    // The client's dsk glass shape over its own content (ViewDecoration::updateShapeGlass), on every commit and resize.
+    void updateShapeGlass();
+    [[nodiscard]] const DskSurfaceManager::State* shapeGlassState() const;
+    [[nodiscard]] bool shapeGlassAnimating() const;
     [[nodiscard]] SurfaceBlurOptions blurOptions() const { return m_decoration.blurOptions(); }
     [[nodiscard]] SurfaceBlurOptions popupBlurOptions() const { return m_decoration.popupBlurOptions(); }
     // The ext-background-effect blur region a client set on `surface` (one of its popups), or null.

@@ -75,6 +75,21 @@ namespace andromeda {
     // Sends `surface` a new density target when a backdrop sample moves it. Returns the recheck delay in ms, 0 idle.
     int pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk);
     void setBlurLive(bool live) { m_blur.setLive(live); }
+    // The client's dsk glass shape over its own content (its first dsk_shape_v1), drawn in `glassTree`: between the
+    // sub-surfaces below the root surface (a video) and the surface, so it blurs them. surfaceBox: the root surface's
+    // box in glassTree coordinates. Hidden when `state` declares no shape. The shape then owns the surface's density.
+    // captureGlassTree, when set, is the same place in the window's capture scene, which gets a copy of the glass.
+    void updateShapeGlass(
+        wlr_scene_tree* glassTree, wlr_scene_tree* captureGlassTree, wlr_surface* surface,
+        const DskSurfaceManager::State* state, const wlr_box& surfaceBox
+    );
+    void hideShapeGlass();
+    // Advances the shape's density glide; true while it moves.
+    bool tickShapeDensity(double nowMsec);
+    [[nodiscard]] bool shapeDensityAnimating() const { return m_shapeDensity.animating(); }
+    [[nodiscard]] bool shapeGlassShown() const { return m_shapeShown; }
+    // A frozen copy of the shown shape glass in `parent` (a close snapshot).
+    void copyShapeGlassInto(wlr_scene_tree* parent) const { m_shapeGlass.copyInto(parent); }
 
     // Shadow
     void createShadow(wlr_scene_tree* frame);
@@ -95,13 +110,14 @@ namespace andromeda {
     [[nodiscard]] const wlr_scene_shadow* shadowNode() const { return m_shadow.node(); }
 
     // Shadows follow the full view opacity. Blur follows only transition
-    // opacity, otherwise a window rule attenuates the backdrop twice.
+    // opacity, otherwise a window rule attenuates the backdrop twice. The shape glass takes it at its next update.
     void setAlpha(float decorationAlpha, float blurAlpha);
     // Both effects off, without touching the border ring (unmap path).
     void hideEffects();
 
   private:
     void setHairlineAlpha(float alpha);
+    void applyShapeTint();
     wlr_scene_tree* m_borderTree = nullptr;
     wlr_scene_border* m_border = nullptr;
     // A 1 px edge just inside the window's corner shape, so a black window keeps its outline on a dark backdrop.
@@ -115,6 +131,13 @@ namespace andromeda {
     SurfaceBlur m_blur;
     GlassDensity m_density;
     bool m_densityProbe = false;
+    SurfaceBlur m_shapeGlass;
+    SurfaceBlur m_captureShapeGlass;
+    DskGlass m_shapeStyle;
+    GlassDensity m_shapeDensity;
+    bool m_shapeShown = false;
+    // The window's transition alpha (setAlpha's blurAlpha), which the shape glass fades with.
+    float m_shapeAlpha = 1.0F;
     SurfaceBlurOptions m_blurOptions;
     std::optional<bool> m_ruleBlur;
     SurfaceBlurOptions m_popupBlurOptions;

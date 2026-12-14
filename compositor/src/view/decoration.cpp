@@ -246,11 +246,72 @@ namespace andromeda {
     }
   }
 
+  void ViewDecoration::updateShapeGlass(
+      wlr_scene_tree* glassTree, wlr_scene_tree* captureGlassTree, wlr_surface* surface,
+      const DskSurfaceManager::State* state, const wlr_box& surfaceBox
+  ) {
+    if (glassTree == nullptr || state == nullptr || state->shapes.empty()) {
+      hideShapeGlass();
+      return;
+    }
+    // The glass lies over the window's own content, never on the bare wallpaper the optimized blur caches.
+    m_shapeGlass.setLive(true);
+    SurfaceBlurOptions options;
+    options.optimized = false;
+    const SurfaceMotion& shape = *state->shapes.front();
+    m_shapeStyle =
+        drawDskShape(m_shapeGlass, *state, shape, glassTree, surface, surfaceBox, surfaceBox, options, m_shapeAlpha);
+    m_shapeShown = m_shapeGlass.active();
+    if (captureGlassTree != nullptr) {
+      // The window alone, as a capture shows it: no transition fade, and the live glass measures the density.
+      m_captureShapeGlass.setLive(true);
+      drawDskShape(m_captureShapeGlass, *state, shape, captureGlassTree, surface, surfaceBox, surfaceBox, options, 1.0F);
+      m_captureShapeGlass.setBackdropSampling(false);
+    } else {
+      m_captureShapeGlass.hide();
+    }
+    m_shapeDensity.retint(m_shapeStyle);
+    applyShapeTint();
+  }
+
+  void ViewDecoration::applyShapeTint() {
+    const auto& tint = m_shapeStyle.tint;
+    const float amount = m_shapeDensity.amount(tint[3], m_shapeStyle.dense);
+    m_shapeGlass.setTintMix({tint[0], tint[1], tint[2]}, amount);
+    m_captureShapeGlass.setTintMix({tint[0], tint[1], tint[2]}, amount);
+  }
+
+  void ViewDecoration::hideShapeGlass() {
+    m_shapeGlass.hide();
+    m_captureShapeGlass.hide();
+    m_shapeShown = false;
+    m_shapeDensity.reset();
+  }
+
+  bool ViewDecoration::tickShapeDensity(double nowMsec) {
+    if (!m_shapeDensity.tick(nowMsec)) {
+      return false;
+    }
+    applyShapeTint();
+    return true;
+  }
+
   int ViewDecoration::pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk) {
+    constexpr int kBackdropRecheckMs = 16;
+    fx_backdrop_luminance sample{};
+    if (m_shapeShown) {
+      if (m_shapeGlass.pollBackdrop(&sample)) {
+        m_shapeDensity.sample(m_shapeStyle, sample.darkest, sample.brightest);
+        applyShapeTint();
+      }
+      if (m_shapeDensity.measured()) {
+        dsk.sendDensity(surface, m_shapeDensity.target());
+      }
+      return m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
+    }
     if (!m_densityProbe) {
       return 0;
     }
-    fx_backdrop_luminance sample{};
     const DskGlass glass = windowDensityGlass();
     if (m_blur.pollBackdrop(&sample)) {
       m_density.sample(glass, sample.darkest, sample.brightest);
@@ -260,7 +321,6 @@ namespace andromeda {
     if (m_density.measured()) {
       dsk.sendDensity(surface, m_density.target());
     }
-    constexpr int kBackdropRecheckMs = 16;
     return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
   }
 
@@ -318,10 +378,12 @@ namespace andromeda {
     m_decorationAlpha = decorationAlpha;
     m_shadow.setAlpha(decorationAlpha * m_shadowFocusScale);
     m_blur.setAlpha(blurAlpha);
+    m_shapeAlpha = blurAlpha;
   }
 
   void ViewDecoration::hideEffects() {
     m_blur.hide();
+    hideShapeGlass();
     m_shadow.hide();
   }
 

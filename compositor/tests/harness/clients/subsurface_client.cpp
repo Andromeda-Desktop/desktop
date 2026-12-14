@@ -16,6 +16,8 @@
 // child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed or child-committed once applied.
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
 // DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
+// CHILD_BELOW places the child below a transparent parent, as a video player places its video. DSK_SHAPE="x y w h r g b a"
+// gives the parent one dsk_shape_v1 glass shape with that clip and tint.
 // Usage: subsurface-client [title [width height [animate]]]. The dimensions are a fallback: a configure adopts it.
 
 #include "dsk-surface-v1-client-protocol.h"
@@ -23,6 +25,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <poll.h>
@@ -68,6 +71,7 @@ namespace {
     bool transparentContent = false;
     bool translucentContent = false;
     bool opaqueContent = false;
+    bool childBelow = false;
     // Declare the window geometry once and never again, the way Electron acks a configure and redraws at the new size
     // while leaving set_window_geometry at the size it had before.
     bool staleGeometry = false;
@@ -156,7 +160,8 @@ namespace {
       return true;
     }
 
-    const uint32_t parentColor = state.transparentContent || state.translucentContent ? 0x00000000 : 0xFFFF0000;
+    const uint32_t parentColor =
+        state.transparentContent || state.translucentContent || state.childBelow ? 0x00000000 : 0xFFFF0000;
     const uint32_t childColor = state.transparentContent ? 0x00000000
         : state.translucentContent                       ? 0x80800080
                                                          : 0xFF0000FF;
@@ -370,6 +375,7 @@ int main(int argc, char** argv) {
   state.transparentContent = std::getenv("TRANSPARENT_CONTENT") != nullptr;
   state.translucentContent = std::getenv("TRANSLUCENT_CONTENT") != nullptr;
   state.opaqueContent = std::getenv("OPAQUE_CONTENT") != nullptr;
+  state.childBelow = std::getenv("CHILD_BELOW") != nullptr;
   state.staleGeometry = std::getenv("STALE_GEOMETRY") != nullptr;
   if (const char* offset = std::getenv("OFFSET_GEOMETRY")) {
     state.offset = std::max(0, std::atoi(offset));
@@ -413,7 +419,7 @@ int main(int argc, char** argv) {
   state.child = wl_compositor_create_surface(state.compositor);
   state.subsurface = wl_subcompositor_get_subsurface(state.subcompositor, state.child, state.surface);
   wl_subsurface_set_position(state.subsurface, -state.offset, -state.offset);
-  if (state.offset > 0) {
+  if (state.offset > 0 || state.childBelow) {
     // The parent has to stay visible: it is the surface whose own corners must not round in offset mode.
     wl_subsurface_place_below(state.subsurface, state.surface);
   }
@@ -426,13 +432,35 @@ int main(int argc, char** argv) {
     wl_surface* target = std::strcmp(secure, "child") == 0 ? state.child : state.surface;
     dsk_surface_v1_set_secure(dsk_surface_manager_v1_get_surface(state.dskManager, target), 1);
   }
+  dsk_surface_v1* parentDsk = nullptr;
   if (std::getenv("DSK_DENSITY") != nullptr) {
     if (state.dskManager == nullptr) {
       std::println(stderr, "subsurface-client: DSK_DENSITY needs dsk_surface_manager_v1");
       return EXIT_FAILURE;
     }
-    dsk_surface_v1* dsk = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
-    dsk_surface_v1_add_listener(dsk, &kDskSurfaceListener, &state);
+    parentDsk = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+    dsk_surface_v1_add_listener(parentDsk, &kDskSurfaceListener, &state);
+  }
+  if (const char* spec = std::getenv("DSK_SHAPE")) {
+    double v[8] = {};
+    if (state.dskManager == nullptr
+        || std::sscanf(spec, "%lf %lf %lf %lf %lf %lf %lf %lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7])
+            != 8) {
+      std::println(stderr, "subsurface-client: DSK_SHAPE needs dsk_surface_manager_v1 and \"x y w h r g b a\"");
+      return EXIT_FAILURE;
+    }
+    if (parentDsk == nullptr) {
+      parentDsk = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+    }
+    dsk_shape_v1* shape = dsk_surface_v1_get_shape(parentDsk);
+    dsk_shape_v1_set(
+        shape, DSK_SURFACE_V1_PROPERTY_CLIP, wl_fixed_from_double(v[0]), wl_fixed_from_double(v[1]),
+        wl_fixed_from_double(v[2]), wl_fixed_from_double(v[3])
+    );
+    dsk_shape_v1_set(
+        shape, DSK_SURFACE_V1_PROPERTY_TINT, wl_fixed_from_double(v[4]), wl_fixed_from_double(v[5]),
+        wl_fixed_from_double(v[6]), wl_fixed_from_double(v[7])
+    );
   }
 
   if (state.fixedSize) {

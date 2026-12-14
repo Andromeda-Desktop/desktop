@@ -880,6 +880,7 @@ namespace andromeda {
       m_presentation.setFullscreenOpaque(fullscreenOpaque());
       syncOverBlack();
     }
+    updateShapeGlass();
     if (m_captureScene != nullptr) {
       // Restrict the capture to the window geometry. Client subsurfaces
       // remain visible, while buffer content outside the declared window is

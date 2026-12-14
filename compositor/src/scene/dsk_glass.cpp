@@ -1,6 +1,7 @@
 #include "scene/dsk_glass.h"
 
 #include "protocols/glass_material.h"
+#include "wlr.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,47 @@ namespace andromeda {
         .tint = {static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2]), unit(tint[3])},
         .softRim = motion.value(SurfaceMotion::Property::SoftRim)[0] >= 0.5,
     };
+  }
+
+  DskGlass drawDskShape(
+      SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
+      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha
+  ) {
+    const DskGlass glass = readDskGlass(state, shape);
+    const auto& clip = shape.value(SurfaceMotion::Property::Clip);
+    const double rotation = shape.value(SurfaceMotion::Property::Rotation)[0];
+    const wlr_fbox exact{clip[0], clip[1], clip[2], clip[3]};
+    const bool motion = state.version >= 27;
+    const double opacity = motion ? std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0) : 1.0;
+    const bool pixelAligned = std::ranges::all_of(clip, [](double v) { return v == std::round(v); });
+    // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
+    const bool precise = motion && (opacity < 1.0 || !pixelAligned);
+    // A rotated shape's box bounds it; the shader draws its outline.
+    const auto x = static_cast<int>(std::floor(exact.x));
+    const auto y = static_cast<int>(std::floor(exact.y));
+    const wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
+        : precise ? wlr_box{x, y, static_cast<int>(std::ceil(exact.x + exact.width)) - x,
+                           static_cast<int>(std::ceil(exact.y + exact.height)) - y}
+                  : wlr_box{static_cast<int>(std::lround(clip[0])), static_cast<int>(std::lround(clip[1])),
+                            static_cast<int>(std::lround(clip[2])), static_cast<int>(std::lround(clip[3]))};
+    const auto cardRadius = static_cast<float>(shape.value(SurfaceMotion::Property::Radius)[0]);
+    blur.setExactShape(
+        precise || rotation != 0.0 ? std::optional<wlr_fbox>{exact} : std::nullopt, cardRadius,
+        static_cast<float>(rotation)
+    );
+    const int radius = precise || rotation != 0.0 ? 0 : static_cast<int>(std::ceil(cardRadius)) + 1;
+    alpha *= static_cast<float>(opacity);
+    blur.setAlpha(alpha);
+    blur.setLiquid(glass.liquid);
+    blur.setClarity(glass.clarity);
+    blur.setRim(glass.rim);
+    blur.setSoftRim(glass.softRim);
+    blur.setLens(glass.lens);
+    blur.setBackdropSampling(glass.seeThrough() || (glass.tint[3] > 0.0F && glass.tint[3] < 1.0F));
+    options.enabled = alpha > 0.0F;
+    options.ignoreAlpha = 0.0F;
+    blur.update(parent, surface, nodeBox, surfaceBox, corner_radii_all(radius), &box, options);
+    return glass;
   }
 
   bool GlassDensity::sample(const DskGlass& glass, float darkest, float brightest) {

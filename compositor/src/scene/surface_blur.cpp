@@ -465,6 +465,22 @@ namespace andromeda {
     wlr_scene_blur_set_alpha(copy, m_node->alpha);
     wlr_scene_blur_set_should_only_blur_bottom_layer(copy, m_node->should_only_blur_bottom_layer);
     wlr_scene_blur_set_adaptive(copy, m_node->adaptive);
+    wlr_scene_blur_set_clipped_region(copy, m_node->clipped_region);
+    wlr_scene_blur_set_liquid(copy, m_node->liquid);
+    wlr_scene_blur_set_rim(copy, m_node->rim);
+    wlr_scene_blur_set_soft_rim(copy, m_node->soft_rim);
+    wlr_scene_blur_set_lens(copy, m_node->lens);
+    wlr_scene_blur_set_tint_mix(copy, m_node->tint_mix, m_node->tint_mix[3]);
+    wlr_scene_blur_set_liquid_shape(
+        copy, wlr_box_empty(&m_node->liquid_box) ? nullptr : &m_node->liquid_box,
+        static_cast<int>(m_node->liquid_radius)
+    );
+    if (m_node->liquid_exact.width > 0.0) {
+      wlr_scene_blur_set_liquid_shape_exact(copy, &m_node->liquid_exact, m_node->liquid_radius, m_node->liquid_rotation);
+    }
+    wlr_scene_blur_set_content_scale(copy, m_node->content_scale);
+    wlr_scene_blur_set_liquid_merge(copy, &m_node->liquid_merge);
+    wlr_scene_blur_set_strength(copy, m_node->strength);
     wlr_scene_node_set_position(&copy->node, m_node->node.x, m_node->node.y);
   }
 

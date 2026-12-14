@@ -16,7 +16,7 @@
 namespace {
   constexpr Logger kLog("mpv");
 
-  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVoConfigured, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
+  enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVideoTrack, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
                                   kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache };
 
   template <typename T, typename Read>
@@ -205,7 +205,7 @@ bool MpvPlayer::initialize() {
       {kSeekable, {"seekable", MPV_FORMAT_FLAG}},   {kPartial, {"partially-seekable", MPV_FORMAT_FLAG}},
       {kCache, {"demuxer-cache-state", MPV_FORMAT_NODE}},
       {kPause, {"pause", MPV_FORMAT_FLAG}},          {kIdle, {"idle-active", MPV_FORMAT_FLAG}},
-      {kWidth, {"width", MPV_FORMAT_INT64}},           {kVoConfigured, {"vo-configured", MPV_FORMAT_FLAG}},
+      {kWidth, {"width", MPV_FORMAT_INT64}},           {kVideoTrack, {"current-tracks/video/id", MPV_FORMAT_INT64}},
       {kAlbumArt, {"current-tracks/video/albumart", MPV_FORMAT_FLAG}},
       {kTracks, {"track-list", MPV_FORMAT_NODE}}, {kChapters, {"chapter-list", MPV_FORMAT_NODE}},
       {kOutputs, {"audio-device-list", MPV_FORMAT_NODE}}, {kOutput, {"audio-device", MPV_FORMAT_STRING}},
@@ -286,6 +286,17 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       m_state.media.advance();
       changed = true;
       break;
+    case MPV_EVENT_FILE_LOADED: {
+      // The tracks are selected by now, while their property changes still trail this event.
+      std::int64_t id = 0;
+      int albumArt = 0;
+      m_videoTrack = m_lib->getProperty(m_mpv, "current-tracks/video/id", MPV_FORMAT_INT64, &id) >= 0;
+      m_albumArt = m_lib->getProperty(m_mpv, "current-tracks/video/albumart", MPV_FORMAT_FLAG, &albumArt) >= 0
+          && albumArt != 0;
+      m_state.hasVideo = m_videoTrack && !m_albumArt;
+      changed = true;
+      break;
+    }
     case MPV_EVENT_END_FILE:
       clearSeekState();
       if (const auto* end = static_cast<const mpv_event_end_file*>(event->data); end->reason == MPV_END_FILE_REASON_ERROR) {
@@ -321,16 +332,23 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
     m_state.idle = flag();
     if (m_state.idle) {
       clearSeekState();
+      m_videoTrack = false;
+      m_albumArt = false;
     }
     break;
   case kWidth:
     m_state.width = i64();
     break;
-  case kVoConfigured:
-    m_voConfigured = flag();
+  // Between files both read as unset, before or after end-file; each file's values are read at its file-loaded.
+  case kVideoTrack:
+    if (has) {
+      m_videoTrack = true;
+    }
     break;
   case kAlbumArt:
-    m_albumArt = flag();
+    if (has) {
+      m_albumArt = flag();
+    }
     break;
   case kTracks: {
     m_state.tracks = readTracks(has ? static_cast<mpv_node*>(p.data) : nullptr);
@@ -388,8 +406,8 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kPartial: m_state.partiallySeekable = flag(); break;
   default: break;
   }
-  // A configured output that is not a cover picture: a video track plays.
-  m_state.hasVideo = m_voConfigured && !m_albumArt;
+  // The selected video track is known when the file opens, before the first frame; a cover picture is not video.
+  m_state.hasVideo = m_videoTrack && !m_albumArt;
 }
 
 void MpvPlayer::cycleSubtitles() {
