@@ -22,6 +22,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .density = handleDensity,
     .presence = handlePresence,
     .backdrop_luminance = handleBackdropLuminance,
+    .frame_radius = handleFrameRadius,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -30,6 +31,21 @@ DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* 
 }
 
 DskSurfaceClient::~DskSurfaceClient() { dsk_surface_v1_destroy(m_surface); }
+
+void DskSurfaceClient::watchFrame(bool contentCard, std::function<void(int)> changed) {
+  if (!changed || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_WATCH_FRAME_SINCE_VERSION) {
+    return;
+  }
+  m_frameChanged = std::move(changed);
+  dsk_surface_v1_watch_frame(m_surface, contentCard ? 1U : 0U);
+}
+
+void DskSurfaceClient::handleFrameRadius(void* data, dsk_surface_v1*, uint32_t radius) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  if (self->m_frameChanged) {
+    self->m_frameChanged(static_cast<int>(radius));
+  }
+}
 
 void DskSurfaceClient::setElevation(Elevation level) {
   dsk_surface_v1_set_elevation(m_surface, static_cast<uint32_t>(level));

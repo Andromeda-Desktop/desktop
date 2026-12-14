@@ -116,6 +116,7 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   xdg_toplevel_add_listener(m_toplevel, &kToplevelListener, this);
   if (DskSurfaceClient* client = dsk(); client != nullptr) {
     client->setOnDensity([this](float density) { setGlassDensity(density); });
+    client->watchFrame(config.contentCard, config.frameChanged);
   }
   // The window draws its own header, so the compositor must not add a title bar.
   if (auto* manager = m_connection.decorationManager(); manager != nullptr) {

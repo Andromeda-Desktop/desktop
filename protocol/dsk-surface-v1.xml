@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="27">
+  <interface name="dsk_surface_manager_v1" version="28">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,9 +44,9 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="27">
+  <interface name="dsk_surface_v1" version="28">
     <description summary="shape, elevation and animations of one surface">
-      All requests are double-buffered and apply on the next wl_surface.commit,
+      Except for watch_frame, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
     </description>
 
@@ -382,6 +382,21 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
     </request>
+    <request name="watch_frame" since="28">
+      <description summary="subscribe to the toplevel's frame geometry">
+        Send once before the initial xdg_surface commit. A content card is a
+        pane inset from the frame on the window material. Rules take precedence.
+        Applies on the initial commit; other roles and late requests are ignored.
+      </description>
+      <arg name="content_card" type="uint" summary="1 for an inset card, 0 for a plain window"/>
+    </request>
+    <event name="frame_radius" since="28">
+      <description summary="effective client edge of a watched frame">
+        Radius inside the border in surface logical pixels, already scaled.
+        Sent on subscription and when it changes. A zero radius means square.
+      </description>
+      <arg name="radius" type="uint"/>
+    </event>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

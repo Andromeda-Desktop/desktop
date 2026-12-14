@@ -9,6 +9,7 @@
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
 #include "server/background_effect.h"
+#include "server/dsk_surface.h"
 #include "server/server.h"
 #include "view/view.h"
 extern "C" {
@@ -257,6 +258,9 @@ namespace andromeda {
     // lands on the window's corners whichever surface (main or subsurface) draws them. Popups are excluded: their
     // surface is its own root.
     const int radius = surfaceRadius();
+    if (m_cardFrame.has_value() && mapped() && m_server->dskSurfaces() != nullptr) {
+      m_server->dskSurfaces()->sendFrameRadius(rootSurface(), radius);
+    }
     // Layout targets, resize animations, and pending floating restores can lead committed geometry. Round the
     // presented frame while the client redraws.
     const ClientSize size = chromeContentSize();
@@ -333,7 +337,7 @@ namespace andromeda {
     m_decoration.updateBlur(
         m_contentTree, rootSurface(), nodeBox, geometryBox(), corners, nullptr,
         fadeInPlace() ? 1.0F : effectiveOpacity(), m_fadeAlpha,
-        surfaceRegion != nullptr ? &region : nullptr
+        surfaceRegion != nullptr ? &region : nullptr, m_cardFrame.has_value()
     );
     pixman_region32_fini(&region);
     // Only a client with a dsk surface draws its tint from the density; other windows keep theirs.

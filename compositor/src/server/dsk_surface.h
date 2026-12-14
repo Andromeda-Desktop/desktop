@@ -38,6 +38,8 @@ namespace andromeda {
   public:
     struct State {
       SurfaceMotion motion;
+      std::optional<bool> cardFrame;
+      int frameRadius = -1;
       float density = -1.0F; // last dsk_surface_v1.density sent, -1 = none yet
       std::optional<wlr_box> probeRect; // v25: surface-local, measurement only
       bool probe = false; // dsk_surface_v1.set_backdrop_probe (v21)
@@ -101,6 +103,7 @@ namespace andromeda {
     // value changed.
     // Also advances the trackers of `surface` and writes their bound values.
     bool tick(wlr_surface* surface, uint32_t nowMs) const;
+    void sendFrameRadius(wlr_surface* surface, int radius) const;
     void sendDensity(wlr_surface* surface, float density) const;
     // dsk_surface_v1.backdrop_luminance (v21), 0 to 1.
     void sendLuminance(wlr_surface* surface, float luminance) const;
@@ -253,6 +256,7 @@ namespace andromeda {
         int32_t height
     );
     static void handleSetSecure(wl_client* client, wl_resource* resource, uint32_t secure);
+    static void handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard);
     static void handleSetBackdropProbe(wl_client* client, wl_resource* resource, uint32_t enabled);
     static void handleSetBackdropProbeRect(
         wl_client* client, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height);

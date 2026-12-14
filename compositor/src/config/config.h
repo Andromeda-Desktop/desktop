@@ -798,7 +798,7 @@ namespace andromeda {
       // A faint scheme-stroke hairline just inside each decorated window, so black windows keep an edge on black.
       bool windowEdge = true;
       int cornerRadius = static_cast<int>(Tokens::componentWindowRadius);
-      // The shell's Interface Corners scale, set in its runtime layer; window corners are cornerRadius times this.
+      // The shell's Interface Corners scale, applied before adding a content card's inset.
       double cornerScale = 1.0;
       // The shell's ui_scale (accessibility), set in its runtime layer; compositor chrome sizes and fonts scale by it.
       double uiScale = 1.0;
@@ -1452,10 +1452,18 @@ namespace andromeda {
   void applyLiveAppearance(Config& config);
   // Divides every event duration by animation.speed and speeds up every spring curve by the same factor.
   void applyAnimationSpeed(Config::Animation& animation);
-  // A window's corner radius: appearance.corner_radius at appearance.corner_scale, times `zoom` for a scaled copy.
-  [[nodiscard]] inline int windowCornerRadius(double zoom = 1.0) {
-    const auto& appearance = config().appearance;
+  [[nodiscard]] inline int windowCornerRadius(const Config::Appearance& appearance, bool card, double zoom = 1.0) {
+    // Only inset cards grow the default frame. Scale the gap with the UI, never with the corner preference.
+    const bool standard = appearance.cornerRadius == static_cast<int>(Tokens::componentWindowRadius);
+    if (card && standard && appearance.cornerScale > 0.0) {
+      const double inner = Tokens::componentWindowCardRadius * appearance.cornerScale;
+      return static_cast<int>(std::lround((inner + Tokens::componentWindowCardGap) * appearance.uiScale * zoom));
+    }
     return static_cast<int>(std::lround(appearance.cornerRadius * appearance.cornerScale * zoom));
+  }
+
+  [[nodiscard]] inline int windowCornerRadius(double zoom = 1.0) {
+    return windowCornerRadius(config().appearance, false, zoom);
   }
   // A design-token radius at appearance.corner_scale, times `factor` (a zoom or a progress).
   [[nodiscard]] inline int scaledRadius(float token, double factor = 1.0) {

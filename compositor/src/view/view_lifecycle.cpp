@@ -13,9 +13,11 @@
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "scene/update_batch.h"
+#include "server/dsk_surface.h"
 #include "server/greeter_mode.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "view/border_ring.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -999,6 +1001,16 @@ namespace andromeda {
           : (!openingParented() && rule.defaultMaximize && *rule.defaultMaximize)
               || wantMaximizeToEdges
               || (honorsRestoredMaximize() && requestedMaximized());
+
+      if (auto* dsk = m_server->dskSurfaces(); dsk != nullptr && m_toplevel != nullptr) {
+        const auto* state = dsk->state(rootSurface());
+        m_cardFrame = state != nullptr ? state->cardFrame : std::nullopt;
+        if (m_cardFrame.has_value()) {
+          m_decoration.applyRule(rule, *m_cardFrame && !wantsTitleBar(titleBarModeFor(rule.titleBar, target)));
+          const int radius = nestedRadius(m_decoration.cornerRadius(), m_decoration.totalBorderWidth());
+          dsk->sendFrameRadius(rootSurface(), wantFullscreen || wantMaximizeToEdges ? 0 : radius);
+        }
+      }
 
       Output* targetOutput = targetGroup != nullptr ? targetGroup->output() : preferred;
       if (openingInScratchpad) {

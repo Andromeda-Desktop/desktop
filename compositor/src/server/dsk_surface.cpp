@@ -10,7 +10,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 27;
+    constexpr int kVersion = 28;
     constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 16;
     constexpr uint32_t kElevationCount = 3;
@@ -69,6 +69,7 @@ namespace andromeda {
       .window_icon = handleWindowIcon,
       .set_backdrop_probe = handleSetBackdropProbe,
       .set_backdrop_probe_rect = handleSetBackdropProbeRect,
+      .watch_frame = handleWatchFrame,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -101,6 +102,27 @@ namespace andromeda {
     if (m_global != nullptr) {
       wl_global_destroy(m_global);
     }
+  }
+
+  void DskSurfaceManager::handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard) {
+    // A role hint, not buffer state. The initial configure must see it regardless of surface listener order.
+    if (Surface* state = fromResource(resource); state != nullptr && !state->current.cardFrame.has_value()) {
+      state->current.cardFrame = contentCard == 1;
+    }
+  }
+
+  void DskSurfaceManager::sendFrameRadius(wlr_surface* surface, int radius) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (state->current.frameRadius == radius || !state->current.cardFrame.has_value()
+        || state->current.version < DSK_SURFACE_V1_FRAME_RADIUS_SINCE_VERSION) {
+      return;
+    }
+    state->current.frameRadius = radius;
+    dsk_surface_v1_send_frame_radius(state->resource, static_cast<uint32_t>(radius));
   }
 
   void DskSurfaceManager::sendDensity(wlr_surface* surface, float density) const {
