@@ -141,14 +141,14 @@ void bindOutputPorts(AudioNode& node, std::int32_t device, AudioDeviceRoutes rou
   if (!node.portConnected && assigned->available == SPA_PARAM_AVAILABILITY_no) {
     node.available = false;
   }
-  if (active->profile < 0 || assigned->label.empty()) {
+  if (active->profile < 0 || assigned->label.empty() || assigned->profiles.empty()) {
     return;
   }
   if (std::ranges::count_if(ports, matches) < 2) {
     return;
   }
   for (const auto& p : ports) {
-    if (!matches(p) || p.label.empty()) {
+    if (!matches(p) || p.label.empty() || p.profiles.empty()) {
       continue;
     }
     const bool selected = p.index == active->index;
@@ -217,7 +217,9 @@ namespace {
   }
 } // namespace
 
-bool headphonesUnplugged(AudioDeviceRoutes before, const PipeWireService::DeviceRouteData& now, AudioDeviceRoutes ports) {
+bool headphonesUnplugged(
+    AudioDeviceRoutes before, const PipeWireService::DeviceRouteData& now, AudioDeviceRoutes ports
+) {
   if (now.direction != SPA_DIRECTION_OUTPUT) {
     return false;
   }
@@ -228,7 +230,10 @@ bool headphonesUnplugged(AudioDeviceRoutes before, const PipeWireService::Device
     return false;
   }
   // Choosing speakers while the jack is still present isn't an unplug.
-  return was->index == now.index || std::ranges::none_of(ports, [&](const auto& port) {
+  if (was->index == now.index || was->profile < 0 || was->profile != now.profile) {
+    return true;
+  }
+  return std::ranges::none_of(ports, [&](const auto& port) {
     return port.index == was->index && port.direction == now.direction && port.available == SPA_PARAM_AVAILABILITY_yes
         && std::ranges::find(port.devices, now.device) != port.devices.end();
   });
@@ -237,7 +242,9 @@ bool headphonesUnplugged(AudioDeviceRoutes before, const PipeWireService::Device
 std::string audioPortSignature(const AudioNode& node) {
   std::string key;
   for (const auto& p : node.ports) {
-    key += std::format("|{}:{}:{}:{}:{}:{}:{}", p.id.card, p.id.device, p.id.profile, p.id.index, p.active, p.type, p.label);
+    key += std::format(
+        "|{}:{}:{}:{}:{}:{}:{}", p.id.card, p.id.device, p.id.profile, p.id.index, p.active, p.type, p.label
+    );
   }
   return key;
 }

@@ -3,6 +3,7 @@
 #include <print>
 #include <spa/param/route.h>
 #include <spa/pod/builder.h>
+#include <spa/pod/iter.h>
 #include <spa/pod/parser.h>
 #include <vector>
 
@@ -194,7 +195,17 @@ int main() {
     std::println(stderr, "audio_route_selection_test: moving to speakers must change selection on the same sink");
     return 1;
   }
+  Route playingOnJack = *active;
+  playingOnJack.portType = "headphones";
+  if (headphonesUnplugged({&playingOnJack, 1}, selected, ports)) {
+    std::println(stderr, "audio_route_selection_test: choosing speakers with the jack present must not pause media");
+    return 1;
+  }
   ports[1].available = SPA_PARAM_AVAILABILITY_no;
+  if (!headphonesUnplugged({&playingOnJack, 1}, selected, ports)) {
+    std::println(stderr, "audio_route_selection_test: physical unplug must still pause media");
+    return 1;
+  }
   bindOutputPorts(analog, 7, {&selected, 1}, ports);
   if (sinkChoices(audio).size() != 1) {
     std::println(stderr, "audio_route_selection_test: disconnected headphones must disappear");

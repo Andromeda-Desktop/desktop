@@ -1661,11 +1661,14 @@ void PipeWireService::onDeviceInfo(std::uint32_t id, const pw_device_info* info)
       refresh.activeSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, UINT32_MAX, nullptr);
     } else if (p.id == SPA_PARAM_EnumRoute) {
       refresh.enumFlags = p.flags;
-      // Only the EnumRoute serial changes on a port update; don't reread every port on volume ticks.
+      // The EnumRoute serial stays put on volume changes.
       if (p.flags != device.enumFlags || (device.refresh && device.refresh->portsSeq >= 0)) {
         refresh.portsSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, UINT32_MAX, nullptr);
       }
     }
+  }
+  if (refresh.activeSeq < 0 && refresh.portsSeq < 0 && device.ports.empty() && device.routes.empty() && !device.refresh) {
+    return;
   }
   refresh.sequence = pw_core_sync(m_core, PW_ID_CORE, 0);
   device.refresh = std::move(refresh);
@@ -2313,7 +2316,7 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
       return false;
     }
     if (!row->port->active) {
-      std::uint8_t buffer[256];
+      alignas(8) std::uint8_t buffer[256];
       spa_pod_builder builder;
       spa_pod_builder_init(&builder, buffer, sizeof(buffer));
       auto* pod = buildOutputRoute(builder, port);
@@ -2321,7 +2324,7 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
         return false;
       }
     }
-    if (row->current || m_state.defaultSinkId == id || m_state.defaultSinkId == row->node->id) {
+    if (m_state.defaultSinkId == id || m_state.defaultSinkId == row->node->id) {
       return true;
     }
   }
