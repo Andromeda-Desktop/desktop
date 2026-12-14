@@ -421,6 +421,8 @@ namespace viewer {
     AnimationManager::Id m_arrowFade = 0;
     void showPhotoArrows(bool show);
     void placePhoto();
+    [[nodiscard]] std::string zoomText() const;
+    void refreshZoom();
     void zoomPhoto(float scale);
     [[nodiscard]] std::unique_ptr<Node> buildPhoto(Renderer& renderer);
     std::vector<std::filesystem::path> m_folder;

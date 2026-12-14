@@ -215,6 +215,7 @@ namespace viewer {
     bool rebuilding = false;
     if (m_scroll != nullptr && m_model.fit() == DocumentModel::Fit::Page &&
         m_model.setViewportHeight(m_scroll->height() - 2.0F * kPagePadding * m_window.uiScale())) {
+      refreshZoom();
       rebuildContent();
       rebuilding = true;
     }
@@ -1371,9 +1372,7 @@ namespace viewer {
       m_zoomAnchorY = m_scrollOffset + ay;
     }
     m_zoomFrom = animate ? 1.0F / f : 1.0F;
-    if (m_zoomLabel != nullptr) {
-      m_zoomLabel->setText(std::format("{}%", std::lround(after * 100.0F)));
-    }
+    refreshZoom();
     rebuildContent();
   }
 
@@ -1537,8 +1536,11 @@ namespace viewer {
     forgetNodes();
     m_areaWidth = width;
     m_areaHeight = height;
-    // Fit width uses the page area inside the padding; set it before the toolbar shows the zoom.
-    m_model.setViewportWidth(std::max(100.0F, pageAreaWidth() - 2.0F * kPagePadding * s));
+    // The caption can precede content, so publish the scale after the pane receives its actual size.
+    if (m_mode == Mode::Pdf) {
+      m_model.setViewportWidth(std::max(100.0F, pageAreaWidth() - 2.0F * kPagePadding * s));
+      refreshZoom();
+    }
     auto root = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     switch (m_mode) {
     case Mode::Empty:
@@ -1605,9 +1607,7 @@ namespace viewer {
     const RectF bounds = m_photo.bounds();
     m_photoNode->setPosition(pad + bounds.x0, pad + bounds.y0);
     m_photoNode->setSize(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
-    if (m_zoomLabel != nullptr) {
-      m_zoomLabel->setText(std::format("{}%", std::lround(m_photo.zoom() * 100.0F)));
-    }
+    refreshZoom();
     m_window.invalidate();
   }
 
@@ -1700,6 +1700,17 @@ namespace viewer {
     return canvas;
   }
 
+  std::string ViewerWindow::zoomText() const {
+    const float scale = m_mode == Mode::Image ? m_photo.zoom() : m_model.zoom();
+    return std::format("{}%", std::lround(scale * 100.0F));
+  }
+
+  void ViewerWindow::refreshZoom() {
+    if (m_zoomLabel != nullptr) {
+      m_zoomLabel->setText(zoomText());
+    }
+  }
+
   std::unique_ptr<Node> ViewerWindow::buildCaption() {
     forgetCaption();
     const float s = m_window.uiScale();
@@ -1723,7 +1734,7 @@ namespace viewer {
     }
     if (m_mode == Mode::Pdf) {
       auto page = ui::input({
-          .value = std::to_string(currentPage() + 1),
+          .value = std::to_string(m_model.pageAt(m_scrollOffset + 1.0F) + 1),
           .fontSize = Style::fontSizeCaption * s,
           .textAlign = TextAlign::Center,
           .width = 56.0F * s,
@@ -1753,8 +1764,7 @@ namespace viewer {
                                  .onClick = [this, run] { (this->*run)(); }}));
     };
     zoomButton("minus", i18n::tr("viewer.commands.zoom-out"), &ViewerWindow::zoomOut);
-    const float scale = m_mode == Mode::Image ? m_photo.zoom() : m_model.zoom();
-    zoom->addChild(ui::button({.out = &m_zoomLabel, .text = std::format("{}%", std::lround(scale * 100.0F)),
+    zoom->addChild(ui::button({.out = &m_zoomLabel, .text = zoomText(),
                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.zoom-fit"),
                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = small,
                                .onClick = [this] { zoomFit(); }}));
