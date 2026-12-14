@@ -707,6 +707,7 @@ namespace control_center {
     for (const AudioNode& n : state.sinks) {
       key += std::format("|o{}:{}:{}:{}", n.id, n.name, n.description, n.available);
       key += ":" + n.enhances + ":" + n.portType;
+      key += audioPortSignature(n);
     }
     for (const AudioNode& n : state.sources) {
       key += std::format("|i{}:{}:{}:{}", n.id, n.name, n.description, n.available);
@@ -784,21 +785,22 @@ namespace control_center {
     m_input = {};
   }
 
-  void SoundDetailPage::switchDevice(std::uint32_t id, bool input) {
+  void SoundDetailPage::switchDevice(std::uint32_t id, bool input, AudioPortId port) {
     const auto& state = m_audio->state();
     const auto& nodes = input ? state.sources : state.sinks;
     const auto target = std::ranges::find(nodes, id, &AudioNode::id);
-    if (target == nodes.end() || !target->available) {
+    if (target == nodes.end() || (!target->available && port.index < 0)) {
       return;
     }
     auto& change = input ? m_input : m_output;
-    if (change.target == id && change.timer.active()) {
+    if (change.target == id && change.port == port && change.timer.active()) {
       return;
     }
     change.timer.stop();
     change.target = id;
+    change.port = port;
     change.name = target->name;
-    if (m_audio->requestDefaultDevice(id)) {
+    if (m_audio->requestDefaultDevice(id, port)) {
       change.timer.start(kPendingTimeout, [] { PanelManager::instance().refresh(); });
     }
     PanelManager::instance().refresh();
@@ -809,12 +811,20 @@ namespace control_center {
       return;
     }
     const auto& state = m_audio->state();
-    const auto settle = [](Switch& change, const auto& nodes, std::uint32_t current) {
+    const auto settle = [&state](Switch& change, const auto& nodes, std::uint32_t current) {
       if (change.target == 0) {
         return;
       }
       const auto it = std::ranges::find(nodes, change.target, &AudioNode::id);
-      if (change.target == current || it == nodes.end() || it->name != change.name || !it->available) {
+      if (change.port.index >= 0) {
+        const auto choices = sinkChoices(state);
+        const auto row = std::ranges::find_if(choices, [&](const SinkChoice& c) {
+          return c.pickId == change.target && c.portId() == change.port;
+        });
+        if (row == choices.end() || row->current || !row->available() || it == nodes.end() || it->name != change.name) {
+          change = {};
+        }
+      } else if (change.target == current || it == nodes.end() || it->name != change.name || !it->available) {
         change = {};
       }
     };
@@ -822,7 +832,7 @@ namespace control_center {
     settle(m_input, state.sources, state.defaultSourceId);
     for (auto& device : m_devices) {
       const auto& change = device.input ? m_input : m_output;
-      const bool switching = change.target == device.id;
+      const bool switching = change.target == device.id && change.port == device.port;
       const bool failed = switching && !change.timer.active();
       const std::string message = failed ? tr("control-center.detail.sound.retry")
           : switching ? tr("control-center.detail.sound.switching")
@@ -864,9 +874,11 @@ namespace control_center {
       const auto& node = *choice.node;
       const bool bluetooth = node.name.starts_with("bluez_output.");
       DetailRow row;
-      row.glyph = bluetooth || node.portType == "headphones" ? "headphones" : node.portType == "hdmi" ? "device-desktop" : "volume";
-      row.title = audioDeviceLabel(node);
-      if (!node.available) {
+      const auto& type = choice.port ? choice.port->type : node.portType;
+      row.glyph = bluetooth || type == "headphones" || type == "headset" ? "headphones"
+          : type == "hdmi" || type == "displayport" ? "device-desktop" : "volume";
+      row.title = choice.label();
+      if (!choice.available()) {
         row.secondary = tr("control-center.detail.sound.missing");
       } else if (bluetooth) {
         row.secondary = tr("control-center.tabs.bluetooth");
@@ -877,9 +889,10 @@ namespace control_center {
         }
       }
       row.selected = choice.current;
-      row.indicator = &m_devices.emplace_back(Device{choice.pickId, false, choice.current, {}}).indicator;
-      if (!choice.current && node.available) {
-        row.onClick = [this, id = choice.pickId] { switchDevice(id, false); };
+      const auto port = choice.portId();
+      row.indicator = &m_devices.emplace_back(Device{choice.pickId, false, choice.current, {}, port}).indicator;
+      if (!choice.current && choice.available()) {
+        row.onClick = [this, id = choice.pickId, port] { switchDevice(id, false, port); };
       }
       addRow(*card, row)->setTooltip(row.title);
       if (choice.current) {
@@ -904,7 +917,7 @@ namespace control_center {
       row.glyph = "microphone";
       row.title = audioDeviceLabel(node);
       row.selected = node.isDefault;
-      row.indicator = &m_devices.emplace_back(Device{node.id, true, node.isDefault, {}}).indicator;
+      row.indicator = &m_devices.emplace_back(Device{node.id, true, node.isDefault, {}, {}}).indicator;
       if (!node.isDefault) {
         row.onClick = [this, id = node.id] { switchDevice(id, true); };
       }

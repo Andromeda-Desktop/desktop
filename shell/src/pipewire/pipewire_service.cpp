@@ -143,9 +143,9 @@ namespace {
     dev->service->onDeviceInfo(dev->id, info);
   }
 
-  void onDeviceParam(void* data, int, std::uint32_t id, std::uint32_t index, std::uint32_t next, const spa_pod* param) {
+  void onDeviceParam(void* data, int seq, std::uint32_t id, std::uint32_t, std::uint32_t, const spa_pod* param) {
     auto* dev = static_cast<PipeWireService::DeviceData*>(data);
-    dev->service->onDeviceParam(dev->id, id, index, next, param);
+    dev->service->onDeviceParam(dev->id, seq, id, param);
   }
 
   const pw_device_events kDeviceEvents = {
@@ -569,31 +569,6 @@ namespace {
   }
 
   // SPA_PARAM_ROUTE_info is a struct of a count followed by that many key/value string pairs.
-  [[nodiscard]] std::string routePortType(const spa_pod* param) {
-    const spa_pod_prop* info = spa_pod_find_prop(param, nullptr, SPA_PARAM_ROUTE_info);
-    if (info == nullptr || !spa_pod_is_struct(&info->value)) {
-      return {};
-    }
-    spa_pod_parser parser;
-    spa_pod_frame frame;
-    spa_pod_parser_pod(&parser, &info->value);
-    std::int32_t count = 0;
-    if (spa_pod_parser_push_struct(&parser, &frame) < 0 || spa_pod_parser_get_int(&parser, &count) < 0) {
-      return {};
-    }
-    for (std::int32_t i = 0; i < count; ++i) {
-      const char* key = nullptr;
-      const char* value = nullptr;
-      if (spa_pod_parser_get_string(&parser, &key) < 0 || spa_pod_parser_get_string(&parser, &value) < 0) {
-        break;
-      }
-      if (std::strcmp(key, "port.type") == 0) {
-        return value;
-      }
-    }
-    return {};
-  }
-
   void upsertRoute(std::vector<PipeWireService::DeviceRouteData>& routes, PipeWireService::DeviceRouteData route) {
     const std::int32_t lookupIndex = route.index >= 0 ? route.index : -1;
     if (lookupIndex < 0) {
@@ -1005,6 +980,10 @@ void PipeWireService::onCoreDone(std::uint32_t id, int sequence) {
   for (auto& [deviceId, device] : m_devices) {
     if (device.refresh.has_value() && device.refresh->sequence == sequence) {
       std::vector<DeviceRouteData> routes = std::move(device.refresh->routes);
+      if (device.refresh->portsSeq >= 0 || device.refresh->enumFlags == 0) {
+        device.ports = std::move(device.refresh->ports);
+        device.enumFlags = device.refresh->enumFlags;
+      }
       device.refresh.reset();
       commitDeviceRoutes(deviceId, device, std::move(routes));
       return;
@@ -1206,8 +1185,6 @@ void PipeWireService::onRegistryGlobal(std::uint32_t id, const char* type, std::
         stored.listener = new spa_hook{};
         spa_zero(*stored.listener);
         pw_device_add_listener(proxy, stored.listener, &kDeviceEvents, &stored);
-        std::uint32_t params[] = {SPA_PARAM_Route};
-        pw_device_subscribe_params(proxy, params, 1);
       }
     }
     return;
@@ -1572,48 +1549,13 @@ void PipeWireService::onNodeParam(
   // for device selection and effective mute.
   const bool isDeviceNode = nd.mediaClass == "Audio/Sink" || nd.mediaClass == "Audio/Source";
   if (paramId == SPA_PARAM_Route) {
-    std::int32_t routeIndex = -1;
-    std::int32_t routeDevice = -1;
-    std::uint32_t routeDirection = nd.routeDirection;
-    std::int32_t routePriority = 0;
     const spa_pod* routeProps = nullptr;
-    if (spa_pod_parse_object(
-            param, SPA_TYPE_OBJECT_ParamRoute, nullptr, SPA_PARAM_ROUTE_index, SPA_POD_Int(&routeIndex),
-            SPA_PARAM_ROUTE_direction, SPA_POD_Id(&routeDirection), SPA_PARAM_ROUTE_device, SPA_POD_Int(&routeDevice),
-            SPA_PARAM_ROUTE_priority, SPA_POD_Int(&routePriority), SPA_PARAM_ROUTE_props, SPA_POD_Pod(&routeProps)
-        )
-        >= 0) {
-      const spa_pod_prop* availProp = spa_pod_find_prop(param, nullptr, SPA_PARAM_ROUTE_available);
-      std::uint32_t routeAvailable = SPA_PARAM_AVAILABILITY_unknown;
-      if (availProp != nullptr) {
-        spa_pod_get_id(&availProp->value, &routeAvailable);
-      }
-
-      DeviceRouteData route;
-      route.index = routeIndex >= 0 ? routeIndex : -1;
-      route.device = routeDevice;
-      route.direction = routeDirection;
-      route.priority = routePriority;
-      route.available = routeAvailable;
-      route.portType = routePortType(param);
-      if (routeProps != nullptr) {
-        spa_pod_prop* prop = nullptr;
-        auto* propsObj = reinterpret_cast<spa_pod_object*>(const_cast<spa_pod*>(routeProps));
-        SPA_POD_OBJECT_FOREACH(propsObj, prop) {
-          if (prop->key == SPA_PROP_mute) {
-            bool routeMuted = false;
-            if (spa_pod_get_bool(&prop->value, &routeMuted) == 0) {
-              route.muted = routeMuted;
-            }
-          }
-        }
-      }
-      upsertRoute(nd.routes, route);
-
+    if (auto route = parseAudioRoute(param, &routeProps)) {
+      upsertRoute(nd.routes, *route);
       if (!isDeviceNode
-          && routeAvailable != SPA_PARAM_AVAILABILITY_no
+          && route->available != SPA_PARAM_AVAILABILITY_no
           && routeProps != nullptr
-          && routeVolumeDirectionMatchesNode(nd.mediaClass, routeDirection)) {
+          && routeVolumeDirectionMatchesNode(nd.mediaClass, route->direction)) {
         ParsedPropsVolumes basis{};
         basis.channelVol = nd.volume;
         basis.scalarVol = nd.volume;
@@ -1705,20 +1647,33 @@ void PipeWireService::onDeviceInfo(std::uint32_t id, const pw_device_info* info)
     return;
   }
 
-  if ((info->change_mask & PW_DEVICE_CHANGE_MASK_PARAMS) != 0) {
-    // A Route refresh replaces the active assignments; physical port indices can change.
-    for (std::uint32_t i = 0; i < info->n_params; ++i) {
-      if (info->params[i].id == SPA_PARAM_Route && (info->params[i].flags & SPA_PARAM_INFO_READ) != 0) {
-        pw_device_enum_params(it->second.proxy, 0, SPA_PARAM_Route, 0, UINT32_MAX, nullptr);
-        it->second.refresh = DeviceData::RouteRefresh{.sequence = pw_core_sync(m_core, PW_ID_CORE, 0)};
+  if ((info->change_mask & PW_DEVICE_CHANGE_MASK_PARAMS) == 0) {
+    return;
+  }
+  auto& device = it->second;
+  DeviceData::RouteRefresh refresh;
+  for (std::uint32_t i = 0; i < info->n_params; ++i) {
+    const auto& p = info->params[i];
+    if ((p.flags & SPA_PARAM_INFO_READ) == 0) {
+      continue;
+    }
+    if (p.id == SPA_PARAM_Route) {
+      refresh.activeSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, UINT32_MAX, nullptr);
+    } else if (p.id == SPA_PARAM_EnumRoute) {
+      refresh.enumFlags = p.flags;
+      // Only the EnumRoute serial changes on a port update; don't reread every port on volume ticks.
+      if (p.flags != device.enumFlags || (device.refresh && device.refresh->portsSeq >= 0)) {
+        refresh.portsSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, UINT32_MAX, nullptr);
       }
     }
   }
+  refresh.sequence = pw_core_sync(m_core, PW_ID_CORE, 0);
+  device.refresh = std::move(refresh);
 }
 
 void PipeWireService::commitDeviceRoutes(std::uint32_t id, DeviceData& device, std::vector<DeviceRouteData> routes) {
   const bool unplugged = std::ranges::any_of(routes, [&device](const DeviceRouteData& route) {
-    return headphonesUnplugged(device.routes, route);
+    return headphonesUnplugged(device.routes, route, device.ports);
   });
   device.routes = std::move(routes);
   // Device volume is authoritative through mixer-api; only route mute feeds effective mute here.
@@ -1734,66 +1689,20 @@ void PipeWireService::commitDeviceRoutes(std::uint32_t id, DeviceData& device, s
 }
 
 void PipeWireService::onDeviceParam(
-    std::uint32_t id, std::uint32_t paramId, std::uint32_t index, std::uint32_t, const spa_pod* param
+    std::uint32_t id, int seq, std::uint32_t paramId, const spa_pod* param
 ) {
-  if (paramId != SPA_PARAM_Route || param == nullptr) {
+  const auto it = m_devices.find(id);
+  if (it == m_devices.end() || !it->second.refresh) {
     return;
   }
-
-  auto it = m_devices.find(id);
-  if (it == m_devices.end()) {
+  auto& refresh = *it->second.refresh;
+  const bool ports = paramId == SPA_PARAM_EnumRoute && seq == refresh.portsSeq;
+  if (!ports && (paramId != SPA_PARAM_Route || seq != refresh.activeSeq)) {
     return;
   }
-
-  std::int32_t routeIndex = -1;
-  std::int32_t routeDevice = -1;
-  std::uint32_t routeDirection = 0;
-  std::int32_t routePriority = 0;
-  const spa_pod* routeProps = nullptr;
-  if (spa_pod_parse_object(
-          param, SPA_TYPE_OBJECT_ParamRoute, nullptr, SPA_PARAM_ROUTE_index, SPA_POD_Int(&routeIndex),
-          SPA_PARAM_ROUTE_direction, SPA_POD_Id(&routeDirection), SPA_PARAM_ROUTE_device, SPA_POD_Int(&routeDevice),
-          SPA_PARAM_ROUTE_priority, SPA_POD_Int(&routePriority), SPA_PARAM_ROUTE_props, SPA_POD_Pod(&routeProps)
-      )
-      < 0) {
-    return;
+  if (auto route = parseAudioRoute(param)) {
+    upsertRoute(ports ? refresh.ports : refresh.routes, std::move(*route));
   }
-
-  const spa_pod_prop* availProp = spa_pod_find_prop(param, nullptr, SPA_PARAM_ROUTE_available);
-  std::uint32_t routeAvailable = SPA_PARAM_AVAILABILITY_unknown;
-  if (availProp != nullptr) {
-    spa_pod_get_id(&availProp->value, &routeAvailable);
-  }
-
-  bool muted = false;
-  if (routeProps != nullptr) {
-    spa_pod_prop* prop = nullptr;
-    auto* propsObj = reinterpret_cast<spa_pod_object*>(const_cast<spa_pod*>(routeProps));
-    SPA_POD_OBJECT_FOREACH(propsObj, prop) {
-      if (prop->key == SPA_PROP_mute) {
-        bool routeMuted = false;
-        if (spa_pod_get_bool(&prop->value, &routeMuted) == 0) {
-          muted = routeMuted;
-        }
-      }
-    }
-  }
-
-  DeviceRouteData route;
-  route.index = routeIndex >= 0 ? routeIndex : static_cast<std::int32_t>(index);
-  route.device = routeDevice;
-  route.direction = routeDirection;
-  route.priority = routePriority;
-  route.available = routeAvailable;
-  route.muted = muted;
-  route.portType = routePortType(param);
-  if (it->second.refresh.has_value()) {
-    upsertRoute(it->second.refresh->routes, std::move(route));
-    return;
-  }
-  std::vector<DeviceRouteData> routes = it->second.routes;
-  upsertRoute(routes, std::move(route));
-  commitDeviceRoutes(id, it->second, std::move(routes));
 }
 
 void PipeWireService::parseDefaultNodes(const spa_dict* props) {
@@ -1995,6 +1904,9 @@ void PipeWireService::rebuildState() {
     }
 
     if (nd->mediaClass == "Audio/Sink") {
+      if (device) {
+        bindOutputPorts(node, nd->profileDevice, deviceRoutes, device->ports);
+      }
       node.isDefault = (nd->name == m_defaultSinkName);
       if (node.isDefault) {
         next.defaultSinkId = id;
@@ -2382,7 +2294,7 @@ void PipeWireService::setDefaultSource(std::uint32_t id) { setDefaultNode(id, "d
 void PipeWireService::setProgramOutputVolume(std::uint32_t id, float volume) { setNodeVolume(id, volume); }
 void PipeWireService::setProgramOutputMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
 
-bool PipeWireService::requestDefaultDevice(std::uint32_t id) {
+bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
   const auto it = m_nodes.find(id);
   if (it == m_nodes.end() || (it->second->mediaClass != "Audio/Sink" && it->second->mediaClass != "Audio/Source")) {
     return false;
@@ -2390,6 +2302,28 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id) {
   if (m_wpMixer == nullptr) {
     kLog.warn("unable to set the default audio device - WirePlumber unavailable");
     return false;
+  }
+  if (port.index >= 0) {
+    const auto choices = sinkChoices(m_state);
+    const auto row = std::ranges::find_if(choices, [&](const SinkChoice& c) {
+      return c.pickId == id && c.portId() == port && c.available();
+    });
+    const auto card = m_devices.find(port.card);
+    if (row == choices.end() || card == m_devices.end() || !card->second.proxy) {
+      return false;
+    }
+    if (!row->port->active) {
+      std::uint8_t buffer[256];
+      spa_pod_builder builder;
+      spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+      auto* pod = buildOutputRoute(builder, port);
+      if (!pod || pw_device_set_param(card->second.proxy, SPA_PARAM_Route, 0, pod) < 0) {
+        return false;
+      }
+    }
+    if (row->current || m_state.defaultSinkId == id || m_state.defaultSinkId == row->node->id) {
+      return true;
+    }
   }
   m_wpMixer->setDefaultNode(id);
   return true;
