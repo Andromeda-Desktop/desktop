@@ -326,6 +326,9 @@ struct fx_render_perspective_texture_options {
   struct fx_corner_fradii corners;
   float border_width;
   struct wlr_render_color border_color;
+  // A band outside the border.
+  float halo_width;
+  struct wlr_render_color halo_color;
   float hairline_width;
   struct wlr_render_color hairline_color;
   float discard_transparent;

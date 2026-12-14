@@ -1871,8 +1871,9 @@ namespace andromeda {
 
   // One line per rendered frame: monotonic ns at build, output name, CPU build ns, GPU render ns, then effect work
   // (fx_frame_stats): blurs blur_px lens lens_px backdrop_rebuilds backdrop_px fp16_passes, cpu and GPU-exec ns, rects
-  // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the build:
-  // monotonic ns (0 on a variable refresh rate), vblank sequence, and monotonic ns when its event was handled.
+  // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the
+  // build: monotonic ns (0 on a variable refresh rate), vblank sequence, and monotonic ns when its event was handled;
+  // then the card bakes rendered for the frame: count and render-target pixels.
   struct Output::FrameTimers {
     static constexpr std::size_t kDepth = 3;
     std::array<wlr_scene_timer, kDepth> timers{};
@@ -1919,17 +1920,21 @@ namespace andromeda {
           (void)fx_render_timer_split(timer->render_timer, &cpuNs, &gpuExecNs);
           const auto& dmg = damage[next];
           char line[512];
-          std::snprintf(line, sizeof(line), "%lld %s %lld %lld %u %llu %u %llu %u %llu %u %lld %lld %u %llu %lld %lld %lld %lld %lld %llu %llu %llu\n", static_cast<long long>(startNs[next]),
-                       output, static_cast<long long>(timer->pre_render_duration),
-                       static_cast<long long>(total - timer->pre_render_duration), st.blurs,
-                       static_cast<unsigned long long>(st.blur_px), st.lens, static_cast<unsigned long long>(st.lens_px),
-                       st.backdrop_rebuilds, static_cast<unsigned long long>(st.backdrop_px), st.fp16_passes,
-                       static_cast<long long>(cpuNs), static_cast<long long>(gpuExecNs), st.rects,
-                       static_cast<unsigned long long>(st.rect_px), static_cast<long long>(dmg[0]),
-                       static_cast<long long>(dmg[1]), static_cast<long long>(dmg[2]), static_cast<long long>(dmg[3]),
-                       static_cast<long long>(dmg[4]), static_cast<unsigned long long>(present[next][0]),
-                       static_cast<unsigned long long>(present[next][1]),
-                       static_cast<unsigned long long>(present[next][2]));
+          std::snprintf(
+              line, sizeof(line),
+              "%lld %s %lld %lld %u %llu %u %llu %u %llu %u %lld %lld %u %llu %lld %lld %lld %lld %lld %llu %llu %llu "
+              "%u %llu\n",
+              static_cast<long long>(startNs[next]), output, static_cast<long long>(timer->pre_render_duration),
+              static_cast<long long>(total - timer->pre_render_duration), st.blurs,
+              static_cast<unsigned long long>(st.blur_px), st.lens, static_cast<unsigned long long>(st.lens_px),
+              st.backdrop_rebuilds, static_cast<unsigned long long>(st.backdrop_px), st.fp16_passes,
+              static_cast<long long>(cpuNs), static_cast<long long>(gpuExecNs), st.rects,
+              static_cast<unsigned long long>(st.rect_px), static_cast<long long>(dmg[0]),
+              static_cast<long long>(dmg[1]), static_cast<long long>(dmg[2]), static_cast<long long>(dmg[3]),
+              static_cast<long long>(dmg[4]), static_cast<unsigned long long>(present[next][0]),
+              static_cast<unsigned long long>(present[next][1]), static_cast<unsigned long long>(present[next][2]),
+              st.card_bakes, static_cast<unsigned long long>(st.card_bake_px)
+          );
           logLine(line);
         }
       }

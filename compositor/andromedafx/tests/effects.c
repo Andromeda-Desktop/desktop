@@ -4495,8 +4495,8 @@ static bool persp_unproject(const float h[9], float x, float y, float* out_u, fl
 static bool render_persp_case(
     struct fixture* fixture, struct wlr_texture* src, const float h[9], float card_size, float corner_r,
     float hairline_w, struct wlr_render_color hairline_col, float border_w, struct wlr_render_color border_col,
-    struct wlr_render_color clear_col, enum wl_output_transform transform, const pixman_region32_t* clip,
-    uint8_t out[128 * 128 * 4]
+    float halo_w, struct wlr_render_color halo_col, struct wlr_render_color clear_col,
+    enum wl_output_transform transform, const pixman_region32_t* clip, uint8_t out[128 * 128 * 4]
 ) {
   struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 128, 128);
   if (!check(target != NULL, "perspective target buffer")) {
@@ -4531,6 +4531,8 @@ static bool render_persp_case(
   opts.hairline_color = hairline_col;
   opts.border_width = border_w;
   opts.border_color = border_col;
+  opts.halo_width = halo_w;
+  opts.halo_color = halo_col;
   fx_render_pass_add_perspective_texture(fx_get_render_pass(pass), &opts);
 
   bool ok = check(wlr_render_pass_submit(pass), "perspective pass submit");
@@ -4578,10 +4580,11 @@ static bool test_perspective_quad(struct fixture* fixture) {
   const struct wlr_render_color kMagenta = {1, 0, 1, 1};
   const struct wlr_render_color kRed = {1, 0, 0, 1};
   const struct wlr_render_color kCyan = {0, 1, 1, 1};
+  const struct wlr_render_color kGreen = {0, 1, 0, 1};
 
   bool ok = render_persp_case(
-      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent, WL_OUTPUT_TRANSFORM_NORMAL, NULL,
-      clear_out
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
+      WL_OUTPUT_TRANSFORM_NORMAL, NULL, clear_out
   );
 
   // True 1/w perspective interpolation across both quad triangles: check multiple points against H^{-1}.
@@ -4619,9 +4622,11 @@ static bool test_perspective_quad(struct fixture* fixture) {
 
   // Outward concentric border (cyan) + inward hairline (red) over opaque black.
   ok &= render_persp_case(
-      fixture, src, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, kBlack, WL_OUTPUT_TRANSFORM_NORMAL, NULL, ring_out
+      fixture, src, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, 3.0f, kGreen, kBlack, WL_OUTPUT_TRANSFORM_NORMAL, NULL,
+      ring_out
   );
-  float bx, by, hx, hy, ox, oy;
+  float bx, by, hx, hy, ox, oy, gx, gy;
+  persp_project(H, -5.5f / 80.0f, 0.5f, &gx, &gy);
   persp_project(H, -2.0f / 80.0f, 0.5f, &bx, &by);
   persp_project(H, 1.5f / 80.0f, 0.5f, &hx, &hy);
   persp_project(H, -10.0f / 80.0f, 0.5f, &ox, &oy);
@@ -4631,14 +4636,16 @@ static bool test_perspective_quad(struct fixture* fixture) {
   ok &= check(pb[0] < 30 && pb[1] > 210 && pb[2] > 210, "outward border draws outside card edge");
   ok &= check(ph[0] > 210 && ph[1] < 30 && ph[2] < 30, "inward hairline draws inside card edge");
   ok &= check(po[0] == 0 && po[1] == 0 && po[2] == 0, "backdrop outside padded border stays untouched");
+  const uint8_t* pg = &ring_out[((int)floorf(gy) * 128 + (int)floorf(gx)) * 4];
+  ok &= check(pg[0] < 30 && pg[1] > 210 && pg[2] < 30, "halo draws in a band outside the border");
 
   // Scissored partial damage confines draws to clip rects while keeping 1/w exact across clips.
   pixman_region32_t clip;
   pixman_region32_init_rect(&clip, 24, 24, 44, 34);
   pixman_region32_union_rect(&clip, &clip, 64, 68, 44, 36);
   ok &= render_persp_case(
-      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, kMagenta, WL_OUTPUT_TRANSFORM_NORMAL, &clip,
-      clip_out
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kMagenta,
+      WL_OUTPUT_TRANSFORM_NORMAL, &clip, clip_out
   );
   pixman_region32_fini(&clip);
   float unclipped_x, unclipped_y, in_a_x, in_a_y, in_b_x, in_b_y;
@@ -4658,7 +4665,8 @@ static bool test_perspective_quad(struct fixture* fixture) {
 
   // 90-degree source transform swaps U/V gradients via tex_proj and clamped sample_bounds.
   ok &= render_persp_case(
-      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent, WL_OUTPUT_TRANSFORM_90, NULL, rot_out
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
+      WL_OUTPUT_TRANSFORM_90, NULL, rot_out
   );
   float rx, ry, ru, rv;
   persp_project(H, 0.25f, 0.70f, &rx, &ry);

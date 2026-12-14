@@ -209,6 +209,8 @@ struct tex_shader {
     struct shader_corner_radii radius;
     GLint border_width;
     GLint border_color;
+    GLint halo_width;
+    GLint halo_color;
     GLint hairline_width;
     GLint hairline_color;
   } persp;

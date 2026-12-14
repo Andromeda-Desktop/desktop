@@ -16,10 +16,28 @@ namespace andromeda {
       return;
     }
     View* view = card->view;
-    m_dragGrabX = card->box.width > 0 ? (m_pressX - card->box.x) / card->box.width : 0.5;
-    m_dragGrabY = card->box.height > 0 ? (m_pressY - card->box.y) / card->box.height : 0.5;
-    m_dragSlotScale = card->scale;
-    m_dragScale = card->scale;
+    const bool deck = card->owner != nullptr && card->owner->placedStyle == ov::Style::Deck;
+    if (deck) {
+      // The window sits on a tilted, baked card: the grab point is where the press fell on the window in its desktop,
+      // and the window lifts off the card at the scale the card shows it.
+      const std::optional<DeckHit> hit = deckHitAt(*card->owner, m_pressX, m_pressY);
+      const ov::Rect window = localRect(view->presentedBox(), card->owner->outputBox);
+      m_dragGrabX = hit.has_value() && window.w > 0 ? std::clamp((hit->local.x - window.x) / window.w, 0.0, 1.0) : 0.5;
+      m_dragGrabY = hit.has_value() && window.h > 0 ? std::clamp((hit->local.y - window.y) / window.h, 0.0, 1.0) : 0.5;
+      m_dragSlotScale = hit.has_value() && hit->workspace < card->owner->workspaceViews.size()
+          ? card->owner->workspaceViews[hit->workspace].fit.s
+          : 1.0;
+      m_dragScale = m_dragSlotScale;
+      card->inDeck = false;
+      card->frameOutput = nullptr;
+      card->deckArea.reset();
+      card->cut.reset();
+    } else {
+      m_dragGrabX = card->box.width > 0 ? (m_pressX - card->box.x) / card->box.width : 0.5;
+      m_dragGrabY = card->box.height > 0 ? (m_pressY - card->box.y) / card->box.height : 0.5;
+      m_dragSlotScale = card->scale;
+      m_dragScale = card->scale;
+    }
     m_dragClaimX = m_dragX;
     m_dragClaimY = m_dragY;
     m_dragSamples.clear();
@@ -47,6 +65,12 @@ namespace andromeda {
     }
     wlr_scene_node_reparent(&card->tree->node, m_tree);
     wlr_scene_node_raise_to_top(&card->tree->node);
+    if (deck) {
+      // The deck bakes its source card again without the window.
+      placeDragCard(*card);
+      m_cardPresentationDirty = true;
+      scheduleFrames();
+    }
     if (card->owner != nullptr) {
       layoutCard(*card, liveTargetView());
     }
@@ -152,7 +176,42 @@ namespace andromeda {
     return nullptr;
   }
 
+  bool Overview::retargetDeckDrop(double lx, double ly) {
+    const auto deck = std::ranges::find_if(m_outputs, [lx, ly](const auto& candidate) {
+      return candidate->placedStyle == ov::Style::Deck && boxContains(candidate->outputBox, lx, ly);
+    });
+    if (deck == m_outputs.end()) {
+      return false;
+    }
+    OutputState* state = deck->get();
+    Workspace* const before = m_dropThumb.get();
+    OutputState* plusState = nullptr;
+    wlr_box plusBox{};
+    const bool onPlus = plusTargetAt(lx, ly, &plusState, &plusBox) != nullptr;
+    Workspace* target = nullptr;
+    if (!onPlus) {
+      // The card under the pointer is the drop target, found through its tilt; the window's own desktop and the gaps
+      // between cards take no drop.
+      const WorkspaceGroup* group = state->output->workspaceGroup();
+      const std::optional<DeckHit> hit = deckHitAt(*state, lx, ly);
+      Workspace* under = hit.has_value() && group != nullptr ? group->workspaceAt(hit->workspace) : nullptr;
+      target = under != m_dragSourceWorkspace.get() ? under : nullptr;
+      m_drop = {};
+      m_dropWorkspaceGroup = nullptr;
+      hideDropHint();
+    }
+    m_dropThumb = target;
+    if (target != before) {
+      m_cardPresentationDirty = true;
+    }
+    scheduleFrames();
+    return !onPlus;
+  }
+
   void Overview::retargetDrop(double lx, double ly) {
+    if (retargetDeckDrop(lx, ly)) {
+      return;
+    }
     Card* card = dragCard();
     OutputState* state = nullptr;
     size_t workspaceIndex = 0;
@@ -320,6 +379,8 @@ namespace andromeda {
     const bool page = drop && !intoWorkspace;
     startDropReturn(*view, released, page ? pageSpring : closeSpring, page ? vx : 0.0, page ? vy : 0.0);
 
+    std::optional<LayoutHold> layoutHold;
+    layoutHold.emplace(*this);
     if (intoWorkspace) {
       // The same move as the window menu's "Move to": the window keeps its place policy and its floating position,
       // and the overview stays on the workspace it shows.
@@ -374,6 +435,7 @@ namespace andromeda {
     // about than rebinding its surface listeners in place.
     rebuildCard(view);
     applyProgress();
+    layoutHold.reset();
     // A card the layout did not place (hidden, filtered out) has no path to travel.
     m_return.reset();
   }
@@ -428,7 +490,8 @@ namespace andromeda {
         || card->view == nullptr
         || !card->view->mapped()
         || !card->view->tiled()
-        || card->box.width <= 0) {
+        || card->box.width <= 0
+        || card->owner->placedStyle == ov::Style::Deck) {
       return nullptr;
     }
     const Workspace* workspace = card->view->workspace();

@@ -1,6 +1,7 @@
 // The offscreen output follows wlroots 0.20.2 types/ext_image_capture_source_v1/scene.c (MIT), as capture.c does.
 #include "andromedafx/types/card_bake.h"
 
+#include "andromedafx/render/frame_stats.h"
 #include "types/wlr_output.h"
 #include "types/wlr_scene.h"
 
@@ -152,6 +153,7 @@ static bool bake_render(struct card_bake* bake) {
   if (ok) {
     bake->mode_dirty = false;
     bake->region_dirty = false;
+    fx_frame_stats_add_card_bake((uint64_t)width * (uint64_t)height);
   }
   return ok;
 }
