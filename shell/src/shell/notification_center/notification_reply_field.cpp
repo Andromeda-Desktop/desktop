@@ -23,7 +23,7 @@ std::unique_ptr<Flex> notificationReplyField(const NotificationReplyFieldProps& 
       .surfaceOpacity = props.surfaceOpacity,
       .surfaceRole = props.surfaceRole,
       .flexGrow = 1.0F,
-      .configure = [s](Input& field) { field.setFrameRadius(Tokens::componentFieldRadius * s); },
+      .configure = [s](Input& field) { field.setFrameRadius(Style::scaledRadius(Tokens::componentFieldRadius, s)); },
   }));
   row->addChild(ui::button({
       .out = &send,
