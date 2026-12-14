@@ -63,19 +63,13 @@ float liquid_band(vec2 size, float liquid, float scale) {
   return min(min(size.x, size.y) * 0.25, (16.0 + 48.0 * liquid) * scale);
 }
 
-// Sag of a circular convex bezel: 0 at the band's inner end (t = 0), 1 at the edge, steepest at the edge, so the
-// backdrop bends hardest at the rim and the flat interior has no seam.
-float lens_sag(float t) { return 1.0 - sqrt(1.0 - t * t); }
-
-// Physical refraction: the inward shift, in band units, of a vertical view ray bent by Snell's law (TOKEN_LENS_IOR)
-// through a convex squircle bezel of height (1 - t^4)^(1/4) bands on a slab TOKEN_LENS_DEPTH bands thick. 0 in the flat
-// interior, rising to about 1.1 x (TOKEN_LENS_DEPTH + 0.1) at the edge, so a line through the rim bends along the edge.
+// Snell's law in slope form for a cubic bezel with zero slope and curvature at the flat body.
 float lens_shift(float t) {
-  float t2 = t * t;
-  float h = sqrt(sqrt(max(1.0 - t2 * t2, 1e-4)));
-  vec2 n = normalize(vec2(t2 * t / (h * h * h), 1.0));
-  vec2 r = refract(vec2(0.0, -1.0), n, 1.0 / TOKEN_LENS_IOR);
-  return (TOKEN_LENS_DEPTH + h) * -r.x / max(-r.y, 1e-3);
+  float slope = 1.5 * t * t;
+  float height = TOKEN_LENS_DEPTH + 1.5 - slope * t / 3.0;
+  float n2 = TOKEN_LENS_IOR * TOKEN_LENS_IOR;
+  float ray = sqrt(n2 + (n2 - 1.0) * slope * slope);
+  return height * slope * (n2 - 1.0) / (n2 + ray);
 }
 
 // How much of the sharp lens image covers the blur at band position t (lens = the Lens strength): only the outer
@@ -154,8 +148,15 @@ float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
 // glow that fills the outer half of the band, lit by rim_facing.
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft) {
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
+  if (liquid > 0.0 && !soft) {
+    float l = dot(normal, vec2(-0.70710678));
+    float key = rim_key_lighting(l);
+    float facing = key * key + TOKEN_LENS_RIM_POINTER_BOOST * near;
+    float edge = rim_edge(d, scale, false);
+    return shine * (0.65 * edge * min(facing, 1.0) + 0.16 * glow * glow * (key + near));
+  }
   return shine * (0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft)) * rim_facing(normal, near, soft);
 }
 

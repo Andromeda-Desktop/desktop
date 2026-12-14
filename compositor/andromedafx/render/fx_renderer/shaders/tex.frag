@@ -219,7 +219,7 @@ float lens_shift(float t);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
 float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft);
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid);
 float pointer_near(vec2 p, vec3 light);
 float smooth_union(float a, float b, float k);
 
@@ -312,7 +312,7 @@ void main() {
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, band, liquid_scale, normal, near, soft_rim);
+      specular = glass_specular(shine, d, band, liquid_scale, normal, near, soft_rim, liquid);
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
     }
   }
