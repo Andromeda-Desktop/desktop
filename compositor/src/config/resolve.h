@@ -65,6 +65,11 @@ namespace andromeda {
   [[nodiscard]] ConfigOwnedOutput configOwnedOutput(
       const Config& config, std::span<const RootOutputTable> tables, const OutputIdentity& identity
   );
+  // The root config file's connector-named [output] tables that set keys for this display but set nothing, because a
+  // descriptor table (displays.toml writes one per changed display) matches it and wins whole.
+  [[nodiscard]] std::vector<std::string> shadowedRootOutputTables(
+      const Config& config, std::span<const RootOutputTable> tables, const OutputIdentity& identity
+  );
   // Direction the output arranges its workspaces along; vertical when no rule matches.
   [[nodiscard]] WorkspaceAxis resolveWorkspaceAxis(const Config& config, const OutputIdentity& identity);
   [[nodiscard]] ResolvedLayoutConfig resolveGlobalLayout(const Config& config);

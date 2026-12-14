@@ -2514,6 +2514,20 @@ namespace andromeda {
           "general.xwayland is enabled, but the Xwayland server could not be created; X11 applications will not work";
       diagnostics.push_back(std::move(diagnostic));
     }
+    for (const auto& output : m_outputs) {
+      const OutputIdentity identity = output->identity();
+      for (const std::string& table : shadowedRootOutputTables(config(), configRootOutputTables(), identity)) {
+        ConfigDiagnostic diagnostic;
+        diagnostic.severity = ConfigDiagnostic::Severity::Warning;
+        diagnostic.file = configRootPath().string();
+        diagnostic.message = std::format(
+            "[output.{0}] sets nothing: [output.'{1}'] names this display by descriptor and wins whole; rename "
+            "[output.{0}] to [output.'{1}']",
+            table, outputDescriptor(identity)
+        );
+        diagnostics.push_back(std::move(diagnostic));
+      }
+    }
     if (m_desktopShell != nullptr && m_desktopShell->sendAction(configDiagnosticsAction(diagnostics), KeybindSource::Program)) {
       m_configBanner->hide();
       return;

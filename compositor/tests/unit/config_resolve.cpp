@@ -1559,4 +1559,34 @@ ANDROMEDA_TEST(configOwnedKeysComeOnlyFromTheTableThatGovernsTheDisplay) {
   CHECK(andromeda::configOwnedOutput(Config{}, tables, panel).tables.empty());
 }
 
+ANDROMEDA_TEST(aConnectorTableADescriptorTableShadowsIsReported) {
+  const std::vector<andromeda::RootOutputTable> tables = {
+      {.name = "DP-2", .keys = {"direct_scanout"}},
+      {.name = "DP-1", .keys = {"scale"}},
+      {.name = "dp-2", .keys = {}},
+  };
+  const OutputIdentity monitor = identity("DP-2", "HKC OVERSEAS LIMITED", "G2722P", "0000000000001");
+  const auto rule = [](std::string_view name) {
+    OutputRule output;
+    output.name = name;
+    return output;
+  };
+
+  Config connectorOnly;
+  connectorOnly.outputs.push_back(rule("DP-2"));
+  CHECK(andromeda::shadowedRootOutputTables(connectorOnly, tables, monitor).empty());
+
+  // Only the table on this display's connector that sets keys: DP-1 names another port, the empty dp-2 sets nothing.
+  Config shadowed;
+  shadowed.outputs.push_back(rule("DP-2"));
+  shadowed.outputs.push_back(rule("HKC OVERSEAS LIMITED G2722P 0000000000001"));
+  CHECK(andromeda::shadowedRootOutputTables(shadowed, tables, monitor) == (std::vector<std::string>{"DP-2"}));
+
+  // The same descriptor but another serial is another display: it does not shadow DP-2.
+  Config otherSerial;
+  otherSerial.outputs.push_back(rule("DP-2"));
+  otherSerial.outputs.push_back(rule("HKC OVERSEAS LIMITED G2722P 0000000000002"));
+  CHECK(andromeda::shadowedRootOutputTables(otherSerial, tables, monitor).empty());
+}
+
 int main() { return RUN_TESTS(); }
