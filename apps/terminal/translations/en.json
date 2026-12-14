@@ -130,6 +130,8 @@
     "move-menu": "Move to window",
     "move-to": "Move to {name}",
     "show-scrollback": "Show scrollback",
+    "scrollback-title": "Scrollback · {name}",
+    "scrollback-prompt": "{title} · q closes",
     "save-scrollback": "Save scrollback…",
     "secure-entry": "Secure keyboard entry",
     "close-others": "Close other sessions",

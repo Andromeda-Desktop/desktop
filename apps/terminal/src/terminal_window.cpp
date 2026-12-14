@@ -1606,6 +1606,19 @@ namespace term {
     if (view == nullptr) {
       return;
     }
+    const SessionInfo* source = m_sessions.find(id);
+    std::string name = source != nullptr ? rowData(*source).name : std::string();
+    if (name.empty()) {
+      name = i18n::tr("terminal.window.untitled");
+    }
+    const std::string title = i18n::tr("terminal.session.scrollback-title", "name", name);
+    std::string prompt;
+    for (char c : i18n::tr("terminal.session.scrollback-prompt", "title", title)) {
+      if (std::string_view("\\%?:.").contains(c)) {
+        prompt += '\\';
+      }
+      prompt += static_cast<unsigned char>(c) < 0x20 || c == '\x7f' ? ' ' : c;
+    }
     const std::string text = view->scrollbackText();
     const std::string runtime = xdg::runtimeDir();
     std::string path = (runtime.empty() ? std::string("/tmp") : runtime) + "/andromeda-scrollback-XXXXXX";
@@ -1625,9 +1638,17 @@ namespace term {
       done += static_cast<std::size_t>(n);
     }
     ::close(fd);
-    // The shell removes the copy when the pager quits or the session closes (SIGHUP).
-    openSession(NewShell{.cwd = view->cwd(),
-                         .argv = sys::shellArgv("trap 'rm -f \"$1\"' EXIT HUP TERM; ${PAGER:-less +G} \"$1\"", {path})});
+    const auto pager = openSession(NewShell{
+        .cwd = view->cwd(),
+        .argv = sys::shellArgv(R"(trap 'rm -f "$1"' EXIT HUP TERM
+if [ -n "$PAGER" ]; then
+  $PAGER "$1"
+elif less --version 2>/dev/null | awk 'NR == 1 {ok = ($2 + 0 >= 643)} END {exit !ok}'; then
+  less +G -P "s$2" --lesskey-content='^[ quit' "$1"
+else
+  less +G -P "s$2" "$1"
+fi)", {path, prompt})});
+    apply(session_event::Rename{pager, title});
   }
 
   void TerminalWindow::saveScrollback(std::uint64_t id) {
