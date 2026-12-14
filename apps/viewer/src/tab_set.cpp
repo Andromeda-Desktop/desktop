@@ -11,6 +11,23 @@ namespace viewer {
     };
   } // namespace
 
+  std::vector<DocumentGroup> groupPaths(
+      const DocumentGroup& paths, const std::function<bool(const std::filesystem::path&)>& isPhoto) {
+    std::vector<DocumentGroup> rows;
+    DocumentGroup photos;
+    for (const auto& path : paths) {
+      if (isPhoto(path)) {
+        photos.push_back(path);
+      } else {
+        rows.push_back({path});
+      }
+    }
+    if (!photos.empty()) {
+      rows.push_back(std::move(photos));
+    }
+    return rows;
+  }
+
   std::optional<FileId> FileId::read(const std::filesystem::path& path) {
     struct stat st{};
     if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {

@@ -39,6 +39,19 @@ int main() {
   using namespace viewer::tab_event;
 
   {
+    const auto groups = viewer::groupPaths({"a.pdf", "a.jpg", "b.pdf", "b.jpg", "c.jpg"},
+                                            [](const auto& p) { return p.extension() == ".jpg"; });
+    expect(groups == std::vector<viewer::DocumentGroup>{{"a.pdf"}, {"b.pdf"}, {"a.jpg", "b.jpg", "c.jpg"}},
+           "one row for each PDF and a single ordered photo set", 0);
+    viewer::TabSet set;
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+      set.apply(Open{i});
+    }
+    set.apply(Focus{0});
+    expect(set.focused() == 0 && set.tabs().size() == 3, "the first document is shown", 0);
+  }
+
+  {
     viewer::TabSet set;
     std::vector<viewer::FileId> files;
     const auto open = [&](viewer::FileId file) {

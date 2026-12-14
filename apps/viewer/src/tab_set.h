@@ -17,6 +17,11 @@ namespace viewer {
     static std::optional<FileId> read(const std::filesystem::path& path);
   };
 
+  using DocumentGroup = std::vector<std::filesystem::path>;
+  // Individual document rows, then the launch's photos in selection order.
+  [[nodiscard]] std::vector<DocumentGroup> groupPaths(
+      const DocumentGroup& paths, const std::function<bool(const std::filesystem::path&)>& isPhoto);
+
   namespace tab_event {
     // Adds `id` after the focused tab and focuses it.
     struct Open {

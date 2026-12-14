@@ -55,7 +55,7 @@ namespace viewer {
     ViewerWindow(const ViewerWindow&) = delete;
     ViewerWindow& operator=(const ViewerWindow&) = delete;
 
-    void open(const std::filesystem::path& path, std::optional<FileId> file);
+    void open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
     [[nodiscard]] std::optional<FileId> identity() const { return m_identity; }
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 

@@ -277,7 +277,7 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::open(const std::filesystem::path& path, std::optional<FileId> file) {
+  void ViewerWindow::open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
     m_identity = file;
     ++m_generation;
     m_decoder.cancel();
@@ -322,7 +322,12 @@ namespace viewer {
     } else if (kind == preview::FileKind::Pdf || g_ascii_strcasecmp(path.extension().c_str(), ".pdf") == 0) {
       openPdf();
     } else if (kind == preview::FileKind::Image) {
-      loadFolder();
+      if (group.size() > 1) {
+        m_folder = group;
+        m_folderIndex = 0;
+      } else {
+        loadFolder();
+      }
       openImage();
     } else {
       fail(i18n::tr("viewer.errors.unsupported"));

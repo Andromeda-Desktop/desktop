@@ -165,10 +165,10 @@ namespace viewer {
     return m_set.findFile(file, [this](std::uint64_t id) { return m_docs.at(id)->identity(); });
   }
 
-  std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file) {
+  std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
     tab->setTitleChanged([this] { updateTitle(); });
-    tab->open(path, file);
+    tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
     }

@@ -3,6 +3,7 @@
 #include "protocols/uri.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
+#include "core/files/directory_scanner.h"
 #include "i18n/i18n.h"
 #include "ui/style.h"
 #include "viewer_tabs.h"
@@ -200,7 +201,9 @@ namespace viewer {
     }
     AppWindow* first = nullptr;
     std::uint64_t firstTab = 0;
-    for (const auto& path : paths) {
+    const auto groups = groupPaths(paths, [](const auto& file) { return DirectoryScanner::isImagePath(file); });
+    for (const auto& group : groups) {
+      const auto& path = group.front();
       const auto file = FileId::read(path);
       AppWindow* existing = nullptr;
       if (file) {
@@ -222,7 +225,7 @@ namespace viewer {
       if (fresh) {
         target = &createWindow();
       }
-      const auto id = m_windows.at(target)->add(path, file);
+      const auto id = m_windows.at(target)->add(path, file, group);
       if (!first) {
         first = target;
         firstTab = id;
