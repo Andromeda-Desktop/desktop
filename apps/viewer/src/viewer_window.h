@@ -56,6 +56,7 @@ namespace viewer {
     ViewerWindow& operator=(const ViewerWindow&) = delete;
 
     void open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    void setPhotoSet(const DocumentGroup& photos);
     [[nodiscard]] std::optional<FileId> identity() const { return m_identity; }
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 

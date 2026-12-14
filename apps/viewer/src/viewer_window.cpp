@@ -322,12 +322,7 @@ namespace viewer {
     } else if (kind == preview::FileKind::Pdf || g_ascii_strcasecmp(path.extension().c_str(), ".pdf") == 0) {
       openPdf();
     } else if (kind == preview::FileKind::Image) {
-      if (group.size() > 1) {
-        m_folder = group;
-        m_folderIndex = 0;
-      } else {
-        loadFolder();
-      }
+      setPhotoSet(group);
       openImage();
     } else {
       fail(i18n::tr("viewer.errors.unsupported"));
@@ -403,6 +398,15 @@ namespace viewer {
     });
     if (!bytes.empty()) {
       util::secureWipe(bytes.data(), bytes.size());
+    }
+  }
+
+  void ViewerWindow::setPhotoSet(const DocumentGroup& photos) {
+    if (photos.size() > 1) {
+      m_folder = photos;
+      m_folderIndex = 0;
+    } else {
+      loadFolder();
     }
   }
 

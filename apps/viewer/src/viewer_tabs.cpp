@@ -161,8 +161,13 @@ namespace viewer {
     });
   }
 
-  std::optional<std::uint64_t> ViewerTabs::find(FileId file) const {
-    return m_set.findFile(file, [this](std::uint64_t id) { return m_docs.at(id)->identity(); });
+  std::optional<std::uint64_t> ViewerTabs::reuse(FileId file, const DocumentGroup& group) {
+    const auto existing = m_set.findFile(file, [this](std::uint64_t id) { return m_docs.at(id)->identity(); });
+    if (existing && group.size() > 1) {
+      m_docs.at(*existing)->setPhotoSet(group);
+      m_window.requestRebuild();
+    }
+    return existing;
   }
 
   std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {

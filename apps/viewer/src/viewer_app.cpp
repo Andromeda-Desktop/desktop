@@ -208,7 +208,7 @@ namespace viewer {
       AppWindow* existing = nullptr;
       if (file) {
         for (auto& [window, tabs] : m_windows) {
-          if (const auto id = tabs->find(*file)) {
+          if (const auto id = tabs->reuse(*file, group)) {
             if (!first) {
               first = window;
               firstTab = *id;

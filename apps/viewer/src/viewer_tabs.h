@@ -36,7 +36,7 @@ namespace viewer {
 
     // Opens `path` in a new tab after the active one and shows it.
     std::uint64_t add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
-    [[nodiscard]] std::optional<std::uint64_t> find(FileId file) const;
+    [[nodiscard]] std::optional<std::uint64_t> reuse(FileId file, const DocumentGroup& group);
     std::function<void(const std::vector<std::filesystem::path>&)> openDropped;
     [[nodiscard]] ViewerWindow* active() const;
     void select(std::uint64_t id);
