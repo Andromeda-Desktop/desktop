@@ -2926,6 +2926,8 @@ namespace andromeda {
   void Output::requestFrameOn(wlr_output* output) {
     if (auto* owner = static_cast<Output*>(output->data)) {
       owner->requestFrame();
+    } else {
+      wlr_output_schedule_frame(output);
     }
   }
 

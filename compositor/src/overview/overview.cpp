@@ -208,7 +208,7 @@ namespace andromeda {
     const int contentH = card.box.height;
     wlr_scene_node_set_position(&card.tree->node, card.box.x, card.box.y);
     wlr_scene_tree_set_clip(card.tree, card.clip.has_value() ? &*card.clip : nullptr);
-    layoutCardShadow(card, desktopChromeAlpha() * card.opacity);
+    layoutCardShadow(card, card.inDeck ? 0.0F : desktopChromeAlpha() * card.opacity);
     const float cardOpacity = (&card == dragCard() ? config().appearance.dragOpacity : 1.0F) * card.opacity;
     const float presentedOpacity = view->presentedOpacity() * cardOpacity;
 
@@ -273,13 +273,44 @@ namespace andromeda {
 
     // Every surface of the card rounds against the card's content box, the same rule the live window uses, so a
     // client that draws its corners from a subsurface keeps them rounded in the thumbnail.
-    const fx_corner_radii contentCorners = view->titleBarHeight() > 0
-        ? corner_radii_new(0, 0, surfaceRadius, surfaceRadius)
-        : corner_radii_all(surfaceRadius);
-    const auto roundToCardBox = [surfaceRadius, contentW, contentH, contentCorners](wlr_scene_buffer* buffer) {
-      const wlr_box cornerBox{-buffer->node.x, -buffer->node.y, contentW, contentH};
+    const bool titled = view->titleBarHeight() > 0;
+    fx_corner_radii contentCorners =
+        titled ? corner_radii_new(0, 0, surfaceRadius, surfaceRadius) : corner_radii_all(surfaceRadius);
+    wlr_box roundedBox{0, 0, contentW, contentH};
+    bool rounded = surfaceRadius > 0;
+    // A window that reaches a corner of the unfolding desktop's rect rounds that corner like the desktop's card.
+    if (card.deckArea.has_value() && card.deckRadius > 0) {
+      const wlr_box& area = *card.deckArea;
+      roundedBox = card.clip.value_or(roundedBox);
+      const auto cornerAt = [&](int x, int y, int ax, int ay, int own, bool windowCorner) {
+        const bool reaches = std::abs(x - ax) <= 1 && std::abs(y - ay) <= 1;
+        return std::max(windowCorner ? own : 0, reaches ? card.deckRadius : 0);
+      };
+      const int left = roundedBox.x;
+      const int top = roundedBox.y;
+      const int right = roundedBox.x + roundedBox.width;
+      const int bottom = roundedBox.y + roundedBox.height;
+      const bool wholeLeft = left <= 0;
+      const bool wholeTop = top <= 0;
+      const bool wholeRight = right >= contentW;
+      const bool wholeBottom = bottom >= contentH;
+      contentCorners = corner_radii_new(
+          cornerAt(left, top, area.x, area.y, titled ? 0 : surfaceRadius, wholeLeft && wholeTop),
+          cornerAt(right, top, area.x + area.width, area.y, titled ? 0 : surfaceRadius, wholeRight && wholeTop),
+          cornerAt(right, bottom, area.x + area.width, area.y + area.height, surfaceRadius, wholeRight && wholeBottom),
+          cornerAt(left, bottom, area.x, area.y + area.height, surfaceRadius, wholeLeft && wholeBottom)
+      );
+      rounded = contentCorners.top_left > 0
+          || contentCorners.top_right > 0
+          || contentCorners.bottom_right > 0
+          || contentCorners.bottom_left > 0;
+    }
+    const auto roundToCardBox = [rounded, roundedBox, contentCorners](wlr_scene_buffer* buffer) {
+      const wlr_box cornerBox{
+          roundedBox.x - buffer->node.x, roundedBox.y - buffer->node.y, roundedBox.width, roundedBox.height
+      };
       wlr_scene_buffer_set_corner_radii(buffer, contentCorners);
-      wlr_scene_buffer_set_corner_box(buffer, surfaceRadius > 0 ? &cornerBox : nullptr);
+      wlr_scene_buffer_set_corner_box(buffer, rounded ? &cornerBox : nullptr);
     };
     const double fx = static_cast<double>(contentW) / geometry.width;
     const double fy = static_cast<double>(contentH) / geometry.height;
@@ -349,12 +380,14 @@ namespace andromeda {
       card.blur.setAlpha(1.0F);
       card.blur.setMaterial(configWindowGlass());
       // Only the overview background lies under a card, so its glass samples the cached blur whatever the window's
-      // rule says; a thumb copy is too small to show blur and draws none.
+      // rule says; a thumb copy is too small to show blur and draws none. A deck card's backdrop is its own
+      // workspace's wallpaper, which the output's cached blur lacks: its glass blurs that live.
       SurfaceBlurOptions blurOptions = view->blurOptions();
-      blurOptions.optimized = true;
+      blurOptions.optimized = !card.inDeck;
       if (card.role == CardRole::ThumbCopy) {
         blurOptions.enabled = false;
       }
+      card.blur.setLive(card.inDeck);
       card.blur.update(
           card.tree, surface, blurBox, geometry, contentCorners, nullptr, blurOptions, entry->buffer->opacity,
           entry->buffer
@@ -587,6 +620,16 @@ namespace andromeda {
     };
     const WorkspaceGroup* group = state.output->workspaceGroup();
 
+    if (style == ov::Style::Deck) {
+      const View* target = liveTargetView();
+      layoutDeck(state, target, reflowed);
+      layoutChrome(state, target);
+      return;
+    }
+    if (state.deckTree != nullptr) {
+      releaseDeck(state);
+    }
+
     state.cardsHorizontal = style != ov::Style::Strip || in.horizontal;
     state.workspaceViews.assign(state.workspaceBackgrounds.size(), WorkspaceView{});
     for (const ov::Card& card : placement.cards) {
@@ -630,65 +673,6 @@ namespace andromeda {
     // Thumbs appear in their slots with the windows of other desktops; the shown workspace grows with the zoom.
     const std::array<float, 4> backgroundColor = tint(workspaceFill, m_progress);
     const std::array<float, 4> thumbColor = tint(workspaceFill, thumbAlpha);
-    // Lays out one mirrored background: its fill, then its desktop mirrors scaled by `z` into `full`.
-    const auto layoutMirrored = [&](const WorkspaceBackground& background, const wlr_box& full, double z,
-                                    int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha,
-                                    bool fillOver) {
-      const auto spansOutput = [&outputBox](const wlr_box& box) {
-        return box.x <= 0
-            && box.y <= 0
-            && box.x + box.width >= outputBox.width
-            && box.y + box.height >= outputBox.height;
-      };
-      // A fill over the mirrors draws in their own pass as a tint when an opaque mirror covers the whole card.
-      const bool folded =
-          fillOver && mirrorAlpha >= 1.0F && std::ranges::any_of(background.mirrors, [&](const auto& mirror) {
-            wlr_box box{};
-            if (!desktopSourceBox(*mirror->source, box) || !spansOutput(box)) {
-              return false;
-            }
-            pixman_box32_t whole{0, 0, box.width, box.height};
-            return pixman_region32_contains_rectangle(&mirror->source->surface->opaque_region, &whole)
-                == PIXMAN_REGION_IN;
-          });
-      const std::array<float, 4> mirrorTint = folded ? fill : std::array<float, 4>{};
-      layoutWorkspaceBackground(background.fill, full, backgroundRadius, folded ? std::array<float, 4>{} : fill);
-      if (background.mirrors.empty()) {
-        return;
-      }
-      // The card is the viewport onto the mirrored stack: a partially anchored surface must not reach past it.
-      wlr_scene_tree_set_clip(background.tree, &full);
-      for (const auto& mirror : background.mirrors) {
-        wlr_box box{};
-        const bool visible = desktopSourceBox(*mirror->source, box);
-        wlr_scene_node_set_enabled(&mirror->buffer->node, visible && mirrorAlpha > 0.0F);
-        if (!visible) {
-          continue;
-        }
-        wlr_scene_buffer_set_opacity(mirror->buffer, mirrorAlpha);
-        wlr_scene_buffer_set_tint(mirror->buffer, mirrorTint.data());
-        wlr_scene_node_set_position(
-            &mirror->buffer->node, full.x + static_cast<int>(std::lround(box.x * z)),
-            full.y + static_cast<int>(std::lround(box.y * z))
-        );
-        const int destWidth = std::max(1, static_cast<int>(std::lround(box.width * z)));
-        const int destHeight = std::max(1, static_cast<int>(std::lround(box.height * z)));
-        wlr_scene_buffer_set_dest_size(mirror->buffer, destWidth, destHeight);
-        // Lets the scene skip the background beneath a wallpaper that declares itself opaque.
-        setScaledOpaqueRegion(
-            mirror->buffer, mirror->source->surface->opaque_region, box.width, box.height, destWidth, destHeight
-        );
-        if (const DskSurfaceManager* dsk = m_server->dskSurfaces()) {
-          if (const DskSurfaceManager::State* dskState = dsk->state(mirror->source->surface)) {
-            setScaledContentRegion(
-                mirror->buffer, dskState->contentRegion, box.width, box.height, destWidth, destHeight
-            );
-          }
-        }
-        // Only a surface spanning the whole output takes the card's rounding; a smaller one keeps its own edges.
-        wlr_scene_buffer_set_corner_radii(mirror->buffer, corner_radii_all(spansOutput(box) ? backgroundRadius : 0));
-      }
-    };
     for (size_t index = 0; index < state.workspaceBackgrounds.size(); ++index) {
       const WorkspaceBackground& background = state.workspaceBackgrounds[index];
       const WorkspaceView& view = state.workspaceViews[index];
@@ -705,7 +689,7 @@ namespace andromeda {
           thumb ? windowCornerRadius(z) : scaledRadius(Tokens::radiusR20, p);
       const float alpha = (thumb ? thumbAlpha : static_cast<float>(m_progress)) * view.opacity;
       layoutMirrored(
-          background, full, z, backgroundRadius,
+          state, background, full, z, backgroundRadius,
           view.opacity < 1.0F ? tint(workspaceFill, alpha) : (thumb ? thumbColor : backgroundColor),
           (thumb ? thumbAlpha : 1.0F) * view.opacity, false
       );
@@ -726,7 +710,7 @@ namespace andromeda {
       wlr_scene_node_raise_to_top(&state.frame.fill->node);
       // The frame's wallpaper fills the frame: a Scrolling strip's mainFit is smaller than the frame's own scale.
       const double frameScale = static_cast<double>(box.width) / std::max(1, state.outputBox.width);
-      layoutMirrored(state.frame, box, frameScale, radius, backgroundColor, 1.0F, true);
+      layoutMirrored(state, state.frame, box, frameScale, radius, backgroundColor, 1.0F, true);
       const bool light = config().appearance.scheme == ColorScheme::Light;
       const auto& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
       const auto color = [](std::uint32_t value) {
@@ -826,16 +810,69 @@ namespace andromeda {
         // The pointer owns a dragged card, its scale and its origin.
         placeDragCard(card);
       }
-      const double filter = m_filter.empty() || cardMatches(card) ? 1.0 : kFilterMissOpacity;
-      if (filter != card.filter.target()) {
-        drive(card.filter, filter, filter > card.filter.current() ? Tokens::springFade : Tokens::springFadeOut);
-      }
+      driveCardFilter(card);
       card.opacity = static_cast<float>(opacity * card.filter.current())
           * (&card != dragCard() ? reflowOpacity({.owner = card.view}) : 1.0F);
       card.cut = place->clip;
       layoutCard(card, liveTarget);
     }
     layoutChrome(state, liveTarget);
+  }
+
+  void Overview::layoutMirrored(
+      const OutputState& state, const WorkspaceBackground& background, const wlr_box& full, double z,
+      int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha, bool fillOver
+  ) {
+    const wlr_box& outputBox = state.outputBox;
+    const auto spansOutput = [&outputBox](const wlr_box& box) {
+      return box.x <= 0 && box.y <= 0 && box.x + box.width >= outputBox.width && box.y + box.height >= outputBox.height;
+    };
+    // A fill over the mirrors draws in their own pass as a tint when an opaque mirror covers the whole card.
+    const bool folded =
+        fillOver && mirrorAlpha >= 1.0F && std::ranges::any_of(background.mirrors, [&](const auto& mirror) {
+          wlr_box box{};
+          if (!desktopSourceBox(*mirror->source, box) || !spansOutput(box)) {
+            return false;
+          }
+          pixman_box32_t whole{0, 0, box.width, box.height};
+          return pixman_region32_contains_rectangle(&mirror->source->surface->opaque_region, &whole)
+              == PIXMAN_REGION_IN;
+        });
+    const std::array<float, 4> mirrorTint = folded ? fill : std::array<float, 4>{};
+    layoutWorkspaceBackground(background.fill, full, backgroundRadius, folded ? std::array<float, 4>{} : fill);
+    if (background.mirrors.empty()) {
+      return;
+    }
+    // The card is the viewport onto the mirrored stack: a partially anchored surface must not reach past it.
+    wlr_scene_tree_set_clip(background.tree, &full);
+    for (const auto& mirror : background.mirrors) {
+      wlr_box box{};
+      const bool visible = desktopSourceBox(*mirror->source, box);
+      wlr_scene_node_set_enabled(&mirror->buffer->node, visible && mirrorAlpha > 0.0F);
+      if (!visible) {
+        continue;
+      }
+      wlr_scene_buffer_set_opacity(mirror->buffer, mirrorAlpha);
+      wlr_scene_buffer_set_tint(mirror->buffer, mirrorTint.data());
+      wlr_scene_node_set_position(
+          &mirror->buffer->node, full.x + static_cast<int>(std::lround(box.x * z)),
+          full.y + static_cast<int>(std::lround(box.y * z))
+      );
+      const int destWidth = std::max(1, static_cast<int>(std::lround(box.width * z)));
+      const int destHeight = std::max(1, static_cast<int>(std::lround(box.height * z)));
+      wlr_scene_buffer_set_dest_size(mirror->buffer, destWidth, destHeight);
+      // Lets the scene skip the background beneath a wallpaper that declares itself opaque.
+      setScaledOpaqueRegion(
+          mirror->buffer, mirror->source->surface->opaque_region, box.width, box.height, destWidth, destHeight
+      );
+      if (const DskSurfaceManager* dsk = m_server->dskSurfaces()) {
+        if (const DskSurfaceManager::State* dskState = dsk->state(mirror->source->surface)) {
+          setScaledContentRegion(mirror->buffer, dskState->contentRegion, box.width, box.height, destWidth, destHeight);
+        }
+      }
+      // Only a surface spanning the whole output takes the card's rounding; a smaller one keeps its own edges.
+      wlr_scene_buffer_set_corner_radii(mirror->buffer, corner_radii_all(spansOutput(box) ? backgroundRadius : 0));
+    }
   }
 
   void Overview::layoutChrome(OutputState& state, const View* liveTarget) {
@@ -867,15 +904,16 @@ namespace andromeda {
       m_chromeWorkspaces.push_back({
           .name = m_chromeNames[index],
           .arrangement = workspace != nullptr ? arrangementLabel(workspace->layoutMode()) : std::string_view(),
-          .card = view.box,
+          .card = state.placedStyle == ov::Style::Deck ? view.flat : view.box,
           .kind = view.kind,
           .shown = view.shown && workspace != nullptr,
           .empty = !holdsWindows[index],
+          .opacity = state.placedStyle == ov::Style::Deck ? view.opacity : 1.0F,
       });
     }
     m_chromeWindows.clear();
     const auto addWindow = [&](const Card& card) {
-      if (card.opacity <= 0.0F || card.view == nullptr) {
+      if (card.opacity <= 0.0F || card.view == nullptr || card.inDeck) {
         return;
       }
       const char* title = card.view->title();
@@ -961,6 +999,7 @@ namespace andromeda {
         .scale = std::max(1.0, std::ceil(static_cast<double>(state.output->wlr()->scale))),
         .ui = config().appearance.uiScale,
         .placement = &state.placement,
+        .plusCard = state.plusCard,
         .current = current,
         .workspaces = m_chromeWorkspaces,
         .windows = m_chromeWindows,
@@ -983,7 +1022,7 @@ namespace andromeda {
     // its thumbs and labels, and the windows leaving.
     const bool opening = !openSettled();
     const bool switching = !opening && state.rowScroll.animating();
-    if (opening || switching) {
+    if ((opening || switching) && state.placedStyle != ov::Style::Deck) {
       const auto travels = [&](const Card& card) {
         return opening ? growsFromDesk(state, card)
                        : static_cast<long>(card.workspaceIndex) == std::lround(state.rowScroll.target());
@@ -1017,7 +1056,29 @@ namespace andromeda {
     }
   }
 
+  bool Overview::leaving(ReflowKey key) const {
+    const auto motion = m_reflows.find(key);
+    const auto* fade = motion != m_reflows.end() ? std::get_if<Crossfade>(&motion->second) : nullptr;
+    return fade != nullptr && fade->leaving;
+  }
+
+  void Overview::startLeaving(ReflowKey key) {
+    Crossfade& fade = m_reflows[key].emplace<Crossfade>();
+    fade.leaving = true;
+    fade.opacity.steerSpring(0.0, motionSpring(Tokens::springFadeOut));
+    scheduleFrames();
+  }
+
+  void Overview::stopLeaving(ReflowKey key) {
+    if (leaving(key)) {
+      m_reflows.erase(key);
+    }
+  }
+
   ov::Rect Overview::reflowRect(ReflowKey key, const ov::Rect& target, bool began) {
+    if (leaving(key)) {
+      return target;
+    }
     const auto& animation = config().animation;
     const bool reduced = config().appearance.reduceMotion;
     const auto jumpFrom = [&target](const ov::Rect& last) {
@@ -1676,7 +1737,7 @@ namespace andromeda {
       } else {
         auto& fade = std::get<Crossfade>(it->second);
         rowTicked = tickTail(fade.opacity, kOpacityLevels) || rowTicked;
-        if (!fade.opacity.animating() && fade.phase == Crossfade::Phase::Out) {
+        if (!fade.opacity.animating() && fade.phase == Crossfade::Phase::Out && !fade.leaving) {
           // Out where it was, then in at its place.
           fade.phase = Crossfade::Phase::In;
           fade.opacity.steerSpring(1.0, motionSpring(Tokens::springFade));
@@ -1831,6 +1892,7 @@ namespace andromeda {
     hideDropHint();
     stopEdgeScroll();
     for (const auto& state : m_outputs) {
+      releaseDeck(*state);
       clearDesktop(*state);
       for (const auto& card : state->cards) {
         destroyCard(card.get());
@@ -1847,6 +1909,10 @@ namespace andromeda {
       state->output->requestFrame();
     }
     m_outputs.clear();
+    if (m_clearPixel != nullptr) {
+      wlr_buffer_drop(m_clearPixel);
+      m_clearPixel = nullptr;
+    }
     wlr_scene_node_set_enabled(&m_server->overviewBlurTree()->node, false);
 
     if (m_tree != nullptr) {
@@ -2290,6 +2356,7 @@ namespace andromeda {
     if (m_middleOutput == output) {
       clearMiddlePress();
     }
+    releaseDeck(**it);
     clearDesktop(**it);
     for (const auto& card : (*it)->cards) {
       destroyCard(card.get());

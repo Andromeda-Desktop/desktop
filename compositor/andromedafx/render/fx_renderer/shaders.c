@@ -19,6 +19,7 @@
 #include "blur2_frag_src.h"
 #include "border_frag_src.h"
 #include "box_shadow_frag_src.h"
+#include "box_shadow_persp_frag_src.h"
 #include "common_persp_vert_src.h"
 #include "common_vert_src.h"
 #include "corner_alpha_frag_src.h"
@@ -28,6 +29,7 @@
 #include "quad_grad_frag_src.h"
 #include "quad_grad_round_frag_src.h"
 #include "quad_round_frag_src.h"
+#include "shadow_integral_frag_src.h"
 #include "tex_frag_src.h"
 
 GLuint compile_shader(GLuint type, const GLchar* src) {
@@ -529,8 +531,10 @@ bool link_output_program(struct output_shader* shader) {
 }
 
 bool link_box_shadow_program(struct box_shadow_shader* shader) {
-  GLchar shadow_src[sizeof(box_shadow_frag_src) + sizeof(corner_alpha_frag_src) + 1];
-  snprintf(shadow_src, sizeof(shadow_src), "%s\n%s", box_shadow_frag_src, corner_alpha_frag_src);
+  GLchar shadow_src[sizeof(shadow_integral_frag_src) + sizeof(box_shadow_frag_src) + sizeof(corner_alpha_frag_src) + 2];
+  snprintf(
+      shadow_src, sizeof(shadow_src), "%s\n%s\n%s", shadow_integral_frag_src, box_shadow_frag_src, corner_alpha_frag_src
+  );
 
   GLuint prog;
   shader->program = prog = link_program(shadow_src);
@@ -551,6 +555,25 @@ bool link_box_shadow_program(struct box_shadow_shader* shader) {
   shader->clip_radius.bottom_left = glGetUniformLocation(prog, "clip_radius_bottom_left");
   shader->clip_radius.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
 
+  return true;
+}
+
+bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader) {
+  GLchar frag_src[sizeof(shadow_integral_frag_src) + sizeof(box_shadow_persp_frag_src) + 1];
+  snprintf(frag_src, sizeof(frag_src), "%s\n%s", shadow_integral_frag_src, box_shadow_persp_frag_src);
+
+  GLuint prog;
+  shader->program = prog = link_program_with_vert(common_persp_vert_src, frag_src);
+  if (!shader->program) {
+    return false;
+  }
+  shader->mvp = glGetUniformLocation(prog, "mvp");
+  shader->color = glGetUniformLocation(prog, "color");
+  shader->pos_attrib = glGetAttribLocation(prog, "pos");
+  shader->card_size = glGetUniformLocation(prog, "card_size");
+  shader->shadow_offset = glGetUniformLocation(prog, "shadow_offset");
+  shader->blur_sigma = glGetUniformLocation(prog, "blur_sigma");
+  shader->corner_radius = glGetUniformLocation(prog, "corner_radius");
   return true;
 }
 

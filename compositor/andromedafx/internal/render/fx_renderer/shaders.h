@@ -255,6 +255,20 @@ struct box_shadow_shader {
 
 bool link_box_shadow_program(struct box_shadow_shader* shader);
 
+// Shadow evaluated in card-local pixels on the perspective quad.
+struct box_shadow_persp_shader {
+  GLuint program;
+  GLint mvp;
+  GLint color;
+  GLint pos_attrib;
+  GLint card_size;
+  GLint shadow_offset;
+  GLint blur_sigma;
+  GLint corner_radius;
+};
+
+bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader);
+
 struct blur_shader {
   GLuint program;
   GLint proj;
