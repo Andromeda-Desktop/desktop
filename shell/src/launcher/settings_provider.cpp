@@ -30,7 +30,7 @@ std::vector<LauncherResult> launcher::settingsResults(
           .title = title,
           .subtitle = kind + " · " + i18n::tr(settings::settingsPageGroupLabelKey(page.group)),
           .glyphName = std::string(page.glyph),
-          .score = exact ? 1700.0 : prefix ? 1400.0 : 5.0,
+          .score = exact ? 1700.0 : prefix ? 1550.0 : 5.0,
       });
     }
   }

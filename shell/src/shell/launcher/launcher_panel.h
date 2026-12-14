@@ -394,6 +394,7 @@ private:
   std::string m_launcherAvatarPath;
   std::unique_ptr<ContextMenuPopup> m_actionsMenu;
   Signal<>::ScopedConnection m_appIconColorizeConn;
+  Signal<>::ScopedConnection m_togglePaletteConn;
   std::function<void(bool isImage)> m_onCopiedActivation;
   std::function<void()> m_onAppLaunch;
   std::function<std::size_t(const std::string&)> m_windowCounter;

@@ -13,6 +13,7 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "shell/panel/panel_surface_style.h"
+#include "ui/palette.h"
 
 LauncherPanel::LauncherPanel(ConfigService* config, AccountsService* accounts, AsyncTextureCache* asyncTextures)
     : m_iconResolver(true), m_config(config), m_accounts(accounts), m_asyncTextures(asyncTextures) {}
@@ -902,6 +903,11 @@ void LauncherPanel::create() {
   }
 
   m_appIconColorizeConn = shellAppIconColorizationChanged().connect([this] { refreshLauncherAppIconColorization(); });
+  m_togglePaletteConn = paletteChanged().connect([this] {
+    if (m_ui.input != nullptr && std::ranges::contains(m_results, "quick-toggle", &LauncherResult::presentation)) {
+      reapplyCurrentQuery();
+    }
+  });
 
   syncLauncherListStyle();
 }

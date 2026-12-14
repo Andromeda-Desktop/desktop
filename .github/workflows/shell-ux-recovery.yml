@@ -87,6 +87,10 @@ jobs:
           from pathlib import Path
           script = Path('walkthrough/docs/briefs/shell-ux/scripts/shell-audit.sh').read_text()
           script = script.replace("boot_headless 1", """boot_headless 1
+          cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'MODE'
+          [theme]
+          mode = "dark"
+          MODE
           mkdir -p "$RUNTIME/home/.local/share/applications"
           cat > "$RUNTIME/home/.local/share/applications/scrcpy.desktop" <<'APP'
           [Desktop Entry]
@@ -96,7 +100,13 @@ jobs:
           Exec=/usr/bin/true
           APP""")
           script = script.replace('1.5; tap 1; sleep 0.4', '''1.5
-                  if [[ "$q" = "dark mode" ]]; then tap 28; snap toggled 1.5; fi
+                  if [[ "$q" = "dark mode" ]]; then
+                    before=$("$NOCTALIA" msg theme-mode-get)
+                    tap 28
+                    snap toggled 2
+                    after=$("$NOCTALIA" msg theme-mode-get)
+                    note "Dark Mode: $before -> $after"
+                  fi
                   tap 1; sleep 0.4''')
           script = script.replace('snap nc-list 1.5', '''snap nc-list 1.5
                 convert "$OUT/nc-list.png" -resize 300% -colorspace gray -auto-level "$OUT/large.png"
@@ -123,6 +133,11 @@ jobs:
               echo "$shot"
               convert "artifacts/shell-ux/$shot.png" -resize 250% -colorspace gray -auto-level png:- | tesseract stdin stdout --psm 11 || rc=1
             done
+            for shot in more/q-wifi more/q-dark_mode more/toggled more/q-display cc/clip-empty cc/nc-empty notif/nc-list; do
+              echo "central crop $shot"
+              convert "artifacts/shell-ux/$shot.png" -gravity center -crop 940x600+0+0 +repage -resize 200% -colorspace gray -contrast-stretch 1%x1% png:- | tesseract stdin stdout --psm 6 || rc=1
+            done
+            grep -Fx "Dark Mode: dark -> light" artifacts/shell-ux/more/result.txt || rc=1
             grep -Fx later artifacts/shell-ux/notif/action.txt || rc=1
             exit "$rc"
           '
