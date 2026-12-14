@@ -87,9 +87,11 @@ jobs:
           from pathlib import Path
           script = Path('walkthrough/docs/briefs/shell-ux/scripts/shell-audit.sh').read_text()
           script = script.replace("boot_headless 1", """boot_headless 1
-          cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'MODE'
+          mood=light
+          if [[ "$CASE" = more ]]; then mood=dark; fi
+          cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<MODE
           [theme]
-          mode = "dark"
+          mode = "$mood"
           MODE
           mkdir -p "$RUNTIME/home/.local/share/applications"
           cat > "$RUNTIME/home/.local/share/applications/scrcpy.desktop" <<'APP'
@@ -114,7 +116,13 @@ jobs:
                   tesseract "$OUT/large.png" stdout --psm "$psm" tsv > "$OUT/ocr.tsv"
                   if read -r x y < <(python3 /src/later.py "$OUT/ocr.tsv"); then break; fi
                 done
+                if [[ -z "$x" || -z "$y" ]]; then
+                  convert "$OUT/nc-list.png" -resize 250% -colorspace gray -auto-level "$OUT/medium.png"
+                  tesseract "$OUT/medium.png" stdout --psm 11 tsv > "$OUT/medium.tsv"
+                  read -r x y < <(python3 /src/later.py "$OUT/medium.tsv" fallback)
+                fi
                 test -n "$x" && test -n "$y" || exit 1
+                note "Clicking the second Updates action at $x,$y"
                 ptr move "$x" "$y" pause 200 click 272 pause 400
                 grep -Fx later "$OUT/action.txt"''')
           Path('walkthrough.sh').write_text(script)
@@ -122,8 +130,19 @@ jobs:
           cat > later.py <<'PY'
           import csv, sys
           with open(sys.argv[1], encoding='utf8') as tsv:
-              row = next(r for r in csv.DictReader(tsv, delimiter=chr(9)) if r['text'].lower().strip() == 'later')
-              print((int(row['left']) + int(row['width']) // 2) // 3, (int(row['top']) + int(row['height']) // 2) // 3)
+              rows = [r for r in csv.DictReader(tsv, delimiter=chr(9)) if r.get('text', '').strip()]
+          factor = 2.5 if len(sys.argv) > 2 else 3
+          for i, row in enumerate(rows):
+              value = row['text'].lower().strip(' .,:;()-')
+              x = int(row['left']) / factor
+              y = (int(row['top']) + int(row['height']) / 2) / factor
+              if value == 'later':
+                  print(round(x + int(row['width']) / factor / 2), round(y))
+                  break
+              if factor == 2.5 and value == '12' and i + 1 < len(rows) and 'packag' in rows[i + 1]['text'].lower():
+                  # The action row is immediately below the 16 px body line (4 px inset, 32 px pill).
+                  print(round(x + 122), round(y + 28))
+                  break
           PY
           docker run --rm --user "$(id -u):$(id -g)" --device /dev/udmabuf -e CI=1 -e HOME=/tmp -e WLR_RENDERER_FORCE_SOFTWARE=1 -e WT=/src -e ANDROMEDA=/src/compositor/build-debug/andromeda -e NOCTALIA=/src/shell/build-debug/andromeda-shell -e ANDROMEDA_ASSETS_DIR=/src/libdesk-ui/assets -v "$PWD:/src" -w /src shell-ux-headless bash -euo pipefail -c '
             rc=0
