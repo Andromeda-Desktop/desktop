@@ -48,6 +48,14 @@ FFMPEG_FLAGS = ["--enable-shared", "--disable-static", "--disable-programs", "--
 MPV_FLAGS = ["-Dgpl=false", "-Dlibmpv=true", "-Dcplayer=false", "-Dbuild-date=false", "-Dtests=false",
              "-Dauto_features=disabled", "-Dgl=enabled", "-Dplain-gl=enabled", "-Dcoreaudio=enabled", "-Diconv=enabled",
              "-Dzlib=enabled", "-Dlcms2=enabled", "-Dvector=enabled"]
+# A formula's licence covers its programs too; by dylib name before the first dot, the licence of that library
+# alone, checked in its source.
+LIBRARY_LICENCE = {
+    "libfribidi": "LGPL-2.1-or-later",  # fribidi: the GPL files are bin/getopt*.c, linked only into its programs
+    "libintl": "LGPL-2.1-or-later",  # gettext: gettext-runtime/intl; libgettextpo, libtextstyle stay GPL
+    "libasprintf": "LGPL-2.1-or-later",  # gettext: gettext-runtime/libasprintf
+    "liblzma": "0BSD",  # xz: COPYING; the GPL files are the xzgrep, xzdiff, xzless and xzmore scripts
+}
 LICENCE_FILE = re.compile(r"(COPYING|LICEN[CS]E|NOTICE|COPYRIGHT|UNLICENSE)", re.IGNORECASE)
 # Dylib basename -> where it came from, for Inventory.json.
 ORIGIN = {}
@@ -125,7 +133,8 @@ def record(name, header, files, libs, licence, source, base=PREFIX):
                     out.write(f"\n==> {os.path.basename(path)} <==\n{f.read()}")
     else:
         print(f"{name}: no licence text, its dylibs cannot ship", file=sys.stderr)
-    origin = {lib: {"source": source, "licence": licence or "NOASSERTION", "notice": notice} for lib in libs}
+    origin = {lib: {"source": source, "licence": LIBRARY_LICENCE.get(lib.split(".")[0]) or licence or "NOASSERTION",
+                    "notice": notice} for lib in libs}
     ORIGIN.update(origin)
     return origin
 
@@ -356,7 +365,10 @@ def main():
             source += f"; bottle {bottle['url']} sha256 {bottle['sha256']}"
             libs = dylibs(os.path.join(keg, "lib"))
             texts = licence_files(keg) or (source_licences(src, os.path.join(tmp, "source")) if libs else [])
-            record(name, f"{name} {version} ({info['license']})\nsource: {source}", texts, libs, info["license"], source)
+            header = f"{name} {version} ({info['license']})"
+            header += "".join(f"\n{lib}: {LIBRARY_LICENCE[lib.split('.')[0]]}" for lib in libs
+                              if lib.split(".")[0] in LIBRARY_LICENCE)
+            record(name, f"{header}\nsource: {source}", texts, libs, info["license"], source)
             shutil.copytree(keg, PREFIX, dirs_exist_ok=True, symlinks=True)
         print(name, version)
     # Bottle .pc files name @@HOMEBREW_PREFIX@@/opt/NAME and @@HOMEBREW_CELLAR@@/NAME/VERSION; all merge into PREFIX.
