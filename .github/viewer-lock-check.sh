@@ -11,7 +11,6 @@ spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" "$VIEWER" "$RUNTIME/lease-2026
 pid=$!
 mapped() { run "$ANDROMEDA" windows --json | jq -e '[.. | objects | select(.app_id? == "dev.andromeda.Viewer")] | length > 0' > /dev/null; }
 WAIT_S=10 wait_for "no Viewer window" mapped
-run "$ANDROMEDA" msg maximize > /dev/null || true
 sleep 2
 shot locked
 run wtype -s 50 wrong -k Return

@@ -49,7 +49,7 @@ int main() {
     expect(model.hitCount() == 3 && model.currentOrdinal() == 2, "the count still includes all pages");
     model.startSearch("latency", 3, 20.0F);
     for (std::size_t page = 0; page < 6; ++page) {
-      model.setHits(page, page == 3 ? std::vector<RectF>{{0, 2, 3, 4}, {0, 32, 3, 34}} : hits(0));
+      model.setHits(page, page == 3 ? std::vector<viewer::RectF>{{0, 2, 3, 4}, {0, 32, 3, 34}} : hits(0));
       model.selectInitialHit();
     }
     expect(model.currentOrdinal() == 2, "the first visible match wins on a partially visible page");
