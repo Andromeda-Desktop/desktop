@@ -9,6 +9,10 @@
 int main() {
   using namespace shelf;
   namespace fs = std::filesystem;
+  TEST_CHECK(needsPayload("# browser\r\nhttps://example.com/image.png\r\n"));
+  TEST_CHECK(!needsPayload("file:///tmp/local\r\nhttps://example.com/image.png\r\n"));
+  TEST_CHECK(!needsPayload("file:///tmp/missing\r\n"));
+  TEST_CHECK(!needsPayload("# no files\r\n"));
   HeldFiles files;
   TEST_CHECK(files.park({"/a", "/b", "/c"}, 1).empty());
   TEST_CHECK(files.uris(files.ids()) == "file:///a\r\nfile:///b\r\nfile:///c\r\n");
@@ -61,8 +65,10 @@ int main() {
   TEST_CHECK(files.park({capture->path}, 7).size() == 1);
   TEST_CHECK(files.captures()[0].expires == 0);
   auto dropped = files.remove({files.entries()[0].id}, 8);
+  TEST_CHECK(files.nextExpiry() == 8 + kRetention);
   TEST_CHECK(purge(root, files.captures(), 8 + kRetention - 1).empty());
   files.restore(dropped);
+  TEST_CHECK(!files.nextExpiry());
   TEST_CHECK(purge(root, files.captures(), 9 + kRetention).empty());
   std::ofstream(root / "state") << files.encode();
   auto again = HeldFiles::read(root / "state", root);
@@ -71,7 +77,7 @@ int main() {
   auto gone = purge(root, again.captures(), 10 + kRetention);
   TEST_CHECK(gone.size() == 1 && !fs::exists(capture->path));
   again.forget(gone);
-  TEST_CHECK(again.captures().empty());
+  TEST_CHECK(again.captures().empty() && !again.nextExpiry());
   const auto victim = root / "keep";
   std::ofstream(victim) << "user file";
   fs::create_symlink(victim, capture->path);

@@ -66,23 +66,32 @@ namespace shelf {
   void Edge::drag(const ShellWaylandConnection::ShelfDrag& event) {
     if (!m_store.canReceive()) return;
     if (event.ended) {
+      if (m_location.id == event.id) m_location = {};
       if (!m_surface || m_pill || event.id != m_id || m_receipt) return;
       // Drop and leave can precede the shell event. Keep the offer alive until the worker replies.
       if (event.dropped && (m_pending || m_armed)) m_delay.start(5s, [this] { retreat(); });
       else retreat();
       return;
     }
-    for (const auto& out : m_wayland.outputs()) {
-      if (!event.output.empty() && out.output && out.done && out.connectorName == event.output) {
-        show(out, event.right, false, event.id);
-        return;
-      }
-    }
-    reset();
+    if (!m_pill && m_surface && m_id != event.id) reset();
+    m_location = event;
+    sync();
   }
 
   void Edge::sync() {
-    if (!m_store.enabled()) return reset();
+    if (!m_store.enabled()) {
+      m_location = {};
+      return reset();
+    }
+    if (m_location.id && !m_pending && !m_receipt && !m_closing) {
+      for (const auto& out : m_wayland.outputs()) {
+        if (!m_location.output.empty() && out.output && out.done && out.hasUsableGeometry()
+            && out.connectorName == m_location.output) {
+          return show(out, m_location.right, false, m_location.id);
+        }
+      }
+      if (m_surface && !m_pill) reset();
+    }
     if (m_surface && !m_pill) return;
     const auto& files = m_store.files();
     if (files.entries().empty()) return reset();
@@ -146,10 +155,15 @@ namespace shelf {
           },
           .leave = [this] { if (!m_receipt && !m_pending) arm(false); },
       });
-      auto receiver = m_store.receiver([](float, float) { return true; }, [this, alive = std::weak_ptr(m_alive)] {
-        if (!alive.expired()) landed();
+      auto receiver = m_store.receiver([](float, float) { return true; }, [this, alive = std::weak_ptr(m_alive)](bool ok) {
+        if (alive.expired()) return;
+        if (ok) landed();
+        else retreat();
       });
-      receiver.released = [this] { m_pending = true; };
+      receiver.released = [this] {
+        m_pending = true;
+        m_surface->setInputRegion({});
+      };
       dnd->setReceiver(surface, std::move(receiver));
     }
   }
@@ -176,6 +190,7 @@ namespace shelf {
 
   void Edge::retreat() {
     if (!m_surface || m_closing) return;
+    if (m_location.id == m_id) m_location = {};
     m_closing = true;
     m_surface->setInputRegion({});
     if (spatial()) m_glass.animate(Property::Translate, Curve::SpringClose, {(m_right ? 1.0 : -1.0) * (m_surface->width() + m_inset)});
@@ -262,7 +277,7 @@ namespace shelf {
     m_caption->layout(renderer);
     m_caption->setPosition((w - m_caption->width()) / 2, body / 2 + m_face->height() / 2 - pad / 2);
     const InputRect bounds{0, int(y), int(w), int(std::ceil(body))};
-    if (!m_closing && !m_receipt) m_surface->setInputRegion({bounds});
+    if (!m_closing && !m_receipt && !m_pending) m_surface->setInputRegion({bounds});
     const auto material = Style::islandGlass();
     const bool tint = m_surface->setGlassCard(GlassCard{
         .rect = GlassRect::from(bounds), .radius = radius, .material = material, .node = m_card});

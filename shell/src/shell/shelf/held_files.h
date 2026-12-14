@@ -41,6 +41,7 @@ namespace shelf {
     Undo remove(const std::vector<Id>&, Time);
     void restore(const Undo&);
     void keep(Capture, Time);
+    std::optional<Time> nextExpiry() const;
     void forget(const std::vector<Capture>&);
     std::vector<Id> ids() const;
     std::string uris(const std::vector<Id>&) const;
@@ -61,6 +62,7 @@ namespace shelf {
     Undo finish(HeldFiles&, bool performed, bool finished, std::uint32_t action, Time);
   };
 
+  bool needsPayload(std::string_view list);
   bool validPath(const std::filesystem::path&);
   std::size_t byteLimit(std::string_view);
   std::optional<Capture> importData(const std::filesystem::path&, std::string_view, const std::string&, Time);

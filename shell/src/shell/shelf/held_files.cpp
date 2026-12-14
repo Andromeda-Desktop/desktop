@@ -46,6 +46,21 @@ namespace shelf {
     };
   }
 
+  bool needsPayload(std::string_view list) {
+    const auto urls = uri::parseUriList(list);
+    return !urls.empty() && std::ranges::all_of(urls, [](const auto& url) {
+      return url.starts_with("https://") || url.starts_with("http://");
+    });
+  }
+
+  std::optional<Time> HeldFiles::nextExpiry() const {
+    std::optional<Time> next;
+    for (const auto& item : m_captures) {
+      if (item.expires > 0 && (!next || item.expires < *next)) next = item.expires;
+    }
+    return next;
+  }
+
   bool validPath(const fs::path& path) {
     const auto& raw = path.native();
     return path.is_absolute() && raw.size() < 4096 && raw.find('\0') == std::string::npos

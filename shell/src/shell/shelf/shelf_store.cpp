@@ -29,6 +29,7 @@ namespace shelf {
     struct Import {
       Paths paths;
       std::optional<Capture> capture;
+      bool usePayload = false;
     };
   }
 
@@ -54,7 +55,7 @@ namespace shelf {
         m_files = std::move(result.first);
         m_ready = true;
         if (result.second) changed();
-        else { syncWatches(); updateFan(); m_changed(); }
+        else { syncWatches(); updateFan(); scheduleExpiry(); m_changed(); }
       });
   }
 
@@ -112,22 +113,20 @@ namespace shelf {
     changed();
   }
 
-  DragAndDrop::Receiver Store::receiver(std::function<bool(float, float)> contains, std::function<void()> settled) {
+  DragAndDrop::Receiver Store::receiver(std::function<bool(float, float)> contains, std::function<void(bool)> settled) {
     return {
         .accepted = {uri::kUriListMime, "image/png", "image/jpeg", "image/webp",
                      "text/plain;charset=utf-8", "text/plain", "UTF8_STRING"},
         .contains = std::move(contains),
         .limit = byteLimit,
-        .begin = [this, alive = std::weak_ptr(m_alive), settled = std::move(settled)] {
-          return [this, alive, epoch = alive.expired() ? 0 : m_epoch, settled]
-                 (std::string mime, std::string data, std::function<void(bool)> done) {
+        .begin = [this, alive = std::weak_ptr(m_alive)] {
+          return [this, alive, epoch = alive.expired() ? 0 : m_epoch]
+                 (std::string mime, std::string data, std::function<void(bool)> done, std::function<void()> fallback) {
             if (alive.expired() || !canReceive() || epoch != m_epoch) return done(false);
-            accept(std::move(mime), std::move(data), [done = std::move(done), settled](bool ok) {
-              done(ok);
-              if (ok && settled) settled();
-            });
+            accept(std::move(mime), std::move(data), std::move(done), std::move(fallback));
           };
         },
+        .settled = std::move(settled),
     };
   }
 
@@ -135,19 +134,22 @@ namespace shelf {
     accept(uri::kUriListMime, std::move(bytes), [](bool) {});
   }
 
-  void Store::accept(std::string mime, std::string bytes, std::function<void(bool)> done) {
+  void Store::accept(std::string mime, std::string bytes, std::function<void(bool)> done,
+                     std::function<void()> fallback) {
     if (!enabled() || bytes.empty() || bytes.size() > byteLimit(mime)) {
       if (enabled()) m_notice("No local files to hold", {});
       return done(false);
     }
     const auto result = std::make_shared<Import>();
-    auto ready = [this, alive = std::weak_ptr(m_alive), result, epoch = m_epoch, done = std::move(done)](bool success) {
+    auto ready = [this, alive = std::weak_ptr(m_alive), result, epoch = m_epoch, done = std::move(done),
+                  fallback = std::move(fallback)](bool success) {
       if (alive.expired()) return done(false);
       if (result->capture) m_files.keep(std::move(*result->capture), std::time(nullptr));
       if (!enabled() || epoch != m_epoch) {
         if (result->capture) changed();
         return done(false);
       }
+      if (result->usePayload && fallback) return fallback();
       if (!success || result->paths.empty()) {
         m_notice("Couldn't hold this drop", {});
         return done(false);
@@ -161,6 +163,7 @@ namespace shelf {
       BlockingPool::instance().run<bool>(
         m_alive, [result, data = std::move(bytes)] {
           auto paths = shell::dock::localPaths(data, true);
+          if (paths.empty()) result->usePayload = needsPayload(data);
           if (paths.empty() || paths.size() > kLimit) return false;
           for (const auto& path : paths) {
             std::error_code ec;
@@ -223,7 +226,28 @@ namespace shelf {
     });
   }
 
+  void Store::scheduleExpiry() {
+    m_expiry.stop();
+    const auto next = m_files.nextExpiry();
+    if (!next || m_purging) return;
+    const auto now = std::time(nullptr);
+    // One deadline, never a periodic sweep. A failed unlink backs off instead of spinning on an expired entry.
+    const Time delay = *next <= now ? 3600 : std::min<Time>(*next - now, kRetention);
+    m_expiry.start(std::chrono::seconds(delay), [this] {
+      m_purging = true;
+      BlockingPool::instance().run<std::vector<Capture>>(
+          m_alive, [items = m_files.captures()] { return purge(payloads(), items, std::time(nullptr)); },
+          [this](auto expired) {
+            m_purging = false;
+            if (expired.empty()) return scheduleExpiry();
+            m_files.forget(expired);
+            changed();
+          });
+    });
+  }
+
   void Store::changed() {
+    scheduleExpiry();
     syncWatches();
     updateFan();
     m_dirty = true;

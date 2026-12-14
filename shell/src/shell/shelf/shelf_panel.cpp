@@ -314,6 +314,11 @@ namespace shelf {
         }
       }
     }
+    const bool focusTray = PanelManager::instance().inputDispatcher().focusedArea() == m_tray->focusArea();
+    if (animate && m_inTray && m_index < m_ids.size()) {
+      const auto active = std::ranges::find(next, m_ids[m_index]);
+      if (active != next.end()) m_index = static_cast<std::size_t>(active - next.begin());
+    }
     m_held.clear();
     m_ids = std::move(next);
     for (const auto& item : m_store.files().entries()) m_held.push_back(item.path);
@@ -321,7 +326,7 @@ namespace shelf {
     m_tray->setVisible(!m_ids.empty());
     m_bundle->setText(std::to_string(m_ids.size()) + (m_ids.size() == 1 ? " file" : " files"));
     m_tray->notifyDataChanged();
-    choose(m_inTray && !m_ids.empty(), m_index, false);
+    choose(m_inTray && !m_ids.empty(), m_index, focusTray && m_ids.empty());
   }
 
   void ShelfPanel::select(Tab tab) {
@@ -343,19 +348,25 @@ namespace shelf {
         }, [this, request = ++m_sequence](Listing result) {
           if (!m_open || request != m_sequence) return;
           if (m_query.empty()) m_last[static_cast<std::size_t>(m_tab)] = result;
-          display(std::move(result));
+          display(std::move(result), m_query.empty());
           PanelManager::instance().requestLayout();
         });
   }
 
-  void ShelfPanel::display(Listing result) {
+  void ShelfPanel::display(Listing result, bool refresh) {
+    // A warm list can already have keyboard focus when the worker returns the fresh ordering.
+    std::optional<std::size_t> selected;
+    if (refresh && !m_inTray && m_index < m_listing.paths.size()) {
+      const auto item = std::ranges::find(result.paths, m_listing.paths[m_index]);
+      if (item != result.paths.end()) selected = static_cast<std::size_t>(item - result.paths.begin());
+    }
     m_listing = std::move(result);
     m_status->setVisible(m_listing.paths.empty());
     m_status->setText(m_query.empty() ? "No files yet" : "No matching files");
     m_grid->setSections(m_listing.starts, scaled(Tokens::spaceP24));
     m_grid->notifyDataChanged();
-    m_grid->scrollView().setScrollOffset(0);
-    if (!m_inTray) choose(false, 0, false);
+    if (!selected) m_grid->scrollView().setScrollOffset(0);
+    if (!m_inTray) choose(false, selected.value_or(0), false);
   }
 
   void ShelfPanel::choose(bool tray, std::size_t index, bool focus) {

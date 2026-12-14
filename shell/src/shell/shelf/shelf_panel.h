@@ -46,7 +46,7 @@ namespace shelf {
     void syncHeld(bool animate = false);
     void select(Tab);
     void requestList();
-    void display(Listing);
+    void display(Listing, bool refresh = false);
     void choose(bool tray, std::size_t index, bool focus);
     void open(std::filesystem::path);
     void showAll();

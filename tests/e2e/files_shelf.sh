@@ -72,11 +72,12 @@ with_noctalia '
   wait_for "Delete did not remove the first tile" jq -e "(.held|length)==1 and (.held[0][0]|endswith(\"/one.txt\"))" "$STATE"
   ptr mod control tap 44 mod none
   wait_for "Undo did not restore exact order" jq -e "(.held|length)==2 and (.held[0][0]|endswith(\"/three.txt\"))" "$STATE"
-  ptr tap 111
+  # Undo inserts three at the front but must preserve focus on one. Move left to remove three.
+  ptr tap 105 tap 111
   wait_for "did not prepare last held file" jq -e "(.held|length)==1 and (.held[0][0]|endswith(\"/one.txt\"))" "$STATE"
   ptr tap 1
   wait_for "could not close before GTK" closed
-  GDK_BACKEND=wayland python3 -I "$TARGET" shelf-target "$H/Docs/one.txt" > "$OUT/target.log" 2>&1 &
+  GDK_BACKEND=wayland python3 -I "$TARGET" shelf-target "$H/Docs/one.txt" --web-source > "$OUT/target.log" 2>&1 &
   target() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-target\")][0]"; }
   wait_for "GTK target missing" target
   settle_shell
@@ -84,17 +85,17 @@ with_noctalia '
   tx=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") - 32 ))
   ty=$(( $(jq .y <<< "$w") + $(jq .h <<< "$w") / 2 ))
   delivered() { [[ $(grep -c "^dropped file://.*/Docs/one.txt$" "$OUT/target.log") == "$1" ]]; }
-  for mode in cancel alt none; do
+  for mode in no-target alt none; do
     open 1
-    if [[ $mode == cancel ]]; then
-      ptr move "$sx" "$sy" press 272 move "$((sx+24))" "$((sy+12))" pause 250 tap 1 pause 200 release 272
+    if [[ $mode == no-target ]]; then
+      ptr move "$sx" "$sy" press 272 move "$((sx+24))" "$((sy+12))" pause 450 release 272
     else
       ptr move "$sx" "$sy" press 272 move "$((sx+24))" "$((sy+12))" pause 250 move "$tx" "$ty" \
         mod "$mode" pause 180 move "$((tx+1))" "$ty" pause 200 release 272 mod none
     fi
     wait_for "the $mode drag did not finish" closed
     case $mode in
-      cancel) delivered 0 ;;
+      no-target) delivered 0 ;;
       alt) wait_for "Alt did not deliver the URI" delivered 1 ;;
       none) wait_for "plain drop did not deliver the URI" delivered 2 ;;
     esac
@@ -103,5 +104,11 @@ with_noctalia '
   done
   wait_for "successful drop left the file parked" jq -e "(.held|length)==0" "$STATE"
   grim "$OUT/completed.png"
+  # The same target offers a remote URI plus actual text from its left half. Only the bytes should be stored.
+  wx=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") / 4 ))
+  ptr move "$wx" "$ty" pause 200 press 272 move "$((wx+20))" "$ty" pause 250 move 920 360 pause 450 \
+      move 1198 360 pause 300 move 1200 360 pause 180 release 272
+  wait_for "browser fallback did not persist a text file" jq -e "(.held|length)==1 and (.held[0][0]|endswith(\".txt\")) and (.owned|length)==1" "$STATE"
+  grep -Fx "selected browser text" "$H/.local/share/andromeda/shelf/$(jq -r .owned[0][0] "$STATE")"
 '
 echo "PASS Files Shelf"

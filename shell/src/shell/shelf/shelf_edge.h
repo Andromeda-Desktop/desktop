@@ -46,6 +46,7 @@ namespace shelf {
     Label* m_caption = nullptr;
     Node* m_face = nullptr;
     std::vector<std::string> m_previews;
+    ShellWaylandConnection::ShelfDrag m_location;
     wl_output* m_output = nullptr;
     std::string m_connector;
     float m_scale = 1.0F, m_growth = 0.0F;

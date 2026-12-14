@@ -42,9 +42,11 @@ public:
     std::vector<std::string> accepted;
     std::function<bool(float, float)> contains;
     std::function<std::size_t(std::string_view)> limit;
-    using Commit = std::function<void(std::string, std::string, std::function<void(bool)>)>;
+    // Hand the receiver a single alternate representation, loaded only if requested.
+    using Commit = std::function<void(std::string, std::string, std::function<void(bool)>, std::function<void()>)>;
     std::function<Commit()> begin;
     std::function<void()> released;
+    std::function<void(bool)> settled;
   };
 
   [[nodiscard]] static std::unique_ptr<DragAndDrop> create(WaylandConnection& connection,

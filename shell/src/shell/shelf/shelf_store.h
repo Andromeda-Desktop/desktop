@@ -18,7 +18,7 @@ namespace shelf {
     [[nodiscard]] const HeldFiles& files() const { return m_files; }
     void remember(std::string output, bool right, double position);
     [[nodiscard]] DragAndDrop::Receiver receiver(std::function<bool(float, float)> contains,
-                                                 std::function<void()> settled = {});
+                                                 std::function<void(bool)> settled = {});
     void paste(std::string bytes);
     bool draggingOut = false;
     [[nodiscard]] bool canReceive() const { return enabled() && !draggingOut; }
@@ -30,7 +30,8 @@ namespace shelf {
     void complete(Undo removed);
     void changed();
     void flush();
-    void accept(std::string mime, std::string bytes, std::function<void(bool)> done);
+    void accept(std::string mime, std::string bytes, std::function<void(bool)> done,
+                std::function<void()> fallback = {});
     void syncWatches();
     DirectoryWatcher* m_dirs = nullptr;
     std::map<std::filesystem::path, DirectoryWatcher::WatchId> m_watches;
@@ -42,6 +43,9 @@ namespace shelf {
     std::vector<std::string> m_fan;
     std::vector<Id> m_faces;
     std::uint64_t m_fanRevision = 0;
+    void scheduleExpiry();
+    Timer m_expiry;
+    bool m_purging = false;
     Timer m_save;
     Notice m_notice;
     std::function<void()> m_changed;

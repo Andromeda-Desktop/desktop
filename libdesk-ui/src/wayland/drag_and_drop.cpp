@@ -334,7 +334,10 @@ void DragAndDrop::onDrop() {
   }
   int fds[2];
   if (::pipe2(fds, O_CLOEXEC) != 0) {
+    std::function<void(bool)> settled;
+    if (auto r = m_receivers.find(m_over); m_receiving && r != m_receivers.end()) settled = r->second.settled;
     onLeave();
+    if (settled) settled(false);
     return;
   }
   wl_data_offer_receive(m_offer, m_mime.c_str(), fds[1]);
@@ -351,26 +354,53 @@ void DragAndDrop::onDrop() {
   const std::string mime = m_mime;
   if (m_receiving) {
     const auto receiver = m_receivers.find(surface);
-    const auto released = receiver != m_receivers.end() ? receiver->second.released : nullptr;
-    if (receiver == m_receivers.end() || (v3(offer) && negotiated != Copy)) {
-      if (released) released();
+    if (receiver == m_receivers.end()) {
       ::close(fds[0]);
       releaseOffer(offer);
       return;
     }
-    // A receiver may disappear while its source writes the pipe.
-    const auto limit = receiver->second.limit(mime);
-    auto commit = receiver->second.begin();
-    if (released) released();
-    auto complete = [this, alive = std::weak_ptr(m_alive), offer, once = std::make_shared<bool>(false)](bool ok) {
+    const auto& target = receiver->second;
+    const auto alive = std::weak_ptr(m_alive);
+    auto complete = [this, alive, offer, settled = target.settled, once = std::make_shared<bool>(false)](bool ok) {
       if (alive.expired() || std::exchange(*once, true)) return;
       if (ok && v3(offer)) wl_data_offer_finish(offer);
       releaseOffer(offer);
+      if (settled) settled(ok);
     };
-    pipe_io::readPipeAsync(fds[0], limit, m_alive,
-      [commit = std::move(commit), mime, complete](pipe_io::ReadResult read) {
+    const auto released = target.released;
+    if (v3(offer) && negotiated != Copy) {
+      ::close(fds[0]);
+      if (released) released();
+      return complete(false);
+    }
+    // A receiver may disappear while its source writes the pipe.
+    const auto limit = target.limit(mime);
+    auto commit = target.begin();
+    std::function<void()> fallback;
+    if (mime == uri::kUriListMime) {
+      const auto& types = m_offers[offer];
+      for (const auto& candidate : target.accepted) {
+        if (candidate == mime || !std::ranges::contains(types, candidate)) continue;
+        fallback = [this, alive, offer, candidate, cap = target.limit(candidate), commit, complete] {
+          if (alive.expired() || !m_offers.contains(offer)) return;
+          int other[2];
+          if (::pipe2(other, O_CLOEXEC) != 0) return complete(false);
+          wl_data_offer_receive(offer, candidate.c_str(), other[1]);
+          ::close(other[1]);
+          wl_display_flush(m_connection.display());
+          pipe_io::readPipeAsync(other[0], cap, alive, [candidate, commit, complete](pipe_io::ReadResult read) {
+            if (!read.ok()) return complete(false);
+            commit(candidate, std::move(read.bytes), complete, {});
+          });
+        };
+        break;
+      }
+    }
+    if (released) released();
+    pipe_io::readPipeAsync(fds[0], limit, alive,
+      [commit = std::move(commit), mime, complete, fallback = std::move(fallback)](pipe_io::ReadResult read) {
         if (!read.ok()) return complete(false);
-        commit(mime, std::move(read.bytes), complete);
+        commit(mime, std::move(read.bytes), complete, fallback);
       });
     return;
   }
