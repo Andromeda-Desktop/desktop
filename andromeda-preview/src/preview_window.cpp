@@ -372,7 +372,12 @@ namespace preview {
         ? i18n::tr("preview.nav.position", "current", index, "total", total) : std::string{};
     load(path);
     if (m_surface) {
-      m_surface->setParentWindow(windowHandle);
+      if (m_windowHandle != windowHandle) {
+        m_windowHandle = windowHandle;
+        if (!m_parentSuspended) {
+          m_surface->setParentWindow(m_windowHandle);
+        }
+      }
       invalidate();
       return;
     }
@@ -1208,6 +1213,7 @@ namespace preview {
   }
 
   void PreviewWindow::openSurface(const std::string& windowHandle, Dimensions media) {
+    m_windowHandle = windowHandle;
     m_surface = std::make_unique<ToplevelSurface>(m_loop.wayland());
     m_surface->setRenderContext(&m_loop.renderContext());
     m_surface->setAnimationManager(&m_animations);
@@ -1215,6 +1221,16 @@ namespace preview {
     m_surface->setConfigureCallback([this](std::uint32_t, std::uint32_t) {
       if (m_surface) {
         m_surface->requestLayout();
+      }
+    });
+    m_surface->setStateCallback([this](const ToplevelState& state) {
+      if (m_fullscreenRequest && *m_fullscreenRequest != state.fullscreen) {
+        return;
+      }
+      m_fullscreenTimer.stop();
+      m_fullscreenRequest.reset();
+      if (!state.fullscreen) {
+        restoreParent();
       }
     });
     m_surface->setPrepareFrameCallback([this](bool, bool needsLayout) { prepareFrame(needsLayout); });
@@ -1290,6 +1306,10 @@ namespace preview {
     }
     m_pendingOpen.reset();
     m_firstSizeTimer.stop();
+    m_fullscreenTimer.stop();
+    m_fullscreenRequest.reset();
+    m_windowHandle.clear();
+    m_parentSuspended = false;
     m_live->store(++m_generation);
     dropHelper();
     m_input.pointerLeave();
@@ -1926,6 +1946,29 @@ namespace preview {
     }
   }
 
+  void PreviewWindow::requestFullscreen(bool fullscreen) {
+    if (fullscreen && !m_parentSuspended) {
+      // An attached dialog cannot fullscreen; the foreign-parent grant remains valid for the return trip.
+      m_parentSuspended = true;
+      m_surface->setParentWindow({});
+    }
+    m_fullscreenRequest = fullscreen;
+    m_surface->setFullscreen(fullscreen);
+    // A compositor may deny the request or coalesce a fast enter and exit without a state change.
+    m_fullscreenTimer.start(std::chrono::seconds(1), [this] {
+      m_fullscreenRequest.reset();
+      if (!m_surface->state().fullscreen) {
+        restoreParent();
+      }
+    });
+  }
+
+  void PreviewWindow::restoreParent() {
+    if (std::exchange(m_parentSuspended, false)) {
+      m_surface->setParentWindow(m_windowHandle);
+    }
+  }
+
   void PreviewWindow::onKeyboard(const KeyboardEvent& event) {
     if (!m_surface || !event.pressed || m_loop.wayland().lastKeyboardSurface() != m_surface->wlSurface()) {
       return;
@@ -1967,12 +2010,14 @@ namespace preview {
     case XKB_KEY_f:
     case XKB_KEY_F:
       if (!event.repeat) {
-        m_surface->setFullscreen(!m_surface->state().fullscreen);
+        requestFullscreen(!m_fullscreenRequest.value_or(m_surface->state().fullscreen));
       }
       break;
     case XKB_KEY_Escape:
-      if (m_surface->state().fullscreen) {
-        m_surface->setFullscreen(false);
+      if (m_fullscreenRequest || m_surface->state().fullscreen) {
+        if (m_fullscreenRequest.value_or(true)) {
+          requestFullscreen(false);
+        }
         break;
       }
       [[fallthrough]];

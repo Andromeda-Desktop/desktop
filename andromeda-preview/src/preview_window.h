@@ -96,6 +96,8 @@ namespace preview {
     void openInDefaultApp();
     void chooseApplication();
     void onKeyboard(const KeyboardEvent& event);
+    void requestFullscreen(bool fullscreen);
+    void restoreParent();
     void goToPage(std::size_t index);
     void zoomTo(float zoom, float x, float y);
     void applyPan();
@@ -194,6 +196,10 @@ namespace preview {
     Timer m_spinnerTimer;
     Timer m_firstSizeTimer;
     std::optional<std::string> m_pendingOpen;
+    std::string m_windowHandle;
+    Timer m_fullscreenTimer;
+    std::optional<bool> m_fullscreenRequest;
+    bool m_parentSuspended = false;
     bool m_failed = false;
     bool m_denied = false;
     std::string m_shownNote;
