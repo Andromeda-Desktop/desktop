@@ -234,6 +234,7 @@ namespace viewer {
   }
 
   ViewerWindow::~ViewerWindow() {
+    m_window.animations().cancel(m_arrowFade);
     if (unsaved()) {
       kLog.info("unsaved edits dropped: {}", m_path.string());
     }
@@ -1495,6 +1496,9 @@ namespace viewer {
     m_column = nullptr;
     m_noteInput = nullptr;
     m_password = nullptr;
+    m_window.animations().cancel(m_arrowFade);
+    m_arrowFade = 0;
+    m_photoArrows = nullptr;
     m_photoNode = nullptr;
     m_pointerX = m_pointerY = -1.0F;
     m_pan.reset();
@@ -1579,6 +1583,20 @@ namespace viewer {
     placePhoto();
   }
 
+  void ViewerWindow::showPhotoArrows(bool show) {
+    if (m_photoArrows == nullptr) {
+      return;
+    }
+    m_arrowFade = m_window.animations().drive(
+        m_arrowFade, m_photoArrows->opacity(), show ? 1.0F : 0.0F, Style::spring(Tokens::springFade),
+        [this](float opacity) {
+          if (m_photoArrows != nullptr) {
+            m_photoArrows->setOpacity(opacity);
+            m_window.invalidate();
+          }
+        }, [this] { m_arrowFade = 0; });
+  }
+
   void ViewerWindow::placePhoto() {
     if (m_photoNode == nullptr) {
       return;
@@ -1609,8 +1627,14 @@ namespace viewer {
       m_pointerX = d.localX;
       m_pointerY = d.localY;
     };
-    canvas->setOnEnter(point);
-    canvas->setOnLeave([this] { m_pointerX = m_pointerY = -1.0F; });
+    canvas->setOnEnter([this, point](const InputArea::PointerData& d) {
+      point(d);
+      showPhotoArrows(true);
+    });
+    canvas->setOnLeave([this] {
+      m_pointerX = m_pointerY = -1.0F;
+      showPhotoArrows(false);
+    });
     canvas->setOnPress([this, area = canvas.get()](const InputArea::PointerData& d) {
       m_pan = d.pressed ? std::optional<Pan>(Pan{.x = d.sceneX, .y = d.sceneY}) : std::nullopt;
       area->setCursorShape(d.pressed ? ::CursorShape::Grabbing : ::CursorShape::Default);
@@ -1650,6 +1674,29 @@ namespace viewer {
         placePhoto();
       }
     });
+    if (m_folder.size() > 1) {
+      const float s = m_window.uiScale();
+      const float size = Tokens::sizeControlL * s;
+      auto arrows = ui::node({.width = m_areaWidth, .height = m_areaHeight,
+                              .opacity = 0.0F, .participatesInLayout = false});
+      m_photoArrows = arrows.get();
+      for (const int stepBy : {-1, 1}) {
+        const bool prev = stepBy < 0;
+        if (prev ? m_folderIndex == 0 : m_folderIndex + 1 >= m_folder.size()) {
+          continue;
+        }
+        auto button = ui::button({.glyph = std::string(prev ? "chevron-left" : "chevron-right"),
+                                  .glyphSize = Tokens::sizeSymbolL * s, .variant = ButtonVariant::Default,
+                                  .tooltip = i18n::tr(prev ? "viewer.photo.previous" : "viewer.photo.next"),
+                                  .radius = Style::scaledRadius(Tokens::radiusR20, s), .width = size, .height = size,
+                                  .participatesInLayout = false, .onClick = [this, stepBy] { step(stepBy); },
+                                  .onEnter = [this] { showPhotoArrows(true); },
+                                  .onLeave = [this] { showPhotoArrows(false); }});
+        button->setPosition(prev ? pad : m_areaWidth - size - pad, (m_areaHeight - size) / 2.0F);
+        arrows->addChild(std::move(button));
+      }
+      canvas->addChild(std::move(arrows));
+    }
     return canvas;
   }
 
@@ -1662,7 +1709,7 @@ namespace viewer {
                         .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1});
     };
     if (m_mode == Mode::Image && m_folder.size() > 1) {
-      bar->addChild(footnote(std::format("{} of {}", m_folderIndex + 1, m_folder.size())));
+      bar->addChild(footnote(i18n::tr("viewer.photo.position", "current", m_folderIndex + 1, "total", m_folder.size())));
     }
     const auto addShare = [&] {
       bar->addChild(ui::button({.out = &m_shareButton, .glyph = std::string("share"), .glyphSize = Tokens::sizeSymbol * s,

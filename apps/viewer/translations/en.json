@@ -50,6 +50,11 @@
     "title": "Open a document or image",
     "caption": "or drop a file here"
   },
+  "photo": {
+    "position": "{current} of {total}",
+    "previous": "Previous photo",
+    "next": "Next photo"
+  },
   "tools": {
     "select-text": "Select Text",
     "highlight": "Highlight",

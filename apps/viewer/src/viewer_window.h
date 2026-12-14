@@ -417,6 +417,9 @@ namespace viewer {
     Image* m_photoNode = nullptr;
     float m_pointerX = -1.0F;
     float m_pointerY = -1.0F;
+    Node* m_photoArrows = nullptr;
+    AnimationManager::Id m_arrowFade = 0;
+    void showPhotoArrows(bool show);
     void placePhoto();
     void zoomPhoto(float scale);
     [[nodiscard]] std::unique_ptr<Node> buildPhoto(Renderer& renderer);
