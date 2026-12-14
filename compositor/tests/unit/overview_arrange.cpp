@@ -290,4 +290,144 @@ ANDROMEDA_TEST(spacesThumbsReachFullOpacityOnAConstrainedPlacement) {
   CHECK_EQ(thumbReveal(Style::Spaces, p, p.main->y, 1.0), 1.0);
 }
 
+namespace {
+  Input deckInput(double w, double h, size_t workspaces, double ui = 1.0, size_t current = 0) {
+    Input in;
+    in.width = w;
+    in.height = h;
+    in.usable = {0.0, 44.0 * ui, w, h - 44.0 * ui};
+    in.workspaces.resize(workspaces);
+    in.current = current;
+    in.ui = ui;
+    return in;
+  }
+} // namespace
+
+ANDROMEDA_TEST(deckStyleRegistersNameAndPlaceDeck) {
+  CHECK_EQ(styleName(Style::Deck), std::string_view{"deck"});
+  CHECK(styleNamed("deck") == Style::Deck);
+  const Placement p = place(Style::Deck, sample(Arrangement::Scrolling));
+  CHECK_EQ(p.cards.size(), size_t{3});
+  CHECK(p.plus.has_value());
+  CHECK(p.filter.has_value());
+}
+
+ANDROMEDA_TEST(deckRestingSizeAndNeighborsFitAt16By9) {
+  struct Mode {
+    double w;
+    double h;
+    double ui;
+    bool expectFullRest;
+  };
+  for (const Mode& mode : std::array<Mode, 5>{{
+           {1280.0, 720.0, 1.0, true},
+           {1280.0, 720.0, 1.5, false},
+           {1920.0, 1080.0, 1.0, true},
+           {2560.0, 1440.0, 1.0, true},
+           {3840.0, 2160.0, 1.0, true},
+       }}) {
+    const Input in = deckInput(mode.w, mode.h, 5, mode.ui, 2);
+    const DeckPlacement deck = placeDeck(in, 2.0, 1.0);
+    CHECK_EQ(deck.cards.size(), size_t{5});
+    if (mode.expectFullRest) {
+      CHECK(std::abs(deck.restScale - 0.38) < 1e-9);
+    } else {
+      CHECK(deck.restScale > 0.30 && deck.restScale < 0.38);
+    }
+    const DeckCard& center = deck.cards[2];
+    CHECK(std::abs(center.angle) < 1e-12);
+    CHECK(std::abs(center.centerX - 0.5 * mode.w) < 1e-9);
+    CHECK(std::abs(center.width - mode.w * deck.restScale) < 1e-6);
+    CHECK(std::abs(center.height - mode.h * deck.restScale) < 1e-6);
+    CHECK(center.visible);
+
+    const DeckCard& left1 = deck.cards[1];
+    const DeckCard& right1 = deck.cards[3];
+    CHECK(left1.visible && right1.visible);
+    CHECK(left1.angle > 0.5 && right1.angle < -0.5);
+    CHECK(left1.bounds.x >= 0.0 && left1.bounds.x + left1.bounds.w < center.bounds.x);
+    CHECK(right1.bounds.x > center.bounds.x + center.bounds.w && right1.bounds.x + right1.bounds.w <= mode.w);
+    CHECK(std::abs((mode.w - right1.centerX) - left1.centerX) < 1e-6);
+    // Outer vertical edge projects taller than the inner edge converging toward screen center.
+    const double leftOuterH = left1.corners[3].y - left1.corners[0].y;
+    const double leftInnerH = left1.corners[2].y - left1.corners[1].y;
+    CHECK(leftOuterH > leftInnerH);
+
+    // Adjacent visual edge gap along the horizontal center matches Tokens::spaceP32 * ui_scale.
+    const double expectedGap = 32.0 * mode.ui;
+    CHECK(std::abs((center.corners[0].x - left1.corners[1].x) - expectedGap) < 1e-6);
+    CHECK(std::abs((right1.corners[0].x - center.corners[1].x) - expectedGap) < 1e-6);
+    CHECK(left1.bounds.y >= in.usable.y && center.bounds.y >= in.usable.y);
+  }
+}
+
+ANDROMEDA_TEST(deckVisibleWindowUnfoldZeroAndPlusSlot) {
+  const Input in = deckInput(1920.0, 1080.0, 10);
+
+  const DeckPlacement flat = placeDeck(in, 0.0, 0.0);
+  CHECK(flat.cards[0].visible);
+  CHECK(std::abs(flat.cards[0].bounds.x) < 1e-9 && std::abs(flat.cards[0].bounds.y) < 1e-9);
+  CHECK(std::abs(flat.cards[0].bounds.w - 1920.0) < 1e-6 && std::abs(flat.cards[0].bounds.h - 1080.0) < 1e-6);
+  for (size_t i = 1; i < flat.cards.size(); ++i) {
+    CHECK(!flat.cards[i].visible);
+  }
+  CHECK(flat.plus.has_value() && !flat.plus->visible);
+
+  const DeckPlacement mid = placeDeck(in, 4.0, 1.0);
+  for (size_t i = 0; i < mid.cards.size(); ++i) {
+    CHECK_EQ(mid.cards[i].visible, i >= 2 && i <= 6);
+  }
+  CHECK(mid.plus.has_value() && !mid.plus->visible);
+
+  const DeckPlacement end = placeDeck(in, 8.0, 1.0);
+  CHECK(end.plus.has_value() && end.plus->visible);
+  CHECK(end.plus->bounds.x >= end.cards[9].bounds.x + end.cards[9].bounds.w);
+  CHECK(std::abs((end.plus->corners[0].x - end.cards[9].corners[1].x) - 32.0) < 1e-6);
+}
+
+ANDROMEDA_TEST(deckContinuousAcrossFractionalGlideAndRowJump) {
+  Input in = deckInput(1920.0, 1080.0, 5);
+
+  const DeckPlacement before = placeDeck(in, 0.9999, 1.0);
+  const DeckPlacement exact = placeDeck(in, 1.0, 1.0);
+  const DeckPlacement after = placeDeck(in, 1.0001, 1.0);
+  for (size_t i = 0; i < 5; ++i) {
+    CHECK(std::abs(before.cards[i].centerX - exact.cards[i].centerX) < 1.0);
+    CHECK(std::abs(after.cards[i].centerX - exact.cards[i].centerX) < 1.0);
+  }
+  for (double row = 0.0; row <= 4.0; row += 0.125) {
+    const DeckPlacement d = placeDeck(in, row, 1.0);
+    for (size_t i = 0; i + 1 < d.cards.size(); ++i) {
+      CHECK(std::abs((d.cards[i + 1].corners[0].x - d.cards[i].corners[1].x) - 32.0) < 1e-6);
+    }
+    CHECK(d.plus.has_value() && std::abs((d.plus->corners[0].x - d.cards.back().corners[1].x) - 32.0) < 1e-6);
+  }
+
+  in.jump = RowJump{.from = 0.0, .to = 4.0};
+  const DeckPlacement jumping = placeDeck(in, 2.0, 1.0);
+  CHECK(jumping.cards[0].visible && jumping.cards[4].visible);
+  CHECK(!jumping.cards[1].visible && !jumping.cards[2].visible && !jumping.cards[3].visible);
+  CHECK(std::abs((jumping.cards[4].corners[0].x - jumping.cards[0].corners[1].x) - 32.0) < 1e-6);
+}
+
+ANDROMEDA_TEST(deckHomographyAndInverseRoundTrip) {
+  const Input in = deckInput(1920.0, 1080.0, 5, 1.0, 2);
+  const DeckPlacement deck = placeDeck(in, 2.0, 1.0);
+  for (const DeckCard& card : deck.cards) {
+    for (const double u : {0.0, 0.25, 0.5, 0.75, 1.0, -0.1, 1.1}) {
+      for (const double v : {0.0, 0.3, 0.5, 0.8, 1.0}) {
+        const auto pt = projectDeckPoint(card, u, v);
+        CHECK(pt.has_value());
+        const auto back = unprojectDeckPoint(card, pt->x, pt->y);
+        CHECK(back.has_value());
+        CHECK(std::abs(back->x - u) < 1e-9);
+        CHECK(std::abs(back->y - v) < 1e-9);
+      }
+    }
+  }
+  // Behind the vanishing horizon of the left card (H[6]*u + H[8] = 0 -> x to the far right).
+  const DeckCard& tiltedLeft = deck.cards[0];
+  CHECK(!unprojectDeckPoint(tiltedLeft, tiltedLeft.centerX + 50000.0, tiltedLeft.centerY).has_value());
+}
+
 int main() { return RUN_TESTS(); }

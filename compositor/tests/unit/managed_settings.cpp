@@ -82,6 +82,7 @@ ANDROMEDA_TEST(malformedNumbersAreRejected) {
 
 ANDROMEDA_TEST(choicesAreClosed) {
   CHECK(accepts("input.touchpad.accel_profile", "adaptive"));
+  CHECK(accepts("overview.style", "deck"));
   CHECK(!accepts("input.touchpad.accel_profile", "custom 0.2 0 1"));
   CHECK(!accepts("input.mouse.scroll_button", "MouseSide"));
 }
