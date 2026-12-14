@@ -9,6 +9,7 @@
 #include "server/server.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -21,11 +22,18 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 7;
+    constexpr uint32_t kVersion = 8;
     constexpr size_t kMaxAppActivity = 256;
 
     DesktopShell* shellFrom(wl_resource* resource) {
       return static_cast<DesktopShell*>(wl_resource_get_user_data(resource));
+    }
+
+    std::uint64_t monotonicMs() {
+      return static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+              .count()
+      );
     }
 
   } // namespace
@@ -70,6 +78,7 @@ namespace andromeda {
   void DesktopShell::handleResourceDestroyed(wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource)) {
       std::erase(self->m_resources, resource);
+      self->m_grants.drop(resource);
       if (self->m_freezeOwner == resource) {
         self->m_freezeOwner = nullptr;
       }
@@ -81,10 +90,15 @@ namespace andromeda {
     }
   }
 
-  bool DesktopShell::sendAction(std::string_view command) {
+  bool DesktopShell::sendAction(std::string_view command, KeybindSource source) {
     const std::string line(command);
     for (wl_resource* resource : m_resources) {
-      dsk_shell_v1_send_action(resource, line.c_str());
+      if (source == KeybindSource::Input
+          && wl_resource_get_version(resource) >= DSK_SHELL_V1_USER_ACTION_SINCE_VERSION) {
+        dsk_shell_v1_send_user_action(resource, line.c_str(), m_grants.issue(resource, monotonicMs()));
+      } else {
+        dsk_shell_v1_send_action(resource, line.c_str());
+      }
     }
     return !m_resources.empty();
   }
@@ -318,6 +332,7 @@ namespace andromeda {
       .sleep_ready = DesktopShell::handleSleepReady,
       .freeze_frame = DesktopShell::handleFreezeFrame,
       .thaw_frame = DesktopShell::handleThawFrame,
+      .name_token = DesktopShell::handleNameToken,
   };
 
   void DesktopShell::handleFreezeFrame(wl_client* /*client*/, wl_resource* resource, uint32_t serial) {
@@ -339,6 +354,18 @@ namespace andromeda {
         output->onThemeThaw(serial);
       }
     }
+  }
+
+  void DesktopShell::handleNameToken(wl_client* /*client*/, wl_resource* resource, uint32_t grant, const char* token) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (!self->m_grants.take(grant, resource, monotonicMs())) {
+      kLog.debug("name_token grant={} token='{}' ignored: no open grant", grant, token);
+      return;
+    }
+    self->m_server.trustActivationToken(token);
   }
 
   void DesktopShell::outputFrozen() {

@@ -642,14 +642,16 @@ namespace andromeda {
       if (std::abs(m_appSwitchTravel) < kAppSwitchOpenPx) {
         return;
       }
-      (void)shell->sendAction(m_appSwitchTravel > 0 ? "window-switcher open-next" : "window-switcher open-prev");
+      (void)shell->sendAction(
+          m_appSwitchTravel > 0 ? "window-switcher open-next" : "window-switcher open-prev", KeybindSource::Program
+      );
       m_appSwitchOpen = true;
       m_appSwitchTravel = 0;
       return;
     }
     while (std::abs(m_appSwitchTravel) >= kAppSwitchStepPx) {
       const bool next = m_appSwitchTravel > 0;
-      (void)shell->sendAction(next ? "window-switcher next" : "window-switcher prev");
+      (void)shell->sendAction(next ? "window-switcher next" : "window-switcher prev", KeybindSource::Program);
       m_appSwitchTravel -= next ? kAppSwitchStepPx : -kAppSwitchStepPx;
     }
   }
@@ -657,7 +659,7 @@ namespace andromeda {
   void Gestures::finishAppSwitch(bool cancelled) {
     DesktopShell* shell = m_server->desktopShell();
     if (shell != nullptr && m_appSwitchOpen) {
-      (void)shell->sendAction(cancelled ? "window-switcher close" : "window-switcher commit");
+      (void)shell->sendAction(cancelled ? "window-switcher close" : "window-switcher commit", KeybindSource::Program);
     }
     m_appSwitchOpen = false;
     m_state = State::Idle;

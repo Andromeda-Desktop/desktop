@@ -2514,7 +2514,7 @@ namespace andromeda {
           "general.xwayland is enabled, but the Xwayland server could not be created; X11 applications will not work";
       diagnostics.push_back(std::move(diagnostic));
     }
-    if (m_desktopShell != nullptr && m_desktopShell->sendAction(configDiagnosticsAction(diagnostics))) {
+    if (m_desktopShell != nullptr && m_desktopShell->sendAction(configDiagnosticsAction(diagnostics), KeybindSource::Program)) {
       m_configBanner->hide();
       return;
     }

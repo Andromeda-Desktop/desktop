@@ -162,6 +162,8 @@ namespace andromeda {
 
   enum class WheelDirection;
   struct Keybind;
+  // Input: the user's own key, wheel, tap or hot corner ran the action. Program: IPC or the compositor itself.
+  enum class KeybindSource : uint8_t { Input, Program };
 
   class Cursor;
   class EisInput;
@@ -437,7 +439,11 @@ namespace andromeda {
     View& adoptView(std::unique_ptr<View> view);
 
     // Runs a parsed action. Shared by the keybind path and the IPC `msg` command.
-    bool executeKeybindAction(const Keybind& bind, std::string* error = nullptr, bool* cooldownBlocked = nullptr);
+    bool executeKeybindAction(
+        const Keybind& bind, KeybindSource source, std::string* error = nullptr, bool* cooldownBlocked = nullptr
+    );
+    // The source of the action running now; Program outside executeKeybindAction.
+    [[nodiscard]] KeybindSource keybindSource() const { return m_keybindSource; }
     bool cooldownAllows(const Keybind& bind);
     // Re-evaluates alone rules on every workspace whose arrange is still pending.
     void refreshPendingAloneRules();
@@ -456,6 +462,9 @@ namespace andromeda {
     void relayoutQuitConfirm();
     void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false);
     void completeIpcLaunch(std::string_view tokenName, pid_t pid);
+    // The shell named this live token for a user action (dsk_shell_v1 name_token): QoS keeps the app it names thawed,
+    // as for an input-backed token.
+    void trustActivationToken(std::string_view tokenName);
     void handleConfigReload(const ConfigReloadResult& result);
     // Re-evaluate application idle inhibitors after a surface's presentation
     // visibility changes.
@@ -1541,6 +1550,7 @@ namespace andromeda {
     std::unique_ptr<FocusGrabManager> m_focusGrabs;
     TeardownStep m_stepClients{this, &Server::destroyClients};
     std::unique_ptr<DesktopShell> m_desktopShell;
+    KeybindSource m_keybindSource = KeybindSource::Program;
     std::unique_ptr<DesktopOutputManager> m_desktopOutputManager;
     std::unique_ptr<DesktopSettingsManager> m_desktopSettingsManager;
     TeardownStep m_stepEventSources{this, &Server::removeEventSources};

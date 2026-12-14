@@ -562,7 +562,7 @@ namespace andromeda {
     bool actionShell(Server& server, const Keybind& bind, std::string* error) {
       const auto* arg = payloadIf<SpawnArg>(bind);
       DesktopShell* shell = server.desktopShell();
-      if (arg == nullptr || shell == nullptr || !shell->sendAction(arg->command)) {
+      if (arg == nullptr || shell == nullptr || !shell->sendAction(arg->command, server.keybindSource())) {
         if (error != nullptr) {
           *error = "no desktop shell is bound";
         }
@@ -581,7 +581,7 @@ namespace andromeda {
         server.requestSessionExit();
         return true;
       }
-      if (DesktopShell* shell = server.desktopShell(); shell != nullptr && shell->sendAction("power-overlay end logout")) {
+      if (DesktopShell* shell = server.desktopShell(); shell != nullptr && shell->sendAction("power-overlay end logout", KeybindSource::Program)) {
         return true;
       }
       if (confirm != nullptr && !confirm->visible()) {
@@ -866,7 +866,7 @@ namespace andromeda {
         return true;
       }
       DesktopShell* shell = server.desktopShell();
-      if (shell == nullptr || !shell->sendAction("power-overlay")) {
+      if (shell == nullptr || !shell->sendAction("power-overlay", KeybindSource::Program)) {
         if (error != nullptr) {
           *error = "no desktop shell is bound";
         }

@@ -681,6 +681,29 @@ namespace andromeda {
     }
   }
 
+  void Server::trustActivationToken(std::string_view tokenName) {
+    if (m_xdgActivation == nullptr || tokenName.empty()) {
+      return;
+    }
+    wlr_xdg_activation_token_v1* token;
+    wl_list_for_each(token, &m_xdgActivation->tokens, link) {
+      auto* watch = static_cast<ActivationTokenWatch*>(token->data);
+      if (watch == nullptr || watch->tokenName != tokenName) {
+        continue;
+      }
+      if (token->app_id == nullptr || *token->app_id == '\0') {
+        kLog.debug("shell token '{}' names no app", tokenName);
+        return;
+      }
+      watch->openTarget = token->app_id;
+      if (m_qos != nullptr) {
+        m_qos->schedule();
+      }
+      return;
+    }
+    kLog.debug("shell token '{}' is not live", tokenName);
+  }
+
   bool Server::claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token) {
     auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
     if (watch == nullptr || watch->launchClaimed || watch->launchWorkspace == nullptr) {

@@ -1521,7 +1521,7 @@ namespace andromeda {
       return nlohmann::json{{"err", "unknown action: " + std::string(arg)}};
     }
     std::string error;
-    server.executeKeybindAction(bind, &error);
+    server.executeKeybindAction(bind, KeybindSource::Program, &error);
     if (!error.empty()) {
       return nlohmann::json{{"err", error}};
     }

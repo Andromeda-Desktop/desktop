@@ -106,7 +106,7 @@ namespace andromeda {
     if (delayMs == 0) {
       m_hotCornerTriggered = true;
       Keybind triggered = *action;
-      m_server->executeKeybindAction(triggered);
+      m_server->executeKeybindAction(triggered, KeybindSource::Input);
       return;
     }
     if (m_hotCornerPending) {
@@ -131,7 +131,7 @@ namespace andromeda {
         action != nullptr && cornerIndex == cursor->m_hotCornerIndex) {
       cursor->m_hotCornerTriggered = true;
       Keybind triggered = *action;
-      cursor->m_server->executeKeybindAction(triggered);
+      cursor->m_server->executeKeybindAction(triggered, KeybindSource::Input);
     }
     return 0;
   }

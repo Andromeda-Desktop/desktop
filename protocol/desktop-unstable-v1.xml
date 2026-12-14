@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="7">
+  <interface name="dsk_shell_v1" version="8">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -395,6 +395,18 @@
       <arg name="serial" type="uint"/>
     </request>
 
+    <request name="name_token" since="8">
+      <description summary="the activation token a user action made">
+        The xdg-activation token the shell made for the user_action that
+        carried grant. The compositor wakes the app the token names, as for
+        a token backed by input. A grant counts once, only from the shell
+        that received it, and lapses 30 s after its action; any other grant
+        is ignored.
+      </description>
+      <arg name="grant" type="uint"/>
+      <arg name="token" type="string"/>
+    </request>
+
     <event name="action">
       <description summary="run a shell command">
         A command line in the shell's own command language, as typed after
@@ -469,6 +481,16 @@
         switches without a fade.
       </description>
       <arg name="serial" type="uint"/>
+    </event>
+
+    <event name="user_action" since="8">
+      <description summary="run a shell command the user's input ran">
+        As action, for a command a key, tap, hot corner or gesture of the
+        user ran. grant names that input once: an activation token the
+        command makes goes back with name_token. Sent instead of action.
+      </description>
+      <arg name="command" type="string"/>
+      <arg name="grant" type="uint"/>
     </event>
   </interface>
 

@@ -29,7 +29,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 7;
+  constexpr std::uint32_t kDesktopShellVersion = 8;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -39,7 +39,12 @@ namespace {
 
   void shellAction(void* data, dsk_shell_v1* /*shell*/, const char* command) {
     auto* self = static_cast<ShellWaylandConnection*>(data);
-    self->onShellAction(command);
+    self->onShellAction(command, 0);
+  }
+
+  void shellUserAction(void* data, dsk_shell_v1* /*shell*/, const char* command, std::uint32_t grant) {
+    auto* self = static_cast<ShellWaylandConnection*>(data);
+    self->onShellAction(command, grant);
   }
 
   void shellLockKeys(void* data, dsk_shell_v1* /*shell*/, uint32_t caps, uint32_t num, uint32_t scroll) {
@@ -85,6 +90,7 @@ namespace {
       .recovered = shellRecovered,
       .restarted = shellRestarted,
       .frame_frozen = shellFrameFrozen,
+      .user_action = shellUserAction,
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {
@@ -252,7 +258,9 @@ void ShellWaylandConnection::setToplevelTitleCallback(std::function<void(bool ac
   });
 }
 
-void ShellWaylandConnection::setShellActionCallback(std::function<void(const std::string& command)> callback) {
+void ShellWaylandConnection::setShellActionCallback(
+    std::function<void(const std::string& command, std::uint32_t grant)> callback
+) {
   m_shellActionCallback = std::move(callback);
 }
 
@@ -371,9 +379,18 @@ void ShellWaylandConnection::onShellRecovered() {
   }
 }
 
-void ShellWaylandConnection::onShellAction(const std::string& command) {
+void ShellWaylandConnection::onShellAction(const std::string& command, std::uint32_t grant) {
   if (m_shellActionCallback) {
-    m_shellActionCallback(command);
+    m_shellActionCallback(command, grant);
+  }
+}
+
+void ShellWaylandConnection::nameActivationToken(std::uint32_t grant, const std::string& token) {
+  if (grant != 0
+      && !token.empty()
+      && m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_NAME_TOKEN_SINCE_VERSION) {
+    dsk_shell_v1_name_token(m_desktopShell, grant, token.c_str());
   }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 struct wl_output;
@@ -9,11 +10,14 @@ struct wl_output;
 // widget, read it through IpcService::invocationContext(), which is only populated for the
 // duration of an IpcService::InvocationScope.
 //
-// Bar widget gesture actions are the only producer today. Panel actions do not travel this way:
-// they re-enter through the bar's panel callback so they anchor at the widget.
+// Producers: bar widget gesture actions (the widget fields) and compositor actions the user's own
+// input ran (actionGrant only). Panel actions do not travel this way: they re-enter through the
+// bar's panel callback so they anchor at the widget.
 struct IpcInvocationContext {
   std::string widgetName; // [widget.<name>] instance id
   std::string widgetType;
   std::string barName;
   wl_output* output = nullptr;
+  // dsk_shell_v1 user_action grant: an activation token the command makes may wake its app.
+  std::uint32_t actionGrant = 0;
 };

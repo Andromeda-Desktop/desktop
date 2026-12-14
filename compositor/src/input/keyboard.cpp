@@ -399,7 +399,7 @@ namespace andromeda {
     // client, so opening a surface cannot strand the old focus with Mod held.
     if (m_modifierTap.has_value()) {
       const Keybind tap = *std::exchange(m_modifierTap, std::nullopt);
-      m_server->executeKeybindAction(tap);
+      m_server->executeKeybindAction(tap, KeybindSource::Input);
     }
   }
 
@@ -855,7 +855,7 @@ namespace andromeda {
       return 0;
     }
     self->m_server->notifyIdleActivity();
-    self->m_server->executeKeybindAction(repeat.bind);
+    self->m_server->executeKeybindAction(repeat.bind, KeybindSource::Input);
     // The action may have cancelled the repeat (a lock, a config reload).
     if (self->m_repeat.has_value()) {
       wl_event_source_timer_update(self->m_repeatTimer, repeat.intervalMs);

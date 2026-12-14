@@ -936,6 +936,7 @@ pure_sources = files(
   'src/qos/policy.cpp',
   'src/qos/holds.cpp',
   'src/qos/reclaim_plan.cpp',
+  'src/server/action_grants.cpp',
   'src/config/change.cpp',
   'src/config/resolve.cpp',
   'src/config/generated_file.cpp',

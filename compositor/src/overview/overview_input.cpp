@@ -1402,7 +1402,7 @@ namespace andromeda {
     }
     // Nothing open matches: hand the query to the launcher, which opens over the overview with it typed in.
     if (DesktopShell* shell = m_server->desktopShell()) {
-      (void)shell->sendAction(std::format("panel-open launcher {}", m_filter));
+      (void)shell->sendAction(std::format("panel-open launcher {}", m_filter), KeybindSource::Program);
     }
     return true;
   }
@@ -1527,7 +1527,7 @@ namespace andromeda {
     auto dispatch = [this](KeybindAction action) {
       Keybind bind;
       bind.action = action;
-      return m_server->executeKeybindAction(bind);
+      return m_server->executeKeybindAction(bind, KeybindSource::Input);
     };
     // Local windows first, exactly like the composite focus actions. Only an arrow
     // pointing along the output's workspace axis falls through to a workspace step.

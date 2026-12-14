@@ -1233,8 +1233,11 @@ void Application::initWaylandCallbacks() {
     }
     m_windowSwitcher.onToplevelChange();
   });
-  m_wayland.setShellActionCallback([this](const std::string& command) {
-    kLog.debug("shell action from compositor: {}", command);
+  m_wayland.setShellActionCallback([this](const std::string& command, std::uint32_t grant) {
+    kLog.debug("shell action from compositor: {} grant={}", command, grant);
+    const IpcService::InvocationScope scope(
+        m_ipcService, grant != 0 ? std::optional(IpcInvocationContext{.actionGrant = grant}) : std::nullopt
+    );
     (void)m_ipcService.execute(command);
   });
   m_wayland.setShellBellCallback([this](const std::string& appId) {

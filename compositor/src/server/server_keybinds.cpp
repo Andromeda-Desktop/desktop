@@ -124,7 +124,14 @@ namespace andromeda {
     }
   }
 
-  bool Server::executeKeybindAction(const Keybind& bind, std::string* error, bool* cooldownBlocked) {
+  bool Server::executeKeybindAction(
+      const Keybind& bind, KeybindSource source, std::string* error, bool* cooldownBlocked
+  ) {
+    struct SourceScope {
+      KeybindSource& slot;
+      KeybindSource outer;
+      ~SourceScope() { slot = outer; }
+    } const sourceScope{m_keybindSource, std::exchange(m_keybindSource, source)};
     if (error != nullptr) {
       error->clear();
     }
@@ -355,7 +362,7 @@ namespace andromeda {
     }
     const Keybind matched = *bind;
     bool cooldownBlocked = false;
-    const bool handled = executeKeybindAction(matched, nullptr, &cooldownBlocked);
+    const bool handled = executeKeybindAction(matched, KeybindSource::Input, nullptr, &cooldownBlocked);
     return handled || cooldownBlocked ? std::optional<Keybind>{matched} : std::nullopt;
   }
 
@@ -380,7 +387,7 @@ namespace andromeda {
       if (effective != expected) {
         continue;
       }
-      return executeKeybindAction(bind);
+      return executeKeybindAction(bind, KeybindSource::Input);
     }
 
     return false;
@@ -404,7 +411,7 @@ namespace andromeda {
     if (confirmsVisibleDialog(release.action)) {
       return;
     }
-    executeKeybindAction(release);
+    executeKeybindAction(release, KeybindSource::Input);
   }
 
   bool Server::confirmsVisibleDialog(KeybindAction action) const {
@@ -445,7 +452,7 @@ namespace andromeda {
         continue;
       }
       bool cooldownBlocked = false;
-      const bool handled = executeKeybindAction(bind, nullptr, &cooldownBlocked);
+      const bool handled = executeKeybindAction(bind, KeybindSource::Input, nullptr, &cooldownBlocked);
       if (!handled && !cooldownBlocked) {
         return std::nullopt;
       }

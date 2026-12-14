@@ -1,5 +1,7 @@
 #pragma once
 
+#include "server/action_grants.h"
+
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -17,6 +19,7 @@ struct wl_resource;
 namespace andromeda {
 
   class Server;
+  enum class KeybindSource : uint8_t;
 
   // Serves dsk_shell_v1: keybind actions, lock-key state, and system bells for the desktop shell.
   class DesktopShell {
@@ -27,8 +30,8 @@ namespace andromeda {
     DesktopShell(const DesktopShell&) = delete;
     DesktopShell& operator=(const DesktopShell&) = delete;
 
-    // False when no shell is bound.
-    bool sendAction(std::string_view command);
+    // False when no shell is bound. An Input command reaches a version 8 shell as user_action with a fresh grant.
+    bool sendAction(std::string_view command, KeybindSource source);
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
     void setLockKeys(bool capsLock, bool numLock, bool scrollLock);
@@ -69,6 +72,7 @@ namespace andromeda {
     static void handleSleepReady(wl_client* client, wl_resource* resource);
     static void handleFreezeFrame(wl_client* client, wl_resource* resource, uint32_t serial);
     static void handleThawFrame(wl_client* client, wl_resource* resource, uint32_t serial);
+    static void handleNameToken(wl_client* client, wl_resource* resource, uint32_t grant, const char* token);
     static void handleResourceDestroyed(wl_resource* resource);
 
     void sendLockKeys(wl_resource* resource) const;
@@ -102,6 +106,7 @@ namespace andromeda {
     std::unordered_map<uint32_t, AppActivity> m_appActivity;
     // keysym -> evdev keycode of each key pressed and not yet released.
     std::unordered_map<uint32_t, uint32_t> m_pressedKeys;
+    ActionGrants m_grants;
   };
 
 } // namespace andromeda

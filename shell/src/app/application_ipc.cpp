@@ -891,8 +891,11 @@ void Application::initIpc() {
         .dbusActivatable = entry.dbusActivatable,
         .dbusAppId = entry.id,
     };
-    auto launch = [entry, action = action != nullptr ? std::optional<DesktopAction>(*action) : std::nullopt,
-                   options](std::string token) mutable {
+    const auto& context = m_ipcService.invocationContext();
+    const std::uint32_t grant = context.has_value() ? context->actionGrant : 0;
+    auto launch = [this, entry, action = action != nullptr ? std::optional<DesktopAction>(*action) : std::nullopt,
+                   options, grant](std::string token) mutable {
+      m_wayland.nameActivationToken(grant, token);
       options.activationToken = std::move(token);
       const bool launched = action.has_value()
           ? desktop_entry_launch::launchAction(*action, entry.id, entry.workingDir, entry.terminal, options)

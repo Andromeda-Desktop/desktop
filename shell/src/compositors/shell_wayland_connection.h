@@ -41,8 +41,11 @@ public:
   void setToplevelChangeCallback(ChangeCallback callback);
   // A toplevel changed only its title; `active` = the focused one (always true when only ext toplevels report it).
   void setToplevelTitleCallback(std::function<void(bool active)> callback);
-  // dsk_shell_v1: keybind actions, lock-key state, and system bells from the compositor.
-  void setShellActionCallback(std::function<void(const std::string& command)> callback);
+  // dsk_shell_v1: keybind actions, lock-key state, and system bells from the compositor. grant is nonzero when the
+  // user's own input ran the command (version 8 user_action); nameActivationToken hands it back with the token the
+  // command made.
+  void setShellActionCallback(std::function<void(const std::string& command, std::uint32_t grant)> callback);
+  void nameActivationToken(std::uint32_t grant, const std::string& token);
   void setShellBellCallback(std::function<void(const std::string& appId)> callback);
   // nullptr unless the compositor serves dsk_shell_v1 version 5.
   std::unique_ptr<GlobalShortcutsSession> open(const std::string& appId, GlobalShortcutsEvents events) override;
@@ -77,7 +80,7 @@ public:
   void onShellRestarted();
   [[nodiscard]] bool hasCompositorLockKeys() const noexcept { return m_hasCompositorLockKeys; }
   [[nodiscard]] WaylandSeat::LockKeysState compositorLockKeys() const noexcept { return m_compositorLockKeys; }
-  void onShellAction(const std::string& command);
+  void onShellAction(const std::string& command, std::uint32_t grant);
   void onShellBell(const std::string& appId);
   void onCompositorLockKeys(const WaylandSeat::LockKeysState& state);
   void setClipboardService(ClipboardService* clipboardService);
@@ -164,7 +167,7 @@ private:
 
   dsk_shell_v1* m_desktopShell = nullptr;
   std::vector<WaylandGlobalShortcutsSession*> m_globalShortcutsSessions;
-  std::function<void(const std::string&)> m_shellActionCallback;
+  std::function<void(const std::string&, std::uint32_t)> m_shellActionCallback;
   std::function<void(const std::string&)> m_shellBellCallback;
   std::function<void(const TextInputState&)> m_textInputStateCallback;
   std::function<void()> m_relockCallback;
