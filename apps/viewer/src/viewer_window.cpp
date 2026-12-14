@@ -393,6 +393,7 @@ namespace viewer {
         return;
       }
       m_image = std::move(pixels);
+      m_photo.reset(static_cast<float>(m_image.width), static_cast<float>(m_image.height));
       m_mode = Mode::Image;
       kLog.info("opened image {}x{}", m_image.width, m_image.height);
       rebuild();
@@ -1283,16 +1284,45 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::zoomIn() { zoomTo([this] { m_model.zoomBy(1.25F); }); }
+  void ViewerWindow::zoomIn() {
+    if (m_mode == Mode::Image) {
+      zoomPhoto(m_photo.zoom() * 1.25F);
+    } else {
+      zoomTo([this] { m_model.zoomBy(1.25F); });
+    }
+  }
 
-  void ViewerWindow::zoomOut() { zoomTo([this] { m_model.zoomBy(0.8F); }); }
+  void ViewerWindow::zoomOut() {
+    if (m_mode == Mode::Image) {
+      zoomPhoto(m_photo.zoom() * 0.8F);
+    } else {
+      zoomTo([this] { m_model.zoomBy(0.8F); });
+    }
+  }
 
-  void ViewerWindow::zoomFit() { zoomTo([this] { m_model.fitWidth(); }); }
+  void ViewerWindow::zoomFit() {
+    if (m_mode == Mode::Image) {
+      m_photo.fit();
+      placePhoto();
+    } else {
+      zoomTo([this] { m_model.fitWidth(); });
+    }
+  }
 
-  void ViewerWindow::zoomActual() { zoomTo([this] { m_model.setZoom(1.0F); }); }
+  void ViewerWindow::zoomActual() {
+    if (m_mode == Mode::Image) {
+      zoomPhoto(1.0F);
+    } else {
+      zoomTo([this] { m_model.setZoom(1.0F); });
+    }
+  }
 
   // The current page fills the view, its top at the top.
   void ViewerWindow::zoomFitPage() {
+    if (m_mode == Mode::Image) {
+      zoomFit();
+      return;
+    }
     if (m_mode != Mode::Pdf || m_scroll == nullptr) {
       return;
     }
@@ -1310,6 +1340,9 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomTo(const std::function<void()>& apply, float anchorX, float anchorY, bool animate) {
+    if (m_mode != Mode::Pdf) {
+      return;
+    }
     // The pages re-render at the new zoom; the column springs from the old size to the new one around the anchor,
     // and both scrolls keep the anchor in place.
     const float before = m_model.zoom();
@@ -1385,7 +1418,13 @@ namespace viewer {
     }
     // One wheel notch (value 15) zooms by 10 %; a touchpad scales in proportion.
     const float factor = std::pow(1.1F, -static_cast<float>(data.axisValue) / 15.0F);
-    zoomTo([this, factor] { m_model.zoomBy(factor); }, data.localX, data.localY);
+    if (m_mode == Mode::Image) {
+      m_pointerX = data.localX;
+      m_pointerY = data.localY;
+      zoomPhoto(m_photo.zoom() * factor);
+    } else {
+      zoomTo([this, factor] { m_model.zoomBy(factor); }, data.localX, data.localY);
+    }
     return true;
   }
 
@@ -1456,6 +1495,9 @@ namespace viewer {
     m_column = nullptr;
     m_noteInput = nullptr;
     m_password = nullptr;
+    m_photoNode = nullptr;
+    m_pointerX = m_pointerY = -1.0F;
+    m_pan.reset();
     for (auto& [key, tile] : m_tiles) {
       tile.node = nullptr;
     }
@@ -1508,13 +1550,9 @@ namespace viewer {
     case Mode::Error:
       root->addChild(buildMessage(m_path.filename().string(), m_error));
       break;
-    case Mode::Image: {
-      auto image = ui::image({.fit = ImageFit::Contain, .padding = Style::spaceLg * s, .flexGrow = 1.0F});
-      image->setSourceRaw(renderer, m_image.bytes.data(), m_image.bytes.size(), static_cast<int>(m_image.width),
-                          static_cast<int>(m_image.height), static_cast<int>(m_image.stride), PixmapFormat::RGBA);
-      root->addChild(std::move(image));
+    case Mode::Image:
+      root->addChild(buildPhoto(renderer));
       break;
-    }
     case Mode::Pdf: {
       if (m_signing) {
         root->addChild(buildSignaturePad());
@@ -1532,6 +1570,87 @@ namespace viewer {
       });
     }
     return root;
+  }
+
+  void ViewerWindow::zoomPhoto(float scale) {
+    const float pad = Style::spaceLg * m_window.uiScale();
+    m_photo.zoomAt(scale, (m_pointerX < 0 ? m_areaWidth / 2.0F : m_pointerX) - pad,
+                         (m_pointerY < 0 ? m_areaHeight / 2.0F : m_pointerY) - pad);
+    placePhoto();
+  }
+
+  void ViewerWindow::placePhoto() {
+    if (m_photoNode == nullptr) {
+      return;
+    }
+    const float pad = Style::spaceLg * m_window.uiScale();
+    const RectF bounds = m_photo.bounds();
+    m_photoNode->setPosition(pad + bounds.x0, pad + bounds.y0);
+    m_photoNode->setSize(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+    if (m_zoomLabel != nullptr) {
+      m_zoomLabel->setText(std::format("{}%", std::lround(m_photo.zoom() * 100.0F)));
+    }
+    m_window.invalidate();
+  }
+
+  std::unique_ptr<Node> ViewerWindow::buildPhoto(Renderer& renderer) {
+    const float pad = Style::spaceLg * m_window.uiScale();
+    m_photo.resize(m_areaWidth - 2.0F * pad, m_areaHeight - 2.0F * pad);
+    auto canvas = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE}),
+                                 .width = m_areaWidth, .height = m_areaHeight, .clipChildren = true});
+    auto image = ui::image({.fit = ImageFit::Stretch});
+    image->setParticipatesInLayout(false);
+    image->setSourceRaw(renderer, m_image.bytes.data(), m_image.bytes.size(), static_cast<int>(m_image.width),
+                        static_cast<int>(m_image.height), static_cast<int>(m_image.stride), PixmapFormat::RGBA);
+    m_photoNode = image.get();
+    canvas->addChild(std::move(image));
+    placePhoto();
+    const auto point = [this](const InputArea::PointerData& d) {
+      m_pointerX = d.localX;
+      m_pointerY = d.localY;
+    };
+    canvas->setOnEnter(point);
+    canvas->setOnLeave([this] { m_pointerX = m_pointerY = -1.0F; });
+    canvas->setOnPress([this, area = canvas.get()](const InputArea::PointerData& d) {
+      m_pan = d.pressed ? std::optional<Pan>(Pan{.x = d.sceneX, .y = d.sceneY}) : std::nullopt;
+      area->setCursorShape(d.pressed ? ::CursorShape::Grabbing : ::CursorShape::Default);
+    });
+    canvas->setOnCancel([this, area = canvas.get()] {
+      m_pan.reset();
+      area->setCursorShape(::CursorShape::Default);
+    });
+    canvas->setOnMotion([this, point](const InputArea::PointerData& d) {
+      point(d);
+      if (m_pan) {
+        m_photo.pan(d.sceneX - m_pan->x, d.sceneY - m_pan->y);
+        m_pan->x = d.sceneX;
+        m_pan->y = d.sceneY;
+        placePhoto();
+      }
+    });
+    canvas->setOnAxis([this](const InputArea::PointerData& d) {
+      if (!wheelZoom(d)) {
+        const float delta = -d.scrollDelta(Tokens::sizeRow * m_window.uiScale());
+        m_photo.pan(d.axis == PointerAxis::Horizontal ? delta : 0.0F,
+                    d.axis == PointerAxis::Vertical ? delta : 0.0F);
+        placePhoto();
+      }
+    });
+    canvas->setOnPinch([this, pad](const InputArea::PinchData& d) {
+      using Phase = InputArea::PinchData::Phase;
+      if (d.phase == Phase::Begin) {
+        m_beforePinch = m_photo;
+        m_pinchX = d.localX - pad;
+        m_pinchY = d.localY - pad;
+      } else if (d.phase == Phase::Update || d.cancelled) {
+        m_photo = m_beforePinch;
+        if (!d.cancelled) {
+          m_photo.zoomAt(m_beforePinch.zoom() * static_cast<float>(d.scale), m_pinchX, m_pinchY);
+        }
+        placePhoto();
+      }
+    });
+    return canvas;
   }
 
   std::unique_ptr<Node> ViewerWindow::buildCaption() {
@@ -1552,32 +1671,31 @@ namespace viewer {
                                 .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { m_window.commands().run("file.share"); }}));
     };
-    if (m_mode != Mode::Pdf) {
-      if (m_mode == Mode::Image) {
-        addShare();
-      }
+    if (m_mode != Mode::Pdf && m_mode != Mode::Image) {
       return bar;
     }
-    auto page = ui::input({
-        .value = std::to_string(currentPage() + 1),
-        .fontSize = Style::fontSizeCaption * s,
-        .textAlign = TextAlign::Center,
-        .width = 56.0F * s,
-        .onSubmit =
-            [this](const std::string& text) {
-              std::size_t number = 0;
-              const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
-              if (ec == std::errc{} && end == text.data() + text.size() && number > 0) {
-                goToPage(number - 1);
-              }
-              m_pageInput->setValue(std::to_string(currentPage() + 1));
-            },
-        .onFocusLoss = [this] { m_pageInput->setValue(std::to_string(currentPage() + 1)); },
-    });
-    page->inputArea()->setTabFocusKey("page");
-    m_pageInput = page.get();
-    bar->addChild(std::move(page));
-    bar->addChild(footnote(std::format("/ {}", m_model.pageCount())));
+    if (m_mode == Mode::Pdf) {
+      auto page = ui::input({
+          .value = std::to_string(currentPage() + 1),
+          .fontSize = Style::fontSizeCaption * s,
+          .textAlign = TextAlign::Center,
+          .width = 56.0F * s,
+          .onSubmit =
+              [this](const std::string& text) {
+                std::size_t number = 0;
+                const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
+                if (ec == std::errc{} && end == text.data() + text.size() && number > 0) {
+                  goToPage(number - 1);
+                }
+                m_pageInput->setValue(std::to_string(currentPage() + 1));
+              },
+          .onFocusLoss = [this] { m_pageInput->setValue(std::to_string(currentPage() + 1)); },
+      });
+      page->inputArea()->setTabFocusKey("page");
+      m_pageInput = page.get();
+      bar->addChild(std::move(page));
+      bar->addChild(footnote(std::format("/ {}", m_model.pageCount())));
+    }
     const float small = Tokens::sizeControlS * s;
     auto zoom = ui::row({.align = FlexAlign::Center, .fill = colorSpecFromRole(ColorRole::Fill1),
                          .radius = Style::scaledRadius(Tokens::radiusR8, s)});
@@ -1588,12 +1706,17 @@ namespace viewer {
                                  .onClick = [this, run] { (this->*run)(); }}));
     };
     zoomButton("minus", i18n::tr("viewer.commands.zoom-out"), &ViewerWindow::zoomOut);
-    zoom->addChild(ui::button({.out = &m_zoomLabel, .text = std::format("{}%", std::lround(m_model.zoom() * 100.0F)),
+    const float scale = m_mode == Mode::Image ? m_photo.zoom() : m_model.zoom();
+    zoom->addChild(ui::button({.out = &m_zoomLabel, .text = std::format("{}%", std::lround(scale * 100.0F)),
                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.zoom-fit"),
                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = small,
                                .onClick = [this] { zoomFit(); }}));
     zoomButton("plus", i18n::tr("viewer.commands.zoom-in"), &ViewerWindow::zoomIn);
     bar->addChild(std::move(zoom));
+    if (m_mode == Mode::Image) {
+      addShare();
+      return bar;
+    }
     bar->addChild(ui::row({.flexGrow = 1.0F}));
     static constexpr std::array<std::pair<const char*, const char*>, 5> kTools{
         {{"cursor-text", "viewer.tools.select-text"}, {"highlight", "viewer.tools.highlight"}, {"note", "viewer.tools.note"}, {"pencil", "viewer.tools.draw"}, {"signature", "viewer.tools.sign"}}};

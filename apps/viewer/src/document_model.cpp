@@ -9,6 +9,52 @@ namespace viewer {
     const std::vector<RectF> kNoHits;
   }
 
+  void ImageViewport::reset(float width, float height) {
+    m_width = std::max(1.0F, width);
+    m_height = std::max(1.0F, height);
+    fit();
+  }
+
+  void ImageViewport::resize(float width, float height) {
+    const float oldW = m_viewW;
+    const float oldH = m_viewH;
+    m_viewW = std::max(1.0F, width);
+    m_viewH = std::max(1.0F, height);
+    if (m_fit) {
+      fit();
+    } else {
+      pan((m_viewW - oldW) / 2.0F, (m_viewH - oldH) / 2.0F);
+    }
+  }
+
+  void ImageViewport::fit() {
+    m_fit = true;
+    m_scale = std::min(m_viewW / m_width, m_viewH / m_height);
+    pan(0.0F, 0.0F);
+  }
+
+  void ImageViewport::zoomAt(float scale, float x, float y) {
+    const float fitScale = std::min(m_viewW / m_width, m_viewH / m_height);
+    const float next = std::clamp(scale, std::min(fitScale, DocumentModel::kMinZoom),
+                                 std::max(fitScale, DocumentModel::kMaxZoom));
+    const float factor = next / m_scale;
+    m_fit = false;
+    m_scale = next;
+    pan((x - m_left) * (1.0F - factor), (y - m_top) * (1.0F - factor));
+  }
+
+  void ImageViewport::pan(float dx, float dy) {
+    const auto place = [](float origin, float spare) {
+      return spare >= 0.0F ? spare / 2.0F : std::clamp(origin, spare, 0.0F);
+    };
+    m_left = place(m_left + dx, m_viewW - m_width * m_scale);
+    m_top = place(m_top + dy, m_viewH - m_height * m_scale);
+  }
+
+  RectF ImageViewport::bounds() const {
+    return {m_left, m_top, m_left + m_width * m_scale, m_top + m_height * m_scale};
+  }
+
   void DocumentModel::reset(std::size_t pageCount, float firstWidthPt, float firstHeightPt) {
     if (firstWidthPt > 0.0F && firstHeightPt > 0.0F) {
       m_defaultWidth = firstWidthPt;

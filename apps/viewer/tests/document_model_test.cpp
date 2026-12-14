@@ -19,6 +19,25 @@ namespace {
 int main() {
   using viewer::DocumentModel;
 
+  {
+    viewer::ImageViewport photo;
+    photo.reset(4000, 2400);
+    photo.resize(500, 300);
+    expect(photo.zoom() == 0.125F, "large photo fits below the minimum PDF scale");
+    photo.zoomAt(photo.zoom() * 1.25F, 400, 100);
+    const auto enlarged = photo.bounds();
+    expect(enlarged.x0 == -100 && enlarged.y0 == -25 &&
+               (400 - enlarged.x0) / photo.zoom() == 3200 && (100 - enlarged.y0) / photo.zoom() == 800,
+           "Ctrl+= keeps the source pixel under the pointer");
+    photo.pan(-900, 800);
+    expect(photo.bounds().x1 == 500 && photo.bounds().y0 == 0, "a drag stops at the image edges");
+    photo.fit();
+    const auto reset = photo.bounds();
+    expect(reset.x0 == 0 && reset.y0 == 0 && reset.x1 == 500 && reset.y1 == 300, "Ctrl+0 fits again");
+    photo.resize(700, 300);
+    expect(photo.bounds().x0 == 100 && photo.bounds().x1 == 600, "fit recentres when the sidebar closes");
+  }
+
   // Search walks hits in page order, skips pages without hits and wraps at the end.
   {
     DocumentModel model;

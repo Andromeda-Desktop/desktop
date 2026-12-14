@@ -15,6 +15,27 @@ namespace viewer {
     float y1 = 0.0F;
   };
 
+  class ImageViewport {
+  public:
+    void reset(float width, float height);
+    void resize(float width, float height);
+    void zoomAt(float scale, float x, float y);
+    void pan(float dx, float dy);
+    void fit();
+    [[nodiscard]] float zoom() const { return m_scale; }
+    [[nodiscard]] RectF bounds() const;
+
+  private:
+    float m_width = 1.0F;
+    float m_height = 1.0F;
+    float m_viewW = 1.0F;
+    float m_viewH = 1.0F;
+    float m_scale = 1.0F;
+    float m_left = 0.0F;
+    float m_top = 0.0F;
+    bool m_fit = true;
+  };
+
   // Page geometry, zoom and search state of one open PDF; no I/O, no rendering.
   class DocumentModel {
   public:

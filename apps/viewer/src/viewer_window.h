@@ -412,6 +412,14 @@ namespace viewer {
 
     preview::ImageDecoder m_decoder;
     preview::Pixels m_image;
+    ImageViewport m_photo;
+    ImageViewport m_beforePinch;
+    Image* m_photoNode = nullptr;
+    float m_pointerX = -1.0F;
+    float m_pointerY = -1.0F;
+    void placePhoto();
+    void zoomPhoto(float scale);
+    [[nodiscard]] std::unique_ptr<Node> buildPhoto(Renderer& renderer);
     std::vector<std::filesystem::path> m_folder;
     std::size_t m_folderIndex = 0;
   };
