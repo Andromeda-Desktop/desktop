@@ -179,6 +179,8 @@ namespace viewer {
     void unlock();
     void openImage();
     void loadFolder();
+    void pageMenu(float x, float y);
+    void highlightSelection();
     void fail(std::string reason);
     void dropHelper();
     void requestVisiblePages();

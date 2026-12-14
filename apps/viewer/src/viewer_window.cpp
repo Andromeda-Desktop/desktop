@@ -11,10 +11,10 @@
 #include "core/text_clipboard.h"
 #include "core/input/cursor_shape.h"
 #include "ui/controls/alert.h"
-#include "ui/controls/input.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
 #include "core/input/key_modifiers.h"
+#include "core/input/key_chord.h"
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "system/launch_context.h"
@@ -1240,13 +1240,56 @@ namespace viewer {
             requestSelect();
           } else if (m_highlightOnSelect && !m_selecting && m_selection) {
             m_highlightOnSelect = false;
-            if (!m_selection->rects.empty()) {
-              addAnnotation(m_selection->page, preview::kAnnotHighlight, 0xffd400, annot::highlightBody(m_selection->rects));
-            }
-            m_selection.reset();
+            highlightSelection();
           }
         }
     );
+  }
+
+  void ViewerWindow::highlightSelection() {
+    if (m_selection && !m_selection->rects.empty()) {
+      addAnnotation(m_selection->page, preview::kAnnotHighlight, 0xffd400, annot::highlightBody(m_selection->rects));
+    }
+    m_selection.reset();
+  }
+
+  void ViewerWindow::pageMenu(float x, float y) {
+    enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kFind };
+    std::vector<ContextMenuControlEntry> entries;
+    const auto add = [&](std::int32_t id, const char* command, std::string label = {}) {
+      if (const auto* c = m_window.commands().find(command)) {
+        entries.push_back({.id = id, .label = label.empty() ? c->label : std::move(label),
+                           .shortcut = c->shortcut ? keyChordDisplayLabel(*c->shortcut) : std::string{}});
+      }
+    };
+    std::string query;
+    if (m_selection && !m_selection->text.empty()) {
+      query = capQuery(snippetAround(m_selection->text, ""));
+      std::string label = query;
+      if (g_utf8_strlen(label.c_str(), -1) > 32) {
+        label.erase(static_cast<std::size_t>(g_utf8_offset_to_pointer(label.c_str(), 32) - label.c_str()));
+        label += "…";
+      }
+      add(kCopy, "edit.copy");
+      entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
+      add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
+    } else {
+      add(kSelectAll, "edit.select-all");
+    }
+    m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query](std::int32_t id) {
+      if (alive.expired()) {
+        return;
+      }
+      switch (id) {
+      case kSelectAll: m_window.commands().run("edit.select-all"); break;
+      case kCopy: m_window.commands().run("edit.copy"); break;
+      case kHighlight: highlightSelection(); break;
+      case kFind:
+        m_window.commands().run("edit.find");
+        searchFor(query);
+        break;
+      }
+    });
   }
 
   void ViewerWindow::selectAll() {
@@ -1911,7 +1954,12 @@ namespace viewer {
       const float w = box.x1 - box.x0;
       const float h = box.y1 - box.y0;
       auto sheet = ui::inputArea({.cursorShape = ::CursorShape::Text, .width = w, .height = h});
-      sheet->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE}));
+      sheet->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE, BTN_RIGHT}));
+      sheet->setOnClick([this](const InputArea::PointerData& d) {
+        if (d.button == BTN_RIGHT) {
+          pageMenu(d.sceneX, d.sceneY);
+        }
+      });
       InputArea* sheetArea = sheet.get();
       sheet->setClipChildren(true);
       auto paper = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h});

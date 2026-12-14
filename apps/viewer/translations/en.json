@@ -1,6 +1,7 @@
 {
   "commands": {
     "find": "Find",
+    "search-for": "Search for “{text}”",
     "copy-path": "Copy Path",
     "share": "Share…",
     "zoom-in": "Zoom In",
