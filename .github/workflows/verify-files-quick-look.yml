@@ -1,0 +1,48 @@
+name: Files Quick Look native walkthrough
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  walkthrough:
+    if: github.head_ref == 'ci/verify-files-quick-look' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/andromeda-ubuntu/build-26.04/ccache
+            ~/.cache/andromeda-ubuntu/build-26.04/cargo
+            ~/.cache/andromeda-ubuntu/build-26.04/target
+          key: ubuntu-26.04-build-${{ github.run_id }}
+          restore-keys: ubuntu-26.04-build-
+      - name: Ubuntu test image
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t terminal-ux - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core fonts-noto-color-emoji xkb-data procps vim less tesseract-ocr tesseract-ocr-eng ncurses-bin python3-pil bubblewrap
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+      - name: Build both native candidates and exercise Files, Preview and Open
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe udmabuf; }
+          sudo chmod g+rw /dev/udmabuf
+          out="$HOME/.cache/andromeda-ubuntu/build-26.04"
+          [ ! -f "$out/target/libghostty-vt/.version" ] || cp -a "$out/target/libghostty-vt" "$out/src/libdesk-term/"
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$out/src:/src" -w /src \
+            --device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)" -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$out/ccache:/ccache" -e CCACHE_DIR=/ccache -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
+            -v "$out/cargo:/tmp/.cargo" -v "$out/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=0 \
+            terminal-ux bash -ex tests/e2e/quick-look-ci.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: files-quick-look-native
+          path: ~/.cache/andromeda-ubuntu/build-26.04/src/artifacts/quick-look/
+          retention-days: 5
