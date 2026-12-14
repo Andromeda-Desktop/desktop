@@ -198,6 +198,9 @@ namespace {
       .recovered = onShellRecovered,
       .restarted = onShellRestarted,
       .frame_frozen = onShellFrameFrozen,
+      .user_action = [](void* data, dsk_shell_v1* shell, const char* command, uint32_t) {
+        onShellAction(data, shell, command);
+      },
   };
 
   uint32_t gSettingsVersion = 2;
