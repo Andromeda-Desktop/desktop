@@ -66,6 +66,8 @@ static NSData *pngFixture(size_t width, size_t height) {
 static NSData *selectedSnapshot(NSURL *folder, NSString *name, NSData *fixture) {
     NSURL *url = [folder URLByAppendingPathComponent:name];
     check([fixture writeToURL:url atomically:YES], "write fixture");
+    NSURL *link = [folder URLByAppendingPathComponent:[@"link-" stringByAppendingString:name]];
+    check([NSFileManager.defaultManager createSymbolicLinkAtURL:link withDestinationURL:url error:NULL], "symlink fixture");
     check(DeskReadDocumentSnapshot(url, fixture.length) == nil, "no document IO on main thread");
     __block NSData *snapshot = nil;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -73,12 +75,14 @@ static NSData *selectedSnapshot(NSURL *folder, NSString *name, NSData *fixture) 
         @autoreleasepool {
             check(DeskReadDocumentSnapshot(folder, fixture.length) == nil, "reject folder");
             check(DeskReadDocumentSnapshot(url, fixture.length - 1) == nil, "input limit before read");
+            check([DeskReadDocumentSnapshot(link, fixture.length) isEqualToData:fixture], "symlinked document reads its target");
             snapshot = DeskReadDocumentSnapshot(url, fixture.length);
             dispatch_semaphore_signal(done);
         }
     });
     check(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0, "snapshot timely");
     check([snapshot isEqualToData:fixture], "selected bytes match");
+    check([NSFileManager.defaultManager removeItemAtURL:link error:NULL], "discard symlink");
     check([NSFileManager.defaultManager removeItemAtURL:url error:NULL], "discard original before XPC decode");
     return snapshot;
 }

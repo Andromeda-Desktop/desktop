@@ -41,7 +41,7 @@ NSData* DeskReadDocumentSnapshot(NSURL* url, NSUInteger limit) {
   }
   const BOOL scoped = [url startAccessingSecurityScopedResource];
   const char* path = url.fileSystemRepresentation;
-  const int fd = path ? open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK) : -1;
+  const int fd = path ? open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK) : -1;
   NSData* result = nil;
   if (fd >= 0) {
     result = readFile(fd, limit);
