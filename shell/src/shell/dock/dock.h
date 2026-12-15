@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "core/timer_manager.h"
+#include "shell/chrome_leaving.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
@@ -72,7 +73,18 @@ public:
 private:
   void pruneCachedToplevelHandles();
   void syncInstances();
+  [[nodiscard]] bool outputAllowed(const WaylandOutput& output) const;
   void createInstance(const WaylandOutput& output);
+  [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
+  // Takes the instance out of every lookup and input path, then lets the transition animate it out and destroy it.
+  // True when it was destroyed at once (no motion, or nothing to animate).
+  [[nodiscard]] bool retireInstance(std::unique_ptr<shell::dock::DockInstance> instance);
+  // Every instance leaves; none arrives until the next syncInstances.
+  void retireAllInstances();
+  // The state closeAllInstances clears besides the instance list itself.
+  void releaseInstanceState();
+  [[nodiscard]] bool animateRetiringOut(shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish);
+  void beginArrival(shell::dock::DockInstance& instance);
   // Drop any references the dock keeps to an instance (surface map, hovered, popup owner)
   // before the instance is destroyed. Safe to call multiple times.
   void detachInstanceState(shell::dock::DockInstance& inst);
@@ -118,6 +130,12 @@ private:
   std::unordered_map<std::string, std::string> m_lastActiveIdentifierByAppIdLower;
   std::optional<PendingLaunchFocus> m_pendingLaunchFocus;
   std::vector<std::unique_ptr<shell::dock::DockInstance>> m_instances;
+  // Docks a reload replaced while they animate out; never searched by lookups. m_transition is declared after the list
+  // it destroys from.
+  shell::ChromeLeaving<shell::dock::DockInstance> m_retiring;
+  shell::ChromeTransition m_transition;
+  // A reload is recreating docks: the instances created meanwhile arrive with motion.
+  bool m_arrivalsEnabled = false;
   std::unordered_map<wl_surface*, shell::dock::DockInstance*> m_surfaceMap;
   shell::dock::DockInstance* m_hoveredInstance = nullptr;
   shell::dock::DockInstance* m_popupOwnerInstance = nullptr; // instance that owns the current open popup

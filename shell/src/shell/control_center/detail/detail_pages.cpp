@@ -34,6 +34,7 @@
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/bluetooth_glyph.h"
+#include "shell/notification_center/notification_reply_field.h"
 #include "shell/control_center/charge_limit.h"
 #include "shell/control_center/battery_reading.h"
 #include "ui/controls/progress_bar.h"
@@ -1630,6 +1631,12 @@ namespace control_center {
   }
 
   void PhoneDetailPage::sync() {
+    if (m_focusReply) {
+      m_focusReply = false;
+      if (m_reply != nullptr && m_reply->inputArea() != nullptr) {
+        PanelManager::instance().inputDispatcher().setFocus(m_reply->inputArea());
+      }
+    }
     const LinkDevice* phone = device();
     if (m_pendingOn.has_value()
         && (*m_pendingOn == !m_link->paused(phone != nullptr ? phone->id : std::string{})
@@ -1694,44 +1701,32 @@ namespace control_center {
 
   void PhoneDetailPage::addReplyForm(Flex& card, std::uint32_t id) {
     const float s = contentScale();
-    auto form = std::make_unique<Flex>();
-    form->setDirection(FlexDirection::Horizontal);
-    form->setAlign(FlexAlign::Center);
-    form->setGap(Tokens::spaceP8 * s);
+    auto form = notificationReplyField({
+        .input = &m_reply,
+        .scale = s,
+        .surfaceRole = ColorRole::Fill2,
+        .surfaceOpacity = panelCardOpacity(),
+        .onSend =
+            [this, id](const std::string& text) {
+              if (m_notifications == nullptr || !m_notifications->invokeInlineReply(id, text)) {
+                return;
+              }
+              m_replyId = 0;
+              requestRebuild();
+            },
+        .onCancel =
+            [this] {
+              m_replyId = 0;
+              requestRebuild();
+            },
+    });
     form->setPadding(Tokens::spaceP4 * s, Tokens::componentListRowInset * s, Tokens::spaceP8 * s,
                      Tokens::componentListRowInset * s);
-    const auto send = [this, id](const std::string& text) {
-      if (text.empty() || m_notifications == nullptr) {
-        return;
-      }
-      (void)m_notifications->invokeInlineReply(id, text);
-      m_replyId = 0;
-      requestRebuild();
-    };
-    form->addChild(ui::input({
-        .out = &m_reply,
-        .placeholder = tr("control-center.detail.phone.reply"),
-        .surfaceOpacity = panelCardOpacity(),
-        .surfaceRole = ColorRole::Fill2,
-        .flexGrow = 1.0F,
-        .onSubmit = send,
-    }));
-    auto sendButton = std::make_unique<Button>();
-    sendButton->setVariant(ButtonVariant::Primary);
-    sendButton->setText(tr("control-center.detail.phone.send"));
-    sendButton->setControlHeight(Tokens::componentButtonHeightS * s);
-    sendButton->setRadius(Style::scaledRadius(Tokens::componentButtonRadius, s));
-    sendButton->setPadding(0.0F, Tokens::componentButtonInsetS * s, 0.0F, Tokens::componentButtonInsetS * s);
-    sendButton->setOnClick([this, send] {
-      if (m_reply != nullptr) {
-        send(m_reply->value());
-      }
-    });
-    form->addChild(std::move(sendButton));
     card.addChild(std::move(form));
   }
 
   void PhoneDetailPage::build() {
+    m_reply = nullptr;
     const LinkDevice* phone = device();
     if (phone == nullptr) {
       return;
@@ -1921,6 +1916,7 @@ namespace control_center {
         row.trailing = tr("control-center.detail.phone.reply");
         row.onClick = [this, nid = n.id] {
           m_replyId = m_replyId == nid ? 0 : nid;
+          m_focusReply = m_replyId != 0;
           requestRebuild();
         };
       }
