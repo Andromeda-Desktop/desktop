@@ -1,0 +1,1 @@
+option('document_only', type: 'boolean', value: false, description: 'Build only the document client, image loader and document helper')

@@ -33,13 +33,16 @@ namespace viewer {
     void windowClosed(AppWindow& window) override;
 
   private:
+    bool openSelection(const std::vector<std::string>& uris, const std::string& activationToken);
     void addCommands();
     [[nodiscard]] ViewerWindow* active() const;
     [[nodiscard]] ViewerTabs* activeTabs() const;
     void chooseFile();
 
     std::unique_ptr<desk::FileChooser> m_chooser;
+#ifndef __APPLE__
     std::unique_ptr<LinkShare> m_linkShare; // null without a session bus
+#endif
 
     std::map<AppWindow*, std::unique_ptr<ViewerTabs>> m_windows;
   };

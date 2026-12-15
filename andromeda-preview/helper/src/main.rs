@@ -20,6 +20,7 @@ fn socket() -> OwnedFd {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Thumb {
     Pdf,
+    #[cfg(feature = "media")]
     Video,
     Font,
 }
@@ -35,6 +36,7 @@ fn thumbnail(kind: Thumb, size: &str, input: &str, output: &str) -> ExitCode {
     };
     // Before the sandbox: the font bytes (no reads after it), the GStreamer registry and pipeline.
     let font_bytes = if kind == Thumb::Font { andromeda_preview_helper::font::Font::read(&mut file).ok() } else { None };
+    #[cfg(feature = "media")]
     let pipeline = if kind == Thumb::Video {
         if andromeda_preview_helper::media::init().is_err() {
             return ExitCode::from(1);
@@ -51,7 +53,11 @@ fn thumbnail(kind: Thumb, size: &str, input: &str, output: &str) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let profile = if kind == Thumb::Video { sandbox::Profile::Media } else { sandbox::Profile::Document };
+    let profile = match kind {
+        #[cfg(feature = "media")]
+        Thumb::Video => sandbox::Profile::Media,
+        _ => sandbox::Profile::Document,
+    };
     if let Err(e) = sandbox::enter(profile) {
         eprintln!("andromeda-preview-helper: sandbox: {e}");
         return ExitCode::from(1);
@@ -62,6 +68,7 @@ fn thumbnail(kind: Thumb, size: &str, input: &str, output: &str) -> ExitCode {
             .ok_or(0)
             .and_then(andromeda_preview_helper::font::Font::open)
             .and_then(|font| font.thumbnail_png(size, &mut out)),
+        #[cfg(feature = "media")]
         Thumb::Video => pipeline
             .ok_or(0)
             .and_then(|p| andromeda_preview_helper::media::Media::open(p, file))
@@ -81,6 +88,7 @@ fn main() -> ExitCode {
     if let [_, mode, size, input, output] = args.as_slice() {
         let kind = match mode.as_str() {
             "thumbnail" => Some(Thumb::Pdf),
+            #[cfg(feature = "media")]
             "thumbnail-video" => Some(Thumb::Video),
             "thumbnail-font" => Some(Thumb::Font),
             _ => None,
@@ -90,8 +98,15 @@ fn main() -> ExitCode {
         }
     }
     let [_, kind, path] = args.as_slice() else {
-        eprintln!("usage: andromeda-preview-helper <pdf|text|font|media|media-sw> <path>");
+        let modes = if cfg!(feature = "media") { "pdf|text|font|media|media-sw" } else { "pdf|text|font" };
+        eprintln!("usage: {} <{modes}> <path>", args[0]);
         return ExitCode::from(2);
+    };
+    let profile = match kind.as_str() {
+        "pdf" | "text" | "font" => sandbox::Profile::Document,
+        #[cfg(feature = "media")]
+        "media" | "media-sw" => sandbox::Profile::Media,
+        _ => return ExitCode::from(2),
     };
     let sock = socket();
     if rustix::fs::fstat(&sock).is_err() {
@@ -109,8 +124,9 @@ fn main() -> ExitCode {
     };
     // A font is read whole before the sandbox; FreeType parses it after.
     let font_bytes = if kind == "font" { andromeda_preview_helper::font::Font::read(&mut file).ok() } else { None };
-    let profile = if kind == "media" || kind == "media-sw" { sandbox::Profile::Media } else { sandbox::Profile::Document };
+    #[cfg(feature = "media")]
     let mut pipeline = None;
+    #[cfg(feature = "media")]
     if profile == sandbox::Profile::Media {
         if let Err(e) = andromeda_preview_helper::media::init() {
             eprintln!("andromeda-preview-helper: gstreamer: {e}");
@@ -135,6 +151,7 @@ fn main() -> ExitCode {
             eprintln!("andromeda-preview-helper: not a readable PDF");
             return ExitCode::from(1);
         },
+        #[cfg(feature = "media")]
         "media" | "media-sw" => match pipeline.map(|p| andromeda_preview_helper::media::Media::open(p, file)).unwrap_or(Err(0)) {
             Ok(media) => Source::Media(media),
             Err(_) => {

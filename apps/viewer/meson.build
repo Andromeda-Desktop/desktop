@@ -25,17 +25,28 @@ test('document_model', executable('document_model_test', 'tests/document_model_t
 test('tab_set', executable('tab_set_test', 'tests/tab_set_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+_mac = host_machine.system() == 'darwin'
+_platform = _mac ? 'macos' : 'wayland'
+_desk_app_sp = subproject('libdesk-app', default_options: ['platform=' + _platform, 'shared_app_lib=true'])
 _preview_dep = subproject('andromeda-preview').get_variable('preview_client_dep')
+
+_sources = files('src/app_main.cpp', 'src/viewer_app.cpp', 'src/viewer_tabs.cpp', 'src/viewer_window.cpp')
+if _mac
+  add_languages('objcpp', native: false)
+  executable('andromeda-viewer', _sources + files('src/main.cpp', 'src/viewer_window_macos.mm'),
+    link_with: _model,
+    dependencies: [_desk_app_sp.get_variable('desk_app_dep'), _preview_dep],
+    cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR=""'],
+    objcpp_args: _warnings + ['-std=c++23', '-fobjc-arc'],
+    link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
+  )
+  subdir_done()
+endif
 
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
 _viewer_app = shared_library('andromeda-viewer',
-  'src/annotations.cpp',
-  'src/app_main.cpp',
-  'src/viewer_app.cpp',
-  'src/viewer_tabs.cpp',
-  'src/viewer_window.cpp',
+  _sources + files('src/annotations.cpp'),
   link_with: _model,
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, dependency('wayland-client')],
   cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],

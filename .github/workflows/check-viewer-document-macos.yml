@@ -1,0 +1,41 @@
+name: Viewer • macOS read-only document sessions
+
+on:
+  pull_request:
+    branches: [standalone-apps-78]
+    paths:
+      - 'tools/macos/viewer-probe/**'
+      - 'andromeda-preview/meson.build'
+      - 'andromeda-preview/src/macos/**'
+      - 'andromeda-preview/src/image_loader.h'
+      - 'andromeda-preview/src/document_session.h'
+      - 'apps/viewer/src/document_model.*'
+      - 'apps/viewer/src/document_input.h'
+      - 'apps/viewer/tests/document_input_test.cpp'
+      - 'libdesk-app/src/files/document_snapshot_macos.*'
+      - '.github/workflows/check-viewer-document-macos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  document-probe:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check native runner
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+      - name: Install build tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/viewer-build"
+          "$RUNNER_TEMP/viewer-build/bin/pip" install meson==1.10.0 ninja==1.11.1.3
+          echo "$RUNNER_TEMP/viewer-build/bin" >> "$GITHUB_PATH"
+      - name: Check Viewer search against rendered PDF pixels, then open a PNG
+        run: python3 tools/macos/viewer-probe/run.py

@@ -5,18 +5,24 @@
 #include "app/app_window.h"
 #include "app/command_table.h"
 #include "app/state_store.h"
+#ifndef __APPLE__
 #include "share/link_share.h"
 #include "share/share_menu.h"
+#endif
 #include "core/text_clipboard.h"
 #include "core/input/cursor_shape.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/input.h"
 #include "core/deferred_call.h"
+#ifndef __APPLE__
 #include "core/files/directory_scanner.h"
+#endif
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
+#ifndef __APPLE__
 #include "protocols/async_file_writer.h"
 #include "system/launch_context.h"
+#endif
 #include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
 #include "i18n/i18n.h"
@@ -30,8 +36,10 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#ifndef __APPLE__
 #include "wayland/wayland_seat.h"
 #include "wayland/wayland_connection.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -49,8 +57,11 @@
 #include <array>
 #include <format>
 #include <gio/gio.h>
-#include <linux/input-event-codes.h>
+#include "core/input/input_codes.h"
+#include "platform/display.h"
+#ifndef __APPLE__
 #include <wayland-client-protocol.h>
+#endif
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace viewer {
@@ -60,20 +71,23 @@ namespace viewer {
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
     constexpr float kPagePadding = 24.0F;
-    constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
-    constexpr std::uint32_t kTile = 512;
     constexpr std::uint32_t kInkRgb = 0x1f5fd6;
     constexpr std::uint32_t kNoteRgb = 0xffd400;
     constexpr float kStampHandle = 12.0F; // logical px: the resize handle's side, and its grab reach
-    constexpr float kStampMinWidth = 24.0F; // points
     constexpr float kInkWidth = 2.0F; // points: the helper's INK_WIDTH
+#ifndef __APPLE__
+    constexpr std::uint32_t kMaxRenderWidth = 8192;
+    constexpr std::uint32_t kTile = 512;
+    constexpr float kStampMinWidth = 24.0F; // points
     constexpr std::uint32_t kMaxPageHeight = 16384;
     constexpr std::uint32_t kImageBox = 8192;
+#endif
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
 
+#ifndef __APPLE__
     std::string contentTypeOf(const std::filesystem::path& path) {
       GFile* file = g_file_new_for_path(path.c_str());
       GFileInfo* info = g_file_query_info(file, G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE, G_FILE_QUERY_INFO_NONE,
@@ -88,6 +102,7 @@ namespace viewer {
       g_object_unref(file);
       return type;
     }
+#endif
 
     // Cuts at a UTF-8 character boundary.
     std::string capQuery(std::string query) {
@@ -102,6 +117,7 @@ namespace viewer {
       return query;
     }
 
+#ifndef __APPLE__
     std::vector<RectF> readRects(const std::uint8_t* bytes, std::size_t count) {
       std::vector<RectF> rects(count);
       std::memcpy(rects.data(), bytes, count * sizeof(RectF));
@@ -133,6 +149,7 @@ namespace viewer {
       }
       return text;
     }
+#endif
 
     // Pango markup of a snippet: each case-insensitive match of `query` on an accent wash, as on the page.
     std::string hitMarkup(std::string_view text, const std::string& query, bool current) {
@@ -167,12 +184,14 @@ namespace viewer {
       return out;
     }
 
+#ifndef __APPLE__
     std::vector<std::uint8_t> areaPayload(float x0, float y0, float x1, float y1) {
       std::vector<std::uint8_t> out(16);
       const float v[4] = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
       std::memcpy(out.data(), v, sizeof(v));
       return out;
     }
+#endif
   } // namespace
 
   ViewerWindow::ViewerWindow(AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget)
@@ -232,21 +251,30 @@ namespace viewer {
     if (unsaved()) {
       kLog.info("unsaved edits dropped: {}", m_path.string());
     }
+#ifndef __APPLE__
     m_decoder.cancel();
+#endif
     dropHelper();
     m_budget.inFlight -= m_inFlight;
   }
 
   void ViewerWindow::dropHelper() {
     if (m_helper) {
+#ifndef __APPLE__
       m_loop.removeSource(m_helper.get());
+#endif
       m_helper.reset();
     }
   }
 
-  void ViewerWindow::open(const std::filesystem::path& path) {
+  void ViewerWindow::open(const DocumentInput& input) {
+    const auto& path = input.path();
+    m_folder.clear();
+    m_folderIndex = 0;
     ++m_generation;
+#ifndef __APPLE__
     m_decoder.cancel();
+#endif
     dropHelper();
     m_edits.clear();
     m_undone.clear();
@@ -281,15 +309,22 @@ namespace viewer {
     m_hOffset = 0.0F;
     m_error.clear();
     updateTitle();
+#ifdef __APPLE__
+    openSelectedFile();
+#else
     const auto kind = preview::kindForContentType(contentTypeOf(path));
     if (kind == preview::FileKind::Pdf) {
       openPdf();
     } else if (kind == preview::FileKind::Image) {
-      loadFolder();
+      m_folder = input.imageNeighbours([](const auto& candidate) { return DirectoryScanner::isImagePath(candidate); });
+      if (const auto it = std::ranges::find(m_folder, m_path); it != m_folder.end()) {
+        m_folderIndex = static_cast<std::size_t>(it - m_folder.begin());
+      }
       openImage();
     } else {
       fail(i18n::tr("viewer.errors.unsupported"));
     }
+#endif
     rebuild();
   }
 
@@ -299,6 +334,7 @@ namespace viewer {
     rebuild();
   }
 
+#ifndef __APPLE__
   void ViewerWindow::openPdf() {
     m_mode = Mode::Loading;
     m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_path.string());
@@ -334,19 +370,6 @@ namespace viewer {
     });
   }
 
-  void ViewerWindow::loadFolder() {
-    m_folder.clear();
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(m_path.parent_path(), ec)) {
-      if (entry.is_regular_file(ec) && DirectoryScanner::isImagePath(entry.path())) {
-        m_folder.push_back(entry.path());
-      }
-    }
-    std::ranges::sort(m_folder);
-    const auto it = std::ranges::find(m_folder, m_path);
-    m_folderIndex = it != m_folder.end() ? static_cast<std::size_t>(it - m_folder.begin()) : 0;
-  }
-
   void ViewerWindow::openImage() {
     m_mode = Mode::Loading;
     m_decoder.request(m_path.string(), kImageBox, kImageBox, [this, generation = m_generation](preview::Pixels pixels) {
@@ -363,8 +386,10 @@ namespace viewer {
       rebuild();
     });
   }
+#endif
 
   void ViewerWindow::step(int direction) {
+#ifndef __APPLE__
     // An image that failed to decode is still a place in its folder: Left and Right move on from it.
     if (m_mode == Mode::Image || ((m_mode == Mode::Loading || m_mode == Mode::Error) && !m_folder.empty() && !m_helper)) {
       if (m_folder.size() < 2) {
@@ -383,6 +408,7 @@ namespace viewer {
       rebuild();
       return;
     }
+#endif
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
       const std::size_t page = currentPage();
       const std::size_t target = direction < 0 ? (page == 0 ? 0 : page - 1) : std::min(page + 1, m_model.pageCount() - 1);
@@ -508,6 +534,7 @@ namespace viewer {
     refreshLabels();
   }
 
+#ifndef __APPLE__
   void ViewerWindow::requestLinks(std::size_t page) {
     if (page >= m_links.size() || m_links[page].state != PageLinks::State::Unasked) {
       return;
@@ -581,6 +608,7 @@ namespace viewer {
       g_clear_error(&error);
     }
   }
+#endif
 
   void ViewerWindow::requestVisiblePages() {
     if (m_mode != Mode::Pdf || !m_helper || m_scroll == nullptr) {
@@ -602,7 +630,9 @@ namespace viewer {
       }
     }
     for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
+#ifndef __APPLE__
       requestLinks(i);
+#endif
       const RectF box = m_model.pageBox(i);
       // Past kBaseWidth the whole page stays at that width and tiles carry the detail in view.
       const auto width = std::min(kBaseWidth, static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * scale)));
@@ -613,11 +643,14 @@ namespace viewer {
       }
       m_jobs.push_back({.kind = Job::Kind::Page, .page = i, .width = width});
     }
+#ifndef __APPLE__
     queueTiles();
+#endif
     queueThumbs();
     pump();
   }
 
+#ifndef __APPLE__
   void ViewerWindow::queueTiles() {
     if (m_hscroll == nullptr) {
       return;
@@ -669,6 +702,7 @@ namespace viewer {
       }
     }
   }
+#endif
 
   void ViewerWindow::queueThumbs() {
     if (m_thumbScroll == nullptr) {
@@ -711,13 +745,20 @@ namespace viewer {
     // queues stale work behind it.
     constexpr int kInFlight = 2;
     while (m_budget.inFlight < kInFlight && !m_jobs.empty() && m_helper) {
+#ifdef __APPLE__
+      if (m_inFlight || m_scanPending) {
+        return;
+      }
+#endif
       const Job job = m_jobs.front();
       m_jobs.erase(m_jobs.begin());
       if (job.kind == Job::Kind::Tile) {
         if (const auto it = m_tiles.find(job.key); it != m_tiles.end() && it->second.pageWidth == job.width) {
           continue;
         }
+#ifndef __APPLE__
         requestTile(job);
+#endif
       } else {
         std::vector<Page>& cache = job.kind == Job::Kind::Page ? m_pages : m_thumbs;
         if (job.page >= cache.size() || cache[job.page].requestedWidth == job.width) {
@@ -726,6 +767,9 @@ namespace viewer {
         requestRender(cache, job.page, job.width);
       }
     }
+#ifdef __APPLE__
+    scanNext();
+#endif
   }
 
   std::uint64_t ViewerWindow::tileKey(std::size_t page, std::uint32_t tx, std::uint32_t ty) {
@@ -743,6 +787,7 @@ namespace viewer {
     tile = {};
   }
 
+#ifndef __APPLE__
   void ViewerWindow::requestTile(const Job& job) {
     // An existing tile (an edit made it stale) stays shown until its new pixels land.
     Tile& tile = m_tiles[job.key];
@@ -765,6 +810,7 @@ namespace viewer {
       if (it != m_tiles.end() && it->second.pageWidth == job.width && valid) {
         Tile& tile = it->second;
         tile.px.pixels = reply.data;
+        tile.px.bytes = reply.data->bytes();
         tile.px.width = m.b;
         tile.px.height = m.c;
         tile.px.stride = m.d;
@@ -774,6 +820,7 @@ namespace viewer {
       pump();
     });
   }
+#endif
 
   void ViewerWindow::showTile(Tile& tile) {
     if (tile.page >= m_tileLayers.size() || m_tileLayers[tile.page] == nullptr) {
@@ -950,11 +997,12 @@ namespace viewer {
       if (page.texture.valid()) {
         m_dropped.push_back(page.texture);
       }
-      const auto bytes = page.pixels->bytes();
+      const auto bytes = page.bytes;
       page.texture = renderer.textureManager().loadFromRaw(bytes.data(), bytes.size(), static_cast<int>(page.width),
                                                            static_cast<int>(page.height), static_cast<int>(page.stride),
                                                            PixmapFormat::BGRA);
       page.pixels.reset();
+      page.bytes = {};
     }
     if (page.texture.valid() && page.texture.generation != renderer.textureManager().generation()) {
       // The GL context was lost with the texture; render the page again.
@@ -968,6 +1016,7 @@ namespace viewer {
     return page.texture;
   }
 
+#ifndef __APPLE__
   void ViewerWindow::requestRender(std::vector<Page>& cache, std::size_t page, std::uint32_t width) {
     cache[page].requestedWidth = width;
     takeJob();
@@ -1005,6 +1054,7 @@ namespace viewer {
           }
           Page& slot = cache[page];
           slot.pixels = reply.data;
+          slot.bytes = reply.data->bytes();
           slot.width = m.b;
           slot.height = m.c;
           slot.stride = m.d;
@@ -1015,6 +1065,7 @@ namespace viewer {
         }
     );
   }
+#endif
 
   void ViewerWindow::search(const std::string& query) {
     const bool wasOpen = !m_searchText.empty();
@@ -1048,6 +1099,7 @@ namespace viewer {
     refreshMarks();
   }
 
+#ifndef __APPLE__
   void ViewerWindow::scanNext() {
     const auto page = m_model.nextPageToScan();
     if (!page || !m_helper || m_scanPending) {
@@ -1085,6 +1137,7 @@ namespace viewer {
         }
     );
   }
+#endif
 
   void ViewerWindow::showCurrentHit() {
     const auto hit = m_model.currentHit();
@@ -1110,6 +1163,7 @@ namespace viewer {
     }
   }
 
+#ifndef __APPLE__
   void ViewerWindow::beginSelect(std::size_t page, float x, float y) {
     m_selection = Selection{.page = page, .x0 = x, .y0 = y, .x1 = x, .y1 = y};
     m_selecting = true;
@@ -1190,6 +1244,7 @@ namespace viewer {
       kLog.info("copied {} bytes", m_selection->text.size());
     }
   }
+#endif
 
   void ViewerWindow::copyPath() {
     TextClipboard* clipboard = Input::textClipboard();
@@ -1198,6 +1253,7 @@ namespace viewer {
     }
   }
 
+#ifndef __APPLE__
   void ViewerWindow::showShareMenu(LinkShare* link) {
     if (m_path.empty()) {
       return;
@@ -1231,6 +1287,7 @@ namespace viewer {
       }
     }, AppWindow::ContextMenuOrigin::Button);
   }
+#endif
 
   void ViewerWindow::searchFor(const std::string& query) {
     if (m_searchInput != nullptr) {
@@ -1343,7 +1400,7 @@ namespace viewer {
   }
 
   bool ViewerWindow::wheelZoom(const InputArea::PointerData& data) {
-    if ((m_loop.wayland().keyboardModifiers() & KeyMod::Ctrl) == 0 || data.axis != PointerAxis::Vertical) {
+    if ((m_loop.display().keyboardModifiers() & KeyMod::Ctrl) == 0 || data.axis != PointerAxis::Vertical) {
       return false;
     }
     // One wheel notch (value 15) zooms by 10 %; a touchpad scales in proportion.
@@ -1474,10 +1531,12 @@ namespace viewer {
       break;
     }
     case Mode::Pdf: {
+#ifndef __APPLE__
       if (m_signing) {
         root->addChild(buildSignaturePad());
         break;
       }
+#endif
       root->addChild(buildPages(renderer));
       break;
     }
@@ -1503,6 +1562,7 @@ namespace viewer {
     if (m_mode == Mode::Image && m_folder.size() > 1) {
       bar->addChild(footnote(std::format("{} of {}", m_folderIndex + 1, m_folder.size())));
     }
+#ifndef __APPLE__
     const auto addShare = [&] {
       bar->addChild(ui::button({.out = &m_shareButton, .glyph = std::string("share"), .glyphSize = Tokens::sizeSymbol * s,
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("desk.share.title"),
@@ -1510,10 +1570,13 @@ namespace viewer {
                                 .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { m_window.commands().run("file.share"); }}));
     };
+#endif
     if (m_mode != Mode::Pdf) {
+#ifndef __APPLE__
       if (m_mode == Mode::Image) {
         addShare();
       }
+#endif
       return bar;
     }
     auto page = ui::input({
@@ -1553,6 +1616,7 @@ namespace viewer {
     zoomButton("plus", i18n::tr("viewer.commands.zoom-in"), &ViewerWindow::zoomIn);
     bar->addChild(std::move(zoom));
     bar->addChild(ui::row({.flexGrow = 1.0F}));
+#ifndef __APPLE__
     static constexpr std::array<std::pair<const char*, const char*>, 5> kTools{
         {{"cursor-text", "viewer.tools.select-text"}, {"highlight", "viewer.tools.highlight"}, {"note", "viewer.tools.note"}, {"pencil", "viewer.tools.draw"}, {"signature", "viewer.tools.sign"}}};
     // A split pane has room for one tool button: it shows the current tool and opens the others as a menu.
@@ -1585,6 +1649,7 @@ namespace viewer {
                                    .onChange = [this](std::size_t i) { setTool(static_cast<Tool>(i)); }}));
     }
     addShare();
+#endif
     if (!m_window.sidebarVisible()) {
       bar->addChild(ui::button({.glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.find"),
@@ -1594,6 +1659,7 @@ namespace viewer {
     return bar;
   }
 
+#ifndef __APPLE__
   // The note field floats beside its pin on the page, so the caption tools never move.
   std::unique_ptr<Node> ViewerWindow::buildNoteField(std::size_t page, annot::Point at, float pageWidth) {
     const float s = m_window.uiScale();
@@ -1628,6 +1694,7 @@ namespace viewer {
     card->setPosition(std::clamp(x, 0.0F, std::max(0.0F, pageWidth - w)), std::max(0.0F, at.y * zoom - pad));
     return card;
   }
+#endif
 
   float ViewerWindow::pageAreaWidth() const { return m_areaWidth; }
 
@@ -1650,7 +1717,12 @@ namespace viewer {
       const RectF box = m_model.pageBox(i);
       const float w = box.x1 - box.x0;
       const float h = box.y1 - box.y0;
-      auto sheet = ui::inputArea({.cursorShape = ::CursorShape::Text, .width = w, .height = h});
+#ifdef __APPLE__
+      constexpr auto pageCursor = ::CursorShape::Default;
+#else
+      constexpr auto pageCursor = ::CursorShape::Text;
+#endif
+      auto sheet = ui::inputArea({.cursorShape = pageCursor, .width = w, .height = h});
       sheet->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE}));
       InputArea* sheetArea = sheet.get();
       sheet->setClipChildren(true);
@@ -1673,29 +1745,36 @@ namespace viewer {
       layer->setParticipatesInLayout(false);
       m_markLayers[i] = layer.get();
       sheet->addChild(std::move(layer));
+#ifndef __APPLE__
       if (m_notePoint && m_notePoint->first == i) {
         sheet->addChild(buildNoteField(i, m_notePoint->second, w));
       }
-      sheet->setOnPress([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
+#endif
+      sheet->setOnPress([=, this](const InputArea::PointerData& d) {
+#ifndef __APPLE__
         if (d.button == BTN_LEFT) {
           onPagePress(i, d.localX / zoom, d.localY / zoom, d.pressed, d.time);
-        } else if (d.button == BTN_MIDDLE && m_scroll != nullptr && m_hscroll != nullptr) {
+        }
+#endif
+        if (d.button == BTN_MIDDLE && m_scroll != nullptr && m_hscroll != nullptr) {
           m_pan = d.pressed ? std::optional<Pan>(Pan{.x = d.sceneX, .y = d.sceneY, .top = m_scroll->scrollOffset(),
                                                      .left = m_hscroll->scrollOffset()})
                             : std::nullopt;
           sheetArea->setCursorShape(d.pressed ? ::CursorShape::Grabbing
-                                                : ::CursorShape::Text);
+                                                : pageCursor);
         }
       });
-      sheet->setOnMotion([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
+      sheet->setOnMotion([=, this](const InputArea::PointerData& d) {
         if (m_pan && m_scroll != nullptr && m_hscroll != nullptr) {
           m_hscroll->setScrollOffset(m_pan->left - (d.sceneX - m_pan->x));
           m_scroll->setScrollOffset(m_pan->top - (d.sceneY - m_pan->y));
           return;
         }
+#ifndef __APPLE__
         const bool onLink = m_tool == Tool::Select && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
         sheetArea->setCursorShape(onLink ? ::CursorShape::Pointer : ::CursorShape::Text);
         onPageMotion(d.localX / zoom, d.localY / zoom);
+#endif
       });
       column->addChild(std::move(sheet));
     }
@@ -1776,7 +1855,7 @@ namespace viewer {
         .scale = m_window.uiScale(),
         .value = m_searchText,
         .onChange = [this](const std::string& text) { search(text); },
-        .onSubmit = [this](const std::string&) { moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0); },
+        .onSubmit = [this](const std::string&) { moveHit((m_loop.display().keyboardModifiers() & KeyMod::Shift) == 0); },
         .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
           if (sym != XKB_KEY_Escape || m_searchText.empty()) {
             return false;
@@ -1918,13 +1997,16 @@ namespace viewer {
       }
       m_shownHit = now;
     }
+#ifndef __APPLE__
     requestSnippet();
+#endif
   }
 
   bool ViewerWindow::isCurrentRow(std::size_t page, std::size_t index) const {
     return m_shownHit && m_shownHit->first == page && m_shownHit->second == index;
   }
 
+#ifndef __APPLE__
   void ViewerWindow::requestSnippet() {
     if (m_snippetPending || !m_helper) {
       return;
@@ -1969,6 +2051,7 @@ namespace viewer {
       return;
     }
   }
+#endif
 
   std::optional<std::size_t> ViewerWindow::currentEntry() const {
     const std::size_t page = currentPage();
@@ -2016,6 +2099,7 @@ namespace viewer {
     return scroll;
   }
 
+#ifndef __APPLE__
   void ViewerWindow::requestOutline() {
     m_helper->request({.op = preview::op::Outline}, {}, [this, generation = m_generation](const preview::HelperReply& reply) {
       if (generation != m_generation || reply.msg.op != preview::op::OutlineReply || reply.data == nullptr) {
@@ -2047,6 +2131,7 @@ namespace viewer {
       rebuild();
     });
   }
+#endif
 
   std::unique_ptr<Node> ViewerWindow::buildThumbs(Renderer& renderer, float width) {
     const float s = m_window.uiScale();
@@ -2087,6 +2172,7 @@ namespace viewer {
     return scroll;
   }
 
+#ifndef __APPLE__
   void ViewerWindow::setTool(Tool tool) {
     m_tool = tool;
     m_selection.reset();
@@ -2456,6 +2542,7 @@ namespace viewer {
     );
     close(fd);
   }
+#endif
 
   void ViewerWindow::updateTitle() {
     if (std::string now = (unsaved() ? "* " : "") + title(); now != m_shownTitle) {
@@ -2475,6 +2562,13 @@ namespace viewer {
     m_zoomFrom = 1.0F;
   }
 
+#ifdef __APPLE__
+  void ViewerWindow::askSaveBeforeClose(std::function<void()> close) {
+    if (!unsaved()) {
+      close();
+    }
+  }
+#else
   void ViewerWindow::askSaveBeforeClose(std::function<void()> close) {
     m_window.presentAlert(
         {.title = i18n::tr("viewer.save.title", "name", m_path.filename().string()),
@@ -2558,6 +2652,7 @@ namespace viewer {
     sheet->addChild(std::move(buttons));
     return sheet;
   }
+#endif
 
   // Rulebook "empty": symbol 48, 16, title-3, 4, body (2 lines), 16, one regular button.
   std::unique_ptr<Node> ViewerWindow::buildMessage(const std::string& title, const std::string& caption) {

@@ -152,6 +152,7 @@ std::optional<std::string> cocoaReadPasteboard(NSPasteboard* pasteboard, NSStrin
 }
 
 @interface AndromedaAppDelegate : NSObject <NSApplicationDelegate>
+@property(nonatomic) BOOL finishingLaunch;
 @end
 
 @implementation AndromedaAppDelegate
@@ -164,6 +165,37 @@ std::optional<std::string> cocoaReadPasteboard(NSPasteboard* pasteboard, NSStrin
     return NSTerminateNow;
   }
   return g_display->requestQuit(system ? Display::Quit::Now : Display::Quit::Loop) ? NSTerminateNow : NSTerminateCancel;
+}
+
+- (void)application:(NSApplication*)sender openFiles:(NSArray<NSString*>*)filenames {
+  const auto reply = [sender](bool accepted) {
+    [sender replyToOpenOrPrint:accepted ? NSApplicationDelegateReplySuccess : NSApplicationDelegateReplyFailure];
+  };
+  if (g_display == nullptr) {
+    reply(false);
+    return;
+  }
+  auto source = DocumentOpen::Source::External;
+  if (self.finishingLaunch && filenames.count == 1 && NSAppleEventManager.sharedAppleEventManager.currentAppleEvent == nil) {
+    NSDictionary* arguments = [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain];
+    if ([filenames.firstObject isEqual:arguments[@"NSOpen"]]) {
+      source = DocumentOpen::Source::LaunchArgument;
+    }
+  }
+  std::vector<std::string> paths;
+  paths.reserve(filenames.count);
+  for (NSString* filename in filenames) {
+    const char* path = filename.fileSystemRepresentation;
+    if (path == nullptr) {
+      paths.clear();
+      break;
+    }
+    paths.emplace_back(path);
+  }
+  g_display->documentOpen()->submit(std::move(paths), reply, source);
+  if (g_display != nullptr) {
+    g_display->wake();
+  }
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication*)sender hasVisibleWindows:(BOOL)visible {
@@ -200,8 +232,9 @@ bool CocoaDisplay::connect(std::optional<std::chrono::steady_clock::time_point> 
   @autoreleasepool {
     [NSApplication sharedApplication];
     NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
-    m_appDelegate = [[AndromedaAppDelegate alloc] init];
-    NSApp.delegate = m_appDelegate;
+    AndromedaAppDelegate* delegate = [[AndromedaAppDelegate alloc] init];
+    m_appDelegate = delegate;
+    NSApp.delegate = delegate;
 
     NSMenu* bar = [[NSMenu alloc] init];
     NSMenuItem* appItem = [[NSMenuItem alloc] init];
@@ -212,7 +245,9 @@ bool CocoaDisplay::connect(std::optional<std::chrono::steady_clock::time_point> 
     appItem.submenu = appMenu;
     [bar addItem:appItem];
     NSApp.mainMenu = bar;
+    delegate.finishingLaunch = YES;
     [NSApp finishLaunching];
+    delegate.finishingLaunch = NO;
 
     m_kqueue = ::kqueue();
     if (m_kqueue < 0) {
@@ -698,6 +733,9 @@ void CocoaDisplay::reopen() {
 }
 
 bool CocoaDisplay::requestQuit(Quit how) {
+  if (how == Quit::Now && !m_quit) {
+    m_documents.stop();
+  }
   if (m_quit) {
     m_quit(how);
     wake();
