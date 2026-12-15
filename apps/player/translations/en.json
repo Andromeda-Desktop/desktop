@@ -47,6 +47,24 @@
     "external": "External",
     "number": "Track {id}"
   },
+  "appearance": {
+    "title": "Appearance",
+    "reset": "Reset",
+    "sample": "Look at the stars.",
+    "font": "Font",
+    "auto": "Auto",
+    "sans": "Sans",
+    "serif": "Serif",
+    "mono": "Mono",
+    "size": "Size",
+    "edge": "Text style",
+    "plain": "Plain",
+    "outline": "Outline",
+    "box": "Box",
+    "lift": "Raise subtitles",
+    "hint": "For text subtitles. Styled tracks can differ.",
+    "failed": "Couldn’t apply this style."
+  },
   "transport": {
     "tracks": "Tracks",
     "chapters": "Chapters",

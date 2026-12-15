@@ -78,6 +78,8 @@ private:
   void updateInhibit();
   bool placeVideo();
   void openTracks();
+  void restoreSubtitleStyle();
+  bool m_styleRestored = false;
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
   void openChapters();
   void openPlayback();

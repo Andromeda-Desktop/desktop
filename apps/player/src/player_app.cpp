@@ -1,4 +1,5 @@
 #include "player_app.h"
+#include "track_panel.h"
 
 #include "app/file_chooser.h"
 #include "protocols/uri.h"
@@ -472,6 +473,7 @@ bool PlayerApp::play(const std::string& path, std::span<const std::string> remai
     kLog.warn("libmpv is not available");
     return false;
   }
+  restoreSubtitleStyle();
   if (!m_volumeRestored) {
     m_volumeRestored = true;
     m_mpv.setVolume(std::clamp(state().get<double>("/player/volume", 100.0), 0.0, 130.0));
@@ -822,6 +824,22 @@ void PlayerApp::openPlayback() {
   });
 }
 
+void PlayerApp::restoreSubtitleStyle() {
+  if (m_styleRestored) {
+    return;
+  }
+  using Caption = MpvPlayer::SubtitleStyle;
+  auto edge = static_cast<Caption::Edge>(state().get<int>("/player/subtitles/edge", 0));
+  if (edge == Caption::Edge::Background && !m_mpv.subtitleBoxSupported()) {
+    edge = Caption::Edge::Default;
+  }
+  m_styleRestored = m_mpv.setSubtitleStyle({
+      .font = static_cast<Caption::Font>(state().get<int>("/player/subtitles/font", 0)),
+      .size = state().get<int>("/player/subtitles/size", 100),
+      .edge = edge,
+      .lift = state().get<int>("/player/subtitles/lift", 0)});
+}
+
 void PlayerApp::openTracks() {
   const auto& state = m_mpv.state();
   if (m_window == nullptr || m_tracksButton == nullptr || state.idle) {
@@ -853,22 +871,61 @@ void PlayerApp::openTracks() {
   append(Kind::Subtitle, false);
   append(Kind::Subtitle, true);
   entries.push_back({.id = kAdd, .label = i18n::tr("player.tracks.add"), .glyph = "folder"});
+  entries.push_back({.id = TrackPanel::kAppearance, .label = i18n::tr("player.appearance.title"), .shortcut = "›",
+                     .glyph = "badge-cc"});
   if (std::ranges::contains(state.tracks, Kind::Audio, &Track::kind)) {
     entries.push_back({.separator = true});
     entries.push_back({.label = i18n::tr("player.tracks.audio"), .header = true});
     append(Kind::Audio, false);
     append(Kind::Audio, true);
   }
-  showMenu(*m_tracksButton, std::move(entries),
-      [this, choices = std::move(choices)](std::int32_t id) {
-        if (id == kAdd) {
-          chooseSubtitle();
-        } else if (id == kOff) {
-          m_mpv.selectTrack(Kind::Subtitle, 0);
-        } else if (id > 0 && static_cast<std::size_t>(id) <= choices.size()) {
-          const auto [kind, trackId] = choices[static_cast<std::size_t>(id) - 1];
-          m_mpv.selectTrack(kind, trackId);
-        }
+  if (m_window == videoHost()) {
+    showControls();
+  }
+  const auto ticket = state.media.ticket();
+  const float tracksHeight = ContextMenuControl::preferredHeight(entries, 12);
+  auto direction = std::make_shared<int>(0);
+  const auto pick = [this, direction, tracksHeight, ticket, choices = std::move(choices)](std::int32_t id) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, id, direction, tracksHeight, ticket, choices] {
+      if (m_window == nullptr || !m_window->popoverOpen()) {
+        return;
+      }
+      if (!m_mpv.state().media.current(ticket) || m_mpv.state().idle || m_tracksButton == nullptr) {
+        m_window->closePopover();
+        return;
+      }
+      if (id == TrackPanel::kAppearance || id == TrackPanel::kBack) {
+        *direction = id == TrackPanel::kAppearance ? 1 : -1;
+        m_window->resizePopover(m_tracksButton, Tokens::componentMenuMaxWidth,
+                                *direction > 0 ? TrackPanel::pageHeight() : tracksHeight);
+        return;
+      }
+      m_window->closePopover();
+      if (id == kAdd) {
+        chooseSubtitle();
+      } else if (id == kOff) {
+        m_mpv.selectTrack(Kind::Subtitle, 0);
+      } else if (id > 0 && static_cast<std::size_t>(id) <= choices.size()) {
+        const auto [kind, trackId] = choices[static_cast<std::size_t>(id) - 1];
+        m_mpv.selectTrack(kind, trackId);
+      }
+    });
+  };
+  const auto apply = [this](MpvPlayer::SubtitleStyle next) {
+    if (m_window == nullptr || m_mpv.state().idle || !m_mpv.setSubtitleStyle(next)) {
+      return false;
+    }
+    this->state().set("/player/subtitles/font", static_cast<int>(next.font));
+    this->state().set("/player/subtitles/size", next.size);
+    this->state().set("/player/subtitles/edge", static_cast<int>(next.edge));
+    this->state().set("/player/subtitles/lift", next.lift);
+    m_window->invalidatePopover();
+    return true;
+  };
+  m_window->openPopover(m_tracksButton, Tokens::componentMenuMaxWidth, tracksHeight,
+      [this, direction, entries = std::move(entries), pick, apply](float scale) {
+        return std::make_unique<TrackPanel>(scale, *direction, entries, m_mpv.subtitleStyle(),
+                                            m_mpv.subtitleBoxSupported(), pick, apply);
       });
 }
 
@@ -966,7 +1023,7 @@ void PlayerApp::showControls() {
       }
       return false;
     };
-    if (host->contextMenuOpen() || overControls(host->input().hoveredArea())
+    if (host->contextMenuOpen() || host->popoverOpen() || overControls(host->input().hoveredArea())
         || (InputDispatcher::focusVisible() && overControls(host->input().focusedArea()))
         || (host == m_window && m_volumeSlider != nullptr && m_volumeSlider->dragging())) {
       showControls();
@@ -1136,6 +1193,7 @@ void PlayerApp::playQueue(const std::vector<std::string>& paths, bool albumGain,
   if (paths.empty() || !m_mpv.initialize()) {
     return;
   }
+  restoreSubtitleStyle();
   saveResume();
   m_resume = {};
 #if defined(__APPLE__)
