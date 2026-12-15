@@ -1,5 +1,5 @@
-use crate::decode::{TEXT_LIMIT, sealed};
-use crate::proto::{ERR_BAD_REQUEST, ERR_BINARY, ERR_DECODE, ERR_TOO_LARGE, Msg, OP_CARD_REPLY};
+use crate::decode::sealed;
+use crate::proto::{ERR_BAD_REQUEST, ERR_BINARY, ERR_DECODE, Msg, OP_CARD_REPLY};
 use rustix::fd::OwnedFd;
 use std::fs::File;
 use std::io::{Read, Seek};
@@ -20,6 +20,32 @@ fn clip(s: &str) -> &str {
     &s[..s.floor_char_boundary(s.len().min(CELL))]
 }
 
+// CommonMark flanking, simplified: no space inside the markers, and `_` never inside a word.
+fn flanks(text: &str, at: usize, len: usize, open: bool) -> bool {
+    let before = text[..at].chars().next_back();
+    let after = text[at + len..].chars().next();
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    let underscore = text[at..].starts_with('_');
+    if open {
+        !space(after) && !(underscore && word(before))
+    } else {
+        !space(before) && !(underscore && word(after))
+    }
+}
+
+fn closing(text: &str, start: usize, mark: &str) -> Option<usize> {
+    let mut search = start;
+    while let Some(found) = text[search..].find(mark) {
+        let at = search + found;
+        if at > start && flanks(text, at, mark.len(), false) {
+            return Some(at);
+        }
+        search = at + 1;
+    }
+    None
+}
+
 fn markdown(line: &str) -> Line {
     let text = line.trim_start();
     let title = text.trim_start_matches('#');
@@ -32,16 +58,23 @@ fn markdown(line: &str) -> Line {
         row.push((Ink::Plain, "• ".into()));
         rest = &text[2..];
     }
+    let mut from = 0;
     while row.len() < RUNS - 2 {
-        let Some(at) = rest.find(['*', '_']) else { break };
-        let (prefix, tail) = rest.split_at(at);
+        let Some(found) = rest[from..].find(['*', '_']) else { break };
+        let at = from + found;
+        let tail = &rest[at..];
         let mark = &tail[..if tail.starts_with("**") || tail.starts_with("__") { 2 } else { 1 }];
-        let Some((bold, after)) = tail[mark.len()..].split_once(mark) else { break };
-        if !prefix.is_empty() {
-            row.push((Ink::Plain, prefix.to_owned()));
+        let close = if flanks(rest, at, mark.len(), true) { closing(rest, at + mark.len(), mark) } else { None };
+        let Some(end) = close else {
+            from = at + mark.len();
+            continue;
+        };
+        if at > 0 {
+            row.push((Ink::Plain, rest[..at].to_owned()));
         }
-        row.push((Ink::Emphasis, bold.to_owned()));
-        rest = after;
+        row.push((Ink::Emphasis, rest[at + mark.len()..end].to_owned()));
+        rest = &rest[end + mark.len()..];
+        from = 0;
     }
     row.push((Ink::Plain, rest.to_owned()));
     row
@@ -190,9 +223,6 @@ fn shape(text: &str, style: u32, truncated: bool) -> Result<(Vec<Line>, usize), 
 
 pub(crate) fn reply(file: &mut File, style: u32) -> Result<(Msg, OwnedFd), u32> {
     let size = file.seek(std::io::SeekFrom::End(0)).map_err(|_| ERR_DECODE)?;
-    if size > TEXT_LIMIT as u64 {
-        return Err(ERR_TOO_LARGE);
-    }
     file.rewind().map_err(|_| ERR_DECODE)?;
     let mut bytes = Vec::new();
     file.take(HEAD as u64).read_to_end(&mut bytes).map_err(|_| ERR_DECODE)?;
@@ -222,6 +252,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn large_text_shows_its_head() {
+        let path = std::env::temp_dir().join(format!("card-large-{}", std::process::id()));
+        std::fs::write(&path, "line\n".repeat(400_000)).unwrap();
+        let result = reply(&mut File::open(&path).unwrap(), 0);
+        std::fs::remove_file(&path).unwrap();
+        assert!(result.is_ok());
+    }
+
+    #[test]
     fn quoted_rows_and_numbers() {
         let (rows, more) = table("Name,Cost\r\n\"a,\nb\",2.9\nA,10\nB,12\nC,1\nD,2\nE,3\nF,4\nG,5", ',', false);
         assert_eq!(rows.len(), ROWS);
@@ -235,6 +274,10 @@ mod tests {
         let (rows, _) = shape("# Hi\n- **bold**\n![photo](file:///tmp/photo)", 1, false).unwrap();
         assert!(rows[0][0].0 == Ink::Heading && rows[1][1].0 == Ink::Emphasis);
         assert!(rows[2][0].1.contains("file:///tmp/photo"));
+        let (rows, _) = shape("edit my_config_file.txt\n2 * 3 * 4\n_a_ and *b*", 1, false).unwrap();
+        assert!(rows[0].len() == 1 && rows[0][0].1 == "edit my_config_file.txt");
+        assert!(rows[1].len() == 1 && rows[1][0].1 == "2 * 3 * 4");
+        assert!(rows[2][0].0 == Ink::Emphasis && rows[2][0].1 == "a" && rows[2][2].1 == "b");
         let (rows, more) = shape(&"def café():\n".repeat(5000), 5, false).unwrap();
         assert_eq!((rows.len(), more), (14, 1));
         assert!(rows[0][0].0 == Ink::Keyword);
