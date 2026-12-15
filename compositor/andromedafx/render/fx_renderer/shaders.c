@@ -548,6 +548,7 @@ bool link_box_shadow_program(struct box_shadow_shader* shader) {
   shader->position = glGetUniformLocation(prog, "position");
   shader->size = glGetUniformLocation(prog, "size");
   shader->blur_sigma = glGetUniformLocation(prog, "blur_sigma");
+  shader->inset = glGetUniformLocation(prog, "inset");
   shader->corner_radius = glGetUniformLocation(prog, "corner_radius");
   shader->clip_position = glGetUniformLocation(prog, "clip_position");
   shader->clip_size = glGetUniformLocation(prog, "clip_size");
@@ -575,6 +576,12 @@ bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader) {
   shader->shadow_offset = glGetUniformLocation(prog, "shadow_offset");
   shader->blur_sigma = glGetUniformLocation(prog, "blur_sigma");
   shader->corner_radius = glGetUniformLocation(prog, "corner_radius");
+  shader->shadow_mask = glGetUniformLocation(prog, "shadow_mask");
+  shader->mask_scale = glGetUniformLocation(prog, "mask_scale");
+  shader->slice_half = glGetUniformLocation(prog, "slice_half");
+  shader->mask_reach = glGetUniformLocation(prog, "mask_reach");
+  shader->mask_extent = glGetUniformLocation(prog, "mask_extent");
+  shader->mask_buffer = glGetUniformLocation(prog, "mask_buffer");
   return true;
 }
 

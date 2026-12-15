@@ -368,6 +368,7 @@ if build_tests
     'glass-flare-across',
     'glass-turned-output-probe',
     'perspective-quad',
+    'perspective-shadow',
   ]
     test('effects-' + case_name, andromedafx_effects_test, args: case_name, suite: 'andromedafx')
   endforeach
