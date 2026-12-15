@@ -352,7 +352,6 @@ fn definite_reboot_refusal(error: &zbus::Error, owner: &str) -> bool {
 async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive: bool) -> Result<()> {
     // Authorize reboot (including current inhibitors and other sessions) and editing the firmware flag
     // before changing anything. The same scoped authorization covers restoring a flag this call set.
-    let _serial = FIRMWARE_CHANGE.lock().await;
     let bus = zbus::fdo::DBusProxy::new(conn).await?;
     let name = zbus::names::BusName::from_static_str(LOGIN1).map_err(|e| failed("firmware setup", e))?;
     let owner = bus.get_name_owner(name.clone()).await?;
@@ -361,6 +360,7 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
         return Err(Error::Failed("Firmware setup is not available on this system.".into()));
     }
     polkit::check_with(conn, header, FIRMWARE_ACTION, interactive).await?;
+    let _serial = FIRMWARE_CHANGE.lock().await;
     let (_, flags) = authorize_power(conn, header, PowerAction::Reboot, interactive, false).await?;
     if bus.get_name_owner(name).await? != owner {
         return Err(Error::Failed("The system power service changed. Try again.".into()));
