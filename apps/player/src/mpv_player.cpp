@@ -590,9 +590,8 @@ void MpvPlayer::setSubtitleCeiling(int percent) {
   if (m_mpv == nullptr || m_captionBase < 0.0) {
     return;
   }
-  const double target = m_hasCaptions
-      ? std::max(0.0, std::min(m_captionBase, static_cast<double>(m_subtitleCeiling)) - m_style.lift)
-      : m_captionBase;
+  const double preferred = std::max(0.0, m_captionBase - m_style.lift);
+  const double target = m_hasCaptions ? std::min(preferred, static_cast<double>(m_subtitleCeiling)) : m_captionBase;
   if (target != m_captionRequested) {
     const std::string value = std::format("{}", target);
     if (command({"set", "sub-pos", value.c_str()})) {
