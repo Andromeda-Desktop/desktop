@@ -1686,8 +1686,8 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   header->setGap(kHeaderGap * s);
   // A card's header is its caption: 0 8 0 16 (split mockup .cap); window buttons on the left take the 8 there.
   const float top = window_header::vertical(0.0F, m_config.headerTopInset, s).top;
-  const float right = m_config.contentCard && !Style::windowButtonsLeft() ? Tokens::spaceP16 : kNavInset;
-  header->setPadding(top, kNavInset * s, 0.0F, right * s);
+  const float left = m_config.contentCard && !Style::windowButtonsLeft() ? Tokens::spaceP16 : kNavInset;
+  header->setPadding(top, kNavInset * s, 0.0F, left * s);
   header->setFillWidth(true);
   header->setMinHeight(headerHeight());
   header->setMaxHeight(headerHeight());
