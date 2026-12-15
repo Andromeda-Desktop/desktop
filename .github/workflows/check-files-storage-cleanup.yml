@@ -21,7 +21,7 @@ jobs:
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t files-storage-test - <<EOF
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install --no-install-recommends -y -qq dbus-daemon python3-gi clang
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install --no-install-recommends -y -qq dbus-daemon python3-gi clang grim jq libglib2.0-bin libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data
           RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
           EOF
       - name: Verify scoped storage and partial cleanup as a normal user
@@ -40,19 +40,28 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
             -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold files-storage-test bash -euxc '
               tools/build.sh tools/build-libghostty.sh
-              tools/build.sh meson setup /tmp/f apps/files --prefix=/usr --buildtype=debug
-              tools/build.sh ninja -C /tmp/f -j4 andromeda-files
+              tools/build.sh meson setup apps/files/build apps/files --prefix=/usr --buildtype=debug
+              tools/build.sh ninja -C apps/files/build -j4 andromeda-files
             '
       - name: Set up headless renderer
         run: |
-          sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
-          sudo chmod 666 /dev/udmabuf
-      - name: Native Files Storage walkthrough
-        run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 files_storage
+          test -c /dev/udmabuf || sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          test -c /dev/udmabuf
+          sudo chmod g+rw /dev/udmabuf
+      - name: Build native compositor and run Files Storage walkthrough
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            --device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)" -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold files-storage-test bash -euxo pipefail -c '
+              meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
+                -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+              ninja -C compositor/build-debug -j4 andromeda
+              export OUT=/src/artifacts/files-storage
+              mkdir -p "$OUT"
+              bash -e tests/e2e/files_storage.sh 2>&1 | tee "$OUT/walkthrough.log"
+            '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: files-storage-native-logs
-          path: |
-            ~/.cache/andromeda-ubuntu/e2e-26.04/src/*.log
-            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/
+          path: artifacts/files-storage/
