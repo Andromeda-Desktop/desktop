@@ -485,6 +485,8 @@ if not meson.is_subproject()
 endif
 
 if is_wayland and not meson.is_subproject()
+  test('frame_stats', executable('frame_stats_test', 'tests/frame_stats_test.cpp', dependencies: desk_ui_dep))
+  test('presentation_run', executable('presentation_run_test', 'tests/presentation_run_test.cpp', dependencies: desk_ui_dep))
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))

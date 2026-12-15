@@ -11,6 +11,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-browse}
 source "$(dirname "$0")/lib.sh"
+source "$ROOT/tests/files-frame-metrics.sh"
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
@@ -83,7 +84,6 @@ shot 3-filter
 m=$(mark); keys tap 1 tap 1 tap 19               # Escape clears, Escape again leaves the field; r = type-ahead
 wait_log "$m" "cursor (R|r)" || fail "Escape did not clear the filter and give the keys back to the list"
 
-grep -E "anim .* missed [1-9]" "$OUT/files.log" && fail "an animation missed frames"
-grep -qE "anim .* frames [0-9]+" "$OUT/files.log" || fail "DESK_FRAME_STATS reported no animation"
+files_check_frames "animation" "$LOG" || fail "animation frame check failed"
 grep -E "first frame|anim " "$OUT/files.log" | tail -n 8
 echo "pass files_browse"

@@ -19,6 +19,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-gallery}
 source "$(dirname "$0")/lib.sh"
+source "$ROOT/tests/files-frame-metrics.sh"
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 HOME_DIR=$RUNTIME/home
@@ -135,7 +136,6 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_D
 LOG=$OUT/files.log
 mark() { wc -l < "$OUT/files.log"; }
 keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
-missed_since() { tail -n +"$(($1 + 1))" "$OUT/files.log" | grep -oE "anim .* missed [0-9]+" | grep -oE '[0-9]+$' | paste -sd+ | bc; }
 
 wait_log 0 "first frame at" 10 || fail "the window drew no first frame"
 wait_log 0 "listed [0-9]+ in" 10 || fail "the folder did not list"
@@ -165,12 +165,12 @@ wait_log "$m" "gallery chrome hidden" 4 || fail "the chrome did not hide 2 s aft
 m=$(($(grep -nE "gallery chrome hidden" "$OUT/files.log" | tail -n 1 | cut -d: -f1) - 1))
 wait_log "$m" "anim .* frames" 3 || fail "the hide reported no frame stats"
 shot 2-chrome-hidden
-hide_missed=$(missed_since "$m")
+files_check_frames "hide" "$LOG" "$m" || fail "chrome hide frame check failed"
 
 m=$(mark); run "$POINTER" 1280 720 move 600 300 > /dev/null
 wait_log "$m" "gallery chrome shown" || fail "a pointer move did not bring the chrome back"
 wait_log "$m" "anim .* frames" 3 || fail "the show reported no frame stats"
-show_missed=$(missed_since "$m")
+files_check_frames "show" "$LOG" "$m" || fail "chrome show frame check failed"
 
 m=$(mark); keys tap 33                        # F
 wait_log "$m" "gallery chrome hidden" || fail "F did not hide the chrome"
@@ -280,6 +280,4 @@ place_after=$(jq -r '.files.last_place // ""' "$state" 2> /dev/null || true)
 [[ $place_after == "$place_before" ]] || fail "Photos changed the place Files reopens: $place_before -> $place_after"
 echo "PASS Photos library in its own window"
 
-echo "hide missed frames ${hide_missed:-0}, show missed frames ${show_missed:-0}"
-[[ ${hide_missed:-0} -eq 0 && ${show_missed:-0} -eq 0 ]] || fail "the chrome motion missed frames"
 echo "pass files_gallery"

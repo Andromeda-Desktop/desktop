@@ -9,6 +9,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-speed}
 source "$(dirname "$0")/lib.sh"
+source "$ROOT/tests/files-frame-metrics.sh"
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
@@ -101,10 +102,7 @@ scroll+=(pause 600)
 run "$POINTER" 1280 720 "${scroll[@]}" > /dev/null
 run "$ANDROMEDA" settle > /dev/null
 wait_log "$m" "anim .* frames" 5 || fail "the scroll reported no frame stats"
-scroll_p99=$(tail -n +"$((m + 1))" "$OUT/files.log" | grep -oE "anim .* p99_cpu_ms [0-9.]+" | grep -oE '[0-9.]+$' | sort -g | tail -n 1)
-scroll_missed=$(tail -n +"$((m + 1))" "$OUT/files.log" | grep -oE "anim .* missed [0-9]+" | grep -oE '[0-9]+$' | sort -n | tail -n 1)
-report "scroll p99 CPU per frame" "$scroll_p99" 16.7 ms
-report "scroll missed frames" "$scroll_missed" 0 ""
+files_check_frames "scroll" "$LOG" "$m" max report warn || fail "scroll frame check failed"
 
 # Sort by size then name (the list header), and a 4-letter type-to-filter.
 m=$(mark); keys mod control tap 33 mod none tap 19 tap 18 tap 25 tap 24    # Ctrl+F, r e p o
@@ -126,5 +124,5 @@ sort_ms=$(grep -oE "sort took [0-9.]+" "$OUT/files.log" | grep -oE '[0-9.]+$' | 
 report "sort $COUNT (worst)" "$sort_ms" 16 ms
 
 mem "after scroll, filter, sort"
-grep -E "anim .* missed [1-9]" "$OUT/files.log" && echo "WARN: an animation missed frames (debug build)"
+files_check_frames "animation" "$LOG" 0 max log warn || fail "animation frame check failed"
 echo "pass files_speed"

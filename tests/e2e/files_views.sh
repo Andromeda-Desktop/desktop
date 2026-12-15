@@ -15,6 +15,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-views}
 source "$(dirname "$0")/lib.sh"
+source "$ROOT/tests/files-frame-metrics.sh"
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
@@ -135,7 +136,7 @@ m=$(mark); keys tap 105                          # Left: back to Beta with Gamma
 wait_log "$m" "location $SRC/Alpha/Beta\$" || fail "Left did not go back to Beta"
 wait_log "$m" "selected 1 of 1 in $SRC/Alpha/Beta" || fail "Left did not select Gamma in Beta"
 
-grep -E "anim .* missed [1-9]" "$OUT/files.log" && fail "an animation missed frames"
+files_check_frames "animation" "$LOG" || fail "animation frame check failed"
 
 # FB4 tabs: Ctrl+T opens the current folder in a second tab (the strip shows), Ctrl+Tab and Ctrl+Shift+Tab switch.
 m=$(mark); keys mod control tap 20 mod none      # Ctrl+T
