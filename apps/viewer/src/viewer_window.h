@@ -98,6 +98,8 @@ namespace viewer {
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
     // Rebuilds only this document's pages (zoom, fit, a new pane size); unset: the whole window rebuilds.
     void setContentRebuild(std::function<void()> rebuild) { m_contentRebuild = std::move(rebuild); }
+    // The pages lay out for the built width; an image only fits the node it shows in.
+    [[nodiscard]] bool widthBound() const noexcept { return m_mode == Mode::Pdf; }
     [[nodiscard]] float builtWidth() const { return m_areaWidth; }
     [[nodiscard]] float builtHeight() const { return m_areaHeight; }
     // Another tab shows: this one's scene nodes are about to go; its next build makes them again.

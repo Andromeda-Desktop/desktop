@@ -102,9 +102,19 @@ namespace viewer {
       ViewerWindow* tab = active();
       return tab != nullptr && tab->onKey(event);
     });
+    // A window size change keeps the scene: the slot's size moves to the split, which sizes the lone pane or the cards.
     m_window.setLayoutCallback([this] {
-      for (const std::uint64_t id : m_set.visible()) {
-        m_docs.at(id)->onLayout(m_set.focused() == id);
+      const AppWindow::Rect rect = m_window.contentRect();
+      m_split.resize(rect.width, rect.height);
+      if (m_window.contentSizeMoving()) {
+        return;
+      }
+      if (!m_split.split() && active() != nullptr) {
+        settlePane(*m_set.focused(), rect.width, rect.height);
+        return;
+      }
+      for (const auto& [id, r] : m_split.contentRects()) {
+        settlePane(id, r.width, r.height);
       }
     });
     m_window.setCloseGuard([this] {
@@ -364,8 +374,10 @@ namespace viewer {
     }
   }
 
-  void ViewerTabs::schedulePane(std::uint64_t id) {
-    if (!m_pendingPanes.insert(id).second) {
+  void ViewerTabs::schedulePane(std::uint64_t id, bool sizeOnly) {
+    const auto [pending, inserted] = m_pendingPanes.try_emplace(id, sizeOnly);
+    if (!inserted) {
+      pending->second = pending->second && sizeOnly;
       return;
     }
     // After the event that asked: its handler may run in an area of the pane that the rebuild removes.
@@ -373,18 +385,31 @@ namespace viewer {
       if (alive.expired()) {
         return;
       }
+      const bool sizeOnly = m_pendingPanes.at(id);
       m_pendingPanes.erase(id);
       if (m_docs.contains(id)) {
-        rebuildPane(id);
+        rebuildPane(id, sizeOnly);
       }
     });
   }
 
-  void ViewerTabs::rebuildPane(std::uint64_t id) {
-    if (m_split.rebuildContent(id)) {
+  void ViewerTabs::rebuildPane(std::uint64_t id, bool sizeOnly) {
+    // A lone pane's caption and sidebar come from the full rebuild; a new size leaves them as they are.
+    if ((m_split.split() || sizeOnly) && m_split.rebuildContent(id)) {
       m_docs.at(id)->onLayout(m_set.focused() == id);
     } else {
       m_window.requestRebuild();
+    }
+  }
+
+  void ViewerTabs::settlePane(std::uint64_t id, float width, float height) {
+    ViewerWindow& doc = *m_docs.at(id);
+    // An image shows in a node that SplitView sizes; a card's content keeps the size it was built at.
+    const bool follows = !m_split.split() && !doc.widthBound();
+    if (!follows && (doc.builtWidth() != width || doc.builtHeight() != height)) {
+      schedulePane(id, true);
+    } else {
+      doc.onLayout(m_set.focused() == id);
     }
   }
 
@@ -465,13 +490,11 @@ namespace viewer {
               const float s = m_window.uiScale();
               return std::pair{Tokens::componentViewerSplitMinWidth * s, Tokens::componentViewerSplitMinHeight * s};
             },
-        // A pane's fit width follows its new size.
+        // A pane's fit width follows its new size once the size is at rest; the layout after a resize settles it.
         .settle =
             [this](std::uint64_t id, float width, float height) {
-              if (m_docs.at(id)->builtWidth() != width || m_docs.at(id)->builtHeight() != height) {
-                schedulePane(id);
-              } else {
-                m_docs.at(id)->onLayout(m_set.focused() == id);
+              if (!m_window.contentSizeMoving()) {
+                settlePane(id, width, height);
               }
             },
         .ring = [] { return true; },

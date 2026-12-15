@@ -1429,6 +1429,10 @@ void AppWindow::toggleFullscreen() {
 
 bool AppWindow::fullscreen() const noexcept { return m_surface != nullptr && m_surface->state().fullscreen; }
 
+bool AppWindow::contentSizeMoving() const noexcept {
+  return (m_surface != nullptr && m_surface->state().resizing) || (!m_sidebarFloating && m_sidebarAnim != 0);
+}
+
 void AppWindow::activate(const std::string& token) {
   if (m_surface != nullptr) {
     m_loop.display().activateSurface(*m_surface, token);
