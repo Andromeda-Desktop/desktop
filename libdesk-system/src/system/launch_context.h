@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace app_launch {
 
@@ -29,5 +30,9 @@ namespace app_launch {
   bool launchUris(GAppInfo* app, GList* uris, const Minter& mint, GError** error);
   // g_app_info_launch_default_for_uri, resolved the way GIO resolves it, with one token minted for the app it picks.
   bool openUri(const std::string& uri, const Minter& mint, GError** error);
+
+  // One ordered launch per default application. A failed group reports its first input index.
+  void openUris(const std::vector<std::string>& uris, const Minter& mint,
+                const std::function<void(std::size_t, const GError*)>& failed);
 
 } // namespace app_launch

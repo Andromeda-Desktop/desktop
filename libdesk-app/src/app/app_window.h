@@ -84,6 +84,7 @@ public:
     // The content builder lays out for the width and height it gets: a size change rebuilds the scene, once an
     // interactive resize ends.
     bool contentFollowsSize = false;
+    float headerTopInset = 0.0F; // extra logical space above the header row
     FirstSizeAxis firstWidth;
     FirstSizeAxis firstHeight;
   };

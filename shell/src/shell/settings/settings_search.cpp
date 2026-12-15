@@ -1,3 +1,5 @@
+#include "shell/settings/settings_search.h"
+
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
@@ -25,13 +27,6 @@ namespace settings {
     // Shows at most this many results: a one-letter query matches hundreds of rows.
     constexpr std::size_t kMaxSearchResults = 50;
 
-    // One search hit: a bar row is shown once for all bars that have it.
-    struct Hit {
-      const SettingEntry* entry;
-      int rank;
-      std::vector<std::string> bars;
-    };
-
     // Lower is better: exact title, title prefix, title substring, config key, any other text.
     int matchRank(const SettingEntry& entry, std::string_view query) {
       const std::string title = StringUtils::toLower(entry.title);
@@ -58,7 +53,7 @@ namespace settings {
       return key + '/' + entry.title;
     }
 
-    std::string resultCaption(const Hit& hit) {
+    std::string resultCaption(const SearchHit& hit) {
       const auto& entry = *hit.entry;
       const auto& page = settingsPageForEntry(entry);
       std::string caption = i18n::tr(settingsPageLabelKey(page));
@@ -74,7 +69,7 @@ namespace settings {
       return caption;
     }
 
-    std::unique_ptr<Button> makeResultRow(const Hit& hit, const SettingsContentContext& ctx) {
+    std::unique_ptr<Button> makeResultRow(const SearchHit& hit, const SettingsContentContext& ctx) {
       const auto& entry = *hit.entry;
       const float scale = ctx.scale;
       const auto& page = settingsPageForEntry(entry);
@@ -128,14 +123,14 @@ namespace settings {
 
   } // namespace
 
-  std::size_t
-  addSettingsSearchResults(Flex& content, const std::vector<SettingEntry>& registry, const SettingsContentContext& ctx) {
-    const float scale = ctx.scale;
-    const std::string query = normalizedSettingQuery(ctx.searchQuery);
-    std::vector<Hit> hits;
+  std::vector<SearchHit> matchSettings(
+      const std::vector<SettingEntry>& registry, const Config& config, std::string_view text
+  ) {
+    const std::string query = normalizedSettingQuery(text);
+    std::vector<SearchHit> hits;
     std::unordered_map<std::string, std::size_t> barHitIndex;
     for (const auto& entry : registry) {
-      if ((entry.visibleWhen && !entry.visibleWhen(ctx.config)) || !matchesNormalizedSettingQuery(entry, query)) {
+      if ((entry.visibleWhen && !entry.visibleWhen(config)) || !matchesNormalizedSettingQuery(entry, query)) {
         continue;
       }
       if (entry.section == SettingsSection::Bar && entry.path.size() >= 2 && entry.path[0] == "bar") {
@@ -144,13 +139,19 @@ namespace settings {
           hits[it->second].bars.push_back(entry.path[1]);
           continue;
         }
-        hits.push_back(Hit{&entry, matchRank(entry, query), {entry.path[1]}});
+        hits.push_back(SearchHit{&entry, matchRank(entry, query), {entry.path[1]}});
         continue;
       }
-      hits.push_back(Hit{&entry, matchRank(entry, query), {}});
+      hits.push_back(SearchHit{&entry, matchRank(entry, query), {}});
     }
-    std::ranges::stable_sort(hits, {}, &Hit::rank);
+    std::ranges::stable_sort(hits, {}, &SearchHit::rank);
+    return hits;
+  }
 
+  std::size_t
+  addSettingsSearchResults(Flex& content, const std::vector<SettingEntry>& registry, const SettingsContentContext& ctx) {
+    const float scale = ctx.scale;
+    const auto hits = matchSettings(registry, ctx.config, ctx.searchQuery);
     Flex* body = nullptr;
     std::size_t count = 0;
     bool truncated = false;

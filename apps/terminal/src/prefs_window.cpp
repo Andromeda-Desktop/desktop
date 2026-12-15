@@ -10,6 +10,7 @@
 #include "core/log.h"
 #include "core/process/process.h"
 #endif
+#include "core/input/key_chord.h"
 #include "core/input/key_modifiers.h"
 #include "design_tokens.h"
 #include "terminal_view.h"
@@ -175,12 +176,21 @@ namespace term {
       if (captureKey(event)) {
         return true;
       }
-      const bool ctrlOnly = (event.modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt)) == KeyMod::Ctrl;
-      if (!event.pressed || !ctrlOnly || (event.unshifted != 'f' && event.unshifted != 'F') || m_search == nullptr) {
+      if (!event.pressed || m_search == nullptr) {
         return false;
       }
-      m_window.input().setFocus(m_search->inputArea());
-      return true;
+      const auto mods = event.modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt | KeyMod::Super);
+      if (mods == KeyMod::Ctrl && (event.unshifted == 'f' || event.unshifted == 'F')) {
+        m_window.input().setFocus(m_search->inputArea());
+        return true;
+      }
+      const auto* focused = m_window.input().focusedArea();
+      if ((focused == nullptr || (!focused->capturesAllKeys() && !focused->handlesKeys() &&
+                                  focused->textInputClient() == nullptr)) &&
+          isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)) {
+        m_window.input().setFocus(m_search->inputArea());
+      }
+      return false; // AppWindow dispatches the same key to the newly focused field.
     });
     m_window.setContentBuilder([this](Renderer& renderer, float width, float height) -> std::unique_ptr<Node> {
       const float s = m_window.uiScale();

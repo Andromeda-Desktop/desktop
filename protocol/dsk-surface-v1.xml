@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="28">
+  <interface name="dsk_surface_manager_v1" version="29">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="28">
+  <interface name="dsk_surface_v1" version="29">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -382,7 +382,19 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
     </request>
-    <request name="watch_frame" since="28">
+    <event name="shape_luminance" since="28">
+      <description summary="the backdrop beneath a measured glass shape">
+        While set_backdrop_probe is enabled, a glass shape reports its first
+        sample and visible changes. Merged shapes share a sample. Values are
+        display-encoded from 0 to 1. The range excludes the single darkest
+        and brightest samples. The surface still reports backdrop_luminance.
+      </description>
+      <arg name="shape" type="object" interface="dsk_shape_v1"/>
+      <arg name="luminance" type="fixed"/>
+      <arg name="darkest" type="fixed"/>
+      <arg name="brightest" type="fixed"/>
+    </event>
+    <request name="watch_frame" since="29">
       <description summary="subscribe to the toplevel's frame geometry">
         Send once before the initial xdg_surface commit. A content card is a
         pane inset from the frame on the window material. Rules take precedence.
@@ -390,7 +402,7 @@
       </description>
       <arg name="content_card" type="uint" summary="1 for an inset card, 0 for a plain window"/>
     </request>
-    <event name="frame_radius" since="28">
+    <event name="frame_radius" since="29">
       <description summary="effective client edge of a watched frame">
         Radius inside the border in surface logical pixels, already scaled.
         Sent on subscription and when it changes. A zero radius means square.

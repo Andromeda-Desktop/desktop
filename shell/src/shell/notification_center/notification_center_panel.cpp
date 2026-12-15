@@ -8,6 +8,8 @@
 #include "notification/notification_manager.h"
 #include "render/scene/input_area.h"
 #include "shell/notification_center/notification_icon.h"
+#include "shell/notification_center/notification_reply_field.h"
+#include "ui/controls/input.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -86,9 +88,14 @@ void NotificationCenterPanel::onClose() {
   }
   m_eventToken.reset();
   m_openGroups.clear();
+  m_clearAll = nullptr;
   m_column = nullptr;
   m_scroll = nullptr;
   m_list = nullptr;
+  m_reply = nullptr;
+  m_replyId = 0;
+  m_replyDraft.clear();
+  m_focusReply = false;
   m_cards.clear();
   m_peeks.clear();
   m_moving.clear();
@@ -111,12 +118,14 @@ void NotificationCenterPanel::create() {
           .fontSize = Tokens::typeHeadline.size * scale,
           .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::Label1),
-      }),
-      pill(i18n::tr("control-center.detail.notifications.clear-all"), scale, [this] {
-        m_notifications->clearHistory();
-        requestRebuild();
       })
   );
+  auto clearAll = pill(i18n::tr("control-center.detail.notifications.clear-all"), scale, [this] {
+    m_notifications->clearHistory();
+    requestRebuild();
+  });
+  m_clearAll = clearAll.get();
+  head->addChild(std::move(clearAll));
   head->setPadding(0.0F, 0.0F, 0.0F, Tokens::spaceP4 * scale);
   column->addChild(std::move(head));
 
@@ -273,6 +282,10 @@ void NotificationCenterPanel::rebuild() {
     return;
   }
   m_dirty = false;
+  // The reply field comes back with its draft and focus; it closes when its notification left the list.
+  m_focusReply = m_focusReply
+                 || (m_reply != nullptr && PanelManager::instance().inputDispatcher().focusedArea() == m_reply->inputArea());
+  m_reply = nullptr;
   m_cards.clear();
   m_peeks.clear();
   m_moving.clear();
@@ -282,8 +295,10 @@ void NotificationCenterPanel::rebuild() {
   }
   const float scale = contentScale();
   std::vector<nc::Group> groups =
-      m_notifications != nullptr ? nc::buildGroups(m_notifications->history(), m_openGroups) : std::vector<nc::Group>{};
+      m_notifications != nullptr ? nc::buildGroups(m_notifications->history(), m_openGroups, m_replyId) : std::vector<nc::Group>{};
   m_key = contentKey();
+  m_clearAll->setVisible(!groups.empty());
+  m_clearAll->setParticipatesInLayout(!groups.empty());
   if (groups.empty()) {
     auto empty = ui::row(
         {.align = FlexAlign::Center,
@@ -298,10 +313,15 @@ void NotificationCenterPanel::rebuild() {
         })
     );
     m_list->addChild(std::move(empty));
-    return;
+  } else {
+    for (const nc::Group& group : groups) {
+      addGroup(*m_list, group);
+    }
   }
-  for (const nc::Group& group : groups) {
-    addGroup(*m_list, group);
+  if (m_reply == nullptr) {
+    m_replyId = 0;
+    m_replyDraft.clear();
+    m_focusReply = false;
   }
 }
 
@@ -427,16 +447,40 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
         .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeFootnote.line * scale); },
     }));
   }
-  // The app's first named action (Reply, Open) as a pill under the text; "default" is the card click.
-  Node* actionPtr = nullptr;
-  std::string actionKey;
+  // Up to three named actions as pills under the text; "default" is the card click. An open reply field
+  // replaces the pills.
+  std::vector<std::pair<Node*, std::string>> actions;
+  bool replying = false;
   if (m_notifications != nullptr && m_notifications->canInvokeActions(n.id)
       && (m_config == nullptr || m_config->config().notification.showActions)) {
-    for (auto& [key, label] : namedActions(n, 1)) {
-      actionKey = std::move(key);
-      auto button = pill(label, scale, {});
-      actionPtr = button.get();
-      text->addChild(ui::row({.paddingV = Tokens::spaceP4 * scale}, std::move(button)));
+    auto named = namedActions(n, 3);
+    replying = m_replyId == n.id && std::ranges::any_of(named, [](const auto& a) { return a.first == "inline-reply"; });
+    if (replying) {
+      text->addChild(ui::column(
+          {.align = FlexAlign::Stretch, .paddingV = Tokens::spaceP4 * scale},
+          notificationReplyField({
+              .input = &m_reply,
+              .text = m_replyDraft,
+              .scale = scale,
+              .onChange = [this](const std::string& draft) { m_replyDraft = draft; },
+              .onSend = [this, id = n.id](const std::string& reply) { sendReply(id, reply); },
+              .onCancel = [this] { closeReply(); },
+          })
+      ));
+    } else {
+      auto row = ui::row({.wrap = true, .gap = Tokens::spaceP8 * scale, .paddingV = Tokens::spaceP4 * scale,
+                          .fillWidth = true});
+      for (auto& [key, label] : named) {
+        auto button = pill(label, scale, {});
+        if (actions.empty()) {
+          button->setVariant(ButtonVariant::Primary);
+        }
+        actions.emplace_back(button.get(), std::move(key));
+        row->addChild(std::move(button));
+      }
+      if (!actions.empty()) {
+        text->addChild(std::move(row));
+      }
     }
   }
   card->addChild(std::move(text));
@@ -461,7 +505,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   };
   area->setOnEnter([show](const InputArea::PointerData&) { show(true); });
   area->setOnLeave([show] { show(false); });
-  area->setOnClick([this, areaPtr = entry.area, clearPtr, actionPtr, actionKey, id = n.id](const InputArea::PointerData& p) {
+  area->setOnClick([this, areaPtr = entry.area, clearPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
     const auto on = [&p, areaPtr](const Node* node) {
       if (node == nullptr || !node->visible()) {
         return false;
@@ -480,13 +524,49 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
       m_notifications->removeHistoryEntry(id);
       requestRebuild();
     } else {
-      activate(id, on(actionPtr) ? actionKey : std::string("default"));
+      for (const auto& [button, key] : actions) {
+        if (on(button)) {
+          if (key == "inline-reply") {
+            openReply(id);
+          } else {
+            activate(id, key);
+          }
+          return;
+        }
+      }
+      activate(id, "default");
     }
   });
-  card->addChild(std::move(area));
+  // A card with its reply field open keeps the area under the field, so the field and its send button take clicks.
+  if (replying) {
+    card->insertChildAt(0, std::move(area));
+  } else {
+    card->addChild(std::move(area));
+  }
   entry.node = card.get();
   m_cards.push_back(entry);
   return card;
+}
+
+void NotificationCenterPanel::openReply(std::uint32_t id) {
+  m_replyId = id;
+  m_replyDraft.clear();
+  m_focusReply = true;
+  requestRebuild();
+}
+
+void NotificationCenterPanel::closeReply() {
+  m_replyId = 0;
+  m_replyDraft.clear();
+  m_focusReply = false;
+  requestRebuild();
+}
+
+void NotificationCenterPanel::sendReply(std::uint32_t id, const std::string& text) {
+  if (m_notifications == nullptr || !m_notifications->invokeInlineReply(id, text, true)) {
+    return;
+  }
+  closeReply();
 }
 
 void NotificationCenterPanel::activate(std::uint32_t id, const std::string& action) {
@@ -519,6 +599,10 @@ void NotificationCenterPanel::doUpdate(Renderer& /*renderer*/) {
   if (m_list != nullptr && (m_dirty || contentKey() != m_key)) {
     rebuild();
     PanelManager::instance().requestLayout();
+  }
+  if (m_focusReply && m_reply != nullptr) {
+    m_focusReply = false;
+    PanelManager::instance().inputDispatcher().setFocus(m_reply->inputArea());
   }
 }
 

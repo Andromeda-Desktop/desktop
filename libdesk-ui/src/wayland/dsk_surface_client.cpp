@@ -3,6 +3,7 @@
 #include "dsk-surface-v1-client-protocol.h"
 #include "platform/surface.h"
 #include "render/animation/motion_service.h"
+#include "wayland/surface.h"
 
 #include <cstring>
 #include <sys/mman.h>
@@ -12,6 +13,59 @@
 
 namespace {
   wl_fixed_t fixed(double value) { return wl_fixed_from_double(value); }
+
+  template <typename Target>
+  void updateAdaptiveTint(
+      Target& target, DskSurfaceClient::AdaptiveTint& sent, glass::Tone tone, const DskSurfaceClient::Value& value
+  ) {
+    const auto next = std::pair{tone, value};
+    if (sent == next) {
+      return;
+    }
+    using Property = DskSurfaceClient::Property;
+    const auto& motion = MotionService::instance();
+    if (sent && sent->first != tone && motion.enabled() && !motion.reduced() && value[3] < 1.0) {
+      auto start = value;
+      start[3] = std::min(1.0, value[3] + 0.08);
+      target.set(Property::Tint, start);
+      target.animate(Property::Tint, DskSurfaceClient::Curve::EaseFast, value);
+    } else {
+      target.set(Property::Tint, value);
+    }
+    sent = next;
+  }
+
+  template <typename Target>
+  void stageAdaptiveTint(Target& target, DskSurfaceClient::AdaptiveTint& sent, wl_surface* surface,
+                         glass::Tone tone, const DskSurfaceClient::Value& value) {
+    if (auto* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      if (sent == std::pair{tone, value}) {
+        owner->stageGlassTint(&target, {});
+      } else {
+        owner->stageGlassTint(&target, [&target, &sent, tone, value] { updateAdaptiveTint(target, sent, tone, value); });
+      }
+    } else {
+      updateAdaptiveTint(target, sent, tone, value);
+    }
+  }
+
+  void cancelAdaptiveTint(wl_surface* surface, const void* target) {
+    if (auto* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      owner->stageGlassTint(target, {});
+    }
+  }
+
+  void noteUncommitted(wl_surface* surface) {
+    if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      owner->noteUncommittedState();
+    }
+  }
+
+  void noteUncommittedCommand(wl_surface* surface) {
+    if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      owner->noteUncommittedCommand();
+    }
+  }
 } // namespace
 
 const dsk_surface_v1_listener DskSurfaceClient::kListener = {
@@ -22,15 +76,19 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .density = handleDensity,
     .presence = handlePresence,
     .backdrop_luminance = handleBackdropLuminance,
+    .shape_luminance = handleShapeLuminance,
     .frame_radius = handleFrameRadius,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
-    : m_surface(dsk_surface_manager_v1_get_surface(manager, surface)) {
+    : m_surface(dsk_surface_manager_v1_get_surface(manager, surface)), m_wlSurface(surface) {
   dsk_surface_v1_add_listener(m_surface, &kListener, this);
 }
 
-DskSurfaceClient::~DskSurfaceClient() { dsk_surface_v1_destroy(m_surface); }
+DskSurfaceClient::~DskSurfaceClient() {
+  cancelAdaptiveTint(m_wlSurface, this);
+  dsk_surface_v1_destroy(m_surface);
+}
 
 void DskSurfaceClient::watchFrame(bool contentCard, std::function<void(int)> changed) {
   if (!changed || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_WATCH_FRAME_SINCE_VERSION) {
@@ -49,6 +107,7 @@ void DskSurfaceClient::handleFrameRadius(void* data, dsk_surface_v1*, uint32_t r
 
 void DskSurfaceClient::setElevation(Elevation level) {
   dsk_surface_v1_set_elevation(m_surface, static_cast<uint32_t>(level));
+  noteUncommitted(m_wlSurface);
 }
 
 void DskSurfaceClient::noteClip(bool set) {
@@ -61,12 +120,21 @@ void DskSurfaceClient::noteClip(bool set) {
 }
 
 void DskSurfaceClient::set(Property property, const Value& value) {
+  if (property == Property::Tint) {
+    cancelAdaptiveTint(m_wlSurface, this);
+    m_adaptiveTint.reset();
+  }
   if (property == Property::Clip) {
     noteClip(value[2] > 0.0 && value[3] > 0.0);
   }
   dsk_surface_v1_set(
       m_surface, static_cast<uint32_t>(property), fixed(value[0]), fixed(value[1]), fixed(value[2]), fixed(value[3])
   );
+  noteUncommitted(m_wlSurface);
+}
+
+void DskSurfaceClient::setAdaptiveTint(glass::Tone tone, const Value& value) {
+  stageAdaptiveTint(*this, m_adaptiveTint, m_wlSurface, tone, value);
 }
 
 bool DskSurfaceClient::setSecure(bool secure) {
@@ -74,6 +142,7 @@ bool DskSurfaceClient::setSecure(bool secure) {
     return false;
   }
   dsk_surface_v1_set_secure(m_surface, secure ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -84,8 +153,13 @@ bool DskSurfaceClient::setBackdropProbe(bool enabled) {
   if (m_backdropProbe != enabled) {
     m_backdropProbe = enabled;
     dsk_surface_v1_set_backdrop_probe(m_surface, enabled ? 1U : 0U);
+    noteUncommitted(m_wlSurface);
   }
   return true;
+}
+
+bool DskSurfaceClient::hasShapeLuminance() const {
+  return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_SHAPE_LUMINANCE_SINCE_VERSION;
 }
 
 bool DskSurfaceClient::setBackdropProbeRect(const InputRect& rect) {
@@ -96,6 +170,7 @@ bool DskSurfaceClient::setBackdropProbeRect(const InputRect& rect) {
   if (m_backdropProbeRect != values) {
     m_backdropProbeRect = values;
     dsk_surface_v1_set_backdrop_probe_rect(m_surface, rect.x, rect.y, rect.width, rect.height);
+    noteUncommitted(m_wlSurface);
   }
   return true;
 }
@@ -105,6 +180,7 @@ bool DskSurfaceClient::setVisibleRegion(wl_region* region) {
     return false;
   }
   dsk_surface_v1_set_visible_region(m_surface, region);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -113,6 +189,7 @@ bool DskSurfaceClient::setContentRegion(wl_region* region) {
     return false;
   }
   dsk_surface_v1_set_content_region(m_surface, region);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -143,6 +220,7 @@ bool DskSurfaceClient::setGlassMask(
   if (alpha.empty() || pixelWidth <= 0 || pixelHeight <= 0
       || alpha.size() < static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight)) {
     dsk_surface_v1_set_glass_mask(m_surface, nullptr, 0, 0, 0, 0);
+    noteUncommitted(m_wlSurface);
     return true;
   }
   if (shm == nullptr) {
@@ -179,6 +257,7 @@ bool DskSurfaceClient::setGlassMask(
   }
   wl_buffer_add_listener(buffer, &kMaskBufferListener, nullptr);
   dsk_surface_v1_set_glass_mask(m_surface, buffer, x, y, width, height);
+  noteUncommitted(m_wlSurface);
   return true;
 }
 
@@ -203,6 +282,7 @@ bool DskSurfaceClient::setClipFrom(wl_surface* source, const Value& rect) {
     return false;
   }
   dsk_surface_v1_set_clip_from(m_surface, source, fixed(rect[0]), fixed(rect[1]), fixed(rect[2]), fixed(rect[3]));
+  noteUncommitted(m_wlSurface);
   noteClip(true);
   return true;
 }
@@ -260,6 +340,10 @@ DskSurfaceClient::Curve DskSurfaceClient::effectiveCurve(Curve curve) const {
 void DskSurfaceClient::animate(
     Property property, Curve curve, const Value& to, DoneCallback onDone, StartedCallback onStarted
 ) {
+  if (property == Property::Tint) {
+    cancelAdaptiveTint(m_wlSurface, this);
+    m_adaptiveTint.reset();
+  }
   // Rulebook 7.8: animations off make every change instant; reduced motion keeps only the opacity crossfade.
   const auto& motion = MotionService::instance();
   if (!motion.enabled() || (motion.reduced() && property != Property::Opacity)) {
@@ -279,6 +363,7 @@ void DskSurfaceClient::animate(
       m_surface, serial, static_cast<uint32_t>(property),
       static_cast<uint32_t>(effectiveCurve(curve)), fixed(to[0]), fixed(to[1]), fixed(to[2]), fixed(to[3])
   );
+  noteUncommittedCommand(m_wlSurface);
 }
 
 void DskSurfaceClient::handleStarted(void* data, dsk_surface_v1* /*surface*/, uint32_t serial, uint32_t time) {
@@ -315,8 +400,23 @@ void DskSurfaceClient::handleDensity(void* data, dsk_surface_v1* /*surface*/, in
 
 void DskSurfaceClient::handleBackdropLuminance(void* data, dsk_surface_v1* /*surface*/, int32_t luminance) {
   auto* self = static_cast<DskSurfaceClient*>(data);
-  if (self->m_onLuminance) {
+  if (self->m_backdropProbe && self->m_onLuminance) {
     self->m_onLuminance(static_cast<float>(wl_fixed_to_double(luminance)));
+  }
+}
+
+void DskSurfaceClient::handleShapeLuminance(
+    void* data, dsk_surface_v1* /*surface*/, dsk_shape_v1* shape, int32_t mean, int32_t darkest, int32_t brightest
+) {
+  if (shape == nullptr || !static_cast<DskSurfaceClient*>(data)->m_backdropProbe) {
+    return;
+  }
+  auto* client = static_cast<DskShapeClient*>(dsk_shape_v1_get_user_data(shape));
+  if (client != nullptr && client->m_onLuminance) {
+    client->m_onLuminance({
+        static_cast<float>(wl_fixed_to_double(mean)), static_cast<float>(wl_fixed_to_double(darkest)),
+        static_cast<float>(wl_fixed_to_double(brightest)),
+    });
   }
 }
 
@@ -345,16 +445,28 @@ const dsk_shape_v1_listener DskShapeClient::kListener = {
 };
 
 DskShapeClient::DskShapeClient(const DskSurfaceClient& surface)
-    : m_shape(dsk_surface_v1_get_shape(surface.resource())) {
+    : m_shape(dsk_surface_v1_get_shape(surface.resource())), m_wlSurface(surface.surface()) {
   dsk_shape_v1_add_listener(m_shape, &kListener, this);
 }
 
-DskShapeClient::~DskShapeClient() { dsk_shape_v1_destroy(m_shape); }
+DskShapeClient::~DskShapeClient() {
+  cancelAdaptiveTint(m_wlSurface, this);
+  dsk_shape_v1_destroy(m_shape);
+}
 
 void DskShapeClient::set(Property property, const Value& value) {
+  if (property == Property::Tint) {
+    cancelAdaptiveTint(m_wlSurface, this);
+    m_adaptiveTint.reset();
+  }
   dsk_shape_v1_set(
       m_shape, static_cast<uint32_t>(property), fixed(value[0]), fixed(value[1]), fixed(value[2]), fixed(value[3])
   );
+  noteUncommitted(m_wlSurface);
+}
+
+void DskShapeClient::setAdaptiveTint(glass::Tone tone, const Value& value) {
+  stageAdaptiveTint(*this, m_adaptiveTint, m_wlSurface, tone, value);
 }
 
 bool DskShapeClient::loop(Property property, Wave wave, uint32_t periodMs, uint32_t seed, const Value& high) {
@@ -368,10 +480,15 @@ bool DskShapeClient::loop(Property property, Wave wave, uint32_t periodMs, uint3
       m_shape, m_nextSerial++, static_cast<uint32_t>(property), static_cast<uint32_t>(wave), periodMs, seed,
       fixed(high[0]), fixed(high[1]), fixed(high[2]), fixed(high[3])
   );
+  noteUncommittedCommand(m_wlSurface);
   return true;
 }
 
 void DskShapeClient::animate(Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone) {
+  if (property == Property::Tint) {
+    cancelAdaptiveTint(m_wlSurface, this);
+    m_adaptiveTint.reset();
+  }
   // Rulebook 7.8, as DskSurfaceClient::animate.
   const auto& motion = MotionService::instance();
   if (!motion.enabled() || (motion.reduced() && property != Property::Opacity)) {
@@ -385,6 +502,7 @@ void DskShapeClient::animate(Property property, Curve curve, const Value& to, Ds
       m_shape, serial, static_cast<uint32_t>(property), static_cast<uint32_t>(curve), fixed(to[0]), fixed(to[1]),
       fixed(to[2]), fixed(to[3])
   );
+  noteUncommittedCommand(m_wlSurface);
 }
 
 void DskShapeClient::handleStarted(void* /*data*/, dsk_shape_v1* /*shape*/, uint32_t /*serial*/, uint32_t /*time*/) {}
@@ -408,7 +526,8 @@ const dsk_tracker_v1_listener DskTrackerClient::kListener = {
 };
 
 DskTrackerClient::DskTrackerClient(dsk_surface_manager_v1* manager, wl_surface* surface, Callbacks callbacks)
-    : m_tracker(dsk_surface_manager_v1_get_tracker(manager, surface)), m_callbacks(std::move(callbacks)) {
+    : m_tracker(dsk_surface_manager_v1_get_tracker(manager, surface)), m_wlSurface(surface),
+      m_callbacks(std::move(callbacks)) {
   dsk_tracker_v1_add_listener(m_tracker, &kListener, this);
 }
 
@@ -416,13 +535,18 @@ DskTrackerClient::~DskTrackerClient() { dsk_tracker_v1_destroy(m_tracker); }
 
 void DskTrackerClient::setSource(Axis axis, uint32_t fingers, wl_region* region) {
   dsk_tracker_v1_set_source(m_tracker, static_cast<uint32_t>(axis), fingers, region);
+  noteUncommitted(m_wlSurface);
 }
 
 void DskTrackerClient::setRange(double minimum, double maximum) {
   dsk_tracker_v1_set_range(m_tracker, fixed(minimum), fixed(maximum));
+  noteUncommitted(m_wlSurface);
 }
 
-void DskTrackerClient::addSnap(double position) { dsk_tracker_v1_add_snap(m_tracker, fixed(position)); }
+void DskTrackerClient::addSnap(double position) {
+  dsk_tracker_v1_add_snap(m_tracker, fixed(position));
+  noteUncommitted(m_wlSurface);
+}
 
 void DskTrackerClient::bind(
     DskSurfaceClient& target, DskSurfaceClient::Property property, uint32_t component, double p0, double p1,
@@ -435,14 +559,19 @@ void DskTrackerClient::bind(
       m_tracker, target.resource(), static_cast<uint32_t>(property), component, fixed(p0), fixed(p1), fixed(v0),
       fixed(v1)
   );
+  noteUncommitted(m_wlSurface);
 }
 
 void DskTrackerClient::moveTo(double position, DskSurfaceClient::Curve curve) {
   dsk_tracker_v1_move_to(m_tracker, fixed(position),
       static_cast<uint32_t>(DskSurfaceClient::compatCurve(curve, dsk_tracker_v1_get_version(m_tracker))));
+  noteUncommittedCommand(m_wlSurface);
 }
 
-void DskTrackerClient::watch(bool enabled) { dsk_tracker_v1_watch(m_tracker, enabled ? 1U : 0U); }
+void DskTrackerClient::watch(bool enabled) {
+  dsk_tracker_v1_watch(m_tracker, enabled ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
+}
 
 void DskTrackerClient::handleInteracting(void* data, dsk_tracker_v1* /*tracker*/, uint32_t /*time*/) {
   if (const auto& callback = static_cast<DskTrackerClient*>(data)->m_callbacks.interacting) {

@@ -339,7 +339,7 @@ namespace {
           static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, 1U)));
       xdg_wm_base_add_listener(state.wmBase, &kWmBaseListener, &state);
     } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0 && version >= 14) {
-      const uint32_t bound = std::getenv("DSK_FRAME") != nullptr ? std::min(version, 28U)
+      const uint32_t bound = std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U)
           : std::getenv("DSK_DENSITY") != nullptr ? std::min(version, 16U) : 14U;
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
           wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, bound)
@@ -360,6 +360,7 @@ namespace {
       },
       .presence = [](void*, dsk_surface_v1*, uint32_t) {},
       .backdrop_luminance = [](void*, dsk_surface_v1*, wl_fixed_t) {},
+      .shape_luminance = [](void*, dsk_surface_v1*, dsk_shape_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
       .frame_radius = [](void*, dsk_surface_v1*, uint32_t radius) {
         std::println("frame-radius {}", radius);
         std::fflush(stdout);
@@ -449,7 +450,7 @@ int main(int argc, char** argv) {
     dsk_surface_v1_add_listener(parentDsk, &kDskSurfaceListener, &state);
     if (frame != nullptr) {
       if (dsk_surface_v1_get_version(parentDsk) < DSK_SURFACE_V1_WATCH_FRAME_SINCE_VERSION) {
-        std::println(stderr, "subsurface-client: DSK_FRAME needs dsk_surface_manager_v1 version 28");
+        std::println(stderr, "subsurface-client: DSK_FRAME needs dsk_surface_manager_v1 version 29");
         return EXIT_FAILURE;
       }
       dsk_surface_v1_watch_frame(parentDsk, std::strcmp(frame, "1") == 0);

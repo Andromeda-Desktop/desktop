@@ -886,24 +886,26 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
   if (m_quickLook == nullptr) {
     m_quickLook = std::make_unique<QuickLookClient>(*bus);
     // The preview's arrow keys walk our selection; we answer with the new item (FILES-UX 3.6).
+    m_quickLook->setOnClosed([this] { m_previewOpen = false; });
     m_quickLook->setOnSelection([this](std::int32_t direction) {
       if (!m_previewOpen) {
         return;
       }
-      m_browser->walk(direction < 0 ? -1 : 1);
+      m_browser->walk(direction);
       if (const auto next = m_browser->cursorPath()) {
         quickLook(*next, false);
       }
     });
   }
   const std::string uri = uriFor(path);
-  m_window.exportHandle([this, uri, toggle, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
+  const auto position = m_browser->walkPosition(path);
+  m_window.exportHandle([this, uri, toggle, position, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
     if (alive.expired()) {
       return;
     }
-    if (m_quickLook->show(uri, handle, toggle)) {
-      m_previewOpen = !toggle || !m_previewOpen;
-      kLog.debug("quick look {} {}", m_previewOpen ? "show" : "close", uri);
+    if (m_quickLook->show(uri, handle, toggle, position.index, position.total)) {
+      m_previewOpen = true;
+      kLog.debug("quick look request {}", uri);
     }
   });
 }
@@ -4105,14 +4107,17 @@ void FilesWindow::openSelection() {
     pickerAccept();
     return;
   }
-  for (const fs::path& path : paths) {
-    GError* error = nullptr;
-    if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
-      showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
-      kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
-      g_clear_error(&error);
-    }
+  std::vector<std::string> uris;
+  uris.reserve(paths.size());
+  for (const auto& path : paths) {
+    uris.push_back(uriFor(path));
   }
+  app_launch::openUris(uris, tokenFor(m_app.loop().wayland(), m_window.wlSurface()),
+                       [this, &paths](std::size_t first, const GError* error) {
+                         const auto& path = paths[first];
+                         showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
+                         kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
+                       });
 }
 
 bool FilesWindow::canOpenWith() const {

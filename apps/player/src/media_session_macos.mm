@@ -110,7 +110,7 @@ void MediaSessionMacos::update(bool seeked) {
     item[MPMediaItemPropertyTitle] = [NSString stringWithUTF8String:title.c_str()] ?: @"";
     item[MPNowPlayingInfoPropertyMediaType] =
         @(s.hasVideo ? MPNowPlayingInfoMediaTypeVideo : MPNowPlayingInfoMediaTypeAudio);
-    item[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(s.position);
+    item[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(s.progress().elapsed());
     item[MPNowPlayingInfoPropertyPlaybackRate] = @(rate);
     item[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @(1.0);
     if (s.duration > 0.0) {

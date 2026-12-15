@@ -281,6 +281,11 @@ public:
   void invertSelection();
   // Moves the cursor and the selection by `delta` items in view order (Quick Look walk, FILES-UX 3.6).
   void walk(int delta);
+  struct WalkPosition {
+    std::uint32_t index;
+    std::uint32_t total;
+  };
+  [[nodiscard]] WalkPosition walkPosition(const std::filesystem::path& path) const;
   [[nodiscard]] std::optional<std::filesystem::path> cursorPath() const;
   void clearSelection();
   // Rebuilds the path bar's command row: its inputs changed (selection, clipboard, undo).
@@ -377,6 +382,7 @@ private:
   void showSkeleton(bool show);
   void applyViewMix();
   void notifyChanged();
+  [[nodiscard]] std::vector<std::size_t> walkSelection() const;
   [[nodiscard]] std::optional<std::size_t> cursorIndex() const;
   [[nodiscard]] std::optional<std::size_t> indexOf(const std::string& name) const;
   [[nodiscard]] bool rowEnabled(const FileInfo& info) const;

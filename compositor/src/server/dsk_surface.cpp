@@ -10,7 +10,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 28;
+    constexpr int kVersion = 29;
     constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 16;
     constexpr uint32_t kElevationCount = 3;
@@ -149,6 +149,22 @@ namespace andromeda {
       return;
     }
     dsk_surface_v1_send_backdrop_luminance(state->resource, wl_fixed_from_double(luminance));
+  }
+
+  void DskSurfaceManager::sendShapeLuminance(
+      wlr_surface* surface, size_t index, uint64_t identity, float mean, float low, float high
+  ) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (!state->current.probe || state->current.version < DSK_SURFACE_V1_SHAPE_LUMINANCE_SINCE_VERSION
+        || index >= state->shapes.size() || state->shapes[index]->motion.identity != identity) {
+      return;
+    }
+    dsk_surface_v1_send_shape_luminance(state->resource, state->shapes[index]->resource, wl_fixed_from_double(mean),
+                                        wl_fixed_from_double(low), wl_fixed_from_double(high));
   }
 
   void DskSurfaceManager::sendPresence(wlr_surface* surface, Presence presence) const {
@@ -621,6 +637,7 @@ namespace andromeda {
     auto* shape = new Shape{.manager = state != nullptr ? state->manager : nullptr, .resource = shapeResource, .parent = state};
     wl_resource_set_implementation(shapeResource, &kShapeImplementation, shape, handleShapeResourceDestroyed);
     if (state != nullptr) {
+      shape->motion.identity = state->manager->m_nextShapeIdentity++;
       state->shapes.push_back(shape);
       state->current.shapes.push_back(&shape->motion);
     }

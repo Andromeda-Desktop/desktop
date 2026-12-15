@@ -58,7 +58,6 @@
 #include <csignal>
 #include <format>
 #include <ranges>
-#include <cctype>
 #include <cmath>
 #include <cerrno>
 #include <cstdlib>
@@ -217,7 +216,7 @@ namespace term {
             .out = &m_search,
             .placeholder = i18n::tr("terminal.sidebar.sessions"),
             .scale = s,
-            .value = m_filter,
+            .value = m_filter.query(),
             .flexGrow = 1.0F,
             .onChange = [this](const std::string& text) { setFilter(text); },
             .onSubmit = [this](const std::string& /*text*/) { openFirstMatch(); },
@@ -226,7 +225,7 @@ namespace term {
               if (sym != kEscape) {
                 return false;
               }
-              focusGrid();
+              finishSearch();
               return true;
             },
         }));
@@ -1072,7 +1071,13 @@ namespace term {
         m_rows.emplace_back(id, row.get());
         m_rowList->insertAnimated(std::move(row), m_rowList->children().size() - 1,
                                   Tokens::sizeRowTwoCompact * m_window.uiScale());
+        if (!m_filter.query().empty()) {
+          applyFilter();
+        }
       });
+    } else if (!m_filter.query().empty() && (std::holds_alternative<session_event::Rename>(event) ||
+                                            std::holds_alternative<session_event::Cwd>(event))) {
+      applyFilter();
     }
     if (const auto* close = std::get_if<session_event::Close>(&event); close != nullptr && m_rowList != nullptr && !regroup) {
       if (const auto it = std::ranges::find(m_rows, close->id, &std::pair<std::uint64_t, StatusRow*>::first);
@@ -1601,6 +1606,19 @@ namespace term {
     if (view == nullptr) {
       return;
     }
+    const SessionInfo* source = m_sessions.find(id);
+    std::string name = source != nullptr ? rowData(*source).name : std::string();
+    if (name.empty()) {
+      name = i18n::tr("terminal.window.untitled");
+    }
+    const std::string title = i18n::tr("terminal.session.scrollback-title", "name", name);
+    std::string prompt;
+    for (char c : i18n::tr("terminal.session.scrollback-prompt", "title", title)) {
+      if (std::string_view("\\%?:.").contains(c)) {
+        prompt += '\\';
+      }
+      prompt += static_cast<unsigned char>(c) < 0x20 || c == '\x7f' ? ' ' : c;
+    }
     const std::string text = view->scrollbackText();
     const std::string runtime = xdg::runtimeDir();
     std::string path = (runtime.empty() ? std::string("/tmp") : runtime) + "/andromeda-scrollback-XXXXXX";
@@ -1620,9 +1638,42 @@ namespace term {
       done += static_cast<std::size_t>(n);
     }
     ::close(fd);
-    // The shell removes the copy when the pager quits or the session closes (SIGHUP).
-    openSession(NewShell{.cwd = view->cwd(),
-                         .argv = sys::shellArgv("trap 'rm -f \"$1\"' EXIT HUP TERM; ${PAGER:-less +G} \"$1\"", {path})});
+    const auto pager = openSession(NewShell{
+        .cwd = view->cwd(),
+        .argv = sys::shellArgv(R"(trap 'rm -f "$1"' EXIT HUP TERM
+if [ -n "$PAGER" ]; then
+  $PAGER "$1"
+  exit $?
+fi
+export LESSCHARSET=utf-8
+if less --version 2>/dev/null | awk 'NR == 1 {ok = ($2 + 0 >= 643)} END {exit !ok}'; then
+  # Disambiguate Escape from the prefix of arrows and keypad Enter while less owns the alternate screen.
+  # Ctrl keys then arrive as CSI u too, so less's default Ctrl commands are bound in that form.
+  export LESS_TERMCAP_ti=$(printf '\033[?1049h\033[>1u')
+  export LESS_TERMCAP_te=$(printf '\033[<u\033[?1049l')
+  less +G -P "s$2" --lesskey-content='#command
+\e[27u quit
+\e[101\;5u forw-line
+\e[110\;5u forw-line
+\e[121\;5u back-line
+\e[107\;5u back-line
+\e[112\;5u back-line
+\e[100\;5u forw-scroll
+\e[117\;5u back-scroll
+\e[102\;5u forw-screen
+\e[118\;5u forw-screen
+\e[98\;5u back-screen
+\e[114\;5u repaint
+\e[108\;5u repaint
+\e[103\;5u status
+#line-edit
+\e[27u abort
+\e[99\;5u abort
+\e[103\;5u abort' "$1"
+else
+  less +G -P "s$2" "$1"
+fi)", {path, prompt})});
+    apply(session_event::Rename{pager, title});
   }
 
   void TerminalWindow::saveScrollback(std::uint64_t id) {
@@ -1763,21 +1814,45 @@ namespace term {
         apply(session_event::Close{target});
       }
     };
-    const auto running = std::ranges::count_if(ids, [this](std::uint64_t target) {
+    std::size_t running = 0;
+    std::string commands;
+    for (const auto target : ids) {
       const SessionInfo* session = m_sessions.find(target);
-      return session != nullptr && runsCommand(*session);
-    });
+      if (session == nullptr || !runsCommand(*session)) {
+        continue;
+      }
+      if (++running > 3) {
+        continue;
+      }
+      const auto* job = std::get_if<CommandRunning>(&session->command);
+      std::string name;
+      if (job != nullptr && !m_secureEntry && !m_secretSessions.contains(target)) {
+        const std::string_view command = job->command;
+        const auto line = command.substr(0, command.find_first_of("\r\n"));
+        name = StringUtils::truncateUtf8CodePoints(line, 28);
+        if (!name.empty() && name.size() < command.size()) {
+          name += "…";
+        }
+      }
+      if (!commands.empty()) {
+        commands += ", ";
+      }
+      commands += name.empty() ? i18n::tr("terminal.close.command") : name;
+    }
     if (running == 0) {
       close(ids);
       return;
+    }
+    if (running > 3) {
+      commands = i18n::tr("terminal.close.more", "commands", commands, "count", running - 3);
     }
     const bool one = ids.size() == 1;
     m_window.presentAlert(
         {.title = window ? std::string(i18n::tr("terminal.close.window-title"))
                   : one  ? std::string(i18n::tr("terminal.close.session-title"))
                          : i18n::tr("terminal.close.sessions-title", "count", ids.size()),
-         .body = running == 1 ? std::string(i18n::tr("terminal.close.one-running"))
-                              : i18n::tr("terminal.close.many-running", "count", running),
+         .body = i18n::tr(running == 1 ? "terminal.close.one-running" : "terminal.close.many-running",
+                          "commands", commands),
          .buttons = {{.text = i18n::tr("terminal.common.cancel"), .onClick = [this] { m_window.dismissSheet(); }},
                      {.text = i18n::tr("terminal.common.close"), .variant = ButtonVariant::Destructive,
                       .onClick =
@@ -2088,18 +2163,18 @@ namespace term {
     syncTitle();
   }
 
-  bool TerminalWindow::matches(const SessionInfo& session) const {
-    const auto lower = [](std::string text) {
-      std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-      return text;
-    };
-    const std::string needle = lower(m_filter);
-    return needle.empty() || lower(session.name).find(needle) != std::string::npos ||
-           lower(session.cwd).find(needle) != std::string::npos;
+  void TerminalWindow::finishSearch() {
+    m_filter.clear();
+    if (m_search != nullptr) {
+      m_search->setValue("");
+    }
+    applyFilter();
+    focusGrid();
+    m_window.invalidate();
   }
 
   void TerminalWindow::setFilter(const std::string& text) {
-    m_filter = text;
+    m_filter.set(text);
     applyFilter();
     m_window.invalidate();
   }
@@ -2108,7 +2183,7 @@ namespace term {
   void TerminalWindow::applyFilter() {
     for (const auto& [id, row] : m_rows) {
       const SessionInfo* session = m_sessions.find(id);
-      const bool visible = session != nullptr && matches(*session);
+      const bool visible = session != nullptr && m_filter.matches(*session);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
@@ -2116,7 +2191,7 @@ namespace term {
       SessionInfo shown;
       shown.name = held.program;
       shown.cwd = held.cwd;
-      const bool visible = matches(shown);
+      const bool visible = m_filter.matches(shown);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
@@ -2127,12 +2202,12 @@ namespace term {
 
   void TerminalWindow::openFirstMatch() {
     for (const SessionInfo& session : m_sessions.sessions()) {
-      if (matches(session)) {
+      if (m_filter.matches(session)) {
         apply(session_event::Show{session.id});
         break;
       }
     }
-    focusGrid();
+    finishSearch();
   }
 
   void TerminalWindow::focusGrid() {

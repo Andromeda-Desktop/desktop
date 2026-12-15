@@ -459,7 +459,19 @@ void SettingsWindow::open(std::string context) {
   std::string search;
   bool expert = false;
   std::string detail;
-  if (context.starts_with("printer:")) {
+  bool openedEntry = false;
+  if (context.starts_with("entry:") && m_config != nullptr) {
+    const auto key = std::string_view(context).substr(6);
+    const auto& config = m_config->config();
+    const auto registry = settings::buildSettingsRegistry(config, nullptr, nullptr, buildRegistryEnvironment());
+    const auto hit = std::ranges::find_if(registry, [&](const auto& entry) {
+      return (!entry.visibleWhen || entry.visibleWhen(config)) && settings::settingEntryKey(entry) == key;
+    });
+    if (hit != registry.end()) {
+      openSearchResult(*hit);
+      openedEntry = true;
+    }
+  } else if (context.starts_with("printer:")) {
     // "printer:<queue>" from a print notification opens that queue's details.
     page = "printers";
     detail = context + "\t" + context.substr(8);
@@ -478,7 +490,7 @@ void SettingsWindow::open(std::string context) {
       page = target->id;
     }
   }
-  const bool navigate = !page.empty() || !search.empty();
+  const bool navigate = openedEntry || !page.empty() || !search.empty();
   if (!page.empty()) {
     navigateTo(page, bar, expert);
     // A section id opens the page that holds it, scrolled to that section.

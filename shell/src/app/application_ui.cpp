@@ -59,6 +59,7 @@
 #include "launcher/emoji_provider.h"
 #include "launcher/math_provider.h"
 #include "launcher/panel_provider.h"
+#include "launcher/settings_provider.h"
 #include "launcher/plugin_launcher_provider.h"
 #include "launcher/session_provider.h"
 #include "launcher/files_provider.h"
@@ -200,6 +201,8 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   } else if (dialogOwns(m_searchPickerDialogPopup)) {
     m_searchPickerDialogPopup.onKeyboardEvent(event);
   } else if (m_pluginLayerHost.onKeyboardEvent(event)) {
+  } else if (m_liveActivity.ownsKeyboardSurface(focus)) {
+    m_liveActivity.onKeyboardEvent(event);
   } else if (m_desktopIcons.ownsSurface(focus)) {
     m_desktopIcons.onKeyboardEvent(event);
   } else if (m_settingsWindow.ownsKeyboardSurface(focus)) {
@@ -758,7 +761,7 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel("display-mode", std::make_unique<DisplayModePanel>(m_wayland));
   m_panelManager.registerPanel("test", std::make_unique<TestPanel>());
   m_panelManager.registerPanel("phone", std::make_unique<PhonePanel>(m_linkService.get()));
-  auto controlCenterPanel = std::make_unique<ControlCenterPanel>(ControlCenterServices{
+  const ControlCenterServices controlCenterServices{
       .notifications = &m_notificationManager,
       .audio = pipewire(),
       .easyEffects = m_easyEffectsService.get(),
@@ -796,7 +799,8 @@ void Application::initPanelManagerAndPanels() {
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
       .softwareUpdates = [this] { return softwareUpdateService(); },
-  });
+  };
+  auto controlCenterPanel = std::make_unique<ControlCenterPanel>(controlCenterServices);
   ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();
   m_panelManager.registerPanel("control-center", std::move(controlCenterPanel));
   {
@@ -809,8 +813,12 @@ void Application::initPanelManagerAndPanels() {
         std::make_unique<MenuProvider>(&m_compositorPlatform, m_bus.get(), m_appMenuRegistrar.get())
     );
     launcherPanel->addProvider(
-        std::make_unique<PanelProvider>(&m_panelManager, controlCenterPanelPtr, &m_configService)
+        std::make_unique<PanelProvider>(
+            &m_panelManager, controlCenterPanelPtr, &m_configService, controlCenterServices.shortcutServices()
+        )
     );
+    launcherPanel->addProvider(std::make_unique<SettingsProvider>(
+        m_panelManager, m_configService, [this] { return m_settingsWindow.buildRegistryEnvironment(); }));
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
@@ -1054,6 +1062,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
+  m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
       [this](wl_output* output, std::string_view context, std::optional<LiveActivityIsland::SheetSource> source) {

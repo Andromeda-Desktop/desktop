@@ -13,12 +13,14 @@ bool LauncherPanel::shouldUseLauncherSections() const {
 
 namespace {
 
-  // The first result of the first section, when it is an app (concept C launcher top hit).
   // surfaces.html topSub: "Application, 3 windows open"; no window clause without open windows.
   std::optional<LauncherSectionsAdapter::TopHit> topHitFor(
       const std::vector<LauncherSectionsAdapter::Section>& sections, const std::vector<LauncherResult>& results,
       const std::function<std::size_t(const std::string&)>& windowCounter
   ) {
+    if (!results.empty() && (results.front().providerId == "Settings" || results.front().providerId == "Panels")) {
+      return LauncherSectionsAdapter::TopHit{.resultIndex = 0, .newWindow = false, .subtitle = results.front().subtitle};
+    }
     const auto first = std::ranges::find_if(sections, [](const auto& section) { return !section.resultIndices.empty(); });
     if (first == sections.end()) {
       return std::nullopt;
@@ -42,12 +44,11 @@ namespace {
   std::vector<LauncherSectionsAdapter::Section> providerSections(
       const std::vector<LauncherResult>& results, const std::vector<std::unique_ptr<LauncherProvider>>& providers
   ) {
-  // docs/search.md §1 order: Applications, Commands, Settings, Windows, Files, the others as they come, then Actions.
   const auto rank = [](std::string_view id) -> int {
     if (id == kApplicationsProviderId) {
       return 0;
     }
-    if (id == "Session" || id == "Panels") {
+    if (id == "Panels") {
       return 1;
     }
     if (id == "Settings") {
@@ -59,7 +60,7 @@ namespace {
     if (id == "Files") {
       return 4;
     }
-    if (id == "Web") {
+    if (id == "Web" || id == "Session") {
       return 6;
     }
     return 5;
@@ -72,7 +73,7 @@ namespace {
   for (std::size_t i = 0; i < results.size(); ++i) {
     const std::string& id = results[i].providerId;
     const int r = rank(id);
-    const std::string label = r == 1   ? i18n::tr("launcher.browser.sections.commands")
+    const std::string label = r == 1   ? i18n::tr("launcher.browser.sections.controls")
                               : r == 6 ? i18n::tr("launcher.browser.sections.actions")
                               // Files rows name their section: "Files" for matches, "Recent" for the empty Files scope.
                               : r == 4 && !results[i].category.empty() ? results[i].category
@@ -131,7 +132,8 @@ namespace {
     if (recent.size() > kEmojiColumns * 2) {
       recent.resize(kEmojiColumns * 2);
     }
-    sections.push_back({.label = i18n::tr("launcher.pill.recent"), .glyphName = {}, .resultIndices = std::move(recent)});
+    sections.push_back({.label = i18n::tr("launcher.pill.recent"), .glyphName = {}, .resultIndices = std::move(recent),
+                        .emptyMessage = i18n::tr("launcher.empty.emoji")});
     const auto emoji = std::ranges::find(providers, "Emoji", [](const auto& p) { return p->id(); });
     if (emoji == providers.end()) {
       return sections;

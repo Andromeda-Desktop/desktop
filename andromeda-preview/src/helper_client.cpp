@@ -3,6 +3,7 @@
 #include "protocols/ipc_channel.h"
 
 #include "core/log.h"
+#include "util/secure_wipe.h"
 #include "core/process/process.h"
 
 #include <algorithm>
@@ -28,7 +29,6 @@ namespace preview {
   namespace {
     constexpr Logger kLog("preview-helper");
     constexpr std::size_t kMsgSize = 24;
-    constexpr std::size_t kMaxPayload = 256;
     constexpr std::size_t kMaxFds = 4;
     constexpr int kHelperSocketFd = 3;
 
@@ -133,7 +133,7 @@ namespace preview {
     }
   }
 
-  void HelperClient::request(const HelperMsg& msg, ReplyCallback callback) { request(msg, {}, std::move(callback)); }
+  void HelperClient::request(const HelperMsg& msg, ReplyCallback callback) { request(msg, std::vector<std::uint8_t>{}, std::move(callback)); }
 
   void HelperClient::request(const HelperMsg& msg, const std::vector<std::uint8_t>& payload, ReplyCallback callback) {
     if (m_fd < 0 || payload.size() > kMaxPayload) {
@@ -143,7 +143,11 @@ namespace preview {
     const auto head = encode(msg);
     std::vector<std::uint8_t> bytes(head.begin(), head.end());
     bytes.insert(bytes.end(), payload.begin(), payload.end());
-    if (send(m_fd, bytes.data(), bytes.size(), MSG_NOSIGNAL | MSG_DONTWAIT) != static_cast<ssize_t>(bytes.size())) {
+    const auto sent = send(m_fd, bytes.data(), bytes.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (msg.op == op::Info && !payload.empty()) {
+      util::secureWipe(bytes.data() + kMsgSize, payload.size());
+    }
+    if (sent != static_cast<ssize_t>(bytes.size())) {
       callback(HelperReply{});
       fail();
       return;
@@ -199,7 +203,9 @@ namespace preview {
     std::array<std::uint8_t, kMsgSize> head{};
     std::memcpy(head.data(), bytes.data(), kMsgSize);
     HelperReply reply{.msg = decode(head), .data = nullptr, .payload = {}, .fds = {}};
-    if (reply.msg.op == op::FrameReply) {
+    if (reply.msg.op == op::Error) {
+      reply.payload.assign(bytes.begin() + kMsgSize, bytes.begin() + got);
+    } else if (reply.msg.op == op::FrameReply) {
       reply.payload.assign(bytes.begin() + kMsgSize, bytes.begin() + got);
       reply.fds = std::move(fds);
     } else if (fds.size() == 1) {

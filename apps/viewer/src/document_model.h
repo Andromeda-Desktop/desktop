@@ -15,6 +15,27 @@ namespace viewer {
     float y1 = 0.0F;
   };
 
+  class ImageViewport {
+  public:
+    void reset(float width, float height);
+    void resize(float width, float height);
+    void zoomAt(float scale, float x, float y);
+    void pan(float dx, float dy);
+    void fit();
+    [[nodiscard]] float zoom() const { return m_scale; }
+    [[nodiscard]] RectF bounds() const;
+
+  private:
+    float m_width = 1.0F;
+    float m_height = 1.0F;
+    float m_viewW = 1.0F;
+    float m_viewH = 1.0F;
+    float m_scale = 1.0F;
+    float m_left = 0.0F;
+    float m_top = 0.0F;
+    bool m_fit = true;
+  };
+
   // Page geometry, zoom and search state of one open PDF; no I/O, no rendering.
   class DocumentModel {
   public:
@@ -50,7 +71,8 @@ namespace viewer {
     [[nodiscard]] std::pair<std::size_t, std::size_t> visiblePages(float top, float bottom) const;
 
     // Search: hits arrive per page in points; the current hit moves in page order and wraps.
-    void startSearch(std::string query);
+    void startSearch(std::string query, std::size_t page = 0, float topPt = 0.0F);
+    bool selectInitialHit();
     void clearSearch();
     [[nodiscard]] const std::string& query() const noexcept { return m_query; }
     void setHits(std::size_t page, std::vector<RectF> hitsPt);
@@ -94,6 +116,8 @@ namespace viewer {
     std::vector<std::vector<RectF>> m_hits;
     std::size_t m_scanned = 0;
     std::size_t m_hitCount = 0;
+    std::size_t m_searchPage = 0;
+    float m_searchTop = 0.0F;
     std::optional<HitRef> m_current;
   };
 

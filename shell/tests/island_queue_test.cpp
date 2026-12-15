@@ -51,6 +51,7 @@ namespace {
       bool restless = false;
       // Banners pushed and not yet reported as ended or released.
       std::set<std::uint32_t> held;
+      std::set<std::uint32_t> everHeld;
       // Arrival order: a push, or an update that changes the urgency, makes the banner the newest of its class.
       std::map<std::uint32_t, std::uint64_t> arrival;
       std::uint64_t nextArrival = 1;
@@ -70,7 +71,7 @@ namespace {
         const auto before = std::tuple(
             queue.osd().has_value(), queue.banner().has_value() ? queue.banner()->id : 0U, queue.mode()
         );
-        switch (std::uniform_int_distribution<int>(0, 8)(rng)) {
+        switch (std::uniform_int_distribution<int>(0, 10)(rng)) {
         case 0:
           result = queue.showOsd(Osd{.value = step});
           break;
@@ -116,6 +117,12 @@ namespace {
           result = queue.dropIf([id](const Banner& b) { return b.id == id; });
           break;
         }
+        case 8:
+          result = queue.hold();
+          break;
+        case 9:
+          result = queue.release();
+          break;
         default: {
           const std::uint32_t id = nextId > 1 ? 1 + (rng() % (nextId - 1)) : 0;
           const Banner banner = randomBanner(rng, id);
@@ -158,13 +165,21 @@ namespace {
         }
         TEST_CHECK(inQueue == held);
         // Newest only: a normal banner is covered only by a newer normal one. Ending a normal front releases the
-        // normal banners behind it; ending a critical front releases none, so the newest normal one shows next.
+        // older normal banners behind it; newer ones that waited behind a held banner stay, and ending a critical
+        // front releases none.
         if (ended && front.has_value()) {
           if (criticalFront) {
             TEST_CHECK(released.empty());
           } else {
-            TEST_CHECK(released == normalsBefore);
-            TEST_CHECK(!queue.banner().has_value() || queue.banner()->critical);
+            std::set<std::uint32_t> covered;
+            for (const std::uint32_t id : normalsBefore) {
+              if (arrival[id] < arrival[*front]) {
+                covered.insert(id);
+              }
+            }
+            TEST_CHECK(released == covered);
+            TEST_CHECK(!queue.banner().has_value() || queue.banner()->critical
+                       || arrival[queue.banner()->id] > arrival[*front]);
           }
         }
         // A normal banner never covers a critical one.
@@ -175,27 +190,50 @@ namespace {
         // The banner timer runs exactly while the banner shows and can expire; a compact timed call shows it.
         const bool shown = !queue.osd().has_value() && queue.banner().has_value()
                            && (!active || (timedCall && !hovered && !restless));
-        const bool timed = shown && queue.banner()->timeoutMs != 0;
+        const bool timed = shown && queue.banner()->timeoutMs != 0 && queue.held() != queue.banner()->id;
         TEST_CHECK(bannerTimer.running == timed);
+        // A held banner is the current one, or waits at the queue front while an OSD covers it.
+        if (const auto held = queue.held(); held.has_value()) {
+          if (queue.osd().has_value()) {
+            TEST_CHECK(!queue.queued().empty() && queue.queued().front().id == *held);
+          } else {
+            TEST_CHECK(queue.banner().has_value() && queue.banner()->id == *held);
+          }
+        }
         TEST_CHECK(queue.bannerTimerRunning() == timed);
         TEST_CHECK(osdTimer.running == queue.osd().has_value());
         // A free island never leaves banners waiting in the queue.
         TEST_CHECK(queue.osd().has_value() || queue.banner().has_value() || queue.queued().empty());
         TEST_CHECK(!queue.osd().has_value() || !queue.banner().has_value());
-        // Newest first: a push shows the new banner unless an OSD or a critical banner holds the island; a normal
-        // current banner is newer than every queued one, and the queue runs from newer to older.
-        if (pushed && !queue.osd().has_value() && !criticalFront) {
+        // Newest first: a push shows the new banner unless an OSD, a critical banner or a held banner keeps the island
+        // (behind a held banner the new one waits right behind it); apart from ever-held banners, each class runs from
+        // newer to older.
+        if (pushed && !queue.osd().has_value() && !criticalFront && !queue.held().has_value()) {
           TEST_CHECK(queue.banner().has_value() && queue.banner()->id == nextId - 1);
         }
+        if (pushed && queue.held().has_value()) {
+          TEST_CHECK(!queue.queued().empty());
+          const std::size_t behind = queue.osd().has_value() ? 1 : 0;
+          TEST_CHECK(queue.queued().size() > behind && queue.queued()[behind].id == nextId - 1);
+        }
+        if (const auto heldId = queue.held(); heldId.has_value()) {
+          everHeld.insert(*heldId);
+        }
         std::uint64_t newerNormal =
-            queue.banner().has_value() && !queue.banner()->critical ? arrival[queue.banner()->id] : UINT64_MAX;
+            queue.banner().has_value() && !queue.banner()->critical && !everHeld.contains(queue.banner()->id)
+                ? arrival[queue.banner()->id]
+                : UINT64_MAX;
         std::uint64_t newerCritical = UINT64_MAX;
         for (const Banner& waiting : queue.queued()) {
+          if (everHeld.contains(waiting.id)) {
+            continue;
+          }
           std::uint64_t& newer = waiting.critical ? newerCritical : newerNormal;
           TEST_CHECK(arrival[waiting.id] < newer);
           newer = arrival[waiting.id];
-          // A critical banner never waits behind a normal one that shows.
-          TEST_CHECK(!waiting.critical || !queue.banner().has_value() || queue.banner()->critical);
+          // A critical banner never waits behind a normal one that was not held.
+          TEST_CHECK(!waiting.critical || !queue.banner().has_value() || queue.banner()->critical
+                     || everHeld.contains(queue.banner()->id));
         }
         // A step that reports no change leaves the face as it was.
         const auto after = std::tuple(
@@ -287,6 +325,21 @@ namespace {
     TEST_CHECK(queue.mode() == Mode::Banner && queue.banner()->id == 1);
   }
 
+  void testHeldBannerKeepsTheIsland() {
+    Queue queue;
+    (void)queue.push(Banner{.id = 1});
+    TEST_CHECK(queue.hold().banner == TimerCmd::Stop);
+    const auto pushed = queue.push(Banner{.id = 2});
+    TEST_CHECK(pushed.changed && pushed.banner == TimerCmd::Keep);
+    TEST_CHECK(queue.banner()->id == 1 && queue.queued().front().id == 2);
+    (void)queue.showOsd(Osd{});
+    (void)queue.push(Banner{.id = 3});
+    (void)queue.endOsd();
+    TEST_CHECK(queue.banner()->id == 1 && queue.queued()[0].id == 3 && queue.queued()[1].id == 2);
+    const auto ended = queue.endBanner();
+    TEST_CHECK(!queue.held().has_value() && queue.banner()->id == 3 && ended.banner == TimerCmd::Start);
+  }
+
   void testRecordingRestsCompactOnlyInALane() {
     // timed, call, lane: a recording keeps its card in a bar row, so nothing ticks there.
     TEST_CHECK(!activityRestsCompact(true, false, false));
@@ -306,6 +359,7 @@ int main() {
   testBannerWaitsBehindActivity();
   testCompactTimedCallShowsAndExpiresTheBanner();
   testDroppedOsdDrainsTheQueue();
+  testHeldBannerKeepsTheIsland();
   testRecordingRestsCompactOnlyInALane();
   return 0;
 }

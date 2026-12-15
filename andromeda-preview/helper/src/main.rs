@@ -103,6 +103,18 @@ fn main() -> ExitCode {
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(e) => {
+            if kind == "pdf" {
+                use andromeda_preview_helper::proto;
+                use std::os::fd::AsFd;
+                let code = match e.kind() {
+                    std::io::ErrorKind::PermissionDenied => proto::ERR_PERMISSION,
+                    std::io::ErrorKind::NotFound => proto::ERR_MISSING,
+                    _ => proto::ERR_DECODE,
+                };
+                if let Ok(Some(_)) = proto::recv_with(sock.as_fd()) {
+                    let _ = proto::send(sock.as_fd(), &proto::Msg::error(code), None);
+                }
+            }
             eprintln!("andromeda-preview-helper: open: {e}");
             return ExitCode::from(1);
         }
@@ -131,10 +143,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(1);
             }
         },
-        "pdf" => if let Ok(pdf) = decode::Pdf::open(file) { Source::Pdf(pdf) } else {
-            eprintln!("andromeda-preview-helper: not a readable PDF");
-            return ExitCode::from(1);
-        },
+        "pdf" => Source::OpeningPdf(file),
         "media" | "media-sw" => match pipeline.map(|p| andromeda_preview_helper::media::Media::open(p, file)).unwrap_or(Err(0)) {
             Ok(media) => Source::Media(media),
             Err(_) => {

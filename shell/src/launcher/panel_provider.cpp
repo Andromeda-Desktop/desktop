@@ -25,12 +25,27 @@ namespace {
 
 } // namespace
 
-PanelProvider::PanelProvider(PanelManager* panelManager, ControlCenterPanel* controlCenterPanel, ConfigService* config)
-    : m_panelManager(panelManager), m_controlCenterPanel(controlCenterPanel), m_config(config) {}
+PanelProvider::PanelProvider(PanelManager* panelManager, ControlCenterPanel* controlCenterPanel, ConfigService* config,
+                             ShortcutServices shortcuts)
+    : m_panelManager(panelManager), m_controlCenterPanel(controlCenterPanel), m_config(config) {
+  for (const auto* id : {"dark_mode", "nightlight", "caffeine", "airplane", "notification"}) {
+    if (auto shortcut = ShortcutRegistry::create(id, shortcuts)) {
+      m_shortcuts.push_back(std::move(shortcut));
+    }
+  }
+}
 
 std::string PanelProvider::displayName() const { return i18n::tr("launcher.providers.panel.title"); }
 
 std::vector<LauncherResult> PanelProvider::query(std::string_view text) const {
+  return panels(text, false);
+}
+
+std::vector<LauncherResult> PanelProvider::queryPrefixed(std::string_view text) const {
+  return panels(text, true);
+}
+
+std::vector<LauncherResult> PanelProvider::panels(std::string_view text, bool prefixed) const {
   if (m_panelManager == nullptr) {
     return {};
   }
@@ -40,7 +55,7 @@ std::vector<LauncherResult> PanelProvider::query(std::string_view text) const {
       m_config != nullptr ? m_config->config().shell.launcher.panels.ignored : kNoIgnored;
 
   std::vector<std::pair<std::string, panel_catalog::Description>> entries;
-  const std::vector<std::string> ids = m_panelManager->availablePanelIds();
+  const auto ids = prefixed ? m_panelManager->availablePanelIds() : std::vector<std::string>{};
   entries.reserve(ids.size());
   for (const auto& panelId : ids) {
     if (std::ranges::contains(ignored, panelId)) {
@@ -61,10 +76,6 @@ std::vector<LauncherResult> PanelProvider::query(std::string_view text) const {
     }
   }
 
-  if (entries.empty()) {
-    return {};
-  }
-
   struct ScoredPanel {
     std::string id;
     panel_catalog::Description description;
@@ -78,7 +89,11 @@ std::vector<LauncherResult> PanelProvider::query(std::string_view text) const {
     double score = 0.0;
     if (!query.empty()) {
       const std::string searchable = StringUtils::toLower(description.title + " " + panelId);
-      score = FuzzyMatch::score(query, searchable);
+      const auto title = StringUtils::toLower(description.title);
+      if (!prefixed && !title.contains(query) && !panelId.substr(kControlCenterTabPrefix.size()).contains(query)) {
+        continue;
+      }
+      score = title == query ? 1500.0 : title.starts_with(query) ? 1200.0 : FuzzyMatch::score(query, searchable);
       if (!FuzzyMatch::isMatch(score)) {
         continue;
       }
@@ -106,6 +121,30 @@ std::vector<LauncherResult> PanelProvider::query(std::string_view text) const {
     result.score = entry.score;
     results.push_back(std::move(result));
   }
+  if (!std::ranges::contains(ignored, "control-center")) {
+    for (const auto& shortcut : m_shortcuts) {
+      const auto id = shortcut->id();
+      const auto name = id == "notification" ? i18n::tr("control-center.detail.focus.dnd") : shortcut->defaultLabel();
+      const auto title = StringUtils::toLower(name);
+      if ((!title.contains(query) && !id.contains(query) && !StringUtils::toLower(shortcut->defaultLabel()).contains(query))
+          || !shortcut->enabled() || (m_config && !ShortcutRegistry::isAvailable(id, m_config->config()))) {
+        continue;
+      }
+      // A stateful tile (Night Light's schedule, a joined network) names its state as the Control Center tile does.
+      auto state = shortcut->displayLabel();
+      if (state == shortcut->defaultLabel()) {
+        state = i18n::tr(shortcut->active() ? "control-center.quick.on" : "control-center.quick.off");
+      }
+      results.push_back({
+          .id = "toggle:" + std::string(id),
+          .title = name,
+          .subtitle = std::move(state),
+          .glyphName = shortcut->displayIcon(),
+          .presentation = "quick-toggle",
+          .score = title == query ? 2000.0 : title.starts_with(query) ? 1800.0 : 8.0,
+      });
+    }
+  }
   return results;
 }
 
@@ -114,6 +153,19 @@ bool PanelProvider::activate(const LauncherResult& result) {
     return false;
   }
   if (!result.providerId.empty() && result.providerId != id()) {
+    return false;
+  }
+
+  if (result.presentation == "quick-toggle") {
+    for (auto& shortcut : m_shortcuts) {
+      if (result.id == "toggle:" + std::string(shortcut->id()) && shortcut->enabled()) {
+        shortcut->onClick();
+        if (m_changed) {
+          m_changed();
+        }
+        break;
+      }
+    }
     return false;
   }
 

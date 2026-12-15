@@ -29,6 +29,7 @@ public:
   [[nodiscard]] std::string displayName() const override;
   [[nodiscard]] std::string_view defaultGlyphName() const override { return m_kind == Kind::Gifs ? "gif" : "sticker"; }
   [[nodiscard]] bool supportsAutoPaste() const override { return true; }
+  [[nodiscard]] const std::string& failure() const { return m_failure; }
   [[nodiscard]] bool isLoading() const override { return m_loading; }
   [[nodiscard]] std::optional<std::string> answeredQuery() const override { return m_answered; }
 
@@ -84,6 +85,7 @@ private:
   mutable std::chrono::steady_clock::time_point m_answeredAt;
   mutable std::string m_customerId;
   mutable std::optional<std::string> m_requested;
+  mutable std::string m_failure;
   mutable bool m_loading = false;
   mutable std::vector<LauncherResult> m_results;
   mutable std::unordered_map<std::string, Media> m_media;

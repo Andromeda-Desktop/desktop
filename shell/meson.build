@@ -472,6 +472,7 @@ _noctalia_source_paths = [
   'src/calculator/calculator_service.cpp',
   'src/launcher/panel_catalog.cpp',
   'src/launcher/panel_provider.cpp',
+  'src/launcher/settings_provider.cpp',
   'src/launcher/plugin_launcher_provider.cpp',
   'src/launcher/session_provider.cpp',
   'src/launcher/klipy_provider.cpp',
@@ -535,6 +536,8 @@ _noctalia_source_paths = [
   'src/system/xkb_layout_catalog.cpp',
   'src/system/default_apps.cpp',
   'src/system/display_manager.cpp',
+  'src/shell/chrome_motion.cpp',
+  'src/shell/chrome_transition.cpp',
   'src/shell/bar/bar.cpp',
   'src/shell/bar/bar_instance_state.cpp',
   'src/shell/bar/bar_ipc.cpp',
@@ -589,6 +592,7 @@ _noctalia_source_paths = [
   'src/shell/notification_center/notification_center_model.cpp',
   'src/shell/notification_center/notification_center_panel.cpp',
   'src/shell/notification_center/notification_icon.cpp',
+  'src/shell/notification_center/notification_reply_field.cpp',
   'src/shell/calendar_panel/calendar_panel.cpp',
   'src/shell/launcher/launcher_panel_input.cpp',
   'src/shell/launcher/launcher_panel_modes.cpp',
@@ -1264,6 +1268,8 @@ if build_tests
     'gpu_cache_release',
     'plugin_update_timer',
     'surface_presence',
+    'surface_state_commit',
+    'chrome_transition',
     'clipboard_persistence_model',
     'clipboard_service',
     'clipboard_storage_permissions',
@@ -1467,6 +1473,7 @@ if build_tests
     'workspaces_widget',
     'xdg_autostart',
     'launcher_view',
+    'launcher_settings',
     'menu_provider',
     'notification_center_model',
     'link_commands',
@@ -1482,7 +1489,7 @@ if build_tests
       override_options: ['b_ndebug=false'],
     )
     test_args = []
-    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider'
+    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']

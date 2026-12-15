@@ -91,6 +91,7 @@ public:
   [[nodiscard]] bool padsContent() const noexcept override { return !usesBrowserLayout() && !usesStartLayout(); }
   // Concept C: the search capsule, each mode drop and the results are separate glass pieces.
   [[nodiscard]] bool usesGlassPieces() const override { return usesBrowserLayout(); }
+  [[nodiscard]] bool usesAdaptiveGlass() const override { return usesBrowserLayout() && !pillExpanded(); }
   // proto P19: the pieces grow out of the launcher button and return into it.
   [[nodiscard]] PiecePour piecePour() const override { return {.towardLeft = true, .motion = PourMotion::Scale}; }
   [[nodiscard]] float measureContentHeight(Renderer& renderer, float contentWidth) override;
@@ -273,7 +274,10 @@ private:
     ScrollView* detailScroll = nullptr;
     Label* detailSubtitle = nullptr;
     Label* detailBody = nullptr;
+    Flex* emptyState = nullptr;
+    Glyph* emptyGlyph = nullptr;
     Label* emptyLabel = nullptr;
+    Label* emptyHint = nullptr;
     Flex* pillFooter = nullptr;
     Flex* resultsPiece = nullptr;
     // Media modes (DESIGN.md "Launcher media modes"): the provider the tabs scope the search to; empty = search.
@@ -366,8 +370,10 @@ private:
   launcher_view::State<BrowserViewState> m_view;
   [[nodiscard]] bool filesScope() const noexcept { return m_view.is<launcher_view::Files>(); }
   [[nodiscard]] bool appsView() const noexcept { return m_view.is<launcher_view::Apps>(); }
-  // Only the clipboard shows the list in a 360 pane beside a preview; every other list is full width.
-  [[nodiscard]] bool previewSplit() const noexcept { return m_view.mediaProviderId() == "Clipboard"; }
+  [[nodiscard]] bool previewSplit() const noexcept {
+    return !m_results.empty()
+        && (m_view.mediaProviderId() == "Clipboard" || m_results.front().presentation == "quick-toggle");
+  }
   [[nodiscard]] std::string_view modeProviderId() const noexcept { return m_view.mediaProviderId(); }
   // A paste mode (clipboard, emoji, ...) shows the mode tabs and pastes; the power mode runs its rows.
   [[nodiscard]] bool pasteModeActive() const noexcept;
@@ -389,6 +395,7 @@ private:
   std::string m_launcherAvatarPath;
   std::unique_ptr<ContextMenuPopup> m_actionsMenu;
   Signal<>::ScopedConnection m_appIconColorizeConn;
+  Signal<>::ScopedConnection m_togglePaletteConn;
   std::function<void(bool isImage)> m_onCopiedActivation;
   std::function<void()> m_onAppLaunch;
   std::function<std::size_t(const std::string&)> m_windowCounter;
