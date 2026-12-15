@@ -1459,7 +1459,7 @@ namespace andromeda {
       const double inner = Tokens::componentWindowCardRadius * appearance.cornerScale;
       return static_cast<int>(std::lround((inner + Tokens::componentWindowCardGap) * appearance.uiScale * zoom));
     }
-    return static_cast<int>(std::lround(appearance.cornerRadius * appearance.cornerScale * zoom));
+    return static_cast<int>(std::lround(appearance.cornerRadius * appearance.cornerScale * appearance.uiScale * zoom));
   }
 
   [[nodiscard]] inline int windowCornerRadius(double zoom = 1.0) {

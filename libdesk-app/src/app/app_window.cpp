@@ -2030,7 +2030,10 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   // Glass has no concave edge: a sidebar-tint strip under the translucent main pane would stack two tints.
   // A scene shows through both panes, so a strip under the main corners would show as a darker band.
   const bool concave = !card && sidebarShown > 0.0F && !m_config.transparentContent && m_config.material == Material::Solid && !m_scene;
-  const float edgeRadius = Style::scaledRadius(Tokens::componentWindowRadius, m_uiScale);
+  const bool squareState = m_surface->state().maximized || m_surface->state().fullscreen;
+  const float edgeRadius = m_frameRadius && !(squareState && *m_frameRadius == 0)
+                               ? static_cast<float>(*m_frameRadius)
+                               : Style::scaledRadius(Tokens::componentWindowRadius, m_uiScale);
   const ColorSpec glassFill = Style::windowGlassFill(m_config.glassAlpha);
   if (m_scene && m_sceneMeasured != m_scene) {
     measureScene();

@@ -3,6 +3,8 @@
 
 #include "check.h"
 
+#include <cmath>
+
 using andromeda::makeBorderRing;
 using andromeda::nestedRadius;
 
@@ -10,7 +12,7 @@ ANDROMEDA_TEST(insetWindowKeepsItsCardConcentric) {
   andromeda::Config::Appearance appearance;
   for (double scale : {1.0, 1.25, 1.5}) {
     appearance.uiScale = scale;
-    CHECK_EQ(andromeda::windowCornerRadius(appearance, false), 12);
+    CHECK_EQ(andromeda::windowCornerRadius(appearance, false), static_cast<int>(std::lround(12 * scale)));
     const int radius = andromeda::windowCornerRadius(appearance, true);
     CHECK_EQ(radius, static_cast<int>(24 * scale));
     for (int border : {0, 1, 3}) {
