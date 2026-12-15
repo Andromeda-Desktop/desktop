@@ -33,13 +33,15 @@ namespace viewer {
     if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
       return std::nullopt;
     }
-    return FileId{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino)};
+    return FileId{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino),
+                  static_cast<std::int64_t>(st.st_size),
+                  static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec};
   }
 
   std::optional<std::uint64_t> TabSet::findFile(
       FileId file, const std::function<std::optional<FileId>(std::uint64_t)>& identity) const {
     for (const auto id : m_tabs) {
-      if (identity(id) == file) {
+      if (const auto known = identity(id); known && known->sameFile(file)) {
         return id;
       }
     }

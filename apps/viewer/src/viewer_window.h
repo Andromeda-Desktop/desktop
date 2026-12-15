@@ -88,6 +88,7 @@ namespace viewer {
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
+    [[nodiscard]] bool failed() const noexcept { return m_mode == Mode::Error; }
     // The sidebar's switch (Pages, Outline, Results) and its list; null when there is no page list.
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);

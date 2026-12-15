@@ -103,6 +103,21 @@ namespace preview {
       return name;
     }
 
+    // Viewer, which can unlock a password-protected PDF; null when it is not installed. The caller unrefs it.
+    GAppInfo* viewerApp() {
+      GAppInfo* viewer = nullptr;
+      GList* apps = g_app_info_get_all_for_type("application/pdf");
+      for (GList* item = apps; item != nullptr; item = item->next) {
+        auto* app = G_APP_INFO(item->data);
+        if (app_launch::appIdOf(app) == "dev.andromeda.Viewer") {
+          viewer = G_APP_INFO(g_object_ref(app));
+          break;
+        }
+      }
+      g_list_free_full(apps, g_object_unref);
+      return viewer;
+    }
+
     const char* kindGlyph(FileKind kind) {
       switch (kind) {
       case FileKind::Image:
@@ -512,6 +527,13 @@ namespace preview {
       }
       if (reply.msg.op != op::InfoReply || reply.msg.b == 0) {
         m_locked = m_kind == FileKind::Pdf && reply.msg.op == op::Error && reply.msg.a == kPasswordRequired;
+        if (m_locked) {
+          GAppInfo* viewer = viewerApp();
+          m_hasViewer = viewer != nullptr;
+          if (viewer != nullptr) {
+            g_object_unref(viewer);
+          }
+        }
         helperFailed();
         return;
       }
@@ -1468,8 +1490,12 @@ namespace preview {
     }
     if (m_locked) {
       auto box = message(i18n::tr(m_viewerUnavailable ? "preview.locked.failed" : "preview.locked.title"));
-      box->addChild(ui::button({.text = i18n::tr("preview.locked.open"), .variant = ButtonVariant::Primary,
-                                .height = Tokens::sizeControlM, .onClick = [this] { openInDefaultApp(); }}));
+      if (m_hasViewer || !m_openWith.empty()) {
+        box->addChild(ui::button({.text = m_hasViewer ? i18n::tr("preview.locked.open")
+                                                      : i18n::tr("preview.open-with", "app", m_openWith),
+                                  .variant = ButtonVariant::Primary, .height = Tokens::sizeControlM,
+                                  .onClick = [this] { openInDefaultApp(); }}));
+      }
       return box;
     }
     if (m_failed) {
@@ -1685,17 +1711,11 @@ namespace preview {
       return m_loop.wayland().requestActivationToken(m_surface->wlSurface(), appId);
     };
     bool opened = false;
-    if (m_locked) {
-      GList* apps = g_app_info_get_all_for_type("application/pdf");
+    GAppInfo* viewer = m_locked ? viewerApp() : nullptr;
+    if (viewer != nullptr) {
       GList uris{uri, nullptr, nullptr};
-      for (GList* item = apps; item != nullptr; item = item->next) {
-        auto* app = G_APP_INFO(item->data);
-        if (app_launch::appIdOf(app) == "dev.andromeda.Viewer") {
-          opened = app_launch::launchUris(app, &uris, mint, &error);
-          break;
-        }
-      }
-      g_list_free_full(apps, g_object_unref);
+      opened = app_launch::launchUris(viewer, &uris, mint, &error);
+      g_object_unref(viewer);
     } else {
       opened = app_launch::openUri(uri, mint, &error);
     }
@@ -1705,7 +1725,7 @@ namespace preview {
     }
     g_free(uri);
     g_object_unref(file);
-    if (m_locked && !opened) {
+    if (m_locked && m_hasViewer && !opened) {
       m_viewerUnavailable = true;
       invalidate();
       return;

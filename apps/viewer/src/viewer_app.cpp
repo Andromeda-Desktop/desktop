@@ -199,6 +199,11 @@ namespace viewer {
     if (target == nullptr && !m_windows.empty()) {
       target = m_windows.begin()->first;
     }
+    // A drop or chooser brings no token: the window the user acted in mints one to raise another window.
+    std::string activation = token;
+    if (activation.empty() && target != nullptr && target->wlSurface() != nullptr) {
+      activation = loop().wayland().requestActivationToken(target->wlSurface(), info().id);
+    }
     AppWindow* first = nullptr;
     std::uint64_t firstTab = 0;
     const auto groups = groupPaths(paths, [](const auto& file) { return DirectoryScanner::isImagePath(file); });
@@ -208,7 +213,11 @@ namespace viewer {
       AppWindow* existing = nullptr;
       if (file) {
         for (auto& [window, tabs] : m_windows) {
-          if (const auto id = tabs->reuse(*file, group)) {
+          // Without a token another window cannot come forward, so the file opens where the user acted.
+          if (window != target && activation.empty()) {
+            continue;
+          }
+          if (const auto id = tabs->reuse(path, *file, group)) {
             if (!first) {
               first = window;
               firstTab = *id;
@@ -238,7 +247,7 @@ namespace viewer {
     // activate only the first document, even when it was already open.
     if (first) {
       m_windows.at(first)->select(firstTab);
-      first->activate(token);
+      first->activate(activation);
     }
   }
 

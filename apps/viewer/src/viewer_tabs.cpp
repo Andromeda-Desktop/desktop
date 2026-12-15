@@ -161,9 +161,17 @@ namespace viewer {
     });
   }
 
-  std::optional<std::uint64_t> ViewerTabs::reuse(FileId file, const DocumentGroup& group) {
+  std::optional<std::uint64_t> ViewerTabs::reuse(const std::filesystem::path& path, FileId file,
+                                                 const DocumentGroup& group) {
     const auto existing = m_set.findFile(file, [this](std::uint64_t id) { return m_docs.at(id)->identity(); });
-    if (existing && group.size() > 1) {
+    if (!existing) {
+      return existing;
+    }
+    ViewerWindow& tab = *m_docs.at(*existing);
+    if (tab.failed() || (tab.identity() != file && !tab.unsaved())) {
+      tab.open(path, file, group);
+      m_window.requestRebuild();
+    } else if (group.size() > 1) {
       m_docs.at(*existing)->setPhotoSet(group);
       m_window.requestRebuild();
     }

@@ -174,6 +174,7 @@ namespace preview {
     std::vector<Page> m_pages;
     bool m_locked = false;
     bool m_viewerUnavailable = false;
+    bool m_hasViewer = false;
     float m_pageAspect = 1.414F;
     std::optional<TextCard> m_card;
     struct ArchiveRow {

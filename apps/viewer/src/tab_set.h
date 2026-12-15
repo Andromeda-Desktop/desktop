@@ -13,7 +13,11 @@ namespace viewer {
   struct FileId {
     std::uint64_t device;
     std::uint64_t inode;
+    // The version of the file's content; a change means an open tab is stale.
+    std::int64_t size = 0;
+    std::int64_t mtimeNs = 0;
     bool operator==(const FileId&) const = default;
+    [[nodiscard]] bool sameFile(const FileId& other) const { return device == other.device && inode == other.inode; }
     static std::optional<FileId> read(const std::filesystem::path& path);
   };
 

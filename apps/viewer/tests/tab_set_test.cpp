@@ -67,6 +67,8 @@ int main() {
     open({4, 27});
     open({3, 27});
     expect(set.tabs().size() == 2 && set.focused() == 0, "A, B, A focuses the first file by device and inode", 0);
+    open({4, 27, 10, 5});
+    expect(set.tabs().size() == 2 && set.focused() == 1, "an edited file still finds its tab", 0);
   }
 
   {
