@@ -3,6 +3,7 @@
 #include "app/desk_app.h"
 #include "core/timer_manager.h"
 #include "mpv_player.h"
+#include "transport_progress.h"
 #include "render/core/async_texture_cache.h"
 #include "ui/controls/scroll_view.h"
 
@@ -124,8 +125,7 @@ private:
   Node* m_controlsBar = nullptr;
   Node* m_pipControls = nullptr;
   ProgressBar* m_pipProgress = nullptr;
-  std::int64_t m_pipSecond = -1;
-  double m_pipDuration = 0.0;
+  std::optional<TransportProgress::Key> m_shownPipProgress;
   std::unique_ptr<desk::FileChooser> m_chooser;
   bool m_choosingSubtitle = false;
   bool m_immersive = false;
@@ -169,8 +169,7 @@ private:
   bool m_controlsVisible = true;
   Timer m_hideControls;
   std::int64_t m_savedAtSecond = -1;
-  std::int64_t m_shownSecond = -1;
-  double m_shownDuration = 0.0;
+  std::optional<TransportProgress::Key> m_shownProgress;
   bool m_shownSeekable = false;
   bool m_lastPaused = true;
   bool m_lastEof = false;
