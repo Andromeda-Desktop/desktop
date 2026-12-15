@@ -94,6 +94,7 @@ namespace {
           std::fflush(stdout);
         }
       },
+      .frame_radius = [](void*, dsk_surface_v1*, uint32_t) {},
   };
   const dsk_tracker_v1_listener kDskTrackerListener = {
       .interacting = [](void* /*data*/, dsk_tracker_v1* /*tracker*/, uint32_t /*time*/) {

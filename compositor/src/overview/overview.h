@@ -581,7 +581,7 @@ namespace andromeda {
     void syncWorkspaceRows(OutputState& state, WorkspaceGroup& group);
     // The desk->overview map of workspace `index` on `state`: the main area for the chosen workspace when it has one.
     [[nodiscard]] static ov::Fit workspaceFit(const OutputState& state, size_t index);
-    void showDropHint(const wlr_box& worldBox, const OutputState& state, size_t workspaceIndex);
+    void showDropHint(const wlr_box& worldBox, const OutputState& state, size_t workspaceIndex, int radius);
     void showWorkspaceInsertHint(Output* output, const wlr_box& box);
     void hideDropHint();
 

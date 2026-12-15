@@ -24,6 +24,10 @@ struct ToplevelSurfaceConfig {
   // Only while the window is free: maximized and fullscreen windows have none.
   std::uint32_t resizeMargin = 0;
   std::string parentWindow;
+  // A compositor that owns the frame reports its effective client radius, already in logical pixels.
+  // On other platforms no callback fires and the window keeps its own clip.
+  bool contentCard = false;
+  std::function<void(int)> frameChanged;
   // Sizes a client-chosen axis from the compositor's first bounds. An empty result keeps the default size.
   std::function<std::pair<std::uint32_t, std::uint32_t>(std::uint32_t, std::uint32_t)> sizeFromBounds;
 };

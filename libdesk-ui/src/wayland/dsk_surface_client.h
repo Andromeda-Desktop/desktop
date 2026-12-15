@@ -55,6 +55,7 @@ public:
   DskSurfaceClient(const DskSurfaceClient&) = delete;
   DskSurfaceClient& operator=(const DskSurfaceClient&) = delete;
 
+  void watchFrame(bool contentCard, std::function<void(int)> changed);
   void setElevation(Elevation level);
   // Protocol version 14: captures show the surface and its subsurfaces as black. False on an older compositor.
   bool setSecure(bool secure);
@@ -137,6 +138,7 @@ public:
 
 private:
   static const dsk_surface_v1_listener kListener;
+  static void handleFrameRadius(void* data, dsk_surface_v1*, uint32_t radius);
   static void handleStarted(void* data, dsk_surface_v1* surface, uint32_t serial, uint32_t time);
   static void handleDone(void* data, dsk_surface_v1* surface, uint32_t serial, uint32_t reason);
   static void handleClipMapped(void* data, dsk_surface_v1* surface, int32_t x, int32_t y, int32_t width, int32_t height);
@@ -160,6 +162,7 @@ private:
   float m_density = 0.0F;
   std::optional<std::array<int, 4>> m_backdropProbeRect;
   bool m_backdropProbe = false; // last set_backdrop_probe sent
+  std::function<void(int)> m_frameChanged;
   std::function<void(float)> m_onDensity;
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(float)> m_onLuminance;

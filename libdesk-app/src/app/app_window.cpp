@@ -619,6 +619,7 @@ bool AppWindow::open() {
   const auto height = fixed ? minH : std::max(minH, savedH ? savedH : defaultH ? defaultH : scaled(m_config.height));
   const bool maximized = !fixed && m_state.get<bool>(key("maximized"), false);
 
+  m_frameRadius.reset();
   m_blur.clear(); // a new surface has no blur region yet
   m_surface = display.createToplevel();
   m_surface->setRenderContext(&m_loop.renderContext());
@@ -693,6 +694,13 @@ bool AppWindow::open() {
       .maximized = maximized,
       .resizeMargin = static_cast<std::uint32_t>(std::lround(kResizeBand * m_uiScale)),
       .parentWindow = m_config.parentWindow,
+      .contentCard = m_config.contentCard && !m_config.transparentContent,
+      .frameChanged = [this](int radius) {
+        if (m_frameRadius != radius) {
+          m_frameRadius = radius;
+          requestRebuild();
+        }
+      },
       .sizeFromBounds = [firstW, firstH, fromBounds](std::uint32_t maxW, std::uint32_t maxH) {
         return std::pair{fromBounds(firstW, maxW), fromBounds(firstH, maxH)};
       },
@@ -1086,7 +1094,9 @@ void AppWindow::syncSceneLayer(float width, float height, float margin, float ra
   m_sceneLayer->setOpaqueRegion(cornerlessRect(0, 0, static_cast<int>(w), static_cast<int>(h), radius));
   m_sceneRoot->setSize(width, height);
   m_sceneClip->setSize(width, height);
-  m_sceneClip->setClipRadii(Radii{radius, radius, radius, radius});
+  // The frame owner already clips the whole surface tree, including this synchronized scene. A second mask
+  // would attenuate the same edge twice and would round the square seam under a forced server title bar.
+  m_sceneClip->setClipRadii(m_frameRadius ? Radii{} : Radii{radius, radius, radius, radius});
   if (m_scenePicture != nullptr) {
     m_sceneBase->setSize(width, height);
     m_sceneBase->setFill(fixedColorSpec(withAlpha(m_scene->surface, 1.0F)));
@@ -1312,7 +1322,7 @@ void AppWindow::applySceneFills() {
       // The ring around the card is the sidebar layer, so the card reads as sitting on it; under the card the frame
       // paints nothing, so only the card's own tint lies on the scene.
       m_cardFrame->setFill(fill(m_sceneTextTint));
-      const float r = Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+      const float r = cardRadius();
       m_cardFrame->setFillPaddingRing(Radii{r, r, r, r});
     }
   } else {
@@ -1492,9 +1502,7 @@ void AppWindow::prepareFrame(bool needsLayout) {
     m_root->layout(renderer);
     m_contentRect.width = std::max(0.0F, width - margin - m_cardGap - m_contentRect.x);
     m_contentRect.height = std::max(0.0F, height - margin - m_cardGap - m_contentRect.y);
-    const bool square = m_surface->state().maximized || m_surface->state().fullscreen;
-    syncSceneLayer(width - 2.0F * margin, height - 2.0F * margin, margin,
-                   square ? 0.0F : Style::scaledRadius(Tokens::componentWindowRadius, m_uiScale));
+    syncSceneLayer(width - 2.0F * margin, height - 2.0F * margin, margin, frameRadius());
     if (m_onLayout) {
       m_onLayout();
     }
@@ -1502,16 +1510,35 @@ void AppWindow::prepareFrame(bool needsLayout) {
   syncBlur();
 }
 
+float AppWindow::frameRadius() const noexcept {
+  if (m_frameRadius) {
+    return static_cast<float>(*m_frameRadius);
+  }
+  const bool square = m_surface->state().maximized || m_surface->state().fullscreen;
+  return square ? 0.0F : Style::scaledRadius(Tokens::componentWindowRadius, m_uiScale);
+}
+
+float AppWindow::cardRadius() const noexcept {
+  if (!m_frameRadius || (*m_frameRadius == 0 && (m_surface->state().maximized || m_surface->state().fullscreen))) {
+    return Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+  }
+  return *m_frameRadius == 0 ? 0.0F : std::max(Style::scaledRadius(Tokens::radiusR4, m_uiScale), frameRadius() - m_cardGap);
+}
+
 void AppWindow::syncBlur() {
   std::vector<InputRect> rects;
   if (m_config.material != Material::Solid && !m_scene && !Style::reduceTransparency() && m_contentRect.width > 0.0F && m_contentRect.height > 0.0F) {
-    const auto margin = static_cast<float>(m_surface->margin());
-    const bool square = m_surface->state().maximized || m_surface->state().fullscreen;
-    const float r = square ? 0.0F : Style::scaledRadius(Tokens::componentWindowRadius, m_uiScale);
-    rects = Surface::tessellateRoundedRect(static_cast<int>(margin), static_cast<int>(margin),
-                                           static_cast<int>(std::lround(m_contentRect.x + m_contentRect.width - margin)),
-                                           static_cast<int>(std::lround(m_contentRect.y + m_contentRect.height - margin)),
-                                           r, r, r, r);
+    const auto margin = static_cast<int>(m_surface->margin());
+    if (m_frameRadius) {
+      rects.push_back({margin, margin, static_cast<int>(m_surface->windowWidth()), static_cast<int>(m_surface->windowHeight())});
+    } else {
+      const float r = frameRadius();
+      const auto inset = static_cast<float>(margin);
+      rects = Surface::tessellateRoundedRect(margin, margin,
+                                             static_cast<int>(std::lround(m_contentRect.x + m_contentRect.width - inset)),
+                                             static_cast<int>(std::lround(m_contentRect.y + m_contentRect.height - inset)),
+                                             r, r, r, r);
+    }
   }
   if (rects == m_blur) {
     return;
@@ -2003,7 +2030,10 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   // Glass has no concave edge: a sidebar-tint strip under the translucent main pane would stack two tints.
   // A scene shows through both panes, so a strip under the main corners would show as a darker band.
   const bool concave = !card && sidebarShown > 0.0F && !m_config.transparentContent && m_config.material == Material::Solid && !m_scene;
-  const float edgeRadius = Style::scaledRadius(Tokens::componentWindowRadius, m_uiScale);
+  const bool squareState = m_surface->state().maximized || m_surface->state().fullscreen;
+  const float edgeRadius = m_frameRadius && !(squareState && *m_frameRadius == 0)
+                               ? static_cast<float>(*m_frameRadius)
+                               : Style::scaledRadius(Tokens::componentWindowRadius, m_uiScale);
   const ColorSpec glassFill = Style::windowGlassFill(m_config.glassAlpha);
   if (m_scene && m_sceneMeasured != m_scene) {
     measureScene();
@@ -2027,7 +2057,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     main->setClipRadii(corners);
   }
   if (card && !m_contentCards) {
-    const float r = Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+    const float r = cardRadius();
     main->setRadii(Radii{r, r, r, r});
     main->setClipRadii(Radii{r, r, r, r});
     main->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * m_uiScale);
@@ -2071,7 +2101,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
       m_floatingSidebarBuildHeight = panelHeight;
       floatingSidebar->setPaletteTone(chromeTone());
       floatingSidebar->setFocusable(false);
-      const float radius = Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+      const float radius = card ? cardRadius() : Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
       sidebar->setRadii(Radii{radius, radius, radius, radius});
       sidebar->setClipRadii(Radii{radius, radius, radius, radius});
       sidebar->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * m_uiScale);
@@ -2098,7 +2128,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     frame->setFill(m_scene ? sceneFill(m_sceneTextTint)
                            : glassSidebar() ? sideGlass : colorSpecFromRole(ColorRole::SolidThin));
     if (m_scene) {
-      const float r = Style::scaledRadius(Tokens::componentWindowCardRadius, m_uiScale);
+      const float r = cardRadius();
       frame->setFillPaddingRing(Radii{r, r, r, r});
     }
     m_cardFrame = frame.get();
@@ -2112,8 +2142,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   const auto layoutStart = std::chrono::steady_clock::now();
   body->layout(renderer);
   layoutMs = since(layoutStart);
-  const bool square = m_surface->state().maximized || m_surface->state().fullscreen;
-  syncSceneLayer(width, height, margin, square ? 0.0F : edgeRadius);
+  syncSceneLayer(width, height, margin, frameRadius());
   m_root->addChild(std::move(body));
   if (floatingSidebar) {
     // Above the content, below sheets and drag overlays.
@@ -2602,7 +2631,7 @@ void AppWindow::attachSheet(Renderer& renderer, float width, float height, float
   scrim->setPosition(margin, margin);
   scrim->setSize(width, height);
   auto shade = ui::box({.fill = colorSpecFromRole(ColorRole::Shadow, isResolvedLightTheme() ? 0.20F : 0.40F),
-                        .radius = Style::scaledRadius(Tokens::componentWindowRadius, s)});
+                        .radius = m_frameRadius ? 0.0F : frameRadius()});
   shade->setSize(width, height);
   shade->setOpacity(m_sheetMix); // the dim fades in with the card
   m_sheetShade = shade.get();

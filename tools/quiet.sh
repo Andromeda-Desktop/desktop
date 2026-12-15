@@ -214,8 +214,9 @@ cmd_test() {
   local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json
   mkdir -p "$tmp-test"
   SECONDS=0
-  # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build every target first.
-  if dir=$(meson_dir "$m") && ! build_step "test $m: build" "$tmp-test/$m.build.log" "$m"; then
+  # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build every target and every
+  # test executable, including those not built by default, first.
+  if dir=$(meson_dir "$m") && ! build_step "test $m: build" "$tmp-test/$m.build.log" "$m" all meson-test-prereq; then
     build_errors "$tmp-test/$m.build.log" "$dir"
     echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
     return 1

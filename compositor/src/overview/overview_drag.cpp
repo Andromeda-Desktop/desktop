@@ -206,7 +206,7 @@ namespace andromeda {
       }
       m_dropHint->show(
           target->owner->output, target->box,
-          windowCornerRadius(target->scale), HintLook::Ring
+          static_cast<int>(std::lround(other->decorationCornerRadius() * target->scale)), HintLook::Ring
       );
       wlr_scene_node_raise_to_top(&card->tree->node);
       scheduleFrames();
@@ -248,7 +248,7 @@ namespace andromeda {
       };
     }
     if (m_drop.hintBox.width > 0 && m_drop.hintBox.height > 0) {
-      showDropHint(m_drop.hintBox, *state, workspacePosition);
+      showDropHint(m_drop.hintBox, *state, workspacePosition, card->view->decorationCornerRadius());
     } else {
       hideDropHint();
     }
@@ -580,7 +580,7 @@ namespace andromeda {
     }
   }
 
-  void Overview::showDropHint(const wlr_box& worldBox, const OutputState& state, size_t workspaceIndex) {
+  void Overview::showDropHint(const wlr_box& worldBox, const OutputState& state, size_t workspaceIndex, int radius) {
     if (worldBox.width <= 0 || worldBox.height <= 0) {
       hideDropHint();
       return;
@@ -603,7 +603,7 @@ namespace andromeda {
       m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
     }
     m_dropHint->show(
-        output, visibleBox, windowCornerRadius(z), HintLook::Ring
+        output, visibleBox, static_cast<int>(std::lround(radius * z)), HintLook::Ring
     );
     if (dragCard() != nullptr && dragCard()->tree != nullptr) {
       wlr_scene_node_raise_to_top(&dragCard()->tree->node);

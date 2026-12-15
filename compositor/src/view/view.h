@@ -1091,6 +1091,7 @@ namespace andromeda {
     bool m_captureBlocked = false;
     void sizeCaptureBlank();
     ViewDecoration m_decoration;
+    std::optional<bool> m_cardFrame;
     std::unique_ptr<ViewChromeAttachment> m_chromeAttachment;
     std::unique_ptr<SsdFrame> m_ssdFrame;
     std::optional<bool> m_xdgDecorationPreference;

@@ -162,7 +162,7 @@ namespace andromeda {
     return true;
   }
 
-  bool ViewDecoration::applyRule(const ResolvedWindowRule& rule) {
+  bool ViewDecoration::applyRule(const ResolvedWindowRule& rule, bool cardFrame) {
     const auto& border = config().colors.border;
     m_borderColors = {
         .focused = rule.borderColorFocused.value_or(border.focused),
@@ -183,7 +183,7 @@ namespace andromeda {
     const auto& appearance = config().appearance;
     const int borderWidth = rule.borderWidth.value_or(appearance.borderWidth);
     const int outerBorderWidth = rule.outerBorderWidth.value_or(appearance.outerBorderWidth);
-    const int cornerRadius = rule.cornerRadius.value_or(windowCornerRadius());
+    const int cornerRadius = rule.cornerRadius.value_or(windowCornerRadius(appearance, cardFrame));
     const bool changed = borderWidth != m_borderWidth
         || outerBorderWidth != m_outerBorderWidth
         || cornerRadius != m_cornerRadius
@@ -200,7 +200,7 @@ namespace andromeda {
   void ViewDecoration::updateBlur(
       wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& geometry,
       fx_corner_radii corners, const wlr_box* clip, float surfaceOpacity, float blurAlpha,
-      const pixman_region32_t* clientRegion
+      const pixman_region32_t* clientRegion, bool frameClip
   ) {
     m_blur.setAlpha(blurAlpha);
     m_blur.setMaterial(configWindowGlass());
@@ -211,9 +211,14 @@ namespace andromeda {
       options.enabled = true;
       options.ignoreAlpha = 0.0F;
     }
+    // A watched client asks for the complete frame. Let the same smooth clip shape the backdrop and the
+    // content, rather than inferring another radius from integer strips. Keep any partial region intact.
+    const pixman_box32_t bounds{0, 0, nodeBox.width, nodeBox.height};
+    const bool fullFrame = frameClip && regionSet
+        && pixman_region32_contains_rectangle(clientRegion, &bounds) == PIXMAN_REGION_IN;
     m_blur.update(
         tree, surface, nodeBox, geometry, corners, clip, options, surfaceOpacity, nullptr,
-        regionSet ? clientRegion : nullptr
+        regionSet && !fullFrame ? clientRegion : nullptr
     );
   }
 

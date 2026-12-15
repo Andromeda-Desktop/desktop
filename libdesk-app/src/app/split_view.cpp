@@ -111,7 +111,7 @@ void SplitView::fill(Renderer& renderer, Node* slot, float width, float height, 
                            .align = FlexAlign::Center,
                            .justify = FlexJustify::Center,
                            .padding = Tokens::spaceP16 * s,
-                           .radius = Style::scaledRadius(Tokens::componentWindowCardRadius, s),
+                           .radius = m_window.cardRadius(),
                            .borderWidth = Tokens::componentSplitFocusRing * s,
                            .visible = false,
                            .participatesInLayout = false});
@@ -121,7 +121,7 @@ void SplitView::fill(Renderer& renderer, Node* slot, float width, float height, 
     const PaneRect& r = closed->rect;
     Box* plate = nullptr;
     auto box = ui::box({.out = &plate, .fill = closed->fill, .border = colorSpecFromRole(ColorRole::Stroke),
-                        .borderWidth = Tokens::componentSplitStroke * s, .radius = Style::scaledRadius(Tokens::componentWindowCardRadius, s),
+                        .borderWidth = Tokens::componentSplitStroke * s, .radius = m_window.cardRadius(),
                         .width = r.width, .height = r.height, .participatesInLayout = false});
     box->setPosition(r.x, r.y);
     m_slot->insertChildAt(0, std::move(box));
@@ -139,7 +139,7 @@ void SplitView::fill(Renderer& renderer, Node* slot, float width, float height, 
 void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>& panes,
                            const std::vector<std::pair<std::uint64_t, PaneRect>>& from) {
   const float s = m_window.uiScale();
-  const float radius = Style::scaledRadius(Tokens::componentWindowCardRadius, s);
+  const float radius = m_window.cardRadius();
   const float caption = Tokens::componentWindowCaption * s;
   m_cards.reserve(panes.size()); // cells capture card pointers
   const std::vector<PaneRect> rects = paneRects(panes);
@@ -402,7 +402,7 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
 void SplitView::revealFrom(Renderer& renderer, std::unique_ptr<Node> content, const PaneRect& start,
                            const std::vector<std::pair<std::uint64_t, PaneRect>>& from) {
   const float s = m_window.uiScale();
-  const float radius = Style::scaledRadius(Tokens::componentWindowCardRadius, s);
+  const float radius = m_window.cardRadius();
   // The cards that leave fade out where they were, under the remaining one.
   for (const auto& [id, r] : from) {
     // A closed card has its own plate (fill).

@@ -727,7 +727,9 @@ namespace andromeda {
       syncTitleBarButtons();
     }
     // Tile spacing stays on the global border width, so a decoration change redraws this window without an arrange.
-    const bool ringChanged = m_decoration.applyRule(rule);
+    const int oldRadius = m_decoration.cornerRadius();
+    const bool cardFrame = m_cardFrame.value_or(false) && !wantsTitleBar(titleBarModeFor(rule.titleBar, m_workspace));
+    const bool ringChanged = m_decoration.applyRule(rule, cardFrame);
     const auto resolve = [&](EffectKind kind, const std::string& fallback, const std::optional<std::string>& selected) {
       EffectSlot& slot = m_effects.slot(kind);
       const std::string& selector = selected ? *selected : fallback;
@@ -768,8 +770,8 @@ namespace andromeda {
       applyCornerRadius();
       updateShadow();
     }
-    if (paddingChanged) {
-      // Overview cards lay their rings out from the padding too.
+    if (paddingChanged || oldRadius != m_decoration.cornerRadius()) {
+      // Overview cards lay their rings out from the padding and radius too.
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
         overview->onViewPresentationChanged(this);
         scheduleFrame();

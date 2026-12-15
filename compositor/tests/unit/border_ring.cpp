@@ -1,9 +1,37 @@
+#include "config/config.h"
 #include "view/border_ring.h"
 
 #include "check.h"
 
+#include <cmath>
+
 using andromeda::makeBorderRing;
 using andromeda::nestedRadius;
+
+ANDROMEDA_TEST(insetWindowKeepsItsCardConcentric) {
+  andromeda::Config::Appearance appearance;
+  for (double scale : {1.0, 1.25, 1.5}) {
+    appearance.uiScale = scale;
+    CHECK_EQ(andromeda::windowCornerRadius(appearance, false), static_cast<int>(std::lround(12 * scale)));
+    const int radius = andromeda::windowCornerRadius(appearance, true);
+    CHECK_EQ(radius, static_cast<int>(24 * scale));
+    for (int border : {0, 1, 3}) {
+      const auto ring = makeBorderRing(640, 480, radius, border, 0);
+      CHECK_EQ(static_cast<int>(ring.inner.top_left), nestedRadius(radius, border));
+    }
+    CHECK_EQ(andromeda::windowCornerRadius(appearance, true, 0.5), static_cast<int>(12 * scale));
+  }
+  appearance.uiScale = 1.0;
+  appearance.cornerScale = 0.5;
+  CHECK_EQ(andromeda::windowCornerRadius(appearance, true), 16);
+  appearance.cornerScale = 0.0;
+  CHECK_EQ(andromeda::windowCornerRadius(appearance, true), 0);
+  appearance.cornerScale = 2.0;
+  appearance.cornerRadius = 9;
+  CHECK_EQ(andromeda::windowCornerRadius(appearance, true), 18);
+  appearance.cornerRadius = 0;
+  CHECK_EQ(andromeda::windowCornerRadius(appearance, true), 0);
+}
 
 ANDROMEDA_TEST(nestedRadiusStaysRounded) {
   CHECK_EQ(nestedRadius(0, 4), 0);

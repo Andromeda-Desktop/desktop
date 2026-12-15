@@ -56,7 +56,7 @@ namespace andromeda {
     ) const;
     // Take the rule's blur options, border colors, and decoration overrides. True when the ring geometry, corner
     // radius, or shadow switch changed, so the caller redraws them.
-    bool applyRule(const ResolvedWindowRule& rule);
+    bool applyRule(const ResolvedWindowRule& rule, bool cardFrame = false);
 
     // Blur
     [[nodiscard]] SurfaceBlurOptions blurOptions() const { return m_blurOptions; }
@@ -66,7 +66,7 @@ namespace andromeda {
     void updateBlur(
         wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& geometry,
         fx_corner_radii corners, const wlr_box* clip, float surfaceOpacity, float blurAlpha,
-        const pixman_region32_t* clientRegion = nullptr
+        const pixman_region32_t* clientRegion = nullptr, bool frameClip = false
     );
     void hideBlur();
     // Glass density for a window whose client draws its own tint and takes the density event (it has a dsk surface):

@@ -250,6 +250,7 @@ public:
   // content puts buildSidebarToggle(), buildWindowButtons() and buildHeaderAccessory() in its captions. Rebuilds the window.
   void setContentCards(bool on);
   [[nodiscard]] bool contentCards() const noexcept { return m_contentCards; }
+  [[nodiscard]] float cardRadius() const noexcept;
   [[nodiscard]] std::unique_ptr<Node> buildWindowButtons();
   // The sidebar button (config sidebarToggle); nullptr when the window has none.
   [[nodiscard]] std::unique_ptr<Node> buildSidebarToggle();
@@ -471,6 +472,8 @@ private:
   void sceneTick();
   void wakeScene();
   float m_sidebarMix = 1.0F; // 0 = collapsed
+  [[nodiscard]] float frameRadius() const noexcept;
+  std::optional<int> m_frameRadius;
   float m_cardGap = 0.0F; // contentCard: the inset around the main pane, in surface px
   std::vector<InputRect> m_blur; // the blur region last sent; empty = none
   void syncBlur();
