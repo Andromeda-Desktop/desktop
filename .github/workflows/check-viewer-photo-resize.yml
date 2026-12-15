@@ -158,7 +158,9 @@ jobs:
           def write(*args):
               out('wtype',*args)
           def check_pdf(path):
-              p=sp.Popen([os.environ['VIEWER'],path],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+              p=sp.Popen([os.environ['VIEWER'],path],stdout=sp.DEVNULL,stderr=sp.DEVNULL) if path.name=='locked.pdf' else sp.Popen(
+                  [os.environ['VIEWER'],path],stdout=(f:=open(f'/evidence/{mode}-report.log','wb')),
+                  stderr=f,env={**os.environ,'ANDROMEDA_LOG_LEVEL':'debug'})
               wait_for(rect,'Viewer not mapped')
               resize(1100,730)
               return p
@@ -176,6 +178,7 @@ jobs:
               return [str(a.get_object().get('/Contents','')) for a in page.get('/Annots',[])
                       if a.get_object().get('/Subtype')=='/Text']
 
+          failures=[]
           report=fixture/'report.pdf'
           p=check_pdf(report)
           try:
@@ -191,15 +194,29 @@ jobs:
                       tool=x
                       break
               assert tool is not None, 'Could not locate the Note tool tooltip'
-              point(tool,y,'click','272')
-              time.sleep(.2)
-              point(r['x']+r['width']//2+110,r['y']+280,'click','272')
+              print('Note tool selected at',tool,y)
+              point(tool,y,'click','272','pause','250')
+              im=shot()
+              def purple(rgb):
+                  red, green, blue=rgb
+                  return 105<red<190 and green<65 and blue>140
+              pixels=[x for x in range(r['x']+200,r['x']+r['width']-30)
+                      if purple(im.getpixel((x,r['y']+166)))]
+              assert len(pixels)>100, 'Could not choose a point inside the PDF page'
+              note_x=pixels[len(pixels)*2//3]
+              note_y=r['y']+166
+              point(note_x,note_y,'pause','80','click','272','pause','300')
               time.sleep(.5)
               write('-s','35','review draft ')
               time.sleep(.2)
+              pre=shot()
+              pre.save(f'/evidence/{mode}-note-before.png')
+              assert 'review draft' in recognize(pre.crop((note_x-275,note_y-45,note_x+250,note_y+140))).lower(), 'Neither build should lose the initial draft before resize'
               resize(950,520)
+              shot().save(f'/evidence/{mode}-note-resized.png')
               write('-s','35','survives','-k','Return')
-              time.sleep(.5)
+              time.sleep(.8)
+              shot().save(f'/evidence/{mode}-note-submitted.png')
               write('-M','ctrl','-k','s','-m','ctrl')
               note='review draft survives'
               if mode=='fixed':
@@ -210,6 +227,9 @@ jobs:
                   time.sleep(2)
                   assert note not in annotations(report)
                   print('PASS: prior whole-scene resize loses the draft or its focus')
+          except Exception as e:
+              print('FAIL (note):',str(e))
+              failures.append('note')
           finally:
               close(p)
           p=check_pdf(fixture/'locked.pdf')
@@ -226,8 +246,12 @@ jobs:
                   time.sleep(2)
                   assert not pdf_visible(shot())
                   print('PASS: prior whole-scene resize interrupts locked PDF entry')
+          except Exception as e:
+              print('FAIL (locked):',str(e))
+              failures.append('locked')
           finally:
               close(p)
+          assert not failures, failures
           PY
           VIEWERSCRIPT
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
@@ -249,10 +273,12 @@ jobs:
               done
               c++ -std=c++23 -I"$d" compositor/tests/harness/clients/pointer_client.cpp "$d"/*.o \
                 $(pkg-config --libs wayland-client xkbcommon) -o /tmp/viewer-pointer
-              timeout 180 dbus-run-session -- bash /verify.sh fixed
+              fixed=0
+              timeout 180 dbus-run-session -- bash /verify.sh fixed || fixed=$?
               sed -i "/\.sidebarToggle = true});/s//.sidebarToggle = true, .contentFollowsSize = true});/" apps/viewer/src/viewer_app.cpp
               tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
               timeout 180 dbus-run-session -- bash /verify.sh old
+              exit "$fixed"
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
