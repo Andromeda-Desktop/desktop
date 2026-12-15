@@ -2,6 +2,7 @@
 
 #include "core/latest_request.h"
 #include "annotations.h"
+#include "document_input.h"
 #include "document_model.h"
 #include "file_kind.h"
 #include "helper_client.h"
@@ -54,7 +55,7 @@ namespace viewer {
     ViewerWindow(const ViewerWindow&) = delete;
     ViewerWindow& operator=(const ViewerWindow&) = delete;
 
-    void open(const std::filesystem::path& path);
+    void open(const DocumentInput& input);
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 
     // Commands (the app's command table calls these for the active window).
@@ -175,7 +176,6 @@ namespace viewer {
 
     void openPdf();
     void openImage();
-    void loadFolder();
     void fail(std::string reason);
     void dropHelper();
     void requestVisiblePages();
