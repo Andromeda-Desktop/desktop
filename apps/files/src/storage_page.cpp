@@ -260,6 +260,7 @@ void StoragePage::drill(const fs::path& folder) {
 
 std::unique_ptr<Node> StoragePage::build(float scale) {
   const float s = scale;
+  auto scroll = ui::scrollView({.state = &m_scroll, .contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s, .padding = Tokens::spaceP24 * s});
 
   auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
@@ -279,7 +280,8 @@ std::unique_ptr<Node> StoragePage::build(float scale) {
   if (!m_summary) {
     page->addChild(text(m_scanning ? i18n::tr("files.storage.scanning-drive") : m_error, Style::fontSizeBody * s,
                         m_error.empty() ? ColorRole::Label2 : ColorRole::DangerText));
-    return page;
+    scroll->content()->addChild(std::move(page));
+    return scroll;
   }
   page->addChild(buildBar(s));
   page->addChild(buildFolders(s));
@@ -291,7 +293,8 @@ std::unique_ptr<Node> StoragePage::build(float scale) {
   if (!m_error.empty()) {
     page->addChild(text(m_error, Style::fontSizeCaption * s, ColorRole::DangerText));
   }
-  return page;
+  scroll->content()->addChild(std::move(page));
+  return scroll;
 }
 
 std::unique_ptr<Node> StoragePage::buildBar(float s) const {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/controls/scroll_view.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -78,4 +80,5 @@ private:
   std::optional<std::filesystem::path> m_drill;
   std::vector<Row> m_drillRows;
   Confirm m_confirm = Confirm::None;
+  ScrollViewState m_scroll;
 };

@@ -50,7 +50,7 @@ bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork -
 BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'chmod u+rwx "$HOME_DIR/custom-cache/protected" 2>/dev/null || true; kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
-env_app=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_DATA_HOME="$HOME_DIR/.local/share"
+env_app=(env MESA_SHADER_CACHE_DISABLE=true DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_DATA_HOME="$HOME_DIR/.local/share"
   XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CONFIG_HOME="$HOME_DIR/.config" XDG_CACHE_HOME="$HOME_DIR/custom-cache")
 "${env_app[@]}" XDG_RUNTIME_DIR="$RUNTIME" "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
 run "${env_app[@]}" ANDROMEDA_LOG_LEVEL=debug "$FILES" "$HOME_DIR" > "$OUT/files.log" 2>&1 &
@@ -86,7 +86,7 @@ if [[ ${STORAGE_UI_TEST:-0} == 1 ]]; then
   # Find actual labels in the rendered Files window and inject pointer events through Andromeda.
   scan_count() { grep -c "storage scan [0-9]" "$OUT/files.log" || true; }
   scan_updated() { [[ $(scan_count) -gt $1 ]]; }
-  capture() { run "$ANDROMEDA" settle >/dev/null; run grim "$OUT/$1.png"; }
+  capture() { run "$ANDROMEDA" settle >/dev/null; sleep 0.2; run grim "$OUT/$1.png"; }
   text_at() {
     tesseract "$OUT/$1.png" stdout --psm 11 tsv 2>/dev/null | python3 -c '
 import csv
@@ -123,10 +123,7 @@ raise SystemExit(1)
     local image=$1 label=$2
     if ! point_at_text "$image" "$label"; then
       run "$POINTER" 1280 720 move 930 540 axis vertical 480 axis-stop vertical >/dev/null
-      sleep 0.25
-      if ! point_at_text "$image" "$label"; then
-        fail "could not find '$label' in $image.png"
-      fi
+      WAIT_S=8 wait_for "could not find '$label' in $image.png" point_at_text "$image" "$label"
     fi
     run "$POINTER" 1280 720 move "$X_CLICK" "$Y_CLICK" click 272 >/dev/null
   }
@@ -135,6 +132,8 @@ raise SystemExit(1)
     sleep 0.2
   }
   before=$(scan_count)
+  run "$POINTER" 1280 720 move 930 540 axis vertical 480 axis-stop vertical >/dev/null
+  sleep 0.25
   click_label before-cache "Clear"
   click_label cache-confirm "Delete Caches"
   wait_for "the Clear confirmation did not report one skipped item" grep -Eq "storage cleanup removed [1-9][0-9]*, skipped 1" "$OUT/files.log"
@@ -148,6 +147,7 @@ raise SystemExit(1)
 
   before=$(scan_count)
   click_label before-downloads "Move to Trash"
+  WAIT_S=8 wait_for "the Old Downloads confirmation was not visible" point_at_text downloads-confirm "3 old downloads to the Trash"
   click_label downloads-confirm "Move to Trash"
   wait_for "the Storage page did not refresh after downloads moved" scan_updated "$before"
   fresh_ui
