@@ -7,6 +7,10 @@ rust-version = "1.89"
 license = "GPL-3.0-or-later"
 publish = false
 
+[features]
+default = ["media"]
+media = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:gstreamer-allocators"]
+
 [dependencies]
 andromeda-sandbox = { path = "../../system/crates/andromeda-sandbox" }
 cairo-rs = { version = "0.22", default-features = false, features = ["png", "freetype"] }
@@ -16,10 +20,10 @@ log = "0.4"
 poppler-rs = { version = "0.26", features = ["v25_6"] }
 rustix = { version = "1", default-features = false, features = ["std", "fs", "net", "process"] }
 libc = "0.2"
-gstreamer = "0.25"
-gstreamer-app = { version = "0.25", features = ["v1_24"] }
-gstreamer-video = { version = "0.25", features = ["v1_24"] }
-gstreamer-allocators = "0.25"
+gstreamer = { version = "0.25", optional = true }
+gstreamer-app = { version = "0.25", optional = true, features = ["v1_24"] }
+gstreamer-video = { version = "0.25", optional = true, features = ["v1_24"] }
+gstreamer-allocators = { version = "0.25", optional = true }
 
 [dev-dependencies]
 cairo-rs = { version = "0.22", features = ["pdf", "v1_16"] }

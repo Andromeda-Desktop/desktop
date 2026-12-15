@@ -50,11 +50,13 @@ pub(crate) fn sealed(name: &str, bytes: &[u8]) -> Result<OwnedFd, u32> {
 
 /// A frame for wl_shm: the compositor maps a shm pool writable, which a write seal forbids. The size seals stay, so
 /// the buffer cannot shrink under the compositor's mapping.
+#[cfg(feature = "media")]
 pub(crate) fn sealed_frame(name: &str, bytes: &[u8]) -> Result<OwnedFd, u32> {
     sealed_with(name, bytes, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)
 }
 
 /// Writes a later frame of the same size into a released `sealed_frame` memfd.
+#[cfg(feature = "media")]
 pub(crate) fn rewrite_frame(fd: OwnedFd, bytes: &[u8]) -> Result<OwnedFd, u32> {
     let mut file = File::from(fd);
     file.rewind().map_err(|_| ERR_DECODE)?;

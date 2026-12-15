@@ -88,6 +88,11 @@ namespace preview {
   MappedFd::~MappedFd() { munmap(const_cast<std::uint8_t*>(m_data), m_size); }
 
   std::unique_ptr<HelperClient> HelperClient::start(HelperKind kind, const std::string& path) {
+#ifdef ANDROMEDA_DOCUMENT_ONLY
+    if (kind == HelperKind::Media || kind == HelperKind::MediaSoftware) {
+      return nullptr;
+    }
+#endif
     std::array<int, 2> sv{-1, -1};
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv.data()) != 0) {
       kLog.warn("socketpair: {}", std::strerror(errno));

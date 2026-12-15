@@ -1,3 +1,5 @@
+#![cfg(feature = "media")]
+
 //! Video frames from the sandboxed helper. Needs ffmpeg (libx264) to make the clip; the hardware test also needs
 //! a VA-API H.264 decoder. Each test skips with a note where the machine lacks them.
 
