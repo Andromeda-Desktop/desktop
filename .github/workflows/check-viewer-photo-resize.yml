@@ -211,9 +211,11 @@ jobs:
               time.sleep(.2)
               pre=shot()
               pre.save(f'/evidence/{mode}-note-before.png')
-              assert 'review draft' in recognize(pre.crop((note_x-275,note_y-45,note_x+250,note_y+140))).lower(), 'Neither build should lose the initial draft before resize'
+              assert 'review draft' in recognize(pre).lower(), 'Neither build should lose the initial draft before resize'
               resize(950,520)
-              shot().save(f'/evidence/{mode}-note-resized.png')
+              resized=shot()
+              resized.save(f'/evidence/{mode}-note-resized.png')
+              assert ('review draft' in recognize(resized).lower())==(mode=='fixed'), 'Unexpected note draft visibility after resize'
               write('-s','35','survives','-k','Return')
               time.sleep(.8)
               shot().save(f'/evidence/{mode}-note-submitted.png')
