@@ -95,8 +95,9 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildVersions(float s);
   void later(std::function<void()> fn);
   void setOwner(OwnerChange change);
-  void apply(AdminChange change, const std::vector<Item>& before); // before: the items as they were, for a rollback
-  void failed(const std::string& error, AdminChange change);
+  void apply(std::vector<AdminChange> changes);
+  void changeFinished(std::string error, bool denied, bool changed, AdminChange change);
+  [[nodiscard]] bool permissionChangePending() const { return m_pendingChanges != 0 || m_authPending; }
   void changeAsAdmin();
 
   std::vector<Item> m_items;
@@ -106,7 +107,10 @@ private:
   std::function<void()> m_invalidate;
   bool m_recursive = false;
   std::string m_error;
-  std::optional<AdminChange> m_admin; // set: the error offers "Change as Administrator…"
+  std::vector<AdminChange> m_admin; // explicit one-shot retries of denied groups only
+  std::size_t m_pendingChanges = 0;
+  bool m_changed = false;
+  bool m_authPending = false;
   std::function<void(const std::filesystem::path&, const std::filesystem::path&)> m_restore;
   std::function<void(const std::filesystem::path&)> m_open;
   AdminSink m_adminSink;

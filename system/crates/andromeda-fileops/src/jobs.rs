@@ -93,6 +93,7 @@ struct Status {
     done_bytes: u64,
     current: PathBuf,
     error: String,
+    error_code: &'static str,
     conflict: Option<(PathBuf, PathBuf)>,
     /// Set with `conflict` when both sides are folders.
     clash: Option<ops::FolderClash>,
@@ -269,6 +270,11 @@ impl Job {
     #[zbus(property)]
     fn error(&self) -> String {
         lock(&self.shared.status).error.clone()
+    }
+    /// Machine-readable reason; empty for old/unknown failure types.
+    #[zbus(property)]
+    fn error_code(&self) -> &str {
+        lock(&self.shared.status).error_code
     }
     /// (source, existing target) while State is conflict, else two empty paths.
     #[zbus(property)]
@@ -452,6 +458,9 @@ fn run(request: Request, shared: &Shared) {
         Err(OpError::Cancelled) => status.state = State::Cancelled,
         Err(e) => {
             status.state = State::Failed;
+            if matches!(&e, OpError::Io(_, e) if e.kind() == std::io::ErrorKind::PermissionDenied) {
+                status.error_code = "permission-denied";
+            }
             status.error = e.to_string();
         }
     }
@@ -481,6 +490,7 @@ async fn publish(conn: Connection, path: OwnedObjectPath, shared: Arc<Shared>, a
         job.current_changed(emitter).await.logged("emit current_changed");
         if finished {
             job.error_changed(emitter).await.logged("emit error_changed");
+            job.error_code_changed(emitter).await.logged("emit error_code_changed");
             job.undoable_changed(emitter).await.logged("emit undoable_changed");
             job.moves_changed(emitter).await.logged("emit moves_changed");
             job.result_changed(emitter).await.logged("emit result_changed");
@@ -547,6 +557,7 @@ impl Manager {
                 done_bytes: 0,
                 current: PathBuf::new(),
                 error: String::new(),
+                error_code: "",
                 conflict: None,
                 clash: None,
                 undo: None,
@@ -976,6 +987,7 @@ mod tests {
                 done_bytes: 0,
                 current: PathBuf::new(),
                 error: String::new(),
+                error_code: "",
                 conflict: None,
                 clash: None,
                 undo: None,
