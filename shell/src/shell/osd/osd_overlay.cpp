@@ -731,6 +731,8 @@ void OsdOverlay::buildScene(Instance& inst, std::uint32_t width, std::uint32_t h
   const float pad = cardPadding(s);
   const float gap = innerGap(s);
 
+  inst.surface->clearGlassCard();
+  inst.surface->setSceneRoot(nullptr);
   inst.sceneRoot = ui::node({});
   inst.glassConn = bindIslandTone(inst.sceneRoot, [this, &inst] { updateBlurRegion(inst); });
   inst.sceneRoot->setSize(w, h);
@@ -912,7 +914,7 @@ void OsdOverlay::updateBlurRegion(Instance& inst) const {
   material.tint = osdBackgroundOpacity(m_config);
   inst.compositorTint = inst.surface->setGlassCard(GlassCard{
       .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material, .softRim = true,
-      .node = inst.background});
+      .node = inst.background, .adaptiveRoot = inst.sceneRoot.get()});
   inst.background->setFill(inst.compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   inst.glass.apply(*inst.surface, GlassSurface::Kind::Shape);
 }

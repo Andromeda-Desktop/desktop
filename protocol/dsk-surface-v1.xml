@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="27">
+  <interface name="dsk_surface_manager_v1" version="28">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="27">
+  <interface name="dsk_surface_v1" version="28">
     <description summary="shape, elevation and animations of one surface">
       All requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -382,6 +382,18 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
     </request>
+    <event name="shape_luminance" since="28">
+      <description summary="the backdrop beneath a measured glass shape">
+        While set_backdrop_probe is enabled, a glass shape reports its first
+        sample and visible changes. Merged shapes share a sample. Values are
+        display-encoded from 0 to 1. The range excludes the single darkest
+        and brightest samples. The surface still reports backdrop_luminance.
+      </description>
+      <arg name="shape" type="object" interface="dsk_shape_v1"/>
+      <arg name="luminance" type="fixed"/>
+      <arg name="darkest" type="fixed"/>
+      <arg name="brightest" type="fixed"/>
+    </event>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

@@ -18,6 +18,7 @@
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
+#include "shell/chrome_motion.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
@@ -45,6 +46,17 @@
 #include <wayland-client-protocol.h>
 
 using namespace bar_detail;
+using shell::chromeAnimateArrival;
+using shell::chromeAnimateExit;
+using shell::chromeArrivalPlan;
+using shell::ChromeArrivalPlan;
+using shell::ChromeEdge;
+using shell::chromeEdgeOffset;
+using shell::chromeRetirePlan;
+using shell::chromeSetStartPose;
+using shell::ChromeRetirePlan;
+using shell::ChromeRole;
+using shell::ChromeTransition;
 
 namespace {
 
@@ -186,6 +198,12 @@ void Bar::syncInstances() {
     }
   }
 
+  // A retiring bar on an output that is gone dies at once.
+  m_transition.retiringOutputsGone([&outputs](std::uint32_t name) {
+    const auto it = std::ranges::find(outputs, name, &WaylandOutput::name);
+    return it != outputs.end() && it->done && it->hasUsableGeometry();
+  });
+
   // Remove instances for outputs that no longer exist or whose output geometry changed.
   std::erase_if(m_instances, [&outputs, &outputsNeedingRecreate, this](const auto& inst) {
     const auto it = std::ranges::find(outputs, inst->outputName, &WaylandOutput::name);
@@ -195,6 +213,7 @@ void Bar::syncInstances() {
       kLog.info("removing instance for output {}", inst->outputName);
     }
     if (!found || recreate) {
+      m_transition.forget(inst->transitionId);
       if (inst->surface != nullptr) {
         m_surfaceMap.erase(inst->surface.get());
       }
@@ -314,10 +333,134 @@ void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, cons
     return;
   }
 
+  {
+    const std::string& position = barConfig.position;
+    const ChromeEdge edge = position == "bottom" ? ChromeEdge::Bottom
+        : position == "left"                     ? ChromeEdge::Left
+        : position == "right"                    ? ChromeEdge::Right
+                                                 : ChromeEdge::Top;
+    const float edgeMargin = static_cast<float>(
+        edge == ChromeEdge::Bottom ? surfaceSpec.marginBottom
+            : edge == ChromeEdge::Left ? surfaceSpec.marginLeft
+            : edge == ChromeEdge::Right ? surfaceSpec.marginRight
+                                        : surfaceSpec.marginTop
+    );
+    instance->chromeOffset = chromeEdgeOffset(
+        edge, static_cast<float>(surfaceSpec.surfaceWidth), static_cast<float>(surfaceSpec.surfaceHeight), edgeMargin
+    );
+  }
+
   m_surfaceMap[instance->surface.get()] = instance.get();
+  instance->transitionId = m_transition.add(output.name);
+  auto* created = instance.get();
   m_instances.push_back(std::move(instance));
+  beginArrival(*created);
   if (m_centerIslandSpaceCallback) {
     m_centerIslandSpaceCallback();
+  }
+}
+
+ChromeTransition::Hooks Bar::transitionHooks() {
+  return {
+      .motionEnabled = [] { return MotionService::instance().enabled(); },
+      .animateOut =
+          [this](ChromeTransition::Id id, ChromeTransition::Finish finish) {
+            return animateRetiringOut(id, std::move(finish));
+          },
+      .destroy = [this](ChromeTransition::Id id) { m_retiring.destroy(id); },
+  };
+}
+
+bool Bar::retireInstance(std::unique_ptr<BarInstance> instance) {
+  BarInstance& inst = *instance;
+  const ChromeTransition::Id id = inst.transitionId;
+  if (inst.surface != nullptr) {
+    m_surfaceMap.erase(inst.surface.get());
+  }
+  if (m_hoveredInstance == &inst) {
+    m_hoveredInstance = nullptr;
+  }
+  inst.arrivalTimer.stop();
+  inst.autoHideDelayTimer.stop();
+  if (inst.surface != nullptr) {
+    inst.surface->setConfigureCallback({});
+    inst.surface->setPrepareFrameCallback({});
+    inst.surface->setFrameTickCallback({});
+    inst.surface->setPresenceChangedCallback({});
+    inst.surface->setInputRegion({});
+    inst.surface->setExclusiveZone(0);
+    inst.surface->requestRedraw();
+  }
+  m_retiring.add(std::move(instance));
+  m_transition.retire(id);
+  return !m_transition.contains(id);
+}
+
+void Bar::retireAllInstances() {
+  auto leaving = std::move(m_instances);
+  m_instances.clear();
+  for (auto& instance : leaving) {
+    (void)retireInstance(std::move(instance));
+  }
+}
+
+bool Bar::animateRetiringOut(ChromeTransition::Id id, ChromeTransition::Finish finish) {
+  BarInstance* leaving = m_retiring.find(id);
+  // A surface that never got its first configure shows nothing to animate.
+  if (leaving == nullptr || leaving->surface == nullptr || leaving->sceneRoot == nullptr) {
+    return false;
+  }
+  BarInstance& inst = *leaving;
+  DskSurfaceClient* dsk = inst.surface->dsk();
+  const auto& motion = MotionService::instance();
+  const ChromeRetirePlan plan = chromeRetirePlan(motion.enabled(), motion.reduced());
+  if (dsk == nullptr || !plan.animate) {
+    return false;
+  }
+  chromeAnimateExit(
+      *dsk, inst.chromeOffset, plan.translate,
+      [this, finish = std::move(finish)](ChromeTransition::EndReason reason) {
+        DeferredCall::callLaterIfAlive(m_alive, [finish, reason] { finish(reason); });
+      }
+  );
+  inst.surface->requestRedraw();
+  return true;
+}
+
+void Bar::beginArrival(BarInstance& instance) {
+  const ChromeTransition::Id id = instance.transitionId;
+  if (m_transition.state(id) != ChromeTransition::State::Arriving) {
+    return;
+  }
+  const auto& motion = MotionService::instance();
+  const ChromeArrivalPlan plan = chromeArrivalPlan(ChromeRole::Bar, motion.enabled(), motion.reduced(), motion.speed());
+  DskSurfaceClient* dsk = instance.surface != nullptr ? instance.surface->dsk() : nullptr;
+  // A bar that starts hidden has no resting pose to arrive at; a smart auto-hide bar over an empty workspace rests shown.
+  const bool restsHidden = instance.barConfig.smartAutoHide
+      ? !smartAutoHideWantsPinnedVisible(*m_platform, instance.output)
+      : instance.barConfig.autoHide;
+  if (!m_arrivalsEnabled || !plan.animate || dsk == nullptr || restsHidden) {
+    m_transition.arrived(id);
+    return;
+  }
+  chromeSetStartPose(*dsk, instance.chromeOffset, plan.translate);
+  const auto start = [this, id, translate = plan.translate] {
+    BarInstance* inst = shell::chromeFind(m_instances, id);
+    DskSurfaceClient* client = inst != nullptr && inst->surface != nullptr ? inst->surface->dsk() : nullptr;
+    // A surface that lost its dsk object lost the start pose with it: the bar is at rest.
+    if (client == nullptr) {
+      m_transition.arrived(id);
+      return;
+    }
+    chromeAnimateArrival(*client, translate, [this, id] {
+      DeferredCall::callLaterIfAlive(m_alive, [this, id] { m_transition.arrived(id); });
+    });
+    inst->surface->requestRedraw();
+  };
+  if (plan.delayMs <= 0.0F) {
+    start();
+  } else {
+    instance.arrivalTimer.start(std::chrono::milliseconds(std::lround(plan.delayMs)), start);
   }
 }
 
@@ -331,6 +474,29 @@ namespace {
     };
   }
 
+  bool barAdaptiveLiquid(const BarInstance& instance) {
+    return instance.barConfig.islands && instance.barConfig.compositorBlur && instance.dsk->hasShapes()
+        && adaptiveLiquid(instance.dsk->hasTintProperty());
+  }
+
+  void sendBarIslandMaterial(BarInstance& instance, std::size_t i) {
+    auto& appearance = instance.islandAppearances[i];
+    const bool adaptive = barAdaptiveLiquid(instance);
+    if (!adaptive) {
+      appearance.reset();
+    }
+    Box* island = instance.islands[i];
+    const std::array<Flex*, 3> sections{instance.startSection, instance.centerSection, instance.endSection};
+    if (island != nullptr) {
+      appearance.apply(*island, adaptive);
+    }
+    if (sections[i] != nullptr) {
+      appearance.apply(*sections[i], adaptive);
+    }
+    auto& shape = *instance.islandShapes[i];
+    appearance.send(shape, *instance.dsk, !Style::reduceTransparency(), instance.compositorTint, island);
+  }
+
 } // namespace
 
 bool Bar::syncIslandLiquid(BarInstance& instance) {
@@ -341,7 +507,19 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
       && instance.surface->wlSurface() != nullptr) {
     instance.dsk = instance.surface->dsk();
     instance.dsk->setOnDensity(barDensitySink(instance));
-    instance.dsk->setOnLuminance([inst = &instance](float luminance) {
+    instance.dsk->setOnLuminance([this, inst = &instance](float luminance) {
+      if (barAdaptiveLiquid(*inst) && !inst->dsk->hasShapeLuminance() && barContentVisuallyShown(*inst)) {
+        for (std::size_t i = 0; i < inst->islandShapes.size(); ++i) {
+          if (inst->islandShapeClips[i][2] > 0.0 && inst->islandAppearances[i].sample({luminance, luminance, luminance})) {
+            sendBarIslandMaterial(*inst, i);
+            inst->surface->requestRedraw();
+          }
+        }
+        return;
+      }
+      if (!barInkFollowsBackdrop(barIsBare(inst->barConfig), Style::reduceTransparency())) {
+        return;
+      }
       const BarInk ink =
           nextBarInk(inst->ink, luminance, Tokens::componentBarScrimInkFlip, glass::kAdaptDeadband);
       if (ink != inst->ink) {
@@ -360,7 +538,7 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
           static_cast<int>(instance.surface->width()), static_cast<int>(instance.surface->height())
       ));
     }
-    instance.dsk->setBackdropProbe(probe);
+    instance.dsk->setBackdropProbe(probe || (barAdaptiveLiquid(instance) && barContentVisuallyShown(instance)));
   }
   instance.compositorTint = false;
   if (instance.dsk == nullptr || !instance.dsk->hasLiquidProperty()) {
@@ -421,8 +599,18 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     instance.surface->clearGlassCard();
   }
   const bool shown = barContentVisuallyShown(instance);
+  instance.dsk->setBackdropProbe(shown && barAdaptiveLiquid(instance));
   while (instance.islandShapes.size() < instance.islands.size()) {
-    instance.islandShapes.push_back(std::make_unique<DskShapeClient>(*instance.dsk));
+    const auto i = instance.islandShapes.size();
+    auto shape = std::make_unique<DskShapeClient>(*instance.dsk);
+    shape->setOnLuminance([this, inst = &instance, i](glass::BackdropSample sample) {
+      if (barAdaptiveLiquid(*inst) && barContentVisuallyShown(*inst) && inst->islandShapeClips[i][2] > 0.0
+          && inst->islandAppearances[i].sample(sample)) {
+        sendBarIslandMaterial(*inst, i);
+        inst->surface->requestRedraw();
+      }
+    });
+    instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
     material = true;
   }
@@ -451,8 +639,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
           DskSurfaceClient::Property::Elevation,
           {instance.islandShadowStyle.has_value() ? 1.0 : 0.0, 0.0, 0.0, 0.0}
       );
-      sendIslandGlass(shape, *instance.dsk, true);
-      shape.set(DskSurfaceClient::Property::Tint, islandGlassTint(instance.compositorTint, instance.sceneRoot.get()));
+      sendBarIslandMaterial(instance, i);
       setSoftRim(shape, *instance.dsk, islandSoftRim(instance.barConfig));
     }
   }
@@ -649,6 +836,9 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
     return;
   }
   if (!instance.barConfig.compositorBlur || !barContentVisuallyShown(instance)) {
+    if (instance.barConfig.islands && instance.dsk != nullptr) {
+      instance.dsk->setBackdropProbe(false);
+    }
     instance.surface->clearGlassCard();
     return;
   }
