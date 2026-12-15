@@ -362,6 +362,9 @@ return_face_gate = 0.7   # Return: the source face fades back in after this frac
 overview_piece_scale = 0.86  # overview Zoom: workspace pieces grow from this scale as they fade in
 stagger_ms = 8
 stagger_max = 6
+chrome_bar_delay_ms = 60    # a look change: new bars arrive this long after the old chrome starts to leave
+chrome_dock_delay_ms = 120  # ... and the new dock this long
+decoration_scale = 0.95     # the center island fades in from and out to this scale on a look change
 face_scale = 0.92
 pour_x_share = 0.15  # panel pieces pour in from face_scale, this share of their x distance to the anchor (proto openCC)
 pour_y_share = 0.2   # ... and this share of their y distance to the surface top; above ~0.25 rows overlap at face_scale
@@ -752,6 +755,7 @@ timeout_ms = 2000
 [component.notification]
 timeout_ms = 5000
 resume_ms = 2000  # a banner left by the pointer stays this long (proto overlays.js)
+sent_ms = 1200  # a banner's "Sent" (or "Couldn't send") reply confirmation shows this long
 stack_visible = 3
 stack_offset = 8.0
 stack_scale = 0.96

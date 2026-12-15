@@ -25,7 +25,7 @@ namespace glass {
   const float kLegibleInk3[2] = {0.62F, 0.60F};
   const float kGlassInk1 = 1.0F;
   const float kGlassInk2 = 0.75F;
-  const float kVibrancy[2] = {1.0F, 0.0F};
+  const float kVibrancy[2] = {0.0F, 0.0F};
   const float kMergeReach = 24.0F;
   const float kPointerLightReach = 128.0F;
   const float kLowestTint[2] = {0.20F, 0.30F};
@@ -33,6 +33,16 @@ namespace glass {
   const float kClearTint = 0.04F;
   const float kLiquidTint[2] = {0.10F, 0.16F};
   const float kAdaptDeadband = 0.04F;
+
+  Tone compactTone(Tone current, float luminance) noexcept {
+    if (luminance >= 0.0F && luminance <= 0.35F) {
+      return Tone::Dark;
+    }
+    if (luminance >= 0.55F && luminance <= 1.0F) {
+      return Tone::Light;
+    }
+    return current;
+  }
 
   float denseLift(Kind kind, Style style, bool lightGlass) noexcept {
     const float lift = kDenseOverlay[static_cast<int>(style)][lightGlass ? 0 : 1];

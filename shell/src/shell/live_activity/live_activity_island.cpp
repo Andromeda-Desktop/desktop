@@ -12,12 +12,18 @@
 #include "calendar/calendar_service.h"
 #include "dbus/mpris/mpris_art.h"
 #include "shell/notification_center/notification_icon.h"
+#include "shell/notification_center/notification_reply_field.h"
+#include "platform/input_events.h"
+#include "ui/controls/flex.h"
+#include "ui/controls/glyph.h"
+#include "ui/controls/input.h"
 #include "dbus/mpris/mpris_service.h"
 #include "render/core/texture_manager.h"
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
 #include "notification/notification.h"
 #include "pipewire/pipewire_spectrum.h"
+#include "shell/chrome_motion.h"
 #include "shell/live_activity/island_lane_layout.h"
 #include "ui/controls/image.h"
 #include "ui/surface_shadow.h"
@@ -149,6 +155,7 @@ namespace {
   constexpr float kBarWidth = 3.0F;
   constexpr auto kCollapseDelay = std::chrono::milliseconds(300);
   constexpr auto kOsdTime = std::chrono::milliseconds(1500);
+  constexpr std::string_view kInlineReplyKey = "inline-reply";
 
   // Play/pause is the inverted "on" button: a label fill under an opaque-surface glyph, in either scheme.
   Button::ButtonPalette onPalette() {
@@ -229,7 +236,7 @@ namespace {
 
 } // namespace
 
-LiveActivityIsland::LiveActivityIsland() = default;
+LiveActivityIsland::LiveActivityIsland() : m_transition(transitionHooks()) {}
 
 LiveActivityIsland::~LiveActivityIsland() {
   if (m_notifications != nullptr && m_notificationToken >= 0) {
@@ -243,6 +250,9 @@ void LiveActivityIsland::initialize(WaylandConnection& wayland, ConfigService* c
   m_wayland = &wayland;
   m_config = config;
   m_renderContext = renderContext;
+  m_keyboardFocusConn = wayland.keyboardFocusChanged().connect(
+      [this](wl_surface* surface, bool entered) { onKeyboardFocus(surface, entered); }
+  );
 }
 
 void LiveActivityIsland::setVisibilityCallback(VisibilityCallback callback) {
@@ -408,10 +418,20 @@ void LiveActivityIsland::apply(Queue::Step step) {
     m_osdTimer.stop();
   }
   if (step.banner == Queue::TimerCmd::Start) {
-    startBannerTimer(std::chrono::milliseconds{m_banner->timeoutMs});
+    // A pointer or a held reply keeps the banner: the timer resumes when it is released.
+    if (!m_bannerPausedFor.has_value() || !m_banner.has_value() || m_bannerPausedFor->id != m_banner->id) {
+      startBannerTimer(std::chrono::milliseconds{m_banner->timeoutMs});
+    }
   } else if (step.banner == Queue::TimerCmd::Stop) {
+    if (m_bannerTimer.active() && m_banner.has_value() && m_queue.held() == m_banner->id
+        && (!m_bannerPausedFor.has_value() || m_bannerPausedFor->id != m_banner->id)) {
+      const auto left = std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
+      m_bannerPausedFor = BannerPause{.id = m_banner->id, .left = left};
+    }
     m_bannerTimer.stop();
   }
+  syncReply();
+  syncBannerPause();
   if (step.changed) {
     updateAllFaces();
     for (auto& inst : m_instances) {
@@ -502,7 +522,7 @@ void LiveActivityIsland::ensureSurfaces() {
   if (m_wayland == nullptr || m_renderContext == nullptr || !m_spaceProvider) {
     return;
   }
-  std::erase_if(m_instances, [this](const auto& inst) {
+  const auto dropInstance = [this](const auto& inst) {
     const auto space = m_spaceProvider(inst->output);
     const bool outputGone = std::ranges::none_of(m_wayland->outputs(), [&inst](const auto& output) {
       return output.output == inst->output;
@@ -545,7 +565,27 @@ void LiveActivityIsland::ensureSurfaces() {
       inst->space = *space;
     }
     return false;
+  };
+  std::vector<std::unique_ptr<Instance>> dropped;
+  for (auto it = m_instances.begin(); it != m_instances.end();) {
+    if (dropInstance(*it)) {
+      dropped.push_back(std::move(*it));
+      it = m_instances.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  m_transition.retiringOutputsGone([this](std::uint32_t name) {
+    return std::ranges::any_of(m_wayland->outputs(), [name](const auto& output) { return output.name == name; });
   });
+  syncReply();
+  for (auto& inst : dropped) {
+    const bool outputPresent = std::ranges::any_of(m_wayland->outputs(), [&inst](const auto& output) {
+      return output.output == inst->output;
+    });
+    const bool animate = outputPresent && m_transitionPredicate && m_transitionPredicate(inst->output);
+    retireInstance(std::move(inst), animate);
+  }
 
   for (const auto& output : m_wayland->outputs()) {
     if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
@@ -561,6 +601,7 @@ void LiveActivityIsland::ensureSurfaces() {
 
     auto inst = std::make_unique<Instance>();
     inst->output = output.output;
+    inst->outputName = output.name;
     inst->space = *space;
     inst->scale = islandScale(*space);
     inst->width = output.logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
@@ -626,8 +667,24 @@ void LiveActivityIsland::ensureSurfaces() {
         }
         if (inLane(*inst)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
+          inst->pillShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
+            onBackdrop(*raw, Face::Rest, sample);
+          });
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
+        inst->cardShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
+          if (!laneGlass(*raw) || raw->morph.shown() != Face::Rest) {
+            onBackdrop(*raw, raw->morph.shown(), sample);
+          }
+        });
+      }
+      if (!inst->dsk->hasShapeLuminance()) {
+        inst->dsk->setOnLuminance([this, raw = inst.get()](float value) {
+          if (laneGlass(*raw) && raw->morph.shown() != Face::Rest) {
+            onBackdrop(*raw, Face::Rest, {value, value, value});
+          }
+          onBackdrop(*raw, raw->morph.shown(), {value, value, value});
+        });
       }
     }
     inst->liveWidth = std::min(inst->width, static_cast<float>(kExpandedWidth));
@@ -652,7 +709,9 @@ void LiveActivityIsland::ensureSurfaces() {
         instPtr->surface->requestRedraw();
       }
     });
+    inst->transitionId = m_transition.add(output.name);
     m_instances.push_back(std::move(inst));
+    beginArrival(*m_instances.back());
     updateFace(*m_instances.back());
   }
   syncElapsedTimer();
@@ -662,10 +721,124 @@ void LiveActivityIsland::ensureSurfaces() {
 void LiveActivityIsland::destroySurfaces() {
   for (auto& inst : m_instances) {
     inst->animations.cancelAll();
+    inst->arrivalTimer.stop();
+    m_transition.forget(inst->transitionId);
   }
+  m_transition.flushRetiring();
   m_instances.clear();
+  syncReply();
   syncBars();
   syncElapsedTimer();
+}
+
+shell::ChromeTransition::Hooks LiveActivityIsland::transitionHooks() {
+  return {
+      .motionEnabled = [] { return MotionService::instance().enabled(); },
+      .animateOut =
+          [this](shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish) {
+            return animateRetiringOut(id, std::move(finish));
+          },
+      .destroy = [this](shell::ChromeTransition::Id id) { m_retiring.destroy(id); },
+  };
+}
+
+void LiveActivityIsland::retireInstance(std::unique_ptr<Instance> instance, bool animate) {
+  const shell::ChromeTransition::Id id = instance->transitionId;
+  instance->animations.cancelAll();
+  instance->arrivalTimer.stop();
+  instance->paletteConn.disconnect();
+  instance->glassConn.disconnect();
+  if (instance->dsk != nullptr) {
+    instance->dsk->setBackdropProbe(false);
+  }
+  if (instance->surface != nullptr) {
+    instance->surface->setConfigureCallback({});
+    instance->surface->setPrepareFrameCallback({});
+    instance->surface->setFrameTickCallback({});
+    instance->surface->setPresenceChangedCallback({});
+    instance->surface->setInputRegion({});
+  }
+  if (!animate) {
+    m_transition.forget(id);
+    return;
+  }
+  if (instance->surface != nullptr) {
+    instance->surface->requestRedraw();
+  }
+  m_retiring.add(std::move(instance));
+  m_transition.retire(id);
+}
+
+bool LiveActivityIsland::animateRetiringOut(shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish) {
+  Instance* leaving = m_retiring.find(id);
+  // A surface that never got its first configure shows nothing to fade.
+  if (leaving == nullptr || leaving->surface == nullptr || leaving->sceneRoot == nullptr || leaving->dsk == nullptr) {
+    return false;
+  }
+  Instance& inst = *leaving;
+  const auto& motion = MotionService::instance();
+  const shell::ChromeRetirePlan plan = shell::chromeRetirePlan(motion.enabled(), motion.reduced());
+  if (!plan.animate) {
+    return false;
+  }
+  shell::chromeAnimateDecorationExit(
+      *inst.dsk, plan.translate,
+      [this, finish = std::move(finish)](shell::ChromeTransition::EndReason reason) {
+        DeferredCall::callLaterIfAlive(m_alive, [finish, reason] { finish(reason); });
+      }
+  );
+  inst.surface->requestRedraw();
+  return true;
+}
+
+void LiveActivityIsland::beginArrival(Instance& instance) {
+  const shell::ChromeTransition::Id id = instance.transitionId;
+  if (m_transition.state(id) != shell::ChromeTransition::State::Arriving) {
+    return;
+  }
+  const auto& motion = MotionService::instance();
+  const shell::ChromeArrivalPlan plan =
+      shell::chromeArrivalPlan(shell::ChromeRole::Bar, motion.enabled(), motion.reduced(), motion.speed());
+  // An island that rests hidden or faded has no resting opacity to arrive at.
+  const bool restsVisible = !instance.space.restless && instance.space.opacity > 0.99F;
+  if (!plan.animate || instance.dsk == nullptr || !restsVisible || !m_transitionPredicate
+      || !m_transitionPredicate(instance.output)) {
+    m_transition.arrived(id);
+    return;
+  }
+  instance.arriving = true;
+  shell::chromeSetDecorationStart(*instance.dsk, plan.translate);
+  const auto start = [this, id, scale = plan.translate] {
+    Instance* inst = shell::chromeFind(m_instances, id);
+    // A surface that lost its dsk object lost the start pose with it: the island is at rest.
+    if (inst == nullptr || inst->dsk == nullptr) {
+      if (inst != nullptr) {
+        inst->arriving = false;
+        inst->dskOpacity = 1.0F;
+        if (inst->surface != nullptr) {
+          inst->surface->requestRedraw();
+        }
+      }
+      m_transition.arrived(id);
+      return;
+    }
+    shell::chromeAnimateDecorationArrival(*inst->dsk, scale, [this, id] {
+      DeferredCall::callLaterIfAlive(m_alive, [this, id] {
+        if (Instance* done = shell::chromeFind(m_instances, id); done != nullptr) {
+          done->arriving = false;
+          done->dskOpacity = 1.0F;
+          done->surface->requestRedraw();
+        }
+        m_transition.arrived(id);
+      });
+    });
+    inst->surface->requestRedraw();
+  };
+  if (plan.delayMs <= 0.0F) {
+    start();
+  } else {
+    instance.arrivalTimer.start(std::chrono::milliseconds(std::lround(plan.delayMs)), start);
+  }
 }
 
 
@@ -890,6 +1063,9 @@ void LiveActivityIsland::updateFace(Instance& inst) {
     velocity = norm > 1.0F ? dot / norm : 0.0F;
   }
   animateReveal(inst, face, velocity);
+  if (inst.material != nullptr && adaptiveLiquid(inst.compositorTint)) {
+    syncAppearance(inst);
+  }
   inst.surface->requestLayout();
 }
 
@@ -1013,7 +1189,7 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
   } else if (jump) {
     inst.dsk->set(DskSurfaceClient::Property::Clip, clip);
     inst.dsk->set(DskSurfaceClient::Property::Radius, radius);
-    if (inst.dsk->hasTintProperty()) {
+    if (inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint)) {
       inst.dsk->set(DskSurfaceClient::Property::Tint, islandTint(inst, face));
     }
   } else {
@@ -1030,7 +1206,7 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
         }
     );
     inst.dsk->animate(DskSurfaceClient::Property::Radius, curve, radius);
-    if (inst.dsk->hasTintProperty()) {
+    if (inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint)) {
       inst.dsk->animate(DskSurfaceClient::Property::Tint, curve, islandTint(inst, face));
     }
     if (level) {
@@ -1153,7 +1329,7 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
   const DskSurfaceClient::Value radius{r.radius * k, 0.0, 0.0, 0.0};
   const DskSurfaceClient::Value elevation{expanded ? kExpandedElevation : 0.0, 0.0, 0.0, 0.0};
   const bool level = inst.dsk->hasElevationProperty();
-  const bool tinted = inst.dsk->hasTintProperty();
+  const bool tinted = inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint);
   DskShapeClient& card = *inst.cardShape;
   if (jump) {
     card.set(DskSurfaceClient::Property::Clip, expanded ? clip : DskSurfaceClient::Value{});
@@ -1213,7 +1389,7 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
   const DskSurfaceClient::Value radius{r.radius * k, 0.0, 0.0, 0.0};
   const double level =
       expanded ? kExpandedElevation : kRestElevation * (inst.space.restless ? 0.0F : inst.space.opacity);
-  const bool tinted = inst.dsk->hasTintProperty();
+  const bool tinted = inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint);
   DskShapeClient& card = *inst.cardShape;
   inst.dskLevel = level;
   // A restless bar has no rest pill: at rest the card has no clip, so it draws no glass.
@@ -1973,44 +2149,56 @@ void LiveActivityIsland::loadArt(Instance& inst, Renderer& renderer, const std::
   }
 }
 
-void LiveActivityIsland::applyContent(Instance& inst) {
-  Renderer& renderer = inst.surface->renderTarget().renderer();
+void LiveActivityIsland::onBackdrop(Instance& inst, Face face, glass::BackdropSample sample) {
+  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint)
+      || (face != Face::Rest && face != Face::Banner && face != Face::Osd)
+      || (face == Face::Rest && (restHidden(inst) || inst.space.restless))) {
+    return;
+  }
+  auto& appearance = face == Face::Rest && laneGlass(inst) ? inst.restAppearance : inst.cardAppearance;
+  if (appearance.sample(sample)) {
+    syncAppearance(inst);
+    inst.surface->requestRedraw();
+  }
+}
 
-  // A small shape: liquid glass with the launcher pill's clear tint.
-  // The resting pill is a shape; the other faces sit on the sheet tint, a sibling, so it takes its own tone.
+void LiveActivityIsland::syncAppearance(Instance& inst) {
   const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
-  applyIslandTone(*inst.material);
-  applyIslandTone(*inst.tint);
-  const auto setTint = [](auto& target, const DskSurfaceClient::Value& value) {
-    target.set(DskSurfaceClient::Property::Tint, value);
+  inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
+  if (!adaptiveLiquid(inst.compositorTint)) {
+    inst.restAppearance.reset();
+    inst.cardAppearance.reset();
+  }
+  const Face face = inst.morph.shown();
+  const bool adaptiveCard = face == Face::Banner || face == Face::Osd;
+  const LiquidAppearance scheme;
+  const auto& restAppearance = laneGlass(inst) ? inst.restAppearance : inst.cardAppearance;
+  const auto& cardAppearance = face == Face::Rest ? restAppearance : adaptiveCard ? inst.cardAppearance : scheme;
+  restAppearance.apply(*inst.material);
+  (adaptiveCard ? inst.cardAppearance : scheme).apply(*inst.tint);
+  const auto send = [&](auto& target, const LiquidAppearance& appearance, const Node* root) {
+    appearance.send(target, *inst.dsk, liquid, inst.compositorTint, root);
+    setSoftRim(target, *inst.dsk, true);
   };
   if (inst.dsk != nullptr && inst.dsk->hasLiquidProperty()) {
-    sendIslandGlass(*inst.dsk, *inst.dsk, liquid);
-    // One rim style through every face and morph (deviations 2026-12-08).
-    setSoftRim(*inst.dsk, *inst.dsk, true);
-    inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
-    if (inst.dsk->hasTintProperty()) {
-      setTint(*inst.dsk, islandTint(inst, inst.morph.shown()));
-    }
+    const Node* cardRoot = face == Face::Rest ? inst.material : inst.tint;
+    send(*inst.dsk, cardAppearance, cardRoot);
     if (inst.cardShape != nullptr) {
-      for (DskShapeClient* shape :
-           {inst.peekShapes[0].get(), inst.peekShapes[1].get(), inst.pillShape.get(), inst.cardShape.get()}) {
-        if (shape != nullptr) {
-          sendIslandGlass(*shape, *inst.dsk, liquid);
-          setSoftRim(*shape, *inst.dsk, true);
-        }
+      if (inst.pillShape != nullptr) {
+        send(*inst.pillShape, inst.restAppearance, inst.material);
       }
-      if (inst.dsk->hasTintProperty()) {
-        if (inst.pillShape != nullptr) {
-          setTint(*inst.pillShape, islandTint(inst, Face::Rest));
-        }
-        setTint(*inst.cardShape, islandTint(inst, inst.morph.shown()));
-        for (const auto& peek : inst.peekShapes) {
-          setTint(*peek, islandTint(inst, Face::Banner));
-        }
+      send(*inst.cardShape, cardAppearance, cardRoot);
+      for (const auto& peek : inst.peekShapes) {
+        send(*peek, adaptiveCard ? inst.cardAppearance : scheme, inst.tint);
       }
     }
   }
+}
+
+void LiveActivityIsland::applyContent(Instance& inst) {
+  Renderer& renderer = inst.surface->renderTarget().renderer();
+  syncAppearance(inst);
+  const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
   inst.material->setFill(
       inst.compositorTint ? colorSpecFromRole(materialRole(), 0.0F)
                           : colorSpecFromRole(
@@ -2278,6 +2466,16 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       }
     }
     inst.bannerActionRow->setVisible(!m_banner->actions.empty());
+    const ReplyPhase reply = m_reply.id == m_banner->id && m_reply.inst == &inst ? m_reply.phase : ReplyPhase::Off;
+    inst.bannerButtons->setVisible(reply == ReplyPhase::Off);
+    inst.bannerReplyField->setVisible(reply == ReplyPhase::Typing);
+    inst.bannerReplyNote->setVisible(reply == ReplyPhase::Sent || reply == ReplyPhase::Failed);
+    if (reply == ReplyPhase::Sent || reply == ReplyPhase::Failed) {
+      const bool sent = reply == ReplyPhase::Sent;
+      inst.bannerReplyNoteGlyph->setGlyph(sent ? "check" : "alert-circle");
+      inst.bannerReplyNoteGlyph->setColor(colorSpecFromRole(sent ? ColorRole::Accent : ColorRole::Danger));
+      inst.bannerReplyNoteLabel->setText(i18n::tr(sent ? "notifications.inline-reply.sent" : "notifications.inline-reply.failed"));
+    }
     inst.bannerTitle->setText(m_banner->title);
     inst.bannerBody->setText(m_banner->body);
     inst.bannerBody->setVisible(!m_banner->body.empty());
@@ -2622,7 +2820,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   if (inst.dsk != nullptr) {
     // The compositor fades the whole surface, so the glass it draws for the pill fades with the content.
     inst.sceneRoot->setOpacity(1.0F);
-    if (std::abs(shown - inst.dskOpacity) > 0.004F) {
+    if (!inst.arriving && std::abs(shown - inst.dskOpacity) > 0.004F) {
       inst.dsk->set(DskSurfaceClient::Property::Opacity, {shown, 0.0, 0.0, 0.0});
       inst.dskOpacity = shown;
       inst.surface->requestRedraw();
@@ -2632,6 +2830,13 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   }
   // A faded-out pill draws nothing at all; syncBarShapes and barsDrawn stop its loops (restHidden).
   inst.sceneRoot->setVisible(!restHidden(inst));
+  if (inst.dsk != nullptr) {
+    const Face face = inst.morph.shown();
+    inst.dsk->setBackdropProbe(
+        adaptiveLiquid(inst.compositorTint) && shown > 0.01F && !restHidden(inst)
+        && (face == Face::Rest || face == Face::Banner || face == Face::Osd || (lane && !inst.space.restless))
+    );
+  }
   if (lane) {
     syncLanePill(inst, shown > 0.01F && !restHidden(inst));
   }
@@ -2797,15 +3002,46 @@ std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
       inst.bannerActions[i]->setCustomPalette(livePalette(false));
     }
   }
+  inst.bannerButtons = row.get();
+  // The reply field and its Sent / Couldn't send note take the buttons' place (rulebook §9.2 banner reply).
+  auto field = notificationReplyField({
+      .input = &inst.bannerReplyInput,
+      .onSend = [this](const std::string& text) { sendReply(text); },
+      .onCancel = [this] { setReplyPhase(ReplyPhase::Off); },
+  });
+  field->setVisible(false);
+  inst.bannerReplyField = field.get();
+  auto note = ui::row(
+      {.align = FlexAlign::Center, .gap = Tokens::spaceP8, .height = kActionHeight, .visible = false},
+      ui::glyph({
+          .out = &inst.bannerReplyNoteGlyph,
+          .glyph = "check",
+          .glyphSize = Tokens::sizeSymbol,
+          .color = colorSpecFromRole(ColorRole::Accent),
+      }),
+      ui::label({
+          .out = &inst.bannerReplyNoteLabel,
+          .fontSize = Tokens::typeFootnote.size,
+          .color = liveLabel2(),
+          .maxLines = 1,
+      })
+  );
+  inst.bannerReplyNote = note.get();
   auto block = ui::column({.align = FlexAlign::Stretch, .visible = false});
   block->addChild(ui::node({.height = kActionTop}));
   block->addChild(std::move(row));
+  block->addChild(std::move(field));
+  block->addChild(std::move(note));
   inst.bannerActionRow = block.get();
   return block;
 }
 
 void LiveActivityIsland::bannerAction(Instance& inst, std::size_t index) {
   if (!m_banner.has_value() || index >= m_banner->actions.size()) {
+    return;
+  }
+  if (m_banner->actions[index].first == kInlineReplyKey) {
+    startReply(inst);
     return;
   }
   const std::string key = m_banner->actions[index].first;
@@ -2991,27 +3227,174 @@ void LiveActivityIsland::setBannerHover(Instance& inst, bool hover) {
 void LiveActivityIsland::syncBannerHover(Instance& inst) {
   inst.bannerHover = inst.pointerOver && inst.morph.shown() == Face::Banner;
   syncBannerClose(inst);
+  syncBannerPause();
+}
+
+// The banner timer resumes with at least component.notification.resume_ms once neither the pointer nor a held reply keeps it.
+void LiveActivityIsland::syncBannerPause() {
   const bool anyHover = std::ranges::any_of(m_instances, [](const auto& i) { return i->bannerHover; });
-  if (anyHover && m_banner.has_value() && m_bannerTimer.active()) {
-    // A newer banner replaced the paused one under the pointer (the queue released or kept the old one): the pause
-    // moves to the new banner.
-    if (m_bannerPausedFor.has_value() && m_bannerPausedFor->id != m_banner->id) {
-      m_bannerPausedFor.reset();
-    }
-    m_bannerTimer.stop();
-    // Already paused (the timer stopped and started again under the pointer): the saved time stays.
-    if (m_bannerPausedFor.has_value()) {
-      return;
-    }
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now());
-    m_bannerPausedFor = BannerPause{.id = m_banner->id, .left = left};
-  } else if (!anyHover && m_bannerPausedFor.has_value()) {
-    if (m_banner.has_value() && m_banner->id == m_bannerPausedFor->id) {
-      // Long enough to read again after the pointer leaves, never less than the notification had left.
-      startBannerTimer(std::max(m_bannerPausedFor->left, std::chrono::milliseconds{Tokens::componentNotificationResumeMs}));
-    }
+  const bool want = m_banner.has_value() && (anyHover || m_queue.held() == m_banner->id);
+  if (m_bannerPausedFor.has_value() && (!want || m_bannerPausedFor->id != m_banner->id)) {
+    const BannerPause paused = *m_bannerPausedFor;
     m_bannerPausedFor.reset();
+    if (m_banner.has_value() && m_banner->id == paused.id && m_queue.bannerTimerRunning()) {
+      // Long enough to read again after the pointer or reply releases it, never less than the notification had left.
+      startBannerTimer(std::max(paused.left, std::chrono::milliseconds{Tokens::componentNotificationResumeMs}));
+    }
   }
+  if (want && !m_bannerPausedFor.has_value()) {
+    const auto left = m_bannerTimer.active()
+        ? std::chrono::ceil<std::chrono::milliseconds>(m_bannerDeadline - std::chrono::steady_clock::now())
+        : std::chrono::milliseconds{m_banner->timeoutMs};
+    m_bannerTimer.stop();
+    m_bannerPausedFor = BannerPause{.id = m_banner->id, .left = left};
+  }
+}
+
+void LiveActivityIsland::startReply(Instance& inst) {
+  if (!m_banner.has_value() || inst.surface == nullptr) {
+    return;
+  }
+  if (m_reply.phase == ReplyPhase::Typing && m_reply.id == m_banner->id && m_reply.inst == &inst) {
+    return;
+  }
+  setReplyPhase(ReplyPhase::Typing, &inst);
+}
+
+void LiveActivityIsland::setReplyPhase(ReplyPhase phase, Instance* inst) {
+  const auto live = [this](const Instance* i) {
+    return i != nullptr && std::ranges::any_of(m_instances, [i](const auto& own) { return own.get() == i; });
+  };
+  const Reply was = m_reply;
+  const bool fresh = phase != ReplyPhase::Off && m_banner.has_value()
+                     && (was.phase == ReplyPhase::Off || was.id != m_banner->id || (inst != nullptr && inst != was.inst));
+  if (phase == ReplyPhase::Off) {
+    m_reply = {};
+  } else if (fresh) {
+    m_reply = Reply{.id = m_banner->id, .phase = phase, .inst = inst != nullptr ? inst : was.inst};
+  } else {
+    m_reply.phase = phase;
+  }
+  // Couldn't send keeps the keyboard: the field comes back with the draft without taking the keyboard again.
+  const auto keepsKeyboard = [](ReplyPhase p) { return p == ReplyPhase::Typing || p == ReplyPhase::Failed; };
+  if (live(was.inst) && keepsKeyboard(was.phase) && (!keepsKeyboard(m_reply.phase) || m_reply.inst != was.inst)) {
+    was.inst->inputDispatcher.setFocus(nullptr);
+    was.inst->surface->setKeyboardInteractivity(LayerShellKeyboard::None);
+  }
+  if (m_reply.phase == ReplyPhase::Typing && live(m_reply.inst) && (fresh || was.phase != ReplyPhase::Typing)) {
+    Instance& typing = *m_reply.inst;
+    if (fresh) {
+      clearNotificationReplyField(*typing.bannerReplyField);
+      m_reply.focused = m_wayland != nullptr && m_wayland->lastKeyboardSurface() == typing.surface->wlSurface();
+      // Exclusive only takes the keyboard; on demand once the surface has it (onKeyboardFocus), so a click elsewhere
+      // or a covering OSD or activity never locks the keyboard on the island.
+      typing.surface->setKeyboardInteractivity(m_reply.focused ? LayerShellKeyboard::OnDemand : LayerShellKeyboard::Exclusive);
+    }
+    if (fresh || m_reply.focused) {
+      typing.inputDispatcher.setFocus(typing.bannerReplyInput->inputArea());
+    }
+  }
+  m_replyTimer.stop();
+  if (m_reply.phase == ReplyPhase::Sent || m_reply.phase == ReplyPhase::Failed) {
+    m_replyTimer.start(
+        std::chrono::milliseconds{Tokens::componentNotificationSentMs},
+        [this, alive = std::weak_ptr<bool>(m_alive)] {
+          if (alive.expired()) {
+            return;
+          }
+          if (m_reply.phase == ReplyPhase::Failed) {
+            setReplyPhase(ReplyPhase::Typing);
+            return;
+          }
+          const std::uint32_t id = m_reply.id;
+          setReplyPhase(ReplyPhase::Off);
+          apply(m_queue.dropIf([id](const BannerItem& b) { return b.id == id; }));
+        }
+    );
+  }
+  Queue::Step step = holdStep();
+  step.changed = true;
+  apply(step);
+  // The reply went out: however Sent ends (its timer, a dropped banner, a removed island), the notification closes as
+  // dismissed. Deferred, because the close drops the banner through apply().
+  if (was.phase == ReplyPhase::Sent && m_reply.phase != ReplyPhase::Sent && m_notifications != nullptr) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, id = was.id] { (void)m_notifications->close(id, CloseReason::Dismissed); });
+  }
+}
+
+LiveActivityIsland::Queue::Step LiveActivityIsland::holdStep() {
+  const bool shown = m_banner.has_value() && m_banner->id == m_reply.id;
+  if (m_reply.phase != ReplyPhase::Off && !shown) {
+    return {};
+  }
+  const bool live = std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; });
+  const bool typing = m_reply.phase == ReplyPhase::Typing && m_reply.focused && live;
+  const bool hold = typing || m_reply.phase == ReplyPhase::Sent || m_reply.phase == ReplyPhase::Failed;
+  if (hold == m_queue.held().has_value()) {
+    return {};
+  }
+  return hold ? m_queue.hold() : m_queue.release();
+}
+
+// A click elsewhere takes the keyboard: the draft stays in the field, but the banner times out again unless the
+// pointer or a click on the field keeps it.
+void LiveActivityIsland::onKeyboardFocus(wl_surface* surface, bool entered) {
+  const bool live = std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; });
+  if (m_reply.phase == ReplyPhase::Off || !live || m_reply.inst->surface == nullptr || m_reply.inst->surface->wlSurface() != surface) {
+    return;
+  }
+  m_reply.focused = entered;
+  Instance& inst = *m_reply.inst;
+  if (entered) {
+    inst.surface->setKeyboardInteractivity(LayerShellKeyboard::OnDemand);
+  }
+  inst.inputDispatcher.setFocus(entered && m_reply.phase == ReplyPhase::Typing ? inst.bannerReplyInput->inputArea() : nullptr);
+  inst.surface->requestRedraw();
+  apply(holdStep());
+}
+
+void LiveActivityIsland::sendReply(const std::string& text) {
+  if (m_reply.phase != ReplyPhase::Typing || m_notifications == nullptr) {
+    return;
+  }
+  const bool sent = m_notifications->invokeInlineReply(m_reply.id, text, false);
+  if (sent && m_reply.inst != nullptr) {
+    clearNotificationReplyField(*m_reply.inst->bannerReplyField);
+  }
+  if (!sent) {
+    kLog.warn("notification #{}: inline reply not delivered", m_reply.id);
+  }
+  setReplyPhase(sent ? ReplyPhase::Sent : ReplyPhase::Failed);
+}
+
+void LiveActivityIsland::syncReply() {
+  if (m_reply.phase == ReplyPhase::Off) {
+    return;
+  }
+  const std::uint32_t id = m_reply.id;
+  const bool island = std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; });
+  const bool present = (m_banner.has_value() && m_banner->id == id)
+                       || std::ranges::any_of(m_queue.queued(), [id](const BannerItem& b) { return b.id == id; });
+  if (!island || !present) {
+    setReplyPhase(ReplyPhase::Off);
+  }
+}
+
+bool LiveActivityIsland::ownsKeyboardSurface(wl_surface* surface) const {
+  return surface != nullptr && (m_reply.phase == ReplyPhase::Typing || m_reply.phase == ReplyPhase::Failed)
+         && std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; })
+         && m_reply.inst->surface != nullptr && m_reply.inst->surface->wlSurface() == surface;
+}
+
+void LiveActivityIsland::onKeyboardEvent(const KeyboardEvent& event) {
+  // While an OSD or an activity covers the banner, or Couldn't send shows, keys go nowhere: no unseen text or send.
+  const bool shown = m_queue.mode() == Queue::Mode::Banner && m_banner.has_value() && m_banner->id == m_reply.id;
+  if (m_reply.phase != ReplyPhase::Typing || m_reply.inst == nullptr || !shown) {
+    return;
+  }
+  Instance& inst = *m_reply.inst;
+  inst.inputDispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+  inst.surface->requestRedraw();
 }
 
 // The close button closes the notification (it leaves the notification center); the banner Returns into the island.
