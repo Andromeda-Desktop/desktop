@@ -17,7 +17,7 @@ use zbus::proxy::CacheProperties;
 use zbus::zvariant::{DynamicType, Type};
 use zbus::{Connection, OwnedFd, OwnedObjectPath, OwnedVariant, interface};
 
-use tokio::sync::mpsc;
+use tokio::sync::{Mutex, mpsc};
 
 use crate::polkit::{self, Auth};
 use crate::sleep::{self, Event};
@@ -36,6 +36,8 @@ const SKIP_INHIBITORS: u64 = 1 << 4;
 const FAILLOCK_DIR: &str = "/run/faillock";
 const FIRMWARE: &str = "reboot-to-firmware-setup";
 const FIRMWARE_ACTION: &str = "org.freedesktop.login1.set-reboot-to-firmware-setup";
+// Keep System1's firmware request and the existing setter from changing the flag concurrently.
+static FIRMWARE_CHANGE: Mutex<()> = Mutex::const_new(());
 /// logind Manager properties that `ManagerProperties` returns.
 const MIRRORED: [&str; 8] = [
     "BlockInhibited",
@@ -322,6 +324,84 @@ async fn authorize_power(
     }
 }
 
+async fn logind_bool(conn: &Connection, owner: &str, property: &str) -> Result<bool> {
+    let reply = conn
+        .call_method(
+            Some(owner),
+            LOGIN1_PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(MANAGER, property),
+        )
+        .await
+        .map_err(|e| failed(property, e))?;
+    let value: OwnedVariant = reply.body().deserialize().map_err(|e| failed(property, e))?;
+    bool::try_from(value).map_err(|e| failed(property, e))
+}
+
+async fn set_firmware_flag(conn: &Connection, owner: &str, enabled: bool) -> zbus::Result<zbus::Message> {
+    conn.call_method(Some(owner), LOGIN1_PATH, Some(MANAGER), "SetRebootToFirmwareSetup", &(enabled,)).await
+}
+
+fn definite_reboot_refusal(error: &zbus::Error, owner: &str) -> bool {
+    let zbus::Error::MethodError(name, _, reply) = error else { return false };
+    !matches!(name.as_str(), "org.freedesktop.DBus.Error.NoReply" | "org.freedesktop.DBus.Error.Timeout")
+        && reply.header().sender().is_some_and(|sender| sender.as_str() == owner)
+}
+
+async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive: bool) -> Result<()> {
+    // Authorize reboot (including current inhibitors and other sessions) and editing the firmware flag
+    // before changing anything. The same scoped authorization covers restoring a flag this call set.
+    let _serial = FIRMWARE_CHANGE.lock().await;
+    let bus = zbus::fdo::DBusProxy::new(conn).await?;
+    let name = zbus::names::BusName::from_static_str(LOGIN1).map_err(|e| failed("firmware setup", e))?;
+    let owner = bus.get_name_owner(name.clone()).await?;
+    let available: String = manager(conn, "CanRebootToFirmwareSetup", &()).await?;
+    if available != "yes" {
+        return Err(Error::Failed("Firmware setup is not available on this system.".into()));
+    }
+    polkit::check_with(conn, header, FIRMWARE_ACTION, interactive).await?;
+    let (_, flags) = authorize_power(conn, header, PowerAction::Reboot, interactive, false).await?;
+    if bus.get_name_owner(name).await? != owner {
+        return Err(Error::Failed("The system power service changed. Try again.".into()));
+    }
+    // Pin the owner for all operations after authorization. A new logind must never receive a rollback.
+    let owner = owner.as_str();
+    let was_armed = logind_bool(conn, owner, "RebootToFirmwareSetup").await?;
+    if !was_armed {
+        set_firmware_flag(conn, owner, true).await.map_err(|e| {
+            if definite_reboot_refusal(&e, owner) {
+                failed("enable firmware setup", e)
+            } else {
+                Error::Failed(format!("Could not confirm the firmware setup flag. Reboot was not requested. {e}"))
+            }
+        })?;
+    }
+    match conn.call_method(Some(owner), LOGIN1_PATH, Some(MANAGER), "RebootWithFlags", &(flags,)).await {
+        Ok(_) => Ok(()),
+        Err(e) if definite_reboot_refusal(&e, owner) => {
+            if !was_armed {
+                // An unrelated client may have started a shutdown directly via login1. Do not change
+                // its pending boot target or treat an unreadable status as proof of no shutdown.
+                if !matches!(logind_bool(conn, owner, "PreparingForShutdown").await, Ok(false)) {
+                    return Err(Error::Failed(format!(
+                        "Reboot was refused but shutdown state is not clear. Firmware setup may still be enabled. {e}"
+                    )));
+                }
+                set_firmware_flag(conn, owner, false).await.map_err(|restore| {
+                    Error::Failed(format!(
+                        "Reboot was refused and firmware setup could not be cleared. The next restart may enter firmware setup. {restore}"
+                    ))
+                })?;
+            }
+            Err(failed("reboot to firmware setup", e))
+        }
+        Err(e) => Err(Error::Failed(format!(
+            "Could not confirm whether reboot was accepted. Firmware setup may still be enabled for the next restart. {e}"
+        ))),
+    }
+}
+
 pub(crate) async fn manager_property<R>(conn: &Connection, name: &str) -> Result<R>
 where
     R: TryFrom<OwnedVariant>,
@@ -489,7 +569,7 @@ impl Login {
         Ok(can_answer(&answers).into())
     }
 
-    /// Starts `action` (one of `CanPower`'s, without reboot-to-firmware-setup) after logind's polkit checks for the
+    /// Starts `action` (one of `CanPower`'s) after logind's polkit checks for the
     /// caller. `interactive` lets polkit ask for a password; `skip_inhibitors` overrides block inhibitors, the
     /// caller's own too, which needs the action's ignore-inhibit authorization. Delay inhibitors still apply.
     async fn power(
@@ -500,6 +580,12 @@ impl Login {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
     ) -> Result<()> {
+        if action == FIRMWARE {
+            if skip_inhibitors {
+                return Err(Error::InvalidArgs("firmware reboot must honor inhibitors".into()));
+            }
+            return reboot_to_firmware(conn, &header, interactive).await;
+        }
         let action = PowerAction::parse(&action)?;
         let (uid, flags) = authorize_power(conn, &header, action, interactive, skip_inhibitors).await?;
         call(conn, LOGIN1_PATH, MANAGER, action.method(), &(flags,)).await?;
@@ -572,6 +658,7 @@ impl Login {
         #[zbus(connection)] conn: &Connection,
     ) -> Result<()> {
         polkit::check_with(conn, &header, FIRMWARE_ACTION, interactive).await?;
+        let _serial = FIRMWARE_CHANGE.lock().await;
         call(conn, LOGIN1_PATH, MANAGER, "SetRebootToFirmwareSetup", &(enable,)).await?;
         Ok(())
     }

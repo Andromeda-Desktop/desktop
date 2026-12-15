@@ -35,6 +35,7 @@ public:
   void requestReboot(std::function<void()> failed = {}) const;
   void requestShutdown(std::function<void()> failed = {}) const;
   void requestHibernate(std::function<void()> failed = {}) const;
+  void requestFirmwareReboot(bool interactive, std::function<void()> failed = {}) const;
   // "suspend", "reboot" or "shutdown" past other apps' block inhibitors (logind *WithFlags with
   // SD_LOGIND_SKIP_INHIBITORS); polkit may refuse it without admin rights.
   void requestPowerSkippingInhibitors(std::string_view action, std::function<void()> failed = {}) const;
