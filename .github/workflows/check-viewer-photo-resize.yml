@@ -195,7 +195,7 @@ jobs:
                       break
               assert tool is not None, 'Could not locate the Note tool tooltip'
               print('Note tool selected at',tool,y)
-              point(tool,y,'click','272','pause','250')
+              point(tool,y,'pause','120','click','272','pause','300')
               im=shot()
               def purple(rgb):
                   red, green, blue=rgb
