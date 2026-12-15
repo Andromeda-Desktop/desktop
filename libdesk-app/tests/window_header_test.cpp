@@ -5,7 +5,7 @@
 using window_header::accessoryWidth;
 using window_header::leadingPadding;
 
-constexpr bool fits(float s) {
+bool fits(float s) {
   const float normal = 8 * s;
   const float native = 80 * s;
   const auto plain = window_header::vertical(Tokens::componentWindowHeader, 0.0F, s);
@@ -31,10 +31,8 @@ constexpr bool fits(float s) {
          accessory(400) == 176 * s && accessory(240) == 144 * s;
 }
 
-static_assert(fits(1.0F) && fits(1.25F) && fits(1.5F) && fits(2.0F));
-
 int main() {
-  return Tokens::componentWindowHeader == 36.0F && Tokens::componentWindowCaption == 36.0F &&
+  return fits(1.0F) && fits(1.25F) && fits(1.5F) && fits(2.0F) && Tokens::componentWindowHeader == 36.0F && Tokens::componentWindowCaption == 36.0F &&
                  Tokens::sizeControlM + Tokens::spaceP4 <= Tokens::componentWindowHeader &&
                  Tokens::sizeControlM + Tokens::spaceP4 <= Tokens::componentWindowCaption
              ? 0 : 1;
