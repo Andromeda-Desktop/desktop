@@ -126,6 +126,7 @@ public:
   [[nodiscard]] std::string_view tabFocusKey() const noexcept { return m_tabFocusKey; }
   [[nodiscard]] bool focused() const noexcept { return m_focused; }
   void setOnKeyDown(KeyCallback callback);
+  [[nodiscard]] bool handlesKeys() const noexcept { return static_cast<bool>(m_onKeyDown); }
   void setOnKeyUp(KeyCallback callback);
   void setOnFocusGain(VoidCallback callback);
   // The focused area hears when InputDispatcher::focusVisible() changes.
