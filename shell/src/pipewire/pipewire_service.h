@@ -24,6 +24,24 @@ class ConfigService;
 class IpcService;
 class WirePlumberMixer;
 
+struct AudioPortId {
+  std::uint32_t card = 0;
+  std::int32_t device = -1;
+  std::int32_t profile = -1;
+  std::int32_t index = -1;
+
+  bool operator==(const AudioPortId&) const = default;
+};
+
+struct AudioOutputPort {
+  AudioPortId id;
+  std::string label;
+  std::string type;
+  bool active = false;
+
+  bool operator==(const AudioOutputPort&) const = default;
+};
+
 struct AudioNode {
   std::uint32_t id = 0;
   std::string name;
@@ -49,6 +67,7 @@ struct AudioNode {
   bool portConnected = false; // that route reports availability yes (a jack or HDMI sink is plugged in)
   std::string enhances;       // node.name of the sink this virtual sink processes (prop andromeda.enhances), else empty
 
+  std::vector<AudioOutputPort> ports;
   bool operator==(const AudioNode&) const = default;
 };
 
@@ -135,7 +154,7 @@ public:
   void setSourceMuted(std::uint32_t id, bool muted);
   void setDefaultSource(std::uint32_t id);
   // Queue the choice without publishing an optimistic default; metadata confirms the switch.
-  [[nodiscard]] bool requestDefaultDevice(std::uint32_t id);
+  [[nodiscard]] bool requestDefaultDevice(std::uint32_t id, AudioPortId port = {});
 
   // Convenience (operates on default sink/source)
   void setVolume(float volume);
@@ -163,6 +182,10 @@ public:
     std::uint32_t available = SPA_PARAM_AVAILABILITY_unknown;
     bool muted = false;
     std::string portType;
+    std::string label;
+    std::int32_t profile = -1;
+    std::vector<std::int32_t> profiles;
+    std::vector<std::int32_t> devices;
   };
   struct NodeData {
     PipeWireService* service = nullptr;
@@ -231,10 +254,16 @@ public:
     struct pw_device* proxy = nullptr;
     spa_hook* listener = nullptr;
     std::vector<DeviceRouteData> routes;
+    std::vector<DeviceRouteData> ports;
+    std::uint32_t enumFlags = 0;
     // A Route re-read in flight: its params collect here until the core sync with this sequence, then replace routes.
     struct RouteRefresh {
       int sequence = 0;
+      int activeSeq = -1;
+      int portsSeq = -1;
+      std::uint32_t enumFlags = 0;
       std::vector<DeviceRouteData> routes;
+      std::vector<DeviceRouteData> ports;
     };
     std::optional<RouteRefresh> refresh;
   };
@@ -251,7 +280,7 @@ public:
   void onClientInfo(std::uint32_t id, const struct pw_client_info* info);
   void onDeviceInfo(std::uint32_t id, const struct pw_device_info* info);
   void onDeviceParam(
-      std::uint32_t id, std::uint32_t paramId, std::uint32_t index, std::uint32_t next, const struct spa_pod* param
+      std::uint32_t id, int seq, std::uint32_t paramId, const struct spa_pod* param
   );
   void commitDeviceRoutes(std::uint32_t id, DeviceData& device, std::vector<DeviceRouteData> routes);
   void onNodeInfo(std::uint32_t id, const struct pw_node_info* info);

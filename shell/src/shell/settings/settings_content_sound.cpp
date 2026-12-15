@@ -46,13 +46,13 @@ namespace settings {
       for (const SinkChoice& choice : nodes) {
         auto r = row(scale);
         r->addChild(symbol(output ? "volume" : "microphone", Tokens::sizeSymbol * scale, ColorRole::Label2));
-        r->addChild(title(audioDeviceLabel(*choice.node), scale));
+        r->addChild(title(choice.label(), scale));
         if (choice.current) {
           r->addChild(symbol("check", Tokens::sizeSymbol * scale, ColorRole::AccentText));
         } else {
-          r->addChild(plainButton(i18n::tr("settings.sound.use"), ButtonVariant::Ghost, scale, [audio, output, id = choice.pickId] {
+          r->addChild(plainButton(i18n::tr("settings.sound.use"), ButtonVariant::Ghost, scale, [audio, output, id = choice.pickId, port = choice.portId()] {
             if (output) {
-              audio->setDefaultSink(id);
+              (void)audio->requestDefaultDevice(id, port);
             } else {
               audio->setDefaultSource(id);
             }
@@ -294,7 +294,9 @@ namespace settings {
     const AudioState& state = audio->state();
     std::string out = std::format("{}/{}:", state.defaultSinkId, state.defaultSourceId);
     for (const auto& node : state.sinks) {
-      out += std::format("{}{},", node.id, node.muted ? "m" : "");
+      out += std::format("{}{}:{}:{}:{}:{},", node.id, node.muted ? "m" : "", node.name, node.description,
+                         node.available, node.enhances);
+      out += audioPortSignature(node);
     }
     out += '|';
     for (const auto& node : state.sources) {
