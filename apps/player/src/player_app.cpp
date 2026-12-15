@@ -831,10 +831,14 @@ void PlayerApp::restoreSubtitleStyle() {
     return;
   }
   using Caption = MpvPlayer::SubtitleStyle;
+  auto edge = static_cast<Caption::Edge>(state().get<int>("/player/subtitles/edge", 0));
+  if (edge == Caption::Edge::Background && !m_mpv.subtitleBoxSupported()) {
+    edge = Caption::Edge::Default;
+  }
   m_styleRestored = m_mpv.setSubtitleStyle({
       .font = static_cast<Caption::Font>(state().get<int>("/player/subtitles/font", 0)),
       .size = state().get<int>("/player/subtitles/size", 100),
-      .edge = static_cast<Caption::Edge>(state().get<int>("/player/subtitles/edge", 0)),
+      .edge = edge,
       .lift = state().get<int>("/player/subtitles/lift", 0)});
 }
 
@@ -909,8 +913,8 @@ void PlayerApp::openTracks() {
       }
     });
   };
-  const auto apply = [this, ticket](MpvPlayer::SubtitleStyle next) {
-    if (m_window == nullptr || !m_mpv.state().media.current(ticket) || m_mpv.state().idle || !m_mpv.setSubtitleStyle(next)) {
+  const auto apply = [this](MpvPlayer::SubtitleStyle next) {
+    if (m_window == nullptr || m_mpv.state().idle || !m_mpv.setSubtitleStyle(next)) {
       return false;
     }
     this->state().set("/player/subtitles/font", static_cast<int>(next.font));
@@ -922,7 +926,8 @@ void PlayerApp::openTracks() {
   };
   m_window->openPopover(m_tracksButton, Tokens::componentMenuMaxWidth, tracksHeight,
       [this, direction, entries = std::move(entries), pick, apply](float scale) {
-        return std::make_unique<TrackPanel>(scale, *direction, entries, m_mpv.subtitleStyle(), pick, apply);
+        return std::make_unique<TrackPanel>(scale, *direction, entries, m_mpv.subtitleStyle(),
+                                            m_mpv.subtitleBoxSupported(), pick, apply);
       });
 }
 

@@ -15,8 +15,9 @@ float TrackPanel::pageHeight() {
 }
 
 TrackPanel::TrackPanel(float scale, int direction, const std::vector<ContextMenuControlEntry>& entries,
-                       Caption style, Pick pick, Apply apply)
-    : m_scale(scale), m_direction(direction), m_style(style), m_pick(std::move(pick)), m_apply(std::move(apply)) {
+                       Caption style, bool boxSupported, Pick pick, Apply apply)
+    : m_scale(scale), m_direction(direction), m_style(style), m_boxSupported(boxSupported), m_pick(std::move(pick)),
+      m_apply(std::move(apply)) {
   setClipChildren(true);
   if (direction > 0) {
     buildAppearance();
@@ -150,9 +151,12 @@ void TrackPanel::buildAppearance() {
   page->addChild(step("player.appearance.size", &m_size, 70, 160, 10, m_style.size,
       [this](int size) { auto next = m_style; next.size = size; edit(next); }));
   page->addChild(label("player.appearance.edge"));
-  page->addChild(options(&m_edge, static_cast<std::size_t>(m_style.edge),
-      {{i18n::tr("player.appearance.auto")}, {i18n::tr("player.appearance.plain")},
-       {i18n::tr("player.appearance.outline")}, {i18n::tr("player.appearance.box")}},
+  std::vector<ui::SegmentedOption> edges{{i18n::tr("player.appearance.auto")}, {i18n::tr("player.appearance.plain")},
+                                         {i18n::tr("player.appearance.outline")}};
+  if (m_boxSupported) {
+    edges.push_back({i18n::tr("player.appearance.box")});
+  }
+  page->addChild(options(&m_edge, static_cast<std::size_t>(m_style.edge), std::move(edges),
       [this](std::size_t index) { auto next = m_style; next.edge = static_cast<Caption::Edge>(index); edit(next); }));
   page->addChild(step("player.appearance.lift", &m_lift, 0, 40, 5, m_style.lift,
       [this](int lift) { auto next = m_style; next.lift = lift; edit(next); }));

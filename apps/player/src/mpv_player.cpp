@@ -212,6 +212,7 @@ bool MpvPlayer::initialize() {
   m_defaultBorder = readString("sub-border-style");
   m_defaultBackground = readString("sub-back-color");
   m_lib->getProperty(m_mpv, "sub-font-size", MPV_FORMAT_DOUBLE, &m_defaultSize);
+  m_lib->getProperty(m_mpv, "sub-shadow-offset", MPV_FORMAT_DOUBLE, &m_defaultShadow);
   if (m_lib->getProperty(m_mpv, m_outlineProperty, MPV_FORMAT_DOUBLE, &m_defaultOutline) < 0) {
     m_outlineProperty = "sub-border-size";
     m_lib->getProperty(m_mpv, m_outlineProperty, MPV_FORMAT_DOUBLE, &m_defaultOutline);
@@ -539,7 +540,8 @@ bool MpvPlayer::setSubtitleStyle(SubtitleStyle style) {
   using Font = SubtitleStyle::Font;
   using Edge = SubtitleStyle::Edge;
   if (m_mpv == nullptr || style.font < Font::Default || style.font > Font::Mono
-      || style.edge < Edge::Default || style.edge > Edge::Background) {
+      || style.edge < Edge::Default || style.edge > Edge::Background
+      || (style.edge == Edge::Background && !subtitleBoxSupported())) {
     return false;
   }
   style.size = std::clamp(style.size, 70, 160);
@@ -565,7 +567,9 @@ bool MpvPlayer::setSubtitleStyle(SubtitleStyle style) {
       if (!m_defaultBorder.empty() && !set("sub-border-style", reset ? m_defaultBorder : box ? "background-box" : "outline-and-shadow")) {
         return false;
       }
+      // background-box takes its margin from the shadow offset.
       if (!set(m_outlineProperty, std::format("{}", outline))
+          || !set("sub-shadow-offset", std::format("{}", box ? kBoxMargin : m_defaultShadow))
           || !set("sub-back-color", reset ? m_defaultBackground : box ? "#B0000000" : "#00000000")) {
         return false;
       }
@@ -586,8 +590,9 @@ void MpvPlayer::setSubtitleCeiling(int percent) {
   if (m_mpv == nullptr || m_captionBase < 0.0) {
     return;
   }
-  const double preferred = std::max(0.0, m_captionBase - m_style.lift);
-  const double target = m_hasCaptions ? std::min(preferred, static_cast<double>(m_subtitleCeiling)) : m_captionBase;
+  const double target = m_hasCaptions
+      ? std::max(0.0, std::min(m_captionBase, static_cast<double>(m_subtitleCeiling)) - m_style.lift)
+      : m_captionBase;
   if (target != m_captionRequested) {
     const std::string value = std::format("{}", target);
     if (command({"set", "sub-pos", value.c_str()})) {

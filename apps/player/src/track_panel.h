@@ -20,7 +20,7 @@ public:
   using Apply = std::function<bool(Caption)>;
 
   TrackPanel(float scale, int direction, const std::vector<ContextMenuControlEntry>& entries,
-             Caption style, Pick pick, Apply apply);
+             Caption style, bool boxSupported, Pick pick, Apply apply);
   bool handlePopoverKey(const KeyboardEvent& event) override;
 
 private:
@@ -31,6 +31,7 @@ private:
   float m_scale;
   int m_direction;
   Caption m_style;
+  bool m_boxSupported;
   Pick m_pick;
   Apply m_apply;
   ScrollView* m_scroll = nullptr;

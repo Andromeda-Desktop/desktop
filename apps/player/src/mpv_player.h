@@ -39,6 +39,7 @@ public:
   };
   [[nodiscard]] const SubtitleStyle& subtitleStyle() const { return m_style; }
   bool setSubtitleStyle(SubtitleStyle style);
+  [[nodiscard]] bool subtitleBoxSupported() const { return !m_defaultBorder.empty(); }
 
   struct Chapter {
     double start = 0.0;
@@ -159,6 +160,8 @@ private:
   std::string m_defaultBackground;
   const char* m_outlineProperty = "sub-outline-size";
   double m_defaultOutline = 0.0;
+  double m_defaultShadow = 0.0;
+  static constexpr double kBoxMargin = 6.0;
   double m_defaultSize = 0.0;
   double m_captionBase = -1.0;
   double m_captionRequested = -1.0;
