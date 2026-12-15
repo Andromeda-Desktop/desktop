@@ -23,7 +23,6 @@
 #include "system/launch_context.h"
 #include "ui/controls/screen_corner.h"
 #include "ui/controls/spinner.h"
-#include "ui/controls/virtual_list_view.h"
 #include "files/file_ops_client.h"
 #include "ui/files/file_format.h"
 #include "ui/files/file_icon.h"
@@ -74,7 +73,6 @@ namespace preview {
     constexpr std::uint32_t kCoverBox = 320;
     constexpr std::uint32_t kImageBox = 4096;
     constexpr std::uint32_t kMaxPageHeight = 16384;
-    constexpr const char* kMonospace = "monospace";
 
     std::string guessContentType(const std::string& path) {
       GFile* file = g_file_new_for_path(path.c_str());
@@ -173,180 +171,6 @@ namespace preview {
     }
   } // namespace
 
-  namespace {
-    // A token scan, not a parser (spec §10): comments, strings and keywords of the common languages by extension.
-    struct Syntax {
-      std::string_view lineComment; // empty = none
-      bool blockComments = false;   // /* … */
-    };
-
-    std::optional<Syntax> syntaxFor(const std::string& path) {
-      const auto dot = path.rfind('.');
-      const std::string ext = dot == std::string::npos ? std::string() : path.substr(dot + 1);
-      static constexpr std::array kSlash = {"c", "h", "cc", "cpp", "cxx", "hpp", "hh", "rs", "js", "mjs", "ts",
-                                            "tsx", "jsx", "java", "kt", "go", "swift", "cs", "dart", "scala",
-                                            "glsl", "frag", "vert", "qml", "css", "scss", "json", "jsonc", "zig"};
-      static constexpr std::array kHash = {"py", "sh", "bash", "zsh", "fish", "rb", "pl", "toml", "yaml", "yml",
-                                           "conf", "ini", "cmake", "nix", "r", "jl", "build"};
-      static constexpr std::array kDash = {"lua", "luau", "sql", "hs"};
-      if (std::ranges::find(kSlash, ext) != kSlash.end()) {
-        return Syntax{.lineComment = "//", .blockComments = true};
-      }
-      if (std::ranges::find(kHash, ext) != kHash.end() || path.ends_with("/meson.build")) {
-        return Syntax{.lineComment = "#"};
-      }
-      if (std::ranges::find(kDash, ext) != kDash.end()) {
-        return Syntax{.lineComment = "--"};
-      }
-      return std::nullopt;
-    }
-
-    bool isKeyword(std::string_view word) {
-      static constexpr std::array<std::string_view, 72> kWords = {
-          "auto", "break", "case", "catch", "class", "const", "constexpr", "continue", "def", "default", "delete",
-          "do", "elif", "else", "enum", "export", "extern", "false", "fn", "for", "from", "func", "function", "if",
-          "impl", "import", "in", "include", "inline", "interface", "let", "local", "loop", "match", "mod", "mut",
-          "namespace", "new", "nil", "None", "null", "nullptr", "operator", "override", "package", "private",
-          "protected", "pub", "public", "return", "self", "static", "struct", "super", "switch", "template", "then",
-          "this", "throw", "trait", "true", "True", "False", "try", "type", "typename", "use", "using", "var",
-          "virtual", "void", "while"};
-      return std::ranges::find(kWords, word) != kWords.end();
-    }
-
-    struct Token {
-      std::string_view text;
-      ColorRole role;
-    };
-
-    // Scans one line; `inBlock` carries an open /* comment from line to line.
-    std::vector<Token> scanLine(std::string_view line, const Syntax& syntax, bool& inBlock) {
-      std::vector<Token> out;
-      std::size_t plainStart = 0;
-      std::size_t i = 0;
-      const auto flush = [&](std::size_t end) {
-        if (end > plainStart) {
-          out.push_back({line.substr(plainStart, end - plainStart), ColorRole::Label1});
-        }
-      };
-      const auto emit = [&](std::size_t start, std::size_t end, ColorRole role) {
-        flush(start);
-        out.push_back({line.substr(start, end - start), role});
-        plainStart = end;
-        i = end;
-      };
-      if (inBlock) {
-        const auto close = line.find("*/");
-        if (close == std::string_view::npos) {
-          return {{line, ColorRole::Label3}};
-        }
-        inBlock = false;
-        emit(0, close + 2, ColorRole::Label3);
-      }
-      while (i < line.size()) {
-        const std::string_view rest = line.substr(i);
-        const char c = line[i];
-        if (!syntax.lineComment.empty() && rest.starts_with(syntax.lineComment)) {
-          emit(i, line.size(), ColorRole::Label3);
-        } else if (syntax.blockComments && rest.starts_with("/*")) {
-          const auto close = line.find("*/", i + 2);
-          inBlock = close == std::string_view::npos;
-          emit(i, inBlock ? line.size() : close + 2, ColorRole::Label3);
-        } else if (c == '"' || c == '\'') {
-          std::size_t end = i + 1;
-          while (end < line.size() && line[end] != c) {
-            end += line[end] == '\\' ? 2 : 1;
-          }
-          emit(i, std::min(end + 1, line.size()), ColorRole::Success);
-        } else if (std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_') {
-          std::size_t end = i;
-          while (end < line.size() && (std::isalnum(static_cast<unsigned char>(line[end])) != 0 || line[end] == '_')) {
-            ++end;
-          }
-          if (isKeyword(line.substr(i, end - i))) {
-            emit(i, end, ColorRole::Accent);
-          } else {
-            i = end;
-          }
-        } else {
-          ++i;
-        }
-      }
-      flush(line.size());
-      return out;
-    }
-  } // namespace
-
-  // One row per line (VirtualListView builds only the visible ones): the number in label_3, then the tokens.
-  class CodeLines final : public VirtualListAdapter {
-  public:
-    // Syntax lives in this file's anonymous namespace, so the class keeps its two fields, not the struct.
-    CodeLines(const std::string& text, std::string_view lineComment, bool blockComments)
-        : m_lineComment(lineComment), m_blockComments(blockComments) {
-      const Syntax syntax{.lineComment = m_lineComment, .blockComments = m_blockComments};
-      constexpr std::size_t kMaxColumns = 400;
-      std::size_t start = 0;
-      // A final newline ends the last line; it does not start an empty one.
-      while (start < text.size() || (start == 0 && text.empty())) {
-        auto end = text.find('\n', start);
-        if (end == std::string::npos) {
-          end = text.size();
-        }
-        std::string line;
-        for (std::size_t i = start; i < end && line.size() < kMaxColumns; ++i) {
-          if (text[i] == '\t') {
-            line.append(4 - line.size() % 4, ' ');
-          } else if (text[i] != '\r') {
-            line.push_back(text[i]);
-          }
-        }
-        m_lines.push_back(std::move(line));
-        start = end + 1;
-      }
-      // The /* state at each line start, so a row can be scanned alone.
-      bool inBlock = false;
-      m_blockAtStart.reserve(m_lines.size());
-      for (const std::string& line : m_lines) {
-        m_blockAtStart.push_back(inBlock);
-        if (syntax.blockComments) {
-          (void)scanLine(line, syntax, inBlock);
-        }
-      }
-      m_numberWidth = static_cast<float>(std::to_string(m_lines.size()).size()) * kDigitWidth;
-    }
-
-    [[nodiscard]] std::size_t itemCount() const override { return m_lines.size(); }
-    [[nodiscard]] float measureItem(Renderer&, std::size_t, float) override { return Tokens::spaceP16; }
-    [[nodiscard]] std::unique_ptr<Node> createItem() override {
-      auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12, .height = Tokens::spaceP16});
-      row->addChild(ui::label({.fontSize = Style::fontSizeCaption, .fontFamily = kMonospace,
-                               .color = colorSpecFromRole(ColorRole::Label3), .width = m_numberWidth,
-                               .textAlign = TextAlign::End}));
-      row->addChild(ui::row({.align = FlexAlign::Center, .clipChildren = true, .flexGrow = 1.0F}));
-      return row;
-    }
-    void bindItem(Renderer&, Node& item, std::size_t index, float, bool) override {
-      static_cast<Label*>(item.children()[0].get())->setText(std::to_string(index + 1));
-      auto* tokens = static_cast<Flex*>(item.children()[1].get());
-      while (!tokens->children().empty()) {
-        (void)tokens->removeChild(tokens->children().back().get());
-      }
-      bool inBlock = m_blockAtStart[index];
-      const Syntax syntax{.lineComment = m_lineComment, .blockComments = m_blockComments};
-      for (const Token& token : scanLine(m_lines[index], syntax, inBlock)) {
-        tokens->addChild(ui::label({.text = std::string(token.text), .fontSize = Style::fontSizeCaption,
-                                    .fontFamily = kMonospace, .color = colorSpecFromRole(token.role)}));
-      }
-    }
-
-  private:
-    static constexpr float kDigitWidth = 8.0F; // one mono 12 digit, rounded up
-    std::string_view m_lineComment; // a literal from syntaxFor()
-    bool m_blockComments = false;
-    std::vector<std::string> m_lines;
-    std::vector<bool> m_blockAtStart;
-    float m_numberWidth = 0.0F;
-  };
-
   PreviewWindow::PreviewWindow(AppLoop& loop, FileOpsClient& fileOps, Callbacks callbacks)
       : m_loop(loop), m_fileOps(fileOps), m_callbacks(std::move(callbacks)) {
     m_loop.wayland().setKeyboardEventCallback([this](const KeyboardEvent& event) { onKeyboard(event); });
@@ -430,8 +254,7 @@ namespace preview {
     m_openWith = defaultAppName(m_contentType);
     m_image = {};
     m_pages.clear();
-    m_text.clear();
-    m_textTruncated = false;
+    m_card.reset();
     m_archive.clear();
     m_archiveTotal = 0;
     m_fontPage = {};
@@ -497,18 +320,17 @@ namespace preview {
         break;
       }
       m_loop.addSource(m_helper.get());
-      m_helper->request({.op = op::Text}, [this, generation](const HelperReply& reply) {
+      m_helper->request(TextCard::request(path), [this, generation](const HelperReply& reply) {
         if (generation != m_generation) {
           return;
         }
         m_loading = false;
-        if (reply.msg.op == op::TextReply && reply.data != nullptr) {
-          const auto bytes = reply.data->bytes();
-          m_text.assign(reinterpret_cast<const char*>(bytes.data()), std::min<std::size_t>(reply.msg.a, bytes.size()));
-          m_textTruncated = reply.msg.b != 0;
-          m_shownNote = std::format("shown text {} bytes", m_text.size());
+        m_card = TextCard::from(reply);
+        if (m_card) {
+          m_shownNote = std::format("shown text {} rows", m_card->rows.size());
         } else {
-          m_failed = true;
+          m_kind = FileKind::Other;
+          m_shownNote = "shown unsupported";
         }
         invalidate();
       });
@@ -1343,11 +1165,10 @@ namespace preview {
     m_pendingUploads.clear();
     m_decoder.cancel();
     m_root.reset();
-    m_code.reset();
     m_surface.reset();
     m_pages.clear();
     m_image = {};
-    m_text.clear();
+    m_card.reset();
     m_path.clear();
     if (m_callbacks.closed) {
       m_callbacks.closed();
@@ -1439,8 +1260,6 @@ namespace preview {
   void PreviewWindow::buildScene(Renderer& renderer, float width, float height) {
     const float offset = m_restoreTop.value_or(m_scroll != nullptr ? m_scroll->scrollOffset() : 0.0F);
     m_restoreTop.reset();
-    // The old tree's code list points at the old adapter: it goes only after the tree is replaced.
-    const std::unique_ptr<CodeLines> retired = std::move(m_code);
     m_input.setSceneRoot(nullptr);
     m_scroll = nullptr;
     m_picture = nullptr;
@@ -1481,9 +1300,9 @@ namespace preview {
     }
     // Mockup §15 header detail: a code file's line count, a song's length.
     std::string detail;
-    if (m_kind == FileKind::Text && !m_loading && !m_failed && syntaxFor(m_path).has_value()) {
-      const auto lines = std::ranges::count(m_text, '\n') + (m_text.empty() || m_text.ends_with('\n') ? 0 : 1);
-      detail = i18n::trp(m_textTruncated ? "preview.text.lines-truncated" : "preview.text.lines", lines);
+    if (m_card && m_card->code()) {
+      detail = i18n::trp(m_card->truncated || m_card->more ? "preview.text.lines-truncated" : "preview.text.lines",
+                         m_card->rows.size());
     } else if (m_audioOnly && m_durationMs > 0) {
       detail = std::format("{}:{:02}", m_durationMs / 60000, (m_durationMs / 1000) % 60);
     }
@@ -1718,28 +1537,11 @@ namespace preview {
       return split;
     }
     case FileKind::Text: {
-      if (const auto syntax = syntaxFor(m_path); syntax.has_value()) {
-        m_code = std::make_unique<CodeLines>(m_textTruncated ? m_text + "\n…" : m_text, syntax->lineComment,
-                                             syntax->blockComments);
-        auto list = ui::virtualListView({.adapter = m_code.get(), .flexGrow = 1.0F});
-        // Mockup §15 code card: the lines sit on a fill_1 panel, radius 8.
-        auto box = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::spaceP12,
-                               .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Tokens::radiusR8,
-                               .clipChildren = true, .flexGrow = 1.0F});
-        box->addChild(std::move(list));
-        return box;
+      if (m_card) {
+        return m_card->build(width, std::max(1.0F, static_cast<float>(m_surface->height()) - 2.0F * kHeaderHeight),
+                             1.0F, "preview.text");
       }
-      auto scroll = ui::scrollView({.viewportPaddingH = Style::spaceLg, .viewportPaddingV = Style::spaceMd});
-      scroll->setFlexGrow(1.0F);
-      std::string text = m_text;
-      if (m_textTruncated) {
-        text += "\n…";
-      }
-      scroll->content()->addChild(ui::label({.text = std::move(text), .fontSize = Style::fontSizeCaption,
-                                             .fontFamily = kMonospace, .color = colorSpecFromRole(ColorRole::Label1),
-                                             .maxWidth = width - 2 * Style::spaceLg}));
-      m_scroll = scroll.get();
-      return scroll;
+      return message(baseName(m_path));
     }
     case FileKind::Folder: {
       // Mockup §15 folder card: "12 items · 48 MB", then the newest items as their icons.

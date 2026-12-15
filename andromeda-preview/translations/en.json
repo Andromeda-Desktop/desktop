@@ -18,6 +18,9 @@
     "page": "Page {number} (PgUp / PgDn)"
   },
   "text": {
+    "card-more": "More rows…",
+    "card-rows": "+{count} more row",
+    "card-rows-plural": "+{count} more rows",
     "lines": "{count} line",
     "lines-plural": "{count} lines",
     "lines-truncated": "{count} line+",

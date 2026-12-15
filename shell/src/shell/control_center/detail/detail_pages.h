@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "pipewire/pipewire_service.h"
 #include "shell/control_center/detail/detail_page.h"
 
 #include <chrono>
@@ -29,7 +30,6 @@ class EasyEffectsService;
 class Input;
 class NmHotspot;
 class NotificationManager;
-class PipeWireService;
 class PowerProfilesService;
 class ProgressBar;
 class Toggle;
@@ -117,6 +117,7 @@ namespace control_center {
 
     struct Switch {
       std::uint32_t target = 0;
+      AudioPortId port;
       std::string name;
       Timer timer;
     };
@@ -125,8 +126,9 @@ namespace control_center {
       bool input;
       bool current;
       ChoiceIndicator indicator;
+      AudioPortId port;
     };
-    void switchDevice(std::uint32_t id, bool input);
+    void switchDevice(std::uint32_t id, bool input, AudioPortId port = {});
     void sync() override;
     void releaseControls() override;
 

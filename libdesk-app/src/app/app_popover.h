@@ -15,6 +15,11 @@ public:
   // Below: under the anchor, right edges lined up. Beside: right of the anchor, bottom edges lined up.
   enum class Side : std::uint8_t { Below, Beside };
 
+  struct KeyHandler {
+    virtual ~KeyHandler() = default;
+    virtual bool handlePopoverKey(const KeyboardEvent& event) = 0;
+  };
+
   struct Request {
     Surface* parent = nullptr;
     std::uint32_t serial = 0;
@@ -58,6 +63,7 @@ protected:
     return {.horizontal = popup_chrome::HorizontalAttachment::Right, .vertical = popup_chrome::VerticalAttachment::Center};
   }
   void onSheetClose() override;
+  bool preDispatchKeyboard(const KeyboardEvent& event) override;
 
 private:
   [[nodiscard]] PopupSurfaceConfig popupConfig() const;
