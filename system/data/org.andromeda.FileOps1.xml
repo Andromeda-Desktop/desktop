@@ -115,6 +115,11 @@
       <arg name="fresh" type="b" direction="in" />
       <arg name="job" type="o" direction="out" />
     </method>
+    <!-- "caches" or "home-trash" only; a session job whose Result is JSON {removed, skipped}. -->
+    <method name="StorageCleanup">
+      <arg name="kind" type="s" direction="in" />
+      <arg name="job" type="o" direction="out" />
+    </method>
     <!-- (path, bytes, is_dir) in path, largest first; folder sizes from the last StorageScan covering it. -->
     <method name="StorageFolder">
       <arg name="path" type="ay" direction="in" />

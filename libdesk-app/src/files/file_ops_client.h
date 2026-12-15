@@ -113,6 +113,7 @@ public:
   };
   using FolderSizes = std::function<void(std::vector<SizedPath> items, const std::string& error)>;
   // Folders (sizes from the last scan) and files in `folder`, largest first.
+  void storageCleanup(const std::string& kind, std::function<void(const std::string& json, const std::string& error)> finished);
   void storageFolder(const std::filesystem::path& folder, FolderSizes done);
   void compress(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& archive,
                 const std::string& format, const std::string& password, std::uint64_t volumeSize, Started done = {});

@@ -253,6 +253,11 @@ void FileOpsClient::storageScan(const std::filesystem::path& root, bool fresh, S
                   std::move(finished));
 }
 
+void FileOpsClient::storageCleanup(const std::string& kind,
+                                   std::function<void(const std::string& json, const std::string& error)> finished) {
+  startWithResult("StorageCleanup", [=](auto& c) { c.withArguments(kind); }, {}, std::move(finished));
+}
+
 void FileOpsClient::storageFolder(const std::filesystem::path& folder, FolderSizes done) {
   std::weak_ptr<bool> alive = m_alive;
   try {

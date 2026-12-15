@@ -374,6 +374,7 @@ enum Request {
     Checksum(PathBuf, String),
     /// Root, walk again even when a recent scan exists.
     StorageScan(PathBuf, bool),
+    StorageCleanup(storage::CleanupKind),
     /// Paths, tags, mode.
     SetTags(Vec<PathBuf>, Vec<String>, tags::Mode),
 }
@@ -433,6 +434,13 @@ fn run(request: Request, shared: &Shared) {
         Request::StorageScan(root, fresh) => match storage::scan(&root, fresh, shared) {
             Ok(summary) => {
                 lock(&shared.status).result = serde_json::to_string(&summary).unwrap_or_default();
+                (Vec::new(), Ok(()))
+            }
+            Err(e) => (Vec::new(), Err(e)),
+        },
+        Request::StorageCleanup(kind) => match storage::cleanup(kind, shared) {
+            Ok(report) => {
+                lock(&shared.status).result = serde_json::to_string(&report).unwrap_or_default();
                 (Vec::new(), Ok(()))
             }
             Err(e) => (Vec::new(), Err(e)),
@@ -506,7 +514,7 @@ fn totals(request: &Request) -> (u64, u64, u64) {
         Request::Link(sources, _) => (sources.len() as u64, 0),
         Request::Rename(..) | Request::NewFolder(..) => (1, 0),
         Request::RenameMany(items) => (items.len() as u64, 0),
-        Request::Extract(..) | Request::StorageScan(..) => (0, 0),
+        Request::Extract(..) | Request::StorageScan(..) | Request::StorageCleanup(..) => (0, 0),
         Request::SetPermissions(paths, ..) | Request::SetOwner(paths, ..) | Request::SetTags(paths, ..) => {
             (paths.len() as u64, 0)
         }
@@ -851,6 +859,20 @@ impl Manager {
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         let root = paths(vec![root])?.remove(0);
         let job = self.start(conn, "storage_scan", Request::StorageScan(root, fresh)).await?;
+        self.jobs_changed(&emitter).await?;
+        Ok(job)
+    }
+
+    /// Cleans just the user's scan-scoped caches or home Trash. Result: JSON {removed, skipped}.
+    async fn storage_cleanup(
+        &mut self,
+        kind: String,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let kind = storage::CleanupKind::parse(&kind)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("invalid storage cleanup kind".into()))?;
+        let job = self.start(conn, "storage_cleanup", Request::StorageCleanup(kind)).await?;
         self.jobs_changed(&emitter).await?;
         Ok(job)
     }

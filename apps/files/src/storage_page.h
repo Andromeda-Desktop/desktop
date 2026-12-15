@@ -19,9 +19,7 @@ class StoragePage : public std::enable_shared_from_this<StoragePage> {
 public:
   struct Actions {
     std::function<void()> rebuild;
-    std::function<void()> emptyTrash;                                   // for good; the page has confirmed
     std::function<void(std::vector<std::filesystem::path>)> trash;      // with the host's undo toast
-    std::function<void(std::vector<std::filesystem::path>)> remove;     // for good; the page has confirmed
     std::function<void(const std::filesystem::path&)> open;             // show the folder in Files
   };
 
@@ -32,8 +30,10 @@ public:
     std::vector<std::pair<std::filesystem::path, std::uint64_t>> largest;
     std::uint64_t trash = 0;
     std::uint64_t caches = 0;
+    std::string cacheLocation;
     std::uint64_t oldDownloads = 0;
     std::vector<std::filesystem::path> oldDownloadItems;
+    std::uint64_t skipped = 0;
     std::uint64_t scannedAt = 0; // seconds since the epoch
     bool cached = false;         // from the daemon's disk cache: may predate changes made while it was down
   };
@@ -54,6 +54,7 @@ private:
   };
 
   void drill(const std::filesystem::path& folder);
+  void cleanup(const char* kind);
   void later(std::function<void()> fn);
   [[nodiscard]] std::unique_ptr<Node> buildBar(float s) const;
   [[nodiscard]] std::unique_ptr<Node> buildFolders(float s);
@@ -63,6 +64,9 @@ private:
   std::filesystem::path m_root;
   Actions m_actions;
   bool m_scanning = false;
+  bool m_cleaning = false;
+  bool m_cleanupPartial = false;
+  std::string m_cleanupMessage;
   std::string m_usage; // "120 GB used of 500 GB", read with each scan off the UI thread
   std::string m_error;
   std::optional<Summary> m_summary;

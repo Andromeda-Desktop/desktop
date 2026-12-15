@@ -20,7 +20,9 @@ fill() { mkdir -p "$(dirname "$1")"; head -c "$2" /dev/urandom > "$1"; }
 fill "$HOME_DIR/Pictures/a.jpg" 300000
 fill "$HOME_DIR/Music/b.flac" 200000
 fill "$HOME_DIR/Documents/c.pdf" 100000
-fill "$HOME_DIR/.cache/app/blob" 400000
+fill "$HOME_DIR/custom-cache/app/blob" 400000
+fill "$HOME_DIR/.cache/not-selected" 20000
+fill "$RUNTIME/another-volume/.Trash-test/files/keep" 50000
 fill "$HOME_DIR/.local/share/Trash/files/old.txt" 50000
 mkdir -p "$HOME_DIR/.local/share/Trash/info"
 printf '[Trash Info]\nPath=%s/old.txt\nDeletionDate=2026-01-01T00:00:00\n' "$HOME_DIR" \
@@ -41,7 +43,7 @@ BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 env_app=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_DATA_HOME="$HOME_DIR/.local/share"
-  XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CONFIG_HOME="$HOME_DIR/.config" XDG_CACHE_HOME="$HOME_DIR/.cache")
+  XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CONFIG_HOME="$HOME_DIR/.config" XDG_CACHE_HOME="$HOME_DIR/custom-cache")
 "${env_app[@]}" XDG_RUNTIME_DIR="$RUNTIME" "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
 run "${env_app[@]}" ANDROMEDA_LOG_LEVEL=debug "$FILES" "$HOME_DIR" > "$OUT/files.log" 2>&1 &
 
@@ -64,4 +66,19 @@ read -r cats trash caches old ms < <(sed -E 's/storage scan ([0-9]+) categories,
 [[ $ms -le $BUDGET_MS ]] || fail "the scan took $ms ms, budget $BUDGET_MS ms"
 run "$ANDROMEDA" settle > /dev/null
 run grim "$OUT/storage.png"
+cleanup() {
+  DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d org.andromeda.FileOps1 -o /org/andromeda/FileOps1 \
+    -m org.andromeda.FileOps1.StorageCleanup "$1" | grep -oE '/org/andromeda/FileOps1/Job/[0-9]+'
+}
+job_done() {
+  DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d org.andromeda.FileOps1 -o "$1" \
+    -m org.freedesktop.DBus.Properties.Get org.andromeda.FileOps1.Job State | grep -q "'done'"
+}
+job=$(cleanup caches)
+wait_for "clearing custom XDG caches did not finish" job_done "$job"
+[[ ! -e "$HOME_DIR/custom-cache/app/blob" && -f "$HOME_DIR/.cache/not-selected" ]] || fail "cache scope changed"
+job=$(cleanup home-trash)
+wait_for "emptying Home Trash did not finish" job_done "$job"
+[[ ! -e "$HOME_DIR/.local/share/Trash/files/old.txt" && ! -e "$HOME_DIR/.local/share/Trash/info/old.txt.trashinfo" &&
+   -f "$RUNTIME/another-volume/.Trash-test/files/keep" ]] || fail "Trash scope changed"
 echo "pass files_storage"

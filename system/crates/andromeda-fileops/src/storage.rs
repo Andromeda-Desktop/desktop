@@ -2,13 +2,18 @@
 //! Runs as a job on a blocking worker; the folder sizes stay cached so drill-down needs no second walk.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::ffi::{OsStr, OsString};
+use std::{fs, io};
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, ResolveFlags, openat, openat2, statat, unlinkat};
+use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::ops::{Control, OpError, OpResult};
@@ -66,7 +71,6 @@ pub fn category(path: &Path, home: &Path) -> Category {
     if let Ok(rel) = path.strip_prefix(home) {
         let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
         match first.as_str() {
-            ".cache" => return Category::Caches,
             ".local" | ".var" | ".steam" | ".cargo" | ".rustup" | ".npm" | ".config" => return Category::Apps,
             _ => {}
         }
@@ -98,6 +102,10 @@ pub struct Summary {
     pub trash: u64,
     pub caches: u64,
     pub old_downloads: u64,
+    #[serde(default)]
+    pub skipped: u64,
+    #[serde(default)]
+    pub cache_location: Option<PathBuf>,
     /// Downloads not changed for 90 days, largest first (at most 500).
     pub old_download_items: Vec<(PathBuf, u64)>,
     pub scanned_at: u64,
@@ -117,6 +125,209 @@ static CACHE: LazyLock<Mutex<HashMap<PathBuf, Cache>>> = LazyLock::new(|| Mutex:
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+fn xdg_home(key: &str, default: PathBuf) -> PathBuf {
+    std::env::var_os(key).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or(default)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum CleanupKind {
+    Caches,
+    Trash,
+}
+
+impl CleanupKind {
+    pub fn parse(kind: &str) -> Option<Self> {
+        match kind {
+            "caches" => Some(Self::Caches),
+            "home-trash" => Some(Self::Trash),
+            _ => None,
+        }
+    }
+}
+
+struct CleanupScope {
+    caches: Option<PathBuf>,
+    trash: Option<PathBuf>,
+}
+
+impl CleanupScope {
+    fn new(home: &Path, cache: PathBuf, data: &Path) -> Self {
+        let trash = data.join("Trash");
+        let caches = (scoped(home, &cache).is_some() && !data.starts_with(&cache) && !cache.starts_with(&trash))
+            .then_some(cache);
+        let trash = scoped(home, &trash).is_some().then_some(trash);
+        Self { caches, trash }
+    }
+
+    fn from_env(home: &Path) -> Self {
+        Self::new(
+            home,
+            xdg_home("XDG_CACHE_HOME", home.join(".cache")),
+            &xdg_home("XDG_DATA_HOME", home.join(".local/share")),
+        )
+    }
+}
+
+/// Only cleanup roots that the home scan covers. An XDG override elsewhere must not expand a destructive action.
+fn scoped<'a>(home: &Path, path: &'a Path) -> Option<&'a Path> {
+    let rel = path.strip_prefix(home).ok()?;
+    (home.is_absolute()
+        && home != Path::new("/")
+        && !rel.as_os_str().is_empty()
+        && rel.components().all(|c| matches!(c, Component::Normal(_))))
+    .then_some(rel)
+}
+
+const CLEAN_DIR: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC).union(OFlags::NOFOLLOW);
+const CLEAN_RESOLVE: ResolveFlags = ResolveFlags::BENEATH.union(ResolveFlags::NO_SYMLINKS).union(ResolveFlags::NO_XDEV);
+
+fn clean_open(dir: &OwnedFd, path: &Path) -> rustix::io::Result<OwnedFd> {
+    openat2(dir, path, CLEAN_DIR, Mode::empty(), CLEAN_RESOLVE)
+}
+
+#[derive(Default, Serialize)]
+pub struct CleanupReport {
+    removed: u64,
+    skipped: u64,
+}
+
+/// Enumerate before unlinking: don't remove entries from a directory while its iteration is still in progress.
+fn clean_names(dir: &OwnedFd) -> rustix::io::Result<Vec<OsString>> {
+    Dir::read_from(dir)?
+        .filter_map(|entry| match entry {
+            Ok(entry) if entry.file_name().to_bytes() == b"." || entry.file_name().to_bytes() == b".." => None,
+            Ok(entry) => Some(Ok(OsStr::from_bytes(entry.file_name().to_bytes()).to_os_string())),
+            Err(e) => Some(Err(e)),
+        })
+        .collect()
+}
+
+fn clean_entry(
+    dir: &OwnedFd,
+    name: &OsStr,
+    depth: usize,
+    ctl: &dyn Control,
+    report: &mut CleanupReport,
+) -> bool {
+    if ctl.cancelled() {
+        return false;
+    }
+    match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(st) if FileType::from_raw_mode(st.st_mode) == FileType::Directory => {
+            if depth == 256 {
+                report.skipped += 1;
+                return false;
+            }
+            let children = clean_open(dir, Path::new(name)).and_then(|child| {
+                let names = clean_names(&child)?;
+                let mut all = true;
+                for name in names {
+                    if !clean_entry(&child, &name, depth + 1, ctl, report) {
+                        all = false;
+                    }
+                    if ctl.cancelled() {
+                        break;
+                    }
+                }
+                Ok(all)
+            });
+            match children {
+                Ok(false) => return false, // Keep the directory and report the child that couldn't be cleaned.
+                Err(Errno::NOENT) => return true,
+                Err(_) => {
+                    report.skipped += 1;
+                    return false;
+                }
+                Ok(true) => {}
+            }
+            if ctl.cancelled() {
+                return false;
+            }
+            match unlinkat(dir, name, AtFlags::REMOVEDIR) {
+                Ok(()) => report.removed += 1,
+                Err(Errno::NOENT) => {}
+                Err(_) => {
+                    report.skipped += 1;
+                    return false;
+                }
+            }
+            true
+        }
+        Ok(_) => match unlinkat(dir, name, AtFlags::empty()) {
+            Ok(()) => {
+                report.removed += 1;
+                true
+            }
+            Err(Errno::NOENT) => true,
+            Err(_) => {
+                report.skipped += 1;
+                false
+            }
+        },
+        Err(Errno::NOENT) => true,
+        Err(_) => {
+            report.skipped += 1;
+            false
+        }
+    }
+}
+
+/// An ordinary session job. No caller-supplied path, and no permission or mount boundary is bypassed.
+pub fn cleanup(kind: CleanupKind, ctl: &dyn Control) -> OpResult<CleanupReport> {
+    let home = home();
+    cleanup_rooted(&home, &CleanupScope::from_env(&home), kind, ctl)
+}
+
+fn cleanup_rooted(home: &Path, scope: &CleanupScope, kind: CleanupKind, ctl: &dyn Control) -> OpResult<CleanupReport> {
+    let base = match kind {
+        CleanupKind::Caches => scope.caches.as_ref(),
+        CleanupKind::Trash => scope.trash.as_ref(),
+    }
+    .ok_or_else(|| OpError::Io(home.to_path_buf(), io::Error::other("cleanup location is outside the home scan")))?;
+    let rel = scoped(home, base).ok_or_else(|| OpError::Io(base.clone(), io::Error::other("invalid cleanup location")))?;
+    let map = |e: Errno| OpError::Io(base.clone(), e.into());
+    let home_fd = openat(CWD, home, CLEAN_DIR, Mode::empty()).map_err(map)?;
+    let mut report = CleanupReport::default();
+    let base_fd = match clean_open(&home_fd, rel) {
+        Ok(dir) => dir,
+        Err(Errno::NOENT) => return Ok(report),
+        Err(e) => return Err(map(e)),
+    };
+    let (files, info) = match kind {
+        CleanupKind::Caches => (base_fd, None),
+        CleanupKind::Trash => {
+            let open = |component| match clean_open(&base_fd, Path::new(component)) {
+                Ok(dir) => Ok(Some(dir)),
+                Err(Errno::NOENT) => Ok(None),
+                Err(e) => Err(map(e)),
+            };
+            let Some(files) = open("files")? else { return Ok(report) };
+            (files, open("info")?)
+        }
+    };
+    for name in clean_names(&files).map_err(map)? {
+        if ctl.cancelled() {
+            return Err(OpError::Cancelled);
+        }
+        if clean_entry(&files, &name, 0, ctl, &mut report)
+            && let Some(ref info) = info
+        {
+            let mut sidecar = name;
+            sidecar.push(".trashinfo");
+            if let Err(e) = unlinkat(info, &sidecar, AtFlags::empty())
+                && e != Errno::NOENT
+            {
+                report.skipped += 1;
+            }
+        }
+        ctl.progress(report.removed, 0, base);
+    }
+    if ctl.cancelled() {
+        return Err(OpError::Cancelled);
+    }
+    Ok(report)
 }
 
 /// Bytes on disk (blocks), so sparse files count what they use.
@@ -140,7 +351,8 @@ pub fn scan(root: &Path, fresh: bool, ctl: &dyn Control) -> OpResult<Summary> {
     {
         return Ok(saved);
     }
-    scan_rooted(root, &home(), ctl)
+    let home = home();
+    scan_rooted(root, &home, &CleanupScope::from_env(&home), ctl)
 }
 
 /// The walk behind `scan`, with the home folder that decides caches, app data, Trash and Downloads.
@@ -156,6 +368,7 @@ struct Part {
     caches: u64,
     old: u64,
     files: u64,
+    skipped: u64,
 }
 
 /// Folders waiting to be read, and how many walkers are reading one now.
@@ -170,8 +383,9 @@ struct Walk<'a> {
     device: u64,
     now: SystemTime,
     downloads: PathBuf,
-    trash: PathBuf,
-    caches: PathBuf,
+    trash_files: Option<PathBuf>,
+    cache_dir: Option<&'a Path>,
+    scan_cache: Option<PathBuf>,
     queue: Mutex<Queue>,
     wake: Condvar,
     stop: AtomicBool,
@@ -221,9 +435,16 @@ impl Walk<'_> {
             let mut found = Vec::new();
             let mut here = 0u64;
             if let Ok(entries) = fs::read_dir(&dir) {
-                for entry in entries.flatten() {
+                for entry in entries {
+                    let Ok(entry) = entry else {
+                        part.skipped += 1;
+                        continue;
+                    };
                     // DirEntry::metadata does not follow links (fstatat on the open folder).
-                    let Ok(meta) = entry.metadata() else { continue };
+                    let Ok(meta) = entry.metadata() else {
+                        part.skipped += 1;
+                        continue;
+                    };
                     if meta.dev() != self.device {
                         continue;
                     }
@@ -240,10 +461,14 @@ impl Walk<'_> {
                     let path = entry.path();
                     here += bytes;
                     part.files += 1;
-                    *part.per_category.entry(category(&path, self.home)).or_default() += bytes;
-                    if path.starts_with(&self.trash) {
+                    let in_cache = self.cache_dir.is_some_and(|p| path.starts_with(p))
+                        && self.scan_cache.as_ref().is_none_or(|p| !path.starts_with(p));
+                    let in_trash = self.trash_files.as_ref().is_some_and(|p| path.starts_with(p));
+                    let category = if in_cache { Category::Caches } else { category(&path, self.home) };
+                    *part.per_category.entry(category).or_default() += bytes;
+                    if in_trash {
                         part.trash += bytes;
-                    } else if path.starts_with(&self.caches) {
+                    } else if in_cache {
                         part.caches += bytes;
                     } else if path.starts_with(&self.downloads)
                         && meta.modified().is_ok_and(|m| self.now.duration_since(m).is_ok_and(|age| age > OLD_DOWNLOAD))
@@ -252,6 +477,8 @@ impl Walk<'_> {
                         part.old_items.push((path, bytes));
                     }
                 }
+            } else {
+                part.skipped += 1;
             }
             part.total += here;
             self.files.fetch_add(part.files - counted, Ordering::Relaxed);
@@ -266,7 +493,7 @@ impl Walk<'_> {
 
 /// The walk behind `scan`, with the home folder that decides caches, app data, Trash and Downloads. Folders are read
 /// by one walker per core; each folder's size is summed once from its files and subfolders after the walk.
-fn scan_rooted(root: &Path, home: &Path, ctl: &dyn Control) -> OpResult<Summary> {
+fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Control) -> OpResult<Summary> {
     let root_meta = fs::symlink_metadata(root).map_err(|e| OpError::Io(root.to_path_buf(), e))?;
     let walk = Walk {
         root,
@@ -274,8 +501,9 @@ fn scan_rooted(root: &Path, home: &Path, ctl: &dyn Control) -> OpResult<Summary>
         device: root_meta.dev(),
         now: SystemTime::now(),
         downloads: home.join("Downloads"),
-        trash: home.join(".local/share/Trash"),
-        caches: home.join(".cache"),
+        trash_files: cleanup.trash.as_ref().map(|p| p.join("files")),
+        cache_dir: cleanup.caches.as_deref(),
+        scan_cache: cleanup.caches.as_ref().map(|p| p.join(SCAN_CACHE_LOCATION)),
         queue: Mutex::new(Queue { todo: vec![root.to_path_buf()], busy: 0 }),
         wake: Condvar::new(),
         stop: AtomicBool::new(false),
@@ -305,7 +533,9 @@ fn scan_rooted(root: &Path, home: &Path, ctl: &dyn Control) -> OpResult<Summary>
     let mut per_category: HashMap<Category, u64> = HashMap::new();
     let mut old_items = Vec::new();
     let (mut total, mut trash_bytes, mut cache_bytes, mut old_bytes, mut files) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut skipped = 0;
     for part in parts {
+        skipped += part.skipped;
         dirs.extend(part.direct);
         for (category, bytes) in part.per_category {
             *per_category.entry(category).or_default() += bytes;
@@ -339,9 +569,11 @@ fn scan_rooted(root: &Path, home: &Path, ctl: &dyn Control) -> OpResult<Summary>
         total,
         categories,
         largest: largest(root, &dirs),
-        trash: trash_bytes,
+        trash: if root == home { trash_bytes } else { 0 },
         caches: cache_bytes,
         old_downloads: old_bytes,
+        skipped,
+        cache_location: if root == home { cleanup.caches.clone() } else { None },
         old_download_items: old_items,
         scanned_at: walk.now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
         cached: false,
@@ -357,11 +589,13 @@ fn scan_rooted(root: &Path, home: &Path, ctl: &dyn Control) -> OpResult<Summary>
 
 /// The last scan of `root` on disk (`$XDG_CACHE_HOME/andromeda/storage`), so the page shows numbers at once after a
 /// restart while a fresh walk runs.
+const SCAN_CACHE_LOCATION: &str = "andromeda/storage-v2";
+
 fn saved_path(root: &Path) -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME").map_or_else(|| home().join(".cache"), PathBuf::from);
+    let base = xdg_home("XDG_CACHE_HOME", home().join(".cache"));
     let name: String =
         root.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    base.join("andromeda/storage").join(format!("{name}.json"))
+    base.join(SCAN_CACHE_LOCATION).join(format!("{name}.json"))
 }
 
 fn save(summary: &Summary) {
@@ -500,6 +734,75 @@ mod tests {
     }
 
     fn scan_with_home(home: &Path, ctl: &dyn Control) -> Summary {
-        scan_rooted(home, home, ctl).expect("scan")
+        let scope = CleanupScope::new(home, home.join(".cache"), &home.join(".local/share"));
+        scan_rooted(home, home, &scope, ctl).expect("scan")
+    }
+
+    #[test]
+    fn cleanup_respects_xdg_scope_and_leaves_external_trash() {
+        let root = tempfile::tempdir().expect("tmp");
+        let h = root.path().join("home");
+        let cache = h.join("my-cache");
+        let data = h.join("my-data");
+        let fake_volume = root.path().join("other-volume");
+        let home_trash = data.join("Trash");
+        let write = |p: &Path| {
+            fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+            fs::write(p, b"fixture").expect("write");
+        };
+        let default_cache = h.join(".cache/leave");
+        let unrelated = h.join("Documents/leave");
+        let external_trash = fake_volume.join(".Trash-1000/files/leave");
+        write(&default_cache);
+        write(&unrelated);
+        write(&external_trash);
+        write(&cache.join("app/item"));
+        write(&home_trash.join("files/item"));
+        write(&home_trash.join("info/item.trashinfo"));
+        std::os::unix::fs::symlink(&unrelated, cache.join("link")).expect("symlink");
+
+        let scope = CleanupScope::new(&h, cache.clone(), &data);
+        let before = scan_rooted(&h, &h, &scope, &Quietly).expect("scan");
+        assert!(before.caches > 0);
+        assert!(before.trash > 0);
+        assert_eq!(before.cache_location, Some(cache.clone()));
+        let clean = cleanup_rooted(&h, &scope, CleanupKind::Caches, &Quietly).expect("clear");
+        assert_eq!((clean.removed, clean.skipped), (3, 0));
+        let trash = cleanup_rooted(&h, &scope, CleanupKind::Trash, &Quietly).expect("trash");
+        assert_eq!((trash.removed, trash.skipped), (1, 0));
+        assert!(!home_trash.join("info/item.trashinfo").exists());
+        assert!(cache.is_dir());
+        assert!(default_cache.exists() && unrelated.exists() && external_trash.exists());
+        let after = scan_rooted(&h, &h, &scope, &Quietly).expect("scan again");
+        assert_eq!((after.caches, after.trash), (0, 0));
+
+        let out = CleanupScope::new(&h, fake_volume.clone(), &data);
+        assert!(cleanup_rooted(&h, &out, CleanupKind::Caches, &Quietly).is_err());
+        assert!(external_trash.exists());
+    }
+
+    #[test]
+    fn cleanup_reports_partial_permission_failure_without_retrying_as_admin() {
+        use std::os::unix::fs::PermissionsExt as _;
+        if rustix::process::geteuid().as_raw() == 0 {
+            return; // Run as the desktop user; root can read the fixture by design.
+        }
+        let home = tempfile::tempdir().expect("tmp");
+        let h = home.path();
+        let cache = h.join(".cache");
+        let blocked = cache.join("blocked");
+        fs::create_dir_all(&blocked).expect("mkdir");
+        fs::write(blocked.join("keep"), b"keep").expect("write");
+        fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000)).expect("deny");
+        fs::write(cache.join("remove"), b"remove").expect("write");
+        let scope = CleanupScope::new(h, cache.clone(), &h.join(".local/share"));
+        let before = scan_rooted(h, h, &scope, &Quietly);
+        let cleaned = cleanup_rooted(h, &scope, CleanupKind::Caches, &Quietly);
+        fs::set_permissions(&blocked, fs::Permissions::from_mode(0o700)).expect("restore fixture permissions");
+        assert_eq!(before.expect("scan").skipped, 1);
+        let cleaned = cleaned.expect("clear");
+        assert_eq!((cleaned.removed, cleaned.skipped), (1, 1));
+        assert!(blocked.join("keep").is_file());
+        assert!(!cache.join("remove").exists());
     }
 }

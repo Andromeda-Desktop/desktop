@@ -3128,14 +3128,9 @@ void FilesWindow::showStorage() {
       m_app.fileOps(), g_get_home_dir(),
       StoragePage::Actions{
           .rebuild = [this] { m_window.requestRebuild(); },
-          .emptyTrash = [this] { emptyTrash(); },
           .trash =
               [this](std::vector<fs::path> paths) {
                 startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) { ops.trash(paths, done); });
-              },
-          .remove =
-              [this](std::vector<fs::path> paths) {
-                startJob("delete", paths.size(), [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
               },
           .open = [this](const fs::path& folder) { m_browser->jump(folder); },
       });
@@ -4781,7 +4776,8 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
   }
   if (!m_jobs.contains(job.path)) {
     // Another window's job can change the Trash, which has no watcher.
-    const bool touchesTrash = job.kind == "trash" || job.kind == "restore" || job.kind == "undo" || job.kind == "delete";
+    const bool touchesTrash = job.kind == "trash" || job.kind == "restore" || job.kind == "undo" ||
+                              job.kind == "delete" || job.kind == "storage_cleanup";
     // The Trash listing and its sidebar count follow it.
     if (touchesTrash && job.finished() && m_trashReloaded.insert(job.path).second) {
       forgetTrashDirs();
