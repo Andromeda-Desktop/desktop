@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+class DocumentOpen;
 class Popup;
 class Subsurface;
 class TextInputService;
@@ -143,6 +144,8 @@ public:
   [[nodiscard]] virtual bool serverPresent() const = 0;
   // The platform's input method service; the caller owns it and hands it to setTextInputService().
   [[nodiscard]] virtual std::unique_ptr<TextInputService> createTextInputService() = 0;
+  // Native document events can arrive during connect(), before the first window exists.
+  [[nodiscard]] virtual DocumentOpen* documentOpen() noexcept { return nullptr; }
 };
 
 // The display of the platform this build targets, not yet connected.

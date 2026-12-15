@@ -4,8 +4,12 @@
 #include "annotations.h"
 #include "document_input.h"
 #include "document_model.h"
+#ifdef __APPLE__
+#include "document_session.h"
+#else
 #include "file_kind.h"
 #include "helper_client.h"
+#endif
 #include "image_loader.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
@@ -15,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -111,7 +116,8 @@ namespace viewer {
   private:
     enum class Mode : std::uint8_t { Empty, Loading, Pdf, Image, Error };
     struct Page {
-      std::shared_ptr<preview::MappedFd> pixels;
+      std::shared_ptr<const void> pixels;
+      std::span<const std::uint8_t> bytes;
       std::uint32_t width = 0;
       std::uint32_t height = 0;
       std::uint32_t stride = 0;
@@ -150,7 +156,7 @@ namespace viewer {
       float y0 = 0.0F;
       float x1 = 0.0F;
       float y1 = 0.0F;
-      std::uint32_t unit = preview::kSelectGlyph; // a double click selects words, a triple click lines
+      std::uint32_t unit = 0; // a double click selects words, a triple click lines
       std::vector<RectF> rects;
       std::string text;
     };
@@ -260,7 +266,13 @@ namespace viewer {
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run
     RequestEpoch m_search;
 
+#ifdef __APPLE__
+    std::unique_ptr<preview::DocumentSession> m_helper;
+    void openSelectedFile();
+#else
     std::unique_ptr<preview::HelperClient> m_helper;
+    preview::ImageDecoder m_decoder;
+#endif
     DocumentModel m_model;
     std::vector<Page> m_pages;
     std::vector<Page> m_thumbs;
@@ -407,7 +419,6 @@ namespace viewer {
     // The selection under the Highlight tool turns into a highlight when its last select reply arrives.
     bool m_highlightOnSelect = false;
 
-    preview::ImageDecoder m_decoder;
     preview::Pixels m_image;
     std::vector<std::filesystem::path> m_folder;
     std::size_t m_folderIndex = 0;

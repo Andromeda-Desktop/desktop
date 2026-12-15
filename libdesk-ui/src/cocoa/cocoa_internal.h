@@ -4,6 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include "platform/display.h"
+#include "platform/document_open.h"
 #include "platform/popup.h"
 #include "platform/subsurface.h"
 #include "platform/toplevel.h"
@@ -123,6 +124,7 @@ public:
   void setDragPress(NSEvent* event) { m_dragPress = event; }
   void setReopenCallback(std::function<void()> reopen) override { m_reopen = std::move(reopen); }
   void setQuitCallback(std::function<void(Quit)> quit) override { m_quit = std::move(quit); }
+  [[nodiscard]] DocumentOpen* documentOpen() noexcept override { return &m_documents; }
   void reopen();
   // The quit callback, else every Toplevel gets a close request; each may refuse it. True: the process may exit now.
   [[nodiscard]] bool requestQuit(Quit how);
@@ -130,6 +132,7 @@ public:
   [[nodiscard]] static NSScreen* screenOf(OutputId output);
 
 private:
+  DocumentOpen m_documents;
   std::function<void()> m_reopen;
   std::function<void(Quit)> m_quit;
   std::unordered_set<CocoaSurface*> m_surfaces;

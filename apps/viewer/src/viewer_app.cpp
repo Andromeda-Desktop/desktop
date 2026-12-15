@@ -8,10 +8,12 @@
 #include "viewer_tabs.h"
 #include "viewer_window.h"
 #include "app/file_chooser.h"
+#ifndef __APPLE__
 #include "share/link_share.h"
-#include "wayland/wayland_connection.h"
+#endif
 
 #include <gio/gio.h>
+#include "app/app_window.h"
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace viewer {
@@ -29,14 +31,17 @@ namespace viewer {
 
   ViewerApp::ViewerApp() : DeskApp({.id = kAppId, .name = "Viewer"}) {
     i18n::Service::instance().addDomain("viewer", ANDROMEDA_TRANSLATIONS_DIR);
+    acceptDocumentOpens([this](const auto& uris) { return openSelection(uris, {}); });
   }
 
   ViewerApp::~ViewerApp() = default;
 
   void ViewerApp::startup() {
+#ifndef __APPLE__
     if (bus() != nullptr) {
       m_linkShare = std::make_unique<LinkShare>(*bus());
     }
+#endif
     addCommands();
   }
 
@@ -54,8 +59,11 @@ namespace viewer {
                       .alternate = altSym != 0 ? std::optional<KeyChord>(KeyChord{altSym, mods}) : std::nullopt});
     };
     add("edit.find", i18n::tr("viewer.commands.find"), "Edit", XKB_KEY_f, KeyMod::Ctrl, &ViewerWindow::focusSearch);
+#ifndef __APPLE__
     add("edit.copy", i18n::tr("desk.edit.copy"), "Edit", XKB_KEY_c, KeyMod::Ctrl, &ViewerWindow::copySelection);
+#endif
     add("file.copy-path", i18n::tr("viewer.commands.copy-path"), "File", XKB_KEY_c, KeyMod::Ctrl | KeyMod::Alt, &ViewerWindow::copyPath);
+#ifndef __APPLE__
     commands().add({.id = "file.share", .label = i18n::tr("viewer.commands.share"), .group = "File",
                     .enabled = [this] { return active() != nullptr && !active()->path().empty(); },
                     .run = [this] {
@@ -64,14 +72,17 @@ namespace viewer {
                       }
                     }});
     add("edit.select-all", i18n::tr("desk.edit.select-all"), "Edit", XKB_KEY_a, KeyMod::Ctrl, &ViewerWindow::selectAll);
+#endif
     add("view.zoom-in", i18n::tr("viewer.commands.zoom-in"), "View", XKB_KEY_plus, KeyMod::Ctrl, &ViewerWindow::zoomIn, XKB_KEY_equal);
     add("view.zoom-out", i18n::tr("viewer.commands.zoom-out"), "View", XKB_KEY_minus, KeyMod::Ctrl, &ViewerWindow::zoomOut);
     add("view.zoom-fit", i18n::tr("viewer.commands.zoom-fit"), "View", XKB_KEY_0, KeyMod::Ctrl, &ViewerWindow::zoomFit);
     add("view.zoom-actual", i18n::tr("viewer.commands.zoom-actual"), "View", XKB_KEY_1, KeyMod::Ctrl, &ViewerWindow::zoomActual);
     add("view.zoom-page", i18n::tr("viewer.commands.zoom-page"), "View", XKB_KEY_2, KeyMod::Ctrl, &ViewerWindow::zoomFitPage);
+#ifndef __APPLE__
     add("edit.undo", i18n::tr("viewer.commands.undo"), "Edit", XKB_KEY_z, KeyMod::Ctrl, &ViewerWindow::undo);
     add("edit.redo", i18n::tr("viewer.commands.redo"), "Edit", XKB_KEY_z, KeyMod::Ctrl | KeyMod::Shift, &ViewerWindow::redo);
     add("file.save", i18n::tr("viewer.commands.save"), "File", XKB_KEY_s, KeyMod::Ctrl, &ViewerWindow::save);
+#endif
     add("view.toggle-sidebar", i18n::tr("viewer.commands.toggle-sidebar"), "View", XKB_KEY_F9, 0, &ViewerWindow::toggleSidebar);
     const auto tabs = [this](const char* id, const std::string& label, std::optional<KeyChord> key, void (ViewerTabs::*run)(),
                              std::optional<KeyChord> alternate = std::nullopt) {
@@ -148,7 +159,12 @@ namespace viewer {
 
   void ViewerApp::chooseFile() {
     AppWindow* window = activeWindow();
-    if (window == nullptr || bus() == nullptr) {
+#ifndef __APPLE__
+    if (bus() == nullptr) {
+      return;
+    }
+#endif
+    if (window == nullptr) {
       return;
     }
     if (m_chooser == nullptr) {
@@ -179,10 +195,16 @@ namespace viewer {
   }
 
   void ViewerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
+    openSelection(uris, activationToken);
+  }
+
+  bool ViewerApp::openSelection(const std::vector<std::string>& uris, const std::string& activationToken) {
+    bool accepted = !uris.empty();
     for (const std::string& uri : uris) {
       const auto path = pathFromUri(uri);
       if (path.empty()) {
         kLog.warn("cannot open {}", uri);
+        accepted = false;
         continue;
       }
       // A file opens as a tab of the active window, else of any open one, else of a new window.
@@ -195,11 +217,14 @@ namespace viewer {
         window = &createWindow();
       }
       m_windows[window]->add(path);
-      if (fresh) {
-        window->open();
+      if (fresh && !window->open()) {
+        accepted = false;
+        continue;
       }
       window->activate(activationToken);
+      accepted &= window->isOpen();
     }
+    return accepted;
   }
 
   void ViewerApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& token) {

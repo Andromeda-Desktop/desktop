@@ -16,14 +16,17 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "viewer_window.h"
+#ifndef __APPLE__
 #include "wayland/drag_and_drop.h"
 #include "wayland/wayland_connection.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
 #include <format>
 #include <gio/gio.h>
-#include <linux/input-event-codes.h>
+#include "core/input/input_codes.h"
+#include "platform/display.h"
 #include <sstream>
 
 namespace viewer {
@@ -117,13 +120,16 @@ namespace viewer {
   }
 
   ViewerTabs::~ViewerTabs() {
+#ifndef __APPLE__
     if (m_dropSurface != nullptr) {
       if (DragAndDrop* dnd = m_loop.wayland().dragAndDrop()) {
         dnd->clearTarget(m_dropSurface);
       }
     }
+#endif
   }
 
+#ifndef __APPLE__
   void ViewerTabs::registerDropTarget() {
     wl_surface* surface = m_window.wlSurface();
     DragAndDrop* dnd = m_loop.wayland().dragAndDrop();
@@ -156,6 +162,7 @@ namespace viewer {
             },
     });
   }
+#endif
 
   void ViewerTabs::add(const std::filesystem::path& path) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
@@ -282,7 +289,7 @@ namespace viewer {
 
   void ViewerTabs::clickRow(std::uint64_t id) {
     const auto focused = m_set.focused();
-    if ((m_loop.wayland().keyboardModifiers() & KeyMod::Ctrl) == 0U || !focused || id == *focused) {
+    if ((m_loop.display().keyboardModifiers() & KeyMod::Ctrl) == 0U || !focused || id == *focused) {
       select(id);
       return;
     }
@@ -463,7 +470,9 @@ namespace viewer {
   }
 
   std::unique_ptr<Node> ViewerTabs::build(Renderer& renderer, float width, float height) {
+#ifndef __APPLE__
     registerDropTarget();
+#endif
     syncImmersive();
     if (active() == nullptr) {
       m_split.reset();

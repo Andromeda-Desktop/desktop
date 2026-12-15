@@ -480,6 +480,10 @@ desk_ui_dep = declare_dependency(
   compile_args: _tokens_runtime,
 )
 
+if not meson.is_subproject()
+  test('document_open', executable('document_open_test', 'tests/document_open_test.cpp', dependencies: desk_ui_dep))
+endif
+
 if is_wayland and not meson.is_subproject()
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
