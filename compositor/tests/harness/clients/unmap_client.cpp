@@ -29,6 +29,8 @@
 // default the window keeps its own size.
 // FULLSCREEN_ON_STDIN makes `f` request fullscreen and `u` request windowed state.
 // REPAINT_ON_STDIN makes R/G/B request a frame callback, then commit a fresh red/green/blue buffer.
+// REPAINT_WITHOUT_FRAME makes them commit at once, the way a video player does while the compositor sends it no frame
+// callbacks.
 // FILL_COLOR=<ARGB> paints the buffer that colour (default 0xFF5577AA), so screenshots can tell windows apart.
 // PAGEOUT pushes the first buffer out to swap (MADV_PAGEOUT) before the map commit and prints "paged-out <pages>
 // <total>" and "compositor-pid <pid>", so a check can count the compositor's major faults while it reads the buffer.
@@ -370,10 +372,7 @@ namespace {
     std::fflush(stdout);
   }
 
-  void repaintFrameDone(void* data, wl_callback* callback, uint32_t /*time*/) {
-    auto& state = *static_cast<State*>(data);
-    wl_callback_destroy(callback);
-    state.repaintFrame = nullptr;
+  void commitRepaint(State& state) {
     state.fillColor = state.repaintColor;
     Buffer next = createBuffer(state, state.width, state.height);
     if (next.resource == nullptr) {
@@ -387,6 +386,13 @@ namespace {
     wl_display_flush(state.display);
     std::println("repainted {}", state.fillColor);
     std::fflush(stdout);
+  }
+
+  void repaintFrameDone(void* data, wl_callback* callback, uint32_t /*time*/) {
+    auto& state = *static_cast<State*>(data);
+    wl_callback_destroy(callback);
+    state.repaintFrame = nullptr;
+    commitRepaint(state);
   }
 
   constexpr wl_callback_listener kRepaintListener = {.done = repaintFrameDone};
@@ -923,6 +929,7 @@ int main(int argc, char** argv) {
   const bool minimizeOnStdin = std::getenv("MINIMIZE_ON_STDIN") != nullptr;
   const bool fullscreenOnStdin = std::getenv("FULLSCREEN_ON_STDIN") != nullptr;
   const bool repaintOnStdin = std::getenv("REPAINT_ON_STDIN") != nullptr;
+  const bool repaintWithoutFrame = std::getenv("REPAINT_WITHOUT_FRAME") != nullptr;
   const bool updateOnStdin = repaintOnStdin
       || updatedContentType != nullptr
       || updatedXdgTag != nullptr
@@ -1317,7 +1324,9 @@ int main(int argc, char** argv) {
         if (read(STDIN_FILENO, &command, 1) > 0) {
           if (repaintOnStdin && state.mapped && (command == 'R' || command == 'G' || command == 'B')) {
             state.repaintColor = command == 'R' ? 0xFFFF0000 : command == 'G' ? 0xFF00FF00 : 0xFF0000FF;
-            if (state.repaintFrame == nullptr) {
+            if (repaintWithoutFrame) {
+              commitRepaint(state);
+            } else if (state.repaintFrame == nullptr) {
               state.repaintFrame = wl_surface_frame(state.surface);
               wl_callback_add_listener(state.repaintFrame, &kRepaintListener, &state);
               wl_surface_commit(state.surface);
