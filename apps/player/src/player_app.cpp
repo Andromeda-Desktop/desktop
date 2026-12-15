@@ -63,10 +63,6 @@ namespace {
     return h > 0 ? std::format("{}:{:02}:{:02}", h, m, s) : std::format("{}:{:02}", m, s);
   }
 
-  TransportProgress transportProgress(const MpvPlayer::State& state) {
-    return {state.position, state.duration, state.eof && !state.idle};
-  }
-
   std::string pathFromUri(const std::string& uri) {
     if (uri.starts_with("file://")) {
       return uri::pathFromFileUri(uri).value_or(uri);
@@ -421,7 +417,7 @@ void PlayerApp::updatePipProgress() {
   if (m_pipProgress == nullptr || !m_controlsVisible) {
     return;
   }
-  const auto progress = transportProgress(m_mpv.state());
+  const auto progress = m_mpv.state().progress();
   m_shownPipProgress = progress.key();
   m_pipProgress->setVisible(progress.duration > 0.0);
   m_pipProgress->setProgress(static_cast<float>(progress.fraction()));
@@ -641,7 +637,7 @@ void PlayerApp::onPlayerChanged(bool seeked) {
 
 void PlayerApp::updateTransport() {
   const MpvPlayer::State& s = m_mpv.state();
-  const auto progress = transportProgress(s);
+  const auto progress = s.progress();
   const auto progressKey = progress.key();
   if (m_pipProgress != nullptr && m_controlsVisible && !m_mpv.seekPending() && progressKey != m_shownPipProgress) {
     updatePipProgress();
@@ -1448,7 +1444,7 @@ std::unique_ptr<Slider> PlayerApp::buildSeek(float scale, bool compact) {
       .minValue = 0.0,
       .maxValue = 1.0,
       .step = 0.0,
-      .value = transportProgress(st).fraction(),
+      .value = st.progress().fraction(),
       .enabled = st.canScrub(),
       .onDragEnd = [this] {
         if (m_seek != nullptr && m_mpv.state().canScrub()) {
@@ -1724,7 +1720,7 @@ std::unique_ptr<Node> PlayerApp::buildCapsule(float scale, float width, float he
         st.queuePos + 1 < st.queueCount);
   }
   row->addChild(ui::node({.width = gap}));
-  row->addChild(ui::label({.out = &m_time, .text = clock(transportProgress(st).elapsed()), .fontSize = text, .fontFeatures = "tnum"}));
+  row->addChild(ui::label({.out = &m_time, .text = clock(st.progress().elapsed()), .fontSize = text, .fontFeatures = "tnum"}));
   row->addChild(ui::label({.out = &m_remaining, .text = "/ " + clock(st.duration), .fontSize = text, .fontFeatures = "tnum",
                            .color = colorSpecFromRole(ColorRole::Label2)}));
   row->addChild(ui::node({.flexGrow = 1.0F}));
@@ -1868,12 +1864,12 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
   const float clocks = 2.0F * (Tokens::sizeRowTwo + Style::spaceSm);
   const bool showTimes = width >= (2.0F * Style::spaceMd + buttons + clocks + Tokens::sizeRowTwo) * s;
   if (showTimes) {
-    bar->addChild(ui::label({.out = &m_time, .text = clock(transportProgress(st).elapsed()), .fontSize = Style::fontSizeCaption * s,
+    bar->addChild(ui::label({.out = &m_time, .text = clock(st.progress().elapsed()), .fontSize = Style::fontSizeCaption * s,
                              .color = colorSpecFromRole(ColorRole::Label2), .width = Tokens::sizeRowTwo * s, .textAlign = TextAlign::End}));
   }
   bar->addChild(buildSeek(s, true));
   if (showTimes) {
-    bar->addChild(ui::label({.out = &m_remaining, .text = "-" + clock(st.duration - transportProgress(st).elapsed()),
+    bar->addChild(ui::label({.out = &m_remaining, .text = "-" + clock(st.duration - st.progress().elapsed()),
                              .fontSize = Style::fontSizeCaption * s, .color = colorSpecFromRole(ColorRole::Label2),
                              .width = Tokens::sizeRowTwo * s}));
   }

@@ -16,7 +16,12 @@ struct TransportProgress {
     bool operator==(const Key&) const = default;
   };
 
-  [[nodiscard]] constexpr double elapsed() const { return eof && duration > 0.0 ? duration : position; }
+  // The last frame's timestamp lands short of the duration; a file whose data ends early keeps its real position.
+  static constexpr double kEndSnap = 1.0;
+
+  [[nodiscard]] constexpr double elapsed() const {
+    return eof && duration > 0.0 && duration - position < kEndSnap ? duration : position;
+  }
   [[nodiscard]] constexpr double fraction() const {
     return duration > 0.0 ? std::clamp(elapsed() / duration, 0.0, 1.0) : 0.0;
   }
