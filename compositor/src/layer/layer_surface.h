@@ -144,16 +144,23 @@ namespace andromeda {
     float m_backdropLuminance = 0.5F; // the last probe sample, 0 to 1
     std::optional<float> m_sentLuminance; // the last backdrop_luminance sent; nullopt = none since the probe turned on
     // Per blur node (m_blur, then m_shapeBlurs): the last backdrop sample and the node's area in px; m_backdropLuminance
-    // is their area-weighted mean (the shadow), so every glass shape of a surface takes one tone.
+    // is their area-weighted mean for the surface shadow and legacy probe.
     std::vector<std::optional<fx_backdrop_luminance>> m_nodeLuminance;
     std::vector<int> m_nodeArea;
     // Per blur node (m_blur, then m_shapeBlurs) material from dsk_shape_v1 (v10); empty = the surface material.
     struct ShapeMaterial {
+      std::size_t source;
       DskGlass glass;
       float opacity = 1.0F;
       bool solo = false;
     };
     std::vector<ShapeMaterial> m_shapeMaterials;
+    struct ShapeProbe {
+      uint64_t identity = 0;
+      std::size_t node = 0;
+      std::optional<fx_backdrop_luminance> sent;
+    };
+    std::vector<ShapeProbe> m_shapeProbes;
     // Per m_shapeBlurs entry: its shape's opacity, multiplied into the fade alpha.
     std::vector<float> m_shapeBlurOpacity;
     // m_blur's shape opacity when it draws shapes[0], else 1.

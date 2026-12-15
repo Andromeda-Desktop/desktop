@@ -54,8 +54,11 @@ float roundedBoxShadow(vec2 lower, vec2 upper, vec2 point, float sigma, float co
   float step = (end - start) / 4.0;
   float y = start + step * 0.5;
   float value = 0.0;
+  // Even at the narrowest corner slice both erf endpoints round to ±1 ten sigma inside the sides.
+  bool full_width = halfSize.x - corner_radius - abs(point.x) >= 10.0 * sigma;
   for (int i = 0; i < 4; i++) {
-    value += roundedBoxShadowX(point.x, point.y - y, sigma, corner_radius, halfSize) * gaussian(y, sigma) * step;
+    float mask = full_width ? 1.0 : roundedBoxShadowX(point.x, point.y - y, sigma, corner_radius, halfSize);
+    value += mask * gaussian(y, sigma) * step;
     y += step;
   }
 

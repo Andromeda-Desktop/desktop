@@ -26,6 +26,8 @@ class ToastOverlay {
 public:
   enum class Phase : std::uint8_t { Hidden, Shown, Hiding };
 
+  ~ToastOverlay();
+
   void initialize(WaylandConnection& wayland, CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext);
   void registerIpc(IpcService& ipc);
   void show(std::string text);
