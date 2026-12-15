@@ -65,6 +65,28 @@ int main() {
     ucmGraph.sinks.push_back(display);
     assert(!displayPolicy.observe(ucmGraph, true, true, start + 6s));
   }
+  {
+    HdmiAudioSwitch unknownPolicy;
+    AudioNode unknown = ucm;
+    unknown.portType = "unknown";
+    AudioState ucmGraph{.sinks = {unknown}, .defaultSinkId = unknown.id, .playing = true};
+    assert(!unknownPolicy.observe(ucmGraph, true, true, start));
+    ucmGraph.sinks.push_back(buds);
+    const auto handoff = unknownPolicy.observe(ucmGraph, true, true, start + 1s);
+    assert(handoff && handoff->targetId == buds.id);
+  }
+  {
+    HdmiAudioSwitch latePolicy;
+    AudioNode pendingCard = ucm;
+    pendingCard.deviceId = 0;
+    AudioState ucmGraph{.sinks = {pendingCard}, .defaultSinkId = pendingCard.id, .playing = true};
+    assert(!latePolicy.observe(ucmGraph, true, true, start));
+    ucmGraph.sinks.push_back(buds);
+    assert(!latePolicy.observe(ucmGraph, true, true, start + 1s));
+    ucmGraph.sinks[0].deviceId = ucm.deviceId;
+    const auto handoff = latePolicy.observe(ucmGraph, true, true, start + 2s);
+    assert(handoff && handoff->targetId == buds.id);
+  }
 
   HdmiAudioSwitch policy;
   AudioState graph{.sinks = {speaker, buds}, .defaultSinkId = 1};
