@@ -22,7 +22,7 @@ struct SessionActionHooks {
 
 class SessionActionRunner {
 public:
-  // Only explicit desktop actions may ask the authentication agent during a hibernate request.
+  // Only explicit Launcher actions may ask the authentication agent during a hibernate request.
   enum class PowerInteraction : std::uint8_t { Unattended, Manual };
 
   explicit SessionActionRunner(CompositorPlatform& platform, LockScreen& lockScreen, SessionActionHooks hooks = {});

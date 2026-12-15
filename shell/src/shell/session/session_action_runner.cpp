@@ -345,7 +345,9 @@ SessionActionRunner::PowerCall SessionActionRunner::powerCall(
     return {resolved(m_hibernateCommandOverride, "hibernate", true)};
   }
   if (action == "suspend_then_hibernate") {
-    return {resolved(m_suspendThenHibernateCommandOverride, "suspend-then-hibernate", true), true};
+    // An interactive prompt can outlast this request. Do not arm the shared next-sleep skip while it waits.
+    return {resolved(m_suspendThenHibernateCommandOverride, "suspend-then-hibernate", true),
+            interaction == PowerInteraction::Unattended};
   }
   return {[] { return false; }};
 }

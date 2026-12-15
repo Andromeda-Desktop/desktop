@@ -927,7 +927,7 @@ void PowerOverlay::runEnd(const std::string& action, std::uint64_t generation) {
     failed();
     return;
   }
-  m_runner->invoke({.action = std::string(*canonical)}, failed, SessionActionRunner::PowerInteraction::Manual);
+  m_runner->invoke({.action = std::string(*canonical)}, failed);
 }
 
 void PowerOverlay::readUnresponsive() {
