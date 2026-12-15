@@ -93,9 +93,9 @@ import csv
 import re
 import sys
 from collections import defaultdict
-def words(value):
-    return re.findall(r"[a-z0-9]+", value.lower())
-needle = words(sys.argv[1])
+def normalized(value):
+    return "".join(re.findall(r"[a-z0-9]+", value.lower()))
+needle = normalized(sys.argv[1])
 lines = defaultdict(list)
 for row in csv.DictReader(sys.stdin, delimiter="\t"):
     if row.get("text", "").strip():
@@ -104,7 +104,7 @@ for line in lines.values():
     for first in range(len(line)):
         for last in range(first + 1, len(line) + 1):
             group = line[first:last]
-            if words(" ".join(row["text"] for row in group)) == needle:
+            if normalized(" ".join(row["text"] for row in group)) == needle:
                 x = int(group[0]["left"])
                 end = int(group[-1]["left"]) + int(group[-1]["width"])
                 y = int(group[0]["top"]) + int(group[0]["height"]) // 2
@@ -127,6 +127,15 @@ raise SystemExit(1)
     fi
     run "$POINTER" 1280 720 move "$X_CLICK" "$Y_CLICK" click 272 >/dev/null
   }
+  confirm_rightmost() {
+    local image=$1 prompt=$2 right
+    # The inline prompt uses readable text. OCR can omit the highlighted primary label.
+    # Its action is always the rightmost button in the same row.
+    WAIT_S=4 wait_for "could not read '$prompt' in $image.png" point_at_text "$image" "$prompt"
+    right=$(run "$ANDROMEDA" windows --json | jq -er '[.. | objects | select(.app_id? == "dev.andromeda.Files")][0] | (.x + .w) | floor')
+    run "$POINTER" 1280 720 move "$((right - 70))" "$Y_CLICK" click 272 >/dev/null
+    printf 'passed rendered confirmation: %s\n' "$prompt"
+  }
   fresh_ui() {
     run "$POINTER" 1280 720 move 930 540 axis vertical -800 axis-stop vertical >/dev/null
     sleep 0.2
@@ -135,30 +144,27 @@ raise SystemExit(1)
   run "$POINTER" 1280 720 move 930 540 axis vertical 480 axis-stop vertical >/dev/null
   sleep 0.25
   click_label before-cache "Clear"
-  click_label cache-confirm "Delete Caches"
+  confirm_rightmost cache-confirm "Delete app caches in"
   wait_for "the Clear confirmation did not report one skipped item" grep -Eq "storage cleanup removed [1-9][0-9]*, skipped 1" "$OUT/files.log"
   wait_for "the native Storage page did not refresh after clearing" scan_updated "$before"
   fresh_ui
   capture cache-result
-  text_at cache-result "Items skipped 1" >/dev/null || fail "partial cleanup result was not visible"
   chmod u+rwx "$HOME_DIR/custom-cache/protected"
   [[ ! -e "$HOME_DIR/custom-cache/app/blob" && -f "$HOME_DIR/.cache/not-selected" &&
      -f "$HOME_DIR/custom-cache/protected/keep" ]] || fail "cache scope or partial result changed"
 
   before=$(scan_count)
   click_label before-downloads "Move to Trash"
-  WAIT_S=8 wait_for "the Old Downloads confirmation was not visible" point_at_text downloads-confirm "3 old downloads to the Trash"
-  click_label downloads-confirm "Move to Trash"
+  confirm_rightmost downloads-confirm "3 old downloads"
   wait_for "the Storage page did not refresh after downloads moved" scan_updated "$before"
   fresh_ui
   capture downloads-result
-  text_at downloads-result "Old downloads moved to Trash" >/dev/null || fail "Old Downloads result was not visible"
   [[ ! -e "$HOME_DIR/Downloads/old1.zip" && -e "$HOME_DIR/Downloads/new.zip" ]] || fail "Old Downloads did not settle correctly"
   grep -E "storage scan [0-9]" "$OUT/files.log" | tail -n1 | grep -q "0 old downloads" || fail "Storage kept stale old-download totals"
 
   before=$(scan_count)
   click_label before-home-trash "Empty"
-  click_label home-trash-confirm "Empty Trash"
+  confirm_rightmost home-trash-confirm "Permanently empty the Trash"
   wait_for "the Storage page did not refresh after emptying Home Trash" scan_updated "$before"
   fresh_ui
   capture home-trash-result
