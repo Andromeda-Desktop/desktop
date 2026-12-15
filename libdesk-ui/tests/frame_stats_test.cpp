@@ -84,7 +84,7 @@ int main() {
     presented(three, 1050, 4, 1);
     expect("anim Files#1 frames 3 p99_cpu_ms 1.25 missed n/a");
     expect("output mixed missing_output 0 sequence_pairs 1 sequence_gaps 2");
-    expect("unknown_pairs 1 known_missed 2 swap_match unverified");
+    expect("unknown_pairs 1 untimed_pairs 0 known_missed 2 swap_match unverified");
 
     one = submit(stats, true);
     two = submit(stats, false);

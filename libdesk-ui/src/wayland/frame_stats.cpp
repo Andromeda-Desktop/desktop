@@ -201,11 +201,11 @@ void FrameStats::finishIfDone() {
   kLog.info(
       "anim {}#{} frames {} p99_cpu_ms {} missed {} discarded {} swap_attempts {} unavailable {} "
       "state_discards {} output {} missing_output {} sequence_pairs {} sequence_gaps {} estimated_pairs {} "
-      "estimated_gaps {} unknown_pairs {} known_missed {} swap_match unverified",
+      "estimated_gaps {} unknown_pairs {} untimed_pairs {} known_missed {} swap_match unverified",
       m_name, m_run, r.presented, p99, missed && !unavailable ? std::to_string(*missed) : "n/a", r.discarded,
       m_cpu.size(), unavailable, r.stateDiscards, r.mixed ? "mixed" : outputName(r.output), r.missingOutput,
       r.sequencePairs, r.sequencePairs ? std::to_string(r.sequenceGaps) : "n/a", r.estimatedPairs,
-      r.estimatedPairs ? std::to_string(r.estimatedGaps) : "n/a", r.unknownPairs,
+      r.estimatedPairs ? std::to_string(r.estimatedGaps) : "n/a", r.unknownPairs, r.untimedPairs,
       known ? std::to_string(*known) : "n/a"
   );
   m_active = false;

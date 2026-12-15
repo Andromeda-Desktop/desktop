@@ -23,6 +23,8 @@ namespace wayland {
     std::uint32_t sequencePairs = 0;
     std::uint32_t estimatedPairs = 0;
     std::uint32_t unknownPairs = 0;
+    // Pairs where the compositor reported neither refresh nor sequence (headless, VRR): no gap can be measured.
+    std::uint32_t untimedPairs = 0;
     std::uint64_t sequenceGaps = 0;
     std::uint64_t estimatedGaps = 0;
     OutputId output = OutputId::None;
@@ -58,6 +60,8 @@ namespace wayland {
         if (ticks > 1) {
           estimatedGaps += ticks - 1;
         }
+      } else if (!sample.refreshNs && !prior->refreshNs && !sample.sequence && !prior->sequence) {
+        ++untimedPairs;
       } else {
         ++unknownPairs;
       }
@@ -74,14 +78,14 @@ namespace wayland {
 
     // The legacy Files diagnostic includes discards and estimated gaps, not proof of deadline misses.
     [[nodiscard]] std::optional<std::uint64_t> knownMisses() const {
-      if (!sequencePairs && !estimatedPairs && !discarded) {
+      if (!sequencePairs && !estimatedPairs && !untimedPairs && !discarded) {
         return std::nullopt;
       }
       return sequenceGaps + estimatedGaps + discarded;
     }
 
     [[nodiscard]] std::optional<std::uint64_t> missed() const {
-      return unknownPairs || missingOutput ? std::nullopt : knownMisses();
+      return unknownPairs || untimedPairs || missingOutput ? std::nullopt : knownMisses();
     }
 
   private:

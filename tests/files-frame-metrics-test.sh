@@ -67,4 +67,16 @@ echo 'anim Files#6 frames 3 p99_cpu_ms 4.00 missed 2x discarded 0' > "$log"
 expect 'unknown n/a 4.00'
 echo 'anim Files#7 frames 0 p99_cpu_ms 0.00 missed 0 discarded 0' > "$log"
 expect 'unknown n/a 0.00'
+untimed='anim Files#8 frames 6 p99_cpu_ms 2.00 missed n/a discarded 0 unavailable 0 missing_output 0 unknown_pairs 0 untimed_pairs 5 known_missed 0'
+echo "$untimed" > "$log"
+expect 'untimed 0 2.00'
+files_check_frames "browse" "$log" | grep -q 'n/a (untimed; discarded 0'
+echo "${untimed/known_missed 0/known_missed 1}" > "$log"
+expect 'untimed 1 2.00'
+reject 'untimed; discarded 1'
+files_check_frames "scroll" "$log" 0 max report warn | grep -q "WARN:"
+printf '%s\n' "$untimed" "$unknown" > "$log"
+expect 'partial 0 3.50'
+echo "${untimed/unknown_pairs 0/unknown_pairs 1}" > "$log"
+expect 'partial 0 2.00'
 echo 'Files frame metrics: ok'

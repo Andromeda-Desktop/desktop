@@ -47,6 +47,14 @@ int main() {
   run.present({a, 30, 10, 7}, false);
   run.present({a, 40, 10, 3}, false);
   run.present({a, 39, 10, 4}, false);
-  check(run.unknownPairs == 4 && !run.missed(), "VRR, mode switch and regressing counters do not invent gaps");
+  check(run.untimedPairs == 1 && run.unknownPairs == 3 && !run.missed(),
+        "VRR, mode switch and regressing counters do not invent gaps");
+
+  run = {};
+  run.present({a, 10, 0, 0}, false);
+  run.present({a, 60, 0, 0}, false);
+  check(run.untimedPairs == 1 && !run.missed() && run.knownMisses() == 0, "untimed frames prove no gap and hide none");
+  run.discard(false);
+  check(!run.missed() && run.knownMisses() == 1, "a discard still counts without timing");
   return failures == 0 ? 0 : 1;
 }

@@ -8,7 +8,7 @@ import sys
 path, mark, reducer = sys.argv[1:]
 start = int(mark)
 values, cpu = [], []
-unknown = False
+unknown = untimed = False
 with open(path, errors="replace") as log:
     for line_number, line in enumerate(log, 1):
         if line_number <= start:
@@ -31,13 +31,17 @@ with open(path, errors="replace") as log:
             unknown = True
             continue
         if not missed.isdecimal() or incomplete:
-            unknown = True
+            if not incomplete and row.get("untimed_pairs", "0") != "0":
+                untimed = True
+            else:
+                unknown = True
             missed = row.get("known_missed", missed)
         if missed.isdecimal():
             values.append(int(missed))
 
 if values:
-    print("partial" if unknown else "complete", (max if reducer == "max" else sum)(values), end=" ")
+    status = "partial" if unknown else "untimed" if untimed else "complete"
+    print(status, (max if reducer == "max" else sum)(values), end=" ")
 else:
     print("unknown" if unknown else "no-data", "n/a", end=" ")
 print(max(cpu, key=float, default="n/a"))
@@ -51,6 +55,18 @@ files_check_frames() { # label log [mark] [sum|max] [report|log] [warn]
   read -r status known cpu <<< "$row" || return 1
   if [[ ${5:-} == report && $cpu != n/a ]]; then
     report "$1 p99 CPU per frame" "$cpu" 16.7 ms
+  fi
+  if [[ $status == untimed ]]; then
+    # The compositor sent no refresh or sequence (headless, VRR): only discarded frames are known misses.
+    local message="$1 missed frames n/a (untimed; discarded $known, CPU p99 $cpu ms)"
+    echo "$message"
+    if [[ ${5:-} == report ]]; then echo "$message" >> "$OUT/numbers.txt"; fi
+    if [[ $known != 0 && ${6:-} == warn ]]; then
+      echo "WARN: $1 discarded frames (debug build)"
+      return 0
+    fi
+    [[ $known == 0 ]]
+    return
   fi
   if [[ $status != complete ]]; then
     local message="$1 missed frames n/a ($status; known lower bound $known, CPU p99 $cpu ms)"
