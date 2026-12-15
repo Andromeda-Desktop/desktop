@@ -99,10 +99,18 @@ namespace viewer {
         return;
       }
       endJob();
-      if (!frame || frame->format != preview::DocumentFrame::Format::OpaqueBgra) {
+      if (!m_helper || !m_helper->connected()) {
         m_jobs.clear();
         dropHelper();
         fail(i18n::tr("viewer.errors.file-open"));
+        return;
+      }
+      if (!frame || frame->format != preview::DocumentFrame::Format::OpaqueBgra) {
+        kLog.warn("page {} did not render", page + 1);
+        if (page < cache.size() && cache[page].requestedWidth == width) {
+          cache[page].requestedWidth = 0;
+        }
+        pump();
         return;
       }
       if (page < cache.size() && cache[page].requestedWidth == width) {
@@ -131,23 +139,26 @@ namespace viewer {
     }
     m_scanPending = true;
     const auto found = [this, page = *page, generation = m_generation, search = m_search.ticket()](
-                           std::optional<preview::DocumentMatch> match) {
+                           std::optional<std::vector<preview::DocumentMatch>> matches) {
       if (generation != m_generation) {
         return;
       }
       if (m_search.current(search)) {
-        if (!match) {
+        if (!matches && (!m_helper || !m_helper->connected())) {
           m_scanPending = false;
           m_jobs.clear();
           dropHelper();
           fail(i18n::tr("viewer.errors.file-open"));
           return;
         }
+        if (!matches) {
+          kLog.warn("page {} could not be searched", page + 1);
+        }
         std::vector<RectF> hits;
-        if (!match->text.empty()) {
-          hits.push_back({static_cast<float>(match->x), static_cast<float>(match->y),
-                          static_cast<float>(match->x + match->width), static_cast<float>(match->y + match->height)});
-          m_snippets[page << 32] = std::move(match->text);
+        for (auto& match : matches.value_or(std::vector<preview::DocumentMatch>{})) {
+          m_snippets[page << 32 | hits.size()] = std::move(match.text);
+          hits.push_back({static_cast<float>(match.x), static_cast<float>(match.y),
+                          static_cast<float>(match.x + match.width), static_cast<float>(match.y + match.height)});
         }
         const bool first = m_model.hitCount() == 0 && !hits.empty();
         m_model.setHits(page, std::move(hits));
@@ -159,7 +170,7 @@ namespace viewer {
       m_scanPending = false;
       pump();
     };
-    if (!m_helper->firstMatch(*page, m_searchText, onViewerLoop(m_alive, found))) {
+    if (!m_helper->matches(*page, m_searchText, onViewerLoop(m_alive, found))) {
       found(std::nullopt);
     }
   }
