@@ -6,11 +6,13 @@
 #include "render/scene/input_dispatcher.h"
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
+#include "shell/chrome_leaving.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_queue.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
+#include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
 #include "ui/signal.h"
 
@@ -42,11 +44,13 @@ class InputArea;
 class NotificationManager;
 class MprisService;
 class PipeWireService;
+class Input;
 class Label;
 class Node;
 class ProgressBar;
 class RenderContext;
 class WaylandConnection;
+struct KeyboardEvent;
 struct PointerEvent;
 struct wl_output;
 struct wl_surface;
@@ -93,6 +97,10 @@ public:
   // Runs per output with true when its island shows and false when it is gone, so the bar can hide that center section.
   void setVisibilityCallback(VisibilityCallback callback);
   void setSpaceProvider(SpaceProvider provider);
+  // True while a look change is moving the bars on this output: an island surface created or dropped then fades
+  // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
+  using TransitionPredicate = std::function<bool(wl_output*)>;
+  void setTransitionPredicate(TransitionPredicate predicate) { m_transitionPredicate = std::move(predicate); }
   // The island card a sheet grows out of: its surface, its x, y, width, height there, its centre and its rect on the output.
   struct SheetSource {
     wl_surface* surface = nullptr;
@@ -144,6 +152,9 @@ public:
   [[nodiscard]] std::function<void()> refresher();
   void onOutputChange();
   bool onPointerEvent(const PointerEvent& event);
+  // The banner's reply field takes the keys while the island surface has the keyboard focus.
+  [[nodiscard]] bool ownsKeyboardSurface(wl_surface* surface) const;
+  void onKeyboardEvent(const KeyboardEvent& event);
 
 private:
   struct Rect {
@@ -192,6 +203,8 @@ private:
     std::unique_ptr<LayerSurface> surface;
     // Our compositor morphs the island (clip and radius) and draws its shadow; null on other compositors.
     DskSurfaceClient* dsk = nullptr; // surface's own
+    LiquidAppearance restAppearance;
+    LiquidAppearance cardAppearance;
     // On our compositor the island glass is shapes and the surface clip spans the surface: in a bar lane the pill and
     // the card are two shapes, so the pill stays beside its card; in a row one card shape morphs between the faces
     // (rowGlass). The banner peeks are created last, so they draw under both. Null elsewhere. After `dsk`, so
@@ -267,6 +280,12 @@ private:
     Label* bannerTitle = nullptr;
     Label* bannerBody = nullptr;
     Node* bannerActionRow = nullptr;
+    Node* bannerButtons = nullptr;
+    Flex* bannerReplyField = nullptr;
+    Input* bannerReplyInput = nullptr;
+    Node* bannerReplyNote = nullptr;
+    Glyph* bannerReplyNoteGlyph = nullptr;
+    Label* bannerReplyNoteLabel = nullptr;
     std::array<Button*, 3> bannerActions{};
     Button* bannerClose = nullptr;
     bool bannerHover = false;
@@ -311,6 +330,11 @@ private:
     Timer driverReaper;
     double dskLevel = 0.0; // last elevation level sent (protocol version 4)
     float dskOpacity = 1.0F; // last surface opacity sent (the bar's auto-hide fade at rest)
+    std::uint32_t outputName = 0;
+    shell::ChromeTransition::Id transitionId = 0;
+    // The compositor is fading this surface in: prepareFrame must not send an opacity that would cancel it.
+    bool arriving = false;
+    Timer arrivalTimer;
     bool compositorTint = false; // the compositor draws the glass tint; the fills paint nothing
   };
 
@@ -336,11 +360,34 @@ private:
   void refreshNow();
   void ensureSurfaces();
   void destroySurfaces();
+  [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
+  // Takes a dropped surface out of every path; it fades out when `animate`, otherwise it is destroyed at once.
+  void retireInstance(std::unique_ptr<Instance> instance, bool animate);
+  [[nodiscard]] bool animateRetiringOut(shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish);
+  void beginArrival(Instance& instance);
   void prepareFrame(Instance& inst, bool needsUpdate, bool needsLayout);
   void buildScene(Instance& inst, float width, float height);
   // The banner's §9.2 action buttons (hidden until a banner has actions); the first is the primary capsule.
   std::unique_ptr<Node> bannerActionRow(Instance& inst);
   void bannerAction(Instance& inst, std::size_t index);
+  // A banner's inline reply (rulebook §9.2): Typing shows the field on one island, Sent and Failed the note that
+  // replaces it for component.notification.sent_ms. Only setReplyPhase changes the phase.
+  enum class ReplyPhase : std::uint8_t { Off, Typing, Sent, Failed };
+  struct Reply {
+    std::uint32_t id = 0;
+    ReplyPhase phase = ReplyPhase::Off;
+    Instance* inst = nullptr;
+    // The island surface has the keyboard; the field holds the banner only then.
+    bool focused = false;
+  };
+  void startReply(Instance& inst);
+  void onKeyboardFocus(wl_surface* surface, bool entered);
+  void sendReply(const std::string& text);
+  void setReplyPhase(ReplyPhase phase, Instance* inst = nullptr);
+  // The reply ends when its banner left the island (ended, dropped or closed by its app).
+  void syncReply();
+  // The banner timeout pauses while the pointer is over the banner or the queue holds it.
+  void syncBannerPause();
   void applyContent(Instance& inst);
   // P7a: after the rest parts took their target visibility, before layout. `before` holds where each part was drawn.
   // Returns true when a change starts; the leaving parts stay drawn out of the layout.
@@ -348,6 +395,8 @@ private:
   void startRestChange(Instance& inst, bool grow);
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
+  void syncAppearance(Instance& inst);
+  void onBackdrop(Instance& inst, Face face, glass::BackdropSample sample);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);
@@ -439,6 +488,9 @@ private:
   void syncHoverProgress(Instance& inst);
   using Queue = IslandQueue<BannerItem, OsdContent>;
   void apply(Queue::Step step);
+  // Holds the reply's banner while it has a focused draft or shows Sent or Couldn't send; a covered banner keeps its
+  // hold until it is back.
+  [[nodiscard]] Queue::Step holdStep();
   void startBannerTimer(std::chrono::milliseconds delay);
   void endBanner();
   // The user closed or acted on the shown banner: it ends as endBanner does, and the caller closes its notification
@@ -472,12 +524,15 @@ private:
   Timer m_osdTimer;
   Timer m_bannerTimer;
   std::chrono::steady_clock::time_point m_bannerDeadline;
-  // A banner whose timeout a hover paused, with the time it had left.
+  // A banner whose timeout a hover or a held reply paused, with the time it had left.
   struct BannerPause {
     std::uint32_t id = 0;
     std::chrono::milliseconds left{0};
   };
   std::optional<BannerPause> m_bannerPausedFor;
+  Reply m_reply;
+  Timer m_replyTimer;
+  Signal<wl_surface*, bool>::ScopedConnection m_keyboardFocusConn;
   Queue m_queue;
   // Read-only views: only m_queue changes the OSD and the banners.
   const std::optional<OsdContent>& m_osd = m_queue.osd();
@@ -494,6 +549,11 @@ private:
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   bool m_refreshScheduled = false;
   std::vector<std::unique_ptr<Instance>> m_instances;
+  // Surfaces a look change dropped while they fade out; never searched by lookups. m_transition is declared after
+  // the list it destroys from.
+  shell::ChromeLeaving<Instance> m_retiring;
+  shell::ChromeTransition m_transition;
+  TransitionPredicate m_transitionPredicate;
   std::vector<wl_output*> m_fullscreenOutputs;
   bool m_underEditor = false;
 };

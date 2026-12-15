@@ -321,6 +321,7 @@ Application::~Application() {
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
   m_bar.setCenterIslandSpaceCallback({});
+  m_liveActivity.setTransitionPredicate({});
   m_notificationManager.removeUnreadCountCallback(m_islandUnreadToken);
   m_compositorPlatform.setOutputPowerChangeCallback({});
   m_outputPowerRequest.cancel();

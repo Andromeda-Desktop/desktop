@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <map>
 #include <gio/gio.h>
 
 namespace {
@@ -43,20 +44,48 @@ int main(int argc, char* argv[]) {
   Timer idleExit;
   auto armIdleExit = [&] { idleExit.start(kIdleExit, [&] { loop.quit(0); }); };
 
+  std::unique_ptr<sdbus::IProxy> portal;
   preview::PreviewService* servicePtr = nullptr;
   preview::PreviewWindow window(
       loop, fileOps,
-      {.closed = [&] { armIdleExit(); },
+      {.closed = [&] {
+         armIdleExit();
+         if (servicePtr) {
+           servicePtr->emitClosed();
+         }
+       },
        .selection = [&](std::int32_t direction) {
          if (servicePtr != nullptr) {
            servicePtr->emitSelectionEvent(direction);
+         }
+       },
+       .chooseApplication = [&](int fd) {
+         try {
+           if (!portal) {
+             portal = sdbus::createProxy(bus.connection(), sdbus::ServiceName{"org.freedesktop.portal.Desktop"},
+                                         sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
+           }
+           const std::map<std::string, sdbus::Variant> options{{"ask", sdbus::Variant{true}}};
+           portal->callMethodAsync("OpenFile")
+               .onInterface(sdbus::InterfaceName{"org.freedesktop.portal.OpenURI"})
+               .withArguments(std::string{}, sdbus::UnixFd{fd}, options)
+               .uponReplyInvoke([](std::optional<sdbus::Error> error, const sdbus::ObjectPath&) {
+                 if (error) {
+                   kLog.warn("Open With failed: {}", error->what());
+                 }
+               });
+           return true;
+         } catch (const sdbus::Error& error) {
+           kLog.warn("Open With not sent: {}", error.what());
+           return false;
          }
        }}
   );
   preview::PreviewService service(
       bus.connection(),
       {.showFile =
-           [&](const std::string& uri, const std::string& handle, bool closeIfShown) {
+           [&](const std::string& uri, const std::string& handle, bool closeIfShown,
+               std::uint32_t index, std::uint32_t total) {
              // Only local files: the helper and glycin open paths, never remote URIs.
              const std::string path = uri.starts_with("file:") ? localPath(uri) : std::string{};
              if (path.empty()) {
@@ -64,7 +93,7 @@ int main(int argc, char* argv[]) {
                return;
              }
              idleExit.stop();
-             window.show(path, handle, closeIfShown);
+             window.show(path, handle, closeIfShown, index, total);
            },
        .close = [&] { window.close(); }}
   );
@@ -86,6 +115,7 @@ int main(int argc, char* argv[]) {
     armIdleExit();
   }
   const int code = loop.run();
+  servicePtr = nullptr;
   loop.removeSource(&busSource);
   return code;
 }

@@ -152,7 +152,7 @@ float lens_shift(float t);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
 float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft);
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid);
 float pointer_near(vec2 p, vec3 light);
 float smooth_union(float a, float b, float k);
 
@@ -244,7 +244,7 @@ void main() {
       lens_weight = lens_cover(t, lens);
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, band, liquid_scale, normal, near, soft_rim);
+      specular = glass_specular(shine, d, band, liquid_scale, normal, near, soft_rim, liquid);
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
     }
   }
@@ -291,8 +291,10 @@ void main() {
   if (lens_weight > 0.0) {
     color = mix(color, lens_sample(lens_tex, lens_uv, lens_bend), lens_weight);
   }
-  color.rgb = max(vibrancy * color.rgb, 0.0);
-  color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+  if (vibrancy != mat3(1.0) || tint_mix.a != 0.0) {
+    color.rgb = max(vibrancy * color.rgb, 0.0);
+    color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+  }
   color.rgb *= 1.0 - shade;
   // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.
   color.rgb += specular * (color.a - color.rgb);

@@ -104,7 +104,7 @@ namespace viewer {
     });
     m_window.setLayoutCallback([this] {
       for (const std::uint64_t id : m_set.visible()) {
-        m_docs.at(id)->onLayout();
+        m_docs.at(id)->onLayout(m_set.focused() == id);
       }
     });
     m_window.setCloseGuard([this] {
@@ -142,6 +142,7 @@ namespace viewer {
                 return;
               }
               std::istringstream lines(data);
+              std::vector<std::filesystem::path> paths;
               for (std::string line; std::getline(lines, line);) {
                 if (!line.empty() && line.back() == '\r') {
                   line.pop_back();
@@ -150,17 +151,37 @@ namespace viewer {
                   continue;
                 }
                 if (const auto path = uri::pathFromFileUri(line)) {
-                  add(*path);
+                  paths.emplace_back(*path);
                 }
+              }
+              if (openDropped && !paths.empty()) {
+                openDropped(paths);
               }
             },
     });
   }
 
-  void ViewerTabs::add(const std::filesystem::path& path) {
+  std::optional<std::uint64_t> ViewerTabs::reuse(const std::filesystem::path& path, FileId file,
+                                                 const DocumentGroup& group) {
+    const auto existing = m_set.findFile(file, [this](std::uint64_t id) { return m_docs.at(id)->identity(); });
+    if (!existing) {
+      return existing;
+    }
+    ViewerWindow& tab = *m_docs.at(*existing);
+    if (tab.failed() || (tab.identity() != file && !tab.unsaved())) {
+      tab.open(path, file, group);
+      m_window.requestRebuild();
+    } else if (group.size() > 1) {
+      m_docs.at(*existing)->setPhotoSet(group);
+      m_window.requestRebuild();
+    }
+    return existing;
+  }
+
+  std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
     tab->setTitleChanged([this] { updateTitle(); });
-    tab->open(path);
+    tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
     }
@@ -172,6 +193,7 @@ namespace viewer {
     m_docs.emplace(id, std::move(tab));
     m_set.apply(tab_event::Open{id});
     changed();
+    return id;
   }
 
   ViewerWindow* ViewerTabs::active() const {
@@ -214,22 +236,40 @@ namespace viewer {
   }
 
   void ViewerTabs::closeActive() {
-    ViewerWindow* tab = active();
-    if (tab == nullptr) {
-      return;
+    if (const auto id = m_set.focused()) {
+      closeRows({*id});
     }
-    if (!tab->unsaved()) {
-      remove(*m_set.focused());
-      return;
-    }
-    tab->askSaveBeforeClose([this, tab, alive = std::weak_ptr<bool>(m_alive)] {
-      if (alive.expired()) {
+  }
+
+  // A snapshot, so a delayed Save cannot close a newly opened document.
+  // Cancel drops the continuation and leaves the remaining tabs alone.
+  void ViewerTabs::closeRows(std::vector<std::uint64_t> rows) {
+    while (!rows.empty()) {
+      const auto id = rows.back();
+      rows.pop_back();
+      auto it = m_docs.find(id);
+      if (it == m_docs.end()) {
+        continue;
+      }
+      if (it->second->unsaved()) {
+        it->second->askSaveBeforeClose([this, id, rows = std::move(rows), alive = std::weak_ptr<bool>(m_alive)] {
+          if (alive.expired() || !m_docs.contains(id)) {
+            return;
+          }
+          const bool last = m_docs.size() == 1;
+          remove(id);
+          if (!last) {
+            closeRows(rows);
+          }
+        });
         return;
       }
-      if (const auto id = idOf(tab)) {
-        remove(*id);
+      const bool last = m_docs.size() == 1;
+      remove(id);
+      if (last) {
+        return;
       }
-    });
+    }
   }
 
   std::optional<std::uint64_t> ViewerTabs::firstUnsaved() const {
@@ -342,7 +382,7 @@ namespace viewer {
 
   void ViewerTabs::rebuildPane(std::uint64_t id) {
     if (m_split.rebuildContent(id)) {
-      m_docs.at(id)->onLayout();
+      m_docs.at(id)->onLayout(m_set.focused() == id);
     } else {
       m_window.requestRebuild();
     }
@@ -387,13 +427,24 @@ namespace viewer {
   }
 
   void ViewerTabs::openRowMenu(std::uint64_t id, float sceneX, float sceneY) {
-    enum : std::int32_t { kSplit = 1, kLeave };
+    enum : std::int32_t { kSplit = 1, kLeave, kClose, kOthers };
     std::vector<ContextMenuControlEntry> entries{{.id = kSplit, .label = i18n::tr("viewer.tabs.split"), .enabled = canJoin(id)}};
     if (m_set.splitOf(id) != nullptr) {
       entries.push_back({.id = kLeave, .label = i18n::tr("viewer.tabs.leave-split")});
     }
+    entries.push_back({.id = kClose, .label = i18n::tr("viewer.tabs.close")});
+    entries.push_back({.id = kOthers, .label = i18n::tr("viewer.tabs.close-others"), .enabled = m_docs.size() > 1});
     m_window.openContextMenu(std::move(entries), sceneX, sceneY, [this, id](std::int32_t item) {
-      if (item == kSplit && canJoin(id)) {
+      if (!m_docs.contains(id)) {
+        return;
+      }
+      if (item == kClose) {
+        closeRows({id});
+      } else if (item == kOthers) {
+        auto others = m_set.tabs();
+        std::erase(others, id);
+        closeRows(std::move(others));
+      } else if (item == kSplit && canJoin(id)) {
         join(id, std::nullopt);
       } else if (item == kLeave) {
         leave(id);
@@ -420,10 +471,15 @@ namespace viewer {
               if (m_docs.at(id)->builtWidth() != width || m_docs.at(id)->builtHeight() != height) {
                 schedulePane(id);
               } else {
-                m_docs.at(id)->onLayout();
+                m_docs.at(id)->onLayout(m_set.focused() == id);
               }
             },
         .ring = [] { return true; },
+        .fitAccessory = [this](Renderer& renderer, std::uint64_t id, Node& caption, float width) {
+          if (m_docs.contains(id)) {
+            m_docs.at(id)->fitCaption(renderer, caption, width);
+          }
+        },
     };
   }
 
@@ -528,11 +584,9 @@ namespace viewer {
         }
       });
     };
-    // The active document always shows: past the cut it takes the last shown row.
-    std::vector<std::uint64_t> rows(tabs.begin(), cut ? tabs.begin() + kShown : tabs.end());
-    if (cut && std::ranges::find(rows, *m_set.focused()) == rows.end()) {
-      rows.back() = *m_set.focused();
-    }
+    m_rowStart = m_set.rowStart(m_rowStart, kShown);
+    const auto first = cut ? tabs.begin() + static_cast<std::ptrdiff_t>(m_rowStart) : tabs.begin();
+    const std::vector<std::uint64_t> rows(first, cut ? first + kShown : tabs.end());
     m_rowWidth = width;
     const auto row = [&](std::string glyph, std::string text, bool on, ColorRole ink, std::function<void(ViewerTabs&)> run,
                          std::string name, std::optional<std::uint64_t> doc = std::nullopt) {
@@ -551,7 +605,7 @@ namespace viewer {
       };
       auto drag = std::make_shared<RowDrag>();
       if (doc) {
-        area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+        area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE, BTN_RIGHT}));
         area->setOnPress([this, drag, node = r.get(), id = *doc](const InputArea::PointerData& d) {
           if (d.button != BTN_LEFT) {
             return;
@@ -585,6 +639,8 @@ namespace viewer {
       area->setOnClick([this, later, run, drag, doc](const InputArea::PointerData& d) {
         if (d.button == BTN_RIGHT && doc) {
           openRowMenu(*doc, d.sceneX, d.sceneY);
+        } else if (d.button == BTN_MIDDLE && doc) {
+          later([id = *doc](ViewerTabs& tabs) { tabs.closeRows({id}); });
         } else if (d.button == BTN_LEFT && std::exchange(drag->phase, Drag::Idle) != Drag::Dropped) {
           later(run);
         }
@@ -593,7 +649,26 @@ namespace viewer {
       a.role = AccessibleRole::Tab;
       a.name = std::move(name);
       a.selected = on;
+      auto* hover = area.get();
       r->addChild(std::move(area));
+      if (doc) {
+        Button* close = nullptr;
+        const float side = (Tokens::componentSidebarRow - Tokens::spaceP8) * s;
+        r->addChild(ui::button({.out = &close, .glyph = std::string("x"), .glyphSize = Tokens::sizeSymbolInline * s,
+                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.tabs.close"),
+                                .width = side, .height = side,
+                                .onClick = [later, id = *doc] {
+                                  later([id](ViewerTabs& tabs) { tabs.closeRows({id}); });
+                                }}));
+        if (!on) {
+          // Reserve its width: entering a row must not change the title's ellipsis.
+          close->setOpacity(0.0F);
+          hover->setOnEnter([close](const InputArea::PointerData&) { close->setOpacity(1.0F); });
+          hover->setOnLeave([close] { close->setOpacity(0.0F); });
+          close->setOnEnter([close] { close->setOpacity(1.0F); });
+          close->setOnLeave([close] { close->setOpacity(0.0F); });
+        }
+      }
       group->addChild(std::move(r));
     };
     for (const std::uint64_t id : rows) {

@@ -31,6 +31,8 @@ namespace preview {
     // a = page, b = whole page width px, c = x, d = y, e = w << 16 | h. Reply Page with the tile.
     inline constexpr std::uint32_t RenderTile = 15;
     inline constexpr std::uint32_t Text = 3;
+    inline constexpr std::uint32_t Card = 18;
+    inline constexpr std::uint32_t CardReply = 0x8f;
     inline constexpr std::uint32_t Frame = 4;
     // a = frame id. No reply.
     inline constexpr std::uint32_t Release = 5;
@@ -82,6 +84,13 @@ namespace preview {
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 
+  inline constexpr std::uint32_t kPasswordRequired = 7;
+  inline constexpr std::uint32_t kNotPdf = 8;
+  inline constexpr std::uint32_t kDamaged = 9;
+  inline constexpr std::uint32_t kEncryption = 10;
+  inline constexpr std::uint32_t kPermission = 11;
+  inline constexpr std::uint32_t kMissing = 12;
+  inline constexpr std::size_t kMaxPayload = 256;
   inline constexpr std::uint32_t kSelectGlyph = 0;
   inline constexpr std::uint32_t kSelectWord = 1;
   inline constexpr std::uint32_t kSelectLine = 2;

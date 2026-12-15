@@ -87,6 +87,13 @@ namespace {
         std::println("dsk-luminance {:.2f}", wl_fixed_to_double(luminance));
         std::fflush(stdout);
       },
+      .shape_luminance = [](void*, dsk_surface_v1*, dsk_shape_v1* shape, wl_fixed_t mean, wl_fixed_t low, wl_fixed_t high) {
+        if (shape != nullptr) {
+          std::println("dsk-shape-luminance {} {:.2f} {:.2f} {:.2f}", wl_proxy_get_id(reinterpret_cast<wl_proxy*>(shape)),
+                       wl_fixed_to_double(mean), wl_fixed_to_double(low), wl_fixed_to_double(high));
+          std::fflush(stdout);
+        }
+      },
   };
   const dsk_tracker_v1_listener kDskTrackerListener = {
       .interacting = [](void* /*data*/, dsk_tracker_v1* /*tracker*/, uint32_t /*time*/) {

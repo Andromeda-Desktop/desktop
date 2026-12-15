@@ -37,6 +37,7 @@ namespace viewer::annot {
   };
   [[nodiscard]] std::filesystem::path signaturePath();
   [[nodiscard]] std::optional<Signature> loadSignature();
+  [[nodiscard]] Signature drawSignature(const std::vector<Stroke>& strokes, std::uint32_t width, std::uint32_t height);
   // Draws the strokes (pad coordinates in px) in black on transparent and saves them as the signature.
   bool saveSignature(const std::vector<Stroke>& strokes, std::uint32_t width, std::uint32_t height);
 
