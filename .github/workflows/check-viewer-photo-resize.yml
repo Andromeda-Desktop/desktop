@@ -219,7 +219,7 @@ jobs:
               write('-s','35','survives','-k','Return')
               time.sleep(.8)
               shot().save(f'/evidence/{mode}-note-submitted.png')
-              write('-M','ctrl','-k','s','-m','ctrl')
+              write('-s','160','-M','ctrl','-s','100','-k','s','-s','100','-m','ctrl')
               note='review draft survives'
               if mode=='fixed':
                   actual=wait_for(lambda:annotations(report),'Note not saved after resize',10)
