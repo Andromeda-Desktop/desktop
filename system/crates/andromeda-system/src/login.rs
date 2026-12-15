@@ -353,16 +353,61 @@ async fn set_firmware_flag(conn: &Connection, owner: &str, enabled: bool) -> zbu
     conn.call_method(Some(owner), LOGIN1_PATH, Some(MANAGER), "SetRebootToFirmwareSetup", &(enabled,)).await
 }
 
-fn definite_reboot_refusal(error: &zbus::Error, owner: &str) -> bool {
-    let zbus::Error::MethodError(name, _, reply) = error else { return false };
-    // Only explicit pre-action refusals from the expected service are safe to roll back.
-    // Generic Failed, timeout/disconnect and any unfamiliar name can hide an accepted request.
-    matches!(
-        name.as_str(),
-        "org.freedesktop.DBus.Error.AccessDenied"
-            | "org.freedesktop.DBus.Error.InvalidArgs"
-            | "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
-    ) && reply.header().sender().is_some_and(|sender| sender.as_str() == owner)
+enum FirmwareReply {
+    Accepted,
+    Refused(String),
+    Uncertain(String),
+}
+
+async fn firmware_reboot_reply(conn: &Connection, owner: &str, flags: u64) -> Result<FirmwareReply> {
+    // zbus::call_method turns standard errors into senderless FDO errors. Keep the raw reply
+    // only for this request so an explicit refusal must come from the exact logind instance.
+    let this = conn.unique_name().ok_or_else(|| Error::Failed("System1 has no bus name.".into()))?;
+    let request = zbus::Message::method_call(LOGIN1_PATH, "RebootWithFlags")
+        .destination(owner)
+        .interface(MANAGER)
+        .sender(this)
+        .build(&(flags,))?;
+    let serial = request.primary_header().serial_num();
+    let mut replies = zbus::MessageStream::from(conn);
+    tokio::time::timeout(std::time::Duration::from_secs(25), async {
+        conn.send(&request).await?;
+        while let Some(msg) = replies.next().await {
+            let msg = msg?;
+            let header = msg.header();
+            if header.reply_serial() != Some(serial)
+                || !header.destination().is_some_and(|destination| destination.as_str() == this.as_str())
+            {
+                continue;
+            }
+            let sender = header.sender().map(|name| name.as_str());
+            if sender != Some(owner) {
+                if sender == Some("org.freedesktop.DBus") && header.message_type() == zbus::message::Type::Error {
+                    return Ok(FirmwareReply::Uncertain("No reply from the authorized power service.".into()));
+                }
+                continue;
+            }
+            match header.message_type() {
+                zbus::message::Type::MethodReturn => return Ok(FirmwareReply::Accepted),
+                zbus::message::Type::Error => {
+                    let name = header.error_name().map_or("", |name| name.as_str());
+                    let detail = msg.body().deserialize::<String>().unwrap_or_default();
+                    let reason = if detail.is_empty() { name.to_owned() } else { format!("{name}: {detail}") };
+                    // An unknown or generic Failed response is not proof that reboot did not start.
+                    return Ok(match name {
+                        "org.freedesktop.DBus.Error.AccessDenied"
+                        | "org.freedesktop.DBus.Error.InvalidArgs"
+                        | "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired" => FirmwareReply::Refused(reason),
+                        _ => FirmwareReply::Uncertain(reason),
+                    });
+                }
+                _ => {}
+            }
+        }
+        Ok(FirmwareReply::Uncertain("The system bus closed before the reboot reply.".into()))
+    })
+    .await
+    .unwrap_or_else(|_| Ok(FirmwareReply::Uncertain("The reboot reply timed out.".into())))
 }
 
 async fn no_shutdown_pending(conn: &Connection, owner: &str) -> Result<bool> {
@@ -413,16 +458,15 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
     }
     if !was_armed {
         set_firmware_flag(conn, destination, true).await.map_err(|e| {
-            if definite_reboot_refusal(&e, destination) {
-                failed("enable firmware setup", e)
-            } else {
-                Error::Failed(format!("Could not confirm the firmware setup flag. Reboot was not requested. {e}"))
-            }
+            Error::Failed(format!("Could not confirm the firmware setup flag. Reboot was not requested. {e}"))
         })?;
     }
-    match conn.call_method(Some(destination), LOGIN1_PATH, Some(MANAGER), "RebootWithFlags", &(flags,)).await {
-        Ok(_) => Ok(()),
-        Err(e) if definite_reboot_refusal(&e, destination) => {
+    let reply = firmware_reboot_reply(conn, destination, flags)
+        .await
+        .unwrap_or_else(|e| FirmwareReply::Uncertain(e.to_string()));
+    match reply {
+        FirmwareReply::Accepted => Ok(()),
+        FirmwareReply::Refused(e) => {
             if !was_armed {
                 // An unrelated client may have started a shutdown directly via login1. Do not change
                 // its pending boot target or treat an unreadable status as proof of no shutdown.
@@ -443,7 +487,7 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
             }
             Err(failed("reboot to firmware setup", e))
         }
-        Err(e) => Err(Error::Failed(format!(
+        FirmwareReply::Uncertain(e) => Err(Error::Failed(format!(
             "Could not confirm whether reboot was accepted. Firmware setup may still be enabled for the next restart. {e}"
         ))),
     }
