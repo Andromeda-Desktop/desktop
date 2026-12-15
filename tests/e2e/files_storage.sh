@@ -131,7 +131,10 @@ raise SystemExit(1)
     local image=$1 prompt=$2 right
     # The inline prompt uses readable text. OCR can omit the highlighted primary label.
     # Its action is always the rightmost button in the same row.
-    WAIT_S=4 wait_for "could not read '$prompt' in $image.png" point_at_text "$image" "$prompt"
+    if ! point_at_text "$image" "$prompt"; then
+      run "$POINTER" 1280 720 move 930 540 axis vertical 480 axis-stop vertical >/dev/null
+      WAIT_S=4 wait_for "could not read '$prompt' in $image.png" point_at_text "$image" "$prompt"
+    fi
     right=$(run "$ANDROMEDA" windows --json | jq -er '[.. | objects | select(.app_id? == "dev.andromeda.Files")][0] | (.x + .w) | floor')
     run "$POINTER" 1280 720 move "$((right - 70))" "$Y_CLICK" click 272 >/dev/null
     printf 'passed rendered confirmation: %s\n' "$prompt"
@@ -160,7 +163,7 @@ raise SystemExit(1)
   fresh_ui
   capture downloads-result
   [[ ! -e "$HOME_DIR/Downloads/old1.zip" && -e "$HOME_DIR/Downloads/new.zip" ]] || fail "Old Downloads did not settle correctly"
-  grep -E "storage scan [0-9]" "$OUT/files.log" | tail -n1 | grep -q "0 old downloads" || fail "Storage kept stale old-download totals"
+  grep -E "storage scan [0-9]" "$OUT/files.log" | tail -n1 | grep -q "old downloads 0 in" || fail "Storage kept stale old-download totals"
 
   before=$(scan_count)
   click_label before-home-trash "Empty"
@@ -168,6 +171,7 @@ raise SystemExit(1)
   wait_for "the Storage page did not refresh after emptying Home Trash" scan_updated "$before"
   fresh_ui
   capture home-trash-result
+  grep -E "storage scan [0-9]" "$OUT/files.log" | tail -n1 | grep -q "trash 0," || fail "Storage kept stale Home Trash totals"
 else
   job=$(cleanup caches)
   wait_for "clearing custom XDG caches did not finish" job_done "$job"
