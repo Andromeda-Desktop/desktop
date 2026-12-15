@@ -68,7 +68,14 @@ expect_calls() {
     # System1's independent startup sleep-delay inhibitor can appear after an early reset.
     local actual
     actual=$(sed '/^Inhibit sleep delay andromeda-system$/d' "$work/login.log")
-    [[ "$actual" == "$1" ]] || fail "unexpected logind calls: $actual"
+    if [[ "$actual" != "$1" ]]; then
+        printf 'Expected: %s\nActual: %s\n' "$1" "$actual" >&2
+        for file in "$work/case.read" "$work/case.reply" "$work/last-response" "$work/login.ready" "$work/daemon.log"; do
+            printf '%s:\n' "$file" >&2
+            if [[ -f "$file" ]]; then tail -20 "$file" >&2; fi
+        done
+        fail "firmware fixture calls differed"
+    fi
 }
 deny() {
     if power "${1:-false}" >"$work/last-response" 2>&1; then

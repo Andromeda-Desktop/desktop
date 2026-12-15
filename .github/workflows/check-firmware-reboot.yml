@@ -9,6 +9,30 @@ concurrency:
   group: firmware-reboot-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
+  system:
+    if: github.head_ref == 'shell/firmware-reboot-authorization' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build focused Ubuntu image
+        run: |
+          docker build --progress=plain -t firmware-system - <<EOF
+          FROM ubuntu:26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y -qq --no-install-recommends build-essential ca-certificates cargo rustc dbus-daemon python3-dbus python3-gi systemd
+          RUN groupadd -o -g $(id -g) suite && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M suite
+          EOF
+      - name: Build System1 and replay firmware authorization over private D-Bus
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src firmware-system bash -euo pipefail -c '
+            bash -n system/tests/firmware_reboot_bus.sh
+            python3 -m py_compile system/tests/mock_login1.py
+            cargo test --locked --manifest-path system/Cargo.toml -p andromeda-system login::tests
+            cargo build --locked --manifest-path system/Cargo.toml -p andromeda-system
+            for run in 1 2 3; do bash system/tests/firmware_reboot_bus.sh; done
+          '
   shell:
     if: github.head_ref == 'shell/firmware-reboot-authorization' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -22,18 +46,9 @@ jobs:
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build --progress=plain -t shell-outcomes - <<EOF
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y -qq --no-install-recommends dbus-daemon python3-dbus python3-gi
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y -qq --no-install-recommends dbus-daemon
           RUN groupadd -o -g $(id -g) suite && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M suite
           EOF
-      - name: Build System1 and replay firmware authorization over private D-Bus
-        run: |
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src shell-outcomes bash -euo pipefail -c '
-            bash -n system/tests/firmware_reboot_bus.sh
-            python3 -m py_compile system/tests/mock_login1.py
-            cargo test --locked --manifest-path system/Cargo.toml -p andromeda-system login::tests
-            cargo build --locked --manifest-path system/Cargo.toml -p andromeda-system
-            for run in 1 2 3; do bash system/tests/firmware_reboot_bus.sh; done
-          '
       - name: Build production translation units and new regression first
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src shell-outcomes bash -euo pipefail -c '
