@@ -14,12 +14,16 @@ float card_distance(vec2 point) {
 }
 
 void main() {
-  vec2 lower = shadow_offset;
-  vec2 upper = shadow_offset + card_size;
   vec2 point = v_card_uv * card_size;
-  float alpha = color.a * roundedBoxShadow(lower, upper, point, blur_sigma, corner_radius);
   // Like a CSS box-shadow, nothing under the card: a translucent card shows what is behind it, not its own shadow.
   float d = card_distance(point);
   float aa = max(length(vec2(dFdx(d), dFdy(d))), 1e-3) * 0.5;
+  // Most of the quad lies under the card: leave it before the costly integral.
+  if (d < -aa) {
+    discard;
+  }
+  vec2 lower = shadow_offset;
+  vec2 upper = shadow_offset + card_size;
+  float alpha = color.a * roundedBoxShadow(lower, upper, point, blur_sigma, corner_radius);
   gl_FragColor = vec4(color.rgb, alpha * smoothstep(-aa, aa, d));
 }
