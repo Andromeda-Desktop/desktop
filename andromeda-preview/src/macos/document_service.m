@@ -13,18 +13,9 @@ static CGSize uprightSize(PDFPage *page) {
     return page.rotation % 180 ? CGSizeMake(size.height, size.width) : size;
 }
 
-// Maps page space onto the crop box turned by the page's /Rotate, origin at its bottom left.
+// The page-to-upright-crop-box transform that drawWithBox:toContext: applies, so search boxes land on rendered ink.
 static CGAffineTransform uprightTransform(PDFPage *page) {
-    CGRect crop = [page boundsForBox:kPDFDisplayBoxCropBox];
-    const CGFloat w = crop.size.width, h = crop.size.height;
-    CGAffineTransform upright = CGAffineTransformIdentity;
-    switch (page.rotation) {
-        case 90: upright = CGAffineTransformMake(0, -1, 1, 0, 0, w); break;
-        case 180: upright = CGAffineTransformMake(-1, 0, 0, -1, w, h); break;
-        case 270: upright = CGAffineTransformMake(0, 1, -1, 0, h, 0); break;
-        default: break;
-    }
-    return CGAffineTransformTranslate(upright, -crop.origin.x, -crop.origin.y);
+    return [page transformForBox:kPDFDisplayBoxCropBox];
 }
 
 @interface Document : NSObject <DeskDocumentService>
@@ -130,7 +121,6 @@ static CGAffineTransform uprightTransform(PDFPage *page) {
             CGContextSetRGBFillColor(bitmap, 1, 1, 1, 1);
             CGContextFillRect(bitmap, CGRectMake(0, 0, width, height));
             CGContextScaleCTM(bitmap, width / upright.width, height / upright.height);
-            CGContextConcatCTM(bitmap, uprightTransform(page));
             [page drawWithBox:kPDFDisplayBoxCropBox toContext:bitmap];
         }
         CGContextRelease(bitmap);
