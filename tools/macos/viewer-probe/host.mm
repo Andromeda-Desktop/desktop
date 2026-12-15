@@ -215,6 +215,9 @@ int main(int argc, char **argv) {
             done = true;
         }), "dispatch rotated search");
         waitFor(done);
+        for (const auto& match : turned) {
+            printf("rotated match %s at %.1f,%.1f %.1fx%.1f\n", match.text.c_str(), match.x, match.y, match.width, match.height);
+        }
         check(turned[0].y + turned[0].height <= turned[1].y && turned[0].height > turned[0].width,
               "matches in order down the turned line");
         done = false;
