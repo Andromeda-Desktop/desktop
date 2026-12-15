@@ -351,8 +351,8 @@ std::unique_ptr<Node> StoragePage::buildRecommendations(float s) {
                                     m_actions.rebuild();
                                   });
                                 }}));
-      row->addChild(ui::button({.text = std::move(confirmLabel), .variant = ButtonVariant::Primary,
-                                .enabled = !m_cleaning && !m_scanning,
+      row->addChild(ui::button({.text = std::move(confirmLabel), .enabled = !m_cleaning && !m_scanning,
+                                .variant = ButtonVariant::Primary,
                                 .onClick = [this, act = std::move(act)] {
                                   later([this, act] {
                                     if (m_cleaning || m_scanning) {
@@ -371,8 +371,8 @@ std::unique_ptr<Node> StoragePage::buildRecommendations(float s) {
         row->addChild(ui::button({.text = i18n::tr("files.storage.review"), .variant = ButtonVariant::Default,
                                   .onClick = std::move(review)}));
       }
-      row->addChild(ui::button({.text = std::move(action), .variant = ButtonVariant::Default,
-                                  .enabled = !m_cleaning && !m_scanning, .onClick = [this, kind] {
+      row->addChild(ui::button({.text = std::move(action), .enabled = !m_cleaning && !m_scanning,
+                                  .variant = ButtonVariant::Default, .onClick = [this, kind] {
                                   later([this, kind] {
                                     m_confirm = kind;
                                     m_actions.rebuild();
