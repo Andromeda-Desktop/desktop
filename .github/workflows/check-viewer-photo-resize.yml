@@ -1,0 +1,262 @@
+name: Viewer photo resize replay
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  viewer:
+    if: github.head_ref == 'viewer/refit-on-resize' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Viewer test image
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t viewer-test - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get install --no-install-recommends -y sway dbus dbus-bin grim python3-pil libgl1-mesa-dri fonts-noto-core python3-reportlab python3-pypdf wtype tesseract-ocr tesseract-ocr-eng
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+      - name: Verify photo geometry and PDF editing across resize
+        run: |
+          mkdir -p "$RUNNER_TEMP/viewer-resize"
+          cat >/tmp/viewer-refit.sh <<'VIEWERSCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mode=$1
+          fixture=$(mktemp -d)
+          export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_RUNTIME_DIR=$(mktemp -d) XDG_STATE_HOME=$(mktemp -d) XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+          printf 'output * mode 1280x800\nxwayland disable\ndefault_border none\nfocus_follows_mouse no\nfor_window [app_id="dev.andromeda.Viewer"] floating enable\n' >"$XDG_RUNTIME_DIR/sway.conf"
+          sway -c "$XDG_RUNTIME_DIR/sway.conf" >"/evidence/$mode-sway.log" 2>&1 &
+          wm=$!
+          cleanup() {
+            if [[ -n ${viewer:-} ]]; then kill "$viewer" 2>/dev/null || :; fi
+            kill "$wm" 2>/dev/null || :
+            wait "$wm" 2>/dev/null || :
+            rm -rf "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$fixture"
+          }
+          trap cleanup EXIT
+          for i in {1..50}; do
+            export SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*.sock' -print -quit)
+            export WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -printf '%f' -quit)
+            [[ -n "$SWAYSOCK" && -n "$WAYLAND_DISPLAY" ]] && break
+            sleep .1
+          done
+          swaymsg -t get_outputs
+          python3 - "$fixture" <<'PY'
+          from pathlib import Path
+          from reportlab.pdfgen.canvas import Canvas
+          from reportlab.lib.pdfencrypt import StandardEncryption
+          import sys
+          from PIL import Image, ImageDraw
+          im=Image.new('RGB',(540,960),(220,40,45))
+          d=ImageDraw.Draw(im)
+          d.rectangle((0,0,539,99),fill=(25,60,240))
+          d.rectangle((0,860,539,959),fill=(35,210,65))
+          directory=Path(sys.argv[1])
+          im.save(directory/'portrait.png')
+          for filename, encrypted in [('report.pdf', False), ('locked.pdf', True)]:
+              encrypt=StandardEncryption('fixtureonly', ownerPassword='testowner', strength=128) if encrypted else None
+              c=Canvas(str(directory/filename), pagesize=(595,842), encrypt=encrypt)
+              c.setFillColorRGB(.6, .12, .7)
+              c.rect(0, 630, 595, 212, fill=1, stroke=0)
+              c.showPage()
+              c.save()
+          PY
+          /src/apps/viewer/build-debug/andromeda-viewer "$fixture/portrait.png" >"/evidence/$mode-viewer.log" 2>&1 &
+          viewer=$!
+          python3 -u - "$mode" <<'PY'
+          import json, subprocess, sys, time
+          from PIL import Image
+          mode=sys.argv[1]
+          def run(*a):
+              return subprocess.check_output(a)
+          def size():
+              def walk(n):
+                  if n.get('app_id')=='dev.andromeda.Viewer':
+                      return n['rect']['width'],n['rect']['height']
+                  for c in n.get('nodes',[])+n.get('floating_nodes',[]):
+                      if dims:=walk(c): return dims
+              return walk(json.loads(run('swaymsg','-t','get_tree')))
+          def resize(label,w,h):
+              assert json.loads(run('swaymsg','[app_id="dev.andromeda.Viewer"] resize set %d px %d px'%(w,h)))[0]['success']
+              end=time.monotonic()+5
+              while time.monotonic()<end and size()!=(w,h): time.sleep(.1)
+              assert size()==(w,h),(label,size(),w,h)
+              time.sleep(.7)
+              return shot(label)
+          def shot(label):
+              path='/evidence/%s-%s.png'%(mode,label)
+              run('grim',path)
+              im=Image.open(path).convert('RGB')
+              colors=[[],[],[]]
+              for y in range(im.height):
+                  bins=[0,0,0]
+                  for r,g,b in list(im.crop((350,y,930,y+1)).getdata()):
+                      if r>170 and g<90 and b<100: bins[0]+=1
+                      if r<90 and g<115 and b>170: bins[1]+=1
+                      if r<105 and g>160 and b<115: bins[2]+=1
+                  for i,n in enumerate(bins):
+                      if n>45: colors[i].append(y)
+              bands=[len(rows) for rows in colors]
+              print(mode,label,size(),'portrait color rows',bands)
+              return bands
+          end=time.monotonic()+14
+          while time.monotonic()<end and size() is None: time.sleep(.1)
+          assert size() is not None
+          time.sleep(1.8)
+          large=resize('01-large',1100,730)
+          small=resize('02-small',900,410)
+          restored=resize('03-restored',1100,730)
+          assert all(x>15 for x in large),large
+          assert all(x>15 for x in restored),restored
+          refits=all(x>10 for x in small) and small[0]<large[0]*.75 and abs(restored[0]-large[0])<=8
+          assert refits,(mode,large,small,restored,refits)
+          print('PASS:', 'all portrait bands visible and refitted' if refits else 'old Viewer does not refit')
+          PY
+          kill "$viewer"
+          wait "$viewer" || :
+          export VIEWER=/src/apps/viewer/build-debug/andromeda-viewer
+          python3 -u - "$mode" "$fixture" <<'PY'
+          import io, json, os, re, subprocess as sp, sys, time
+          from pathlib import Path
+          from PIL import Image
+          from pypdf import PdfReader
+
+          mode, fixture = sys.argv[1], Path(sys.argv[2])
+          app='[app_id="dev.andromeda.Viewer"]'
+          def out(*args):
+              return sp.check_output(args)
+          def visit(n):
+              if n.get('app_id')=='dev.andromeda.Viewer':
+                  return n['rect']
+              for c in n.get('nodes',[])+n.get('floating_nodes',[]):
+                  if r:=visit(c): return r
+          def rect():
+              return visit(json.loads(out('swaymsg','-t','get_tree')))
+          def wait_for(fn, what, duration=9):
+              until=time.monotonic()+duration
+              while time.monotonic()<until:
+                  if result:=fn(): return result
+                  time.sleep(.13)
+              raise AssertionError(what)
+          def resize(w,h):
+              assert json.loads(out('swaymsg',app+' resize set %d px %d px'%(w,h)))[0]['success']
+              wait_for(lambda:(r:=rect()) and (r['width'],r['height'])==(w,h),'resize configure missing')
+              time.sleep(.7)
+          def shot():
+              return Image.open(io.BytesIO(out('grim','-'))).convert('RGB')
+          def pdf_visible(im):
+              return sum(1 for r,g,b in im.crop((200,90,1130,460)).getdata() if 105<r<190 and g<65 and b>140)>5000
+          def point(x,y,*cmds):
+              out('/tmp/viewer-pointer','1280','800','move',str(x),str(y),*cmds)
+          def write(*args):
+              out('wtype',*args)
+          def check_pdf(path):
+              p=sp.Popen([os.environ['VIEWER'],path],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+              wait_for(rect,'Viewer not mapped')
+              resize(1100,730)
+              return p
+          def close(p):
+              p.terminate()
+              p.wait(timeout=5)
+              wait_for(lambda:rect() is None,'Viewer did not close')
+          def recognize(im):
+              png=io.BytesIO()
+              im.resize((im.width*3,im.height*3)).save(png,format='PNG')
+              return sp.run(['tesseract','stdin','stdout','--psm','11'],input=png.getvalue(),
+                            stdout=sp.PIPE,stderr=sp.DEVNULL,check=True).stdout.decode()
+          def annotations(path):
+              page=PdfReader(str(path)).pages[0]
+              return [str(a.get_object().get('/Contents','')) for a in page.get('/Annots',[])
+                      if a.get_object().get('/Subtype')=='/Text']
+
+          report=fixture/'report.pdf'
+          p=check_pdf(report)
+          try:
+              wait_for(lambda:pdf_visible(shot()), 'PDF page did not render')
+              r=rect()
+              y=r['y']+24
+              tool=None
+              for x in range(r['x']+r['width']-170,r['x']+r['width']-385,-10):
+                  point(r['x']+520,r['y']+175,'pause','50')
+                  point(x,y,'pause','650')
+                  tooltip=recognize(shot().crop((x-105,y+10,x+105,y+95)))
+                  if re.search(r'\bNote\b',tooltip,re.I):
+                      tool=x
+                      break
+              assert tool is not None, 'Could not locate the Note tool tooltip'
+              point(tool,y,'click','272')
+              time.sleep(.2)
+              point(r['x']+r['width']//2+110,r['y']+280,'click','272')
+              time.sleep(.5)
+              write('-s','35','review draft ')
+              time.sleep(.2)
+              resize(950,520)
+              write('-s','35','survives','-k','Return')
+              time.sleep(.5)
+              write('-M','ctrl','-k','s','-m','ctrl')
+              note='review draft survives'
+              if mode=='fixed':
+                  actual=wait_for(lambda:annotations(report),'Note not saved after resize',10)
+                  assert actual==[note],actual
+                  print('PASS: real Viewer preserved draft focus and text; saved exactly one complete annotation')
+              else:
+                  time.sleep(2)
+                  assert note not in annotations(report)
+                  print('PASS: prior whole-scene resize loses the draft or its focus')
+          finally:
+              close(p)
+          p=check_pdf(fixture/'locked.pdf')
+          try:
+              time.sleep(1)
+              assert not pdf_visible(shot())
+              write('-s','35','fixture')
+              resize(950,520)
+              write('-s','35','only','-k','Return')
+              if mode=='fixed':
+                  wait_for(lambda:pdf_visible(shot()),'Locked PDF draft or focus lost on resize')
+                  print('PASS: partial synthetic password survives resize and opens the PDF; no password screenshot saved')
+              else:
+                  time.sleep(2)
+                  assert not pdf_visible(shot())
+                  print('PASS: prior whole-scene resize interrupts locked PDF entry')
+          finally:
+              close(p)
+          PY
+          VIEWERSCRIPT
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -v /tmp/viewer-refit.sh:/verify.sh:ro -v "$RUNNER_TEMP/viewer-resize:/evidence" \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold -e CARGO_PROFILE_DEV_DEBUG=0 \
+            viewer-test bash -eux -o pipefail -c '
+              just --list
+              tools/build.sh meson setup --prefix=/usr apps/viewer/build-debug apps/viewer
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer \
+                subprojects/andromeda-preview/andromeda-preview-helper document_model_test tab_set_test signature_test
+              tools/build.sh meson test -C apps/viewer/build-debug --no-rebuild --print-errorlogs document_model tab_set signature
+              export ANDROMEDA_PREVIEW_HELPER=/src/apps/viewer/build-debug/subprojects/andromeda-preview/andromeda-preview-helper
+              d=/tmp/viewer-protos; mkdir -p "$d"
+              for name in wlr-virtual-pointer-unstable-v1 virtual-keyboard-unstable-v1; do
+                xml=$(find compositor shell libdesk-ui -name "$name.xml" -print -quit)
+                wayland-scanner client-header "$xml" "$d/$name-client-protocol.h"
+                wayland-scanner private-code "$xml" "$d/$name.c"
+                cc -I"$d" -c "$d/$name.c" -o "$d/$name.o"
+              done
+              c++ -std=c++23 -I"$d" compositor/tests/harness/clients/pointer_client.cpp "$d"/*.o \
+                $(pkg-config --libs wayland-client xkbcommon) -o /tmp/viewer-pointer
+              timeout 180 dbus-run-session -- bash /verify.sh fixed
+              sed -i "/\.sidebarToggle = true});/s//.sidebarToggle = true, .contentFollowsSize = true});/" apps/viewer/src/viewer_app.cpp
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
+              timeout 180 dbus-run-session -- bash /verify.sh old
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: viewer-resize-compare
+          path: ${{ runner.temp }}/viewer-resize
+          retention-days: 5

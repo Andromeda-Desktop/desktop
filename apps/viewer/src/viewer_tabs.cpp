@@ -103,6 +103,12 @@ namespace viewer {
       return tab != nullptr && tab->onKey(event);
     });
     m_window.setLayoutCallback([this] {
+      if (ViewerWindow* tab = active(); tab != nullptr && !m_split.split() && m_contentSlot != nullptr) {
+        const auto rect = m_window.contentRect();
+        if (tab->resizePhoto(rect.width, rect.height)) {
+          m_contentSlot->setSize(rect.width, rect.height);
+        }
+      }
       for (const std::uint64_t id : m_set.visible()) {
         m_docs.at(id)->onLayout(m_set.focused() == id);
       }
@@ -521,6 +527,7 @@ namespace viewer {
   std::unique_ptr<Node> ViewerTabs::build(Renderer& renderer, float width, float height) {
     registerDropTarget();
     syncImmersive();
+    m_contentSlot = nullptr;
     if (active() == nullptr) {
       m_split.reset();
       if (!m_blank) {
@@ -529,6 +536,7 @@ namespace viewer {
       return m_blank->build(renderer, width, height);
     }
     auto slot = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
+    m_contentSlot = slot.get();
     m_split.fill(renderer, slot.get(), width, height, m_set.visible(), *m_set.focused(), m_window.contentCards());
     if (m_split.split()) {
       for (const std::uint64_t id : m_set.visible()) {

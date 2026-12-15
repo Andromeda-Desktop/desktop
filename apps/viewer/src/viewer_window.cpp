@@ -1583,6 +1583,7 @@ namespace viewer {
     m_window.animations().cancel(m_arrowFade);
     m_arrowFade = 0;
     m_photoArrows = nullptr;
+    m_photoPrev = m_photoNext = nullptr;
     m_photoNode = nullptr;
     m_pointerX = m_pointerY = -1.0F;
     m_pan.reset();
@@ -1627,6 +1628,9 @@ namespace viewer {
       m_model.setViewportWidth(std::max(100.0F, pageAreaWidth() - 2.0F * kPagePadding * s));
       refreshZoom();
     }
+    if (m_mode == Mode::Image) {
+      return buildPhoto(renderer);
+    }
     auto root = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     switch (m_mode) {
     case Mode::Empty:
@@ -1643,7 +1647,6 @@ namespace viewer {
       root->addChild(buildMessage(i18n::tr("viewer.errors.file-open"), m_error));
       break;
     case Mode::Image:
-      root->addChild(buildPhoto(renderer));
       break;
     case Mode::Pdf: {
       if (m_signing) {
@@ -1695,6 +1698,38 @@ namespace viewer {
     m_photoNode->setSize(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
     refreshZoom();
     m_window.invalidate();
+  }
+
+  bool ViewerWindow::resizePhoto(float width, float height) {
+    if (m_mode != Mode::Image || m_photoNode == nullptr || width <= 0.0F || height <= 0.0F ||
+        (m_areaWidth == width && m_areaHeight == height)) {
+      return false;
+    }
+    m_areaWidth = width;
+    m_areaHeight = height;
+    const float pad = Style::spaceLg * m_window.uiScale();
+    m_photoNode->parent()->setSize(width, height);
+    m_photo.resize(width - 2.0F * pad, height - 2.0F * pad);
+    m_beforePinch.resize(width - 2.0F * pad, height - 2.0F * pad);
+    if (m_photoArrows != nullptr) {
+      m_photoArrows->setSize(width, height);
+      placePhotoArrows();
+    }
+    placePhoto();
+    return true;
+  }
+
+  void ViewerWindow::placePhotoArrows() {
+    const float s = m_window.uiScale();
+    const float pad = Style::spaceLg * s;
+    const float size = Tokens::sizeControlL * s;
+    const float y = (m_areaHeight - size) / 2.0F;
+    if (m_photoPrev != nullptr) {
+      m_photoPrev->setPosition(pad, y);
+    }
+    if (m_photoNext != nullptr) {
+      m_photoNext->setPosition(m_areaWidth - size - pad, y);
+    }
   }
 
   std::unique_ptr<Node> ViewerWindow::buildPhoto(Renderer& renderer) {
@@ -1778,10 +1813,11 @@ namespace viewer {
                                   .participatesInLayout = false, .onClick = [this, stepBy] { step(stepBy); },
                                   .onEnter = [this] { showPhotoArrows(true); },
                                   .onLeave = [this] { showPhotoArrows(false); }});
-        button->setPosition(prev ? pad : m_areaWidth - size - pad, (m_areaHeight - size) / 2.0F);
+        (prev ? m_photoPrev : m_photoNext) = button.get();
         arrows->addChild(std::move(button));
       }
       canvas->addChild(std::move(arrows));
+      placePhotoArrows();
     }
     return canvas;
   }
