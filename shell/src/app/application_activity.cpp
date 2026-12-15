@@ -47,7 +47,7 @@ void Application::initActivity() {
     if (m_linkService != nullptr) {
       features.insert(ShellFeature::Link);
     }
-    if (m_polkitAgent != nullptr) {
+    if (polkitAgentActive()) {
       features.insert(ShellFeature::PolkitAgent);
     }
     if (m_udisksService != nullptr) {

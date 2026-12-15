@@ -147,7 +147,6 @@
 
 namespace {
   constexpr Logger kLog("app");
-  constexpr std::string_view kPolkitAuthorityBusName = "org.freedesktop.PolicyKit1";
 
   void signal_handler(int signum) {
     if (signum == SIGTERM || signum == SIGINT) {
@@ -531,6 +530,10 @@ void Application::dropPolkitAgent() {
   handleAuthDialog(AuthDialogEvent::PolkitAgentRemoved);
 }
 
+bool Application::polkitAgentActive() const noexcept {
+  return m_configService.config().shell.polkitAgent && m_polkitAgent != nullptr && m_polkitAgent->registered();
+}
+
 void Application::syncPolkitAgent() {
   if (m_systemBus == nullptr) {
     dropPolkitAgent();
@@ -546,18 +549,6 @@ void Application::syncPolkitAgent() {
   }
 
   if (m_polkitAgent != nullptr) {
-    return;
-  }
-
-  try {
-    if (!m_systemBus->nameHasOwner(kPolkitAuthorityBusName)) {
-      kLog.warn("polkit agent disabled: {} is not running", kPolkitAuthorityBusName);
-      dropPolkitAgent();
-      return;
-    }
-  } catch (const std::exception& e) {
-    kLog.warn("polkit agent disabled: failed to query {} owner: {}", kPolkitAuthorityBusName, e.what());
-    dropPolkitAgent();
     return;
   }
 
