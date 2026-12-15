@@ -3,6 +3,7 @@
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "document_model.h"
+#include "tab_set.h"
 #include "file_kind.h"
 #include "helper_client.h"
 #include "image_loader.h"
@@ -54,7 +55,9 @@ namespace viewer {
     ViewerWindow(const ViewerWindow&) = delete;
     ViewerWindow& operator=(const ViewerWindow&) = delete;
 
-    void open(const std::filesystem::path& path);
+    void open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    void setPhotoSet(const DocumentGroup& photos);
+    [[nodiscard]] std::optional<FileId> identity() const { return m_identity; }
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 
     // Commands (the app's command table calls these for the active window).
@@ -81,13 +84,15 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
     // The caption's tools: page, zoom, tool picker; a find button while the sidebar is hidden.
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
+    void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
+    [[nodiscard]] bool failed() const noexcept { return m_mode == Mode::Error; }
     // The sidebar's switch (Pages, Outline, Results) and its list; null when there is no page list.
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
-    void onLayout();
+    void onLayout(bool active);
     [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
@@ -108,7 +113,7 @@ namespace viewer {
     void askSaveBeforeClose(std::function<void()> close);
 
   private:
-    enum class Mode : std::uint8_t { Empty, Loading, Pdf, Image, Error };
+    enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Image, Error };
     struct Page {
       std::shared_ptr<preview::MappedFd> pixels;
       std::uint32_t width = 0;
@@ -173,9 +178,12 @@ namespace viewer {
     [[nodiscard]] std::optional<std::size_t> currentEntry() const;
     [[nodiscard]] std::unique_ptr<Node> buildMessage(const std::string& title, const std::string& caption);
 
-    void openPdf();
+    void openPdf(const std::string& password = {});
+    void unlock();
     void openImage();
     void loadFolder();
+    void pageMenu(float x, float y);
+    void highlightSelection();
     void fail(std::string reason);
     void dropHelper();
     void requestVisiblePages();
@@ -234,7 +242,7 @@ namespace viewer {
     void forgetSidebar();
     // `then` runs once the file on disk holds every edit.
     void saveThen(std::function<void()> then);
-    [[nodiscard]] std::unique_ptr<Node> buildSignaturePad();
+    [[nodiscard]] std::unique_ptr<Node> buildSignaturePad(Renderer& renderer);
 
     // Per document (key: SHA-1 of the path): page, fit and zoom, for the 50 documents changed last.
     struct ViewState {
@@ -255,7 +263,10 @@ namespace viewer {
     std::string m_documentKey; // SHA-1 of the canonical path: the entry under /viewer/documents
     Mode m_mode = Mode::Empty;
     std::filesystem::path m_path;
+    std::optional<FileId> m_identity;
     std::string m_error;
+    Input* m_password = nullptr;
+    bool m_focusPassword = false;
     std::uint64_t m_generation = 0;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run
     RequestEpoch m_search;
@@ -329,6 +340,9 @@ namespace viewer {
     std::vector<Node*> m_markLayers;
     Input* m_pageInput = nullptr;
     Button* m_zoomLabel = nullptr;
+    Button* m_zoomOut = nullptr;
+    Button* m_zoomIn = nullptr;
+    void zoomMenu();
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
     float m_hOffset = 0.0F;
@@ -409,6 +423,19 @@ namespace viewer {
 
     preview::ImageDecoder m_decoder;
     preview::Pixels m_image;
+    ImageViewport m_photo;
+    ImageViewport m_beforePinch;
+    Image* m_photoNode = nullptr;
+    float m_pointerX = -1.0F;
+    float m_pointerY = -1.0F;
+    Node* m_photoArrows = nullptr;
+    AnimationManager::Id m_arrowFade = 0;
+    void showPhotoArrows(bool show);
+    void placePhoto();
+    [[nodiscard]] std::string zoomText() const;
+    void refreshZoom();
+    void zoomPhoto(float scale);
+    [[nodiscard]] std::unique_ptr<Node> buildPhoto(Renderer& renderer);
     std::vector<std::filesystem::path> m_folder;
     std::size_t m_folderIndex = 0;
   };

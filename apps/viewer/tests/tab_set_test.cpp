@@ -38,6 +38,51 @@ namespace {
 int main() {
   using namespace viewer::tab_event;
 
+  {
+    const auto groups = viewer::groupPaths({"a.pdf", "a.jpg", "b.pdf", "b.jpg", "c.jpg"},
+                                            [](const auto& p) { return p.extension() == ".jpg"; });
+    expect(groups == std::vector<viewer::DocumentGroup>{{"a.pdf"}, {"b.pdf"}, {"a.jpg", "b.jpg", "c.jpg"}},
+           "one row for each PDF and a single ordered photo set", 0);
+    viewer::TabSet set;
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+      set.apply(Open{i});
+    }
+    set.apply(Focus{0});
+    expect(set.focused() == 0 && set.tabs().size() == 3, "the first document is shown", 0);
+  }
+
+  {
+    viewer::TabSet set;
+    std::vector<viewer::FileId> files;
+    const auto open = [&](viewer::FileId file) {
+      const auto existing = set.findFile(file, [&](std::uint64_t id) { return files.at(id); });
+      if (existing) {
+        set.apply(Focus{*existing});
+      } else {
+        set.apply(Open{files.size()});
+        files.push_back(file);
+      }
+    };
+    open({3, 27});
+    open({4, 27});
+    open({3, 27});
+    expect(set.tabs().size() == 2 && set.focused() == 0, "A, B, A focuses the first file by device and inode", 0);
+    open({4, 27, 10, 5});
+    expect(set.tabs().size() == 2 && set.focused() == 1, "an edited file still finds its tab", 0);
+  }
+
+  {
+    viewer::TabSet set;
+    for (std::uint64_t id = 1; id <= 5; ++id) {
+      set.apply(Open{id});
+    }
+    expect(set.rowStart(0, 3) == 2, "the last document shows rows 3, 4 and 5", 0);
+    set.apply(Focus{3});
+    expect(set.rowStart(2, 3) == 2, "focus within the slice does not move any rows", 0);
+    set.apply(Focus{2});
+    expect(set.rowStart(2, 3) == 1, "focus before the slice moves it only one row", 0);
+  }
+
   // Random event sequences over a small id space reach every mode: blank, one tab, split, full split, focus outside.
   std::mt19937 rng(7);
   for (unsigned run = 0; run < 200; ++run) {

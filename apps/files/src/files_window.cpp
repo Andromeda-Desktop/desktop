@@ -4107,14 +4107,17 @@ void FilesWindow::openSelection() {
     pickerAccept();
     return;
   }
-  for (const fs::path& path : paths) {
-    GError* error = nullptr;
-    if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
-      showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
-      kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
-      g_clear_error(&error);
-    }
+  std::vector<std::string> uris;
+  uris.reserve(paths.size());
+  for (const auto& path : paths) {
+    uris.push_back(uriFor(path));
   }
+  app_launch::openUris(uris, tokenFor(m_app.loop().wayland(), m_window.wlSurface()),
+                       [this, &paths](std::size_t first, const GError* error) {
+                         const auto& path = paths[first];
+                         showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
+                         kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
+                       });
 }
 
 bool FilesWindow::canOpenWith() const {

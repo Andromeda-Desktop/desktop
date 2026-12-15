@@ -158,9 +158,16 @@ test('text_card', executable('text_card_test', 'tests/text_card_test.cpp', link_
   dependencies: [desk_app_dep, gio_dep]), env: ['ANDROMEDA_PREVIEW_HELPER=' + helper_bin.full_path()],
   depends: helper_bin)
 test('frame_pool', executable('frame_pool_test', 'tests/frame_pool_test.cpp'))
-test('helper_client', executable('helper_client_test', 'tests/helper_client_test.cpp', link_with: _core,
-  dependencies: [desk_app_dep, gio_dep]), env: ['ANDROMEDA_PREVIEW_HELPER=' + helper_bin.full_path()],
-  depends: helper_bin)
+helper_test = executable('helper_client_test', 'tests/helper_client_test.cpp', link_with: _core,
+  dependencies: [desk_app_dep, gio_dep])
+helper_env = ['ANDROMEDA_PREVIEW_HELPER=' + helper_bin.full_path()]
+test('helper_client', helper_test, env: helper_env, depends: helper_bin)
+gs = find_program('gs', required: false)
+if gs.found()
+  test('locked_pdf', find_program('sh'),
+    args: [files('tests/locked_pdf.sh')[0], gs.full_path(), helper_test],
+    env: helper_env, depends: helper_bin)
+endif
 test('selection_step', executable('selection_step_test', 'tests/selection_step_test.cpp', dependencies: [desk_app_dep]))
 private_bus = find_program('dbus-run-session', required: false)
 if private_bus.found()

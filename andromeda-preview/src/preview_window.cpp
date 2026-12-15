@@ -103,6 +103,21 @@ namespace preview {
       return name;
     }
 
+    // Viewer, which can unlock a password-protected PDF; null when it is not installed. The caller unrefs it.
+    GAppInfo* viewerApp() {
+      GAppInfo* viewer = nullptr;
+      GList* apps = g_app_info_get_all_for_type("application/pdf");
+      for (GList* item = apps; item != nullptr; item = item->next) {
+        auto* app = G_APP_INFO(item->data);
+        if (app_launch::appIdOf(app) == "dev.andromeda.Viewer") {
+          viewer = G_APP_INFO(g_object_ref(app));
+          break;
+        }
+      }
+      g_list_free_full(apps, g_object_unref);
+      return viewer;
+    }
+
     const char* kindGlyph(FileKind kind) {
       switch (kind) {
       case FileKind::Image:
@@ -264,6 +279,8 @@ namespace preview {
     m_folderCut = false;
     m_folderPeek.clear();
     m_currentPage = 0;
+    m_locked = false;
+    m_viewerUnavailable = false;
     m_zoom = 1.0F;
     m_panX = m_panY = m_pinchStart = 0.0F;
     m_dragging = false;
@@ -509,6 +526,14 @@ namespace preview {
         return;
       }
       if (reply.msg.op != op::InfoReply || reply.msg.b == 0) {
+        m_locked = m_kind == FileKind::Pdf && reply.msg.op == op::Error && reply.msg.a == kPasswordRequired;
+        if (m_locked) {
+          GAppInfo* viewer = viewerApp();
+          m_hasViewer = viewer != nullptr;
+          if (viewer != nullptr) {
+            g_object_unref(viewer);
+          }
+        }
         helperFailed();
         return;
       }
@@ -1310,7 +1335,7 @@ namespace preview {
       header->addChild(ui::label({.text = detail, .fontSize = Style::fontSizeCaption, .fontWeight = FontWeight::Medium,
                                   .color = colorSpecFromRole(ColorRole::Label2)}));
     }
-    if (!m_openWith.empty()) {
+    if (!m_locked && !m_openWith.empty()) {
       header->addChild(ui::button({.text = i18n::tr("preview.open-with", "app", m_openWith), .fontSize = Style::fontSizeBody,
                                    .variant = ButtonVariant::Default, .radius = Tokens::radiusR8,
                                    .height = Tokens::sizeControlM, .onClick = [this] { openInDefaultApp(); }}));
@@ -1460,6 +1485,16 @@ namespace preview {
       if (m_spinner) {
         box->addChild(ui::spinner({.color = colorSpecFromRole(ColorRole::Label2), .spinnerSize = Tokens::sizeControlS,
                                    .spinning = true}));
+      }
+      return box;
+    }
+    if (m_locked) {
+      auto box = message(i18n::tr(m_viewerUnavailable ? "preview.locked.failed" : "preview.locked.title"));
+      if (m_hasViewer || !m_openWith.empty()) {
+        box->addChild(ui::button({.text = m_hasViewer ? i18n::tr("preview.locked.open")
+                                                      : i18n::tr("preview.open-with", "app", m_openWith),
+                                  .variant = ButtonVariant::Primary, .height = Tokens::sizeControlM,
+                                  .onClick = [this] { openInDefaultApp(); }}));
       }
       return box;
     }
@@ -1675,12 +1710,26 @@ namespace preview {
     const auto mint = [this](const std::string& appId) {
       return m_loop.wayland().requestActivationToken(m_surface->wlSurface(), appId);
     };
-    if (!app_launch::openUri(uri, mint, &error)) {
+    bool opened = false;
+    GAppInfo* viewer = m_locked ? viewerApp() : nullptr;
+    if (viewer != nullptr) {
+      GList uris{uri, nullptr, nullptr};
+      opened = app_launch::launchUris(viewer, &uris, mint, &error);
+      g_object_unref(viewer);
+    } else {
+      opened = app_launch::openUri(uri, mint, &error);
+    }
+    if (!opened) {
       kLog.warn("cannot open {}: {}", m_path, error != nullptr ? error->message : "unknown");
       g_clear_error(&error);
     }
     g_free(uri);
     g_object_unref(file);
+    if (m_locked && m_hasViewer && !opened) {
+      m_viewerUnavailable = true;
+      invalidate();
+      return;
+    }
     DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
   }
 

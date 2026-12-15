@@ -25,6 +25,10 @@ test('document_model', executable('document_model_test', 'tests/document_model_t
 test('tab_set', executable('tab_set_test', 'tests/tab_set_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
+test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
+  include_directories: include_directories('src'), dependencies: [dependency('cairo'), dependency('glib-2.0')],
+  cpp_args: _warnings))
+
 _desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
 _preview_dep = subproject('andromeda-preview').get_variable('preview_client_dep')
 
