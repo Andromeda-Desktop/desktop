@@ -31,6 +31,8 @@ namespace preview {
     // a = page, b = whole page width px, c = x, d = y, e = w << 16 | h. Reply Page with the tile.
     inline constexpr std::uint32_t RenderTile = 15;
     inline constexpr std::uint32_t Text = 3;
+    inline constexpr std::uint32_t Card = 18;
+    inline constexpr std::uint32_t CardReply = 0x8f;
     inline constexpr std::uint32_t Frame = 4;
     // a = frame id. No reply.
     inline constexpr std::uint32_t Release = 5;

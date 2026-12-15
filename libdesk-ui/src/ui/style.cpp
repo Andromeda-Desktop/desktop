@@ -71,7 +71,7 @@ namespace Style {
   void setPopupShadowsEnabled(bool enabled) { g_popupShadowsEnabled = enabled; }
 
   void setGlass(const glass::Settings& settings, bool compositorBlur) {
-    const bool changed = settings != g_glass;
+    const bool changed = settings != g_glass || compositorBlur != g_compositorBlur;
     g_glass = settings;
     g_compositorBlur = compositorBlur;
     if (changed) {

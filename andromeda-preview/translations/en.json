@@ -1,10 +1,13 @@
 {
   "open-with": "Open With {app}",
   "nav": {
-    "close": "Close (Space)",
+    "close": "Close (Space) · F fullscreen",
+    "position": "{current} of {total}",
     "previous": "Previous file (←)",
     "next": "Next file (→)",
-    "hint": "← → next file · Space closes"
+    "hint": "← → next file · Space closes",
+    "pages": "PgUp PgDn pages · Ctrl +/− zoom · F fullscreen",
+    "zoom": "Ctrl +/− zoom · Ctrl 0 reset · F fullscreen"
   },
   "media": {
     "play": "Play (K)",
@@ -12,9 +15,12 @@
   },
   "pdf": {
     "page-of": "Page {current} of {total}",
-    "page": "Page {number}"
+    "page": "Page {number} (PgUp / PgDn)"
   },
   "text": {
+    "card-more": "More rows…",
+    "card-rows": "+{count} more row",
+    "card-rows-plural": "+{count} more rows",
     "lines": "{count} line",
     "lines-plural": "{count} lines",
     "lines-truncated": "{count} line+",
@@ -36,9 +42,9 @@
     "empty": "This archive is empty"
   },
   "state": {
-    "no-app": "No app is set to open this kind of file",
-    "failed": "This file cannot be previewed",
-    "video": "Video",
-    "no-preview": "No preview for “{name}”"
+    "choose": "Open With…",
+    "no-permission": "No permission",
+    "failed": "Can't preview this file",
+    "video": "Video"
   }
 }

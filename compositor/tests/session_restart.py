@@ -26,6 +26,16 @@ if name == "systemd-run":
 '''
 
 
+def assert_name_locked(path):
+    """libwayland's wl_display_add_socket_auto takes a name only when it can flock <name>.lock."""
+    with open(path, "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+    raise AssertionError("the adopted socket's name is unlocked: a second compositor would take it")
+
+
 def own_unit():
     """The systemd unit this process runs in, as the compositor reads it from /proc/self/cgroup."""
     path = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines() if line.startswith("0::"))
@@ -175,6 +185,7 @@ def main(binary, mode):
                     assert flags & O_CLOEXEC, "the listening socket leaks into spawned apps (no FD_CLOEXEC)"
                     assert not (root / "wayland-0").exists(), "the compositor made its own socket"
                     assert (root / "imported").read_text().split() == ["wayland-andromeda"], "WAYLAND_DISPLAY not kept"
+                    assert_name_locked(root / "wayland-andromeda.lock")
 
                     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                         client.connect(str(root / "wayland-andromeda"))
@@ -215,6 +226,7 @@ def main(binary, mode):
                         await_notify(notify, b"READY=1", 10)
                         await_callback(client, 5)
                     assert (root / "imported").read_text().split() == ["wayland-andromeda"] * 2
+                    assert_name_locked(root / "wayland-andromeda.lock")
                     crash_list = root / "state" / "andromeda" / "session-crash.json"
                     assert crash_list.exists() and "restart.test" in crash_list.read_text(), \
                         "the restart lost the window list from before the crash"

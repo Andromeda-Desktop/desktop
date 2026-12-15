@@ -45,7 +45,15 @@ namespace glass {
   extern const float kGlassInk2;
 
   // The palette a kind's glass and content take. Dark: dark glass with white content in both schemes.
-  enum class Tone : std::uint8_t { Scheme, Dark };
+  enum class Tone : std::uint8_t { Scheme, Dark, Light };
+
+  struct BackdropSample {
+    float mean;
+    float darkest;
+    float brightest;
+  };
+
+  [[nodiscard]] Tone compactTone(Tone current, float luminance) noexcept;
 
   // Liquid and Clear glass (refraction > 0) shows the backdrop as a glass body: {saturation gain, dim}, the backdrop
   // saturated by 1 + gain and darkened by 1 - dim before the tint.

@@ -15,6 +15,8 @@ pub const OP_RENDER: u32 = 2;
 /// e = tile width << 16 | tile height, all in pixels of that scale. Reply `OP_PAGE` with the tile.
 pub const OP_RENDER_TILE: u32 = 15;
 pub const OP_TEXT: u32 = 3;
+pub const OP_CARD: u32 = 18;
+pub const OP_CARD_REPLY: u32 = 0x8f;
 /// Next video frame. Reply `OP_FRAME` or `OP_END`.
 pub const OP_FRAME: u32 = 4;
 /// a = frame id: the window no longer shows that frame, so its buffer can be reused.

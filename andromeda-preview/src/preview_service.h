@@ -13,7 +13,8 @@ namespace preview {
   class PreviewService {
   public:
     struct Handlers {
-      std::function<void(const std::string& uri, const std::string& windowHandle, bool closeIfShown)> showFile;
+      std::function<void(const std::string& uri, const std::string& windowHandle, bool closeIfShown,
+                         std::uint32_t index, std::uint32_t total)> showFile;
       std::function<void()> close;
     };
 
@@ -27,6 +28,7 @@ namespace preview {
 
     // Arrow keys in the preview: the caller moves its selection and calls ShowFile again.
     void emitSelectionEvent(std::int32_t direction);
+    void emitClosed();
 
   private:
     sdbus::IConnection& m_connection;

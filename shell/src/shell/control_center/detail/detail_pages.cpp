@@ -34,6 +34,7 @@
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/bluetooth_glyph.h"
+#include "shell/notification_center/notification_reply_field.h"
 #include "shell/control_center/charge_limit.h"
 #include "shell/control_center/battery_reading.h"
 #include "ui/controls/progress_bar.h"
@@ -707,6 +708,7 @@ namespace control_center {
     for (const AudioNode& n : state.sinks) {
       key += std::format("|o{}:{}:{}:{}", n.id, n.name, n.description, n.available);
       key += ":" + n.enhances + ":" + n.portType;
+      key += audioPortSignature(n);
     }
     for (const AudioNode& n : state.sources) {
       key += std::format("|i{}:{}:{}:{}", n.id, n.name, n.description, n.available);
@@ -784,21 +786,22 @@ namespace control_center {
     m_input = {};
   }
 
-  void SoundDetailPage::switchDevice(std::uint32_t id, bool input) {
+  void SoundDetailPage::switchDevice(std::uint32_t id, bool input, AudioPortId port) {
     const auto& state = m_audio->state();
     const auto& nodes = input ? state.sources : state.sinks;
     const auto target = std::ranges::find(nodes, id, &AudioNode::id);
-    if (target == nodes.end() || !target->available) {
+    if (target == nodes.end() || (!target->available && port.index < 0)) {
       return;
     }
     auto& change = input ? m_input : m_output;
-    if (change.target == id && change.timer.active()) {
+    if (change.target == id && change.port == port && change.timer.active()) {
       return;
     }
     change.timer.stop();
     change.target = id;
+    change.port = port;
     change.name = target->name;
-    if (m_audio->requestDefaultDevice(id)) {
+    if (m_audio->requestDefaultDevice(id, port)) {
       change.timer.start(kPendingTimeout, [] { PanelManager::instance().refresh(); });
     }
     PanelManager::instance().refresh();
@@ -809,12 +812,20 @@ namespace control_center {
       return;
     }
     const auto& state = m_audio->state();
-    const auto settle = [](Switch& change, const auto& nodes, std::uint32_t current) {
+    const auto settle = [&state](Switch& change, const auto& nodes, std::uint32_t current) {
       if (change.target == 0) {
         return;
       }
       const auto it = std::ranges::find(nodes, change.target, &AudioNode::id);
-      if (change.target == current || it == nodes.end() || it->name != change.name || !it->available) {
+      if (change.port.index >= 0) {
+        const auto choices = sinkChoices(state);
+        const auto row = std::ranges::find_if(choices, [&](const SinkChoice& c) {
+          return c.pickId == change.target && c.portId() == change.port;
+        });
+        if (row == choices.end() || row->current || !row->available() || it == nodes.end() || it->name != change.name) {
+          change = {};
+        }
+      } else if (change.target == current || it == nodes.end() || it->name != change.name || !it->available) {
         change = {};
       }
     };
@@ -822,7 +833,7 @@ namespace control_center {
     settle(m_input, state.sources, state.defaultSourceId);
     for (auto& device : m_devices) {
       const auto& change = device.input ? m_input : m_output;
-      const bool switching = change.target == device.id;
+      const bool switching = change.target == device.id && change.port == device.port;
       const bool failed = switching && !change.timer.active();
       const std::string message = failed ? tr("control-center.detail.sound.retry")
           : switching ? tr("control-center.detail.sound.switching")
@@ -864,9 +875,11 @@ namespace control_center {
       const auto& node = *choice.node;
       const bool bluetooth = node.name.starts_with("bluez_output.");
       DetailRow row;
-      row.glyph = bluetooth || node.portType == "headphones" ? "headphones" : node.portType == "hdmi" ? "device-desktop" : "volume";
-      row.title = audioDeviceLabel(node);
-      if (!node.available) {
+      const auto& type = choice.port ? choice.port->type : node.portType;
+      row.glyph = bluetooth || type == "headphones" || type == "headset" ? "headphones"
+          : type == "hdmi" || type == "displayport" ? "device-desktop" : "volume";
+      row.title = choice.label();
+      if (!choice.available()) {
         row.secondary = tr("control-center.detail.sound.missing");
       } else if (bluetooth) {
         row.secondary = tr("control-center.tabs.bluetooth");
@@ -877,9 +890,10 @@ namespace control_center {
         }
       }
       row.selected = choice.current;
-      row.indicator = &m_devices.emplace_back(Device{choice.pickId, false, choice.current, {}}).indicator;
-      if (!choice.current && node.available) {
-        row.onClick = [this, id = choice.pickId] { switchDevice(id, false); };
+      const auto port = choice.portId();
+      row.indicator = &m_devices.emplace_back(Device{choice.pickId, false, choice.current, {}, port}).indicator;
+      if (!choice.current && choice.available()) {
+        row.onClick = [this, id = choice.pickId, port] { switchDevice(id, false, port); };
       }
       addRow(*card, row)->setTooltip(row.title);
       if (choice.current) {
@@ -904,7 +918,7 @@ namespace control_center {
       row.glyph = "microphone";
       row.title = audioDeviceLabel(node);
       row.selected = node.isDefault;
-      row.indicator = &m_devices.emplace_back(Device{node.id, true, node.isDefault, {}}).indicator;
+      row.indicator = &m_devices.emplace_back(Device{node.id, true, node.isDefault, {}, {}}).indicator;
       if (!node.isDefault) {
         row.onClick = [this, id = node.id] { switchDevice(id, true); };
       }
@@ -1630,6 +1644,12 @@ namespace control_center {
   }
 
   void PhoneDetailPage::sync() {
+    if (m_focusReply) {
+      m_focusReply = false;
+      if (m_reply != nullptr && m_reply->inputArea() != nullptr) {
+        PanelManager::instance().inputDispatcher().setFocus(m_reply->inputArea());
+      }
+    }
     const LinkDevice* phone = device();
     if (m_pendingOn.has_value()
         && (*m_pendingOn == !m_link->paused(phone != nullptr ? phone->id : std::string{})
@@ -1694,44 +1714,32 @@ namespace control_center {
 
   void PhoneDetailPage::addReplyForm(Flex& card, std::uint32_t id) {
     const float s = contentScale();
-    auto form = std::make_unique<Flex>();
-    form->setDirection(FlexDirection::Horizontal);
-    form->setAlign(FlexAlign::Center);
-    form->setGap(Tokens::spaceP8 * s);
+    auto form = notificationReplyField({
+        .input = &m_reply,
+        .scale = s,
+        .surfaceRole = ColorRole::Fill2,
+        .surfaceOpacity = panelCardOpacity(),
+        .onSend =
+            [this, id](const std::string& text) {
+              if (m_notifications == nullptr || !m_notifications->invokeInlineReply(id, text)) {
+                return;
+              }
+              m_replyId = 0;
+              requestRebuild();
+            },
+        .onCancel =
+            [this] {
+              m_replyId = 0;
+              requestRebuild();
+            },
+    });
     form->setPadding(Tokens::spaceP4 * s, Tokens::componentListRowInset * s, Tokens::spaceP8 * s,
                      Tokens::componentListRowInset * s);
-    const auto send = [this, id](const std::string& text) {
-      if (text.empty() || m_notifications == nullptr) {
-        return;
-      }
-      (void)m_notifications->invokeInlineReply(id, text);
-      m_replyId = 0;
-      requestRebuild();
-    };
-    form->addChild(ui::input({
-        .out = &m_reply,
-        .placeholder = tr("control-center.detail.phone.reply"),
-        .surfaceOpacity = panelCardOpacity(),
-        .surfaceRole = ColorRole::Fill2,
-        .flexGrow = 1.0F,
-        .onSubmit = send,
-    }));
-    auto sendButton = std::make_unique<Button>();
-    sendButton->setVariant(ButtonVariant::Primary);
-    sendButton->setText(tr("control-center.detail.phone.send"));
-    sendButton->setControlHeight(Tokens::componentButtonHeightS * s);
-    sendButton->setRadius(Style::scaledRadius(Tokens::componentButtonRadius, s));
-    sendButton->setPadding(0.0F, Tokens::componentButtonInsetS * s, 0.0F, Tokens::componentButtonInsetS * s);
-    sendButton->setOnClick([this, send] {
-      if (m_reply != nullptr) {
-        send(m_reply->value());
-      }
-    });
-    form->addChild(std::move(sendButton));
     card.addChild(std::move(form));
   }
 
   void PhoneDetailPage::build() {
+    m_reply = nullptr;
     const LinkDevice* phone = device();
     if (phone == nullptr) {
       return;
@@ -1921,6 +1929,7 @@ namespace control_center {
         row.trailing = tr("control-center.detail.phone.reply");
         row.onClick = [this, nid = n.id] {
           m_replyId = m_replyId == nid ? 0 : nid;
+          m_focusReply = m_replyId != 0;
           requestRebuild();
         };
       }

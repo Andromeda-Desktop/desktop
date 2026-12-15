@@ -6,6 +6,7 @@
 #include "helper_client.h"
 #include "audio_out.h"
 #include "image_loader.h"
+#include "text_card.h"
 #include "video_view.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/animation/animation_manager.h"
@@ -30,11 +31,10 @@ class ScrollView;
 class ToplevelSurface;
 struct KeyboardEvent;
 struct PointerEvent;
+struct PinchEvent;
 struct WaylandOutput;
 
 namespace preview {
-
-  class CodeLines;
 
   // The Quick Look window: one file at a time, decoded off the window process (helper) or by glycin.
   class PreviewWindow {
@@ -42,6 +42,7 @@ namespace preview {
     struct Callbacks {
       std::function<void()> closed;
       std::function<void(std::int32_t direction)> selection;
+      std::function<bool(int)> chooseApplication;
     };
 
     // fileOps lists archives (FileOps1 ListArchive): the daemon parses them, the window only shows the names.
@@ -51,7 +52,8 @@ namespace preview {
     PreviewWindow& operator=(const PreviewWindow&) = delete;
 
     // Shows `path` (a local file). A second ShowFile for the shown file with closeIfShown closes the window.
-    void show(const std::string& path, const std::string& windowHandle, bool closeIfShown);
+    void show(const std::string& path, const std::string& windowHandle, bool closeIfShown,
+              std::uint32_t index = 0, std::uint32_t total = 0);
     void close();
     [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr || m_pendingOpen.has_value(); }
 
@@ -78,11 +80,12 @@ namespace preview {
     void updateProgress();
     void dropHelper();
     void requestVisiblePages();
-    void markCurrentPage();
+    void markCurrentPage(std::optional<std::size_t> requested = std::nullopt);
     void onPage(std::size_t index, const HelperReply& reply);
     void uploadPendingPages(Renderer& renderer);
     void helperFailed();
     void requestPage(std::size_t index);
+    void sizePages(float width);
     using Dimensions = std::pair<std::uint32_t, std::uint32_t>;
     void finishOpening(Dimensions media = {});
     void openSurface(const std::string& windowHandle, Dimensions media = {});
@@ -91,7 +94,14 @@ namespace preview {
     [[nodiscard]] std::unique_ptr<Node> buildBody(Renderer& renderer, float width);
     void invalidate();
     void openInDefaultApp();
+    void chooseApplication();
     void onKeyboard(const KeyboardEvent& event);
+    void requestFullscreen(bool fullscreen);
+    void restoreParent();
+    void goToPage(std::size_t index);
+    void zoomTo(float zoom, float x, float y);
+    void applyPan();
+    void onPinch(const PinchEvent& event);
     void onPointer(const PointerEvent& event);
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> windowSizeFor(const WaylandOutput* output) const;
 
@@ -108,12 +118,27 @@ namespace preview {
     std::vector<Flex*> m_stripFrames;
     std::vector<Image*> m_stripImages;
     Label* m_pageLabel = nullptr;
-    float m_pageStep = 0.0F; // one page plus its gap in the main scroll, logical px
     std::size_t m_currentPage = 0;
     std::vector<std::size_t> m_pendingUploads;
     bool m_dirty = true;
     bool m_pointerInside = false;
+    Image* m_picture = nullptr;
+    std::vector<Flex*> m_sheets;
+    std::vector<float> m_pageTops;
+    float m_zoom = 1.0F;
+    float m_panX = 0.0F;
+    float m_panY = 0.0F;
+    float m_dragX = 0.0F;
+    float m_dragY = 0.0F;
+    float m_pinchStart = 0.0F;
+    float m_pinchScale = 1.0F;
+    float m_anchorX = 0.0F;
+    float m_anchorY = 0.0F;
+    bool m_dragging = false;
+    std::optional<float> m_restoreTop;
+    bool m_pagesStale = false;
 
+    std::string m_position;
     std::string m_path;
     std::string m_contentType;
     std::string m_openWith; // the default app's name for this type; empty = none
@@ -150,10 +175,7 @@ namespace preview {
     bool m_locked = false;
     bool m_viewerUnavailable = false;
     float m_pageAspect = 1.414F;
-    std::string m_text;
-    bool m_textTruncated = false;
-    // Code with line numbers and colours; the list view it feeds holds a raw pointer, so it outlives m_root.
-    std::unique_ptr<CodeLines> m_code;
+    std::optional<TextCard> m_card;
     struct ArchiveRow {
       std::string path;
       std::int64_t size = 0;
@@ -174,7 +196,12 @@ namespace preview {
     Timer m_spinnerTimer;
     Timer m_firstSizeTimer;
     std::optional<std::string> m_pendingOpen;
+    std::string m_windowHandle;
+    Timer m_fullscreenTimer;
+    std::optional<bool> m_fullscreenRequest;
+    bool m_parentSuspended = false;
     bool m_failed = false;
+    bool m_denied = false;
     std::string m_shownNote;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };

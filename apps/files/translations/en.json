@@ -263,6 +263,9 @@
     "confirm-one": "Delete “{name}” immediately?"
   },
   "details": {
+    "card-more": "More rows…",
+    "card-rows": "+{count} more row",
+    "card-rows-plural": "+{count} more rows",
     "artist": "Artist",
     "created": "Created",
     "dimensions": "Dimensions",

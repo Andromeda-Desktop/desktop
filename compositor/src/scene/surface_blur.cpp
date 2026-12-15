@@ -241,8 +241,7 @@ namespace andromeda {
     wlr_scene_blur_set_backdrop_sampling(m_node, m_backdropSampling);
     wlr_scene_blur_set_probe_only(m_node, probeOnly);
     wlr_scene_blur_set_fade_from_source(m_node, m_fadeFromSource);
-    wlr_scene_blur_set_strength(m_node, glass::blurStrength(m_clarity) * m_fade);
-    wlr_scene_blur_set_full_strength(m_node, glass::blurStrength(m_clarity));
+    applyStrength();
     // The rim follows the client's blur region (the drawn shape), not the node box: a panel surface is larger than
     // its sheet. The radius is where the staircase first reaches the full width (a rectangle, e.g. a settings
     // sidebar: 0; the launcher pill: half its height).
@@ -365,18 +364,39 @@ namespace andromeda {
   }
 
   void SurfaceBlur::setLiquid(float liquid) {
+    if (m_liquid == liquid) {
+      return;
+    }
     m_liquid = liquid;
     if (m_node != nullptr) {
       wlr_scene_blur_set_liquid(m_node, liquid);
+      applyStrength();
     }
   }
 
   void SurfaceBlur::setClarity(float clarity) {
+    if (m_clarity == clarity) {
+      return;
+    }
     m_clarity = clarity;
     if (m_node != nullptr) {
-      wlr_scene_blur_set_strength(m_node, glass::blurStrength(clarity) * m_fade);
-      wlr_scene_blur_set_full_strength(m_node, glass::blurStrength(clarity));
+      applyStrength();
     }
+  }
+
+  void SurfaceBlur::applyStrength() {
+    float strength = glass::blurStrength(m_clarity);
+    if (m_liquid > 0.0F && strength < 0.55F) {
+      const auto& blur = config().appearance.blur;
+      if (blur.radius > 0 && blur.passes > 0) {
+        // The first downsample needs an integer reach strictly larger than the kernel radius.
+        const float first = static_cast<float>(blur.radius + 1) / static_cast<float>(blur.radius << (blur.passes + 1));
+        const float blend = std::clamp((strength - 0.2F) / 0.35F, 0.0F, 1.0F);
+        strength = std::min(strength, std::max(first, std::lerp(strength * strength, strength, blend)));
+      }
+    }
+    wlr_scene_blur_set_strength(m_node, strength * m_fade);
+    wlr_scene_blur_set_full_strength(m_node, strength);
   }
 
   void SurfaceBlur::setContentScale(float scale) {
@@ -426,7 +446,7 @@ namespace andromeda {
   void SurfaceBlur::setFade(float fade) {
     m_fade = fade;
     if (m_node != nullptr) {
-      wlr_scene_blur_set_strength(m_node, glass::blurStrength(m_clarity) * fade);
+      wlr_scene_blur_set_strength(m_node, m_node->full_strength * fade);
     }
   }
 

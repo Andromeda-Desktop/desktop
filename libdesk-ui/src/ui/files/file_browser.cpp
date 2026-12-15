@@ -646,6 +646,7 @@ namespace {
     InputArea* searchHit = nullptr; // over the collapsed capsule: a click opens the search
     float searchMin = 0.0F;
     float searchMax = 0.0F;
+    float searchPadding = 0.0F;
     float iconWidth = 0.0F;
     std::size_t hostBegin = 1; // tools children [hostBegin, hostEnd) are the host's; the last child is sort
     std::size_t hostEnd = 1;
@@ -658,6 +659,7 @@ namespace {
       Flex* capsule = *search;
       capsule->setMinWidth(collapsed ? iconWidth : searchMin);
       capsule->setMaxWidth(collapsed ? iconWidth : searchMax);
+      capsule->setPadding(0.0F, collapsed ? 0.0F : searchPadding);
       capsule->setJustify(collapsed ? FlexJustify::Center : FlexJustify::Start);
       if (searchField != nullptr && *searchField != nullptr) {
         (*searchField)->setVisible(!collapsed);
@@ -771,6 +773,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
                    Tokens::sizeControlM * s);
   row->searchMin = Tokens::componentFilesSearchWidthMin * s;
   row->searchMax = Tokens::componentFilesSearchWidth * s;
+  row->searchPadding = Tokens::spaceP12 * s;
   row->iconWidth = Tokens::sizeControlM * s;
   row->tools = &m_ui->tools;
   row->search = &m_ui->search;
@@ -888,7 +891,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
   // search mode.
   const float searchH = Tokens::sizeControlM * s;
   auto search = ui::row({.out = &m_ui->search, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s,
-                         .paddingH = Tokens::spaceP12 * s, .fill = colorSpecFromRole(ColorRole::Fill2),
+                         .paddingH = row->searchPadding, .fill = colorSpecFromRole(ColorRole::Fill2),
                          .radius = searchH / 2.0F, .height = searchH, .flexGrow = 1.0F});
   search->addChild(ui::glyph({.glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
                               .color = colorSpecFromRole(ColorRole::Label1)}));
@@ -3820,17 +3823,41 @@ void FileBrowser::invertSelection() {
   notifyChanged();
 }
 
+std::vector<std::size_t> FileBrowser::walkSelection() const {
+  std::vector<std::size_t> set;
+  for (std::size_t i = 0; i < m_rows.size(); ++i) {
+    if (m_selected.contains(m_rows[i]->name)) {
+      set.push_back(i);
+    }
+  }
+  return set;
+}
+
+FileBrowser::WalkPosition FileBrowser::walkPosition(const std::filesystem::path& path) const {
+  const auto cur = cursorIndex();
+  if (!cur || *cur >= m_rows.size() || pathOf(*m_rows[*cur]) != path || m_rows.size() > UINT32_MAX) {
+    return {};
+  }
+  if (m_selected.size() <= 1) {
+    return {static_cast<std::uint32_t>(*cur + 1), static_cast<std::uint32_t>(m_rows.size())};
+  }
+  const auto set = walkSelection();
+  const auto it = std::ranges::find(set, *cur);
+  if (it == set.end()) {
+    return {};
+  }
+  return {static_cast<std::uint32_t>(it - set.begin() + 1), static_cast<std::uint32_t>(set.size())};
+}
+
 void FileBrowser::walk(int delta) {
   if (m_rows.empty()) {
     return;
   }
   // 2+ selected: walk that set; else the folder in view order (FILES-UX 3.6).
   if (m_selected.size() > 1) {
-    std::vector<std::size_t> set;
-    for (std::size_t i = 0; i < m_rows.size(); ++i) {
-      if (m_selected.contains(m_rows[i]->name)) {
-        set.push_back(i);
-      }
+    const auto set = walkSelection();
+    if (set.empty()) {
+      return;
     }
     const auto cur = cursorIndex();
     auto it = std::ranges::find(set, cur.value_or(set.front()));
