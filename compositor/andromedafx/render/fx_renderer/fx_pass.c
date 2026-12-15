@@ -2900,6 +2900,10 @@ void fx_render_pass_add_perspective_texture(
   TRACY_BOTH_ZONES_END;
 }
 
+// A shadow fainter than half an 8-bit step changes no pixel: a deck that has just begun to open or is ending its close
+// draws nothing for it.
+static const float kShadowMinAlpha = 0.5f / 255.0f;
+
 // A perspective shadow's baked shape (see baked_perspective_shadow).
 struct persp_shadow_mask {
   struct wlr_texture* texture; // released after the draw
@@ -2924,7 +2928,7 @@ void fx_render_pass_add_perspective_box_shadow(
       || options->card_width <= 0.0f
       || options->card_height <= 0.0f
       || options->blur_sigma <= 0.0f
-      || options->color.a <= 0.0f) {
+      || options->color.a < kShadowMinAlpha) {
     return;
   }
 
@@ -3492,11 +3496,13 @@ static struct fx_shadow_cache* stretched_box_shadow(
 }
 
 // The slot of `key`, or NULL when the shadow is drawn directly this time (a first use, a use not yet repeated, a shadow
-// of more than `pixels` the cache holds). `*fill` is set when the slot's buffer must be filled before it is read. With
+// of more than `pixels` the cache holds, a new key while every slot is in use). `*fill` is set when the slot's buffer
+// must be filled before it is read. `fill_first` fills on the first use: for a bounded set of keys that recurs, where
+// waiting for a repeat within two frames would leave a key used once per animation on the direct path for good. With
 // `src`, a slot that is not ready yet falls back to a close filled entry stretched over the box (stretched_box_shadow),
 // and `src` is the part of the returned slot to draw.
 static struct fx_shadow_cache* shadow_cache_acquire(
-    struct fx_offscreen_buffers* fbos, const struct fx_shadow_key* key, int64_t pixels, float alpha,
+    struct fx_offscreen_buffers* fbos, const struct fx_shadow_key* key, int64_t pixels, bool fill_first, float alpha,
     struct wlr_fbox* src, bool* fill
 ) {
   *fill = false;
@@ -3523,21 +3529,30 @@ static struct fx_shadow_cache* shadow_cache_acquire(
     entry->last_used = frame;
     return entry;
   }
+  // Entries in use stay: past the slots, a shadow draws directly (or scaled) rather than evict one.
+  const bool evictable = oldest != NULL && (oldest->last_used == 0 || frame - oldest->last_used > 2);
   const bool repeated = entry != NULL && frame != entry->last_used && frame - entry->last_used <= 2;
-  if (!repeated) {
+  if (!repeated && !fill_first) {
     struct fx_shadow_cache* scaled = src != NULL ? stretched_box_shadow(fbos, n, key, alpha, src) : NULL;
     if (scaled != NULL) {
       scaled->last_used = frame;
     }
     if (entry != NULL) {
       entry->last_used = frame;
-    } else if (oldest != NULL && (oldest->last_used == 0 || frame - oldest->last_used > 2)) {
-      // Entries in use stay: past the slots, a shadow draws directly (or scaled) rather than evict one.
+    } else if (evictable) {
       oldest->key = *key;
       oldest->filled = false;
       oldest->last_used = frame;
     }
     return scaled;
+  }
+  if (entry == NULL) {
+    if (!evictable) {
+      return NULL;
+    }
+    oldest->key = *key;
+    oldest->filled = false;
+    entry = oldest;
   }
   entry->last_used = frame;
   *fill = true;
@@ -3619,7 +3634,7 @@ static struct fx_shadow_cache* cached_box_shadow(
 
   bool fill;
   struct fx_shadow_cache* entry = shadow_cache_acquire(
-      pass->fx_offscreen_buffers, &key, (int64_t)box->width * box->height, color->a, src, &fill
+      pass->fx_offscreen_buffers, &key, (int64_t)box->width * box->height, false, color->a, src, &fill
   );
   if (entry != NULL && fill && shadow_cache_fill(pass, entry, color, &options->clipped_region.corners) == NULL) {
     return NULL;
@@ -3632,16 +3647,21 @@ static struct fx_shadow_cache* cached_box_shadow(
 // kShadowSliceSigmas on every side, with the quad's reach (persp_shadow_quad) around it. A side that far away changes
 // the integral by less than 1e-8, so the middle of a bigger card is one texel row. Returns false (the shader integrates)
 // when the card is smaller than the shrunk caster, the shadow is too big for the cache, or its buffer cannot be had.
+// The radius snaps to a ladder of SHADOW_RADIUS_STEP texels (at most one texel, an eighth of a sigma, off), so a card
+// whose radius changes every frame (the deck's open and close) walks a short fixed set of keys that every animation
+// reuses, and each key is baked on its first use.
 #define SHADOW_TEXELS_PER_SIGMA 8
 #define SHADOW_SLICE_SIGMAS 6
 #define SHADOW_REACH_SIGMAS 3
+#define SHADOW_RADIUS_STEP 2
 
 static bool baked_perspective_shadow(
     struct fx_gles_render_pass* pass, const struct fx_render_perspective_shadow_options* options,
     struct persp_shadow_mask* mask
 ) {
   const float scale = (float)SHADOW_TEXELS_PER_SIGMA / options->blur_sigma;
-  const int radius = (int)lroundf(fmaxf(options->corner_radius, 0.0f) * scale);
+  const int radius =
+      SHADOW_RADIUS_STEP * (int)lroundf(fmaxf(options->corner_radius, 0.0f) * scale / (float)SHADOW_RADIUS_STEP);
   const int half = radius + SHADOW_SLICE_SIGMAS * SHADOW_TEXELS_PER_SIGMA;
   const int reach = SHADOW_REACH_SIGMAS * SHADOW_TEXELS_PER_SIGMA;
   const int extent = 2 * half + 2 * reach;
@@ -3658,7 +3678,7 @@ static bool baked_perspective_shadow(
   key.inset = (float)reach;
   bool fill;
   struct fx_shadow_cache* entry =
-      shadow_cache_acquire(pass->fx_offscreen_buffers, &key, (int64_t)extent * extent, 1.0f, NULL, &fill);
+      shadow_cache_acquire(pass->fx_offscreen_buffers, &key, (int64_t)extent * extent, true, 1.0f, NULL, &fill);
   if (entry == NULL) {
     return false;
   }
