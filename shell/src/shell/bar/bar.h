@@ -7,6 +7,7 @@
 #include "shell/bar/center_island_space.h"
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_factory.h"
+#include "shell/chrome_leaving.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wayland/surface.h"
 
@@ -87,6 +88,8 @@ public:
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
   [[nodiscard]] std::optional<CenterIslandSpace> centerIslandSpace(wl_output* output) const;
+  // True while bars on this output arrive or leave after a look change.
+  [[nodiscard]] bool isTransitioning(wl_output* output) const;
   void setCenterIslandSpaceCallback(std::function<void()> callback) { m_centerIslandSpaceCallback = std::move(callback); }
   void setAutoHideSuppressionCallback(std::function<bool(const BarInstance&)> callback);
   // Re-run auto-hide after a panel closes so unrelated bars are not left visible.
@@ -147,6 +150,13 @@ private:
   [[nodiscard]] static bool widgetsWantSecondTicks(const std::vector<std::unique_ptr<Widget>>& widgets);
   [[nodiscard]] static bool instanceWantsSecondTicks(const BarInstance& instance);
   void syncInstances();
+  [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
+  // Takes the instance out of every lookup and input path, then lets the transition animate it out and destroy it.
+  // True when the instance was destroyed at once (no motion, or nothing to animate).
+  [[nodiscard]] bool retireInstance(std::unique_ptr<BarInstance> instance);
+  void retireAllInstances();
+  [[nodiscard]] bool animateRetiringOut(shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish);
+  void beginArrival(BarInstance& instance);
   void createInstance(const WaylandOutput& output, std::size_t barIndex, const BarConfig& barConfig);
   [[nodiscard]] TaskbarWidget* findTaskbarWidget(const IpcInvocationContext& context) const;
   void populateWidgets(BarInstance& instance);
@@ -241,6 +251,12 @@ private:
   std::optional<BarServices> m_services;
   std::unique_ptr<WidgetFactory> m_widgetFactory;
   std::vector<std::unique_ptr<BarInstance>> m_instances;
+  // Bars a reload replaced while they animate out; never searched by lookups. m_transition is declared after the list
+  // it destroys from.
+  shell::ChromeLeaving<BarInstance> m_retiring;
+  shell::ChromeTransition m_transition;
+  // A reload is recreating bars: the instances created meanwhile arrive with motion.
+  bool m_arrivalsEnabled = false;
   std::unordered_set<wl_output*> m_centerIslandHiddenOutputs;
   std::function<void()> m_centerIslandSpaceCallback;
   void notifyCenterIslandSpace(BarInstance& instance);

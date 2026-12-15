@@ -669,7 +669,6 @@
         "on-phone": "on {phone}",
         "open-link": "Open Link...",
         "reply": "Reply",
-        "send": "Send",
         "title": "Phone"
       },
       "power": {
@@ -1770,7 +1769,10 @@
     },
     "inline-reply": {
       "button": "Reply",
-      "placeholder": "Type a reply…"
+      "failed": "Couldn't send",
+      "placeholder": "Type a reply…",
+      "send": "Send",
+      "sent": "Sent"
     },
     "internal": {
       "focus-summary": "{count} notification while in {focus}",
