@@ -318,6 +318,16 @@ void FileOpsClient::trash(const std::vector<std::filesystem::path>& sources, Sta
   start("Trash", [=](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
 }
 
+void FileOpsClient::trashWithResult(const std::vector<std::filesystem::path>& sources, Started started,
+                                    std::function<void(const std::string& error)> finished) {
+  startWithResult("Trash", [=](auto& c) { c.withArguments(bytesList(sources)); }, std::move(started),
+                  [finished = std::move(finished)](const std::string&, const std::string& error) {
+                    if (finished) {
+                      finished(error);
+                    }
+                  });
+}
+
 void FileOpsClient::remove(const std::vector<std::filesystem::path>& sources, Started done) {
   start("Delete", [=](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
 }

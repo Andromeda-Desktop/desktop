@@ -3129,12 +3129,19 @@ void FilesWindow::showStorage() {
       StoragePage::Actions{
           .rebuild = [this] { m_window.requestRebuild(); },
           .trash =
-              [this](std::vector<fs::path> paths) {
-                startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) { ops.trash(paths, done); });
+              [this](std::vector<fs::path> paths, StoragePage::Finished finished) {
+                if (m_app.fileOps() == nullptr) {
+                  finished(i18n::tr("files.toast.no-file-ops"));
+                  return;
+                }
+                startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) {
+                  ops.trashWithResult(paths, std::move(done), std::move(finished));
+                });
               },
           .open = [this](const fs::path& folder) { m_browser->jump(folder); },
       });
-  m_storage = page;
+  std::erase_if(m_storagePages, [](const auto& weak) { return weak.expired(); });
+  m_storagePages.emplace_back(page);
   page->scan();
   m_browser->showListing({.id = "storage", .title = i18n::tr("files.listing.storage"), .rows = {}, .activatable = false,
                           .page = [page](float scale) { return page->build(scale); }});
@@ -4774,15 +4781,20 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     }
     updateJobPill();
   }
-  if (!m_jobs.contains(job.path)) {
-    // Another window's job can change the Trash, which has no watcher.
-    const bool touchesTrash = job.kind == "trash" || job.kind == "restore" || job.kind == "undo" ||
+  // A finished operation can change the Trash and Storage in every window, not just where it started.
+  const bool touchesStorage = job.kind == "trash" || job.kind == "restore" || job.kind == "undo" ||
                               job.kind == "delete" || job.kind == "storage_cleanup";
-    // The Trash listing and its sidebar count follow it.
-    if (touchesTrash && job.finished() && m_trashReloaded.insert(job.path).second) {
-      forgetTrashDirs();
-      loadTrash();
+  if (touchesStorage && job.finished() && m_trashReloaded.insert(job.path).second) {
+    forgetTrashDirs();
+    loadTrash();
+    std::erase_if(m_storagePages, [](const auto& weak) { return weak.expired(); });
+    for (const auto& weak : m_storagePages) {
+      if (auto page = weak.lock()) {
+        page->refreshAfterFileChange();
+      }
     }
+  }
+  if (!m_jobs.contains(job.path)) {
     return;
   }
   if (job.state == "conflict" && job.conflict.has_value()) {
@@ -4839,10 +4851,6 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     if (job.state == "done" && done.request.showWhenDone) {
       m_browser->jump(done.request.destination);
     }
-  }
-  if (job.kind == "trash" || job.kind == "restore" || job.kind == "undo" || job.kind == "delete") {
-    forgetTrashDirs();
-    loadTrash();
   }
 }
 

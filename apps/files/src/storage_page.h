@@ -17,9 +17,10 @@ class Node;
 // confirm. The scan runs in andromeda-fileops (StorageScan); the host keeps this object alive while the page shows.
 class StoragePage : public std::enable_shared_from_this<StoragePage> {
 public:
+  using Finished = std::function<void(const std::string& error)>;
   struct Actions {
     std::function<void()> rebuild;
-    std::function<void(std::vector<std::filesystem::path>)> trash;      // with the host's undo toast
+    std::function<void(std::vector<std::filesystem::path>, Finished)> trash; // host's undo toast and settled result
     std::function<void(const std::filesystem::path&)> open;             // show the folder in Files
   };
 
@@ -43,6 +44,7 @@ public:
 
   // Starts a scan (a recent one is reused unless fresh).
   void scan(bool fresh = false);
+  void refreshAfterFileChange();
   [[nodiscard]] std::unique_ptr<Node> build(float scale);
 
 private:
@@ -55,6 +57,7 @@ private:
 
   void drill(const std::filesystem::path& folder);
   void cleanup(const char* kind);
+  void trashDownloads(std::vector<std::filesystem::path> paths);
   void later(std::function<void()> fn);
   [[nodiscard]] std::unique_ptr<Node> buildBar(float s) const;
   [[nodiscard]] std::unique_ptr<Node> buildFolders(float s);
@@ -64,6 +67,8 @@ private:
   std::filesystem::path m_root;
   Actions m_actions;
   bool m_scanning = false;
+  bool m_refreshPending = false;
+  bool m_refreshScheduled = false;
   bool m_cleaning = false;
   bool m_cleanupPartial = false;
   std::string m_cleanupMessage;

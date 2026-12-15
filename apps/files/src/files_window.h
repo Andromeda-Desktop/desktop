@@ -427,7 +427,7 @@ private:
   void completePath();
   void submitPath();
   [[nodiscard]] std::unique_ptr<Node> buildPathSheet(float scale);
-  std::shared_ptr<StoragePage> m_storage;
+  std::vector<std::weak_ptr<StoragePage>> m_storagePages;
   std::shared_ptr<PhonePage> m_phone;
   bool m_dragHasUris = false; // the drag over this window offers text/uri-list
   struct PendingExtract {

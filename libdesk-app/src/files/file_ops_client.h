@@ -78,6 +78,8 @@ public:
   void copy(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done = {});
   void move(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done = {});
   void trash(const std::vector<std::filesystem::path>& sources, Started done = {});
+  void trashWithResult(const std::vector<std::filesystem::path>& sources, Started started,
+                       std::function<void(const std::string& error)> finished);
   void remove(const std::vector<std::filesystem::path>& sources, Started done = {});
   // Items are (trash directory, name in it), as listed from the trash's info/ files.
   void restore(const std::vector<std::pair<std::filesystem::path, std::string>>& items, Started done = {});

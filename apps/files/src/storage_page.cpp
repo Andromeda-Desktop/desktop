@@ -113,6 +113,22 @@ void StoragePage::later(std::function<void()> fn) {
   });
 }
 
+void StoragePage::refreshAfterFileChange() {
+  m_refreshPending = true;
+  if (m_scanning || m_cleaning || m_refreshScheduled) {
+    return;
+  }
+  m_refreshScheduled = true;
+  later([this] {
+    m_refreshScheduled = false;
+    if (m_scanning || m_cleaning) {
+      return;
+    }
+    m_refreshPending = false;
+    scan(true);
+  });
+}
+
 void StoragePage::scan(bool fresh) {
   if (m_ops == nullptr || m_scanning || m_cleaning) {
     return;
@@ -157,6 +173,10 @@ void StoragePage::scan(bool fresh) {
       self->drill(*self->m_drill);
     }
     self->m_actions.rebuild();
+    if (self->m_refreshPending) {
+      self->refreshAfterFileChange();
+      return;
+    }
     // The daemon answered with a scan kept from before (a restart): show it, then walk again for current numbers.
     constexpr std::uint64_t kStaleSeconds = 600;
     const auto now = static_cast<std::uint64_t>(
@@ -195,7 +215,24 @@ void StoragePage::cleanup(const char* kind) {
                                             : i18n::tr("files.storage.cleaned-partial", "removed", removed, "skipped", skipped);
       kLog.debug("storage cleanup removed {}, skipped {}", removed, skipped);
     }
-    self->scan(true);
+    self->refreshAfterFileChange();
+  });
+}
+
+void StoragePage::trashDownloads(std::vector<fs::path> paths) {
+  if (!m_actions.trash || m_scanning || m_cleaning) {
+    return;
+  }
+  m_cleaning = true;
+  m_cleanupMessage.clear();
+  m_actions.rebuild();
+  m_actions.trash(std::move(paths), [weak = weak_from_this()](const std::string& error) {
+    if (auto self = weak.lock()) {
+      self->m_cleaning = false;
+      self->m_cleanupPartial = !error.empty();
+      self->m_cleanupMessage = error.empty() ? i18n::tr("files.storage.old-downloads-moved") : error;
+      self->refreshAfterFileChange();
+    }
   });
 }
 
@@ -389,12 +426,7 @@ std::unique_ptr<Node> StoragePage::buildRecommendations(float s) {
             i18n::tr("files.storage.trash-action"),
             i18n::trp("files.storage.trash-confirm", static_cast<long>(sum.oldDownloadItems.size())),
             i18n::tr("files.storage.trash-button"),
-            [this, items = sum.oldDownloadItems] {
-              if (m_actions.trash) {
-                m_actions.trash(items);
-              }
-              scan(true);
-            },
+            [this, items = sum.oldDownloadItems] { trashDownloads(items); },
             m_actions.open ? std::function<void()>([this, downloads] { m_actions.open(downloads); }) : nullptr);
   recommend(Confirm::Caches, i18n::tr("files.storage.caches"), sum.cacheLocation.empty() ? 0 : sum.caches,
             i18n::tr("files.storage.clear-action"),

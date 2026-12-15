@@ -403,7 +403,11 @@ fn run(request: Request, shared: &Shared) {
     let (undo, result) = match request {
         Request::Copy(sources, dir) => ops::copy(&sources, &dir, shared),
         Request::Move(sources, dir) => ops::move_to(&sources, &dir, shared),
-        Request::Trash(sources) => ops::trash_all(&sources, shared),
+        Request::Trash(sources) => {
+            let result = ops::trash_all(&sources, shared);
+            storage::invalidate_trash(&sources);
+            result
+        },
         Request::Delete(sources) => (Vec::new(), ops::delete(&sources, shared)),
         Request::Rename(path, name) => ops::rename(&path, &name, shared),
         Request::RenameMany(items) => ops::rename_many(&items, shared),

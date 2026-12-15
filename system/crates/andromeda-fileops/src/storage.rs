@@ -122,6 +122,33 @@ struct Cache {
 }
 
 static CACHE: LazyLock<Mutex<HashMap<PathBuf, Cache>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+// A scan already in flight when files change can finish, but cannot publish its stale view to the cache.
+static CACHE_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+fn invalidate(home: &Path, changed: &[&Path]) {
+    let touches = |root: &Path| changed.iter().any(|p| root.starts_with(*p) || p.starts_with(root));
+    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+    CACHE_EPOCH.fetch_add(1, Ordering::Relaxed);
+    cache.retain(|root, _| {
+        if touches(root) {
+            let _ = fs::remove_file(saved_path(root));
+            false
+        } else {
+            true
+        }
+    });
+    // A previous process might have saved the Home scan without this process loading it.
+    if touches(home) {
+        let _ = fs::remove_file(saved_path(home));
+    }
+}
+
+pub fn invalidate_trash(sources: &[PathBuf]) {
+    let home = home();
+    // The source and Home Trash can both change. Include Home as the Storage page's scan root.
+    let changed: Vec<&Path> = sources.iter().map(PathBuf::as_path).chain(std::iter::once(home.as_path())).collect();
+    invalidate(&home, &changed);
+}
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
@@ -286,8 +313,15 @@ fn cleanup_rooted(home: &Path, scope: &CleanupScope, kind: CleanupKind, ctl: &dy
         CleanupKind::Trash => scope.trash.as_ref(),
     }
     .ok_or_else(|| OpError::Io(home.to_path_buf(), io::Error::other("cleanup location is outside the home scan")))?;
-    let rel = scoped(home, base).ok_or_else(|| OpError::Io(base.clone(), io::Error::other("invalid cleanup location")))?;
-    let map = |e: Errno| OpError::Io(base.clone(), e.into());
+    let result = cleanup_path(home, base, kind, ctl);
+    // Some files may already have changed on cancellation or a partial result.
+    invalidate(home, &[base]);
+    result
+}
+
+fn cleanup_path(home: &Path, base: &Path, kind: CleanupKind, ctl: &dyn Control) -> OpResult<CleanupReport> {
+    let rel = scoped(home, base).ok_or_else(|| OpError::Io(base.to_path_buf(), io::Error::other("invalid cleanup location")))?;
+    let map = |e: Errno| OpError::Io(base.to_path_buf(), e.into());
     let home_fd = openat(CWD, home, CLEAN_DIR, Mode::empty()).map_err(map)?;
     let mut report = CleanupReport::default();
     let base_fd = match clean_open(&home_fd, rel) {
@@ -337,19 +371,16 @@ fn on_disk(meta: &fs::Metadata) -> u64 {
 
 /// Walks `root` on one file system; hard links count once. `fresh`: walk even when a recent scan exists.
 pub fn scan(root: &Path, fresh: bool, ctl: &dyn Control) -> OpResult<Summary> {
-    if !fresh
-        && let Some(cache) = CACHE.lock().unwrap_or_else(PoisonError::into_inner).get(root)
-        && cache.at.elapsed().is_ok_and(|age| age < CACHE_AGE)
-    {
-        return Ok(cache.summary.clone());
-    }
-    // After a restart the last scan from disk answers at once; it is older than CACHE_AGE, so the page asks for a
-    // fresh walk next (Summary::scanned_at).
-    if !fresh
-        && !CACHE.lock().unwrap_or_else(PoisonError::into_inner).contains_key(root)
-        && let Some(saved) = load(root)
-    {
-        return Ok(saved);
+    if !fresh {
+        let entries = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(cache) = entries.get(root) {
+            if cache.at.elapsed().is_ok_and(|age| age < CACHE_AGE) {
+                return Ok(cache.summary.clone());
+            }
+        } else if let Some(saved) = load(root) {
+            // After a restart the last scan answers at once; the page then asks for a fresh walk.
+            return Ok(saved);
+        }
     }
     let home = home();
     scan_rooted(root, &home, &CleanupScope::from_env(&home), ctl)
@@ -494,6 +525,7 @@ impl Walk<'_> {
 /// The walk behind `scan`, with the home folder that decides caches, app data, Trash and Downloads. Folders are read
 /// by one walker per core; each folder's size is summed once from its files and subfolders after the walk.
 fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Control) -> OpResult<Summary> {
+    let epoch = CACHE_EPOCH.load(Ordering::Relaxed);
     let root_meta = fs::symlink_metadata(root).map_err(|e| OpError::Io(root.to_path_buf(), e))?;
     let walk = Walk {
         root,
@@ -579,11 +611,11 @@ fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Contr
         cached: false,
     };
     ctl.progress(files, total, root);
-    save(&summary);
-    CACHE
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(root.to_path_buf(), Cache { at: walk.now, summary: summary.clone(), dirs });
+    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+    if CACHE_EPOCH.load(Ordering::Relaxed) == epoch {
+        save(&summary);
+        cache.insert(root.to_path_buf(), Cache { at: walk.now, summary: summary.clone(), dirs });
+    }
     Ok(summary)
 }
 
@@ -768,6 +800,8 @@ mod tests {
         assert_eq!(before.cache_location, Some(cache.clone()));
         let clean = cleanup_rooted(&h, &scope, CleanupKind::Caches, &Quietly).expect("clear");
         assert_eq!((clean.removed, clean.skipped), (3, 0));
+        assert!(!CACHE.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&h));
+        assert!(load(&h).is_none(), "cleanup invalidates an earlier saved Home scan");
         let trash = cleanup_rooted(&h, &scope, CleanupKind::Trash, &Quietly).expect("trash");
         assert_eq!((trash.removed, trash.skipped), (1, 0));
         assert!(!home_trash.join("info/item.trashinfo").exists());
@@ -779,6 +813,38 @@ mod tests {
         let out = CleanupScope::new(&h, fake_volume.clone(), &data);
         assert!(cleanup_rooted(&h, &out, CleanupKind::Caches, &Quietly).is_err());
         assert!(external_trash.exists());
+    }
+
+    #[test]
+    fn cancellation_after_the_first_removal_invalidates_the_saved_scan() {
+        struct StopAfterRemoval(AtomicBool);
+        impl Control for StopAfterRemoval {
+            fn cancelled(&self) -> bool {
+                self.0.load(Ordering::Relaxed)
+            }
+            fn progress(&self, files: u64, _: u64, _: &Path) {
+                self.0.store(files != 0, Ordering::Relaxed);
+            }
+            fn conflict(&self, _: &Path, _: &Path) -> Option<(crate::ops::Resolution, bool)> {
+                None
+            }
+        }
+        let home = tempfile::tempdir().expect("tmp");
+        let h = home.path();
+        let cache = h.join(".cache");
+        fs::create_dir(&cache).expect("mkdir");
+        for name in ["one", "two"] {
+            fs::write(cache.join(name), b"fixture").expect("write");
+        }
+        let scope = CleanupScope::new(h, cache.clone(), &h.join(".local/share"));
+        let before = scan_rooted(h, h, &scope, &Quietly).expect("scan");
+        save(&before); // deterministic even when an unrelated test invalidates during the walk
+        assert!(load(h).is_some());
+        let ctl = StopAfterRemoval(AtomicBool::new(false));
+        assert!(matches!(cleanup_rooted(h, &scope, CleanupKind::Caches, &ctl), Err(OpError::Cancelled)));
+        assert_eq!(fs::read_dir(&cache).expect("list").count(), 1);
+        assert!(load(h).is_none(), "a later window must not reuse the pre-cleanup scan");
+        assert!(!CACHE.lock().unwrap_or_else(PoisonError::into_inner).contains_key(h));
     }
 
     #[test]

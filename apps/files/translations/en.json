@@ -780,6 +780,7 @@
     "no-result": "The scan gave no result.",
     "nothing": "Nothing to clean up.",
     "old-downloads": "Downloads older than 90 days",
+    "old-downloads-moved": "Old downloads moved to Trash.",
     "recommendations": "Recommendations",
     "review": "Review",
     "scan-again": "Scan Again",
