@@ -2,6 +2,7 @@
 //! confined (see [`sandbox`]) and talks to the window only through the socket on fd 3.
 
 pub mod annotate;
+mod card;
 pub mod decode;
 pub mod font;
 pub mod media;
@@ -57,6 +58,7 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
         }
         let reply = match (&mut source, req.op) {
             (Source::Text(_), OP_INFO) => Ok((Msg::new(OP_INFO_REPLY, KIND_TEXT, 1, 0, 0), None)),
+            (Source::Text(file), proto::OP_CARD) => card::reply(file, req.a).map(|(m, fd)| (m, Some(fd))),
             (Source::Text(file), OP_TEXT) => decode::text_reply(file).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), OP_INFO) => Ok((pdf.info(), None)),
             (Source::Pdf(pdf), OP_RENDER) => pdf.render(req.a, req.b, req.c).map(|(m, fd)| (m, Some(fd))),
