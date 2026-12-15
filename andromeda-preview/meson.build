@@ -9,6 +9,26 @@ project('andromeda-preview', ['c', 'cpp'],
   ],
 )
 
+if host_machine.system() == 'darwin'
+  add_languages('objc', 'objcpp', native: false)
+  _foundation = dependency('appleframeworks', modules: ['Foundation'])
+  _documents = static_library('preview_documents', 'src/macos/document_client.mm',
+    include_directories: include_directories('src'),
+    objcpp_args: ['-std=c++23', '-fobjc-arc', '-Wall', '-Wextra'],
+    dependencies: [_foundation],
+  )
+  preview_client_dep = declare_dependency(
+    link_with: _documents,
+    include_directories: include_directories('src'),
+    dependencies: [_foundation],
+  )
+  document_service = executable('andromeda-document-service', 'src/macos/document_service.m',
+    objc_args: ['-fobjc-arc', '-Wall', '-Wextra'],
+    dependencies: [_foundation, dependency('appleframeworks', modules: ['CoreGraphics', 'PDFKit', 'ImageIO'])],
+  )
+  subdir_done()
+endif
+
 # Quick Look window (docs/search.md §5). Decoding of untrusted PDF and text runs in helper/ (Rust, sandboxed).
 # Same standard-library settings as libdesk-ui: they link one archive, so the flags must match.
 cpp = meson.get_compiler('cpp')
