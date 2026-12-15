@@ -3,6 +3,7 @@
 #include "notification/notification_manager.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <set>
 #include <string>
@@ -31,8 +32,11 @@ namespace notification_center {
   // "now", "N min", "N h", "N d" since the notification arrived; empty without a wall clock time.
   [[nodiscard]] std::string ageText(const Notification& n);
 
-  // Builds the groups and drops open keys whose group no longer exists.
-  [[nodiscard]] std::vector<Group> buildGroups(const std::deque<NotificationHistoryEntry>& history, std::set<std::string>& openKeys);
+  // Builds the groups and drops open keys whose group no longer exists. The group holding `shownId` opens and stays
+  // open, so that notification is always a laid-out card (0 = none).
+  [[nodiscard]] std::vector<Group> buildGroups(
+      const std::deque<NotificationHistoryEntry>& history, std::set<std::string>& openKeys, std::uint32_t shownId = 0
+  );
   // stackVisible = cards a collapsed stack shows, front included (tokens component.notification.stack_visible).
   [[nodiscard]] GroupView viewOf(const Group& group, std::size_t stackVisible);
 

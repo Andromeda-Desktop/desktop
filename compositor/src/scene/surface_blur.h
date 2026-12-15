@@ -147,6 +147,8 @@ namespace andromeda {
     [[nodiscard]] bool active() const;
 
   private:
+    void applyStrength();
+
     wlr_scene_blur* m_node = nullptr;
     bool m_masked = false;
     bool m_optimized = false;

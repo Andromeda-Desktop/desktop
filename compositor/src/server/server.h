@@ -1242,6 +1242,8 @@ namespace andromeda {
     [[nodiscard]] std::string waylandSocketPath(std::string_view suffix) const;
     // Listens again on the Wayland socket name after its file was deleted; false when another process owns the name.
     bool recoverWaylandSocket();
+    // Takes $XDG_RUNTIME_DIR/<socket name>.lock into m_waylandLockFd; false when another process holds it.
+    bool claimWaylandLock();
     std::string m_socketName;
     std::string m_systemdRunExecutable;
     std::string m_systemctlExecutable;
@@ -1489,10 +1491,10 @@ namespace andromeda {
     // Above the teardown block: destroyDisplay releases them before wl_display_destroy, so they must outlive its step.
     // Recreates the Wayland and IPC socket files when something deletes them (socket_recovery.h).
     std::unique_ptr<SocketRecovery> m_socketRecovery;
-    // Inode of the Wayland socket's lock file this process holds; 0 for an adopted systemd socket (not recreated).
+    // Inode of the Wayland socket's lock file this process holds; 0 when it holds none.
     ino_t m_waylandLockIno = 0;
     bool m_waylandSocketAdopted = false;
-    // A lock this process took during a recovery, when the original lock file was deleted too.
+    // A lock this process took itself: for an adopted systemd socket, or in a recovery after the lock file was deleted.
     int m_waylandLockFd = -1;
 
     // Teardown block. Members die in reverse declaration order, so each line must sit below everything it needs alive.
