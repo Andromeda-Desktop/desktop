@@ -70,14 +70,19 @@ namespace {
     );
   }
 
+  using PowerInteraction = SessionActionRunner::PowerInteraction;
+
   // `power` is a System1 Login action: reboot, power-off, suspend, hibernate or suspend-then-hibernate.
-  [[nodiscard]] bool callPower(std::string_view action, const char* power, bool skipInhibitors = false) {
+  [[nodiscard]] bool callPower(
+      std::string_view action, const char* power, bool skipInhibitors = false,
+      PowerInteraction interaction = PowerInteraction::Manual
+  ) {
     try {
       const auto connection = sdbus::createSystemBusConnection();
       loginProxy(*connection)
           ->callMethod("Power")
           .onInterface(kLoginInterface)
-          .withArguments(std::string(power), !skipInhibitors, skipInhibitors);
+          .withArguments(std::string(power), interaction == PowerInteraction::Manual && !skipInhibitors, skipInhibitors);
       kLog.info("{}: logind {} accepted", action, power);
       return true;
     } catch (const sdbus::Error& e) {
@@ -87,7 +92,9 @@ namespace {
   }
 
   // "yes", "no", "challenge" (needs polkit), or "na" (not available on this hardware, e.g. no swap).
-  [[nodiscard]] bool canPower(std::string_view action, const char* power) {
+  [[nodiscard]] bool canPower(
+      std::string_view action, const char* power, PowerInteraction interaction = PowerInteraction::Unattended
+  ) {
     try {
       const auto connection = sdbus::createSystemBusConnection();
       std::string reply;
@@ -96,7 +103,7 @@ namespace {
           .onInterface(kLoginInterface)
           .withArguments(std::string(power))
           .storeResultsTo(reply);
-      return reply == "yes";
+      return reply == "yes" || (interaction == PowerInteraction::Manual && reply == "challenge");
     } catch (const sdbus::Error& e) {
       kLog.warn("{}: logind can {} failed: {}", action, power, e.what());
       return false;
@@ -138,16 +145,17 @@ namespace {
 
   [[nodiscard]] bool runPowerActionResolved(
       std::string_view action, const std::optional<std::string>& commandOverride, const char* power,
-      PowerLaunchMode mode, bool checkAvailable = false
+      PowerLaunchMode mode, bool checkAvailable, PowerInteraction interaction
   ) {
     if (commandOverride.has_value()) {
       return runPowerOverride(action, *commandOverride, mode);
     }
-    if (checkAvailable && !canPower(action, power)) {
+    if (checkAvailable && !canPower(action, power, interaction)) {
       kLog.warn("{}: logind reports {} unavailable", action, power);
       return false;
     }
-    return callPower(action, power);
+    // Keep the interaction policy of non-hibernate actions unchanged.
+    return callPower(action, power, false, checkAvailable ? interaction : PowerInteraction::Manual);
   }
 
   [[nodiscard]] bool rebootUefiSupported() { return canPower("reboot_uefi", "reboot-to-firmware-setup"); }
@@ -218,7 +226,9 @@ void SessionActionRunner::setPowerConfig(const ShellSessionConfig::ShellSessionP
   m_suspendThenHibernateCommandOverride = power.suspendThenHibernate;
 }
 
-void SessionActionRunner::invoke(const SessionPanelActionConfig& cfg, std::function<void()> failed) const {
+void SessionActionRunner::invoke(
+    const SessionPanelActionConfig& cfg, std::function<void()> failed, PowerInteraction interaction
+) const {
   if (cfg.command.has_value() && !StringUtils::trim(*cfg.command).empty()) {
     runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*cfg.command), cfg.action, failed);
     return;
@@ -276,11 +286,11 @@ void SessionActionRunner::invoke(const SessionPanelActionConfig& cfg, std::funct
     return;
   }
   if (cfg.action == "hibernate") {
-    runQueued({}, powerCall("hibernate"), "hibernate", failed);
+    runQueued({}, powerCall("hibernate", interaction), "hibernate", failed);
     return;
   }
   if (cfg.action == "suspend_then_hibernate") {
-    runQueued({}, powerCall("suspend_then_hibernate"), "suspend_then_hibernate", failed);
+    runQueued({}, powerCall("suspend_then_hibernate", interaction), "suspend_then_hibernate", failed);
     return;
   }
   if (cfg.action == "lock") {
@@ -306,12 +316,14 @@ SessionActionHooks::AsyncHook SessionActionRunner::hookFor(std::string_view acti
 
 bool SessionActionRunner::lock() const { return requestLock(m_lockScreen); }
 
-SessionActionRunner::PowerCall SessionActionRunner::powerCall(std::string_view action) const {
-  const auto resolved = [name = std::string(action)](std::optional<std::string> override, const char* power,
+SessionActionRunner::PowerCall SessionActionRunner::powerCall(
+    std::string_view action, PowerInteraction interaction
+) const {
+  const auto resolved = [name = std::string(action), interaction](std::optional<std::string> override, const char* power,
                                                      bool checkAvailable = false) {
-    return [name, override = std::move(override), power, checkAvailable] {
+    return [name, override = std::move(override), power, checkAvailable, interaction] {
       logActionContext(name);
-      return runPowerActionResolved(name, override, power, PowerLaunchMode::Detached, checkAvailable);
+      return runPowerActionResolved(name, override, power, PowerLaunchMode::Detached, checkAvailable, interaction);
     };
   };
   if (action == "suspend") {

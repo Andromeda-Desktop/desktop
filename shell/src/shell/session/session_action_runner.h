@@ -22,12 +22,16 @@ struct SessionActionHooks {
 
 class SessionActionRunner {
 public:
+  // Only explicit desktop actions may ask the authentication agent during a hibernate request.
+  enum class PowerInteraction : std::uint8_t { Unattended, Manual };
+
   explicit SessionActionRunner(CompositorPlatform& platform, LockScreen& lockScreen, SessionActionHooks hooks = {});
 
   void setHooks(SessionActionHooks hooks);
   void setPowerConfig(const ShellSessionConfig::ShellSessionPowerConfig& power);
   // `failed` runs on the main loop when the action could not start or its command exited non-zero.
-  void invoke(const SessionPanelActionConfig& cfg, std::function<void()> failed = {}) const;
+  void invoke(const SessionPanelActionConfig& cfg, std::function<void()> failed = {},
+              PowerInteraction interaction = PowerInteraction::Unattended) const;
   [[nodiscard]] bool lock() const;
   // Power requests run on a worker thread, one at a time (a request while one runs is ignored). `failed` runs on
   // the main loop when the request could not start.
@@ -49,7 +53,9 @@ private:
   };
   enum class PowerRun : std::uint8_t { Idle, Running };
 
-  [[nodiscard]] PowerCall powerCall(std::string_view action) const;
+  [[nodiscard]] PowerCall powerCall(
+      std::string_view action, PowerInteraction interaction = PowerInteraction::Unattended
+  ) const;
   // Hooks first, then the call on a worker thread; refused while another one runs.
   void runQueued(
       SessionActionHooks::AsyncHook hook, PowerCall power, std::string_view action, std::function<void()> failed
