@@ -1699,25 +1699,34 @@ namespace andromeda {
     return xdg::runtimeDir() + "/" + m_socketName + std::string(suffix);
   }
 
-  bool Server::recoverWaylandSocket() {
+  // The lock libwayland takes before it binds a name: while this process holds it, another compositor's
+  // wl_display_add_socket_auto skips the name instead of unlinking our socket file and binding its own.
+  bool Server::claimWaylandLock() {
     const std::string lockPath = waylandSocketPath(".lock");
     struct stat lock {};
-    // A systemd socket's name is owned by its unit, not by a libwayland lock.
-    if (!m_waylandSocketAdopted && (stat(lockPath.c_str(), &lock) != 0 || lock.st_ino != m_waylandLockIno)) {
-      // The lock is gone or new: take it, or leave the name to the process that holds it.
-      const int fd = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
-      if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0 || fstat(fd, &lock) != 0) {
-        kLog.error("{} is held by another process: not recreating {}", lockPath, m_socketName);
-        if (fd >= 0) {
-          close(fd);
-        }
-        return false;
+    const int fd = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+    if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0 || fstat(fd, &lock) != 0) {
+      kLog.error("{} is held by another process", lockPath);
+      if (fd >= 0) {
+        close(fd);
       }
-      if (m_waylandLockFd >= 0) {
-        close(m_waylandLockFd);
-      }
-      m_waylandLockFd = fd;
-      m_waylandLockIno = lock.st_ino;
+      return false;
+    }
+    if (m_waylandLockFd >= 0) {
+      close(m_waylandLockFd);
+    }
+    m_waylandLockFd = fd;
+    m_waylandLockIno = lock.st_ino;
+    return true;
+  }
+
+  bool Server::recoverWaylandSocket() {
+    struct stat lock {};
+    const bool held = stat(waylandSocketPath(".lock").c_str(), &lock) == 0 && lock.st_ino == m_waylandLockIno;
+    // A systemd socket's name is owned by its unit: it is recreated even when the lock cannot be taken back.
+    if (!held && !claimWaylandLock() && !m_waylandSocketAdopted) {
+      kLog.error("not recreating {}: another process owns the name", m_socketName);
+      return false;
     }
     const std::string path = waylandSocketPath("");
     const int fd = ipc::listenUnix(path, SOCK_STREAM | SOCK_NONBLOCK, 128, 0, ipc::Stale::Keep).release();
@@ -2063,6 +2072,9 @@ namespace andromeda {
       }
       m_socketName = *name;
       m_waylandSocketAdopted = true;
+      if (!claimWaylandLock()) {
+        kLog.warn("another compositor holds the lock of {}: it may take the name from systemd's socket", m_socketName);
+      }
       // systemd passes the same listening socket after a restart even when its path was deleted meanwhile.
       if (const std::string path = waylandSocketPath(""); !ipc::unixPathListens(path)) {
         struct stat st {};
@@ -2089,7 +2101,7 @@ namespace andromeda {
       }
       m_socketName = socket;
       struct stat lock {};
-      // The lock libwayland holds for this name: a recovery may reuse it (an adopted systemd socket has none).
+      // The lock libwayland holds for this name: a recovery may reuse it.
       if (stat(waylandSocketPath(".lock").c_str(), &lock) == 0) {
         m_waylandLockIno = lock.st_ino;
       }
@@ -2513,6 +2525,20 @@ namespace andromeda {
       diagnostic.message =
           "general.xwayland is enabled, but the Xwayland server could not be created; X11 applications will not work";
       diagnostics.push_back(std::move(diagnostic));
+    }
+    for (const auto& output : m_outputs) {
+      const OutputIdentity identity = output->identity();
+      for (const std::string& table : shadowedRootOutputTables(config(), configRootOutputTables(), identity)) {
+        ConfigDiagnostic diagnostic;
+        diagnostic.severity = ConfigDiagnostic::Severity::Warning;
+        diagnostic.file = configRootPath().string();
+        diagnostic.message = std::format(
+            "[output.{0}] sets nothing: [output.'{1}'] names this display by descriptor and wins whole; rename "
+            "[output.{0}] to [output.'{1}']",
+            table, outputDescriptor(identity)
+        );
+        diagnostics.push_back(std::move(diagnostic));
+      }
     }
     if (m_desktopShell != nullptr && m_desktopShell->sendAction(configDiagnosticsAction(diagnostics), KeybindSource::Program)) {
       m_configBanner->hide();

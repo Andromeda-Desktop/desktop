@@ -6,6 +6,8 @@
 #include <functional>
 #include <memory>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 class DskShapeClient;
@@ -59,6 +61,15 @@ public:
   // The one dsk_surface_v1 of this surface (a second is a protocol error), made on first use; it feeds presence().
   // Null without our compositor or before createWlSurface.
   DskSurfaceClient* dsk();
+  // A dsk request (surface, shape or tracker) waits for this surface's next commit; the next render commits it even
+  // with no new pixels.
+  void noteUncommittedState() noexcept { m_uncommittedState = true; }
+  // A one-shot dsk command (animate, loop, move_to) is sent once, so it schedules its own commit.
+  void noteUncommittedCommand() {
+    m_uncommittedState = true;
+    queueStateCommit();
+  }
+  void stageGlassTint(const void* target, std::function<void()> send);
 
 protected:
   virtual bool createWlSurface();
@@ -70,7 +81,9 @@ protected:
   [[nodiscard]] bool frameCallbackPending() const noexcept override { return m_frameCallback != nullptr; }
   void requestFrameCallback() override;
   void cancelFrameCallback() override;
+  void prepareNativeRender() override;
   void commitNative() override;
+  [[nodiscard]] bool takeUncommittedState() noexcept override { return std::exchange(m_uncommittedState, false); }
   [[nodiscard]] bool scalesByViewport() const noexcept override;
   void applyNativeScale() override;
   [[nodiscard]] FrameStatsSink* frameStats(bool create) override;
@@ -88,9 +101,12 @@ private:
   std::unique_ptr<FrameStats> m_frameStats;
   // The one dsk_surface_v1 of m_surface (a second is a protocol error): glass card, secure flag and presence share it.
   std::unique_ptr<DskSurfaceClient> m_dsk;
+  bool m_uncommittedState = false;
+  std::unordered_map<const void*, std::function<void()>> m_glassTints;
   // One dsk shape per glass card, with the last value sent per property: an unchanged card sends nothing.
   struct CardShape;
   std::vector<CardShape> m_cardShapes;
+  bool m_cardProbe = false;
   // Where the glass cards live: dsk shapes, or a blur region on a compositor without them (or without rotation or
   // corners).
   enum class CardMode : std::uint8_t { None, Shapes, Region };

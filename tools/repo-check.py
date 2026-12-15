@@ -7,8 +7,11 @@ Dependencies on names the index does not provide are left to the distro, except 
 Exit 1 lists every unmet dependency.
   tools/repo-check.py arch|apt INDEX --replaced
 prints "<name> <file>" for each entry that another entry replaces outright (arch: replaces; apt: Replaces and
-Conflicts), without a version: the index must not list it."""
+Conflicts), without a version: the index must not list it.
+  tools/repo-check.py apt Packages --older N
+prints "<name> <file>" for each entry older than the newest N versions of its package and architecture."""
 
+import functools
 import re
 import subprocess
 import sys
@@ -113,8 +116,24 @@ def apt_packages(path):
     return packages
 
 
+def apt_older(path, keep):
+    entries = {}
+    for stanza in open(path).read().split("\n\n"):
+        fields = dict(re.findall(r"^([A-Za-z-]+): (.*)$", stanza, re.M))
+        if "Package" in fields:
+            entries.setdefault((fields["Package"], fields.get("Architecture", "")), []).append(fields)
+    for (name, _), group in sorted(entries.items()):
+        versions = sorted({f["Version"] for f in group}, key=functools.cmp_to_key(deb_vercmp), reverse=True)
+        for f in group:
+            if f["Version"] not in versions[:keep]:
+                print(name, f.get("Filename", ""))
+
+
 def main():
     kind, path = sys.argv[1], sys.argv[2]
+    if kind == "apt" and sys.argv[3:4] == ["--older"]:
+        apt_older(path, int(sys.argv[4]))
+        return
     packages = arch_packages(path) if kind == "arch" else apt_packages(path)
     if sys.argv[3:] == ["--replaced"]:
         gone = {r for p in packages for r, op, _ in p[5] if not op and r != p[0]}

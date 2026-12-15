@@ -36,6 +36,10 @@ namespace andromeda {
   // our own clients' surfaces. Requests are double-buffered and apply on the surface's next commit.
   class DskSurfaceManager {
   public:
+    struct ShapeMotion : SurfaceMotion {
+      uint64_t identity = 0;
+    };
+
     struct State {
       SurfaceMotion motion;
       float density = -1.0F; // last dsk_surface_v1.density sent, -1 = none yet
@@ -48,7 +52,7 @@ namespace andromeda {
       // dsk_surface_v1.set_content_region (v17), surface-local; nullopt = the whole surface.
       std::optional<std::vector<pixman_box32_t>> contentRegion;
       // dsk_shape_v1 (v10) glass shapes in creation order; each owns its properties and animations.
-      std::vector<SurfaceMotion*> shapes;
+      std::vector<ShapeMotion*> shapes;
       // dsk_surface_v1.set_glass_mask (v13): the locked mask buffer and its surface-local box; null = none.
       // glassMaskSerial changes with every committed mask, so a consumer rebuilds its mask node only then.
       wlr_buffer* glassMask = nullptr;
@@ -104,6 +108,7 @@ namespace andromeda {
     void sendDensity(wlr_surface* surface, float density) const;
     // dsk_surface_v1.backdrop_luminance (v21), 0 to 1.
     void sendLuminance(wlr_surface* surface, float luminance) const;
+    void sendShapeLuminance(wlr_surface* surface, size_t index, uint64_t identity, float mean, float low, float high) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
     // sendPresence to root and every mapped subsurface and popup below it (xdg or layer-shell root).
@@ -186,7 +191,7 @@ namespace andromeda {
       std::vector<Op> pending{};
       // Committed ops waiting for their wl_surface state (seq) to apply: a cached commit applies later.
       std::deque<std::pair<uint32_t, std::vector<Op>>> committed{};
-      SurfaceMotion motion{};
+      ShapeMotion motion{};
     };
 
     // The requests of one wl_surface.commit, applied with that commit's state (seq), when its buffer goes on screen.
@@ -319,6 +324,7 @@ namespace andromeda {
     double m_pinchScale = 1.0;
 
     wl_global* m_global = nullptr;
+    uint64_t m_nextShapeIdentity = 1;
     std::function<std::optional<std::pair<int, int>>(wlr_surface*)> m_originLookup;
     std::function<std::optional<Presence>(wlr_surface*)> m_presenceLookup;
     std::function<void(wl_client*, wlr_surface*, const wlr_box&)> m_launchFromHandler;

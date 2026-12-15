@@ -21,10 +21,6 @@
 #include "util/time.h"
 
 #include <assert.h>
-#include <errno.h>
-#include <linux/sync_file.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
 #include <drm_fourcc.h>
 #include <math.h>
 #include <pixman.h>
@@ -7978,42 +7974,6 @@ static void render_background(
   );
 }
 
-// The commit's wait becomes a point that signals once the overlay render (in_point) and the bottom buffer's own wait
-// point, if any, both have.
-static bool scene_output_wait_overlay_render(struct wlr_scene_output* scene_output, struct wlr_output_state* state) {
-  struct wlr_drm_syncobj_timeline* timeline = scene_output->in_timeline;
-  if (state->wait_timeline == NULL) {
-    wlr_output_state_set_wait_timeline(state, timeline, scene_output->in_point);
-    return true;
-  }
-  int render = wlr_drm_syncobj_timeline_export_sync_file(timeline, scene_output->in_point);
-  if (render < 0) {
-    return false;
-  }
-  int client = wlr_drm_syncobj_timeline_export_sync_file(state->wait_timeline, state->wait_point);
-  if (client < 0) {
-    close(render);
-    return false;
-  }
-  struct sync_merge_data merge = {.name = "andromeda-overlay", .fd2 = client};
-  int ret;
-  do {
-    ret = ioctl(render, SYNC_IOC_MERGE, &merge);
-  } while (ret < 0 && (errno == EINTR || errno == EAGAIN));
-  close(client);
-  close(render);
-  if (ret < 0) {
-    return false;
-  }
-  scene_output->in_point++;
-  const bool imported = wlr_drm_syncobj_timeline_import_sync_file(timeline, scene_output->in_point, merge.fence);
-  close(merge.fence);
-  if (imported) {
-    wlr_output_state_set_wait_timeline(state, timeline, scene_output->in_point);
-  }
-  return imported;
-}
-
 // The layout region a render list entry draws into: its visible region grown by its effect margin, minus the hole a
 // shadow or border leaves inside its clipped box (the corner squares stay, as the hole corners are rounded).
 static void scene_entry_drawn_region(const struct render_list_entry* entry, pixman_region32_t* out) {
@@ -8878,7 +8838,11 @@ static bool scene_output_build_state(
   pixman_region32_fini(&render_data.damage);
   pixman_region32_fini(&overlay_clip);
 
-  if (!wlr_render_pass_submit(render_pass)) {
+  // The overlay commit's one in-fence must cover the bottom buffer's wait point too. in_point materializes only when
+  // the render thread runs this submit, after the frame is built, so the pass waits for that point on the GPU.
+  const bool overlay_waited = !overlay || state->wait_timeline == NULL
+      || fx_render_pass_wait_timeline(fx_pass, state->wait_timeline, state->wait_point);
+  if (!wlr_render_pass_submit(render_pass) || !overlay_waited) {
     wlr_buffer_unlock(buffer);
 
     // if we failed to render the buffer, it will have undefined contents
@@ -8894,9 +8858,8 @@ static bool scene_output_build_state(
     // The state already scans out the bottom buffer; the layer shows this one. The blend target lacks the video.
     wlr_buffer_unlock(buffer);
     // Layers get no in-fence: the primary plane's fence holds the whole atomic commit, so it waits for both.
-    if (scene_output->in_timeline != NULL && !scene_output_wait_overlay_render(scene_output, state)) {
-      TRACY_MARK_FRAME;
-      return false;
+    if (scene_output->in_timeline != NULL) {
+      wlr_output_state_set_wait_timeline(state, scene_output->in_timeline, scene_output->in_point);
     }
     fx_offscreen_buffers_invalidate_blend(output);
     scene_output_state_attempt_gamma(scene_output, state);

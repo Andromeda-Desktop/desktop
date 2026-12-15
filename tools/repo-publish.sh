@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Merges packages into a shared repository release and uploads it: the pacman repository or the apt repository of
-# one base. Nothing else is removed: the index keeps every other unit's entries, and repo-add / --multiversion keep
-# the highest version of each package. After the upload it reads the index back; when another run replaced it in the
-# meantime (its packages are missing), it merges again.
+# one base. The index keeps every other unit's entries: pacman the highest version of each package, apt the newest
+# $apt_versions. Package files no index lists any more leave the release. After the upload it reads the index back;
+# when another run replaced it in the meantime (its packages are missing), it merges again.
 #   tools/repo-publish.sh arch RELEASE DIR      DIR holds *.pkg.tar.zst
 #   tools/repo-publish.sh apt RELEASE DIR       DIR holds *.deb
 # Env: GH_TOKEN, GITHUB_REPOSITORY, RELEASE_GPG_KEY; PUBLISH=false builds the merged index in ./repo-out only.
@@ -11,6 +11,7 @@ kind=$1 release=$2 src=$(realpath "$3")
 repo=${GITHUB_REPOSITORY:?}
 out=$PWD/repo-out
 here=$(dirname "$(realpath "$0")")
+apt_versions=3
 
 echo "$RELEASE_GPG_KEY" | gpg --batch --import 2> /dev/null
 key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
@@ -56,9 +57,11 @@ merge_apt() {
         if (file in size && size[file] == bytes && !(file in seen)) { seen[file]; print } }' ours Packages.old > Packages.kept
     # --multiversion keeps the older entries; apt installs the highest version.
     { cat Packages.kept; echo; dpkg-scanpackages --multiversion . /dev/null; } | cat -s > Packages
-    replaced Packages > gone
-    awk -v RS= -v ORS='\n\n' -v names="$(awk '{ print $1 }' gone)" \
-      'BEGIN { split(names, n, "\n"); for (i in n) gone[n[i]] } { split($0, f, "\n"); if (!(substr(f[1], 10) in gone)) print }' \
+    { replaced Packages; "$here/repo-check.py" apt Packages --older "$apt_versions"; } | sort -u > gone
+    awk -v RS= -v ORS='\n\n' -v files="$(awk '{ print $2 }' gone)" \
+      'BEGIN { split(files, n, "\n"); for (i in n) gone[n[i]] }
+      { file = ""; k = split($0, f, "\n"); for (i = 1; i <= k; i++) if (f[i] ~ /^Filename: /) file = substr(f[i], 11)
+        if (!(file in gone)) print }' \
       Packages > Packages.left
     mv Packages.left Packages
     awk '{ print $2 }' gone | tee -a "$out.dropped" | xargs -r rm -f
@@ -86,17 +89,43 @@ _names() {
   fi
 }
 
+files_of() {
+  [[ -f $1 ]] || return 0
+  if [[ $kind == arch ]]; then
+    tar -xOzf "$1" --wildcards '*/desc' | awk '/^%FILENAME%$/{getline; print}'
+  else
+    awk '/^Filename: /{print $2}' "$1"
+  fi
+}
+
 listed() {
   local index
   index=$(mktemp -d)
-  if [[ $kind == arch ]]; then
-    gh release download "$release" -R "$repo" -D "$index" -p andromeda.db.tar.gz
-    tar -xOzf "$index/andromeda.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/{getline; print}'
-  else
-    gh release download "$release" -R "$repo" -D "$index" -p Packages
-    awk '/^Filename: /{print $2}' "$index/Packages"
-  fi
+  gh release download "$release" -R "$repo" -D "$index" -p "$(index_file)"
+  files_of "$index/$(index_file)"
   rm -rf "$index"
+}
+
+# GitHub caps a release at 1000 assets. Before the upload, package files that neither the published index nor the
+# merged one lists are deleted: a client that synced the published index can still fetch what it lists.
+prune() {
+  local id keep asset name
+  keep=$({ files_of "$out.base/$(index_file)"; files_of "$out/$(index_file)"; ls "$out"; } | sed 's|^\./||' | sort -u)
+  if [[ -z $(files_of "$out/$(index_file)") ]]; then
+    echo "::error::repo-publish: the merged index lists no package; nothing is pruned" >&2
+    exit 1
+  fi
+  id=$(gh api "repos/$repo/releases/tags/$release" -q .id)
+  gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" -q '.[] | "\(.id) \(.name)"' |
+    while read -r asset name; do
+      case $kind:$name in
+        arch:*.pkg.tar.zst | arch:*.pkg.tar.zst.sig | apt:*.deb) ;;
+        *) continue ;;
+      esac
+      grep -qxF "${name%.sig}" <<< "$keep" && continue
+      echo "repo-publish: pruning $name"
+      gh api -X DELETE "repos/$repo/releases/assets/$asset" > /dev/null
+    done
 }
 
 # One run at a time per index: an atomic ref create is the lock; a lock older than 30 min is a dead run's and is taken.
@@ -162,6 +191,7 @@ for attempt in 1 2 3; do
     echo "repo-publish: dry run, merged index in $out"
     exit 0
   fi
+  prune
   gh release upload "$release" -R "$repo" --clobber "$out"/*
   missing=$(comm -23 <(names | sort) <(listed | sort))
   if [[ -z $missing ]]; then

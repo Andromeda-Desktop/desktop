@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/scene/node.h"
+#include "ui/contrast.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
 #include "ui/style.h"
@@ -10,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 
 // The dsk_surface_v1 liquid value of a material: {level, rim, lens, dense}.
@@ -59,11 +62,12 @@ void sendIslandGlass(Target& target, const DskSurfaceClient& surface, bool on) {
   setGlassMaterial(target, surface, on && !Style::reduceTransparency() ? &material : nullptr);
 }
 
-// Asks for the soft rim on `target` (`surface` or one of its shapes): one wide edge reflection, no hairline. A compositor
-// before v26 draws the standard rim.
+// Refracting glass uses the same directional reflection on every surface and shape.
 template <typename Target> void setSoftRim(Target& target, const DskSurfaceClient& surface, bool soft) {
   if (surface.hasSoftRimProperty()) {
-    target.set(DskSurfaceClient::Property::SoftRim, {soft ? 1.0 : 0.0, 0.0, 0.0, 0.0});
+    const auto style = Style::glassStyle();
+    const bool wide = soft && (style == glass::Style::Frosted || style == glass::Style::Tinted);
+    target.set(DskSurfaceClient::Property::SoftRim, {wide ? 1.0 : 0.0, 0.0, 0.0, 0.0});
   }
 }
 
@@ -74,6 +78,87 @@ template <typename Target> void setSoftRim(Target& target, const DskSurfaceClien
 
 // Sets the island tone on `node`, the root of a surface that carries the island glass.
 template <typename N> void applyIslandTone(N& node) { node.setPaletteTone(glassTone(glass::Kind::Shape)); }
+
+[[nodiscard]] inline bool adaptiveLiquid(bool compositorTint) {
+  return compositorTint && Style::glassStyle() == glass::Style::Liquid && Style::compositorDrawsTint();
+}
+
+class LiquidAppearance {
+public:
+  bool sample(glass::BackdropSample sample) {
+    if (!(sample.mean >= 0.0F && sample.mean <= 1.0F && sample.darkest >= 0.0F && sample.brightest <= 1.0F
+          && sample.darkest <= sample.brightest)) {
+      return false;
+    }
+    const auto oldTone = m_tone;
+    m_tone = glass::compactTone(m_tone, sample.mean);
+    const auto oldBackdrop = m_backdrop;
+    // Round toward worse contrast, so small changes do not keep rewriting the tint.
+    m_backdrop = std::array{std::floor(sample.darkest * 32.0F) / 32.0F, std::ceil(sample.brightest * 32.0F) / 32.0F};
+    return m_tone != oldTone || m_backdrop != oldBackdrop;
+  }
+
+  void reset() { *this = {}; }
+
+  [[nodiscard]] PaletteTone paletteTone() const {
+    switch (m_tone) {
+    case glass::Tone::Scheme: return glassTone(glass::Kind::Shape);
+    case glass::Tone::Dark: return PaletteTone::Dark;
+    case glass::Tone::Light: return PaletteTone::Light;
+    }
+    std::unreachable();
+  }
+
+  [[nodiscard]] glass::Material material(std::optional<float> tint = std::nullopt) const {
+    const PaletteTone tone = paletteTone();
+    auto material = Style::glassMaterial(glass::Kind::Shape, tone);
+    material.tint = tint.value_or(material.tint);
+    if (m_backdrop) {
+      const bool light = tone == PaletteTone::Light || (tone == PaletteTone::Scheme && isLightPalette());
+      const float threat = (*m_backdrop)[light ? 0 : 1];
+      const std::array backdrop{rgba(threat, threat, threat, 1.0F)};
+      material.tint = tintForContrast(
+          colorForRole(ColorRole::Label1, tone), colorForRole(materialRole(), tone), backdrop, material.tint, 5.0
+      );
+      material.dense = 0.0F;
+    }
+    return material;
+  }
+
+  void apply(Node& node, bool overrideTone = true) const {
+    node.setPaletteTone(overrideTone ? std::optional{paletteTone()} : std::nullopt);
+  }
+
+  template <typename Target>
+  void send(Target& target, const DskSurfaceClient& surface, bool liquid, bool compositorTint, const Node* node) const {
+    send(target, surface, material(), liquid, compositorTint, node);
+  }
+
+  // send with `selected` in place of this appearance's own material (a fixed panel glass); the tint keeps its tone.
+  template <typename Target>
+  void send(
+      Target& target, const DskSurfaceClient& surface, const glass::Material& selected, bool liquid, bool compositorTint,
+      const Node* node
+  ) const {
+    setGlassMaterial(target, surface, liquid ? &selected : nullptr);
+    if (surface.hasTintProperty()) {
+      sendTint(target, compositorTint ? selected.tint : 0.0F, node);
+    }
+  }
+
+  template <typename Target> void sendTint(Target& target, float alpha, const Node* node) const {
+    const auto value = glassTintValue(materialRole(), alpha, node);
+    if (m_backdrop) {
+      target.setAdaptiveTint(m_tone, value);
+    } else {
+      target.set(DskSurfaceClient::Property::Tint, value);
+    }
+  }
+
+private:
+  glass::Tone m_tone = glass::Tone::Scheme;
+  std::optional<std::array<float, 2>> m_backdrop;
+};
 
 // Sets the tone of a surface root drawn with no glass body (a bare bar): its ink follows the backdrop under it.
 template <typename N> void applyBackdropTone(N& node, PaletteTone tone) { node.setPaletteTone(tone); }

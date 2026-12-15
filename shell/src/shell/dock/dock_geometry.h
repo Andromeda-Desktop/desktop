@@ -61,6 +61,10 @@ namespace shell::dock {
       const DockConfig& cfg, std::int32_t restIconSize, std::size_t itemCount, std::size_t separators,
       std::size_t glyphCells, std::int32_t outputLength
   );
+  // True when `next` differs from `current` in no field that needs a new surface or scene. The compositor blur and
+  // the border apply to a live panel, so a change in only those is not a surface change. current.iconSize is the
+  // configured size, not the fitted one.
+  [[nodiscard]] bool dockSurfaceFieldsEqual(const DockConfig& current, const DockConfig& next);
   // Main-axis offsets of icons drawn at `scales` (1 = rest) so no two grown icons overlap: each moves by the growth of
   // the icons before it plus half its own; the largest stays put and the rest spread out on both sides. sizes[i] is
   // icon i's rest main-axis size.

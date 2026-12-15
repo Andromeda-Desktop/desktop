@@ -240,6 +240,22 @@ namespace andromeda {
     return owned;
   }
 
+  std::vector<std::string> shadowedRootOutputTables(
+      const Config& config, std::span<const RootOutputTable> tables, const OutputIdentity& identity
+  ) {
+    std::vector<std::string> shadowed;
+    const OutputRule* rule = matchingOutputRule(config, identity);
+    if (rule == nullptr || outputNameMatch(identity, rule->name) != OutputNameMatch::Descriptor) {
+      return shadowed;
+    }
+    for (const RootOutputTable& table : tables) {
+      if (!table.keys.empty() && outputNameMatch(identity, table.name) == OutputNameMatch::Connector) {
+        shadowed.push_back(table.name);
+      }
+    }
+    return shadowed;
+  }
+
   WorkspaceAxis resolveWorkspaceAxis(const Config& config, const OutputIdentity& identity) {
     const OutputRule* rule = matchingOutputRule(config, identity);
     return rule != nullptr ? rule->workspaceAxis : WorkspaceAxis::Vertical;

@@ -2178,6 +2178,30 @@ static bool liquid_outline_clips(
       && (frac[0] != 0.0f || frac[1] != 0.0f || frac[2] != 0.0f || frac[3] != 0.0f));
 }
 
+bool fx_render_pass_wait_timeline(
+    struct fx_gles_render_pass* pass, struct wlr_drm_syncobj_timeline* timeline, uint64_t point
+) {
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  // The export + EGL wait costs about 12 syscalls; a point that has already signalled (always so for commits the
+  // acquire barrier released) needs one check.
+  bool signalled = false;
+  if (wlr_drm_syncobj_timeline_check(timeline, point, 0, &signalled) && signalled) {
+    return true;
+  }
+  int sync_file_fd = wlr_drm_syncobj_timeline_export_sync_file(timeline, point);
+  if (sync_file_fd < 0) {
+    return false;
+  }
+  EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, sync_file_fd);
+  close(sync_file_fd);
+  if (sync == EGL_NO_SYNC_KHR) {
+    return false;
+  }
+  bool ok = wlr_egl_wait_sync(renderer->egl, sync);
+  wlr_egl_destroy_sync(renderer->egl, sync);
+  return ok;
+}
+
 void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
   if (render_texture_corner_split(pass, fx_options) || render_texture_glass_split(pass, fx_options)) {
     return;
@@ -2271,31 +2295,10 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   );
   push_fx_debug(renderer);
 
-  // The export + EGL wait costs about 12 syscalls; a point that has already signalled (always so for commits the
-  // acquire barrier released) needs one check.
-  bool wait_signalled = false;
   if (options->wait_timeline != NULL
-      && !(wlr_drm_syncobj_timeline_check(options->wait_timeline, options->wait_point, 0, &wait_signalled)
-           && wait_signalled)) {
-    int sync_file_fd = wlr_drm_syncobj_timeline_export_sync_file(options->wait_timeline, options->wait_point);
-    if (sync_file_fd < 0) {
-      TRACY_BOTH_ZONES_END_FAIL;
-      return;
-    }
-
-    EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, sync_file_fd);
-    close(sync_file_fd);
-    if (sync == EGL_NO_SYNC_KHR) {
-      TRACY_BOTH_ZONES_END_FAIL;
-      return;
-    }
-
-    bool ok = wlr_egl_wait_sync(renderer->egl, sync);
-    wlr_egl_destroy_sync(renderer->egl, sync);
-    if (!ok) {
-      TRACY_BOTH_ZONES_END_FAIL;
-      return;
-    }
+      && !fx_render_pass_wait_timeline(pass, options->wait_timeline, options->wait_point)) {
+    TRACY_BOTH_ZONES_END_FAIL;
+    return;
   }
 
   bool has_alpha = texture->has_alpha || alpha < 1.0 || use_effects;
@@ -2891,8 +2894,8 @@ static struct fx_framebuffer* cached_box_shadow(
 ) {
   struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
   const struct wlr_box* box = &options->box;
-  // Larger shadows are panels: their interior is cut on the CPU and they rarely redraw.
-  if (fbos == NULL || (int64_t)box->width * box->height > 128 * 1024) {
+  const int64_t pixels = (int64_t)box->width * box->height;
+  if (fbos == NULL || pixels > 192 * 1024) {
     return NULL;
   }
   struct fx_shadow_key key;
@@ -2914,7 +2917,8 @@ static struct fx_framebuffer* cached_box_shadow(
   }
   key.linear = pass->has_color_transform;
 
-  const size_t n = sizeof(fbos->shadows) / sizeof(fbos->shadows[0]);
+  // Only four slots can grow to fit wide panels. Small shadows can still use every slot.
+  const size_t n = pixels > 128 * 1024 ? 4 : sizeof(fbos->shadows) / sizeof(fbos->shadows[0]);
   struct fx_shadow_cache* entry = NULL;
   struct fx_shadow_cache* oldest = &fbos->shadows[0];
   for (size_t i = 0; i < n && entry == NULL; i++) {
@@ -2932,7 +2936,7 @@ static struct fx_framebuffer* cached_box_shadow(
     oldest->last_used = frame;
     return NULL;
   }
-  const bool repeated = frame - entry->last_used <= 2;
+  const bool repeated = frame != entry->last_used && frame - entry->last_used <= 2;
   entry->last_used = frame;
   if (entry->filled) {
     return entry->buffer;
@@ -3841,6 +3845,20 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
   }
 
+  // Fold both faces' normal-incidence reflection into the tint before the plain interior and bezel split.
+  struct fx_render_blur_pass_options lit;
+  if (fx_options->liquid > 0.0f && fx_options->rim > 0.0f && fx_options->tint_mix[3] < 1.0f) {
+    lit = *fx_options;
+    const float n = TOKEN_LENS_IOR;
+    const float f = (n - 1.0f) * (n - 1.0f) / (n * n + 1.0f);
+    const float a = lit.tint_mix[3];
+    const float reflected = f * lit.rim * (1.0f - a);
+    lit.tint_mix[3] = a + reflected;
+    for (int i = 0; i < 3; ++i) {
+      lit.tint_mix[i] = (a * lit.tint_mix[i] + reflected) / lit.tint_mix[3];
+    }
+    fx_options = &lit;
+  }
   if (fuse) {
     render_blur_composite(pass, fx_options, buffer, blur_texture, &final_upsample, glass, lens);
   } else {
