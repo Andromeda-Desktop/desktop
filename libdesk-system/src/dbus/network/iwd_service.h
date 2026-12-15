@@ -3,6 +3,7 @@
 #include "dbus/name_owner_watch.h"
 #include "core/latest_request.h"
 #include "dbus/network/inetwork_service.h"
+#include "dbus/network/standalone_wireless_write.h"
 #include "security/secure_buffer.h"
 
 #include <map>
@@ -22,7 +23,7 @@ namespace sdbus {
 // Network backend for systems running iwd without NetworkManager.
 class IwdService : public INetworkService {
 public:
-  explicit IwdService(SystemBus& bus);
+  explicit IwdService(SystemBus& bus, standalone_wireless::RadioSwitch radioSwitch = standalone_wireless::setSoftBlocked);
   ~IwdService() override;
 
   IwdService(const IwdService&) = delete;
@@ -63,6 +64,7 @@ private:
   void emitChangedIfNeeded(NetworkState next);
 
   SystemBus& m_bus;
+  standalone_wireless::RadioSwitch m_radioSwitch;
   std::unique_ptr<sdbus::IProxy> m_iwd;
   NetworkState m_state;
   std::vector<AccessPointInfo> m_accessPoints;
@@ -81,5 +83,7 @@ private:
   LatestRequest m_refreshRequest;
   bool m_refreshQueued = false;
   ChangeCallback m_changeCallback;
+  standalone_wireless::Writes m_wirelessWrites;
+  bool m_ownerAvailable = true;
   NameOwnerWatch m_iwdOwner;
 };

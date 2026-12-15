@@ -2,7 +2,6 @@
 
 #include "core/log.h"
 #include "dbus/system_bus.h"
-#include "system/rfkill_helper.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -10,6 +9,7 @@
 #include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/Types.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -91,7 +91,8 @@ namespace {
 
 } // namespace
 
-WpaSupplicantService::WpaSupplicantService(SystemBus& bus) : m_bus(bus) {
+WpaSupplicantService::WpaSupplicantService(SystemBus& bus, standalone_wireless::RadioSwitch radioSwitch)
+    : m_bus(bus), m_radioSwitch(std::move(radioSwitch)) {
   if (!bus.nameHasOwner("fi.w1.wpa_supplicant1")) {
     throw sdbus::Error(
         sdbus::Error::Name{"org.freedesktop.DBus.Error.ServiceUnknown"},
@@ -126,12 +127,15 @@ WpaSupplicantService::WpaSupplicantService(SystemBus& bus) : m_bus(bus) {
         m_bsses.clear();
         m_networks.clear();
         m_savedNetworks.clear();
+        m_wirelessEnabledOverride.reset();
+        m_ownerAvailable = !newOwner.empty();
         if (newOwner.empty()) {
           m_accessPoints.clear();
           emitChangedIfNeeded(NetworkState{});
         } else {
           subscribeInterfaces();
         }
+        m_wirelessWrites.ownerChanged();
       });
   subscribeInterfaces();
 }
@@ -399,52 +403,44 @@ void WpaSupplicantService::disconnect() {
 }
 
 void WpaSupplicantService::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
-  const bool softBlocked = !enabled;
-  bool rfkillDone = false;
-  for (const auto& [ifacePath, iface] : m_interfaces) {
-    (void)ifacePath;
-    const auto ifname = propOr(iface.props, "Ifname", std::string{});
-    if (ifname.empty()) {
-      continue;
+  if (!m_ownerAvailable) {
+    if (onComplete) {
+      onComplete(false);
     }
-    const RfkillSwitchResult result = setRfkillSoftBlockedForNetInterface(ifname, softBlocked);
-    if (result.hardBlocked) {
-      kLog.warn("setWirelessEnabled: rfkill reports a hard block on {}", ifname);
-    }
-    if (result.success) {
-      rfkillDone = true;
-      break;
-    }
+    return;
   }
 
-  if (!rfkillDone) {
-    const RfkillSwitchResult fallback = setRfkillSoftBlocked(RfkillDeviceType::Wlan, softBlocked);
-    if (fallback.hardBlocked) {
-      kLog.warn("setWirelessEnabled: wlan rfkill reports a hard block");
-    }
-    if (fallback.success) {
-      rfkillDone = true;
-    } else if (!fallback.detail.empty()) {
-      kLog.debug("setWirelessEnabled: wlan rfkill fallback: {}", fallback.detail);
-    }
+  const auto ticket = ++m_nextWirelessWrite;
+  std::vector<std::string> names;
+  for (const auto& [path, iface] : m_interfaces) {
+    (void)path;
+    names.push_back(propOr(iface.props, "Ifname", std::string{}));
   }
-
-  bool fallbackCommandSent = false;
-  if (!rfkillDone) {
-    if (auto* iface = firstInterface(); iface != nullptr) {
-      callAsync(*iface, enabled ? "Reconnect" : "Disconnect");
-      fallbackCommandSent = true;
-    }
+  const bool radioChanged = m_radioSwitch(names, !enabled);
+  std::vector<std::string> paths;
+  if (!radioChanged && !m_interfaces.empty()) {
+    paths.push_back(m_interfaces.begin()->first);
   }
-
-  const bool success = rfkillDone || fallbackCommandSent;
-  if (success) {
-    m_wirelessEnabledOverride = enabled;
-  }
-  rebuildState();
-  if (onComplete) {
-    onComplete(success);
-  }
+  m_wirelessWrites.start(
+      m_bus.connection(), kWpaBusName, paths, radioChanged,
+      [enabled](sdbus::IProxy& proxy, standalone_wireless::Writes::Reply reply) {
+        proxy.callMethodAsync(enabled ? "Reconnect" : "Disconnect")
+            .onInterface(kWpaIfaceInterface).uponReplyInvoke(std::move(reply));
+      },
+      [this, enabled, ticket, done = std::move(onComplete)](bool success) {
+        if (success && ticket > m_lastAcceptedWirelessWrite) {
+          m_lastAcceptedWirelessWrite = ticket;
+          m_wirelessEnabledOverride = enabled;
+        }
+        if (m_ownerAvailable) {
+          refresh();
+          rebuildState();
+        }
+        if (done) {
+          done(success);
+        }
+      }
+  );
 }
 
 void WpaSupplicantService::forgetSsid(const std::string& ssid) {

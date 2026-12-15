@@ -97,6 +97,21 @@ int main() {
     backend.setWirelessEnabled(true);
     standalone->completion(true);
     TEST_CHECK(changes == 3 && notices == 1);
+
+    backend.setWirelessEnabled(false, [&](bool ok) {
+      TEST_CHECK(!ok);
+      ++replies;
+    });
+    auto stale = std::move(standalone->completion);
+    backend.setWirelessEnabled(true, [&](bool ok) {
+      TEST_CHECK(ok);
+      ++replies;
+    });
+    TEST_CHECK(replies == 2);
+    stale(false);
+    TEST_CHECK(replies == 2 && changes == 3 && notices == 1);
+    standalone->completion(true);
+    TEST_CHECK(replies == 3 && changes == 3 && notices == 1);
     service_notice::setSink({});
   }
   // Random event sequences against the model: the shown service is NetworkManager exactly while its name has an

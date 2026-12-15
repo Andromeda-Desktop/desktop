@@ -4,7 +4,6 @@
 #include "dbus/network/iwd_diagnostics.h"
 #include "dbus/network/iwd_secret_agent.h"
 #include "dbus/system_bus.h"
-#include "system/rfkill_helper.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -75,7 +74,8 @@ namespace {
 
 } // namespace
 
-IwdService::IwdService(SystemBus& bus) : m_bus(bus) {
+IwdService::IwdService(SystemBus& bus, standalone_wireless::RadioSwitch radioSwitch)
+    : m_bus(bus), m_radioSwitch(std::move(radioSwitch)) {
   if (!bus.nameHasOwner("net.connman.iwd")) {
     throw sdbus::Error(
         sdbus::Error::Name{"org.freedesktop.DBus.Error.ServiceUnknown"},
@@ -102,12 +102,14 @@ IwdService::IwdService(SystemBus& bus) : m_bus(bus) {
         m_pendingPsk.reset(); // its Connect went with the old iwd; no later passphrase request may get it
         m_knownNetworks.clear();
         m_deviceNames.clear();
+        m_ownerAvailable = !newOwner.empty();
         if (newOwner.empty()) {
           m_accessPoints.clear();
           emitChangedIfNeeded(NetworkState{});
         } else {
           refresh();
         }
+        m_wirelessWrites.ownerChanged();
       });
 
   refresh();
@@ -458,61 +460,34 @@ bool IwdService::activateAccessPoint(const AccessPointInfo& ap, const std::strin
 }
 
 void IwdService::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
-  const bool softBlocked = !enabled;
-  bool rfkillDone = false;
-  for (const auto& [stationPath, ifname] : m_deviceNames) {
-    (void)stationPath;
-    if (ifname.empty()) {
-      continue;
+  if (!m_ownerAvailable) {
+    if (onComplete) {
+      onComplete(false);
     }
-    const RfkillSwitchResult result = setRfkillSoftBlockedForNetInterface(ifname, softBlocked);
-    if (result.hardBlocked) {
-      kLog.warn("setWirelessEnabled: rfkill reports a hard block on {}", ifname);
-    }
-    if (result.success) {
-      rfkillDone = true;
-      break;
-    }
+    return;
   }
 
-  if (!rfkillDone) {
-    const RfkillSwitchResult fallback = setRfkillSoftBlocked(RfkillDeviceType::Wlan, softBlocked);
-    if (fallback.hardBlocked) {
-      kLog.warn("setWirelessEnabled: wlan rfkill reports a hard block");
-    }
-    if (fallback.success) {
-      rfkillDone = true;
-    } else if (!fallback.detail.empty()) {
-      kLog.debug("setWirelessEnabled: wlan rfkill fallback: {}", fallback.detail);
-    }
+  std::vector<std::string> names;
+  std::vector<std::string> paths;
+  for (const auto& [path, name] : m_deviceNames) {
+    names.push_back(name);
+    paths.push_back(path);
   }
-
-  bool poweredUpdated = false;
-  for (const auto& [stationPath, ifname] : m_deviceNames) {
-    (void)ifname;
-    const auto device = m_objectProxies.find(stationPath);
-    if (device == m_objectProxies.end()) {
-      continue;
-    }
-    try {
-      device->second->setPropertyAsync("Powered")
-          .onInterface(kDeviceInterface)
-          .toValue(enabled)
-          .uponReplyInvoke([path = stationPath](std::optional<sdbus::Error> error) {
-            if (error) {
-              kLog.debug("setting IWD Powered failed on {}: {}", path, error->what());
-            }
-          });
-      poweredUpdated = true;
-    } catch (const sdbus::Error& e) {
-      kLog.debug("setting IWD Powered failed on {}: {}", stationPath, e.what());
-    }
-  }
-
-  refresh();
-  if (onComplete) {
-    onComplete(rfkillDone || poweredUpdated);
-  }
+  const bool radioChanged = m_radioSwitch(names, !enabled);
+  m_wirelessWrites.start(
+      m_bus.connection(), kIwdBusName, paths, radioChanged,
+      [enabled](sdbus::IProxy& proxy, standalone_wireless::Writes::Reply reply) {
+        proxy.setPropertyAsync("Powered").onInterface(kDeviceInterface).toValue(enabled).uponReplyInvoke(std::move(reply));
+      },
+      [this, done = std::move(onComplete)](bool success) {
+        if (m_ownerAvailable) {
+          refresh();
+        }
+        if (done) {
+          done(success);
+        }
+      }
+  );
 }
 
 void IwdService::disconnect() {

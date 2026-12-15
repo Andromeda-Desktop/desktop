@@ -1693,6 +1693,19 @@ if build_tests
       ],
       depends: action_outcomes_exe,
     )
+    standalone_wireless_exe = executable('standalone_wireless_integration_test',
+      sources: files('tests/standalone_wireless_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('standalone_wireless_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', standalone_wireless_exe.full_path(),
+      ],
+      depends: standalone_wireless_exe,
+    )
   endif
 
   iwd_async_integration_exe = executable('iwd_async_integration_test',

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "dbus/network/inetwork_service.h"
 
 #include <cstdint>
@@ -69,6 +70,7 @@ public:
 private:
   [[nodiscard]] INetworkService& current() const noexcept;
   void emitCurrent();
+  void cancelWirelessRequest();
 
   std::unique_ptr<INetworkService> m_networkManager;
   StandaloneFactory m_makeStandalone;
@@ -76,4 +78,6 @@ private:
   std::unique_ptr<INetworkService> m_standalone;
   Active m_active = Active::Pending;
   ChangeCallback m_callback;
+  LatestRequest m_wirelessRequest;
+  WirelessEnabledCompletion m_wirelessCompletion;
 };
