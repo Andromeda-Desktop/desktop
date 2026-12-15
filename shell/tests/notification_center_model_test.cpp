@@ -36,7 +36,9 @@ namespace {
         history.clear();
       }
 
-      const auto groups = nc::buildGroups(history, openKeys);
+      const std::uint32_t shownId = !history.empty() && rng() % 2 == 0 ? history[rng() % history.size()].notification.id : 0;
+      const auto groups = nc::buildGroups(history, openKeys, shownId);
+      bool shownLaidOut = shownId == 0;
       std::size_t total = 0;
       std::set<std::string> keys;
       for (std::size_t g = 0; g < groups.size(); ++g) {
@@ -58,7 +60,11 @@ namespace {
         } else {
           TEST_CHECK(view.cards == 1 && view.peeks == std::min<std::size_t>(group.items.size() - 1, 2) && view.footer);
         }
+        for (std::size_t i = 0; i < view.cards; ++i) {
+          shownLaidOut = shownLaidOut || group.items[i]->id == shownId;
+        }
       }
+      TEST_CHECK(shownLaidOut);
       TEST_CHECK(total == history.size());
       for (const std::string& key : openKeys) {
         TEST_CHECK(keys.contains(key));

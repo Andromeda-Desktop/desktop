@@ -19,12 +19,10 @@ last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$sha")
 runs=$(gh run list --commit "$sha" --event push --limit 100 --json databaseId,attempt,workflowName,status,conclusion \
   --jq '[.[] | select(.workflowName | startswith("check-"))]')
 [[ $(jq length <<< "$runs") -gt 0 ]] || no "no check ran on $sha"
-# A failed job with no steps never got a runner (hosted capacity, mostly macOS): re-run it, up to 3 attempts. The
-# re-run's end is a check run that ends on main, so it asks again.
+# A check whose failed jobs never got a runner runs again; the re-run's end is a check run that ends on main, so it
+# asks again.
 for id in $(jq -r '.[] | select(.status == "completed" and .conclusion != "success" and .attempt < 3) | .databaseId' <<< "$runs"); do
-  if gh run view "$id" --json jobs --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
-      | length > 0 and all(.steps | length == 0)' | grep -qx true; then
-    gh run rerun "$id" --failed
+  if [[ $(tools/rerun-unacquired.sh "$id") == rerun ]]; then
     runs=$(jq --argjson id "$id" 'map(if .databaseId == $id then .status = "requeued" else . end)' <<< "$runs")
   fi
 done

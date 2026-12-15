@@ -99,11 +99,11 @@ private:
     wl_output* output = nullptr;
     std::int32_t scale = 1;
     float uiLayoutScale = 1.0F;
-    std::unique_ptr<LayerSurface> surface;
-    GlassSurface glass; // after surface: destroyed first
     // sceneRoot must be destroyed before `animations` — ~Node() calls cancelForOwner().
     AnimationManager animations;
     std::unique_ptr<Node> sceneRoot;
+    std::unique_ptr<LayerSurface> surface;
+    GlassSurface glass; // after surface: destroyed first
     Signal<>::ScopedConnection glassConn;
     // The compositor draws the card tint, so the background paints no fill.
     bool compositorTint = false;
