@@ -175,7 +175,10 @@ namespace andromeda {
     // passive buffer mirrors, then re-derive their overview crop and scale.
     syncCardSurfaces(card);
     self->layoutCard(*card, self->liveTargetView());
-    card->owner->output->requestFrame();
+    // A card the layout hides (a desktop beyond the deck's cards in view, a faded-out window) draws nothing to update.
+    if (card->tree->node.enabled) {
+      card->owner->output->requestFrame();
+    }
   }
 
   void Overview::onCardSurfaceDestroy(CardSurface* entry, void* /*data*/) {
