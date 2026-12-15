@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 class SessionBus;
 
@@ -23,14 +24,31 @@ public:
   // `uri` is a file:// URI; `parentHandle` an xdg-foreign handle, or "" for an unparented preview. With `toggle`, a
   // call for the file the preview shows closes it. False when the previewer cannot be reached; nothing was sent.
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
+  bool show(const std::string& uri, const std::string& parentHandle, bool toggle,
+            std::uint32_t index, std::uint32_t total);
   void close();
+  void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // The preview's arrow keys: -1 for the previous item, 1 for the next.
+  static constexpr std::int32_t selectionStep(std::int32_t direction) noexcept {
+    switch (direction) {
+    case 2: // GTK_DIR_UP
+    case 4: // GTK_DIR_LEFT
+      return -1;
+    case 3: // GTK_DIR_DOWN
+    case 5: // GTK_DIR_RIGHT
+      return 1;
+    default:
+      return 0;
+    }
+  }
   void setOnSelection(std::function<void(std::int32_t direction)> onSelection);
 
 private:
   sdbus::IProxy* proxy();
 
+  std::uint64_t m_request = 0;
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_proxy;
   std::function<void(std::int32_t)> m_onSelection;
+  std::function<void()> m_onClosed;
 };

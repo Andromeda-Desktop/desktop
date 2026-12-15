@@ -161,3 +161,10 @@ test('frame_pool', executable('frame_pool_test', 'tests/frame_pool_test.cpp'))
 test('helper_client', executable('helper_client_test', 'tests/helper_client_test.cpp', link_with: _core,
   dependencies: [desk_app_dep, gio_dep]), env: ['ANDROMEDA_PREVIEW_HELPER=' + helper_bin.full_path()],
   depends: helper_bin)
+test('selection_step', executable('selection_step_test', 'tests/selection_step_test.cpp', dependencies: [desk_app_dep]))
+private_bus = find_program('dbus-run-session', required: false)
+if private_bus.found()
+  preview_bus = executable('preview_bus_test', 'tests/preview_bus_test.cpp', 'src/preview_service.cpp',
+    dependencies: [desk_app_dep])
+  test('preview_bus', private_bus, args: ['--', preview_bus.full_path()])
+endif
