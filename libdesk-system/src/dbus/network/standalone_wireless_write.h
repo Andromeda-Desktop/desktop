@@ -52,7 +52,6 @@ namespace standalone_wireless {
       }
       auto operation = std::make_shared<Operation>();
       operation->remaining = paths.size();
-      operation->radioChanged = radioChanged;
       operation->done = std::move(done);
       m_pending.push_back(operation);
 
@@ -70,7 +69,7 @@ namespace standalone_wireless {
             std::erase(m_pending, op);
             // sdbus still uses the proxy when this callback returns.
             DeferredCall::callLater([keepAlive = op] { (void)keepAlive; });
-            op->done(op->radioChanged || op->allAccepted);
+            op->done(op->allAccepted);
           }
         };
         try {
@@ -95,7 +94,6 @@ namespace standalone_wireless {
     struct Operation {
       std::size_t remaining = 0;
       bool allAccepted = true;
-      bool radioChanged = false;
       Done done;
       std::vector<std::unique_ptr<sdbus::IProxy>> proxies;
     };

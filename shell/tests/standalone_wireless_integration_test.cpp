@@ -74,7 +74,8 @@ int main() {
   };
   // Force the fallback, without querying or writing the host's rfkill devices.
   const auto noRadioSwitch = [](const std::vector<std::string>&, bool) { return false; };
-  IwdService iwd(bus, noRadioSwitch);
+  bool iwdRadioChanged = false;
+  IwdService iwd(bus, [&](const std::vector<std::string>&, bool) { return iwdRadioChanged; });
   WpaSupplicantService wpa(bus, noRadioSwitch);
   pump([&] { return iwd.state().wirelessEnabled && wpa.state().wirelessEnabled; });
 
@@ -86,10 +87,15 @@ int main() {
   TEST_CHECK(iwdResults.empty() && iwd.state().wirelessEnabled);
   pump([&] { return iwdResults.size() == 1; });
   TEST_CHECK(!iwdResults.front() && iwd.state().wirelessEnabled && powered);
+  // The existing rfkill path succeeded, but iwd still rejected the change to its Powered state.
+  iwdRadioChanged = true;
+  iwd.setWirelessEnabled(false, iwdDone);
+  pump([&] { return iwdResults.size() == 2; });
+  TEST_CHECK(!iwdResults.back() && iwd.state().wirelessEnabled && powered);
   refuseIwd = false;
   iwd.setWirelessEnabled(false, iwdDone);
-  TEST_CHECK(iwdResults.size() == 1);
-  pump([&] { return iwdResults.size() == 2 && !iwd.state().wirelessEnabled; });
+  TEST_CHECK(iwdResults.size() == 2);
+  pump([&] { return iwdResults.size() == 3 && !iwd.state().wirelessEnabled; });
   TEST_CHECK(iwdResults.back() && !powered);
 
   wpa.setWirelessEnabled(false, wpaDone);
