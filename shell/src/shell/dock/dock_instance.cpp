@@ -585,7 +585,9 @@ namespace shell::dock {
       anim = inst.animations.animateSpatial(
           inst.hideOpacity, target, spring,
           [&inst](float v) {
+            const bool wasVisible = inst.hideOpacity > 0.02F;
             inst.hideOpacity = std::clamp(v, 0.0F, 1.0F);
+            if (wasVisible != (inst.hideOpacity > 0.02F) && inst.visibilityChanged) inst.visibilityChanged();
             syncDockSlideLayerTransform(inst, inst.config);
             applyDockCompositorBlur(inst, inst.config);
           },
@@ -638,6 +640,7 @@ namespace shell::dock {
       syncDockAutoHideInputRegion(inst, inst.config, inst.restPanel);
     }
     inst.hideOpacity = *inst.visibility.followRest() * (1.0F - std::clamp(progress, 0.0F, 1.0F));
+    if (inst.visibilityChanged && (progress == 0.0F || progress == 1.0F)) inst.visibilityChanged();
     syncDockSlideLayerTransform(inst, inst.config);
     applyDockCompositorBlur(inst, inst.config);
     if (inst.surface) {

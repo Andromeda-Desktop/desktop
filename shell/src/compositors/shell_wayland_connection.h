@@ -71,6 +71,17 @@ public:
   bool freezeFrame(std::uint32_t serial);
   void thawFrame(std::uint32_t serial);
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
+  struct ShelfDrag {
+    std::uint32_t id = 0;
+    std::string output;
+    bool right = false;
+    bool own = false;
+    bool ended = false;
+    bool dropped = false;
+    bool alt = false;
+  };
+  void setShelfDragCallback(std::function<void(const ShelfDrag&)> callback) { m_shelfDrag = std::move(callback); }
+  void onShelfDrag(const ShelfDrag& event) { if (m_shelfDrag) m_shelfDrag(event); }
   void onShellFrameFrozen(std::uint32_t serial);
   bool insertText(const std::string& text);
   bool sendKey(std::uint32_t keysym, bool pressed);
@@ -165,6 +176,7 @@ private:
   zwlr_output_power_manager_v1* m_outputPowerManager = nullptr;
   friend class WaylandGlobalShortcutsSession;
 
+  std::function<void(const ShelfDrag&)> m_shelfDrag;
   dsk_shell_v1* m_desktopShell = nullptr;
   std::vector<WaylandGlobalShortcutsSession*> m_globalShortcutsSessions;
   std::function<void(const std::string&, std::uint32_t)> m_shellActionCallback;

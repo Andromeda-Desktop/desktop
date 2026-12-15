@@ -890,6 +890,12 @@ namespace andromeda {
     }
   }
 
+  bool Server::isSessionShell(const wl_client* client) {
+    if (!client || clientSecurityContext(client)) return false;
+    // Binding dsk_shell_v1 alone does not suffice: the greeter and test tools can bind it too.
+    return clientGrant(*this, client, *clientGlobalPolicy(client)) == Grant::Shell;
+  }
+
   const wlr_security_context_v1_state* Server::clientSecurityContext(const wl_client* client) const {
     if (m_securityContextManager == nullptr) {
       return nullptr;

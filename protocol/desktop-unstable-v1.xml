@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="8">
+  <interface name="dsk_shell_v1" version="9">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -491,6 +491,25 @@
       </description>
       <arg name="command" type="string"/>
       <arg name="grant" type="uint"/>
+    </event>
+    <event name="drag_location" since="9">
+      <description summary="eligible drag starts or changes side or output">
+        Only for the session shell. Empty output hides the receiver.
+        Kinds is a bit set: file 1, plain text 2, image 4. No MIME strings or client identity.
+      </description>
+      <arg name="id" type="uint"/>
+      <arg name="output" type="string"/>
+      <arg name="right" type="uint"/>
+      <arg name="kinds" type="uint"/>
+      <arg name="own" type="uint"/>
+    </event>
+    <event name="drag_ended" since="9">
+      <description summary="pointer released or drag cancelled">
+        Only the source sees Alt. A release is not confirmation of a completed transfer.
+      </description>
+      <arg name="id" type="uint"/>
+      <arg name="dropped" type="uint"/>
+      <arg name="alt" type="uint"/>
     </event>
   </interface>
 

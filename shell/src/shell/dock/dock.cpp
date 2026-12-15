@@ -47,6 +47,8 @@
 #include <unordered_map>
 #include <wayland-client-core.h>
 
+#include "shell/shelf/shelf_store.h"
+
 using shell::chromeAnimateArrival;
 using shell::chromeAnimateExit;
 using shell::ChromeArrivalPlan;
@@ -148,9 +150,19 @@ namespace {
         kLog.debug("dock hides after a drag");
       }
     };
+    const auto onShelf = [inst](float x, float y) {
+      if (!inst->shelf || !inst->shelf->canReceive()) return false;
+      const auto i = shell::dock::itemAt(*inst, x, y);
+      return i && *i < inst->snapshot.items.size() && inst->snapshot.items[*i].stack == shell::dock::Stack::Held;
+    };
+    if (inst->shelf) {
+      auto receiver = inst->shelf->receiver(onShelf);
+      receiver.released = settle;
+      dnd->setReceiver(instance.surface->wlSurface(), std::move(receiver));
+    }
     dnd->setTarget(instance.surface->wlSurface(), {
         .enter = reveal,
-        .motion = [inst, accepting](float x, float y) -> std::uint32_t {
+        .motion = [inst, accepting, onShelf](float x, float y) -> std::uint32_t {
           if (shell::dock::syncHoverPointerFromScene(*inst, inst->config, x, y) && inst->surface != nullptr) {
             inst->surface->requestFrameTick();
             inst->surface->requestRedraw();
@@ -158,7 +170,7 @@ namespace {
           if (shell::dock::onTrash(*inst, x, y)) {
             return DragAndDrop::Move;
           }
-          return accepting(x, y).has_value() ? DragAndDrop::Copy : DragAndDrop::None;
+          return onShelf(x, y) || accepting(x, y).has_value() ? DragAndDrop::Copy : DragAndDrop::None;
         },
         .leave = settle,
         .drop =
@@ -537,6 +549,7 @@ void Dock::closeAllInstances() {
   }
   m_transition.flushRetiring();
   m_instances.clear();
+  if (m_visibilityChanged) m_visibilityChanged();
 }
 
 void Dock::releaseInstanceState() {
@@ -629,7 +642,36 @@ void Dock::onOutputChange() {
   syncInstances();
 }
 
+void Dock::setShelf(shelf::Store* store, std::function<void()> changed) {
+  m_shelf = store;
+  m_visibilityChanged = std::move(changed);
+  for (auto& inst : m_instances) {
+    inst->shelf = m_shelf;
+    inst->visibilityChanged = m_visibilityChanged;
+    if (!inst->surface || !m_platform || !m_config) continue;
+    if (auto* dnd = m_platform->wayland().dragAndDrop()) dnd->clearTarget(inst->surface->wlSurface());
+    attachDropTarget(*m_platform, *m_config, *inst, [this](const auto& paths) {
+      if (m_fileOps) (void)m_fileOps->trash(paths);
+    });
+  }
+  shelfChanged();
+}
+
+bool Dock::visibleOn(wl_output* output) const {
+  return std::ranges::any_of(m_instances, [output](const auto& inst) {
+    return inst->output == output && inst->surface && inst->hideOpacity > 0.02F;
+  });
+}
+
+void Dock::shelfChanged() {
+  for (auto& inst : m_instances) {
+    ++inst->modelSerial; // The top three can change without a count change.
+    if (inst->surface) inst->surface->requestLayout();
+  }
+}
+
 void Dock::refresh() {
+  if (m_visibilityChanged) m_visibilityChanged();
   if (m_config == nullptr || m_platform == nullptr || !dockMayBeEnabled(m_config->config().dock)) {
     return;
   }
@@ -876,6 +918,7 @@ void Dock::syncInstances() {
       createInstance(output);
     }
   }
+  if (m_visibilityChanged) m_visibilityChanged();
   scheduleSmartAutoHideReevaluation();
 }
 
@@ -1145,6 +1188,8 @@ void Dock::createInstance(const WaylandOutput& output) {
   }
 
   m_surfaceMap[instance->surface->wlSurface()] = instance.get();
+  instance->shelf = m_shelf;
+  instance->visibilityChanged = m_visibilityChanged;
   attachDropTarget(*m_platform, *m_config, *instance, [this](const std::vector<std::filesystem::path>& paths) {
     if (m_fileOps != nullptr) {
       (void)m_fileOps->trash(paths);
@@ -1194,6 +1239,7 @@ void Dock::retireAllInstances() {
   for (auto& instance : leaving) {
     (void)retireInstance(std::move(instance));
   }
+  if (m_visibilityChanged) m_visibilityChanged();
 }
 
 bool Dock::animateRetiringOut(ChromeTransition::Id id, ChromeTransition::Finish finish) {
@@ -1293,6 +1339,7 @@ bool Dock::syncInstanceModel(shell::dock::DockInstance& instance) {
       .notifications = m_notifications,
   });
   shell::dock::keepRunningItemOrder(instance.snapshot, next);
+  if (m_shelf) shell::dock::appendStacks(next, *m_shelf);
 
   const bool needRebuild = instance.snapshot.sourceSerial != next.sourceSerial
       || instance.snapshot.filterOutput != next.filterOutput
@@ -1325,16 +1372,16 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
           .activateOrLaunch = [this](
                                   shell::dock::DockInstance& inst, const shell::dock::DockItemAction& action
                               ) { activateOrLaunchItem(inst, action); },
-          .toggleLauncher =
-              [this](shell::dock::DockInstance& inst) {
-                PanelOpenRequest request{.output = inst.output, .context = "apps"};
-                // The launcher grows out of the dock button when the compositor supports the clip morph.
-                if (inst.launcherArea != nullptr && inst.surface != nullptr) {
+          .togglePanel =
+              [this](shell::dock::DockInstance& inst, Node* source, std::string_view context) {
+                PanelOpenRequest request{.output = inst.output, .context = context};
+                // The panel grows out of the dock button when the compositor supports the clip morph.
+                if (source != nullptr && inst.surface != nullptr) {
                   float x = 0.0F;
                   float y = 0.0F;
-                  Node::absolutePosition(inst.launcherArea, x, y);
-                  const float w = inst.launcherArea->width();
-                  const float h = inst.launcherArea->height();
+                  Node::absolutePosition(source, x, y);
+                  const float w = source->width();
+                  const float h = source->height();
                   const auto geometry = shell::dock::computeSurfaceGeometry(
                       inst.config, m_config->config().shell.shadow,
                       inst.items.size() + shell::dock::dockLauncherButtonCount(inst.config) + inst.trashCells(),
@@ -1362,8 +1409,9 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
                   request.hasAnchorPosition = true;
                   request.sourceSurface = inst.surface->wlSurface();
                   request.sourceRect = std::array<float, 4>{x, y, w, h};
+                  request.sourceOutputRect = std::array<float, 4>{originX + x, originY + y, w, h};
                 }
-                PanelManager::instance().togglePanel("launcher", request);
+                PanelManager::instance().togglePanel(context == "apps" ? "launcher" : "shelf", request);
               },
           .openTrash = [this](shell::dock::DockInstance& inst) { openTrash(inst); },
           .openTrashMenu = [this](shell::dock::DockInstance& inst) { openTrashMenu(inst); },

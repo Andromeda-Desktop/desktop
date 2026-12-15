@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <string>
 #include <memory>
 #include <wayland-server-core.h>
 
@@ -26,6 +28,7 @@ namespace andromeda {
 
     void applyConfig();
     void updateCapabilities(bool hasTouch);
+    void updateShelfDrag();
     void notifyPointerModifiers(bool clear = false);
 
   private:
@@ -52,6 +55,7 @@ namespace andromeda {
     void handleDragDestroy();
     void handleDragFocus();
     void handleDragDrop();
+    void finishShelfDrag(bool dropped);
     void handleDragModifierClientDestroy();
     void sendPointerModifiers(wlr_seat_client* client, bool clear);
     void updateDragModifierClient(wlr_seat_client* client);
@@ -69,6 +73,11 @@ namespace andromeda {
     wl_listener m_requestSetPrimarySelection{};
     wl_listener m_requestStartDrag{};
     wl_listener m_startDrag{};
+    uint32_t m_shelfKinds = 0;
+    uint32_t m_shelfId = 0;
+    bool m_shelfAnnounced = false;
+    bool m_shelfRight = false;
+    std::string m_shelfOutput;
     wl_listener m_dragDestroy{};
     wl_listener m_dragFocus{};
     wl_listener m_dragDrop{};

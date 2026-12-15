@@ -4,6 +4,9 @@
 #include "core/deferred_call.h"
 
 #include <cerrno>
+#include <fcntl.h>
+#include <limits.h>
+#include <memory>
 #include <poll.h>
 #include <thread>
 #include <unistd.h>
@@ -62,6 +65,38 @@ void readPipeAsync(int fd, std::size_t maxBytes, std::weak_ptr<void> alive,
             done(std::move(result));
           }
         });
+  });
+}
+
+void sendBytes(int fd, std::string bytes) {
+  if (bytes.size() <= PIPE_BUF) {
+    writeAll(fd, bytes);
+    ::close(fd);
+    return;
+  }
+  struct Writer {
+    int fd;
+    ~Writer() { ::close(fd); }
+  };
+  auto pipe = std::make_shared<Writer>(fd);
+  BlockingPool::instance().run([pipe, bytes = std::move(bytes)] {
+    const int flags = ::fcntl(pipe->fd, F_GETFL);
+    if (flags < 0 || ::fcntl(pipe->fd, F_SETFL, flags | O_NONBLOCK) < 0) return;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+          deadline - std::chrono::steady_clock::now()).count();
+      if (left <= 0) return;
+      pollfd target{.fd = pipe->fd, .events = POLLOUT, .revents = 0};
+      const int ready = ::poll(&target, 1, static_cast<int>(left));
+      if (ready < 0 && errno == EINTR) continue;
+      if (ready <= 0 || !(target.revents & POLLOUT)) return;
+      const auto n = ::write(pipe->fd, bytes.data() + offset, bytes.size() - offset);
+      if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+      if (n <= 0) return;
+      offset += static_cast<std::size_t>(n);
+    }
   });
 }
 

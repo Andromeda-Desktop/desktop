@@ -21,6 +21,7 @@ public:
 
   // Queues one query for at most limit rows of words (newlines become spaces), of that kind when kind is set.
   // False when the daemon cannot be reached.
+  bool newestFiles(int limit, std::string_view directory);
   bool query(int limit, std::string_view words, std::string_view kind);
   [[nodiscard]] int fd() const { return m_fd.get(); }
   // POLLIN, and POLLOUT while queued bytes wait for space.
@@ -31,6 +32,7 @@ public:
   void close();
 
 private:
+  bool request(std::string line);
   bool flush();
 
   ipc::Fd m_fd;

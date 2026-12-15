@@ -4769,49 +4769,16 @@ void FileBrowser::springLoad() {
 }
 
 void FileBrowser::updateEdgeScroll(float sceneX, float sceneY) {
-  Page& page = m_ui->cur();
-  VirtualGridView* grid = activeGrid();
-  float x = 0.0F;
-  float y = 0.0F;
-  const bool inside = grid != nullptr && Node::mapFromScene(grid, sceneX, sceneY, x, y);
-  const float band = Tokens::spaceP32 * m_ui->scale;
-  constexpr float kMaxSpeed = 1600.0F; // px/s at the very edge
-  float speed = 0.0F;
-  if (inside && y < band) {
-    speed = -kMaxSpeed * (band - y) / band;
-  } else if (inside && y > grid->height() - band) {
-    speed = kMaxSpeed * (y - (grid->height() - band)) / band;
-  }
-  m_edgeSpeed = speed * m_ui->scale;
-  if (speed == 0.0F) {
-    m_edgeScroll.stop();
-  } else if (!m_edgeScroll.active()) {
-    constexpr auto kTick = std::chrono::milliseconds(16);
-    m_edgeLast = std::chrono::steady_clock::now();
-    m_edgeScroll.startRepeating(kTick, [this] {
-      Page& p = m_ui->cur();
-      VirtualGridView* g = activeGrid();
-      if (g == nullptr || m_edgeSpeed == 0.0F) {
-        m_edgeScroll.stop();
-        return;
-      }
-      // The timer fires late under load: scroll by the time that passed (rulebook 7.9).
-      const auto now = std::chrono::steady_clock::now();
-      const double gapMs = std::chrono::duration<double, std::milli>(now - m_edgeLast).count();
-      const auto dt = static_cast<float>(desk::motion::frameStepMs(gapMs) / 1000.0);
-      m_edgeLast = now;
-      g->scrollView().scrollBy(m_edgeSpeed * dt);
-      if (m_host.invalidate) {
-        m_host.invalidate();
-      }
-    });
+  if (auto* grid = activeGrid()) {
+    grid->scrollView().dragHover(m_edgeScroll, sceneX, sceneY);
+  } else {
+    m_edgeScroll.reset();
   }
 }
 
 void FileBrowser::dragLeave() {
   m_dropWritable.clear();
-  m_edgeScroll.stop();
-  m_edgeSpeed = 0.0F;
+  m_edgeScroll.reset();
   m_springTimer.stop();
   m_springTarget.reset();
   m_lastDrop.reset();

@@ -20,15 +20,13 @@ namespace {
   // set_actions and finish are wl_data_device_manager v3.
   bool v3(void* proxy) { return wl_proxy_get_version(static_cast<wl_proxy*>(proxy)) >= 3; }
 
-  using pipe_io::writeAll;
-
   DragAndDrop* self(void* data) { return static_cast<DragAndDrop*>(data); }
 
   const wl_data_source_listener kSourceListener = {
       .target = [](void*, wl_data_source*, const char*) {},
       .send = [](void* data, wl_data_source*, const char* mime, int32_t fd) { self(data)->onSourceSend(mime, fd); },
       .cancelled = [](void* data, wl_data_source*) { self(data)->onSourceDone(false); },
-      .dnd_drop_performed = [](void*, wl_data_source*) {},
+      .dnd_drop_performed = [](void* data, wl_data_source*) { self(data)->onSourcePerformed(); },
       .dnd_finished = [](void* data, wl_data_source*) { self(data)->onSourceDone(true); },
       .action = [](void* data, wl_data_source*, uint32_t action) { self(data)->onSourceAction(action); },
   };
@@ -100,6 +98,7 @@ bool DragAndDrop::startDrag(wl_surface* origin, std::uint32_t serial, Drag drag)
   }
   m_drag = std::move(drag);
   m_sourceAction = None;
+  m_performed = false;
   m_source = wl_data_device_manager_create_data_source(m_manager);
   wl_data_source_add_listener(m_source, &kSourceListener, this);
   for (const std::string& mime : m_drag.mimeTypes) {
@@ -124,14 +123,11 @@ void DragAndDrop::onSourceSend(const char* mime, int fd) {
     auto pipe = std::make_shared<Pipe>(fd);
     m_drag.dataLater(mime, [pipe](const std::string& bytes) {
       if (pipe->fd < 0) return;
-      writeAll(pipe->fd, bytes);
-      ::close(std::exchange(pipe->fd, -1));
+      pipe_io::sendBytes(std::exchange(pipe->fd, -1), bytes);
     });
     return;
   }
-  const std::string bytes = m_drag.data ? m_drag.data(mime) : std::string();
-  writeAll(fd, bytes);
-  ::close(fd);
+  pipe_io::sendBytes(fd, m_drag.data ? m_drag.data(mime) : std::string());
 }
 
 void DragAndDrop::onSourceDone(bool dropped) {
@@ -141,17 +137,22 @@ void DragAndDrop::onSourceDone(bool dropped) {
   wl_data_source_destroy(m_source);
   m_source = nullptr;
   auto finished = std::exchange(m_drag.finished, {});
+  auto receipt = std::exchange(m_drag.receipt, {});
+  const auto action = m_sourceAction;
+  const bool performed = std::exchange(m_performed, false);
   m_drag = {};
   kLog.debug("drag {} action {}", dropped ? "dropped" : "cancelled", m_sourceAction);
   if (finished) {
-    finished(dropped ? m_sourceAction : None, dropped);
+    finished(dropped ? action : None, dropped);
   }
+  if (receipt) receipt(performed, dropped, action);
 }
 
 void DragAndDrop::setTarget(wl_surface* surface, Target target) { m_targets[surface] = std::move(target); }
 
 void DragAndDrop::clearTarget(wl_surface* surface) {
   m_targets.erase(surface);
+  m_receivers.erase(surface);
   if (m_over == surface) {
     m_over = nullptr;
   }
@@ -203,8 +204,12 @@ bool DragAndDrop::setSelection(std::uint32_t serial, Selection selection) {
 }
 
 void DragAndDrop::onSelectionSend(const char* mime, int fd) {
-  writeAll(fd, m_selection.data ? m_selection.data(mime) : std::string());
-  ::close(fd);
+  pipe_io::sendBytes(fd, ownedSelectionData(mime));
+}
+
+std::string DragAndDrop::ownedSelectionData(const std::string& mime) const {
+  return ownsSelection() && m_selection.data && std::ranges::contains(m_selection.mimeTypes, mime)
+      ? m_selection.data(mime) : std::string{};
 }
 
 void DragAndDrop::onSelectionCancelled() {
@@ -263,9 +268,14 @@ void DragAndDrop::onEnter(std::uint32_t serial, wl_surface* surface, float x, fl
     return;
   }
   const auto& mimes = m_offers[offer];
-  for (const std::string& want : m_accepted) {
+  const auto receiver = m_receivers.find(surface);
+  const auto& accepted = receiver != m_receivers.end() ? receiver->second.accepted : m_accepted;
+  m_receiving = false;
+  m_defaultType = false;
+  for (const std::string& want : accepted) {
     if (std::ranges::contains(mimes, want)) {
       m_mime = want;
+      m_defaultType = std::ranges::contains(m_accepted, want);
       break;
     }
   }
@@ -288,14 +298,19 @@ void DragAndDrop::updateAction(float x, float y) {
   if (m_offer == nullptr || m_mime.empty() || it == m_targets.end()) {
     return;
   }
-  const std::uint32_t action = it->second.motion ? it->second.motion(x, y) : static_cast<std::uint32_t>(Copy);
-  if (action == m_action) {
+  std::uint32_t action = it->second.motion ? it->second.motion(x, y) : static_cast<std::uint32_t>(Copy);
+  const auto receiver = m_receivers.find(m_over);
+  const bool receiving = receiver != m_receivers.end() && receiver->second.contains(x, y);
+  if (receiving && action != None) action = Copy;
+  if (!receiving && !m_defaultType) action = None;
+  if (action == m_action && receiving == m_receiving) {
     return;
   }
   m_action = action;
+  m_receiving = receiving;
   wl_data_offer_accept(m_offer, m_enterSerial, action == None ? nullptr : m_mime.c_str());
   if (v3(m_offer)) {
-    wl_data_offer_set_actions(m_offer, action == None ? None : (Copy | Move | Ask), action);
+    wl_data_offer_set_actions(m_offer, action == None ? None : receiving ? Copy : (Copy | Move | Ask), action);
   }
 }
 
@@ -319,7 +334,10 @@ void DragAndDrop::onDrop() {
   }
   int fds[2];
   if (::pipe2(fds, O_CLOEXEC) != 0) {
+    std::function<void(bool)> settled;
+    if (auto r = m_receivers.find(m_over); m_receiving && r != m_receivers.end()) settled = r->second.settled;
     onLeave();
+    if (settled) settled(false);
     return;
   }
   wl_data_offer_receive(m_offer, m_mime.c_str(), fds[1]);
@@ -334,6 +352,58 @@ void DragAndDrop::onDrop() {
   const std::uint32_t action = negotiated != None ? negotiated : preferred;
   wl_surface* surface = std::exchange(m_over, nullptr);
   const std::string mime = m_mime;
+  if (m_receiving) {
+    const auto receiver = m_receivers.find(surface);
+    if (receiver == m_receivers.end()) {
+      ::close(fds[0]);
+      releaseOffer(offer);
+      return;
+    }
+    const auto& target = receiver->second;
+    const auto alive = std::weak_ptr(m_alive);
+    auto complete = [this, alive, offer, settled = target.settled, once = std::make_shared<bool>(false)](bool ok) {
+      if (alive.expired() || std::exchange(*once, true)) return;
+      if (ok && v3(offer)) wl_data_offer_finish(offer);
+      releaseOffer(offer);
+      if (settled) settled(ok);
+    };
+    const auto released = target.released;
+    if (v3(offer) && negotiated != Copy) {
+      ::close(fds[0]);
+      if (released) released();
+      return complete(false);
+    }
+    // A receiver may disappear while its source writes the pipe.
+    const auto limit = target.limit(mime);
+    auto commit = target.begin();
+    std::function<void()> fallback;
+    if (mime == uri::kUriListMime) {
+      const auto& types = m_offers[offer];
+      for (const auto& candidate : target.accepted) {
+        if (candidate == mime || !std::ranges::contains(types, candidate)) continue;
+        fallback = [this, alive, offer, candidate, cap = target.limit(candidate), commit, complete] {
+          if (alive.expired() || !m_offers.contains(offer)) return;
+          int other[2];
+          if (::pipe2(other, O_CLOEXEC) != 0) return complete(false);
+          wl_data_offer_receive(offer, candidate.c_str(), other[1]);
+          ::close(other[1]);
+          wl_display_flush(m_connection.display());
+          pipe_io::readPipeAsync(other[0], cap, alive, [candidate, commit, complete](pipe_io::ReadResult read) {
+            if (!read.ok()) return complete(false);
+            commit(candidate, std::move(read.bytes), complete, {});
+          });
+        };
+        break;
+      }
+    }
+    if (released) released();
+    pipe_io::readPipeAsync(fds[0], limit, alive,
+      [commit = std::move(commit), mime, complete, fallback = std::move(fallback)](pipe_io::ReadResult read) {
+        if (!read.ok()) return complete(false);
+        commit(mime, std::move(read.bytes), complete, fallback);
+      });
+    return;
+  }
   // The source writes into the pipe from its own event loop: read off the main thread, deliver on it.
   pipe_io::readPipeAsync(fds[0], static_cast<std::size_t>(-1), std::weak_ptr<bool>(m_alive), [this, offer, x, y, action, surface, mime](pipe_io::ReadResult read) {
       if (v3(offer)) {

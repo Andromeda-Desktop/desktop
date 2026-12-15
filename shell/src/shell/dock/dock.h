@@ -33,6 +33,7 @@ struct WaylandOutput;
 struct wl_surface;
 struct zwlr_foreign_toplevel_handle_v1;
 
+namespace shelf { class Store; }
 namespace shell::dock {
   struct DockInstance;
   struct DockItemAction;
@@ -68,6 +69,9 @@ public:
 
   void registerIpc(IpcService& ipc);
   /// Enables the Trash cell: drops go to `ops`, and `watcher` reports when the Trash gains or loses files.
+  void setShelf(shelf::Store*, std::function<void()> visibilityChanged);
+  void shelfChanged();
+  bool visibleOn(wl_output*) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
 
 private:
@@ -155,6 +159,8 @@ private:
   bool m_overlayDisplaySuppressed = false;
   bool m_hadInstancesBeforeOverlaySuppress = false;
   bool m_smartAutoHideReevalQueued = false;
+  shelf::Store* m_shelf = nullptr;
+  std::function<void()> m_visibilityChanged;
   DesktopFileOps* m_fileOps = nullptr;
   bool m_trashFull = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

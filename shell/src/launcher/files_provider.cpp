@@ -13,6 +13,7 @@
 #include "system/open_terminal_here.h"
 #include "util/string_utils.h"
 
+#include <mutex>
 #include <glib.h>
 
 #include <algorithm>
@@ -99,13 +100,12 @@ namespace {
   }
 
   // The shared GTK/Qt recent-files list (Files > Recents), local paths, newest use (else change) first.
-  std::vector<std::string> readRecentPaths(const std::string& file) {
-    std::vector<std::string> paths;
+  std::vector<FilesProvider::RecentEntry> readRecentPaths(const std::string& file) {
+    std::vector<FilesProvider::RecentEntry> byUse;
     GBookmarkFile* bookmarks = g_bookmark_file_new();
     if (g_bookmark_file_load_from_file(bookmarks, file.c_str(), nullptr)) {
       gsize count = 0;
       gchar** uris = g_bookmark_file_get_uris(bookmarks, &count);
-      std::vector<std::pair<gint64, std::string>> byUse;
       for (gsize i = 0; i < count; ++i) {
         GDateTime* when = g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr);
         if (when == nullptr) {
@@ -117,16 +117,31 @@ namespace {
       }
       g_strfreev(uris);
       std::ranges::stable_sort(byUse, std::greater<>{}, &std::pair<gint64, std::string>::first);
-      paths.reserve(byUse.size());
-      for (auto& [when, path] : byUse) {
-        paths.push_back(std::move(path));
-      }
     }
     g_bookmark_file_free(bookmarks);
-    return paths;
+    return byUse;
   }
 
 } // namespace
+
+std::shared_ptr<const std::vector<FilesProvider::RecentEntry>> FilesProvider::recentEntries() {
+  namespace fs = std::filesystem;
+  static std::mutex mutex;
+  static fs::path cachedPath;
+  static fs::file_time_type modified;
+  static std::shared_ptr<const std::vector<RecentEntry>> rows;
+  const auto path = fs::path(g_get_user_data_dir()) / "recently-used.xbel";
+  const std::lock_guard lock(mutex);
+  std::error_code ec;
+  const auto current = fs::last_write_time(path, ec);
+  if (ec) return std::make_shared<const std::vector<RecentEntry>>();
+  if (!rows || current != modified || cachedPath != path) {
+    rows = std::make_shared<const std::vector<RecentEntry>>(readRecentPaths(path.string()));
+    cachedPath = path;
+    modified = current;
+  }
+  return rows;
+}
 
 FilesProvider::FilesProvider(ClipboardService* clipboard, SessionBus* bus)
     : m_clipboard(clipboard), m_bus(bus), m_fileManager(bus) {}
@@ -249,13 +264,11 @@ void FilesProvider::loadRecentFiles() const {
   using Recent = std::vector<std::pair<std::string, bool>>;
   BlockingPool::instance().run<Recent>(
       m_alive,
-      [file = (std::filesystem::path(g_get_user_data_dir()) / "recently-used.xbel").string()] {
+      [] {
         Recent recent;
         std::error_code ec;
-        if (!std::filesystem::exists(file, ec)) {
-          return recent;
-        }
-        for (const std::string& path : readRecentPaths(file)) {
+        const auto entries = recentEntries();
+        for (const auto& [when, path] : *entries) {
           if (recent.size() >= static_cast<std::size_t>(kScopedLimit)) {
             break;
           }

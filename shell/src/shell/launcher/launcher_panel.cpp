@@ -1145,7 +1145,7 @@ void LauncherPanel::onOpen(std::string_view context) {
   }
   m_view.set(launcher_view::Default{});
 
-  // "mode:<provider>" or a mode provider's prefix (Mod+Period sends "/emo") opens that mode with an empty field.
+  // "mode:<provider>" or a mode provider's prefix (Mod+Alt+Period sends "/emo") opens that mode with an empty field.
   std::string initialValue(context);
   bool openFiles = false;
   if (m_browserMode) {

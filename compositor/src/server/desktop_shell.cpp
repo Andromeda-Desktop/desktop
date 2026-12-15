@@ -22,7 +22,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 8;
+    constexpr uint32_t kVersion = 9;
     constexpr size_t kMaxAppActivity = 256;
 
     DesktopShell* shellFrom(wl_resource* resource) {
@@ -87,6 +87,27 @@ namespace andromeda {
         self->m_server.scheduleQos();
       }
       self->releaseKeys();
+    }
+  }
+
+  bool DesktopShell::sendDragLocation(uint32_t id, const char* output, bool right, uint32_t kinds, wl_client* source) {
+    bool sent = false;
+    for (wl_resource* resource : m_resources) {
+      auto* client = wl_resource_get_client(resource);
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_DRAG_LOCATION_SINCE_VERSION && m_server.isSessionShell(client)) {
+        dsk_shell_v1_send_drag_location(resource, id, output, right, kinds, source == client);
+        sent = true;
+      }
+    }
+    return sent;
+  }
+
+  void DesktopShell::sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source) {
+    for (wl_resource* resource : m_resources) {
+      auto* client = wl_resource_get_client(resource);
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_DRAG_ENDED_SINCE_VERSION && m_server.isSessionShell(client)) {
+        dsk_shell_v1_send_drag_ended(resource, id, dropped, alt && source == client);
+      }
     }
   }
 

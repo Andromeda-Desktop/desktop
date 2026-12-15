@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class InputArea;
@@ -44,6 +45,8 @@ public:
   // left content(), so callers need not clear it when they drop the node.
   void requestScrollIntoView(const Node* target);
   void scrollBy(float delta);
+  using DragHover = std::shared_ptr<const ScrollView*>;
+  void dragHover(DragHover& token, float sceneX, float sceneY);
   void setScrollbarVisible(bool visible);
   void setScrollbarAutoHide(bool autoHide) {
     if (m_scrollbar != nullptr) {
@@ -158,6 +161,9 @@ private:
   float m_dragVelocity = 0.0F;
   std::chrono::steady_clock::time_point m_lastDragSampleAt;
   std::uint32_t m_scrollAnimId = 0;
+  std::weak_ptr<const ScrollView*> m_hoverToken;
+  std::uint32_t m_hoverAnim = 0;
+  float m_hoverSpeed = 0;
   float m_viewportHeight = 0.0F;
   float m_viewportWidth = 0.0F;
   float m_backgroundBorderWidth = 0.0F;

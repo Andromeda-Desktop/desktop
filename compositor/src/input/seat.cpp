@@ -4,6 +4,9 @@
 #include "input/cursor.h"
 #include "input/input_capture.h"
 #include "input/toplevel_drag.h"
+#include "output/output.h"
+#include "protocols/uri.h"
+#include "server/desktop_shell.h"
 #include "server/server.h"
 #include "wlr.h"
 
@@ -90,7 +93,49 @@ namespace andromeda {
     notifyPointerModifiers();
   }
 
-  void Seat::handleDragDrop() { updateDragModifierClient(nullptr); }
+  void Seat::handleDragDrop() {
+    finishShelfDrag(true);
+    updateDragModifierClient(nullptr);
+  }
+
+  void Seat::finishShelfDrag(bool dropped) {
+    if (!m_shelfKinds) return;
+    m_shelfKinds = 0;
+    if (!m_shelfAnnounced) return;
+    m_shelfAnnounced = false;
+    auto* drag = m_seat->drag;
+    auto* keyboard = wlr_seat_get_keyboard(m_seat);
+    const bool alt = keyboard && (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_ALT) != 0;
+    if (auto* shell = m_server->desktopShell()) {
+      shell->sendDragEnded(m_shelfId, dropped && !m_server->sessionLocked(), alt,
+                           drag && drag->seat_client ? drag->seat_client->client : nullptr);
+    }
+  }
+
+  void Seat::updateShelfDrag() {
+    if (!m_shelfKinds) return;
+    auto* drag = pointerDrag(m_seat);
+    if (drag == nullptr || m_server->sessionLocked() || !m_server->desktopShell()) {
+      finishShelfDrag(false);
+      return;
+    }
+    const auto* cursor = m_server->cursor()->wlr();
+    const auto* out = m_server->outputAt(cursor->x, cursor->y);
+    const char* name = out ? out->wlr()->name : "";
+    const bool same = m_shelfAnnounced && m_shelfOutput == name;
+    bool right = false;
+    if (out) {
+      const auto box = out->layoutBox();
+      const auto dx = cursor->x - (box.x + box.width * .5);
+      right = same && std::abs(dx) < 8 ? m_shelfRight : dx >= 0;
+    }
+    if (same && right == m_shelfRight) return;
+    m_shelfOutput = name;
+    m_shelfRight = right;
+    m_shelfAnnounced = m_server->desktopShell()->sendDragLocation(
+        m_shelfId, name, right, m_shelfKinds, drag->seat_client ? drag->seat_client->client : nullptr);
+    if (!m_shelfAnnounced) m_shelfKinds = 0;
+  }
 
   void Seat::handleDragModifierClientDestroy() {
     wl_list_remove(&m_dragModifierClientDestroy.link);
@@ -334,6 +379,17 @@ namespace andromeda {
     wl_signal_add(&drag->events.drop, &m_dragDrop);
     updateDragModifierClient(pointerDrag(m_seat) != nullptr ? drag->focus_client : nullptr);
     notifyPointerModifiers();
+    if (pointerDrag(m_seat) && drag->source && !m_server->sessionLocked() && m_server->desktopShell()) {
+      const auto& types = drag->source->mime_types;
+      auto** names = static_cast<char**>(types.data);
+      for (size_t i = 0; i < types.size / sizeof(char*); ++i) {
+        const std::string_view type(names[i]);
+        if (type == uri::kUriListMime) m_shelfKinds |= 1;
+        if (type == "text/plain" || type == "text/plain;charset=utf-8" || type == "UTF8_STRING") m_shelfKinds |= 2;
+        if (type == "image/png" || type == "image/jpeg" || type == "image/webp") m_shelfKinds |= 4;
+      }
+      if (++m_shelfId == 0) ++m_shelfId;
+    }
     m_server->cursor()->handleDataDragStarted();
     m_toplevelDrags->start(drag);
     if (drag->icon == nullptr) {
@@ -348,6 +404,7 @@ namespace andromeda {
   }
 
   void Seat::handleDragDestroy() {
+    finishShelfDrag(false);
     updateDragModifierClient(nullptr);
     wl_list_remove(&m_dragFocus.link);
     m_dragFocus.link = {};

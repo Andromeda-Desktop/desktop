@@ -4,12 +4,15 @@
 // reorderable item into a zero-distance drag the adapter can never tell apart
 // from a real one.
 
+#include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
 #include "ui/style.h"
 
+#include <chrono>
 #include <cstddef>
 #include <linux/input-event-codes.h>
 #include <memory>
@@ -205,6 +208,42 @@ int main() {
     area->dispatchPress(10.0F, 10.0F + threshold - 0.5F, BTN_LEFT, false);
     expect(adapter.drags.empty(), "second press reused the previous drag state");
     expect(adapter.releases.size() == 1, "second release was not delivered");
+  }
+
+  {
+    AnimationManager frames;
+    auto time = std::chrono::steady_clock::now();
+    frames.tickAt(time);
+    const auto advance = [&] { frames.tickAt(time += std::chrono::milliseconds(16)); };
+    VirtualGridView tray;
+    tray.setAdapter(&adapter);
+    tray.setColumns(1);
+    tray.setSquareCells(false);
+    tray.setCellHeight(kCellHeight);
+    tray.setRowGap(0.0F);
+    tray.setSize(100.0F, 80.0F);
+    tray.setAnimationManager(&frames);
+    tray.layout(renderer);
+    auto& scroll = tray.scrollView();
+    ScrollView::DragHover hover;
+    scroll.dragHover(hover, 32.0F, 52.0F);
+    advance();
+    const auto slow = scroll.scrollOffset();
+    scroll.dragHover(hover, 32.0F, 79.0F);
+    advance();
+    const auto fast = scroll.scrollOffset() - slow;
+    expect(slow > 0 && fast > slow, "a drag must scroll faster closer to the bottom");
+    scroll.dragHover(hover, 32.0F, 1.0F);
+    advance();
+    const float atLeave = scroll.scrollOffset();
+    expect(atLeave < slow + fast, "a drag at the top must scroll up");
+    scroll.dragHover(hover, 101.0F, 79.0F);
+    advance();
+    expect(scroll.scrollOffset() == atLeave, "outside the viewport must not scroll");
+    scroll.dragHover(hover, 32.0F, 79.0F);
+    hover.reset();
+    advance();
+    expect(scroll.scrollOffset() == atLeave, "leaving the target must stop drag scrolling");
   }
 
   if (gFailures != 0) {

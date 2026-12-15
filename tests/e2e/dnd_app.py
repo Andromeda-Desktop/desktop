@@ -7,7 +7,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, Gio, GObject, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 
 def on_activate(app):
@@ -20,8 +20,16 @@ def on_activate(app):
     window.set_child(box)
 
     drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
-    files = Gdk.FileList.new_from_list([Gio.File.new_for_path(sys.argv[2])])
-    drag.connect("prepare", lambda *_: Gdk.ContentProvider.new_for_value(GObject.Value(Gdk.FileList, files)))
+    if "--web-source" in sys.argv:
+        # Like a browser dragging text: the URI identifies a web page, not a local file.
+        provider = Gdk.ContentProvider.new_union([
+            Gdk.ContentProvider.new_for_bytes("text/uri-list", GLib.Bytes.new(b"https://example.com/\r\n")),
+            Gdk.ContentProvider.new_for_bytes("text/plain", GLib.Bytes.new(b"selected browser text")),
+        ])
+    else:
+        files = Gdk.FileList.new_from_list([Gio.File.new_for_path(sys.argv[2])])
+        provider = Gdk.ContentProvider.new_for_value(GObject.Value(Gdk.FileList, files))
+    drag.connect("prepare", lambda *_: provider)
     drag.connect("drag-end", lambda _s, _d, deleted: print(f"drag ended deleted={deleted}", flush=True))
     source.add_controller(drag)
 

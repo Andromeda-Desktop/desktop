@@ -1,6 +1,7 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "app/main_loop.h"
 #include "application.h"
+#include "shell/shelf/shelf_panel.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
 #include "application_internal.h"
@@ -369,6 +370,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
+        if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, true);
         m_hookManager.fire(HookKind::SessionLocked);
@@ -384,6 +386,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(false);
+        if (m_shelf) m_shelf->lock(false);
         applyPresence(m_presenceWatch.setLocked(false));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, false);
         m_hookManager.fire(HookKind::SessionUnlocked);
@@ -499,6 +502,7 @@ void Application::initInputDispatch() {
     if (m_windowSwitcher.onPointerEvent(event)) {
       return;
     }
+    if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
     if (m_dock.onPopupPointerEvent(event)) {
       return;
     }
@@ -752,6 +756,10 @@ void Application::initPanelManagerAndPanels() {
     });
   });
   m_panelManager.registerPanel("clipboard", std::move(clipboardPanel));
+  auto shelfPanel = std::make_unique<shelf::ShelfPanel>(m_wayland, m_configService, m_renderContext, m_dock,
+                                                       m_toastOverlay, m_thumbnailService, m_bus.get());
+  m_shelf = shelfPanel.get();
+  m_panelManager.registerPanel("shelf", std::move(shelfPanel));
   // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
   if (m_configService.config().shell.launcher.layout == ShellConfig::LauncherLayout::Full) {
     m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");
@@ -1059,6 +1067,7 @@ void Application::initNotificationAndOsd() {
   );
   m_osdOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });

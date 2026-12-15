@@ -10,6 +10,8 @@
 #include <memory>
 #include <string>
 
+#include <functional>
+struct PointerEvent;
 class CompositorPlatform;
 class ConfigService;
 class Glyph;
@@ -30,7 +32,10 @@ public:
 
   void initialize(WaylandConnection& wayland, CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext);
   void registerIpc(IpcService& ipc);
-  void show(std::string text);
+  using Receipt = std::uint64_t;
+  Receipt show(std::string text, std::function<void()> undo = {});
+  bool undo(Receipt);
+  bool onPointerEvent(const PointerEvent&);
   [[nodiscard]] Phase phase() const noexcept { return m_phase; }
 
 private:
@@ -55,6 +60,9 @@ private:
   std::unique_ptr<Node> m_root;
   Signal<>::ScopedConnection m_glassConn;
   Node* m_capsule = nullptr;
+  Label* m_action = nullptr;
+  Receipt m_receipt = 0;
+  std::function<void()> m_undo;
   Label* m_label = nullptr;
   Glyph* m_glyph = nullptr;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

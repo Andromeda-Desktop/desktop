@@ -984,6 +984,26 @@ ANDROMEDA_TEST(everySpecHasAOneLineSummary) {
 }
 
 // defaults
+ANDROMEDA_TEST(shelfPeriodDefaults) {
+  const auto binds = andromeda::defaultKeybinds();
+  for (uint32_t mods : {0u, uint32_t{WLR_MODIFIER_ALT}, uint32_t{WLR_MODIFIER_SHIFT}}) {
+    const auto matches = [mods](const Keybind& b) {
+      return b.useMod && b.keysym == XKB_KEY_period && b.modifiers == mods;
+    };
+    CHECK_EQ(std::ranges::count_if(binds, matches), 1);
+    auto it = std::ranges::find_if(binds, matches);
+    if (it == binds.end()) continue;
+    if (mods == WLR_MODIFIER_SHIFT) {
+      CHECK(it->action == KeybindAction::WindowConsumeRight);
+    } else {
+      CHECK(it->action == KeybindAction::Shell);
+      CHECK(!it->repeat && !it->allowWhenLocked);
+      const auto* arg = std::get_if<andromeda::SpawnArg>(&it->payload);
+      CHECK(arg && arg->command == (mods ? "panel-toggle launcher /emo" : "panel-toggle shelf"));
+    }
+  }
+}
+
 ANDROMEDA_TEST(defaultKeybindsAreUsable) {
   const auto binds = andromeda::defaultKeybinds();
   CHECK(!binds.empty());

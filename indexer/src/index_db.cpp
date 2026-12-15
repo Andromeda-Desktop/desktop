@@ -450,6 +450,26 @@ namespace andromeda::index {
     return false;
   }
 
+  std::vector<FileRow> IndexDb::newestFiles(std::string_view folder, int limit) const {
+    std::vector<FileRow> rows;
+    if (folder.empty() || folder.front() != '/' || limit <= 0) return rows;
+    const auto parent = idOf(folder);
+    if (!parent) return rows;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT name, mtime, size FROM files WHERE parent = ?1 AND is_dir = 0 "
+                                "AND name NOT GLOB '.*' ORDER BY mtime DESC, name LIMIT ?2", -1, &stmt, nullptr) != SQLITE_OK)
+      return rows;
+    sqlite3_bind_int64(stmt, 1, *parent);
+    sqlite3_bind_int(stmt, 2, limit);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+      const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
+      rows.push_back({.path = (std::filesystem::path(folder) / name).string(), .name = name,
+                      .mtime = sqlite3_column_int64(stmt, 1), .size = sqlite3_column_int64(stmt, 2)});
+    }
+    sqlite3_finalize(stmt);
+    return rows;
+  }
+
   std::vector<Child> IndexDb::children(std::int64_t parent) const {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "SELECT id, name, mtime, size, is_dir FROM files WHERE parent = ?1", -1, &stmt, nullptr);

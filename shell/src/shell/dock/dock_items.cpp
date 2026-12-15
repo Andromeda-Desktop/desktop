@@ -34,6 +34,9 @@
 #include <utility>
 #include <vector>
 
+#include "shell/shelf/shelf_store.h"
+#include "wayland/drag_icon_surface.h"
+
 namespace {
 
   // Badge geometry (component.badge at component.dock.icon), scaled with the icon size.
@@ -529,8 +532,8 @@ namespace shell::dock {
     configureDockTooltip(*areaNode, cfg, i18n::tr("dock.launcher"));
     areaNode->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT}));
     areaNode->setOnClick([instPtr, clickContext](const InputArea::PointerData& d) {
-      if (d.button == BTN_LEFT && clickContext->callbacks.toggleLauncher) {
-        clickContext->callbacks.toggleLauncher(*instPtr);
+      if (d.button == BTN_LEFT && clickContext->callbacks.togglePanel) {
+        clickContext->callbacks.togglePanel(*instPtr, instPtr->launcherArea, "apps");
       }
     });
 
@@ -765,10 +768,18 @@ namespace shell::dock {
           },
       });
 
-      if (iconImg->loadState() != ImageLoad::Failed) {
+      if (model.stack == Stack::Held && instance.shelf) {
+        if (model.held) {
+          item.iconFallback = areaNode->addChild(DragIconSurface::fileFan(renderer, instance.shelf->fan(), iSize));
+        } else {
+          item.iconFallback = areaNode->addChild(ui::glyph({.glyph = "inbox", .glyphSize = iSize,
+              .color = colorSpecFromRole(ColorRole::AccentText), .width = iSize, .height = iSize}));
+        }
+        item.iconFallback->setPosition(kCellPad, kCellPad);
+      } else if (iconImg->loadState() != ImageLoad::Failed) {
         item.iconImage = static_cast<Image*>(areaNode->addChild(std::move(iconImg)));
       } else {
-        item.iconGlyph = static_cast<Glyph*>(areaNode->addChild(
+        item.iconFallback = static_cast<Glyph*>(areaNode->addChild(
             ui::glyph({
                 .glyph = "app-window",
                 .glyphSize = iSize,
@@ -949,8 +960,15 @@ namespace shell::dock {
           clickContext->callbacks.beginDrag(*instPtr, itemIndex, mainPos);
         }
       });
-      areaNode->setOnClick([action = std::move(action), instPtr, clickContext,
+      areaNode->setOnClick([action = std::move(action), instPtr, clickContext, stack = model.stack,
                             item = static_cast<Node*>(areaNode.get())](const InputArea::PointerData& d) {
+        if (stack != Stack::None) {
+          if (d.button == BTN_LEFT && instPtr->shelf && instPtr->shelf->enabled() && clickContext->callbacks.togglePanel) {
+            dismissDockTooltipImpl();
+            clickContext->callbacks.togglePanel(*instPtr, item, stack == Stack::Downloads ? "downloads" : "recent");
+          }
+          return;
+        }
         if (d.button == BTN_RIGHT) {
           if (clickContext->callbacks.openItemMenu) {
             dismissDockTooltipImpl();
@@ -974,10 +992,25 @@ namespace shell::dock {
       });
 
       item.area = static_cast<InputArea*>(instance.row->addChild(std::move(areaNode)));
+      if (model.stack == Stack::Held && instance.shelf && item.iconFallback &&
+          instance.fanRevision != instance.shelf->fanRevision()) {
+        instance.fanRevision = instance.shelf->fanRevision();
+        // Fan once for a new set of files, not again when a thumbnail resolves or the dock resizes.
+        if (model.held) {
+          for (const auto& tile : item.iconFallback->children()) {
+            auto* motion = tile->animationManager();
+            if (!motion) continue;
+            const float angle = tile->rotation();
+            tile->setRotation(0.0F);
+            motion->animateSpatial(0.0F, 1.0F, Style::spring(Tokens::springMove),
+                [node = tile.get(), angle](float t) { node->setRotation(angle * t); }, {}, tile.get());
+          }
+        }
+      }
       const float iconScale = model.active ? cfg.activeScale : cfg.inactiveScale;
       if (cfg.magnification) {
         Node* iconNode =
-            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconGlyph);
+            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
         if (iconNode != nullptr) {
           item.visualScale = iconScale;
           item.hoverMainOffset = 0.0F;
@@ -1042,7 +1075,7 @@ namespace shell::dock {
       const float iconOpacity = model.active ? cfg.activeOpacity : cfg.inactiveOpacity;
       applyShellAppIconColorization(item.iconImage, shell);
       Node* iconNode =
-          item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconGlyph);
+          item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
 
       if (iconNode != nullptr) {
         if (!cfg.magnification) {
@@ -1162,8 +1195,8 @@ namespace shell::dock {
       if (item.badge != nullptr && item.badgeLabel != nullptr) {
         // Unread notifications take the badge before the window count.
         const bool unread = model.unreadCount > 0;
-        const std::size_t shown = unread ? model.unreadCount : count;
-        const bool show = unread || (cfg.showInstanceCount && count >= 2);
+        const std::size_t shown = model.held ? model.held : (unread ? model.unreadCount : count);
+        const bool show = model.held || unread || (cfg.showInstanceCount && count >= 2);
         item.badge->setVisible(show);
         item.badgeLabel->setVisible(show);
         if (show) {
@@ -1400,7 +1433,7 @@ namespace shell::dock {
         item.glideMainOffset = 0.0F;
       }
       Node* iconNode =
-          item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconGlyph);
+          item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
       slots.push_back(
           HoverSlot{
               .area = item.area,
@@ -1840,7 +1873,7 @@ namespace shell::dock {
         extraOffset = instance.drag.currentMain - instance.drag.startMain;
         item.area->setZIndex(200);
         Node* iconNode =
-            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconGlyph);
+            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
         if (iconNode != nullptr) {
           iconNode->setOpacity(0.85F);
         }
@@ -1854,14 +1887,14 @@ namespace shell::dock {
           extraOffset = -pitch;
         }
         Node* iconNode =
-            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconGlyph);
+            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
         if (iconNode != nullptr) {
           iconNode->setOpacity(item.visualOpacity >= 0.0F ? item.visualOpacity : 1.0F);
         }
       } else {
         item.area->setZIndex(0);
         Node* iconNode =
-            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconGlyph);
+            item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
         if (iconNode != nullptr) {
           iconNode->setOpacity(item.visualOpacity >= 0.0F ? item.visualOpacity : 1.0F);
         }
@@ -1883,7 +1916,7 @@ namespace shell::dock {
       item.area->setZIndex(0);
       applyItemMainOffset(item.area, vertical, item.hoverMainOffset + item.glideMainOffset);
       Node* iconNode =
-          item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconGlyph);
+          item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
       if (iconNode != nullptr) {
         const float opacity = item.visualOpacity >= 0.0F ? item.visualOpacity : 1.0F;
         iconNode->setOpacity(opacity);

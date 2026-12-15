@@ -36,7 +36,10 @@ The packaged starting configuration ([`examples/config.toml`](https://github.com
 | Mod+F1                 | Cycle window focus                          |
 | Mod+H/J/K/L or arrows  | Focus adjacent window                       |
 | Mod+Shift+arrows       | Move column left/right or window up/down    |
-| Mod+Comma / Mod+Period | Consume left / consume right                |
+| Mod+Comma              | Consume left                                |
+| Mod+Shift+Period       | Consume right                               |
+| Mod+Period             | Open the Files Shelf                        |
+| Mod+Alt+Period         | Open the emoji picker                       |
 | Mod+R / Mod+F          | Cycle width / toggle fullscreen             |
 | Mod+T                  | Toggle floating for the focused window      |
 | Mod+P                  | Toggle pin for the focused window           |

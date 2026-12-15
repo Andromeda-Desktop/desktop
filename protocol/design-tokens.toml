@@ -744,6 +744,30 @@ preview = 200.0 # long edge of an image preview (terminal link hover)
 [component.search_highlight]
 hold_ms = 1200  # a row a search opened keeps its highlight this long, then fades out (spring.fade_out)
 
+[component.shelf]
+edge_width = 128.0  # drop slot at the screen edge while a drag is armed
+edge_height = 152.0
+pill_width = 64.0  # parked pill once files rest on the shelf
+pill_height = 88.0
+slot_rest = 96.0  # drop slot height before the drag reaches it; grows to edge_height
+glyph = 32.0  # drop slot symbol
+glyph_filled = 44.0  # parked pill thumbnail or symbol
+slot_fill = 0.08  # accent fill alpha at rest; slot_fill_grow is added as the drag arrives
+slot_fill_grow = 0.16
+slot_border = 0.45  # accent border alpha at rest; slot_border_grow is added as the drag arrives
+slot_border_grow = 0.40
+receipt_pop = 1.3  # a landed drop's preview springs down from this scale
+pill_settle = 0.9  # a parked pill's preview springs up from this scale
+receipt_hold_ms = 320  # a landed drop shows its count this long before the slot retreats
+panel_width = 376.0
+panel_height = 540.0
+cell_height = 88.0  # grid cell: thumbnail over a one-line name
+thumb = 52.0  # thumbnail side inside a cell
+file_glyph = 40.0  # file symbol while a cell has no thumbnail
+cell_hover = 0.10  # accent fill alpha under a hovered cell
+cell_selected = 0.20  # accent fill alpha under a selected cell
+cell_selected_border = 0.65
+
 [component.taskbar]
 stack_plate_radius = 6.0  # the stacked plate behind a grouped app, on a 24 px icon (board desktop-layouts v2)
 
@@ -751,6 +775,7 @@ stack_plate_radius = 6.0  # the stacked plate behind a grouped app, on a 24 px i
 height = 40.0
 bottom = 96.0       # gap from the output bottom
 timeout_ms = 2000
+undo_timeout_ms = 5000  # a toast with Undo stays long enough to reach the button
 
 [component.notification]
 timeout_ms = 5000

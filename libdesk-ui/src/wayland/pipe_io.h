@@ -29,6 +29,8 @@ ReadResult readPipe(int fd, std::size_t maxBytes = static_cast<std::size_t>(-1),
 // expired first.
 void readPipeAsync(int fd, std::size_t maxBytes, std::weak_ptr<void> alive,
                    std::function<void(ReadResult)> done);
+// Takes ownership of fd; sends larger payloads on a worker.
+void sendBytes(int fd, std::string bytes);
 // Writes all of `bytes` to `fd` (does not close it).
 void writeAll(int fd, const std::string &bytes);
 } // namespace pipe_io

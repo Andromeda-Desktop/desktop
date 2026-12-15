@@ -56,5 +56,13 @@ int main() {
     const pipe_io::ReadResult read = pipe_io::readPipe(fds[0]);
     TEST_CHECK(read.ok() && read.bytes == "text");
   }
+  {
+    int fds[2];
+    TEST_CHECK(pipe(fds) == 0);
+    const std::string bytes(256 * 1024, 'x');
+    pipe_io::sendBytes(fds[1], bytes);
+    const auto read = pipe_io::readPipe(fds[0], bytes.size());
+    TEST_CHECK(read.ok() && read.bytes == bytes);
+  }
   return 0;
 }

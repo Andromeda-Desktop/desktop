@@ -201,6 +201,8 @@ namespace {
       .user_action = [](void* data, dsk_shell_v1* shell, const char* command, uint32_t) {
         onShellAction(data, shell, command);
       },
+      .drag_location = nullptr,
+      .drag_ended = nullptr,
   };
 
   uint32_t gSettingsVersion = 2;
