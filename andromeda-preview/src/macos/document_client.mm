@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <utility>
+#include <vector>
 
 namespace preview {
   namespace {
@@ -44,12 +45,41 @@ namespace preview {
       }
     };
 
+    std::optional<std::vector<DocumentMatch>> parse(NSString* query, BOOL ok, id texts, id boxes) {
+      if (!ok || ![texts isKindOfClass:NSArray.class] || ![boxes isKindOfClass:NSData.class]) {
+        return std::nullopt;
+      }
+      NSArray* list = texts;
+      NSData* data = boxes;
+      if (list.count > DeskDocumentMaxMatches || data.length != list.count * 4 * sizeof(double)) {
+        return std::nullopt;
+      }
+      const auto* box = static_cast<const double*>(data.bytes);
+      std::vector<DocumentMatch> out;
+      out.reserve(list.count);
+      for (NSUInteger i = 0; i < list.count; ++i, box += 4) {
+        if (![list[i] isKindOfClass:NSString.class]) {
+          return std::nullopt;
+        }
+        NSString* found = list[i];
+        const double x = box[0], y = box[1], width = box[2], height = box[3];
+        if (!found.length ||
+            [found compare:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch] != NSOrderedSame ||
+            !(x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= DeskDocumentMaxPoints &&
+              y + height <= DeskDocumentMaxPoints)) {
+          return std::nullopt;
+        }
+        out.push_back(DocumentMatch{[found UTF8String], x, y, width, height});
+      }
+      return out;
+    }
+
     class Session final : public DocumentSession {
     public:
       Session(NSData* bytes, Opened reply) {
         auto* connection = [[NSXPCConnection alloc] initWithServiceName:DESK_DOCUMENT_SERVICE];
         m_state->connection = connection;
-        connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DeskDocumentService)];
+        connection.remoteObjectInterface = DeskDocumentInterface();
         std::weak_ptr<State> owner = m_state;
         connection.interruptionHandler = ^{
           dispatch_async(dispatch_get_main_queue(), ^{
@@ -110,7 +140,9 @@ namespace preview {
         return true;
       }
 
-      bool firstMatch(std::size_t page, std::string text, Found reply) override {
+      bool connected() const override { return m_state->connection != nil; }
+
+      bool matches(std::size_t page, std::string text, Found reply) override {
         if (!ready(page) || !reply || m_state->info->kind != DocumentInfo::Kind::Pdf || text.empty() ||
             text.size() > 256 || text.find('\0') != std::string::npos) {
           return false;
@@ -121,16 +153,9 @@ namespace preview {
         }
         const auto ticket = begin(reply);
         [proxy(ticket) findOnPage:static_cast<NSInteger>(page) text:query
-                           reply:^(BOOL ok, NSString* found, double x, double y, double width, double height) {
+                           reply:^(BOOL ok, NSArray<NSString*>* texts, NSData* boxes) {
           ticket.finish(^(State&) {
-            if (ok && found && found.length == 0 && x == 0 && y == 0 && width == 0 && height == 0) {
-              reply(DocumentMatch{});
-            } else if (ok && [found isEqualToString:query] && x >= 0 && y >= 0 && width > 0 && height > 0 &&
-                       x + width <= DeskDocumentMaxPoints && y + height <= DeskDocumentMaxPoints) {
-              reply(DocumentMatch{text, x, y, width, height});
-            } else {
-              reply(std::nullopt);
-            }
+            reply(parse(query, ok, texts, boxes));
           });
         }];
         return true;

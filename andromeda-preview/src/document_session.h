@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace preview {
 
@@ -38,12 +39,13 @@ namespace preview {
   public:
     using Opened = std::function<void(std::optional<DocumentInfo>)>;
     using Rendered = std::function<void(std::optional<DocumentFrame>)>;
-    using Found = std::function<void(std::optional<DocumentMatch>)>;
+    using Found = std::function<void(std::optional<std::vector<DocumentMatch>>)>;
 
     virtual ~DocumentSession() = default;
+    [[nodiscard]] virtual bool connected() const = 0;
     [[nodiscard]] virtual bool render(std::size_t page, unsigned widthPx, Rendered reply) = 0;
-    // Empty text means no hit; nullopt means failure. Bounds are in top-left page points.
-    [[nodiscard]] virtual bool firstMatch(std::size_t page, std::string text, Found reply) = 0;
+    // Matches ignore case and diacritics; nullopt is failure; bounds are top-left upright page points.
+    [[nodiscard]] virtual bool matches(std::size_t page, std::string text, Found reply) = 0;
   };
 
 } // namespace preview

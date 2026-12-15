@@ -45,7 +45,7 @@ def build(bundle, identifier, executable, out, worker=False):
             "-I", FILES, "-I", VIEWER, "-I", PREVIEW / "src", "-Wall", "-Werror",
             HERE / "host.mm", VIEWER / "document_model.cpp", FILES / "document_snapshot_macos.mm",
             out / "libpreview_documents.a", "-framework", "CoreText", "-framework", "Foundation",
-            "-framework", "CoreGraphics", "-framework", "ImageIO", "-o", binary)
+            "-framework", "CoreGraphics", "-framework", "ImageIO", "-framework", "PDFKit", "-o", binary)
     return binary
 
 

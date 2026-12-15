@@ -5,8 +5,10 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
+#import <PDFKit/PDFKit.h>
 #include <math.h>
 #include <unistd.h>
+#include <vector>
 
 static void check(BOOL ok, const char *condition) {
     if (!ok) {
@@ -15,7 +17,7 @@ static void check(BOOL ok, const char *condition) {
     }
 }
 
-static NSData *pdfFixture(void) {
+static NSData *pdfFixture(NSArray<NSString *> *pages) {
     NSMutableData *data = [NSMutableData data];
     CGDataConsumerRef consumer = CGDataConsumerCreateWithCFData((__bridge CFMutableDataRef)data);
     CGRect page = CGRectMake(0, 0, 612, 792);
@@ -23,7 +25,7 @@ static NSData *pdfFixture(void) {
     check(context != NULL, "PDF writer");
     CTFontRef font = CTFontCreateWithName(CFSTR("Helvetica"), 22, NULL);
     NSDictionary *attributes = @{(__bridge NSString *)kCTFontAttributeName: (__bridge id)font};
-    for (NSString *text in @[@"First page", @"Andromeda Orbit"]) {
+    for (NSString *text in pages) {
         CGPDFContextBeginPage(context, NULL);
         NSAttributedString *string = [[NSAttributedString alloc] initWithString:text attributes:attributes];
         CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)string);
@@ -37,6 +39,15 @@ static NSData *pdfFixture(void) {
     CGContextRelease(context);
     CGDataConsumerRelease(consumer);
     return [data copy];
+}
+
+static NSData *rotatedPdfFixture(void) {
+    PDFDocument *document = [[PDFDocument alloc] initWithData:pdfFixture(@[@"Orbit and orbit"])];
+    check(document.pageCount == 1, "rotated PDF source");
+    [document pageAtIndex:0].rotation = 90;
+    NSData *data = [document dataRepresentation];
+    check(data.length > 0, "rotated PDF writer");
+    return data;
 }
 
 static NSData *pngFixture(size_t width, size_t height) {
@@ -99,11 +110,11 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         check(argc == 2, "one temporary fixture directory");
         NSURL *folder = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]] isDirectory:YES];
-        NSData *pdf = selectedSnapshot(folder, @"First – document.pdf", pdfFixture());
+        NSData *pdf = selectedSnapshot(folder, @"First – document.pdf", pdfFixture(@[@"First page", @"Andromeda Orbit"]));
         NSData *png = selectedSnapshot(folder, @"Next – image.png", pngFixture(37, 23));
 
         NSXPCConnection *connection = [[NSXPCConnection alloc] initWithServiceName:DESK_DOCUMENT_SERVICE];
-        connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DeskDocumentService)];
+        connection.remoteObjectInterface = DeskDocumentInterface();
         [connection resume];
         id<DeskDocumentService> worker = [connection synchronousRemoteObjectProxyWithErrorHandler:^(NSError *error) {
             fprintf(stderr, "XPC: %s\n", error.localizedDescription.UTF8String);
@@ -135,12 +146,14 @@ int main(int argc, char **argv) {
         model.startSearch("Andromeda Orbit");
         while (auto page = model.nextPageToScan()) {
             done = false;
-            check(session->firstMatch(*page, model.query(), [&](auto match) {
-                check([NSThread isMainThread] && match.has_value(), "search completed");
+            check(session->matches(*page, model.query(), [&](auto found) {
+                check([NSThread isMainThread] && found.has_value(), "search completed");
                 if (*page == 0) {
-                    check(match->text.empty(), "no stale match");
+                    check(found->empty(), "no stale match");
                     model.setHits(*page, {});
                 } else {
+                    check(found->size() == 1, "one match on page two");
+                    const auto match = found->begin();
                     check(match->text == model.query() && match->x > 75 && match->x < 85 && match->y > 110 &&
                           match->y < 155 && match->width > 100 && match->height > 5, "selected page two text");
                     model.setHits(*page, {{float(match->x), float(match->y), float(match->x + match->width),
@@ -177,10 +190,50 @@ int main(int argc, char **argv) {
         session.reset();
         done = false;
         session = preview::openMacDocument(pngFixture(2049, 1), [&](auto info) {
+            check(info && info->width == DeskDocumentMaxSide && info->height == 1, "large image fits the render cap");
+            done = true;
+        });
+        waitFor(done);
+        done = false;
+        session = preview::openMacDocument(pngFixture(DeskDocumentMaxSourceSide + 1, 1), [&](auto info) {
             check(!info, "oversized image refused");
             done = true;
         });
         waitFor(done);
+        done = false;
+        session = preview::openMacDocument(rotatedPdfFixture(), [&](auto info) {
+            check(info && info->kind == preview::DocumentInfo::Kind::Pdf && info->pages == 1 && info->width == 792 &&
+                  info->height == 612, "rotated page is upright");
+            done = true;
+        });
+        waitFor(done);
+        done = false;
+        std::vector<preview::DocumentMatch> turned;
+        check(session->matches(0, "ORBIT", [&](auto found) {
+            check(found && found->size() == 2, "every match ignoring case");
+            turned = *found;
+            done = true;
+        }), "dispatch rotated search");
+        waitFor(done);
+        check(turned[0].y + turned[0].height <= turned[1].y && turned[0].height > turned[0].width,
+              "matches in order down the turned line");
+        done = false;
+        check(session->render(0, 792, [&](auto result) {
+            check(result && result->pixels.width == 792 && result->pixels.height == 612, "rotated page rendered");
+            auto& px = result->pixels;
+            for (const auto& match : turned) {
+                unsigned ink = 0;
+                for (auto y = unsigned(match.y); y < unsigned(match.y + match.height); ++y) {
+                    for (auto x = unsigned(match.x); x < unsigned(match.x + match.width); ++x) {
+                        ink += px.bytes[y * px.stride + 4 * x] < 128;
+                    }
+                }
+                check(ink > 50, "rotated ink inside each match");
+            }
+            done = true;
+        }), "dispatch rotated page");
+        waitFor(done);
+        puts("PASS rotated PDF: upright size, every case-insensitive match, ink inside each match box");
         done = false;
         session = preview::openMacDocument(png, [&](auto info) {
             check(info && info->kind == preview::DocumentInfo::Kind::Image && info->width == 37 &&
@@ -188,7 +241,7 @@ int main(int argc, char **argv) {
             done = true;
         });
         waitFor(done);
-        check(!session->firstMatch(0, "image", [](auto) {}), "no text search on PNG");
+        check(!session->matches(0, "image", [](auto) {}), "no text search on PNG");
         done = false;
         preview::Pixels saved;
         check(session->render(0, 37, [&](auto result) {

@@ -8,20 +8,69 @@ static BOOL validBox(CGRect box) {
            box.size.height >= 1 && box.size.height <= DeskDocumentMaxPoints;
 }
 
+static CGSize uprightSize(PDFPage *page) {
+    CGSize size = [page boundsForBox:kPDFDisplayBoxCropBox].size;
+    return page.rotation % 180 ? CGSizeMake(size.height, size.width) : size;
+}
+
+// Maps page space onto the crop box turned by the page's /Rotate, origin at its bottom left.
+static CGAffineTransform uprightTransform(PDFPage *page) {
+    CGRect crop = [page boundsForBox:kPDFDisplayBoxCropBox];
+    const CGFloat w = crop.size.width, h = crop.size.height;
+    CGAffineTransform upright = CGAffineTransformIdentity;
+    switch (page.rotation) {
+        case 90: upright = CGAffineTransformMake(0, -1, 1, 0, 0, w); break;
+        case 180: upright = CGAffineTransformMake(-1, 0, 0, -1, w, h); break;
+        case 270: upright = CGAffineTransformMake(0, 1, -1, 0, h, 0); break;
+        default: break;
+    }
+    return CGAffineTransformTranslate(upright, -crop.origin.x, -crop.origin.y);
+}
+
 @interface Document : NSObject <DeskDocumentService>
 @end
 
 @implementation Document {
     PDFDocument *_pdf;
-    NSData *_png;
-    CGSize _imageSize;
+    CGImageRef _image;
     BOOL _opened;
+}
+
+- (void)dealloc {
+    CGImageRelease(_image);
 }
 
 - (PDFPage *)page:(NSInteger)index {
     if (index < 0 || (NSUInteger)index >= _pdf.pageCount) return nil;
     PDFPage *page = [_pdf pageAtIndex:(NSUInteger)index];
-    return page.rotation == 0 && validBox([page boundsForBox:kPDFDisplayBoxCropBox]) ? page : nil;
+    return validBox([page boundsForBox:kPDFDisplayBoxCropBox]) ? page : nil;
+}
+
+// Decodes the PNG upright and no larger than the render limit.
+- (CGImageRef)decodePNG:(NSData *)bytes CF_RETURNS_RETAINED {
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)bytes, NULL);
+    if (!source) return NULL;
+    CGImageRef image = NULL;
+    if ([(__bridge NSString *)CGImageSourceGetType(source) isEqualToString:@"public.png"] && CGImageSourceGetCount(source) == 1) {
+        NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+        NSUInteger width = [properties[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
+        NSUInteger height = [properties[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
+        if (width && height && width <= DeskDocumentMaxSourceSide && height <= DeskDocumentMaxSourceSide) {
+            NSDictionary *options = @{
+                (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+                (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
+                (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
+                (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(MIN(MAX(width, height), (NSUInteger)DeskDocumentMaxSide)),
+            };
+            image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+        }
+    }
+    CFRelease(source);
+    if (image && (CGImageGetWidth(image) > DeskDocumentMaxSide || CGImageGetHeight(image) > DeskDocumentMaxSide)) {
+        CGImageRelease(image);
+        image = NULL;
+    }
+    return image;
 }
 
 - (void)open:(NSData *)bytes version:(NSInteger)version
@@ -33,26 +82,15 @@ static BOOL validBox(CGRect box) {
                 _pdf = [[PDFDocument alloc] initWithData:bytes];
                 PDFPage *first = !_pdf.isLocked && _pdf.pageCount <= DeskDocumentMaxPages ? [self page:0] : nil;
                 if (first) {
-                    CGSize size = [first boundsForBox:kPDFDisplayBoxCropBox].size;
+                    CGSize size = uprightSize(first);
                     reply(version, DeskDocumentPDF, (NSInteger)_pdf.pageCount, size.width, size.height);
                     return;
                 }
                 _pdf = nil;
             } else {
-                CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)bytes, NULL);
-                NSDictionary *properties = nil;
-                if (source && [(__bridge NSString *)CGImageSourceGetType(source) isEqualToString:@"public.png"]
-                    && CGImageSourceGetCount(source) == 1) {
-                    properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
-                }
-                if (source) CFRelease(source);
-                NSUInteger width = [properties[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
-                NSUInteger height = [properties[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
-                NSUInteger orientation = [properties[(__bridge NSString *)kCGImagePropertyOrientation] unsignedIntegerValue];
-                if (width && height && width <= DeskDocumentMaxSide && height <= DeskDocumentMaxSide && orientation <= 1) {
-                    _png = bytes;
-                    _imageSize = CGSizeMake(width, height);
-                    reply(version, DeskDocumentPNG, 1, width, height);
+                _image = [self decodePNG:bytes];
+                if (_image) {
+                    reply(version, DeskDocumentPNG, 1, CGImageGetWidth(_image), CGImageGetHeight(_image));
                     return;
                 }
             }
@@ -65,13 +103,13 @@ static BOOL validBox(CGRect box) {
              reply:(void (^)(NSInteger, NSInteger, NSData *))reply {
     @autoreleasepool {
         PDFPage *page = [self page:index];
-        const BOOL image = _png && index == 0;
-        CGRect crop = image ? (CGRect){CGPointZero, _imageSize} : [page boundsForBox:kPDFDisplayBoxCropBox];
-        if ((!page && !image) || width <= 0 || width > DeskDocumentMaxSide || (image && width != _imageSize.width)) {
+        const BOOL image = _image && index == 0;
+        const CGSize upright = image ? CGSizeMake(CGImageGetWidth(_image), CGImageGetHeight(_image)) : uprightSize(page);
+        if ((!page && !image) || width <= 0 || width > DeskDocumentMaxSide || (image && width != upright.width)) {
             reply(0, 0, [NSData data]);
             return;
         }
-        NSInteger height = (NSInteger)ceil(width * crop.size.height / crop.size.width);
+        NSInteger height = image ? (NSInteger)upright.height : (NSInteger)ceil(width * upright.height / upright.width);
         if (height <= 0 || height > DeskDocumentMaxSide) {
             reply(0, 0, [NSData data]);
             return;
@@ -87,22 +125,12 @@ static BOOL validBox(CGRect box) {
             return;
         }
         if (image) {
-            CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)_png, NULL);
-            CGImageRef cg = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
-            if (source) CFRelease(source);
-            if (!cg || CGImageGetWidth(cg) != (size_t)width || CGImageGetHeight(cg) != (size_t)height) {
-                if (cg) CGImageRelease(cg);
-                CGContextRelease(bitmap);
-                reply(0, 0, [NSData data]);
-                return;
-            }
-            CGContextDrawImage(bitmap, crop, cg);
-            CGImageRelease(cg);
+            CGContextDrawImage(bitmap, CGRectMake(0, 0, width, height), _image);
         } else {
             CGContextSetRGBFillColor(bitmap, 1, 1, 1, 1);
             CGContextFillRect(bitmap, CGRectMake(0, 0, width, height));
-            CGContextScaleCTM(bitmap, width / crop.size.width, height / crop.size.height);
-            CGContextTranslateCTM(bitmap, -crop.origin.x, -crop.origin.y);
+            CGContextScaleCTM(bitmap, width / upright.width, height / upright.height);
+            CGContextConcatCTM(bitmap, uprightTransform(page));
             [page drawWithBox:kPDFDisplayBoxCropBox toContext:bitmap];
         }
         CGContextRelease(bitmap);
@@ -122,28 +150,35 @@ static BOOL validBox(CGRect box) {
 }
 
 - (void)findOnPage:(NSInteger)index text:(NSString *)query
-             reply:(void (^)(BOOL, NSString *, double, double, double, double))reply {
+             reply:(void (^)(BOOL, NSArray<NSString *> *, NSData *))reply {
     @autoreleasepool {
         PDFPage *page = [self page:index];
         if (!page || !query.length || [query lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 256) {
-            reply(NO, @"", 0, 0, 0, 0);
+            reply(NO, @[], [NSData data]);
             return;
         }
-        NSString *text = page.string;
-        NSRange range = text ? [text rangeOfString:query options:NSLiteralSearch] : NSMakeRange(NSNotFound, 0);
-        if (range.location == NSNotFound) {
-            reply(YES, @"", 0, 0, 0, 0);
-            return;
+        NSString *text = page.string ?: @"";
+        const CGSize size = uprightSize(page);
+        const CGRect bounds = CGRectMake(0, 0, size.width, size.height);
+        const CGAffineTransform upright = uprightTransform(page);
+        NSMutableArray<NSString *> *texts = [NSMutableArray array];
+        NSMutableData *boxes = [NSMutableData data];
+        NSRange rest = NSMakeRange(0, text.length);
+        while (texts.count < DeskDocumentMaxMatches) {
+            NSRange range = [text rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch range:rest];
+            if (range.location == NSNotFound || range.length == 0) break;
+            rest = NSMakeRange(NSMaxRange(range), text.length - NSMaxRange(range));
+            PDFSelection *selection = [page selectionForRange:range];
+            CGRect box = CGRectApplyAffineTransform([selection boundsForPage:page], upright);
+            // Text clipped away by the crop box is not on the page the reader sees.
+            if (CGRectIsEmpty(box) || !CGRectContainsRect(CGRectInset(bounds, -0.5, -0.5), box)) continue;
+            box = CGRectIntersection(box, bounds);
+            if (CGRectIsEmpty(box)) continue;
+            const double values[4] = {CGRectGetMinX(box), size.height - CGRectGetMaxY(box), box.size.width, box.size.height};
+            [boxes appendBytes:values length:sizeof values];
+            [texts addObject:[text substringWithRange:range]];
         }
-        PDFSelection *selection = [page selectionForRange:range];
-        CGRect crop = [page boundsForBox:kPDFDisplayBoxCropBox];
-        CGRect box = [selection boundsForPage:page];
-        if (![selection.string isEqualToString:query] || CGRectIsEmpty(box) || !CGRectContainsRect(crop, box)) {
-            reply(NO, @"", 0, 0, 0, 0);
-            return;
-        }
-        reply(YES, selection.string, CGRectGetMinX(box) - CGRectGetMinX(crop), CGRectGetMaxY(crop) - CGRectGetMaxY(box),
-              box.size.width, box.size.height);
+        reply(YES, texts, boxes);
     }
 }
 
@@ -154,7 +189,7 @@ static BOOL validBox(CGRect box) {
 
 @implementation Listener
 - (BOOL)listener:(NSXPCListener *)listener shouldAcceptNewConnection:(NSXPCConnection *)client {
-    client.exportedInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DeskDocumentService)];
+    client.exportedInterface = DeskDocumentInterface();
     client.exportedObject = [Document new];
     [client resume];
     return YES;
