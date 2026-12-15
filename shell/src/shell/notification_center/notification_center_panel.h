@@ -95,6 +95,7 @@ private:
   IconResolver m_iconResolver{true};
   std::optional<int> m_eventToken;
 
+  Button* m_clearAll = nullptr;
   Flex* m_column = nullptr;
   ScrollView* m_scroll = nullptr;
   Flex* m_list = nullptr;

@@ -1369,6 +1369,7 @@
         "actions": "Actions",
         "all-apps": "All Apps",
         "commands": "Commands",
+        "controls": "Controls",
         "other-apps": "Other Apps",
         "pinned": "Pinned",
         "providers": "Providers",
@@ -1416,6 +1417,15 @@
     "empty": {
       "loading": "Loading results...",
       "no-results": "No results found",
+      "clipboard": "Nothing copied yet",
+      "clipboard-hint": "Text and images you copy show up here",
+      "emoji": "No recent emoji",
+      "gifs": "Can’t reach GIFs",
+      "gif-network": "Check your connection and try again",
+      "gif-key": "Check your Klipy API key in Settings",
+      "gif-limit": "Too many requests. Try again later.",
+      "gif-server": "The GIF service is unavailable",
+      "gif-invalid": "The GIF service sent an unreadable reply",
       "type-to-search": "Type to search…"
     },
     "origins": {
@@ -1505,6 +1515,8 @@
       "copied-toast": "Copied to the clipboard"
     },
     "pill": {
+      "toggle": "Toggle",
+      "open-controls": "Open in Control Center",
       "actions-hint": "Actions",
       "back-hint": "Back",
       "kind-hint": "Kind",

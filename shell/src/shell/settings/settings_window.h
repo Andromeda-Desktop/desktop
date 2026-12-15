@@ -242,6 +242,8 @@ public:
   void markSettingsWriteError(std::string message);
   void warnOnUnusableSchedule(const std::vector<std::string>& path);
   void showTransientStatus(std::string message, bool isError = false);
+  // What this machine offers to the settings registry; compositor pages only while the window holds their binding.
+  [[nodiscard]] settings::RegistryEnvironment buildRegistryEnvironment() const;
 
 private:
   // One visited page in the back/forward history.
@@ -260,7 +262,6 @@ private:
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void buildScene(std::uint32_t width, std::uint32_t height);
   void rebuildSettingsContent();
-  [[nodiscard]] settings::RegistryEnvironment buildRegistryEnvironment() const;
   [[nodiscard]] std::vector<settings::SelectOption> availableOutputs() const;
   void refreshSettingsRegistry(const Config& cfg);
   void syncSelectedBarState(const Config& cfg, const std::vector<std::string>& availableBars);

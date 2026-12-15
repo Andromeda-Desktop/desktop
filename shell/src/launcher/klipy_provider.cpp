@@ -78,7 +78,8 @@ void KlipyProvider::reset() {
   m_requested.reset();
   m_loading = false;
   // The trending set stays for the next open, so the tab shows at once without a new request; a search does not.
-  if (m_answered != std::string() || std::chrono::steady_clock::now() - m_answeredAt > kTrendingMaxAge) {
+  if (!m_failure.empty() || m_answered != std::string() || std::chrono::steady_clock::now() - m_answeredAt > kTrendingMaxAge) {
+    m_failure.clear();
     m_answered.reset();
     m_results.clear();
   }
@@ -164,6 +165,16 @@ void KlipyProvider::fetch(const std::string& text) const {
     if (!*alive || m_requested != text) {
       return;
     }
+    m_failure.clear();
+    if (!response.transportOk) {
+      m_failure = i18n::tr("launcher.empty.gif-network");
+    } else if (response.status == 401 || response.status == 403) {
+      m_failure = i18n::tr("launcher.empty.gif-key");
+    } else if (response.status == 429) {
+      m_failure = i18n::tr("launcher.empty.gif-limit");
+    } else if (response.status != 200) {
+      m_failure = i18n::tr("launcher.empty.gif-server");
+    }
     onResponse(text, response.transportOk && response.status == 200 ? response.body : std::string());
   });
 }
@@ -210,6 +221,9 @@ void KlipyProvider::onResponse(const std::string& text, const std::string& body)
       m_results.push_back(std::move(r));
     }
   } catch (const nlohmann::json::exception&) {
+    if (m_failure.empty()) {
+      m_failure = i18n::tr("launcher.empty.gif-invalid");
+    }
     m_results.clear();
     m_media.clear();
   }

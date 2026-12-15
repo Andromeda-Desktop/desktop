@@ -340,6 +340,7 @@ public:
     std::string label;
     std::string glyphName;
     std::vector<std::size_t> resultIndices;
+    std::string emptyMessage;
   };
 
   void rebuild(const std::vector<LauncherCategory>& categories, std::string otherLabel) {
@@ -401,13 +402,16 @@ public:
       if (topHit.has_value()) {
         std::erase(section.resultIndices, topHit->resultIndex);
       }
-      if (section.resultIndices.empty()) {
+      if (section.resultIndices.empty() && section.emptyMessage.empty()) {
         continue;
       }
       if (!section.label.empty()) {
         LauncherSectionRowData header;
         header.kind = LauncherSectionRowData::Kind::Header;
         header.label = section.label;
+        if (section.resultIndices.empty()) {
+          header.emptyMessage = section.emptyMessage;
+        }
         header.glyphName = m_pillStyle ? std::string() : section.glyphName;
         m_rows.push_back(std::move(header));
       }
@@ -466,7 +470,8 @@ public:
     );
     for (const auto& row : m_rows) {
       if (row.kind == LauncherSectionRowData::Kind::Header) {
-        height += Tokens::componentLauncherSectionHeader * m_style.scale;
+        height += (row.emptyMessage.empty() ? Tokens::componentLauncherSectionHeader : Tokens::componentLauncherTopHit)
+            * m_style.scale;
       } else if (row.kind == LauncherSectionRowData::Kind::TopHit) {
         height += Tokens::componentLauncherTopHit * m_style.scale;
       } else if (rows++ < maxRows) {
@@ -563,6 +568,9 @@ public:
       return 1.0F;
     }
     if (m_pillStyle) {
+      if (!m_rows[index].emptyMessage.empty()) {
+        return Tokens::componentLauncherTopHit * m_style.scale;
+      }
       const auto kind = m_rows[index].kind;
       return (kind == LauncherSectionRowData::Kind::Header   ? Tokens::componentLauncherSectionHeader
                   : kind == LauncherSectionRowData::Kind::TopHit ? Tokens::componentLauncherTopHit
