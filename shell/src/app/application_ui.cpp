@@ -201,6 +201,8 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   } else if (dialogOwns(m_searchPickerDialogPopup)) {
     m_searchPickerDialogPopup.onKeyboardEvent(event);
   } else if (m_pluginLayerHost.onKeyboardEvent(event)) {
+  } else if (m_liveActivity.ownsKeyboardSurface(focus)) {
+    m_liveActivity.onKeyboardEvent(event);
   } else if (m_desktopIcons.ownsSurface(focus)) {
     m_desktopIcons.onKeyboardEvent(event);
   } else if (m_settingsWindow.ownsKeyboardSurface(focus)) {
@@ -1063,6 +1065,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
+  m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
       [this](wl_output* output, std::string_view context, std::optional<LiveActivityIsland::SheetSource> source) {

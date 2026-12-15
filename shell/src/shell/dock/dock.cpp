@@ -6,7 +6,9 @@
 #include "core/files/directory_watcher.h"
 #include "core/log.h"
 #include "ipc/ipc_service.h"
+#include "render/animation/motion_service.h"
 #include "render/scene/node.h"
+#include "shell/chrome_motion.h"
 #include "shell/desktop/desktop_file_ops.h"
 #include "shell/dock/dock_context_menu.h"
 #include "shell/dock/dock_drop.h"
@@ -46,6 +48,18 @@
 #include <wayland-client-core.h>
 
 #include "shell/shelf/shelf_store.h"
+
+using shell::chromeAnimateArrival;
+using shell::chromeAnimateExit;
+using shell::ChromeArrivalPlan;
+using shell::chromeArrivalPlan;
+using shell::ChromeEdge;
+using shell::chromeEdgeOffset;
+using shell::ChromeRetirePlan;
+using shell::chromeRetirePlan;
+using shell::ChromeRole;
+using shell::chromeSetStartPose;
+using shell::ChromeTransition;
 
 namespace {
 
@@ -369,7 +383,7 @@ namespace {
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
-Dock::Dock() = default;
+Dock::Dock() : m_transition(transitionHooks()) {}
 Dock::~Dock() = default;
 
 bool Dock::initialize(
@@ -428,32 +442,82 @@ bool Dock::initialize(
 void Dock::reload() {
   kLog.info("reloading config");
   const auto& cfg = m_config->config().dock;
+  const auto barLayerStack = barLayerStackSignature(m_config->config());
+  const float uiScale = m_config->config().accessibility.uiScale;
+  const bool globalChange = m_config->config().shell.shadow != m_lastShadow || barLayerStack != m_lastBarLayerStack
+      || uiScale != m_lastUiScale || m_config->config().shell.cornerRadiusScale != m_lastCornerRadiusScale;
   m_lastDockConfig = cfg;
   m_lastShadow = m_config->config().shell.shadow;
-  m_lastBarLayerStack = barLayerStackSignature(m_config->config());
-  m_lastUiScale = m_config->config().accessibility.uiScale;
+  m_lastBarLayerStack = barLayerStack;
+  m_lastUiScale = uiScale;
   m_lastCornerRadiusScale = m_config->config().shell.cornerRadiusScale;
 
   if (!dockMayBeEnabled(cfg)) {
-    closeAllInstances();
+    retireAllInstances();
     return;
   }
 
-  // Recreated surfaces keep the model's item order.
+  enum class Fate : std::uint8_t { Keep, Retire, DestroyNow };
+  const auto& outputs = m_platform->outputs();
+  std::vector<std::unique_ptr<shell::dock::DockInstance>> kept;
+  std::vector<std::unique_ptr<shell::dock::DockInstance>> leaving;
+  std::vector<std::unique_ptr<shell::dock::DockInstance>> destroyed;
+  // Recreated surfaces keep the model's item order; the leaving instance keeps its own copy for its exit.
   std::unordered_map<std::uint32_t, std::vector<shell::dock::DockItemModel>> previousItems;
   for (auto& instance : m_instances) {
-    previousItems.emplace(instance->outputName, std::move(instance->snapshot.items));
+    const auto output = std::ranges::find(outputs, instance->outputName, &WaylandOutput::name);
+    Fate fate = Fate::DestroyNow;
+    if (output != outputs.end()) {
+      const DockConfig resolved =
+          ConfigService::resolveForOutput(cfg, *output, m_config->config().accessibility.uiScale);
+      DockConfig current = instance->config;
+      current.iconSize = instance->restIconSize;
+      if (!outputAllowed(*output) || globalChange || !shell::dock::dockSurfaceFieldsEqual(current, resolved)) {
+        fate = Fate::Retire;
+      } else {
+        fate = Fate::Keep;
+        const std::int32_t fittedIconSize = instance->config.iconSize;
+        instance->config = resolved;
+        instance->config.iconSize = fittedIconSize;
+        shell::dock::applyPanelPalette(*instance, instance->config);
+        shell::dock::applyDockCompositorBlur(*instance, instance->config);
+        // A kept dock resolves its icons and item visuals again: a reload also follows icon theme changes.
+        if (instance->sceneRoot != nullptr) {
+          rebuildItems(*instance);
+        }
+        if (instance->surface != nullptr) {
+          instance->surface->requestLayout();
+        }
+      }
+    }
+    if (fate == Fate::Retire) {
+      previousItems.emplace(instance->outputName, instance->snapshot.items);
+    }
+    (fate == Fate::Keep ? kept : fate == Fate::Retire ? leaving : destroyed).push_back(std::move(instance));
   }
-  closeAllInstances();
+  m_instances = std::move(kept);
 
-  if (wl_display_roundtrip(m_platform->display()) < 0) {
+  for (auto& instance : destroyed) {
+    detachInstanceState(*instance);
+    m_transition.forget(instance->transitionId);
+    m_transition.outputGone(instance->outputName);
+  }
+  bool destroyedAny = !destroyed.empty();
+  destroyed.clear();
+  for (auto& instance : leaving) {
+    destroyedAny = retireInstance(std::move(instance)) || destroyedAny;
+  }
+
+  if (destroyedAny && wl_display_roundtrip(m_platform->display()) < 0) {
     const int roundtripErrno = errno;
     kLog.error(
         "Wayland roundtrip failed while reloading dock surfaces: {}",
         m_platform->wayland().describeDisplayError(roundtripErrno)
     );
   }
+  m_arrivalsEnabled = true;
   syncInstances();
+  m_arrivalsEnabled = false;
   for (auto& instance : m_instances) {
     if (const auto it = previousItems.find(instance->outputName); it != previousItems.end()) {
       instance->snapshot.items = std::move(it->second);
@@ -479,6 +543,16 @@ void Dock::show() {
 }
 
 void Dock::closeAllInstances() {
+  releaseInstanceState();
+  for (const auto& inst : m_instances) {
+    m_transition.forget(inst->transitionId);
+  }
+  m_transition.flushRetiring();
+  m_instances.clear();
+  if (m_visibilityChanged) m_visibilityChanged();
+}
+
+void Dock::releaseInstanceState() {
   for (auto& inst : m_instances) {
     detachInstanceState(*inst);
   }
@@ -497,8 +571,6 @@ void Dock::closeAllInstances() {
   m_surfaceMap.clear();
   m_hoveredInstance = nullptr;
   m_popupOwnerInstance = nullptr;
-  m_instances.clear();
-  if (m_visibilityChanged) m_visibilityChanged();
 }
 
 void Dock::suppressDisplay() {
@@ -814,30 +886,15 @@ void Dock::syncInstances() {
     return;
   }
   const auto& outputs = m_platform->outputs();
-  const auto& baseConfig = m_config->config().dock;
-  const auto outputAllowed = [&](const WaylandOutput& output) {
-    if (!output.done || !output.hasUsableGeometry()) {
-      return false;
-    }
-    const DockConfig cfg = ConfigService::resolveForOutput(baseConfig, output, m_config->config().accessibility.uiScale);
-    if (!cfg.enabled) {
-      return false;
-    }
-    const bool hasStaticContent = !cfg.pinned.empty() || shell::dock::dockLauncherButtonCount(cfg) > 0;
-    if (hasStaticContent) {
-      return true;
-    }
-    if (!cfg.showRunning) {
-      return false;
-    }
-    if (cfg.activeMonitorOnly) {
-      return !m_platform->runningAppIds(output.output).empty();
-    }
-    return !m_platform->runningAppIds(nullptr).empty();
-  };
+
+  // A leaving dock whose output is gone or unusable has nothing left to animate on.
+  m_transition.retiringOutputsGone([&outputs](std::uint32_t name) {
+    const auto it = std::ranges::find(outputs, name, &WaylandOutput::name);
+    return it != outputs.end() && it->done && it->hasUsableGeometry();
+  });
 
   // Remove instances for dead outputs or outputs no longer selected.
-  std::erase_if(m_instances, [this, &outputs, &outputAllowed](const auto& inst) {
+  std::erase_if(m_instances, [this, &outputs](const auto& inst) {
     const auto it = std::ranges::find(outputs, inst->outputName, &WaylandOutput::name);
     const bool geometryChanged = it != outputs.end()
         && (inst->outputLogicalX != it->logicalX
@@ -847,6 +904,7 @@ void Dock::syncInstances() {
     const bool drop = (it == outputs.end()) || !outputAllowed(*it) || geometryChanged;
     if (drop) {
       detachInstanceState(*inst);
+      m_transition.forget(inst->transitionId);
     }
     return drop;
   });
@@ -862,6 +920,28 @@ void Dock::syncInstances() {
   }
   if (m_visibilityChanged) m_visibilityChanged();
   scheduleSmartAutoHideReevaluation();
+}
+
+bool Dock::outputAllowed(const WaylandOutput& output) const {
+  if (!output.done || !output.hasUsableGeometry()) {
+    return false;
+  }
+  const DockConfig cfg =
+      ConfigService::resolveForOutput(m_config->config().dock, output, m_config->config().accessibility.uiScale);
+  if (!cfg.enabled) {
+    return false;
+  }
+  const bool hasStaticContent = !cfg.pinned.empty() || shell::dock::dockLauncherButtonCount(cfg) > 0;
+  if (hasStaticContent) {
+    return true;
+  }
+  if (!cfg.showRunning) {
+    return false;
+  }
+  if (cfg.activeMonitorOnly) {
+    return !m_platform->runningAppIds(output.output).empty();
+  }
+  return !m_platform->runningAppIds(nullptr).empty();
 }
 
 void Dock::onWorkspaceChanged() {
@@ -1011,6 +1091,32 @@ void Dock::createInstance(const WaylandOutput& output) {
       shell::dock::dockGlyphCells(cfg, instance->trashCells())
   );
 
+  {
+    const auto edge = instance->config.position;
+    const ChromeEdge chromeEdge = edge == DockEdge::Top ? ChromeEdge::Top
+        : edge == DockEdge::Left                        ? ChromeEdge::Left
+        : edge == DockEdge::Right                       ? ChromeEdge::Right
+                                                        : ChromeEdge::Bottom;
+    const float edgeMargin = static_cast<float>(
+        chromeEdge == ChromeEdge::Top ? lsCfg.marginTop
+            : chromeEdge == ChromeEdge::Left ? lsCfg.marginLeft
+            : chromeEdge == ChromeEdge::Right ? lsCfg.marginRight
+                                              : lsCfg.marginBottom
+    );
+    instance->chromeOffset = chromeEdgeOffset(
+        chromeEdge, static_cast<float>(lsCfg.width), static_cast<float>(lsCfg.height), edgeMargin
+    );
+    const auto& motion = MotionService::instance();
+    const ChromeArrivalPlan plan =
+        chromeArrivalPlan(ChromeRole::Dock, motion.enabled(), motion.reduced(), motion.speed());
+    // A dock that starts hidden has no resting pose to arrive at; a smart auto-hide dock over an empty workspace rests
+    // shown.
+    const bool restsHidden = cfg.smartAutoHide
+        ? !shell::dock::smartAutoHideWantsPinnedVisible(*m_platform, instance->output)
+        : cfg.autoHide;
+    instance->transitionArrival = m_arrivalsEnabled && plan.animate && !restsHidden;
+  }
+
   instance->surface = std::make_unique<LayerSurface>(m_platform->wayland(), std::move(lsCfg));
   instance->surface->setRenderContext(m_renderContext);
 
@@ -1089,7 +1195,108 @@ void Dock::createInstance(const WaylandOutput& output) {
       (void)m_fileOps->trash(paths);
     }
   });
+  instance->transitionId = m_transition.add(output.name);
+  auto* created = instance.get();
   m_instances.push_back(std::move(instance));
+  beginArrival(*created);
+}
+
+ChromeTransition::Hooks Dock::transitionHooks() {
+  return {
+      .motionEnabled = [] { return MotionService::instance().enabled(); },
+      .animateOut =
+          [this](ChromeTransition::Id id, ChromeTransition::Finish finish) {
+            return animateRetiringOut(id, std::move(finish));
+          },
+      .destroy = [this](ChromeTransition::Id id) { m_retiring.destroy(id); },
+  };
+}
+
+bool Dock::retireInstance(std::unique_ptr<shell::dock::DockInstance> instance) {
+  shell::dock::DockInstance& inst = *instance;
+  const ChromeTransition::Id id = inst.transitionId;
+  detachInstanceState(inst);
+  inst.arrivalTimer.stop();
+  inst.drag.holdTimer.stop();
+  if (inst.surface != nullptr) {
+    inst.surface->setConfigureCallback({});
+    inst.surface->setPrepareFrameCallback({});
+    inst.surface->setFrameTickCallback({});
+    inst.surface->setPresenceChangedCallback({});
+    inst.surface->setInputRegion({});
+    inst.surface->setExclusiveZone(0);
+    inst.surface->requestRedraw();
+  }
+  m_retiring.add(std::move(instance));
+  m_transition.retire(id);
+  return !m_transition.contains(id);
+}
+
+void Dock::retireAllInstances() {
+  releaseInstanceState();
+  auto leaving = std::move(m_instances);
+  m_instances.clear();
+  for (auto& instance : leaving) {
+    (void)retireInstance(std::move(instance));
+  }
+  if (m_visibilityChanged) m_visibilityChanged();
+}
+
+bool Dock::animateRetiringOut(ChromeTransition::Id id, ChromeTransition::Finish finish) {
+  shell::dock::DockInstance* leaving = m_retiring.find(id);
+  // A surface that never got its first configure shows nothing to animate.
+  if (leaving == nullptr || leaving->surface == nullptr || leaving->sceneRoot == nullptr) {
+    return false;
+  }
+  shell::dock::DockInstance& inst = *leaving;
+  DskSurfaceClient* dsk = inst.surface->dsk();
+  const auto& motion = MotionService::instance();
+  const ChromeRetirePlan plan = chromeRetirePlan(motion.enabled(), motion.reduced());
+  if (dsk == nullptr || !plan.animate) {
+    return false;
+  }
+  chromeAnimateExit(
+      *dsk, inst.chromeOffset, plan.translate,
+      [this, finish = std::move(finish)](ChromeTransition::EndReason reason) {
+        DeferredCall::callLaterIfAlive(m_alive, [finish, reason] { finish(reason); });
+      }
+  );
+  inst.surface->requestRedraw();
+  return true;
+}
+
+void Dock::beginArrival(shell::dock::DockInstance& instance) {
+  const ChromeTransition::Id id = instance.transitionId;
+  if (m_transition.state(id) != ChromeTransition::State::Arriving) {
+    return;
+  }
+  const auto& motion = MotionService::instance();
+  const ChromeArrivalPlan plan = chromeArrivalPlan(ChromeRole::Dock, motion.enabled(), motion.reduced(), motion.speed());
+  DskSurfaceClient* dsk = instance.surface != nullptr ? instance.surface->dsk() : nullptr;
+  if (!instance.transitionArrival || dsk == nullptr) {
+    instance.transitionArrival = false;
+    m_transition.arrived(id);
+    return;
+  }
+  chromeSetStartPose(*dsk, instance.chromeOffset, plan.translate);
+  const auto start = [this, id, translate = plan.translate] {
+    shell::dock::DockInstance* inst = shell::chromeFind(m_instances, id);
+    DskSurfaceClient* client = inst != nullptr && inst->surface != nullptr ? inst->surface->dsk() : nullptr;
+    // A surface that lost its dsk object lost the start pose with it: the dock is at rest.
+    if (client == nullptr) {
+      m_transition.arrived(id);
+      return;
+    }
+    chromeAnimateArrival(*client, translate, [this, id] {
+      DeferredCall::callLaterIfAlive(m_alive, [this, id] { m_transition.arrived(id); });
+    });
+    inst->surface->requestRedraw();
+  };
+  if (plan.delayMs <= 0.0F) {
+    start();
+  } else {
+    instance.arrivalTimer.start(std::chrono::milliseconds(std::lround(plan.delayMs)), start);
+  }
 }
 
 // ── Private: scene building ───────────────────────────────────────────────────

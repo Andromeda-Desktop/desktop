@@ -792,9 +792,19 @@ void SplitView::fitCaptions(Renderer& renderer) {
   for (Card& card : m_cards) {
     // The caption's padding (16 + 8, or 8 + 8 beside left window buttons), the gap before the accessory, then everything
     // beside the name and the state.
-    const float room = card.rect.width - card.caption->paddingLeft() - card.caption->paddingRight() - gap - width(card.lead) -
-        width(card.trail) - width(card.buttons) -
-        (card.accessory->children().empty() ? 0.0F : width(card.accessory));
+    float available = card.rect.width - card.caption->paddingLeft() - card.caption->paddingRight() - gap;
+    if (m_callbacks.fitAccessory && !card.accessory->children().empty()) {
+      // Count the sidebar toggle and update action as well as the fixed caption buttons.
+      for (const auto& child : card.caption->children()) {
+        if (child.get() != card.name && child.get() != card.state && child.get() != card.accessory) {
+          available -= width(child.get());
+        }
+      }
+      m_callbacks.fitAccessory(renderer, card.id, *card.accessory->children().front(), available - width(card.state) - gap);
+    } else {
+      available -= width(card.lead) + width(card.trail) + width(card.buttons);
+    }
+    const float room = available - (card.accessory->children().empty() ? 0.0F : width(card.accessory));
     const float text = std::max(nameMin, room);
     card.state->setMaxWidth(std::max(nameMin, text - nameMin));
     card.name->setMaxWidth(std::max(nameMin, text - width(card.state)));

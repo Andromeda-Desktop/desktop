@@ -39,7 +39,7 @@ namespace notification_center {
     return i18n::tr("control-center.detail.notifications.days", "count", static_cast<int>(minutes / (24 * 60)));
   }
 
-  std::vector<Group> buildGroups(const std::deque<NotificationHistoryEntry>& history, std::set<std::string>& openKeys) {
+  std::vector<Group> buildGroups(const std::deque<NotificationHistoryEntry>& history, std::set<std::string>& openKeys, std::uint32_t shownId) {
     std::vector<Group> groups;
     std::map<std::string, std::size_t> index;
     for (auto it = history.rbegin(); it != history.rend(); ++it) {
@@ -48,7 +48,11 @@ namespace notification_center {
       if (added) {
         groups.push_back({.key = std::move(key), .label = groupLabelOf(it->notification)});
       }
-      groups[slot->second].items.push_back(&it->notification);
+      Group& group = groups[slot->second];
+      if (shownId != 0 && it->notification.id == shownId && !group.items.empty()) {
+        openKeys.insert(group.key);
+      }
+      group.items.push_back(&it->notification);
     }
     std::erase_if(openKeys, [&](const std::string& key) { return !index.contains(key); });
     for (Group& group : groups) {

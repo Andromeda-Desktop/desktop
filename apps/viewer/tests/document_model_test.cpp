@@ -19,6 +19,48 @@ namespace {
 int main() {
   using viewer::DocumentModel;
 
+  {
+    viewer::ImageViewport photo;
+    photo.reset(4000, 2400);
+    photo.resize(500, 300);
+    expect(photo.zoom() == 0.125F, "large photo fits below the minimum PDF scale");
+    photo.zoomAt(photo.zoom() * 1.25F, 400, 100);
+    const auto enlarged = photo.bounds();
+    expect(enlarged.x0 == -100 && enlarged.y0 == -25 &&
+               (400 - enlarged.x0) / photo.zoom() == 3200 && (100 - enlarged.y0) / photo.zoom() == 800,
+           "Ctrl+= keeps the source pixel under the pointer");
+    photo.pan(-900, 800);
+    expect(photo.bounds().x1 == 500 && photo.bounds().y0 == 0, "a drag stops at the image edges");
+    photo.fit();
+    const auto reset = photo.bounds();
+    expect(reset.x0 == 0 && reset.y0 == 0 && reset.x1 == 500 && reset.y1 == 300, "Ctrl+0 fits again");
+    photo.resize(700, 300);
+    expect(photo.bounds().x0 == 100 && photo.bounds().x1 == 600, "fit recentres when the sidebar closes");
+  }
+
+  {
+    DocumentModel model;
+    model.reset(6, 600.0F, 800.0F);
+    model.startSearch("latency", 3);
+    for (std::size_t page = 0; page < 6; ++page) {
+      model.setHits(page, hits(page == 0 || page == 3 || page == 5 ? 1 : 0));
+      expect(model.selectInitialHit() == (page == 3), "page 4 is selected once, never page 1");
+    }
+    expect(model.hitCount() == 3 && model.currentOrdinal() == 2, "the count still includes all pages");
+    model.startSearch("latency", 3, 20.0F);
+    for (std::size_t page = 0; page < 6; ++page) {
+      model.setHits(page, page == 3 ? std::vector<viewer::RectF>{{0, 2, 3, 4}, {0, 32, 3, 34}} : hits(0));
+      model.selectInitialHit();
+    }
+    expect(model.currentOrdinal() == 2, "the first visible match wins on a partially visible page");
+    model.startSearch("latency", 3);
+    for (std::size_t page = 0; page < 6; ++page) {
+      model.setHits(page, hits(page == 0 ? 1 : 0));
+      expect(model.selectInitialHit() == (page == 5), "wrap only after the end of the scan");
+    }
+    expect(model.currentOrdinal() == 1, "a sole earlier match is not missed");
+  }
+
   // Search walks hits in page order, skips pages without hits and wraps at the end.
   {
     DocumentModel model;

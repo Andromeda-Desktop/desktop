@@ -529,6 +529,7 @@ AppWindow& FilesApp::createWindow() {
       .sidebarWidth = 240.0F,
       .moreMenu = true,
       .contentFollowsSize = true,
+      .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
       .firstWidth = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstWidthFraction,
                      .minimum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMinWidth),
                      .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxWidth)},

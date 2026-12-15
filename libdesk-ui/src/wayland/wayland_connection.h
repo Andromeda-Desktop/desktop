@@ -2,6 +2,7 @@
 
 #include "platform/display.h"
 #include "platform/output_id.h"
+#include "ui/signal.h"
 #include "wayland/output_scale.h"
 #include "wayland/wayland_seat.h"
 
@@ -288,6 +289,8 @@ public:
   [[nodiscard]] wl_output* lastPointerOutput() const noexcept;
   [[nodiscard]] wl_surface* lastPointerSurface() const noexcept;
   [[nodiscard]] wl_surface* lastKeyboardSurface() const noexcept;
+  // Keyboard focus entered (true) or left (false) a surface of this connection.
+  [[nodiscard]] Signal<wl_surface*, bool>& keyboardFocusChanged() noexcept { return m_keyboardFocusChanged; }
   [[nodiscard]] std::uint32_t keyboardModifiers() const noexcept override;
   [[nodiscard]] bool hasPointerPosition() const noexcept override;
   [[nodiscard]] double lastPointerX() const noexcept override;
@@ -417,6 +420,7 @@ private:
   bool m_backgroundEffectBlurSupported = false;
   zwp_text_input_manager_v3* m_textInputManager = nullptr;
   WaylandTextInputService* m_textInputService = nullptr;
+  Signal<wl_surface*, bool> m_keyboardFocusChanged;
   bool m_hasLayerShellGlobal = false;
   std::vector<WaylandOutput> m_outputs;
   ChangeCallback m_outputChangeCallback;

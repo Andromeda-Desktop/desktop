@@ -8,6 +8,12 @@ using window_header::leadingPadding;
 constexpr bool fits(float s) {
   const float normal = 8 * s;
   const float native = 80 * s;
+  const auto plain = window_header::vertical(Tokens::componentWindowHeader, 0.0F, s);
+  const auto files = window_header::vertical(Tokens::componentWindowHeader, Tokens::spaceP4, s);
+  if (plain.height != 36 * s || plain.top != 0.0F || files.height != 40 * s || files.top != 4 * s
+      || files.height - files.top != plain.height) {
+    return false;
+  }
   for (int visible = 0; visible <= 240; ++visible) {
     const float sidebar = static_cast<float>(visible) * s;
     if (leadingPadding(0, sidebar, normal) != normal || sidebar + leadingPadding(native, sidebar, normal) < native) {

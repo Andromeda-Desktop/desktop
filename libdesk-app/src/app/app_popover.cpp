@@ -96,6 +96,11 @@ void AppPopover::refresh() {
   requestLayout();
 }
 
+bool AppPopover::preDispatchKeyboard(const KeyboardEvent& event) {
+  auto* handler = dynamic_cast<KeyHandler*>(m_body);
+  return handler != nullptr && handler->handlePopoverKey(event);
+}
+
 void AppPopover::onSheetClose() {
   m_parent = nullptr;
   m_body = nullptr;

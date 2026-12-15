@@ -135,9 +135,13 @@ namespace viewer::annot {
     return sig;
   }
 
-  bool saveSignature(const std::vector<Stroke>& strokes, std::uint32_t width, std::uint32_t height) {
-    cairo_surface_t* surface =
-        cairo_image_surface_create(CAIRO_FORMAT_ARGB32, static_cast<int>(width), static_cast<int>(height));
+  Signature drawSignature(const std::vector<Stroke>& strokes, std::uint32_t width, std::uint32_t height) {
+    if (!width || !height || width > 2048 || height > 2048) {
+      return {};
+    }
+    Signature image{width, height, std::vector<std::uint8_t>(width * height * 4)};
+    cairo_surface_t* surface = cairo_image_surface_create_for_data(
+        image.pixels.data(), CAIRO_FORMAT_ARGB32, static_cast<int>(width), static_cast<int>(height), static_cast<int>(width * 4));
     cairo_t* cr = cairo_create(surface);
     cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
     cairo_set_line_width(cr, 3.0);
@@ -153,7 +157,20 @@ namespace viewer::annot {
       }
       cairo_stroke(cr);
     }
+    const bool drawn = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
     cairo_destroy(cr);
+    cairo_surface_flush(surface);
+    cairo_surface_destroy(surface);
+    return drawn ? std::move(image) : Signature{};
+  }
+
+  bool saveSignature(const std::vector<Stroke>& strokes, std::uint32_t width, std::uint32_t height) {
+    auto image = drawSignature(strokes, width, height);
+    if (image.pixels.empty()) {
+      return false;
+    }
+    cairo_surface_t* surface = cairo_image_surface_create_for_data(
+        image.pixels.data(), CAIRO_FORMAT_ARGB32, static_cast<int>(width), static_cast<int>(height), static_cast<int>(width * 4));
     std::error_code ec;
     std::filesystem::create_directories(signaturePath().parent_path(), ec);
     const auto tmp = signaturePath().string() + ".tmp";

@@ -12,6 +12,8 @@
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "tags.h"
+#include "file_kind.h"
+#include "text_card.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -84,6 +86,7 @@ struct DetailsPane::Facts {
   std::int64_t born = 0;
   std::vector<std::string> tags;
   std::vector<TagDef> tagDefs;
+  std::optional<preview::TextCard> card;
 
   static Facts read(fs::path folder, std::vector<fs::path> selection) {
     Facts f{.folder = std::move(folder), .selection = std::move(selection)};
@@ -111,6 +114,13 @@ struct DetailsPane::Facts {
       const std::string& type = f.info->contentType;
       if (type.starts_with("image/") || type.starts_with("video/") || type.starts_with("audio/")) {
         f.media = readMediaInfo(path);
+      } else if (S_ISREG(f.info->mode) && preview::kindForContentType(type) == preview::FileKind::Text) {
+        if (auto helper = preview::HelperClient::start(preview::HelperKind::Text, path.string())) {
+          helper->request(preview::TextCard::request(path.string()), [&](const preview::HelperReply& reply) {
+            f.card = preview::TextCard::from(reply);
+          });
+          helper->drain();
+        }
       }
     }
     f.born = birthNs(path);
@@ -203,6 +213,12 @@ void DetailsPane::fill() {
   };
   const float previewW = (kPaneWidth - 2.0F * Tokens::spaceP16) * s;
   const auto preview = [&](const fs::path& path, const std::optional<FileInfo>& info) {
+    if (m_facts && m_facts->card && !m_facts->card->rows.empty()) {
+      const auto& value = *m_facts->card;
+      m_root->addChild(value.build(previewW, kPreviewHeight * s, s, "files.details"));
+      kLog.debug("details {} text-card {}", path.filename().string(), value.style);
+      return;
+    }
     const bool image = info && info->contentType.starts_with("image/");
     if (image) {
       m_root->addChild(pictureNode(path.string(), previewW, kPreviewHeight * s, Style::scaledRadius(Tokens::radiusR12, s))); // mockup .info .prev
@@ -212,6 +228,7 @@ void DetailsPane::fill() {
                             .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR12, s),
                             .height = kPreviewHeight * s});
     if (info) {
+      kLog.debug("details {} icon", path.filename().string());
       card->addChild(std::make_unique<IconNode>(*info, path, m_thumbnails, kPreviewIcon * s));
     }
     m_root->addChild(std::move(card));
