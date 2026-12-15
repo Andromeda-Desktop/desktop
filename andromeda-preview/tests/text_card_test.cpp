@@ -37,7 +37,8 @@ int main() {
   const auto plain = card("test.txt", std::string(70000, 'x'));
   assert(plain && plain->truncated && plain->rows[0][0].text.size() == 512);
   assert(!card("binary.txt", std::string("test\0data", 9)));
-  assert(!card("huge.json", std::string(5 * 1024 * 1024, 'z')));
+  const auto huge = card("huge.json", std::string(5 * 1024 * 1024, 'z'));
+  assert(huge && huge->truncated && huge->rows[0][0].text.size() == 512);
   std::filesystem::remove(dir);
 
   const std::vector<std::uint8_t> wire{1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 'a'};
