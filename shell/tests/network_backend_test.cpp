@@ -1,4 +1,5 @@
 #include "dbus/network/network_backend.h"
+#include "dbus/service_notice.h"
 #include "tests/test_check.h"
 
 #include <memory>
@@ -41,7 +42,10 @@ namespace {
     bool activateAccessPoint(const AccessPointInfo& /*ap*/, const std::string& /*psk*/) override { return false; }
     bool activateVpnConnection(const VpnConnectionInfo& /*vpn*/) override { return false; }
     bool deactivateVpnConnection(const VpnConnectionInfo& /*vpn*/) override { return false; }
-    void setWirelessEnabled(bool /*enabled*/, WirelessEnabledCompletion /*onComplete*/) override {}
+    void setWirelessEnabled(bool /*enabled*/, WirelessEnabledCompletion onComplete) override {
+      completion = std::move(onComplete);
+    }
+    WirelessEnabledCompletion completion;
     void disconnect() override {}
     void forgetSsid(const std::string& /*ssid*/) override {}
     [[nodiscard]] bool hasSavedConnection(const std::string& /*ssid*/) const override { return false; }
@@ -57,6 +61,44 @@ namespace {
 } // namespace
 
 int main() {
+  {
+    auto nm = std::make_unique<FakeService>("nm", false);
+    auto* manager = nm.get();
+    FakeService* standalone = nullptr;
+    NetworkBackend backend(std::move(nm), [&] {
+      auto service = std::make_unique<FakeService>("wpa", true);
+      standalone = service.get();
+      return service;
+    });
+    backend.setNetworkManagerOwned(true);
+    int changes = 0;
+    int notices = 0;
+    int replies = 0;
+    backend.setChangeCallback([&](const NetworkState& state, NetworkChangeOrigin) {
+      TEST_CHECK(state.ssid == backend.state().ssid);
+      ++changes;
+    });
+    service_notice::setSink([&](service_notice::Level level, std::string, std::string, std::string) {
+      TEST_CHECK(level == service_notice::Level::Error);
+      ++notices;
+    });
+    backend.setWirelessEnabled(false, [&](bool ok) {
+      TEST_CHECK(!ok);
+      ++replies;
+    });
+    TEST_CHECK(manager->completion && changes == 0 && replies == 0);
+    manager->completion(false);
+    TEST_CHECK(changes == 1 && replies == 1 && notices == 0);
+    backend.setNetworkManagerOwned(false);
+    backend.setWirelessEnabled(true);
+    TEST_CHECK(standalone && standalone->completion && changes == 2);
+    standalone->completion(false);
+    TEST_CHECK(changes == 3 && notices == 1);
+    backend.setWirelessEnabled(true);
+    standalone->completion(true);
+    TEST_CHECK(changes == 3 && notices == 1);
+    service_notice::setSink({});
+  }
   // Random event sequences against the model: the shown service is NetworkManager exactly while its name has an
   // owner, one standalone service lives exactly while it is shown, and only the shown service reaches the callback.
   for (unsigned seed = 1; seed <= 200; ++seed) {
