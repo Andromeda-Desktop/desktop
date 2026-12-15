@@ -103,7 +103,7 @@ ToastOverlay::Receipt ToastOverlay::show(std::string text, std::function<void()>
   m_undo = std::move(undo);
   m_phase = Phase::Shown;
   m_surface->requestLayout();
-  m_timeout.start(std::chrono::milliseconds(m_undo ? 5000 : Tokens::componentToastTimeoutMs), [this] { startHide(); });
+  m_timeout.start(std::chrono::milliseconds(m_undo ? Tokens::componentToastUndoTimeoutMs : Tokens::componentToastTimeoutMs), [this] { startHide(); });
   return ++m_receipt;
 }
 

@@ -36,7 +36,32 @@ namespace shelf {
 
   Edge::Edge(Store& store, ShellWaylandConnection& connection, ConfigService& config, RenderContext& context, Dock& dock)
       : m_store(store), m_wayland(connection), m_config(config), m_context(context), m_dock(dock) {}
-  Edge::~Edge() { reset(); }
+  Edge::~Edge() {
+    if (m_moveSync != nullptr) wl_callback_destroy(m_moveSync);
+    reset();
+  }
+
+  void Edge::moveTo(int top) {
+    m_wantTop = top;
+    if (m_moveSync != nullptr || !m_surface || top == m_top) return;
+    m_top = top;
+    m_surface->setMargins(m_top, m_right ? m_inset : 0, 0, m_right ? 0 : m_inset);
+    static constexpr wl_callback_listener kListener{.done = &Edge::moveSynced};
+    m_moveSync = wl_display_sync(m_wayland.display());
+    if (m_moveSync != nullptr && wl_callback_add_listener(m_moveSync, &kListener, this) != 0) {
+      wl_callback_destroy(m_moveSync);
+      m_moveSync = nullptr;
+    }
+    if (m_moveSync == nullptr) m_shownTop = m_top;
+  }
+
+  void Edge::moveSynced(void* data, wl_callback* callback, std::uint32_t) {
+    auto* edge = static_cast<Edge*>(data);
+    wl_callback_destroy(callback);
+    edge->m_moveSync = nullptr;
+    edge->m_shownTop = edge->m_top;
+    edge->moveTo(edge->m_wantTop);
+  }
 
   float Edge::scale() const { return std::max(0.1F, m_config.config().accessibility.uiScale); }
 
@@ -109,8 +134,10 @@ namespace shelf {
 
   void Edge::show(const WaylandOutput& out, bool right, bool pill, std::uint32_t id) {
     const float s = scale();
-    const auto width = static_cast<std::uint32_t>(std::ceil((pill ? 64 : 128) * s));
-    const auto height = static_cast<std::uint32_t>(std::ceil((pill ? 88 : 152) * s));
+    const auto width = static_cast<std::uint32_t>(
+        std::ceil((pill ? Tokens::componentShelfPillWidth : Tokens::componentShelfEdgeWidth) * s));
+    const auto height = static_cast<std::uint32_t>(
+        std::ceil((pill ? Tokens::componentShelfPillHeight : Tokens::componentShelfEdgeHeight) * s));
     const int inset = static_cast<int>(std::lround(Tokens::spaceP8 * s));
     const int left = right ? out.effectiveLogicalWidth() - inset - static_cast<int>(width) : inset;
     const int range = std::max(0, out.effectiveLogicalHeight() - static_cast<int>(height) - inset * 2);
@@ -186,7 +213,7 @@ namespace shelf {
     m_store.remember(m_connector, m_right, m_store.files().position);
     arm(false);
     m_surface->requestLayout();
-    m_delay.start(320ms, [this] { retreat(); });
+    m_delay.start(std::chrono::milliseconds(Tokens::componentShelfReceiptHoldMs),[this] { retreat(); });
   }
 
   void Edge::retreat() {
@@ -211,9 +238,11 @@ namespace shelf {
         m_pressed = true;
         m_moved = false;
         m_pressY = event.sy;
+        if (m_moveSync == nullptr) m_shownTop = m_top;
+        m_wantTop = m_top;
       } else if (std::exchange(m_pressed, false)) {
         if (m_moved) {
-          m_store.remember(m_connector, m_right, m_range ? static_cast<double>(m_top - m_inset) / m_range : 0.5);
+          m_store.remember(m_connector, m_right, m_range ? static_cast<double>(m_wantTop - m_inset) / m_range : 0.5);
         } else {
           const float w = static_cast<float>(m_surface->width()), h = static_cast<float>(m_surface->height());
           PanelManager::instance().togglePanel("shelf", {
@@ -226,8 +255,7 @@ namespace shelf {
     } else if (m_pressed && event.type == PointerEvent::Type::Motion &&
                (m_moved || std::abs(event.sy - m_pressY) >= Style::dragStartThreshold * m_scale)) {
       m_moved = true;
-      m_top = std::clamp(m_top + int(std::lround(event.sy - m_pressY)), m_inset, m_inset + m_range);
-      m_surface->setMargins(m_top, m_right ? m_inset : 0, 0, m_right ? 0 : m_inset);
+      moveTo(std::clamp(m_shownTop + int(std::lround(event.sy - m_pressY)), m_inset, m_inset + m_range));
     }
     return true;
   }
@@ -252,7 +280,7 @@ namespace shelf {
                                   .color = colorSpecFromRole(ColorRole::Label1)}));
       m_surface->setSceneRoot(m_root.get());
     }
-    const float body = m_pill ? h : std::lerp(96 * s, h, m_growth);
+    const float body = m_pill ? h : std::lerp(Tokens::componentShelfSlotRest * s, h, m_growth);
     const float y = std::round((h - body) / 2);
     const float pad = Tokens::spaceP8 * s;
     m_card->setPosition(0, y);
@@ -260,16 +288,18 @@ namespace shelf {
     m_slot->setPosition(pad, pad);
     m_slot->setSize(w - 2 * pad, body - 2 * pad);
     m_slot->setVisible(!m_pill);
-    m_slot->setFill(colorSpecFromRole(ColorRole::Accent, 0.08F + 0.16F * m_growth));
-    m_slot->setBorder(colorSpecFromRole(ColorRole::Accent, 0.45F + 0.40F * m_growth), s);
+    m_slot->setFill(colorSpecFromRole(ColorRole::Accent,
+        Tokens::componentShelfSlotFill + Tokens::componentShelfSlotFillGrow * m_growth));
+    m_slot->setBorder(colorSpecFromRole(ColorRole::Accent,
+        Tokens::componentShelfSlotBorder + Tokens::componentShelfSlotBorderGrow * m_growth), s);
     const bool filled = m_pill || m_receipt;
     if (!m_face || (filled && m_previews != m_store.fan())) {
       if (m_face) { m_motion.cancelForOwner(m_face); m_card->removeChild(m_face); }
-      const float size = (filled ? 44 : 32) * s;
+      const float size = (filled ? Tokens::componentShelfGlyphFilled : Tokens::componentShelfGlyph) * s;
       if (filled) {
         m_previews = m_store.fan();
         m_face = m_card->addChild(DragIconSurface::fileFan(renderer, m_previews, size));
-        m_motion.animateSpatial(m_receipt ? 1.3F : 0.9F, 1.0F, Style::spring(Tokens::springMove),
+        m_motion.animateSpatial(m_receipt ? Tokens::componentShelfReceiptPop : Tokens::componentShelfPillSettle, 1.0F, Style::spring(Tokens::springMove),
             [face = m_face](float v) { face->setScale(v); }, {}, m_face);
       } else {
         m_face = m_card->addChild(ui::glyph({.glyph = "inbox", .glyphSize = size,

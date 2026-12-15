@@ -55,7 +55,7 @@ namespace shelf {
       auto cell = std::make_unique<Tile>();
       const float s = owner.contentScale();
       cell->addChild(ui::box({.out = &cell->highlight, .radius = Style::scaledRadius(Tokens::radiusR12, s)}));
-      cell->addChild(ui::glyph({.out = &cell->file, .glyph = "file", .glyphSize = 40 * s,
+      cell->addChild(ui::glyph({.out = &cell->file, .glyph = "file", .glyphSize = Tokens::componentShelfFileGlyph * s,
                                 .color = colorSpecFromRole(ColorRole::AccentText)}));
       cell->addChild(ui::image({.out = &cell->photo, .fit = ImageFit::Contain, .radius = Style::scaledRadius(Tokens::radiusR8, s)}));
       cell->addChild(ui::label({.out = &cell->name, .fontSize = Tokens::typeCaption.size * s,
@@ -70,11 +70,13 @@ namespace shelf {
       const auto name = path.filename().string();
       const float s = owner.contentScale();
       const float w = tile.width(), h = tile.height();
-      const float side = std::min(52 * s, w - Tokens::spaceP8 * s);
+      const float side = std::min(Tokens::componentShelfThumb * s, w - Tokens::spaceP8 * s);
       const float x = (w - side) * 0.5F;
       cell.highlight->setSize(w, h);
-      cell.highlight->setFill(colorSpecFromRole(ColorRole::Accent, selected ? 0.20F : (hover ? 0.1F : 0.0F)));
-      cell.highlight->setBorder(colorSpecFromRole(ColorRole::Accent, selected ? 0.65F : 0.0F), s);
+      cell.highlight->setFill(colorSpecFromRole(ColorRole::Accent,
+          selected ? Tokens::componentShelfCellSelected : (hover ? Tokens::componentShelfCellHover : 0.0F)));
+      cell.highlight->setBorder(colorSpecFromRole(ColorRole::Accent,
+          selected ? Tokens::componentShelfCellSelectedBorder : 0.0F), s);
       for (Node* face : {static_cast<Node*>(cell.file), static_cast<Node*>(cell.photo)}) {
         face->setSize(side, side);
         face->setPosition(x, Tokens::spaceP8 * s);
@@ -102,8 +104,8 @@ namespace shelf {
       cell.name->setText(name);
       cell.name->setMaxWidth(std::max(1.0F, w - Tokens::spaceP8 * s));
       cell.name->setPosition(Tokens::spaceP4 * s, h - Tokens::spaceP24 * s);
-      cell.remove->setSize(24 * s, 24 * s);
-      cell.remove->setPosition(w - 24 * s, 0);
+      cell.remove->setSize(Tokens::sizeControlS * s, Tokens::sizeControlS * s);
+      cell.remove->setPosition(w - Tokens::sizeControlS * s, 0);
       cell.remove->setVisible(tray && hover);
       tile.setAccessible({.role = AccessibleRole::ListItem, .name = name, .actionName = "Open"});
       // Scroll and hover rebind pooled tiles outside the panel's layout pass.
@@ -124,7 +126,7 @@ namespace shelf {
       label.setText(owner.m_listing.groups.at(i));
     }
     bool overlayHitTest(std::size_t, float x, float y, float w, float) const override {
-      return tray && x >= w - owner.scaled(24) && y < owner.scaled(24);
+      return tray && x >= w - owner.scaled(Tokens::sizeControlS) && y < owner.scaled(Tokens::sizeControlS);
     }
     std::string overlayTooltip(std::size_t) const override { return "Remove from Shelf"; }
     std::string itemTooltip(std::size_t i) const override { return i < paths().size() ? paths()[i].filename().string() : ""; }
@@ -205,6 +207,9 @@ namespace shelf {
     }
   }
 
+  float ShelfPanel::preferredWidth() const { return scaled(Tokens::componentShelfPanelWidth); }
+  float ShelfPanel::preferredHeight() const { return scaled(Tokens::componentShelfPanelHeight); }
+
   void ShelfPanel::create() {
     const float s = contentScale();
     auto body = ui::column({.out = &m_layout, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s,
@@ -212,16 +217,16 @@ namespace shelf {
     auto row = ui::row({.out = &m_header, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
     row->addChild(ui::label({.text = "Shelf", .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label1)}));
     row->addChild(ui::button({.out = &m_bundle, .text = "Drag all", .glyph = "stack-2", .fontSize = Tokens::typeBody.size * s,
-                             .controlHeight = 28 * s, .variant = ButtonVariant::Tonal, .tooltip = "Drag all parked files"}));
+                             .controlHeight = Tokens::componentButtonHeightM * s, .variant = ButtonVariant::Tonal, .tooltip = "Drag all parked files"}));
     row->addChild(ui::spacer());
-    row->addChild(ui::button({.text = "Clear", .fontSize = Tokens::typeBody.size * s, .controlHeight = 28 * s,
+    row->addChild(ui::button({.text = "Clear", .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                               .variant = ButtonVariant::Ghost, .onClick = [this] { m_store.remove(m_ids); }}));
     body->addChild(std::move(row));
     auto grid = [&](bool held) {
       return ui::virtualGridView({
-          .out = held ? &m_tray : &m_grid, .contentScale = s, .columns = 4, .cellHeight = 88 * s,
+          .out = held ? &m_tray : &m_grid, .contentScale = s, .columns = 4, .cellHeight = Tokens::componentShelfCellHeight * s,
           .columnGap = Tokens::spaceP4 * s, .rowGap = Tokens::spaceP4 * s, .overscanRows = 0,
-          .adapter = held ? m_parked.get() : m_results.get(), .height = held ? 88 * s : 0,
+          .adapter = held ? m_parked.get() : m_results.get(), .height = held ? Tokens::componentShelfCellHeight * s : 0,
           .flexGrow = held ? 0 : 1,
           .configure = [](VirtualGridView& view) { view.setFillWidth(true); view.focusArea()->setFocusable(true); },
       });
@@ -233,7 +238,8 @@ namespace shelf {
         .onChange = [this](std::size_t index) { if (index != std::size_t(m_tab)) select(static_cast<Tab>(index)); },
     }));
     body->addChild(ui::input({
-        .out = &m_input, .placeholder = "Search files", .fontSize = Tokens::typeBody.size * s, .controlHeight = 32 * s,
+        .out = &m_input, .placeholder = "Search files", .fontSize = Tokens::typeBody.size * s,
+        .controlHeight = Tokens::componentFieldHeight * s,
         .clearButtonEnabled = true,
         .onChange = [this](const auto& text) {
           m_query = text;
@@ -244,7 +250,7 @@ namespace shelf {
     body->addChild(ui::label({.out = &m_status, .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label2)}));
     body->addChild(grid(false));
     body->addChild(ui::button({.out = &m_more, .text = "Show all in Files", .glyph = "folder",
-                               .fontSize = Tokens::typeBody.size * s, .controlHeight = 32 * s,
+                               .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                                .variant = ButtonVariant::Ghost, .onClick = [this] { showAll(); }}));
     setRoot(std::move(body));
   }

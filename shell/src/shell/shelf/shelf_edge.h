@@ -29,6 +29,8 @@ namespace shelf {
     void landed();
     void retreat();
     float scale() const;
+    void moveTo(int top);
+    static void moveSynced(void* data, wl_callback* callback, std::uint32_t);
     Store& m_store;
     ShellWaylandConnection& m_wayland;
     ConfigService& m_config;
@@ -52,6 +54,9 @@ namespace shelf {
     float m_scale = 1.0F, m_growth = 0.0F;
     int m_inset = 0, m_top = 0, m_left = 0, m_range = 0;
     double m_pressY = 0.0;
+    // Pointer events are local to where the compositor has the pill: m_shownTop until the sync after a move returns.
+    int m_shownTop = 0, m_wantTop = 0;
+    wl_callback* m_moveSync = nullptr;
     bool m_pill = false, m_right = false, m_pressed = false, m_moved = false;
     bool m_armed = false, m_pending = false, m_receipt = false, m_closing = false;
     std::uint32_t m_id = 0;

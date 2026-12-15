@@ -31,8 +31,8 @@ namespace shelf {
     void create() override;
     void onOpen(std::string_view) override;
     void onClose() override;
-    float preferredWidth() const override { return 376; }
-    float preferredHeight() const override { return 540; }
+    float preferredWidth() const override;
+    float preferredHeight() const override;
     bool panelOpenNearClick() const override { return true; }
     InputArea* initialFocusArea() const override;
     bool isContextActive(std::string_view) const override;

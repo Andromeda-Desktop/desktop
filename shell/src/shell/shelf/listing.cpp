@@ -32,7 +32,8 @@ namespace shelf {
             const auto offset = row.find('\t');
             if (offset == row.npos || entries.size() >= kResults) continue;
             const auto path = row.substr(0, offset);
-            if (!validPath(path) || fs::path(path).parent_path() != dir) continue;
+            std::error_code ec;
+            if (!validPath(path) || fs::path(path).parent_path() != dir || !fs::is_regular_file(path, ec)) continue;
             Time stamp{};
             if (std::from_chars(row.data() + offset + 1, row.data() + row.size(), stamp).ec != std::errc{}) continue;
             entries.emplace_back(stamp / 1000000000, path);
