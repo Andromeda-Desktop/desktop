@@ -1,0 +1,133 @@
+name: Player seek bar at EOF
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  player:
+    if: github.head_ref == 'player/seekbar-at-end' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare Ubuntu 26.04 with real mpv
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build --build-arg TEST_UID="$(id -u)" --build-arg TEST_GID="$(id -g)" -t player-test - <<'EOF'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get install -y --no-install-recommends ffmpeg sway dbus dbus-bin grim wtype jq libgl1-mesa-dri fonts-noto-core python3-pil
+          ARG TEST_UID
+          ARG TEST_GID
+          RUN groupadd -o -g "$TEST_GID" testplayer && useradd -o -u "$TEST_UID" -g "$TEST_GID" -d /tmp -M testplayer
+          EOF
+      - name: Build Player and check the seek thumb at natural EOF
+        run: |
+          mkdir -p "$RUNNER_TEMP/player-eof"
+          cat >/tmp/verify-player-eof.sh <<'ENDPLAYER'
+          #!/usr/bin/env bash
+          set -eu
+          cd /tmp
+          export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_RUNTIME_DIR=/tmp/player-runtime XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          printf 'output * mode 1280x800\nxwayland disable\ndefault_border none\nfocus_follows_mouse no\n' >/tmp/sway-config
+          sway -c /tmp/sway-config >/tmp/sway-log 2>&1 &
+          trap 'tail -40 /tmp/player.log 2>/dev/null || :; tail -20 /tmp/sway-log; swaymsg exit >/dev/null || :' EXIT
+          sleep 3
+          SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*.sock' -print -quit)
+          WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -printf '%f' -quit)
+          export SWAYSOCK WAYLAND_DISPLAY
+          ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=0x183048:s=640x360:r=2:d=4.5' -c:v ffv1 /tmp/eof.mkv
+          wtype -s 60000 &
+          export ANDROMEDA_PLAYER_MPV_OPTIONS='ao=null,hwdec=no,input-ipc-server=/tmp/player.ipc,pause=yes'
+          /tmp/player/andromeda-player /tmp/eof.mkv >/tmp/player.log 2>&1 &
+          python3 -u - <<'PY'
+          import json, socket, subprocess, time
+          from PIL import Image
+          def mpv(*args):
+              with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                  s.settimeout(2)
+                  s.connect('/tmp/player.ipc')
+                  s.sendall(json.dumps(dict(command=args,request_id=5)).encode()+b'\n')
+                  for raw in s.makefile():
+                      r=json.loads(raw)
+                      if r.get('request_id')==5:
+                          if r.get('error')!='success': raise RuntimeError(r)
+                          return r.get('data')
+          def get(name):
+              return mpv('get_property',name)
+          def until(fn):
+              end=time.monotonic()+12
+              while time.monotonic()<end:
+                  try:
+                      if fn(): return
+                  except (OSError,RuntimeError):
+                      pass
+                  time.sleep(.08)
+              raise RuntimeError('state timed out')
+          def capture(name):
+              path='/verify/'+name+'.png'
+              subprocess.run(['grim', path],check=True)
+              im=Image.open(path).convert('RGB')
+              # The seek fill is the long, light run above the buttons, on a frame with no bright video pixels.
+              best=(0,0,0)
+              for y in range(540,780):
+                  start=None
+                  for x in range(80,1201):
+                      bright=x<1200 and min(im.getpixel((x,y)))>=175
+                      if bright and start is None:
+                          start=x
+                      elif not bright and start is not None:
+                          best=max(best,(x-start,start,y))
+                          start=None
+              print(name, 'light-run (width,left,y)',best)
+              return best
+          until(lambda: get('duration')>4 and get('video-out-params') is not None)
+          mpv('set_property','pause',True)
+          mpv('seek',4.0,'absolute+exact')
+          until(lambda: get('time-pos')>=3.99 and not get('seeking') and not get('eof-reached'))
+          time.sleep(.35)
+          duration, prior_pos=get('duration'),get('time-pos')
+          before=capture('01-paused-on-last-frame')
+          mpv('set_property','pause',False)
+          until(lambda: get('eof-reached'))
+          time.sleep(.35)
+          end_pos=get('time-pos')
+          after=capture('02-natural-end')
+          print('mpv timestamps',prior_pos,end_pos,'duration',duration)
+          assert int(prior_pos)==int(duration) and prior_pos<duration
+          assert before[0]>300 and after[0]>before[0]+25 and abs(after[1]-before[1])<8 and abs(after[2]-before[2])<5, (before,after)
+          mpv('seek',2.0,'absolute+exact')
+          until(lambda: not get('eof-reached') and not get('seeking') and 1.9<=get('time-pos')<2.6)
+          time.sleep(.25)
+          rewound=capture('03-seek-back')
+          assert rewound[0]<before[0]-50 and abs(rewound[1]-before[1])<8, (before,rewound)
+          print('PASS: real Player fills at same-second natural EOF and shrinks after seeking back')
+          PY
+          ENDPLAYER
+          docker run --rm -v /tmp/verify-player-eof.sh:/verify-player.sh:ro --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/player-eof:/verify" -v "$PWD:/src" -w /src \
+            -e CI=1 -e HOME=/tmp -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold player-test bash -euxc '
+              just --list
+              just where player
+              tools/build.sh meson setup /tmp/player apps/player
+              tools/build.sh ninja -C /tmp/player -j4
+              tools/build.sh meson test -C /tmp/player --print-errorlogs
+              mkdir -p /tmp/original-transport
+              sed "s/return eof \&\& duration > 0.0 ? duration : position;/return position;/; s/, duration, eof};/, duration, false};/" \
+                apps/player/src/transport_progress.h >/tmp/original-transport/transport_progress.h
+              if c++ -std=c++23 -I/tmp/original-transport apps/player/tests/transport_progress_test.cpp -o /tmp/original-transport/test 2>/verify/legacy-fails.txt; then
+                echo "Legacy transport unexpectedly passed its regression check"; exit 1
+              fi
+              grep -q "static assertion failed" /verify/legacy-fails.txt
+              timeout 65 dbus-run-session -- bash /verify-player.sh
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: player-eof-captures
+          path: ${{ runner.temp }}/player-eof
+          retention-days: 5
