@@ -65,7 +65,10 @@ reset_case() {
     printf '%s' "available" >"$work/case.read"
 }
 expect_calls() {
-    [[ "$(cat "$work/login.log")" == "$1" ]] || fail "unexpected logind calls: $(cat "$work/login.log")"
+    # System1's independent startup sleep-delay inhibitor can appear after an early reset.
+    local actual
+    actual=$(sed '/^Inhibit sleep delay andromeda-system$/d' "$work/login.log")
+    [[ "$actual" == "$1" ]] || fail "unexpected logind calls: $actual"
 }
 deny() {
     if power "${1:-false}" >"$work/last-response" 2>&1; then
