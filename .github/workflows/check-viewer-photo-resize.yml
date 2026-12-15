@@ -1,0 +1,130 @@
+name: Viewer photo resize replay
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  viewer:
+    if: github.head_ref == 'viewer/refit-on-resize' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Viewer test image
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t viewer-test - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get install --no-install-recommends -y sway dbus dbus-bin grim python3-pil libgl1-mesa-dri fonts-noto-core
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+      - name: Compare real Viewer resize before and after the fix
+        run: |
+          mkdir -p "$RUNNER_TEMP/viewer-resize"
+          cat >/tmp/viewer-refit.sh <<'VIEWERSCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mode=$1
+          export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_RUNTIME_DIR=$(mktemp -d) XDG_STATE_HOME=$(mktemp -d) XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+          printf 'output * mode 1280x800\nxwayland disable\ndefault_border none\nfocus_follows_mouse no\nfor_window [app_id="dev.andromeda.Viewer"] floating enable\n' >"$XDG_RUNTIME_DIR/sway.conf"
+          sway -c "$XDG_RUNTIME_DIR/sway.conf" >"/evidence/$mode-sway.log" 2>&1 &
+          wm=$!
+          cleanup() {
+            if [[ -n ${viewer:-} ]]; then kill "$viewer" 2>/dev/null || :; fi
+            kill "$wm" 2>/dev/null || :
+            wait "$wm" 2>/dev/null || :
+            rm -rf "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME"
+          }
+          trap cleanup EXIT
+          for i in {1..50}; do
+            export SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*.sock' -print -quit)
+            export WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -printf '%f' -quit)
+            [[ -n "$SWAYSOCK" && -n "$WAYLAND_DISPLAY" ]] && break
+            sleep .1
+          done
+          swaymsg -t get_outputs
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          im=Image.new('RGB',(540,960),(220,40,45))
+          d=ImageDraw.Draw(im)
+          d.rectangle((0,0,539,99),fill=(25,60,240))
+          d.rectangle((0,860,539,959),fill=(35,210,65))
+          im.save('/tmp/portrait.png')
+          PY
+          /src/apps/viewer/build-debug/andromeda-viewer /tmp/portrait.png >"/evidence/$mode-viewer.log" 2>&1 &
+          viewer=$!
+          python3 -u - "$mode" <<'PY'
+          import json, subprocess, sys, time
+          from PIL import Image
+          mode=sys.argv[1]
+          def run(*a):
+              return subprocess.check_output(a)
+          def size():
+              def walk(n):
+                  if n.get('app_id')=='dev.andromeda.Viewer':
+                      return n['rect']['width'],n['rect']['height']
+                  for c in n.get('nodes',[])+n.get('floating_nodes',[]):
+                      if dims:=walk(c): return dims
+              return walk(json.loads(run('swaymsg','-t','get_tree')))
+          def resize(label,w,h):
+              assert json.loads(run('swaymsg','[app_id="dev.andromeda.Viewer"] resize set %d px %d px'%(w,h)))[0]['success']
+              end=time.monotonic()+5
+              while time.monotonic()<end and size()!=(w,h): time.sleep(.1)
+              assert size()==(w,h),(label,size(),w,h)
+              time.sleep(.7)
+              return shot(label)
+          def shot(label):
+              path='/evidence/%s-%s.png'%(mode,label)
+              run('grim',path)
+              im=Image.open(path).convert('RGB')
+              colors=[[],[],[]]
+              for y in range(im.height):
+                  bins=[0,0,0]
+                  for r,g,b in list(im.crop((350,y,930,y+1)).getdata()):
+                      if r>170 and g<90 and b<100: bins[0]+=1
+                      if r<90 and g<115 and b>170: bins[1]+=1
+                      if r<105 and g>160 and b<115: bins[2]+=1
+                  for i,n in enumerate(bins):
+                      if n>45: colors[i].append(y)
+              bands=[len(rows) for rows in colors]
+              print(mode,label,size(),'portrait color rows',bands)
+              return bands
+          end=time.monotonic()+14
+          while time.monotonic()<end and size() is None: time.sleep(.1)
+          assert size() is not None
+          time.sleep(1.8)
+          large=resize('01-large',1100,730)
+          small=resize('02-small',900,410)
+          restored=resize('03-restored',1100,730)
+          assert all(x>15 for x in large),large
+          assert all(x>15 for x in restored),restored
+          refits=all(x>10 for x in small) and small[0]<large[0]*.75 and abs(restored[0]-large[0])<=8
+          assert refits==(mode=='fixed'),(mode,large,small,restored,refits)
+          print('PASS:', 'all portrait bands visible and refitted' if refits else 'old Viewer does not refit')
+          PY
+          VIEWERSCRIPT
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -v /tmp/viewer-refit.sh:/verify.sh:ro -v "$RUNNER_TEMP/viewer-resize:/evidence" \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold -e CARGO_PROFILE_DEV_DEBUG=0 \
+            viewer-test bash -eux -o pipefail -c '
+              just --list
+              tools/build.sh meson setup --prefix=/usr apps/viewer/build-debug apps/viewer
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer \
+                subprojects/andromeda-preview/andromeda-preview-helper document_model_test tab_set_test signature_test
+              tools/build.sh meson test -C apps/viewer/build-debug --no-rebuild --print-errorlogs document_model tab_set signature
+              export ANDROMEDA_PREVIEW_HELPER=/src/apps/viewer/build-debug/subprojects/andromeda-preview/andromeda-preview-helper
+              timeout 60 dbus-run-session -- bash /verify.sh fixed
+              sed -i "/\.contentFollowsSize = true});/d; s/\.sidebarToggle = true,$/.sidebarToggle = true});/" apps/viewer/src/viewer_app.cpp
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
+              timeout 60 dbus-run-session -- bash /verify.sh baseline
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: viewer-resize-compare
+          path: ${{ runner.temp }}/viewer-resize
+          retention-days: 5
