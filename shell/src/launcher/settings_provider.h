@@ -8,7 +8,9 @@ class PanelManager;
 
 class SettingsProvider final : public LauncherProvider {
 public:
-  SettingsProvider(PanelManager& panels, ConfigService& config) : m_panels(panels), m_config(config) {}
+  SettingsProvider(PanelManager& panels, ConfigService& config,
+                   std::function<settings::RegistryEnvironment()> environment)
+      : m_panels(panels), m_config(config), m_environment(std::move(environment)) {}
   [[nodiscard]] std::string_view id() const override { return "Settings"; }
   [[nodiscard]] std::string displayName() const override;
   [[nodiscard]] std::string_view defaultPrefix() const override { return "settings"; }
@@ -21,6 +23,7 @@ public:
 private:
   PanelManager& m_panels;
   ConfigService& m_config;
+  std::function<settings::RegistryEnvironment()> m_environment;
   mutable std::vector<settings::SettingEntry> m_registry;
 };
 

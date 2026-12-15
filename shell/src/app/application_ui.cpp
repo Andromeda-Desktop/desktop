@@ -817,7 +817,8 @@ void Application::initPanelManagerAndPanels() {
             &m_panelManager, controlCenterPanelPtr, &m_configService, controlCenterServices.shortcutServices()
         )
     );
-    launcherPanel->addProvider(std::make_unique<SettingsProvider>(m_panelManager, m_configService));
+    launcherPanel->addProvider(std::make_unique<SettingsProvider>(
+        m_panelManager, m_configService, [this] { return m_settingsWindow.buildRegistryEnvironment(); }));
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));

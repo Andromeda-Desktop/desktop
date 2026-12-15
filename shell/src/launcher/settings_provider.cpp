@@ -54,7 +54,8 @@ std::vector<LauncherResult> launcher::settingsResults(
 
 std::vector<LauncherResult> SettingsProvider::query(std::string_view text) const {
   if (m_registry.empty() && !text.empty()) {
-    m_registry = settings::buildSettingsRegistry(m_config.config(), nullptr);
+    m_registry = settings::buildSettingsRegistry(m_config.config(), nullptr, nullptr,
+                                                 m_environment ? m_environment() : settings::RegistryEnvironment{});
   }
   return launcher::settingsResults(m_registry, m_config.config(), StringUtils::trim(text));
 }

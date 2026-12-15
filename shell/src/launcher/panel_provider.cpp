@@ -130,10 +130,15 @@ std::vector<LauncherResult> PanelProvider::panels(std::string_view text, bool pr
           || !shortcut->enabled() || (m_config && !ShortcutRegistry::isAvailable(id, m_config->config()))) {
         continue;
       }
+      // A stateful tile (Night Light's schedule, a joined network) names its state as the Control Center tile does.
+      auto state = shortcut->displayLabel();
+      if (state == shortcut->defaultLabel()) {
+        state = i18n::tr(shortcut->active() ? "control-center.quick.on" : "control-center.quick.off");
+      }
       results.push_back({
           .id = "toggle:" + std::string(id),
           .title = name,
-          .subtitle = i18n::tr(shortcut->active() ? "control-center.quick.on" : "control-center.quick.off"),
+          .subtitle = std::move(state),
           .glyphName = shortcut->displayIcon(),
           .presentation = "quick-toggle",
           .score = title == query ? 2000.0 : title.starts_with(query) ? 1800.0 : 8.0,
