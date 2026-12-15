@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/deferred_call.h"
 #include "core/log.h"
 #include "system/rfkill_helper.h"
 
@@ -67,6 +68,8 @@ namespace standalone_wireless {
           }
           if (--op->remaining == 0) {
             std::erase(m_pending, op);
+            // sdbus still uses the proxy when this callback returns.
+            DeferredCall::callLater([keepAlive = op] { (void)keepAlive; });
             op->done(op->radioChanged || op->allAccepted);
           }
         };

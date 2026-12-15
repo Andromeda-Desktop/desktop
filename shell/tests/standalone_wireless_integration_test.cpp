@@ -1,3 +1,4 @@
+#include "core/deferred_call.h"
 #include "dbus/network/iwd_service.h"
 #include "dbus/network/wpa_supplicant_service.h"
 #include "dbus/system_bus.h"
@@ -60,6 +61,10 @@ int main() {
   auto pump = [&](auto ready) {
     const auto end = std::chrono::steady_clock::now() + 5s;
     while (!ready() && std::chrono::steady_clock::now() < end) {
+      DeferredCall::drainWakeFd();
+      for (const auto& fn : DeferredCall::takePending()) {
+        fn();
+      }
       bus.processPendingEvents();
       while (fake->processPendingEvent()) {
       }
@@ -115,4 +120,8 @@ int main() {
   fake->releaseName(wpaName);
   pump([&] { return wpaResults.size() == 5; });
   TEST_CHECK(!wpaResults.back());
+  DeferredCall::drainWakeFd();
+  for (const auto& fn : DeferredCall::takePending()) {
+    fn();
+  }
 }
