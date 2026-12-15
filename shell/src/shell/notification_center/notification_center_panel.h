@@ -17,6 +17,7 @@ class CompositorPlatform;
 class Flex;
 class Glyph;
 class Image;
+class Input;
 class InputArea;
 class Label;
 class NotificationManager;
@@ -82,6 +83,10 @@ private:
   void addGroup(Flex& list, const notification_center::Group& group);
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
   void activate(std::uint32_t id, const std::string& action);
+  // The Reply pill opens the card's reply field (rulebook §9.2 banner reply); Esc or a sent reply closes it.
+  void openReply(std::uint32_t id);
+  void closeReply();
+  void sendReply(std::uint32_t id, const std::string& text);
   void loadIcons(Renderer& renderer);
 
   NotificationManager* m_notifications = nullptr;
@@ -109,6 +114,10 @@ private:
   std::vector<IconSlot> m_icons;
   std::set<std::string> m_openGroups;
   std::string m_key;
+  std::uint32_t m_replyId = 0;
+  Input* m_reply = nullptr;
+  std::string m_replyDraft;
+  bool m_focusReply = false;
   bool m_dirty = false;
   float m_slotHeight = 0.0F;
   float m_maxHeight = 0.0F;

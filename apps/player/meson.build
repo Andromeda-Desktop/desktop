@@ -30,11 +30,14 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp')
+_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/track_panel.cpp')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 
 test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
   dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
+
+test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
 
 if is_macos
   add_languages('objcpp', native: false)

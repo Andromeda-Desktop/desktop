@@ -172,6 +172,25 @@ for _ in $(seq 20); do
 done
 grep -q "details photo-1.png 64x48" "$OUT/files.log" || fail "the details pane did not show photo-1.png at 64 x 48"
 shot 3c-details
+mkdir -p "$HOME_DIR/CardSamples"
+printf '# Preview\n- **Hello**\n' > "$HOME_DIR/CardSamples/story.md"
+printf 'A,B\nX,7\n' > "$HOME_DIR/CardSamples/table.csv"
+printf 'def test():\n    return 1\n' > "$HOME_DIR/CardSamples/code.py"
+printf '\0\1\2' > "$HOME_DIR/CardSamples/binary.txt"
+m=$(mark); files_action go "[<'file://$HOME_DIR/CardSamples'>]"
+wait_log "$m" "location $HOME_DIR/CardSamples\$" || fail "no card fixtures"
+for sample in 'story.md text-card 1' 'table.csv text-card 2' 'code.py text-card 5' 'binary.txt icon'; do
+  for _ in $(seq 5); do
+    m=$(mark); files_action select "[<['${sample%% *}']>]"
+    wait_log "$m" "details $sample" && break
+  done
+  grep -q "details $sample" "$OUT/files.log" || fail "missing $sample"
+  shot "3c-${sample%% *}"
+done
+m=$(mark); files_action go "[<'file://$SRC'>]"
+wait_log "$m" "location $SRC\$" || fail "no return from card samples"
+m=$(mark); files_action select "[<['photo-1.png']>]"
+wait_log "$m" "details photo-1.png 64x48" || fail "photo selection not restored"
 m=$(mark); keys mod alt tap 25 mod none
 wait_log "$m" "details pane off" || fail "Alt+P did not hide the details pane"
 

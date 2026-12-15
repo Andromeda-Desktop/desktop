@@ -375,10 +375,43 @@ impl Pdf {
     }
 
     /// # Errors
-    /// `ERR_DECODE` when poppler cannot parse the file (encrypted files included).
+    /// A numeric reason for a locked, invalid or unreadable PDF.
     pub fn open(file: File) -> Result<Self, u32> {
+        Self::open_with_password(file, &[]).map_err(|(code, _)| code)
+    }
+
+    pub(crate) fn open_with_password(file: File, bytes: &[u8]) -> Result<Self, (u32, String)> {
+        use crate::proto::{ERR_DAMAGED, ERR_ENCRYPTION, ERR_NOT_PDF, ERR_PASSWORD};
         use std::os::fd::IntoRawFd;
-        let doc = poppler::Document::from_fd(file.into_raw_fd(), None).map_err(|_| ERR_DECODE)?;
+        let password = match bytes {
+            [] => None,
+            _ if bytes.contains(&0) => return Err((ERR_BAD_REQUEST, String::new())),
+            _ => Some(std::str::from_utf8(bytes).map_err(|_| (ERR_BAD_REQUEST, String::new()))?),
+        };
+        let doc = poppler::Document::from_fd(file.into_raw_fd(), password).map_err(|err| {
+            let detail = err.message();
+            let lower = detail.to_ascii_lowercase();
+            let code = if lower.contains("unsupported") && (lower.contains("encrypt") || lower.contains("security handler")) {
+                ERR_ENCRYPTION
+            } else if err.matches(poppler::Error::Encrypted)
+                || (password.is_some() && (err.matches(poppler::Error::Damaged) || err.matches(poppler::Error::BadCatalog)))
+            {
+                // Ubuntu's Poppler can report Damaged for a wrong password on a previously locked file.
+                ERR_PASSWORD
+            } else if err.matches(poppler::Error::Invalid) {
+                ERR_NOT_PDF
+            } else if err.matches(poppler::Error::Damaged) || err.matches(poppler::Error::BadCatalog) {
+                ERR_DAMAGED
+            } else {
+                ERR_DECODE
+            };
+            let safe = if password.is_some() || code == ERR_PASSWORD {
+                String::new()
+            } else {
+                detail.chars().filter(|c| !c.is_control()).take(crate::proto::MAX_PAYLOAD / 4).collect()
+            };
+            (code, safe)
+        })?;
         Ok(Self { doc, annots: Vec::new() })
     }
 

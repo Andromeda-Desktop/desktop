@@ -1325,7 +1325,8 @@ void AppWindow::applySceneFills() {
 }
 
 float AppWindow::headerHeight() const noexcept {
-  return (m_config.contentCard ? Tokens::componentWindowCaption : Tokens::componentWindowHeader) * m_uiScale;
+  const float row = m_config.contentCard ? Tokens::componentWindowCaption : Tokens::componentWindowHeader;
+  return window_header::vertical(row, m_config.headerTopInset, m_uiScale).height;
 }
 
 void AppWindow::setMainFill(std::optional<ColorSpec> fill) {
@@ -1673,7 +1674,8 @@ void AppWindow::updateHeaderInset(float sidebarWidth) {
   }
   const float right = kNavInset * m_uiScale;
   const float left = m_config.contentCard ? Tokens::spaceP16 * m_uiScale : right;
-  m_headerNode->setPadding(0.0F, right, 0.0F, window_header::leadingPadding(m_nativeControlsInset, sidebarWidth, left));
+  const float top = window_header::vertical(0.0F, m_config.headerTopInset, m_uiScale).top;
+  m_headerNode->setPadding(top, right, 0.0F, window_header::leadingPadding(m_nativeControlsInset, sidebarWidth, left));
 }
 
 std::unique_ptr<Flex> AppWindow::buildHeader() {
@@ -1683,11 +1685,9 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   header->setAlign(FlexAlign::Center);
   header->setGap(kHeaderGap * s);
   // A card's header is its caption: 0 8 0 16 (split mockup .cap); window buttons on the left take the 8 there.
-  if (m_config.contentCard) {
-    header->setPadding(0.0F, kNavInset * s, 0.0F, (Style::windowButtonsLeft() ? kNavInset : Tokens::spaceP16) * s);
-  } else {
-    header->setPadding(0.0F, kNavInset * s);
-  }
+  const float top = window_header::vertical(0.0F, m_config.headerTopInset, s).top;
+  const float left = m_config.contentCard && !Style::windowButtonsLeft() ? Tokens::spaceP16 : kNavInset;
+  header->setPadding(top, kNavInset * s, 0.0F, left * s);
   header->setFillWidth(true);
   header->setMinHeight(headerHeight());
   header->setMaxHeight(headerHeight());

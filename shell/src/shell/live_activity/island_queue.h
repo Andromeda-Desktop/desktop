@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -20,10 +21,11 @@
 
 // What the island shows, and the two timers that end it. An OSD outranks everything; an activity that hides the
 // banner (activityHidesBanner) holds it with its timer paused. Banners are newest first: a new banner takes the island
-// at once, unless it is normal and a critical one shows, and the one it covers waits at the queue front (the island
-// draws the first queued ones as peeks behind it). A normal banner is covered only by a newer normal one: ending a
-// normal banner releases the normal banners behind it (they stay in the notification center), ending a critical one
-// releases none. A waiting critical banner shows before the normal ones.
+// at once, unless it is normal and a critical one shows, or a held banner (the user is replying to it) keeps the
+// island; the one it covers waits at the queue front (the island draws the first queued ones as peeks behind it). A
+// normal banner is covered only by a newer normal one: ending a normal banner releases the older normal banners behind
+// it (they stay in the notification center), while newer banners that arrived behind a held banner wait their turn;
+// ending a critical one releases none. A waiting critical banner shows before the normal ones.
 // Each banner that leaves the queue is reported once: in Step::ended when it showed and ended, else in Step::released.
 // advance() is the one place that promotes a banner and decides whether the banner timer runs.
 // BannerT needs `std::uint32_t id`, `std::int32_t timeoutMs` (0 = no timer) and `bool critical`.
@@ -55,6 +57,7 @@ public:
   [[nodiscard]] const std::optional<BannerT>& banner() const noexcept { return m_banner; }
   [[nodiscard]] const std::deque<BannerT>& queued() const noexcept { return m_queue; }
   [[nodiscard]] bool bannerTimerRunning() const noexcept { return m_bannerTiming; }
+  [[nodiscard]] std::optional<std::uint32_t> held() const noexcept { return m_held; }
 
   // A new OSD value restarts the OSD timer; the current banner goes back to the queue front and restarts later.
   Step showOsd(OsdT content) {
@@ -82,6 +85,15 @@ public:
     return advance(changed);
   }
   Step push(BannerT banner) {
+    m_order[banner.id] = ++m_nextOrder;
+    if (m_held.has_value() && m_banner.has_value() && m_banner->id == *m_held) {
+      m_queue.push_front(std::move(banner));
+      return advance(true);
+    }
+    if (m_held.has_value() && !m_queue.empty() && m_queue.front().id == *m_held) {
+      m_queue.insert(m_queue.begin() + 1, std::move(banner));
+      return advance(true);
+    }
     if (m_banner.has_value() && m_banner->critical && !banner.critical) {
       m_queue.push_front(std::move(banner));
       return advance(false);
@@ -123,20 +135,50 @@ public:
     *queued = std::move(banner);
     return true;
   }
+  // Holds the current banner until release(), or until it ends or is dropped.
+  Step hold() {
+    if (m_banner.has_value()) {
+      m_held = m_banner->id;
+    }
+    return advance(false);
+  }
+  Step release() {
+    m_held.reset();
+    // A critical banner that arrived during the hold takes the island from the normal one it waited behind.
+    if (m_banner.has_value() && !m_banner->critical
+        && std::ranges::any_of(m_queue, [](const BannerT& b) { return b.critical; })) {
+      m_queue.push_front(std::move(*m_banner));
+      m_banner.reset();
+      return advance(true);
+    }
+    return advance(false);
+  }
   // The banner timer fired, the user swiped, closed or acted on the current banner, or its notification closed. A
-  // normal banner is newer than every queued normal one (push, advance), so those it covered are released with it.
+  // normal banner is newer than the older queued normal ones (push, advance), so those it covered are released with it.
   Step endBanner() {
     if (!m_banner.has_value()) {
       return advance(false);
     }
     const std::uint32_t ended = m_banner->id;
     const bool covered = !m_banner->critical;
+    const std::uint64_t endedOrder = m_order.contains(ended) ? m_order[ended] : 0;
+    m_order.erase(ended);
+    if (m_held == ended) {
+      m_held.reset();
+    }
     m_banner.reset();
     std::vector<std::uint32_t> released;
     if (covered) {
-      std::erase_if(m_queue, [&released](const BannerT& b) {
+      std::erase_if(m_queue, [this, endedOrder, &released](const BannerT& b) {
         if (b.critical) {
           return false;
+        }
+        const auto it = m_order.find(b.id);
+        if (it != m_order.end() && it->second > endedOrder) {
+          return false;
+        }
+        if (it != m_order.end()) {
+          m_order.erase(it);
         }
         released.push_back(b.id);
         return true;
@@ -152,16 +194,22 @@ public:
     std::vector<std::uint32_t> released;
     const bool current = m_banner.has_value() && pred(*m_banner);
     if (current) {
+      m_order.erase(m_banner->id);
       released.push_back(m_banner->id);
       m_banner.reset();
     }
-    std::erase_if(m_queue, [&pred, &released](const BannerT& b) {
+    std::erase_if(m_queue, [this, &pred, &released](const BannerT& b) {
       if (!pred(b)) {
         return false;
       }
+      m_order.erase(b.id);
       released.push_back(b.id);
       return true;
     });
+    if (m_held.has_value() && (!m_banner.has_value() || m_banner->id != *m_held)
+        && std::ranges::none_of(m_queue, [this](const BannerT& b) { return b.id == *m_held; })) {
+      m_held.reset();
+    }
     Step step = advance(current);
     step.released = std::move(released);
     return step;
@@ -171,8 +219,13 @@ private:
   Step advance(bool changed) {
     bool promoted = false;
     if (!m_osd.has_value() && !m_banner.has_value() && !m_queue.empty()) {
-      // A waiting critical banner comes before the newer normal ones.
-      auto next = std::ranges::find_if(m_queue, [](const BannerT& b) { return b.critical; });
+      auto next = m_held.has_value()
+                      ? std::ranges::find_if(m_queue, [this](const BannerT& b) { return b.id == *m_held; })
+                      : m_queue.end();
+      if (next == m_queue.end()) {
+        // A waiting critical banner comes before the newer normal ones.
+        next = std::ranges::find_if(m_queue, [](const BannerT& b) { return b.critical; });
+      }
       if (next == m_queue.end()) {
         next = m_queue.begin();
       }
@@ -180,9 +233,8 @@ private:
       m_queue.erase(next);
       promoted = true;
     }
-    const bool want = mode() == Mode::Banner && m_banner->timeoutMs != 0;
-    Step step;
-    step.changed = changed || promoted;
+    const bool want = mode() == Mode::Banner && m_banner->timeoutMs != 0 && m_held != m_banner->id;
+    Step step{.changed = changed || promoted};
     if (want && (!m_bannerTiming || promoted)) {
       step.banner = TimerCmd::Start;
     } else if (!want && m_bannerTiming) {
@@ -195,6 +247,9 @@ private:
   std::optional<OsdT> m_osd;
   std::optional<BannerT> m_banner;
   std::deque<BannerT> m_queue;
+  std::unordered_map<std::uint32_t, std::uint64_t> m_order;
+  std::uint64_t m_nextOrder = 0;
+  std::optional<std::uint32_t> m_held;
   bool m_activity = false;
   bool m_bannerTiming = false;
 };

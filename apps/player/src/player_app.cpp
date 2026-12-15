@@ -1,4 +1,5 @@
 #include "player_app.h"
+#include "track_panel.h"
 
 #include "app/file_chooser.h"
 #include "protocols/uri.h"
@@ -417,11 +418,10 @@ void PlayerApp::updatePipProgress() {
   if (m_pipProgress == nullptr || !m_controlsVisible) {
     return;
   }
-  const auto& st = m_mpv.state();
-  m_pipSecond = static_cast<std::int64_t>(st.position);
-  m_pipDuration = st.duration;
-  m_pipProgress->setVisible(st.duration > 0.0);
-  m_pipProgress->setProgress(st.duration > 0.0 ? static_cast<float>(st.position / st.duration) : 0.0F);
+  const auto progress = m_mpv.state().progress();
+  m_shownPipProgress = progress.key();
+  m_pipProgress->setVisible(progress.duration > 0.0);
+  m_pipProgress->setProgress(static_cast<float>(progress.fraction()));
 }
 
 void PlayerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
@@ -473,6 +473,7 @@ bool PlayerApp::play(const std::string& path, std::span<const std::string> remai
     kLog.warn("libmpv is not available");
     return false;
   }
+  restoreSubtitleStyle();
   if (!m_volumeRestored) {
     m_volumeRestored = true;
     m_mpv.setVolume(std::clamp(state().get<double>("/player/volume", 100.0), 0.0, 130.0));
@@ -631,16 +632,16 @@ void PlayerApp::onPlayerChanged(bool seeked) {
     updateCapsule();
   }
   if (seeked) {
-    m_shownSecond = -1;
+    m_shownProgress.reset();
   }
   updateTransport();
 }
 
 void PlayerApp::updateTransport() {
   const MpvPlayer::State& s = m_mpv.state();
-  const auto second = static_cast<std::int64_t>(s.position);
-  if (m_pipProgress != nullptr && m_controlsVisible && !m_mpv.seekPending()
-      && (second != m_pipSecond || s.duration != m_pipDuration)) {
+  const auto progress = s.progress();
+  const auto progressKey = progress.key();
+  if (m_pipProgress != nullptr && m_controlsVisible && !m_mpv.seekPending() && progressKey != m_shownPipProgress) {
     updatePipProgress();
     m_pip->invalidate();
   }
@@ -648,19 +649,18 @@ void PlayerApp::updateTransport() {
     m_seek->setEnabled(s.canScrub());
     m_window->invalidate();
   }
-  // Text and slider move once per second: no relayout per video frame.
+  // Update once per second during playback, but never coalesce the end of playback.
   if (m_window == nullptr || m_seek == nullptr || m_seek->dragging() || m_mpv.seekPending()
-      || (second == m_shownSecond && s.duration == m_shownDuration && s.canScrub() == m_shownSeekable)) {
+      || (progressKey == m_shownProgress && s.canScrub() == m_shownSeekable)) {
     return;
   }
-  m_shownSecond = second;
-  m_shownDuration = s.duration;
+  m_shownProgress = progressKey;
   m_shownSeekable = s.canScrub();
   if (m_time != nullptr) {
-    m_time->setText(clock(s.position));
-    m_remaining->setText(m_immersive ? "/ " + clock(s.duration) : "-" + clock(s.duration - s.position));
+    m_time->setText(clock(progress.elapsed()));
+    m_remaining->setText(m_immersive ? "/ " + clock(s.duration) : "-" + clock(s.duration - progress.elapsed()));
   }
-  m_seek->setValue(s.duration > 0.0 ? s.position / s.duration : 0.0);
+  m_seek->setValue(progress.fraction());
   m_window->invalidate();
 }
 
@@ -824,6 +824,22 @@ void PlayerApp::openPlayback() {
   });
 }
 
+void PlayerApp::restoreSubtitleStyle() {
+  if (m_styleRestored) {
+    return;
+  }
+  using Caption = MpvPlayer::SubtitleStyle;
+  auto edge = static_cast<Caption::Edge>(state().get<int>("/player/subtitles/edge", 0));
+  if (edge == Caption::Edge::Background && !m_mpv.subtitleBoxSupported()) {
+    edge = Caption::Edge::Default;
+  }
+  m_styleRestored = m_mpv.setSubtitleStyle({
+      .font = static_cast<Caption::Font>(state().get<int>("/player/subtitles/font", 0)),
+      .size = state().get<int>("/player/subtitles/size", 100),
+      .edge = edge,
+      .lift = state().get<int>("/player/subtitles/lift", 0)});
+}
+
 void PlayerApp::openTracks() {
   const auto& state = m_mpv.state();
   if (m_window == nullptr || m_tracksButton == nullptr || state.idle) {
@@ -855,22 +871,61 @@ void PlayerApp::openTracks() {
   append(Kind::Subtitle, false);
   append(Kind::Subtitle, true);
   entries.push_back({.id = kAdd, .label = i18n::tr("player.tracks.add"), .glyph = "folder"});
+  entries.push_back({.id = TrackPanel::kAppearance, .label = i18n::tr("player.appearance.title"), .shortcut = "›",
+                     .glyph = "badge-cc"});
   if (std::ranges::contains(state.tracks, Kind::Audio, &Track::kind)) {
     entries.push_back({.separator = true});
     entries.push_back({.label = i18n::tr("player.tracks.audio"), .header = true});
     append(Kind::Audio, false);
     append(Kind::Audio, true);
   }
-  showMenu(*m_tracksButton, std::move(entries),
-      [this, choices = std::move(choices)](std::int32_t id) {
-        if (id == kAdd) {
-          chooseSubtitle();
-        } else if (id == kOff) {
-          m_mpv.selectTrack(Kind::Subtitle, 0);
-        } else if (id > 0 && static_cast<std::size_t>(id) <= choices.size()) {
-          const auto [kind, trackId] = choices[static_cast<std::size_t>(id) - 1];
-          m_mpv.selectTrack(kind, trackId);
-        }
+  if (m_window == videoHost()) {
+    showControls();
+  }
+  const auto ticket = state.media.ticket();
+  const float tracksHeight = ContextMenuControl::preferredHeight(entries, 12);
+  auto direction = std::make_shared<int>(0);
+  const auto pick = [this, direction, tracksHeight, ticket, choices = std::move(choices)](std::int32_t id) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, id, direction, tracksHeight, ticket, choices] {
+      if (m_window == nullptr || !m_window->popoverOpen()) {
+        return;
+      }
+      if (!m_mpv.state().media.current(ticket) || m_mpv.state().idle || m_tracksButton == nullptr) {
+        m_window->closePopover();
+        return;
+      }
+      if (id == TrackPanel::kAppearance || id == TrackPanel::kBack) {
+        *direction = id == TrackPanel::kAppearance ? 1 : -1;
+        m_window->resizePopover(m_tracksButton, Tokens::componentMenuMaxWidth,
+                                *direction > 0 ? TrackPanel::pageHeight() : tracksHeight);
+        return;
+      }
+      m_window->closePopover();
+      if (id == kAdd) {
+        chooseSubtitle();
+      } else if (id == kOff) {
+        m_mpv.selectTrack(Kind::Subtitle, 0);
+      } else if (id > 0 && static_cast<std::size_t>(id) <= choices.size()) {
+        const auto [kind, trackId] = choices[static_cast<std::size_t>(id) - 1];
+        m_mpv.selectTrack(kind, trackId);
+      }
+    });
+  };
+  const auto apply = [this](MpvPlayer::SubtitleStyle next) {
+    if (m_window == nullptr || m_mpv.state().idle || !m_mpv.setSubtitleStyle(next)) {
+      return false;
+    }
+    this->state().set("/player/subtitles/font", static_cast<int>(next.font));
+    this->state().set("/player/subtitles/size", next.size);
+    this->state().set("/player/subtitles/edge", static_cast<int>(next.edge));
+    this->state().set("/player/subtitles/lift", next.lift);
+    m_window->invalidatePopover();
+    return true;
+  };
+  m_window->openPopover(m_tracksButton, Tokens::componentMenuMaxWidth, tracksHeight,
+      [this, direction, entries = std::move(entries), pick, apply](float scale) {
+        return std::make_unique<TrackPanel>(scale, *direction, entries, m_mpv.subtitleStyle(),
+                                            m_mpv.subtitleBoxSupported(), pick, apply);
       });
 }
 
@@ -928,7 +983,7 @@ void PlayerApp::clearTransport() {
   m_controlsBar = nullptr;
   m_playButton = m_nextButton = m_tracksButton = nullptr;
   m_chaptersButton = m_moreButton = m_volumeButton = nullptr;
-  m_shownSecond = -1;
+  m_shownProgress.reset();
 }
 
 void PlayerApp::resetControls() {
@@ -968,7 +1023,7 @@ void PlayerApp::showControls() {
       }
       return false;
     };
-    if (host->contextMenuOpen() || overControls(host->input().hoveredArea())
+    if (host->contextMenuOpen() || host->popoverOpen() || overControls(host->input().hoveredArea())
         || (InputDispatcher::focusVisible() && overControls(host->input().focusedArea()))
         || (host == m_window && m_volumeSlider != nullptr && m_volumeSlider->dragging())) {
       showControls();
@@ -1138,6 +1193,7 @@ void PlayerApp::playQueue(const std::vector<std::string>& paths, bool albumGain,
   if (paths.empty() || !m_mpv.initialize()) {
     return;
   }
+  restoreSubtitleStyle();
   saveResume();
   m_resume = {};
 #if defined(__APPLE__)
@@ -1446,11 +1502,11 @@ std::unique_ptr<Slider> PlayerApp::buildSeek(float scale, bool compact) {
       .minValue = 0.0,
       .maxValue = 1.0,
       .step = 0.0,
-      .value = st.duration > 0.0 ? st.position / st.duration : 0.0,
+      .value = st.progress().fraction(),
       .enabled = st.canScrub(),
       .onDragEnd = [this] {
         if (m_seek != nullptr && m_mpv.state().canScrub()) {
-          m_shownSecond = -1;
+          m_shownProgress.reset();
           m_mpv.seekTo(m_seek->value() * m_mpv.state().duration);
           updateTransport();
         }
@@ -1722,7 +1778,7 @@ std::unique_ptr<Node> PlayerApp::buildCapsule(float scale, float width, float he
         st.queuePos + 1 < st.queueCount);
   }
   row->addChild(ui::node({.width = gap}));
-  row->addChild(ui::label({.out = &m_time, .text = clock(st.position), .fontSize = text, .fontFeatures = "tnum"}));
+  row->addChild(ui::label({.out = &m_time, .text = clock(st.progress().elapsed()), .fontSize = text, .fontFeatures = "tnum"}));
   row->addChild(ui::label({.out = &m_remaining, .text = "/ " + clock(st.duration), .fontSize = text, .fontFeatures = "tnum",
                            .color = colorSpecFromRole(ColorRole::Label2)}));
   row->addChild(ui::node({.flexGrow = 1.0F}));
@@ -1866,12 +1922,12 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
   const float clocks = 2.0F * (Tokens::sizeRowTwo + Style::spaceSm);
   const bool showTimes = width >= (2.0F * Style::spaceMd + buttons + clocks + Tokens::sizeRowTwo) * s;
   if (showTimes) {
-    bar->addChild(ui::label({.out = &m_time, .text = clock(st.position), .fontSize = Style::fontSizeCaption * s,
+    bar->addChild(ui::label({.out = &m_time, .text = clock(st.progress().elapsed()), .fontSize = Style::fontSizeCaption * s,
                              .color = colorSpecFromRole(ColorRole::Label2), .width = Tokens::sizeRowTwo * s, .textAlign = TextAlign::End}));
   }
   bar->addChild(buildSeek(s, true));
   if (showTimes) {
-    bar->addChild(ui::label({.out = &m_remaining, .text = "-" + clock(st.duration - st.position),
+    bar->addChild(ui::label({.out = &m_remaining, .text = "-" + clock(st.duration - st.progress().elapsed()),
                              .fontSize = Style::fontSizeCaption * s, .color = colorSpecFromRole(ColorRole::Label2),
                              .width = Tokens::sizeRowTwo * s}));
   }

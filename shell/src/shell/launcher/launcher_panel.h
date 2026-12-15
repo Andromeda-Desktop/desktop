@@ -91,6 +91,7 @@ public:
   [[nodiscard]] bool padsContent() const noexcept override { return !usesBrowserLayout() && !usesStartLayout(); }
   // Concept C: the search capsule, each mode drop and the results are separate glass pieces.
   [[nodiscard]] bool usesGlassPieces() const override { return usesBrowserLayout(); }
+  [[nodiscard]] bool usesAdaptiveGlass() const override { return usesBrowserLayout() && !pillExpanded(); }
   // proto P19: the pieces grow out of the launcher button and return into it.
   [[nodiscard]] PiecePour piecePour() const override { return {.towardLeft = true, .motion = PourMotion::Scale}; }
   [[nodiscard]] float measureContentHeight(Renderer& renderer, float contentWidth) override;

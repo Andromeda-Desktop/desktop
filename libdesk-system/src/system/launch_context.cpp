@@ -2,6 +2,7 @@
 
 #include <gio/gdesktopappinfo.h>
 
+#include <algorithm>
 #include <string_view>
 
 struct DeskLaunchContext {
@@ -79,7 +80,7 @@ namespace app_launch {
     return g_app_info_launch_uris(app, uris, launch.get(), error) == TRUE;
   }
 
-  bool openUri(const std::string& uri, const Minter& mint, GError** error) {
+  static GAppInfo* handlerFor(const std::string& uri) {
     // gappinfo.c g_app_info_launch_default_for_uri: the scheme's handler, else the file's default handler.
     GAppInfo* app = nullptr;
     if (gchar* scheme = g_uri_parse_scheme(uri.c_str()); scheme != nullptr) {
@@ -93,15 +94,60 @@ namespace app_launch {
       app = g_file_query_default_handler(file, nullptr, nullptr);
       g_object_unref(file);
     }
+    return app;
+  }
+
+  static bool fallback(const std::string& uri, const Minter& mint, GError** error) {
+    const Context launch = context(mint(std::string()));
+    return g_app_info_launch_default_for_uri(uri.c_str(), launch.get(), error) == TRUE;
+  }
+
+  bool openUri(const std::string& uri, const Minter& mint, GError** error) {
+    GAppInfo* app = handlerFor(uri);
     if (app == nullptr) {
       // No handler here: GIO's own path gives its error, or the portal in a sandbox.
-      const Context launch = context(mint(std::string()));
-      return g_app_info_launch_default_for_uri(uri.c_str(), launch.get(), error) == TRUE;
+      return fallback(uri, mint, error);
     }
     GList one{.data = const_cast<char*>(uri.c_str()), .next = nullptr, .prev = nullptr};
     const bool launched = launchUris(app, &one, mint, error);
     g_object_unref(app);
     return launched;
+  }
+
+  void openUris(const std::vector<std::string>& uris, const Minter& mint,
+                const std::function<void(std::size_t, const GError*)>& failed) {
+    struct Group {
+      GAppInfo* app;
+      std::size_t first;
+      GList* items;
+    };
+    std::vector<Group> groups;
+    for (std::size_t i = 0; i < uris.size(); ++i) {
+      GAppInfo* app = handlerFor(uris[i]);
+      auto* data = const_cast<char*>(uris[i].c_str());
+      auto group = std::ranges::find_if(groups, [app](const Group& entry) {
+        return app != nullptr && entry.app != nullptr && G_OBJECT_TYPE(app) == G_OBJECT_TYPE(entry.app)
+            && g_app_info_equal(app, entry.app);
+      });
+      if (group == groups.end()) {
+        groups.push_back({app, i, g_list_prepend(nullptr, data)});
+      } else {
+        group->items = g_list_prepend(group->items, data);
+        g_object_unref(app);
+      }
+    }
+    for (Group& group : groups) {
+      GError* error = nullptr;
+      group.items = g_list_reverse(group.items);
+      const bool opened = group.app != nullptr ? launchUris(group.app, group.items, mint, &error)
+                                               : fallback(uris[group.first], mint, &error);
+      if (!opened) {
+        failed(group.first, error);
+      }
+      g_clear_error(&error);
+      g_list_free(group.items);
+      g_clear_object(&group.app);
+    }
   }
 
 } // namespace app_launch

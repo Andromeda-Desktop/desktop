@@ -478,4 +478,12 @@ namespace shell::dock {
     return {InputRect{x, y, w, h}};
   }
 
+  bool dockSurfaceFieldsEqual(const DockConfig& current, const DockConfig& next) {
+    DockConfig comparable = next;
+    comparable.compositorBlur = current.compositorBlur;
+    comparable.border = current.border;
+    comparable.borderWidth = current.borderWidth;
+    return comparable == current;
+  }
+
 } // namespace shell::dock

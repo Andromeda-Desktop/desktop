@@ -1,6 +1,7 @@
 #include "tab_set.h"
 
 #include <algorithm>
+#include <sys/stat.h>
 
 namespace viewer {
 
@@ -9,6 +10,43 @@ namespace viewer {
       using F::operator()...;
     };
   } // namespace
+
+  std::vector<DocumentGroup> groupPaths(
+      const DocumentGroup& paths, const std::function<bool(const std::filesystem::path&)>& isPhoto) {
+    std::vector<DocumentGroup> rows;
+    DocumentGroup photos;
+    for (const auto& path : paths) {
+      if (isPhoto(path)) {
+        photos.push_back(path);
+      } else {
+        rows.push_back({path});
+      }
+    }
+    if (!photos.empty()) {
+      rows.push_back(std::move(photos));
+    }
+    return rows;
+  }
+
+  std::optional<FileId> FileId::read(const std::filesystem::path& path) {
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+      return std::nullopt;
+    }
+    return FileId{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino),
+                  static_cast<std::int64_t>(st.st_size),
+                  static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec};
+  }
+
+  std::optional<std::uint64_t> TabSet::findFile(
+      FileId file, const std::function<std::optional<FileId>(std::uint64_t)>& identity) const {
+    for (const auto id : m_tabs) {
+      if (const auto known = identity(id); known && known->sameFile(file)) {
+        return id;
+      }
+    }
+    return std::nullopt;
+  }
 
   bool TabSet::contains(std::uint64_t id) const { return std::ranges::find(m_tabs, id) != m_tabs.end(); }
 
@@ -23,6 +61,15 @@ namespace viewer {
     }
     const auto* split = splitOf(*m_focused);
     return split != nullptr ? *split : std::vector<std::uint64_t>{*m_focused};
+  }
+
+  std::size_t TabSet::rowStart(std::size_t first, std::size_t count) const {
+    if (!m_focused || count == 0 || m_tabs.size() <= count) {
+      return 0;
+    }
+    const auto active = static_cast<std::size_t>(std::ranges::find(m_tabs, *m_focused) - m_tabs.begin());
+    const auto low = active + 1 > count ? active + 1 - count : 0;
+    return std::clamp(first, low, std::min(active, m_tabs.size() - count));
   }
 
   void TabSet::removeFromSplit(std::uint64_t id) {

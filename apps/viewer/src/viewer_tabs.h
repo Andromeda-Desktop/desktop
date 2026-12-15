@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <vector>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -33,7 +35,11 @@ namespace viewer {
     ViewerTabs& operator=(const ViewerTabs&) = delete;
 
     // Opens `path` in a new tab after the active one and shows it.
-    void add(const std::filesystem::path& path);
+    std::uint64_t add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    // The tab already showing `file`, reloaded when it failed or the file changed and it holds no unsaved edits.
+    [[nodiscard]] std::optional<std::uint64_t> reuse(const std::filesystem::path& path, FileId file,
+                                                     const DocumentGroup& group);
+    std::function<void(const std::vector<std::filesystem::path>&)> openDropped;
     [[nodiscard]] ViewerWindow* active() const;
     void select(std::uint64_t id);
     void next() { step(1); }
@@ -52,6 +58,7 @@ namespace viewer {
     [[nodiscard]] std::optional<std::uint64_t> firstUnsaved() const;
     // Asks for each tab with unsaved edits in turn, then closes the window.
     void continueClose();
+    void closeRows(std::vector<std::uint64_t> rows);
     void remove(std::uint64_t id);
     [[nodiscard]] std::optional<std::uint64_t> idOf(const ViewerWindow* tab) const;
     void step(int direction);
@@ -92,7 +99,8 @@ namespace viewer {
     std::unordered_set<std::uint64_t> m_pendingPanes; // panes that rebuild after the current event
     bool m_dragGhost = false; // a dragged Documents row shows its ghost
     float m_rowWidth = 0.0F;  // a Documents row's width, for its drag ghost
-    bool m_allDocuments = false; // the Documents group shows every row, not the first 3
+    bool m_allDocuments = false;
+    std::size_t m_rowStart = 0;
     bool m_sidebarBeforeImmersive = true;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
