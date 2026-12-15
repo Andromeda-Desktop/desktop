@@ -102,6 +102,7 @@ struct fx_offscreen_buffers {
     struct fx_shadow_key {
       int width, height, radius;
       float sigma;
+      float inset; // the caster is the box shrunk by this on every side
       float rgb[3];
       struct wlr_box cut; // clipped region relative to the shadow box
       float cut_radii[4];

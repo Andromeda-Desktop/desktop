@@ -2916,6 +2916,22 @@ void fx_render_pass_add_perspective_texture(
   TRACY_BOTH_ZONES_END;
 }
 
+// A perspective shadow's baked shape (see baked_perspective_shadow).
+struct persp_shadow_mask {
+  struct wlr_texture* texture; // released after the draw
+  GLuint tex;
+  float scale;      // texels per card pixel
+  float slice_half; // card pixels from a side to the mask's centre
+  float reach;      // texels of margin around the shrunk caster
+  float extent;     // texels of the mask that are valid, per side
+  float buffer_width, buffer_height;
+};
+
+static bool baked_perspective_shadow(
+    struct fx_gles_render_pass* pass, const struct fx_render_perspective_shadow_options* options,
+    struct persp_shadow_mask* mask
+);
+
 void fx_render_pass_add_perspective_box_shadow(
     struct fx_gles_render_pass* pass, const struct fx_render_perspective_shadow_options* options
 ) {
@@ -2958,6 +2974,8 @@ void fx_render_pass_add_perspective_box_shadow(
   struct fx_renderer* renderer = pass->buffer->renderer;
   const struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
   const struct wlr_render_color color = pass_color(pass, &options->color);
+  struct persp_shadow_mask mask = {0};
+  const bool baked = baked_perspective_shadow(pass, options, &mask);
 
   TRACY_BOTH_ZONES_START(renderer);
   TRACY_ZONE_TEXT_f("persp shadow box (WxH, X, Y): %dx%d, %d, %d", box.width, box.height, box.x, box.y);
@@ -2976,6 +2994,20 @@ void fx_render_pass_add_perspective_box_shadow(
   glUniform2f(shader->shadow_offset, options->offset_x, options->offset_y);
   glUniform1f(shader->blur_sigma, options->blur_sigma);
   glUniform1f(shader->corner_radius, options->corner_radius);
+  if (baked) {
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, mask.tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glUniform1i(shader->shadow_mask, 0);
+    glUniform1f(shader->mask_scale, mask.scale);
+    glUniform1f(shader->slice_half, mask.slice_half);
+    glUniform1f(shader->mask_reach, mask.reach);
+    glUniform2f(shader->mask_extent, mask.extent, mask.extent);
+    glUniform2f(shader->mask_buffer, mask.buffer_width, mask.buffer_height);
+  } else {
+    glUniform1f(shader->mask_scale, 0.0f);
+  }
 
   const GLfloat verts[12] = {
       u0, v0, u1, v0, u0, v1, u1, v0, u1, v1, u0, v1,
@@ -2992,6 +3024,10 @@ void fx_render_pass_add_perspective_box_shadow(
   glDisable(GL_SCISSOR_TEST);
   glDisableVertexAttribArray(shader->pos_attrib);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  if (baked) {
+    glBindTexture(GL_TEXTURE_2D, 0);
+    wlr_texture_destroy(mask.texture);
+  }
 
   pixman_region32_fini(&clip_region);
 
@@ -3401,16 +3437,17 @@ void fx_render_pass_add_rounded_rect_grad(
   TRACY_BOTH_ZONES_END;
 }
 
-// Draws the analytic shadow of box into the bound target.
+// Draws the analytic shadow of box into the bound target: the caster is the box shrunk by `inset` on every side.
 static void draw_box_shadow(
     struct fx_renderer* renderer, const float projection[9], const struct wlr_box* box, const pixman_region32_t* clip,
-    const struct wlr_render_color* color, float sigma, int corner_radius, const struct wlr_box* cut,
+    const struct wlr_render_color* color, float sigma, float inset, int corner_radius, const struct wlr_box* cut,
     const struct fx_corner_fradii* cut_corners
 ) {
   glUseProgram(renderer->shaders.box_shadow.program);
   set_proj_matrix(renderer->shaders.box_shadow.proj, projection, box);
   glUniform4f(renderer->shaders.box_shadow.color, color->r, color->g, color->b, color->a);
   glUniform1f(renderer->shaders.box_shadow.blur_sigma, sigma);
+  glUniform1f(renderer->shaders.box_shadow.inset, inset);
   glUniform2f(renderer->shaders.box_shadow.size, box->width, box->height);
   glUniform2f(renderer->shaders.box_shadow.position, box->x, box->y);
   glUniform1f(renderer->shaders.box_shadow.corner_radius, corner_radius);
@@ -3440,7 +3477,7 @@ static struct fx_shadow_cache* stretched_box_shadow(
   for (size_t i = 0; i < n; i++) {
     struct fx_shadow_cache* e = &fbos->shadows[i];
     const struct fx_shadow_key* k = &e->key;
-    if (!e->filled || k->sigma != key->sigma || k->linear != key->linear
+    if (!e->filled || k->sigma != key->sigma || k->inset != key->inset || k->linear != key->linear
         || memcmp(k->rgb, key->rgb, sizeof(k->rgb)) != 0 || wlr_box_empty(&k->cut) == cut) {
       continue;
     }
@@ -3470,25 +3507,119 @@ static struct fx_shadow_cache* stretched_box_shadow(
   return best;
 }
 
+// The slot of `key`, or NULL when the shadow is drawn directly this time (a first use, a use not yet repeated, a shadow
+// of more than `pixels` the cache holds). `*fill` is set when the slot's buffer must be filled before it is read. With
+// `src`, a slot that is not ready yet falls back to a close filled entry stretched over the box (stretched_box_shadow),
+// and `src` is the part of the returned slot to draw.
+static struct fx_shadow_cache* shadow_cache_acquire(
+    struct fx_offscreen_buffers* fbos, const struct fx_shadow_key* key, int64_t pixels, float alpha,
+    struct wlr_fbox* src, bool* fill
+) {
+  *fill = false;
+  if (src != NULL) {
+    *src = (struct wlr_fbox){.width = key->width, .height = key->height};
+  }
+  if (fbos == NULL || pixels > 192 * 1024) {
+    return NULL;
+  }
+  // Only four slots can grow to fit wide panels. Small shadows can still use every slot.
+  const size_t n = pixels > 128 * 1024 ? 4 : sizeof(fbos->shadows) / sizeof(fbos->shadows[0]);
+  const uint64_t frame = fbos->frame;
+  struct fx_shadow_cache* entry = NULL;
+  struct fx_shadow_cache* oldest = NULL;
+  for (size_t i = 0; i < n && entry == NULL; i++) {
+    struct fx_shadow_cache* e = &fbos->shadows[i];
+    if (e->last_used != 0 && memcmp(&e->key, key, sizeof(*key)) == 0) {
+      entry = e;
+    } else if (oldest == NULL || e->last_used < oldest->last_used) {
+      oldest = e;
+    }
+  }
+  if (entry != NULL && entry->filled) {
+    entry->last_used = frame;
+    return entry;
+  }
+  const bool repeated = entry != NULL && frame != entry->last_used && frame - entry->last_used <= 2;
+  if (!repeated) {
+    struct fx_shadow_cache* scaled = src != NULL ? stretched_box_shadow(fbos, n, key, alpha, src) : NULL;
+    if (scaled != NULL) {
+      scaled->last_used = frame;
+    }
+    if (entry != NULL) {
+      entry->last_used = frame;
+    } else if (oldest != NULL && (oldest->last_used == 0 || frame - oldest->last_used > 2)) {
+      // Entries in use stay: past the slots, a shadow draws directly (or scaled) rather than evict one.
+      oldest->key = *key;
+      oldest->filled = false;
+      oldest->last_used = frame;
+    }
+    return scaled;
+  }
+  entry->last_used = frame;
+  *fill = true;
+  return entry;
+}
+
+// Draws the shape of `entry`'s key (premultiplied, alpha 1) into its buffer; NULL when the buffer cannot be had.
+static struct fx_framebuffer* shadow_cache_fill(
+    struct fx_gles_render_pass* pass, struct fx_shadow_cache* entry, const struct wlr_render_color* color,
+    const struct fx_corner_fradii* cut_corners
+) {
+  const struct fx_shadow_key* key = &entry->key;
+  // The buffer is sized in 64 px steps, so a growing shadow keeps it: a new size is a new buffer (an allocation and, on
+  // gen9, a CCS clear). The fill and the copy use only the box's corner of it.
+  struct fx_framebuffer* target =
+      ensure_offscreen_buffer_size(pass, &entry->buffer, true, (key->width + 63) & ~63, (key->height + 63) & ~63);
+  if (target == NULL) {
+    return NULL;
+  }
+  fx_framebuffer_bind(target);
+  // No clear: the draw below writes every pixel of the box and its blend ignores the destination. A stretched copy reads
+  // up to SHADOW_STRETCH_EDGE px past the box and its bilinear read one more, so that ring is cleared.
+  const int ring = (int)SHADOW_STRETCH_EDGE + 1;
+  glEnable(GL_SCISSOR_TEST);
+  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+  glScissor(key->width, 0, ring, key->height + ring);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glScissor(0, key->height, key->width + ring, ring);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, key->width, key->height);
+  float projection[9];
+  matrix_projection(projection, key->width, key->height, WL_OUTPUT_TRANSFORM_FLIPPED_180);
+  const struct wlr_box local = {.width = key->width, .height = key->height};
+  pixman_region32_t whole;
+  pixman_region32_init_rect(&whole, 0, 0, key->width, key->height);
+  const struct wlr_render_color opaque = {color->r, color->g, color->b, 1.0f};
+  // Premultiplied out: rgb times the shape's alpha, alpha as is.
+  setup_blending(WLR_RENDER_BLEND_MODE_PREMULTIPLIED);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ZERO, GL_ONE, GL_ZERO);
+  draw_box_shadow(
+      pass->buffer->renderer, projection, &local, &whole, &opaque, key->sigma, key->inset, key->radius, &key->cut,
+      cut_corners
+  );
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  pixman_region32_fini(&whole);
+  fx_framebuffer_bind(pass->buffer);
+  glViewport(0, 0, pass->buffer->buffer->width, pass->buffer->buffer->height);
+  entry->filled = true;
+  return target;
+}
+
 // The cached shape of a shadow (premultiplied, alpha 1) and in `src` the part of it to draw over the box, or NULL when
 // the shadow must be drawn directly this time.
 static struct fx_shadow_cache* cached_box_shadow(
     struct fx_gles_render_pass* pass, const struct fx_render_box_shadow_options* options,
     const struct wlr_render_color* color, struct wlr_fbox* src
 ) {
-  struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
   const struct wlr_box* box = &options->box;
-  const int64_t pixels = (int64_t)box->width * box->height;
-  *src = (struct wlr_fbox){.width = box->width, .height = box->height};
-  if (fbos == NULL || pixels > 192 * 1024) {
-    return NULL;
-  }
   struct fx_shadow_key key;
   memset(&key, 0, sizeof(key)); // memcmp compares the padding too
   key.width = box->width;
   key.height = box->height;
   key.radius = options->corner_radius;
   key.sigma = options->blur_sigma;
+  key.inset = options->blur_sigma;
   key.rgb[0] = color->r;
   key.rgb[1] = color->g;
   key.rgb[2] = color->b;
@@ -3502,78 +3633,82 @@ static struct fx_shadow_cache* cached_box_shadow(
   }
   key.linear = pass->has_color_transform;
 
-  // Only four slots can grow to fit wide panels. Small shadows can still use every slot.
-  const size_t n = pixels > 128 * 1024 ? 4 : sizeof(fbos->shadows) / sizeof(fbos->shadows[0]);
-  const uint64_t frame = fbos->frame;
-  struct fx_shadow_cache* entry = NULL;
-  struct fx_shadow_cache* oldest = NULL;
-  for (size_t i = 0; i < n && entry == NULL; i++) {
-    struct fx_shadow_cache* e = &fbos->shadows[i];
-    if (e->last_used != 0 && memcmp(&e->key, &key, sizeof(key)) == 0) {
-      entry = e;
-    } else if (oldest == NULL || e->last_used < oldest->last_used) {
-      oldest = e;
-    }
-  }
-  if (entry != NULL && entry->filled) {
-    entry->last_used = frame;
-    return entry;
-  }
-  const bool repeated = entry != NULL && frame != entry->last_used && frame - entry->last_used <= 2;
-  if (!repeated) {
-    struct fx_shadow_cache* scaled = stretched_box_shadow(fbos, n, &key, color->a, src);
-    if (scaled != NULL) {
-      scaled->last_used = frame;
-    }
-    if (entry != NULL) {
-      entry->last_used = frame;
-    } else if (oldest != NULL && (oldest->last_used == 0 || frame - oldest->last_used > 2)) {
-      // Entries in use stay: past the slots, a shadow draws directly (or scaled) rather than evict one.
-      oldest->key = key;
-      oldest->filled = false;
-      oldest->last_used = frame;
-    }
-    return scaled;
-  }
-  entry->last_used = frame;
-  // The buffer is sized in 64 px steps, so a growing shadow keeps it: a new size is a new buffer (an allocation and, on
-  // gen9, a CCS clear). The fill and the copy use only the box's corner of it.
-  struct fx_framebuffer* target =
-      ensure_offscreen_buffer_size(pass, &entry->buffer, true, (box->width + 63) & ~63, (box->height + 63) & ~63);
-  if (target == NULL) {
+  bool fill;
+  struct fx_shadow_cache* entry = shadow_cache_acquire(
+      pass->fx_offscreen_buffers, &key, (int64_t)box->width * box->height, color->a, src, &fill
+  );
+  if (entry != NULL && fill && shadow_cache_fill(pass, entry, color, &options->clipped_region.corners) == NULL) {
     return NULL;
   }
-  fx_framebuffer_bind(target);
-  // No clear: the draw below writes every pixel of the box and its blend ignores the destination. A stretched copy reads
-  // up to SHADOW_STRETCH_EDGE px past the box and its bilinear read one more, so that ring is cleared.
-  const int ring = (int)SHADOW_STRETCH_EDGE + 1;
-  glEnable(GL_SCISSOR_TEST);
-  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-  glScissor(box->width, 0, ring, box->height + ring);
-  glClear(GL_COLOR_BUFFER_BIT);
-  glScissor(0, box->height, box->width + ring, ring);
-  glClear(GL_COLOR_BUFFER_BIT);
-  glDisable(GL_SCISSOR_TEST);
-  glViewport(0, 0, box->width, box->height);
-  float projection[9];
-  matrix_projection(projection, box->width, box->height, WL_OUTPUT_TRANSFORM_FLIPPED_180);
-  const struct wlr_box local = {.width = box->width, .height = box->height};
-  pixman_region32_t whole;
-  pixman_region32_init_rect(&whole, 0, 0, box->width, box->height);
-  const struct wlr_render_color opaque = {color->r, color->g, color->b, 1.0f};
-  // Premultiplied out: rgb times the shape's alpha, alpha as is.
-  setup_blending(WLR_RENDER_BLEND_MODE_PREMULTIPLIED);
-  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ZERO, GL_ONE, GL_ZERO);
-  draw_box_shadow(
-      pass->buffer->renderer, projection, &local, &whole, &opaque, options->blur_sigma, options->corner_radius,
-      &key.cut, &options->clipped_region.corners
-  );
-  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-  pixman_region32_fini(&whole);
-  fx_framebuffer_bind(pass->buffer);
-  glViewport(0, 0, pass->buffer->buffer->width, pass->buffer->buffer->height);
-  entry->filled = true;
   return entry;
+}
+
+// The baked shape of a card's shadow. Measured in Gaussian sigmas a blurred rounded box is the same at every scale, so
+// it is baked at kShadowTexelsPerSigma and keyed by its radius in texels only: the card shrunk to the radius plus
+// kShadowSliceSigmas on every side, with the quad's reach (persp_shadow_quad) around it. A side that far away changes
+// the integral by less than 1e-8, so the middle of a bigger card is one texel row. Returns false (the shader integrates)
+// when the card is smaller than the shrunk caster, the shadow is too big for the cache, or its buffer cannot be had.
+#define SHADOW_TEXELS_PER_SIGMA 8
+#define SHADOW_SLICE_SIGMAS 6
+#define SHADOW_REACH_SIGMAS 3
+
+static bool baked_perspective_shadow(
+    struct fx_gles_render_pass* pass, const struct fx_render_perspective_shadow_options* options,
+    struct persp_shadow_mask* mask
+) {
+  const float scale = (float)SHADOW_TEXELS_PER_SIGMA / options->blur_sigma;
+  const int radius = (int)lroundf(fmaxf(options->corner_radius, 0.0f) * scale);
+  const int half = radius + SHADOW_SLICE_SIGMAS * SHADOW_TEXELS_PER_SIGMA;
+  const int reach = SHADOW_REACH_SIGMAS * SHADOW_TEXELS_PER_SIGMA;
+  const int extent = 2 * half + 2 * reach;
+  if (options->card_width * scale < (float)(2 * half) || options->card_height * scale < (float)(2 * half)) {
+    return false;
+  }
+
+  struct fx_shadow_key key;
+  memset(&key, 0, sizeof(key));
+  key.width = extent;
+  key.height = extent;
+  key.radius = radius;
+  key.sigma = 2.0f * SHADOW_TEXELS_PER_SIGMA; // the shader's blur parameter is twice the Gaussian's sigma
+  key.inset = (float)reach;
+  bool fill;
+  struct fx_shadow_cache* entry =
+      shadow_cache_acquire(pass->fx_offscreen_buffers, &key, (int64_t)extent * extent, 1.0f, NULL, &fill);
+  if (entry == NULL) {
+    return false;
+  }
+  struct fx_framebuffer* buffer = entry->buffer;
+  if (fill) {
+    const struct wlr_render_color black = {0.0f, 0.0f, 0.0f, 1.0f};
+    const struct fx_corner_fradii no_cut = {0};
+    buffer = shadow_cache_fill(pass, entry, &black, &no_cut);
+  }
+  if (buffer == NULL) {
+    return false;
+  }
+
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  struct wlr_texture* texture = fx_texture_from_buffer(&renderer->wlr_renderer, buffer->buffer);
+  if (texture == NULL) {
+    return false;
+  }
+  const struct fx_texture* fx_tex = fx_get_texture(texture);
+  if (fx_tex->target != GL_TEXTURE_2D) {
+    wlr_texture_destroy(texture);
+    return false;
+  }
+  *mask = (struct persp_shadow_mask){
+      .texture = texture,
+      .tex = fx_tex->tex,
+      .scale = scale,
+      .slice_half = (float)half / scale,
+      .reach = (float)reach,
+      .extent = (float)extent,
+      .buffer_width = (float)buffer->buffer->width,
+      .buffer_height = (float)buffer->buffer->height,
+  };
+  return true;
 }
 
 void fx_render_pass_add_box_shadow(
@@ -3638,7 +3773,7 @@ void fx_render_pass_add_box_shadow(
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     draw_box_shadow(
         renderer, pass->projection_matrix, &box, &clip_region, &converted_color, options->blur_sigma,
-        options->corner_radius, &clipped_region_box, &clipped_region_corners
+        options->blur_sigma, options->corner_radius, &clipped_region_box, &clipped_region_corners
     );
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   }

@@ -248,6 +248,7 @@ struct box_shadow_shader {
   GLint position;
   GLint size;
   GLint blur_sigma;
+  GLint inset;
   GLint corner_radius;
 
   GLint clip_position;
@@ -267,6 +268,12 @@ struct box_shadow_persp_shader {
   GLint shadow_offset;
   GLint blur_sigma;
   GLint corner_radius;
+  GLint shadow_mask;
+  GLint mask_scale;
+  GLint slice_half;
+  GLint mask_reach;
+  GLint mask_extent;
+  GLint mask_buffer;
 };
 
 bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader);

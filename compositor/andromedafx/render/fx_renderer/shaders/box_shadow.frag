@@ -4,6 +4,7 @@ varying vec2 v_texcoord;
 uniform vec2 position;
 uniform vec2 size;
 uniform float blur_sigma;
+uniform float inset;
 uniform float corner_radius;
 uniform vec2 clip_position;
 uniform vec2 clip_size;
@@ -34,7 +35,7 @@ void main() {
     shadow_alpha =
         v_color.a
         * roundedBoxShadow(
-            position + blur_sigma, position + size - blur_sigma, gl_FragCoord.xy, blur_sigma * 0.5, corner_radius
+            position + inset, position + size - inset, gl_FragCoord.xy, blur_sigma * 0.5, corner_radius
         );
   }
 

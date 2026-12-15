@@ -4681,6 +4681,88 @@ static bool test_perspective_quad(struct fixture* fixture) {
   return ok;
 }
 
+static bool render_persp_shadow(
+    struct fixture* fixture, const float h[9], float card_width, float card_height, float radius, float sigma,
+    float offset_y, uint8_t out[256 * 256 * 4]
+) {
+  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 256, 256);
+  if (!check(target != NULL, "perspective shadow target buffer")) {
+    return false;
+  }
+  struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL);
+  if (!check(pass != NULL, "perspective shadow render pass")) {
+    wlr_buffer_drop(target);
+    return false;
+  }
+  bool ok = check(fx_render_pass_init_offscreen_buffers(pass, fixture->output), "perspective shadow buffers");
+  wlr_render_pass_add_rect(
+      pass,
+      &(struct wlr_render_rect_options){
+          .box = {.x = 0, .y = 0, .width = 256, .height = 256},
+          .color = {0, 0, 0, 0},
+          .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+      }
+  );
+  struct fx_render_perspective_shadow_options shadow = {
+      .card_width = card_width,
+      .card_height = card_height,
+      .offset_y = offset_y,
+      .corner_radius = radius,
+      .blur_sigma = sigma,
+      .color = {0.0f, 0.0f, 0.0f, 0.6f},
+  };
+  memcpy(shadow.homography, h, sizeof(shadow.homography));
+  fx_render_pass_add_perspective_box_shadow(fx_get_render_pass(pass), &shadow);
+  ok &= check(wlr_render_pass_submit(pass), "perspective shadow pass submit");
+  ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, 256 * 4, out), "perspective shadow readback");
+  wlr_buffer_drop(target);
+  return ok;
+}
+
+// The baked shadow of a card (a 9-slice in sigma units, filled on a key's second use) matches the integral the shader
+// takes on the first use, on a card much wider than its slices and tilted in perspective.
+static bool test_perspective_shadow_bake(struct fixture* fixture) {
+  const float theta = -0.5f;
+  const float k = 0.2f * sinf(theta);
+  const float cos_t = cosf(theta);
+  const float half_x = 80.0f;
+  const float half_y = 50.0f;
+  const float c = 128.0f;
+  const float H[9] = {
+      2.0f * k * c + 2.0f * half_x * cos_t, 0.0f, (1.0f - k) * c - half_x * cos_t,
+      2.0f * k * c, 2.0f * half_y, (1.0f - k) * c - half_y,
+      2.0f * k, 0.0f, 1.0f - k,
+  };
+  static uint8_t direct[256 * 256 * 4];
+  static uint8_t filled[256 * 256 * 4];
+  static uint8_t baked[256 * 256 * 4];
+
+  bool ok = render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, direct);
+  ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, filled);
+  ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, baked);
+
+  struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  bool slot_filled = false;
+  for (size_t i = 0; fbos != NULL && i < sizeof(fbos->shadows) / sizeof(fbos->shadows[0]); i++) {
+    slot_filled |= fbos->shadows[i].filled && fbos->shadows[i].key.inset == 24.0f;
+  }
+  ok &= check(slot_filled, "the second use fills a baked shadow slot");
+
+  int drawn = 0;
+  int worst_filled = 0;
+  int worst_baked = 0;
+  for (int i = 0; ok && i < 256 * 256; i++) {
+    const int a = direct[i * 4 + 3];
+    drawn += a > 8;
+    worst_filled = abs(a - (int)filled[i * 4 + 3]) > worst_filled ? abs(a - (int)filled[i * 4 + 3]) : worst_filled;
+    worst_baked = abs(a - (int)baked[i * 4 + 3]) > worst_baked ? abs(a - (int)baked[i * 4 + 3]) : worst_baked;
+  }
+  ok &= check(drawn > 800, "the direct shadow is drawn around the card");
+  ok &= check(worst_filled <= 2, "the shadow drawn as it is baked matches the integral");
+  ok &= check(worst_baked <= 2, "the baked shadow matches the integral");
+  return ok;
+}
+
 // A perspective card in a scene lands where the logical layout puts it on every output transform: its four
 // quadrants keep their orientation and nothing it draws leaves the node bounds that damage follows.
 static bool test_perspective_output_transforms(struct fixture* fixture) {
@@ -4962,6 +5044,8 @@ int main(int argc, char* argv[]) {
   } else if (strcmp(argv[1], "perspective-quad") == 0) {
     ok = test_perspective_quad(&fixture);
     ok &= test_perspective_output_transforms(&fixture);
+  } else if (strcmp(argv[1], "perspective-shadow") == 0) {
+    ok = test_perspective_shadow_bake(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {
