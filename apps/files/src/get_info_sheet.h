@@ -1,5 +1,7 @@
 #pragma once
 
+#include "permission_change_feedback.h"
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -96,21 +98,16 @@ private:
   void later(std::function<void()> fn);
   void setOwner(OwnerChange change);
   void apply(std::vector<AdminChange> changes);
-  void changeFinished(std::string error, bool denied, bool changed, AdminChange change);
-  [[nodiscard]] bool permissionChangePending() const { return m_pendingChanges != 0 || m_authPending; }
-  void changeAsAdmin();
+  void changeFinished(std::size_t group, std::string error, bool denied, bool changed);
+  void changeAsAdmin(std::size_t group);
 
   std::vector<Item> m_items;
   FileOpsClient* m_ops;
   std::function<void()> m_close;
   std::function<void()> m_rebuild;
   std::function<void()> m_invalidate;
-  bool m_recursive = false;
-  std::string m_error;
-  std::vector<AdminChange> m_admin; // explicit one-shot retries of denied groups only
-  std::size_t m_pendingChanges = 0;
-  bool m_changed = false;
-  bool m_authPending = false;
+  std::vector<AdminChange> m_changes;
+  PermissionChangeFeedback m_permissionFeedback;
   std::function<void(const std::filesystem::path&, const std::filesystem::path&)> m_restore;
   std::function<void(const std::filesystem::path&)> m_open;
   AdminSink m_adminSink;
