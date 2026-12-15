@@ -29,9 +29,15 @@ export ANDROMEDA_SYSTEM_FAKE_WIFI="$work/fake-wifi"
 : > "$ANDROMEDA_SYSTEM_FAKE_WIFI"
 : > "$work/inhibitors"
 : > "$work/deny"
-python3 "$ROOT/system/tests/mock_login1.py" "$work/login.log" "$work/inhibitors" >"$work/login.ready" 2>&1 & pids+=("$!")
+start_login() {
+    : >"$work/login.ready"
+    python3 "$ROOT/system/tests/mock_login1.py" "$work/login.log" "$work/inhibitors" >"$work/login.ready" 2>&1 &
+    login_pid=$!
+    pids+=("$login_pid")
+    wait_ready "$work/login.ready"
+}
+start_login
 python3 "$ROOT/system/tests/mock_polkit.py" "$work/polkit.log" "$work/deny" >"$work/authority.ready" 2>&1 & pids+=("$!")
-wait_ready "$work/login.ready"
 wait_ready "$work/authority.ready"
 (
     export STATE_DIRECTORY="$work"
@@ -52,6 +58,7 @@ reset_case() {
     : >"$work/polkit.log"
     : >"$work/deny"
     : >"$work/inhibitors"
+    : >"$work/case.attempted"
     printf '%s' "${1:-false}" >"$work/case.flag"
     printf '%s' "${2:-accept}" >"$work/case.reply"
     printf '%s' "yes" >"$work/case.capability"
@@ -100,16 +107,34 @@ reset_case true reject
 deny
 expect_calls "RebootWithFlags 1"
 [[ "$(cat "$work/case.flag")" == true ]] || fail "overwrote pre-existing firmware setup"
-reset_case false unknown
-deny
-expect_calls $'SetRebootToFirmwareSetup True\nRebootWithFlags 1'
-grep -q 'Could not confirm' "$work/last-response" || fail "ambiguous result was not reported"
+for response in unknown generic timed-out; do
+    reset_case false "$response"
+    deny
+    expect_calls $'SetRebootToFirmwareSetup True\nRebootWithFlags 1'
+    grep -q 'Could not confirm' "$work/last-response" || fail "$response result was not reported"
+done
 reset_case false restore-failed
 deny
 expect_calls $'SetRebootToFirmwareSetup True\nRebootWithFlags 1\nSetRebootToFirmwareSetup False'
 grep -q 'could not be cleared' "$work/last-response" || fail "restore failure was not reported"
-reset_case false shutdown
+for response in shutdown scheduled scheduled-unknown; do
+    reset_case false "$response"
+    deny
+    expect_calls $'SetRebootToFirmwareSetup True\nRebootWithFlags 1'
+    grep -q 'shutdown state is not clear' "$work/last-response" || fail "$response state was not preserved"
+done
+
+reset_case
+echo owner-before-arm >"$work/case.read"
+deny
+expect_calls ""
+[[ "$(cat "$work/case.flag")" == false ]] || fail "a daemon that lost ownership still received a mutation"
+kill "$login_pid"
+wait "$login_pid" || true
+reset_case false owner-at-rollback
+start_login
 deny
 expect_calls $'SetRebootToFirmwareSetup True\nRebootWithFlags 1'
-grep -q 'shutdown state is not clear' "$work/last-response" || fail "pending shutdown was not preserved"
+[[ "$(cat "$work/case.flag")" == true ]] || fail "rollback wrote to a daemon after it lost ownership"
+grep -q 'shutdown state is not clear' "$work/last-response" || fail "rollback ownership loss wasn't reported"
 printf 'firmware reboot: all private System1/login1 cases passed\n'

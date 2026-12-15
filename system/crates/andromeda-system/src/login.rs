@@ -308,6 +308,16 @@ async fn authorize_power(
     interactive: bool,
     skip_inhibitors: bool,
 ) -> Result<(u32, u64)> {
+    authorize_power_plan(conn, header, action, interactive, skip_inhibitors).await.map(|(uid, flags, _)| (uid, flags))
+}
+
+async fn authorize_power_plan(
+    conn: &Connection,
+    header: &Header<'_>,
+    action: PowerAction,
+    interactive: bool,
+    skip_inhibitors: bool,
+) -> Result<(u32, u64, Vec<String>)> {
     let uid = caller(conn, header).await?.uid;
     let mut passed: Vec<String> = Vec::new();
     // Inhibitors and sessions can change while a polkit dialog is open: plan again until no new check is due.
@@ -315,7 +325,7 @@ async fn authorize_power(
         let (checks, flags) = power_plan_for(conn, uid, action, skip_inhibitors).await?.map_err(Error::AccessDenied)?;
         let due: Vec<String> = checks.into_iter().filter(|check| !passed.contains(check)).collect();
         if due.is_empty() {
-            return Ok((uid, flags));
+            return Ok((uid, flags, passed));
         }
         for check in due {
             polkit::check_with(conn, header, &check, interactive).await?;
@@ -345,8 +355,27 @@ async fn set_firmware_flag(conn: &Connection, owner: &str, enabled: bool) -> zbu
 
 fn definite_reboot_refusal(error: &zbus::Error, owner: &str) -> bool {
     let zbus::Error::MethodError(name, _, reply) = error else { return false };
-    !matches!(name.as_str(), "org.freedesktop.DBus.Error.NoReply" | "org.freedesktop.DBus.Error.Timeout")
-        && reply.header().sender().is_some_and(|sender| sender.as_str() == owner)
+    // Only explicit pre-action refusals from the expected service are safe to roll back.
+    // Generic Failed, timeout/disconnect and any unfamiliar name can hide an accepted request.
+    matches!(
+        name.as_str(),
+        "org.freedesktop.DBus.Error.AccessDenied"
+            | "org.freedesktop.DBus.Error.InvalidArgs"
+            | "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
+    ) && reply.header().sender().is_some_and(|sender| sender.as_str() == owner)
+}
+
+async fn no_shutdown_pending(conn: &Connection, owner: &str) -> Result<bool> {
+    // Read both together: PreparingForShutdown does not cover a scheduled, future shutdown.
+    let reply = conn
+        .call_method(Some(owner), LOGIN1_PATH, Some("org.freedesktop.DBus.Properties"), "GetAll", &(MANAGER,))
+        .await
+        .map_err(|e| failed("read shutdown state", e))?;
+    let mut props: HashMap<String, OwnedVariant> =
+        reply.body().deserialize().map_err(|e| failed("read shutdown state", e))?;
+    let preparing = props.remove("PreparingForShutdown").and_then(|value| bool::try_from(value).ok());
+    let scheduled = props.remove("ScheduledShutdown").and_then(|value| <(String, u64)>::try_from(value).ok());
+    Ok(preparing == Some(false) && scheduled.is_some_and(|(action, _)| action.is_empty()))
 }
 
 async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive: bool) -> Result<()> {
@@ -360,39 +389,57 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
         return Err(Error::Failed("Firmware setup is not available on this system.".into()));
     }
     polkit::check_with(conn, header, FIRMWARE_ACTION, interactive).await?;
-    let _serial = FIRMWARE_CHANGE.lock().await;
-    let (_, flags) = authorize_power(conn, header, PowerAction::Reboot, interactive, false).await?;
-    if bus.get_name_owner(name).await? != owner {
+    let (uid, _, approved) = authorize_power_plan(conn, header, PowerAction::Reboot, interactive, false).await?;
+    // Never hold this lock during a human prompt or queue an already-authorized flag change behind one.
+    let _serial = FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
+    if !bus.get_name_owner(name.clone()).await.is_ok_and(|active| active == owner) {
         return Err(Error::Failed("The system power service changed. Try again.".into()));
     }
     // Pin the owner for all operations after authorization. A new logind must never receive a rollback.
-    let owner = owner.as_str();
-    let was_armed = logind_bool(conn, owner, "RebootToFirmwareSetup").await?;
+    let destination = owner.as_str();
+    if !no_shutdown_pending(conn, destination).await? {
+        return Err(Error::Failed("A shutdown is already pending or could not be ruled out.".into()));
+    }
+    // Inhibitors or other sessions may have changed since the last interactive check.
+    // Fail closed rather than ask for another right while holding the owner's flag lock.
+    let (checks, flags) =
+        power_plan_for(conn, uid, PowerAction::Reboot, false).await?.map_err(Error::AccessDenied)?;
+    if checks.iter().any(|check| !approved.contains(check)) {
+        return Err(Error::AccessDenied("Reboot conditions changed after authorization.".into()));
+    }
+    let was_armed = logind_bool(conn, destination, "RebootToFirmwareSetup").await?;
+    if !bus.get_name_owner(name.clone()).await.is_ok_and(|active| active == owner) {
+        return Err(Error::Failed("The system power service changed. No reboot was requested.".into()));
+    }
     if !was_armed {
-        set_firmware_flag(conn, owner, true).await.map_err(|e| {
-            if definite_reboot_refusal(&e, owner) {
+        set_firmware_flag(conn, destination, true).await.map_err(|e| {
+            if definite_reboot_refusal(&e, destination) {
                 failed("enable firmware setup", e)
             } else {
                 Error::Failed(format!("Could not confirm the firmware setup flag. Reboot was not requested. {e}"))
             }
         })?;
     }
-    match conn.call_method(Some(owner), LOGIN1_PATH, Some(MANAGER), "RebootWithFlags", &(flags,)).await {
+    match conn.call_method(Some(destination), LOGIN1_PATH, Some(MANAGER), "RebootWithFlags", &(flags,)).await {
         Ok(_) => Ok(()),
-        Err(e) if definite_reboot_refusal(&e, owner) => {
+        Err(e) if definite_reboot_refusal(&e, destination) => {
             if !was_armed {
                 // An unrelated client may have started a shutdown directly via login1. Do not change
                 // its pending boot target or treat an unreadable status as proof of no shutdown.
-                if !matches!(logind_bool(conn, owner, "PreparingForShutdown").await, Ok(false)) {
+                let idle = matches!(no_shutdown_pending(conn, destination).await, Ok(true));
+                let armed = logind_bool(conn, destination, "RebootToFirmwareSetup").await;
+                if !idle || armed.is_err() || !bus.get_name_owner(name).await.is_ok_and(|active| active == owner) {
                     return Err(Error::Failed(format!(
                         "Reboot was refused but shutdown state is not clear. Firmware setup may still be enabled. {e}"
                     )));
                 }
-                set_firmware_flag(conn, owner, false).await.map_err(|restore| {
-                    Error::Failed(format!(
-                        "Reboot was refused and firmware setup could not be cleared. The next restart may enter firmware setup. {restore}"
-                    ))
-                })?;
+                if matches!(armed, Ok(true)) {
+                    set_firmware_flag(conn, destination, false).await.map_err(|restore| {
+                        Error::Failed(format!(
+                            "Reboot was refused and firmware setup could not be cleared. The next restart may enter firmware setup. {restore}"
+                        ))
+                    })?;
+                }
             }
             Err(failed("reboot to firmware setup", e))
         }
@@ -658,7 +705,7 @@ impl Login {
         #[zbus(connection)] conn: &Connection,
     ) -> Result<()> {
         polkit::check_with(conn, &header, FIRMWARE_ACTION, interactive).await?;
-        let _serial = FIRMWARE_CHANGE.lock().await;
+        let _serial = FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
         call(conn, LOGIN1_PATH, MANAGER, "SetRebootToFirmwareSetup", &(enable,)).await?;
         Ok(())
     }
