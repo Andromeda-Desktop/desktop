@@ -1062,6 +1062,24 @@ namespace preview {
     return column;
   }
 
+  void PreviewWindow::sizePages(float width) {
+    const float pageWidth = std::max(1.0F, std::min(kDocumentWidth,
+        width - kStripWidth - Tokens::spaceP8 - 2 * Style::spaceLg)) * m_zoom;
+    m_pageTops.clear();
+    float pageTop = 0.0F;
+    for (std::size_t i = 0; i < m_sheets.size() && i < m_pages.size() && i < m_pageImages.size(); ++i) {
+      const Page& page = m_pages[i];
+      const float pageHeight = page.pixels != nullptr
+          ? pageWidth * static_cast<float>(page.height) / static_cast<float>(page.width)
+          : pageWidth * m_pageAspect;
+      m_sheets[i]->setSize(pageWidth, pageHeight);
+      m_sheets[i]->setMinWidth(pageWidth);
+      m_pageImages[i]->setSize(pageWidth, pageHeight);
+      m_pageTops.push_back(pageTop);
+      pageTop += pageHeight + kPageGap;
+    }
+  }
+
   void PreviewWindow::requestPage(std::size_t index) {
     if (!m_helper || index >= m_pages.size() || m_pages[index].requested) {
       return;
@@ -1354,14 +1372,28 @@ namespace preview {
     }
     m_loop.renderContext().makeCurrent(m_surface->renderTarget());
     Renderer& renderer = m_surface->renderTarget().renderer();
-    if (!m_root || m_dirty || m_root->width() != width || m_root->height() != height) {
+    const bool resized = m_root && (m_root->width() != width || m_root->height() != height);
+    // Only PDF pages can follow a new size in place; other bodies bake the width into their labels.
+    if (!m_root || m_dirty || (resized && m_sheets.empty())) {
       m_dirty = false;
       buildScene(renderer, width, height);
     } else {
       uploadPendingPages(renderer);
-      if (needsLayout) {
+      const bool resizePages = resized || m_pagesStale;
+      if (resizePages) {
+        sizePages(width - 2.0F * Tokens::spaceP16);
+        m_pagesStale = false;
+      }
+      if (needsLayout || resizePages) {
         m_root->setSize(width, height);
         m_root->layout(renderer);
+      }
+      if (m_restoreTop.has_value() && m_scroll != nullptr) {
+        m_scroll->setScrollOffset(*m_restoreTop);
+        m_restoreTop.reset();
+        applyPan();
+        requestVisiblePages();
+        markCurrentPage();
       }
     }
     if (m_video && m_videoBox != nullptr) {
@@ -1662,29 +1694,21 @@ namespace preview {
       scroll->setFlexGrow(1.0F);
       scroll->content()->setGap(kPageGap);
       scroll->content()->setAlign(FlexAlign::Center);
-      const float pageWidth = std::max(1.0F, std::min(kDocumentWidth,
-          width - kStripWidth - Tokens::spaceP8 - 2 * Style::spaceLg)) * m_zoom;
-      float pageTop = 0.0F;
       for (const Page& page : m_pages) {
-        const float pageHeight = page.pixels != nullptr
-            ? pageWidth * static_cast<float>(page.height) / static_cast<float>(page.width)
-            : pageWidth * m_pageAspect;
         // The sheet shows while the page renders.
-        auto sheet = ui::column({.fill = colorSpecFromRole(ColorRole::Fill1), .width = pageWidth, .height = pageHeight});
-        auto image = ui::image({.fit = ImageFit::Contain, .width = pageWidth, .height = pageHeight});
+        auto sheet = ui::column({.fill = colorSpecFromRole(ColorRole::Fill1)});
+        auto image = ui::image({.fit = ImageFit::Contain});
         if (page.pixels != nullptr) {
           const auto bytes = page.pixels->bytes();
           image->setSourceRaw(renderer, bytes.data(), bytes.size(), static_cast<int>(page.width),
                               static_cast<int>(page.height), static_cast<int>(page.stride), PixmapFormat::BGRA);
         }
-        m_pageTops.push_back(pageTop);
-        pageTop += pageHeight + kPageGap;
-        sheet->setMinWidth(pageWidth);
         m_sheets.push_back(sheet.get());
         m_pageImages.push_back(image.get());
         sheet->addChild(std::move(image));
         scroll->content()->addChild(std::move(sheet));
       }
+      sizePages(width);
       scroll->setOnScrollChanged([this](float) {
         requestVisiblePages();
         markCurrentPage();
@@ -1904,7 +1928,10 @@ namespace preview {
       const float anchor = m_restoreTop.value_or(m_scroll->scrollOffset()) + y;
       const float gaps = static_cast<float>(m_currentPage) * kPageGap;
       m_restoreTop = std::max(0.0F, (anchor - gaps) * ratio + gaps - y);
-      invalidate();
+      m_pagesStale = true;
+      if (m_surface) {
+        m_surface->requestLayout();
+      }
     }
   }
 

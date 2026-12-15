@@ -86,6 +86,7 @@ namespace preview {
     void uploadPendingPages(Renderer& renderer);
     void helperFailed();
     void requestPage(std::size_t index);
+    void sizePages(float width);
     using Dimensions = std::pair<std::uint32_t, std::uint32_t>;
     void finishOpening(Dimensions media = {});
     void openSurface(const std::string& windowHandle, Dimensions media = {});
@@ -136,6 +137,7 @@ namespace preview {
     float m_anchorY = 0.0F;
     bool m_dragging = false;
     std::optional<float> m_restoreTop;
+    bool m_pagesStale = false;
 
     std::string m_position;
     std::string m_path;
