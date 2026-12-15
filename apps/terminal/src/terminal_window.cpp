@@ -1648,9 +1648,28 @@ fi
 export LESSCHARSET=utf-8
 if less --version 2>/dev/null | awk 'NR == 1 {ok = ($2 + 0 >= 643)} END {exit !ok}'; then
   # Disambiguate Escape from the prefix of arrows and keypad Enter while less owns the alternate screen.
+  # Ctrl keys then arrive as CSI u too, so less's default Ctrl commands are bound in that form.
   export LESS_TERMCAP_ti=$(printf '\033[?1049h\033[>1u')
   export LESS_TERMCAP_te=$(printf '\033[<u\033[?1049l')
-  less +G -P "s$2" --lesskey-content='^[[27u quit' "$1"
+  less +G -P "s$2" --lesskey-content='#command
+\e[27u quit
+\e[101\;5u forw-line
+\e[110\;5u forw-line
+\e[121\;5u back-line
+\e[107\;5u back-line
+\e[112\;5u back-line
+\e[100\;5u forw-scroll
+\e[117\;5u back-scroll
+\e[102\;5u forw-screen
+\e[118\;5u forw-screen
+\e[98\;5u back-screen
+\e[114\;5u repaint
+\e[108\;5u repaint
+\e[103\;5u status
+#line-edit
+\e[27u abort
+\e[99\;5u abort
+\e[103\;5u abort' "$1"
 else
   less +G -P "s$2" "$1"
 fi)", {path, prompt})});

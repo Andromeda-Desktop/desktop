@@ -185,7 +185,8 @@ namespace term {
         return true;
       }
       const auto* focused = m_window.input().focusedArea();
-      if ((focused == nullptr || (!focused->capturesAllKeys() && focused->textInputClient() == nullptr)) &&
+      if ((focused == nullptr || (!focused->capturesAllKeys() && !focused->handlesKeys() &&
+                                  focused->textInputClient() == nullptr)) &&
           isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)) {
         m_window.input().setFocus(m_search->inputArea());
       }
