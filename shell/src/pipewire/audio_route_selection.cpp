@@ -234,7 +234,7 @@ bool headphonesUnplugged(
     return true;
   }
   return std::ranges::none_of(ports, [&](const auto& port) {
-    return port.index == was->index && port.direction == now.direction && port.available == SPA_PARAM_AVAILABILITY_yes
+    return port.index == was->index && port.direction == now.direction && port.available != SPA_PARAM_AVAILABILITY_no
         && std::ranges::find(port.devices, now.device) != port.devices.end();
   });
 }

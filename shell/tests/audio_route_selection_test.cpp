@@ -201,6 +201,11 @@ int main() {
     std::println(stderr, "audio_route_selection_test: choosing speakers with the jack present must not pause media");
     return 1;
   }
+  ports[1].available = SPA_PARAM_AVAILABILITY_unknown;
+  if (headphonesUnplugged({&playingOnJack, 1}, selected, ports)) {
+    std::println(stderr, "audio_route_selection_test: a jack without sensing must not pause media on a route change");
+    return 1;
+  }
   ports[1].available = SPA_PARAM_AVAILABILITY_no;
   if (!headphonesUnplugged({&playingOnJack, 1}, selected, ports)) {
     std::println(stderr, "audio_route_selection_test: physical unplug must still pause media");
