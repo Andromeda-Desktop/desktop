@@ -122,7 +122,7 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerProperty("Volume")
               .withGetter([this] { return m_player.state().volume / 100.0; })
               .withSetter([this](double volume) { m_player.setVolume(std::clamp(volume, 0.0, 1.3) * 100.0); }), // mpv volume-max 130
-          sdbus::registerProperty("Position").withGetter([this] { return micros(m_player.state().position); }),
+          sdbus::registerProperty("Position").withGetter([this] { return micros(m_player.state().progress().elapsed()); }),
           sdbus::registerProperty("CanGoNext").withGetter([this] {
             const MpvPlayer::State& st = m_player.state();
             return st.queuePos >= 0 && st.queuePos + 1 < st.queueCount;
@@ -192,6 +192,6 @@ void MprisServer::update(bool seeked) {
     m_object->emitPropertiesChangedSignal(sdbus::InterfaceName{kPlayer}, changed);
   }
   if (seeked) {
-    m_object->emitSignal("Seeked").onInterface(kPlayer).withArguments(micros(s.position));
+    m_object->emitSignal("Seeked").onInterface(kPlayer).withArguments(micros(s.progress().elapsed()));
   }
 }

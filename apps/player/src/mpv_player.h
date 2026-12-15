@@ -3,6 +3,7 @@
 #include "core/latest_request.h"
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
+#include "transport_progress.h"
 
 #include <cstdint>
 #include <functional>
@@ -57,6 +58,7 @@ public:
     [[nodiscard]] bool canScrub() const { return canSeek() && duration > 0.0; }
     [[nodiscard]] bool canSeekTo(double time) const;
     [[nodiscard]] double bufferedUntil() const;
+    [[nodiscard]] TransportProgress progress() const { return {position, duration, eof && !idle}; }
     bool paused = true;
     bool idle = true;      // nothing loaded
     bool hasVideo = false;

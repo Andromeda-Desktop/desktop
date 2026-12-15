@@ -36,6 +36,9 @@ _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source
 test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
   dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
 
+test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
 if is_macos
   add_languages('objcpp', native: false)
   executable('andromeda-player',
