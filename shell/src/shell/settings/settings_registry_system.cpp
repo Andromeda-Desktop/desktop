@@ -7,6 +7,7 @@
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dbus/service_notice.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
@@ -352,15 +353,22 @@ namespace settings {
               .id = "datetime.local_rtc",
               .onChange =
                   [bus = env.systemBus](bool on, std::function<void()> done) {
-                    if (bus == nullptr) {
+                    auto finish = [done = std::move(done)](sd_bus_message* result, std::string, std::string_view name) {
+                      if (result == nullptr) {
+                        service_notice::actionFailed(i18n::tr("settings.datetime.title"),
+                                                     i18n::tr("settings.datetime.local-rtc-failed"), name);
+                      }
                       done();
+                    };
+                    if (bus == nullptr) {
+                      finish(nullptr, {}, {});
                       return;
                     }
                     dbus::callInteractive(
                         *bus, "org.freedesktop.timedate1", "/org/freedesktop/timedate1", "org.freedesktop.timedate1",
                         "SetLocalRTC",
                         [on](sd_bus_message* m) { return sd_bus_message_append(m, "bbb", on ? 1 : 0, 1, 1); },
-                        [done = std::move(done)](sd_bus_message*, std::string) { done(); }
+                        std::move(finish)
                     );
                   },
           },

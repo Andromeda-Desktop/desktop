@@ -3,7 +3,9 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dbus/service_notice.h"
 #include "dbus/session_bus.h"
+#include "i18n/i18n.h"
 #include "dbus/system_bus.h"
 
 #include <algorithm>
@@ -30,6 +32,18 @@ namespace {
   using VariantMap = std::map<std::string, sdbus::Variant>;
   using UpdateRow = sdbus::Struct<std::string, std::string, std::string, std::string, std::uint64_t>;
   using NewsRow = sdbus::Struct<std::string, std::string, std::int64_t>;
+
+  void markNewsFailed(const sdbus::Error& e) {
+    kLog.warn("mark news read: {}", e.what());
+    service_notice::actionFailed(i18n::tr("settings.pages.software-update"), i18n::tr("settings.update.news-failed"),
+                                 e.getName());
+  }
+
+  void scheduleFailed(const sdbus::Error& e) {
+    kLog.warn("schedule tonight: {}", e.what());
+    service_notice::actionFailed(i18n::tr("settings.pages.software-update"), i18n::tr("settings.update.tonight-failed"),
+                                 e.getName());
+  }
 
   // Packages whose new version runs only after a new session or boot.
   bool needsRestart(const std::string& target) {
@@ -243,7 +257,7 @@ void SoftwareUpdateService::markNewsRead() {
             return;
           }
           if (error.has_value()) {
-            kLog.warn("mark news read (helper): {}", error->what());
+            markNewsFailed(*error);
             return;
           }
           try {
@@ -255,16 +269,16 @@ void SoftwareUpdateService::markNewsRead() {
                     return;
                   }
                   if (sessionError.has_value()) {
-                    kLog.warn("mark news read: {}", sessionError->what());
+                    markNewsFailed(*sessionError);
                   }
                   load();
                 });
           } catch (const sdbus::Error& e) {
-            kLog.warn("mark news read: {}", e.what());
+            markNewsFailed(e);
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("mark news read: {}", e.what());
+    markNewsFailed(e);
   }
 }
 
@@ -348,6 +362,12 @@ void SoftwareUpdateService::startHelper(std::optional<UpdateRequest> request) {
   m_choice = {};
   notify();
   const std::weak_ptr<int> alive = m_lifetimeToken;
+  const auto stopped = [this](const sdbus::Error& error) {
+    const bool cancelled = service_notice::cancelled(error.getName());
+    m_run.stopped(cancelled);
+    m_resultMessage = cancelled ? std::string() : service_notice::failureReason(error.getName(), error.getMessage());
+    notify();
+  };
   try {
     // The reply comes after the polkit prompt; progress and the result follow as signals.
     const bool andromeda = request->scope == UpdateScope::Andromeda;
@@ -361,19 +381,13 @@ void SoftwareUpdateService::startHelper(std::optional<UpdateRequest> request) {
       call.withArguments(false);
     }
     call.withTimeout(std::chrono::minutes(5))
-        .uponReplyInvoke([this, alive](std::optional<sdbus::Error> error) {
-          if (alive.expired() || !error.has_value()) {
-            return;
+        .uponReplyInvoke([stopped, alive](std::optional<sdbus::Error> error) {
+          if (!alive.expired() && error) {
+            stopped(*error);
           }
-          const bool cancelled = error->getName() == "org.freedesktop.DBus.Error.AccessDenied";
-          m_run.stopped(cancelled);
-          m_resultMessage = cancelled ? std::string() : error->getMessage();
-          notify();
         });
   } catch (const sdbus::Error& e) {
-    m_run.stopped(false);
-    m_resultMessage = e.getMessage();
-    notify();
+    stopped(e);
   }
 }
 
@@ -392,14 +406,14 @@ void SoftwareUpdateService::scheduleTonight(bool enable) {
             return;
           }
           if (error.has_value()) {
-            kLog.warn("schedule tonight: {}", error->what());
+            scheduleFailed(*error);
             return;
           }
           m_tonight = enable;
           notify();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("schedule tonight: {}", e.what());
+    scheduleFailed(e);
   }
 }
 

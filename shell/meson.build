@@ -1679,6 +1679,22 @@ if build_tests
     )
   endif
 
+  if dbus_run_session.found()
+    action_outcomes_exe = executable('action_outcomes_test',
+      sources: files('tests/action_outcomes_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('action_outcomes', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', action_outcomes_exe.full_path(),
+      ],
+      depends: action_outcomes_exe,
+    )
+  endif
+
   iwd_async_integration_exe = executable('iwd_async_integration_test',
     sources: files('tests/iwd_async_integration_test.cpp'),
     dependencies: noctalia_core_dep,

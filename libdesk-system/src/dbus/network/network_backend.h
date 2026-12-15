@@ -59,9 +59,7 @@ public:
   }
   bool activateCellularConnection() override { return current().activateCellularConnection(); }
   bool deactivateCellularConnection() override { return current().deactivateCellularConnection(); }
-  void setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete = {}) override {
-    current().setWirelessEnabled(enabled, std::move(onComplete));
-  }
+  void setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete = {}) override;
   void disconnect() override { current().disconnect(); }
   void forgetSsid(const std::string& ssid) override { current().forgetSsid(ssid); }
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override {

@@ -1,6 +1,8 @@
 #include "dbus/network/network_backend.h"
 
 #include "core/log.h"
+#include "dbus/service_notice.h"
+#include "i18n/i18n.h"
 
 #include <utility>
 
@@ -56,6 +58,22 @@ void NetworkBackend::setNetworkManagerOwned(bool owned) {
     }
   });
   emitCurrent();
+}
+
+void NetworkBackend::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
+  current().setWirelessEnabled(enabled, [this, standalone = m_active == Active::Standalone,
+                                         done = std::move(onComplete)](bool success) {
+    if (!success) {
+      if (standalone) {
+        service_notice::actionFailed(i18n::tr("notifications.internal.network"),
+                                     i18n::tr("notifications.internal.network-wireless-failed"));
+      }
+      emitCurrent();
+    }
+    if (done) {
+      done(success);
+    }
+  });
 }
 
 void NetworkBackend::emitCurrent() {

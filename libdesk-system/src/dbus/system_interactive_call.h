@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 
 class SystemBus;
 typedef struct sd_bus_message sd_bus_message;
@@ -18,5 +19,10 @@ namespace dbus {
   // system bus poll source dispatches.
   void callInteractive(SystemBus& bus, const char* service, const char* path, const char* iface, const char* method,
                        const InteractiveArgs& args, InteractiveReply reply);
+
+  using NamedInteractiveReply =
+      std::function<void(sd_bus_message* result, std::string error, std::string_view errorName)>;
+  void callInteractive(SystemBus& bus, const char* service, const char* path, const char* iface, const char* method,
+                       const InteractiveArgs& args, NamedInteractiveReply reply);
 
 } // namespace dbus

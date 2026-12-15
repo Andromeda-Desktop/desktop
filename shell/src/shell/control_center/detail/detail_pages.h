@@ -1,11 +1,13 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/detail/detail_page.h"
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <unordered_set>
@@ -65,6 +67,8 @@ namespace control_center {
     std::string m_error;
     std::optional<bool> m_pendingEnabled;
     std::chrono::steady_clock::time_point m_pendingSince;
+    LatestRequest m_toggleRequest;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
   };
 
   class BluetoothDetailPage final : public DetailPage {
