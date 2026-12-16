@@ -12,11 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 75483a37dcbbe912b26ca96e885e448ce878a4bf
+          ref: 0a1ea59e003c67de075ff9ed39605c87ca653877
           persist-credentials: false
       - name: Prepare disposable Ubuntu 26.04 image
         run: |
-          test "$(git rev-parse HEAD)" = "75483a37dcbbe912b26ca96e885e448ce878a4bf"
+          test "$(git rev-parse HEAD)" = "0a1ea59e003c67de075ff9ed39605c87ca653877"
           bash -n tests/e2e/files_filemanager1.sh
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t files-reveal-test - <<EOF
@@ -48,7 +48,7 @@ jobs:
               for attempt in 1 2 3; do
                 export OUT=/src/artifacts/files-reveal/$attempt
                 mkdir -p "$OUT"
-                bash -e tests/e2e/files_filemanager1.sh 2>&1 | tee "$OUT/walkthrough.log"
+                bash -e tests/e2e/files_filemanager1.sh 2>&1 | tee "$OUT/walkthrough.log" || { grep -E "FileManager1 show|selected [0-9]+ of|xdg_activation_v1.*activate" "$OUT/files.log" | tail -24; exit 1; }
                 grep -E "FileManager1 show|selected [0-9]+ of|xdg_activation_v1.*activate" "$OUT/files.log" | tail -24
               done
             '
