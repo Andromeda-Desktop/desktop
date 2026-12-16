@@ -21,7 +21,7 @@ jobs:
           path: ~/.cache/andromeda-ubuntu/build-26.04/ccache
           key: ubuntu-26.04-build-${{ github.run_id }}
           restore-keys: ubuntu-26.04-build-
-      - name: Static and design checks
+      - name: Static checks and baseline comparison
         run: |
           git diff --check e7161b978a8e7bb6cc74b1a070d7bc6a7043c802...
           git worktree add --detach /tmp/preview-core-baseline e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
@@ -35,14 +35,21 @@ jobs:
         env:
           UBUNTU_IMAGE_ONLY: "1"
         run: tools/ubuntu-build.sh 26.04
+      - name: Install isolated headless test tools
+        run: |
+          docker build -t preview-requester-test - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends dbus dbus-bin libglib2.0-bin jq sway wtype libgl1-mesa-dri fonts-noto-core && groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
       - name: Build Preview and replay the private-bus cases five times
         run: |
           docker run --rm --cpus 4 --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$PWD:/src:ro" -w /src \
+            -v "$PWD:/src" -w /src \
             -v "$HOME/.cache/andromeda-ubuntu/build-26.04/ccache:/ccache" -e CCACHE_DIR=/ccache \
             -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
-            andromeda-build:ubuntu-26.04 bash -euc '
+            preview-requester-test bash -euc '
               meson setup --prefix=/usr /tmp/b andromeda-preview
               meson compile -j4 -C /tmp/b andromeda-preview preview_bus_test selection_step_test
               meson test -C /tmp/b --no-rebuild --print-errorlogs --repeat 5 preview_bus selection_step
+              dbus-run-session -- bash -euo pipefail /src/.github/workflows/check-preview-requester-smoke.tmp.sh
             '

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -41,12 +42,14 @@ int main() {
   SessionBus server;
   SessionBus client;
   SessionBus other;
+  SessionBus replacement;
   const auto waitFor = [&](auto done) {
     const auto end = std::chrono::steady_clock::now() + 2s;
     do {
       server.processPendingEvents();
       client.processPendingEvents();
       other.processPendingEvents();
+      replacement.processPendingEvents();
       if (done()) {
         return true;
       }
@@ -175,6 +178,11 @@ int main() {
     wire->callMethodAsync("Close").onInterface(kLegacy)
         .uponReplyInvoke([](std::optional<sdbus::Error> error) { check(!error, "legacy owner close failed"); });
     check(waitFor([&] { return localCloses == 4 && closedA == 1; }), "legacy caller did not receive close");
+    auto owner = std::make_unique<Client>(client);
+    check(owner->quick.show(kUri, "parent-owned", true), "teardown show not sent");
+    check(waitFor([&] { return opens == 8; }), "teardown request did not open");
+    owner.reset();
+    check(waitFor([&] { return localCloses == 5; }) && visible.empty(), "destroying the scoped caller left the preview open");
     wire.reset();
     remote.reset();
   }
@@ -192,12 +200,39 @@ int main() {
   ).forInterface(kLegacy);
   server.connection().requestName(kService);
   Client legacy(client);
-  check(legacy.quick.show(kUri, "parent", true, 2, 13) && waitFor([&] { return opens == 8; }) && !fallbackToggle,
+  check(legacy.quick.show(kUri, "parent", true, 2, 13) && waitFor([&] { return opens == 9; }) && !fallbackToggle,
         "safe fallback did not open file");
   sushi->emitSignal("SelectionEvent").onInterface(kLegacy).withArguments(std::int32_t{4});
   legacy.quick.close();
   wire = sdbus::createProxy(client.connection(), kService, kPath);
   remote = sdbus::createProxy(other.connection(), kService, kPath);
   barrier();
-  check(legacy.steps.empty() && localCloses == 4, "fallback used global close or navigation");
+  check(legacy.steps.empty() && localCloses == 5, "fallback used global close or navigation");
+
+  // Queue an error from the old provider, then replace its well-known name before the client handles it.
+  // The delayed downgrade must not send a legacy ShowFileAt/ShowFile to the newly started Preview.
+  int errorsSent = 0;
+  sushi->addVTable(sdbus::registerMethod("ShowFileFor").implementedAs(
+      [&](const std::string&, const std::string&, bool, std::uint32_t, std::uint32_t, std::uint64_t, std::uint64_t) {
+        ++errorsSent;
+        throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.UnknownMethod"}, "old provider");
+      }
+  )).forInterface(kPreview);
+  Client restarting(client);
+  check(restarting.quick.show(kUri, "old-provider", true, 1, 2), "restart fixture show not sent");
+  for (int i = 0; i < 1000 && errorsSent == 0; ++i) {
+    server.processPendingEvents();
+    std::this_thread::sleep_for(1ms);
+  }
+  check(errorsSent == 1, "old provider did not queue the unsupported reply");
+  sushi.reset();
+  server.connection().releaseName(kService);
+  int unexpected = 0;
+  auto newService = sdbus::createObject(replacement.connection(), kPath);
+  newService->addVTable(sdbus::registerMethod("ShowFileAt").implementedAs(
+      [&](const std::string&, const std::string&, bool, std::uint32_t, std::uint32_t) { ++unexpected; }
+  )).forInterface(kPreview);
+  replacement.connection().requestName(kService);
+  check(waitFor([&] { return restarting.closed != 0 || unexpected != 0; })
+      && restarting.closed == 1 && unexpected == 0, "late fallback reached the replacement provider");
 }

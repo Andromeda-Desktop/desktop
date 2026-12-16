@@ -48,7 +48,7 @@ private:
   sdbus::IProxy* proxy();
 
   void showLegacy(const std::string& uri, const std::string& parentHandle,
-                  std::uint32_t index, std::uint32_t total, std::uint64_t request);
+                  std::uint32_t index, std::uint32_t total, std::uint64_t request, const std::string& owner);
   void finish(std::uint64_t request);
 
   const std::uint64_t m_requester;
