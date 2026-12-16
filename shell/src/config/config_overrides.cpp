@@ -2172,44 +2172,47 @@ bool ConfigService::clearOverrides(const std::vector<std::vector<std::string>>& 
   return mutateOverrides({}, paths, changed);
 }
 
-void ConfigService::moveLegacyAnimationSettings(
+void ConfigService::moveLegacyCompositorSettings(
     const std::function<std::string(std::string_view key)>& value, std::string_view failure,
     const std::function<void(const std::string& key, const std::string& value)>& set
 ) {
-  using Move = LegacyAnimationMove;
-  const auto held = [&] {
-    return std::ranges::all_of(m_legacyAnimationSent, [&](const auto& sent) { return value(sent.first) == sent.second; });
-  };
-  switch (m_legacyAnimationMove) {
-  case Move::NotStarted:
-    if (!hasOverride({"shell", "animation"})) {
-      m_legacyAnimationMove = Move::Finished;
-      return;
-    }
-    m_legacyAnimationSent = noctalia::config::legacyShellAnimationSettings(m_overridesTable);
-    if (!held()) {
-      for (const auto& [key, text] : m_legacyAnimationSent) {
-        set(key, text);
+  using Move = LegacyCompositorMove;
+  for (LegacyCompositorSection& section : m_legacyCompositorSections) {
+    const auto held = [&] {
+      return std::ranges::all_of(section.sent, [&](const auto& sent) { return value(sent.first) == sent.second; });
+    };
+    const std::vector<std::string> path{"shell", std::string(section.name)};
+    switch (section.move) {
+    case Move::NotStarted:
+      if (!hasOverride(path)) {
+        section.move = Move::Finished;
+        continue;
       }
-      m_legacyAnimationMove = Move::Waiting;
-      return;
+      section.sent = section.settings(m_overridesTable);
+      if (!held()) {
+        for (const auto& [key, text] : section.sent) {
+          set(key, text);
+        }
+        section.move = Move::Waiting;
+        continue;
+      }
+      break;
+    case Move::Waiting:
+      if (!failure.empty()) {
+        kLog.warn("compositor refused the [shell.{}] values ({}); kept them for the next start", section.name, failure);
+        section.move = Move::Finished;
+        continue;
+      }
+      if (!held()) {
+        continue;
+      }
+      break;
+    case Move::Finished:
+      continue;
     }
-    break;
-  case Move::Waiting:
-    if (!failure.empty()) {
-      kLog.warn("compositor refused the [shell.animation] values ({}); kept them for the next start", failure);
-      m_legacyAnimationMove = Move::Finished;
-      return;
-    }
-    if (!held()) {
-      return;
-    }
-    break;
-  case Move::Finished:
-    return;
+    section.move = Move::Finished;
+    (void)clearOverride(path);
   }
-  m_legacyAnimationMove = Move::Finished;
-  (void)clearOverride({"shell", "animation"});
 }
 
 void ConfigService::moveLegacyThemeKeys() {

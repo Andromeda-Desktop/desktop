@@ -259,6 +259,11 @@ void Slider::setThumbSize(float size) {
   markLayoutDirty();
 }
 
+void Slider::setThumbPressScale(float scale) {
+  m_thumbPressScale = std::max(1.0F, scale);
+  applyVisualState();
+}
+
 void Slider::setControlHeight(float height) {
   m_controlHeightPx = std::max(1.0F, height);
   updateGeometry();
@@ -503,6 +508,8 @@ void Slider::applyVisualState() {
   thumbStyle.border = thumbBorder;
   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
   m_thumb->setStyle(thumbStyle);
+  m_thumb->setTransformOrigin(m_thumbSizePx * 0.5F, m_thumbSizePx * 0.5F);
+  m_thumb->setScale(pressing && m_enabled ? m_thumbPressScale : 1.0F);
   updateSections();
 }
 

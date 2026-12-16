@@ -52,6 +52,7 @@ private:
   void rebuild();
   void rebuildEventList(float scale);
   void toggleEventsCard();
+  void toggleCalendarSystem();
   void updateWeather();
   void updateDateHeader();
   [[nodiscard]] float gridHeight(float scale) const;
@@ -111,5 +112,6 @@ private:
   AnimationManager::Id m_monthSlideAnimId = 0;
   bool m_showEventsCard = true;
   bool m_showWeekNumbers = false;
+  calendar_view::CalendarSystem m_system = calendar_view::CalendarSystem::Gregorian;
   Timer m_eventFadeTimer;
 };

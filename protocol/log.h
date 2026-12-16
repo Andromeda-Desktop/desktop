@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <format>
 #include <optional>
 #include <string_view>
@@ -67,6 +68,12 @@ enum class TtyStdio { Keep, Redirect };
 void initLogFile(std::string_view name, TtyStdio stdio = TtyStdio::Keep);
 // Blocks until every queued line is written and the file flushed. Tests and shutdown only, never a frame path.
 void flushLogs();
+// Does not wait: the writer flushes the file once the lines queued before this call are written. For a moment after
+// which the process may not run again to flush its buffer, such as a system sleep that may not resume.
+void requestLogFlush();
+// For `window` from now, every file line is flushed as it is written, so a crash in that time keeps the lines that
+// came before it (a buffered line is lost with the process, or cut where the buffer filled). For startup.
+void flushLogFileEachLineFor(std::chrono::steady_clock::duration window);
 // Writes the queued lines, ends the writer thread and writes later lines in place on the calling thread. For a
 // process that must hold no other thread, such as a zygote before it forks.
 void stopLogWriter();

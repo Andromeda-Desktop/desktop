@@ -206,6 +206,24 @@ remote_input_protocol_c = custom_target(
   output: 'andromeda-remote-input-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
 )
+toplevel_thumbnail_server_h = custom_target(
+  'andromeda-toplevel-thumbnail-v1-server-protocol.h',
+  input: 'protocols/andromeda-toplevel-thumbnail-v1.xml',
+  output: 'andromeda-toplevel-thumbnail-v1-server-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+)
+toplevel_thumbnail_client_h = custom_target(
+  'andromeda-toplevel-thumbnail-v1-client-protocol.h',
+  input: 'protocols/andromeda-toplevel-thumbnail-v1.xml',
+  output: 'andromeda-toplevel-thumbnail-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+)
+toplevel_thumbnail_protocol_c = custom_target(
+  'andromeda-toplevel-thumbnail-v1-protocol.c',
+  input: 'protocols/andromeda-toplevel-thumbnail-v1.xml',
+  output: 'andromeda-toplevel-thumbnail-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+)
 
 # andromedafx's vendored layer-shell scene helper needs this server header, so it
 # is generated before the subdir that consumes it.
@@ -1087,6 +1105,7 @@ core_sources = files(
   'src/server/tracker_motion.cpp',
   'src/server/app_menu.cpp',
   'src/server/focus_grab.cpp',
+  'src/server/toplevel_thumbnail.cpp',
   'src/server/fifo.cpp',
   'src/server/xdg_session.cpp',
   'src/server/commit_timing.cpp',
@@ -1165,6 +1184,7 @@ core_sources = files(
   'src/scene/surface_shadow.cpp',
   'src/scene/config_banner.cpp',
   'src/scene/fps_overlay.cpp',
+  'src/scene/screen_corners.cpp',
   'src/scene/quit_confirm.cpp',
   'src/scene/text_buffer.cpp',
   'src/scene/tab_bar.cpp',
@@ -1228,6 +1248,11 @@ andromeda_core = static_library(
     input_capture_protocol_c,
     remote_input_server_h,
     remote_input_protocol_c,
+    toplevel_thumbnail_server_h,
+    toplevel_thumbnail_protocol_c,
+    # The thumbnail protocol's code references these interfaces, and wlroots does not export its copies.
+    ext_image_capture_source_client_c,
+    ext_foreign_toplevel_list_client_c,
     toplevel_drag_server_h,
     toplevel_drag_c,
     xdg_session_server_h,

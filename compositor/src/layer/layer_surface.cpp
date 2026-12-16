@@ -984,19 +984,24 @@ namespace andromeda {
       pending = pending || blur.backdropPending();
     }
     double weighted = 0.0;
+    double weightedLower = 0.0;
+    double weightedUpper = 0.0;
     double area = 0.0;
-    float darkest = 1.0F;
-    float brightest = 0.0F;
     for (std::size_t i = 0; i < m_nodeLuminance.size() && i < m_nodeArea.size(); ++i) {
       if (m_nodeLuminance[i] && m_nodeArea[i] > 0) {
-        weighted += static_cast<double>(m_nodeLuminance[i]->mean) * m_nodeArea[i];
-        area += m_nodeArea[i];
-        darkest = std::min(darkest, m_nodeLuminance[i]->darkest);
-        brightest = std::max(brightest, m_nodeLuminance[i]->brightest);
+        const double nodeArea = m_nodeArea[i];
+        weighted += static_cast<double>(m_nodeLuminance[i]->mean) * nodeArea;
+        weightedLower += static_cast<double>(m_nodeLuminance[i]->lower) * nodeArea;
+        weightedUpper += static_cast<double>(m_nodeLuminance[i]->upper) * nodeArea;
+        area += nodeArea;
       }
     }
     if (sampled && area > 0.0) {
       m_backdropLuminance = static_cast<float>(weighted / area);
+      // One density covers every piece: it follows what lies behind most of the surface, so a dark sliver behind one
+      // piece does not thicken them all.
+      const auto darkest = static_cast<float>(weightedLower / area);
+      const auto brightest = static_cast<float>(weightedUpper / area);
       m_shadow.setBackdropLuminance(m_backdropLuminance);
       for (const auto& shape : m_shapeShadows) {
         shape->setBackdropLuminance(m_backdropLuminance);
@@ -1033,14 +1038,14 @@ namespace andromeda {
       if (!sample || m_nodeArea[probe.node] <= 0) {
         continue;
       }
-      if (probe.sent && std::abs(probe.sent->mean - sample->mean) < glass::kAdaptDeadband
+      if (probe.sent && std::abs(probe.sent->median - sample->median) < glass::kAdaptDeadband
           && std::abs(probe.sent->darkest - sample->darkest) < glass::kAdaptDeadband
           && std::abs(probe.sent->brightest - sample->brightest) < glass::kAdaptDeadband) {
         continue;
       }
       probe.sent = sample;
       dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
-                              sample->mean, sample->darkest, sample->brightest);
+                              sample->median, sample->darkest, sample->brightest);
     }
   }
 

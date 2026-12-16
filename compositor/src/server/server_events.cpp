@@ -47,6 +47,7 @@
 #include "protocols/async_file_writer.h"
 #include "core/screen_activity_recorder.h"
 #include "server/server_events_internal.h"
+#include "server/toplevel_thumbnail.h"
 #include "server/xdg_session.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -234,6 +235,9 @@ namespace andromeda {
           layer->applyConfig();
         }
       }
+    }
+    if (effects.screenCorners) {
+      syncScreenCorners();
     }
     if (effects.dialogAttachment) {
       // Focus moves promote views in the registry, so walk a snapshot.
@@ -595,10 +599,15 @@ namespace andromeda {
   }
 
   bool Server::viewCaptured(const View& view) const {
-    return view.m_captureSource != nullptr
-        && std::ranges::any_of(m_imageCopySessions, [&view](const std::unique_ptr<ImageCopySessionWatch>& watch) {
-             return watch->session != nullptr && watch->session->source == view.m_captureSource;
-           });
+    return std::ranges::any_of(m_imageCopySessions, [&view](const std::unique_ptr<ImageCopySessionWatch>& watch) {
+      return watch->session != nullptr && view.capturesFrom(watch->session->source);
+    });
+  }
+
+  bool Server::sourceCaptured(const wlr_ext_image_capture_source_v1* source) const {
+    return std::ranges::any_of(m_imageCopySessions, [source](const std::unique_ptr<ImageCopySessionWatch>& watch) {
+      return watch->session != nullptr && watch->session->source == source;
+    });
   }
 
   int Server::onStartupRulesTimer(void* data) {
@@ -801,13 +810,16 @@ namespace andromeda {
     server->updatePresenting();
     server->scheduleSuspensionSync();
     server->refreshCaptureRuleEffects(source);
+    if (server->m_toplevelThumbnails != nullptr) {
+      server->m_toplevelThumbnails->sessionEnded(source);
+    }
   }
 
   // `match.is_cast_target` follows the sessions on a window's source. Output sources match no view and change nothing.
   // Closing a cast window ends its session from inside ~View, while the registry holds the dying entry as null.
   void Server::refreshCaptureRuleEffects(const wlr_ext_image_capture_source_v1* source) {
     for (const auto& view : m_registry.all()) {
-      if (view != nullptr && view->m_captureSource == source) {
+      if (view != nullptr && view->capturesFrom(source)) {
         view->refreshStateRuleEffects();
       }
     }

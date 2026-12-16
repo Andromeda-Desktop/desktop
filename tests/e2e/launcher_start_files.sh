@@ -6,7 +6,24 @@ E2E_DIR=$(cd "$(dirname "$0")" && pwd)
 source "$E2E_DIR/lib.sh"
 POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 export E2E_DIR POINTER
-boot_headless 1
+
+warm=dev.andromeda.W07-Warm
+cold_mod=dev.andromeda.W07-ColdMod
+cold_start=dev.andromeda.W07-ColdStart
+missing=dev.andromeda.W07-Missing
+slow=dev.andromeda.W07-Slow
+export warm cold_mod cold_start missing slow
+mkdir -p "$RUNTIME/dbus-services"
+sed "s|</busconfig>|<servicedir>$RUNTIME/dbus-services</servicedir></busconfig>|" \
+  "$E2E_DIR/private-bus.conf" > "$RUNTIME/activation-bus.conf"
+for name in "$cold_mod" "$cold_start"; do
+  cat > "$RUNTIME/dbus-services/$name.service" <<SERVICE
+[D-BUS Service]
+Name=$name
+Exec=/usr/bin/python3 -I "$E2E_DIR/launcher_start_files_bus.py" "$name" "$OUT" false
+SERVICE
+done
+PRIVATE_BUS_CONFIG="$RUNTIME/activation-bus.conf" boot_headless 1
 
 # Use the standard Mod+E action, not an IPC substitute for the keyboard side of the test.
 printf '\n[keybinds]\n"Mod+E" = { action = "shell:default-app-open files", repeat = false }\n' >> "$RUNTIME/andromeda.toml"
@@ -47,6 +64,30 @@ Type=Application
 Name=ZZZ W07 Without Action
 Exec=$RUNTIME/record-launch without-action-main
 ENTRY
+cat > "$apps/dev.andromeda.W07-Hybrid.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=ZZZ W07 Hybrid
+DBusActivatable=true
+Exec=$RUNTIME/record-launch hybrid-exec
+ENTRY
+for name in "$warm" "$cold_mod" "$cold_start" "$missing" "$slow" w07-invalid; do
+  cat > "$apps/$name.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=ZZZ W07 Bus $name
+DBusActivatable=true
+ENTRY
+done
+cat >> "$apps/$cold_start.desktop" <<ENTRY
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+ENTRY
+# An unregistered manager is eligible through the standard MIME fallback too.
+printf "MimeType=inode/directory;\n" >> "$apps/$cold_mod.desktop"
+
 : > "$OUT/launches"
 
 BEFORE_NOCTALIA='
@@ -60,6 +101,7 @@ BEFORE_NOCTALIA='
   poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null 2>&1
 ' with_noctalia '
   WAIT_S=5
+  LOG="$OUT/noctalia.log"
   fail() { echo "FAIL: $*"; cat "$OUT/launches"; exit 1; }
   pick() { printf "[Default Applications]\ninode/directory=%s;\n" "$1" > "$HOME/.config/mimeapps.list"; }
   layer() { "$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)][0] // empty"; }
@@ -82,10 +124,16 @@ BEFORE_NOCTALIA='
     python3 -I "$E2E_DIR/launcher_start_files_target.py"
   }
 
+  press_mod_e() { "$POINTER" "$ow" "$oh" keyboard-only mod logo tap 18 mod none > /dev/null; }
+  has_owner() {
+    [[ $(gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus \
+      -m org.freedesktop.DBus.NameHasOwner "$1") == "(true,)" ]]
+  }
+
   check_pair() {
     local before
     before=$(count)
-    "$POINTER" "$ow" "$oh" keyboard-only mod logo tap 18 mod none > /dev/null
+    press_mod_e
     expect_launch "$1" "Mod+E $2"
     before=$(count)
     press_start_files
@@ -102,9 +150,67 @@ BEFORE_NOCTALIA='
   printf "[Default Applications]\n" > "$HOME/.config/mimeapps.list"
   check_pair with-action-new "with no registered default, using the first candidate"
 
-  # Removing both fixtures leaves no manager in the non-publishing test image.
+  pick w07-invalid.desktop
+  check_pair with-action-new "invalid D-Bus service ID retains executable fallback"
+
+  pick dev.andromeda.W07-Hybrid.desktop
+  check_pair hybrid-exec "cold Exec-backed handler"
+
+  python3 -I "$E2E_DIR/launcher_start_files_bus.py" "$warm" "$OUT" false > "$OUT/warm.log" 2>&1 &
+  wait_for "warm fixture did not acquire its exact bus name" has_owner "$warm"
+  pick "$warm.desktop"
+  check_pair "$warm Activate" "warm D-Bus-only handler"
+  [[ $(grep -cx "$warm" "$OUT/providers") == 1 ]] || fail "warm handler unexpectedly restarted"
+
+  ! has_owner "$cold_mod" || fail "Mod+E cold fixture already started"
+  pick "$cold_mod.desktop"
+  before=$(count)
+  press_mod_e
+  expect_launch "$cold_mod Activate" "Mod+E cold via D-Bus service lookup"
+  has_owner "$cold_mod" || fail "Mod+E did not activate bus service"
+  [[ $(grep -cx "$cold_mod" "$OUT/providers") == 1 ]] || fail "Mod+E duplicated the cold process"
+
+  ! has_owner "$cold_start" || fail "Start cold fixture already started"
+  pick "$cold_start.desktop"
+  before=$(count)
+  press_start_files
+  expect_launch "$cold_start ActivateAction new-window" "Start cold New Window with no Exec"
+  has_owner "$cold_start" || fail "Start did not activate bus service"
+  [[ $(grep -cx "$cold_start" "$OUT/providers") == 1 ]] || fail "Start duplicated the cold process"
+  wait_for "Start did not close after a cold accepted launch" closed
+  check_pair "$cold_start ActivateAction new-window" "warm advertised action stays preferred"
+
+  pick "$missing.desktop"
+  before=$(count)
+  mark=$(wc -l < "$OUT/noctalia.log")
+  press_mod_e
+  wait_log "$mark" "dbus activation of .*W07-Missing.*did not finish"
+  mark=$(wc -l < "$OUT/noctalia.log")
+  press_start_files
+  wait_log "$mark" "dbus activation of .*W07-Missing.*did not finish"
+  [[ $(count) == "$before" ]] || fail "absent bus service opened the wrong candidate"
+  wait_for "Start did not close after queuing the activation" closed
+  echo "PASS missing named service is logged without a different app opening"
+
+  python3 -I "$E2E_DIR/launcher_start_files_bus.py" "$slow" "$OUT" true > "$OUT/slow.log" 2>&1 &
+  wait_for "slow fixture did not acquire its exact bus name" has_owner "$slow"
+  pick "$slow.desktop"
+  mark=$(wc -l < "$OUT/noctalia.log")
+  before=$(count)
+  press_mod_e
+  expect_launch "$slow Activate" "Mod+E accepted by a slow handler"
+  wait_log "$mark" "dbus activation of .*W07-Slow.*did not finish" 8
+  [[ $(count) == $((before + 1)) ]] || fail "uncertain reply repeated launch or used a different handler"
+  echo "PASS no retry after delayed response"
+
+  # Keep one unregistered D-Bus candidate, then remove it as well.
   mkdir -p "$RUNTIME/removed"
   mv "$HOME/.local/share/applications"/w07-*.desktop "$RUNTIME/removed/"
+  printf "[Default Applications]\n" > "$HOME/.config/mimeapps.list"
+  check_pair "$cold_mod Activate" "fallback to the installed D-Bus-only directory handler"
+
+  # Removing all fixtures leaves no manager in the non-publishing test image.
+  mv "$HOME/.local/share/applications"/dev.andromeda.W07-*.desktop "$RUNTIME/removed/"
   before=$(count)
   press_start_files
   settle_shell

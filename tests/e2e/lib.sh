@@ -25,7 +25,7 @@ boot_headless() {
   # AUTOSTART: TOML string items, for a test that needs a client the compositor spawns itself.
   printf '[general]\nautostart = [%s]\n' "${AUTOSTART:-}" > "$RUNTIME/andromeda.toml"
   # One private bus for the whole session: apps the compositor spawns reach the shell on it, as in a real session.
-  dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --nofork --print-address=3 3> "$RUNTIME/bus.address" &
+  dbus-daemon --config-file="${PRIVATE_BUS_CONFIG:-$ROOT/tests/e2e/private-bus.conf}" --nofork --print-address=3 3> "$RUNTIME/bus.address" &
   poll_for 5 test -s "$RUNTIME/bus.address" || { echo "dbus-daemon did not start" >&2; exit 1; }
   BUS_ADDRESS=$(head -n 1 "$RUNTIME/bus.address")
   # NESTED_PARENT (a parent Wayland socket path): one output as a window on that session, with its GPU and vsync.

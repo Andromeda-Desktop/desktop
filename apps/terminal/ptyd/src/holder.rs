@@ -1555,6 +1555,8 @@ impl Holder {
                     // Jobs typed in a terminal yield to visible apps (QoS T1 = 100) and to launches.
                     "--property=CPUWeight=50",
                     "--property=IOWeight=50",
+                    // An OOM-killed job ends alone; systemd's default stop would kill the tab's shell with it.
+                    "--property=OOMPolicy=continue",
                 ])
                 .arg(format!("--unit={unit}"))
                 .arg("--")

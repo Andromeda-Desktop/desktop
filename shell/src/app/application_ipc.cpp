@@ -948,7 +948,7 @@ void Application::initIpc() {
     const DesktopEntry* entry = nullptr;
     if (match->second == Category::FileManager && !current.empty()) {
       const auto chosen = std::ranges::find_if(entries, [&current](const DesktopEntry& installed) {
-        return !installed.exec.empty() && installed.id + ".desktop" == current;
+        return (installed.dbusActivatable || !installed.exec.empty()) && installed.id + ".desktop" == current;
       });
       if (chosen != entries.end()) {
         entry = &*chosen;

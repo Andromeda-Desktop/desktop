@@ -67,10 +67,11 @@ namespace andromeda {
     );
 
     // Present the buffer at the animated size. `content` and `surfaceClip` use surface coordinates. A scene clip
-    // alone cannot express this, because it crops 1:1 and caps the destination at the committed surface size.
+    // alone cannot express this, because it crops 1:1 and caps the destination at the committed surface size. A
+    // `content` the size of `geometry` draws 1:1, shifted by `shiftX`, `shiftY` inside the clip.
     void applyCrop(
         wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& geometry, const wlr_box& content,
-        const wlr_box& surfaceClip
+        const wlr_box& surfaceClip, int shiftX = 0, int shiftY = 0
     ) const;
     // Undo applyCrop: real buffer size, no source box.
     void resetCrop(wlr_scene_tree* tree, wlr_surface* surface) const;

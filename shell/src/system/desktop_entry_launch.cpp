@@ -212,7 +212,7 @@ namespace {
     path.reserve(appId.size() + 1);
     path.push_back('/');
     for (const char c : appId) {
-      path.push_back(c == '.' ? '/' : c);
+      path.push_back(c == '.' ? '/' : c == '-' ? '_' : c);
     }
     return path;
   }
@@ -224,10 +224,6 @@ namespace {
       platformData.emplace("activation-token", sdbus::Variant{activationToken});
     }
     return platformData;
-  }
-
-  bool dbusCandidate(const desktop_entry_launch::LaunchOptions& options) {
-    return options.dbusActivatable && !options.dbusAppId.empty() && options.customCommand.empty();
   }
 
   // The app is not there to take the call: the launch falls back to Exec. A timeout is not one of them: the app runs
@@ -271,7 +267,7 @@ namespace {
         if (!error) {
           return;
         }
-        if (targetMissing(*error)) {
+        if (missing && targetMissing(*error)) {
           kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, error->getName());
           missing();
         } else {
@@ -346,27 +342,37 @@ namespace {
     NameOwnerWatch m_ownerWatch;
   };
 
-  // A running D-Bus-activatable app takes the launch over the bus, with no new process; otherwise `exec` runs on the
-  // main loop. True means the launch started.
-  bool activateOrExec(const desktop_entry_launch::LaunchOptions& options, std::function<bool()> exec) {
-    if (!dbusCandidate(options)) {
-      return exec();
+  bool activateOrExec(const desktop_entry_launch::LaunchOptions& options, std::function<bool()> exec = {}) {
+    if (!options.dbusActivatable || !g_application_id_is_valid(options.dbusAppId.c_str()) ||
+        (exec && !options.customCommand.empty())) {
+      return exec && exec();
     }
-    auto execLater = [exec, appId = options.dbusAppId] {
-      DeferredCall::callLater([exec, appId] {
-        // The caller already saw "started"; a failed fallback can only be logged.
-        if (!exec()) {
-          kLog.warn("launch of '{}' failed after D-Bus activation was not possible", appId);
-        }
-      });
-    };
+    std::function<void()> execLater;
+    if (exec) {
+      execLater = [exec = std::move(exec), appId = options.dbusAppId] {
+        DeferredCall::callLater([exec, appId] {
+          if (!exec()) {
+            kLog.warn("launch of '{}' failed after D-Bus activation was not possible", appId);
+          }
+        });
+      };
+    }
     SharedWorker::instance().post([options, execLater = std::move(execLater)] {
       LaunchBus* bus = LaunchBus::instance();
-      if (bus == nullptr || !bus->owned(options.dbusAppId)) {
+      if (execLater && (bus == nullptr || !bus->owned(options.dbusAppId))) {
         execLater();
         return;
       }
-      bus->activate(options, execLater);
+      if (bus == nullptr) {
+        kLog.warn("cannot activate '{}': no session bus", options.dbusAppId);
+        return;
+      }
+      try {
+        // A bus-only app is auto-started by this same method call if not already owned.
+        bus->activate(options, execLater);
+      } catch (const sdbus::Error& error) {
+        kLog.warn("dbus activation of '{}' failed: {}", options.dbusAppId, error.what());
+      }
     });
     return true;
   }
@@ -461,6 +467,9 @@ namespace desktop_entry_launch {
       resolved.dbusActivatable = entry.dbusActivatable;
     }
     resolved.desktopActionId.clear();
+    if (entry.exec.empty()) {
+      return activateOrExec(resolved);
+    }
 
     return activateOrExec(resolved, [entry, resolved] {
       const bool runAsSystemdService = effectiveRunAsSystemdService(resolved);
@@ -486,6 +495,9 @@ namespace desktop_entry_launch {
       resolved.dbusAppId = std::string(appName);
     }
     resolved.desktopActionId = action.id;
+    if (action.exec.empty()) {
+      return activateOrExec(resolved);
+    }
 
     return activateOrExec(
         resolved, [action, appName = std::string(appName), workingDir = std::string(workingDir), terminal, resolved] {

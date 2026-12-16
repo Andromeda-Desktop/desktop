@@ -242,14 +242,20 @@ saturation = 1.25
 [lens]
 ior = 1.5
 # Glass slab under the bezel, in bezel widths: a thicker slab bends the backdrop further at the rim.
-depth = 0.5
+depth = 3.5
+# Liquid bezel width, at most this fraction of the short side: the face inside it is flat and shows the backdrop 1:1
+# and sharp, like a water surface; a whole-height lens magnifies and smears it.
+band = 0.25
+# Liquid bezel width at full Liquid, logical px (a third of it at none): a tall panel (menu, launcher) keeps the bezel
+# of a capsule, so its face stays flat instead of mirroring the backdrop across its body.
+band_max = 24.0
 # Glass edge hairline width, logical px (scaled by the output and ui scale).
 rim_width = 1.0
 # The specular rim fades from the edge to nothing over this many logical px (smoothstep): a glow, not a drawn line.
 rim_falloff = 3.0
 # The rim line darkens the backdrop by up to this fraction where no key light faces it, so the edge reads over a bright
 # backdrop.
-rim_shade = 0.2
+rim_shade = 0.12
 # The least key light any standard rim pixel gets: the fill light's level on a straight edge, so the corners between
 # the key and fill lights keep a continuous line and read as curves, not a cut.
 rim_ambient = 0.375
@@ -263,6 +269,12 @@ soft_rim_spread = 30.0
 rim_pointer_boost = 0.9
 # Colour fringe: red bends this fraction of the lens shift less, blue more (Apple's lens shows yellow/magenta edges).
 dispersion = 0.04
+# Liquid rim light: the key and fill light the corners that face them; a straight edge toward the key keeps this much
+# light, the other straight edges liquid_rim_ambient, so the rim reads as light on a curve, not an even border.
+liquid_rim_edge = 0.45
+liquid_rim_ambient = 0.3
+# The liquid rim's glow fades over this many logical px inside the hairline: a thin specular line.
+liquid_rim_falloff = 1.5
 
 # Light-scheme recipe; the shell applies it to the compositor while the shell mode is light.
 [blur_light]
@@ -423,6 +435,14 @@ column = 164.0       # (360 - 24 - 8) / 2
 open_drag = 240.0    # drag distance that opens the sheet fully from its island
 detail_header = 48.0 # 9.16 detail page header
 
+[component.share_qr]  # a Wi-Fi join code on its white card (Share network, Hotspot)
+size = 216.0         # Share: the code
+padding = 20.0
+radius = 20.0
+size_small = 96.0    # Hotspot: the code beside the network name
+padding_small = 12.0
+gap_small = 16.0     # code to text
+
 [component.tile]
 height = 56.0
 radius = "= component.sheet.radius - component.sheet.padding"
@@ -454,6 +474,25 @@ padding = 8.0        # image-led card
 art = 56.0
 art_radius = 28.0    # pill: art / 2
 controls_gap = 8.0
+
+[component.mixer]  # sheet page 1: one card with a brightness and a volume row
+padding_v = 8.0
+padding_h = 12.0
+row = 40.0
+row_gap = 4.0
+track = 6.0          # thin accent line
+knob = 18.0
+knob_drag = 22.0     # knob while dragging
+icon_gap = 12.0
+value = 28.0         # value label width
+chip = 28.0          # output chip height
+chip_max = 120.0     # output chip max width
+
+[component.now]  # sheet page 1: media and phone tiles side by side
+art = 48.0
+art_radius = 12.0
+play = 32.0          # round play/pause over the half-width art
+progress = 4.0       # media progress line at the tile's bottom edge
 
 [component.edit]  # 9.16 edit mode
 badge_remove = 16.0  # label_2 circle at -4 / -4
@@ -510,6 +549,9 @@ gap = 8.0
 
 [component.field]  # 9.6
 height = 32.0
+# A field with its caption over the value (sign-in forms): caption, 4 gap, value.
+captioned_height = 52.0
+captioned_radius = 12.0
 radius = 8.0
 inset = 12.0
 symbol_inset = 8.0

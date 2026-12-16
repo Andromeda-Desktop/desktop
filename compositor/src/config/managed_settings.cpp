@@ -469,6 +469,8 @@ namespace andromeda {
         Spec{"general.freeze_background_apps", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.general.freezeBackgroundApps); }},
         Spec{"general.freeze_hidden_apps", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.general.freezeHiddenApps); }},
         Spec{"general.optimize_background_apps", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.general.optimizeBackgroundApps); }},
+        Spec{"screen_corners.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.screenCorners.enabled); }},
+        Spec{"screen_corners.size", Kind::Int, 1, 100, {}, [](const Config& c) { return text(c.screenCorners.size); }},
         Spec{"hot_corners.top_left.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.hotCorners.corners[0].enabled); }},
         Spec{"hot_corners.top_left.delay_ms", Kind::Int, 0, 10000, {}, [](const Config& c) { return text(c.hotCorners.corners[0].delayMs); }},
         Spec{"hot_corners.top_left.action", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.hotCorners.corners[0].action); }},

@@ -8,7 +8,6 @@
 #include "core/files/resource_paths.h"
 #include "core/input/cursor_shape.h"
 #include "core/input/keybind_matcher.h"
-#include "core/lazy_library.h"
 #include "core/log.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/link/link_service.h"
@@ -30,6 +29,7 @@
 #include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/qr_image.h"
 
 #include <algorithm>
 #include <chrono>
@@ -41,7 +41,6 @@
 #include <iterator>
 #include <memory>
 #include <pwd.h>
-#include <qrencode.h>
 #include <sdbus-c++/Error.h>
 #include <sdbus-c++/IConnection.h>
 #include <sdbus-c++/IProxy.h>
@@ -52,12 +51,6 @@
 #include <utility>
 #include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
-
-// clang-format off
-#define QRENCODE_FUNCTIONS(X) \
-  X(QRcode_encodeString) X(QRcode_free)
-// clang-format on
-LAZY_LIBRARY(QrencodeApi, qrencode, LAZY_SONAME_QRENCODE, QRENCODE_FUNCTIONS)
 
 namespace {
 
@@ -75,8 +68,6 @@ namespace {
   constexpr float kQrSize = 160.0F;
   constexpr float kQrPadding = 12.0F;
   constexpr float kQrCode = kQrSize - 2.0F * kQrPadding;
-  // Module colour of the mockup QR on its white box.
-  constexpr std::uint8_t kQrInk[3] = {0x14, 0x14, 0x18};
   // Text column beside the QR box: 592 content - 8 card - 32 padding - 160 QR - 24 gap.
   constexpr float kQrTextWidth = 368.0F;
   constexpr float kEnrolCircle = 128.0F;
@@ -1354,26 +1345,14 @@ void SetupWizardPanel::renderQr(Renderer& renderer) {
   if (m_qrUri.empty()) {
     return;
   }
-  const std::unique_ptr<QRcode, decltype(&QRcode_free)> qr(
-      qrencode().QRcode_encodeString(m_qrUri.c_str(), 0, QR_ECLEVEL_M, QR_MODE_8, 1), qrencode().QRcode_free
-  );
-  if (qr == nullptr) {
+  const auto qr = qr_image::render(m_qrUri, kQrCode * contentScale());
+  if (!qr.has_value()) {
     kLog.warn("pairing QR: cannot encode the URI");
     return;
   }
-  // Whole texels per module at twice the drawn size, so scaling keeps the module edges sharp.
-  const float drawn = kQrCode * contentScale();
-  const int texels = std::max(1, static_cast<int>(std::ceil(2.0F * drawn / static_cast<float>(qr->width))));
-  const int side = qr->width * texels;
-  std::vector<std::uint8_t> rgba(static_cast<std::size_t>(side) * side * 4, 0xFF);
-  for (int y = 0; y < side; ++y) {
-    for (int x = 0; x < side; ++x) {
-      if ((qr->data[((y / texels) * qr->width) + (x / texels)] & 1) != 0) {
-        std::memcpy(&rgba[(static_cast<std::size_t>(y) * side + x) * 4], kQrInk, 3);
-      }
-    }
-  }
-  (void)m_qrImage->setSourceRaw(renderer, rgba.data(), rgba.size(), side, side, side * 4, PixmapFormat::RGBA);
+  (void)m_qrImage->setSourceRaw(
+      renderer, qr->rgba.data(), qr->rgba.size(), qr->side, qr->side, qr->side * 4, PixmapFormat::RGBA
+  );
 }
 
 void SetupWizardPanel::startPairing() {

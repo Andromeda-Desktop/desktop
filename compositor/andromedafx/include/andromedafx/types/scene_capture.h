@@ -11,4 +11,21 @@
  */
 void andromedafx_scene_capture_source_set_scale(struct wlr_ext_image_capture_source_v1* source, float scale);
 
+/**
+ * Limit the buffers of a scene node source to max_width x max_height. A node
+ * larger than that at the source's scale renders at a reduced scale into the
+ * largest buffer that fits and keeps its aspect; a smaller node keeps its
+ * native size. Both bounds must be positive.
+ */
+void andromedafx_scene_capture_source_set_bounds(
+    struct wlr_ext_image_capture_source_v1* source, uint32_t max_width, uint32_t max_height
+);
+
+/**
+ * Destroy a source created with
+ * wlr_ext_image_capture_source_v1_create_with_scene_node() before its node.
+ * The source's destroy signal fires first.
+ */
+void andromedafx_scene_capture_source_destroy(struct wlr_ext_image_capture_source_v1* source);
+
 #endif

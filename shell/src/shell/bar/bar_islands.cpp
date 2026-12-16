@@ -112,7 +112,8 @@ namespace bar_detail {
     if (!instance.barConfig.islands) {
       return std::nullopt;
     }
-    for (const Box* island : instance.islands) {
+    for (std::size_t i = 0; i < instance.islandCount(); ++i) {
+      const Box* island = instance.islandBox(i);
       if (island == nullptr || !island->visible() || (only != nullptr && island != only)) {
         continue;
       }
@@ -130,6 +131,14 @@ namespace bar_detail {
     return std::nullopt;
   }
 
+  std::optional<std::size_t> islandLaneAt(const BarInstance& instance, float sx, float sy) {
+    for (std::size_t i = 0; i < instance.islandCount(); ++i) {
+      if (islandRectAt(instance, sx, sy, instance.islandBox(i)).has_value()) {
+        return instance.islandLane(i);
+      }
+    }
+    return std::nullopt;
+  }
 
 } // namespace
 
@@ -283,7 +292,131 @@ namespace bar_detail {
                           : static_cast<float>(config.paddingEnd >= 0 ? config.paddingEnd : config.padding);
   }
 
-  // Each island spans the bar's thickness and its section's extent plus an inset of 0.3 x thickness.
+  const std::vector<std::unique_ptr<Widget>>& barLaneWidgets(const BarInstance& instance, std::size_t lane) {
+    switch (lane) {
+    case 0: return instance.startWidgets;
+    case 1: return instance.centerWidgets;
+    default: return instance.endWidgets;
+    }
+  }
+
+  namespace {
+
+    SpacerWidget* islandBreakOf(const std::unique_ptr<Widget>& widget) {
+      auto* spacer = dynamic_cast<SpacerWidget*>(widget.get());
+      return spacer != nullptr && spacer->isIslandBreak() ? spacer : nullptr;
+    }
+
+    // Two neighbouring islands of one lane sit islandGap apart: the break spans the gap and both facing insets.
+    float barIslandBreakExtent(const BarConfig& config, std::size_t lane) {
+      const IslandInsets inset = barIslandInsets(config, lane);
+      return std::round(Tokens::componentIslandGap * config.scale) + inset.end + inset.start;
+    }
+
+  } // namespace
+
+  std::vector<BarLaneSegment> barLaneSegments(const BarInstance& instance, std::size_t lane) {
+    const auto& widgets = barLaneWidgets(instance, lane);
+    std::vector<BarLaneSegment> segments;
+    std::size_t first = 0;
+    for (std::size_t i = 0; i < widgets.size(); ++i) {
+      if (islandBreakOf(widgets[i]) != nullptr && widgets[i]->root() != nullptr && widgets[i]->root()->visible()) {
+        segments.push_back({first, i});
+        first = i + 1;
+      }
+    }
+    segments.push_back({first, widgets.size()});
+    return segments;
+  }
+
+  void resolveIslandBreaks(BarInstance& instance, Renderer& renderer, float areaW, float areaH) {
+    for (std::size_t lane = 0; lane < 3; ++lane) {
+      const auto& widgets = barLaneWidgets(instance, lane);
+      std::vector<SpacerWidget*> breaks;
+      // hasContent[k]: a visible widget sits between break k - 1 (or the lane start) and break k (or the lane end).
+      std::vector<bool> hasContent(1, false);
+      for (const auto& widget : widgets) {
+        if (auto* spacer = islandBreakOf(widget); spacer != nullptr) {
+          breaks.push_back(spacer);
+          hasContent.push_back(false);
+        } else if (dynamic_cast<SpacerWidget*>(widget.get()) == nullptr && widget->root() != nullptr
+                   && widget->root()->visible()) {
+          hasContent.back() = true;
+        }
+      }
+      for (std::size_t k = 0; k < breaks.size(); ++k) {
+        const bool active = instance.barConfig.islands && hasContent[k] && hasContent[k + 1];
+        const float extent = active ? barIslandBreakExtent(instance.barConfig, lane) : 0.0F;
+        if (breaks[k]->setBreakExtent(extent)) {
+          breaks[k]->layout(renderer, areaW, areaH);
+        }
+      }
+    }
+  }
+
+  void ensureExtraIslands(BarInstance& instance, bool withShadows) {
+    if (instance.slideRoot == nullptr || !instance.barConfig.islands) {
+      return;
+    }
+    std::size_t needed = 0;
+    for (std::size_t lane = 0; lane < 3; ++lane) {
+      for (const auto& widget : barLaneWidgets(instance, lane)) {
+        needed += islandBreakOf(widget) != nullptr ? 1 : 0;
+      }
+    }
+    // Islands paint under the content: they go in before the content clip, as the three lane islands do.
+    const auto insertIsland = [&instance](std::unique_ptr<Node> node) {
+      const auto& children = instance.slideRoot->children();
+      const auto it = std::ranges::find_if(children, [&](const auto& child) { return child.get() == instance.contentClip; });
+      return instance.contentClip != nullptr
+          ? instance.slideRoot->insertChildAt(static_cast<std::size_t>(it - children.begin()), std::move(node))
+          : instance.slideRoot->addChild(std::move(node));
+    };
+    while (instance.extraIslands.size() < needed) {
+      BarInstance::ExtraIsland extra;
+      if (withShadows) {
+        auto shadow = ui::box();
+        shadow->setHitTestVisible(false);
+        shadow->setZIndex(-1);
+        shadow->setVisible(false);
+        extra.shadow = static_cast<Box*>(insertIsland(std::move(shadow)));
+      }
+      auto island = ui::box();
+      island->setHitTestVisible(false);
+      island->setVisible(false);
+      extra.island = static_cast<Box*>(insertIsland(std::move(island)));
+      instance.extraIslands.push_back(extra);
+    }
+  }
+
+  void applyLaneIslandInk(BarInstance& instance, std::size_t lane, bool adaptive) {
+    const auto& widgets = barLaneWidgets(instance, lane);
+    if (std::ranges::none_of(widgets, [](const auto& widget) { return islandBreakOf(widget) != nullptr; })) {
+      return;
+    }
+    std::vector<std::size_t> islandOfSegment;
+    for (std::size_t k = 0; k < instance.extraIslands.size(); ++k) {
+      if (instance.extraIslands[k].lane == lane) {
+        islandOfSegment.push_back(instance.islands.size() + k);
+      }
+    }
+    islandOfSegment.push_back(lane);
+    const auto segments = barLaneSegments(instance, lane);
+    for (std::size_t j = 0; j < segments.size(); ++j) {
+      const std::size_t island = j < islandOfSegment.size() ? islandOfSegment[j] : lane;
+      if (island >= instance.islandAppearances.size()) {
+        continue;
+      }
+      for (std::size_t i = segments[j].first; i < segments[j].last; ++i) {
+        if (Node* node = widgets[i]->layoutBoundsNode(); node != nullptr) {
+          instance.islandAppearances[island].apply(*node, adaptive);
+        }
+      }
+    }
+  }
+
+  // Each island spans the bar's thickness and its widgets' extent plus an inset of 0.3 x thickness at both ends. A lane
+  // with a shown island_break has one island per segment; the last one is islands[lane].
   void layoutBarIslands(BarInstance& instance, bool isVertical) {
     if (!instance.barConfig.islands || instance.bg == nullptr || instance.slideRoot == nullptr) {
       return;
@@ -292,33 +425,24 @@ namespace bar_detail {
     float rootY = 0.0F;
     Node::absolutePosition(instance.slideRoot, rootX, rootY);
     const float cross = isVertical ? instance.bg->width() : instance.bg->height();
-    const std::array<Flex*, 3> sections{instance.startSection, instance.centerSection, instance.endSection};
-    for (std::size_t i = 0; i < sections.size(); ++i) {
-      Box* island = instance.islands[i];
-      const Flex* section = sections[i];
+    const auto place = [&](Box* island, Box* shadow, bool shown, float mainStart, float mainEnd, const IslandInsets& inset) {
       if (island == nullptr) {
-        continue;
+        return;
       }
-      const float main = section == nullptr ? 0.0F : (isVertical ? section->height() : section->width());
-      const bool shown = section != nullptr && section->visible() && main > 0.5F;
       island->setVisible(shown);
-      Box* shadow = instance.islandShadows[i];
       if (shadow != nullptr) {
         // With dsk shapes the compositor draws each island's shadow from its elevation.
         shadow->setVisible(shown && instance.islandShapes.empty());
       }
       if (!shown) {
-        continue;
+        return;
       }
-      float x = 0.0F;
-      float y = 0.0F;
-      Node::absolutePosition(section, x, y);
-      const IslandInsets inset = barIslandInsets(instance.barConfig, i);
+      const float main = mainEnd - mainStart;
       const float w = isVertical ? cross : main + inset.start + inset.end;
       const float h = isVertical ? main + inset.start + inset.end : cross;
       island->setPosition(
-          isVertical ? instance.bg->x() : x - rootX - inset.start,
-          isVertical ? y - rootY - inset.start : instance.bg->y()
+          isVertical ? instance.bg->x() : mainStart - rootX - inset.start,
+          isVertical ? mainStart - rootY - inset.start : instance.bg->y()
       );
       island->setSize(w, h);
       island->setRadius(std::min(w, h) * 0.5F);
@@ -332,6 +456,56 @@ namespace bar_detail {
         shadow->setPosition(island->x() + static_cast<float>(offset.x), island->y() + static_cast<float>(offset.y));
         shadow->setSize(w, h);
       }
+    };
+    for (auto& extra : instance.extraIslands) {
+      extra.lane = BarInstance::ExtraIsland::kUnassigned;
+    }
+    std::size_t nextExtra = 0;
+    const std::array<Flex*, 3> sections{instance.startSection, instance.centerSection, instance.endSection};
+    for (std::size_t lane = 0; lane < sections.size(); ++lane) {
+      const Flex* section = sections[lane];
+      const float main = section == nullptr ? 0.0F : (isVertical ? section->height() : section->width());
+      const bool shown = section != nullptr && section->visible() && main > 0.5F;
+      float x = 0.0F;
+      float y = 0.0F;
+      if (section != nullptr) {
+        Node::absolutePosition(section, x, y);
+      }
+      const float sectionStart = isVertical ? y : x;
+      const float sectionEnd = sectionStart + main;
+      const IslandInsets inset = barIslandInsets(instance.barConfig, lane);
+      const auto& widgets = barLaneWidgets(instance, lane);
+      const auto segments = shown ? barLaneSegments(instance, lane) : std::vector<BarLaneSegment>(1);
+      float segmentStart = sectionStart;
+      for (std::size_t j = 0; j < segments.size(); ++j) {
+        const bool last = j + 1 == segments.size();
+        float segmentEnd = sectionEnd;
+        float nextStart = sectionEnd;
+        if (!last) {
+          const Node* breakNode = widgets[segments[j].last]->layoutBoundsNode();
+          float bx = 0.0F;
+          float by = 0.0F;
+          Node::absolutePosition(breakNode, bx, by);
+          segmentEnd = isVertical ? by : bx;
+          nextStart = segmentEnd + (isVertical ? breakNode->height() : breakNode->width());
+        }
+        Box* island = nullptr;
+        Box* shadow = nullptr;
+        if (last) {
+          island = instance.islands[lane];
+          shadow = instance.islandShadows[lane];
+        } else if (nextExtra < instance.extraIslands.size()) {
+          auto& extra = instance.extraIslands[nextExtra++];
+          extra.lane = lane;
+          island = extra.island;
+          shadow = extra.shadow;
+        }
+        place(island, shadow, shown && segmentEnd - segmentStart > 0.5F, segmentStart, segmentEnd, inset);
+        segmentStart = nextStart;
+      }
+    }
+    for (std::size_t k = nextExtra; k < instance.extraIslands.size(); ++k) {
+      place(instance.extraIslands[k].island, instance.extraIslands[k].shadow, false, 0.0F, 0.0F, IslandInsets{});
     }
   }
 

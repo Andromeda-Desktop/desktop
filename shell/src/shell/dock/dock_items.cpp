@@ -781,7 +781,7 @@ namespace shell::dock {
       } else {
         item.iconFallback = static_cast<Glyph*>(areaNode->addChild(
             ui::glyph({
-                .glyph = "app-window",
+                .glyph = model.stack == Stack::Downloads ? "folder-down" : "app-window",
                 .glyphSize = iSize,
                 .color = colorSpecFromRole(ColorRole::Label1),
                 .width = iSize,

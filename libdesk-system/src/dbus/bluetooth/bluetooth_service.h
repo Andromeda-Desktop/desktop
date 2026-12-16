@@ -44,6 +44,9 @@ struct BluetoothDeviceInfo {
   bool trusted = false;
   bool connected = false;
   bool connecting = false;
+  // BlueZ 5.81+ reports each bearer; a phone's LE-only link is an app's background link, not one the user made.
+  bool hasClassicBearer = false;
+  bool classicConnected = false;
   bool hasRssi = false;
   std::int16_t rssi = 0;
   bool hasBattery = false;

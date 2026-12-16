@@ -28,10 +28,11 @@ namespace andromeda {
   // at and `clip` its visible part (surface coordinates). The surface sits at `originX`, `originY` in root surface
   // coordinates and scales about the geometry origin by content / geometry, so the root and its subsurfaces stay
   // together; `base` is its buffer source box (client viewport and scale). A scene clip cannot do this: it crops 1:1
-  // and caps at the committed surface size. Empty boxes when nothing of the surface is visible.
+  // and caps at the committed surface size. `shiftX`, `shiftY` move the presented surface inside the clip, so content
+  // can stick to any edge of its box. Empty boxes when nothing of the surface is visible.
   [[nodiscard]] constexpr PresentedPiece presentedPiece(
       const wlr_fbox& base, const wlr_box& geometry, const wlr_box& content, const wlr_box& clip, double originX,
-      double originY, int surfaceWidth, int surfaceHeight
+      double originY, int surfaceWidth, int surfaceHeight, int shiftX = 0, int shiftY = 0
   ) {
     if (content.width <= 0
         || content.height <= 0
@@ -46,10 +47,10 @@ namespace andromeda {
     const double fy = static_cast<double>(geometry.height) / content.height;
     // The whole surface, presented. Each edge maps from its surface coordinate, so a neighbour's shared edge maps the
     // same.
-    const double dx = geometry.x + (originX - geometry.x) / fx;
-    const double dy = geometry.y + (originY - geometry.y) / fy;
-    const double dr = geometry.x + (originX + surfaceWidth - geometry.x) / fx;
-    const double db = geometry.y + (originY + surfaceHeight - geometry.y) / fy;
+    const double dx = geometry.x + (originX - geometry.x) / fx + shiftX;
+    const double dy = geometry.y + (originY - geometry.y) / fy + shiftY;
+    const double dr = geometry.x + (originX + surfaceWidth - geometry.x) / fx + shiftX;
+    const double db = geometry.y + (originY + surfaceHeight - geometry.y) / fy + shiftY;
     const double right = dr < clip.x + clip.width ? dr : clip.x + clip.width;
     const double bottom = db < clip.y + clip.height ? db : clip.y + clip.height;
     const double left = dx > clip.x ? dx : clip.x;
