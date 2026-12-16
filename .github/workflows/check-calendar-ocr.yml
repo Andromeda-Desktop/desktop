@@ -1,0 +1,49 @@
+name: Check Ubuntu calendar OCR fixture
+on:
+  push:
+    branches: [ci/calendar-stock-ocr-verify]
+    paths: [.github/workflows/check-calendar-ocr.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check the stock Ubuntu E2E image before and after
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD~2)" = c5688661879706c0fa1e4c1e67d8104824398d57
+          bash -n tools/ubuntu-e2e.sh
+          git diff --check HEAD~2 HEAD~1
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          check_image() {
+            # Run the exact script up to the end of provisioning, without compiling the desktop.
+            git show "$1:tools/ubuntu-e2e.sh" | sed '/^names=(/,$d' > tools/calendar-ocr-image.sh
+            grep -q '^docker build ' tools/calendar-ocr-image.sh
+            ! grep -q '^docker run ' tools/calendar-ocr-image.sh
+            bash tools/calendar-ocr-image.sh 26.04
+          }
+          check_image HEAD~2
+          docker run --rm andromeda-e2e:ubuntu-26.04 bash -ec '
+            command -v magick
+            if command -v tesseract; then echo "The original image already has Tesseract"; exit 1; fi
+            echo "Confirmed the original test image lacks Tesseract"
+          '
+          check_image HEAD~1
+          docker run --rm andromeda-e2e:ubuntu-26.04 bash -ec '
+            command -v magick
+            command -v tesseract
+            tesseract --list-langs | grep -x eng
+            magick -size 640x120 xc:white -gravity center -font Noto-Sans -pointsize 52 -fill black -annotate +0+0 "January 2027" /tmp/month.png
+            tesseract /tmp/month.png /tmp/month --psm 6
+            cat /tmp/month.txt
+            grep -Fxq "January 2027" /tmp/month.txt
+          '
