@@ -1,0 +1,43 @@
+# Temporary branch-only verification; remove after checking the result.
+name: W10 notification shortcut verification
+
+on:
+  push:
+    branches: [workspace/notification-shortcut]
+    paths: [.github/workflows/w10-notification-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check script syntax
+        run: bash -n tests/e2e/notification_shortcut.sh
+      - name: Build Ubuntu test image
+        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+      - name: Enable software-rendering buffers
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+      - name: Replay the keyboard shortcuts and bell
+        env:
+          CXXFLAGS: -g0
+        run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 notification_shortcut notifications_tab_actions
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: w10-check-logs
+          path: |
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/*.log
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/
