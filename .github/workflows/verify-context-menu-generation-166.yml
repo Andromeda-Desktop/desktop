@@ -1,0 +1,48 @@
+name: Test context-menu lifecycle on Ubuntu
+on:
+  push:
+    branches: [verify/context-menu-generation-166]
+permissions:
+  contents: read
+concurrency:
+  group: context-menu-166-verification
+  cancel-in-progress: true
+jobs:
+  context-menu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/andromeda-ubuntu/build-26.04/ccache
+          key: ubuntu-26.04-build-${{ github.run_id }}
+          restore-keys: ubuntu-26.04-build-
+      - name: Verify checkout and prepare original sources
+        run: |
+          test "$(git rev-parse HEAD^)" = "e47e9ba13703e377f0ac60cb4269a49e597ce52a"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/verify-context-menu-generation-166.yml"
+          mkdir -p .menu-baseline
+          git archive "a5365908fe94db157cfd65f79e37c336c84e2092" libdesk-ui/src/ui/controls/context_menu_popup.cpp libdesk-ui/src/ui/controls/context_menu_popup.h shell/tests/context_menu_popup_test.cpp | tar -x -C .menu-baseline
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+      - name: Run candidate three times, assert original source regression, then run original tests
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CCACHE_DIR=/ccache -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -e ANDROMEDA_ASSETS_DIR=/src/libdesk-ui/assets -v "$HOME/.cache/andromeda-ubuntu/build-26.04/ccache:/ccache" -v "$PWD:/src" -w /src andromeda-build:ubuntu-26.04 bash -euo pipefail -c '
+            build=shell/build-debug
+            meson setup --buildtype=debug -Dtests=enabled "$build" shell
+            ninja -C "$build" -j4 context_menu_popup_test popup_glass_motion_test
+            meson test -C "$build" --no-rebuild --print-errorlogs --repeat=3 context_menu_popup popup_glass_motion
+            cp .menu-baseline/libdesk-ui/src/ui/controls/context_menu_popup.{cpp,h} libdesk-ui/src/ui/controls/
+            ninja -C "$build" -j4 context_menu_popup_test
+            if meson test -C "$build" --no-rebuild --print-errorlogs context_menu_popup; then
+              echo "ERROR: regression did not fail on original source"
+              exit 1
+            fi
+            grep -F "popup.isOpen() && picked.empty()" "$build/meson-logs/testlog.txt"
+            cp .menu-baseline/shell/tests/context_menu_popup_test.cpp shell/tests/
+            ninja -C "$build" -j4 context_menu_popup_test
+            meson test -C "$build" --no-rebuild --print-errorlogs --repeat=2 context_menu_popup
+          '
