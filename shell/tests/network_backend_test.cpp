@@ -49,6 +49,11 @@ namespace {
     void disconnect() override {}
     void forgetSsid(const std::string& /*ssid*/) override {}
     [[nodiscard]] bool hasSavedConnection(const std::string& /*ssid*/) const override { return false; }
+    void requestConnectionDetails(ConnectionDetailsCallback callback) override { callback(std::nullopt); }
+    [[nodiscard]] bool supportsAutoconnect() const noexcept override { return false; }
+    bool setAutoconnect(const std::string& /*ssid*/, bool /*enabled*/, AutoconnectCompletion /*onComplete*/) override {
+      return false;
+    }
 
   private:
     bool m_standalone;

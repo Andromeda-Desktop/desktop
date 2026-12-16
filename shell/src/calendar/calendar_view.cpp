@@ -1,5 +1,6 @@
 #include "calendar/calendar_view.h"
 
+#include "calendar/bikram_sambat.h"
 #include "calendar/calendar_types.h"
 #include "compositors/compositor_platform.h"
 #include "core/deferred_call.h"
@@ -30,6 +31,7 @@
 #include <ctime>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -117,6 +119,71 @@ namespace {
     return result;
   }
 
+  calendar_view::Date dateOf(std::chrono::sys_days day) {
+    const std::chrono::year_month_day ymd{day};
+    return {
+        .year = static_cast<int>(ymd.year()),
+        .month = static_cast<int>(static_cast<unsigned>(ymd.month())) - 1,
+        .day = static_cast<int>(static_cast<unsigned>(ymd.day())),
+    };
+  }
+
+  std::chrono::sys_days sysDaysOf(calendar_view::Date date) {
+    return std::chrono::sys_days{
+        std::chrono::year{date.year} / std::chrono::month{static_cast<unsigned>(date.month + 1)}
+        / std::chrono::day{static_cast<unsigned>(date.day)}
+    };
+  }
+
+  // The shown month as Gregorian days: its first day, its length, its title and the weekday its rows start on.
+  struct MonthSpan {
+    std::chrono::sys_days first;
+    int days = 0;
+    std::string title;
+    int firstDayOfWeek = 0;
+  };
+
+  MonthSpan gregorianSpan(int monthOffset) {
+    const calendar_view::State state = calendar_view::stateForOffset(monthOffset);
+    return {
+        .first = sysDaysOf({.year = state.displayYear, .month = state.displayMonth, .day = 1}),
+        .days = daysInMonth(state.displayYear, state.displayMonth),
+        .title = monthName(state.displayMonth) + " " + std::to_string(state.displayYear),
+        .firstDayOfWeek = localeFirstDayOfWeek(),
+    };
+  }
+
+  // The B.S. month `monthOffset` months from today's; none outside the table.
+  std::optional<MonthSpan> nepaliSpan(int monthOffset) {
+    const auto today = bikram_sambat::fromGregorian(sysDaysOf(calendar_view::stateForOffset(0).current));
+    if (!today.has_value()) {
+      return std::nullopt;
+    }
+    const int index = bikram_sambat::monthIndex(today->year, today->month) + monthOffset;
+    const int year = index / 12;
+    const int month = index % 12;
+    const auto first = bikram_sambat::toGregorian({.year = year, .month = month, .day = 1});
+    if (!first.has_value()) {
+      return std::nullopt;
+    }
+    // Nepali calendars print the week from Sunday, with Saturday, the weekly holiday, last.
+    return MonthSpan{
+        .first = *first,
+        .days = bikram_sambat::daysInMonth(year, month),
+        .title = std::string(bikram_sambat::monthName(month)) + " " + std::to_string(year),
+        .firstDayOfWeek = 0,
+    };
+  }
+
+  MonthSpan monthSpan(int monthOffset, calendar_view::CalendarSystem system) {
+    if (system == calendar_view::CalendarSystem::Nepali) {
+      if (auto span = nepaliSpan(monthOffset); span.has_value()) {
+        return std::move(*span);
+      }
+    }
+    return gregorianSpan(monthOffset);
+  }
+
 } // namespace
 
 namespace calendar_view {
@@ -138,6 +205,34 @@ namespace calendar_view {
     state.displayWeekday = static_cast<int>(std::chrono::weekday(std::chrono::sys_days{displayDate}).c_encoding());
     state.isCurrentMonth = state.displayYear == state.current.year && state.displayMonth == state.current.month;
     return state;
+  }
+
+  std::optional<int> monthOffsetOf(Date date, CalendarSystem system) {
+    const Date today = stateForOffset(0).current;
+    if (system == CalendarSystem::Gregorian) {
+      return (date.year - today.year) * 12 + (date.month - today.month);
+    }
+    const auto from = bikram_sambat::fromGregorian(sysDaysOf(today));
+    const auto to = bikram_sambat::fromGregorian(sysDaysOf(date));
+    if (!from.has_value() || !to.has_value()) {
+      return std::nullopt;
+    }
+    return bikram_sambat::monthIndex(to->year, to->month) - bikram_sambat::monthIndex(from->year, from->month);
+  }
+
+  bool monthAvailable(int monthOffset, CalendarSystem system) {
+    return system == CalendarSystem::Gregorian || nepaliSpan(monthOffset).has_value();
+  }
+
+  std::string nepaliDateText(Date date) {
+    if (!date.valid()) {
+      return {};
+    }
+    const auto nepali = bikram_sambat::fromGregorian(sysDaysOf(date));
+    if (!nepali.has_value()) {
+      return {};
+    }
+    return std::format("{} {} {}", nepali->day, bikram_sambat::monthName(nepali->month), nepali->year);
   }
 
   int dateKey(Date date) noexcept { return date.year * 10000 + (date.month + 1) * 100 + date.day; }
@@ -180,11 +275,12 @@ namespace calendar_view {
     }
 
     const State state = stateForOffset(options.monthOffset);
-    const int year = state.displayYear;
-    const int month = state.displayMonth;
-    options.monthLabel.setText(monthName(month) + " " + std::to_string(year));
+    const MonthSpan span = monthSpan(options.monthOffset, options.system);
+    options.monthLabel.setText(span.title);
     const bool focusedOnToday = options.monthOffset == 0 && options.selected == state.current;
-    if (focusedOnToday) {
+    if (!options.monthLabelTooltip.empty()) {
+      options.monthLabel.setTooltip(options.monthLabelTooltip);
+    } else if (focusedOnToday) {
       options.monthLabel.clearTooltip();
     } else {
       options.monthLabel.setTooltip(i18n::tr("control-center.calendar.today"));
@@ -196,7 +292,7 @@ namespace calendar_view {
         : 0.0F;
     const float dayGridWidth = std::max(0.0F, layout.width - weekOverhead);
 
-    const int firstDayOfWeek = localeFirstDayOfWeek();
+    const int firstDayOfWeek = span.firstDayOfWeek;
     std::array<std::string, 7> weekdays;
     for (int index = 0; index < 7; ++index) {
       std::tm value{};
@@ -231,18 +327,19 @@ namespace calendar_view {
       weekdayRow->addChild(std::move(tile));
     }
 
-    const int firstWeekdayOffset = (state.displayWeekday - firstDayOfWeek + 7) % 7;
-    const int previousMonth = month == 0 ? 11 : month - 1;
-    const int previousYear = month == 0 ? year - 1 : year;
-    const int previousDays = daysInMonth(previousYear, previousMonth);
-    const int monthDays = daysInMonth(year, month);
-    const int nextMonth = month == 11 ? 0 : month + 1;
-    const int nextYear = month == 11 ? year + 1 : year;
+    // The 42 cells as Gregorian days: the month's own days, led and trailed by its neighbours'.
+    const auto weekdayOfFirst = static_cast<int>(std::chrono::weekday(span.first).c_encoding());
+    const int firstWeekdayOffset = (weekdayOfFirst - firstDayOfWeek + 7) % 7;
+    const std::chrono::sys_days firstCell = span.first - std::chrono::days{firstWeekdayOffset};
+    const auto cellDate = [firstCell](int index) { return dateOf(firstCell + std::chrono::days{index}); };
+    const auto inMonthCell = [&](int index) {
+      return index >= firstWeekdayOffset && index < firstWeekdayOffset + span.days;
+    };
 
-    std::array<std::vector<ColorSpec>, 32> eventDots;
+    std::array<std::vector<ColorSpec>, 42> eventDots;
     if (options.snapshot != nullptr) {
-      const int firstKey = dateKey({.year = year, .month = month, .day = 1});
-      const int lastKey = dateKey({.year = year, .month = month, .day = monthDays});
+      const int firstKey = dateKey(cellDate(firstWeekdayOffset));
+      const int lastKey = dateKey(cellDate(firstWeekdayOffset + span.days - 1));
       const auto now = std::chrono::system_clock::now();
       for (const CalendarEvent& event : options.snapshot->events) {
         const auto [eventStart, eventEnd] = localEventDayRange(event);
@@ -251,9 +348,9 @@ namespace calendar_view {
         }
         const float eventAlpha = eventPassed(event, now) ? kPassedEventAlpha : 1.0F;
         const ColorSpec color = eventColor(event, eventAlpha);
-        for (int day = 1; day <= monthDays; ++day) {
-          const int key = dateKey({.year = year, .month = month, .day = day});
-          auto& dots = eventDots[static_cast<std::size_t>(day)];
+        for (int index = firstWeekdayOffset; index < firstWeekdayOffset + span.days; ++index) {
+          const int key = dateKey(cellDate(index));
+          auto& dots = eventDots[static_cast<std::size_t>(index)];
           if (key >= eventStart && key <= eventEnd && dots.size() < 3) {
             dots.push_back(color);
           }
@@ -268,25 +365,16 @@ namespace calendar_view {
     dayGrid->setSize(dayGridWidth, 6.0F * layout.dayCellHeight + 5.0F * layout.gap);
     dayGrid->setMinCellHeight(layout.dayCellHeight);
 
-    int inMonthDay = 1;
-    int trailingDay = 1;
     for (int index = 0; index < 42; ++index) {
-      Date date{.year = year, .month = month};
-      int monthShift = 0;
-      bool inMonth = false;
-      if (index < firstWeekdayOffset) {
-        date.day = previousDays - firstWeekdayOffset + index + 1;
-        date.year = previousYear;
-        date.month = previousMonth;
-        monthShift = -1;
-      } else if (inMonthDay > monthDays) {
-        date.day = trailingDay++;
-        date.year = nextYear;
-        date.month = nextMonth;
-        monthShift = 1;
-      } else {
-        date.day = inMonthDay++;
-        inMonth = true;
+      const Date date = cellDate(index);
+      const bool inMonth = inMonthCell(index);
+      const int monthShift = inMonth ? 0 : (index < firstWeekdayOffset ? -1 : 1);
+      // Each cell shows its day in the shown calendar; the neighbours' days too.
+      int dayNumber = date.day;
+      if (options.system == CalendarSystem::Nepali) {
+        if (const auto nepali = bikram_sambat::fromGregorian(firstCell + std::chrono::days{index}); nepali.has_value()) {
+          dayNumber = nepali->day;
+        }
       }
 
       auto tile = std::make_unique<GridTile>();
@@ -295,7 +383,7 @@ namespace calendar_view {
       tile->setJustify(FlexJustify::Center);
 
       auto button = ui::button({
-          .text = std::to_string(date.day),
+          .text = std::to_string(dayNumber),
           .fontSize = Style::fontSizeBody * options.scale,
           .contentAlign = ButtonContentAlign::Center,
           .variant = ButtonVariant::Ghost,
@@ -311,7 +399,7 @@ namespace calendar_view {
       }
 
       // Today = accent circle; the selected day (when not today) = fill_2 circle; other months label_3.
-      const bool isToday = inMonth && state.isCurrentMonth && date.day == state.current.day;
+      const bool isToday = inMonth && date == state.current;
       if (!inMonth) {
         Button::ButtonPalette muted = Button::defaultPalette(ButtonVariant::Ghost);
         muted.normal.label = colorSpecFromRole(ColorRole::Label3);
@@ -342,7 +430,7 @@ namespace calendar_view {
 
       // The dots overlay the button's foot, 2 above the cell bottom (proto .o-d.ev::after), so the digit stays centred.
       if (inMonth) {
-        const auto& colors = eventDots[static_cast<std::size_t>(date.day)];
+        const auto& colors = eventDots[static_cast<std::size_t>(index)];
         const float n = static_cast<float>(colors.size());
         float x = (layout.dayButtonSize - n * layout.dotDiameter - std::max(0.0F, n - 1.0F) * layout.dotGap) * 0.5F;
         const float y = (layout.dayCellHeight + layout.dayButtonSize) * 0.5F - layout.dotGap - layout.dotDiameter;
@@ -374,10 +462,7 @@ namespace calendar_view {
       weekColumn->addChild(spacer(layout.weekColumnWidth, layout.weekdayHeight));
 
       const int thursdayColumn = (4 - firstDayOfWeek + 7) % 7;
-      const auto firstThursday =
-          std::chrono::sys_days(std::chrono::year{year} / std::chrono::month{static_cast<unsigned>(month + 1)} / 1)
-          - std::chrono::days{firstWeekdayOffset}
-          + std::chrono::days{thursdayColumn};
+      const auto firstThursday = firstCell + std::chrono::days{thursdayColumn};
       for (int row = 0; row < 6; ++row) {
         auto labelBox = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center});
         labelBox->setSize(layout.weekColumnWidth, layout.dayButtonSize);

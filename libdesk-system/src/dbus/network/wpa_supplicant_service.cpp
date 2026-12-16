@@ -1,10 +1,12 @@
 #include "dbus/network/wpa_supplicant_service.h"
 
 #include "core/log.h"
+#include "dbus/network/property_read.h"
 #include "dbus/system_bus.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <map>
 #include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/Types.h>
@@ -83,6 +85,51 @@ namespace {
       ssid = ssid.substr(1, ssid.size() - 2);
     }
     return ssid;
+  }
+
+  std::string macToString(const std::vector<std::uint8_t>& bytes) {
+    std::string out;
+    for (const auto byte : bytes) {
+      if (!out.empty()) {
+        out += ':';
+      }
+      out += std::format("{:02x}", byte);
+    }
+    return out;
+  }
+
+  // What the BSS advertises. Empty when it advertises key management this does not name. A BSS offering both PSK and
+  // SAE is "psk": which one the join used is not in the BSS.
+  std::string bssSecurity(const VariantMap& props) {
+    std::vector<std::string> keyMgmt;
+    for (const char* element : {"RSN", "WPA"}) {
+      const auto keys = propOr(propOr(props, element, VariantMap{}), "KeyMgmt", std::vector<std::string>{});
+      keyMgmt.insert(keyMgmt.end(), keys.begin(), keys.end());
+    }
+    const auto has = [&](std::string_view part) {
+      return std::ranges::any_of(keyMgmt, [&](const std::string& key) { return key.contains(part); });
+    };
+    if (has("eap")) {
+      return "wpa-eap";
+    }
+    const bool sae = has("sae");
+    const bool psk = has("psk");
+    if (sae && psk) {
+      return "psk";
+    }
+    if (sae) {
+      return "sae";
+    }
+    if (psk) {
+      return "wpa-psk";
+    }
+    if (has("owe")) {
+      return "owe";
+    }
+    if (!keyMgmt.empty()) {
+      return {};
+    }
+    return propOr(props, "Privacy", false) ? "wep" : "open";
   }
 
   bool under(const std::string& path, const std::string& parent) {
@@ -396,6 +443,25 @@ bool WpaSupplicantService::activateAccessPoint(const AccessPointInfo& ap, const 
   return addAndSelect(args, "psk");
 }
 
+bool WpaSupplicantService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) {
+  if (ssid.empty()) {
+    return false;
+  }
+  VariantMap args;
+  args["ssid"] = ssidVariant(ssid);
+  args["scan_ssid"] = sdbus::Variant{std::int32_t{1}};
+  if (security == HiddenSecurity::Password) {
+    if (psk.empty()) {
+      return false;
+    }
+    args["key_mgmt"] = sdbus::Variant{std::string{"WPA-PSK"}};
+    args["psk"] = sdbus::Variant{psk};
+  } else {
+    args["key_mgmt"] = sdbus::Variant{std::string{"NONE"}};
+  }
+  return addAndSelect(args, "hidden");
+}
+
 void WpaSupplicantService::disconnect() {
   if (auto* iface = firstInterface(); iface != nullptr) {
     callAsync(*iface, "Disconnect");
@@ -467,6 +533,54 @@ void WpaSupplicantService::forgetSsid(const std::string& ssid) {
   } catch (const sdbus::Error& e) {
     kLog.warn("forgetSsid failed: {}", e.what());
   }
+}
+
+bool WpaSupplicantService::setAutoconnect(const std::string& /*ssid*/, bool /*enabled*/, AutoconnectCompletion /*onComplete*/) {
+  return false;
+}
+
+void WpaSupplicantService::requestConnectionDetails(ConnectionDetailsCallback callback) {
+  if (!callback) {
+    return;
+  }
+  std::string interfacePath;
+  std::string bssPath;
+  if (m_state.kind == NetworkConnectivity::Wireless && m_state.connected) {
+    for (const auto& [path, iface] : m_interfaces) {
+      if (propOr(iface.props, "Ifname", std::string{}) == m_state.interfaceName) {
+        interfacePath = path;
+        bssPath = std::string(propOr(iface.props, "CurrentBSS", sdbus::ObjectPath{"/"}));
+        break;
+      }
+    }
+  }
+  if (interfacePath.empty()) {
+    callback(std::nullopt);
+    return;
+  }
+
+  auto gather = std::make_shared<network_dbus::DetailsGather>();
+  gather->callback = std::move(callback);
+  const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
+  network_dbus::gatherProperties(
+      m_bus, kWpaBusName, lifetimeToken, gather, interfacePath, kWpaIfaceInterface,
+      [gather](const network_dbus::PropertyMap& props) {
+        if (const auto mac = network_dbus::propertyAs<std::vector<std::uint8_t>>(props, "MACAddress");
+            mac.has_value() && mac->size() == 6) {
+          gather->details.macAddress = macToString(*mac);
+        }
+      }
+  );
+  network_dbus::gatherProperties(
+      m_bus, kWpaBusName, lifetimeToken, gather, bssPath, kWpaBssInterface,
+      [gather](const network_dbus::PropertyMap& props) {
+        if (const auto mhz = network_dbus::propertyAs<std::uint16_t>(props, "Frequency"); mhz.has_value() && *mhz != 0U) {
+          gather->details.frequencyMhz = *mhz;
+        }
+        gather->details.security = bssSecurity(props);
+      }
+  );
+  gather->release();
 }
 
 void WpaSupplicantService::rebuildState() {

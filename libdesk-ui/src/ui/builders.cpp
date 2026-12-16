@@ -221,6 +221,9 @@ namespace ui {
     if (props.placeholder.has_value()) {
       control->setPlaceholder(*props.placeholder);
     }
+    if (props.caption.has_value()) {
+      control->setCaption(*props.caption);
+    }
     if (props.fontSize.has_value()) {
       control->setFontSize(*props.fontSize);
     }

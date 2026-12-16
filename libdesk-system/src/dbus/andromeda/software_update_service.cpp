@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dbus/andromeda/session_outdated.h"
 #include "dbus/session_bus.h"
 #include "dbus/service_notice.h"
 #include "i18n/i18n.h"
@@ -199,6 +200,16 @@ void SoftwareUpdateService::load() {
             m_errors = props.at("Errors").get<std::vector<std::string>>();
           } catch (const std::exception& e) {
             kLog.warn("Update1 properties: {}", e.what());
+          }
+          // Update1 reloads after any package database change, so an update run outside Settings lands here too.
+          try {
+            const bool outdated = session_outdated::restartNeeded();
+            if (outdated && !m_sessionOutdated) {
+              kLog.info("system files this session runs on were updated; a restart is needed");
+            }
+            m_sessionOutdated = outdated;
+          } catch (const std::exception& e) {
+            kLog.debug("restart check: {}", e.what());
           }
           notify();
         });

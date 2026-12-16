@@ -18,6 +18,7 @@ namespace andromeda {
     bool animation = false;
     bool overview = false;
     bool hotCorners = false;
+    bool screenCorners = false;
     bool layout = false;
     bool workspaces = false;
     bool general = false;
@@ -41,6 +42,7 @@ namespace andromeda {
           || animation
           || overview
           || hotCorners
+          || screenCorners
           || layout
           || workspaces
           || general
@@ -91,6 +93,7 @@ namespace andromeda {
     bool effects = false;
     // Whether a modal dialog attaches to its parent: the global switch or a rule that may opt one out.
     bool dialogAttachment = false;
+    bool screenCorners = false;
 
     [[nodiscard]] bool any() const {
       return outputState
@@ -106,7 +109,8 @@ namespace andromeda {
           || input
           || overview != Overview::None
           || effects
-          || dialogAttachment;
+          || dialogAttachment
+          || screenCorners;
     }
 
     [[nodiscard]] bool invalidatesOverview() const {

@@ -625,7 +625,9 @@ void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
     return;
   }
   for (auto& inst : m_instances) {
-    if (inst->output == output && inst->centerSection != nullptr && inst->barConfig.islands) {
+    // Widgets the user put in the center lane stay visible: the island gives up its rest pill for them.
+    if (inst->output == output && inst->centerSection != nullptr && inst->barConfig.islands
+        && inst->barConfig.centerWidgets.empty()) {
       inst->centerSection->setVisible(!hidden);
     }
   }
@@ -648,6 +650,9 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     if (instance->output != output || !cfg.islands) {
       continue;
     }
+    // Center-lane widgets take the island's resting place: the island then shows only for a banner or a live
+    // activity, as on a bar without islands.
+    const bool restless = !cfg.centerWidgets.empty();
     if (!horizontal) {
       if (instance->bg == nullptr || m_platform == nullptr || instance->bg->width() <= 0.0F) {
         return instance->centerSpace;
@@ -661,6 +666,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
           .edgeMargin = cfg.marginEdge,
           .height = instance->bg->width(),
           .width = std::max(0.0F, static_cast<float>(it->logicalWidth) - 4.0F * (instance->bg->width() + 2.0F * kGap)),
+          .restless = restless,
           .lane = cfg.position == "right" ? IslandLane::Right : IslandLane::Left,
           .scale = cfg.scale,
           .opacity = instance->hideOpacity,
@@ -686,11 +692,17 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     };
     limit(instance->islands[0], true);
     limit(instance->islands[2], false);
+    for (const auto& extra : instance->extraIslands) {
+      if (extra.lane == 0 || extra.lane == 2) {
+        limit(extra.island, extra.lane == 0);
+      }
+    }
     instance->centerSpace = CenterIslandSpace{
         .edgeMargin = cfg.marginEdge,
         .height = instance->bg->height(),
         .width = std::max(0.0F, 2.0F * (halfFree - kGap)),
         .bottom = cfg.position == "bottom",
+        .restless = restless,
         .scale = cfg.scale,
         .opacity = instance->hideOpacity,
         .backgroundOpacity = cfg.backgroundOpacity,
@@ -743,10 +755,11 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 6> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 7> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
-    key = {space->width, space->height, static_cast<float>(space->edgeMargin), space->opacity,
-           space->backgroundOpacity, space->borderWidth};
+    key = {space->width,       space->height,           static_cast<float>(space->edgeMargin),
+           space->opacity,     space->backgroundOpacity, space->borderWidth,
+           space->restless ? 1.0F : 0.0F};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;
@@ -1092,9 +1105,34 @@ std::optional<BarConfig> Bar::configForBar(wl_output* output, std::string_view b
   return instance->barConfig;
 }
 
+namespace {
+
+  std::optional<std::array<float, 4>> trayIslandRect(const BarInstance& instance) {
+    for (const auto& owned : instance.endWidgets) {
+      const Widget* widget = owned.get();
+      if (dynamic_cast<const TrayWidget*>(widget) == nullptr) {
+        continue;
+      }
+      const Node* node = widget->barHoverBox();
+      if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
+        node = widget->outerNode();
+      }
+      if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
+        return std::nullopt;
+      }
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(node, x, y);
+      return islandRectAt(instance, x + node->width() * 0.5F, y + node->height() * 0.5F);
+    }
+    return std::nullopt;
+  }
+
+} // namespace
+
 void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) const {
-  // The tray drawer and the notification center hang under the status island and end at its trailing edge, as when
-  // they are opened by a click on it.
+  // The tray drawer hangs under the tray's island and the notification center under the status island, each ending at
+  // the island's trailing edge, as when they are opened by a click on it.
   const bool endSheet = panelId == "tray-drawer" || panelId == "notification-center";
   if (panelId == "launcher") {
     fillLauncherSource(request);
@@ -1119,6 +1157,11 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
       float y = 0.0F;
       Node::absolutePosition(statusIsland, x, y);
       r = {x, y, statusIsland->width(), statusIsland->height()};
+      if (panelId == "tray-drawer") {
+        if (const auto trayIsland = trayIslandRect(*instance)) {
+          r = *trayIsland;
+        }
+      }
     } else if (instance->sheetTracker != nullptr) {
       r = instance->sheetTrackerRect;
     } else if (vertical && statusShown) {

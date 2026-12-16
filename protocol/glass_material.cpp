@@ -35,10 +35,10 @@ namespace glass {
   const float kAdaptDeadband = 0.04F;
 
   Tone compactTone(Tone current, float luminance) noexcept {
-    if (luminance >= 0.0F && luminance <= 0.35F) {
+    if (luminance >= 0.0F && luminance <= 0.42F) {
       return Tone::Dark;
     }
-    if (luminance >= 0.55F && luminance <= 1.0F) {
+    if (luminance >= 0.48F && luminance <= 1.0F) {
       return Tone::Light;
     }
     return current;
@@ -98,7 +98,11 @@ namespace glass {
     if (settings.style == Style::Liquid || settings.style == Style::Clear) {
       const bool sheet = settings.style == Style::Liquid && (kind == Kind::Sheet || kind == Kind::Menu);
       const float* range = sheet ? kLiquidSheetClarity : kLiquidClarity;
-      const float clarity = std::lerp(range[0], range[1], std::clamp(settings.liquidBlur, 0.0F, 1.0F));
+      // Clear shapes show the backdrop sharp through the lens, like Apple's Clear; Clear sheets and menus keep the blur
+      // under their text.
+      const float clarity = settings.style == Style::Clear && shape
+                                ? 1.0F
+                                : std::lerp(range[0], range[1], std::clamp(settings.liquidBlur, 0.0F, 1.0F));
       const float level = std::lerp(0.1F, 1.0F, std::clamp(settings.lens, 0.0F, 1.0F));
       // No sharp lens layer: the bezel bends the blurred backdrop, so the blur reaches the edge with no hard band.
       return {

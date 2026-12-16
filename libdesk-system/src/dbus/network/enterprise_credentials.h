@@ -17,6 +17,7 @@ namespace network_enterprise {
   enum class EapMethod : std::uint8_t {
     Peap, // Protected EAP: the eduroam and Windows-domain default.
     Ttls, // Tunneled TLS.
+    Tls,  // Client-certificate authentication; no password and no inner method.
   };
 
   // Inner (phase 2) authentication. Password-based methods only; EAP-in-EAP
@@ -37,6 +38,12 @@ namespace network_enterprise {
     return kind == network_manager_security::KeyManagement::Enterprise;
   }
 
+  // EAP-TLS satisfies plain wpa-eap and the 192-bit suite alike.
+  [[nodiscard]] constexpr bool certAuthUsable(network_manager_security::KeyManagement kind) noexcept {
+    return kind == network_manager_security::KeyManagement::Enterprise
+        || kind == network_manager_security::KeyManagement::EnterpriseSuiteB;
+  }
+
   struct EnterpriseCredentials {
     EapMethod eap = EapMethod::Peap;
     Phase2Auth phase2 = Phase2Auth::MsChapV2;
@@ -45,6 +52,9 @@ namespace network_enterprise {
     security::SecureBuffer password;
     std::string caCertPath;        // Absolute path; empty means use the system CA store.
     std::string domainSuffixMatch; // RADIUS server name suffix to require.
+    std::string clientCertPath;    // Tls only. Absolute path to the client certificate or a PKCS#12 bundle.
+    std::string privateKeyPath;    // Tls only. Absolute path; empty means the key is inside clientCertPath (PKCS#12).
+    security::SecureBuffer privateKeyPassword; // Tls only. Empty for an unencrypted key.
 
     bool operator==(const EnterpriseCredentials&) const = default;
   };
@@ -55,10 +65,28 @@ namespace network_enterprise {
     MissingPassword,
     UnsupportedPhase2,
     CaCertNotAbsolute,
+    MissingClientCert,
+    ClientCertNotAbsolute,
+    KeyNotAbsolute,
   };
+
+  struct CertificatePaths {
+    std::string clientCert;
+    std::string privateKey;
+
+    bool operator==(const CertificatePaths&) const = default;
+  };
+
+  // A PKCS#12 bundle holds certificate and key in one file, so NM gets the same path for both.
+  [[nodiscard]] inline CertificatePaths certificatePaths(const EnterpriseCredentials& credentials) {
+    return {credentials.clientCertPath,
+            credentials.privateKeyPath.empty() ? credentials.clientCertPath : credentials.privateKeyPath};
+  }
 
   [[nodiscard]] inline std::string_view eapName(EapMethod method) noexcept {
     switch (method) {
+    case EapMethod::Tls:
+      return "tls";
     case EapMethod::Ttls:
       return "ttls";
     case EapMethod::Peap:
@@ -95,11 +123,23 @@ namespace network_enterprise {
     if (credentials.identity.empty()) {
       return Validation::MissingIdentity;
     }
-    if (credentials.password.empty()) {
-      return Validation::MissingPassword;
-    }
-    if (!phase2Supported(credentials.eap, credentials.phase2)) {
-      return Validation::UnsupportedPhase2;
+    if (credentials.eap == EapMethod::Tls) {
+      if (credentials.clientCertPath.empty()) {
+        return Validation::MissingClientCert;
+      }
+      if (!credentials.clientCertPath.starts_with('/')) {
+        return Validation::ClientCertNotAbsolute;
+      }
+      if (!credentials.privateKeyPath.empty() && !credentials.privateKeyPath.starts_with('/')) {
+        return Validation::KeyNotAbsolute;
+      }
+    } else {
+      if (credentials.password.empty()) {
+        return Validation::MissingPassword;
+      }
+      if (!phase2Supported(credentials.eap, credentials.phase2)) {
+        return Validation::UnsupportedPhase2;
+      }
     }
     if (!credentials.caCertPath.empty() && !credentials.caCertPath.starts_with('/')) {
       return Validation::CaCertNotAbsolute;
@@ -129,31 +169,48 @@ namespace network_enterprise {
     std::vector<std::string> eap;
     std::string identity;
     std::string anonymousIdentity;
-    std::string phase2Auth;
-    std::string_view password; // Into the credentials it was built from.
+    std::string phase2Auth;    // Empty for Tls: no inner method is written.
+    std::string_view password; // Into the credentials it was built from; empty for Tls.
     bool systemCaCerts = false;
     std::vector<std::uint8_t> caCert;
     std::string domainSuffixMatch;
+    std::vector<std::uint8_t> clientCert; // Tls only.
+    std::vector<std::uint8_t> privateKey; // Tls only.
+    std::string_view privateKeyPassword;  // Tls only; into the credentials it was built from.
 
     bool operator==(const EapSetting&) const = default;
   };
 
-  // The setting's password views the credentials: they must outlive it.
-  EapSetting buildEapSetting(EnterpriseCredentials&&) = delete;
-  [[nodiscard]] inline EapSetting buildEapSetting(const EnterpriseCredentials& credentials) {
+  // The setting's passwords view the credentials: they must outlive it. `paths` are the files NM reads, which may be
+  // copies of the ones the user chose.
+  EapSetting buildEapSetting(EnterpriseCredentials&&, const CertificatePaths&) = delete;
+  [[nodiscard]] inline EapSetting buildEapSetting(
+      const EnterpriseCredentials& credentials, const CertificatePaths& paths
+  ) {
     EapSetting setting;
     setting.eap.emplace_back(eapName(credentials.eap));
     setting.identity = credentials.identity;
     setting.anonymousIdentity = credentials.anonymousIdentity;
-    setting.phase2Auth = std::string(phase2Name(credentials.phase2));
-    setting.password = credentials.password.text();
     setting.domainSuffixMatch = credentials.domainSuffixMatch;
+    if (credentials.eap == EapMethod::Tls) {
+      setting.clientCert = caCertUriBytes(paths.clientCert);
+      setting.privateKey = caCertUriBytes(paths.privateKey);
+      setting.privateKeyPassword = credentials.privateKeyPassword.text();
+    } else {
+      setting.phase2Auth = std::string(phase2Name(credentials.phase2));
+      setting.password = credentials.password.text();
+    }
     if (credentials.caCertPath.empty()) {
       setting.systemCaCerts = true;
     } else {
       setting.caCert = caCertUriBytes(credentials.caCertPath);
     }
     return setting;
+  }
+
+  EapSetting buildEapSetting(EnterpriseCredentials&&) = delete;
+  [[nodiscard]] inline EapSetting buildEapSetting(const EnterpriseCredentials& credentials) {
+    return buildEapSetting(credentials, certificatePaths(credentials));
   }
 
 } // namespace network_enterprise

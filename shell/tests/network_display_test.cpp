@@ -1,7 +1,9 @@
 #include "dbus/network/network_display.h"
 #include "dbus/network/network_types.h"
 
+#include <cstdint>
 #include <cstring>
+#include <optional>
 #include <print>
 
 namespace {
@@ -98,6 +100,21 @@ int main() {
       || internetReachFromNm(9) != InternetReach::Unknown) {
     std::println(stderr, "network_display_test: NM connectivity maps to the wrong reach");
     ok = false;
+  }
+
+  const struct {
+    std::uint32_t mhz;
+    std::optional<std::uint32_t> channel;
+  } channels[] = {
+      {2412, 1},   {2437, 6},   {2472, 13},      {2484, 14},       {5180, 36},       {5805, 161},
+      {5935, 2},   {5955, 1},   {6115, 33},      {7115, 233},      {60480, 2},       {2413, std::nullopt},
+      {0, std::nullopt}, {5925, std::nullopt}, {3660, std::nullopt},
+  };
+  for (const auto& c : channels) {
+    if (network_display::wifiChannelForFrequency(c.mhz) != c.channel) {
+      std::println(stderr, "network_display_test: wrong channel for {} MHz", c.mhz);
+      ok = false;
+    }
   }
 
   return ok ? 0 : 1;

@@ -16,6 +16,7 @@
 #include "server/color_manager.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
+#include "server/toplevel_thumbnail.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
@@ -354,6 +355,7 @@ namespace andromeda {
       wl_list_remove(&m_captureSourceDestroy.link);
       m_captureSource = nullptr;
     }
+    dropThumbnailSources();
     if (m_captureScene != nullptr) {
       wlr_scene_node_destroy(&m_captureScene->tree.node);
       m_captureScene = nullptr;
@@ -1083,6 +1085,9 @@ namespace andromeda {
     }
     if (m_captureSource != nullptr) {
       andromedafx_scene_capture_source_set_scale(m_captureSource, output->wlr()->scale);
+    }
+    for (ToplevelThumbnailSource* thumbnail : m_thumbnailSources) {
+      andromedafx_scene_capture_source_set_scale(thumbnail->source, output->wlr()->scale);
     }
     forEachSurface(&Output::notifySurfaceScaleIter, output);
     forEachPopupSurface(&Output::notifySurfaceScaleIter, output);

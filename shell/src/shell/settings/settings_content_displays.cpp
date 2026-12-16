@@ -50,10 +50,13 @@ namespace {
       m_image = image.get();
       addChild(std::move(image));
       resize(width, height);
-      m_paletteConn = paletteChanged().connect([this] {
-        m_stale = true;
-        markLayoutDirty();
-      });
+      m_paletteConn = paletteChanged().connect([this] { redraw(); });
+    }
+
+    // Draws again at the next layout, for a state the drawing reads (hover, drag).
+    void redraw() {
+      m_stale = true;
+      markLayoutDirty();
     }
 
     void resize(float width, float height) {
@@ -1393,6 +1396,8 @@ namespace settings {
       // Room above for a model's top slab and below for a monitor's stand or a laptop's deck.
       const float kCanvasInsetY = Tokens::spaceP24;
       constexpr float kStandRoom = 28.0F;
+      // About half the canvas: the size a display has beside another, so one alone does not fill it.
+      constexpr float kMaxFaceHeight = kCanvasHeight * 0.48F;
       const float scale = ctx.scale;
       const float canvasWidth =
           std::max(metrics::kPickerTileWidth * 3.0F, metrics::liveContentWidth() - Style::spaceLg * 2.0F);
@@ -1465,13 +1470,21 @@ namespace settings {
       }
       // The width keeps room for the widest tile on each side, so a tile dragged past the end of the row stays seen.
       int widestActive = 0;
+      int tallest = 0;
+      int activeCount = 0;
       for (const DisplayLayoutRect& r : rects) {
         widestActive = r.active ? std::max(widestActive, r.w) : widestActive;
+        tallest = std::max(tallest, r.h);
+        activeCount += r.active ? 1 : 0;
       }
-      const float fit = std::min(
+      // One display on its own would fill the canvas; it stays the size a display has beside another.
+      const float fit = std::min({
           (canvasWidth - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxX - minX + 2 * widestActive)),
-          (kCanvasHeight - 2.0F * kCanvasInsetY - kStandRoom) / static_cast<float>(std::max(1, maxY - minY))
-      );
+          (kCanvasHeight - 2.0F * kCanvasInsetY - kStandRoom) / static_cast<float>(std::max(1, maxY - minY)),
+          kMaxFaceHeight / static_cast<float>(std::max(1, tallest)),
+      });
+      // With one display on the desktop there is nothing to arrange it against: it can be picked, not dragged.
+      const bool canArrange = activeCount >= 2;
       // The layout sits centred in the canvas; a dragged tile may use the canvas margin around it but not leave it.
       const float marginX = std::max(0.0F, canvasWidth - static_cast<float>(maxX - minX) * fit) * 0.5F * scale;
       const float marginY =
@@ -1508,13 +1521,26 @@ namespace settings {
           float pressLayoutY = 0.0F;
           int lastNx = 0;
           int lastNy = 0;
+          bool hovered = false;
           Button* button = nullptr;
+          SvgArt* model = nullptr; // drawn lifted while hovered or dragged
         };
         auto drag = std::make_shared<DragState>();
         const bool positionLocked = locked(ctx, heads[r.index], "position");
-        const bool draggable = r.active && !positionLocked;
-        const bool striped =
-            !r.active && (lidHeld(ctx, heads[r.index]) || mirrorSourceOf(ctx, heads[r.index].name) != nullptr);
+        const bool draggable = r.active && !positionLocked && canArrange;
+        const bool builtIn = isBuiltIn(heads[r.index]);
+        const bool held = lidHeld(ctx, heads[r.index]);
+        // A held built-in panel is a laptop with its lid shut; a held or mirroring display shows stripes.
+        DisplayModelScreen screen = DisplayModelScreen::Off;
+        if (r.active) {
+          screen = DisplayModelScreen::Lit;
+        } else if (held && builtIn) {
+          screen = DisplayModelScreen::Closed;
+        } else if (held || mirrorSourceOf(ctx, heads[r.index].name) != nullptr) {
+          screen = DisplayModelScreen::Striped;
+        } else {
+          screen = DisplayModelScreen::Off;
+        }
         const float tileW = static_cast<float>(r.w) * fit * scale;
         const float tileH = static_cast<float>(r.h) * fit * scale;
         // The model carries no text; the name and state are in the switcher, the head and this tooltip.
@@ -1566,7 +1592,11 @@ namespace settings {
                 drag->button->setZIndex(0);
                 drag->button->setCursorShape(draggable ? CursorShape::Grab : CursorShape::Pointer);
               }
-              if (!std::exchange(drag->dragging, false) || !draggable) {
+              const bool wasDragging = std::exchange(drag->dragging, false);
+              if (drag->model != nullptr) {
+                drag->model->redraw();
+              }
+              if (!wasDragging || !draggable) {
                 if (select) {
                   select(name);
                 }
@@ -1588,8 +1618,8 @@ namespace settings {
               }
             },
             .configure = [drag, layoutPtr, rects, r, fit, unit, scale, minX, minY, restX, restY, snapThreshold,
-                          marginX, marginY, draggable, striped, selected, stateGlyph, tileW, tileH, vpX, vpY,
-                          builtIn = isBuiltIn(heads[r.index])](Button& button) {
+                          marginX, marginY, draggable, screen, selected, stateGlyph, tileW, tileH, vpX, vpY,
+                          builtIn](Button& button) {
               drag->button = &button;
               button.setTabStop(false);
               button.setDirection(FlexDirection::Vertical);
@@ -1610,6 +1640,9 @@ namespace settings {
                   drag->dragging = true;
                   drag->button->setZIndex(10);
                   drag->button->setCursorShape(CursorShape::Grabbing);
+                  if (drag->model != nullptr) {
+                    drag->model->redraw();
+                  }
                 }
                 const int dx = static_cast<int>(std::lround((curLayoutX - drag->pressLayoutX) / unit));
                 const int dy = static_cast<int>(std::lround((curLayoutY - drag->pressLayoutY) / unit));
@@ -1641,8 +1674,20 @@ namespace settings {
                     drag->button->setPosition(restX, restY);
                     drag->button->markPaintDirty();
                   }
+                  if (drag->model != nullptr) {
+                    drag->model->redraw();
+                  }
                 });
               }
+              // Under the pointer the model rises a little and shows a faint ring; picked up, it rises further.
+              const auto hover = [drag](bool on) {
+                drag->hovered = on;
+                if (drag->model != nullptr) {
+                  drag->model->redraw();
+                }
+              };
+              button.setOnEnter([hover] { hover(true); });
+              button.setOnLeave([hover] { hover(false); });
 
               // The model in canvas units; its face is the tile inside the selection ring.
               const float tileX = (marginX + restX) / scale;
@@ -1655,9 +1700,7 @@ namespace settings {
                   .h = tileH / scale - 2.0F * kRingInset,
                   .vpX = vpX,
                   .vpY = vpY,
-                  .screen = r.active ? DisplayModelScreen::Lit
-                      : striped      ? DisplayModelScreen::Striped
-                                     : DisplayModelScreen::Off,
+                  .screen = screen,
                   .selected = selected,
                   .ringOffset = kRingInset - Style::focusRingWidth * 0.5F,
                   .ringWidth = Style::focusRingWidth,
@@ -1665,20 +1708,25 @@ namespace settings {
               };
               const DisplayModelArt art = displayModelArt(spec);
               auto model = std::make_unique<SvgArt>(
-                  [spec](float /*width*/, float /*height*/) {
+                  [spec, drag](float /*width*/, float /*height*/) {
                     DisplayModelSpec now = spec;
                     now.accent = colorForRole(ColorRole::Accent);
+                    now.hovered = drag->hovered;
+                    now.lift = drag->dragging ? kDisplayModelMaxLift : drag->hovered ? 1.5F : 0.0F;
                     return displayModelArt(now).svg;
                   },
                   art.w * scale, art.h * scale
               );
               model->setPosition((art.x - tileX) * scale, (art.y - tileY) * scale);
+              drag->model = model.get();
               button.addChild(std::move(model));
               if (stateGlyph != nullptr && tileH >= 28.0F * scale) {
                 button.addChild(ui::column(
                     {.align = FlexAlign::Center, .justify = FlexJustify::Center, .flexGrow = 1.0F},
+                    // A shut lid leaves the floor showing where the screen was, so there the glyph takes the label colour.
                     ui::glyph({.glyph = stateGlyph, .glyphSize = 16.0F * scale,
-                               .color = fixedColorSpec(rgbaHex(0xFFFFFF99))})
+                               .color = screen == DisplayModelScreen::Closed ? colorSpecFromRole(ColorRole::Label2)
+                                                                             : fixedColorSpec(rgbaHex(0xFFFFFF99))})
                 ));
               }
               button.setParticipatesInLayout(false);
@@ -1758,8 +1806,9 @@ namespace settings {
       const bool held = lidHeld(ctx, heads[i]);
       Flex* card = addSettingsGroupCard(content, {}, ctx.scale);
       card->setGap(Style::spaceSm * ctx.scale);
+      // The canvas shows the setup as it is, one display included; the switcher only helps with two or more.
+      addArrangementCanvas(*card, ctx);
       if (heads.size() >= 2) {
-        addArrangementCanvas(*card, ctx);
         addDisplaySwitcher(*card, ctx, selectedName);
       }
       addDisplayHead(*card, heads[i], ctx.edits[i], ctx, held);

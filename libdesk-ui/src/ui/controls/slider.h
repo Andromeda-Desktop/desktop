@@ -22,6 +22,8 @@ public:
   void setEnabled(bool enabled);
   void setTrackHeight(float height);
   void setThumbSize(float size);
+  // The thumb grows by `scale` while it is pressed.
+  void setThumbPressScale(float scale);
   void setControlHeight(float height);
   // Filled: the fill spans the full height from the start edge and there is no thumb.
   void setFilled(bool filled);
@@ -88,5 +90,6 @@ private:
   float m_trackRadius = 0.0F;
   float m_trackHeight = Style::sliderTrackHeight;
   float m_thumbSizePx = Style::sliderThumbSize;
+  float m_thumbPressScale = 1.0F;
   float m_controlHeightPx = Style::controlHeight;
 };

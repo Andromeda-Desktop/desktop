@@ -7,6 +7,7 @@
 #include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/panel/panel_button_style.h"
 #include "shell/panel/panel_manager.h"
 #include "system/icon_resolver.h"
 #include "ui/controls/button.h"
@@ -136,7 +137,7 @@ namespace control_center {
     }
     LayoutConstraints constraints;
     constraints.setExactWidth(width);
-    const float top = m_top != nullptr ? m_top->measure(renderer, constraints).height + m_root->gap() : 0.0F;
+    const float top = m_top != nullptr && m_top->visible() ? m_top->measure(renderer, constraints).height + m_root->gap() : 0.0F;
     return top + m_content->measure(renderer, constraints).height + m_root->gap() + m_footer->measure(renderer, constraints).height;
   }
 
@@ -427,10 +428,23 @@ namespace control_center {
     text->setFlexGrow(1.0F);
     text->setFlexShrink(1.0F);
     Label* title = nullptr;
-    text->addChild(label(title, Tokens::typeBody, s, row.enabled ? ColorRole::Label1 : ColorRole::Label3, row.title));
     Label* second = nullptr;
-    if (twoLine) {
-      text->addChild(label(second, Tokens::typeFootnote, s, ColorRole::Label2, row.secondary));
+    const auto addSecond = [&] {
+      if (twoLine) {
+        text->addChild(label(second, Tokens::typeFootnote, s, ColorRole::Label2, row.secondary));
+      }
+    };
+    if (row.labelAbove) {
+      addSecond();
+    }
+    if (row.monoTitle) {
+      text->addChild(label(title, Tokens::typeMono, s, row.enabled ? ColorRole::Label1 : ColorRole::Label3, row.title));
+      title->setFontFamily(std::string(Tokens::fontMono));
+    } else {
+      text->addChild(label(title, Tokens::typeBody, s, row.enabled ? ColorRole::Label1 : ColorRole::Label3, row.title));
+    }
+    if (!row.labelAbove) {
+      addSecond();
     }
     button->addChild(std::move(text));
     float trailingWidth = 0.0F;
@@ -469,6 +483,24 @@ namespace control_center {
       action->setMaxWidth(Tokens::sizeRow * 3 * s);
       trailingWidth += Tokens::sizeRow * 3 + Tokens::componentListRowInset;
     }
+    std::unique_ptr<Flex> icons;
+    if (!row.icons.empty()) {
+      icons = std::make_unique<Flex>();
+      icons->setDirection(FlexDirection::Horizontal);
+      icons->setAlign(FlexAlign::Center);
+      icons->setGap(Tokens::spaceP8 * s);
+      for (const RowIcon& icon : row.icons) {
+        auto iconButton = std::make_unique<Button>();
+        panel_button_style::configureHeaderIconButton(*iconButton, s);
+        iconButton->setGlyph(icon.glyph);
+        iconButton->setTooltip(icon.tooltip);
+        iconButton->setEnabled(icon.enabled);
+        iconButton->setOnClick(icon.onClick);
+        icons->addChild(std::move(iconButton));
+        trailingWidth += Tokens::sizeControlM + Tokens::spaceP8;
+      }
+      trailingWidth += Tokens::componentListRowInset - Tokens::spaceP8;
+    }
     std::unique_ptr<Toggle> toggle;
     if (row.toggle.has_value()) {
       toggle = ui::toggle({
@@ -494,6 +526,14 @@ namespace control_center {
       slot->setJustify(FlexJustify::Center);
       slot->setPadding(0.0F, Tokens::componentListRowInset * s, 0.0F, 0.0F);
       slot->addChild(std::move(action));
+      cell->addChild(std::move(slot));
+    }
+    if (icons != nullptr) {
+      auto slot = std::make_unique<Flex>();
+      slot->setAlign(FlexAlign::Center);
+      slot->setJustify(FlexJustify::Center);
+      slot->setPadding(0.0F, Tokens::componentListRowInset * s, 0.0F, 0.0F);
+      slot->addChild(std::move(icons));
       cell->addChild(std::move(slot));
     }
     if (toggle != nullptr) {

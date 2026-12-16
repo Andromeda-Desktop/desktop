@@ -300,6 +300,9 @@ public:
   void toggleMaximized();
   void toggleFullscreen();
   [[nodiscard]] bool fullscreen() const noexcept;
+  // An interactive resize or the docked sidebar's spring moves the content size: content that depends on its width
+  // waits for the layout after it ends.
+  [[nodiscard]] bool contentSizeMoving() const noexcept;
   // The content area in surface coordinates (logical px), as of the last layout.
   using Rect = LayoutRect;
   [[nodiscard]] Rect contentRect() const noexcept { return m_contentRect; }

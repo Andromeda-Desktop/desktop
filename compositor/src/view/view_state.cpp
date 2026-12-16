@@ -598,8 +598,12 @@ namespace andromeda {
     if (m_openingSplitTile) {
       return false;
     }
+    if (config().general.honorRestoredMaximize) {
+      return true;
+    }
+    // Andromeda apps restore maximize unasked, except as a new scrolling tile, which opens at the default column width.
     const char* id = appId();
-    return config().general.honorRestoredMaximize || (id != nullptr && std::string_view(id).starts_with("dev.andromeda."));
+    return !m_openingTile && id != nullptr && std::string_view(id).starts_with("dev.andromeda.");
   }
 
   bool View::openingParented() const { return shellParentRequested() || m_openingParentRequested; }

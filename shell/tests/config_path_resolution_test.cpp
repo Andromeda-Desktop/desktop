@@ -45,7 +45,6 @@ int main() {
   expectKnown({"shell", "panel_anchor_bar"});
   expectKnown({"shell", "panel", "control_center_placement"});
   expectKnown({"shell", "shadow", "alpha"});
-  expectKnown({"shell", "screen_corners", "size"});
   expectKnown({"shell", "screenshot", "directory"});
   expectKnown({"system", "monitor", "cpu_poll_seconds"});
   expectKnown({"theme", "mode"});
@@ -67,6 +66,7 @@ int main() {
   expectKnown({"calendar", "refresh_minutes"});
   expectKnown({"calendar", "account", "icloud", "provider"});
   expectKnown({"control_center", "calendar", "show_events_card"});
+  expectKnown({"control_center", "calendar", "nepali_calendar"});
   expectKnown({"nightlight", "temperature_day"});
   expectKnown({"location", "auto_locate"});
   expectKnown({"keybinds", "validate"});

@@ -485,15 +485,23 @@ namespace {
     if (!adaptive) {
       appearance.reset();
     }
-    Box* island = instance.islands[i];
+    Box* island = instance.islandBox(i);
     const std::array<Flex*, 3> sections{instance.startSection, instance.centerSection, instance.endSection};
     if (island != nullptr) {
       appearance.apply(*island, adaptive);
     }
-    if (sections[i] != nullptr) {
+    if (i < sections.size() && sections[i] != nullptr) {
       appearance.apply(*sections[i], adaptive);
     }
+    // A lane split by island breaks tones each widget by the island it sits in; the other islands' ink follows their lane.
+    if (const std::size_t lane = instance.islandLane(i); lane < sections.size()) {
+      applyLaneIslandInk(instance, lane, adaptive);
+    }
     auto& shape = *instance.islandShapes[i];
+    // An island_break island sits islandGap from its neighbour, inside merge reach; it stays its own pill.
+    if (i >= instance.islands.size() && instance.dsk->hasSoloProperty()) {
+      shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
+    }
     appearance.send(shape, *instance.dsk, !Style::reduceTransparency(), instance.compositorTint, island);
   }
 
@@ -600,7 +608,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
   }
   const bool shown = barContentVisuallyShown(instance);
   instance.dsk->setBackdropProbe(shown && barAdaptiveLiquid(instance));
-  while (instance.islandShapes.size() < instance.islands.size()) {
+  while (instance.islandShapes.size() < instance.islandCount()) {
     const auto i = instance.islandShapes.size();
     auto shape = std::make_unique<DskShapeClient>(*instance.dsk);
     shape->setOnLuminance([this, inst = &instance, i](glass::BackdropSample sample) {
@@ -612,11 +620,12 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     });
     instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
+    instance.islandAppearances.emplace_back();
     material = true;
   }
   for (std::size_t i = 0; i < instance.islandShapes.size(); ++i) {
     DskShapeClient& shape = *instance.islandShapes[i];
-    const Box* island = i < instance.islands.size() ? instance.islands[i] : nullptr;
+    const Box* island = i < instance.islandCount() ? instance.islandBox(i) : nullptr;
     DskSurfaceClient::Value clip{};
     if (shown && island != nullptr && island->visible() && island->width() >= 1.0F && island->height() >= 1.0F) {
       float x = 0.0F;
@@ -673,8 +682,8 @@ void Bar::applyBackgroundPalette(BarInstance& instance) {
     box->setStyle(style);
   };
   applyMaterial(instance.bg, !instance.barConfig.islands);
-  for (Box* island : instance.islands) {
-    if (island != nullptr) {
+  for (std::size_t i = 0; i < instance.islandCount(); ++i) {
+    if (Box* island = instance.islandBox(i); island != nullptr) {
       applyMaterial(island, true);
     }
   }
@@ -864,7 +873,8 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
   };
   std::vector<GlassCard> cards;
   if (instance.barConfig.islands) {
-    for (const Box* island : instance.islands) {
+    for (std::size_t i = 0; i < instance.islandCount(); ++i) {
+      const Box* island = instance.islandBox(i);
       // A side island that stepped aside for the overview shrinks to nothing.
       if (island == nullptr || !island->visible() || island->width() < 1.0F || island->height() < 1.0F) {
         continue;

@@ -44,7 +44,8 @@ public:
     std::function<void(std::uint64_t id)> focus;
     // The smallest pane (px), caption included.
     std::function<std::pair<float, float>()> minimum;
-    // A pane's content took its settled size after a divider drag (the drag itself resizes only the cards).
+    // A pane's content took its settled size after a divider drag (the drag itself resizes only the cards) or a window
+    // resize; the slot's whole size while it shows alone.
     std::function<void(std::uint64_t id, float width, float height)> settle;
     // False: the focused card shows no ring (its shadow still lifts it).
     std::function<bool()> ring;
@@ -70,8 +71,8 @@ public:
             std::uint64_t focused, bool cards);
   // The slot left the scene; the next fill starts without motion.
   void reset();
-  // The slot is now width x height px (the window resized): the cards and drop halves follow in place, without
-  // motion, and the contents settle at their new sizes unless a divider drag holds them.
+  // The slot is now width x height px (the window resized): the cards and drop halves, or the content that shows
+  // alone, follow in place without motion, and the contents settle at their new sizes unless a divider drag holds them.
   void resize(float width, float height);
 
   [[nodiscard]] bool split() const { return !m_cards.empty(); }
@@ -95,7 +96,8 @@ public:
   void fitCaptions(Renderer& renderer);
   // The card nearest in direction (dx, dy) from the focused one.
   [[nodiscard]] std::optional<std::uint64_t> paneInDirection(float dx, float dy) const;
-  // `id`'s card builds its content again in place and lays it out; false when `id` has no card.
+  // `id`'s card, or the slot while `id` shows alone, builds its content again in place and lays it out; false when `id`
+  // shows in neither.
   bool rebuildContent(std::uint64_t id);
   // The next fill fades a plate out where `id`'s card was.
   void noteClosing(std::uint64_t id);

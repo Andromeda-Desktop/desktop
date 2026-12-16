@@ -585,6 +585,9 @@ WindowSwitcher::~WindowSwitcher() {
 struct WindowSwitcher::Instance {
   wl_output* output = nullptr;
   float uiLayoutScale = 1.0F;
+  // The dim has its own surface under the switcher, so the cards' glass blurs the dimmed desktop.
+  std::unique_ptr<Node> dimRoot;
+  std::unique_ptr<LayerSurface> dimSurface;
   std::unique_ptr<LayerSurface> surface;
   GlassSurface glass; // after surface: destroyed first
   AnimationManager animations;
@@ -605,6 +608,7 @@ struct WindowSwitcher::Instance {
   bool contentSyncPending = false;
   bool pointerInside = false;
   bool revealStarted = false;
+  bool glassDrawn = false;
   float shownOpacity = 0.0F;
   float shownScale = Style::windowSwitcherRevealScale;
   AnimationManager::Id shownOpacityAnim = 0;
@@ -871,8 +875,15 @@ void WindowSwitcher::applyShown(Instance& inst) {
     inst.panel->setOpacity(nodeOpacity);
     inst.panel->setScale(inst.shownScale);
   }
+  DskSurfaceClient* dimDsk = inst.dimSurface != nullptr ? inst.dimSurface->dsk() : nullptr;
+  if (dimDsk != nullptr && inst.opacityDriver == Instance::OpacityDriver::Frames) {
+    dimDsk->set(DskSurfaceClient::Property::Opacity, {inst.shownOpacity, 0.0, 0.0, 0.0});
+  }
   if (inst.dimmer != nullptr) {
-    inst.dimmer->setOpacity(Style::windowSwitcherDimOpacity * nodeOpacity);
+    inst.dimmer->setOpacity(Style::windowSwitcherDimOpacity * (dimDsk != nullptr ? 1.0F : inst.shownOpacity));
+  }
+  if (inst.dimSurface != nullptr) {
+    inst.dimSurface->requestRedraw();
   }
   if (inst.surface != nullptr) {
     inst.surface->requestRedraw();
@@ -891,6 +902,12 @@ void WindowSwitcher::driveShown(bool shown) {
       !shown && inst->glass.animateOpacity(0.0, DskSurfaceClient::Curve::SpringEffectsFast)
           ? Instance::OpacityDriver::Compositor
           : Instance::OpacityDriver::Frames;
+  if (DskSurfaceClient* dimDsk = inst->dimSurface != nullptr ? inst->dimSurface->dsk() : nullptr;
+      dimDsk != nullptr && inst->opacityDriver == Instance::OpacityDriver::Compositor) {
+    dimDsk->animate(
+        DskSurfaceClient::Property::Opacity, DskSurfaceClient::Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0}
+    );
+  }
   auto apply = [inst] { applyShown(*inst); };
   if (shown || !MotionService::instance().reduced()) {
     inst->shownScaleAnim = inst->animations.drive(
@@ -1725,11 +1742,53 @@ void WindowSwitcher::ensureSurface() {
       .defaultHeight = static_cast<std::uint32_t>(output->effectiveLogicalHeight()),
   };
 
+  auto* instPtr = inst.get();
+
+  // Made first: the compositor stacks layer surfaces in creation order, so the dim stays under the switcher.
+  inst->dimSurface = std::make_unique<LayerSurface>(
+      *m_wayland,
+      LayerSurfaceConfig{
+          .nameSpace = "noctalia-window-switcher-dim",
+          .layer = LayerShellLayer::Overlay,
+          .anchor = config.anchor,
+          .width = 0,
+          .height = 0,
+          .exclusiveZone = -1,
+          .keyboard = LayerShellKeyboard::None,
+          .defaultWidth = config.defaultWidth,
+          .defaultHeight = config.defaultHeight,
+      }
+  );
+  inst->dimSurface->setRenderContext(m_renderContext);
+  inst->dimSurface->setConfigureCallback([instPtr](std::uint32_t /*width*/, std::uint32_t /*height*/) {
+    instPtr->dimSurface->requestLayout();
+  });
+  inst->dimSurface->setPrepareFrameCallback([this, instPtr](bool /*needsUpdate*/, bool /*needsLayout*/) {
+    LayerSurface& dim = *instPtr->dimSurface;
+    const auto w = static_cast<float>(dim.width());
+    const auto h = static_cast<float>(dim.height());
+    if (w <= 0.0F || h <= 0.0F || m_renderContext == nullptr) {
+      return;
+    }
+    m_renderContext->makeCurrent(dim.renderTarget());
+    if (instPtr->dimRoot == nullptr) {
+      instPtr->dimRoot = ui::node({});
+      instPtr->dimRoot->addChild(ui::box({
+          .out = &instPtr->dimmer,
+          .fill = colorSpecFromRole(ColorRole::Shadow),
+          .participatesInLayout = false,
+      }));
+      dim.setSceneRoot(instPtr->dimRoot.get());
+      applyShown(*instPtr);
+    }
+    instPtr->dimRoot->setSize(w, h);
+    instPtr->dimmer->setFrameSize(w, h);
+  });
+
   inst->surface = std::make_unique<LayerSurface>(*m_wayland, std::move(config));
   inst->surface->setRenderContext(m_renderContext);
   inst->surface->setAnimationManager(&inst->animations);
 
-  auto* instPtr = inst.get();
   inst->surface->setConfigureCallback([instPtr](std::uint32_t /*width*/, std::uint32_t /*height*/) {
     if (instPtr->surface != nullptr) {
       instPtr->surface->requestLayout();
@@ -1752,6 +1811,12 @@ void WindowSwitcher::ensureSurface() {
   });
   inst->surface->setClosedCallback([this] { hide(); });
 
+  if (!inst->dimSurface->initialize(m_output)) {
+    kLog.warn("failed to initialize window switcher dim");
+    return;
+  }
+  inst->dimSurface->setClickThrough(true);
+  inst->dimSurface->setInputRegion({});
   if (!inst->surface->initialize(m_output)) {
     kLog.warn("failed to initialize window switcher overlay");
     return;
@@ -1773,6 +1838,11 @@ void WindowSwitcher::destroySurface() {
     m_instance->surface->setFrameTickCallback(nullptr);
     m_instance->surface->setConfigureCallback(nullptr);
     m_instance->surface->setSceneRoot(nullptr);
+  }
+  if (m_instance->dimSurface != nullptr) {
+    m_instance->dimSurface->setPrepareFrameCallback(nullptr);
+    m_instance->dimSurface->setConfigureCallback(nullptr);
+    m_instance->dimSurface->setSceneRoot(nullptr);
   }
   delete m_instance;
   m_instance = nullptr;
@@ -1858,10 +1928,10 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
     );
   }
 
-  // The panel, the tiles and the count pill paint their own tint; the cards carry blur, rim and lens.
-  const glass::Material material = Style::islandGlassUntinted();
+  // Each card takes its ink from the backdrop under it, like the bar; the carousel spreads cards over different ones.
+  const glass::Material material = Style::islandGlass();
   std::vector<GlassCard> cards;
-  const auto card = [&cards, &material](const Node& node, float radius) {
+  const auto card = [&cards, &material](Node& node, float radius) {
     float left = 0.0F, top = 0.0F, right = 0.0F, bottom = 0.0F;
     Node::transformedBounds(&node, left, top, right, bottom);
     const float width = right - left;
@@ -1871,7 +1941,11 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
     }
     const float cornerScale = std::min(width / node.width(), height / node.height());
     cards.push_back(GlassCard{
-        .rect = {left, top, width, height}, .radius = radius * cornerScale, .material = material
+        .rect = {left, top, width, height},
+        .radius = radius * cornerScale,
+        .material = material,
+        .node = &node,
+        .adaptiveRoot = &node,
     });
   };
   const float tileRadius = Style::scaledRadiusXl(instance.uiLayoutScale);
@@ -1879,16 +1953,16 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
     card(*instance.panelBackground, tileRadius);
   }
   // Every card keeps its own rounded glass, back to front; the compositor hides the covered part.
-  std::vector<const WindowSwitcherTile*> visible;
+  std::vector<WindowSwitcherTile*> visible;
   visible.reserve(instance.tiles.size());
-  for (const WindowSwitcherTile* tile : instance.tiles) {
+  for (WindowSwitcherTile* tile : instance.tiles) {
     if (tile != nullptr && tile->visible() && tile->opacity() > kVisibleOpacityThreshold) {
       visible.push_back(tile);
     }
   }
   std::ranges::stable_sort(visible, {}, [](const WindowSwitcherTile* tile) { return tile->zIndex(); });
-  for (const WindowSwitcherTile* tile : visible) {
-    for (const Node* part : {static_cast<const Node*>(tile->frame()), static_cast<const Node*>(tile->captionBadge())}) {
+  for (WindowSwitcherTile* tile : visible) {
+    for (Node* part : {static_cast<Node*>(tile->frame()), static_cast<Node*>(tile->captionBadge())}) {
       if (part != nullptr && part->visible()) {
         card(*part, tileRadius);
       }
@@ -1897,8 +1971,21 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
   if (instance.countBackground != nullptr) {
     card(*instance.countBackground, Style::scaledRadiusMd(instance.uiLayoutScale));
   }
-  instance.surface->setGlassCards(cards);
+  const bool glassDrawn = instance.surface->setGlassCards(cards);
   instance.glass.apply(*instance.surface, GlassSurface::Kind::Shape);
+  if (glassDrawn != instance.glassDrawn) {
+    instance.glassDrawn = glassDrawn;
+    const ColorSpec plate = glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular);
+    if (instance.panelBackground != nullptr) {
+      instance.panelBackground->setFill(plate);
+    }
+    if (instance.countBackground != nullptr) {
+      instance.countBackground->setFill(plate);
+    }
+    for (WindowSwitcherTile* tile : instance.tiles) {
+      tile->setGlassDrawn(glassDrawn);
+    }
+  }
 }
 
 void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::uint32_t height) {
@@ -1950,17 +2037,6 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
 
   const WindowSwitcherStyleLayout& layout = instance.styleLayout;
 
-  input->addChild(
-      ui::box({
-          .out = &instance.dimmer,
-          .fill = colorSpecFromRole(ColorRole::Shadow),
-          .width = w,
-          .height = h,
-          .opacity = Style::windowSwitcherDimOpacity,
-          .participatesInLayout = false,
-      })
-  );
-
   auto panel = ui::inputArea({
       .out = &instance.panel,
       .acceptedButtons = InputArea::buttonMask(BTN_LEFT),
@@ -1971,7 +2047,7 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
   panel->addChild(
       ui::box({
           .out = &instance.panelBackground,
-          .fill = colorSpecFromRole(ColorRole::SolidRegular),
+          .fill = instance.glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular),
           .border = scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha),
           .borderWidth = Style::borderWidth,
           .radius = Style::scaledRadiusXl(scale),
@@ -2013,6 +2089,7 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
       tile->setVisible(false);
       tile->setAppIconColorizeTint(iconTint);
       tile->setShadowStyle(selectedShadowStyle);
+      tile->setGlassDrawn(instance.glassDrawn);
       tile->setShowCaption(switcherConfig.showCaption);
       tile->setShowAppIcon(switcherConfig.showAppIcon);
       tile->setOnInvalidate([this] { requestSceneUpdate(); });
@@ -2030,7 +2107,7 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
   if (switcherConfig.showCount) {
     auto countBackground = ui::box({
         .out = &instance.countBackground,
-        .fill = colorSpecFromRole(ColorRole::SolidRegular),
+        .fill = instance.glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular),
         .border = scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha),
         .borderWidth = Style::borderWidth,
         .radius = Style::scaledRadiusMd(scale),
@@ -2081,7 +2158,7 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
     instance.inputDispatcher.setFocus(instance.input);
   }
 
-  if (instance.panel != nullptr && instance.dimmer != nullptr) {
+  if (instance.panel != nullptr) {
     if (!instance.revealStarted) {
       instance.revealStarted = true;
       driveShown(true);

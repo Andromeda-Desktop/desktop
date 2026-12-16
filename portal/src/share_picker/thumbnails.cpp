@@ -62,8 +62,12 @@ namespace xdpu {
            std::function<void(Thumbnail)> publish)
           : m_loop(loop), m_wayland(wayland), m_index(index), m_publish(std::move(publish)) {
         auto constraints = [this](const CaptureConstraints& info) { configure(info); };
-        m_session = source.monitor ? wayland.createOutputCapture(source.identifier, CaptureCursorMode::Hidden, constraints)
-                                   : wayland.createToplevelCapture(source.identifier, CaptureCursorMode::Hidden, constraints);
+        constexpr auto kMaxSide = static_cast<uint32_t>(kMaxThumbnailSide);
+        m_session = source.monitor
+            ? wayland.createOutputCapture(source.identifier, CaptureCursorMode::Hidden, constraints)
+            : wayland.createToplevelThumbnailCapture(
+                  source.identifier, CaptureCursorMode::Hidden, kMaxSide, kMaxSide, constraints
+              );
         if (!m_session) {
           apply(LiveEvent::SessionStopped);
           return;

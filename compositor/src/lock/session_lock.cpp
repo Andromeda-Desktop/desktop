@@ -9,6 +9,8 @@
 #include "wlr.h"
 
 #include <algorithm>
+#include <chrono>
+#include <format>
 
 namespace andromeda {
 
@@ -59,6 +61,48 @@ namespace andromeda {
   wlr_surface* LockSurface::surface() const { return m_lockSurface != nullptr ? m_lockSurface->surface : nullptr; }
 
   wlr_output* LockSurface::output() const { return m_lockSurface != nullptr ? m_lockSurface->output : nullptr; }
+
+  std::optional<std::string> LockSurface::staleFrameCallback(int64_t nowNs, int64_t staleNs) const {
+    wlr_surface* surface = this->surface();
+    if (!m_mapped
+        || surface == nullptr
+        || m_sceneTree == nullptr
+        || wl_list_empty(&surface->current.frame_callback_list)
+        || nowNs - m_lastCommitNs < staleNs) {
+      return std::nullopt;
+    }
+    // Walks disabled nodes too: wlr_scene_node_for_each_buffer skips them, and a disabled node is one of the blockers.
+    const auto find = [surface](this const auto& self, wlr_scene_node* node) -> wlr_scene_surface* {
+      if (node->type == WLR_SCENE_NODE_BUFFER) {
+        wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
+        return sceneSurface != nullptr && sceneSurface->surface == surface ? sceneSurface : nullptr;
+      }
+      if (node->type != WLR_SCENE_NODE_TREE) {
+        return nullptr;
+      }
+      wlr_scene_node* child = nullptr;
+      wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
+        if (wlr_scene_surface* found = self(child)) {
+          return found;
+        }
+      }
+      return nullptr;
+    };
+    wlr_scene_surface* sceneSurface = find(&m_sceneTree->node);
+    const char* blocker = sceneSurface != nullptr
+        ? wlr_scene_surface_frame_done_blocker(sceneSurface, m_lockSurface->output)
+        : "no scene buffer";
+    return std::format(
+        "{} ms since its last commit, {}", (nowNs - m_lastCommitNs) / 1'000'000,
+        blocker != nullptr ? blocker : "shown on its output"
+    );
+  }
+
+  void LockSurface::setHiddenForTest(bool hidden) {
+    if (m_sceneTree != nullptr) {
+      wlr_scene_node_set_enabled(&m_sceneTree->node, !hidden);
+    }
+  }
 
   void LockSurface::focus() {
     wlr_surface* surface = this->surface();
@@ -132,6 +176,9 @@ namespace andromeda {
 
   void LockSurface::onCommit(wl_listener* listener, void* /*data*/) {
     LockSurface* self = wl_container_of(listener, self, m_commit);
+    self->m_lastCommitNs =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
     self->updateBlur();
     // A capture is black while locked, so tests see the lock draw through this line.
     if (const wlr_surface* surface = self->surface(); surface != nullptr && surface->buffer != nullptr) {

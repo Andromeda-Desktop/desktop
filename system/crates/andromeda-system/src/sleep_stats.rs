@@ -94,8 +94,7 @@ pub fn record(text: &str, max_hw_sleep_us: Option<u64>) -> Option<Record> {
     let (first, last) = (phases.first()?.0, phases.last()?.1);
     #[allow(clippy::cast_precision_loss)] // nanoseconds of one sleep
     let asleep = |pre: &Sample, post: &Sample| {
-        (post.boot_ns.saturating_sub(pre.boot_ns)).saturating_sub(post.mono_ns.saturating_sub(pre.mono_ns)) as f64
-            / 1e9
+        (post.boot_ns.saturating_sub(pre.boot_ns)).saturating_sub(post.mono_ns.saturating_sub(pre.mono_ns)) as f64 / 1e9
     };
     let slept_s: f64 = phases.iter().map(|(a, b)| asleep(a, b)).sum();
     #[allow(clippy::cast_precision_loss)]
@@ -109,8 +108,10 @@ pub fn record(text: &str, max_hw_sleep_us: Option<u64>) -> Option<Record> {
         _ => None,
     };
     // SYSTEMD_SLEEP_ACTION names the phase; a hibernate phase never counts as suspend-to-idle.
-    let suspends: Vec<&(&Sample, &Sample)> =
-        phases.iter().filter(|(a, _)| matches!(a.action.as_str(), "suspend" | "suspend-after-failed-hibernate")).collect();
+    let suspends: Vec<&(&Sample, &Sample)> = phases
+        .iter()
+        .filter(|(a, _)| matches!(a.action.as_str(), "suspend" | "suspend-after-failed-hibernate"))
+        .collect();
     let hw_sleep_pct = (|| {
         if !(first.on_battery && last.on_battery) {
             return None;
@@ -262,7 +263,8 @@ mod tests {
     #[test]
     fn one_suspend_gives_drain_and_residency() {
         // Asleep 3600 s (boottime moved 3610, monotonic 10), 1800 s of it in hardware sleep, 2 Wh gone.
-        let text = sample(false, "suspend", 100, 100, Some(50), 50) + &sample(true, "suspend", 3710, 110, Some(1850), 48);
+        let text =
+            sample(false, "suspend", 100, 100, Some(50), 50) + &sample(true, "suspend", 3710, 110, Some(1850), 48);
         let r = record(&text, None).unwrap();
         assert!((r.slept_s - 3600.0).abs() < 1e-6);
         assert!((r.hw_sleep_pct.unwrap() - 50.0).abs() < 1e-6);
@@ -280,7 +282,9 @@ mod tests {
         assert!((r.hw_sleep_pct.unwrap() - 100.0).abs() < 1e-6);
         assert!((r.slept_s - 8200.0).abs() < 1e-6);
         // Without SYSTEMD_SLEEP_ACTION both phases would carry the whole operation's name: no residency.
-        let named = text.replace("\tsuspend\t", "\tsuspend-then-hibernate\t").replace("\thibernate\t", "\tsuspend-then-hibernate\t");
+        let named = text
+            .replace("\tsuspend\t", "\tsuspend-then-hibernate\t")
+            .replace("\thibernate\t", "\tsuspend-then-hibernate\t");
         assert_eq!(record(&named, None).unwrap().hw_sleep_pct, None);
     }
 

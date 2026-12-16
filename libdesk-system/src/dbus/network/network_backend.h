@@ -46,6 +46,10 @@ public:
   ) override {
     return current().activateEnterpriseAccessPoint(ap, credentials);
   }
+  [[nodiscard]] bool supportsHiddenJoin() const noexcept override { return current().supportsHiddenJoin(); }
+  bool joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) override {
+    return current().joinHiddenNetwork(ssid, security, psk);
+  }
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override { return current().activateVpnConnection(vpn); }
   bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override {
     return current().deactivateVpnConnection(vpn);
@@ -65,6 +69,16 @@ public:
   void forgetSsid(const std::string& ssid) override { current().forgetSsid(ssid); }
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override {
     return current().hasSavedConnection(ssid);
+  }
+  void requestConnectionDetails(ConnectionDetailsCallback callback) override {
+    current().requestConnectionDetails(std::move(callback));
+  }
+  [[nodiscard]] bool supportsAutoconnect() const noexcept override { return current().supportsAutoconnect(); }
+  bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override {
+    return current().setAutoconnect(ssid, enabled, std::move(onComplete));
+  }
+  void requestWifiSecret(const std::string& ssid, WifiSecretCallback callback) override {
+    current().requestWifiSecret(ssid, std::move(callback));
   }
 
 private:

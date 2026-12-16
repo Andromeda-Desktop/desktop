@@ -138,8 +138,8 @@ namespace andromeda {
         && sd_bus_message_append(message, "ss", unit.c_str(), "fail") >= 0
         && sd_bus_message_open_container(message, 'a', "(sv)") >= 0
         && sd_bus_message_append(
-               message, "(sv)(sv)(sv)", "PIDs", "au", 1, static_cast<std::uint32_t>(pid), "Slice", "s", "app.slice",
-               "CollectMode", "s", "inactive-or-failed"
+               message, "(sv)(sv)(sv)(sv)", "PIDs", "au", 1, static_cast<std::uint32_t>(pid), "Slice", "s", "app.slice",
+               "CollectMode", "s", "inactive-or-failed", "OOMPolicy", "s", "continue"
            ) >= 0;
     if (built && !options.description.empty()) {
       built = sd_bus_message_append(message, "(sv)", "Description", "s", options.description.c_str()) >= 0;
