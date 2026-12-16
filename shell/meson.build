@@ -1303,6 +1303,7 @@ if build_tests
     'desktop_entry_watch',
     'desktop_widget_output',
     'disk_mounts',
+    'dock_drop_launch',
     'dock_edge_overlap',
     'dock_pinned_apps',
     'dock_preview',
