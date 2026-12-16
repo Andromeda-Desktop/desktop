@@ -93,6 +93,42 @@ int main(int argc, char** argv) {
     }
   }
 
+  {
+    PlayerSession mixed;
+    mixed.attach(loop, [](bool) {});
+    const std::vector<std::string> skip{std::string(argv[1]) + ".missing", argv[1]};
+    const double before = a.state().position;
+    if (!mixed.openDocuments(skip, 0.0, Mode::PrepareHandoff)
+        || !wait("a playable second item cannot authorize a failed first item", [&] {
+             const auto& state = mixed.engine().state();
+             return state.queuePos == 1 && state.duration > 0.0 && state.paused && a.state().position > before;
+           })
+        || mixed.engine().handoff() != Handoff::Failed || mixed.engine().finishHandoffFrom(a) || a.state().paused) {
+      return 1;
+    }
+  }
+
+  const double beforeCancel = a.state().position;
+  for (bool stop : {true, false}) {
+    PlayerSession cancelled;
+    cancelled.attach(loop, [](bool) {});
+    if (!cancelled.openDocuments(next, 0.0, Mode::PrepareHandoff)) {
+      return 1;
+    }
+    if (stop) {
+      cancelled.engine().stop();
+      if (!wait("stop revokes preparation before dispatch", [&] {
+            return cancelled.engine().handoff() == Handoff::None && a.state().position > beforeCancel;
+          }) || cancelled.engine().finishHandoffFrom(a)) {
+        return 1;
+      }
+    }
+    // The other case destroys the session before any of its load events are dispatched.
+  }
+  if (sources() != 2 || a.state().paused || a.state().queueCount != 2) {
+    return 1;
+  }
+
   if (second.openDocuments({}, 0.0, Mode::PrepareHandoff)
       || !second.openDocuments(next, 0.0, Mode::PrepareHandoff) || b.finishHandoffFrom(a)
       || second.openDocuments(queue, 0.0, Mode::PrepareHandoff)
@@ -120,6 +156,18 @@ int main(int argc, char** argv) {
   b.setPaused(true);
   if (!wait("both engines pause", [&] { return a.state().paused && b.state().paused; })) {
     return 1;
+  }
+  {
+    PlayerSession prepared;
+    prepared.attach(loop, [](bool) {});
+    const double held = a.state().position;
+    if (!prepared.openDocuments(next, 0.0, Mode::PrepareHandoff)
+        || !wait("prepared with paused predecessor", [&] { return prepared.engine().handoff() == Handoff::Ready; })
+        || !prepared.engine().finishHandoffFrom(a)
+        || !wait("play new without resuming paused predecessor", [&] { return prepared.engine().state().position > 0.1; })
+        || !a.state().paused || std::abs(a.state().position - held) > 0.1 || a.state().queueCount != 2) {
+      return 1;
+    }
   }
   if (!wait("second engine has an embedded subtitle", [&] {
         return std::ranges::any_of(b.state().tracks, [](const MpvPlayer::Track& track) {
