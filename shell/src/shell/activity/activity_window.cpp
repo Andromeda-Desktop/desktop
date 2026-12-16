@@ -184,7 +184,7 @@ void ActivityWindow::refreshRowStates(bool force) {
 
 void ActivityWindow::open(const std::string& rowKey) {
   if (isOpen() && (rowKey.empty() || m_confirm != Confirm::None)) {
-    m_surface->requestAttention();
+    // Opening without a seat shortcut must not focus or move the existing window.
     return;
   }
   if (rowKey == "containers" || rowKey.starts_with("ctr:")) {
@@ -207,7 +207,6 @@ void ActivityWindow::open(const std::string& rowKey) {
   }
   if (isOpen()) {
     requestRebuild();
-    m_surface->requestAttention();
     return;
   }
   if (m_surface != nullptr) {

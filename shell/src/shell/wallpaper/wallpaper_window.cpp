@@ -70,7 +70,7 @@ void WallpaperWindow::open(wl_output* output) {
     return;
   }
   if (isOpen()) {
-    m_surface->requestAttention();
+    // A repeat request has no focus grant. Leave the existing picker where it is.
     return;
   }
   if (m_surface != nullptr) {
