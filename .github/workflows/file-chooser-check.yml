@@ -1,0 +1,49 @@
+name: Independent chooser regression
+on:
+  push:
+    branches: [ci/independent-choosers]
+    paths: [.github/workflows/file-chooser-check.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: efc29872266fc77550e1a0e94bcbe804bdefe140
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build private-bus test image
+        run: |
+          set -eo pipefail
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends dbus dbus-bin libglib2.0-bin' \
+            "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
+              docker build --progress=plain -f - -t chooser-test .
+      - name: Reproduce the wrong-window callback and check the fix
+        run: |
+          set -eo pipefail
+          git show HEAD^:libdesk-app/src/app/file_chooser.cpp > chooser-before.cpp
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
+            -v "$PWD:/src" -w /src chooser-test bash -ec '
+              src=libdesk-app/src/app/file_chooser.cpp
+              cp "$src" /tmp/chooser-after.cpp
+              cp chooser-before.cpp "$src"
+              tools/build.sh meson setup --buildtype=debug libdesk-app/build libdesk-app
+              tools/build.sh ninja -j4 -C libdesk-app/build file_chooser_test
+              for pass in 1 2 3; do
+                if dbus-run-session --config-file=libdesk-app/tests/isolated-bus.conf -- libdesk-app/build/file_chooser_test >/tmp/baseline 2>&1; then
+                  echo "Unexpected baseline pass"; exit 1
+                fi
+                cat /tmp/baseline
+                grep -Fq "second response delivered to 1 first and 1 second callbacks" /tmp/baseline
+              done
+              cp /tmp/chooser-after.cpp "$src"
+              tools/build.sh ninja -j4 -C libdesk-app/build file_chooser_test
+              tools/build.sh meson test -C libdesk-app/build --no-rebuild --print-errorlogs --repeat=3 file_chooser
+            '
+          git diff --exit-code -- libdesk-app/src/app/file_chooser.cpp
+          python3 tools/core-check.py
