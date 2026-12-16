@@ -1165,6 +1165,15 @@ namespace preview {
     m_dirty = true;
   }
 
+  void PreviewWindow::deferClose() {
+    // A button/key for this item can queue a close just before another requester replaces it.
+    DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
+      if (generation == m_generation) {
+        close();
+      }
+    });
+  }
+
   void PreviewWindow::close() {
     if (!isOpen()) {
       return;
@@ -1344,7 +1353,7 @@ namespace preview {
                                  .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("preview.nav.close"),
                                  .radius = Tokens::sizeControlM / 2.0F, .width = Tokens::sizeControlM,
                                  .height = Tokens::sizeControlM,
-                                 .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { close(); }); }}));
+                                 .onClick = [this] { deferClose(); }}));
     if (hole) {
       header->setFill(sheet);
     }
@@ -1696,7 +1705,7 @@ namespace preview {
     const bool sent = m_callbacks.chooseApplication(fd);
     ::close(fd);
     if (sent) {
-      DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
+      deferClose();
     }
   }
 
@@ -1730,7 +1739,7 @@ namespace preview {
       invalidate();
       return;
     }
-    DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
+    deferClose();
   }
 
   void PreviewWindow::goToPage(std::size_t index) {
@@ -1900,7 +1909,7 @@ namespace preview {
       }
       [[fallthrough]];
     case XKB_KEY_space:
-      DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
+      deferClose();
       break;
     case XKB_KEY_k:
       if (m_video || m_audio) {

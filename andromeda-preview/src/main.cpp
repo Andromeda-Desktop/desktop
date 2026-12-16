@@ -83,15 +83,17 @@ int main(int argc, char* argv[]) {
   );
   preview::PreviewService service(
       bus.connection(),
-      {.showFile =
-           [&](const std::string& uri, const std::string& handle, bool closeIfShown,
+      {// Only local files: the helper and glycin open paths, never remote URIs.
+       .localPath = [](const std::string& uri) {
+         const std::string path = uri.starts_with("file:") ? localPath(uri) : std::string{};
+         if (path.empty()) {
+           kLog.info("ignoring non-local uri {}", uri);
+         }
+         return path;
+       },
+       .showFile =
+           [&](const std::string& path, const std::string& handle, bool closeIfShown,
                std::uint32_t index, std::uint32_t total) {
-             // Only local files: the helper and glycin open paths, never remote URIs.
-             const std::string path = uri.starts_with("file:") ? localPath(uri) : std::string{};
-             if (path.empty()) {
-               kLog.info("ignoring non-local uri {}", uri);
-               return;
-             }
              idleExit.stop();
              window.show(path, handle, closeIfShown, index, total);
            },

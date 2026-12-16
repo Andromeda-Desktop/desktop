@@ -93,6 +93,7 @@ namespace preview {
     void buildScene(Renderer& renderer, float width, float height);
     [[nodiscard]] std::unique_ptr<Node> buildBody(Renderer& renderer, float width);
     void invalidate();
+    void deferClose();
     void openInDefaultApp();
     void chooseApplication();
     void onKeyboard(const KeyboardEvent& event);

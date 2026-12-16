@@ -26,6 +26,7 @@ public:
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle,
             std::uint32_t index, std::uint32_t total);
+  // Only close our current scoped request. Do not send a global Close to an older previewer.
   void close();
   void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // The preview's arrow keys: -1 for the previous item, 1 for the next.
@@ -46,7 +47,13 @@ public:
 private:
   sdbus::IProxy* proxy();
 
-  std::uint64_t m_request = 0;
+  void showLegacy(const std::string& uri, const std::string& parentHandle,
+                  std::uint32_t index, std::uint32_t total, std::uint64_t request);
+  void finish(std::uint64_t request);
+
+  const std::uint64_t m_requester;
+  std::uint64_t m_serial = 0;
+  std::uint64_t m_activeRequest = 0;
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_proxy;
   std::function<void(std::int32_t)> m_onSelection;

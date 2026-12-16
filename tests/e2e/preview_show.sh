@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Quick Look over D-Bus: ShowFile on org.gnome.NautilusPreviewer2 opens an `andromeda-preview` window for a PNG,
 # a PDF, a code file, a zip (listed by andromeda-fileops), a file with no preview, an H.264 MP4 and a tagged FLAC;
-# Close removes it. Fails when no preview window maps, a file is not decoded and shown
-# ("shown <kind>" in the previewer log) within 5 s, the FLAC has no PipeWire stream, or the window stays after Close.
+# Escape removes it. Fails when no preview window maps, a file is not decoded and shown
+# ("shown <kind>" in the previewer log) within 5 s, the FLAC has no PipeWire stream, or the window stays after Escape.
 # k pauses and resumes the MP4; ANDROMEDA_PREVIEW_MEDIA=sw plays it again on the software path.
 # Writes preview-{png,pdf,rs,zip,bin,ttf,dir,mp4,flac,odt,mp4-sw}.png and preview.log to $OUT (default ./artifacts/preview-show).
 set -euo pipefail
@@ -116,8 +116,8 @@ with_noctalia '
 
   # The helper log names the decoder; a host without VA-API decodes in software.
   grep -o "vah264dec" "$OUT/preview.log" | head -n 1 || echo "decoder: software"
-  call Close
-  wait_for "preview window stayed after Close" eval "(( \$(previews) == 0 ))"
+  wtype -k Escape
+  wait_for "preview window stayed after Escape" eval "(( \$(previews) == 0 ))"
 
   # The software path (wl_shm frames), the one the window falls back to when the compositor refuses a dmabuf.
   kill "$previewer"; wait "$previewer" || true
@@ -128,7 +128,7 @@ with_noctalia '
   wait_for "no software video frame" eval "grep -q \"shown video .* (software)\" \"$OUT/preview-sw.log\""
   grim "$OUT/preview-mp4-sw.png"
   playing software
-  call Close
+  wtype -k Escape
   kill "$previewer"; wait "$previewer" || true
   echo PASS
 '
