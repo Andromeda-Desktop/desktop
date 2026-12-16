@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 4b58c3de71498baab91cea13bd304eefafc73111
+          ref: 2af7974e40bf13d9cf58063302d399633e6ca8b4
           persist-credentials: false
       - name: Check script syntax
         run: bash -n tests/e2e/control_center_output.sh
