@@ -1583,6 +1583,7 @@ namespace viewer {
     m_window.animations().cancel(m_arrowFade);
     m_arrowFade = 0;
     m_photoArrows = nullptr;
+    m_photoPrev = m_photoNext = nullptr;
     m_photoNode = nullptr;
     m_pointerX = m_pointerY = -1.0F;
     m_pan.reset();
@@ -1627,6 +1628,9 @@ namespace viewer {
       m_model.setViewportWidth(std::max(100.0F, pageAreaWidth() - 2.0F * kPagePadding * s));
       refreshZoom();
     }
+    if (m_mode == Mode::Image) {
+      return buildPhoto(renderer);
+    }
     auto root = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     switch (m_mode) {
     case Mode::Empty:
@@ -1643,7 +1647,6 @@ namespace viewer {
       root->addChild(buildMessage(i18n::tr("viewer.errors.file-open"), m_error));
       break;
     case Mode::Image:
-      root->addChild(buildPhoto(renderer));
       break;
     case Mode::Pdf: {
       if (m_signing) {
@@ -1695,6 +1698,48 @@ namespace viewer {
     m_photoNode->setSize(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
     refreshZoom();
     m_window.invalidate();
+  }
+
+  bool ViewerWindow::rebuildForResize(const std::function<bool()>& rebuildPane) {
+    if (m_noteInput == nullptr || !m_notePoint || m_focusNote || m_noteInput->parent() == nullptr) {
+      return rebuildPane();
+    }
+    // Reparent the live editor with its selection, undo stack and focus instead of recreating its text.
+    m_resizingNote = m_noteInput->parent()->removeChild(m_noteInput);
+    const bool rebuilt = rebuildPane();
+    m_resizingNote.reset();
+    return rebuilt;
+  }
+
+  void ViewerWindow::resizePhoto(float width, float height) {
+    if (m_mode != Mode::Image || m_photoNode == nullptr || width <= 0.0F || height <= 0.0F ||
+        (m_areaWidth == width && m_areaHeight == height)) {
+      return;
+    }
+    m_areaWidth = width;
+    m_areaHeight = height;
+    const float pad = Style::spaceLg * m_window.uiScale();
+    m_photoNode->parent()->setSize(width, height);
+    m_photo.resize(width - 2.0F * pad, height - 2.0F * pad);
+    m_beforePinch.resize(width - 2.0F * pad, height - 2.0F * pad);
+    if (m_photoArrows != nullptr) {
+      m_photoArrows->setSize(width, height);
+      placePhotoArrows();
+    }
+    placePhoto();
+  }
+
+  void ViewerWindow::placePhotoArrows() {
+    const float s = m_window.uiScale();
+    const float pad = Style::spaceLg * s;
+    const float size = Tokens::sizeControlL * s;
+    const float y = (m_areaHeight - size) / 2.0F;
+    if (m_photoPrev != nullptr) {
+      m_photoPrev->setPosition(pad, y);
+    }
+    if (m_photoNext != nullptr) {
+      m_photoNext->setPosition(m_areaWidth - size - pad, y);
+    }
   }
 
   std::unique_ptr<Node> ViewerWindow::buildPhoto(Renderer& renderer) {
@@ -1778,9 +1823,10 @@ namespace viewer {
                                   .participatesInLayout = false, .onClick = [this, stepBy] { step(stepBy); },
                                   .onEnter = [this] { showPhotoArrows(true); },
                                   .onLeave = [this] { showPhotoArrows(false); }});
-        button->setPosition(prev ? pad : m_areaWidth - size - pad, (m_areaHeight - size) / 2.0F);
+        (prev ? m_photoPrev : m_photoNext) = button.get();
         arrows->addChild(std::move(button));
       }
+      placePhotoArrows();
       canvas->addChild(std::move(arrows));
     }
     return canvas;
@@ -1958,9 +2004,8 @@ namespace viewer {
                             .fill = colorSpecFromRole(ColorRole::Popover),
                             .radius = Style::scaledRadius(Tokens::radiusR12, s), .width = w});
     card->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * s);
-    auto note = ui::input({
+    auto note = m_resizingNote ? std::move(m_resizingNote) : ui::input({
         .placeholder = i18n::tr("viewer.tools.note"),
-        .width = w - 2.0F * pad,
         .onSubmit =
             [this, page, at](const std::string& text) {
               if (!text.empty()) {
@@ -1970,7 +2015,8 @@ namespace viewer {
               rebuild();
             },
     });
-    m_noteInput = note.get();
+    note->setSize(w - 2.0F * pad, note->height());
+    m_noteInput = static_cast<Input*>(note.get());
     card->addChild(std::move(note));
     card->addChild(ui::label({.text = i18n::tr("viewer.note.hint"), .fontSize = Tokens::typeFootnote.size * s,
                               .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));

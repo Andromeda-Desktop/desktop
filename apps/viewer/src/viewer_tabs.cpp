@@ -395,8 +395,14 @@ namespace viewer {
 
   void ViewerTabs::rebuildPane(std::uint64_t id, bool sizeOnly) {
     // A lone pane's caption and sidebar come from the full rebuild; a new size leaves them as they are.
-    if ((m_split.split() || sizeOnly) && m_split.rebuildContent(id)) {
-      m_docs.at(id)->onLayout(m_set.focused() == id);
+    if (sizeOnly && !std::ranges::contains(m_set.visible(), id)) {
+      return;
+    }
+    ViewerWindow& doc = *m_docs.at(id);
+    const auto rebuild = [this, id] { return m_split.rebuildContent(id); };
+    const bool rebuilt = sizeOnly ? doc.rebuildForResize(rebuild) : (m_split.split() && rebuild());
+    if (rebuilt) {
+      doc.onLayout(m_set.focused() == id);
     } else {
       m_window.requestRebuild();
     }
@@ -409,6 +415,7 @@ namespace viewer {
     if (!follows && (doc.builtWidth() != width || doc.builtHeight() != height)) {
       schedulePane(id, true);
     } else {
+      doc.resizePhoto(width, height);
       doc.onLayout(m_set.focused() == id);
     }
   }

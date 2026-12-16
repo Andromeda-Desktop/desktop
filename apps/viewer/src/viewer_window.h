@@ -93,6 +93,8 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
     void onLayout(bool active);
+    bool rebuildForResize(const std::function<bool()>& rebuildPane);
+    void resizePhoto(float width, float height);
     [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
@@ -365,6 +367,7 @@ namespace viewer {
     bool m_restoreScroll = false;
     Input* m_searchInput = nullptr;
     Input* m_noteInput = nullptr;
+    std::unique_ptr<Node> m_resizingNote;
     bool m_focusNote = false; // the next layout focuses the note field
     std::string m_searchText;
     bool m_scanPending = false;
@@ -431,9 +434,12 @@ namespace viewer {
     float m_pointerX = -1.0F;
     float m_pointerY = -1.0F;
     Node* m_photoArrows = nullptr;
+    Button* m_photoPrev = nullptr;
+    Button* m_photoNext = nullptr;
     AnimationManager::Id m_arrowFade = 0;
     void showPhotoArrows(bool show);
     void placePhoto();
+    void placePhotoArrows();
     [[nodiscard]] std::string zoomText() const;
     void refreshZoom();
     void zoomPhoto(float scale);
