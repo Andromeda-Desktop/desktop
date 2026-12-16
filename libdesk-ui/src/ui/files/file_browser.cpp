@@ -650,6 +650,7 @@ namespace {
     float iconWidth = 0.0F;
     std::size_t hostBegin = 1; // tools children [hostBegin, hostEnd) are the host's; the last child is sort
     std::size_t hostEnd = 1;
+    bool keepFirstAction = false;
 
     void setCollapsed(bool collapsed) {
       if (search == nullptr || *search == nullptr || collapsed == m_collapsed) {
@@ -730,10 +731,13 @@ namespace {
         order.push_back(kids.size() - 1); // sort
       }
       order.push_back(kSearch);
-      if (hostEnd > hostBegin) {
+      if (hostEnd > hostBegin && !keepFirstAction) {
         order.push_back(hostBegin);
       }
       order.push_back(0); // the view switch
+      if (hostEnd > hostBegin && keepFirstAction) {
+        order.push_back(hostBegin);
+      }
       for (const std::size_t step : order) {
         if (total() <= width) {
           break;
@@ -758,7 +762,9 @@ namespace {
   };
 } // namespace
 
-std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
+std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() { return buildHeaderAccessory(false); }
+
+std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   const float s = m_ui->scale;
   // Right-aligned in the header; its minimum keeps the search at search_width_min (the header ellipsizes the title
   // only past that). The tools fold away first (HeaderAccessory).
@@ -838,6 +844,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
   }
   tools->addChild(std::move(views));
   refreshViewButtons();
+  row->keepFirstAction = keepFirstAction;
   row->hostBegin = tools->children().size();
   if (m_host.headerButtons) {
     m_host.headerButtons(*tools, s);

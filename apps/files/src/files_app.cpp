@@ -30,7 +30,6 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("files");
 
-  // A chooser browses and picks; it never changes files.
   // The compact Save sheet (mockup §6 dialog 456 wide): header, three field rows, buttons.
   constexpr std::uint32_t kSaveWidth = 456;
   constexpr std::uint32_t kSaveHeight = 272;
@@ -51,7 +50,7 @@ namespace {
 
   bool allowedInPicker(std::string_view id) {
     return (id.starts_with("go.") && id != "go.trash") || id.starts_with("view.") || id.starts_with("picker.")
-        || id == "file.open" || id == "edit.select-all";
+        || id == "file.open" || id == "edit.select-all" || id == "file.new-folder";
   }
 
   fs::path pathFromUri(const std::string& uri) {
@@ -983,7 +982,8 @@ void FilesApp::addCommands() {
       {"file.restore", i18n::tr("files.commands.file-restore"), "File", std::nullopt,
        [](const FilesWindow& w) { return w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.restoreSelection(); }},
       {"file.new-folder", i18n::tr("files.commands.file-new-folder"), "File", chord(XKB_KEY_N, KeyMod::Ctrl | KeyMod::Shift),
-       [](const FilesWindow& w) { return w.canAddHere(); }, [](FilesWindow& w) { w.newFolder(); }},
+       [](const FilesWindow& w) { return w.isPicker() ? w.canCreatePickerFolder() : w.canAddHere(); },
+       [](FilesWindow& w) { w.newFolder(); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },
        [](FilesWindow& w) { w.focusSearch(); }},
       {"go.connect", i18n::tr("files.commands.go-connect"), "Go", chord(XKB_KEY_k, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "files_app.h"
 #include "files_window.h"
+#include "picker_name.h"
 #include "tags.h"
 #include "ui/builders.h"
 #include "ui/files/file_browser.h"
@@ -27,6 +28,7 @@
 #include <nlohmann/json.hpp>
 
 namespace fs = std::filesystem;
+using picker::nameError;
 
 namespace {
   bool isDir(const fs::path& path) {
@@ -77,23 +79,6 @@ namespace {
     return recent.empty() ? fs::path() : recent.front();
   }
 
-
-  // Why a save name cannot be used, or "" when it can (mockup §25 inline errors).
-  std::string nameError(const std::string& name) {
-    if (name.empty()) {
-      return i18n::tr("files.picker.name-empty");
-    }
-    if (name.find('/') != std::string::npos) {
-      return i18n::tr("files.picker.name-slash");
-    }
-    if (name == "." || name == "..") {
-      return i18n::tr("files.picker.name-reserved");
-    }
-    if (name.size() > 255) {
-      return i18n::tr("files.picker.name-long");
-    }
-    return {};
-  }
 
   // "Choose a Folder for “Steam”" (mockup §13): the asking app's own name from its desktop file.
   std::string appName(const std::string& appId) {
@@ -216,7 +201,7 @@ void FilesWindow::setPickerFilter(std::size_t index) {
 void FilesWindow::pickerCancel() { pickerAnswer({.response = 1, .uris = {}, .filter = {}}); }
 
 void FilesWindow::pickerAccept() {
-  if (!m_picker.has_value() || inTrash()) {
+  if (!m_picker.has_value() || m_window.hasSheet() || inTrash()) {
     return;
   }
   const auto& request = m_picker->request;

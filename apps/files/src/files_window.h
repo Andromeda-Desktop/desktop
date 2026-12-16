@@ -183,6 +183,7 @@ public:
   void redo();
   [[nodiscard]] bool canRedo() const noexcept;
   void newFolder();
+  [[nodiscard]] bool canCreatePickerFolder() const;
   // One item: the inline field; 2 or more: the Batch Rename sheet.
   void renameSelection();
   void focusSearch();
@@ -468,6 +469,17 @@ private:
   void sampleRate(const FileOpsClient::Job& job);
   std::string m_popoverKey; // job_pill::layoutKey of the open popover's rows
   std::vector<job_pill::RowNodes> m_popoverRows;
+  struct PickerDirectory;
+  struct FolderSheet;
+  std::shared_ptr<PickerDirectory> m_pickerDirectory;
+  std::shared_ptr<FolderSheet> m_folderSheet;
+  class Button* m_folderButton = nullptr;
+  void syncPickerDirectory();
+  void updateFolderButton();
+  void askPickerFolder(const std::filesystem::path& destination);
+  void submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet);
+  void cancelPickerFolder();
+  [[nodiscard]] std::unique_ptr<Node> buildPickerFolderSheet(const std::shared_ptr<FolderSheet>& sheet, float scale);
   struct Picker {
     std::uint64_t id = 0;
     PickerPortal::Request request;

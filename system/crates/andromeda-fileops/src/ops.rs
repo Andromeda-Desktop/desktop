@@ -638,18 +638,40 @@ pub fn rename_many(items: &[(PathBuf, String)], ctl: &dyn Control) -> (Vec<UndoS
     (run.undo, result)
 }
 
-/// Makes the folder `dir/name`, or `name (copy)` and so on when the name is taken.
-pub fn new_folder(dir: &Path, name: &str, ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<()>) {
+/// Without an exact parent identity a taken name gets a free "(copy)" name.
+pub fn new_folder(
+    dir: &Path,
+    name: &str,
+    exact: Option<(u64, u64)>,
+    ctl: &dyn Control,
+) -> (Vec<UndoStep>, OpResult<()>) {
+    use rustix::fs::{Mode, OFlags, mkdirat, open};
+
     let mut run = Run::new(ctl);
-    let mut target = dir.join(name);
-    if fs::symlink_metadata(&target).is_ok() {
-        target = free_name(&target);
-    }
-    let result = fs::create_dir(&target).map_err(io_at(&target));
-    if result.is_ok() {
-        run.undo.push(UndoStep::Created(target.clone()));
+    let result = (|| {
+        run.check()?;
+        if !valid_name(name) {
+            return Err(OpError::Io(dir.to_owned(), io::ErrorKind::InvalidInput.into()));
+        }
+        let mut target = dir.join(name);
+        if let Some(expected) = exact {
+            let fd = open(dir, OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty()).map_err(errno_at(dir))?;
+            let parent = File::from(fd);
+            let meta = parent.metadata().map_err(io_at(dir))?;
+            if (meta.dev(), meta.ino()) != expected {
+                return Err(OpError::Io(dir.to_owned(), Errno::STALE.into()));
+            }
+            mkdirat(&parent, name, Mode::from_raw_mode(0o777)).map_err(errno_at(&target))?;
+        } else {
+            if fs::symlink_metadata(&target).is_ok() {
+                target = free_name(&target);
+            }
+            fs::create_dir(&target).map_err(io_at(&target))?;
+            run.undo.push(UndoStep::Created(target.clone()));
+        }
         run.tick(1, 0, &target);
-    }
+        Ok(())
+    })();
     (run.undo, result)
 }
 
@@ -1010,11 +1032,32 @@ mod tests {
     }
 
     #[test]
+    fn new_folder_exact_never_changes_the_name_or_uses_a_replacement_directory() {
+        let root = tempfile::tempdir().expect("tmp");
+        let dir = root.path().join("folder");
+        fs::create_dir(&dir).expect("create directory");
+        let meta = dir.metadata().expect("directory identity");
+        let ctl = Answers::new(&[]);
+        let create = |name| new_folder(&dir, name, Some((meta.dev(), meta.ino())), &ctl).1;
+        assert!(create("A B").is_ok());
+        assert!(dir.join("A B").is_dir());
+        assert!(create("A B").is_err());
+        assert!(create("../outside").is_err());
+        assert!(!root.path().join("outside").exists());
+        assert_eq!(fs::read_dir(&dir).expect("contents").count(), 1);
+        fs::rename(&dir, root.path().join("old")).expect("move old directory");
+        assert!(create("missing").is_err());
+        fs::create_dir(&dir).expect("create directory");
+        assert!(create("changed").is_err());
+        assert_eq!(fs::read_dir(&dir).expect("contents").count(), 0);
+    }
+
+    #[test]
     fn new_folder_takes_a_free_name_and_link_points_at_the_source() {
         let dir = tempfile::tempdir().expect("temp dir");
         let ctl = Answers::new(&[]);
-        assert!(new_folder(dir.path(), "untitled folder", &ctl).1.is_ok());
-        assert!(new_folder(dir.path(), "untitled folder", &ctl).1.is_ok());
+        assert!(new_folder(dir.path(), "untitled folder", None, &ctl).1.is_ok());
+        assert!(new_folder(dir.path(), "untitled folder", None, &ctl).1.is_ok());
         assert!(dir.path().join("untitled folder (copy)").is_dir());
         write(&dir.path().join("a.txt"), "a");
         let (steps, ok) = link(&[dir.path().join("a.txt")], &dir.path().join("untitled folder"), &ctl);

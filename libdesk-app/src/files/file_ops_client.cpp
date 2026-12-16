@@ -176,6 +176,13 @@ void FileOpsClient::newFolder(const std::filesystem::path& destDir, const std::s
   start("NewFolder", [=](auto& c) { c.withArguments(bytes(destDir), name); }, std::move(done));
 }
 
+void FileOpsClient::newFolderExact(const std::filesystem::path& destDir, const std::string& name,
+                                   std::uint64_t device, std::uint64_t inode,
+                                   std::function<void(const std::string& error)> finished) {
+  startWithResult("NewFolderExact", [=](auto& c) { c.withArguments(bytes(destDir), name, device, inode); }, {},
+                  [finished = std::move(finished)](const std::string&, const std::string& error) { finished(error); });
+}
+
 void FileOpsClient::link(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done) {
   start("Link", [=](auto& c) { c.withArguments(bytesList(sources), bytes(destDir)); }, std::move(done));
 }

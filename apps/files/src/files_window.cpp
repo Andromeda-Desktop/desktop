@@ -530,6 +530,18 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
               }));
             };
             if (m_picker.has_value()) {
+              row.addChild(ui::button({
+                  .out = &m_folderButton,
+                  .text = i18n::tr("files.picker.new-folder"),
+                  .glyph = std::string("folder-plus"),
+                  .fontSize = Style::fontSizeBody * s,
+                  .glyphSize = Tokens::sizeSymbol * s,
+                  .variant = ButtonVariant::Default,
+                  .paddingH = Tokens::spaceP8 * s,
+                  .height = Tokens::sizeControlM * s,
+                  .onClick = [this] { newFolder(); },
+              }));
+              updateFolderButton();
               if (m_picker->request.kind == PickerPortal::Request::Kind::Open) {
                 addDetailsButton();
               }
@@ -609,12 +621,19 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
     return m_browser->buildSidebar(width);
   });
   m_window.setHeaderAccessoryBuilder([this] {
-    auto accessory = m_browser->buildHeaderAccessory();
+    auto accessory = m_browser->buildHeaderAccessory(isPicker());
     m_window.setHeaderSearchMode(m_browser->searchMode());
     return accessory;
   });
   m_window.setContentBuilder([this](Renderer& renderer, float w, float h) { return buildContent(renderer, w, h); });
   m_window.setLayoutCallback([this] {
+    static const bool geometry = std::getenv("DESK_FILES_GEOMETRY") != nullptr;
+    if (geometry && m_folderButton && m_folderButton->visible()) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::mapToScene(m_folderButton, m_folderButton->width() / 2, m_folderButton->height() / 2, x, y);
+      kLog.debug("geometry new-folder {} {}", static_cast<int>(x), static_cast<int>(y));
+    }
     if (std::exchange(m_resizeJobs, false)) {
       // Out of the rebuild; the new pill has its place and width by now.
       DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
@@ -988,6 +1007,12 @@ void FilesWindow::dropData(const fs::path& folder, const std::string& mime, cons
 }
 
 void FilesWindow::newFolder() {
+  if (isPicker()) {
+    if (canCreatePickerFolder()) {
+      askPickerFolder(location());
+    }
+    return;
+  }
   if (AdminView* admin = adminHere()) {
     admin->newFolder([this](const fs::path& made) { m_browser->renameWhenListed(made.string()); });
     return;
@@ -1334,6 +1359,9 @@ void FilesWindow::fillCommandBar(Flex& row, float s) {
 
 void FilesWindow::onBrowserChanged() {
   refreshCommandBar();
+  if (isPicker()) {
+    syncPickerDirectory();
+  }
   if (AdminView::isAdminListing(m_browser->listingId()) || (m_admin != nullptr && m_admin->serving())) {
     DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
       if (!alive.expired()) {
@@ -2165,16 +2193,26 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
     return;
   }
   if (m_picker.has_value()) {
-    // A picker only chooses: its menu copies the path or opens a terminal, and changes no file.
-    std::vector<ContextMenuControlEntry> entries{{.id = 1, .label = i18n::tr("files.menu.copy-path"), .glyph = "copy"}};
-    if (paths.size() == 1 && isDir(paths.front())) {
+    std::vector<ContextMenuControlEntry> entries;
+    const bool oneFolder = paths.size() == 1 && paths.front() == clicked && row.isDir;
+    if (oneFolder && row.kind == FileKind::Directory && m_pickerDirectory && !m_browser->searchState()) {
+      entries.push_back({.id = 3, .label = i18n::tr("files.picker.new-folder-inside"), .glyph = "folder-plus"});
+    }
+    entries.push_back({.id = 1, .label = i18n::tr("files.menu.copy-path"), .glyph = "copy"});
+    if (oneFolder) {
       entries.push_back({.id = 2, .label = i18n::tr("files.menu.open-terminal"), .glyph = "terminal-2"});
     }
-    m_window.openContextMenu(std::move(entries), sceneX, sceneY, [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
-      if (!alive.expired() && id > 0) {
-        m_app.commands().run(id == 1 ? "edit.copy-location" : "file.open-terminal");
-      }
-    }, origin);
+    m_window.openContextMenu(std::move(entries), sceneX, sceneY,
+        [this, alive = std::weak_ptr<bool>(m_alive), here = m_pickerDirectory, clicked](std::int32_t id) {
+          if (alive.expired() || !isPicker() || here != m_pickerDirectory) {
+            return;
+          }
+          if (id == 3) {
+            askPickerFolder(clicked);
+          } else if (id == 1 || id == 2) {
+            m_app.commands().run(id == 1 ? "edit.copy-location" : "file.open-terminal");
+          }
+        }, origin);
     return;
   }
   CommandTable& commands = m_app.commands();
@@ -2441,6 +2479,7 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
   constexpr std::int32_t kSortBase = 2000;
   constexpr std::int32_t kViewBase = 2100;
   constexpr std::int32_t kFolderInfo = 2200;
+  constexpr std::int32_t kPickerFolder = 2201;
   constexpr std::int32_t kTemplateBase = 2300;
   const auto templateFiles = templates();
   CommandTable& commands = m_app.commands();
@@ -2457,11 +2496,12 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
   };
   const bool folder = !location().empty() && m_browser->listingId().empty();
   if (picker) {
-    // A picker only chooses: no new documents, paste or Get Info.
-    add("go.path", "folder-search");
-    if (folder) {
-      add("file.new-folder", "folder-plus");
+    if (const auto* command = commands.find("file.new-folder"); folder && !m_browser->searchState() && command) {
+      entries.push_back({.id = kPickerFolder, .label = i18n::tr("files.picker.new-folder"),
+                         .shortcut = command->shortcut ? menuShortcut(*command->shortcut) : std::string(),
+                         .enabled = canCreatePickerFolder(), .glyph = "folder-plus"});
     }
+    add("go.path", "folder-search");
     entries.push_back({.separator = true});
   } else if (folder) {
     add("file.new-folder", "folder-plus");
@@ -2511,7 +2551,7 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
     }
   }
   m_window.openContextMenu(std::move(entries), sceneX, sceneY,
-                           [this, ids, templateFiles, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
+                           [this, ids, templateFiles, here = m_pickerDirectory, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
                              if (alive.expired()) {
                                return;
                              }
@@ -2525,6 +2565,10 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
                              } else if (id >= kViewBase && id < kViewBase + static_cast<std::int32_t>(kViews.size())) {
                                kLog.debug("menu view {}", kViews[static_cast<std::size_t>(id - kViewBase)]);
                                m_browser->setView(static_cast<FileBrowser::View>(id - kViewBase));
+                             } else if (id == kPickerFolder) {
+                               if (here && here == m_pickerDirectory && isPicker()) {
+                                 newFolder();
+                               }
                              } else if (id == kFolderInfo) {
                                kLog.debug("menu folder info");
                                getInfo();
