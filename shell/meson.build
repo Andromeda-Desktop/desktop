@@ -1740,6 +1740,24 @@ if build_tests
     )
   endif
 
+  bluetooth_connection_notice_integration_exe = executable('bluetooth_connection_notice_integration_test',
+    sources: files('tests/bluetooth_connection_notice_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('bluetooth_connection_notice_integration',
+      dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', bluetooth_connection_notice_integration_exe.full_path(),
+      ],
+      depends: bluetooth_connection_notice_integration_exe,
+      timeout: 60,
+    )
+  endif
+
   bus_caller_integration_exe = executable('bus_caller_integration_test',
     sources: files('tests/bus_caller_integration_test.cpp'),
     dependencies: noctalia_core_dep,

@@ -31,6 +31,7 @@ namespace {
   constexpr auto kAdapterInterface = "org.bluez.Adapter1";
   constexpr auto kDeviceInterface = "org.bluez.Device1";
   constexpr auto kBatteryInterface = "org.bluez.Battery1";
+  constexpr auto kClassicBearerInterface = "org.bluez.Bearer.BREDR1";
   constexpr auto kObjectManagerInterface = "org.freedesktop.DBus.ObjectManager";
   constexpr auto kPropertiesInterface = "org.freedesktop.DBus.Properties";
 
@@ -45,6 +46,11 @@ namespace {
     } catch (const sdbus::Error&) {
       return std::nullopt;
     }
+  }
+
+  // The connection a toast announces: a phone's classic link (calls, audio, tethering), else any link.
+  bool announcedConnected(const BluetoothDeviceInfo& dev) {
+    return dev.kind == BluetoothDeviceKind::Phone && dev.hasClassicBearer ? dev.classicConnected : dev.connected;
   }
 
   BluetoothDeviceKind classifyIcon(std::string_view icon) {
@@ -237,6 +243,15 @@ namespace {
     }
   }
 
+  void mergeClassicBearerProps(const InterfaceProps& props, BluetoothDeviceInfo& out) {
+    out.hasClassicBearer = true;
+    if (auto it = props.find("Connected"); it != props.end()) {
+      if (auto v = variantGet<bool>(it->second)) {
+        out.classicConnected = *v;
+      }
+    }
+  }
+
   void mergeBatteryProps(const InterfaceProps& props, BluetoothDeviceInfo& out) {
     if (!out.connected) {
       out.hasBattery = false;
@@ -312,6 +327,16 @@ struct BluetoothService::Impl {
       }
       ensureObjectProxy(path);
     }
+    if (auto it = interfaces.find(kClassicBearerInterface); it != interfaces.end()) {
+      if (auto* dev = self.findDevice(path)) {
+        const bool announced = announcedConnected(*dev);
+        mergeClassicBearerProps(it->second, *dev);
+        if (announcedConnected(*dev) != announced) {
+          self.notifyConnectionChange(*dev);
+        }
+        devicesDirty = true;
+      }
+    }
     if (stateDirty) {
       self.emitState();
     }
@@ -341,6 +366,12 @@ struct BluetoothService::Impl {
           dev->hasBattery = false;
           dev->batteryPercent = 0;
           dev->batteryFromUPower = false;
+          devicesDirty = true;
+        }
+      } else if (iface == kClassicBearerInterface) {
+        if (auto* dev = self.findDevice(path)) {
+          dev->hasClassicBearer = false;
+          dev->classicConnected = false;
           devicesDirty = true;
         }
       }
@@ -385,7 +416,22 @@ struct BluetoothService::Impl {
         if (updated != *dev) {
           // The flip is read before the move overwrites the previous value; a Connected entry in
           // the changed dict that matches the cached value (redundant BlueZ signal) stays silent.
-          const bool connectedFlipped = updated.connected != dev->connected;
+          const bool connectedFlipped = announcedConnected(updated) != announcedConnected(*dev);
+          *dev = std::move(updated);
+          if (connectedFlipped) {
+            self.notifyConnectionChange(*dev);
+          }
+          self.emitDevices();
+        }
+      }
+      return;
+    }
+    if (interfaceName == kClassicBearerInterface) {
+      if (auto* dev = self.findDevice(objectPath)) {
+        BluetoothDeviceInfo updated = *dev;
+        mergeClassicBearerProps(changed, updated);
+        if (updated != *dev) {
+          const bool connectedFlipped = announcedConnected(updated) != announcedConnected(*dev);
           *dev = std::move(updated);
           if (connectedFlipped) {
             self.notifyConnectionChange(*dev);
@@ -480,6 +526,11 @@ struct BluetoothService::Impl {
         if (auto battIt = interfaces.find(kBatteryInterface); battIt != interfaces.end()) {
           if (auto* dev = self.findDevice(path)) {
             mergeBatteryProps(battIt->second, *dev);
+          }
+        }
+        if (auto bearerIt = interfaces.find(kClassicBearerInterface); bearerIt != interfaces.end()) {
+          if (auto* dev = self.findDevice(path)) {
+            mergeClassicBearerProps(bearerIt->second, *dev);
           }
         }
       }
@@ -865,20 +916,21 @@ BluetoothDeviceInfo* BluetoothService::findDevice(const std::string& path) {
 void BluetoothService::notifyConnectionChange(const BluetoothDeviceInfo& dev) {
   // Consumed even with notifications off so a later toggle does not inherit stale entries.
   if (auto it = m_localDeviceRequests.find(dev.path);
-      it != m_localDeviceRequests.end() && it->second == dev.connected) {
+      it != m_localDeviceRequests.end() && it->second == announcedConnected(dev)) {
     m_localDeviceRequests.erase(it);
     return;
   }
   if (!m_connectionNotifications) {
     return;
   }
+  const bool connected = announcedConnected(dev);
   // Powering the adapter off (here, rfkill, another tool) drops every link at once; BlueZ may report
   // the drops before or after Powered=false, and the pending local request covers the former.
-  if (!dev.connected && (!m_state.powered || m_pendingLocalPowered == false)) {
+  if (!connected && (!m_state.powered || m_pendingLocalPowered == false)) {
     return;
   }
-  const char* titleKey = dev.connected ? "notifications.internal.bluetooth-connected-title"
-                                       : "notifications.internal.bluetooth-disconnected-title";
+  const char* titleKey = connected ? "notifications.internal.bluetooth-connected-title"
+                                   : "notifications.internal.bluetooth-disconnected-title";
   service_notice::info(i18n::tr("notifications.internal.bluetooth"), i18n::tr(titleKey, "device", dev.alias), "");
 }
 
