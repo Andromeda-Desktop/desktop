@@ -2313,7 +2313,6 @@ namespace control_center {
     head->addChild(std::move(text));
     // The art and title open the player.
     auto openArea = ui::inputArea({.cursorShape = CursorShape::Pointer});
-    openArea->setParticipatesInLayout(false);
     openArea->setOnClick([this, selected = *player](const InputArea::PointerData& press) {
       auto& panels = PanelManager::instance();
       if (!native_player_present::isNative(selected.busName, selected.desktopEntry)) {
@@ -2334,7 +2333,7 @@ namespace control_center {
       }
       panels.close();
     });
-    head->addChild(std::move(openArea));
+    head->setCover(std::move(openArea));
     body->addChild(std::move(head));
 
     if (player->lengthUs > 0) {
