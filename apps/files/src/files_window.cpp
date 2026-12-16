@@ -4782,8 +4782,8 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     updateJobPill();
   }
   // A finished operation can change the Trash and Storage in every window, not just where it started.
-  const bool touchesStorage = job.kind == "trash" || job.kind == "restore" || job.kind == "undo" ||
-                              job.kind == "delete" || job.kind == "storage_cleanup";
+  const bool touchesStorage = job.kind == "trash" || job.kind == "trash_old_downloads" || job.kind == "restore" ||
+                              job.kind == "undo" || job.kind == "delete" || job.kind == "storage_cleanup";
   if (touchesStorage && job.finished() && m_trashReloaded.insert(job.path).second) {
     forgetTrashDirs();
     loadTrash();

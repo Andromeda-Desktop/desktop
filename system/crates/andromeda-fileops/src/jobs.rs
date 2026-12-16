@@ -898,7 +898,7 @@ impl Manager {
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         let items = storage::parse_old_download_candidates(&candidates)
             .ok_or_else(|| zbus::fdo::Error::InvalidArgs("invalid old downloads list".into()))?;
-        let job = self.start(conn, "trash", Request::TrashOldDownloads(items)).await?;
+        let job = self.start(conn, "trash_old_downloads", Request::TrashOldDownloads(items)).await?;
         self.jobs_changed(&emitter).await?;
         Ok(job)
     }
