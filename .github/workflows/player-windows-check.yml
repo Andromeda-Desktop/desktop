@@ -19,8 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 458382c1f4d05329ded614f47234877f07bbf141
-          fetch-depth: 2
+          ref: 8e8d96e1d1eb3c867ae566a7ab4628abdb5a9c39
+          fetch-depth: 3
           persist-credentials: false
       - name: Build Ubuntu test image
         run: |
@@ -58,6 +58,7 @@ jobs:
           sudo chgrp "$(id -g)" /dev/udmabuf
           sudo chmod 660 /dev/udmabuf
       - name: Resume, queue, subtitle and PiP compatibility on headless Andromeda
+        id: replay
         run: |
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
@@ -69,9 +70,22 @@ jobs:
               exit "$failed"
             ' |& tee player-evidence/replay.log
       - name: Compare the superseded warm-open implementation
+        if: ${{ !cancelled() && steps.replay.outcome != 'skipped' }}
         run: |
           set -eo pipefail
-          git show HEAD^:apps/player/src/player_app.cpp > player-before.cpp
+          git show HEAD~2:apps/player/src/player_app.cpp > player-875.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          def locate(s):
+              start = s.index("bool PlayerApp::openSelection(")
+              end = s.index("void PlayerApp::action(", start)
+              return start, end
+          current = Path("apps/player/src/player_app.cpp").read_text()
+          old = Path("player-875.cpp").read_text()
+          a,b = locate(current)
+          c,d = locate(old)
+          Path("player-before.cpp").write_text(current[:a] + old[c:d] + current[b:])
+          PY
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
             --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
               src=apps/player/src/player_app.cpp
@@ -79,7 +93,7 @@ jobs:
               cp player-before.cpp "$src"
               tools/build.sh ninja -j4 -C apps/player/build player_window_fixture
               if OUT=/src/player-evidence/before ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash tests/e2e/player_windows.sh >player-evidence/before.log 2>&1; then
-                echo "Old path passed: focus race not reproduced"
+                echo "Old path passed: focus race not reproduced"; exit 1
               else
                 cat player-evidence/before.log
                 grep -F "ordinary Open lost during pending close" player-evidence/before.log
