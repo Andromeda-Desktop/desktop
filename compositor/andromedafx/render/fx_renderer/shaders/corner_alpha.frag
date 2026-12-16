@@ -100,7 +100,10 @@ vec2 lens_mirror(vec2 uv) { return 1.0 - abs(1.0 - abs(uv)); }
 // The outward bend (px) of a bezel pixel at signed distance d, reflected 1.5 px inside the shape's edge where it would
 // reach it, so the filtered sample at the fold never touches the edge texel (the shape's own anti-aliased shadow). The
 // fold is rounded over 4 px, so it reads as the curve of the bezel, not a mirror line.
+// The bend is scaled so the edge pixel mirrors at most one band in: the rim shows what lies under the bezel, not a
+// mirror of the face's content.
 float lens_bend_inside(float d, float bend) {
+  bend /= lens_shift(1.0);
   float inside = -2.0 * d - bend - 3.0;
   float h = max(4.0 - abs(bend - inside), 0.0) / 4.0;
   return min(bend, inside) - h * h;

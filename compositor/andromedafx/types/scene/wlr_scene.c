@@ -7649,8 +7649,9 @@ static bool should_blur_node_extend_damage(
       break;
     }
     const int lens_reach = scene_blur_lens_reach(blur_node, data->scale);
-    // The bezel reflects at the shape's edge; only the sharp lens layer reads outside.
-    *sample_size = blur_node->lens > 0.0f ? lens_reach : 0;
+    // A bezel pixel reads the backdrop up to the lens reach away (inward, or outward for the lens layer), so damage
+    // grows by it: a partial redraw (the pointer) must not bend in last frame's composite of the glass's own content.
+    *sample_size = lens_reach;
     if (!is_scene_blur_enabled(blur_data) && blur_node_is_glass(blur_node)) {
       fx_pass->has_blur = true;
       return *sample_size > 0;
