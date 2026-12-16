@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, percent_encode};
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, RenameFlags, openat, renameat_with, unlinkat};
 
 // RFC 2396 path escaping, as the spec asks: keep '/' and unreserved characters.
 const PATH_SET: &AsciiSet = &CONTROLS
@@ -151,27 +151,46 @@ fn shortened(name: &str) -> &str {
 pub fn trash(path: &Path) -> io::Result<Trashed> {
     let path = absolute(path)?;
     let (trash_dir, stored) = trash_for(&path)?;
-    trash_into(path.clone(), trash_dir, stored, |target| {
-        renameat_with(CWD, &path, CWD, target, RenameFlags::NOREPLACE)?;
+    let reserve = |entry: &Trashed| OpenOptions::new().write(true).create_new(true).mode(0o600).open(entry.info());
+    let remove = |entry: &Trashed| { let _ = fs::remove_file(entry.info()); };
+    trash_into(path.clone(), trash_dir, stored, reserve, remove, |entry| {
+        renameat_with(CWD, &path, CWD, entry.file(), RenameFlags::NOREPLACE)?;
         Ok(true)
     })?
     .ok_or_else(|| io::Error::other("file check failed"))
 }
 
-/// Move a scoped Downloads candidate only if the last check succeeds. The source
-/// parent is pinned for rename, so an ancestor link cannot redirect the move.
+/// A Storage-only Home Trash destination, already opened beneath the Home
+/// directory without following links or crossing mount boundaries.
+pub(crate) struct ScopedTrash<'a> {
+    pub path: &'a Path,
+    pub files: &'a OwnedFd,
+    pub info: &'a OwnedFd,
+}
+
+/// Move a scoped Downloads candidate only if the last check succeeds. Both
+/// source and destination parents are pinned for their file operations.
 pub(crate) fn trash_candidate(
     path: &Path,
-    destination: &Path,
+    destination: &ScopedTrash<'_>,
     check: impl FnOnce() -> io::Result<Option<(OwnedFd, OsString)>>,
 ) -> io::Result<Option<Trashed>> {
-    ensure_trash(destination)?;
-    trash_into(path.to_path_buf(), destination.to_path_buf(), path.to_path_buf(), |target| {
+    let info_name = |entry: &Trashed| format!("{}.trashinfo", entry.name);
+    let reserve = |entry: &Trashed| {
+        let fd = openat(
+            destination.info, info_name(entry),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+            Mode::RUSR | Mode::WUSR,
+        )?;
+        Ok(fs::File::from(fd))
+    };
+    let remove = |entry: &Trashed| { let _ = unlinkat(destination.info, info_name(entry), AtFlags::empty()); };
+    trash_into(path.to_path_buf(), destination.path.to_path_buf(), path.to_path_buf(), reserve, remove, |entry| {
         let Some((parent, name)) = check()? else { return Ok(false) };
         // Linux rename is conditional on the destination, not the source inode.
         // Keep the final source check adjacent: a same-name substitution in that
         // narrow interval is not atomic with this call.
-        renameat_with(&parent, name, CWD, target, RenameFlags::NOREPLACE)?;
+        renameat_with(&parent, name, destination.files, entry.name.as_str(), RenameFlags::NOREPLACE)?;
         Ok(true)
     })
 }
@@ -180,7 +199,9 @@ fn trash_into(
     path: PathBuf,
     trash_dir: PathBuf,
     stored: PathBuf,
-    move_item: impl FnOnce(&Path) -> io::Result<bool>,
+    reserve: impl Fn(&Trashed) -> io::Result<fs::File>,
+    remove: impl FnOnce(&Trashed),
+    move_item: impl FnOnce(&Trashed) -> io::Result<bool>,
 ) -> io::Result<Option<Trashed>> {
     let base = path.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?.to_string_lossy();
     let base = shortened(&base);
@@ -189,17 +210,17 @@ fn trash_into(
     for n in 1u32.. {
         let name = if n == 1 { base.to_string() } else { format!("{base}.{n}") };
         let entry = Trashed { trash_dir: trash_dir.clone(), name, original: path.clone() };
-        let mut info = match OpenOptions::new().write(true).create_new(true).mode(0o600).open(entry.info()) {
+        let mut info = match reserve(&entry) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         };
         let written = info.write_all(format!("[Trash Info]\nPath={encoded}\nDeletionDate={date}\n").as_bytes());
         drop(info);
-        match written.and_then(|()| move_item(&entry.file())) {
+        match written.and_then(|()| move_item(&entry)) {
             Ok(true) => return Ok(Some(entry)),
             result => {
-                let _ = fs::remove_file(entry.info());
+                remove(&entry);
                 return result.map(|_| None);
             }
         }

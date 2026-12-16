@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, ResolveFlags, openat, openat2, statat, unlinkat};
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, ResolveFlags, mkdirat, openat, openat2, statat, unlinkat};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
@@ -175,6 +175,18 @@ fn trash_old_downloads_rooted(
         Ok(fd) => fd,
         Err(e) => return (Vec::new(), Err(OpError::Io(home.to_path_buf(), e.into()))),
     };
+    let open_trash = || -> io::Result<_> {
+        let rel = scoped(home, destination).ok_or_else(|| io::Error::other("invalid Home Trash location"))?;
+        let base = clean_open_or_create(&home_fd, rel)?;
+        let files = clean_open_or_create(&base, Path::new("files"))?;
+        let info = clean_open_or_create(&base, Path::new("info"))?;
+        Ok((files, info))
+    };
+    let (files, info) = match open_trash() {
+        Ok(dirs) => dirs,
+        Err(e) => return (Vec::new(), Err(OpError::Io(destination.to_path_buf(), e))),
+    };
+    let trash = trash::ScopedTrash { path: destination, files: &files, info: &info };
     let downloads = home.join("Downloads");
     let mut seen = HashSet::new();
     let mut undo = Vec::new();
@@ -190,7 +202,7 @@ fn trash_old_downloads_rooted(
             report.skipped += 1;
             continue;
         }
-        let result = trash::trash_candidate(&item.path, destination, || {
+        let result = trash::trash_candidate(&item.path, &trash, || {
             let rel = item.path.strip_prefix(home).expect("scoped candidate");
             let relative_parent = rel.parent().expect("candidate is in Downloads");
             let name = rel.file_name().expect("candidate has a file name");
@@ -314,6 +326,30 @@ const CLEAN_RESOLVE: ResolveFlags = ResolveFlags::BENEATH.union(ResolveFlags::NO
 
 fn clean_open(dir: &OwnedFd, path: &Path) -> rustix::io::Result<OwnedFd> {
     openat2(dir, path, CLEAN_DIR, Mode::empty(), CLEAN_RESOLVE)
+}
+
+// Create only beneath the already opened directory. Re-open each newly
+// created (or concurrently existing) component with the same scoped checks.
+fn clean_open_or_create(dir: &OwnedFd, rel: &Path) -> io::Result<OwnedFd> {
+    let mut current = dir.try_clone()?;
+    for component in rel.components() {
+        let Component::Normal(name) = component else {
+            return Err(io::Error::other("invalid Home Trash component"));
+        };
+        let path = Path::new(name);
+        current = match clean_open(&current, path) {
+            Ok(next) => next,
+            Err(Errno::NOENT) => {
+                match mkdirat(&current, path, Mode::RWXU) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(e) => return Err(e.into()),
+                }
+                clean_open(&current, path)?
+            }
+            Err(e) => return Err(e.into()),
+        };
+    }
+    Ok(current)
 }
 
 #[derive(Default, Serialize)]
@@ -919,6 +955,40 @@ mod tests {
         assert_eq!(fs::read_dir(destination.join("info")).unwrap().count(), 1);
         let UndoStep::Trashed(entry) = &undo[0] else { panic!("expected trash undo") };
         assert_eq!(trash::restore(entry).unwrap(), moved);
+    }
+
+    #[test]
+    fn old_downloads_refuse_linked_home_trash_and_metadata_directory() {
+        let root = tempfile::tempdir().expect("private fixture");
+        let home = root.path().join("home");
+        let downloads = home.join("Downloads");
+        let data = home.join(".local/share");
+        let destination = data.join("Trash");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(&downloads).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let source = downloads.join("old");
+        fs::write(&source, b"keep").unwrap();
+        age_file(&source);
+        let scope = CleanupScope::new(&home, home.join(".cache"), &data);
+        let expected = scan_rooted(&home, &home, &scope, &Quietly).unwrap().old_download_candidates;
+        assert_eq!(expected.len(), 1);
+
+        std::os::unix::fs::symlink(&outside, &destination).unwrap();
+        let (undo, result) = trash_old_downloads_rooted(&home, &destination, &expected, &Quietly);
+        assert!(result.is_err() && undo.is_empty());
+        assert!(source.exists());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+
+        fs::remove_file(&destination).unwrap();
+        fs::create_dir_all(destination.join("files")).unwrap();
+        std::os::unix::fs::symlink(&outside, destination.join("info")).unwrap();
+        let (undo, result) = trash_old_downloads_rooted(&home, &destination, &expected, &Quietly);
+        assert!(result.is_err() && undo.is_empty());
+        assert!(source.exists());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(destination.join("files")).unwrap().count(), 0);
     }
 
     #[test]
