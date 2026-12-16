@@ -26,7 +26,12 @@ jobs:
           sudo chgrp "$(id -g)" /dev/udmabuf
           sudo chmod g+rw /dev/udmabuf
           export XDG_CACHE_HOME="$RUNNER_TEMP/build-cache"
-          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04 > "$RUNNER_TEMP/image.log" 2>&1 || { tail -60 "$RUNNER_TEMP/image.log"; exit 1; }
+          for attempt in 1 2 3 4; do
+            if UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04 > "$RUNNER_TEMP/image.log" 2>&1; then break; fi
+            tail -12 "$RUNNER_TEMP/image.log"
+            test "$attempt" -lt 4 || exit 1
+            sleep "$((45 * attempt))"
+          done
           docker build --build-arg RUNNER_UID="$(id -u)" --build-arg RUNNER_GID="$(id -g)" -t calendar-native - <<'EOF'
           FROM andromeda-build:ubuntu-26.04
           ARG RUNNER_UID
