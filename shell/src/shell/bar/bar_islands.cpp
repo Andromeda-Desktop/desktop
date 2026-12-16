@@ -141,7 +141,7 @@ namespace {
       std::string_view panelId, std::string_view context, bool toggle
   ) {
     auto& panelManager = PanelManager::instance();
-    if (toggle && panelManager.isOpenPanel(panelId)) {
+    if (toggle && panelManager.isOpenPanel(panelId) && !panelManager.targetsAnotherOutput(panelId, instance.output)) {
       panelManager.closePanel();
       return;
     }
@@ -424,7 +424,18 @@ void Bar::openSheetFromTracker(BarInstance& instance) {
 }
 
 void Bar::finishSheetTracker(BarInstance& instance, double position) {
-  PanelManager::instance().finishTrackerOpen(position >= Tokens::componentSheetOpenDrag * 0.5);
+  auto& panels = PanelManager::instance();
+  const bool open = position >= Tokens::componentSheetOpenDrag * 0.5;
+  // A cancelled drag on another output must leave the original sheet intact.
+  if (panels.targetsAnotherOutput("control-center", instance.output)) {
+    if (open) {
+      panels.openPanel(
+          "control-center", {.output = instance.output, .context = "quick", .sourceBarName = instance.barConfig.name}
+      );
+    }
+  } else {
+    panels.finishTrackerOpen(open);
+  }
   // A tracker keeps its bindings; a new one starts the next drag clean. Not from inside its own callback.
   std::weak_ptr<DskTrackerClient> tracker = instance.sheetTracker;
   BarInstance* inst = &instance;

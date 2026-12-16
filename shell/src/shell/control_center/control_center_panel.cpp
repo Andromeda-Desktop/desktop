@@ -399,6 +399,11 @@ void ControlCenterPanel::finishDetailExit(const Node* tile) {
   scheduleMprisRefreshFor(TabId::Quick);
 }
 
+Panel::OutputPolicy ControlCenterPanel::outputPolicy() const {
+  const auto& page = m_tabs[tabIndex(m_activeTab)];
+  return page != nullptr && page->holdsOutput() ? OutputPolicy::Hold : OutputPolicy::FollowTrigger;
+}
+
 void ControlCenterPanel::onOpen(std::string_view context) {
   if (m_detailExit == DetailExit::Collapsing) {
     // A re-open of the open panel cuts the exit short like selectTab does, so the sheet clip is released too.
@@ -411,7 +416,9 @@ void ControlCenterPanel::onOpen(std::string_view context) {
   const bool animateTabSwitch = !m_firstOpenAfterCreate;
   m_firstOpenAfterCreate = false;
   const TabId tab = tabFromContext(context);
-  m_openedOnDetail = isDetailTab(tab);
+  if (animateTabSwitch || !m_continuingPage) {
+    m_openedOnDetail = isDetailTab(tab);
+  }
   selectTab(tab, animateTabSwitch);
 }
 

@@ -163,6 +163,7 @@ public:
   // Time the open spring needs to travel 35 % of its way: the content fades in from then on.
   [[nodiscard]] static std::chrono::milliseconds openContentGate(const Tokens::Spring& spring = Tokens::springOpen);
   [[nodiscard]] bool isOpenPanel(std::string_view panelId) const noexcept;
+  [[nodiscard]] bool targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const;
   [[nodiscard]] bool isPanelTransitionActive() const noexcept;
   [[nodiscard]] bool isAttachedOpen() const noexcept;
   // Output the active panel is on; null when none is open.

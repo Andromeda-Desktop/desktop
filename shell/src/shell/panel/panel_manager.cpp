@@ -661,6 +661,24 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     });
   };
 
+  const bool reanchor = !m_lifecycle.closing() && targetsAnotherOutput(panelId, request.output);
+  std::string carriedContext;
+  bool continuingPage = false;
+  if (reanchor) {
+    const auto* target = m_platform != nullptr ? m_platform->findOutputByWl(request.output) : nullptr;
+    if (target == nullptr || !target->hasUsableGeometry() || m_activePanel->outputPolicy() == Panel::OutputPolicy::Hold
+        || m_activePopup != nullptr || m_attachedPopupCount != 0 || m_dialogCount != 0 || !m_focusGrabPopupSurfaces.empty()
+        || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) || m_inputDispatcher.pointerCaptured()
+        || !m_gestureTracker.expired()) {
+      return;
+    }
+    if (request.context.empty()) {
+      carriedContext = m_sceneRoot != nullptr ? m_activePanel->activeContext() : m_pendingOpenContext;
+      request.context = carriedContext;
+      continuingPage = m_sceneRoot != nullptr || m_activePanel->continuingPage();
+    }
+  }
+
   if (request.output == nullptr && m_platform != nullptr) {
     request.output = m_platform->focusedInteractiveOutput(std::chrono::milliseconds(1200));
     if (request.output == nullptr) {
@@ -705,8 +723,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     m_closeDesktopWidgetsEditor();
   }
 
-  // If a panel is open or closing, destroy it immediately with no close animation.
-  if (isOpen()) {
+  // Keep the old sheet until its destination bar resolves.
+  if (isOpen() && !reanchor) {
     destroyPanelNow();
   }
 
@@ -722,12 +740,15 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     return;
   }
   auto barConfig = std::move(*barConfigOpt);
+  if (reanchor) {
+    destroyPanelNow();
+  }
 
   m_activePanel = it->second.get();
   m_activePanelId = panelId;
   m_activePanel->setContentScale(shell::panel_surface::contentScale(m_config));
   m_pendingOpenContext = std::string(request.context);
-  m_activePanel->setPendingOpenContext(request.context);
+  m_activePanel->setPendingOpenContext(request.context, continuingPage);
 
   auto panelWidth = static_cast<std::uint32_t>(m_activePanel->preferredWidth());
   auto panelHeight = static_cast<std::uint32_t>(m_activePanel->preferredHeight());
@@ -1957,7 +1978,8 @@ void PanelManager::togglePanel(const std::string& panelId, PanelOpenRequest requ
     return;
   }
   // Treat a closing panel as closed: re-clicking while it animates out reopens it immediately.
-  if (isOpen() && !m_lifecycle.closing() && m_activePanelId == panelId) {
+  if (isOpen() && !m_lifecycle.closing() && m_activePanelId == panelId
+      && !targetsAnotherOutput(panelId, request.output)) {
     if (!request.context.empty() && m_activePanel != nullptr) {
       if (m_activePanel->isContextActive(request.context)) {
         closePanel();
@@ -2146,6 +2168,11 @@ bool PanelManager::isOpenPanel(std::string_view panelId) const noexcept {
     return m_persistentHost.isOpen(panelId);
   }
   return isOpen() && m_activePanelId == panelId;
+}
+
+bool PanelManager::targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const {
+  return triggerOutput != nullptr && triggerOutput != m_output && isOpen() && m_activePanelId == panelId
+      && m_activePanel != nullptr && m_activePanel->outputPolicy() != Panel::OutputPolicy::Shared;
 }
 
 bool PanelManager::isPanelTransitionActive() const noexcept {
