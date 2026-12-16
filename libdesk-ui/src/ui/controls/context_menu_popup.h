@@ -118,7 +118,10 @@ private:
   Surface* m_pointerParentSurface = nullptr;
   bool m_pointerInside = false;
   bool m_closing = false; // fading out after an activation: input is ignored
-  std::function<void()> m_pendingAction; // runs when the fade ends or the menu closes first
+  bool m_dismissRequested = false;
+  RequestEpoch m_openEpoch;
+
+  [[nodiscard]] ContextMenuPopup* rootMenu() noexcept;
 
   void restoreParentKeyboardInteractivity();
   // Opens the children of row `index` in a nested grab popup beside the row; closes any other submenu first.
