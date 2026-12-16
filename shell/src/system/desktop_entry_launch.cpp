@@ -268,7 +268,7 @@ namespace {
           return;
         }
         if (missing && targetMissing(*error)) {
-          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, error->getName());
+          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, std::string_view{error->getName()});
           missing();
         } else {
           kLog.warn("dbus activation of '{}' did not finish: {}", appId, error->what());

@@ -15,9 +15,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Static checks
         run: |
-          git diff --check HEAD^
+          git diff --check a5365908fe94db157cfd65f79e37c336c84e2092 HEAD
           python3 tools/core-check.py
           bash -n tests/e2e/launcher_start_files.sh tests/e2e/lib.sh
       - name: Ubuntu toolchain
