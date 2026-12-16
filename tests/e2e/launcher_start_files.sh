@@ -110,6 +110,7 @@ BEFORE_NOCTALIA='
   remove_entries() {
     local total mark
     total=$(sed -nE "s/.*refreshed desktop entries: ([0-9]+) apps.*/\1/p" "$LOG" | tail -n1)
+    [[ $total =~ ^[0-9]+$ ]] || fail "no desktop catalogue count before removal"
     mark=$(wc -l < "$LOG")
     mv "$@" "$RUNTIME/removed/"
     wait_log "$mark" "refreshed desktop entries: $((total - $#)) apps " || fail "app list did not settle after removal"
@@ -211,6 +212,9 @@ BEFORE_NOCTALIA='
   echo "PASS no retry after delayed response"
 
   # Keep one unregistered D-Bus candidate, then remove it as well.
+  mark=$(wc -l < "$LOG")
+  touch "$HOME/.local/share/applications/w07-invalid.desktop"
+  wait_log "$mark" "refreshed desktop entries: [0-9]+ apps " || fail "no initial app list count"
   mkdir -p "$RUNTIME/removed"
   remove_entries "$HOME/.local/share/applications"/w07-*.desktop
   printf "[Default Applications]\n" > "$HOME/.config/mimeapps.list"
