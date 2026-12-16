@@ -542,6 +542,15 @@ void FileModelView::setSort(FileSort sort) {
 
 void FileModelView::setShowHidden(bool show) {
   m_showHidden = show;
+  m_revealedHidden.clear();
+  rebuild();
+}
+
+void FileModelView::setRevealedHidden(std::set<std::string> names) {
+  if (m_revealedHidden == names) {
+    return;
+  }
+  m_revealedHidden = std::move(names);
   rebuild();
 }
 
@@ -596,7 +605,7 @@ void FileModelView::rebuild() {
   order.reserve(entries.size());
   for (std::uint32_t i = 0; i < entries.size(); ++i) {
     const FileInfo& entry = *entries[i];
-    if (entry.hidden && !m_showHidden) {
+    if (entry.hidden && !m_showHidden && !m_revealedHidden.contains(entry.name)) {
       continue;
     }
     if (!m_filter.empty() && entry.foldedName().find(m_filter) == std::string::npos) {

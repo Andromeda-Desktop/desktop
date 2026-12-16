@@ -3724,6 +3724,22 @@ void FileBrowser::reload() {
 }
 
 void FileBrowser::notifyChanged() {
+  // Changing the row set during a gesture invalidates the indices still used by the caller.
+  // Navigation replaces the view; explicit Show Hidden changes also reset its exceptions.
+  if (!m_pruneRevealPosted && m_modelView && !m_modelView->revealedHidden().empty() &&
+      !std::ranges::includes(m_selected, m_modelView->revealedHidden())) {
+    m_pruneRevealPosted = true;
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      m_pruneRevealPosted = false;
+      if (!m_modelView || m_waiting || m_pendingSelect.exact || m_options.showHidden) {
+        return;
+      }
+      auto keep = m_modelView->revealedHidden();
+      if (std::erase_if(keep, [this](const auto& name) { return !m_selected.contains(name); })) {
+        m_modelView->setRevealedHidden(std::move(keep));
+      }
+    });
+  }
   if (m_host.changed) {
     m_host.changed();
   }
@@ -3776,6 +3792,15 @@ void FileBrowser::setCursor(std::size_t index, bool scroll) {
 }
 
 void FileBrowser::revealNames(const std::vector<std::string>& names) {
+  if (m_modelView && !m_options.showHidden) {
+    std::set<std::string> hidden;
+    for (const auto& name : names) {
+      if (name.starts_with('.') && name != "." && name != ".." && !name.contains('/')) {
+        hidden.insert(name);
+      }
+    }
+    m_modelView->setRevealedHidden(std::move(hidden));
+  }
   // A fresh download can reach ShowItems before the shared folder's next watch batch.
   if (m_model != nullptr && m_model->status() != FileModel::Status::Loading &&
       (m_model->status() != FileModel::Status::Ready ||
