@@ -56,10 +56,14 @@ jobs:
           grep -E ' OK |[Ff]ail:|Ok:' "$RUNNER_TEMP/compile.log" || true
           # Stage the 26.04 userspace loader. All test processes run in the runner's normal
           # user session with native cgroups. No privileged container, host PID or bus mounts.
-          cid=$(docker create kitty-read-build true)
           mkdir "$RUNNER_TEMP/libs"
-          docker cp "$cid:/usr/lib/x86_64-linux-gnu/." "$RUNNER_TEMP/libs/"
-          docker rm "$cid"
+          docker run --rm --user "$(id -u):$(id -g)" kitty-read-build bash -euc '
+            cd /usr/lib/x86_64-linux-gnu
+            find -L . ./dri -mindepth 1 -maxdepth 1 -type f -name "*.so*" ! -name "librustc*" -print0 |
+              tar --null -chf - -T -
+          ' | tar --no-same-owner -C "$RUNNER_TEMP/libs" -xf -
+          test -x "$RUNNER_TEMP/libs/ld-linux-x86-64.so.2"
+          test -e "$RUNNER_TEMP/libs/libEGL_mesa.so.0"
           find "$src/b" -name 'libwlroots*.so*'
           "$RUNNER_TEMP/libs/ld-linux-x86-64.so.2" --library-path "$RUNNER_TEMP/libs" --list "$src/b/andromeda-pr" | grep -E 'not found|wlroots|libc.so'
       - name: Real kitty scope, text and PNG paste, focus loss, refocus and child exit
@@ -85,7 +89,7 @@ jobs:
           cp /usr/bin/wl-copy "$D/wl-copy"
           printf 'fake-clipboard-152' > "$D/text"
           printf '%s' iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII= | base64 -d > "$D/image"
-          trap 'rc=$?; if ((rc)); then for log in "$D"/*.log; do echo "$log"; tail -20 "$log"; done; fi; kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
+          trap 'rc=$?; if ((rc)); then for log in "$D"/*.log; do echo "$log"; tail -45 "$log"; done; fi; kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
           export LIBGL_ALWAYS_SOFTWARE=1
           unset DISPLAY
           A=("$L/ld-linux-x86-64.so.2" --library-path "$L" "$bin")
