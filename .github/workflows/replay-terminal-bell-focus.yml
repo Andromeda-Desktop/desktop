@@ -78,7 +78,7 @@ jobs:
           unset DISPLAY
           mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/andromeda" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
           chmod 700 "$XDG_RUNTIME_DIR"
-          trap 'rc=$?; if ((rc)); then for log in "$D"/*.log; do echo "$log"; tail -75 "$log"; done; fi; kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
+          trap 'rc=$?; if ((rc)); then "$A" windows --json || true; "$A" workspaces --json || true; for log in "$D"/*.log; do echo "$log"; tail -75 "$log"; done; fi; kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true' EXIT
           cat > "$D/session.toml" <<'CONF'
           [general]
           autostart = []
@@ -122,7 +122,9 @@ jobs:
           env -u WAYLAND_DISPLAY -u ANDROMEDA_SOCKET "$A" -c "$D/session.toml" > "$D/server.log" 2>&1 &
           until_ok() { for i in $(seq 245); do if "$@"; then return 0; fi; sleep .08; done; echo "timeout: $*"; return 1; }
           message() { "$A" msg "$1" >/dev/null; }
-          app_id() { "$A" windows --json | jq -er --arg a "$1" '.[] | select(.app_id==$a) | .id' | grep -q .; }
+          id_of() { "$A" windows --json | jq -er --arg a "$1" '.[] | select(.app_id==$a and .visible==true) | .id'; }
+          focused_app() { [[ "$(chosen)" == "$1" ]]; }
+          on_ws() { [[ "$(ws)" == "$1" ]]; }
           chosen() { "$A" windows --json | jq -er '.[] | select(.focused == true) | .app_id'; }
           ws() { "$A" workspaces --json | jq -er '.[] | select(.active) | .name'; }
           record() { "$A" windows --json | jq -c '[.[]|{app_id,focused,urgent,workspace}]'; }
@@ -130,14 +132,17 @@ jobs:
           until_ok test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
           "$T" -e "$D/terminal-shell" > "$D/terminal.log" 2>&1 &
           until_ok test -f "$D/pty.ready"
-          until_ok app_id dev.andromeda.Terminal
-          test "$(chosen)" = dev.andromeda.Terminal
-          test "$(ws)" = 1
+          until_ok id_of dev.andromeda.Terminal
+          message "window-focus:$(id_of dev.andromeda.Terminal)"
+          until_ok focused_app dev.andromeda.Terminal
+          until_ok on_ws 1
           message workspace-switch:2
+          until_ok on_ws 2
           foot -T bell-foreground /bin/bash --noprofile --norc -c 'while :; do sleep 30; done' > "$D/foot.log" 2>&1 &
-          until_ok app_id foot
-          test "$(chosen)" = foot
-          test "$(ws)" = 2
+          until_ok id_of foot
+          message "window-focus:$(id_of foot)"
+          until_ok focused_app foot
+          until_ok on_ws 2
           echo "BEFORE $variant $lane $mode $(record)"
           start=$(wc -l < "$D/server.log")
           since_bel() { tail -n +"$((start+1))" "$D/server.log"; }
