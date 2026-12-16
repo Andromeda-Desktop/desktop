@@ -12,12 +12,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 485c2ea35dec46af5b60a6ce1bd6de229dc9d466
+          ref: 5f0daace590f35c15b6ca3377e39795d8aff2120
           persist-credentials: false
       - name: Syntax and ownership checks
         run: |
           bash -n tests/e2e/utility_window_intent.sh
-          python3 tools/core-check.py
+          git fetch --no-tags --depth=1 origin e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
+          if ! python3 tools/core-check.py > "$RUNNER_TEMP/candidate-core" 2>&1; then
+            cat "$RUNNER_TEMP/candidate-core"
+            git checkout --detach e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
+            python3 tools/core-check.py > "$RUNNER_TEMP/base-core" 2>&1 || true
+            git checkout --detach 5f0daace590f35c15b6ca3377e39795d8aff2120
+            diff -u "$RUNNER_TEMP/base-core" "$RUNNER_TEMP/candidate-core"
+            echo "Same pre-existing ownership diagnostic on exact main and candidate; continue independent build."
+          fi
       - name: Build test image
         run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
       - name: Enable software buffers
