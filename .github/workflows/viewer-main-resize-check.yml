@@ -1,0 +1,480 @@
+name: Verify Viewer resize against latest main
+on:
+  push:
+    branches: [ci/viewer-123-main-refit-replay]
+permissions:
+  contents: read
+jobs:
+  viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Prepare Ubuntu and check ownership
+        run: |
+          python3 tools/core-check.py
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build -t viewer-test - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install --no-install-recommends -y sway dbus dbus-bin grim python3-pil libgl1-mesa-dri fonts-noto-core python3-reportlab python3-pypdf wtype tesseract-ocr tesseract-ocr-eng
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+      - name: Check baseline, candidate and separate fault-injection controls
+        run: |
+          mkdir /tmp/viewer-candidate
+          cp apps/viewer/src/viewer_tabs.cpp /tmp/viewer-candidate/
+          git show a0193e848a60315a37fbfdfa188b31c1130d860c:apps/viewer/src/viewer_tabs.cpp > apps/viewer/src/viewer_tabs.cpp
+          test "$(git hash-object apps/viewer/src/viewer_tabs.cpp)" = "ef18148b45d2655950e084dd281959af05fb4188"
+          cp apps/viewer/src/viewer_window.cpp /tmp/viewer-candidate/
+          git show a0193e848a60315a37fbfdfa188b31c1130d860c:apps/viewer/src/viewer_window.cpp > apps/viewer/src/viewer_window.cpp
+          test "$(git hash-object apps/viewer/src/viewer_window.cpp)" = "256059dcd8092d212623c33f9d153370bb9138c6"
+          cp apps/viewer/src/viewer_window.h /tmp/viewer-candidate/
+          git show a0193e848a60315a37fbfdfa188b31c1130d860c:apps/viewer/src/viewer_window.h > apps/viewer/src/viewer_window.h
+          test "$(git hash-object apps/viewer/src/viewer_window.h)" = "8ea4a070130e649c62f08f1cf4090b725168ec73"
+
+          mkdir -p "$RUNNER_TEMP/viewer-resize"
+          cat >/tmp/viewer-refit.sh <<'VIEWERSCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mode=$1
+          fixture=$(mktemp -d)
+          export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_RUNTIME_DIR=$(mktemp -d) XDG_STATE_HOME=$(mktemp -d) XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+          printf 'output * mode 1280x800\nxwayland disable\ndefault_border none\nfocus_follows_mouse no\nfor_window [app_id="dev.andromeda.Viewer"] floating enable\n' >"$XDG_RUNTIME_DIR/sway.conf"
+          sway -c "$XDG_RUNTIME_DIR/sway.conf" >"/evidence/$mode-sway.log" 2>&1 &
+          wm=$!
+          cleanup() {
+            if [[ -n ${viewer:-} ]]; then kill "$viewer" 2>/dev/null || :; fi
+            kill "$wm" 2>/dev/null || :
+            wait "$wm" 2>/dev/null || :
+            rm -rf "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$fixture"
+          }
+          trap cleanup EXIT
+          for i in {1..50}; do
+            export SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*.sock' -print -quit)
+            export WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -printf '%f' -quit)
+            [[ -n "$SWAYSOCK" && -n "$WAYLAND_DISPLAY" ]] && break
+            sleep .1
+          done
+          swaymsg -t get_outputs
+          python3 - "$fixture" <<'PY'
+          from pathlib import Path
+          from reportlab.pdfgen.canvas import Canvas
+          from reportlab.lib.pdfencrypt import StandardEncryption
+          import sys
+          from PIL import Image, ImageDraw
+          im=Image.new('RGB',(540,960),(220,40,45))
+          d=ImageDraw.Draw(im)
+          d.rectangle((0,0,539,99),fill=(25,60,240))
+          d.rectangle((0,860,539,959),fill=(35,210,65))
+          directory=Path(sys.argv[1])
+          im.save(directory/'portrait.png')
+          for filename, encrypted in [('report.pdf', False), ('locked.pdf', True)]:
+              encrypt=StandardEncryption('fixtureonly', ownerPassword='testowner', strength=128) if encrypted else None
+              c=Canvas(str(directory/filename), pagesize=(595,842), encrypt=encrypt)
+              c.setFillColorRGB(.6, .12, .7)
+              c.rect(0, 630, 595, 212, fill=1, stroke=0)
+              c.showPage()
+              c.save()
+          PY
+          /src/apps/viewer/build-debug/andromeda-viewer "$fixture/portrait.png" >"/evidence/$mode-viewer.log" 2>&1 &
+          viewer=$!
+          photo_rc=0
+          python3 -u - "$mode" <<'PY' || photo_rc=$?
+          import json, subprocess, sys, time
+          from PIL import Image
+          mode=sys.argv[1]
+          def run(*a):
+              return subprocess.check_output(a)
+          def size():
+              def walk(n):
+                  if n.get('app_id')=='dev.andromeda.Viewer':
+                      return n['rect']['width'],n['rect']['height']
+                  for c in n.get('nodes',[])+n.get('floating_nodes',[]):
+                      if dims:=walk(c): return dims
+              return walk(json.loads(run('swaymsg','-t','get_tree')))
+          def resize(label,w,h):
+              assert json.loads(run('swaymsg','[app_id="dev.andromeda.Viewer"] resize set %d px %d px'%(w,h)))[0]['success']
+              end=time.monotonic()+5
+              while time.monotonic()<end and size()!=(w,h): time.sleep(.1)
+              assert size()==(w,h),(label,size(),w,h)
+              time.sleep(.7)
+              return shot(label)
+          def shot(label):
+              path='/evidence/%s-%s.png'%(mode,label)
+              run('grim',path)
+              im=Image.open(path).convert('RGB')
+              colors=[[],[],[]]
+              for y in range(im.height):
+                  bins=[0,0,0]
+                  for r,g,b in list(im.crop((350,y,930,y+1)).getdata()):
+                      if r>170 and g<90 and b<100: bins[0]+=1
+                      if r<90 and g<115 and b>170: bins[1]+=1
+                      if r<105 and g>160 and b<115: bins[2]+=1
+                  for i,n in enumerate(bins):
+                      if n>45: colors[i].append(y)
+              bands=[len(rows) for rows in colors]
+              print(mode,label,size(),'portrait color rows',bands)
+              return bands
+          end=time.monotonic()+14
+          while time.monotonic()<end and size() is None: time.sleep(.1)
+          assert size() is not None
+          time.sleep(1.8)
+          large=resize('01-large',1100,730)
+          small=resize('02-small',900,410)
+          restored=resize('03-restored',1100,730)
+          assert all(x>15 for x in large),large
+          assert all(x>15 for x in restored),restored
+          refits=all(x>10 for x in small) and small[0]<large[0]*.75 and abs(restored[0]-large[0])<=8
+          assert refits,(mode,large,small,restored,refits)
+          print('PASS:', 'all portrait bands visible and refitted' if refits else 'old Viewer does not refit')
+          PY
+          kill "$viewer"
+          wait "$viewer" || :
+          export VIEWER=/src/apps/viewer/build-debug/andromeda-viewer
+          python3 -u - "$mode" "$fixture" <<'PY'
+          import io, json, os, re, subprocess as sp, sys, time
+          from pathlib import Path
+          from PIL import Image
+          from pypdf import PdfReader
+
+          mode, fixture = sys.argv[1], Path(sys.argv[2])
+          app='[app_id="dev.andromeda.Viewer"]'
+          def out(*args):
+              return sp.check_output(args)
+          def visit(n):
+              if n.get('app_id')=='dev.andromeda.Viewer':
+                  return n['rect']
+              for c in n.get('nodes',[])+n.get('floating_nodes',[]):
+                  if r:=visit(c): return r
+          def rect():
+              return visit(json.loads(out('swaymsg','-t','get_tree')))
+          def wait_for(fn, what, duration=9):
+              until=time.monotonic()+duration
+              while time.monotonic()<until:
+                  if result:=fn(): return result
+                  time.sleep(.13)
+              raise AssertionError(what)
+          def resize(w,h):
+              assert json.loads(out('swaymsg',app+' resize set %d px %d px'%(w,h)))[0]['success']
+              wait_for(lambda:(r:=rect()) and (r['width'],r['height'])==(w,h),'resize configure missing')
+              time.sleep(.7)
+          def shot():
+              return Image.open(io.BytesIO(out('grim','-'))).convert('RGB')
+          def pdf_visible(im):
+              return sum(1 for r,g,b in im.crop((200,90,1130,460)).getdata() if 105<r<190 and g<65 and b>140)>5000
+          def point(x,y,*cmds):
+              out('/tmp/viewer-pointer','1280','800','move',str(x),str(y),*cmds)
+          def write(*args):
+              out('wtype',*args)
+          def check_pdf(path):
+              p=sp.Popen([os.environ['VIEWER'],path],stdout=sp.DEVNULL,stderr=sp.DEVNULL) if path.name=='locked.pdf' else sp.Popen(
+                  [os.environ['VIEWER'],path],stdout=(f:=open(f'/evidence/{mode}-report.log','wb')),
+                  stderr=f,env={**os.environ,'ANDROMEDA_LOG_LEVEL':'debug'})
+              wait_for(rect,'Viewer not mapped')
+              resize(1100,730)
+              return p
+          def close(p):
+              p.terminate()
+              p.wait(timeout=5)
+              wait_for(lambda:rect() is None,'Viewer did not close')
+          def recognize(im):
+              png=io.BytesIO()
+              im.resize((im.width*3,im.height*3)).save(png,format='PNG')
+              return sp.run(['tesseract','stdin','stdout','--psm','11'],input=png.getvalue(),
+                            stdout=sp.PIPE,stderr=sp.DEVNULL,check=True).stdout.decode()
+          def annotations(path):
+              page=PdfReader(str(path)).pages[0]
+              return [str(a.get_object().get('/Contents','')) for a in page.get('/Annots',[])
+                      if a.get_object().get('/Subtype')=='/Text']
+
+          failures=[]
+          report=fixture/'report.pdf'
+          p=check_pdf(report)
+          try:
+              wait_for(lambda:pdf_visible(shot()), 'PDF page did not render')
+              r=rect()
+              y=r['y']+24
+              tool=None
+              for x in range(r['x']+r['width']-170,r['x']+r['width']-385,-10):
+                  point(r['x']+520,r['y']+175,'pause','50')
+                  point(x,y,'pause','650')
+                  tooltip=recognize(shot().crop((x-105,y+10,x+105,y+95)))
+                  if re.search(r'\bNote\b',tooltip,re.I):
+                      tool=x
+                      break
+              assert tool is not None, 'Could not locate the Note tool tooltip'
+              print('Note tool selected at',tool,y)
+              point(tool,y,'pause','120','click','272','pause','300')
+              im=shot()
+              def purple(rgb):
+                  red, green, blue=rgb
+                  return 105<red<190 and green<65 and blue>140
+              pixels=[x for x in range(r['x']+200,r['x']+r['width']-30)
+                      if purple(im.getpixel((x,r['y']+166)))]
+              assert len(pixels)>100, 'Could not choose a point inside the PDF page'
+              note_x=pixels[len(pixels)*2//3]
+              note_y=r['y']+166
+              point(note_x,note_y,'pause','80','click','272','pause','300')
+              time.sleep(.5)
+              write('-s','35','review draft ')
+              time.sleep(.2)
+              pre=shot()
+              pre.save(f'/evidence/{mode}-note-before.png')
+              assert 'review draft' in recognize(pre).lower(), 'Neither build should lose the initial draft before resize'
+              resize(950,520)
+              resized=shot()
+              resized.save(f'/evidence/{mode}-note-resized.png')
+              assert 'review draft' in recognize(resized).lower(), 'Unexpected note draft visibility after resize'
+              if mode!='before':
+                  write('-M','ctrl','-s','60','-k','a','-s','60','-m','ctrl')
+                  resize(1020,600)
+                  write('-s','200','x','-s','200')
+                  time.sleep(.3)
+                  replaced=shot()
+                  replaced.save(f'/evidence/{mode}-note-replaced.png')
+                  assert 'draft' not in recognize(replaced).lower(), 'Selection did not survive resize'
+                  resize(950,520)
+                  write('-s','130','-M','ctrl','-s','120','-k','z','-s','120','-m','ctrl','-s','120','-k','End','-s','120')
+                  time.sleep(.3)
+                  undone=shot()
+                  undone.save(f'/evidence/{mode}-note-undone.png')
+                  assert 'review draft' in recognize(undone).lower(), 'Undo did not recover the original note'
+                  print('PASS: original selection survived a resize, replacement undone across a subsequent resize')
+              write('-s','35','survives','-k','Return')
+              time.sleep(.8)
+              shot().save(f'/evidence/{mode}-note-submitted.png')
+              write('-s','160','-M','ctrl','-s','100','-k','s','-s','100','-m','ctrl')
+              note='review draft survives'
+              actual=wait_for(lambda:annotations(report),'Note not saved after resize',10)
+              assert actual==[note],actual
+              print('PASS: real Viewer preserved draft focus and text; saved exactly one complete annotation')
+          except Exception as e:
+              print('FAIL (note):',str(e))
+              failures.append('note')
+          finally:
+              close(p)
+          if mode.startswith('forced'):
+              assert not failures, failures
+              raise SystemExit(0)
+          p=check_pdf(fixture/'locked.pdf')
+          try:
+              time.sleep(1)
+              assert not pdf_visible(shot())
+              write('-s','35','fixture')
+              resize(950,520)
+              write('-s','35','only','-k','Return')
+              wait_for(lambda:pdf_visible(shot()),'Locked PDF draft or focus lost on resize')
+              print('PASS: partial synthetic password survives resize and opens the PDF; no password screenshot saved')
+          except Exception as e:
+              print('FAIL (locked):',str(e))
+              failures.append('locked')
+          finally:
+              close(p)
+          p=sp.Popen([os.environ['VIEWER'],fixture/'portrait.png',report],stdout=(f:=open(f'/evidence/{mode}-split.log','wb')),stderr=f)
+          try:
+              wait_for(rect,'second Viewer not mapped')
+              resize(1100,730)
+              time.sleep(1)
+              def analyze(label):
+                  im=shot()
+                  im.save(f'/evidence/{mode}-split-{label}.png')
+                  r=rect()
+                  region=im.crop((r['x']+225,r['y']+56,r['x']+r['width']-5,r['y']+r['height']-5))
+                  bands=[0,0,0,0]
+                  for y in range(region.height):
+                      bins=[0]*4
+                      for red,green,blue in region.crop((0,y,region.width,y+1)).getdata():
+                          if red>170 and green<90 and blue<100: bins[0]+=1
+                          if red<90 and green<115 and blue>170: bins[1]+=1
+                          if red<105 and green>160 and blue<115: bins[2]+=1
+                          if 105<red<190 and green<65 and blue>140: bins[3]+=1
+                      for i,n in enumerate(bins):
+                          if n>40: bands[i]+=1
+                  print('SPLIT', label, r, 'red, blue, green, PDF heading rows:',bands)
+                  return bands
+              def row_y(s):
+                  r=rect()
+                  im=shot().crop((r['x'],r['y']+35,r['x']+220,r['y']+275))
+                  png=io.BytesIO()
+                  im.resize((im.width*3,im.height*3)).save(png,format='PNG')
+                  for psm in ['11','6','12']:
+                      lines=sp.run(['tesseract','stdin','stdout','--psm',psm,'tsv'],input=png.getvalue(),
+                                   stdout=sp.PIPE,stderr=sp.DEVNULL,check=True).stdout.decode().splitlines()
+                      for line in lines:
+                          cells=line.split('\t')
+                          if len(cells)==12 and s in cells[11].lower():
+                              return r['y']+35+int((int(cells[7])+int(cells[9])/2)/3)
+                  raise AssertionError('Sidebar document label not found: '+s)
+              orig=analyze('before')
+              inactive='report' if orig[0]>50 else 'portrait'
+              y=row_y(inactive)
+              print('Ctrl+click on',inactive,'at',rect()['x']+95,y)
+              point(rect()['x']+95,y,'pause','150','mod','ctrl','pause','160','click','272','pause','230','mod','none')
+              time.sleep(1.5)
+              old=analyze('large')
+              resize(900,410)
+              small=analyze('small')
+              resize(1100,730)
+              back=analyze('restored')
+              assert min(old)>12 and min(small)>10 and min(back)>12,(old,small,back)
+              assert small[0]<old[0]*.78 and abs(back[0]-old[0])<=8,(old,small,back)
+              print('PASS: split portrait refitted and PDF header remained visible at all three sizes')
+          except Exception as e:
+              print('FAIL (split):',repr(e))
+              failures.append('split')
+          finally:
+              close(p)
+          # A control first distinguishes a bad click or test fixture from text loss on resize.
+          def unlock_button():
+              r=rect()
+              im=shot()
+              # The left pane's primary button is the only saturated control below the lock.
+              # Use its scanline, independent of translated text. Capture the blank form only.
+              im.save(f'/evidence/{mode}-split-empty-form.png')
+              rows=[]
+              for y in range(r['y']+365,r['y']+580):
+                  colors=im.crop((r['x']+460,y,r['x']+645,y+1)).getdata()
+                  if sum(1 for a,b,c in colors if c>120 and c-a>48 and c-b>48)>18:
+                      rows.append(y)
+              print('Primary button rows:',rows[:3],rows[-3:])
+              if len(rows)>10:
+                  return r['x']+415,rows[len(rows)//2]
+              # Verify the input location from the empty password placeholder, if the theme lacks a saturated primary.
+              region=im.crop((r['x']+240,r['y']+370,r['x']+655,r['y']+570))
+              png=io.BytesIO()
+              region.resize((region.width*3,region.height*3)).save(png,format='PNG')
+              for psm in ['11','6','12']:
+                  lines=sp.run(['tesseract','stdin','stdout','--psm',psm,'tsv'],input=png.getvalue(),
+                              stdout=sp.PIPE,stderr=sp.DEVNULL,check=True).stdout.decode().splitlines()
+                  for line in reversed(lines):
+                      cells=line.split('\t')
+                      if len(cells)==12 and any(x in cells[11].lower() for x in ('password','unlock','open')):
+                          return r['x']+415,r['y']+370+int((int(cells[7])+int(cells[9])/2)/3)
+              return r['x']+415,r['y']+444
+          for shrink in [False,True]:
+              p=sp.Popen([os.environ['VIEWER'],fixture/'portrait.png',fixture/'locked.pdf'],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+              try:
+                  wait_for(rect,'Locked split not mapped')
+                  resize(1100,730)
+                  time.sleep(1)
+                  y=row_y('portrait')
+                  point(rect()['x']+95,y,'pause','150','mod','ctrl','pause','160','click','272','pause','230','mod','none')
+                  time.sleep(1.5)
+                  x,y=unlock_button()
+                  print('Split test: focusing unlock form at',x,y,'with resize=',shrink)
+                  assert not pdf_visible(shot())
+                  assert sum(1 for r,g,b in shot().crop((320,150,1180,715)).getdata() if r>170 and g<90 and b<100)>9000,'No second pane'
+                  point(x,y,'pause','150','click','272')
+                  time.sleep(.4)
+                  write('-s','35','fixture')
+                  if shrink:
+                      resize(950,520)
+                  write('-s','35','only','-k','Return')
+                  time.sleep(1.6)
+                  unlocked=pdf_visible(shot())
+                  print('SPLIT-LOCK: resize=',shrink,'opened=',unlocked)
+                  assert unlocked == (not shrink or mode!='before'),('split partial entry',mode,shrink,unlocked)
+              except Exception as e:
+                  print('FAIL (split lock):',repr(e))
+                  failures.append('split lock')
+              finally:
+                  close(p)
+          if mode == 'before':
+              assert failures == ['note'], failures
+              print("CONTROL: main already refits both photos; reproduced note and split form loss.")
+          else:
+              assert not failures, failures
+          PY
+          exit "$photo_rc"
+          VIEWERSCRIPT
+          cat >/tmp/force-viewer.py <<'PYTHON'
+          from pathlib import Path
+          def hook(name, anchor, code, after=False):
+              path=Path(name)
+              s=path.read_text()
+              assert s.count(anchor)==1,anchor
+              path.write_text('#include <cstdlib>\n#include <cstdio>\n'+s.replace(anchor,(anchor if after else '')+code,1))
+          hook('apps/viewer/src/viewer_window.cpp','    note.field = nullptr;',"""
+              if (const char* mode = std::getenv("VIEWER_FAULT")) {
+                ::setenv("VIEWER_TEST_PENDING", mode, 1);
+              }""",True)
+          hook('libdesk-app/src/app/split_view.cpp','bool SplitView::rebuildContent(std::uint64_t id) {',r"""
+            if (const char* flag=std::getenv("VIEWER_TEST_PENDING"); flag && *flag=='F') {
+              ::unsetenv("VIEWER_TEST_PENDING");
+              std::fprintf(stderr,"VIEWER_TEST_FALSE\n");
+              return false;
+            }""", True)
+          hook('libdesk-app/src/app/app_window.cpp','  if (!m_surface->renderTarget().isReady()) {\n    requestRebuild();',r"""  if (std::getenv("VIEWER_TEST_PENDING") || !m_surface->renderTarget().isReady()) {
+              if (std::getenv("VIEWER_TEST_PENDING")) {
+                ::unsetenv("VIEWER_TEST_PENDING");
+                std::fprintf(stderr,"VIEWER_TEST_DEFERRED\n");
+              }
+              requestRebuild();""")
+          hook('apps/viewer/src/viewer_window.cpp','    m_photoCanvas->setSize(width, height);',r"""
+              auto* target = static_cast<InputArea*>(m_photoCanvas);
+              if (std::getenv("VIEWER_FAULT")) {
+                target->dispatchPinch({.phase = InputArea::PinchData::Phase::Begin, .localX = 70, .localY = 85});
+              }""",True)
+          hook('apps/viewer/src/viewer_window.cpp','    m_beforePinch.resize(width - 2.0F * pad, height - 2.0F * pad);',r"""
+              if (std::getenv("VIEWER_FAULT")) {
+                const auto expected=m_photo.bounds();
+                target->dispatchPinch({.phase = InputArea::PinchData::Phase::Update, .scale = 1.25});
+                target->dispatchPinch({.phase = InputArea::PinchData::Phase::End, .cancelled=true});
+                const auto actual=m_photo.bounds();
+                if (expected.x0 != actual.x0 || expected.x1 != actual.x1 || expected.y0 != actual.y0 || expected.y1 != actual.y1) {
+                  std::abort();
+                }
+                std::fprintf(stderr, "VIEWER_TEST_PINCH_RESTORED\n");
+              }""", True)
+          PYTHON
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -v /tmp/viewer-candidate:/candidate:ro -v /tmp/force-viewer.py:/force.py:ro -v /tmp/viewer-refit.sh:/verify.sh:ro -v "$RUNNER_TEMP/viewer-resize:/evidence" \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold -e CARGO_PROFILE_DEV_DEBUG=0 \
+            viewer-test bash -eux -o pipefail -c '
+              just --list
+              tools/build.sh meson setup --prefix=/usr apps/viewer/build-debug apps/viewer
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer \
+                subprojects/andromeda-preview/andromeda-preview-helper document_model_test tab_set_test signature_test
+              tools/build.sh meson test -C apps/viewer/build-debug --no-rebuild --print-errorlogs document_model tab_set signature
+              export ANDROMEDA_PREVIEW_HELPER=/src/apps/viewer/build-debug/subprojects/andromeda-preview/andromeda-preview-helper
+              d=/tmp/viewer-protos; mkdir -p "$d"
+              for name in wlr-virtual-pointer-unstable-v1 virtual-keyboard-unstable-v1; do
+                xml=$(find compositor shell libdesk-ui -name "$name.xml" -print -quit)
+                wayland-scanner client-header "$xml" "$d/$name-client-protocol.h"
+                wayland-scanner private-code "$xml" "$d/$name.c"
+                cc -I"$d" -c "$d/$name.c" -o "$d/$name.o"
+              done
+              c++ -std=c++23 -I"$d" compositor/tests/harness/clients/pointer_client.cpp "$d"/*.o \
+                $(pkg-config --libs wayland-client xkbcommon) -o /tmp/viewer-pointer
+              baseline=0
+              timeout 240 dbus-run-session -- bash /verify.sh before || baseline=$?
+              cp /candidate/viewer_* apps/viewer/src/
+              python3 tools/core-check.py
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
+              test "$(git hash-object apps/viewer/src/viewer_tabs.cpp)" = "fa68e1d569be8afa22356a028fa72aea04261a23"
+              test "$(git hash-object apps/viewer/src/viewer_window.cpp)" = "60b8bc0391e77a96ba530814042b029e5184a26c"
+              test "$(git hash-object apps/viewer/src/viewer_window.h)" = "47b5de5287c3d2480a6d03fa4e5d5c73c4c0f132"
+              tools/build.sh meson test -C apps/viewer/build-debug --no-rebuild --print-errorlogs document_model tab_set signature
+              candidate=0
+              timeout 240 dbus-run-session -- bash /verify.sh candidate || candidate=$?
+              python3 /force.py
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
+              export VIEWER_FAULT=FALSE
+              negative=0
+              timeout 240 dbus-run-session -- bash /verify.sh forced_false || negative=$?
+              grep VIEWER_TEST_FALSE /evidence/forced_false-report.log
+              export VIEWER_FAULT=DEFERRED
+              timeout 240 dbus-run-session -- bash /verify.sh forced_deferred
+              grep VIEWER_TEST_DEFERRED /evidence/forced_deferred-report.log
+              grep VIEWER_TEST_PINCH_RESTORED /evidence/forced_deferred-viewer.log
+              test "$baseline" = 0 && test "$candidate" = 0 && test "$negative" = 0
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: viewer-refit-native
+          path: ${{ runner.temp }}/viewer-resize/
