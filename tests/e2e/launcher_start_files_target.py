@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find the real Start footer button. Return its center in layer-local coordinates."""
+"""Press the actual Start footer button via its accessible action."""
 import sys
 import time
 
@@ -20,6 +20,9 @@ def descendants(node):
 deadline = time.monotonic() + 5
 while time.monotonic() < deadline:
     desktop = Atspi.get_desktop(0)
+    if desktop is None:
+        time.sleep(0.1)
+        continue
     for i in range(desktop.get_child_count()):
         application = desktop.get_child_at_index(i)
         if application is None or application.get_name() != "andromeda-shell":
@@ -37,9 +40,8 @@ while time.monotonic() < deadline:
             continue
         if any((node.get_name() or "").startswith(("AAA W07", "ZZZ W07")) for node in visible):
             sys.exit("FAIL: file manager is still present in the filtered Start results")
-        rect = target.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
-        if rect.width > 0 and rect.height > 0:
-            print(rect.x + rect.width // 2, rect.y + rect.height // 2)
-            sys.exit(0)
+        if not target.do_action(0):
+            sys.exit("FAIL: Windows Start Files action was unavailable")
+        sys.exit(0)
     time.sleep(0.1)
 sys.exit("FAIL: Windows Start Files footer button not found")

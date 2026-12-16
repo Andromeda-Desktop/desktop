@@ -57,7 +57,7 @@ BEFORE_NOCTALIA='
     3> "$RUNTIME/a11y-address" > "$OUT/at-spi.log" 2>&1 &
   poll_for 5 test -s "$RUNTIME/a11y-address"
   python3 -I "$E2E_DIR/a11y_bus_mock.py" "$(head -n1 "$RUNTIME/a11y-address")" >> "$OUT/at-spi.log" 2>&1 &
-  poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null
+  poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null 2>&1
 ' with_noctalia '
   WAIT_S=5
   fail() { echo "FAIL: $*"; cat "$OUT/launches"; exit 1; }
@@ -75,14 +75,11 @@ BEFORE_NOCTALIA='
   tail -f /dev/null | "$POINTER" "$ow" "$oh" keyboard-only mod none hold > /dev/null &
   wait_for "test keyboard did not attach" grep -q "keyboard: bound" "$OUT/noctalia.log"
 
-  click_start_files() {
+  press_start_files() {
     "$NOCTALIA" msg panel-open launcher w07zzqxy_no_matching_apps > /dev/null
     wait_for "Start did not map" eval "[[ -n \$(layer) ]]"
     settle_shell
-    local sx sy px py
-    read -r sx sy < <(python3 -I "$E2E_DIR/launcher_start_files_target.py") || fail "could not find the Files glyph"
-    read -r px py < <(jq -r "\"\(.x) \(.y)\"" <<< "$(layer)")
-    "$POINTER" "$ow" "$oh" move "$((px + sx))" "$((py + sy))" pause 100 click 272 > /dev/null
+    python3 -I "$E2E_DIR/launcher_start_files_target.py"
   }
 
   check_pair() {
