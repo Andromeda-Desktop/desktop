@@ -2859,7 +2859,7 @@ void PanelManager::syncGlassPieces(bool material) {
   }
   while (m_pieceShapes.size() < pieces.size()) {
     auto shape = std::make_unique<DskShapeClient>(*m_dsk);
-    if (m_pieceShapes.empty() && m_activePanelId == "launcher") {
+    if (m_pieceShapes.empty() && (m_activePanelId == "launcher" || m_activePanelId == "control-center")) {
       shape->setOnLuminance([this](glass::BackdropSample sample) { onCompactBackdrop(sample); });
     }
     m_pieceShapes.push_back(std::move(shape));
@@ -2870,8 +2870,7 @@ void PanelManager::syncGlassPieces(bool material) {
   m_pieceOpacity.resize(pieces.size(), -1.0F);
   glass::Material selected;
   if (material) {
-    const bool fixedPanel = m_activePanelId == "control-center"
-        || (m_activePanelId == "launcher" && !m_activePanel->usesAdaptiveGlass());
+    const bool fixedPanel = m_activePanelId == "launcher" && !m_activePanel->usesAdaptiveGlass();
     selected = fixedPanel ? fixedPanelGlass() : m_compactAppearance.material();
   }
   for (std::size_t i = 0; i < pieces.size(); ++i) {
@@ -2904,7 +2903,7 @@ void PanelManager::bindBackdrop() {
     return;
   }
   m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
-  if (m_activePanelId == "launcher" && !m_dsk->hasShapeLuminance()) {
+  if ((m_activePanelId == "launcher" || m_activePanelId == "control-center") && !m_dsk->hasShapeLuminance()) {
     m_dsk->setOnLuminance([this](float value) { onCompactBackdrop({value, value, value}); });
   }
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
