@@ -85,8 +85,9 @@ public:
   void rename(const std::filesystem::path& path, const std::string& name, Started done = {});
   void renameMany(const std::vector<std::pair<std::filesystem::path, std::string>>& items, Started done = {});
   void newFolder(const std::filesystem::path& destDir, const std::string& name, Started done = {});
+  static constexpr auto kExactFolderUnsupported = "org.freedesktop.DBus.Error.UnknownMethod";
   void newFolderExact(const std::filesystem::path& destDir, const std::string& name, std::uint64_t device,
-                      std::uint64_t inode, std::function<void(const std::string& error)> finished);
+                      std::uint64_t inode, std::function<void(const std::string& identity, const std::string& error)> finished);
   void link(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done = {});
   void listArchive(const std::filesystem::path& archive, ArchiveListed done);
   // innerPaths empty = all. A job error ending in "password needed" or "wrong password" asks for the password.

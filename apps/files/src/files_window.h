@@ -63,6 +63,9 @@ public:
   void goTrash();
   void goThisPc();
   void refreshPlaces() {
+    if (isPicker()) {
+      syncPickerDirectory(true);
+    }
     buildPlaces();
     loadTrash();
   }
@@ -473,10 +476,10 @@ private:
   struct FolderSheet;
   std::shared_ptr<PickerDirectory> m_pickerDirectory;
   std::shared_ptr<FolderSheet> m_folderSheet;
-  class Button* m_folderButton = nullptr;
-  void syncPickerDirectory();
+  std::weak_ptr<class Button*> m_folderButton; // retained only by the current scene's button
+  void syncPickerDirectory(bool recheck = false);
   void updateFolderButton();
-  void askPickerFolder(const std::filesystem::path& destination);
+  void askPickerFolder(const std::filesystem::path& destination, std::uint64_t rowInode = 0);
   void submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet);
   void cancelPickerFolder();
   [[nodiscard]] std::unique_ptr<Node> buildPickerFolderSheet(const std::shared_ptr<FolderSheet>& sheet, float scale);

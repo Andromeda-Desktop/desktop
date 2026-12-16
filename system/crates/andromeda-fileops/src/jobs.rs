@@ -406,7 +406,15 @@ fn run(request: Request, shared: &Shared) {
         Request::Delete(sources) => (Vec::new(), ops::delete(&sources, shared)),
         Request::Rename(path, name) => ops::rename(&path, &name, shared),
         Request::RenameMany(items) => ops::rename_many(&items, shared),
-        Request::NewFolder(dir, name, exact) => ops::new_folder(&dir, &name, exact, shared),
+        Request::NewFolder(dir, name, exact) => {
+            let (undo, result) = ops::new_folder(&dir, &name, exact, shared);
+            let result = result.map(|observed| {
+                if let Some((device, inode)) = observed {
+                    lock(&shared.status).result = format!("{device}:{inode}");
+                }
+            });
+            (undo, result)
+        }
         Request::Link(sources, dir) => ops::link(&sources, &dir, shared),
         Request::Extract(path, inner, dir, password) => {
             let (files, bytes) = archive::totals(&path);

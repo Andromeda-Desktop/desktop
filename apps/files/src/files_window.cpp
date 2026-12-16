@@ -530,8 +530,10 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
               }));
             };
             if (m_picker.has_value()) {
+              auto folder = std::make_shared<Button*>(nullptr);
+              m_folderButton = folder;
               row.addChild(ui::button({
-                  .out = &m_folderButton,
+                  .out = folder.get(),
                   .text = i18n::tr("files.picker.new-folder"),
                   .glyph = std::string("folder-plus"),
                   .fontSize = Style::fontSizeBody * s,
@@ -539,7 +541,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
                   .variant = ButtonVariant::Default,
                   .paddingH = Tokens::spaceP8 * s,
                   .height = Tokens::sizeControlM * s,
-                  .onClick = [this] { newFolder(); },
+                  .onClick = [this, folder] { newFolder(); },
               }));
               updateFolderButton();
               if (m_picker->request.kind == PickerPortal::Request::Kind::Open) {
@@ -628,10 +630,10 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
   m_window.setContentBuilder([this](Renderer& renderer, float w, float h) { return buildContent(renderer, w, h); });
   m_window.setLayoutCallback([this] {
     static const bool geometry = std::getenv("DESK_FILES_GEOMETRY") != nullptr;
-    if (geometry && m_folderButton && m_folderButton->visible()) {
+    if (const auto live = m_folderButton.lock(); geometry && live && *live && (*live)->visible()) {
       float x = 0.0F;
       float y = 0.0F;
-      Node::mapToScene(m_folderButton, m_folderButton->width() / 2, m_folderButton->height() / 2, x, y);
+      Node::mapToScene(*live, (*live)->width() / 2, (*live)->height() / 2, x, y);
       kLog.debug("geometry new-folder {} {}", static_cast<int>(x), static_cast<int>(y));
     }
     if (std::exchange(m_resizeJobs, false)) {
@@ -672,7 +674,12 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
     }
     return m_browser->onKey(event);
   });
-  m_window.setActiveCallback([this](bool active) { m_browser->setActive(active); });
+  m_window.setActiveCallback([this](bool active) {
+    m_browser->setActive(active);
+    if (active && isPicker()) {
+      syncPickerDirectory(true);
+    }
+  });
   if (!m_picker.has_value()) {
     buildPlaces();
     loadTrash();
@@ -2195,7 +2202,8 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
   if (m_picker.has_value()) {
     std::vector<ContextMenuControlEntry> entries;
     const bool oneFolder = paths.size() == 1 && paths.front() == clicked && row.isDir;
-    if (oneFolder && row.kind == FileKind::Directory && m_pickerDirectory && !m_browser->searchState()) {
+    if (oneFolder && row.kind == FileKind::Directory && m_pickerDirectory && !m_browser->searchState() &&
+        clicked.parent_path() == location()) {
       entries.push_back({.id = 3, .label = i18n::tr("files.picker.new-folder-inside"), .glyph = "folder-plus"});
     }
     entries.push_back({.id = 1, .label = i18n::tr("files.menu.copy-path"), .glyph = "copy"});
@@ -2203,12 +2211,12 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
       entries.push_back({.id = 2, .label = i18n::tr("files.menu.open-terminal"), .glyph = "terminal-2"});
     }
     m_window.openContextMenu(std::move(entries), sceneX, sceneY,
-        [this, alive = std::weak_ptr<bool>(m_alive), here = m_pickerDirectory, clicked](std::int32_t id) {
+        [this, alive = std::weak_ptr<bool>(m_alive), here = m_pickerDirectory, clicked, inode = row.inode](std::int32_t id) {
           if (alive.expired() || !isPicker() || here != m_pickerDirectory) {
             return;
           }
           if (id == 3) {
-            askPickerFolder(clicked);
+            askPickerFolder(clicked, inode);
           } else if (id == 1 || id == 2) {
             m_app.commands().run(id == 1 ? "edit.copy-location" : "file.open-terminal");
           }
@@ -4127,6 +4135,9 @@ void FilesWindow::groupBy(FileGroupBy group) {
 }
 
 void FilesWindow::reload() {
+  if (isPicker()) {
+    syncPickerDirectory(true);
+  }
   if (inTrash()) {
     loadTrash();
   } else if (inSmartFolder()) {

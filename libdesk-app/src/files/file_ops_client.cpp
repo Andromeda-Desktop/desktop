@@ -125,7 +125,10 @@ void FileOpsClient::start(const char* method, std::function<void(sdbus::AsyncMet
       report(error.getMessage(), std::move(retry));
     }
     if (done) {
-      done({}, error.getMessage());
+      // Never downgrade an exact create to NewFolder: it could silently choose a different name.
+      const bool olderService = std::string_view(method) == "NewFolderExact" &&
+                                error.getName() == "org.freedesktop.DBus.Error.UnknownMethod";
+      done({}, olderService ? kExactFolderUnsupported : error.getMessage());
     }
   };
   try {
@@ -178,9 +181,9 @@ void FileOpsClient::newFolder(const std::filesystem::path& destDir, const std::s
 
 void FileOpsClient::newFolderExact(const std::filesystem::path& destDir, const std::string& name,
                                    std::uint64_t device, std::uint64_t inode,
-                                   std::function<void(const std::string& error)> finished) {
+                                   std::function<void(const std::string& identity, const std::string& error)> finished) {
   startWithResult("NewFolderExact", [=](auto& c) { c.withArguments(bytes(destDir), name, device, inode); }, {},
-                  [finished = std::move(finished)](const std::string&, const std::string& error) { finished(error); });
+                  std::move(finished));
 }
 
 void FileOpsClient::link(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done) {
