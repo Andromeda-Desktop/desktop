@@ -7,7 +7,26 @@ export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 export LC_ALL=C TZ=UTC
 boot_headless 2
 
+# Timed events with a deterministic order and unique first/last visible rows.
+CAL="$RUNTIME/calendars/w09"
+mkdir -p "$CAL"
+printf "W09\n" > "$CAL/displayname"
+day=$(date +%Y%m%d)
+for n in $(seq -w 01 12); do
+  name="Robin $n"
+  [[ $n != 01 ]] || name="Golden Pelican"
+  [[ $n != 12 ]] || name="Indigo Leopard"
+  printf "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//W09//EN\r\nBEGIN:VEVENT\r\nUID:w09-%s@local\r\nDTSTAMP:%sT000000Z\r\nDTSTART:%sT10%s00Z\r\nDTEND:%sT120000Z\r\nSUMMARY:%s\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" \
+    "$n" "$day" "$day" "$n" "$day" "$name" > "$CAL/w09-$n.ics"
+done
+printf '\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
+  "$RUNTIME/calendars" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+
 cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'TOML'
+
+[control_center.calendar]
+hide_past_events = false
+show_events_card = true
 
 [bar.main]
 position = "top"
@@ -42,7 +61,10 @@ with_noctalia '
   panels() {
     layers | jq -c "[.[] | select((.namespace == \"noctalia-panel\" or .namespace == \"noctalia-attached-panel\") and .mapped)]"
   }
-  on_output() { panels | jq -e --arg target "$1" "map(.output) == [\$target]" >/dev/null; }
+  on_output() {
+    [[ $("$NOCTALIA" msg panel-state) == calendar ]] &&
+      panels | jq -e --arg target "$1" "map(.output) == [\$target]" >/dev/null
+  }
   no_panel() { panels | jq -e "length == 0" >/dev/null; }
   expect() {
     wait_for "expected only one calendar on $1" on_output "$1"
@@ -55,39 +77,55 @@ with_noctalia '
       ".[0] | .x - \$origin >= \$min and .x - \$origin <= \$max" "$OUT/$2.json" > /dev/null \
       || fail "wrong clock anchor on $1"
   }
-  title_is() {
+  sheet_has() {
     local spec
-    spec=$(jq -r ".[0] | \"\(.x),\(.y) \(.w)x100\"" "$OUT/$1.json")
+    spec=$(jq -r ".[0] | \"\(.x),\(.y) \(.w)x\(.h)\"" "$OUT/$1.json")
     grim -g "$spec" "$OUT/$1.png"
-    magick "$OUT/$1.png" -resize 300% "$OUT/$1-ocr.png"
+    magick "$OUT/$1.png" -resize 250% "$OUT/$1-ocr.png"
     tesseract "$OUT/$1-ocr.png" "$OUT/$1" --psm 11 2>/dev/null
-    grep -Fiq "$2" "$OUT/$1.txt" || fail "expected $2 in $1 photo (read $(head -c 200 "$OUT/$1.txt"))"
+    grep -Fiq "$2" "$OUT/$1.txt"
+  }
+  see() {
+    wait_for "expected $2 in $1 capture" sheet_has "$1" "$2"
   }
 
   current=$(date +%B)
   following=$(date -d "$(date +%Y-%m-01) +1 month" +%B)
   click_clock HEADLESS-2 640
   expect HEADLESS-2 initial 325 650
-  title_is initial "$current"
+  see initial "$current"
+  WAIT_S=20 wait_for "vdir events did not load" sheet_has initial Pelican
 
   # Wheel over the month grid, not over the scrollable events card underneath it.
   read -r x y < <(jq -r ".[0] | [.x + 120, .y + 140] | @tsv" "$OUT/initial.json")
   "$POINTER" 2560 720 move "$x" "$y" notch 1 >/dev/null
   settle_shell
-  title_is initial "$following"
+  see initial "$following"
+
+  # Scroll the agenda independently of the month view. The bottom row cannot be seen at offset zero.
+  panels > "$OUT/initial.json"
+  read -r x y < <(jq -r ".[0] | [.x + 120, .y + .h - 38] | @tsv" "$OUT/initial.json")
+  moves=()
+  for _ in $(seq 20); do moves+=(notch 1); done
+  "$POINTER" 2560 720 move "$x" "$y" "${moves[@]}" >/dev/null
+  settle_shell
+  see initial Leopard
 
   click_clock HEADLESS-1 1250
   expect HEADLESS-1 retarget 850 1000
-  title_is retarget "$following"
+  see retarget "$following"
+  see retarget Leopard
 
   "$NOCTALIA" msg panel-open calendar > /dev/null
   expect HEADLESS-1 socket 850 1000
-  title_is socket "$following"
+  see socket "$following"
+  see socket Leopard
 
   click_clock HEADLESS-1 1250
   wait_for "the local clock did not close the calendar" no_panel
   click_clock HEADLESS-2 640
   expect HEADLESS-2 reopened 325 650
-  title_is reopened "$current"
+  see reopened "$current"
+  see reopened Pelican
 '
 echo "PASS: the Calendar follows its clock, keeps the browsed month and still dismisses locally"

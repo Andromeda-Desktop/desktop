@@ -8,6 +8,8 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <optional>
 
 class Button;
 class CalendarService;
@@ -105,6 +107,8 @@ private:
   int m_selectedMonth = -1;
   int m_selectedDay = -1;
   int m_monthOffset = 0;
+  std::optional<float> m_restoreEventScrollOffset;
+  std::shared_ptr<int> m_activeScene;
   float m_lastInnerWidth = -1.0F;
   float m_lastInnerHeight = -1.0F;
   int m_lastDisplayYear = std::numeric_limits<int>::min();
