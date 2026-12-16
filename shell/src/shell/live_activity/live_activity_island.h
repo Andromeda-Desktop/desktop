@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -97,6 +98,11 @@ public:
   // Runs per output with true when its island shows and false when it is gone, so the bar can hide that center section.
   void setVisibilityCallback(VisibilityCallback callback);
   void setSpaceProvider(SpaceProvider provider);
+  // Hands the bar the resting pill's Liquid backdrop on each output; nullopt once the pill stops sampling or leaves.
+  using BackdropSink = std::function<void(wl_output*, std::optional<glass::BackdropSample>)>;
+  void setBackdropSink(BackdropSink sink) { m_backdropSink = std::move(sink); }
+  // The tone and tint the bar islands beside the resting pill on `output` share with it.
+  void setRow(wl_output* output, std::optional<LiquidAppearance::Row> row);
   // True while a look change is moving the bars on this output: an island surface created or dropped then fades
   // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
   using TransitionPredicate = std::function<bool(wl_output*)>;
@@ -205,6 +211,7 @@ private:
     DskSurfaceClient* dsk = nullptr; // surface's own
     LiquidAppearance restAppearance;
     LiquidAppearance cardAppearance;
+    std::optional<glass::BackdropSample> sentBackdrop;
     // On our compositor the island glass is shapes and the surface clip spans the surface: in a bar lane the pill and
     // the card are two shapes, so the pill stays beside its card; in a row one card shape morphs between the faces
     // (rowGlass). The banner peeks are created last, so they draw under both. Null elsewhere. After `dsk`, so
@@ -554,6 +561,9 @@ private:
   shell::ChromeLeaving<Instance> m_retiring;
   shell::ChromeTransition m_transition;
   TransitionPredicate m_transitionPredicate;
+  BackdropSink m_backdropSink;
+  std::unordered_map<wl_output*, LiquidAppearance::Row> m_rows;
+  void reportBackdrop(Instance& inst);
   std::vector<wl_output*> m_fullscreenOutputs;
   bool m_underEditor = false;
 };

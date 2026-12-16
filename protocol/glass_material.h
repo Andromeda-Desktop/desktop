@@ -51,6 +51,7 @@ namespace glass {
     float mean;
     float darkest;
     float brightest;
+    bool operator==(const BackdropSample&) const = default;
   };
 
   [[nodiscard]] Tone compactTone(Tone current, float luminance) noexcept;

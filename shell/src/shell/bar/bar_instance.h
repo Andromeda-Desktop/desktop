@@ -100,6 +100,7 @@ struct BarInstance {
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
   std::vector<LiquidAppearance> islandAppearances; // parallel to islandShapes
+  glass::Tone islandRowTone = glass::Tone::Scheme; // the islands' shared tone, kept for its hysteresis
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
   // dsk v17: last content region sent (the island rects; nullopt = none, the whole bar draws).
   std::optional<std::vector<DskSurfaceClient::Value>> contentRects;
