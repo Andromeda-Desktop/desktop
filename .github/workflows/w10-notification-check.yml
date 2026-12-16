@@ -6,6 +6,10 @@ on:
     branches: [workspace/notification-shortcut]
     paths: [.github/workflows/w10-notification-check.yml]
 
+concurrency:
+  group: w10-ubuntu-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -16,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: 27d3059231a6018b666c64062065d94fc316a7e0
           persist-credentials: false
       - name: Check script syntax
         run: bash -n tests/e2e/notification_shortcut.sh
@@ -31,8 +36,6 @@ jobs:
           sudo chgrp "$(id -g)" /dev/udmabuf
           sudo chmod 660 /dev/udmabuf
       - name: Replay the keyboard shortcuts and bell
-        env:
-          CXXFLAGS: -g0
         run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 notification_shortcut notifications_tab_actions
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
