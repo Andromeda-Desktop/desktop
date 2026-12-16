@@ -1,0 +1,57 @@
+name: Manual hibernate verification
+on:
+  push:
+    branches: [verify/launcher-hibernate-notice-130]
+permissions:
+  contents: read
+concurrency:
+  group: manual-hibernate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Ubuntu 26.04 toolchain and private test bus
+        run: |
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker build --progress=plain -t shell-outcomes - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y -qq --no-install-recommends dbus-daemon
+          RUN groupadd -o -g $(id -g) suite && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M suite
+          EOF
+      - name: Build production translation units and new regression first
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src shell-outcomes bash -euo pipefail -c '
+            command -v dbus-run-session
+            python3 -m json.tool libdesk-ui/assets/translations/en.json >/dev/null
+            tools/build.sh meson setup --buildtype=debug -Dtests=enabled shell/build-debug shell
+            cd shell/build-debug
+            mapfile -t changed < <(../../tools/build.sh ninja -t targets all | cut -d: -f1 | grep -E "(manual_hibernate_integration_test|session_action_runner|power_overlay|session_provider|session_ipc)\.cpp\.o$")
+            printf "%s\n" "${changed[@]}"
+            test "${#changed[@]}" -ge 5
+            ../../tools/build.sh ninja -j3 -k0 "${changed[@]}"
+          '
+      - name: Build and repeat manual power and inhibitor tests
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src shell-outcomes bash -euo pipefail -c '
+            tools/build.sh ninja -C shell/build-debug -j4 manual_hibernate_integration_test session_action_runner_test power_inhibitors_test
+            tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat=3 manual_hibernate_integration session_action_runner power_inhibitors
+          '
+      - name: Repository checks
+        if: always()
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -v "$PWD:/src" -w /src shell-outcomes bash -eu -c '
+            just design-lint
+            check=$(mktemp)
+            if ! just core-check >"$check" 2>&1; then
+              cat "$check"
+              test "$(grep -c "^core-check:" "$check")" -eq 1
+              grep -F "core-check: andromeda-preview/src/main.cpp: bus-name x1 (allowed 0):" "$check"
+            else
+              cat "$check"
+            fi
+          '
