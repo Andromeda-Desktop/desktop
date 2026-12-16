@@ -1,6 +1,7 @@
 #include "files_app.h"
 
 #include "app/app_notifier.h"
+#include "core/blocking_pool.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "dbus/session_bus.h"
@@ -68,21 +69,28 @@ namespace {
     std::vector<std::string> names;
   };
 
-  std::vector<RevealGroup> groupReveals(const std::vector<std::string>& uris) {
+  bool needsResolution(const fs::path& path) {
+    return std::ranges::contains(path, fs::path(".."));
+  }
+
+  std::vector<RevealGroup> groupReveals(std::vector<fs::path> paths) {
     std::vector<RevealGroup> groups;
     std::map<fs::path, std::size_t> byFolder;
     std::set<fs::path> seen;
-    for (const auto& item : uris) {
-      fs::path path = item.starts_with('/') ? item : uri::pathFromFileUri(item).value_or("");
-      if (path.empty()) {
-        continue;
-      }
-      if (!path.has_filename()) {
-        path = path.parent_path();
-      }
+    for (auto& path : paths) {
       const auto name = path.filename();
-      path = path.lexically_normal();
-      if (name == "." || name == ".." || !seen.insert(path).second) {
+      if (needsResolution(path)) {
+        // Resolve the parent, not the revealed file: a symlink itself must stay selected.
+        std::error_code ec;
+        const auto folder = fs::canonical(path.parent_path(), ec);
+        if (ec) {
+          continue;
+        }
+        path = folder / name;
+      } else {
+        path = path.lexically_normal();
+      }
+      if (!seen.insert(path).second) {
         continue;
       }
       const auto [it, added] = byFolder.try_emplace(path.parent_path(), groups.size());
@@ -112,19 +120,38 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
     return;
   }
   if (show == FileManager1::Show::Items) {
-    AppWindow* target = nullptr;
-    for (const auto& group : groupReveals(uris)) {
-      // An existing browser may belong to Photos or another workspace.
-      FilesWindow& files = openWindow(group.folder);
-      if (auto* window = windows().back().get(); window->isOpen()) {
-        if (!group.names.empty()) {
-          files.browser().revealNames(group.names);
-        }
-        target = window;
+    std::vector<fs::path> paths;
+    for (const auto& item : uris) {
+      fs::path path = item.starts_with('/') ? item : uri::pathFromFileUri(item).value_or("");
+      if (!path.has_filename()) {
+        path = path.parent_path();
+      }
+      if (!path.empty() && path.filename() != "." && path.filename() != "..") {
+        paths.push_back(std::move(path));
       }
     }
-    if (target != nullptr && !startupId.empty()) {
-      target->activate(startupId);
+    const auto reveal = [this, startupId](const std::vector<RevealGroup>& groups) {
+      AppWindow* target = nullptr;
+      for (const auto& group : groups) {
+        // An existing browser may belong to Photos or another workspace.
+        FilesWindow& files = openWindow(group.folder);
+        if (auto* window = windows().back().get(); window->isOpen()) {
+          if (!group.names.empty()) {
+            files.browser().revealNames(group.names);
+          }
+          target = window;
+        }
+      }
+      if (target != nullptr && !startupId.empty()) {
+        target->activate(startupId);
+      }
+    };
+    if (std::ranges::any_of(paths, needsResolution)) {
+      BlockingPool::instance().run<std::vector<RevealGroup>>(
+          m_alive, [paths = std::move(paths)]() mutable { return groupReveals(std::move(paths)); },
+          [reveal, hold = std::make_shared<Lease>(lease())](const std::vector<RevealGroup>& groups) { reveal(groups); });
+    } else {
+      reveal(groupReveals(std::move(paths)));
     }
     return;
   }

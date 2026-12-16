@@ -97,4 +97,21 @@ wait_log "$m" "selected 0 of 1 in $SRC\$" || fail "a missing item should still s
 run "$ANDROMEDA" settle > /dev/null
 [[ $(windows) -eq $((before + 3)) ]] || fail "a missing item lost its parent window"
 [[ $(grep -cE 'xdg_activation_v1.*\.activate\(' "$LOG") -eq 1 ]] || fail "a tokenless request tried to activate"
+
+# A link followed by .. resolves through its target; an unresolved parent must not reveal a local lookalike.
+mkdir -p "$HOME_DIR/Other/sub"
+ln -s "$HOME_DIR/Other/sub" "$SRC/link"
+echo other > "$HOME_DIR/Other/report.txt"
+m=$(mark)
+request ShowItems "['file://$SRC/link/../report.txt', 'file://$SRC/link/../gone', 'file://$SRC/absent/../report.txt']" ""
+wait_log "$m" "selected 1 of 2 in $HOME_DIR/Other\$" || fail "ShowItems collapsed .. across a symlink"
+run "$ANDROMEDA" settle > /dev/null
+[[ $(windows) -eq $((before + 4)) ]] || fail "an unresolved parent revealed a different item"
+
+# Invalid bytes and the valid replacement character can have identical UTF-8 labels.
+mkdir -p "$HOME_DIR/Labels"
+touch "$HOME_DIR/Labels/"$'\xff' "$HOME_DIR/Labels/"$'\xef\xbf\xbd'
+m=$(mark)
+request ShowItems "['file://$HOME_DIR/Labels/%EF%BF%BD']" ""
+wait_log "$m" "selected 1 of 1 in $HOME_DIR/Labels\$" || fail "ShowItems used a display label instead of the file name"
 echo "pass files_filemanager1"

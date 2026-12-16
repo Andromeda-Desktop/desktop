@@ -445,7 +445,11 @@ private:
   std::set<std::string> m_selected;
   std::optional<std::string> m_anchor;
   std::optional<std::string> m_cursor;
-  std::vector<std::string> m_pendingSelect;
+  struct PendingSelection {
+    std::vector<std::string> names;
+    bool exact = false;
+  } m_pendingSelect;
+  void selectMatching(const std::vector<std::string>& names, bool exact);
   TypeAhead m_typeAhead;
   struct Band {
     bool icons = true;
