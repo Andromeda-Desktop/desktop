@@ -444,11 +444,12 @@ std::optional<LayerPopupParentContext> SettingsWindow::popupParentContextForSurf
   return std::nullopt;
 }
 
-bool SettingsWindow::hasPendingInteraction() const noexcept {
+bool SettingsWindow::hasPendingInteraction() const {
   const bool creatingUser = m_detail.starts_with("users:")
       && (!m_newUser.fullName.empty() || !m_newUser.login.empty() || !m_newUser.password.empty()
           || !m_newUser.verify.empty() || m_newUser.admin);
-  return m_displayConfirmSecondsLeft > 0 || m_displayEdits != m_displayBaseline
+  return m_displayConfirmSecondsLeft > 0 || hasPendingDisplayEdits()
+      || (m_outputManagement != nullptr && m_outputManagement->busy())
       || m_wifiJoin.isOpen() || m_modalHost.isOpen() || m_passwordDraft.busy
       || !m_passwordDraft.current.empty() || !m_passwordDraft.next.empty() || !m_passwordDraft.verify.empty()
       || creatingUser || m_newUser.busy || m_userDeleteBusy || (m_detail.starts_with("user:") && m_renaming)

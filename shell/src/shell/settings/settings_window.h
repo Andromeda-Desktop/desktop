@@ -260,7 +260,7 @@ private:
   void destroyWindow();
   void openBrowserUrl(std::string url);
   [[nodiscard]] bool shouldUseModalDialogs() const noexcept;
-  [[nodiscard]] bool hasPendingInteraction() const noexcept;
+  [[nodiscard]] bool hasPendingInteraction() const;
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void buildScene(std::uint32_t width, std::uint32_t height);
   void rebuildSettingsContent();
@@ -309,6 +309,7 @@ private:
   void markPluginListDirty();
   void refreshPluginListIfNeeded();
   void addDisplaysContent(float scale);
+  [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
   void addInputContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addShortcutsContent(float scale);
