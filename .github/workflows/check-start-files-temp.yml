@@ -1,0 +1,62 @@
+name: verify Windows Start Files (temporary)
+on:
+  push:
+    branches: [start/default-files-intent]
+permissions:
+  contents: read
+jobs:
+  ubuntu-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/andromeda-ubuntu/build-26.04/ccache
+          key: ubuntu-26.04-build-${{ github.run_id }}
+          restore-keys: ubuntu-26.04-build-
+      - name: Static check, retaining the pre-existing Preview finding separately
+        run: |
+          git diff --check e7161b978a8e7bb6cc74b1a070d7bc6a7043c802...
+          git worktree add --detach /tmp/w07-core-baseline e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
+          (cd /tmp/w07-core-baseline && python3 tools/core-check.py) > /tmp/base.core || true
+          python3 tools/core-check.py > /tmp/head.core || true
+          printf '\nBaseline:\n'; cat /tmp/base.core
+          printf '\nW07:\n'; cat /tmp/head.core
+          if grep -q '^core-check: ok' /tmp/head.core; then :
+          else diff -u /tmp/base.core /tmp/head.core; fi
+      - name: Ubuntu toolchain
+        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+      - name: Configure the headless renderer
+        run: |
+          sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          sudo chmod 666 /dev/udmabuf
+      - name: Andromeda Start and Mod+E replay
+        run: |
+          sed -i 's/python3-gi python3-dbus python3-pil/python3-gi python3-dbus python3-pil at-spi2-core gir1.2-atspi-2.0/' tools/ubuntu-e2e.sh
+          sed -i 's@-e HOME=/tmp --cpus@-e HOME=/tmp -v "$HOME/.cache/andromeda-ubuntu/build-26.04/ccache:/ccache" -e CCACHE_DIR=/ccache -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 --cpus@' tools/ubuntu-e2e.sh
+          # This run checks only the requested E2E script; broad unit evidence is in run 49773122977.
+          sed -i "s@meson compile -C compositor/build-debug --ninja-args=-k0@ninja -j$(nproc) -C compositor/build-debug andromeda tests/pointer-client@; s@meson compile -C shell/build-debug --ninja-args=-k0@ninja -j$(nproc) -C shell/build-debug andromeda-shell andromeda-shell.so@; s@meson compile -C indexer/build@true@; s@meson test -C compositor/build-debug --no-rebuild --print-errorlogs@true@; s@meson test -C shell/build-debug --no-rebuild --print-errorlogs@true@" tools/ubuntu-e2e.sh
+          out="$HOME/.cache/andromeda-ubuntu/e2e-26.04/src"
+          UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 launcher_start_files || { tail -n 100 "$out/e2e-logs/launcher_start_files.log" "$out/build.log" || true; exit 1; }
+          cat "$out/e2e-logs/launcher_start_files.log"
+          cp "$out/e2e-logs/launcher_start_files.log" "$out/start-files-positive.log"
+          git show e7161b978a8e7bb6cc74b1a070d7bc6a7043c802:shell/src/shell/launcher/launcher_panel_start.cpp > shell/src/shell/launcher/launcher_panel_start.cpp
+          if UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 launcher_start_files; then
+            echo "FAIL: regression replay unexpectedly passed with the old footer"
+            exit 1
+          fi
+          cat "$out/e2e-logs/launcher_start_files.log"
+          grep -qx launcher_start_files "$out/e2e-failed.txt"
+          grep -q 'Start with declared New Window did not dispatch' "$out/e2e-logs/launcher_start_files.log"
+          echo 'PASS: the old footer did not dispatch while its search result was filtered out'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-start-files-evidence
+          path: |
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/*.log
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/launcher_start_files.log
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/artifacts/launcher-start-files/
