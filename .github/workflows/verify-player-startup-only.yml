@@ -168,6 +168,7 @@ jobs:
                 grep -E 'READY|RESULT=' "$log"
               else
                 tail -n 70 "$log"
+                if (( status == 125 || status == 126 || status == 127 )); then exit "$status"; fi
               fi
             done
           done
@@ -176,10 +177,13 @@ jobs:
           base='mirror.gcr.io/library/ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd'
           docker pull "$base"
           docker tag "$base" startup-base:26.04
-          docker build --progress=plain -t startup-probe - <<'DOCKER'
+          docker build --progress=plain --build-arg RUN_UID="$(id -u)" --build-arg RUN_GID="$(id -g)" -t startup-probe - <<'DOCKER'
           FROM startup-base:26.04
           ENV DEBIAN_FRONTEND=noninteractive
           RUN apt-get -o Acquire::Retries=3 update -qq && apt-get install -y -qq --no-install-recommends g++ python3 dbus dbus-bin libmpv-dev ffmpeg pipewire-bin pipewire-pulse wireplumber libpipewire-0.3-common
+          ARG RUN_UID
+          ARG RUN_GID
+          RUN groupadd -o -g "$RUN_GID" startup && useradd -o -u "$RUN_UID" -g "$RUN_GID" -d /tmp -M startup
           DOCKER
           docker run --rm --user "$(id -u):$(id -g)" --network none \
             -v "$PWD:/src:ro" -v "$PWD/startup-evidence:/probe" -w /src startup-probe \
