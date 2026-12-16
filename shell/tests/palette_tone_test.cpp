@@ -164,9 +164,9 @@ int main() {
     const float mean = static_cast<float>(random() % 257) / 256.0F;
     const float darkest = mean * 0.5F;
     const float brightest = (mean + 1.0F) * 0.5F;
-    if (mean <= 0.35F) {
+    if (mean <= 0.42F) {
       compact = PaletteTone::Dark;
-    } else if (mean >= 0.55F) {
+    } else if (mean >= 0.48F) {
       compact = PaletteTone::Light;
     }
     appearance.sample({mean, darkest, brightest});
