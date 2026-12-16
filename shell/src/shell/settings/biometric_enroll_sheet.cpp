@@ -210,7 +210,6 @@ namespace settings {
         .material = Style::popoverMaterial(),
         .node = m_sceneRoot.get(),
         .onDensity = popup_chrome::inkLiftOnDensity(*m_sceneRoot),
-        .adaptiveRoot = m_sceneRoot.get(),
     });
     if (compositorTint) {
       m_bgNode->setFill(clearColorSpec());
