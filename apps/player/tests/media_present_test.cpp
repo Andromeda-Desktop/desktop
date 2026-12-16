@@ -199,4 +199,17 @@ int main(int argc, char** argv) {
   incoming("/org/mpris/MediaPlayer2/TrackList/NoTrack", "no-track");
   settle();
   assert(calls.size() == 5);
+
+  // Retire the receiver while the selected engine and pending libmpv reply survive.
+  assert(a.load(argv[1], 0));
+  assert(wait([&] { return !a.state().idle && a.state().queuePos == 0 && a.state().duration > 0; }));
+  const auto last = cardAfter(restored.trackId);
+  dispatchPlayers = false;
+  incoming(last.trackId, "receiver-retired");
+  a.setChangedCallback({});
+  b.setChangedCallback({});
+  media.reset();
+  dispatchPlayers = true;
+  settle();
+  assert(calls.size() == 5);
 }
