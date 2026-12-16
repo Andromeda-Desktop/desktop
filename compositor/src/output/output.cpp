@@ -1188,6 +1188,7 @@ namespace andromeda {
       // An apply deferred past a pending page flip lands after the reload told every surface its scale.
       if (m_output->scale != data.previousScale) {
         m_server->refreshSurfaceScales();
+        m_server->syncScreenCorners();
       }
     } else if (!desktopEnabled() && m_mirrorSource == nullptr) {
       const OutputRule* rule = findOutputRule(config(), identity());
@@ -1237,6 +1238,7 @@ namespace andromeda {
       // frame is the mask (a black blink between the greeter and the desktop).
       if (m_heldFrame != nullptr && !m_server->sessionLocked()) {
         wlr_scene_node_raise_to_top(&m_server->heldFrameTree()->node);
+        m_server->raiseScreenCorners();
       }
     }
 
@@ -2162,20 +2164,21 @@ namespace andromeda {
     m_server->scheduleIpcLayersEvent();
     m_server->scheduleIpcOutputsEvent();
     const wlr_box layoutUsableArea = this->usableArea();
-    // Arrangement runs on every layer commit; only a changed result is worth a line.
-    const wlr_box& logged = m_loggedUsableArea;
-    if (layoutUsableArea.x != logged.x
-        || layoutUsableArea.y != logged.y
-        || layoutUsableArea.width != logged.width
-        || layoutUsableArea.height != logged.height) {
-      m_loggedUsableArea = layoutUsableArea;
+    // Arrangement runs on every layer commit; only a changed usable area re-lays the workspace, so a commit that changes
+    // nothing cannot replace a pending animated arrange (a window opening in the same frame) with an instant one.
+    const wlr_box& arranged = m_arrangedUsableArea;
+    if (layoutUsableArea.x != arranged.x
+        || layoutUsableArea.y != arranged.y
+        || layoutUsableArea.width != arranged.width
+        || layoutUsableArea.height != arranged.height) {
+      m_arrangedUsableArea = layoutUsableArea;
       kLog.debug(
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
           layoutUsableArea.y
       );
-    }
-    if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
-      m_workspaceGroup->active()->markArrange(false);
+      if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
+        m_workspaceGroup->active()->markArrange(false);
+      }
     }
   }
 
@@ -2349,6 +2352,7 @@ namespace andromeda {
     wlr_output_effective_resolution(m_output, &width, &height);
     m_themeFrame->setBox(m_sceneOutput->x, m_sceneOutput->y, width, height);
     wlr_scene_node_raise_to_top(&m_server->heldFrameTree()->node);
+    m_server->raiseScreenCorners();
     setThemeCross(ThemeCross::Held);
   }
 

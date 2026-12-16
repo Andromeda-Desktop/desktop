@@ -648,10 +648,6 @@ namespace settings {
     auto desktopIconRows =
         generateSchemaEntries(noctalia::config::schema::desktopIconsSchema(), cfg.desktopIcons, {"desktop_icons"});
     appendGroup(entries, desktopIconRows, "icons");
-    auto screenCornerRows = generateSchemaEntries(
-        noctalia::config::schema::screenCornersSchema(), cfg.shell.screenCorners, {"shell", "screen_corners"}
-    );
-    appendGroup(entries, screenCornerRows, "screen-corners");
 
     // On Andromeda the compositor owns hot corners; the shell's were moved to it (HotCorners::migrateToCompositor).
     if (env.compositorSettings == nullptr) {

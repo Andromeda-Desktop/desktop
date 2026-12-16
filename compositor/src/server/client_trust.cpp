@@ -31,7 +31,7 @@ namespace andromeda {
       uint16_t kind;
     };
 
-    constexpr std::array<Privileged, 18> kPrivileged{{
+    constexpr std::array<Privileged, 19> kPrivileged{{
         {"dsk_shell_v1", kShell},
         {"dsk_settings_manager_v1", kShell},
         {"ext_session_lock_manager_v1", kLock},
@@ -40,6 +40,7 @@ namespace andromeda {
         {"ext_image_copy_capture_manager_v1", kCapture},
         {"ext_output_image_capture_source_manager_v1", kCapture},
         {"ext_foreign_toplevel_image_capture_source_manager_v1", kCapture},
+        {"andromeda_toplevel_thumbnail_manager_v1", kCapture},
         {"zwlr_screencopy_manager_v1", kScreencopy},
         {"zwlr_export_dmabuf_manager_v1", kScreencopy},
         {"zwp_virtual_keyboard_manager_v1", kInjectInput},

@@ -1,9 +1,13 @@
 #pragma once
 
+#include "dbus/network/enterprise_credentials.h"
 #include "dbus/network/network_manager_security.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 struct AccessPointInfo {
   std::string path;       // Backend access point object path.
@@ -54,6 +58,67 @@ enum class InternetReach : std::uint8_t { Unknown, None, Portal, Limited, Full }
   return connectivity <= 4 ? static_cast<InternetReach>(connectivity) : InternetReach::Unknown;
 }
 
+// Why the last Wi-Fi join failed, from the NMDeviceStateReason the device reported.
+enum class JoinFailureKind : std::uint8_t {
+  Rejected,       // The network or its RADIUS server refused the sign-in.
+  BadCertificate, // A certificate or private key could not be used.
+  NoAnswer,       // The network did not answer in time.
+  NotFound,
+  NoAddress, // Joined, but no IP configuration arrived.
+  Other,
+};
+
+// One rule for both the notification text and the failure the UI reads (nm-dbus-interface.h NMDeviceStateReason).
+[[nodiscard]] constexpr JoinFailureKind joinFailureKind(std::uint32_t nmDeviceReason) noexcept {
+  switch (nmDeviceReason) {
+  case 7:  // NO_SECRETS
+  case 8:  // SUPPLICANT_DISCONNECT
+  case 10: // SUPPLICANT_FAILED
+    return JoinFailureKind::Rejected;
+  case 9: // SUPPLICANT_CONFIG_FAILED
+    return JoinFailureKind::BadCertificate;
+  case 11: // SUPPLICANT_TIMEOUT
+    return JoinFailureKind::NoAnswer;
+  case 53: // SSID_NOT_FOUND
+    return JoinFailureKind::NotFound;
+  case 5:  // IP_CONFIG_UNAVAILABLE
+  case 15: // DHCP_START_FAILED
+  case 16: // DHCP_ERROR
+  case 17: // DHCP_FAILED
+    return JoinFailureKind::NoAddress;
+  default:
+    return JoinFailureKind::Other;
+  }
+}
+
+// Kind for a join NetworkManager refused before any device activation began, from the D-Bus error name.
+// `certificateJoin`: the attempt carried a client certificate and key, so a rejected setting means one of them.
+[[nodiscard]] constexpr JoinFailureKind joinFailureKindForRequestError(
+    std::string_view dbusErrorName, bool certificateJoin
+) noexcept {
+  if (dbusErrorName == "org.freedesktop.DBus.Error.NoReply" || dbusErrorName == "org.freedesktop.DBus.Error.Timeout") {
+    return JoinFailureKind::NoAnswer;
+  }
+  if (certificateJoin
+      && (dbusErrorName == "org.freedesktop.NetworkManager.Settings.Connection.InvalidProperty"
+          || dbusErrorName == "org.freedesktop.NetworkManager.Settings.Connection.MissingProperty"
+          || dbusErrorName == "org.freedesktop.NetworkManager.Settings.Connection.InvalidSetting"
+          || dbusErrorName == "org.freedesktop.NetworkManager.Settings.Connection.MissingSetting")) {
+    return JoinFailureKind::BadCertificate;
+  }
+  return JoinFailureKind::Other;
+}
+
+struct JoinFailure {
+  std::string ssid;
+  // The EAP method the failed attempt used; empty when it was not an enterprise sign-in made here (a saved profile
+  // or a password network), because the profile's own method is not read.
+  std::optional<network_enterprise::EapMethod> method;
+  JoinFailureKind kind = JoinFailureKind::Other;
+
+  bool operator==(const JoinFailure&) const = default;
+};
+
 struct NetworkState {
   NetworkConnectivity kind = NetworkConnectivity::Unknown;
   InternetReach internet = InternetReach::Unknown;
@@ -71,8 +136,32 @@ struct NetworkState {
   // Operating frequency of the associated BSS. Wi-Fi only; 0 when the backend
   // does not report one.
   std::uint32_t frequencyMhz = 0;
+  // The last failed join; cleared when a new attempt for that network starts or it connects.
+  std::optional<JoinFailure> joinFailure;
 
   bool operator==(const NetworkState&) const = default;
+};
+
+struct IpAddressInfo {
+  std::string address;
+  std::uint32_t prefix = 0;
+
+  bool operator==(const IpAddressInfo&) const = default;
+};
+
+// What the connected network looks like on the wire. A backend that cannot know a field leaves it empty or nullopt.
+struct ConnectionDetails {
+  std::vector<IpAddressInfo> ipv4;
+  std::vector<IpAddressInfo> ipv6;
+  std::string gateway;
+  std::vector<std::string> dns;
+  std::string macAddress;
+  std::optional<std::uint32_t> linkSpeedMbps;
+  std::optional<std::uint32_t> frequencyMhz;
+  std::string security; // "wpa-psk", "sae", "owe", "wpa-eap", "wpa-eap-suite-b-192", "open"; empty when unknown
+  std::optional<bool> autoconnect;
+
+  bool operator==(const ConnectionDetails&) const = default;
 };
 
 enum class NetworkChangeOrigin : std::uint8_t {

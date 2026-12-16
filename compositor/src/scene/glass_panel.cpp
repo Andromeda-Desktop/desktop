@@ -48,7 +48,7 @@ namespace andromeda {
     }
     if (m_blur.pollBackdrop(&luminance)) {
       const bool light = config().appearance.scheme == ColorScheme::Light;
-      const float target = glass::adaptDensity(light, light ? luminance.darkest : luminance.brightest);
+      const float target = glass::adaptDensity(light, light ? luminance.lower : luminance.upper);
       m_shadow.setBackdropLuminance(luminance.mean);
       // Jitter inside the deadband is ignored, as on shell glass, so the panel does not pulse over video.
       if (std::abs(target - m_densityTarget) > glass::kAdaptDeadband || target == 0.0F || target == 1.0F) {

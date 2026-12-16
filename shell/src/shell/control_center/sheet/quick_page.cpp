@@ -2,7 +2,6 @@
 #include "shell/control_center/sheet/quick_footer_layout.h"
 #include "shell/control_center/battery_reading.h"
 #include "shell/control_center/device_card.h"
-#include "shell/battery_duration.h"
 #include "ui/controls/context_menu.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/control_center/sheet/power_menu_page.h"
@@ -62,63 +61,10 @@ namespace {
 
   // Anatomy: docs/design-system.md "Control center"; values: protocol/design-tokens.toml [component.*].
   TOKENS_LIVE(kRoundIcon, Tokens::componentRoundIconSize);
-  TOKENS_LIVE(kPillHeight, Tokens::componentSliderHeight);
   constexpr float kChevronGlyph = 12.0F;
   constexpr float kTileDragSlop = 8.0F;
   constexpr std::size_t kDropsPerRow = 5;
   constexpr float kChevronHit = 12.0F; // the glyph sits at inset 12; the hit area grows by 6 each side
-
-  // The slider fills the whole pill; the icon and the value label draw over it.
-  // Split ink: the row repeats in on_slider_fill inside `ink`, a clip as wide as the level, so a symbol or value
-  // the fill edge crosses shows both inks.
-  class SliderPill : public Flex {
-  public:
-    Slider* slider = nullptr;
-    Glyph* icon = nullptr;
-    Label* name = nullptr;
-    Label* value = nullptr;
-    Flex* ink = nullptr;
-    Flex* inkRow = nullptr;
-    Glyph* inkIcon = nullptr;
-    InputArea* iconHit = nullptr;
-    Label* inkName = nullptr;
-    Label* inkValue = nullptr;
-
-    void clipInk() {
-      if (ink != nullptr && slider != nullptr) {
-        ink->setFrameSize(std::round(slider->normalizedValue() * width()), height());
-      }
-    }
-
-  protected:
-    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
-      Flex::doArrange(renderer, rect);
-      if (slider != nullptr) {
-        slider->arrange(renderer, LayoutRect{.width = width(), .height = height()});
-      }
-      if (inkRow != nullptr) {
-        inkIcon->setCodepoint(icon->codepoint());
-        inkName->setText(name->text());
-        inkName->setMaxWidth(name->width());
-        inkValue->setText(value->text());
-        inkValue->setMaxWidth(value->width());
-        // A fixed size: a later relayout of the dirty copy would otherwise pack the value beside the name.
-        inkRow->setSize(width(), height());
-        inkRow->arrange(renderer, LayoutRect{.width = width(), .height = height()});
-        // Each ink piece sits exactly on the piece it repeats, whatever width the copy measured.
-        inkIcon->setPosition(icon->x(), icon->y());
-        inkName->setPosition(name->x(), name->y());
-        inkValue->setPosition(value->x(), value->y());
-        ink->setPosition(0.0F, 0.0F);
-      }
-      // Over the slider, so a tap on the icon does not move the level.
-      if (iconHit != nullptr) {
-        iconHit->setPosition(icon->x(), 0.0F);
-        iconHit->setFrameSize(icon->width(), height());
-      }
-      clipInk();
-    }
-  };
 
   // A tile with an edit badge at its top-left corner: a remove badge overhanging at -4 / -4, an add badge at 0 / 0. The
   // round tile leaves that corner of its box empty, so both sit on the rim; the add badge stays inside the box because
@@ -145,7 +91,7 @@ namespace {
   // A Button's own hit area has z-index 1 and covers its children; nested buttons must sit above it.
   constexpr std::int32_t kAboveCardArea = 2;
 
-  std::string percent(float value) { return std::format("{} %", static_cast<int>(std::lround(value * 100.0F))); }
+  std::string percent(float value) { return std::to_string(static_cast<int>(std::lround(value * 100.0F))); }
 
   std::unique_ptr<Label> makeLabel(Label*& out, const Tokens::Type& type, float scale, ColorRole role) {
     auto label = std::make_unique<Label>();
@@ -482,6 +428,11 @@ std::unique_ptr<Button> QuickPage::makeTileRow(std::string_view type, bool plain
                      : type == "dark_mode"  ? i18n::tr("control-center.quick.dark-mode")
                                             : row.shortcut->defaultLabel());
   row.detail = std::string(detail);
+  if (type == "hotspot" && !plain) {
+    // A tap toggles the hotspot; the page opens from the secondary action (right-click, Menu key), as for other tiles.
+    row.detail = "detail-hotspot";
+    button->setOnRightClick([this] { m_openTab("detail-hotspot"); });
+  }
   m_extras.push_back(std::move(row));
   return button;
 }
@@ -535,90 +486,206 @@ std::unique_ptr<Flex> QuickPage::makeDropTile(std::string_view type) {
   return card;
 }
 
-std::unique_ptr<Flex> QuickPage::makePill(
-    std::string_view glyph, Slider*& slider, Label*& name, Label*& value, std::function<void()> onIcon
+std::unique_ptr<Flex> QuickPage::makeMixerRow(
+    Slider*& slider, std::unique_ptr<Node> icon, std::unique_ptr<Node> trailer
 ) {
   const float s = contentScale();
-  const float capsule = kPillHeight * s * 0.5F;
-  auto pill = std::make_unique<SliderPill>();
-  pill->setDirection(FlexDirection::Horizontal);
-  pill->setAlign(FlexAlign::Center);
-  pill->setGap(Tokens::componentSliderInset * s);
-  pill->setPadding(0.0F, Tokens::componentSliderInset * s, 0.0F, Tokens::componentSliderInset * s);
-  pill->setMinHeight(kPillHeight * s);
-  styleGlassPiece(*pill, capsule, s, panelCardOpacity());
+  auto row = std::make_unique<Flex>();
+  row->setDirection(FlexDirection::Horizontal);
+  row->setAlign(FlexAlign::Center);
+  row->setGap(Tokens::componentMixerIconGap * s);
+  row->setMinHeight(Tokens::componentMixerRow * s);
+  row->addChild(std::move(icon));
 
   auto bar = std::make_unique<Slider>();
   bar->setRange(0.0, 1.0);
   bar->setStep(0.01);
-  bar->setControlHeight(kPillHeight * s);
-  bar->setFilled(true);
-  bar->setTrackRadius(capsule);
-  bar->setParticipatesInLayout(false);
+  bar->setControlHeight(Tokens::componentMixerRow * s);
+  bar->setTrackHeight(Tokens::componentMixerTrack * s);
+  bar->setThumbSize(Tokens::componentMixerKnob * s);
+  bar->setThumbPressScale(Tokens::componentMixerKnobDrag / Tokens::componentMixerKnob);
+  bar->setColors(ColorRole::Accent, ColorRole::SliderTrack);
+  bar->setFlexGrow(1.0F);
   slider = bar.get();
-  pill->slider = slider;
-  pill->addChild(std::move(bar));
+  row->addChild(std::move(bar));
+  row->addChild(std::move(trailer));
+  return row;
+}
 
-  auto icon = std::make_unique<Glyph>();
-  icon->setGlyph(glyph);
-  icon->setGlyphSize(Tokens::componentRoundIconGlyph * s);
-  Glyph* iconPtr = icon.get();
-  pill->addChild(std::move(icon));
+std::unique_ptr<Flex> QuickPage::makeMediaTile() {
+  const float s = contentScale();
+  const float radius = control_center::deviceCardRadius(s);
+  auto media = makeCard();
+  media->setDirection(FlexDirection::Horizontal);
+  media->setAlign(FlexAlign::Center);
+  media->setGap(Tokens::componentTileGap * s);
+  m_mediaCard = media.get();
+  media->setRadius(radius);
+  media->setGlassPiece(radius);
+  media->setClipRadii(radius);
+  media->setMinHeight(Tokens::componentMediaHeight * s);
+  media->setMaxHeight(Tokens::componentMediaHeight * s);
 
-  auto nameLabel = makeLabel(name, Tokens::typeHeadline, s, ColorRole::Label1);
-  nameLabel->setFlexGrow(1.0F);
-  nameLabel->setHitTestVisible(false);
-  pill->name = name;
-  pill->addChild(std::move(nameLabel));
+  // fill_3 shows while there is no artwork; at half width the play button sits over the art.
+  const float art = Tokens::componentNowArt * s;
+  const float artRadius = Style::scaledRadius(Tokens::componentNowArtRadius, s);
+  auto artBox = std::make_unique<Flex>();
+  artBox->setFill(colorSpecFromRole(ColorRole::Fill3));
+  artBox->setRadius(artRadius);
+  artBox->setMinWidth(art);
+  artBox->setMaxWidth(art);
+  artBox->setMinHeight(art);
+  artBox->setMaxHeight(art);
+  artBox->setAlign(FlexAlign::Center);
+  artBox->setJustify(FlexJustify::Center);
+  auto artImage = std::make_unique<Image>();
+  artImage->setFit(ImageFit::Cover);
+  artImage->setRadius(artRadius);
+  artImage->setSize(art, art);
+  artImage->setParticipatesInLayout(false);
+  m_mediaArt = artImage.get();
+  artBox->addChild(std::move(artImage));
+  auto artPlay = makeGlyphButton(m_artPlayButton, "player-play", s, [this] {
+    if (m_services.mpris != nullptr) {
+      m_services.mpris->playPauseActive();
+    }
+  }, Tokens::componentNowPlay, ButtonVariant::Default);
+  Button::ButtonPalette disc;
+  disc.normal = {.bg = colorSpecFromRole(ColorRole::Label1), .border = clearColorSpec(),
+                 .label = colorSpecFromRole(ColorRole::View)};
+  disc.hover = disc.normal;
+  disc.pressed = disc.normal;
+  disc.pressed.bg = colorSpecFromRole(ColorRole::Label2);
+  disc.disabled = disc.normal;
+  disc.disabled.bg = colorSpecFromRole(ColorRole::Label3);
+  m_artPlayButton->setCustomPalette(disc);
+  m_artPlayButton->setVisible(false);
+  artBox->addChild(std::move(artPlay));
+  media->addChild(std::move(artBox));
 
-  auto label = makeLabel(value, Tokens::typeFootnote, s, ColorRole::Label2);
-  label->setHitTestVisible(false);
-  label->setMaxWidth(120.0F * s);
-  iconPtr->setColor(colorSpecFromRole(ColorRole::Label2));
-  pill->icon = iconPtr;
-  pill->value = label.get();
-  pill->addChild(std::move(label));
-  auto ink = std::make_unique<Flex>();
-  ink->setParticipatesInLayout(false);
-  ink->setClipChildren(true);
-  ink->setHitTestVisible(false);
-  auto inkRow = std::make_unique<Flex>();
-  inkRow->setDirection(FlexDirection::Horizontal);
-  inkRow->setAlign(FlexAlign::Center);
-  inkRow->setGap(Tokens::componentSliderInset * s);
-  inkRow->setPadding(0.0F, Tokens::componentSliderInset * s, 0.0F, Tokens::componentSliderInset * s);
-  auto inkIcon = std::make_unique<Glyph>();
-  inkIcon->setGlyphSize(Tokens::componentRoundIconGlyph * s);
-  inkIcon->setColor(colorSpecFromRole(ColorRole::OnSliderFill));
-  pill->inkIcon = inkIcon.get();
-  inkRow->addChild(std::move(inkIcon));
-  Label* inkName = nullptr;
-  auto inkNameLabel = makeLabel(inkName, Tokens::typeHeadline, s, ColorRole::OnSliderFill);
-  inkNameLabel->setFlexGrow(1.0F);
-  pill->inkName = inkName;
-  inkRow->addChild(std::move(inkNameLabel));
-  Label* inkValue = nullptr;
-  auto inkLabel = makeLabel(inkValue, Tokens::typeFootnote, s, ColorRole::OnSliderFill);
-  pill->inkValue = inkValue;
-  inkRow->addChild(std::move(inkLabel));
-  pill->inkRow = inkRow.get();
-  ink->addChild(std::move(inkRow));
-  pill->ink = ink.get();
-  pill->addChild(std::move(ink));
-  if (onIcon) {
-    auto hit = std::make_unique<InputArea>();
-    hit->setParticipatesInLayout(false);
-    hit->setHitTestOutset({.left = 6.0F * s, .top = 0.0F, .right = 6.0F * s, .bottom = 0.0F});
-    hit->setOnClick([onIcon = std::move(onIcon)](const InputArea::PointerData& d) {
-      if (d.button == BTN_LEFT) {
-        onIcon();
-      }
-    });
-    pill->iconHit = hit.get();
-    pill->addChild(std::move(hit));
+  auto mediaText = std::make_unique<Flex>();
+  mediaText->setDirection(FlexDirection::Vertical);
+  mediaText->setAlign(FlexAlign::Start);
+  mediaText->setFlexGrow(1.0F);
+  mediaText->setFlexShrink(1.0F);
+  mediaText->addChild(makeLabel(m_mediaTitle, Tokens::typeHeadline, s, ColorRole::Label1));
+  mediaText->addChild(makeLabel(m_mediaArtist, Tokens::typeFootnote, s, ColorRole::Label2));
+  m_mediaTitle->setEllipsize(TextEllipsize::End);
+  m_mediaArtist->setEllipsize(TextEllipsize::End);
+  media->addChild(std::move(mediaText));
+
+  // Bare glyphs; each button is glyph + gap wide, so glyph centers sit glyph + controls_gap apart as in the reference.
+  TOKENS_LIVE(kMediaControl, Tokens::componentRoundIconGlyph + Tokens::componentMediaControlsGap);
+  auto controls = std::make_unique<Flex>();
+  controls->setDirection(FlexDirection::Horizontal);
+  controls->setAlign(FlexAlign::Center);
+  controls->addChild(makeGlyphButton(m_mediaKeys[0], "player-skip-back", s, [this] {
+    if (m_services.mpris != nullptr) {
+      m_services.mpris->previousActive();
+    }
+  }, kMediaControl, ButtonVariant::Ghost));
+  controls->addChild(makeGlyphButton(m_mediaKeys[1], "player-play", s, [this] {
+    if (m_services.mpris != nullptr) {
+      m_services.mpris->playPauseActive();
+    }
+  }, kMediaControl, ButtonVariant::Ghost));
+  controls->addChild(makeGlyphButton(m_mediaKeys[2], "player-skip-forward", s, [this] {
+    if (m_services.mpris != nullptr) {
+      m_services.mpris->nextActive();
+    }
+  }, kMediaControl, ButtonVariant::Ghost));
+  m_playButton = m_mediaKeys[1];
+  m_mediaControls = controls.get();
+  media->addChild(std::move(controls));
+
+  auto progress = std::make_unique<Box>();
+  progress->setFill(colorSpecFromRole(ColorRole::Label1));
+  progress->setParticipatesInLayout(false);
+  progress->setHitTestVisible(false);
+  progress->setVisible(false);
+  m_mediaProgress = progress.get();
+  media->addChild(std::move(progress));
+  return media;
+}
+
+std::unique_ptr<Flex> QuickPage::makePhoneTile() {
+  const float s = contentScale();
+  const float radius = control_center::deviceCardRadius(s);
+  auto phone = makeCard();
+  m_phoneCard = phone.get();
+  phone->setRadius(radius);
+  phone->setGlassPiece(radius);
+  phone->setPadding(0.0F);
+  phone->setMinHeight(Tokens::componentMediaHeight * s);
+  phone->setMaxHeight(Tokens::componentMediaHeight * s);
+
+  auto body = std::make_unique<Button>();
+  body->setVariant(ButtonVariant::Ghost);
+  body->setDirection(FlexDirection::Horizontal);
+  body->setAlign(FlexAlign::Center);
+  body->setContentAlign(ButtonContentAlign::Start);
+  body->setPadding(Tokens::componentTilePadding * s);
+  body->setGap(Tokens::componentTileGap * s);
+  body->setRadius(radius);
+  body->setFlexGrow(1.0F);
+  body->setFocusRingInset(true);
+  body->setOnClick([this] { m_openTab("detail-phone"); });
+  body->setOnRightClick([this] { m_openTab("detail-phone"); });
+  m_phoneBody = body.get();
+
+  Button* phoneIcon = nullptr;
+  auto icon = makeGlyphButton(phoneIcon, "device-mobile", s, {}, kRoundIcon, ButtonVariant::Primary);
+  phoneIcon->inputArea()->setFocusable(false);
+  attachCardMotion(*body, panelCardOpacity(), s, phoneIcon);
+  // Half width the body is the one focus stop; at full width the buttons on it are.
+  body->inputArea()->setFocusable(false);
+  body->addChild(std::move(icon));
+
+  auto phoneText = std::make_unique<Flex>();
+  phoneText->setDirection(FlexDirection::Vertical);
+  phoneText->setAlign(FlexAlign::Start);
+  phoneText->setFlexGrow(1.0F);
+  phoneText->setFlexShrink(1.0F);
+  phoneText->addChild(makeLabel(m_phoneName, Tokens::typeHeadline, s, ColorRole::Label1));
+  phoneText->addChild(makeLabel(m_phoneStatus, Tokens::typeFootnote, s, ColorRole::Label2));
+  m_phoneName->setEllipsize(TextEllipsize::End);
+  m_phoneStatus->setEllipsize(TextEllipsize::End);
+  body->addChild(std::move(phoneText));
+
+  auto actions = std::make_unique<Flex>();
+  actions->setDirection(FlexDirection::Horizontal);
+  actions->setAlign(FlexAlign::Center);
+  actions->setGap(Tokens::componentRoundIconActionGap * s);
+  actions->setZIndex(kAboveCardArea);
+  actions->addChild(makeGlyphButton(m_phoneKeys[0], "bell-ringing", s, [this] {
+    if (m_phoneRing != nullptr) {
+      m_phoneRing->onClick();
+    }
+  }, Tokens::componentRoundIconAction));
+  actions->addChild(makeGlyphButton(m_phoneKeys[1], "screen-share", s, [this] {
+    if (m_services.link != nullptr && !m_phoneId.empty()) {
+      m_services.link->mirror(m_phoneId);
+    }
+  }, Tokens::componentRoundIconAction));
+  m_phoneActions = actions.get();
+  body->addChild(std::move(actions));
+
+  Button* unused = nullptr;
+  auto phoneOpen = makeGlyphButton(unused, "chevron-right", s, [this] { m_openTab("detail-phone"); }, kChevronHit,
+                                   ButtonVariant::Ghost);
+  phoneOpen->setGlyphSize(kChevronGlyph * s);
+  phoneOpen->setZIndex(kAboveCardArea);
+  if (phoneOpen->inputArea() != nullptr) {
+    constexpr float kOutset = 6.0F;
+    phoneOpen->inputArea()->setHitTestOutset({.left = kOutset * s, .top = kOutset * s, .right = kOutset * s, .bottom = kOutset * s});
   }
-  slider->setOnLevelChanged([pillPtr = pill.get()] { pillPtr->clipInk(); });
-  return pill;
+  if (phoneOpen->glyph() != nullptr) {
+    phoneOpen->glyph()->setColor(colorSpecFromRole(ColorRole::Label3));
+  }
+  m_phoneKeys[2] = phoneOpen.get();
+  body->addChild(std::move(phoneOpen));
+  phone->addChild(std::move(body));
+  return phone;
 }
 
 std::unique_ptr<Flex> QuickPage::create() {
@@ -676,14 +743,47 @@ std::unique_ptr<Flex> QuickPage::create() {
   root->addChild(makeDots());
   buildPages(tileOrder());
 
+  m_profile = ShortcutRegistry::create("power_profile", m_services.shortcutServices());
+
+  const float cardRadius = control_center::deviceCardRadius(s);
+  auto mixer = makeCard();
+  m_mixerCard = mixer.get();
+  mixer->setRadius(cardRadius);
+  mixer->setGlassPiece(cardRadius);
+  mixer->setPadding(
+      Tokens::componentMixerPaddingV * s, Tokens::componentMixerPaddingH * s, Tokens::componentMixerPaddingV * s,
+      Tokens::componentMixerPaddingH * s
+  );
+  mixer->setGap(Tokens::componentMixerRowGap * s);
+
   // The icon toggles automatic brightness; it shows the auto symbol while that runs.
-  auto brightness = makePill("sun", m_brightnessSlider, m_brightnessName, m_brightnessValue, [this] {
+  const float iconGlyph = Tokens::componentTileDropGlyph * s;
+  auto brightnessIcon = std::make_unique<Button>();
+  brightnessIcon->setVariant(ButtonVariant::Ghost);
+  brightnessIcon->setStateFillless(true);
+  brightnessIcon->setJustify(FlexJustify::Center);
+  brightnessIcon->setGlyph("sun");
+  brightnessIcon->setGlyphSize(iconGlyph);
+  brightnessIcon->setControlHeight(Tokens::componentMixerRow * s);
+  brightnessIcon->setMinWidth(iconGlyph);
+  brightnessIcon->setPadding(0.0F);
+  brightnessIcon->setOnClick([this] {
     if (m_services.config != nullptr) {
       m_services.config->setOverride({"brightness", "automatic"}, !m_services.config->config().brightness.automatic);
     }
   });
-  m_brightnessName->setText(i18n::tr("control-center.detail.display.brightness"));
-  m_brightnessPill = brightness.get();
+  const float iconOutset = Tokens::componentMixerIconGap * 0.5F * s;
+  brightnessIcon->inputArea()->setHitTestOutset({.left = iconOutset, .top = 0.0F, .right = iconOutset, .bottom = 0.0F});
+  brightnessIcon->inputArea()->setFocusable(false);
+  m_brightnessIcon = brightnessIcon.get();
+  auto brightnessValue = makeLabel(m_brightnessValue, Tokens::typeHeadline, s, ColorRole::Label2);
+  brightnessValue->setFontFeatures("tnum");
+  brightnessValue->setMinWidth(Tokens::componentMixerValue * s);
+  brightnessValue->setMaxWidth(Tokens::componentMixerValue * s);
+  brightnessValue->setTextAlign(TextAlign::End);
+  brightnessValue->setHitTestVisible(false);
+  auto brightness = makeMixerRow(m_brightnessSlider, std::move(brightnessIcon), std::move(brightnessValue));
+  m_brightnessRow = brightness.get();
   m_brightnessSlider->setOnValueChanged([this](double value) {
     if (m_syncingSliders) {
       return;
@@ -698,10 +798,28 @@ std::unique_ptr<Flex> QuickPage::create() {
     }
     m_brightnessValue->setText(percent(static_cast<float>(value)));
   });
-  root->addChild(std::move(brightness));
+  mixer->addChild(std::move(brightness));
 
-  auto volume = makePill("volume", m_volumeSlider, m_volumeName, m_volumeValue);
-  m_volumePill = volume.get();
+  auto volumeIcon = std::make_unique<Glyph>();
+  volumeIcon->setGlyph("volume");
+  volumeIcon->setGlyphSize(iconGlyph);
+  volumeIcon->setColor(colorSpecFromRole(ColorRole::Label1));
+  m_volumeIcon = volumeIcon.get();
+  auto chip = std::make_unique<Button>();
+  chip->setVariant(ButtonVariant::Tonal);
+  chip->setControlHeight(Tokens::componentMixerChip * s);
+  chip->setRadius(Tokens::componentMixerChip * 0.5F * s);
+  chip->setPadding(0.0F, Tokens::componentButtonInsetS * s, 0.0F, Tokens::componentButtonInsetS * s);
+  chip->setGap(Tokens::spaceP4 * s);
+  chip->setMaxWidth(Tokens::componentMixerChipMax * s);
+  chip->setFlexShrink(1.0F);
+  chip->setGlyph("device-speaker");
+  chip->setGlyphSize(Tokens::componentRoundIconGlyph * s);
+  chip->setFontSize(Tokens::typeFootnote.size * s);
+  chip->setOnClick([this] { m_openTab("detail-sound"); });
+  m_volumeChip = chip.get();
+  auto volume = makeMixerRow(m_volumeSlider, std::move(volumeIcon), std::move(chip));
+  m_volumeRow = volume.get();
   m_volumeSlider->setOnValueChanged([this](double value) {
     if (m_syncingSliders) {
       return;
@@ -711,125 +829,21 @@ std::unique_ptr<Flex> QuickPage::create() {
         m_services.audio->setSinkVolume(sink->id, static_cast<float>(value));
       }
     }
-    m_volumeValue->setText(percent(static_cast<float>(value)));
   });
-  m_volumeName->setText(i18n::tr("bar.widgets.volume.volume"));
-  m_volumeName->setEllipsize(TextEllipsize::End);
-  m_brightnessName->setEllipsize(TextEllipsize::End);
-  root->addChild(std::move(volume));
+  mixer->addChild(std::move(volume));
+  root->addChild(std::move(mixer));
 
-  auto media = makeCard();
-  media->setDirection(FlexDirection::Horizontal);
-  media->setAlign(FlexAlign::Center);
-  m_mediaCard = media.get();
-  media->setRadius(control_center::deviceCardRadius(s));
-  media->setGlassPiece(control_center::deviceCardRadius(s));
-  media->setPadding(Tokens::componentMediaPadding * s);
-  media->setMinHeight(Tokens::componentMediaHeight * s);
-  // fill_3 shows while there is no artwork.
-  const float art = Tokens::componentMediaArt * s;
-  auto artBox = std::make_unique<Flex>();
-  artBox->setFill(colorSpecFromRole(ColorRole::Fill3));
-  artBox->setRadius(Style::scaledRadius(Tokens::componentMediaArtRadius, s));
-  artBox->setMinWidth(art);
-  artBox->setMinHeight(art);
-  auto artImage = std::make_unique<Image>();
-  artImage->setFit(ImageFit::Cover);
-  artImage->setRadius(Style::scaledRadius(Tokens::componentMediaArtRadius, s));
-  artImage->setSize(art, art);
-  artImage->setParticipatesInLayout(false);
-  m_mediaArt = artImage.get();
-  artBox->addChild(std::move(artImage));
-  media->addChild(std::move(artBox));
-  auto mediaText = std::make_unique<Flex>();
-  mediaText->setDirection(FlexDirection::Vertical);
-  mediaText->setAlign(FlexAlign::Start);
-  mediaText->setFlexGrow(1.0F);
-  mediaText->addChild(makeLabel(m_mediaTitle, Tokens::typeHeadline, s, ColorRole::Label1));
-  mediaText->addChild(makeLabel(m_mediaArtist, Tokens::typeFootnote, s, ColorRole::Label2));
-  mediaText->setFlexShrink(1.0F);
-  m_mediaTitle->setEllipsize(TextEllipsize::End);
-  m_mediaArtist->setEllipsize(TextEllipsize::End);
-  media->addChild(std::move(mediaText));
-  // Bare glyphs; each button is glyph + gap wide, so glyph centers sit glyph + controls_gap apart as in the reference.
-  TOKENS_LIVE(kMediaControl, Tokens::componentRoundIconGlyph + Tokens::componentMediaControlsGap);
-  auto controls = std::make_unique<Flex>();
-  controls->setDirection(FlexDirection::Horizontal);
-  controls->setAlign(FlexAlign::Center);
-  Button* unused = nullptr;
-  controls->addChild(makeGlyphButton(m_mediaKeys[0], "player-skip-back", s, [this] {
-    if (m_services.mpris != nullptr) {
-      m_services.mpris->previousActive();
-    }
-  }, kMediaControl, ButtonVariant::Ghost));
-  controls->addChild(makeGlyphButton(m_mediaKeys[1], "player-play", s, [this] {
-    if (m_services.mpris != nullptr) {
-      m_services.mpris->playPauseActive();
-    }
-  }, kMediaControl, ButtonVariant::Ghost));
-  controls->addChild(makeGlyphButton(m_mediaKeys[2], "player-skip-forward", s, [this] {
-    if (m_services.mpris != nullptr) {
-      m_services.mpris->nextActive();
-    }
-  }, kMediaControl, ButtonVariant::Ghost));
-  m_playButton = m_mediaKeys[1];
-  media->addChild(std::move(controls));
-  root->addChild(std::move(media));
-
-  auto phone = makeCard();
-  phone->setDirection(FlexDirection::Horizontal);
-  phone->setAlign(FlexAlign::Center);
-  m_phoneCard = phone.get();
-  phone->setRadius(control_center::deviceCardRadius(s));
-  phone->setGlassPiece(control_center::deviceCardRadius(s));
-  Button* phoneIcon = nullptr;
-  phone->addChild(makeGlyphButton(phoneIcon, "device-mobile", s, {}, kRoundIcon, ButtonVariant::Primary));
-  auto phoneText = std::make_unique<Flex>();
-  phoneText->setDirection(FlexDirection::Vertical);
-  phoneText->setAlign(FlexAlign::Start);
-  phoneText->setFlexGrow(1.0F);
-  phoneText->addChild(makeLabel(m_phoneName, Tokens::typeHeadline, s, ColorRole::Label1));
-  phoneText->addChild(makeLabel(m_phoneStatus, Tokens::typeFootnote, s, ColorRole::Label2));
-  phoneText->setFlexShrink(1.0F);
-  m_phoneName->setEllipsize(TextEllipsize::End);
-  m_phoneStatus->setEllipsize(TextEllipsize::End);
-  phone->addChild(std::move(phoneText));
-  auto actions = std::make_unique<Flex>();
-  actions->setDirection(FlexDirection::Horizontal);
-  actions->setAlign(FlexAlign::Center);
-  actions->setGap(Tokens::componentRoundIconActionGap * s);
-  actions->addChild(makeGlyphButton(m_phoneKeys[0], "bell-ringing", s, [this] {
-    if (m_phoneRing != nullptr) {
-      m_phoneRing->onClick();
-    }
-  }, Tokens::componentRoundIconAction));
-  actions->addChild(makeGlyphButton(m_phoneKeys[1], "screen-share", s, [this] {
-    if (m_services.link != nullptr && !m_phoneId.empty()) {
-      m_services.link->mirror(m_phoneId);
-    }
-  }, Tokens::componentRoundIconAction));
-  phone->addChild(std::move(actions));
-  auto phoneOpen = makeGlyphButton(unused, "chevron-right", s, [this] { m_openTab("detail-phone"); }, kChevronHit,
-                                   ButtonVariant::Ghost);
-  phoneOpen->setGlyphSize(kChevronGlyph * s);
-  if (phoneOpen->inputArea() != nullptr) {
-    constexpr float kOutset = 6.0F;
-    phoneOpen->inputArea()->setHitTestOutset({.left = kOutset * s, .top = kOutset * s, .right = kOutset * s, .bottom = kOutset * s});
-  }
-  if (phoneOpen->glyph() != nullptr) {
-    phoneOpen->glyph()->setColor(colorSpecFromRole(ColorRole::Label3));
-  }
-  m_phoneKeys[2] = phoneOpen.get();
-  phone->addChild(std::move(phoneOpen));
-  const auto openOnRightClick = [this](const InputArea::PointerData& d) {
-    if (d.pressed && d.button == BTN_RIGHT) {
-      m_openTab("detail-phone");
-    }
-  };
-  m_phoneName->setOnPress(openOnRightClick);
-  m_phoneStatus->setOnPress(openOnRightClick);
-  phoneIcon->setOnRightClick([this] { m_openTab("detail-phone"); });
-  root->addChild(std::move(phone));
+  m_volumeChipText.clear();
+  m_nowHalf = false;
+  auto now = std::make_unique<Flex>();
+  now->setDirection(FlexDirection::Horizontal);
+  now->setAlign(FlexAlign::Stretch);
+  now->setGap(Tokens::componentSheetGap * s);
+  m_nowRow = now.get();
+  now->addChild(makeMediaTile());
+  now->addChild(makePhoneTile());
+  m_halfKeys = {m_artPlayButton, m_phoneBody, nullptr};
+  root->addChild(std::move(now));
 
   root->addChild(makeFooter());
   m_normalParts.clear();
@@ -990,26 +1004,6 @@ void QuickPage::buildPages(const std::vector<std::string>& order) {
     }
     page->addChild(std::move(pair));
   }
-  auto devices = std::make_unique<Flex>();
-  devices->setDirection(FlexDirection::Horizontal);
-  devices->setAlign(FlexAlign::Stretch);
-  devices->setGap(Tokens::componentSheetGap * s);
-  m_profile = ShortcutRegistry::create("power_profile", m_services.shortcutServices());
-  for (const bool sound : {true, false}) {
-    ToggleRow dest;
-    dest.detail = sound ? "detail-sound" : "detail-power";
-    dest.glyph = sound ? "volume" : "battery-charging-2";
-    auto button = makeToggleRow(dest, dest.detail, Tokens::spaceP8);
-    if (!sound && m_profile != nullptr) {
-      button->setOnRightClick([this] { m_profile->onClick(); });
-    }
-    auto card = makeCard();
-    addSingleRow(*card, std::move(button));
-    dest.card = card.get();
-    m_extras.push_back(std::move(dest));
-    addCapsule(*devices, std::move(card));
-  }
-  page->addChild(std::move(devices));
   std::unique_ptr<Flex> row;
   const auto closeRow = [&] {
     // Empty slots keep the last row on the same columns as the full rows above it.
@@ -1233,20 +1227,83 @@ void QuickPage::sizePages(Renderer& renderer, float width) {
   if (std::abs(m_pager->height() - height) >= 0.5F) {
     m_pager->setSize(m_pager->width(), height);
   }
-  // Reserve all actions before measuring long titles; a label never pushes a control outside the card.
+  sizeNow(width);
+}
+
+void QuickPage::sizeNow(float width) {
+  if (m_nowRow == nullptr || width <= 0.0F) {
+    return;
+  }
   const float s = contentScale();
-  const float phoneFixed = 2 * Tokens::componentTilePadding + kRoundIcon + 3 * Tokens::componentTileGap
-      + 2 * Tokens::componentRoundIconAction + Tokens::componentRoundIconActionGap + kChevronHit;
-  const float mediaFixed = 2 * Tokens::componentMediaPadding + Tokens::componentMediaArt + 2 * Tokens::componentTileGap
-      + 3 * (Tokens::componentRoundIconGlyph + Tokens::componentMediaControlsGap);
-  for (auto* label : {m_phoneName, m_phoneStatus}) {
-    label->setMaxWidth(std::max(1.0F, width - phoneFixed * s));
+  const float gap = Tokens::componentSheetGap * s;
+  const bool half = m_mediaCard->visible() && m_phoneCard->visible();
+  if (half != m_nowHalf) {
+    m_nowHalf = half;
+    m_artPlayButton->setVisible(half);
+    m_mediaControls->setVisible(!half);
+    m_phoneActions->setVisible(!half);
+    m_phoneKeys[2]->setVisible(!half);
+    m_phoneBody->inputArea()->setFocusable(half);
+    m_mediaTitle->setMaxLines(half ? 2 : 1);
   }
+  const float tile = half ? std::floor((width - gap) * 0.5F) : width;
+  for (Flex* card : {m_mediaCard, m_phoneCard}) {
+    card->setMinWidth(tile);
+    card->setMaxWidth(tile);
+  }
+  // Reserve the controls of the current width before measuring long titles; a label never pushes a control out.
+  const float pad = 2.0F * Tokens::componentTilePadding;
+  const float mediaFixed = half
+      ? pad + Tokens::componentNowArt + Tokens::componentTileGap
+      : pad + Tokens::componentNowArt + 2.0F * Tokens::componentTileGap
+          + 3.0F * (Tokens::componentRoundIconGlyph + Tokens::componentMediaControlsGap);
+  const float phoneFixed = half
+      ? pad + kRoundIcon + Tokens::componentTileGap
+      : pad + kRoundIcon + 3.0F * Tokens::componentTileGap + 2.0F * Tokens::componentRoundIconAction
+          + Tokens::componentRoundIconActionGap + kChevronHit;
   for (auto* label : {m_mediaTitle, m_mediaArtist}) {
-    label->setMaxWidth(std::max(1.0F, width - mediaFixed * s));
+    label->setMaxWidth(std::max(1.0F, tile - mediaFixed * s));
   }
-  m_volumeName->setMaxWidth(width * 0.5F);
-  m_brightnessName->setMaxWidth(width * 0.5F);
+  for (auto* label : {m_phoneName, m_phoneStatus}) {
+    label->setMaxWidth(std::max(1.0F, tile - phoneFixed * s));
+  }
+}
+
+void QuickPage::placeProgress() {
+  if (m_mediaProgress == nullptr || m_mediaCard == nullptr || !m_mediaProgress->visible()) {
+    return;
+  }
+  const float s = contentScale();
+  const float w = std::round(m_mediaProgressFraction * m_mediaCard->width());
+  const float h = Tokens::componentNowProgress * s;
+  m_mediaProgress->setSize(w, h);
+  m_mediaProgress->setPosition(Style::rtl() ? m_mediaCard->width() - w : 0.0F, m_mediaCard->height() - h);
+}
+
+void QuickPage::syncProgress(const MprisPlayerInfo& player) {
+  const bool timed = player.lengthUs > 0;
+  m_mediaProgress->setVisible(timed);
+  m_mediaProgressFraction = timed
+      ? std::clamp(static_cast<float>(static_cast<double>(player.positionUs) / static_cast<double>(player.lengthUs)),
+                   0.0F, 1.0F)
+      : 0.0F;
+  placeProgress();
+  if (!timed || player.playbackStatus != PlaybackStatus::Playing || !m_active) {
+    m_progressTimer.stop();
+    return;
+  }
+  // MPRIS sends no Position change during playback: one wakeup per pixel of travel re-reads the projected position.
+  const float width = std::max(1.0F, m_mediaCard->width());
+  const auto intervalMs =
+      static_cast<std::int64_t>(std::clamp(static_cast<float>(player.lengthUs / 1000) / width, 250.0F, 1000.0F));
+  m_progressTimer.start(std::chrono::milliseconds(intervalMs), [this] {
+    const auto active = m_services.mpris != nullptr ? m_services.mpris->activePlayer() : std::nullopt;
+    if (!active.has_value() || m_mediaProgress == nullptr) {
+      return;
+    }
+    syncProgress(*active);
+    PanelManager::instance().requestRedraw();
+  });
 }
 
 void QuickPage::refreshDots(float offset) {
@@ -1284,6 +1341,7 @@ void QuickPage::doLayout(Renderer& renderer, float contentWidth, float bodyHeigh
   sizePages(renderer, contentWidth);
   m_root->setSize(contentWidth, bodyHeight);
   m_root->layout(renderer);
+  placeProgress();
   if (m_editArea != nullptr) {
     m_editArea->setFrameSize(m_editGrid->width(), m_editGrid->height());
   }
@@ -1410,43 +1468,10 @@ void QuickPage::syncToggleRow(ToggleRow& row, const std::string& subtitle) {
   }
 }
 
-void QuickPage::syncDeviceTile(ToggleRow& row) {
-  std::string subtitle;
-  if (row.detail == "detail-sound") {
-    row.title->setText(i18n::tr("control-center.detail.sound.title"));
-    const AudioNode* sink = m_services.audio != nullptr ? m_services.audio->defaultSink() : nullptr;
-    const bool headphones = sink != nullptr && (sink->name.starts_with("bluez_output.") || sink->portType == "headphones");
-    row.icon->setGlyph(headphones ? "headphones" : "volume");
-    subtitle = sink != nullptr && sink->available ? audioDeviceLabel(*sink) : i18n::tr("control-center.audio.no-output-selected");
-  } else {
-    const UPowerState* state = m_services.upower != nullptr ? &m_services.upower->state() : nullptr;
-    if (state != nullptr && state->isPresent) {
-      const auto reading = control_center::batteryReading(*state, control_center::chargeCapped(m_services.upower->defaultSystemBattery()));
-      row.title->setText(i18n::tr("control-center.power.battery"));
-      row.icon->setGlyph(batteryGlyphName(reading.percent.value_or(0), state->state));
-      subtitle = reading.percent ? std::format("{}%", *reading.percent) : batteryStateLabel(state->state);
-      if (reading.percent && reading.seconds && *reading.seconds >= 60) {
-        subtitle += " · " + shell::compactBatteryDuration(*reading.seconds);
-      }
-    } else {
-      row.title->setText(i18n::tr("control-center.tabs.power"));
-      row.icon->setGlyph(row.glyph);
-      subtitle = m_services.powerProfiles != nullptr && !m_services.powerProfiles->confirmedProfile().empty()
-          ? profileLabel(m_services.powerProfiles->confirmedProfile())
-          : i18n::tr("control-center.detail.power.unavailable");
-    }
-  }
-  if (row.subtitle->text() != subtitle) {
-    row.subtitle->setText(subtitle);
-    row.body->setTooltip(row.title->text() + "\n" + subtitle);
-  }
-}
-
 void QuickPage::syncExtras() {
   for (ToggleRow& row : m_extras) {
     Shortcut* shortcut = row.shortcut.get();
     if (shortcut == nullptr) {
-      syncDeviceTile(row);
       continue;
     }
     std::string subtitle;
@@ -1510,9 +1535,7 @@ void QuickPage::syncFooter() {
 
 void QuickPage::syncSliders() {
   if (m_services.config != nullptr) {
-    static_cast<SliderPill*>(m_brightnessPill)->icon->setGlyph(
-        m_services.config->config().brightness.automatic ? "brightness-auto" : "sun"
-    );
+    m_brightnessIcon->setGlyph(m_services.config->config().brightness.automatic ? "brightness-auto" : "sun");
   }
   if (m_brightnessSlider->dragging() || m_volumeSlider->dragging()) {
     return;
@@ -1527,16 +1550,28 @@ void QuickPage::syncSliders() {
       }
     }
   }
-  m_brightnessPill->setVisible(display != nullptr);
+  m_brightnessRow->setVisible(display != nullptr);
   if (display != nullptr) {
     m_brightnessSlider->setValue(display->brightness);
     m_brightnessValue->setText(percent(display->brightness));
   }
 
   const AudioNode* sink = m_services.audio != nullptr ? m_services.audio->defaultSink() : nullptr;
-  m_volumePill->setVisible(sink != nullptr);
+  m_volumeRow->setVisible(sink != nullptr);
   m_volumeSlider->setValue(sink != nullptr ? sink->volume : 0.0);
-  m_volumeValue->setText(sink == nullptr ? std::string{} : percent(static_cast<float>(sink->volume)));
+  if (sink != nullptr) {
+    const bool headphones = sink->name.starts_with("bluez_output.") || sink->portType == "headphones";
+    m_volumeIcon->setGlyph(headphones ? "headphones" : "volume");
+    m_volumeChip->setGlyph(headphones ? "headphones" : "device-speaker");
+    const std::string device =
+        sink->available ? audioDeviceLabel(*sink) : i18n::tr("control-center.audio.no-output-selected");
+    if (m_volumeChipText != device) {
+      m_volumeChipText = device;
+      m_volumeChip->setText(device);
+      m_volumeChip->setTooltip(device);
+    }
+  }
+  m_mixerCard->setVisible(display != nullptr || sink != nullptr);
 
   m_syncingSliders = false;
 }
@@ -1559,7 +1594,10 @@ void QuickPage::syncMedia(Renderer& renderer) {
     }
   }
   m_mediaArtist->setText(artist);
-  m_playButton->setGlyph(player->playbackStatus == PlaybackStatus::Playing ? "player-pause" : "player-play");
+  const char* playGlyph = player->playbackStatus == PlaybackStatus::Playing ? "player-pause" : "player-play";
+  m_playButton->setGlyph(playGlyph);
+  m_artPlayButton->setGlyph(playGlyph);
+  syncProgress(*player);
 
   const std::string url = mpris::effectiveArtUrl(*player);
   if (url == m_mediaArtUrl && (url.empty() || m_mediaArt->hasImage())) {
@@ -1571,7 +1609,7 @@ void QuickPage::syncMedia(Renderer& renderer) {
         PanelManager::instance().refresh();
       }, m_aliveGuard
   );
-  const auto decode = static_cast<int>(std::ceil(Tokens::componentMediaArt * contentScale() * 2.0F));
+  const auto decode = static_cast<int>(std::ceil(Tokens::componentNowArt * contentScale() * 2.0F));
   if (path.empty()
       || m_mediaArt->load(renderer, path, {.targetSize = decode, .mipmap = true, .decode = {.centerSquareCrop = true}})
           == ImageLoad::Failed) {
@@ -1591,9 +1629,7 @@ void QuickPage::syncPhone() {
   }
   m_phoneName->setText(phone->name);
   // The card's own opacity belongs to the sheet's piece fade; the disconnected dim goes on its content.
-  for (const auto& child : m_phoneCard->children()) {
-    child->setOpacity(phone->connected ? 1.0F : 0.6F);
-  }
+  m_phoneBody->setOpacity(phone->connected ? 1.0F : 0.6F);
   m_phoneKeys[0]->setEnabled(phone->connected);
   m_phoneKeys[1]->setEnabled(phone->connected);
   std::string line;
@@ -2015,6 +2051,7 @@ void QuickPage::onClose() {
   }
   m_mediaKeys = {};
   m_phoneKeys = {};
+  m_halfKeys = {};
   m_liftShadow = nullptr;
 }
 
@@ -2061,11 +2098,12 @@ void QuickPage::setEditing(bool editing) {
     if (m_mediaCard != nullptr) {
       m_mediaCard->setVisible(m_services.mpris != nullptr && m_services.mpris->activePlayer().has_value());
     }
+    syncNow();
     PanelManager::instance().refresh();
   }
   for (Node* part : m_normalParts) {
-    // The dots row, the sliders, media and phone cards own their visibility (fillDots and the sync functions).
-    if (!editing && (part == m_dotsRow || part == m_brightnessPill || part == m_volumePill || part == m_mediaCard || part == m_phoneCard)) {
+    // The dots row, the mixer card and the Now row own their visibility (fillDots and the sync functions).
+    if (!editing && (part == m_dotsRow || part == m_mixerCard || part == m_nowRow)) {
       continue;
     }
     part->setVisible(!editing);
@@ -2080,6 +2118,9 @@ Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
   if (detailKey == "detail-phone") {
     return m_phoneCard != nullptr && m_phoneCard->visible() ? m_phoneName : nullptr;
   }
+  if (detailKey == "detail-sound") {
+    return nullptr;
+  }
   for (const ToggleRow& row : m_extras) {
     if (row.detail == detailKey && row.title != nullptr && row.body != nullptr && row.body->visible()) {
       return row.title;
@@ -2089,6 +2130,14 @@ Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
 }
 
 void QuickPage::setActive(bool active) {
+  m_active = active;
+  if (!active) {
+    m_progressTimer.stop();
+  } else if (m_mediaProgress != nullptr && m_services.mpris != nullptr) {
+    if (const auto player = m_services.mpris->activePlayer()) {
+      syncProgress(*player);
+    }
+  }
   if (active && m_staggerPending) {
     m_staggerPending = false;
     startStagger();
@@ -2218,9 +2267,9 @@ bool QuickPage::focusColumn(ColumnStep from, int direction) {
     case ColumnStep::Tiles:
       return moveFocus(tileToward(-1, 0, -1), true);
     case ColumnStep::Brightness:
-      return m_brightnessPill->visible() && focusSlider(m_brightnessSlider);
+      return m_brightnessRow->visible() && focusSlider(m_brightnessSlider);
     case ColumnStep::Volume:
-      return m_volumePill->visible() && focusSlider(m_volumeSlider);
+      return m_volumeRow->visible() && focusSlider(m_volumeSlider);
     case ColumnStep::Cards:
       for (std::size_t row = 0; row < kCardRows; ++row) {
         if (focusCardButton(row, 0)) {
@@ -2240,11 +2289,16 @@ bool QuickPage::focusColumn(ColumnStep from, int direction) {
   return true;
 }
 
-std::array<Button*, 3>& QuickPage::cardRow(std::size_t row) { return row == 0 ? m_mediaKeys : m_phoneKeys; }
+std::array<Button*, 3>& QuickPage::cardRow(std::size_t row) {
+  if (m_nowHalf) {
+    return row == 0 ? m_halfKeys : m_noKeys;
+  }
+  return row == 0 ? m_mediaKeys : m_phoneKeys;
+}
 
 bool QuickPage::focusCardButton(std::size_t row, std::size_t column) {
   const Node* card = row == 0 ? m_mediaCard : m_phoneCard;
-  if (card == nullptr || !card->visible()) {
+  if (card == nullptr || !card->visible() || !m_nowRow->visible()) {
     return false;
   }
   Button* best = nullptr;
@@ -2413,5 +2467,14 @@ void QuickPage::doUpdate(Renderer& renderer) {
   syncPager();
   syncMedia(renderer);
   syncPhone();
+  syncNow();
+}
+
+void QuickPage::syncNow() {
+  const bool show = m_mediaCard->visible() || m_phoneCard->visible();
+  m_nowRow->setVisible(show);
+  if (show && m_footerWidth > 0.0F) {
+    sizeNow(m_footerWidth);
+  }
 }
 

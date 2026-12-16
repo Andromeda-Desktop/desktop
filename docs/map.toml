@@ -647,6 +647,14 @@ test = "tests/e2e/hot_corners_handover.sh"
 build = "shell"
 
 [[feature]]
+name = "screen corners (rounded display corners)"
+keywords = ["screen corner", "screen_corners", "rounded corners", "display corners"]
+module = "compositor"
+entry = ["compositor/src/scene/screen_corners.cpp"]
+test = "compositor/tests/harness/checks/render/screen_corners.sh"
+build = "compositor"
+
+[[feature]]
 name = "session and power menu"
 keywords = ["power menu", "session menu", "logout", "shutdown", "reboot", "session overlay"]
 module = "shell"

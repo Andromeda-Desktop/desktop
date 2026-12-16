@@ -1,7 +1,11 @@
 #include "dbus/network/enterprise_credentials.h"
+#include "dbus/network/enterprise_retry_advice.h"
+#include "dbus/network/network_types.h"
 #include "tests/test_check.h"
 
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -23,6 +27,15 @@ namespace {
 
   std::string toString(const std::vector<std::uint8_t>& bytes) {
     return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  }
+
+  // A certificate sign-in that passes validation: a PKCS#12 bundle, no password.
+  EnterpriseCredentials validTlsCredentials() {
+    EnterpriseCredentials credentials;
+    credentials.eap = EapMethod::Tls;
+    credentials.identity = "user@example.edu";
+    credentials.clientCertPath = "/home/user/.local/share/andromeda/wifi-certs/0a1b.p12";
+    return credentials;
   }
 
 } // namespace
@@ -123,6 +136,163 @@ int main() {
     TEST_CHECK(setting.anonymousIdentity == "anonymous@example.edu");
     TEST_CHECK(!setting.systemCaCerts);
     TEST_CHECK(toString(setting.caCert) == std::string("file:///etc/ssl/certs/radius-ca.pem") + '\0');
+  }
+
+  // EAP-TLS: a client certificate replaces the password and the inner method.
+  TEST_CHECK(network_enterprise::eapName(EapMethod::Tls) == "tls");
+  TEST_CHECK(network_enterprise::certAuthUsable(KeyManagement::Enterprise));
+  TEST_CHECK(network_enterprise::certAuthUsable(KeyManagement::EnterpriseSuiteB));
+  TEST_CHECK(!network_enterprise::certAuthUsable(KeyManagement::Psk));
+  TEST_CHECK(!network_enterprise::certAuthUsable(KeyManagement::Sae));
+  TEST_CHECK(!network_enterprise::certAuthUsable(KeyManagement::Owe));
+
+  TEST_CHECK(network_enterprise::validate(validTlsCredentials()) == Validation::Ok);
+  {
+    auto credentials = validTlsCredentials();
+    credentials.identity.clear();
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::MissingIdentity);
+  }
+  {
+    auto credentials = validTlsCredentials();
+    credentials.clientCertPath.clear();
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::MissingClientCert);
+  }
+  {
+    auto credentials = validTlsCredentials();
+    credentials.clientCertPath = "certs/user.p12";
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::ClientCertNotAbsolute);
+  }
+  {
+    auto credentials = validTlsCredentials();
+    credentials.privateKeyPath = "user.key";
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::KeyNotAbsolute);
+    credentials.privateKeyPath = "/home/user/user.key";
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::Ok);
+  }
+  {
+    auto credentials = validTlsCredentials();
+    credentials.caCertPath = "ca.pem";
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::CaCertNotAbsolute);
+  }
+  // No password and no phase 2 pair is needed (or checked) for a certificate.
+  {
+    auto credentials = validTlsCredentials();
+    credentials.password.clear();
+    credentials.phase2 = Phase2Auth::Pap;
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::Ok);
+  }
+  // A password method ignores the certificate fields.
+  {
+    auto credentials = validCredentials();
+    credentials.clientCertPath = "relative";
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::Ok);
+  }
+
+  // PKCS#12: the one file is both the certificate and the key, and an empty
+  // key password stays out of the profile.
+  {
+    const auto credentials = validTlsCredentials();
+    const auto setting = network_enterprise::buildEapSetting(credentials);
+    TEST_CHECK(setting.eap.size() == 1U);
+    TEST_CHECK(setting.eap.front() == "tls");
+    TEST_CHECK(setting.identity == "user@example.edu");
+    TEST_CHECK(setting.phase2Auth.empty());
+    TEST_CHECK(setting.password.empty());
+    const std::string uri = "file://" + credentials.clientCertPath + '\0';
+    TEST_CHECK(toString(setting.clientCert) == uri);
+    TEST_CHECK(toString(setting.privateKey) == uri);
+    TEST_CHECK(setting.privateKeyPassword.empty());
+    TEST_CHECK(setting.systemCaCerts);
+  }
+
+  // Separate PEM certificate and key, with the key's passphrase.
+  {
+    auto credentials = validTlsCredentials();
+    credentials.clientCertPath = "/certs/user.pem";
+    credentials.privateKeyPath = "/certs/user.key";
+    credentials.privateKeyPassword = security::SecureBuffer(std::string_view("keypass"));
+    credentials.caCertPath = "/certs/ca.pem";
+    credentials.anonymousIdentity = "anonymous@example.edu";
+
+    const auto setting = network_enterprise::buildEapSetting(credentials);
+    TEST_CHECK(toString(setting.clientCert) == std::string("file:///certs/user.pem") + '\0');
+    TEST_CHECK(toString(setting.privateKey) == std::string("file:///certs/user.key") + '\0');
+    TEST_CHECK(setting.privateKeyPassword == "keypass");
+    TEST_CHECK(!setting.systemCaCerts);
+    TEST_CHECK(toString(setting.caCert) == std::string("file:///certs/ca.pem") + '\0');
+    TEST_CHECK(setting.anonymousIdentity == "anonymous@example.edu");
+
+    // The profile points at the stored copies, not the chosen files.
+    const network_enterprise::CertificatePaths stored{"/store/a.pem", "/store/b.key"};
+    const auto copied = network_enterprise::buildEapSetting(credentials, stored);
+    TEST_CHECK(toString(copied.clientCert) == std::string("file:///store/a.pem") + '\0');
+    TEST_CHECK(toString(copied.privateKey) == std::string("file:///store/b.key") + '\0');
+  }
+
+  // Password methods write no certificate keys.
+  {
+    const auto credentials = validCredentials();
+    const auto setting = network_enterprise::buildEapSetting(credentials);
+    TEST_CHECK(setting.clientCert.empty());
+    TEST_CHECK(setting.privateKey.empty());
+    TEST_CHECK(setting.privateKeyPassword.empty());
+  }
+
+  // Join failure kinds, one per NMDeviceStateReason (nm-dbus-interface.h).
+  TEST_CHECK(joinFailureKind(7) == JoinFailureKind::Rejected);
+  TEST_CHECK(joinFailureKind(8) == JoinFailureKind::Rejected);
+  TEST_CHECK(joinFailureKind(10) == JoinFailureKind::Rejected);
+  TEST_CHECK(joinFailureKind(9) == JoinFailureKind::BadCertificate);
+  TEST_CHECK(joinFailureKind(11) == JoinFailureKind::NoAnswer);
+  TEST_CHECK(joinFailureKind(53) == JoinFailureKind::NotFound);
+  TEST_CHECK(joinFailureKind(5) == JoinFailureKind::NoAddress);
+  TEST_CHECK(joinFailureKind(15) == JoinFailureKind::NoAddress);
+  TEST_CHECK(joinFailureKind(16) == JoinFailureKind::NoAddress);
+  TEST_CHECK(joinFailureKind(17) == JoinFailureKind::NoAddress);
+  TEST_CHECK(joinFailureKind(0) == JoinFailureKind::Other);
+  TEST_CHECK(joinFailureKind(1) == JoinFailureKind::Other);
+  TEST_CHECK(joinFailureKind(6) == JoinFailureKind::Other);
+  TEST_CHECK(joinFailureKind(54) == JoinFailureKind::Other);
+
+  // A join NM refuses up front: a rejected setting is the certificate only for a certificate join.
+  {
+    constexpr std::string_view kInvalid = "org.freedesktop.NetworkManager.Settings.Connection.InvalidProperty";
+    constexpr std::string_view kMissing = "org.freedesktop.NetworkManager.Settings.Connection.MissingProperty";
+    constexpr std::string_view kSetting = "org.freedesktop.NetworkManager.Settings.Connection.InvalidSetting";
+    TEST_CHECK(joinFailureKindForRequestError(kInvalid, true) == JoinFailureKind::BadCertificate);
+    TEST_CHECK(joinFailureKindForRequestError(kMissing, true) == JoinFailureKind::BadCertificate);
+    TEST_CHECK(joinFailureKindForRequestError(kSetting, true) == JoinFailureKind::BadCertificate);
+    TEST_CHECK(joinFailureKindForRequestError(kInvalid, false) == JoinFailureKind::Other);
+    TEST_CHECK(joinFailureKindForRequestError("org.freedesktop.DBus.Error.NoReply", false) == JoinFailureKind::NoAnswer);
+    TEST_CHECK(joinFailureKindForRequestError("org.freedesktop.DBus.Error.Timeout", true) == JoinFailureKind::NoAnswer);
+    TEST_CHECK(
+        joinFailureKindForRequestError("org.freedesktop.NetworkManager.PermissionDenied", true) == JoinFailureKind::Other
+    );
+    TEST_CHECK(joinFailureKindForRequestError("org.freedesktop.DBus.Error.AccessDenied", false) == JoinFailureKind::Other);
+    TEST_CHECK(joinFailureKindForRequestError("", true) == JoinFailureKind::Other);
+  }
+
+  // Retry advice: the next thing to offer, from what was tried and how it failed.
+  using Action = network_enterprise::RetryAdvice::Action;
+  const auto advice = [](std::optional<EapMethod> tried, JoinFailureKind kind) {
+    return network_enterprise::nextMethod(tried, kind).action;
+  };
+  TEST_CHECK(advice(EapMethod::Peap, JoinFailureKind::Rejected) == Action::TryTtls);
+  TEST_CHECK(advice(EapMethod::Ttls, JoinFailureKind::Rejected) == Action::UseCertificate);
+  TEST_CHECK(advice(EapMethod::Tls, JoinFailureKind::Rejected) == Action::ChooseFileAgain);
+  // Unknown method (saved profile or password network): a rejection can only be retried as is.
+  TEST_CHECK(advice(std::nullopt, JoinFailureKind::Rejected) == Action::TryAgain);
+  TEST_CHECK(advice(std::nullopt, JoinFailureKind::BadCertificate) == Action::ChooseFileAgain);
+  TEST_CHECK(advice(std::nullopt, JoinFailureKind::NoAnswer) == Action::TryAgain);
+  TEST_CHECK(advice(std::nullopt, JoinFailureKind::NotFound) == Action::None);
+  TEST_CHECK(advice(std::nullopt, JoinFailureKind::NoAddress) == Action::None);
+  TEST_CHECK(advice(std::nullopt, JoinFailureKind::Other) == Action::None);
+  for (const auto method : {EapMethod::Peap, EapMethod::Ttls, EapMethod::Tls}) {
+    TEST_CHECK(advice(method, JoinFailureKind::BadCertificate) == Action::ChooseFileAgain);
+    TEST_CHECK(advice(method, JoinFailureKind::NoAnswer) == Action::TryAgain);
+    TEST_CHECK(advice(method, JoinFailureKind::NotFound) == Action::None);
+    TEST_CHECK(advice(method, JoinFailureKind::NoAddress) == Action::None);
+    TEST_CHECK(advice(method, JoinFailureKind::Other) == Action::None);
   }
 
   return 0;

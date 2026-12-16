@@ -187,6 +187,21 @@ static void handle_scene_buffer_frame_done(struct wl_listener* listener, void* d
   wlr_surface_send_frame_done(surface->surface, &event->when);
 }
 
+const char* wlr_scene_surface_frame_done_blocker(struct wlr_scene_surface* scene_surface, struct wlr_output* output) {
+  int lx, ly;
+  if (!wlr_scene_node_coords(&scene_surface->buffer->node, &lx, &ly)) {
+    return "scene node disabled";
+  }
+  if (pixman_region32_empty(&scene_surface->buffer->node.visible)) {
+    return "scene buffer not visible";
+  }
+  struct wlr_output* pacing = get_surface_frame_pacing_output(scene_surface->surface);
+  if (pacing == NULL) {
+    return "every surface output suspended";
+  }
+  return pacing != output ? "paced by another output" : NULL;
+}
+
 void wlr_scene_surface_send_frame_done(struct wlr_scene_surface* scene_surface, const struct timespec* when) {
   if (!pixman_region32_empty(&scene_surface->buffer->node.visible)) {
     wlr_surface_send_frame_done(scene_surface->surface, when);

@@ -1249,14 +1249,21 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
 
   if (resolved.islands) {
     const BarConfig defaults;
+    const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
+                                                         "notifications", "island_divider", "control_center_button"};
+    const std::vector<std::string> defaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
+                                                 "island_volume", "island_battery", "notifications", "island_divider",
+                                                 "control_center_button"};
+    if (resolved.endWidgets == previousDefaultEnd) {
+      resolved.endWidgets = defaultEnd;
+    }
     if (resolved.startWidgets == defaults.startWidgets
         && resolved.centerWidgets == defaults.centerWidgets
         && resolved.endWidgets == defaults.endWidgets) {
-      // proto bar (concept-c.html:147-150): the clock island in the centre holds date and time; volume lives in the CC.
+      // proto bar (concept-c.html:147-150): the clock island in the centre holds date and time.
       resolved.startWidgets = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
-      // The tray chevron leads the status island; it shows only while the drawer has items.
-      resolved.endWidgets = {"tray", "island_network", "island_bluetooth", "island_battery", "notifications",
-                             "island_divider", "control_center_button"};
+      // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
+      resolved.endWidgets = defaultEnd;
       if (resolved.widgetSpacing == defaults.widgetSpacing) {
         resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandGap);
       }
@@ -1710,10 +1717,12 @@ void ConfigService::loadConfigFiles() {
 
   // Apply the app-writable overrides overlay last; sidecar wins. Compatibility
   // normalization must see the final effective values to preserve overlay intent.
-  // [shell.animation] and kLegacyThemeKeys in the overrides file wait for moveLegacyAnimationSettings() and
-  // moveLegacyThemeKeys(), so they raise no reminder; the persisted sidecar keeps them until then.
+  // [shell.animation], [shell.screen_corners] and kLegacyThemeKeys in the overrides file wait for
+  // moveLegacyCompositorSettings() and moveLegacyThemeKeys(), so they raise no reminder; the persisted sidecar keeps
+  // them until then.
   toml::table overlay = effectiveOverrides;
   noctalia::config::eraseLegacyShellAnimation(overlay);
+  noctalia::config::eraseLegacyShellScreenCorners(overlay);
   (void)noctalia::config::eraseLegacyThemeKeys(overlay);
   deepMerge(merged, overlay);
   merged.erase(noctalia::config::kConfigVersionKey);

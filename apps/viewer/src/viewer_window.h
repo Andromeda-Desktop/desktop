@@ -93,7 +93,6 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
     void onLayout(bool active);
-    void resizePhoto(float width, float height);
     void resizeUnlock(float width, float height);
     void retainNoteEditor();
     [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
@@ -105,6 +104,8 @@ namespace viewer {
     [[nodiscard]] bool widthBound() const noexcept { return m_mode == Mode::Pdf; }
     [[nodiscard]] float builtWidth() const { return m_areaWidth; }
     [[nodiscard]] float builtHeight() const { return m_areaHeight; }
+    // A photo takes a new pane size in place: it keeps its fit, or its zoom around the view's centre.
+    void followSize(float width, float height);
     // Another tab shows: this one's scene nodes are about to go; its next build makes them again.
     void detach();
     // Sends queued render jobs while the window's budget has room.
@@ -439,9 +440,10 @@ namespace viewer {
     Image* m_photoNode = nullptr;
     float m_pointerX = -1.0F;
     float m_pointerY = -1.0F;
+    Node* m_photoCanvas = nullptr;
     Node* m_photoArrows = nullptr;
-    Button* m_photoPrev = nullptr;
-    Button* m_photoNext = nullptr;
+    Node* m_photoPrev = nullptr;
+    Node* m_photoNext = nullptr;
     AnimationManager::Id m_arrowFade = 0;
     void showPhotoArrows(bool show);
     void placePhoto();

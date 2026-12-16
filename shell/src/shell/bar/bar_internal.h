@@ -83,6 +83,8 @@ namespace bar_detail {
   // only: limit the search to that one island.
   std::optional<std::array<float, 4>>
   islandRectAt(const BarInstance& instance, float sx, float sy, const Box* only = nullptr);
+  // The lane (start 0, center 1, end 2) of the shown island under the point.
+  [[nodiscard]] std::optional<std::size_t> islandLaneAt(const BarInstance& instance, float sx, float sy);
   [[nodiscard]] BarSurfaceSpec
   computeBarSurfaceSpec(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig);
   [[nodiscard]] float barInnerSurfaceExtension(
@@ -94,6 +96,22 @@ namespace bar_detail {
   float barMainPadding(const BarConfig& config);
   float barMainPaddingEnd(const BarConfig& config);
   void layoutBarIslands(BarInstance& instance, bool isVertical);
+
+  // A lane's widgets: 0 start, 1 center, 2 end.
+  [[nodiscard]] const std::vector<std::unique_ptr<Widget>>& barLaneWidgets(const BarInstance& instance, std::size_t lane);
+  // A run of a lane's widgets between island breaks, as the widget index range [first, last).
+  struct BarLaneSegment {
+    std::size_t first = 0;
+    std::size_t last = 0;
+  };
+  // The lane's islands: split at every shown island_break, so one segment when no break is shown.
+  [[nodiscard]] std::vector<BarLaneSegment> barLaneSegments(const BarInstance& instance, std::size_t lane);
+  // Shows or hides each island_break of the lanes and sizes it so the islands it separates sit islandGap apart.
+  void resolveIslandBreaks(BarInstance& instance, Renderer& renderer, float areaW, float areaH);
+  // Adds extra islands until every island_break of the bar has one.
+  void ensureExtraIslands(BarInstance& instance, bool withShadows);
+  // Gives each widget of a lane with island breaks the ink tone of the island it sits in.
+  void applyLaneIslandInk(BarInstance& instance, std::size_t lane, bool adaptive);
   InputArea* tooltipAreaForHover(BarInstance& instance, InputArea* hoveredArea);
 
 } // namespace bar_detail

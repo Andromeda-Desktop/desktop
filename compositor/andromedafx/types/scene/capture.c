@@ -25,6 +25,8 @@ struct scene_node_source {
 
   size_t num_started;
   float scale;
+  uint32_t max_width;
+  uint32_t max_height;
 
   struct wl_listener node_destroy;
   struct wl_listener scene_output_destroy;
@@ -117,11 +119,18 @@ static void source_render(struct scene_node_source* source) {
   // Scene extents stay logical. Only the capture output's render target is physical.
   double width = ceil(extents.width * (double)source->scale);
   double height = ceil(extents.height * (double)source->scale);
+  float scale = source->scale;
+  if (source->max_width > 0 && (width > source->max_width || height > source->max_height)) {
+    double fit = fmin(source->max_width / width, source->max_height / height);
+    width = fmin(fmax(round(width * fit), 1.0), source->max_width);
+    height = fmin(fmax(round(height * fit), 1.0), source->max_height);
+    scale = (float)(source->scale * fit);
+  }
   if (width > INT_MAX || height > INT_MAX) {
     wlr_output_state_finish(&state);
     return;
   }
-  wlr_output_state_set_scale(&state, source->scale);
+  wlr_output_state_set_scale(&state, scale);
   wlr_output_state_set_custom_mode(&state, (int)width, (int)height, 0);
   bool ok =
       wlr_scene_output_build_state(scene_output, &state, NULL) && wlr_output_commit_state(scene_output->output, &state);
@@ -391,4 +400,26 @@ void andromedafx_scene_capture_source_set_scale(struct wlr_ext_image_capture_sou
   if (source->num_started > 0 && source->scene_output != NULL) {
     source_render(source);
   }
+}
+
+void andromedafx_scene_capture_source_set_bounds(
+    struct wlr_ext_image_capture_source_v1* base, uint32_t max_width, uint32_t max_height
+) {
+  assert(base->impl == &source_impl);
+  assert(max_width > 0 && max_height > 0);
+  struct scene_node_source* source = wl_container_of(base, source, base);
+  if (source->max_width == max_width && source->max_height == max_height) {
+    return;
+  }
+  source->max_width = max_width;
+  source->max_height = max_height;
+  if (source->num_started > 0 && source->scene_output != NULL) {
+    source_render(source);
+  }
+}
+
+void andromedafx_scene_capture_source_destroy(struct wlr_ext_image_capture_source_v1* base) {
+  assert(base->impl == &source_impl);
+  struct scene_node_source* source = wl_container_of(base, source, base);
+  source_destroy(source);
 }

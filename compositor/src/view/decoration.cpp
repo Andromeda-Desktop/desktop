@@ -306,7 +306,7 @@ namespace andromeda {
     fx_backdrop_luminance sample{};
     if (m_shapeShown) {
       if (m_shapeGlass.pollBackdrop(&sample)) {
-        m_shapeDensity.sample(m_shapeStyle, sample.darkest, sample.brightest);
+        m_shapeDensity.sample(m_shapeStyle, sample.lower, sample.upper);
         applyShapeTint();
       }
       if (m_shapeDensity.measured()) {
@@ -319,7 +319,7 @@ namespace andromeda {
     }
     const DskGlass glass = windowDensityGlass();
     if (m_blur.pollBackdrop(&sample)) {
-      m_density.sample(glass, sample.darkest, sample.brightest);
+      m_density.sample(glass, sample.lower, sample.upper);
     } else {
       m_density.retint(glass);
     }

@@ -396,6 +396,14 @@ namespace andromeda {
     return true;
   }
 
+  double AnimatedValue::remainingBound() const {
+    if (!m_animating) {
+      return 0.0;
+    }
+    return m_physics ? springDisplacementBound(m_current, m_target, m_velocity, m_curve.spring)
+                     : std::abs(m_target - m_current);
+  }
+
   void AnimatedValue::translate(double delta) {
     m_from += delta;
     m_target += delta;

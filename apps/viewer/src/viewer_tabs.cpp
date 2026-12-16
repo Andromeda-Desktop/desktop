@@ -106,6 +106,9 @@ namespace viewer {
     m_window.setLayoutCallback([this] {
       const AppWindow::Rect rect = m_window.contentRect();
       m_split.resize(rect.width, rect.height);
+      if (!m_split.split() && active() != nullptr) {
+        m_docs.at(*m_set.focused())->followSize(rect.width, rect.height);
+      }
       if (m_window.contentSizeMoving()) {
         return;
       }
@@ -415,7 +418,9 @@ namespace viewer {
     if (!follows && (doc.builtWidth() != width || doc.builtHeight() != height)) {
       schedulePane(id, true);
     } else {
-      doc.resizePhoto(width, height);
+      if (follows) {
+        doc.followSize(width, height);
+      }
       doc.onLayout(m_set.focused() == id);
     }
   }

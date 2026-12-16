@@ -269,6 +269,21 @@ dim_unfocused = false
 
 A window's shadow falls on everything below it, including other floating, pinned, or scratchpad windows it overlaps. Tiled windows never shadow each other. Shadows are hidden for fullscreen windows. During a [custom window animation](animation.md#custom-effects), the shadow follows the visible shape produced by the shader. A [window rule](window-rules.md#decoration) can turn the shadow on or off for the windows it matches.
 
+## Screen corners
+
+```toml
+[screen_corners]
+enabled = false
+size = 32
+```
+
+| Key       | Default | Description                                                     |
+| --------- | ------- | --------------------------------------------------------------- |
+| `enabled` | `false` | Round every output's corners with black masks.                  |
+| `size`    | `32`    | Corner radius in logical pixels, from 1 to 100.                 |
+
+The corners sit above every window, panel, lock screen and fullscreen surface, and no glass or blur reads them. A corner never reaches past the middle of its output. Settings › Desktop › Screen corners sets the same keys. Values saved in Settings under the shell's old `[shell.screen_corners]` move here once at the next start; that section in a hand-written shell config is ignored with a reminder.
+
 ## Live appearance
 
 ```toml

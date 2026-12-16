@@ -60,6 +60,7 @@ readonly -a RESTRICTED_GLOBALS=(
   zwlr_export_dmabuf_manager_v1
   ext_output_image_capture_source_manager_v1
   ext_foreign_toplevel_image_capture_source_manager_v1
+  andromeda_toplevel_thumbnail_manager_v1
   ext_image_copy_capture_manager_v1
   zwlr_gamma_control_manager_v1
   zwlr_output_manager_v1

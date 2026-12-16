@@ -355,7 +355,23 @@ namespace andromeda {
   }
 
   void View::applyPresentedCrop(const wlr_box& content, const wlr_box& surfaceClip) {
-    m_presentation.applyCrop(m_contentTree, rootSurface(), geometryBox(), content, surfaceClip);
+    const wlr_box geometry = geometryBox();
+    if (cropsLayoutMotion()) {
+      // Each axis the buffer covers crops 1:1; an axis it falls short on (an old or cell-rounded size) scales to cover.
+      const wlr_box natural{
+          .x = 0,
+          .y = 0,
+          .width = geometry.width >= content.width ? geometry.width : content.width,
+          .height = geometry.height >= content.height ? geometry.height : content.height,
+      };
+      m_presentation.applyCrop(
+          m_contentTree, rootSurface(), geometry, natural, surfaceClip,
+          m_layoutMotionAnchor.right ? content.width - natural.width : 0,
+          m_layoutMotionAnchor.bottom ? content.height - natural.height : 0
+      );
+    } else {
+      m_presentation.applyCrop(m_contentTree, rootSurface(), geometry, content, surfaceClip);
+    }
     syncXwaylandShape();
   }
 
@@ -714,6 +730,22 @@ namespace andromeda {
     syncAnimationEffects();
   }
 
+  void View::slideTiledOpening() {
+    if (!transitionLifecycle(LifecycleEvent::ResumeOpening)) {
+      return;
+    }
+    m_launchIconBox.reset();
+    m_customFade = false;
+    m_openingScale = 1.0;
+    m_openingSlide = 0;
+    m_openingFrom.reset();
+    m_fade.snap(1.0);
+    setFadeAlpha(1.0F);
+    settleFocusChrome();
+    setNodeEnabled(m_onActiveWorkspace);
+    syncAnimationEffects();
+  }
+
   void View::growFloatingOpen(std::optional<wlr_box> icon, double scale) {
     if (m_presentation.width() <= 0 || m_presentation.height() <= 0) {
       return;
@@ -769,12 +801,13 @@ namespace andromeda {
     }
   }
 
-  void View::beginLayoutMotion(float direction) {
+  void View::beginLayoutMotion(float direction, MotionAnchor anchor) {
     // The motion owns the presented size from here; a size tween still running would overwrite it on its next tick.
     m_presentation.snapTo(m_presentation.width(), m_presentation.height());
     m_layoutPresentationHeld = false;
     m_layoutMotion = true;
     m_layoutMotionDirection = direction;
+    m_layoutMotionAnchor = anchor;
   }
 
   void View::requestTiledSize(int width, int height) {
@@ -840,6 +873,7 @@ namespace andromeda {
     }
     m_layoutMotion = false;
     m_layoutPresentationHeld = false;
+    m_layoutMotionAnchor = {};
     m_tiledSizeRequest.reset();
     if (tiledOpeningActive() && m_workspace != nullptr) {
       presentTiledBox(m_workspace->presentedTiledBox(this));
@@ -1449,6 +1483,14 @@ namespace andromeda {
         || sizeGrabActive()
         || m_floating.pendingSize()
         || (openingAnimationActive() && m_openingFloatingSize);
+  }
+
+  bool View::cropsLayoutMotion() const {
+    return (m_layoutMotion || m_layoutPresentationHeld)
+        && !layoutFullscreen()
+        && !currentFullscreen()
+        && !tiledOpeningActive()
+        && !sizeGrabActive();
   }
 
   wlr_box View::presentedSurfaceClip(const wlr_box& content) const {

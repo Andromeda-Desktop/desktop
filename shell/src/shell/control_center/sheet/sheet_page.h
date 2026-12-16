@@ -32,6 +32,9 @@ public:
   // The header title while this tab is active; empty keeps the title from the tab table.
   [[nodiscard]] virtual std::string headerTitle() const { return {}; }
 
+  // The line under the header title while this tab is active; empty shows none.
+  [[nodiscard]] virtual std::string headerSubtitle() const { return {}; }
+
   // Called by ControlCenterPanel::layout() with the available content dimensions.
   void layout(Renderer& renderer, float contentWidth, float bodyHeight) {
     UiPhaseScope layoutPhase(UiPhase::Layout);

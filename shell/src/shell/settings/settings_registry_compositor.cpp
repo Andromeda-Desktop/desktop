@@ -193,10 +193,12 @@ namespace settings {
               Appearance, "glass", "appearance.liquid", 0.0, 1.0, 0.05, false,
               "liquid glass lens refraction bend highlight rim shine"
           );
-          slider(
-              Appearance, "glass", "appearance.liquid_blur", 0.0, 1.0, 0.05, false,
-              "liquid glass blur backdrop clear"
-          );
+          if (style == "liquid") {
+            slider(
+                Appearance, "glass", "appearance.liquid_blur", 0.0, 1.0, 0.05, false,
+                "liquid glass blur backdrop"
+            );
+          }
         } else if (style == "frosted") {
           slider(
               Appearance, "glass", "appearance.glass", 0.0, 1.0, 0.05, false,
@@ -354,6 +356,21 @@ namespace settings {
         add(Windows, "hot-corners", actionKey, SelectSetting{std::move(options), current}, "hot corner action");
         stepper(Windows, "hot-corners", prefix + ".delay_ms", 0, 10000, 50, "ms", "hot corner delay");
       }
+
+      // The compositor draws the black rounded screen corners above every surface, glass included.
+      entries.push_back(makeEntry(
+          Desktop, "screen-corners", tr("settings.schema.desktop.screen-corners-enabled.label"),
+          tr("settings.schema.desktop.screen-corners-enabled.description"),
+          compositorSettingPath("screen_corners.enabled"), ToggleSetting{isOn("screen_corners.enabled")},
+          "screen corners rounded"
+      ));
+      entries.push_back(makeEntry(
+          Desktop, "screen-corners", tr("settings.schema.desktop.screen-corners-size.label"),
+          tr("settings.schema.desktop.screen-corners-size.description"),
+          compositorSettingPath("screen_corners.size"),
+          SliderSetting(compositorNumber(compositor, "screen_corners.size"), 1, 100, 1, true),
+          "screen corners radius"
+      ));
     }
 
   } // namespace registry_detail

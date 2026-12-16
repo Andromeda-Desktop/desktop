@@ -12,12 +12,16 @@ struct wlr_renderer;
  */
 struct fx_backdrop_probe;
 
-/** Luminances of one sample grid, 0 to 1, display-encoded: the mean, and the second darkest and second brightest
- * sample, so one small spot (an eighth of the region) does not set the extremes. */
+/** Luminances of one sample grid, 0 to 1, display-encoded: the mean; the second darkest and second brightest
+ * sample, so one small spot (an eighth of the region) does not set the extremes; the median, and the lower and upper
+ * quartile, which only what lies behind most of the region moves. */
 struct fx_backdrop_luminance {
   float mean;
   float darkest;
   float brightest;
+  float median;
+  float lower;
+  float upper;
 };
 
 struct fx_backdrop_probe* fx_backdrop_probe_create(struct wlr_renderer* renderer);

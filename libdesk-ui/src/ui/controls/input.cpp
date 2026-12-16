@@ -447,6 +447,40 @@ void Input::setPlaceholder(std::string_view placeholder) {
   }
 }
 
+void Input::setCaption(std::string_view caption) {
+  if (caption.empty()) {
+    if (m_caption != nullptr) {
+      m_caption->setVisible(false);
+      accessibleState().name = m_placeholder;
+    }
+  } else {
+    if (m_caption == nullptr) {
+      auto label = std::make_unique<Label>();
+      label->setMaxLines(1);
+      label->setHitTestVisible(false);
+      label->setFontWeight(FontWeight::Medium);
+      label->setColor(colorSpecFromRole(ColorRole::Label2));
+      m_caption = static_cast<Label*>(addChild(std::move(label)));
+    }
+    m_caption->setText(caption);
+    m_caption->setVisible(true);
+    accessibleState().name = std::string(caption);
+  }
+  markLayoutDirty();
+}
+
+std::pair<float, float> Input::valueBand(float height) const noexcept {
+  if (m_caption == nullptr || !m_caption->visible() || multiline()) {
+    return {0.0F, height};
+  }
+  const float k = m_fontSize / Style::fontSizeBody;
+  const float captionLine = Tokens::typeCaption.line * k;
+  const float valueLine = Tokens::typeBody.line * k;
+  const float gap = Tokens::spaceP4 * k;
+  const float captionY = std::round((height - captionLine - gap - valueLine) * 0.5F);
+  return {captionY + captionLine + gap - kCursorPadV, valueLine + 2.0F * kCursorPadV};
+}
+
 void Input::setFontSize(float size) {
   m_fontSize = std::max(1.0F, size);
   if (m_label != nullptr) {
@@ -1120,7 +1154,7 @@ void Input::updateLabelVisibleSlice(Renderer& renderer) {
     m_labelVisibleSlice = slice;
     m_label->setText(m_labelVisibleSlice);
     m_label->measure(renderer);
-    const float h = m_controlHeight;
+    const float h = valueBand(m_controlHeight).second;
     m_cachedLabelY = std::round((h - m_label->height()) * 0.5F);
   }
   if (m_passwordMode) {
@@ -1152,6 +1186,7 @@ void Input::doLayout(Renderer& renderer) {
   // instead of forcing the single-line control height.
   const float h = multiline() && height() > 0.0F ? height() : m_controlHeight;
   setSize(w, h);
+  const auto [bandTop, bandHeight] = valueBand(h);
   const bool showClearButton = clearButtonVisible();
 
   const bool showPasswordGlyphs = passwordMasked() && !m_value.empty();
@@ -1191,7 +1226,7 @@ void Input::doLayout(Renderer& renderer) {
   } else if (!showPasswordGlyphs) {
     if (m_value.empty() && !m_placeholder.empty()) {
       m_label->measure(renderer);
-      m_cachedLabelY = std::round((h - m_label->height()) * 0.5F);
+      m_cachedLabelY = std::round((bandHeight - m_label->height()) * 0.5F);
     } else if (!m_value.empty()) {
       updateLabelVisibleSlice(renderer);
     }
@@ -1213,7 +1248,7 @@ void Input::doLayout(Renderer& renderer) {
     for (std::size_t i = 0; i < m_passwordGlyphs.size(); ++i) {
       auto* glyph = m_passwordGlyphs[i];
       layoutPasswordMaskGlyph(
-          renderer, *glyph, passwordMaskCodepointForIndex(i), passwordGlyphSize, gx, passwordCellSize, h
+          renderer, *glyph, passwordMaskCodepointForIndex(i), passwordGlyphSize, gx, passwordCellSize, bandHeight
       );
       glyph->setVisible(true);
       gx += passwordCellSize;
@@ -1230,8 +1265,17 @@ void Input::doLayout(Renderer& renderer) {
     const float textInset = m_horizontalPadding + kTextInnerInset;
     const float rightInset = showClearButton ? clearButtonTextReserveWidth() : textInset;
     const float viewportW = std::max(0.0F, w - textInset - rightInset);
-    m_textViewport->setPosition(textInset, 0.0F);
-    m_textViewport->setSize(viewportW, h);
+    m_textViewport->setPosition(textInset, bandTop);
+    m_textViewport->setSize(viewportW, bandHeight);
+    if (m_caption != nullptr && m_caption->visible()) {
+      const float k = m_fontSize / Style::fontSizeBody;
+      m_caption->setFontSize(Style::fontSizeMini * k);
+      m_caption->setMaxWidth(viewportW);
+      m_caption->measure(renderer);
+      m_caption->setPosition(
+          textInset, bandTop + kCursorPadV - Tokens::spaceP4 * k - Tokens::typeCaption.line * k
+      );
+    }
   }
 
   m_inputArea->setPosition(0.0F, 0.0F);
@@ -1701,7 +1745,10 @@ void Input::applyVisualState() {
   const bool clearButtonHovered = m_clearButtonArea != nullptr && m_clearButtonArea->hovered();
   const bool inputHovered = (m_inputArea != nullptr && m_inputArea->hovered()) || clearButtonHovered;
   const bool readOnly = isReadOnlyVisual();
-  const float chromeScale = chromeScaleForControlHeight(m_controlHeight);
+  const bool captioned = m_caption != nullptr && m_caption->visible();
+  const float chromeScale = captioned
+      ? std::max(0.1F, m_controlHeight / Tokens::componentFieldCaptionedHeight)
+      : chromeScaleForControlHeight(m_controlHeight);
 
   if (m_frameVisible) {
     m_background->setVisible(true);
@@ -1960,7 +2007,7 @@ void Input::updateInteractiveGeometry() {
     }
   }
 
-  const float controlHeight = height() > 0.0F ? height() : m_controlHeight;
+  const float controlHeight = valueBand(height() > 0.0F ? height() : m_controlHeight).second;
   const float maxCursorHeight = std::max(0.0F, controlHeight - kCursorPadV * 2.0F);
   const float cursorHeight =
       std::clamp(controlHeight * kCursorHeightRatio, std::min(kCursorMinHeight, maxCursorHeight), maxCursorHeight);

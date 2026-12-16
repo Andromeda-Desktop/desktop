@@ -12,6 +12,7 @@
 #include "input/modifier_tap.h"
 #include "input/shortcuts_inhibit.h"
 #include "input/surface_layouts.h"
+#include "layout/layout_motion.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
 #include "scene/border_rect.h"
@@ -184,6 +185,7 @@ namespace andromeda {
   class FifoManager;
   class AppMenuRegistry;
   class FocusGrabManager;
+  class ToplevelThumbnailManager;
   struct InputDeviceInfo;
   class InputMethodRelay;
   class Gestures;
@@ -208,6 +210,7 @@ namespace andromeda {
   class ScratchpadManager;
   class ConfigBanner;
   class FpsOverlay;
+  class ScreenCorners;
   class QuitConfirm;
   class SnapFlyout;
   class TitleBarMotion;
@@ -303,6 +306,12 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* imPopupTree() const { return m_imPopupTree; }
     [[nodiscard]] wlr_scene_tree* lockTree() const { return m_lockTree; }
     [[nodiscard]] wlr_scene_tree* heldFrameTree() const { return m_heldFrameTree; }
+    // Above the held frame and the lock: the black screen corners (scene/screen_corners.h).
+    [[nodiscard]] wlr_scene_tree* screenCornersTree() const { return m_screenCornersTree; }
+    // Puts the screen corners back above a tree that was just raised to the top.
+    void raiseScreenCorners();
+    // Brings the screen corners in line with [screen_corners] and the output layout.
+    void syncScreenCorners();
     [[nodiscard]] wlr_scene_tree* shellLayerTree(uint32_t layer) const;
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
     [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
@@ -483,6 +492,8 @@ namespace andromeda {
     [[nodiscard]] bool viewDrawnOffscreen(const View& view) const;
     // True while a live image-copy session reads `view`'s toplevel capture source.
     [[nodiscard]] bool viewCaptured(const View& view) const;
+    // True while a live image-copy session reads `source`.
+    [[nodiscard]] bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const;
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
     [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const;
@@ -704,10 +715,14 @@ namespace andromeda {
     void presentCloseSnapshot(CloseSnapshotId id, int canvasX, int canvasY, bool visible);
     // False once the snapshot has been reaped.
     [[nodiscard]] bool closeSnapshotAlive(CloseSnapshotId id) const;
-    // End a held snapshot; it is reaped at the end of the current animation tick.
-    void releaseCloseSnapshot(CloseSnapshotId id);
+    // End a held snapshot; it is reaped at the end of the current animation tick, or once faded with `fadeOut`.
+    void releaseCloseSnapshot(CloseSnapshotId id, bool fadeOut = false);
     // The snapshot moves and scales into `box` (layout coordinates) as it fades, instead of shrinking in place.
     void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box);
+    // The snapshot stops its own close and shows the captured frame cropped 1:1 to `box`, relative to the captured
+    // origin, with the content pinned to the edges `anchor` names. Held until released, or kMaxCloseHoldMs after the
+    // last call.
+    void followCloseSnapshot(CloseSnapshotId id, const wlr_box& box, MotionAnchor anchor);
     // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
     [[nodiscard]] std::optional<wlr_box> layerBoxToLayout(wlr_surface* surface, const wlr_box& box) const;
 
@@ -1085,6 +1100,7 @@ namespace andromeda {
     wlr_scene_tree* m_lockTree = nullptr;
     // The greeter's last frame during the login cross (output/held_frame.h), above everything.
     wlr_scene_tree* m_heldFrameTree = nullptr;
+    wlr_scene_tree* m_screenCornersTree = nullptr;
     wlr_scene_rect* m_lockBlank = nullptr;
     wlr_scene_rect* m_backdrop = nullptr;
     // The backdrop the blur caches last saw: an appearance reload that keeps it (a glass change) keeps the caches.
@@ -1130,12 +1146,14 @@ namespace andromeda {
       ~CloseSnapshot() override;
 
       [[nodiscard]] CloseSnapshotId id() const { return m_id; }
-      void release() { m_hold = Hold::None; }
+      // `fadeOut` fades a followed snapshot still showing part of its slot on windows_out instead of dropping it.
+      void release(bool fadeOut = false);
       // Minimize: move, scale and fade into the dock icon box on one spring.close (rulebook P16 Return, proto windows.js).
       void setTarget(const wlr_box& box);
       // Place the captured box at a canvas origin in output-root coordinates, or hide it while its workspace is not
       // showing.
       void present(int canvasX, int canvasY, bool visible);
+      void follow(const wlr_box& box, MotionAnchor anchor);
 
       [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
       bool tickAnimations(double nowMsec) override;
@@ -1146,7 +1164,10 @@ namespace andromeda {
 
     private:
       void applyPresentation();
-      void applyShrink(int width, int height);
+      // Fit the snapshot to a width x height box: the content scales into it, or with `crop` keeps its size and is
+      // cut to the box on the edges the anchor does not name.
+      void applyShrink(int width, int height, std::optional<MotionAnchor> crop = std::nullopt);
+      void applyFade();
 
       Server* m_server = nullptr;
       CloseSnapshotId m_id = kInvalidCloseSnapshot;
@@ -1166,6 +1187,13 @@ namespace andromeda {
       double m_shrinkTo = 1.0;
       // Minimize: the dock icon box in layout coordinates the snapshot moves and scales into.
       std::optional<wlr_box> m_target;
+      // A layout motion's leaving tile: the cropped box relative to the captured origin, and the edges its content
+      // keeps.
+      struct Follow {
+        wlr_box box{};
+        MotionAnchor anchor{};
+      };
+      std::optional<Follow> m_follow;
       // Each copied buffer with its captured opacity, position and size relative to the content tree.
       struct Buffer {
         wlr_scene_buffer* node = nullptr;
@@ -1551,6 +1579,7 @@ namespace andromeda {
     std::unique_ptr<FifoManager> m_fifoManager;
     std::unique_ptr<AppMenuRegistry> m_appMenus;
     std::unique_ptr<FocusGrabManager> m_focusGrabs;
+    std::unique_ptr<ToplevelThumbnailManager> m_toplevelThumbnails;
     TeardownStep m_stepClients{this, &Server::destroyClients};
     std::unique_ptr<DesktopShell> m_desktopShell;
     KeybindSource m_keybindSource = KeybindSource::Program;
@@ -1576,6 +1605,7 @@ namespace andromeda {
     TeardownStep m_stepLayerSurfaces{this, &Server::clearLayerSurfaces};
     std::unique_ptr<SessionLock> m_sessionLock;
     std::unique_ptr<ConfigBanner> m_configBanner;
+    std::unique_ptr<ScreenCorners> m_screenCorners;
     TeardownStep m_stepCloseSnapshots{this, &Server::clearCloseSnapshots};
     std::unique_ptr<HintRect> m_insertHint;
     std::unique_ptr<Ipc> m_ipc;

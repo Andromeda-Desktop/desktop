@@ -99,7 +99,7 @@ struct BarInstance {
   bar_scrim::Rect scrimMenu;
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
-  std::array<LiquidAppearance, 3> islandAppearances;
+  std::vector<LiquidAppearance> islandAppearances; // parallel to islandShapes
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
   // dsk v17: last content region sent (the island rects; nullopt = none, the whole bar draws).
   std::optional<std::vector<DskSurfaceClient::Value>> contentRects;
@@ -135,6 +135,16 @@ struct BarInstance {
   std::array<Box*, 3> islands{};
   // Glass recipe of each island: drop shadow below it and the top edge highlight above its fill.
   std::array<Box*, 3> islandShadows{};
+  // Islands split off by island_break: a pool the layout hands to each lane's segments before its last one, in lane
+  // order. islands[lane] stays the segment that holds the lane's last widgets. Shape and appearance slot of extra k is
+  // islands.size() + k.
+  struct ExtraIsland {
+    static constexpr std::size_t kUnassigned = static_cast<std::size_t>(-1);
+    Box* island = nullptr;
+    Box* shadow = nullptr;
+    std::size_t lane = kUnassigned;
+  };
+  std::vector<ExtraIsland> extraIslands;
   std::optional<RoundedRectStyle> islandShadowStyle;
   ShadowDirectionOffset islandShadowOffset{};
   std::array<float, 7> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
@@ -169,4 +179,17 @@ struct BarInstance {
   Signal<>::ScopedConnection paletteConn;
   Signal<>::ScopedConnection glassConn;
   std::optional<AttachedPanelGeometry> attachedPanelGeometry;
+
+  // Every island: the three lane islands, then the extra ones.
+  [[nodiscard]] std::size_t islandCount() const noexcept { return islands.size() + extraIslands.size(); }
+  [[nodiscard]] Box* islandBox(std::size_t i) const noexcept {
+    return i < islands.size() ? islands[i] : extraIslands[i - islands.size()].island;
+  }
+  [[nodiscard]] Box* islandShadowBox(std::size_t i) const noexcept {
+    return i < islands.size() ? islandShadows[i] : extraIslands[i - islands.size()].shadow;
+  }
+  // The lane (start 0, center 1, end 2) an island sits in; kUnassigned for an unused extra island.
+  [[nodiscard]] std::size_t islandLane(std::size_t i) const noexcept {
+    return i < islands.size() ? i : extraIslands[i - islands.size()].lane;
+  }
 };

@@ -71,7 +71,7 @@ namespace andromeda {
   int Popup::pollBackdrop() {
     fx_backdrop_luminance sample{};
     if (m_blur.pollBackdrop(&sample)) {
-      densityChanged(m_density.sample(m_glass, sample.darkest, sample.brightest));
+      densityChanged(m_density.sample(m_glass, sample.lower, sample.upper));
     }
     constexpr int kBackdropRecheckMs = 16;
     return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
