@@ -87,15 +87,25 @@ with_noctalia '
       || fail "wrong clock anchor on $1"
   }
   sheet_has() {
-    local x y width height
+    local x y width height crop region=${3:-month}
     read -r x y width height < <(calendar_rect)
     grim -g "$x,$y ${width}x$height" "$OUT/$1.png"
-    magick "$OUT/$1.png" -resize 250% "$OUT/$1-ocr.png"
-    tesseract "$OUT/$1-ocr.png" "$OUT/$1" --psm 11 2>/dev/null
-    grep -Fiq "$2" "$OUT/$1.txt"
+    if [[ $region == month ]]; then
+      # Crop the month heading so OCR does not try to segment the grid as paragraphs.
+      magick "$OUT/$1.png" -crop "$((width * 2 / 3))x40+9+10" +repage -colorspace gray -normalize \
+        -resize 350% -bordercolor white -border 12 "$OUT/$1-month.png"
+      tesseract "$OUT/$1-month.png" "$OUT/$1-month" --psm 6 2>/dev/null
+    else
+      # The event text is dark on glass. Normalize it separately from the heading.
+      crop="$((width - 45))x130+8+$((height - 139))"
+      magick "$OUT/$1.png" -crop "$crop" +repage -colorspace gray -threshold 35% \
+        -resize 350% -bordercolor white -border 12 "$OUT/$1-agenda.png"
+      tesseract "$OUT/$1-agenda.png" "$OUT/$1-agenda" --psm 6 2>/dev/null
+    fi
+    grep -Fiq "$2" "$OUT/$1-$region.txt"
   }
   see() {
-    wait_for "expected $2 in $1 capture" sheet_has "$1" "$2"
+    wait_for "expected $2 in $1 ${3:-month} capture" sheet_has "$@"
   }
 
   current=$(date +%B)
@@ -103,38 +113,39 @@ with_noctalia '
   click_clock HEADLESS-2 640
   expect HEADLESS-2 initial 325 650
   see initial "$current"
-  WAIT_S=20 wait_for "vdir events did not load" sheet_has initial Pelican
+  WAIT_S=20 wait_for "first vdir event is not visible" sheet_has initial Pelican agenda
 
-  # Wheel over the month grid, not over the scrollable events card underneath it.
-  read -r x y _ _ < <(calendar_rect)
-  "$POINTER" 2560 720 move "$((x + 120))" "$((y + 140))" notch 1 >/dev/null
+  # The stock right button in the header advances the month.
+  read -r x y width _ < <(calendar_rect)
+  "$POINTER" 2560 720 move "$((x + width - 28))" "$((y + 29))" click 272 >/dev/null
   settle_shell
   see initial "$following"
 
   # Scroll the agenda independently of the month view. The bottom row cannot be seen at offset zero.
+  if sheet_has initial Leopard agenda; then fail "unscrolled agenda already shows its last row"; fi
   panels > "$OUT/initial.json"
   read -r x y _ height < <(calendar_rect)
   moves=()
   for _ in $(seq 20); do moves+=(notch 1); done
   "$POINTER" 2560 720 move "$((x + 120))" "$((y + height - 38))" "${moves[@]}" >/dev/null
   settle_shell
-  see initial Leopard
+  see initial Leopard agenda
 
   click_clock HEADLESS-1 1250
   expect HEADLESS-1 retarget 850 1000
   see retarget "$following"
-  see retarget Leopard
+  see retarget Leopard agenda
 
   "$NOCTALIA" msg panel-open calendar > /dev/null
   expect HEADLESS-1 socket 850 1000
   see socket "$following"
-  see socket Leopard
+  see socket Leopard agenda
 
   click_clock HEADLESS-1 1250
   wait_for "the local clock did not close the calendar" no_panel
   click_clock HEADLESS-2 640
   expect HEADLESS-2 reopened 325 650
   see reopened "$current"
-  see reopened Pelican
+  see reopened Pelican agenda
 '
 echo "PASS: the Calendar follows its clock, keeps the browsed month and still dismisses locally"
