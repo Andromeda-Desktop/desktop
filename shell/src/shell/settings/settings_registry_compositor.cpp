@@ -193,10 +193,12 @@ namespace settings {
               Appearance, "glass", "appearance.liquid", 0.0, 1.0, 0.05, false,
               "liquid glass lens refraction bend highlight rim shine"
           );
-          slider(
-              Appearance, "glass", "appearance.liquid_blur", 0.0, 1.0, 0.05, false,
-              "liquid glass blur backdrop clear"
-          );
+          if (style == "liquid") {
+            slider(
+                Appearance, "glass", "appearance.liquid_blur", 0.0, 1.0, 0.05, false,
+                "liquid glass blur backdrop"
+            );
+          }
         } else if (style == "frosted") {
           slider(
               Appearance, "glass", "appearance.glass", 0.0, 1.0, 0.05, false,

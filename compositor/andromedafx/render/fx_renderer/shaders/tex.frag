@@ -69,6 +69,12 @@ uniform bool soft_rim;
 // Lens (0 = off): the sharp backdrop, displaced by the glass thickness, shows through the rim band over the blur.
 uniform float lens;
 uniform sampler2D lens_tex;
+// The blur's brightness, contrast and saturation (one matrix) for the sharp layer, applied in gamma space when
+// lens_grade_tf names the linear-light encoding of the texture; identity = none.
+uniform mat4 lens_grade;
+uniform int lens_grade_tf;
+// The texture is a blur valid only inside the shape: the bend reflects at the edge (lens_bend_inside).
+uniform bool bend_inside;
 // UV step of one framebuffer pixel; the y sign follows the texture orientation.
 uniform vec2 liquid_texel;
 // The shape whose edge gets the rim; liquid_radius < 0 = the quad's own corners.
@@ -214,14 +220,36 @@ vec2 rounded_rect_normal_at(
     vec2 point, vec2 size, vec2 position, float radius_tl, float radius_tr, float radius_bl, float radius_br
 );
 vec2 body_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
+float rim_band(vec2 size, float liquid, float scale);
 float liquid_band(vec2 size, float liquid, float scale);
 float lens_shift(float t);
+vec2 lens_mirror(vec2 uv);
+float lens_bend_inside(float d, float bend);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
 float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
 float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid);
 float pointer_near(vec2 p, vec3 light);
 float smooth_union(float a, float b, float k);
+
+vec4 lens_graded(vec4 color) {
+  if (lens_grade == mat4(1.0) || color.a == 0.0) {
+    return color;
+  }
+  vec3 rgb = max(color.rgb / color.a, vec3(0.0));
+  if (lens_grade_tf == TRANSFER_FUNCTION_GAMMA22) {
+    rgb = linear_color_to_gamma22(rgb);
+  } else if (lens_grade_tf == TRANSFER_FUNCTION_SRGB) {
+    rgb = linear_color_to_srgb(rgb);
+  }
+  rgb = (lens_grade * vec4(rgb * color.a, color.a)).rgb / color.a;
+  if (lens_grade_tf == TRANSFER_FUNCTION_GAMMA22) {
+    rgb = pow(max(rgb, vec3(0.0)), vec3(2.2));
+  } else if (lens_grade_tf == TRANSFER_FUNCTION_SRGB) {
+    rgb = srgb_color_to_linear(max(rgb, vec3(0.0)));
+  }
+  return vec4(rgb * color.a, color.a);
+}
 
 float liquid_distance(vec2 point) {
   if (liquid_count >= 2) {
@@ -301,18 +329,19 @@ void main() {
     if (d > -band) {
       vec2 normal = liquid_unframe(liquid_normal(lp));
       float t = clamp(1.0 + d / band, 0.0, 1.0);
-      // Refraction through the bezel: the backdrop is sampled from further inside.
+      // Refraction through the bezel: the backdrop is sampled from further out (fx_lens_reach), squeezed toward the rim.
       float shift = lens_shift(t) * band;
-      uv -= normal * (shift * liquid) * liquid_texel;
-      // The sharp layer takes the blur's bend, so the two meet without a step; lens_bend sets the colour fringe.
-      lens_uv = uv;
-      lens_bend = normal * (shift * lens) * liquid_texel;
+      // The sharp layer bends outward; lens_bend sets the colour fringe.
+      lens_uv = lens_mirror(uv + normal * (shift * liquid) * liquid_texel);
+      float bend = bend_inside ? lens_bend_inside(d, shift * liquid) : shift * liquid;
+      uv = lens_mirror(uv + normal * bend * liquid_texel);
+      lens_bend = -normal * (shift * lens) * liquid_texel;
       lens_weight = lens_cover(t, lens);
       // Specular: a reflection, not an outline: a bright line on the outermost pixels over a soft inner glow
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, band, liquid_scale, normal, near, soft_rim, liquid);
+      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, soft_rim, liquid);
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
     }
   }
@@ -324,7 +353,7 @@ void main() {
 #if EFFECTS
   // The outer bezel shows the sharp backdrop copy, bent, over the blur.
   if (lens_weight > 0.0) {
-    base = mix(base, lens_sample(lens_tex, lens_uv, lens_bend), lens_weight);
+    base = mix(base, lens_graded(lens_sample(lens_tex, lens_uv, lens_bend)), lens_weight);
   }
 #endif
   vec4 color = convert_color(base);

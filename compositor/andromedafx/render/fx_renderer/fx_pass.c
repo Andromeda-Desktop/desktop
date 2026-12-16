@@ -1295,6 +1295,26 @@ static enum wlr_color_transfer_function linear_sdr_tf(const struct fx_gles_rende
   return pass->has_color_transform ? pass->sdr_tf : 0;
 }
 
+// blur2.frag's brightness * contrast * saturation matrices as one column-major mat4; identity for NULL.
+static void blur_grade_matrix(const struct blur_data* grade, float m[16]) {
+  memset(m, 0, 16 * sizeof(float));
+  m[15] = 1.0f;
+  if (grade == NULL) {
+    m[0] = m[5] = m[10] = 1.0f;
+    return;
+  }
+  const float s = grade->saturation;
+  const float c = grade->contrast;
+  const float lum[3] = {0.3086f * (1.0f - s), 0.6094f * (1.0f - s), 0.0820f * (1.0f - s)};
+  for (int col = 0; col < 3; ++col) {
+    for (int row = 0; row < 3; ++row) {
+      m[col * 4 + row] = c * (lum[col] + (row == col ? s : 0.0f));
+    }
+  }
+  const float offset = (1.0f - c) / 2.0f + grade->brightness - 1.0f;
+  m[12] = m[13] = m[14] = offset;
+}
+
 // Renders the slot's program a second time into the emission texture, then
 // thresholds it into level 0 and blurs the pyramid. Restores the pass target.
 static void emit_light(
@@ -2084,6 +2104,39 @@ render_texture_corner_split(struct fx_gles_render_pass* pass, const struct fx_re
   return split;
 }
 
+// liquid_band (corner_alpha.frag).
+static float liquid_band(float short_side, float liquid, float scale) {
+  const float side = short_side * (liquid > 0.0f ? (float)TOKEN_LENS_BAND : 0.25f);
+  return fminf(side, (16.0f + 48.0f * liquid) * scale);
+}
+
+int fx_lens_reach(float short_side, float liquid, float lens, float scale) {
+  if (liquid <= 0.0f || short_side <= 0.0f) {
+    return 0;
+  }
+  // lens_shift(1) (corner_alpha.frag): bezel slope 1.5, height TOKEN_LENS_DEPTH + 1. The bend moves the sample by
+  // liquid bands; lens_sample's blue channel goes TOKEN_LENS_DISPERSION * lens further.
+  const float n2 = (float)(TOKEN_LENS_IOR * TOKEN_LENS_IOR);
+  const float slope = 1.5f;
+  const float ray = sqrtf(n2 + (n2 - 1.0f) * slope * slope);
+  const float shift = ((float)TOKEN_LENS_DEPTH + 1.0f) * slope * (n2 - 1.0f) / (n2 + ray);
+  const float bend = liquid + fmaxf(lens, 0.0f) * (float)TOKEN_LENS_DISPERSION;
+  return (int)ceilf(shift * liquid_band(short_side, liquid, scale > 0.0f ? scale : 1.0f) * bend) + 1;
+}
+
+// The shape the glass of these options bends (its liquid box, else its clip box) and how far it reads outside it.
+static int blur_lens_reach(const struct fx_render_blur_pass_options* fx_options, struct wlr_box* shape) {
+  const struct wlr_box* clip_box = fx_options->tex_options.clip_box;
+  *shape = clip_box == NULL                          ? (struct wlr_box){0}
+      : wlr_box_empty(&fx_options->liquid_box) ? *clip_box
+                                               : fx_options->liquid_box;
+  if (wlr_box_empty(shape)) {
+    return 0;
+  }
+  return fx_lens_reach(fminf((float)shape->width, (float)shape->height), fx_options->liquid, fx_options->lens,
+                       fx_options->liquid_scale);
+}
+
 // Glass bends, lenses and lights only its rim band: a fragment farther inside than the band and the corner curves skips
 // every liquid term in tex.frag, so that part draws with the plain shader and the band with effects. Returns false,
 // having drawn nothing, when the texture is no such glass or the clip has no such part.
@@ -2109,9 +2162,8 @@ render_texture_glass_split(struct fx_gles_render_pass* pass, const struct fx_ren
   const bool liquid_shape = !wlr_box_empty(&fx_options->liquid_box);
   const struct wlr_box* shape = liquid_shape ? &fx_options->liquid_box : clip_box;
   const float short_side = fminf((float)shape->width, (float)shape->height);
-  // liquid_band (corner_alpha.frag).
   const float scale = fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f;
-  const float band = fminf(short_side * 0.25f, (16.0f + 48.0f * fx_options->liquid) * scale);
+  const float band = liquid_band(short_side, fx_options->liquid, scale);
   // rounded_rect_distance_at is exact inside the box inset by its corner extent: minus the distance to the nearest
   // edge, so a fragment inset by the band as well skips the band branch.
   const float shape_radius = fmaxf(liquid_shape ? fx_options->liquid_radius : corner_radius, 0.0f);
@@ -2434,6 +2486,11 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     glUniform1i(shader->effects.lens_tex, 2);
     const bool lens = fx_options->lens_texture != NULL && fx_options->lens > 0.0f;
     glUniform1f(shader->effects.lens, lens ? fx_options->lens : 0.0f);
+    float grade[16];
+    blur_grade_matrix(lens ? fx_options->lens_grade : NULL, grade);
+    glUniformMatrix4fv(shader->effects.lens_grade, 1, GL_FALSE, grade);
+    glUniform1i(shader->effects.lens_grade_tf, linear_sdr_tf(pass));
+    glUniform1i(shader->effects.bend_inside, fx_options->bend_inside);
     if (lens) {
       struct fx_texture* lens_texture = fx_get_texture(fx_options->lens_texture);
       glActiveTexture(GL_TEXTURE2);
@@ -3633,9 +3690,8 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   // A rotated shape's outline is its coverage, which only the glass composite draws.
   const bool glass = fx_options->liquid > 0.0f || fx_options->rim > 0.0f || fx_options->tint_mix[3] > 0.0f
       || fx_options->liquid_rotation != 0.0f;
-  const struct wlr_box lens_box = tex_options->clip_box == NULL ? (struct wlr_box){0}
-      : wlr_box_empty(&fx_options->liquid_box)                 ? *tex_options->clip_box
-                                                               : fx_options->liquid_box;
+  struct wlr_box lens_box;
+  const int lens_reach = blur_lens_reach(fx_options, &lens_box);
   // The probe reads the full-resolution level, which is fresh only inside this frame's damage: a partial redraw (a
   // caret blink) that does not hold the whole shown glass captures nothing and keeps the fused path.
   const struct wlr_box probe_box = fx_options->probe_box;
@@ -3738,21 +3794,22 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       if (fx_options->tex_options.base.clip != NULL) {
         pixman_region32_intersect(&reads, &reads, fx_options->tex_options.base.clip);
       }
-      const struct blur_data reach = blur_data_apply_strength(fx_options->blur_data, fx_options->blur_strength);
-      wlr_region_expand(&reads, &reads, blur_data_calc_size(&reach));
-      pixman_region32_union_rect(&reads, &reads, fx_options->tex_options.base.dst_box.x,
-                                 fx_options->tex_options.base.dst_box.y, fx_options->tex_options.base.dst_box.width,
-                                 fx_options->tex_options.base.dst_box.height);
+      // The blur reads its kernel around the clip; the sharp copies read the lens reach around the box.
+      wlr_region_expand(&reads, &reads, blur_data_calc_size(&applied));
+      const struct wlr_box* box = &fx_options->tex_options.base.dst_box;
+      pixman_region32_union_rect(&reads, &reads, box->x - lens_reach, box->y - lens_reach,
+                                 box->width + 2 * lens_reach, box->height + 2 * lens_reach);
       blur_options.current_buffer = animation_backdrop(pass, pass->animation_depth > 0 ? &reads : NULL);
       pixman_region32_fini(&reads);
     }
     sharp = blur_options.current_buffer;
     if (sharp_glass) {
-      // The live target cannot be sampled while it is drawn into: copy the node's rectangle.
+      // The live target cannot be sampled while it is drawn into: copy the node's rectangle and the lens reach.
       buffer = ensure_offscreen_buffer(pass, &target_buffers(pass)->lens_source, true);
       const struct wlr_box* box = &fx_options->tex_options.base.dst_box;
       pixman_region32_t region;
-      pixman_region32_init_rect(&region, box->x, box->y, box->width, box->height);
+      pixman_region32_init_rect(&region, box->x - lens_reach, box->y - lens_reach, box->width + 2 * lens_reach,
+                                box->height + 2 * lens_reach);
       if (buffer != NULL && !fx_render_pass_read_to_buffer(pass, &region, buffer, sharp)) {
         buffer = NULL;
       }
@@ -3834,9 +3891,11 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     struct fx_framebuffer* copy = ensure_offscreen_buffer(pass, &target_buffers(pass)->lens_source, true);
     if (copy != NULL) {
       pixman_region32_t region;
-      pixman_region32_init_rect(&region, lens_box.x, lens_box.y, lens_box.width, lens_box.height);
+      const struct wlr_box read = {lens_box.x - lens_reach, lens_box.y - lens_reach, lens_box.width + 2 * lens_reach,
+                                   lens_box.height + 2 * lens_reach};
+      pixman_region32_init_rect(&region, read.x, read.y, read.width, read.height);
       frame_stats.lens++;
-      frame_stats.lens_px += (uint64_t)lens_box.width * (uint64_t)lens_box.height;
+      frame_stats.lens_px += (uint64_t)read.width * (uint64_t)read.height;
       if (fx_render_pass_read_to_buffer(pass, &region, copy, sharp)) {
         lens = fx_texture_from_buffer(&renderer->wlr_renderer, copy->buffer);
       }
@@ -3845,20 +3904,6 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
   }
 
-  // Fold both faces' normal-incidence reflection into the tint before the plain interior and bezel split.
-  struct fx_render_blur_pass_options lit;
-  if (fx_options->liquid > 0.0f && fx_options->rim > 0.0f && fx_options->tint_mix[3] < 1.0f) {
-    lit = *fx_options;
-    const float n = TOKEN_LENS_IOR;
-    const float f = (n - 1.0f) * (n - 1.0f) / (n * n + 1.0f);
-    const float a = lit.tint_mix[3];
-    const float reflected = f * lit.rim * (1.0f - a);
-    lit.tint_mix[3] = a + reflected;
-    for (int i = 0; i < 3; ++i) {
-      lit.tint_mix[i] = (a * lit.tint_mix[i] + reflected) / lit.tint_mix[3];
-    }
-    fx_options = &lit;
-  }
   if (fuse) {
     render_blur_composite(pass, fx_options, buffer, blur_texture, &final_upsample, glass, lens);
   } else {
@@ -3898,6 +3943,9 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     tex_options->merge = fx_options->merge;
     memcpy(tex_options->light, fx_options->light, sizeof(tex_options->light));
     tex_options->lens_texture = lens;
+    // The bezel takes the body's grade: none over the sharp copy, else the blur's at this strength.
+    tex_options->lens_grade = sharp_glass ? NULL : &applied;
+    tex_options->bend_inside = !sharp_glass;
     // Fading in from the sharp source: one opaque draw, so nothing under the node needs drawing.
     const float* alpha = tex_options->base.alpha;
     const float opaque = 1.0f;
@@ -3925,6 +3973,8 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       tex_options->base.alpha = alpha;
     }
     tex_options->lens_texture = NULL;
+    tex_options->lens_grade = NULL;
+    tex_options->bend_inside = false;
   }
   if (lens != NULL && lens != wlr_texture) {
     wlr_texture_destroy(lens);
