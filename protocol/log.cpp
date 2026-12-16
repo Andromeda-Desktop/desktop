@@ -67,6 +67,8 @@ namespace {
   std::condition_variable gQueueReady;
   std::condition_variable gQueueDrained;
   bool gWriterBusy = false;
+  // Until this time every file line is flushed as it is written (flushLogFileEachLineFor).
+  std::atomic<std::chrono::steady_clock::rep> gFlushEachLineUntil{0};
   std::deque<QueuedLine> gQueue;
   std::size_t gQueuedBytes = 0;
   std::size_t gDroppedLines = 0;
@@ -302,6 +304,14 @@ namespace {
 
   // Runs on the writer thread, or in place in a forked child.
   void writeQueuedLine(const QueuedLine& line) {
+    // A flush request without a line (requestLogFlush): the lines queued before it are written by now.
+    if (line.file.empty() && line.console.empty()) {
+      if (line.flush) {
+        std::scoped_lock lock(gFileMutex);
+        flushLogFileUnlocked();
+      }
+      return;
+    }
     if (!line.file.empty()) {
       std::scoped_lock lock(gFileMutex);
       if (gLogFile != nullptr) {
@@ -450,7 +460,9 @@ namespace {
       line.file = prefix;
       line.file += capped.text();
       line.file += '\n';
-      line.flush = level >= LogLevel::Warn;
+      line.flush = level >= LogLevel::Warn
+          || std::chrono::steady_clock::now().time_since_epoch().count()
+              < gFlushEachLineUntil.load(std::memory_order_relaxed);
     }
     if (!line.console.empty() || !line.file.empty()) {
       queueLine(std::move(line));
@@ -528,6 +540,22 @@ void initLogFile(std::string_view name, TtyStdio stdio) {
 }
 
 void stopLogWriter() { stopWriter(); }
+
+void requestLogFlush() {
+  // A forked child never touches the file (afterForkChild); without a file there is nothing to flush.
+  if (gInForkedChild || !gFileEnabled.load(std::memory_order_acquire)) {
+    return;
+  }
+  QueuedLine request;
+  request.flush = true;
+  queueLine(std::move(request));
+}
+
+void flushLogFileEachLineFor(std::chrono::steady_clock::duration window) {
+  gFlushEachLineUntil.store(
+      (std::chrono::steady_clock::now() + window).time_since_epoch().count(), std::memory_order_relaxed
+  );
+}
 
 void flushLogs() {
   {
