@@ -1,6 +1,7 @@
 #include "app/app_window.h"
 #include "i18n/i18n.h"
 #include "state_file.h"
+#include "render/scene/input_area.h"
 #include "core/log.h"
 #include "files_app.h"
 #include "files_window.h"
@@ -9,9 +10,8 @@
 #include "ui/builders.h"
 #include "ui/files/file_browser.h"
 #include "render/core/color.h"
-#include "ui/controls/box.h"
 #include "ui/controls/button.h"
-#include "ui/controls/checkbox.h"
+#include "ui/controls/context_menu.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
@@ -20,8 +20,14 @@
 #include "ui/style.h"
 #include "design_tokens.h"
 #include "protocols/uri.h"
+#include "wayland/wayland_connection.h"
+#include <xkbcommon/xkbcommon-keysyms.h>
 
+#include <algorithm>
+#include <cerrno>
 #include <format>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <fstream>
 #include <gio/gdesktopappinfo.h>
 #include <glib.h>
@@ -112,7 +118,7 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
     m_window.setTitle(app.empty() ? i18n::tr("files.picker.choose-folder") : i18n::tr("files.picker.choose-folder-for", "app", app));
   }
   const bool openFiles = picker.request.kind == Kind::Open && !picker.request.directory;
-  const bool callerFolder = !picker.request.currentFolder.empty();
+  const bool callerFolder = picker.request.currentFolder.is_absolute() && isDir(picker.request.currentFolder);
   m_picker = std::move(picker);
   m_detailsKey = "/files/picker_show_details";
   m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
@@ -131,19 +137,19 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
 }
 
 void FilesWindow::rememberPickerFolder() const {
-  if (!m_picker.has_value() || m_picker->request.appId.empty() || location().empty()) {
+  if (!m_picker.has_value() || m_picker->request.appId.empty() || m_picker->destination.empty()) {
     return;
   }
   nlohmann::json state = loadPickerState();
   std::vector<fs::path> recent = recentFoldersFor(m_picker->request.appId);
-  std::erase(recent, location());
-  recent.insert(recent.begin(), location());
+  std::erase(recent, m_picker->destination);
+  recent.insert(recent.begin(), m_picker->destination);
   recent.resize(std::min(recent.size(), kRecentFolders));
   nlohmann::json list = nlohmann::json::array();
   for (const fs::path& folder : recent) {
     list.push_back(folder.string());
   }
-  state[m_picker->request.appId] = {{"last", location().string()}, {"recent", list}};
+  state[m_picker->request.appId] = {{"last", m_picker->destination.string()}, {"recent", list}};
   writeStateFile(pickerStatePath(), state.dump(2));
 }
 
@@ -187,12 +193,16 @@ void FilesWindow::applyPickerFilter() {
 void FilesWindow::setPickerName(std::string name) {
   if (m_picker.has_value()) {
     m_picker->name = std::move(name);
+    m_picker->nameFocused = false;
+    m_picker->saveError.clear();
+    m_picker->confirmReplace.reset();
     rebuild();
   }
 }
 
 void FilesWindow::setPickerFilter(std::size_t index) {
   if (m_picker.has_value() && index < m_picker->request.filters.size()) {
+    m_picker->confirmReplace.reset();
     m_picker->filter = index;
     applyPickerFilter();
   }
@@ -206,6 +216,11 @@ void FilesWindow::pickerAccept() {
   }
   const auto& request = m_picker->request;
   const auto selected = selectedPaths();
+  const auto reject = [this](std::string message) {
+    m_picker->saveError = std::move(message);
+    m_picker->confirmReplace.reset();
+    updatePickerFooter();
+  };
   PickerPortal::Answer answer{.response = 0, .uris = {}, .filter = m_picker->filter};
   using Kind = PickerPortal::Request::Kind;
   if (request.kind == Kind::Open && !request.directory) {
@@ -226,36 +241,76 @@ void FilesWindow::pickerAccept() {
     }
   } else if (request.kind == Kind::Open) {
     for (const fs::path& path : selected) {
+      if (!path.is_absolute() || !isDir(path)) {
+        return;
+      }
       answer.uris.push_back(uriFor(path));
     }
     if (answer.uris.empty()) {
+      if (!inFolder() || !location().is_absolute() || !isDir(location())) {
+        return;
+      }
       answer.uris.push_back(uriFor(location()));
     }
     if (!request.multiple) {
       answer.uris.resize(1);
     }
-  } else if (request.kind == Kind::Save) {
-    const std::string& name = m_picker->name;
-    if (!nameError(name).empty()) {
-      rebuild(); // the error shows under the field
-      return;
-    }
-    const fs::path target = location() / name;
-    if (isDir(target)) {
-      go(target);
-      return;
-    }
-    std::error_code ec;
-    if (fs::exists(target, ec) && m_picker->confirmReplace != name) {
-      m_picker->confirmReplace = name; // the footer asks Replace / Cancel in place (mockup §13)
-      rebuild();
-      return;
-    }
-    answer.uris.push_back(uriFor(target));
   } else {
-    const fs::path folder = selected.size() == 1 && isDir(selected.front()) ? selected.front() : location();
-    for (const fs::path& file : request.files) {
-      answer.uris.push_back(uriFor(folder / file.filename()));
+    const bool save = request.kind == Kind::Save;
+    const fs::path folder = pickerDestination();
+    if (!inFolder() || !folder.is_absolute() || !isDir(folder)) {
+      reject(i18n::tr("files.picker.choose-folder"));
+      return;
+    }
+    if (!save) {
+      for (const fs::path& file : request.files) {
+        if (!nameError(file.filename().string()).empty()) {
+          reject(nameError(file.filename().string()));
+          return;
+        }
+        answer.uris.push_back(uriFor(folder / file.filename()));
+      }
+      if (answer.uris.empty()) {
+        return;
+      }
+    } else {
+      // Holding Return must never re-submit a changed or just-confirmed target.
+      m_app.loop().wayland().stopKeyRepeat();
+      const std::string& name = m_picker->name;
+      if (const auto error = nameError(name); !error.empty()) {
+        reject(error);
+        return;
+      }
+      const fs::path target = folder / name;
+      if (isDir(target)) {
+        go(target);
+        return;
+      }
+      struct stat info{};
+      if (::lstat(target.c_str(), &info) == 0) {
+        const Picker::Target current{target, info.st_dev, info.st_ino, info.st_ctim.tv_sec, info.st_ctim.tv_nsec};
+        if (m_picker->confirmReplace && *m_picker->confirmReplace != current) {
+          reject(i18n::tr("files.picker.target-changed"));
+          return;
+        }
+        if (!m_picker->confirmReplace) {
+          m_picker->confirmReplace = current;
+          m_picker->saveError.clear();
+          updatePickerFooter();
+          return;
+        }
+      } else if (errno != ENOENT) {
+        reject(std::error_code(errno, std::generic_category()).message());
+        return;
+      } else if (m_picker->confirmReplace) {
+        reject(i18n::tr("files.picker.target-changed"));
+        return;
+      }
+      answer.uris.push_back(uriFor(target));
+    }
+    if (::access(folder.c_str(), W_OK | X_OK) != 0) {
+      reject(std::error_code(errno, std::generic_category()).message());
+      return;
     }
   }
   answer.choices = m_picker->choices;
@@ -277,16 +332,141 @@ void FilesWindow::pickerAnswer(PickerPortal::Answer answer) {
   m_app.closeWindow(m_window);
 }
 
-std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
+fs::path FilesWindow::pickerDestination() const {
+  if (m_picker->request.directory && m_browser->selectionCount() > 0) {
+    const auto paths = selectedPaths();
+    if (!paths.empty() && (m_picker->request.kind != PickerPortal::Request::Kind::SaveFiles || paths.size() == 1)) {
+      return paths.front();
+    }
+  }
+  return inFolder() ? location() : fs::path{};
+}
+
+void FilesWindow::updatePickerFooter() {
+  if (!m_picker) {
+    return;
+  }
+  const auto& request = m_picker->request;
+  using Kind = PickerPortal::Request::Kind;
+  if (const auto destination = pickerDestination(); m_picker->destination != destination) {
+    m_picker->destination = destination;
+    m_picker->confirmReplace.reset();
+    m_picker->saveError.clear();
+  }
+  if (!m_pickerPrimary) {
+    return;
+  }
+  const auto& folder = m_picker->destination;
+  const bool replacing = m_picker->confirmReplace.has_value();
+  const bool save = request.kind == Kind::Save;
+  const auto error = save ? nameError(m_picker->name) : std::string{};
+  if (m_pickerDestination) {
+    const auto text = request.directory && request.multiple && m_browser->selectionCount() > 1 ?
+        i18n::tr("files.picker.folders", "count", m_browser->selectionCount()) :
+        folder.empty() ? i18n::tr("files.picker.choose-folder") :
+        request.directory ? folder.string() :
+        i18n::tr("files.picker.save-to", "folder", folder.filename().empty() ? folder.string() : folder.filename().string());
+    m_pickerDestination->setText(text);
+  }
+  if (m_pickerNote) {
+    auto note = m_picker->saveError;
+    if (replacing) {
+      note = i18n::tr("files.picker.replace-confirm", "name", m_picker->name);
+    } else if (note.empty() && (!m_picker->name.empty() || !request.currentName.empty())) {
+      note = error;
+    }
+    m_pickerNote->setVisible(!note.empty());
+    m_pickerNote->setParticipatesInLayout(!note.empty());
+    m_pickerNote->setText(note);
+    m_pickerNote->setColor(colorSpecFromRole(replacing ? ColorRole::Label2 : ColorRole::DangerText));
+    if (m_pickerName) {
+      m_pickerName->setInvalid(!replacing && !note.empty());
+    }
+  }
+  const auto text = replacing ? i18n::tr("files.picker.replace") : pickerPrimaryLabel();
+  if (m_pickerPrimary->label() == nullptr || m_pickerPrimary->label()->text() != text) {
+    kLog.debug("picker primary [{}]", text);
+    m_pickerPrimary->setText(text);
+  }
+  m_pickerPrimary->setVariant(replacing ? ButtonVariant::Destructive : ButtonVariant::Primary);
+  m_pickerPrimary->setEnabled(error.empty() && (request.kind == Kind::Open ? !request.directory || !folder.empty() : inFolder()));
+  m_window.invalidate();
+}
+
+void FilesWindow::openPickerOptions(const Node* anchor, bool tags) {
+  if (!m_picker || m_window.hasSheet()) {
+    return;
+  }
+  std::vector<ContextMenuControlEntry> entries;
+  std::vector<std::function<void(Picker&)>> actions;
+  if (tags) {
+    for (const TagDef& tag : loadTagConfig()) {
+      if (!tag.sidebar) {
+        continue;
+      }
+      actions.emplace_back([name = tag.name](Picker& picker) {
+        if (std::erase(picker.tags, name) == 0) {
+          picker.tags.push_back(name);
+        }
+      });
+      entries.push_back({.id = static_cast<std::int32_t>(actions.size()), .label = tag.name, .checkmark = true,
+                         .toggleState = std::ranges::contains(m_picker->tags, tag.name) ? 1 : 0,
+                         .indicatorColor = ColorSpec{.role = std::nullopt, .fixed = rgbHex(tag.rgb), .alpha = 1.0F}});
+    }
+  } else {
+    for (std::size_t i = 0; i < m_picker->choices.size(); ++i) {
+      const auto& choice = m_picker->choices[i];
+      if (choice.options.empty()) {
+        actions.emplace_back([i](Picker& picker) {
+          auto& value = picker.choices[i].value;
+          value = value == "true" ? "false" : "true";
+        });
+        entries.push_back({.id = static_cast<std::int32_t>(actions.size()), .label = choice.label,
+                           .checkmark = true, .toggleState = choice.value == "true" ? 1 : 0});
+      } else {
+        ContextMenuControlEntry group{.label = choice.label, .hasSubmenu = true};
+        for (const auto& [value, label] : choice.options) {
+          actions.emplace_back([i, option = value](Picker& picker) { picker.choices[i].value = option; });
+          group.children.push_back({.id = static_cast<std::int32_t>(actions.size()), .label = label,
+                                    .radio = true, .toggleState = value == choice.value ? 1 : 0});
+        }
+        entries.push_back(std::move(group));
+      }
+    }
+  }
+  if (entries.empty()) {
+    return;
+  }
+  float x = 0.0F, y = 0.0F;
+  Node::mapToScene(anchor, 0.0F, 0.0F, x, y);
+  m_window.openContextMenu(std::move(entries), x, y,
+                           [this, alive = std::weak_ptr<bool>(m_alive), actions = std::move(actions)](std::int32_t id) {
+                             if (!alive.expired() && m_picker && id > 0 && static_cast<std::size_t>(id) <= actions.size()) {
+                               actions[id - 1](*m_picker);
+                               rebuild();
+                             }
+                           }, AppWindow::ContextMenuOrigin::Button);
+}
+
+std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s, float width) {
   const auto& request = m_picker->request;
   using Kind = PickerPortal::Request::Kind;
   auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP12 * s,
                             .paddingH = Tokens::spaceP12 * s});
-  // Save: the name row with its inline error (mockup §25), or the in-place replace question.
-  if (request.kind == Kind::Save) {
-    const std::string error = m_picker->name == request.currentName && m_picker->name.empty() ? std::string()
-                                                                                             : nameError(m_picker->name);
-    const bool replacing = !m_picker->confirmReplace.empty() && m_picker->confirmReplace == m_picker->name;
+  const bool save = request.kind == Kind::Save;
+  const bool narrow = width < Tokens::componentFilesDetailsMinBrowseWidth * s;
+  const auto options = [this, s](bool tags) {
+    auto button = ui::button({.text = i18n::tr(tags ? "files.picker.tags" : "files.picker.options"),
+                              .glyph = std::string(tags ? "tag" : "adjustments-horizontal"),
+                              .fontSize = Style::fontSizeBody * s, .glyphSize = Tokens::sizeSymbolInline * s,
+                              .variant = ButtonVariant::Default});
+    if (tags && !m_picker->tags.empty()) {
+      button->setBadge(std::to_string(m_picker->tags.size()));
+    }
+    button->setOnClick([this, anchor = button.get(), tags] { openPickerOptions(anchor, tags); });
+    return button;
+  };
+  if (save) {
     auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
     row->addChild(ui::label({.text = i18n::tr("files.picker.save-as"), .fontSize = Style::fontSizeBody * s,
                              .color = colorSpecFromRole(ColorRole::Label2), .width = Tokens::componentFilesFieldLabel * s}));
@@ -295,83 +475,73 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
     const bool focusName = !m_picker->nameFocused;
     m_picker->nameFocused = true;
     row->addChild(ui::input({
+        .out = &m_pickerName,
         .value = m_picker->name,
         .placeholder = i18n::tr("files.picker.name"),
         .fontSize = Style::fontSizeBody * s,
-        .invalid = !error.empty(),
+        .minLayoutWidth = Tokens::sizeControlM * s,
         .flexGrow = 1.0F,
         .onChange =
             [this](const std::string& text) {
               if (m_picker.has_value()) {
-                const bool hadError = !nameError(m_picker->name).empty();
                 m_picker->name = text;
-                if (hadError != !nameError(text).empty() || !m_picker->confirmReplace.empty()) {
-                  m_picker->confirmReplace.clear();
-                  rebuild();
-                }
+                m_picker->confirmReplace.reset();
+                m_picker->saveError.clear();
+                updatePickerFooter();
               }
             },
         .onSubmit = [this](const std::string&) { pickerAccept(); },
+        .onKeyEvent = [this](std::uint32_t key, std::uint32_t mods) {
+          if (key != XKB_KEY_Escape || mods || !m_pickerName || m_pickerName->composing()) {
+            return false;
+          }
+          pickerCancel();
+          return true;
+        },
         .configure =
             [this, focusName, stem](Input& input) {
+              input.setOnFocusLoss([this, field = &input] {
+                if (m_picker && m_picker->nameFocused && m_picker->name == field->value()) {
+                  m_picker->anchor = field->selectionAnchor();
+                  m_picker->caret = field->caret();
+                }
+              });
+              input.inputArea()->setTabFocusKey("picker.name");
               if (focusName) {
                 input.selectRange(0, stem); // the name without its extension, ready to type over
                 m_window.input().setFocus(input.inputArea());
+              } else {
+                input.selectRange(m_picker->anchor, m_picker->caret);
               }
             },
     }));
-    column->addChild(std::move(row));
-    if (!error.empty() || replacing) {
-      auto note = ui::row({});
-      note->addChild(ui::node({.width = Tokens::componentFilesFieldLabel * s + Tokens::spaceP12 * s}));
-      note->addChild(ui::label({
-          .text = replacing ? i18n::tr("files.picker.replace-confirm", "name", m_picker->name) : error,
-          .fontSize = Style::fontSizeCaption * s,
-          .color = colorSpecFromRole(replacing ? ColorRole::Label2 : ColorRole::DangerText),
-          .maxLines = 2,
-      }));
-      column->addChild(std::move(note));
-    }
-  }
-  // Portal choices: a pop per option list, a check box per boolean (mockup §25 "row of pops above the buttons").
-  if (!m_picker->choices.empty()) {
-    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
-    for (std::size_t i = 0; i < m_picker->choices.size(); ++i) {
-      const PickerPortal::Choice& choice = m_picker->choices[i];
-      if (choice.options.empty()) {
-        row->addChild(ui::checkbox({.checked = choice.value == "true", .onChange = [this, i](bool on) {
-                                      if (m_picker.has_value() && i < m_picker->choices.size()) {
-                                        m_picker->choices[i].value = on ? "true" : "false";
-                                      }
-                                    }}));
-        row->addChild(ui::label({.text = choice.label, .fontSize = Style::fontSizeBody * s,
-                                 .color = colorSpecFromRole(ColorRole::Label1)}));
-        continue;
-      }
-      row->addChild(ui::label({.text = choice.label, .fontSize = Style::fontSizeBody * s,
-                               .color = colorSpecFromRole(ColorRole::Label2)}));
-      std::vector<std::string> names;
-      std::size_t selected = 0;
-      for (std::size_t k = 0; k < choice.options.size(); ++k) {
-        names.push_back(choice.options[k].second);
-        selected = choice.options[k].first == choice.value ? k : selected;
-      }
-      row->addChild(ui::select({
-          .options = std::move(names),
-          .selectedIndex = selected,
-          .fontSize = Style::fontSizeBody * s,
-          .onSelectionChanged =
-              [this, i](std::size_t index, std::string_view) {
-                if (m_picker.has_value() && i < m_picker->choices.size() && index < m_picker->choices[i].options.size()) {
-                  m_picker->choices[i].value = m_picker->choices[i].options[index].first;
-                }
-              },
-      }));
-    }
+    row->addChild(options(true));
     column->addChild(std::move(row));
   }
-  // Buttons: filter pop left, Cancel, the accent primary (mockup §6 footer).
+  if (request.kind != Kind::Open) {
+    column->addChild(ui::label({.out = &m_pickerNote, .fontSize = Style::fontSizeCaption * s,
+                                .maxLines = 2, .ellipsize = TextEllipsize::Middle}));
+  }
   auto footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+  if (request.kind != Kind::Open || request.directory) {
+    auto destination = ui::label({
+        .out = &m_pickerDestination, .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
+        .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .ellipsize = TextEllipsize::Middle,
+    });
+    if (narrow) {
+      column->addChild(std::move(destination));
+    } else {
+      destination->setFlexGrow(1.0F);
+      footer->addChild(std::move(destination));
+    }
+  }
+  if (narrow || !m_pickerDestination) {
+    footer->addChild(ui::node({.flexGrow = 1.0F}));
+  }
+  const bool wrap = narrow && !m_picker->choices.empty() && !request.directory && request.filters.size() > 1;
+  if (!m_picker->choices.empty()) {
+    footer->addChild(options(false));
+  }
   if (!request.directory && request.filters.size() > 1) {
     std::vector<std::string> names;
     for (const auto& filter : request.filters) {
@@ -381,133 +551,25 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
         .options = std::move(names),
         .selectedIndex = m_picker->filter,
         .fontSize = Style::fontSizeBody * s,
+        .width = (narrow ? Tokens::componentFilesNameMin : Tokens::componentFilesSearchWidthMin) * s,
         .onSelectionChanged = [this](std::size_t index, std::string_view) { setPickerFilter(index); },
     }));
   }
-  footer->addChild(ui::node({.flexGrow = 1.0F}));
+  if (wrap) {
+    column->addChild(std::move(footer));
+    footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+    footer->addChild(ui::node({.flexGrow = 1.0F}));
+  }
   footer->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .fontSize = Style::fontSizeBody * s,
                                .variant = ButtonVariant::Default, .onClick = [this] { pickerCancel(); }}));
-  const bool replacing = request.kind == Kind::Save && !m_picker->confirmReplace.empty() &&
-                         m_picker->confirmReplace == m_picker->name;
-  const bool blocked = request.kind == Kind::Save && !nameError(m_picker->name).empty();
   footer->addChild(ui::button({
-      .text = replacing ? i18n::tr("files.picker.replace") : pickerPrimaryLabel(),
+      .out = &m_pickerPrimary,
       .fontSize = Style::fontSizeBody * s,
-      .enabled = !blocked,
-      .variant = replacing ? ButtonVariant::Destructive : ButtonVariant::Primary,
+      .variant = ButtonVariant::Primary,
+      .maxWidth = (narrow ? Tokens::componentFilesNameMin : Tokens::componentFilesColumnWidth) * s,
       .onClick = [this] { pickerAccept(); },
-      .configure = [this](Button& button) {
-        m_pickerPrimary = &button;
-        if (button.label() != nullptr) {
-          kLog.debug("picker primary [{}]", button.label()->text());
-        }
-      },
   }));
+  updatePickerFooter();
   column->addChild(std::move(footer));
   return column;
-}
-
-void FilesWindow::expandPicker() {
-  if (!m_picker.has_value() || m_picker->expanded) {
-    return;
-  }
-  m_picker->expanded = true;
-  m_picker->nameFocused = false;
-  // The expanded size is the Open picker's: the compact Save sheet keeps its own small size for next time.
-  m_window.setStateKey("picker");
-  m_window.requestSize(kPickerWidth, kPickerHeight);
-  m_window.setSidebarVisible(true);
-  rebuild();
-}
-
-std::unique_ptr<Node> FilesWindow::buildSaveCompact(float s) {
-  // Mockup §6 "Save Image": label column 48 (field_label), rows gap 12, buttons right; the chevron grows the browser.
-  auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s, .padding = Tokens::spaceP20 * s,
-                         .flexGrow = 1.0F});
-  const auto labelled = [&](const std::string& text) {
-    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
-    row->addChild(ui::label({.text = std::string(text), .fontSize = Style::fontSizeBody * s,
-                             .color = colorSpecFromRole(ColorRole::Label2), .width = Tokens::componentFilesFieldLabel * s}));
-    return row;
-  };
-  // Name row and its error / replace note come from the shared footer builder; only its buttons are dropped here.
-  auto footer = buildPickerFooter(s);
-  // Tags: one dot per sidebar tag; a click toggles it (applied after the app writes the file).
-  {
-    auto row = labelled(i18n::tr("files.picker.tags"));
-    for (const TagDef& tag : loadTagConfig()) {
-      if (!tag.sidebar) {
-        continue;
-      }
-      const bool on = std::ranges::find(m_picker->tags, tag.name) != m_picker->tags.end();
-      const float d = Tokens::spaceP12 * s;
-      row->addChild(ui::button({
-          .fontSize = Style::fontSizeCaption * s,
-          .variant = ButtonVariant::Ghost,
-          .tooltip = tag.name,
-          .width = d + Tokens::spaceP8 * s,
-          .height = d + Tokens::spaceP8 * s,
-          .onClick =
-              [this, name = tag.name] {
-                if (!m_picker.has_value()) {
-                  return;
-                }
-                if (std::erase(m_picker->tags, name) == 0) {
-                  m_picker->tags.push_back(name);
-                }
-                rebuild();
-              },
-          .configure =
-              [d, on, rgb = tag.rgb](Button& button) {
-                auto dot = ui::box({});
-                dot->setSize(d, d);
-                dot->setRadius(d / 2.0F);
-                dot->setFill(rgbHex(rgb));
-                if (on) {
-                  dot->setBorder(colorSpecFromRole(ColorRole::Label1), d / 6.0F);
-                }
-                button.addChild(std::move(dot));
-              },
-      }));
-    }
-    footer->insertChildAt(footer->children().size() - 1, std::move(row)); // above the buttons
-  }
-  // Where: this app's recent folders, then the places; the chevron expands the full browser.
-  {
-    auto row = labelled(i18n::tr("files.picker.where"));
-    std::vector<fs::path> folders = recentFoldersFor(m_picker->request.appId);
-    for (const GUserDirectory dir : {G_USER_DIRECTORY_DOCUMENTS, G_USER_DIRECTORY_DESKTOP, G_USER_DIRECTORY_DOWNLOAD,
-                                     G_USER_DIRECTORY_PICTURES, G_USER_DIRECTORY_MUSIC, G_USER_DIRECTORY_VIDEOS}) {
-      if (const char* p = g_get_user_special_dir(dir); p != nullptr && std::ranges::find(folders, fs::path(p)) == folders.end()) {
-        folders.emplace_back(p);
-      }
-    }
-    if (std::ranges::find(folders, location()) == folders.end()) {
-      folders.insert(folders.begin(), location());
-    }
-    std::vector<std::string> names;
-    std::size_t current = 0;
-    for (std::size_t i = 0; i < folders.size(); ++i) {
-      names.push_back(folders[i] == fs::path(g_get_home_dir()) ? i18n::tr("files.picker.home") : folders[i].filename().string());
-      current = folders[i] == location() ? i : current;
-    }
-    row->addChild(ui::select({
-        .options = std::move(names),
-        .selectedIndex = current,
-        .fontSize = Style::fontSizeBody * s,
-        .flexGrow = 1.0F,
-        .onSelectionChanged =
-            [this, folders](std::size_t index, std::string_view) {
-              if (index < folders.size()) {
-                go(folders[index]);
-                rebuild();
-              }
-            },
-    }));
-    row->addChild(ui::button({.glyph = std::string("chevron-down"), .variant = ButtonVariant::Default,
-                              .tooltip = i18n::tr("files.picker.show-all"), .onClick = [this] { expandPicker(); }}));
-    footer->insertChildAt(footer->children().size() - 1, std::move(row));
-  }
-  box->addChild(std::move(footer));
-  return box;
 }

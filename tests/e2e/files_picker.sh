@@ -116,12 +116,59 @@ action picker.accept
 wait_for "the picker window stayed open after Open" unmapped
 echo "PASS open (txt filter hides note.png, Space previews)"
 
+LOG=$OUT/picker.log
+open_row() {
+  local x y w
+  w=$(win)
+  read -r x y < <(grep -F "geometry item $1 " "$LOG" | tail -1 | awk '{print $(NF-1), $NF}')
+  run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" \
+    click 272 pause 80 click 272 > /dev/null
+}
+
+mkdir -p "$DOCS/Nested"
+echo old > "$DOCS/Nested/old.txt"
+before=$(wc -l < "$LOG")
 client save save "$DOCS" draft.txt
-action picker.name "[<'report.txt'>]"
+wait_log "$before" 'geometry item Nested ' || fail "Save opened without a browser"
+shot save-browser
+keys tap 45 # typing x replaces the selected stem, not the extension
+open_row Nested
+wait_log "$before" "location $DOCS/Nested$" || fail "Save did not navigate into Nested"
+wait_log "$before" 'geometry item old.txt ' || fail "the nested file was not listed"
+shot save-nested
 action picker.accept
-[[ $(result save) == "RESULT $DOCS/report.txt" ]] || fail "SaveFile returned: $(result save)"
+[[ $(result save) == "RESULT $DOCS/Nested/x.txt" ]] || fail "SaveFile lost the destination or name: $(result save)"
+[[ ! -e $DOCS/Nested/x.txt ]] || fail "the picker, not the caller, wrote x.txt"
 wait_for "the picker window stayed open after Save" unmapped
-echo "PASS save"
+echo "PASS Save navigates with the edited stem and does not write output"
+
+echo other > "$DOCS/old.txt"
+before=$(wc -l < "$LOG")
+client replace save "$DOCS" draft.txt
+wait_log "$before" 'geometry item old.txt ' || fail "Save did not show the existing file"
+open_row old.txt
+run "$ANDROMEDA" settle > /dev/null
+mapped || fail "activating a file submitted the unrelated draft name"
+action picker.accept
+wait_log "$before" 'picker primary .Replace.' || fail "Save did not ask before replacing old.txt"
+before=$(wc -l < "$LOG")
+open_row Nested
+wait_log "$before" "location $DOCS/Nested$" || fail "Replace blocked navigation"
+wait_log "$before" 'picker primary .Save.' || fail "stale Replace carried over into Nested"
+action picker.accept
+wait_log "$before" 'picker primary .Replace.' || fail "new target did not require its own Replace"
+shot save-replace
+mapped || fail "Replace for the parent applied to the child"
+action picker.accept
+[[ $(result replace) == "RESULT $DOCS/Nested/old.txt" ]] || fail "wrong Replace URI: $(result replace)"
+[[ $(cat "$DOCS/old.txt") == other && $(cat "$DOCS/Nested/old.txt") == old ]] || fail "picker wrote before caller"
+wait_for "the picker window stayed open after Replace" unmapped
+echo "PASS existing file activation and Replace limited to one destination"
+
+client escape save "$DOCS" draft.txt
+keys tap 1
+[[ $(result escape) == CANCELLED* ]] || fail "Escape did not cancel Save from the name input"
+wait_for "the picker stayed open after Escape" unmapped
 
 client cancel open "$DOCS"
 action picker.cancel

@@ -554,6 +554,7 @@
   "picker": {
     "choose": "Choose",
     "choose-folder": "Choose a Folder",
+    "folders": "{count} folders",
     "choose-folder-for": "Choose a Folder for “{app}”",
     "document": "Document",
     "home": "Home",
@@ -575,19 +576,20 @@
     "open": "Open",
     "open-file": "Open File",
     "open-n": "Open {count} Items",
+    "options": "Options",
     "replace": "Replace",
     "replace-confirm": "“{name}” already exists. Replace it?",
     "save": "Save",
     "save-as": "Save As",
     "save-file": "Save File",
+    "save-to": "Save to {folder}",
     "save-pdf": "Save as PDF",
     "select": "Select",
     "select-folder": "Select Folder",
     "send": "Send",
     "send-files": "Send Files",
-    "show-all": "Show all folders",
     "tags": "Tags",
-    "where": "Where"
+    "target-changed": "The file changed. Check the destination and save again."
   },
   "places": {
     "desktop": "Desktop",

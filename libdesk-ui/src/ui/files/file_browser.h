@@ -170,6 +170,7 @@ public:
   void releaseChrome();
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(bool keepFirstAction);
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(); // view switch + sort (rulebook 9.12 header)
+  void setPathBarAbove(bool above); // keep navigation visible above the listing, even during selection
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
   // the split-pane crumb row on top (FILES-UI-SPEC §13).
   [[nodiscard]] std::unique_ptr<Node> buildContent(bool pathBar = true, bool crumbs = false);
