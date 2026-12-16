@@ -286,55 +286,7 @@ jobs:
             fi
           else
             gd='Sun[^0-9]*5[^a-z]*Jul'
-            if [[ $side == left ]]; then gd='^5[[:space:]]*; fi
-            capture outside-before rest "$gd"
-            flip true
-            close_cal
-            capture outside-nepali-enabled rest "$gd"
-            if [[ $side == top ]]; then hover_test hover-outside 'Sunday.*5.*July'; fi
-            check_cfg true
-          fi
-          layers > "$OUT/layers.json"
-          cp "$CFGSTATE" "$OUT/overrides-final.toml"
-          echo "PASS $side $flavor native screenshots and intact overlays"
-          SCRIPT
-          cat > "$src/check-calendar-overrides.py" <<'PY'
-          import sys,tomllib
-          with open(sys.argv[1],"rb") as f:
-              data=tomllib.load(f)
-          assert data["config_version"] == 21, data
-          u=data["bar"]["default"]
-          assert u["center"] == [], u
-          assert u["monitor"]["HEADLESS-1"]["center"] == [], u
-          assert u["monitor"]["UNMATCHED-MONITOR"]["center"] == ["clock"], u
-          want=sys.argv[2]=="true"
-          got=data.get("control_center",{}).get("calendar",{}).get("nepali_calendar",False)
-          assert got is want,(got,want)
-          PY
-          docker run --rm --init --user "$(id -u):$(id -g)" --device /dev/udmabuf -v "$src:/src:ro" -v "$RUNNER_TEMP/calendar-shots:/shots" -w /src -e HOME=/tmp -e CI=true -e WLR_RENDERER_FORCE_SOFTWARE=1 -e LIBGL_ALWAYS_SOFTWARE=1 -e ANDROMEDA=/src/b/andromeda -e NOCTALIA=/src/calendar-clock calendar-native bash -ec '
-            rc=0
-            for flavor in calendar fallback; do
-              export TEST_EPOCH
-              if [[ $flavor == calendar ]]; then TEST_EPOCH=""; else TEST_EPOCH=$(date -u -d "2099-07-05 12:09:00" +%s); fi
-              for side in top left; do
-                timeout 155 bash tests/e2e/replay-calendar-date.sh "$side" "$flavor" || rc=1
-              done
-            done
-            if ! test -f /shots/top-calendar/hover-nepali.ok || ! test -f /shots/top-calendar/hover-gregorian.ok; then rc=1; fi
-            exit "$rc"
-          '
-      - name: Config and calendar regressions
-        if: always() && !cancelled()
-        run: |
-          set -euo pipefail
-          src=$RUNNER_TEMP/build-cache/andromeda-ubuntu/build-26.04/src
-          docker run --rm --init --user "$(id -u):$(id -g)" -v "$src:/src" -w /src -e HOME=/tmp calendar-native meson test -C s --no-rebuild --print-errorlogs bikram_sambat config_migration config_schema_roundtrip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && !cancelled()
-        with:
-          name: native-calendar-date
-          path: ${{ runner.temp }}/calendar-shots
-; fi
+            if [[ $side == left ]]; then gd='^5[[:space:]]*$'; fi
             capture outside-before rest "$gd"
             flip true
             close_cal
