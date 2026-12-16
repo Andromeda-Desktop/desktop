@@ -30,7 +30,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/track_panel.cpp')
+_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/track_panel.cpp')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 
 test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
@@ -94,6 +94,10 @@ else
       include_directories: include_directories('src'), link_with: _player_app,
       dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
     test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
+    _session_test = executable('player_session_test', 'tests/player_session_test.cpp',
+      include_directories: include_directories('src'), link_with: _player_app,
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+    test('player_session', find_program('tests/track_selection.sh'), args: [_session_test])
     _seekable_test = executable('seekable_test', 'tests/seekable_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,
       dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)

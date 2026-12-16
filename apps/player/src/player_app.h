@@ -2,7 +2,7 @@
 
 #include "app/desk_app.h"
 #include "core/timer_manager.h"
-#include "mpv_player.h"
+#include "player_session.h"
 #include "transport_progress.h"
 #include "render/core/async_texture_cache.h"
 #include "ui/controls/scroll_view.h"
@@ -24,7 +24,6 @@ class MprisServer;
 class MusicLibrary;
 class ProgressBar;
 class Slider;
-class VideoSurface;
 struct zwp_idle_inhibitor_v1;
 
 // andromeda-player: one window, one libmpv core (loaded on the first play), MPRIS, resume position per file.
@@ -101,13 +100,15 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float width, float height);
   [[nodiscard]] static std::string resumeKey(const std::string& path);
 
-  MpvPlayer m_mpv;
+  [[nodiscard]] MpvPlayer& mpv() noexcept { return m_session.engine(); }
+  [[nodiscard]] const MpvPlayer& mpv() const noexcept { return m_session.engine(); }
+
+  PlayerSession m_session;
 #if defined(__APPLE__)
   std::unique_ptr<MediaSessionMacos> m_media;
 #else
   std::unique_ptr<MprisServer> m_mpris;
 #endif
-  std::unique_ptr<VideoSurface> m_video;
   AsyncTextureCache m_artCache;
   std::string m_looseArtPath;
   std::filesystem::path m_looseArt;
