@@ -455,6 +455,7 @@ location = "https://example.invalid/bad"
     c.bluetooth.connectWhenEnabled = true;
     c.controlCenter.calendarTab.showEventsCard = false;
     c.controlCenter.calendarTab.showWeekNumbers = true;
+    c.controlCenter.calendarTab.nepaliCalendar = true;
     c.calendar.enabled = true;
     c.calendar.dedupeEvents = true;
     c.calendar.dedupeIgnorePatterns = {R"(\s*\(.*\)$)", " - tentative"};

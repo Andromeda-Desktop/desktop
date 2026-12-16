@@ -589,6 +589,8 @@
       "no-calendars": "No calendars yet",
       "no-calendars-body": "Add an account to see your events here.",
       "no-events": "No events.",
+      "show-gregorian": "Show the Gregorian calendar",
+      "show-nepali": "Show the Nepali calendar (Bikram Sambat)",
       "show-past-events": "Show {count} past event",
       "show-past-events-plural": "Show {count} past events",
       "today": "Today",

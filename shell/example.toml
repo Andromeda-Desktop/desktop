@@ -260,6 +260,7 @@ all_day_digest_time  = "09:00"  # one notification listing today's all-day event
 [control_center.calendar]
 show_events_card            = true
 show_week_numbers           = false         # ISO 8601 week numbers in the month grid
+nepali_calendar             = false         # Bikram Sambat month grid; click the month heading to switch
 
 # ── Weather ───────────────────────────────────────────────────────────────────
 

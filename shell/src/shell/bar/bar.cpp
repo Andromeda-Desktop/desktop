@@ -625,7 +625,9 @@ void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
     return;
   }
   for (auto& inst : m_instances) {
-    if (inst->output == output && inst->centerSection != nullptr && inst->barConfig.islands) {
+    // Widgets the user put in the center lane stay visible: the island gives up its rest pill for them.
+    if (inst->output == output && inst->centerSection != nullptr && inst->barConfig.islands
+        && inst->barConfig.centerWidgets.empty()) {
       inst->centerSection->setVisible(!hidden);
     }
   }
@@ -648,6 +650,9 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     if (instance->output != output || !cfg.islands) {
       continue;
     }
+    // Center-lane widgets take the island's resting place: the island then shows only for a banner or a live
+    // activity, as on a bar without islands.
+    const bool restless = !cfg.centerWidgets.empty();
     if (!horizontal) {
       if (instance->bg == nullptr || m_platform == nullptr || instance->bg->width() <= 0.0F) {
         return instance->centerSpace;
@@ -661,6 +666,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
           .edgeMargin = cfg.marginEdge,
           .height = instance->bg->width(),
           .width = std::max(0.0F, static_cast<float>(it->logicalWidth) - 4.0F * (instance->bg->width() + 2.0F * kGap)),
+          .restless = restless,
           .lane = cfg.position == "right" ? IslandLane::Right : IslandLane::Left,
           .scale = cfg.scale,
           .opacity = instance->hideOpacity,
@@ -691,6 +697,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .height = instance->bg->height(),
         .width = std::max(0.0F, 2.0F * (halfFree - kGap)),
         .bottom = cfg.position == "bottom",
+        .restless = restless,
         .scale = cfg.scale,
         .opacity = instance->hideOpacity,
         .backgroundOpacity = cfg.backgroundOpacity,
@@ -743,10 +750,11 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 6> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 7> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
-    key = {space->width, space->height, static_cast<float>(space->edgeMargin), space->opacity,
-           space->backgroundOpacity, space->borderWidth};
+    key = {space->width,       space->height,           static_cast<float>(space->edgeMargin),
+           space->opacity,     space->backgroundOpacity, space->borderWidth,
+           space->restless ? 1.0F : 0.0F};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;
