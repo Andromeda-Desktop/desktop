@@ -142,10 +142,11 @@ with_noctalia '
 
   # Exercise keyboard date selection, not only the visible month. An unselected date
   # must not show the other agenda just because it is in the same displayed month.
-  if sheet_has initial Ocelot agenda; then fail "selected-day fixture visible before navigation"; fi
+  # Amber is unique to tomorrow and remains readable in both calendar styles.
+  if sheet_has initial Amber agenda; then fail "selected-day fixture visible before navigation"; fi
   wtype -k Right
   settle_shell
-  see selected Ocelot agenda
+  see selected Amber agenda
 
   if [[ $CALENDAR_OUTPUT_SYSTEM == nepali ]]; then
     wait_for "expected Bikram Sambat selected month" month_ready selected
@@ -168,7 +169,7 @@ with_noctalia '
     following=$(date -d "$(date -d tomorrow +%Y-%m-01) +1 month" +%B)
     see browsed "$following"
   fi
-  see browsed Ocelot agenda
+  see browsed Amber agenda
 
   # Scroll the agenda independently of the month view. The bottom row cannot be seen at offset zero.
   if sheet_has browsed Leopard agenda; then fail "unscrolled agenda already shows its last row"; fi
