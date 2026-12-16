@@ -1,0 +1,39 @@
+name: Reproduce Shell Settings fixture failures on main
+on:
+  push:
+    branches: ['ci/shell-settings-unit-replay-c5688661']
+permissions:
+  contents: read
+jobs:
+  settings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c5688661879706c0fa1e4c1e67d8104824398d57
+          persist-credentials: false
+      - name: Build clean Ubuntu 26.04 image
+        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+      - name: Reproduce focused unit results
+        run: |
+          mkdir -p "$RUNNER_TEMP/settings-evidence"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
+            -v "$PWD:/src" -v "$RUNNER_TEMP/settings-evidence:/evidence" -w /src andromeda-build:ubuntu-26.04 \
+            bash -eux -o pipefail -c '
+              just --list
+              python3 tools/core-check.py
+              tools/build.sh meson setup --buildtype=debug shell/build-debug shell
+              tools/build.sh ninja -C shell/build-debug -j4 config_scale_seed_test settings_rows_generated_test settings_rows_roundtrip_test
+              fc-list : family | sort -u
+              result=0
+              tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat 12 config_scale_seed settings_rows_generated settings_rows_roundtrip | tee /evidence/replay.log || result=$?
+              cp shell/build-debug/meson-logs/testlog.txt /evidence/testlog.txt
+              exit "$result"
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shell-unit-main-c5688661
+          path: ${{ runner.temp }}/settings-evidence
+          retention-days: 5
