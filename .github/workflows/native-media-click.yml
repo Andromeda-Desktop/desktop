@@ -1,0 +1,172 @@
+# Temporary branch-only verification; remove after collecting the result.
+name: Native media card headless targeting test
+on:
+  push:
+    branches: [ci/native-media-click-ea9d5fa8]
+    paths: [.github/workflows/native-media-click.yml]
+
+concurrency:
+  group: card-ubuntu-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ea9d5fa80f582067efc93cb5f9f89794025648a6
+          persist-credentials: false
+      - name: Ownership check
+        run: python3 tools/core-check.py
+      - name: Probe software-rendering device
+        run: |
+          uname -r
+          if ! test -c /dev/udmabuf; then
+            sudo modprobe udmabuf 2>/dev/null || {
+              sudo apt-get -o Acquire::Retries=5 update -qq
+              sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" &&
+                sudo modprobe udmabuf
+            } || true
+          fi
+          if test -c /dev/udmabuf; then
+            sudo chgrp "$(id -g)" /dev/udmabuf
+            sudo chmod 660 /dev/udmabuf
+          else
+            echo "::warning::No /dev/udmabuf on runner. Continue with build and non-UI checks."
+          fi
+      - name: Build just the shell, compositor and needed input client
+        run: |
+          set -o pipefail
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' 'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin ffmpeg foot grim wtype jq libgl1-mesa-dri fonts-noto-core' \
+            "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
+            docker build --progress=plain -f - -t card-test .
+          mkdir -p card-evidence
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -v "$PWD:/src" -w /src card-test bash -ec '
+            tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
+              -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+            tools/build.sh meson setup --buildtype=debug -Dtests=enabled shell/build-debug shell
+            tools/build.sh meson setup --buildtype=debug apps/player/build apps/player
+            tools/build.sh ninja -j4 -C apps/player/build
+            tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
+            tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so native_media_present_test
+            tools/build.sh meson test -C shell/build-debug --print-errorlogs --no-rebuild --repeat 3 native_media_present
+          ' |& tee card-evidence/build.log
+      - name: Replay the exact draft, then the scoped hit-area correction
+        run: |
+          set -euo pipefail
+          test -c /dev/udmabuf
+          cat > replay.sh <<'REPLAY'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          source tests/e2e/lib.sh
+          export POINTER=$ROOT/compositor/build-debug/tests/pointer-client PLAYER=$ROOT/apps/player/build/andromeda-player
+          export ANDROMEDA_LOG_LEVEL=debug ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null
+          boot_headless 1
+          run "$ANDROMEDA" log-level debug >/dev/null
+          run "$ANDROMEDA" config set general.focus_on_activate false >/dev/null
+          ffmpeg -loglevel error -f lavfi -i color=c=0x143451:size=320x240:rate=12 -t 120 -metadata title="Golden Sunset" -c:v libx264 -preset ultrafast "$RUNTIME/home/Golden Sunset.mkv"
+          cat > "$RUNTIME/run.sh" <<'TEST'
+          APP=dev.andromeda.Player
+          fail() { echo "FAIL: $*"; "$ANDROMEDA" windows --json; "$NOCTALIA" msg panel-state; grep -F 'xdg-activation policy' "$OUT/andromeda.log" || true; exit 1; }
+          win() { "$ANDROMEDA" windows --json | jq -ce --arg id "$1" '[..|objects|select(.app_id?==$id and .w>0)]|first // empty'; }
+          focus() { win "$1" | jq -e '.focused==true' >/dev/null; }
+          playing() { gdbus call --session -d org.mpris.MediaPlayer2.andromeda.Player -o /org/mpris/MediaPlayer2 -m org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null | grep -q Playing; }
+          pip() { gdbus call --session -d "$APP" -o /dev/andromeda/Player -m org.freedesktop.Application.ActivateAction view.pip '[]' '{}' >/dev/null; }
+          closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
+          shown() { [[ $("$NOCTALIA" msg panel-state) == "control-center detail-media" ]]; }
+          moved() { [[ $(grep -c "video moved to a new window" "$OUT/player.log" || true) -ge $1 ]]; }
+          gone() { ! win "$APP.PiP" >/dev/null; }
+          "$POINTER" 1280 720 keyboard-only mod none pause 160000 >/dev/null 2>&1 &
+          "$PLAYER" "$HOME/Golden Sunset.mkv" > "$OUT/player.log" 2>&1 &
+          wait_for "Player not mapped" win "$APP"
+          wait_for "Player is not playing" playing
+          sleep 1
+          check() {
+            local stage=$1 target=$2 px py pw ph other dx dy before count
+            foot --config=/dev/null --app-id="decoy-$stage" --title="decoy-$stage" sh -c 'sleep 120' > "$OUT/decoy-$stage.log" 2>&1 &
+            wait_for "focus did not move to decoy" focus "decoy-$stage"
+            "$ANDROMEDA" windows --json > "$OUT/$stage-before.json"
+            "$NOCTALIA" msg panel-open control-center detail-media >/dev/null
+            wait_for "no Media page" shown
+            sleep 0.9
+            settle_shell
+            read -r px py pw ph other <<< "$("$NOCTALIA" msg panel-rect)"
+            echo "$stage panel: $px $py $pw $ph"
+            grim "$OUT/$stage-card.png"
+            before=$(wc -l < "$OUT/andromeda.log")
+            dx=137
+            if [[ $stage == pip ]]; then dx=45; fi
+            for dy in 98 82 112; do
+              "$POINTER" 1280 720 move "$((px+dx))" "$((py+dy))" pause 80 click 272 >/dev/null
+              if poll_for 1 closed; then break; fi
+              shown || fail "$stage: unexpected panel transition"
+            done
+            if ! closed; then
+              echo "CARD_HIT_MISSED $stage"
+              fail "$stage: card stayed open after title/art clicks"
+            fi
+            wait_for "$stage: wrong window focused" focus "$target"
+            settle_shell
+            focus "$target" || fail "$stage: focus changed after settlement"
+            "$ANDROMEDA" windows --json > "$OUT/$stage-after.json"
+            grim "$OUT/$stage-after.png"
+            tail -n +"$((before+1))" "$OUT/andromeda.log" | grep 'xdg-activation policy' | tee "$OUT/$stage-policy.txt"
+            [[ $(grep -c "xdg-activation policy target_app_id='dev.andromeda.Player" "$OUT/$stage-policy.txt") == 1 ]] || fail "$stage: wrong activation count"
+            grep -F "target_app_id='$target' trusted=true compositor_issued=false input_backed=true mapped=true" "$OUT/$stage-policy.txt" | grep -q 'action=focus' || fail "$stage: no input-backed activation for $target"
+            playing || fail "$stage: playback stopped"
+            echo "PASS $stage: active pointer click -> $target, only one activation and playback continues"
+          }
+          check main "$APP"
+          pip
+          wait_for "PiP not mapped" win "$APP.PiP"
+          wait_for "no PiP reparent" moved 1
+          check pip "$APP.PiP"
+          pip
+          wait_for "PiP did not go away" gone
+          wait_for "main not restored" moved 2
+          check restored "$APP"
+          TEST
+          with_noctalia 'source "$RUNTIME/run.sh"'
+          REPLAY
+          bash -n replay.sh
+          run_case() {
+            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+              -e OUT=/src/card-evidence/"$1" --device /dev/udmabuf -v "$PWD:/src" -w /src card-test bash replay.sh |& tee "card-evidence/$1.log"
+          }
+          if run_case original; then
+            echo 'Original works; no product change indicated.'
+            exit 0
+          fi
+          grep -q CARD_HIT_MISSED card-evidence/original.log || exit 1
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path("shell/src/shell/control_center/detail/detail_pages.cpp")
+          s=f.read_text()
+          assert s.count('    openArea->setParticipatesInLayout(false);\n') == 1
+          assert s.count('head->addChild(std::move(openArea));') == 1
+          f.write_text(s.replace('    openArea->setParticipatesInLayout(false);\n','').replace('head->addChild(std::move(openArea));','head->setCover(std::move(openArea));'))
+          PY
+          git diff --check && git diff -- shell/src/shell/control_center/detail/detail_pages.cpp
+          python3 tools/core-check.py
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -v "$PWD:/src" -w /src card-test bash -ec '
+            tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+            tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat 3 native_media_present
+          '
+          run_case candidate1
+          run_case candidate2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: media-click-results
+          path: |
+            card-evidence/*.log
+            card-evidence/*/*.json
+            card-evidence/*/*.png
+            card-evidence/*/*policy.txt
+            card-evidence/*/decoy*.log
