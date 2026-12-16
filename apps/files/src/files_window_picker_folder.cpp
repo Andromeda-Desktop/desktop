@@ -16,6 +16,7 @@
 
 #include <cerrno>
 #include <fcntl.h>
+#include <format>
 #include <glib.h>
 #include <sys/stat.h>
 #include <system_error>
@@ -26,25 +27,39 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("picker");
 
+  // Keep the selected directory alive from sheet presentation through settlement.
+  // In particular a removed directory's inode cannot be reused while the sheet is open.
+  struct DirectoryHandle {
+    explicit DirectoryHandle(int descriptor) : fd(descriptor) {}
+    ~DirectoryHandle() { ::close(fd); }
+    DirectoryHandle(const DirectoryHandle&) = delete;
+    DirectoryHandle& operator=(const DirectoryHandle&) = delete;
+    int fd;
+  };
+
   struct Destination {
     std::uint64_t device = 0;
     std::uint64_t inode = 0;
     int error = 0;
+    std::shared_ptr<DirectoryHandle> handle;
 
     [[nodiscard]] bool matches(const struct stat& info) const {
       return info.st_dev == device && info.st_ino == inode;
     }
   };
 
-  Destination checkDirectory(const fs::path& path, bool row) {
-    struct stat info {};
-    if (::fstatat(AT_FDCWD, path.c_str(), &info, row ? AT_SYMLINK_NOFOLLOW : 0) < 0) {
+  Destination checkDirectory(const fs::path& path, bool bind = false, bool row = false) {
+    const int fd = ::open(path.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC | (row ? O_NOFOLLOW : 0));
+    if (fd < 0) {
       return {.error = errno};
     }
-    if (!S_ISDIR(info.st_mode)) {
-      return {.error = ENOTDIR};
+    auto handle = std::make_shared<DirectoryHandle>(fd);
+    struct stat info {};
+    if (::fstat(fd, &info) < 0) {
+      return {.error = errno};
     }
-    return {info.st_dev, info.st_ino, ::access(path.c_str(), W_OK | X_OK) == 0 ? 0 : errno};
+    const int error = ::faccessat(fd, "", W_OK | X_OK, AT_EMPTY_PATH) == 0 ? 0 : errno;
+    return {info.st_dev, info.st_ino, error, bind ? std::move(handle) : nullptr};
   }
 } // namespace
 
@@ -62,20 +77,27 @@ struct FilesWindow::FolderSheet {
   bool pending = false;
 };
 
-void FilesWindow::syncPickerDirectory() {
+void FilesWindow::syncPickerDirectory(bool recheck) {
   const bool real = inFolder() && location().is_absolute() && !m_browser->searchState();
-  if (m_pickerDirectory && real && m_pickerDirectory->request == pickerId() && m_pickerDirectory->path == location()) {
-    return;
+  const bool same = m_pickerDirectory && real && m_pickerDirectory->request == pickerId() &&
+                    m_pickerDirectory->path == location();
+  if (same) {
+    if (!recheck || m_folderSheet || !m_pickerDirectory->access) {
+      return;
+    }
+    m_pickerDirectory->access.reset();
+  } else {
+    m_pickerDirectory.reset();
+    if (m_folderSheet) {
+      cancelPickerFolder();
+    }
+    if (real) {
+      m_pickerDirectory = std::make_shared<PickerDirectory>(PickerDirectory{m_picker->id, location(), {}});
+    }
   }
-  if (m_folderSheet) {
-    cancelPickerFolder();
-  }
-  m_pickerDirectory.reset();
-  if (real) {
-    auto here = std::make_shared<PickerDirectory>(PickerDirectory{m_picker->id, location(), {}});
-    m_pickerDirectory = here;
+  if (const auto here = m_pickerDirectory) {
     BlockingPool::instance().run<Destination>(
-        m_alive, [path = here->path] { return checkDirectory(path, false); },
+        m_alive, [path = here->path] { return checkDirectory(path); },
         [this, here](Destination result) {
           if (here == m_pickerDirectory && here->request == pickerId()) {
             here->access = result;
@@ -94,7 +116,8 @@ bool FilesWindow::canCreatePickerFolder() const {
 }
 
 void FilesWindow::updateFolderButton() {
-  if (m_folderButton == nullptr) {
+  const auto live = m_folderButton.lock();
+  if (!live || !*live) {
     return;
   }
   const auto& here = m_pickerDirectory;
@@ -104,14 +127,14 @@ void FilesWindow::updateFolderButton() {
                              : !writable ? std::generic_category().message(here->access->error)
                              : !m_app.fileOps() ? i18n::tr("files.window.no-file-ops-dot")
                                                 : "Ctrl+Shift+N";
-  m_folderButton->setEnabled(writable && m_app.fileOps());
+  (*live)->setEnabled(writable && m_app.fileOps());
   const bool readOnly = here && here->access && (here->access->error == EACCES || here->access->error == EROFS);
-  m_folderButton->setText(i18n::tr(readOnly ? "files.picker.folder-read-only" : "files.picker.new-folder"));
-  m_folderButton->setTooltip(reason);
+  (*live)->setText(i18n::tr(readOnly ? "files.picker.folder-read-only" : "files.picker.new-folder"));
+  (*live)->setTooltip(reason);
   m_window.invalidate();
 }
 
-void FilesWindow::askPickerFolder(const fs::path& destination) {
+void FilesWindow::askPickerFolder(const fs::path& destination, std::uint64_t rowInode) {
   const auto& here = m_pickerDirectory;
   if (!here || here->request != pickerId() || !m_window.isOpen() || m_window.hasSheet() || !inFolder() ||
       location() != here->path || m_browser->searchState() || !destination.is_absolute() || !m_app.fileOps()) {
@@ -124,30 +147,35 @@ void FilesWindow::askPickerFolder(const fs::path& destination) {
   auto sheet = std::make_shared<FolderSheet>();
   sheet->path = destination;
   m_folderSheet = sheet;
-  if (!row) {
-    sheet->target = here->access;
-  } else {
-    BlockingPool::instance().run<Destination>(
-        m_alive, [destination] { return checkDirectory(destination, true); },
-        [this, sheet](Destination result) {
-          if (sheet != m_folderSheet || !isPicker() || !m_window.isOpen()) {
-            return;
-          }
-          sheet->target = result;
-          if (result.error) {
-            sheet->error = std::generic_category().message(result.error);
-          }
-          rebuild();
-        });
-  }
   m_window.presentSheet([this, sheet](float s) { return buildPickerFolderSheet(sheet, s); },
                         [this] { cancelPickerFolder(); });
-  kLog.debug("new folder sheet");
+  BlockingPool::instance().run<Destination>(
+      m_alive, [destination, row] { return checkDirectory(destination, true, row); },
+      [this, here, sheet, row, rowInode](Destination result) {
+        if (sheet != m_folderSheet || here != m_pickerDirectory || here->request != pickerId() || !m_window.isOpen()) {
+          return;
+        }
+        if (!result.error && (row ? rowInode && rowInode != result.inode
+                                 : !here->access || here->access->device != result.device || here->access->inode != result.inode)) {
+          result.error = ESTALE;
+        }
+        sheet->target = std::move(result);
+        if (sheet->target->error) {
+          sheet->error = sheet->target->error == ESTALE ? i18n::tr("files.picker.folder-changed")
+                                                       : std::generic_category().message(sheet->target->error);
+        }
+        rebuild();
+        kLog.debug("new folder sheet {}", sheet->target->error);
+      });
 }
 
 void FilesWindow::cancelPickerFolder() {
+  const bool failed = m_folderSheet && !m_folderSheet->error.empty();
   m_folderSheet.reset();
   m_window.dismissSheet();
+  if (failed && m_pickerDirectory && m_pickerDirectory->path == location() && inFolder() && !m_browser->searchState()) {
+    syncPickerDirectory(true);
+  }
 }
 
 void FilesWindow::submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet) {
@@ -175,21 +203,23 @@ void FilesWindow::submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet) 
     rebuild();
   };
   const fs::path created = sheet->path / sheet->name;
+  kLog.debug("new folder submitted");
   m_app.fileOps()->newFolderExact(sheet->path, sheet->name, sheet->target->device, sheet->target->inode,
-      [this, sheet, current, fail, created](const std::string& error) {
+      [this, sheet, current, fail, created](const std::string& identity, const std::string& error) {
         if (!current()) {
           return;
         }
         if (!error.empty()) {
-          fail(error);
+          fail(error == FileOpsClient::kExactFolderUnsupported ? i18n::tr("files.picker.folder-unsupported") : error);
           return;
         }
         BlockingPool::instance().run<bool>(
             m_alive,
-            [parent = sheet->path, expected = *sheet->target, created] {
+            [parent = sheet->path, expected = *sheet->target, created, identity] {
               struct stat info {};
               return ::stat(parent.c_str(), &info) == 0 && expected.matches(info) &&
-                     ::lstat(created.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
+                     ::lstat(created.c_str(), &info) == 0 && S_ISDIR(info.st_mode) &&
+                     identity == std::format("{}:{}", info.st_dev, info.st_ino);
             },
             [this, current, fail, created](bool same) {
               if (!current()) {
@@ -215,14 +245,15 @@ std::unique_ptr<Node> FilesWindow::buildPickerFolderSheet(const std::shared_ptr<
                            .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2),
                            .maxLines = 1, .ellipsize = TextEllipsize::Middle}));
   g_free(display);
-  const bool enabled = sheet->target && !sheet->target->error && !sheet->pending;
+  const bool editable = !sheet->pending && (!sheet->target || !sheet->target->error);
+  const bool enabled = editable && sheet->target.has_value();
   const auto submit = [this, sheet] { submitPickerFolder(sheet); };
   box->addChild(ui::input({
       .value = sheet->name,
       .placeholder = i18n::tr("files.picker.name"),
       .fontSize = Style::fontSizeBody * s,
       .invalid = !sheet->error.empty(),
-      .enabled = enabled,
+      .enabled = editable,
       .onChange = [this, sheet](const std::string& value) {
         if (sheet == m_folderSheet && !sheet->pending) {
           sheet->name = value;
@@ -233,8 +264,8 @@ std::unique_ptr<Node> FilesWindow::buildPickerFolderSheet(const std::shared_ptr<
         }
       },
       .onSubmit = [submit](const std::string&) { submit(); },
-      .configure = [this, enabled](Input& input) {
-        if (enabled) {
+      .configure = [this, editable](Input& input) {
+        if (editable) {
           input.selectRange(input.value().size(), input.value().size());
           m_window.input().setFocus(input.inputArea());
         }

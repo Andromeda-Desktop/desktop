@@ -1,4 +1,4 @@
-name: Verify picker folder creation
+name: Verify Save browser and New Folder together
 on:
   push:
     branches: [verify/picker-create-folder]
@@ -21,7 +21,7 @@ jobs:
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t picker-create-folder-test - <<EOF
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install --no-install-recommends -y -qq dbus-daemon python3-gi clang grim jq libglib2.0-bin libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data libxcb-xtest0-dev libei-dev python3-dbus xdg-desktop-portal gir1.2-gtk-4.0 libgtk-4-bin dbus-bin
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install --no-install-recommends -y -qq dbus-daemon python3-gi clang grim jq libglib2.0-bin libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data libxcb-xtest0-dev libei-dev python3-dbus xdg-desktop-portal gir1.2-gtk-4.0 libgtk-4-bin dbus-bin python3-pil
           RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
           EOF
       - name: Check exact-name and ordinary NewFolder semantics as a normal user
@@ -60,10 +60,22 @@ jobs:
               export OUT=/src/artifacts/picker-create-folder PORTAL=$(dpkg-query -L xdg-desktop-portal | grep "/xdg-desktop-portal$" | grep -E "^/usr/(lib|libexec)/" | head -1)
               mkdir -p "$OUT"
               test -x "$PORTAL"
-              bash -e tests/e2e/files_picker.sh 2>&1 | tee "$OUT/walkthrough.log"
+              status=0
+              FILEOPS=/src/system/target/debug/andromeda-fileops bash -e tests/e2e/files_picker.sh 2>&1 | tee "$OUT/walkthrough.log" || status=1
+              if [ "$status" -ne 0 ]; then
+                for probe in open choose save stale delayed legacy; do
+                  PROBE="$probe" FILEOPS=/src/system/target/debug/andromeda-fileops OUT="/src/artifacts/$probe" bash -e tests/e2e/picker-isolated-cases.sh || echo "FAILED individual probe $probe"
+                done
+              fi
+              if [ "$status" -ne 0 ]; then
+                for f in "$OUT"/{picker,portal,fileops,client-*}.log; do
+                  test ! -f "$f" || tail -n 80 "$f"
+                done
+              fi
+              exit "$status"
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: picker-create-folder-native-logs
-          path: artifacts/picker-create-folder/
+          path: artifacts/

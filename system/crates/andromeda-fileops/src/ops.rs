@@ -644,8 +644,8 @@ pub fn new_folder(
     name: &str,
     exact: Option<(u64, u64)>,
     ctl: &dyn Control,
-) -> (Vec<UndoStep>, OpResult<()>) {
-    use rustix::fs::{Mode, OFlags, mkdirat, open};
+) -> (Vec<UndoStep>, OpResult<Option<(u64, u64)>>) {
+    use rustix::fs::{Mode, OFlags, mkdirat, open, openat};
 
     let mut run = Run::new(ctl);
     let result = (|| {
@@ -654,23 +654,30 @@ pub fn new_folder(
             return Err(OpError::Io(dir.to_owned(), io::ErrorKind::InvalidInput.into()));
         }
         let mut target = dir.join(name);
-        if let Some(expected) = exact {
-            let fd = open(dir, OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty()).map_err(errno_at(dir))?;
+        let observed = if let Some(expected) = exact {
+            let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+            let fd = open(dir, flags, Mode::empty()).map_err(errno_at(dir))?;
             let parent = File::from(fd);
             let meta = parent.metadata().map_err(io_at(dir))?;
             if (meta.dev(), meta.ino()) != expected {
                 return Err(OpError::Io(dir.to_owned(), Errno::STALE.into()));
             }
             mkdirat(&parent, name, Mode::from_raw_mode(0o777)).map_err(errno_at(&target))?;
+            // Name lookup is not atomic with mkdirat. Return what we observed immediately
+            // afterwards so a later replacement cannot silently redirect the picker.
+            let child = openat(&parent, name, flags | OFlags::NOFOLLOW, Mode::empty()).map_err(errno_at(&target))?;
+            let created = File::from(child).metadata().map_err(io_at(&target))?;
+            Some((created.dev(), created.ino()))
         } else {
             if fs::symlink_metadata(&target).is_ok() {
                 target = free_name(&target);
             }
             fs::create_dir(&target).map_err(io_at(&target))?;
             run.undo.push(UndoStep::Created(target.clone()));
-        }
+            None
+        };
         run.tick(1, 0, &target);
-        Ok(())
+        Ok(observed)
     })();
     (run.undo, result)
 }
@@ -1039,7 +1046,9 @@ mod tests {
         let meta = dir.metadata().expect("directory identity");
         let ctl = Answers::new(&[]);
         let create = |name| new_folder(&dir, name, Some((meta.dev(), meta.ino())), &ctl).1;
-        assert!(create("A B").is_ok());
+        let observed = create("A B").expect("exact create");
+        let child = dir.join("A B").metadata().expect("new folder identity");
+        assert_eq!(observed, Some((child.dev(), child.ino())));
         assert!(dir.join("A B").is_dir());
         assert!(create("A B").is_err());
         assert!(create("../outside").is_err());

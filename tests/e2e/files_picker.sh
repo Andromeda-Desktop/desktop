@@ -11,7 +11,7 @@ OUT=${OUT:-$(pwd)/artifacts/files-picker}
 source "$(dirname "$0")/lib.sh"
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 PORTAL=${PORTAL:-/usr/lib/xdg-desktop-portal}
-FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
+# Set FILEOPS to the built daemon to include the separate New Folder replay. Stock picker smoke needs no daemon.
 CLIENT=$ROOT/tests/e2e/gtk_file_dialog.py
 PICKER=dev.andromeda.Files.Picker
 HOME_DIR=$RUNTIME/home
@@ -29,23 +29,39 @@ printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.FileChooser=andro
 bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
 BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
-trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
+cleanup_picker() {
+  if [[ -n ${paused_daemon:-} ]]; then
+    kill -CONT "$paused_daemon" 2>/dev/null || true
+  fi
+  kill "$BUS_PID" 2>/dev/null || true
+  kill $(jobs -p) 2>/dev/null || true
+  wait 2>/dev/null
+  rm_runtime
+}
+trap cleanup_picker EXIT
 env_all=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config"
   XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CURRENT_DESKTOP=andromeda)
+
+if [[ -n ${FILEOPS:-} ]]; then
+  [[ -x $FILEOPS ]] || fail "missing FileOps executable: $FILEOPS"
+  spawn "${env_all[@]}" "$FILEOPS" > "$OUT/fileops.log" 2>&1
+  FILEOPS_PID=$!
+fi
 
 # A windowless previewer: Space in the picker reaches Quick Look, and focus stays in the picker.
 DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
 
-run "${env_all[@]}" "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
 run "${env_all[@]}" ANDROMEDA_LOG_LEVEL=debug DESK_FILES_GEOMETRY=1 "$FILES" --picker > "$OUT/picker.log" 2>&1 &
 spawn "${env_all[@]}" XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" "$PORTAL" --verbose > "$OUT/portal.log" 2>&1
 PORTAL_PID=$!
 
 WAIT_S=5
 on_bus() { DBUS_SESSION_BUS_ADDRESS=$BUS gdbus introspect --session -d "$1" -o "$2" > /dev/null 2>&1; }
-wait_for "the daemon is not on the bus" on_bus org.andromeda.FileOps1 /org/andromeda/FileOps1
+if [[ -n ${FILEOPS:-} ]]; then
+  wait_for "the daemon is not on the bus" on_bus org.andromeda.FileOps1 /org/andromeda/FileOps1
+fi
 wait_for "the picker is not on the bus" on_bus org.freedesktop.impl.portal.desktop.andromeda.Files /org/freedesktop/portal/desktop
 wait_for "xdg-desktop-portal is not on the bus" on_bus org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop
 
@@ -78,77 +94,9 @@ result() { # name
   grep -E "^(RESULT|CANCELLED)" "$OUT/client-$1.log"
 }
 
-LOG=$OUT/picker.log
-mark() { wc -l < "$LOG"; }
-point() {
-  local x y w
-  w=$(win)
-  read -r x y < <(grep -E "geometry $1 " "$LOG" | tail -1 | awk '{print $(NF-1), $NF}')
-  run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" click "$2" > /dev/null
-}
-new_folder() {
-  local m
-  m=$(mark)
-  if [[ $1 == shortcut ]]; then
-    keys mod control+shift tap 49 mod none
-  elif [[ $1 == toolbar ]]; then
-    point new-folder 272
-  else
-    point "$1" 273
-    wait_log "$m" 'popup configured' || fail "no menu for $1"
-    shot "menu-$2"
-    keys tap 108 tap 28
-  fi
-  wait_log "$m" 'new folder sheet' || fail "New Folder did not open from $1"
-  run "$ANDROMEDA" settle > /dev/null
-}
-mkdir -p "$DOCS/ab"
-m=$(mark)
-client folders open "$DOCS"
-wait_log "$m" 'new folder access 0' || fail 'writable destination not detected'
-wait_log "$m" 'geometry item ab ' || fail 'folder row did not appear'
-shot folder-browser
-new_folder toolbar
-keys tap 45 tap 1
-run "$ANDROMEDA" settle > /dev/null
-[[ ! -e $DOCS/x ]] && mapped || fail 'Escape created a folder or cancelled Open'
-new_folder view background
-keys tap 30 tap 48
-shot new-folder
-m=$(mark); keys tap 28
-wait_log "$m" 'new folder failed' || fail 'duplicate was not refused'
-shot duplicate
-[[ ! -e "$DOCS/ab (copy)" ]] && mapped || fail 'duplicate was auto-renamed or submitted'
-m=$(mark); keys tap 46 tap 28
-wait_log "$m" "location $DOCS/abc$" || fail 'retry lost draft or did not enter abc'
-[[ -d $DOCS/abc ]] && mapped || fail 'Create answered Open'
-action picker.cancel
-[[ $(result folders) == CANCELLED* && -d $DOCS/abc ]] || fail 'Open cancellation removed created folder'
-wait_for 'Open remained mapped' unmapped
-
-m=$(mark)
-client choose select_folder "$DOCS"
-wait_log "$m" 'geometry item ab ' || fail 'Choose Folder did not list ab'
-new_folder "item ab" inside
-shot create-inside
-m=$(mark); keys tap 45 tap 28
-wait_log "$m" "location $DOCS/ab/x$" || fail 'New Folder Inside did not enter ab/x'
-[[ -d $DOCS/ab/x && ! -e $DOCS/x ]] && mapped || fail 'wrong parent or unsolicited answer'
-action picker.accept
-[[ $(result choose) == "RESULT $DOCS/ab/x" ]] || fail 'Choose Folder returned a different directory'
-wait_for 'Choose Folder remained mapped' unmapped
-
-m=$(mark)
-client destination save "$DOCS" original.txt
-wait_log "$m" 'new folder access 0' || fail 'Save destination not writable'
-new_folder shortcut
-m=$(mark); keys tap 44 tap 28
-wait_log "$m" "location $DOCS/z$" || fail 'shortcut did not navigate after creating z'
-[[ -d $DOCS/z ]] && mapped || fail 'Create answered Save'
-action picker.accept
-[[ $(result destination) == "RESULT $DOCS/z/original.txt" ]] || fail 'Save lost filename or destination'
-wait_for 'Save remained mapped' unmapped
-echo 'PASS New Folder (toolbar, background retry, inside, shortcut, exact results, cancellation)'
+if [[ -n ${FILEOPS:-} ]]; then
+  source "$ROOT/tests/e2e/files_picker_folders.inc"
+fi
 
 client open open "$DOCS"
 wait_for "the primary button does not read Open" grep -Fq "picker primary [Open]" "$OUT/picker.log"
@@ -168,12 +116,59 @@ action picker.accept
 wait_for "the picker window stayed open after Open" unmapped
 echo "PASS open (txt filter hides note.png, Space previews)"
 
+LOG=$OUT/picker.log
+open_row() {
+  local x y w
+  w=$(win)
+  read -r x y < <(grep -F "geometry item $1 " "$LOG" | tail -1 | awk '{print $(NF-1), $NF}')
+  run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" \
+    click 272 pause 80 click 272 > /dev/null
+}
+
+mkdir -p "$DOCS/Nested"
+echo old > "$DOCS/Nested/old.txt"
+before=$(wc -l < "$LOG")
 client save save "$DOCS" draft.txt
-action picker.name "[<'report.txt'>]"
+wait_log "$before" 'geometry item Nested ' || fail "Save opened without a browser"
+shot save-browser
+keys tap 45 # typing x replaces the selected stem, not the extension
+open_row Nested
+wait_log "$before" "location $DOCS/Nested$" || fail "Save did not navigate into Nested"
+wait_log "$before" 'geometry item old.txt ' || fail "the nested file was not listed"
+shot save-nested
 action picker.accept
-[[ $(result save) == "RESULT $DOCS/report.txt" ]] || fail "SaveFile returned: $(result save)"
+[[ $(result save) == "RESULT $DOCS/Nested/x.txt" ]] || fail "SaveFile lost the destination or name: $(result save)"
+[[ ! -e $DOCS/Nested/x.txt ]] || fail "the picker, not the caller, wrote x.txt"
 wait_for "the picker window stayed open after Save" unmapped
-echo "PASS save"
+echo "PASS Save navigates with the edited stem and does not write output"
+
+echo other > "$DOCS/old.txt"
+before=$(wc -l < "$LOG")
+client replace save "$DOCS" draft.txt
+wait_log "$before" 'geometry item old.txt ' || fail "Save did not show the existing file"
+open_row old.txt
+run "$ANDROMEDA" settle > /dev/null
+mapped || fail "activating a file submitted the unrelated draft name"
+action picker.accept
+wait_log "$before" 'picker primary .Replace.' || fail "Save did not ask before replacing old.txt"
+before=$(wc -l < "$LOG")
+open_row Nested
+wait_log "$before" "location $DOCS/Nested$" || fail "Replace blocked navigation"
+wait_log "$before" 'picker primary .Save.' || fail "stale Replace carried over into Nested"
+action picker.accept
+wait_log "$before" 'picker primary .Replace.' || fail "new target did not require its own Replace"
+shot save-replace
+mapped || fail "Replace for the parent applied to the child"
+action picker.accept
+[[ $(result replace) == "RESULT $DOCS/Nested/old.txt" ]] || fail "wrong Replace URI: $(result replace)"
+[[ $(cat "$DOCS/old.txt") == other && $(cat "$DOCS/Nested/old.txt") == old ]] || fail "picker wrote before caller"
+wait_for "the picker window stayed open after Replace" unmapped
+echo "PASS existing file activation and Replace limited to one destination"
+
+client escape save "$DOCS" draft.txt
+keys tap 1
+[[ $(result escape) == CANCELLED* ]] || fail "Escape did not cancel Save from the name input"
+wait_for "the picker stayed open after Escape" unmapped
 
 client cancel open "$DOCS"
 action picker.cancel

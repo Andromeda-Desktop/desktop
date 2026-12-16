@@ -454,6 +454,7 @@ struct FileBrowser::Ui {
   Node* pathBar = nullptr;  // the rule and the bar: hidden in the immersive Gallery (mockup section 15)
   Node* pathRule = nullptr;
   bool pathBarWanted = false;
+  bool pathBarAbove = false;
   Flex* crumbRow = nullptr; // split pane only
   Label* status = nullptr;
   Flex* selChip = nullptr; // "N selected" and its clear button, in place of the crumbs while items are selected
@@ -1601,6 +1602,8 @@ void FileBrowser::refreshSidebar() {
   }
 }
 
+void FileBrowser::setPathBarAbove(bool above) { m_ui->pathBarAbove = above; }
+
 std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   const float s = m_ui->scale;
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
@@ -1948,8 +1951,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
 
   auto rule = ui::separator({.gradientEdges = false});
   m_ui->pathBarWanted = pathBar;
-  rule->setVisible(pathBar && m_options.view != View::Gallery);
-  m_ui->pathRule = content->addChild(std::move(rule));
+  rule->setVisible(pathBar && (m_ui->pathBarAbove || m_options.view != View::Gallery));
+  m_ui->pathRule = m_ui->pathBarAbove ? content->insertChildAt(0, std::move(rule)) : content->addChild(std::move(rule));
   // Command bar (.agent/scratch/design-files-selbar concept B): one row high in every state, so the grid never moves.
   // Crumbs and status, or the selection chip and its size; then the icon-size slider and the host's commands.
   auto path = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .paddingH = Tokens::spaceP8 * s,
@@ -1996,8 +1999,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       refreshBarActions();
     }
   });
-  path->setVisible(pathBar && m_options.view != View::Gallery);
-  m_ui->pathBar = content->addChild(std::move(path));
+  path->setVisible(pathBar && (m_ui->pathBarAbove || m_options.view != View::Gallery));
+  m_ui->pathBar = m_ui->pathBarAbove ? content->insertChildAt(0, std::move(path)) : content->addChild(std::move(path));
 
   // The old nodes owned the running springs, and their completions were dropped with them: settle at the targets.
   ++m_presentGen;
@@ -3070,14 +3073,15 @@ void FileBrowser::refreshChrome() {
   const bool selecting = !m_selected.empty();
   updateStatDemand(selecting);
   if (ui.zoom != nullptr) {
-    const bool zoom = m_options.view == View::Icons && !selecting;
+    const bool zoom = !ui.pathBarAbove && m_options.view == View::Icons && !selecting;
     ui.zoom->setVisible(zoom);
     ui.zoom->setParticipatesInLayout(zoom);
   }
   if (ui.selChip != nullptr) {
-    ui.selChip->setVisible(selecting);
-    ui.selGrow->setVisible(selecting);
-    ui.pathRow->setVisible(!selecting);
+    const bool chip = selecting && !ui.pathBarAbove;
+    ui.selChip->setVisible(chip);
+    ui.selGrow->setVisible(chip);
+    ui.pathRow->setVisible(!chip);
     ui.selCount->setText(std::format("{} selected", m_selected.size()));
   }
   syncListHeader();
@@ -3496,8 +3500,8 @@ void FileBrowser::setView(View view) {
     }
     m_ui->viewMix = 1.0F;
     m_ui->cur().root->setVisible(!own(view));
-    m_ui->pathBar->setVisible(m_ui->pathBarWanted && view != View::Gallery);
-    m_ui->pathRule->setVisible(m_ui->pathBarWanted && view != View::Gallery);
+    m_ui->pathBar->setVisible(m_ui->pathBarWanted && (m_ui->pathBarAbove || view != View::Gallery));
+    m_ui->pathRule->setVisible(m_ui->pathBarWanted && (m_ui->pathBarAbove || view != View::Gallery));
     syncColumns();
     syncGallery();
     refreshRows();

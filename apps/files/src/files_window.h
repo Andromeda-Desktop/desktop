@@ -49,11 +49,9 @@ struct KeyboardEvent;
 // listing, jobs with conflicts and undo, the toast, and picker mode.
 class FilesWindow {
 public:
-  static constexpr std::uint32_t kPickerWidth = 800; // the expanded picker (logical px before ui scale)
-  static constexpr std::uint32_t kPickerHeight = 520;
+  enum class Mode { Files, Photos, Picker };
 
-  // photos: a Photos window (dev.andromeda.Photos): it keeps no last place, tabs or folder views for Files.
-  FilesWindow(FilesApp& app, AppWindow& window, std::filesystem::path location, bool photos = false);
+  FilesWindow(FilesApp& app, AppWindow& window, std::filesystem::path location, Mode mode);
   ~FilesWindow();
 
   FilesWindow(const FilesWindow&) = delete;
@@ -63,6 +61,9 @@ public:
   void goTrash();
   void goThisPc();
   void refreshPlaces() {
+    if (isPicker()) {
+      syncPickerDirectory(true);
+    }
     buildPlaces();
     loadTrash();
   }
@@ -473,10 +474,10 @@ private:
   struct FolderSheet;
   std::shared_ptr<PickerDirectory> m_pickerDirectory;
   std::shared_ptr<FolderSheet> m_folderSheet;
-  class Button* m_folderButton = nullptr;
-  void syncPickerDirectory();
+  std::weak_ptr<class Button*> m_folderButton; // retained only by the current scene's button
+  void syncPickerDirectory(bool recheck = false);
   void updateFolderButton();
-  void askPickerFolder(const std::filesystem::path& destination);
+  void askPickerFolder(const std::filesystem::path& destination, std::uint64_t rowInode = 0);
   void submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet);
   void cancelPickerFolder();
   [[nodiscard]] std::unique_ptr<Node> buildPickerFolderSheet(const std::shared_ptr<FolderSheet>& sheet, float scale);
@@ -485,19 +486,31 @@ private:
     PickerPortal::Request request;
     std::string name;
     std::optional<std::size_t> filter;
-    std::string confirmReplace; // the name the last Save found taken; a second Save of it replaces
+    struct Target {
+      std::filesystem::path path;
+      std::uintmax_t device, inode;
+      std::int64_t changed, nanos;
+      bool operator==(const Target&) const = default;
+    };
+    std::optional<Target> confirmReplace;
+    std::filesystem::path destination;
+    std::size_t anchor = 0, caret = 0;
+    std::string saveError;
     std::vector<PickerPortal::Choice> choices;
     bool nameFocused = false; // the stem is selected and focused once, on the first build
-    bool expanded = false;    // Save: false = the compact sheet (name, Tags, Where); true = the full browser
     std::vector<std::string> tags; // Save: tags to set on the file once the app has written it
   };
-  [[nodiscard]] std::unique_ptr<Node> buildSaveCompact(float scale);
-  void expandPicker();
+  void openPickerOptions(const Node* anchor, bool tags);
   class Button* m_pickerPrimary = nullptr; // relabelled in place as the selection changes ("Open 2 Items")
+  class Label* m_pickerNote = nullptr;
+  class Label* m_pickerDestination = nullptr;
+  class Input* m_pickerName = nullptr;
+  [[nodiscard]] std::filesystem::path pickerDestination() const;
+  void updatePickerFooter();
   [[nodiscard]] std::string pickerPrimaryLabel() const;
   void rememberPickerFolder() const;
   std::optional<Picker> m_picker;
   void pickerAnswer(PickerPortal::Answer answer);
   void applyPickerFilter();
-  [[nodiscard]] std::unique_ptr<Node> buildPickerFooter(float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildPickerFooter(float scale, float width);
 };
