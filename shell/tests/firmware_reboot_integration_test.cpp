@@ -1,8 +1,13 @@
 #include "compositors/compositor_platform.h"
 #include "core/deferred_call.h"
+#include "dbus/system_bus.h"
+#include "ipc/ipc_service.h"
 #include "protocols/bus_names.h"
+#include "shell/control_center/sheet/power_menu_page.h"
 #include "shell/lockscreen/lock_screen.h"
+#include "shell/panel/panel_manager.h"
 #include "shell/session/session_action_runner.h"
+#include "shell/session/session_guard.h"
 #include "tests/test_check.h"
 
 #include <chrono>
@@ -38,11 +43,13 @@ int main() {
           })
       )
       .forInterface("org.andromeda.System1.Login");
+  SystemBus bus;
   const auto pump = [&](auto ready) {
     const auto end = std::chrono::steady_clock::now() + 5s;
     while (!ready() && std::chrono::steady_clock::now() < end) {
       while (mock->processPendingEvent()) {
       }
+      bus.processPendingEvents();
       DeferredCall::drainWakeFd();
       for (auto& fn : DeferredCall::takePending()) {
         fn();
@@ -85,4 +92,37 @@ int main() {
   check("yes", false, true);
   check("no", true, false);
   check("na", true, false);
+
+  // Alt + Restart in Control Center is a manual action, not an unattended session command.
+  PanelManager panels;
+  IpcService ipc;
+  int sessions = 0;
+  int ordinaryRestarts = 0;
+  ipc.bind(noctalia::cli::msg::session, [&](const std::string&) {
+    ++sessions;
+    return "ok\n";
+  });
+  ipc.bind(noctalia::cli::msg::powerOverlay, [&](const std::string& args) {
+    TEST_CHECK(args == "end reboot");
+    ++ordinaryRestarts;
+    return "ok\n";
+  });
+  availability = "challenge";
+  SessionGuard guard;
+  guard.initialize(&bus, &ipc);
+  pump([&] { return guard.firmwareSetup(); });
+
+  queries = sent = 0;
+  requestedInteractive = false;
+  SessionActionRunner runner(platform, lockScreen);
+  ControlCenterServices services{.ipc = &ipc, .sessionGuard = &guard};
+  runSessionAction("reboot", services, true);
+  TEST_CHECK(sessions == 0 && ordinaryRestarts == 0); // Missing callback must not restart normally.
+  services.requestFirmwareReboot = [&] { runner.requestFirmwareReboot(true); };
+  runSessionAction("reboot", services);
+  TEST_CHECK(ordinaryRestarts == 1 && sessions == 0);
+  runSessionAction("reboot", services, true);
+  TEST_CHECK(sessions == 0 && ordinaryRestarts == 1);
+  pump([&] { return sent == 1; });
+  TEST_CHECK(queries == 1 && requestedInteractive);
 }

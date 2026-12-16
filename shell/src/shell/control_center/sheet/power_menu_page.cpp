@@ -283,12 +283,17 @@ void PowerMenuPage::run(const std::string& action) { runSessionAction(action, m_
 void runSessionAction(const std::string& action, const ControlCenterServices& services, bool toFirmware) {
   SessionGuard* guard = services.sessionGuard;
   const bool firmware = action == "reboot" && toFirmware && guard != nullptr && guard->firmwareSetup();
-  PanelManager::instance().closePanel();
-  if (services.ipc == nullptr) {
+  if (firmware) {
+    // The session IPC is deliberately unattended. Only this explicit click may prompt.
+    // Copy before closing the panel: the services belong to the page we're dismissing.
+    if (auto request = services.requestFirmwareReboot) {
+      PanelManager::instance().closePanel();
+      request();
+    }
     return;
   }
-  if (firmware) {
-    (void)services.ipc->execute("session reboot_uefi");
+  PanelManager::instance().closePanel();
+  if (services.ipc == nullptr) {
     return;
   }
   // A block inhibitor holds the machine: Restart and Shut Down wait for it ("When done", island live activity).
