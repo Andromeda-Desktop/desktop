@@ -1218,6 +1218,7 @@ if build_tests
     'damage_region',
     'key_chord_names',
     'update_run',
+    'session_outdated',
     'dconf_read',
     'accent_pick',
     'system_font',
