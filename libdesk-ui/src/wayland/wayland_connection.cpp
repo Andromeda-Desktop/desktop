@@ -1051,7 +1051,7 @@ std::string WaylandConnection::requestActivationToken(wl_surface* surface, const
 
 void WaylandConnection::requestTokenAsync(
     wl_surface* surface, const std::string& appId, std::optional<std::uint32_t> serial,
-     std::function<void(std::string token)> done
+    std::function<void(std::string token)> done
 ) const {
   if (m_xdgActivation == nullptr || m_display == nullptr) {
     done({});

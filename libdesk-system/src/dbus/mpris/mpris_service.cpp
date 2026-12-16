@@ -882,12 +882,12 @@ void MprisService::checkNativePresentOwner(NativePresent request, bool mprisChec
         .uponReplyInvoke(
             [this, alive, request = std::move(request), mprisChecked](
                 std::optional<sdbus::Error> error, const std::string& owner
-            ) mutable {
+            ) {
               if (alive.expired() || error || owner != request.owner || !nativePresentCurrent(request)) {
                 return;
               }
               if (!mprisChecked) {
-                checkNativePresentOwner(std::move(request), true);
+                checkNativePresentOwner(request, true);
                 return;
               }
               // Address the unique owner. If it exits after the check, the
