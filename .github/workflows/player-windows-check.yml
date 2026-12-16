@@ -1,0 +1,459 @@
+# Temporary branch-only verification. Remove after collecting results.
+name: Player private native PipeWire session comparison
+on:
+  push:
+    branches: [ci/player-windows-8757919c]
+    paths: [.github/workflows/player-windows-check.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: player-complete-pipewire-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b833a9253a5499bc7566b9f48d1f8c656175b4fd
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Build Ubuntu test image
+        run: |
+          set -o pipefail
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          docker run --rm andromeda-build:ubuntu-26.04 sh -c 'dpkg-query -W "libpipewire*" "libspa-0.2*" || true; dpkg-query -S /usr/share/pipewire/client.conf || true; if [ ! -f /usr/share/pipewire/client.conf ]; then echo "Base image lacks client.conf"; fi'
+          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin pipewire pipewire-pulse wireplumber libpipewire-0.3-common pulseaudio-utils libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
+            "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
+              docker build --progress=plain -f - -t player-test .
+      - name: Compare private PipeWire parent, ordinary, prepared and deferred-probe engines
+        run: |
+          set -eo pipefail
+          mkdir -p player-evidence
+          cat > player-evidence/ctrl.cpp <<'EOF'
+          #include "player_session.h"
+          
+          #include "core/poll_loop.h"
+          
+          #include <algorithm>
+          #include <cerrno>
+          #include <chrono>
+          #include <cmath>
+          #include <optional>
+          #include <poll.h>
+          #include <print>
+          
+          namespace {
+            using namespace std::chrono_literals;
+            using Kind = MpvPlayer::TrackKind;
+          
+            std::int64_t subtitle(const MpvPlayer& player) {
+              const auto& tracks = player.state().tracks;
+              const auto it = std::ranges::find_if(tracks, [](const MpvPlayer::Track& track) {
+                return track.kind == Kind::Subtitle && track.selected;
+              });
+              return it == tracks.end() ? 0 : it->id;
+            }
+          }
+          
+          #include <execinfo.h>
+          #include <thread>
+          #include <csignal>
+          #include <pthread.h>
+          #include <unistd.h>
+          #include <sys/syscall.h>
+          #include <filesystem>
+          #include <fstream>
+          int main(int argc, char** argv) {
+            std::signal(SIGUSR1, [](int) {
+              void* calls[40];
+              int n = backtrace(calls, 40);
+              backtrace_symbols_fd(calls, n, STDERR_FILENO);
+            });
+            std::thread([] {
+              std::this_thread::sleep_for(std::chrono::seconds(12));
+              for(auto& entry : std::filesystem::directory_iterator("/proc/self/task")) {
+                std::string name;
+                std::ifstream f(entry.path() / "comm");
+                std::getline(f, name);
+                int tid = std::stoi(entry.path().filename());
+                if(tid == gettid()) continue;
+                std::fprintf(stderr, "thread %d %s\n", tid, name.c_str());
+                syscall(SYS_tgkill, getpid(), tid, SIGUSR1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+              }
+              _exit(99);
+            }).detach();
+          
+            if (argc != 3) {
+              return 1;
+            }
+          
+            PollLoop loop(PollLoop::Kind::Worker);
+            int firstEvents = 0;
+            int secondEvents = 0;
+            std::optional<PlayerSession> first(std::in_place);
+            PlayerSession second;
+            auto& a = first->engine();
+            auto& b = second.engine();
+            if (!a.initialize() || !b.initialize()) {
+              return 77;
+            }
+            const auto onFirst = [&](bool) { ++firstEvents; };
+            first->attach(loop, onFirst);
+            second.attach(loop, [&](bool) { ++secondEvents; });
+          
+            const auto wait = [&](const char* what, auto ready) {
+              const auto deadline = std::chrono::steady_clock::now() + 4s;
+              do {
+                std::vector<pollfd> fds;
+                loop.prepare(fds);
+                if (poll(fds.data(), fds.size(), 50) < 0) {
+                  if (errno == EINTR) {
+                    continue;
+                  }
+                  break;
+                }
+                loop.dispatch(fds);
+                if (ready()) {
+                  return true;
+                }
+              } while (std::chrono::steady_clock::now() < deadline);
+              std::println(stderr, "player_session: {}", what);
+              return false;
+            };
+            const auto sources = [&] {
+              std::vector<pollfd> fds;
+              loop.prepare(fds);
+              return fds.size();
+            };
+          
+          
+            if (!a.load(argv[1], 0.0) || !a.append(argv[1]) || !wait("peer", [&] {return a.state().position > 0.1 && a.state().queueCount == 2;})) return 1;
+            for(int step=0; step<5; ++step) {
+              std::fprintf(stderr,"step=%d\n",step);
+              PlayerSession p;
+              p.attach(loop,[](bool){});
+              auto& c=p.engine();
+              double before=a.state().position;
+              std::string missing = std::string(argv[1]) + ".missing";
+              if (!c.load(step<2 ? missing : argv[1],0.0)) return 1;
+              c.setPaused(true);
+              if (step==1 && !c.append(argv[1])) return 1;
+              if (step==2) c.stop();
+              if (step!=3 && !wait("peer advanced and candidate settled", [&]{
+                  return a.state().position > before && (step!=1 || (c.state().queuePos==1 && c.state().duration>0));
+              })) return 1;
+              std::fprintf(stderr,"leaving scope\n");
+            }
+            return sources()==2 && !a.state().paused && a.state().queueCount==2 ? 0 : 1;
+          }
+          EOF
+          cat > player-evidence/hot.cpp <<'EOF'
+          #include "player_session.h"
+          
+          #include "core/poll_loop.h"
+          
+          #include <algorithm>
+          #include <cerrno>
+          #include <chrono>
+          #include <cmath>
+          #include <optional>
+          #include <poll.h>
+          #include <print>
+          
+          namespace {
+            using namespace std::chrono_literals;
+            using Kind = MpvPlayer::TrackKind;
+          
+            std::int64_t subtitle(const MpvPlayer& player) {
+              const auto& tracks = player.state().tracks;
+              const auto it = std::ranges::find_if(tracks, [](const MpvPlayer::Track& track) {
+                return track.kind == Kind::Subtitle && track.selected;
+              });
+              return it == tracks.end() ? 0 : it->id;
+            }
+          }
+          
+          int main(int argc, char** argv) {
+            if (argc != 3) {
+              return 1;
+            }
+          
+            PollLoop loop(PollLoop::Kind::Worker);
+            int firstEvents = 0;
+            int secondEvents = 0;
+            std::optional<PlayerSession> first(std::in_place);
+            PlayerSession second;
+            auto& a = first->engine();
+            auto& b = second.engine();
+            if (!a.initialize() || !b.initialize()) {
+              return 77;
+            }
+            const auto onFirst = [&](bool) { ++firstEvents; };
+            first->attach(loop, onFirst);
+            second.attach(loop, [&](bool) { ++secondEvents; });
+          
+            const auto wait = [&](const char* what, auto ready) {
+              const auto deadline = std::chrono::steady_clock::now() + 4s;
+              do {
+                std::vector<pollfd> fds;
+                loop.prepare(fds);
+                if (poll(fds.data(), fds.size(), 50) < 0) {
+                  if (errno == EINTR) {
+                    continue;
+                  }
+                  break;
+                }
+                loop.dispatch(fds);
+                if (ready()) {
+                  return true;
+                }
+              } while (std::chrono::steady_clock::now() < deadline);
+              std::println(stderr, "player_session: {}", what);
+              return false;
+            };
+            const auto sources = [&] {
+              std::vector<pollfd> fds;
+              loop.prepare(fds);
+              return fds.size();
+            };
+          
+            using Mode = MpvPlayer::LoadMode;
+            using Handoff = MpvPlayer::Handoff;
+            const std::vector<std::string> queue{argv[1], argv[1]};
+            const std::vector<std::string> next{argv[1]};
+            if (sources() != 2 || !first->openDocuments(queue, 0.0, Mode::ReplaceAndPlay)
+                || first->openDocuments(next, 0.0, Mode::PrepareHandoff)
+                || !wait("first plays before handoff", [&] {
+                     return !a.state().paused && a.state().position > 0.1 && a.state().queueCount == 2
+                         && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id);
+                   })) {
+              return 1;
+            }
+          
+            if (second.openDocuments({}, 0.0, Mode::PrepareHandoff)
+                || !second.openDocuments(next, 0.0, Mode::PrepareHandoff) || b.finishHandoffFrom(a)
+                || second.openDocuments(queue, 0.0, Mode::PrepareHandoff)
+                || !wait("the new session is ready but paused while the original plays", [&] {
+                     return b.handoff() == Handoff::Ready && b.state().paused && !a.state().paused;
+                   })) {
+              return 1;
+            }
+            if (!b.state().outputs.empty()) {
+              return 1;
+            }
+            const auto previousMedia = a.state().media.ticket();
+            const auto previousPosition = a.state().position;
+            if (b.finishHandoffFrom(b) || !b.finishHandoffFrom(a) || b.finishHandoffFrom(a)
+                || !wait("handoff pauses first in place and plays second", [&] {
+                     return a.state().paused && !b.state().paused && b.state().position > 0.1;
+                   })
+                || !a.state().media.current(previousMedia) || a.state().position + 0.1 < previousPosition
+                || a.state().queuePos != 0
+                || !wait("callbacks, seekability and independent queue counts", [&] {
+                     return firstEvents > 0 && secondEvents > 0 && a.state().canSeek() && b.state().canSeek()
+                           && a.state().queueCount == 2 && b.state().queueCount == 1
+                           && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id)
+                           && std::ranges::contains(b.state().outputs, "auto", &MpvPlayer::Output::id);
+                   })) {
+              return 1;
+            }
+          
+          
+            const auto named = [](const MpvPlayer& player) {
+              return std::ranges::any_of(player.state().outputs, [](const auto& o) {
+                return o.id=="pipewire/session_fixture";
+              });
+            };
+            std::puts("LOAD"); std::fflush(stdout);
+            if (!wait("both sessions see added sink", [&]{return named(a)&&named(b);})) {
+              for(const auto& o:b.state().outputs) std::println(stderr, "fixture output {}", o.id);
+              return 1;
+            }
+            b.setOutput("pipewire/session_fixture");
+            if(!wait("successor routes to added sink", [&]{
+                 return b.state().output=="pipewire/session_fixture" && a.state().output=="auto";
+               })) return 1;
+            std::puts("UNLOAD"); std::fflush(stdout);
+            if (!wait("both remove sink and successor returns to auto", [&] {
+                return !named(a) && !named(b) && b.state().output=="auto" && a.state().output=="auto" && a.state().paused && !b.state().paused;
+            })) return 1;
+            std::puts("PASS both observed add and removal; successor recovered automatic route");
+            return 0;
+          }
+          EOF
+          cat > player-evidence/output.patch <<'PATCH'
+          --- a/apps/player/src/mpv_player.cpp
+          +++ b/apps/player/src/mpv_player.cpp
+          @@ -227,7 +227,7 @@
+                 {kWidth, {"width", MPV_FORMAT_INT64}},           {kVideoTrack, {"current-tracks/video/id", MPV_FORMAT_INT64}},
+                 {kAlbumArt, {"current-tracks/video/albumart", MPV_FORMAT_FLAG}},
+                 {kTracks, {"track-list", MPV_FORMAT_NODE}}, {kChapters, {"chapter-list", MPV_FORMAT_NODE}},
+          -      {kOutputs, {"audio-device-list", MPV_FORMAT_NODE}}, {kOutput, {"audio-device", MPV_FORMAT_STRING}},
+          +      {kOutput, {"audio-device", MPV_FORMAT_STRING}},
+                 {kSpeed, {"speed", MPV_FORMAT_DOUBLE}}, {kRepeat, {"loop-file", MPV_FORMAT_STRING}},
+                 {kQueuePos, {"playlist-pos", MPV_FORMAT_INT64}},  {kQueueCount, {"playlist-count", MPV_FORMAT_INT64}},
+                 {kHeight, {"height", MPV_FORMAT_INT64}},       {kVolume, {"volume", MPV_FORMAT_DOUBLE}},
+          @@ -757,6 +757,12 @@
+             }
+             if (!paused) {
+               m_handoff = Handoff::None;
+          +    // Observing the device list starts backend hotplug probes, even with no
+          +    // media playing. A pending handoff cannot offer an output picker. Start
+          +    // monitoring once playback commits and keep it through subsequent loads.
+          +    if (m_submittedMedia && !m_monitoringOutputs) {
+          +      m_monitoringOutputs = m_lib->observeProperty(m_mpv, kOutputs, "audio-device-list", MPV_FORMAT_NODE) >= 0;
+          +    }
+             }
+             return true;
+           }
+          --- a/apps/player/src/mpv_player.h
+          +++ b/apps/player/src/mpv_player.h
+          @@ -158,6 +158,7 @@
+             sys::WakeFd m_wake;
+             Handoff m_handoff = Handoff::None;
+             bool m_submittedMedia = false; // The playlist snapshot can still look empty after loadfile was accepted.
+          +  bool m_monitoringOutputs = false;
+             bool m_videoTrack = false;
+             bool m_albumArt = false;
+             bool m_hasCaptions = false;
+          --- a/apps/player/tests/player_session_test.cpp
+          +++ b/apps/player/tests/player_session_test.cpp
+          @@ -74,7 +74,8 @@
+             if (sources() != 2 || !first->openDocuments(queue, 0.0, Mode::ReplaceAndPlay)
+                 || first->openDocuments(next, 0.0, Mode::PrepareHandoff)
+                 || !wait("first plays before handoff", [&] {
+          -           return !a.state().paused && a.state().position > 0.1 && a.state().queueCount == 2;
+          +           return !a.state().paused && a.state().position > 0.1 && a.state().queueCount == 2
+          +               && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id);
+                    })) {
+               return 1;
+             }
+          @@ -103,7 +104,7 @@
+                        const auto& state = mixed.engine().state();
+                        return state.queuePos == 1 && state.duration > 0.0 && state.paused && a.state().position > before;
+                      })
+          -        || mixed.engine().handoff() != Handoff::Failed || mixed.engine().finishHandoffFrom(a) || a.state().paused) {
+          +        || !mixed.engine().state().outputs.empty() || mixed.engine().handoff() != Handoff::Failed || mixed.engine().finishHandoffFrom(a) || a.state().paused) {
+                 return 1;
+               }
+             }
+          @@ -119,7 +120,7 @@
+                 cancelled.engine().stop();
+                 if (!wait("stop revokes preparation before dispatch", [&] {
+                       return cancelled.engine().handoff() == Handoff::None && a.state().position > beforeCancel;
+          -          }) || cancelled.engine().finishHandoffFrom(a)) {
+          +          }) || !cancelled.engine().state().outputs.empty() || cancelled.engine().finishHandoffFrom(a)) {
+                   return 1;
+                 }
+               }
+          @@ -135,6 +136,9 @@
+                 || !wait("the new session is ready but paused while the original plays", [&] {
+                      return b.handoff() == Handoff::Ready && b.state().paused && !a.state().paused;
+                    })) {
+          +    return 1;
+          +  }
+          +  if (!b.state().outputs.empty()) {
+               return 1;
+             }
+             const auto previousMedia = a.state().media.ticket();
+          @@ -147,7 +151,9 @@
+                 || a.state().queuePos != 0
+                 || !wait("callbacks, seekability and independent queue counts", [&] {
+                      return firstEvents > 0 && secondEvents > 0 && a.state().canSeek() && b.state().canSeek()
+          -                 && a.state().queueCount == 2 && b.state().queueCount == 1;
+          +                 && a.state().queueCount == 2 && b.state().queueCount == 1
+          +                 && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id)
+          +                 && std::ranges::contains(b.state().outputs, "auto", &MpvPlayer::Output::id);
+                    })) {
+               return 1;
+             }
+          PATCH
+          cat > player-evidence/output.sha256 <<'SUMS'
+          fd767b7da6ea1eeba3c9bd6f5c8b5a91ac2c8403b2cac5023b9a9f8861a5e894  apps/player/src/mpv_player.cpp
+          8b68148992d5c2730362a6e70298ffed49b392a700e946eb040ef00bafa0c44e  apps/player/src/mpv_player.h
+          3ef93e0e026d55a352d8ed33474c65d18c45789bcadc8b48824cfa67b2317660  apps/player/tests/player_session_test.cpp
+          SUMS
+          cat > player-evidence/runner.sh <<'SH'
+          #!/bin/bash
+          set -euo pipefail
+          dpkg-query -W pipewire pipewire-bin wireplumber libpipewire-0.3-common libmpv2
+          dpkg-query -S /usr/share/pipewire/client.conf
+          test -r /usr/share/pipewire/client.conf
+          pipewire > /tmp/pw.log 2>&1 &
+          for i in $(seq 1 100); do if pw-cli info 0 >/dev/null 2>&1; then break; fi; sleep 0.1; done
+          pw-cli info 0 | head -10 || true
+          wireplumber > /tmp/wp.log 2>&1 &
+          pipewire-pulse > /tmp/pwp.log 2>&1 &
+          for i in $(seq 1 100); do if pactl info >/dev/null 2>&1; then break; fi; sleep 0.1; done
+          pactl info || { tail -20 /tmp/pw.log /tmp/wp.log /tmp/pwp.log; exit 1; }
+          pactl load-module module-null-sink sink_name=fixture_default
+          pactl set-default-sink fixture_default
+          pactl list short sinks
+          sed "s/ao=null/ao=pipewire/" apps/player/tests/track_selection.sh > /tmp/pw.sh
+          failed=0
+          for backend in null pipewire; do
+            testscript=apps/player/tests/track_selection.sh
+            count=15
+            if [ "$backend" = pipewire ]; then testscript=/tmp/pw.sh; count=5; fi
+            failures=0
+            for i in $(seq 1 "$count"); do
+              log=player-evidence/$mode-$backend-$i.log
+              if MALLOC_PERTURB_=43 timeout -k 2 12 tools/build.sh bash "$testscript" "$PWD/apps/player/build/player_session_test" >"$log" 2>&1; then
+                echo "PASS $mode $backend $i"
+              else
+                echo "FAIL $mode $backend $i $?"
+                tail -10 "$log"
+                failures=$((failures+1))
+                failed=1
+              fi
+            done
+            echo "RESULT $mode $backend failures=$failures/$count"
+          done
+          if [ "$mode" = candidate ]; then
+            cp player-evidence/hot.cpp apps/player/tests/player_session_test.cpp
+            tools/build.sh ninja -j4 -C apps/player/build player_session_test
+            for i in 1 2 3; do
+              timeout -k 2 20 tools/build.sh bash /tmp/pw.sh "$PWD/apps/player/build/player_session_test" |
+                while read -r line; do
+                  echo "$line"
+                  case "$line" in
+                    LOAD) module=$(pactl load-module module-null-sink sink_name=session_fixture); pactl list short sinks;;
+                    UNLOAD) pactl unload-module "$module"; pactl list short sinks;;
+                  esac
+                done
+            done
+          fi
+          exit "$failed"
+          SH
+          parent=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
+          test "$(git rev-parse HEAD~2)" = "$parent"
+          failed=0
+          for mode in parent ordinary prepared candidate; do
+            src=HEAD
+            if [ "$mode" = parent ]; then src=$parent; fi
+            git archive "$src" -- apps/player/src apps/player/tests/player_session_test.cpp | tar -xm
+            git diff --exit-code "$src" -- apps/player/src apps/player/tests/player_session_test.cpp
+            if [ "$mode" = parent ] || [ "$mode" = ordinary ]; then cp player-evidence/ctrl.cpp apps/player/tests/player_session_test.cpp; fi
+            if [ "$mode" = candidate ]; then git apply player-evidence/output.patch; sha256sum -c player-evidence/output.sha256; fi
+            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/user -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e mode="$mode" \
+              -v "$PWD:/src" -w /src player-test bash -ec '
+                export XDG_RUNTIME_DIR=/tmp/run
+                mkdir -p -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+                if [ ! -d apps/player/build ]; then tools/build.sh meson setup --buildtype=debug apps/player/build apps/player; fi
+                tools/build.sh ninja -j4 -C apps/player/build player_session_test
+                dbus-run-session -- bash player-evidence/runner.sh
+              ' |& tee player-evidence/$mode-build.log || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: player-native-pipewire
+          path: player-evidence/
