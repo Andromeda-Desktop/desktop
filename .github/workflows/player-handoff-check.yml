@@ -1,5 +1,5 @@
 # Temporary branch-only verification. Remove after collecting results.
-name: Player full native desktop stack with isolated running PipeWire
+name: Player paired seek, in-process PiP ordering and live PipeWire stress
 on:
   push:
     branches: [ci/player-handoff-d9d30a79]
@@ -22,6 +22,32 @@ jobs:
           ref: 67c6c161909217b0d3eeb980c3329d8a145bc016
           fetch-depth: 7
           persist-credentials: false
+      - name: Build Ubuntu test image
+        run: |
+          set -o pipefail
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin pipewire pipewire-pulse wireplumber libpipewire-0.3-common pulseaudio-utils libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
+            "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
+              docker build --progress=plain -f - -t player-test .
+      - name: Build exact parent executable
+        run: |
+          set -eo pipefail
+          base=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
+          test "$(git rev-parse HEAD~6)" = "$base"
+          git diff --exit-code "$base" HEAD -- tests/e2e/player_library.sh tests/e2e/player_resume.sh tests/e2e/lib.sh libdesk-app libdesk-ui compositor
+          git archive "$base" apps/player | tar xf -
+          git diff --exit-code "$base" -- apps/player/src apps/player/meson.build
+          mkdir -p player-evidence
+          sha256sum tests/e2e/player_library.sh
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
+            -v "$PWD:/src" -w /src player-test bash -ec '
+              tools/build.sh meson setup --buildtype=debug apps/player/build-base apps/player
+              tools/build.sh ninja -j4 -C apps/player/build-base andromeda-player
+              ldd apps/player/build-base/andromeda-player | grep andromeda-player
+            ' |& tee player-evidence/build-base.log
+          git archive HEAD apps/player | tar xf -
+          git diff --exit-code HEAD -- apps/player/src apps/player/meson.build
       - name: Apply the candidate to a disposable checkout only
         run: |
           set -eo pipefail
@@ -294,22 +320,56 @@ jobs:
                cancelOpen();
                return;
              }
+          --- a/apps/player/tests/player_window_fixture.cpp
+          +++ b/apps/player/tests/player_window_fixture.cpp
+          @@ -35,7 +35,12 @@
+                 reply({Decision::Local, 0, remote.confirm});
+                 break;
+               case 6:
+          -      late.start(std::chrono::milliseconds(1700), [reply, remote] {
+          +      late.start(std::chrono::milliseconds(1700), [reply, remote, &app, start = std::chrono::steady_clock::now()] {
+          +        // Sample on the UI loop immediately before delivery. Polling the compositor
+          +        // from the shell may only return after this callback has already run.
+          +        const auto elapsed = std::chrono::steady_clock::now() - start;
+          +        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+          +        std::fprintf(stderr, "pre-PiP reply hosts=%zu ms=%lld\n", app.windows().size(), static_cast<long long>(ms));
+                   reply(remote);
+                   std::fprintf(stderr, "pre-PiP response delivered\n");
+                 });
+          --- a/tests/e2e/player_windows.sh
+          +++ b/tests/e2e/player_windows.sh
+          @@ -90,8 +90,19 @@
+           wait_for "pending PiP did not open" windows "$APP.PiP" 1
+           action view.pip
+           wait_for "pending PiP did not close" windows "$APP.PiP" 0
+          -! logged windows 'pre-PiP response delivered' || fail "roster replay did not return to main before reply"
+           wait_for "no response after PiP roundtrip" logged windows 'pre-PiP response delivered'
+          +# Both transfers and removal of the PiP host must precede the callback, and
+          +# the callback must precede the 2s timeout or this would only test expiration.
+          +awk '
+          +  /^resolve 6 hosts=1$/ { pending=1; next }
+          +  pending && /video moved to a new window/ { moves++ }
+          +  pending && /^pre-PiP reply hosts=1 ms=[0-9]+$/ {
+          +    sub(/^ms=/, "", $4)
+          +    if (moves == 2 && $4 + 0 < 2000) ok=1
+          +    pending=0
+          +  }
+          +  END { exit !ok }
+          +' "$OUT/windows.log" || fail "roster replay did not return to main before an on-time reply"
+           windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "stale roster accepted"
+           echo "PASS stale decision ignored after main to PiP to main"
+           open_files "['file://$HOME_DIR/second.mkv']"
           PATCH
           sha256sum -c - <<'SUMS'
           de4b5b3db4926843ee59f73c7c8c149655d28d95565818ef9db418fa33c0bf4b  apps/player/src/mpv_player.cpp
           c504aaa97434ba08acdf15a5e188a1d1624cc0b79910310b3dee4c37d44451f8  apps/player/src/mpv_player.h
           a2437128628242eae9d81297d62b67efdc2c5172618e57925fd92f0b5735fad9  apps/player/tests/player_session_test.cpp
           5aa5cdee563662bcccbc2e64e5f884cfb766707c807c93309d73f07f7888dba3  apps/player/src/player_app.cpp
+          9ab981ea0344925547e2919635c8b3ab08ec7ba08d1a3602d3329501906fda1f  apps/player/tests/player_window_fixture.cpp
+          55c579793779eaa52107b7fa78beaa2fa426b0c6bf7efbf138c36ac5291f73e8  tests/e2e/player_windows.sh
           SUMS
+          git ls-files -s tests/e2e/player_windows.sh
           git diff --check
-      - name: Build Ubuntu test image
-        run: |
-          set -o pipefail
-          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
-          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
-            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin pipewire pipewire-pulse wireplumber libpipewire-0.3-common pulseaudio-utils libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
-            "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
-              docker build --progress=plain -f - -t player-test .
       - name: Start a private daemon for each test container
         run: |
           mkdir -p player-evidence
@@ -329,7 +389,17 @@ jobs:
           for i in $(seq 1 100); do if pactl info >/dev/null 2>&1; then break; fi; sleep 0.1; done
           pactl info || { tail -20 /tmp/pw.log /tmp/wp.log /tmp/pwp.log; exit 1; }
           pactl load-module module-null-sink sink_name=fixture_default
-          pactl set-default-sink fixture_default
+          # PipeWire-Pulse returns a module ID before its sink and monitor appear.
+          ready=0
+          for i in $(seq 1 100); do
+            if pactl list short sinks | cut -f2 | grep -Fx fixture_default >/dev/null &&
+               pactl list short sources | cut -f2 | grep -Fx fixture_default.monitor >/dev/null &&
+               pactl set-default-sink fixture_default &&
+               test "$(pactl get-default-sink)" = fixture_default; then ready=1; break; fi
+            sleep 0.1
+          done
+          pactl list short sources
+          test "$ready" -eq 1
           pactl list short sinks
           "$@"
           pw-cli info 0 >/dev/null
@@ -398,8 +468,27 @@ jobs:
               for test in player_windows player_library; do
                 OUT=/src/player-evidence/$test ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash "tests/e2e/$test.sh" || failed=1
               done
-              for attempt in 1 2 3; do
-                for test in player_resume player_pip_subs; do
+              for attempt in 1 2 3 4 5; do
+                order="base candidate"
+                if (( attempt%2 == 0 )); then order="candidate base"; fi
+                for label in $order; do
+                  export PLAYER=/src/apps/player/build/andromeda-player
+                  if [ "$label" = base ]; then export PLAYER=/src/apps/player/build-base/andromeda-player; fi
+                  export OUT=/src/player-evidence/paired-$label-$attempt
+                  mkdir -p "$OUT"
+                  echo "SEEK $label $attempt"
+                  if ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash -x tests/e2e/player_resume.sh 2>"$OUT/trace"; then
+                    echo "PASS paired seek $label $attempt"
+                  else
+                    echo "FAIL paired seek $label $attempt"
+                    failed=1
+                  fi
+                  grep -ha "inhibit want=" "$OUT/first.log" | tail -10 || true
+                  grep -hE "^[+] p=[0-9]|^[+] run .*pointer-client" "$OUT/trace" | tail -18 || true
+                done
+                unset PLAYER
+                if [ "$attempt" -gt 3 ]; then continue; fi
+                for test in player_pip_subs; do
                   echo "PR 156 $test $attempt"
                   export OUT=/src/player-evidence/after-$test-$attempt
                   mkdir -p "$OUT"
