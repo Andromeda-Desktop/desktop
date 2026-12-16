@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 6d419b7e3876db8453593e952f89e0102345cf74
+          ref: ca34c6cc95228c9964ca428c0d6883541aa69f76
           persist-credentials: false
       - name: Build Ubuntu test image
         run: |
