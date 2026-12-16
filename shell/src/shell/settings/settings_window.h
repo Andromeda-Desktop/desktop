@@ -121,7 +121,7 @@ public:
   );
 
   void open(std::string context = "");
-  void toggle(std::string context);
+  void toggle(std::string context, wl_output* output);
   // Another caller changed the speaker sound: read the status again on the Sound page.
   void reloadSpeakerStatus();
   void openToBarWidget(std::string barName, std::string widgetName);

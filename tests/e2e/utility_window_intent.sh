@@ -22,6 +22,7 @@ with_noctalia '
   focused() { window | jq -e "length == 1 and .[0].active" > /dev/null; }
   active_ws() { "$ANDROMEDA" workspaces --json | jq -r ".[] | select(.active) | .id"; }
   hidden() { window | jq -e "length == 1 and (.[0].visible | not)" > /dev/null; }
+  attention_requested() { window | jq -e "length == 1 and .[0].urgent" > /dev/null; }
 
   exercise() {
     app=$1
@@ -44,6 +45,7 @@ with_noctalia '
       settle_shell
       settle_shell
       mapped || fail "$repeat destroyed or duplicated $app"
+      WAIT_S=5 wait_for "$repeat did not request attention for $app" attention_requested
       [[ $(window | jq -r ".[0].id") == "$id" ]] || fail "$repeat replaced $app"
       [[ $(active_ws) == "$ws2" ]] || fail "$repeat stole the workspace"
       [[ $(window | jq -r ".[0].workspace") == "$ws1" ]] || fail "$repeat moved $app without input"
@@ -73,6 +75,7 @@ with_noctalia '
   "$NOCTALIA" msg activity-open > /dev/null
   settle_shell
   settle_shell
+  WAIT_S=5 wait_for "Activity open did not request attention" attention_requested
   [[ $(window | jq -r ".[0].id") == "$id" && $(active_ws) == "$ws2" ]] || fail "Activity open replaced the window or stole the workspace"
 '
 echo PASS

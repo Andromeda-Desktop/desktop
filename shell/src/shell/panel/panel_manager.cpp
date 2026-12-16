@@ -481,7 +481,7 @@ void PanelManager::setCloseSettingsWindowCallback(std::function<void()> callback
   m_closeSettingsWindow = std::move(callback);
 }
 
-void PanelManager::setToggleSettingsWindowCallback(std::function<void(std::string)> callback) {
+void PanelManager::setToggleSettingsWindowCallback(std::function<void(std::string, wl_output*)> callback) {
   m_toggleSettingsWindow = std::move(callback);
 }
 
@@ -514,12 +514,12 @@ void PanelManager::closeSettingsWindow() {
   }
 }
 
-void PanelManager::toggleSettingsWindow(std::string context) {
+void PanelManager::toggleSettingsWindow(std::string context, wl_output* output) {
   if (isOpen() && !m_lifecycle.closing()) {
     closePanel();
   }
   if (m_toggleSettingsWindow) {
-    m_toggleSettingsWindow(std::move(context));
+    m_toggleSettingsWindow(std::move(context), output);
     return;
   }
   if (m_openSettingsWindow) {
@@ -4793,8 +4793,9 @@ void PanelManager::registerIpc(IpcService& ipc) {
     return "ok\n";
   });
 
-  ipc.bind(noctalia::cli::msg::settingsToggle, [this](const std::string& args) -> std::string {
-    toggleSettingsWindow(std::string(StringUtils::trimLeftView(args)));
+  ipc.bind(noctalia::cli::msg::settingsToggle, [this, &ipc](const std::string& args) -> std::string {
+    const auto& origin = ipc.invocationContext();
+    toggleSettingsWindow(std::string(StringUtils::trimLeftView(args)), origin ? origin->output : nullptr);
     return "ok\n";
   });
 }

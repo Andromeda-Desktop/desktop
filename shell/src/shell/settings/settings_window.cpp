@@ -445,15 +445,27 @@ std::optional<LayerPopupParentContext> SettingsWindow::popupParentContextForSurf
 }
 
 bool SettingsWindow::hasPendingInteraction() const noexcept {
-  return m_displayConfirmSecondsLeft > 0 || m_wifiJoin.isOpen() || m_modalHost.isOpen()
+  const bool creatingUser = m_detail.starts_with("users:")
+      && (!m_newUser.fullName.empty() || !m_newUser.login.empty() || !m_newUser.password.empty()
+          || !m_newUser.verify.empty() || m_newUser.admin);
+  return m_displayConfirmSecondsLeft > 0 || m_displayEdits != m_displayBaseline
+      || m_wifiJoin.isOpen() || m_modalHost.isOpen() || m_passwordDraft.busy
+      || !m_passwordDraft.current.empty() || !m_passwordDraft.next.empty() || !m_passwordDraft.verify.empty()
+      || creatingUser || m_newUser.busy || m_userDeleteBusy || (m_detail.starts_with("user:") && m_renaming)
+      || !m_renamingWidgetName.empty() || !m_creatingBarName.empty() || !m_renamingBarName.empty()
+      || !m_renamingMonitorOverrideBarName.empty() || !m_renamingDockMonitorOverride.empty() || !m_pendingGestureKey.empty()
+      || (settings::selectedPageShows(m_selectedSection, "shortcuts") && m_shortcutDraft.adding)
+      || !m_recordingShortcutRow.empty() || m_pendingEncryptedStorageReset
+      || (m_actionsMenuPopup != nullptr && m_actionsMenuPopup->isOpen())
       || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen())
       || (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen())
       || (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen())
       || (m_enrollSheet != nullptr && m_enrollSheet->isOpen());
 }
 
-void SettingsWindow::toggle(std::string context) {
+void SettingsWindow::toggle(std::string context, wl_output* output) {
   if (context.empty() && isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
+      && output != nullptr && m_wayland->outputForSurface(m_surface->wlSurface()) == output
       && !hasPendingInteraction()) {
     close();
     return;
@@ -464,7 +476,7 @@ void SettingsWindow::toggle(std::string context) {
 void SettingsWindow::open(std::string context) {
   // A link to another Settings page must not replace a live confirmation or draft.
   if (isOpen() && !context.empty() && hasPendingInteraction()) {
-    m_surface->requestActivation();
+    m_surface->requestAttention();
     return;
   }
   TooltipManager::instance().forceDestroy();
@@ -534,7 +546,7 @@ void SettingsWindow::open(std::string context) {
     if (navigate) {
       requestSceneRebuild();
     }
-    m_surface->requestActivation();
+    m_surface->requestAttention();
     // E2E hook: a second settings-open shows a modal, since headless tests have no pointer to reach the menus.
     if (const char* modal = (std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") ? std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") : std::getenv("NOCTALIA_SETTINGS_TEST_MODAL")); modal != nullptr && !m_modalHost.isOpen()) {
       DeferredCall::callLaterIfAlive(m_aliveGuard, [this, kind = std::string(modal)] {
@@ -654,7 +666,7 @@ void SettingsWindow::open(std::string context) {
 
 void SettingsWindow::openToBarWidget(std::string barName, std::string widgetName) {
   if (isOpen() && hasPendingInteraction()) {
-    m_surface->requestActivation();
+    m_surface->requestAttention();
     return;
   }
   clearStatusMessage();
@@ -677,7 +689,7 @@ bool SettingsWindow::openToPlugin(std::string pluginId) {
   }
 
   if (isOpen() && hasPendingInteraction()) {
-    m_surface->requestActivation();
+    m_surface->requestAttention();
     return true;
   }
   clearStatusMessage();

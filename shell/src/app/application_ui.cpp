@@ -685,8 +685,11 @@ void Application::initPanelManagerAndPanels() {
     m_settingsWindow.open(std::move(context));
   });
   m_panelManager.setCloseSettingsWindowCallback([this] { m_settingsWindow.close(); });
-  m_panelManager.setToggleSettingsWindowCallback([this](std::string context) {
-    m_settingsWindow.toggle(std::move(context));
+  m_panelManager.setToggleSettingsWindowCallback([this](std::string context, wl_output* output) {
+    if (output == nullptr) {
+      output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+    }
+    m_settingsWindow.toggle(std::move(context), output);
   });
   m_panelManager.setCloseDesktopWidgetsEditorCallback([this] {
     if (m_desktopWidgetsController.isEditing()) {
@@ -942,6 +945,9 @@ void Application::initPanelManagerAndPanels() {
       )
   );
   m_panelManager.setWindowPanel("wallpaper", [this](bool toggle, wl_output* output) {
+    if (output == nullptr) {
+      output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+    }
     if (toggle) {
       m_wallpaperWindow.toggle(output);
     } else {

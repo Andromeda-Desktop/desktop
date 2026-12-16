@@ -57,7 +57,7 @@ float WallpaperWindow::uiScale() const {
 
 void WallpaperWindow::toggle(wl_output* output) {
   if (isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
-      && (output == nullptr || m_wayland->outputForSurface(m_surface->wlSurface()) == output)
+      && output != nullptr && m_wayland->outputForSurface(m_surface->wlSurface()) == output
       && (m_selectPopup == nullptr || !m_selectPopup->isSelectDropdownOpen())) {
     close();
     return;
@@ -70,7 +70,7 @@ void WallpaperWindow::open(wl_output* output) {
     return;
   }
   if (isOpen()) {
-    m_surface->requestActivation();
+    m_surface->requestAttention();
     return;
   }
   if (m_surface != nullptr) {
