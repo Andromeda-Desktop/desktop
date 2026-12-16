@@ -878,7 +878,7 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
   }
 }
 
-void FilesWindow::quickLook(const fs::path& path, bool toggle) {
+void FilesWindow::quickLook(const fs::path& path, bool toggle, std::uint64_t previous) {
   SessionBus* bus = m_app.bus();
   if (bus == nullptr) {
     return;
@@ -887,23 +887,23 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
     m_quickLook = std::make_unique<QuickLookClient>(*bus);
     // The preview's arrow keys walk our selection; we answer with the new item (FILES-UX 3.6).
     m_quickLook->setOnClosed([this] { m_previewOpen = false; });
-    m_quickLook->setOnSelection([this](std::int32_t direction) {
+    m_quickLook->setOnSelection([this](std::int32_t direction, std::uint64_t serial) {
       if (!m_previewOpen) {
         return;
       }
       m_browser->walk(direction);
       if (const auto next = m_browser->cursorPath()) {
-        quickLook(*next, false);
+        quickLook(*next, false, serial);
       }
     });
   }
   const std::string uri = uriFor(path);
   const auto position = m_browser->walkPosition(path);
-  m_window.exportHandle([this, uri, toggle, position, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
+  m_window.exportHandle([this, uri, toggle, position, previous, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
     if (alive.expired()) {
       return;
     }
-    if (m_quickLook->show(uri, handle, toggle, position.index, position.total)) {
+    if (m_quickLook->show(uri, handle, toggle, position.index, position.total, previous)) {
       m_previewOpen = true;
       kLog.debug("quick look request {}", uri);
     }

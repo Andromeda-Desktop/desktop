@@ -26,6 +26,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -440,7 +441,7 @@ private:
   std::unique_ptr<class GalleryVideo> m_galleryVideo; // created on the first video the Gallery plays
   std::unique_ptr<QuickLookClient> m_quickLook;
   bool m_previewOpen = false;
-  void quickLook(const std::filesystem::path& path, bool toggle);
+  void quickLook(const std::filesystem::path& path, bool toggle, std::uint64_t previous = 0);
   std::optional<std::string> m_conflictJob;
   std::uint64_t m_conflictShownIndex = 0; // the k of the conflict the sheet shows
   // Per job, the k of the last question this window closed: its State can read "conflict" until the daemon moves on.
