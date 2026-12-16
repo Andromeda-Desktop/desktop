@@ -455,6 +455,24 @@ art = 56.0
 art_radius = 28.0    # pill: art / 2
 controls_gap = 8.0
 
+[component.mixer]  # sheet page 1: one card with a brightness and a volume row
+padding_v = 8.0
+padding_h = 12.0
+row = 40.0
+row_gap = 4.0
+track = 28.0
+track_radius = 10.0
+icon_gap = 12.0
+value = 28.0         # value label width
+chip = 28.0          # output chip height
+chip_max = 120.0     # output chip max width
+
+[component.now]  # sheet page 1: media and phone tiles side by side
+art = 48.0
+art_radius = 12.0
+play = 32.0          # round play/pause over the half-width art
+progress = 4.0       # media progress line at the tile's bottom edge
+
 [component.edit]  # 9.16 edit mode
 badge_remove = 16.0  # label_2 circle at -4 / -4
 badge_add = 20.0     # accent circle at the tile's top-left corner (0 / 0: inside the box, on the round tile's rim)

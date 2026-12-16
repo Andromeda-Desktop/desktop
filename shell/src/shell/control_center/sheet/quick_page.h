@@ -124,18 +124,21 @@ private:
   [[nodiscard]] int editSlotAt(float x, float y) const;
   [[nodiscard]] static float offsetIn(const Node* node, const Node* ancestor, bool y);
   void refreshDots(float offset);
-  // Only the brightness icon has an action separate from the slider.
-  std::unique_ptr<Flex> makePill(
-      std::string_view glyph, Slider*& slider, Label*& name, Label*& value, std::function<void()> onIcon = nullptr
-  );
+  // A mixer card row: `icon`, a filled slider that grows, `trailer`.
+  std::unique_ptr<Flex> makeMixerRow(Slider*& slider, std::unique_ptr<Node> icon, std::unique_ptr<Node> trailer);
+  std::unique_ptr<Flex> makeMediaTile();
+  std::unique_ptr<Flex> makePhoneTile();
   void syncToggleRow(ToggleRow& row, const std::string& subtitle);
   void syncSliders();
-  void syncDeviceTile(ToggleRow& row);
   void syncExtras();
   void syncFooter();
   void sizeFooter(float width);
   void syncMedia(Renderer& renderer);
   void syncPhone();
+  // Media and phone tiles share the row when both show (half width each), else the one that shows spans it.
+  void syncNow();
+  void sizeNow(float width);
+  void placeProgress();
 
   ControlCenterServices m_services;
   OpenTabCallback m_openTab;
@@ -207,15 +210,19 @@ private:
   std::unique_ptr<Shortcut> m_profile;
 
   bool m_syncingSliders = false;
-  Flex* m_brightnessPill = nullptr;
-  Flex* m_volumePill = nullptr;
+  Flex* m_mixerCard = nullptr;
+  Flex* m_brightnessRow = nullptr;
+  Flex* m_volumeRow = nullptr;
   Slider* m_brightnessSlider = nullptr;
-  Label* m_brightnessName = nullptr;
+  Button* m_brightnessIcon = nullptr; // toggles automatic brightness
   Label* m_brightnessValue = nullptr;
   Slider* m_volumeSlider = nullptr;
-  Label* m_volumeName = nullptr;
-  Label* m_volumeValue = nullptr;
+  Glyph* m_volumeIcon = nullptr;
+  Button* m_volumeChip = nullptr; // the output device; opens the Sound page
+  std::string m_volumeChipText;
 
+  Flex* m_nowRow = nullptr;
+  bool m_nowHalf = false; // both tiles show: half width, the compact face
   Flex* m_mediaCard = nullptr;
   Label* m_mediaTitle = nullptr;
   Label* m_mediaArtist = nullptr;
@@ -223,11 +230,19 @@ private:
   std::string m_mediaArtUrl;
   std::unordered_set<std::string> m_pendingArt;
   std::shared_ptr<int> m_aliveGuard = std::make_shared<int>(0);
-  Button* m_playButton = nullptr;
+  Button* m_playButton = nullptr;    // in the full-width controls
+  Button* m_artPlayButton = nullptr; // over the art at half width
+  Flex* m_mediaControls = nullptr;
+  Box* m_mediaProgress = nullptr;
+  float m_mediaProgressFraction = 0.0F;
 
   Flex* m_phoneCard = nullptr;
-  std::array<Button*, 3> m_mediaKeys{};
-  std::array<Button*, 3> m_phoneKeys{}; // ring, mirror, open
+  Button* m_phoneBody = nullptr;
+  Flex* m_phoneActions = nullptr;
+  std::array<Button*, 3> m_mediaKeys{};     // prev, play, next
+  std::array<Button*, 3> m_phoneKeys{};     // ring, mirror, open
+  std::array<Button*, 3> m_halfKeys{};      // half width: art play, then the phone body, in one row
+  std::array<Button*, 3> m_noKeys{};        // the empty second row at half width
   Label* m_phoneName = nullptr;
   Label* m_phoneStatus = nullptr;
   std::string m_phoneId;
