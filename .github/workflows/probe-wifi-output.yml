@@ -43,7 +43,11 @@ jobs:
       - name: Build just the shell, compositor and needed input client
         run: |
           set -o pipefail
-          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          for attempt in 1 2 3 4; do
+            if UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04; then break; fi
+            test "$attempt" -lt 4 || exit 1
+            sleep 15
+          done
           printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' 'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev dbus dbus-bin libnotify-bin grim wtype jq libgl1-mesa-dri fonts-noto-core imagemagick tesseract-ocr tesseract-ocr-eng python3-dbus python3-gi' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
             docker build --progress=plain -f - -t w09-calendar-test .
