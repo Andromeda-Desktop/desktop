@@ -87,7 +87,7 @@ private:
   Label* m_monthLabel = nullptr;
   Button* m_previousButton = nullptr;
   Button* m_nextButton = nullptr;
-  Flex* m_gridViewport = nullptr;
+  InputArea* m_gridViewport = nullptr;
   Flex* m_grid = nullptr;
   Flex* m_outgoingGrid = nullptr; // the month sliding out while m_grid slides in
   Flex* m_eventsCard = nullptr;
