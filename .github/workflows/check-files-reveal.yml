@@ -17,6 +17,7 @@ jobs:
       - name: Prepare disposable Ubuntu 26.04 image
         run: |
           test "$(git rev-parse HEAD)" = "75483a37dcbbe912b26ca96e885e448ce878a4bf"
+          bash -n tests/e2e/files_filemanager1.sh
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t files-reveal-test - <<EOF
           FROM andromeda-build:ubuntu-26.04
