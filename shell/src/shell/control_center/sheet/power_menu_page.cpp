@@ -209,11 +209,11 @@ void PowerMenuPage::syncState() {
                                                     : "control-center.power-menu.restart-update"));
     }
   }
-  const bool firmware = m_alt && guard != nullptr && guard->firmwareSetup();
   if (m_restartLabel != nullptr) {
-    m_restartLabel->setText(i18n::tr(firmware  ? "control-center.power-menu.restart-firmware"
-                                     : blocked ? "control-center.power-menu.restart-when-done"
-                                               : "control-center.power-menu.restart"));
+    m_restartToFirmware = m_alt && guard != nullptr && guard->firmwareSetup();
+    m_restartLabel->setText(i18n::tr(m_restartToFirmware ? "control-center.power-menu.restart-firmware"
+                                     : blocked           ? "control-center.power-menu.restart-when-done"
+                                                         : "control-center.power-menu.restart"));
   }
   if (m_shutdownLabel != nullptr) {
     m_shutdownLabel->setText(i18n::tr(blocked ? "control-center.power-menu.shut-down-when-done"
@@ -278,12 +278,15 @@ std::unique_ptr<Flex> PowerMenuPage::makeTile(std::string_view glyph, const std:
   return card;
 }
 
-void PowerMenuPage::run(const std::string& action) { runSessionAction(action, m_services, m_alt); }
+void PowerMenuPage::run(const std::string& action) { runSessionAction(action, m_services, m_restartToFirmware); }
 
-void runSessionAction(const std::string& action, const ControlCenterServices& services, bool toFirmware) {
+void runSessionAction(std::string action, const ControlCenterServices& services, bool toFirmware) {
   SessionGuard* guard = services.sessionGuard;
-  const bool firmware = action == "reboot" && toFirmware && guard != nullptr && guard->firmwareSetup();
-  if (firmware) {
+  if (action == "reboot" && toFirmware) {
+    // Never downgrade a firmware-labelled click to ordinary Restart.
+    if (guard == nullptr || !guard->firmwareSetup()) {
+      return;
+    }
     // The session IPC is deliberately unattended. Only this explicit click may prompt.
     // Copy before closing the panel: the services belong to the page we're dismissing.
     if (auto request = services.requestFirmwareReboot) {
@@ -292,8 +295,9 @@ void runSessionAction(const std::string& action, const ControlCenterServices& se
     }
     return;
   }
+  IpcService* ipc = services.ipc;
   PanelManager::instance().closePanel();
-  if (services.ipc == nullptr) {
+  if (ipc == nullptr) {
     return;
   }
   // A block inhibitor holds the machine: Restart and Shut Down wait for it ("When done", island live activity).
@@ -303,7 +307,7 @@ void runSessionAction(const std::string& action, const ControlCenterServices& se
   }
   // Restart, Shut Down and Log Out first ask every window to close (D3 session end).
   const bool ends = action == "reboot" || action == "shutdown" || action == "logout";
-  (void)services.ipc->execute((ends ? "power-overlay end " : "session ") + action);
+  (void)ipc->execute((ends ? "power-overlay end " : "session ") + action);
 }
 
 void PowerMenuPage::syncWho(Renderer& renderer) {
@@ -340,6 +344,7 @@ void PowerMenuPage::onClose() {
   }
   m_watching = false;
   m_alt = false;
+  m_restartToFirmware = false;
   m_updateRow = nullptr;
   m_updateLabel = nullptr;
   m_blockerRow = nullptr;

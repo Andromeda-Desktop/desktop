@@ -118,11 +118,24 @@ int main() {
   ControlCenterServices services{.ipc = &ipc, .sessionGuard = &guard};
   runSessionAction("reboot", services, true);
   TEST_CHECK(sessions == 0 && ordinaryRestarts == 0); // Missing callback must not restart normally.
-  services.requestFirmwareReboot = [&] { runner.requestFirmwareReboot(true); };
-  runSessionAction("reboot", services);
-  TEST_CHECK(ordinaryRestarts == 1 && sessions == 0);
+  int manualRequests = 0;
+  services.requestFirmwareReboot = [&] {
+    ++manualRequests;
+    runner.requestFirmwareReboot(true);
+  };
+  // A firmware-labelled click must fail closed if its capability disappears.
+  SessionGuard unavailable;
+  services.sessionGuard = &unavailable;
   runSessionAction("reboot", services, true);
-  TEST_CHECK(sessions == 0 && ordinaryRestarts == 1);
+  services.sessionGuard = nullptr;
+  runSessionAction("reboot", services, true);
+  TEST_CHECK(manualRequests == 0 && ordinaryRestarts == 0 && sessions == 0);
+  // If the ordinary Restart label was shown, it stays ordinary even if capability arrives.
+  services.sessionGuard = &guard;
+  runSessionAction("reboot", services);
+  TEST_CHECK(manualRequests == 0 && ordinaryRestarts == 1 && sessions == 0);
+  runSessionAction("reboot", services, true);
+  TEST_CHECK(manualRequests == 1 && sessions == 0 && ordinaryRestarts == 1);
   pump([&] { return sent == 1; });
   TEST_CHECK(queries == 1 && requestedInteractive);
 }
