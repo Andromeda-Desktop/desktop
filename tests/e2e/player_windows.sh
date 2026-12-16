@@ -72,16 +72,20 @@ open_files "['file://$HOME_DIR/second.mkv']"
 open_files "['file://$HOME_DIR/second.mkv']"
 wait_for "invalid decision not checked" logged windows 'resolve 2 hosts=1'
 windows "$APP" 1 && ! logged windows 'play .*/second.mkv' || fail "invalid slot replaced or created a window"
+open_files "['file://$HOME_DIR/second.mkv']"
+wait_for "local confirmation not requested" logged windows 'local confirmation declined'
+windows "$APP" 1 && ! logged windows 'play .*/second.mkv' || fail "stale local confirmation changed playback"
+echo "PASS denied local confirmation, including late duplicate"
 open_files "['file://$CLIP', 'file://$HOME_DIR/queue.mkv']"
 wait_for "exact main did not receive first clip" original
 wait_for "first session has no queue" has_next
 wait_for "first session did not play" playing
 open_files "['file://$HOME_DIR/second.mkv']"
-wait_for "busy main not checked" logged windows 'resolve 4 hosts=1'
+wait_for "busy main not checked" logged windows 'resolve 5 hosts=1'
 windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "busy main was replaced"
 echo "PASS exact pristine local main; missing, invalid and busy slots decline"
 open_files "['file://$HOME_DIR/second.mkv']"
-wait_for "missing pending roster check" logged windows 'resolve 5 hosts=1'
+wait_for "missing pending roster check" logged windows 'resolve 6 hosts=1'
 action view.pip
 wait_for "pending PiP did not open" windows "$APP.PiP" 1
 action view.pip
@@ -93,7 +97,7 @@ echo "PASS stale decision ignored after main to PiP to main"
 open_files "['file://$HOME_DIR/second.mkv']"
 wait_for "no late response" logged windows 'late response delivered'
 open_files "['file://$HOME_DIR/second.mkv']"
-wait_for "cancellation missing" logged windows 'resolve 7 hosts=1'
+wait_for "cancellation missing" logged windows 'resolve 8 hosts=1'
 windows "$APP" 1 && playing && original && has_next || fail "late/cancelled decision affected original"
 echo "PASS late and cancelled decisions"
 mkfifo "$HOME_DIR/stream.mkv"

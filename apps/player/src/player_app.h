@@ -36,12 +36,12 @@ class PlayerApp final : public DeskApp {
 public:
   static constexpr const char* kAppId = "dev.andromeda.Player";
   enum class Decision { Legacy, Local, AllRemote, Cancel };
-  // Revalidate the original decision when a new candidate finishes loading.
+  // Revalidate the original decision after preflight or candidate preparation.
   using Confirm = std::function<void(std::function<void(bool)>)>;
   struct Resolution {
     Decision decision = Decision::Cancel;
     std::optional<std::size_t> localSlot;
-    Confirm confirm; // required for AllRemote; may answer asynchronously
+    Confirm confirm; // required for Local and AllRemote; may answer asynchronously
   };
   // Invoked on the UI loop. Legacy means no trusted Files intent. A failed or stale
   // locality check must cancel, never reinterpret the request as an ordinary open.
@@ -76,6 +76,7 @@ private:
     Confirm confirm;
   };
   void resolved(Resolution result, const std::vector<std::string>& uris, const std::string& token);
+  void confirmLocal(std::size_t slot, const std::vector<std::string>& paths, const std::string& token);
   void prepare(std::span<const std::string> paths, const std::string& token);
   void finishPrepared(bool valid);
   void onPrepared(PlayerWindow& target);

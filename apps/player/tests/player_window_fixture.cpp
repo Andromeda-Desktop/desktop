@@ -19,34 +19,43 @@ int main(int argc, char** argv) {
       reply(remote);
       break;
     case 2:
-      reply({Decision::Local, hosts.size()});
+      reply({Decision::Local, hosts.size(), remote.confirm});
       break;
-    case 3: // Pristine main.
-    case 4: // Same main, now busy.
-      reply({Decision::Local, 0});
+    case 3: // Same live slot, but compositor no longer confirms locality.
+      reply({Decision::Local, 0, [&](auto commit) {
+        late.start(std::chrono::milliseconds(100), [commit] {
+          commit(false);
+          commit(true); // A stale duplicate cannot reverse a rejection.
+          std::fprintf(stderr, "local confirmation declined\n");
+        });
+      }});
       break;
-    case 5:
+    case 4: // Pristine main.
+    case 5: // Same main, now busy.
+      reply({Decision::Local, 0, remote.confirm});
+      break;
+    case 6:
       late.start(std::chrono::milliseconds(1700), [reply, remote] {
         reply(remote);
         std::fprintf(stderr, "pre-PiP response delivered\n");
       });
       break;
-    case 6:
+    case 7:
       late.start(std::chrono::milliseconds(2300), [reply, remote] {
         reply(remote);
         std::fprintf(stderr, "late response delivered\n");
       });
       break;
-    case 7:
+    case 8:
       reply({Decision::Cancel});
       break;
-    case 10: // Allow the candidate to decode normally, but hold the commit.
+    case 11: // Allow the candidate to decode normally, but hold the commit.
       reply({Decision::AllRemote, std::nullopt, [&](auto commit) {
         held = std::move(commit);
         std::fprintf(stderr, "candidate ready; awaiting confirmation\n");
       }});
       break;
-    case 11:
+    case 12:
       if (hosts.size() == 1 && app.activeWindow() != nullptr && hosts[0] != app.activeWindow()) {
         std::fprintf(stderr, "pending host active before ordinary Open\n");
       }

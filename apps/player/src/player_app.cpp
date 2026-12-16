@@ -353,12 +353,8 @@ void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris
     openSelection(uris, token);
     return;
   }
-  if (result.decision == Decision::Local) {
-    if (*result.localSlot >= m_request->hosts.size()) {
-      cancelOpen();
-      return;
-    }
-  } else if (result.decision != Decision::AllRemote || !result.confirm) {
+  if (!result.confirm || (result.decision != Decision::Local && result.decision != Decision::AllRemote)
+      || (result.localSlot && *result.localSlot >= m_request->hosts.size())) {
     cancelOpen();
     return;
   }
@@ -391,16 +387,32 @@ void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris
           prepare(paths, token);
           return;
         }
-        auto* host = current->hosts[*slot];
-        auto* view = owner(host);
-        cancelOpen();
-        // Only a pristine, selected main can be reused without a second handoff.
-        // Never guess another slot or displace a live queue.
-        if (view != nullptr && view == m_selected && view->m_window == host && view->m_pip == nullptr
-            && !view->mpv().ready() && view->play(paths) && host->isOpen()) {
-          host->activate(token);
-        }
+        confirmLocal(*slot, paths, token);
       });
+}
+
+void PlayerApp::confirmLocal(std::size_t slot, const std::vector<std::string>& paths, const std::string& token) {
+  // The same live surface can have moved while its documents were checked.
+  m_request->stage = OpenRequest::Stage::Confirming;
+  auto confirm = std::move(m_request->confirm);
+  confirm([this, request = std::weak_ptr(m_request), slot, paths, token](bool valid) {
+    const auto current = request.lock();
+    if (!current || current != m_request) {
+      return;
+    }
+    cancelOpen();
+    if (!valid || quitting() || current->hosts != committedHosts()) {
+      return;
+    }
+    auto* host = current->hosts[slot];
+    auto* view = owner(host);
+    // Only a pristine, selected main can be reused without a second handoff.
+    // Never guess another slot or displace a live queue.
+    if (view != nullptr && view == m_selected && view->m_window == host && view->m_pip == nullptr
+        && !view->mpv().ready() && view->play(paths) && host->isOpen()) {
+      host->activate(token);
+    }
+  });
 }
 
 void PlayerApp::prepare(std::span<const std::string> paths, const std::string& token) {
