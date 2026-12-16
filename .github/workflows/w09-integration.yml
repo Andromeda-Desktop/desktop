@@ -1,4 +1,4 @@
-# Temporary branch-only verification; remove after collecting the result.
+# Temporary branch-only verification with fitted-card automation. Remove after collecting the result.
 name: W09 Calendar output verification
 on:
   push:
