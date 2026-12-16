@@ -3,8 +3,8 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
-#include "dbus/service_notice.h"
 #include "dbus/session_bus.h"
+#include "dbus/service_notice.h"
 #include "i18n/i18n.h"
 #include "dbus/system_bus.h"
 
