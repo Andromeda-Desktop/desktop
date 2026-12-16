@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="10">
+  <interface name="dsk_shell_v1" version="11">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -533,6 +533,30 @@
         during an edit or dialog. Only the first reply can take effect.
         Late, superseded and mismatched replies have no effect. The
         compositor alone chooses whether and where to present the window.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+    </request>
+    <request name="register_activity" since="11">
+      <description summary="identify the session shell's Activity Monitor root">
+        Register one owned xdg toplevel for the Activity Monitor. Its
+        registration expires on unmap. The Settings root is not eligible.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <event name="activity_shortcut" since="11">
+      <description summary="offer the Activity Monitor presentation">
+        Replaces user_action for a physical, plain activity-open shortcut
+        while the registered Activity Monitor is open. The offer is bound
+        to this role and binding; it is never a Settings or launch grant.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+    <request name="present_activity" since="11">
+      <description summary="accept or decline a pending activity_shortcut">
+        Reply with the registered Activity Monitor surface, or null while
+        a confirmation is open. Same validity rules as present_settings;
+        a Settings offer cannot authorize an Activity Monitor request.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>

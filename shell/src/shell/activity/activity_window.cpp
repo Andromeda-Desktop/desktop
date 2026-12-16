@@ -248,6 +248,7 @@ void ActivityWindow::open(const std::string& rowKey) {
     m_surface.reset();
     return;
   }
+  m_wayland->registerActivity(m_surface->wlSurface());
   m_pointerInside = false;
   clearActionError();
   m_rowStatesAt = {};
@@ -986,6 +987,10 @@ void ActivityWindow::stopSelected() {
     });
   }
   requestRebuild();
+}
+
+wl_surface* ActivityWindow::shortcutSurface() const noexcept {
+  return isOpen() && m_confirm == Confirm::None ? m_surface->wlSurface() : nullptr;
 }
 
 bool ActivityWindow::ownsKeyboardSurface(wl_surface* surface) const noexcept {

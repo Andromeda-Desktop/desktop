@@ -376,7 +376,7 @@ namespace andromeda {
     return handled || cooldownBlocked ? std::optional<Keybind>{matched} : std::nullopt;
   }
 
-  Workspace* Server::settingsShortcutTarget(View& view) const {
+  Workspace* Server::utilityShortcutTarget(View& view) const {
     // Re-run before commit: during a shell round trip we may lock, start a grab, move a window,
     // unplug an output or replace the bindings. Never activate an inactive workspace as a fallback.
     if (stopping() || m_sessionExit != SessionExit::Idle || activity() != SessionActivity::Active

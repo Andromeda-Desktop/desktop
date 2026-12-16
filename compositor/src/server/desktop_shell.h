@@ -1,7 +1,7 @@
 #pragma once
 
 #include "server/action_grants.h"
-#include "server/settings_shortcut.h"
+#include "server/utility_shortcut.h"
 #include "util/tracked.h"
 
 #include <cstdint>
@@ -40,7 +40,7 @@ namespace andromeda {
     void sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source);
     // False when no shell is bound. An Input command reaches a version 8 shell as user_action with a fresh grant.
     bool sendAction(std::string_view command, KeybindSource source);
-    void cancelSettingsShortcut();
+    void cancelUtilityShortcut();
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
     void setLockKeys(bool capsLock, bool numLock, bool scrollLock);
@@ -84,8 +84,19 @@ namespace andromeda {
     static void handleNameToken(wl_client* client, wl_resource* resource, uint32_t grant, const char* token);
     static void handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface);
     static void handlePresentSettings(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
+    static void handleRegisterActivity(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handlePresentActivity(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handleResourceDestroyed(wl_resource* resource);
-    void offerSettingsShortcut();
+    struct UtilityRegistration {
+      wl_resource* owner = nullptr;
+      Ref<View> view;
+    };
+    [[nodiscard]] UtilityRegistration& registration(UtilityShortcutRole role);
+    static void registerUtility(UtilityShortcutRole role, wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void presentUtility(
+        UtilityShortcutRole role, wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
+    );
+    void offerUtilityShortcut(UtilityShortcutRole role);
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;
@@ -119,9 +130,9 @@ namespace andromeda {
     // keysym -> evdev keycode of each key pressed and not yet released.
     std::unordered_map<uint32_t, uint32_t> m_pressedKeys;
     ActionGrants m_grants;
-    wl_resource* m_settingsOwner = nullptr;
-    Ref<View> m_settings;
-    SettingsShortcut m_shortcut;
+    UtilityRegistration m_settings;
+    UtilityRegistration m_activity;
+    UtilityShortcutOffer m_shortcut;
     struct Presentation {
       Seat* seat = nullptr;
       Ref<Workspace> source;

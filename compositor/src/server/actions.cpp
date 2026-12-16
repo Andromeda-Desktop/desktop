@@ -2579,7 +2579,7 @@ namespace andromeda {
 
   } // namespace
 
-  void Server::presentSettings(View& view, Workspace& target) {
+  void Server::presentUtility(View& view, Workspace& target) {
     if (view.workspace()->active()) {
       focusView(&view, FocusReason::Directional);
     } else {

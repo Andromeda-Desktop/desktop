@@ -26,7 +26,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 10;
+    constexpr uint32_t kVersion = 11;
     constexpr size_t kMaxAppActivity = 256;
 
     DesktopShell* shellFrom(wl_resource* resource) {
@@ -83,10 +83,11 @@ namespace andromeda {
     if (DesktopShell* self = shellFrom(resource)) {
       std::erase(self->m_resources, resource);
       self->m_grants.drop(resource);
-      if (self->m_settingsOwner == resource) {
-        self->m_settingsOwner = nullptr;
-        self->m_settings.reset();
-        self->cancelSettingsShortcut();
+      for (auto* registration : {&self->m_settings, &self->m_activity}) {
+        if (registration->owner == resource) {
+          *registration = {};
+          self->cancelUtilityShortcut();
+        }
       }
       if (self->m_freezeOwner == resource) {
         self->m_freezeOwner = nullptr;
@@ -121,9 +122,15 @@ namespace andromeda {
   }
 
   bool DesktopShell::sendAction(std::string_view command, KeybindSource source) {
-    if (source == KeybindSource::SeatPress && command == "settings-open" && m_settings) {
-      offerSettingsShortcut();
-      return true;
+    if (source == KeybindSource::SeatPress) {
+      if (command == "settings-open" && m_settings.view) {
+        offerUtilityShortcut(UtilityShortcutRole::Settings);
+        return true;
+      }
+      if (command == "activity-open" && m_activity.view) {
+        offerUtilityShortcut(UtilityShortcutRole::Activity);
+        return true;
+      }
     }
     const std::string line(command);
     for (wl_resource* resource : m_resources) {
@@ -369,6 +376,8 @@ namespace andromeda {
       .name_token = DesktopShell::handleNameToken,
       .register_settings = DesktopShell::handleRegisterSettings,
       .present_settings = DesktopShell::handlePresentSettings,
+      .register_activity = DesktopShell::handleRegisterActivity,
+      .present_activity = DesktopShell::handlePresentActivity,
   };
 
   void DesktopShell::handleFreezeFrame(wl_client* /*client*/, wl_resource* resource, uint32_t serial) {
@@ -404,67 +413,104 @@ namespace andromeda {
     self->m_server.trustActivationToken(token);
   }
 
+  DesktopShell::UtilityRegistration& DesktopShell::registration(UtilityShortcutRole role) {
+    return role == UtilityShortcutRole::Settings ? m_settings : m_activity;
+  }
+
   void DesktopShell::handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface) {
+    registerUtility(UtilityShortcutRole::Settings, client, resource, surface);
+  }
+
+  void DesktopShell::handleRegisterActivity(wl_client* client, wl_resource* resource, wl_resource* surface) {
+    registerUtility(UtilityShortcutRole::Activity, client, resource, surface);
+  }
+
+  void DesktopShell::registerUtility(
+      UtilityShortcutRole role, wl_client* client, wl_resource* resource, wl_resource* surface
+  ) {
     DesktopShell* self = shellFrom(resource);
-    if (!self || self->m_settings || !self->m_server.isSessionShell(client)
-        || !surface || wl_resource_get_client(surface) != client) {
+    if (!self || !self->m_server.isSessionShell(client) || !surface || wl_resource_get_client(surface) != client) {
+      return;
+    }
+    UtilityRegistration& slot = self->registration(role);
+    if (slot.view) {
       return;
     }
     wlr_surface* root = wlr_surface_from_resource(surface);
     View* view = View::fromSurface(root);
-    if (!view || !view->toplevel() || view->rootSurface() != root || view->placementRoot() != view) {
+    if (!view || !view->toplevel() || view->rootSurface() != root || view->placementRoot() != view
+        || self->m_settings.view.get() == view || self->m_activity.view.get() == view) {
       return;
     }
-    self->cancelSettingsShortcut();
-    self->m_settingsOwner = resource;
-    self->m_settings = view; // Ref expires at unmap, including a subsequent remap of this wl_surface.
+    self->cancelUtilityShortcut();
+    slot.owner = resource;
+    slot.view = view; // Ref expires at unmap, including a subsequent remap of this wl_surface.
   }
 
-  void DesktopShell::cancelSettingsShortcut() {
+  void DesktopShell::cancelUtilityShortcut() {
     m_shortcut.cancel();
     m_presentation = {};
   }
 
-  void DesktopShell::offerSettingsShortcut() {
-    cancelSettingsShortcut();
-    if (!m_settingsOwner || !m_server.isSessionShell(wl_resource_get_client(m_settingsOwner))) {
+  void DesktopShell::offerUtilityShortcut(UtilityShortcutRole role) {
+    cancelUtilityShortcut();
+    const UtilityRegistration& slot = registration(role);
+    if (!slot.view || !slot.owner || !m_server.isSessionShell(wl_resource_get_client(slot.owner))) {
       return;
     }
-    Workspace* target = m_server.settingsShortcutTarget(*m_settings);
+    Workspace* target = m_server.utilityShortcutTarget(*slot.view);
     if (!target) {
       return;
     }
     m_presentation = {
         .seat = m_server.seat(),
-        .source = m_settings->workspace(),
+        .source = slot.view->workspace(),
         .target = target,
         .output = target->group()->output(),
         .config = configStore().generation(),
     };
-    const auto serial = m_shortcut.offer(m_settingsOwner, monotonicMs());
-    dsk_shell_v1_send_settings_shortcut(m_settingsOwner, serial);
+    const auto serial = m_shortcut.offer(slot.owner, role, monotonicMs());
+    if (role == UtilityShortcutRole::Settings) {
+      dsk_shell_v1_send_settings_shortcut(slot.owner, serial);
+    } else {
+      dsk_shell_v1_send_activity_shortcut(slot.owner, serial);
+    }
   }
 
   void DesktopShell::handlePresentSettings(
       wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
   ) {
+    presentUtility(UtilityShortcutRole::Settings, client, resource, serial, surface);
+  }
+
+  void DesktopShell::handlePresentActivity(
+      wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
+  ) {
+    presentUtility(UtilityShortcutRole::Activity, client, resource, serial, surface);
+  }
+
+  void DesktopShell::presentUtility(
+      UtilityShortcutRole role, wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
+  ) {
     DesktopShell* self = shellFrom(resource);
-    if (!self || !self->m_shortcut.take(resource, serial, monotonicMs())) {
+    if (!self || !self->m_shortcut.take(resource, role, serial, monotonicMs())) {
       return;
     }
     const Presentation offer = std::exchange(self->m_presentation, Presentation{});
     Server& server = self->m_server;
-    View* view = self->m_settings.get();
-    if (!surface || !view || self->m_settingsOwner != resource || !server.isSessionShell(client)
+    const UtilityRegistration& slot = self->registration(role);
+    View* view = slot.view.get();
+    if (!surface || !view || slot.owner != resource || !server.isSessionShell(client)
         || wl_resource_get_client(surface) != client || view->rootSurface() != wlr_surface_from_resource(surface)
         || !offer.source || !offer.target || !offer.output || offer.seat != server.seat()
         || offer.config != configStore().generation() || offer.source.get() != view->workspace()
-        || server.settingsShortcutTarget(*view) != offer.target.get()
+        || server.utilityShortcutTarget(*view) != offer.target.get()
         || offer.target->group()->output() != offer.output.get()) {
       return;
     }
-    server.presentSettings(*view, *offer.target);
+    server.presentUtility(*view, *offer.target);
   }
+
 
   void DesktopShell::outputFrozen() {
     if (m_freezeOwner == nullptr

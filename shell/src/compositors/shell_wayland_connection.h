@@ -52,6 +52,11 @@ public:
     m_settingsShortcut = std::move(callback);
   }
   void onSettingsShortcut(std::uint32_t serial);
+  void registerActivity(wl_surface* surface);
+  void setActivityShortcutCallback(std::function<wl_surface*()> callback) {
+    m_activityShortcut = std::move(callback);
+  }
+  void onActivityShortcut(std::uint32_t serial);
   void setShellBellCallback(std::function<void(const std::string& appId)> callback);
   // nullptr unless the compositor serves dsk_shell_v1 version 5.
   std::unique_ptr<GlobalShortcutsSession> open(const std::string& appId, GlobalShortcutsEvents events) override;
@@ -187,6 +192,7 @@ private:
   std::vector<WaylandGlobalShortcutsSession*> m_globalShortcutsSessions;
   std::function<void(const std::string&, std::uint32_t)> m_shellActionCallback;
   std::function<wl_surface*()> m_settingsShortcut;
+  std::function<wl_surface*()> m_activityShortcut;
   std::function<void(const std::string&)> m_shellBellCallback;
   std::function<void(const TextInputState&)> m_textInputStateCallback;
   std::function<void()> m_relockCallback;

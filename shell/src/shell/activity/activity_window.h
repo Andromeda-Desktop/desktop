@@ -83,6 +83,8 @@ public:
   void close();
 
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && m_surface->isRunning(); }
+  // Present only the existing window. Never discard a confirmation or change selection on a shortcut.
+  [[nodiscard]] wl_surface* shortcutSurface() const noexcept;
   [[nodiscard]] bool ownsKeyboardSurface(wl_surface* surface) const noexcept;
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);

@@ -685,6 +685,7 @@ void Application::initPanelManagerAndPanels() {
     m_settingsWindow.open(std::move(context));
   });
   m_wayland.setSettingsShortcutCallback([this] { return m_settingsWindow.shortcutSurface(); });
+  m_wayland.setActivityShortcutCallback([this] { return m_activityWindow.shortcutSurface(); });
   m_panelManager.setCloseSettingsWindowCallback([this] { m_settingsWindow.close(); });
   m_panelManager.setToggleSettingsWindowCallback([this](std::string context, wl_output* output) {
     if (output == nullptr) {

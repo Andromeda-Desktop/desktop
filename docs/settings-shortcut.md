@@ -26,8 +26,8 @@ different from choosing a specific window in the switcher.
 
 ## Boundaries
 
-Cold open, explicit toggle, deep links, gestures, other utilities, legacy
-shells and third-party applications keep their existing paths. Decline
+Cold open, explicit toggle, deep links, gestures, unregistered utilities,
+legacy shells and third-party applications keep their existing paths. Decline
 unsettled placements, unsupported window groups and ambiguous destinations
 rather than moving a different window. During a workspace transition or a
 conflicting fullscreen or pending interaction, the shortcut is a no-op;
@@ -39,3 +39,16 @@ on an isolated desktop with test IPC and the actual shell in the configured
 bindir. This replay uses simulated seat input on one headless output, not
 hardware. Test the two-output and unsaved-edit cases separately. An
 ordinary test client is not the session shell.
+
+## Activity Monitor
+
+On protocol v11, a physical Ctrl+Shift+Esc can present an existing Activity
+Monitor through the same compositor checks as Settings. A plain
+`shell:activity-open` seat shortcut is the only equivalent. Activity
+registers a separate owned root, replies through its own method, and
+declines a pending Stop, Quit or Force Quit confirmation. Reopening via
+IPC, selecting a detail, or choosing a window explicitly keep their own
+paths. A Settings offer cannot be spent on Activity or vice versa.
+
+`tests/e2e/activity_shortcut.sh` uses the private fake systemd service to
+exercise a selected detail and confirmation without running a host unit.

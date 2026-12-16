@@ -721,9 +721,9 @@ namespace andromeda {
 
   private:
     friend class DesktopShell;
-    void invalidateSettingsShortcut();
-    [[nodiscard]] Workspace* settingsShortcutTarget(View& view) const;
-    void presentSettings(View& view, Workspace& target);
+    void invalidateUtilityShortcut();
+    [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
+    void presentUtility(View& view, Workspace& target);
     friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);
