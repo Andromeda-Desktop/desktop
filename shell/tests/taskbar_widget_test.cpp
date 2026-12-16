@@ -1,8 +1,10 @@
+#include "compositors/wayland_toplevels.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -51,6 +53,74 @@ public:
         .handleKey = handleKey,
         .title = std::move(title),
     };
+  }
+
+  static TaskbarWidget::TaskModel inWorkspace(const std::string& id, std::string key, bool active = false) {
+    const auto handle = static_cast<std::uintptr_t>(std::hash<std::string>{}(id));
+    return {
+        .handleKey = handle != 0 ? handle : 1,
+        .appId = "dev.andromeda.Files",
+        .idLower = "dev.andromeda.files",
+        .workspaceKey = std::move(key),
+        .workspaceWindowId = id,
+        .exactWindowId = id,
+        .active = active,
+    };
+  }
+
+  static void checkScopedWindows() {
+    const std::vector<TaskbarWidget::WorkspaceModel> workspaces{
+        {.workspace = {.id = "A:1", .name = "1", .active = false}, .key = "A/1"},
+        {.workspace = {.id = "A:2", .name = "2", .active = true}, .key = "A/2"},
+        {.workspace = {.id = "B:1", .name = "1", .active = true}, .key = "B/1"},
+    };
+    const auto remote = inWorkspace("remote", "A/1", true);
+    const auto local = inWorkspace("local", "A/2");
+    const auto otherOutput = inWorkspace("other-output", "B/1");
+    const std::vector<ToplevelInfo> candidates{
+        {.identifier = "remote", .exactIdentity = true},
+        {.identifier = "local", .exactIdentity = true},
+        {.identifier = "other-output", .exactIdentity = true},
+    };
+
+    // The globally focused representative is hidden here. The local window still gets a tile.
+    auto singleOutput = std::vector{remote, local};
+    auto singleWorkspaces = workspaces;
+    singleWorkspaces.pop_back();
+    TaskbarWidget::filterActiveWorkspaceTasks(singleOutput, singleWorkspaces);
+    auto pinnedAndPreview = candidates;
+    TaskbarWidget::filterTaskWindows(pinnedAndPreview, TaskbarWidget::visibleTaskWindows(singleOutput), {});
+    TEST_CHECK(pinnedAndPreview.size() == 1 && pinnedAndPreview.front().identifier == "local");
+    TaskbarWidget::combineAppTasks(singleOutput);
+    TEST_CHECK(singleOutput.size() == 1 && singleOutput.front().instanceCount == 1);
+    TEST_CHECK(singleOutput.front().exactWindowId == "local");
+
+    // All-output scope admits the active workspace on B, not inactive A/1 with the same label.
+    auto allOutputs = std::vector{remote, local, otherOutput};
+    TaskbarWidget::filterActiveWorkspaceTasks(allOutputs, workspaces);
+    auto preview = candidates;
+    const auto visible = TaskbarWidget::visibleTaskWindows(allOutputs);
+    TaskbarWidget::filterTaskWindows(preview, visible, {});
+    TEST_CHECK(preview.size() == 2 && preview.front().identifier == "local" && preview.back().identifier == "other-output");
+    preview = candidates;
+    TaskbarWidget::filterTaskWindows(preview, visible, "B/1");
+    TEST_CHECK(preview.size() == 1 && preview.front().identifier == "other-output");
+    TaskbarWidget::combineAppTasks(allOutputs);
+    TEST_CHECK(allOutputs.size() == 1 && allOutputs.front().instanceCount == 2);
+
+    // No window in scope: a pinned tile takes the launch path, never the hidden-window cycle.
+    auto remoteOnly = std::vector{remote};
+    TaskbarWidget::filterActiveWorkspaceTasks(remoteOnly, singleWorkspaces);
+    auto none = candidates;
+    TaskbarWidget::filterTaskWindows(none, TaskbarWidget::visibleTaskWindows(remoteOnly), {});
+    TEST_CHECK(none.empty());
+    // Exact-window targets keep the explicitly selected identity, outside the app-icon candidate filter.
+    TEST_CHECK(TaskbarWidget::toplevelInfoForTask(remote).identifier == "remote");
+
+    // Unresolved window membership remains visible, as documented for unsupported backends.
+    auto unknown = std::vector{inWorkspace("unknown", "")};
+    TaskbarWidget::filterActiveWorkspaceTasks(unknown, singleWorkspaces);
+    TEST_CHECK(unknown.size() == 1);
   }
 
   static void dropUnpinned(std::vector<TaskbarWidget::TaskModel>& tasks, bool showRunning) {
@@ -135,6 +205,7 @@ public:
 };
 
 int main() {
+  TaskbarWidgetTestAccess::checkScopedWindows();
   // Title changes are patched into retained labels and tooltips, never treated as structural.
   TEST_CHECK(TaskbarWidgetTestAccess::compare(11, 11, "old", "new") == std::pair(true, true));
   TEST_CHECK(TaskbarWidgetTestAccess::compare(11, 11, "same", "same") == std::pair(true, false));
