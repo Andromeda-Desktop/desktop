@@ -63,6 +63,22 @@ namespace nm_profile {
     return mode.has_value() && *mode == "ap";
   }
 
+  bool isHidden(const Settings& settings) {
+    const auto group = settings.find("802-11-wireless");
+    if (group == settings.end()) {
+      return false;
+    }
+    const auto value = group->second.find("hidden");
+    if (value == group->second.end()) {
+      return false;
+    }
+    try {
+      return value->second.get<bool>();
+    } catch (const sdbus::Error&) {
+      return false;
+    }
+  }
+
   std::shared_ptr<FirstMatch> FirstMatch::start(std::vector<sdbus::ObjectPath> paths, Found done) {
     auto match = std::make_shared<FirstMatch>();
     match->matched.assign(paths.size(), false);

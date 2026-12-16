@@ -587,6 +587,28 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
   return addAndActivateAccessPoint(ap, std::nullopt, &credentials, std::move(attempt));
 }
 
+bool NetworkManagerService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) {
+  if (!available() || ssid.empty() || m_wifiDevices.empty()) {
+    return false;
+  }
+  const bool password = security == HiddenSecurity::Password;
+  if (password && psk.empty()) {
+    return false;
+  }
+  const std::string& devicePath =
+      m_wifiDevices.contains(m_activeDevicePath) ? m_activeDevicePath : m_wifiDevices.begin()->first;
+  clearJoinFailure(ssid);
+  ConnectionSettings settings;
+  settings["802-11-wireless"]["ssid"] = sdbus::Variant{std::vector<std::uint8_t>(ssid.begin(), ssid.end())};
+  settings["802-11-wireless"]["mode"] = sdbus::Variant{std::string("infrastructure")};
+  settings["802-11-wireless"]["hidden"] = sdbus::Variant{true};
+  if (password) {
+    settings["802-11-wireless-security"]["key-mgmt"] = sdbus::Variant{std::string("wpa-psk")};
+    settings["802-11-wireless-security"]["psk"] = sdbus::Variant{psk};
+  }
+  return dispatchAddAndActivate(settings, devicePath, "/", ssid, JoinAttempt{});
+}
+
 bool NetworkManagerService::storeCertificates(
     const std::string& ssid, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt& attempt
 ) {
@@ -674,9 +696,15 @@ bool NetworkManagerService::addAndActivateAccessPoint(
       }
     }
   }
-  const sdbus::ObjectPath devicePath{ap.devicePath};
-  const sdbus::ObjectPath apPath{ap.path};
-  const std::string ssid = ap.ssid;
+  return dispatchAddAndActivate(settings, ap.devicePath, ap.path, ap.ssid, attempt);
+}
+
+bool NetworkManagerService::dispatchAddAndActivate(
+    const ConnectionSettings& settings, const std::string& devicePathText, const std::string& specificObject,
+    const std::string& ssid, const JoinAttempt& attempt
+) {
+  const sdbus::ObjectPath devicePath{devicePathText};
+  const sdbus::ObjectPath apPath{specificObject};
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
 
   auto onActivated = [this, ssid, devicePath, attempt](const std::string& connectionPath, const std::string& activePath) {
@@ -842,6 +870,9 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
     kLog.info("ap activation succeeded ssid={} conn={}", ssid, connectionPath);
     clearJoinFailure(ssid);
     persistConnectionToDisk(connectionPath, ssid);
+    if (!connectionPath.empty() && connectionPath != "/") {
+      deleteSavedProfiles(ssid, connectionPath);
+    }
   } else {
     kLog.info("ap activation did not complete ssid={} conn={}", ssid, connectionPath);
     if (failureReason.has_value()) {
@@ -1356,6 +1387,7 @@ namespace {
   // captured via shared_ptr; lives until the last D-Bus reply lands.
   struct ForgetOp {
     std::string ssid;
+    std::string keepPath;
     std::unique_ptr<sdbus::IProxy> settings;
     std::unique_ptr<sdbus::IProxy> system1;
     std::vector<std::unique_ptr<sdbus::IProxy>> targets;
@@ -1420,9 +1452,13 @@ void NetworkManagerService::forgetSsid(const std::string& ssid) {
   if (m_state.kind == NetworkConnectivity::Wireless && m_state.connected && m_state.ssid == ssid) {
     disconnect();
   }
+  deleteSavedProfiles(ssid, std::string());
+}
 
+void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const std::string& keepPath) {
   auto op = std::make_shared<ForgetOp>();
   op->ssid = ssid;
+  op->keepPath = keepPath;
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
   op->onComplete = [this, lifetimeToken] {
     if (lifetimeToken.expired()) {
@@ -1476,7 +1512,9 @@ void NetworkManagerService::forgetSsid(const std::string& ssid) {
                   maybeFinishForget(op);
                   return;
                 }
-                if (nm_profile::ssidOf(cfg) != op->ssid) {
+                const bool replacing = !op->keepPath.empty();
+                if (nm_profile::ssidOf(cfg) != op->ssid || pathStr == op->keepPath
+                    || (replacing && nm_profile::isAccessPoint(cfg))) {
                   maybeFinishForget(op);
                   return;
                 }
@@ -1802,7 +1840,7 @@ void NetworkManagerService::requestWifiSecret(const std::string& ssid, WifiSecre
     return;
   }
   if (!available() || ssid.empty()) {
-    callback(std::nullopt, network_qr::Security::Wpa);
+    callback(std::nullopt, network_qr::Security::Wpa, false);
     return;
   }
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
@@ -1818,7 +1856,7 @@ void NetworkManagerService::requestWifiSecret(const std::string& ssid, WifiSecre
         }
         if (error.has_value() || path.empty()) {
           kLog.debug("requestWifiSecret: no saved profile: {}", error.value_or("none matched"));
-          callback(std::nullopt, network_qr::Security::Wpa);
+          callback(std::nullopt, network_qr::Security::Wpa, false);
           return;
         }
         nm_profile::readWithSecrets(
@@ -1829,7 +1867,7 @@ void NetworkManagerService::requestWifiSecret(const std::string& ssid, WifiSecre
               }
               if (readError.has_value()) {
                 kLog.debug("requestWifiSecret: profile unreadable: {}", *readError);
-                callback(std::nullopt, network_qr::Security::Wpa);
+                callback(std::nullopt, network_qr::Security::Wpa, false);
                 return;
               }
               const network_qr::Security security = shareSecurityOf(settings);
@@ -1840,7 +1878,7 @@ void NetworkManagerService::requestWifiSecret(const std::string& ssid, WifiSecre
                   psk.reset();
                 }
               }
-              callback(std::move(psk), security);
+              callback(std::move(psk), security, nm_profile::isHidden(settings));
             }
         );
       }

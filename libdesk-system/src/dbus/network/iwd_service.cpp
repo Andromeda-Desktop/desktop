@@ -458,6 +458,41 @@ bool IwdService::activateAccessPoint(const AccessPointInfo& ap, const std::strin
   return activateAccessPoint(ap);
 }
 
+bool IwdService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) {
+  if (ssid.empty() || m_deviceNames.empty()) {
+    return false;
+  }
+  if (security == HiddenSecurity::Password) {
+    if (psk.empty()) {
+      return false;
+    }
+    if (m_secretAgent == nullptr) {
+      kLog.warn("IWD secret agent not available; cannot connect to secured network");
+      return false;
+    }
+    m_pendingPsk.emplace(std::string_view(psk));
+  }
+  try {
+    m_connectProxy =
+        sdbus::createProxy(m_bus.connection(), kIwdBusName, sdbus::ObjectPath{m_deviceNames.begin()->first});
+    m_connectProxy->callMethodAsync("ConnectHiddenNetwork")
+        .onInterface(kStationInterface)
+        .withArguments(ssid)
+        .uponReplyInvoke([this, ssid](std::optional<sdbus::Error> error) {
+          m_pendingPsk.reset();
+          if (error) {
+            kLog.warn("ConnectHiddenNetwork failed for {}: {}", ssid, error->what());
+          }
+          refresh();
+        });
+    return true;
+  } catch (const sdbus::Error& e) {
+    m_pendingPsk.reset();
+    kLog.warn("ConnectHiddenNetwork dispatch failed for {}: {}", ssid, e.what());
+    return false;
+  }
+}
+
 void IwdService::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
   const bool softBlocked = !enabled;
   bool rfkillDone = false;

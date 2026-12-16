@@ -18,8 +18,9 @@ namespace qr_image {
 
   namespace {
 
-    // Module colour of the mockup QR on its white box.
-    constexpr std::uint8_t kInk[3] = {0x14, 0x14, 0x18};
+    constexpr std::uint8_t kInk[3] = {
+        static_cast<std::uint8_t>(kInkRgb >> 16U), static_cast<std::uint8_t>((kInkRgb >> 8U) & 0xFFU),
+        static_cast<std::uint8_t>(kInkRgb & 0xFFU)};
 
   } // namespace
 

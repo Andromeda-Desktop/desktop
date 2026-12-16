@@ -428,6 +428,11 @@ std::unique_ptr<Button> QuickPage::makeTileRow(std::string_view type, bool plain
                      : type == "dark_mode"  ? i18n::tr("control-center.quick.dark-mode")
                                             : row.shortcut->defaultLabel());
   row.detail = std::string(detail);
+  if (type == "hotspot" && !plain) {
+    // A tap toggles the hotspot; the page opens from the secondary action (right-click, Menu key), as for other tiles.
+    row.detail = "detail-hotspot";
+    button->setOnRightClick([this] { m_openTab("detail-hotspot"); });
+  }
   m_extras.push_back(std::move(row));
   return button;
 }

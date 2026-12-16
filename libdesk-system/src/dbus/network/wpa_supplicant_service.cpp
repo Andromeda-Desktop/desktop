@@ -439,6 +439,25 @@ bool WpaSupplicantService::activateAccessPoint(const AccessPointInfo& ap, const 
   return addAndSelect(args, "psk");
 }
 
+bool WpaSupplicantService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) {
+  if (ssid.empty()) {
+    return false;
+  }
+  VariantMap args;
+  args["ssid"] = ssidVariant(ssid);
+  args["scan_ssid"] = sdbus::Variant{std::int32_t{1}};
+  if (security == HiddenSecurity::Password) {
+    if (psk.empty()) {
+      return false;
+    }
+    args["key_mgmt"] = sdbus::Variant{std::string{"WPA-PSK"}};
+    args["psk"] = sdbus::Variant{psk};
+  } else {
+    args["key_mgmt"] = sdbus::Variant{std::string{"NONE"}};
+  }
+  return addAndSelect(args, "hidden");
+}
+
 void WpaSupplicantService::disconnect() {
   if (auto* iface = firstInterface(); iface != nullptr) {
     callAsync(*iface, "Disconnect");

@@ -8,8 +8,10 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <sdbus-c++/Types.h>
 #include <set>
 #include <string>
 #include <string_view>
@@ -62,6 +64,11 @@ public:
   bool activateEnterpriseAccessPoint(
       const AccessPointInfo& ap, const network_enterprise::EnterpriseCredentials& credentials
   ) override;
+
+  // Adds an in-memory profile with the hidden flag on the first Wi-Fi device and activates it. False when no
+  // Wi-Fi device is known or the request cannot be sent.
+  [[nodiscard]] bool supportsHiddenJoin() const noexcept override { return true; }
+  bool joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) override;
 
   // Activate / deactivate a saved VPN connection profile. Deactivate also
   // aborts a connection that is stuck activating.
@@ -126,6 +133,11 @@ private:
       const AccessPointInfo& ap, std::optional<std::string_view> psk,
       const network_enterprise::EnterpriseCredentials* credentials, JoinAttempt attempt
   );
+  // AddAndActivateConnection2 (persist=memory) with the older AddAndActivateConnection as fallback.
+  bool dispatchAddAndActivate(
+      const std::map<std::string, std::map<std::string, sdbus::Variant>>& settings, const std::string& devicePath,
+      const std::string& specificObject, const std::string& ssid, const JoinAttempt& attempt
+  );
   void watchPendingAccessPointActivation(
       const std::string& ssid, const std::string& devicePath, const std::string& connectionPath,
       const std::string& activePath, JoinAttempt attempt
@@ -136,6 +148,9 @@ private:
   void handlePendingAccessPointActivationState(const std::string& activePath, std::uint32_t state);
   void persistConnectionToDisk(const std::string& connectionPath, const std::string& ssid);
   void deleteUnsavedConnection(const std::string& connectionPath, const std::string& ssid);
+  // Deletes the saved client profiles for ssid; keepPath (a profile that just connected) and, when replacing,
+  // hotspot profiles survive.
+  void deleteSavedProfiles(const std::string& ssid, const std::string& keepPath);
   // Async rebind pipeline. All proxy destruction happens in async reply
   // context, never inside a proxy's own signal handler.
   void requestRebind();

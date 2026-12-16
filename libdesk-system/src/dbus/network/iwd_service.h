@@ -41,6 +41,9 @@ public:
   void requestScan() override;
   bool activateAccessPoint(const AccessPointInfo& ap) override;
   bool activateAccessPoint(const AccessPointInfo& ap, const std::string& psk) override;
+  // Station.ConnectHiddenNetwork; the passphrase reaches iwd through the secret agent, as for a listed network.
+  [[nodiscard]] bool supportsHiddenJoin() const noexcept override { return true; }
+  bool joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) override;
   bool activateVpnConnection(const VpnConnectionInfo& /*vpn*/) override { return false; }
   bool deactivateVpnConnection(const VpnConnectionInfo& /*vpn*/) override { return false; }
   void setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete = {}) override;

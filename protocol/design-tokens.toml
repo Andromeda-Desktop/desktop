@@ -432,6 +432,14 @@ column = 164.0       # (360 - 24 - 8) / 2
 open_drag = 240.0    # drag distance that opens the sheet fully from its island
 detail_header = 48.0 # 9.16 detail page header
 
+[component.share_qr]  # a Wi-Fi join code on its white card (Share network, Hotspot)
+size = 216.0         # Share: the code
+padding = 20.0
+radius = 20.0
+size_small = 96.0    # Hotspot: the code beside the network name
+padding_small = 12.0
+gap_small = 16.0     # code to text
+
 [component.tile]
 height = 56.0
 radius = "= component.sheet.radius - component.sheet.padding"

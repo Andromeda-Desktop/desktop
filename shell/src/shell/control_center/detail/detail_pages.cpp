@@ -1,4 +1,5 @@
 #include "shell/control_center/detail/detail_pages.h"
+#include "shell/control_center/detail/wifi_other_form.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/control_center/shortcut_services.h"
 #include "dbus/mpris/mpris_art.h"
@@ -7,6 +8,7 @@
 #include "ipc/ipc_service.h"
 #include "net/uri.h"
 #include "util/parse_number.h"
+#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 #include "time/time_format.h"
 #include "system/app_identity.h"
@@ -35,6 +37,8 @@
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/bluetooth_glyph.h"
+#include "shell/panel/panel_button_style.h"
+#include "render/core/color.h"
 #include "shell/notification_center/notification_reply_field.h"
 #include "shell/control_center/charge_limit.h"
 #include "shell/control_center/battery_reading.h"
@@ -50,7 +54,9 @@
 #include "ui/controls/label.h"
 #include "ui/controls/toggle.h"
 #include "ui/dialogs/file_dialog.h"
+#include "ui/palette.h"
 #include "ui/style.h"
+#include "util/qr_image.h"
 
 #include <algorithm>
 #include <array>
@@ -87,6 +93,113 @@ namespace control_center {
               .onChange = std::move(onChange),
           })
       );
+    }
+
+    bool wirelessConnected(const NetworkState& state) {
+      return state.kind == NetworkConnectivity::Wireless && state.connected && !state.ssid.empty();
+    }
+
+    const AccessPointInfo* activeAccessPoint(const INetworkService& network) {
+      const std::string& ssid = network.state().ssid;
+      for (const AccessPointInfo& ap : network.accessPoints()) {
+        if (ap.active && (ssid.empty() || ap.ssid == ssid)) {
+          return &ap;
+        }
+      }
+      return nullptr;
+    }
+
+    // A code can carry an open or a personal network; an enterprise one has no key to share.
+    bool canShare(const INetworkService* network) {
+      if (network == nullptr || !network->available() || !wirelessConnected(network->state())) {
+        return false;
+      }
+      const AccessPointInfo* active = activeAccessPoint(*network);
+      return active == nullptr || !active->isEnterprise();
+    }
+
+    bool enterpriseSecurity(const std::string& security) {
+      return security == "wpa-eap" || security == "wpa-eap-suite-b-192" || security == "ieee8021x";
+    }
+
+    // "Connected · 5 GHz · Secured": band from the associated BSS frequency.
+    std::string connectionStatus(const NetworkState& state, bool secured) {
+      if (state.resolving) {
+        return tr("control-center.quick.connecting");
+      }
+      std::string status = tr("control-center.detail.wifi.status-connected");
+      if (state.frequencyMhz >= 5925) {
+        status += " · 6 GHz";
+      } else if (state.frequencyMhz >= 4900) {
+        status += " · 5 GHz";
+      } else if (state.frequencyMhz > 0) {
+        status += " · 2.4 GHz";
+      }
+      if (secured) {
+        status += " · " + tr("control-center.detail.wifi.secured");
+      }
+      return status;
+    }
+
+    std::string hotspotStatus(const NmHotspot& hotspot, const INetworkService* network) {
+      switch (hotspot.state()) {
+      case HotspotState::Activating:
+        return tr("control-center.detail.hotspot.status-starting");
+      case HotspotState::Deactivating:
+        return tr("control-center.detail.hotspot.status-stopping");
+      case HotspotState::Off:
+        return tr("control-center.detail.hotspot.status-off");
+      case HotspotState::On:
+        break;
+      }
+      if (hotspot.turnsOffWifi()) {
+        return tr("control-center.detail.hotspot.status-on-turns-off-wifi");
+      }
+      if (network != nullptr && network->available() && wirelessConnected(network->state())) {
+        return tr("control-center.detail.hotspot.status-on-beside-wifi");
+      }
+      return tr("control-center.detail.hotspot.status-on");
+    }
+
+    std::shared_ptr<const NotificationImageData> qrPixels(const qr_image::Image& image) {
+      auto data = std::make_shared<NotificationImageData>();
+      data->width = image.side;
+      data->height = image.side;
+      data->rowStride = image.side * 4;
+      data->bitsPerSample = 8;
+      data->channels = 4;
+      data->data = image.rgba;
+      return data;
+    }
+
+    // The white card a join code sits on.
+    std::unique_ptr<Flex> paperCard(FlexDirection direction, float padding, float scale) {
+      auto card = std::make_unique<Flex>();
+      card->setDirection(direction);
+      card->setAlign(FlexAlign::Center);
+      card->setPadding(padding * scale);
+      card->setRadius(Style::scaledRadius(Tokens::componentShareQrRadius, scale));
+      card->setFill(fixedColorSpec(rgbHex(qr_image::kPaperRgb)));
+      return card;
+    }
+
+    // `side` is the code's drawn size before the content scale.
+    std::unique_ptr<Image> qrImage(Image*& out, float side, float scale) {
+      auto image = std::make_unique<Image>();
+      image->setFit(ImageFit::Contain);
+      image->setSize(side * scale, side * scale);
+      out = image.get();
+      return image;
+    }
+
+    void copyWithToast(ClipboardService* clipboard, const std::function<void(std::string)>& showToast,
+                       const std::string& value) {
+      if (clipboard == nullptr || !clipboard->copyText(value)) {
+        return;
+      }
+      if (showToast) {
+        showToast(tr("launcher.clipboard.copied-toast"));
+      }
     }
 
   } // namespace
@@ -150,8 +263,8 @@ namespace control_center {
     const NetworkState& state = m_network->state();
     std::string key = std::format("{}|{}|{}|{}|{}|{}|{}|{}", state.wirelessEnabled, state.resolving, state.ssid,
                                   m_showAll, m_passwordSsid, m_error, state.ipv4, state.frequencyMhz);
-    key += std::format("|{}:{}:{}:{}", static_cast<int>(state.kind), state.connected,
-                       m_network->canActivateWiredConnection(),
+    key += std::format("|{}:{}:{}:{}:{}", static_cast<int>(state.kind), state.connected,
+                       m_network->canActivateWiredConnection(), canShare(m_network),
                        m_hotspot != nullptr ? std::format("{}:{}:{}", static_cast<int>(m_hotspot->state()),
                                                           m_hotspot->lastError(), m_hotspot->turnsOffWifi())
                                             : std::string());
@@ -191,15 +304,11 @@ namespace control_center {
       DetailRow row;
       row.glyph = "access-point";
       row.title = tr("control-center.detail.wifi.hotspot");
-      row.toggle = m_hotspot->active();
-      row.toggleEnabled = !m_hotspot->pending();
-      if (!m_hotspot->active() && m_hotspot->turnsOffWifi()) {
-        row.secondary = tr("control-center.detail.wifi.hotspot-turns-off-wifi");
-      }
-      row.onToggle = [this](bool on) {
-        (void)m_hotspot->setEnabled(on);
-        requestRebuild();
-      };
+      row.secondary = !m_hotspot->active() && m_hotspot->turnsOffWifi()
+                          ? tr("control-center.detail.wifi.hotspot-turns-off-wifi")
+                          : hotspotStatus(*m_hotspot, m_network);
+      row.trailingGlyphs = {Style::rtl() ? "chevron-left" : "chevron-right"};
+      row.onClick = m_openHotspot;
       addRow(*card, row);
     }
     if (wired || m_network->canActivateWiredConnection()) {
@@ -257,20 +366,11 @@ namespace control_center {
       DetailRow row;
       row.glyph = network_display::wifiGlyphForSignal(active.strength);
       row.title = active.ssid;
-      // "Connected · 5 GHz · Secured": band from the associated BSS frequency.
-      std::string status = tr("control-center.detail.wifi.status-connected");
-      if (state.frequencyMhz >= 5925) {
-        status += " · 6 GHz";
-      } else if (state.frequencyMhz >= 4900) {
-        status += " · 5 GHz";
-      } else if (state.frequencyMhz > 0) {
-        status += " · 2.4 GHz";
-      }
-      if (active.secured) {
-        status += " · " + tr("control-center.detail.wifi.secured");
-      }
-      row.secondary = state.resolving ? tr("control-center.quick.connecting") : status;
+      row.secondary = connectionStatus(state, active.secured);
       row.selected = true;
+      if (canShare(m_network)) {
+        row.icons.push_back({.glyph = "qrcode", .tooltip = tr("control-center.detail.wifi.share"), .onClick = m_openShare});
+      }
       row.action = tr("control-center.detail.wifi.disconnect");
       row.onAction = [this] {
         m_network->disconnect();
@@ -397,10 +497,177 @@ namespace control_center {
   }
 
   std::vector<DetailPage::FooterButton> WifiDetailPage::footerButtons() {
-    return {
-        {tr("control-center.detail.wifi.other-network"), [] { openSettings("wifi"); }},
-        {tr("control-center.detail.wifi.settings"), [] { openSettings("wifi"); }},
+    std::vector<FooterButton> buttons;
+    if (m_network != nullptr && m_network->supportsHiddenJoin()) {
+      buttons.push_back({tr("control-center.detail.wifi.other-network"), m_openOtherNetwork});
+    }
+    buttons.push_back({tr("control-center.detail.wifi.settings"), [] { openSettings("wifi"); }});
+    return buttons;
+  }
+
+  // ---- Wi-Fi other network ----
+
+  WifiOtherDetailPage::~WifiOtherDetailPage() { util::secureWipe(m_psk); }
+
+  std::string WifiOtherDetailPage::headerSubtitle() const { return tr("control-center.detail.wifi.other-subtitle"); }
+
+  bool WifiOtherDetailPage::available() const { return m_network != nullptr && m_network->available(); }
+
+  bool WifiOtherDetailPage::canJoin() const { return available() && hiddenJoinEnabled(m_ssid, m_security, m_psk); }
+
+  void WifiOtherDetailPage::resetForm() {
+    m_ssid.clear();
+    util::secureWipe(m_psk);
+    m_error.clear();
+    m_security = INetworkService::HiddenSecurity::Password;
+    if (m_nameInput != nullptr) {
+      m_nameInput->setValue("");
+    }
+    if (m_passwordInput != nullptr) {
+      m_passwordInput->setValue("");
+    }
+  }
+
+  void WifiOtherDetailPage::setActive(bool active) {
+    if (active == m_active) {
+      return;
+    }
+    m_active = active;
+    resetForm();
+    m_focusPending = active;
+    if (active) {
+      requestRebuild();
+    }
+  }
+
+  void WifiOtherDetailPage::releaseControls() {
+    m_nameInput = nullptr;
+    m_passwordInput = nullptr;
+    m_joinButton = nullptr;
+  }
+
+  std::string WifiOtherDetailPage::structureKey() const {
+    return std::format("{}|{}|{}", available(), static_cast<int>(m_security), m_error);
+  }
+
+  void WifiOtherDetailPage::sync() {
+    if (m_focusPending && m_nameInput != nullptr && m_nameInput->inputArea() != nullptr) {
+      m_focusPending = false;
+      PanelManager::instance().inputDispatcher().setFocus(m_nameInput->inputArea());
+    }
+  }
+
+  void WifiOtherDetailPage::join() {
+    if (!canJoin()) {
+      return;
+    }
+    if (!m_network->joinHiddenNetwork(m_ssid, m_security, m_psk)) {
+      m_error = i18n::tr("control-center.detail.wifi.connect-failed", "ssid", m_ssid);
+      requestRebuild();
+      return;
+    }
+    resetForm();
+    if (m_back) {
+      m_back();
+    }
+  }
+
+  void WifiOtherDetailPage::build() {
+    m_nameInput = nullptr;
+    m_passwordInput = nullptr;
+    m_joinButton = nullptr;
+    if (!available()) {
+      addEmpty("wifi-off", tr("control-center.detail.wifi.unavailable"), tr("control-center.detail.wifi.unavailable-body"));
+      return;
+    }
+    const float s = contentScale();
+    if (!m_error.empty()) {
+      addError(m_error, [this] { join(); });
+    }
+    const auto updateJoin = [this] {
+      if (m_joinButton != nullptr) {
+        m_joinButton->setEnabled(canJoin());
+      }
     };
+    const auto field = [this, s](Input*& out, std::string caption, bool password, const std::string& value,
+                                 std::function<void(const std::string&)> onChange,
+                                 std::function<void(const std::string&)> onSubmit) {
+      auto input = ui::input({
+          .out = &out,
+          .value = value,
+          .caption = std::move(caption),
+          .controlHeight = Tokens::componentFieldCaptionedHeight * s,
+          .passwordMode = password,
+          .surfaceOpacity = panelCardOpacity(),
+          .surfaceRole = ColorRole::Fill2,
+          .onChange = std::move(onChange),
+          .onSubmit = std::move(onSubmit),
+      });
+      out->setFrameRadius(Tokens::componentFieldCaptionedRadius);
+      return input;
+    };
+
+    auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s});
+    column->addChild(field(
+        m_nameInput, tr("control-center.detail.wifi.network-name"), false, m_ssid,
+        [this, updateJoin](const std::string& text) {
+          m_ssid = text;
+          updateJoin();
+        },
+        nullptr
+    ));
+    column->addChild(ui::row(
+        {.align = FlexAlign::Center},
+        ui::segmented({
+            .options =
+                std::vector<ui::SegmentedOption>{
+                    ui::SegmentedOption{.label = tr("control-center.detail.wifi.security-open")},
+                    ui::SegmentedOption{.label = tr("control-center.network.password"), .glyph = "lock"},
+                },
+            .selectedIndex = m_security == INetworkService::HiddenSecurity::Open ? 0U : 1U,
+            .scale = s,
+            .onChange =
+                [this](std::size_t index) {
+                  m_security = index == 0 ? INetworkService::HiddenSecurity::Open
+                                          : INetworkService::HiddenSecurity::Password;
+                  requestRebuild();
+                },
+        })
+    ));
+    if (m_security == INetworkService::HiddenSecurity::Password) {
+      column->addChild(field(
+          m_passwordInput, tr("control-center.network.password"), true, m_psk,
+          [this, updateJoin](const std::string& text) {
+            util::secureWipe(m_psk);
+            m_psk = text;
+            updateJoin();
+          },
+          [this](const std::string&) { join(); }
+      ));
+    }
+
+    const auto button = [s](Button*& out, std::string text, ButtonVariant variant, std::function<void()> onClick) {
+      auto b = std::make_unique<Button>();
+      out = b.get();
+      b->setVariant(variant);
+      b->setText(std::move(text));
+      b->setControlHeight(Tokens::componentFieldHeight * s);
+      b->setRadius(Style::scaledRadius(Tokens::componentButtonRadius, s));
+      b->setPadding(0.0F, Tokens::componentButtonInsetM * s, 0.0F, Tokens::componentButtonInsetM * s);
+      b->setOnClick(std::move(onClick));
+      return b;
+    };
+    auto actions = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::componentButtonGap * s});
+    Button* cancel = nullptr;
+    actions->addChild(button(cancel, tr("control-center.detail.wifi.cancel"), ButtonVariant::Default, [this] {
+      if (m_back) {
+        m_back();
+      }
+    }));
+    actions->addChild(button(m_joinButton, tr("control-center.network.join"), ButtonVariant::Primary, [this] { join(); }));
+    m_joinButton->setEnabled(canJoin());
+    column->addChild(std::move(actions));
+    addBlock(std::move(column));
   }
 
   // ---- Wi-Fi network details ----
@@ -454,6 +721,32 @@ namespace control_center {
     return tr("control-center.detail.wifi.details-title");
   }
 
+  std::string WifiNetworkDetailPage::headerSubtitle() const {
+    if (!available() || !wirelessConnected(m_network->state())) {
+      return {};
+    }
+    const AccessPointInfo* active = activeAccessPoint(*m_network);
+    return connectionStatus(m_network->state(), active != nullptr && active->secured);
+  }
+
+  std::unique_ptr<Flex> WifiNetworkDetailPage::createHeaderActions() {
+    const float s = contentScale();
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s});
+    auto share = std::make_unique<Button>();
+    share->setVariant(ButtonVariant::Default);
+    share->setGlyph("qrcode");
+    share->setGlyphSize(Tokens::sizeSymbol * s);
+    share->setText(tr("control-center.detail.wifi.share"));
+    share->setFontSize(Tokens::typeFootnote.size * s);
+    share->setControlHeight(Tokens::sizeControlM * s);
+    share->setRadius(Style::scaledRadius(Tokens::componentButtonRadius, s));
+    share->setPadding(0.0F, Tokens::componentButtonInsetS * s, 0.0F, Tokens::componentButtonInsetS * s);
+    share->setOnClick(m_openShare);
+    m_share = share.get();
+    row->addChild(std::move(share));
+    return row;
+  }
+
   std::string WifiNetworkDetailPage::stateSignature() const {
     const NetworkState& state = m_network->state();
     return std::format("{}|{}|{}|{}|{}|{}|{}", static_cast<int>(state.kind), state.connected, state.resolving,
@@ -494,6 +787,13 @@ namespace control_center {
   }
 
   void WifiNetworkDetailPage::sync() {
+    if (m_share != nullptr) {
+      const bool shareable = canShare(m_network) && !(m_details.has_value() && enterpriseSecurity(m_details->security));
+      if (m_share->visible() != shareable) {
+        m_share->setVisible(shareable);
+        PanelManager::instance().requestLayout();
+      }
+    }
     if (!m_active || !available()) {
       return;
     }
@@ -511,14 +811,7 @@ namespace control_center {
                        m_network->hasSavedConnection(m_network->state().ssid));
   }
 
-  void WifiNetworkDetailPage::copy(const std::string& value) {
-    if (m_clipboard == nullptr || !m_clipboard->copyText(value)) {
-      return;
-    }
-    if (m_showToast) {
-      m_showToast(tr("launcher.clipboard.copied-toast"));
-    }
-  }
+  void WifiNetworkDetailPage::copy(const std::string& value) { copyWithToast(m_clipboard, m_showToast, value); }
 
   void WifiNetworkDetailPage::addValueRow(Flex& card, std::string title, std::string value, bool wide) {
     if (value.empty()) {
@@ -618,6 +911,447 @@ namespace control_center {
       }
     });
     addBlock(std::move(forget));
+  }
+
+  // ---- Share network ----
+
+  struct WifiSharePage::View {
+    enum class Kind : std::uint8_t { NotConnected, Reading, Unsupported, Open, Saved, Typing };
+    Kind kind = Kind::NotConnected;
+    std::string ssid;
+    std::string psk;     // Saved: the saved password; Typing: the typed one
+    std::string payload; // empty: no code to show
+  };
+
+  WifiSharePage::View WifiSharePage::view() const {
+    using Kind = View::Kind;
+    View result;
+    if (m_network == nullptr || !m_network->available() || !wirelessConnected(m_network->state())) {
+      return result;
+    }
+    result.ssid = m_network->state().ssid;
+    const AccessPointInfo* active = activeAccessPoint(*m_network);
+    if (active != nullptr && active->isEnterprise()) {
+      result.kind = Kind::Unsupported;
+      return result;
+    }
+    const bool sae = active != nullptr && active->keyManagement == network_manager_security::KeyManagement::Sae;
+    const bool openAccessPoint =
+        active != nullptr && (!active->secured || active->keyManagement == network_manager_security::KeyManagement::Owe);
+    network_qr::Security security = openAccessPoint ? network_qr::Security::Open : m_security;
+    const bool profileRead = m_secretReady && m_secretSsid == result.ssid;
+    const bool hidden = profileRead && m_hidden;
+    if (!openAccessPoint && !profileRead) {
+      result.kind = Kind::Reading;
+      return result;
+    }
+    if (security == network_qr::Security::Unsupported) {
+      result.kind = Kind::Unsupported;
+      return result;
+    }
+    if (security == network_qr::Security::Open) {
+      result.kind = Kind::Open;
+      result.payload = network_qr::wifiPayload(result.ssid, security, {}, hidden);
+      return result;
+    }
+    if (sae) {
+      security = network_qr::Security::Sae;
+    }
+    result.kind = m_psk.has_value() ? Kind::Saved : Kind::Typing;
+    result.psk = m_psk.has_value() ? *m_psk : m_typed;
+    if (!result.psk.empty()) {
+      result.payload = network_qr::wifiPayload(result.ssid, security, result.psk, hidden);
+    }
+    return result;
+  }
+
+  std::string WifiSharePage::headerTitle() const {
+    if (m_network != nullptr && m_network->available() && wirelessConnected(m_network->state())) {
+      return i18n::tr("control-center.detail.wifi.share-title", "ssid", m_network->state().ssid);
+    }
+    return tr("control-center.detail.wifi.share");
+  }
+
+  std::string WifiSharePage::headerSubtitle() const {
+    return view().payload.empty() ? std::string() : tr("control-center.detail.wifi.share-subtitle");
+  }
+
+  void WifiSharePage::resetTyped() {
+    m_typed.clear();
+    m_revealed = false;
+    if (m_typedInput != nullptr) {
+      m_typedInput->setValue("");
+      m_typedInput->setPasswordRevealed(false);
+    }
+    if (m_eye != nullptr) {
+      m_eye->setGlyph("eye");
+    }
+  }
+
+  void WifiSharePage::setActive(bool active) {
+    m_active = active;
+    ++m_generation;
+    m_secretSsid.clear();
+    m_secretReady = false;
+    m_psk.reset();
+    m_security = network_qr::Security::Wpa;
+    m_hidden = false;
+    resetTyped();
+  }
+
+  void WifiSharePage::requestSecret(const std::string& ssid) {
+    const std::uint64_t generation = ++m_generation;
+    m_secretSsid = ssid;
+    m_secretReady = false;
+    m_psk.reset();
+    m_security = network_qr::Security::Wpa;
+    m_hidden = false;
+    resetTyped();
+    m_network->requestWifiSecret(
+        ssid, [this, generation, lifetime = std::weak_ptr<int>(m_lifetime)](
+                  std::optional<std::string> psk, network_qr::Security security, bool hidden
+              ) {
+          if (lifetime.expired() || generation != m_generation) {
+            return;
+          }
+          m_psk = std::move(psk);
+          m_security = security;
+          m_hidden = hidden;
+          m_secretReady = true;
+          requestRebuild();
+        }
+    );
+  }
+
+  void WifiSharePage::sync() {
+    if (m_active && canShare(m_network)) {
+      const std::string& ssid = m_network->state().ssid;
+      if (m_secretSsid != ssid) {
+        requestSecret(ssid);
+      }
+    }
+    if (m_typedRow != nullptr) {
+      const bool typing = view().kind == View::Kind::Typing;
+      if (m_typedRow->visible() != typing) {
+        m_typedRow->setVisible(typing);
+        PanelManager::instance().requestLayout();
+      }
+    }
+  }
+
+  std::unique_ptr<Node> WifiSharePage::createTop() {
+    const float s = contentScale();
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .visible = false});
+    m_typedRow = row.get();
+    row->addChild(ui::input({
+        .out = &m_typedInput,
+        .placeholder = tr("control-center.detail.wifi.share-password"),
+        .controlHeight = Tokens::componentFieldHeight * s,
+        .passwordMode = true,
+        .surfaceOpacity = panelCardOpacity(),
+        .surfaceRole = ColorRole::Fill2,
+        .flexGrow = 1.0F,
+        .onChange = [this](const std::string& text) {
+          m_typed = text;
+          PanelManager::instance().refresh();
+        },
+    }));
+    auto eye = std::make_unique<Button>();
+    panel_button_style::configureHeaderIconButton(*eye, s);
+    eye->setGlyph("eye");
+    eye->setTooltip(tr("control-center.detail.wifi.share-show"));
+    eye->setOnClick([this] {
+      m_revealed = !m_revealed;
+      if (m_typedInput != nullptr) {
+        m_typedInput->setPasswordRevealed(m_revealed);
+      }
+      if (m_eye != nullptr) {
+        m_eye->setGlyph(m_revealed ? "eye-off" : "eye");
+        m_eye->setTooltip(tr(m_revealed ? "control-center.detail.wifi.share-hide" : "control-center.detail.wifi.share-show"));
+      }
+    });
+    m_eye = eye.get();
+    row->addChild(std::move(eye));
+    return row;
+  }
+
+  std::string WifiSharePage::structureKey() const {
+    const View current = view();
+    return std::format("{}|{}|{}|{}", static_cast<int>(current.kind), current.ssid, current.payload, m_revealed);
+  }
+
+  void WifiSharePage::build() {
+    using Kind = View::Kind;
+    const View current = view();
+    const float s = contentScale();
+    switch (current.kind) {
+    case Kind::NotConnected:
+      addEmpty("wifi-off", tr("control-center.network.not-connected"), tr("control-center.detail.wifi.share-not-connected-body"));
+      return;
+    case Kind::Reading:
+      addEmpty("qrcode", tr("control-center.detail.wifi.share-reading"), "");
+      return;
+    case Kind::Unsupported:
+      addEmpty("qrcode", tr("control-center.detail.wifi.share-unsupported"), "");
+      return;
+    case Kind::Open:
+    case Kind::Saved:
+    case Kind::Typing:
+      break;
+    }
+
+    if (current.payload.empty()) {
+      auto hint = ui::column({.align = FlexAlign::Stretch, .paddingV = Tokens::spaceP24 * s});
+      hint->addChild(ui::label({
+          .text = tr("control-center.detail.wifi.share-hint"),
+          .fontSize = Tokens::typeFootnote.size * s,
+          .color = colorSpecFromRole(ColorRole::Label2),
+          .maxLines = 1,
+          .textAlign = TextAlign::Center,
+          .ellipsize = TextEllipsize::End,
+      }));
+      addBlock(std::move(hint));
+      return;
+    }
+    const auto qr = qr_image::render(current.payload, Tokens::componentShareQrSize * s);
+    if (!qr.has_value()) {
+      addEmpty("qrcode", tr("control-center.detail.wifi.share-unsupported"), "");
+      return;
+    }
+    auto holder = ui::column({.align = FlexAlign::Center});
+    auto card = paperCard(FlexDirection::Vertical, Tokens::componentShareQrPadding, s);
+    Image* image = nullptr;
+    card->addChild(qrImage(image, Tokens::componentShareQrSize, s));
+    bindImage(image, {}, 0, qrPixels(*qr));
+    holder->addChild(std::move(card));
+    addBlock(std::move(holder));
+
+    if (current.kind != Kind::Saved) {
+      return;
+    }
+    Flex* group = addDeviceGroup();
+    DetailRow row;
+    row.title = m_revealed ? current.psk : "••••••••••";
+    row.monoTitle = true;
+    row.secondary = tr("control-center.detail.wifi.share-password");
+    row.labelAbove = true;
+    row.icons.push_back({.glyph = m_revealed ? "eye-off" : "eye",
+                         .tooltip = tr(m_revealed ? "control-center.detail.wifi.share-hide" : "control-center.detail.wifi.share-show"),
+                         .onClick = [this] {
+                           m_revealed = !m_revealed;
+                           requestRebuild();
+                         }});
+    row.icons.push_back({.glyph = "copy",
+                         .tooltip = tr("control-center.detail.wifi.share-copy"),
+                         .onClick = [this, psk = current.psk] { copyWithToast(m_clipboard, m_showToast, psk); }});
+    addRow(*group, row);
+  }
+
+  // ---- Hotspot ----
+
+  std::string HotspotDetailPage::headerSubtitle() const {
+    return m_hotspot != nullptr ? hotspotStatus(*m_hotspot, m_network) : std::string();
+  }
+
+  std::unique_ptr<Flex> HotspotDetailPage::createHeaderActions() {
+    return headerToggle(m_toggle, m_hotspot != nullptr && m_hotspot->active(), contentScale(), [this](bool on) {
+      if (m_hotspot != nullptr) {
+        (void)m_hotspot->setEnabled(on);
+        PanelManager::instance().refresh();
+      }
+    });
+  }
+
+  void HotspotDetailPage::setActive(bool active) {
+    m_active = active;
+    m_detailsAsked = false;
+    m_regenError.clear();
+    if (!active) {
+      m_tick.stop();
+      return;
+    }
+    m_tick.startRepeating(std::chrono::seconds(5), [this] {
+      if (m_hotspot != nullptr) {
+        m_hotspot->refreshDetails();
+      }
+    });
+  }
+
+  void HotspotDetailPage::sync() {
+    if (m_toggle != nullptr) {
+      m_toggle->setVisible(m_hotspot != nullptr);
+      if (m_hotspot != nullptr) {
+        m_toggle->setEnabled(!m_hotspot->pending());
+        m_toggle->setChecked(m_hotspot->active());
+      }
+    }
+    if (m_hotspot == nullptr || !m_active) {
+      return;
+    }
+    const HotspotState state = m_hotspot->state();
+    if (!m_detailsAsked || state != m_seenState) {
+      m_detailsAsked = true;
+      m_seenState = state;
+      m_hotspot->refreshDetails();
+    }
+  }
+
+  std::string HotspotDetailPage::structureKey() const {
+    if (m_hotspot == nullptr) {
+      return "unavailable";
+    }
+    std::string key = std::format("{}|{}|{}|{}|{}", static_cast<int>(m_hotspot->state()), m_hotspot->lastError(),
+                                  m_hotspot->pending(), m_regenerating, m_regenError);
+    if (const auto& credentials = m_hotspot->credentials(); credentials.has_value()) {
+      key += std::format("|{}:{}", credentials->ssid, credentials->psk);
+    }
+    for (const hotspot_clients::Client& client : m_hotspot->clients()) {
+      key += std::format("|{}:{}:{}", client.mac, client.ip, client.name.value_or(std::string()));
+    }
+    return key;
+  }
+
+  void HotspotDetailPage::regenerate() {
+    if (m_hotspot == nullptr || m_regenerating) {
+      return;
+    }
+    m_regenError.clear();
+    m_regenerating = true;
+    const bool started = m_hotspot->regeneratePassword(
+        [this, lifetime = std::weak_ptr<int>(m_lifetime)](std::optional<std::string> error) {
+          if (lifetime.expired()) {
+            return;
+          }
+          m_regenerating = false;
+          if (error.has_value()) {
+            m_regenError = error->empty() ? tr("control-center.detail.hotspot.password-failed") : *error;
+          } else {
+            m_hotspot->refreshDetails();
+          }
+          requestRebuild();
+        }
+    );
+    if (!started) {
+      m_regenerating = false;
+    }
+    requestRebuild();
+  }
+
+  void HotspotDetailPage::build() {
+    if (m_hotspot == nullptr) {
+      addEmpty("access-point", tr("control-center.detail.hotspot.unavailable"),
+               tr("control-center.detail.hotspot.unavailable-body"));
+      return;
+    }
+    if (!m_hotspot->lastError().empty()) {
+      addError(m_hotspot->lastError(), [this] {
+        (void)m_hotspot->setEnabled(m_hotspot->requestedOn());
+        requestRebuild();
+      });
+    }
+    switch (m_hotspot->state()) {
+    case HotspotState::Off:
+      addEmpty("access-point", tr("control-center.detail.hotspot.off"), tr("control-center.detail.hotspot.off-body"));
+      return;
+    case HotspotState::Activating:
+      addEmpty("access-point", tr("control-center.detail.hotspot.starting"), "");
+      return;
+    case HotspotState::Deactivating:
+      addEmpty("access-point", tr("control-center.detail.hotspot.stopping"), "");
+      return;
+    case HotspotState::On:
+      break;
+    }
+    if (const auto& credentials = m_hotspot->credentials(); credentials.has_value()) {
+      addCode(*credentials);
+      addPassword(*credentials);
+    }
+    if (!m_regenError.empty()) {
+      addError(m_regenError, [this] { regenerate(); });
+    }
+    addClients();
+  }
+
+  void HotspotDetailPage::addCode(const NmHotspot::Credentials& credentials) {
+    const float s = contentScale();
+    const ColorSpec ink = fixedColorSpec(rgbHex(qr_image::kInkRgb));
+    const ColorSpec inkSecondary = fixedColorSpec(rgbHex(qr_image::kInkSecondaryRgb));
+    auto card = paperCard(FlexDirection::Horizontal, Tokens::componentShareQrPaddingSmall, s);
+    card->setGap(Tokens::componentShareQrGapSmall * s);
+    if (!credentials.psk.empty()) {
+      if (const auto qr = qr_image::render(network_qr::wifiPayload(credentials.ssid, network_qr::Security::Wpa,
+                                                                  credentials.psk, false),
+                                           Tokens::componentShareQrSizeSmall * s);
+          qr.has_value()) {
+        Image* image = nullptr;
+        card->addChild(qrImage(image, Tokens::componentShareQrSizeSmall, s));
+        bindImage(image, {}, 0, qrPixels(*qr));
+      }
+    }
+    auto text = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
+    text->addChild(ui::label({
+        .text = credentials.ssid,
+        .fontSize = Tokens::typeBody.size * s,
+        .fontWeight = static_cast<FontWeight>(Style::glassWeight(600)),
+        .color = ink,
+        .maxLines = 1,
+        .ellipsize = TextEllipsize::End,
+    }));
+    text->addChild(ui::label({
+        .text = tr(credentials.psk.empty() ? "control-center.detail.hotspot.no-password"
+                                           : "control-center.detail.hotspot.scan-to-join"),
+        .fontSize = Tokens::typeFootnote.size * s,
+        .color = inkSecondary,
+        .maxLines = 2,
+        .ellipsize = TextEllipsize::End,
+    }));
+    card->addChild(std::move(text));
+    addBlock(std::move(card));
+  }
+
+  void HotspotDetailPage::addPassword(const NmHotspot::Credentials& credentials) {
+    if (credentials.psk.empty()) {
+      return;
+    }
+    Flex* group = addDeviceGroup();
+    DetailRow row;
+    row.secondary = tr("control-center.detail.hotspot.password");
+    row.labelAbove = true;
+    if (m_regenerating) {
+      row.title = tr("control-center.detail.hotspot.password-changing");
+    } else {
+      row.title = credentials.psk;
+      row.monoTitle = true;
+    }
+    row.icons.push_back({.glyph = "refresh",
+                         .tooltip = tr("control-center.detail.hotspot.regenerate"),
+                         .enabled = !m_regenerating && !m_hotspot->pending(),
+                         .onClick = [this] { regenerate(); }});
+    row.icons.push_back({.glyph = "copy",
+                         .tooltip = tr("control-center.detail.hotspot.copy"),
+                         .enabled = !m_regenerating,
+                         .onClick = [this, psk = credentials.psk] { copyWithToast(m_clipboard, m_showToast, psk); }});
+    addRow(*group, row);
+  }
+
+  void HotspotDetailPage::addClients() {
+    const std::vector<hotspot_clients::Client>& clients = m_hotspot->clients();
+    Flex* group = addDeviceGroup(i18n::tr("control-center.detail.hotspot.clients", "count", clients.size()));
+    if (clients.empty()) {
+      DetailRow row;
+      row.title = tr("control-center.detail.hotspot.no-clients");
+      row.enabled = false;
+      addRow(*group, row);
+      return;
+    }
+    for (const hotspot_clients::Client& client : clients) {
+      DetailRow row;
+      row.glyph = "device-mobile";
+      row.title = client.name.has_value() && !client.name->empty() ? *client.name
+                                                                   : tr("control-center.detail.hotspot.unknown-device");
+      row.secondary = client.ip;
+      addRow(*group, row);
+    }
   }
 
   // ---- Bluetooth ----

@@ -7,6 +7,11 @@
 
 namespace qr_image {
 
+  // The card a code sits on and the text on it: fixed ink on paper in every theme, so a camera reads the code.
+  inline constexpr std::uint32_t kPaperRgb = 0xFFFFFF;
+  inline constexpr std::uint32_t kInkRgb = 0x141418;
+  inline constexpr std::uint32_t kInkSecondaryRgb = 0x55555C;
+
   // A square RGBA image, `side` pixels wide: dark modules on opaque white.
   struct Image {
     int side = 0;

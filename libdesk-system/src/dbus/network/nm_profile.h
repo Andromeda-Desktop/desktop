@@ -28,6 +28,8 @@ namespace nm_profile {
                                                     const std::string& key);
   // An 802-11-wireless profile in access-point mode (a hotspot).
   [[nodiscard]] bool isAccessPoint(const Settings& settings);
+  // An 802-11-wireless profile for a network that does not broadcast its name.
+  [[nodiscard]] bool isHidden(const Settings& settings);
 
   // One async check per object; reports the first object in list order that matched.
   struct FirstMatch {

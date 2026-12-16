@@ -45,6 +45,10 @@ public:
   ) override {
     return current().activateEnterpriseAccessPoint(ap, credentials);
   }
+  [[nodiscard]] bool supportsHiddenJoin() const noexcept override { return current().supportsHiddenJoin(); }
+  bool joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) override {
+    return current().joinHiddenNetwork(ssid, security, psk);
+  }
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override { return current().activateVpnConnection(vpn); }
   bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override {
     return current().deactivateVpnConnection(vpn);

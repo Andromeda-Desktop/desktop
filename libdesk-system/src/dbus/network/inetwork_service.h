@@ -4,6 +4,7 @@
 #include "dbus/network/network_qr.h"
 #include "dbus/network/network_types.h"
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -16,8 +17,10 @@ class INetworkService {
 public:
   using ChangeCallback = std::function<void(const NetworkState&, NetworkChangeOrigin)>;
   using WirelessEnabledCompletion = std::function<void(bool success)>;
-  // The saved key of a network (nullopt: not readable, or none) and how the network authenticates.
-  using WifiSecretCallback = std::function<void(std::optional<std::string> psk, network_qr::Security security)>;
+  // The saved key of a network (nullopt: not readable, or none), how the network authenticates, and whether its
+  // saved profile is for a network that does not broadcast its name.
+  using WifiSecretCallback =
+      std::function<void(std::optional<std::string> psk, network_qr::Security security, bool hidden)>;
 
   virtual ~INetworkService() = default;
 
@@ -41,6 +44,15 @@ public:
   [[nodiscard]] virtual bool supportsEnterprise() const noexcept { return false; }
   virtual bool activateEnterpriseAccessPoint(
       const AccessPointInfo& /*ap*/, const network_enterprise::EnterpriseCredentials& /*credentials*/
+  ) {
+    return false;
+  }
+  // Joins a network that does not broadcast its name. The key is a WPA passphrase and is ignored for Open; a
+  // failed join is reported like any other (NetworkState::joinFailure where the backend has one).
+  enum class HiddenSecurity : std::uint8_t { Open, Password };
+  [[nodiscard]] virtual bool supportsHiddenJoin() const noexcept { return false; }
+  virtual bool joinHiddenNetwork(
+      const std::string& /*ssid*/, HiddenSecurity /*security*/, const std::string& /*psk*/
   ) {
     return false;
   }
@@ -76,7 +88,7 @@ public:
   // one, with Security::Wpa: the caller asks the user to type the password.
   virtual void requestWifiSecret(const std::string& /*ssid*/, WifiSecretCallback callback) {
     if (callback) {
-      callback(std::nullopt, network_qr::Security::Wpa);
+      callback(std::nullopt, network_qr::Security::Wpa, false);
     }
   }
 };
