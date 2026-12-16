@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+struct andromeda_toplevel_thumbnail_manager_v1;
 struct ext_foreign_toplevel_image_capture_source_manager_v1;
 struct ext_image_copy_capture_manager_v1;
 struct ext_output_image_capture_source_manager_v1;
@@ -114,6 +115,10 @@ public:
   foreignToplevelImageCaptureSourceManager() const noexcept {
     return m_foreignToplevelImageCaptureSourceManager;
   }
+  // Andromeda's bounded window capture source; null on other compositors.
+  [[nodiscard]] andromeda_toplevel_thumbnail_manager_v1* toplevelThumbnailManager() const noexcept {
+    return m_toplevelThumbnailManager;
+  }
   [[nodiscard]] zwlr_gamma_control_manager_v1* gammaControlManager() const noexcept { return m_gammaControlManager; }
   // Powers every output on or off through wlr-output-power-management. False when the compositor lacks it.
   bool setOutputsPower(bool on);
@@ -195,6 +200,7 @@ private:
   ext_image_copy_capture_manager_v1* m_imageCopyCaptureManager = nullptr;
   ext_output_image_capture_source_manager_v1* m_outputImageCaptureSourceManager = nullptr;
   ext_foreign_toplevel_image_capture_source_manager_v1* m_foreignToplevelImageCaptureSourceManager = nullptr;
+  andromeda_toplevel_thumbnail_manager_v1* m_toplevelThumbnailManager = nullptr;
   std::uint32_t m_desktopOutputGlobalName = 0;
   std::uint32_t m_desktopOutputGlobalVersion = 0;
   std::uint32_t m_desktopSettingsGlobalName = 0;

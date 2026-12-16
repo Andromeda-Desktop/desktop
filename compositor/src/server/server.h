@@ -185,6 +185,7 @@ namespace andromeda {
   class FifoManager;
   class AppMenuRegistry;
   class FocusGrabManager;
+  class ToplevelThumbnailManager;
   struct InputDeviceInfo;
   class InputMethodRelay;
   class Gestures;
@@ -484,6 +485,8 @@ namespace andromeda {
     [[nodiscard]] bool viewDrawnOffscreen(const View& view) const;
     // True while a live image-copy session reads `view`'s toplevel capture source.
     [[nodiscard]] bool viewCaptured(const View& view) const;
+    // True while a live image-copy session reads `source`.
+    [[nodiscard]] bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const;
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
     [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const;
@@ -1568,6 +1571,7 @@ namespace andromeda {
     std::unique_ptr<FifoManager> m_fifoManager;
     std::unique_ptr<AppMenuRegistry> m_appMenus;
     std::unique_ptr<FocusGrabManager> m_focusGrabs;
+    std::unique_ptr<ToplevelThumbnailManager> m_toplevelThumbnails;
     TeardownStep m_stepClients{this, &Server::destroyClients};
     std::unique_ptr<DesktopShell> m_desktopShell;
     KeybindSource m_keybindSource = KeybindSource::Program;

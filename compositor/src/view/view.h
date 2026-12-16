@@ -64,6 +64,7 @@ namespace andromeda {
   struct WorkspaceLaunchAnchor;
   struct DisplacedWorkspace;
   struct SizeHints;
+  struct ToplevelThumbnailSource;
   struct XwaylandRegion;
 
   // A float that opened maximized has no box from before: it returns to the size its client picks, placed as a new
@@ -171,6 +172,11 @@ namespace andromeda {
     [[nodiscard]] bool effectSelectionPending() const { return m_effectSelectionIdle != nullptr; }
     void refreshEffectSelection();
     [[nodiscard]] wlr_scene_tree* captureTree() const;
+    // The bounded sources of andromeda_toplevel_thumbnail_manager_v1 on this window's capture tree.
+    void addThumbnailSource(ToplevelThumbnailSource* source) { m_thumbnailSources.push_back(source); }
+    void removeThumbnailSource(ToplevelThumbnailSource* source) { std::erase(m_thumbnailSources, source); }
+    // `source` is this window's full-size source or one of its thumbnail sources.
+    [[nodiscard]] bool capturesFrom(const wlr_ext_image_capture_source_v1* source) const;
     // Hides the capture tree behind a black rectangle of the window's size, so a window capture shows no content,
     // while any mapped surface of the window (its subsurfaces and popups included) is secure (dsk_surface_v1.set_secure).
     void refreshCaptureHidden();
@@ -727,6 +733,7 @@ namespace andromeda {
     void handleForeignDestroy();
     void handleExtForeignDestroy();
     void handleCaptureSourceDestroy();
+    void dropThumbnailSources();
     void updateBorderGeometry();
     void updateBorderGeometry(int contentWidth, int contentHeight);
     [[nodiscard]] ClientSize chromeContentSize() const;
@@ -1141,6 +1148,7 @@ namespace andromeda {
     wlr_ext_foreign_toplevel_handle_v1* m_extForeign = nullptr;
     wlr_output* m_foreignOutput = nullptr;
     wlr_ext_image_capture_source_v1* m_captureSource = nullptr;
+    std::vector<ToplevelThumbnailSource*> m_thumbnailSources;
     wlr_xdg_dialog_v1* m_dialog = nullptr;
     Workspace* m_workspace = nullptr;
     // The window whose attachment tree holds this one, and the dialogs attached to this one, oldest first: the last is

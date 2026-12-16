@@ -90,6 +90,18 @@ expect_frames() {
   fi
 }
 
+frames_read() {
+  "$ANDROMEDA" settle > /dev/null
+  grim -o HEADLESS-1 "$SCREENSHOT"
+  [[ $(frame_of cast-a) == "$1" && $(frame_of cast-b) == "$2" ]]
+}
+
+# A thumbnail renders on the compositor's thread as its session starts, so the first settle after the client's first
+# frame can still read the frame drawn before the rule changed.
+await_frames() {
+  await_until "$AWAIT_TRIES" "$AWAIT_STEP" frames_read "$2" "$3" || expect_frames "$1" "$2" "$3"
+}
+
 start_client cast-a
 start_client cast-b
 expect_frames "before the cast" FF0000 FF0000
@@ -102,6 +114,15 @@ expect_frames "during the cast" 00FF00 FF0000
 kill "$capture_pid"
 wait "$capture_pid" 2> /dev/null || true
 expect_frames "after the cast" FF0000 FF0000
+
+# A thumbnail cast counts too. A killed client's source object goes before its session, and the window still lets go.
+"$ANDROMEDA_CAPTURE_CLIENT" --window "$(window_of cast-a | jq -r '.id')" --thumbnail 192x124 > "$CAPTURE_LOG" 2>&1 &
+capture_pid=$!
+await_lines "$CAPTURE_LOG" 'frame window:' 1
+await_frames "during the thumbnail cast" 00FF00 FF0000
+kill "$capture_pid"
+wait "$capture_pid" 2> /dev/null || true
+await_frames "after the thumbnail cast" FF0000 FF0000
 
 # Closing a cast window ends its session inside ~View. A third window keeps the dying
 # view mid-registry, where the erase leaves its slot null: the live crash.

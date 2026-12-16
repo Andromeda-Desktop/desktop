@@ -65,6 +65,7 @@
 #include "server/greeter_mode.h"
 #include "server/app_menu.h"
 #include "server/focus_grab.h"
+#include "server/toplevel_thumbnail.h"
 #include "server/fifo.h"
 #include "server/xdg_session.h"
 #include "server/ipc.h"
@@ -1233,6 +1234,7 @@ namespace andromeda {
     m_toplevelCaptureSourceManager = wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(m_display, 1);
     m_toplevelCaptureRequest.notify = onToplevelCaptureRequest;
     wl_signal_add(&m_toplevelCaptureSourceManager->events.new_request, &m_toplevelCaptureRequest);
+    m_toplevelThumbnails = std::make_unique<ToplevelThumbnailManager>(*this);
 
     m_workspaceManager = wlr_ext_workspace_manager_v1_create(m_display, 1);
     m_workspaceCommit.notify = onWorkspaceCommit;

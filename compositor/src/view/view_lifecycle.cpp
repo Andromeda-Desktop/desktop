@@ -1203,6 +1203,7 @@ namespace andromeda {
       m_captureSourceDestroy.link.next = nullptr;
       m_captureSource = nullptr;
     }
+    dropThumbnailSources();
 
     clearViewSurfaceWatches();
 

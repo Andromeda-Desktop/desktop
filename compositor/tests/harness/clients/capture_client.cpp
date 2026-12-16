@@ -8,10 +8,17 @@
 // session's attachment to a source, which is why both roles run in this one client.
 // CAPTURE_CONTROL enables stdin sync LABEL commands, reporting each output's delivered frame count after a roundtrip.
 // --window selects a toplevel identifier; buffer constraints changes recreate the shared-memory target.
+// --thumbnail WxH takes the window's source from andromeda_toplevel_thumbnail_manager_v1 with those bounds; it prints
+// "thumbnail-manager-missing" when the compositor offers no such global. --drop-source destroys the source object once
+// its session exists, as the protocol allows. --save PATH writes every shared-memory frame
+// to PATH as a PNG and then prints "saved LABEL N". A protocol error ends the client with "protocol-error INTERFACE CODE".
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
 #include "linux-dmabuf-v1-client-protocol.h"
+
+#include "andromeda-toplevel-thumbnail-v1-client-protocol.h"
+#include <cairo.h>
 #include <cstring>
 #include <fcntl.h>
 #include <gbm.h>
@@ -43,6 +50,11 @@ namespace {
     std::string_view wantedOutput;
     std::string_view wantedWindow;
     ext_foreign_toplevel_handle_v1* toplevel = nullptr;
+    bool thumbnail = false;
+    uint32_t thumbnailWidth = 0;
+    uint32_t thumbnailHeight = 0;
+    bool dropSource = false;
+    std::string savePath;
     bool wantCursor = false;
     bool started = false;
     // Separate from `started`: session's done event arrive after startCapture() set it.
@@ -71,6 +83,7 @@ namespace {
     wl_pointer* pointer = nullptr;
     ext_output_image_capture_source_manager_v1* sourceManager = nullptr;
     ext_foreign_toplevel_image_capture_source_manager_v1* windowSourceManager = nullptr;
+    andromeda_toplevel_thumbnail_manager_v1* thumbnailManager = nullptr;
     ext_image_copy_capture_manager_v1* copyManager = nullptr;
     Target primary;
     Target pixel;
@@ -127,6 +140,36 @@ namespace {
 
   void requestFrame(Target& target);
 
+  // Writes the frame through a temporary file, so a reader never sees a partial PNG.
+  bool savePng(const Target& target) {
+    const bool alpha = target.format == WL_SHM_FORMAT_ARGB8888 || target.format == WL_SHM_FORMAT_ABGR8888;
+    const bool swapRedBlue = target.format == WL_SHM_FORMAT_ABGR8888 || target.format == WL_SHM_FORMAT_XBGR8888;
+    if (target.pixels == nullptr
+        || !(alpha || swapRedBlue || target.format == WL_SHM_FORMAT_XRGB8888)) {
+      return false;
+    }
+    cairo_surface_t* surface = cairo_image_surface_create(
+        alpha ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, static_cast<int>(target.bufferWidth),
+        static_cast<int>(target.bufferHeight)
+    );
+    cairo_surface_flush(surface);
+    unsigned char* data = cairo_image_surface_get_data(surface);
+    const int stride = cairo_image_surface_get_stride(surface);
+    for (uint32_t y = 0; y < target.bufferHeight; ++y) {
+      auto* row = reinterpret_cast<std::uint32_t*>(data + static_cast<std::ptrdiff_t>(y) * stride);
+      const std::uint32_t* source = target.pixels + static_cast<std::size_t>(y) * target.bufferWidth;
+      for (uint32_t x = 0; x < target.bufferWidth; ++x) {
+        const std::uint32_t pixel = source[x];
+        row[x] = swapRedBlue ? (pixel & 0xFF00FF00U) | ((pixel & 0xFFU) << 16) | ((pixel >> 16) & 0xFFU) : pixel;
+      }
+    }
+    cairo_surface_mark_dirty(surface);
+    const std::string temporary = target.savePath + ".part";
+    const bool written = cairo_surface_write_to_png(surface, temporary.c_str()) == CAIRO_STATUS_SUCCESS;
+    cairo_surface_destroy(surface);
+    return written && std::rename(temporary.c_str(), target.savePath.c_str()) == 0;
+  }
+
   void frameTransform(void*, ext_image_copy_capture_frame_v1*, uint32_t) {}
   void frameDamage(void* data, ext_image_copy_capture_frame_v1*, int32_t, int32_t, int32_t, int32_t) {
     static_cast<Target*>(data)->damage++;
@@ -146,6 +189,9 @@ namespace {
           target.pixels, target.pixels + target.pixelCount, [&](std::uint32_t p) { return p == target.pixels[0]; }
       );
       std::println("pixels {} uniform={} color={:08x}", target.label, uniform ? 1 : 0, target.pixels[0]);
+    }
+    if (!target.savePath.empty()) {
+      std::println("{} {} {}", savePng(target) ? "saved" : "save-failed", target.label, target.frames);
     }
     std::fflush(stdout);
     ext_image_copy_capture_frame_v1_destroy(frame);
@@ -319,6 +365,13 @@ namespace {
         return;
       }
       target.source = ext_output_image_capture_source_manager_v1_create_source(state.sourceManager, target.output);
+    } else if (target.thumbnail) {
+      if (target.toplevel == nullptr || state.thumbnailManager == nullptr) {
+        return;
+      }
+      target.source = andromeda_toplevel_thumbnail_manager_v1_create_source(
+          state.thumbnailManager, target.toplevel, target.thumbnailWidth, target.thumbnailHeight
+      );
     } else {
       if (target.toplevel == nullptr || state.windowSourceManager == nullptr) {
         return;
@@ -332,6 +385,10 @@ namespace {
     ext_image_copy_capture_session_v1_add_listener(target.session, &kSessionListener, &target);
     if (target.wantCursor) {
       ext_image_copy_capture_manager_v1_create_pointer_cursor_session(state.copyManager, target.source, state.pointer);
+    }
+    if (target.dropSource) {
+      ext_image_capture_source_v1_destroy(target.source);
+      target.source = nullptr;
     }
     printTarget(target, "started");
   }
@@ -388,6 +445,10 @@ namespace {
       state.windowSourceManager = static_cast<ext_foreign_toplevel_image_capture_source_manager_v1*>(
           wl_registry_bind(registry, name, &ext_foreign_toplevel_image_capture_source_manager_v1_interface, 1)
       );
+    } else if (iface == andromeda_toplevel_thumbnail_manager_v1_interface.name) {
+      state.thumbnailManager = static_cast<andromeda_toplevel_thumbnail_manager_v1*>(
+          wl_registry_bind(registry, name, &andromeda_toplevel_thumbnail_manager_v1_interface, 1)
+      );
     } else if (iface == ext_foreign_toplevel_list_v1_interface.name) {
       auto* list = static_cast<ext_foreign_toplevel_list_v1*>(
           wl_registry_bind(registry, name, &ext_foreign_toplevel_list_v1_interface, 1)
@@ -439,10 +500,24 @@ int main(int argc, char** argv) {
       state.pixel.wantedOutput = argv[++i];
     } else if (arg == "--window" && i + 1 < argc) {
       state.primary.wantedWindow = argv[++i];
+    } else if (arg == "--thumbnail" && i + 1 < argc
+               && std::sscanf(argv[++i], "%ux%u", &state.primary.thumbnailWidth, &state.primary.thumbnailHeight) == 2) {
+      state.primary.thumbnail = true;
+    } else if (arg == "--drop-source") {
+      state.primary.dropSource = true;
+    } else if (arg == "--save" && i + 1 < argc) {
+      state.primary.savePath = argv[++i];
     } else {
-      printLine("usage: capture-client [--cursor] [--dmabuf] [--output NAME | --window ID] [--pixel-output NAME]");
+      printLine(
+          "usage: capture-client [--cursor] [--dmabuf] [--output NAME | --window ID [--thumbnail WxH]] "
+          "[--drop-source] [--pixel-output NAME] [--save PATH]"
+      );
       return 2;
     }
+  }
+  if (state.primary.thumbnail && state.primary.wantedWindow.empty()) {
+    printLine("capture-client: --thumbnail needs --window");
+    return 2;
   }
   state.display = wl_display_connect(nullptr);
   if (state.display == nullptr) {
@@ -459,6 +534,9 @@ int main(int argc, char** argv) {
     }
   }
   if (!state.primary.started || (pixelWanted() && !state.pixel.started)) {
+    if (state.primary.thumbnail && state.thumbnailManager == nullptr) {
+      printLine("thumbnail-manager-missing");
+    }
     printLine("start-failed");
     return 1;
   }
@@ -478,13 +556,19 @@ int main(int argc, char** argv) {
       }
       break;
     }
-    if ((sources[0].revents & (POLLERR | POLLHUP)) != 0
-        || ((sources[0].revents & POLLIN) != 0 && wl_display_dispatch(state.display) < 0)) {
+    if (((sources[0].revents & POLLIN) != 0 && wl_display_dispatch(state.display) < 0)
+        || (sources[0].revents & (POLLERR | POLLHUP)) != 0) {
       break;
     }
     if ((sources[1].revents & (POLLIN | POLLHUP)) != 0 && !readCommands(commands)) {
       break;
     }
+  }
+  const wl_interface* interface = nullptr;
+  if (wl_display_get_error(state.display) == EPROTO) {
+    const uint32_t code = wl_display_get_protocol_error(state.display, &interface, nullptr);
+    std::println("protocol-error {} {}", interface != nullptr ? interface->name : "unknown", code);
+    std::fflush(stdout);
   }
   return 1;
 }
