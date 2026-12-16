@@ -12,11 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 0a1ea59e003c67de075ff9ed39605c87ca653877
+          ref: 24336c978ea507ae949351a00bb6e83ee22986b3
           persist-credentials: false
       - name: Prepare disposable Ubuntu 26.04 image
         run: |
-          test "$(git rev-parse HEAD)" = "0a1ea59e003c67de075ff9ed39605c87ca653877"
+          test "$(git rev-parse HEAD)" = "24336c978ea507ae949351a00bb6e83ee22986b3"
           bash -n tests/e2e/files_filemanager1.sh
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           docker build -t files-reveal-test - <<EOF
