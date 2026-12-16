@@ -107,6 +107,13 @@ BEFORE_NOCTALIA='
   layer() { "$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)][0] // empty"; }
   closed() { [[ -z $(layer) ]]; }
   count() { wc -l < "$OUT/launches"; }
+  remove_entries() {
+    local total mark
+    total=$(sed -nE "s/.*refreshed desktop entries: ([0-9]+) apps.*/\1/p" "$LOG" | tail -n1)
+    mark=$(wc -l < "$LOG")
+    mv "$@" "$RUNTIME/removed/"
+    wait_log "$mark" "refreshed desktop entries: $((total - $#)) apps " || fail "app list did not settle after removal"
+  }
   expect_launch() {
     wait_for "$2 did not dispatch" eval "(( \$(count) > $before ))"
     [[ $(count) == $((before + 1)) && $(tail -n1 "$OUT/launches") == "$1" ]] || fail "$2 did not launch $1 exactly once"
@@ -205,12 +212,12 @@ BEFORE_NOCTALIA='
 
   # Keep one unregistered D-Bus candidate, then remove it as well.
   mkdir -p "$RUNTIME/removed"
-  mv "$HOME/.local/share/applications"/w07-*.desktop "$RUNTIME/removed/"
+  remove_entries "$HOME/.local/share/applications"/w07-*.desktop
   printf "[Default Applications]\n" > "$HOME/.config/mimeapps.list"
   check_pair "$cold_mod Activate" "fallback to the installed D-Bus-only directory handler"
 
   # Removing all fixtures leaves no manager in the non-publishing test image.
-  mv "$HOME/.local/share/applications"/dev.andromeda.W07-*.desktop "$RUNTIME/removed/"
+  remove_entries "$HOME/.local/share/applications"/dev.andromeda.W07-*.desktop
   before=$(count)
   press_start_files
   settle_shell
