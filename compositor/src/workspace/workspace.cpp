@@ -40,6 +40,9 @@ namespace andromeda {
   namespace {
     constexpr Logger kLog("workspace");
 
+    // Logical px: a buffer this much smaller than its box, scaled to cover, is not visible.
+    constexpr double kFinalSizeLeadPx = 2.0;
+
     constexpr uint32_t kWorkspaceCaps = EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
         | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_DEACTIVATE;
 
@@ -1708,17 +1711,17 @@ namespace andromeda {
     }
     const bool positionTicked = m_motion.progress.tick(nowMsec);
     const bool sizeTicked = m_motion.size.tick(nowMsec);
-    // A carried-speed spring settles on its own solver; stop it once no member's pixel can change. One progress unit
-    // spans each member's whole travel, so the longest travel sets the pixel scale.
+    // One progress unit spans each member's whole travel, so the longest travel sets the pixel scale.
+    int travel = 1;
+    int resize = 1;
+    for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
+      travel = std::max({travel, std::abs(entry.to.x - entry.from.x), std::abs(entry.to.y - entry.from.y)});
+      resize = std::max(
+          {resize, std::abs(entry.to.width - entry.from.width), std::abs(entry.to.height - entry.from.height)}
+      );
+    }
+    // A carried-speed spring settles on its own solver; stop it once no member's pixel can change.
     if (m_motion.progressPhysics || m_motion.sizePhysics) {
-      int travel = 1;
-      int resize = 1;
-      for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
-        travel = std::max({travel, std::abs(entry.to.x - entry.from.x), std::abs(entry.to.y - entry.from.y)});
-        resize = std::max(
-            {resize, std::abs(entry.to.width - entry.from.width), std::abs(entry.to.height - entry.from.height)}
-        );
-      }
       static_cast<void>(m_motion.progress.finishSpringTail(travel));
       static_cast<void>(m_motion.size.finishSpringTail(resize));
     }
@@ -1743,6 +1746,18 @@ namespace andromeda {
       presentLeaver(leaver, interpolateBox(leaver.from, leaver.to, position, size));
     }
     if (running) {
+      // Within kFinalSizeLeadPx of rest the clients get their final sizes, so they redraw while the tail settles.
+      const auto left = [](const AnimatedValue& value, bool physics, const MonotonicEasing& curve) {
+        return physics ? value.remainingBound() : (value.animating() ? 1.0 - curve.value(value.progress()) : 0.0);
+      };
+      if (left(m_motion.progress, m_motion.progressPhysics, m_motion.geometryCurve) * travel < kFinalSizeLeadPx
+          && left(m_motion.size, m_motion.sizePhysics, m_motion.sizeCurve) * resize < kFinalSizeLeadPx) {
+        for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
+          if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
+            requestFinalTiledSize(entry.view, entry.to);
+          }
+        }
+      }
       return true;
     }
     releaseLeavers(false);
