@@ -107,6 +107,9 @@ public:
 
   void setSort(FileSort sort);
   void setShowHidden(bool show);
+  // Per-view exceptions are exact directory entry names, never display labels or saved preferences.
+  void setRevealedHidden(std::set<std::string> names);
+  [[nodiscard]] const std::set<std::string>& revealedHidden() const noexcept { return m_revealedHidden; }
   // Case-insensitive substring on the display name; empty shows all.
   void setFilter(std::string text);
   // Extra row test (picker file-type filters); null shows all.
@@ -134,6 +137,7 @@ private:
   std::shared_ptr<void> m_subscription;
   FileSort m_sort;
   bool m_showHidden = false;
+  std::set<std::string> m_revealedHidden;
   std::string m_filter;
   std::function<bool(const FileInfo&)> m_predicate;
   std::vector<std::shared_ptr<const FileInfo>> m_rows;

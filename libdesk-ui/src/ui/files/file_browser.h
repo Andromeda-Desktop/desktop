@@ -272,6 +272,7 @@ public:
   [[nodiscard]] std::size_t selectionCount() const noexcept { return m_selected.size(); }
   [[nodiscard]] std::filesystem::path pathOf(const FileInfo& info) const;
   void selectNames(const std::vector<std::string>& names);
+  // FileManager1: exact siblings, including dotfiles only while selected in this folder view.
   void revealNames(const std::vector<std::string>& names);
   // Opens the file's folder with the file selected (Go to Folder on a file path, Show in Folder).
   void reveal(const std::filesystem::path& file) { goSelecting(file.parent_path(), {file.filename().string()}); }
@@ -449,6 +450,7 @@ private:
     std::vector<std::string> names;
     bool exact = false;
   } m_pendingSelect;
+  bool m_pruneRevealPosted = false;
   void selectMatching(const std::vector<std::string>& names, bool exact);
   TypeAhead m_typeAhead;
   struct Band {

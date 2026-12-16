@@ -114,4 +114,32 @@ touch "$HOME_DIR/Labels/"$'\xff' "$HOME_DIR/Labels/"$'\xef\xbf\xbd'
 m=$(mark)
 request ShowItems "['file://$HOME_DIR/Labels/%EF%BF%BD']" ""
 wait_log "$m" "selected 1 of 1 in $HOME_DIR/Labels\$" || fail "ShowItems used a display label instead of the file name"
+# A mixed reveal shows only the requested dotfiles, not their display-label twins or unrelated siblings.
+mixed=$HOME_DIR/Mixed
+mkdir -p "$mixed"
+touch "$mixed/plain" "$mixed/.unrelated" "$mixed/."$'\xff' "$mixed/."$'\xef\xbf\xbd'
+ln -s "$SRC/report.txt" "$mixed/.link"
+m=$(mark)
+request ShowItems "['file://$mixed/plain', 'file://$mixed/.link', 'file://$mixed/.%EF%BF%BD']" ""
+wait_log "$m" "selected 3 of 3 in $mixed\$" || fail "mixed reveal omitted or confused hidden siblings"
+run "$ANDROMEDA" settle > /dev/null
+run grim "$OUT/mixed.png"
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 0 of 3$' || fail "reveal exposed unrelated hidden rows"
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 1 of 1$' || fail "hidden rows survived clearing selection"
+m=$(mark); call ShowItems "file://$mixed/plain"
+wait_log "$m" "selected 1 of 1 in $mixed\$" || fail "a new request did not select the ordinary entry"
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 0 of 1$' || fail "reveal changed the shared model or saved visibility"
+act view.hidden
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 5 of 5$' || fail "manual Show Hidden was suppressed"
+act view.hidden
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 0 of 1$' || fail "hidden exceptions survived a manual toggle"
 echo "pass files_filemanager1"
