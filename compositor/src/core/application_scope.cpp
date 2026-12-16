@@ -143,6 +143,21 @@ namespace andromeda {
     return {};
   }
 
+  pid_t parentPidFromStatus(std::string_view status) {
+    // Name: is always the first line, so the key always follows a newline.
+    constexpr std::string_view kKey = "\nPPid:";
+    const size_t at = status.find(kKey);
+    if (at == std::string_view::npos) {
+      return 0;
+    }
+    std::string_view value = status.substr(at + kKey.size());
+    value.remove_prefix(std::min(value.find_first_not_of(" \t"), value.size()));
+    value = value.substr(0, value.find('\n'));
+    pid_t parsed = 0;
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+    return error == std::errc{} && end == value.data() + value.size() && parsed > 0 ? parsed : 0;
+  }
+
   std::string currentSystemdUnit() {
     std::ifstream stream("/proc/self/cgroup");
     if (!stream) {

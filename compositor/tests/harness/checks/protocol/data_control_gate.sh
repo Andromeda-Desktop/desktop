@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Data-control follows the keyboard focus's app group (rule CB1, server/client_trust.h): a client the compositor does not
 # trust sees, receives and sets the clipboard only while the client holding the keyboard focus runs in its app group
-# (the app id of its systemd unit); a trusted client always can, and a client outside any app unit never can. Each
-# client runs in its own transient scope on the user's systemd manager.
+# (the app id of its systemd unit, or, when that unit names none, of the unit its first ancestor outside it runs in);
+# a trusted client always can, and a client outside any app unit never can. Each client runs in its own transient
+# scope on the user's systemd manager.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -51,16 +52,23 @@ readonly SUFFIX=$$
 readonly GROUP_A="app-andromeda-dev.andromeda.GateA-$SUFFIX"
 readonly GROUP_B="app-andromeda-dev.andromeda.GateB-$SUFFIX"
 
-# start_reader NAME UNIT BINARY: a gate client reading commands from a fifo; an empty UNIT runs it in no extra scope.
+# start_reader NAME UNIT BINARY [TAB_UNIT]: a gate client reading commands from a fifo; an empty UNIT runs it in no
+# extra scope. With TAB_UNIT, a shell in UNIT starts the client in TAB_UNIT, a scope with no app id: kitty runs each
+# tab's programs so (kitty-<pid>-<n>.scope).
 start_reader() {
-  local name=$1 unit=$2 binary=$3
+  local name=$1 unit=$2 binary=$3 tab=${4:-}
   local fifo="$ANDROMEDA_RUNTIME_DIR/gate-$name.fifo"
   READER_LOG[$name]="$ANDROMEDA_RUNTIME_DIR/gate-$name.log"
   mkfifo "$fifo"
   local fd
   exec {fd}<> "$fifo"
   READER_FD[$name]=$fd
-  if [[ -n $unit ]]; then
+  if [[ -n $tab ]]; then
+    # Not the last command, so bash forks and stays the client's parent in UNIT.
+    in_scope "$unit.scope" bash -c '"$@"; exit $?' tab-shell \
+      env XDG_RUNTIME_DIR="$USER_RUNTIME" systemd-run --user --scope --quiet --unit="$tab.scope" \
+      env XDG_RUNTIME_DIR="$ANDROMEDA_RUNTIME_DIR" WAYLAND_DISPLAY=wayland-0 "$binary" <&"$fd" > "${READER_LOG[$name]}" 2>&1 &
+  elif [[ -n $unit ]]; then
     in_scope "$unit.scope" "$binary" <&"$fd" > "${READER_LOG[$name]}" 2>&1 &
   else
     env XDG_RUNTIME_DIR="$ANDROMEDA_RUNTIME_DIR" WAYLAND_DISPLAY=wayland-0 "$binary" <&"$fd" > "${READER_LOG[$name]}" 2>&1 &
@@ -168,8 +176,9 @@ start_reader granted "" "$GATE_CLIENT"
 start_reader a "${GROUP_A}r" "$UNTRUSTED_CLIENT"
 start_reader b "${GROUP_B}r" "$UNTRUSTED_CLIENT"
 start_reader n "clipgate-nogroup-${SUFFIX}r" "$UNTRUSTED_CLIENT"
+start_reader t "${GROUP_A}s" "$UNTRUSTED_CLIENT" "kitty-${SUFFIX}-1"
 
-for name in granted a b n; do
+for name in granted a b n t; do
   grep -qx 'ready ext=1 legacy=1' "${READER_LOG[$name]}" || {
     echo "$name: both data-control globals must be advertised: $(< "${READER_LOG[$name]}")"
     exit 1
@@ -187,6 +196,10 @@ ask a receive ext sel
 expect "A receives it" 'received ext sel len=12 data=hello-from-g'
 ask a receive legacy sel
 expect "A receives it through the legacy protocol" 'received legacy sel len=12 data=hello-from-g'
+ask t state
+expect "a program in a tab of A sees the selection while A is focused" 'state ext=offer/none legacy=offer/none'
+ask t receive ext sel
+expect "the tab program receives it" 'received ext sel len=12 data=hello-from-g'
 
 for name in b n; do
   ask "$name" state
@@ -227,6 +240,10 @@ ask a receive legacy sel stale
 expect "A's earlier legacy offer no longer sends data" 'received legacy sel len=0 data='
 ask a set ext sel a3 must-not-land
 expect "A set is refused once B is focused" 'cancelled ext a3'
+ask t state
+expect "the tab program of A sees nothing once B is focused" 'state ext=none/none legacy=none/none'
+ask t set ext sel t3 must-not-land
+expect "the tab program's set is refused once B is focused" 'cancelled ext t3'
 
 ask b state
 expect "B sees the selection and the primary selection" 'state ext=offer/offer legacy=offer/offer'
@@ -248,7 +265,7 @@ snapshot_events granted a n
 focus_window n
 expect_quiet "focus B to a window in no app unit" granted a n
 
-for name in a b n; do
+for name in a b n t; do
   ask "$name" state
   expect "$name sees nothing while a window without an app group is focused" 'state ext=none/none legacy=none/none'
   ask "$name" set legacy sel "$name"5 must-not-land
@@ -271,6 +288,8 @@ ask a state
 expect "A sees the selection and its primary selection again" 'state ext=offer/offer legacy=offer/offer'
 ask a receive legacy sel
 expect "A receives what the granted client set" 'received legacy sel len=7 data=after-n'
+ask t state
+expect "the tab program of A sees the selection again" 'state ext=offer/offer legacy=offer/offer'
 for name in b n; do
   ask "$name" state
   expect "$name sees nothing again" 'state ext=none/none legacy=none/none'
@@ -309,4 +328,4 @@ await_lines "$LOCK_LOG" 'unlocked$' 1
 await_state a 'state ext=offer/offer legacy=offer/offer'
 expect_quiet "lock and unlock" granted b n
 
-echo "data-control follows the focused app group: A, then B, then a window without a group, then A again, then locked"
+echo "data-control follows the focused app group, a tab program's through its terminal: A, then B, then a window without a group, then A again, then locked"

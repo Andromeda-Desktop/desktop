@@ -34,8 +34,9 @@ namespace andromeda {
   // set them) iff
   //  (a) its grant includes the clipboard (shell, test, portal, link, user grants), or
   //  (b) its app group is known and equals the app group of the client owning the seat's keyboard focus.
-  // The app group is the app id of the client's systemd unit (appIdFromSystemdUnit); empty means unknown and never
-  // matches, so a program outside any app unit, or when no client has the focus, is denied by (b).
+  // The app group is the app id of the client's systemd unit (appIdFromSystemdUnit), or, when that unit names none (a
+  // terminal tab's own scope), of the unit of its first ancestor outside it; empty means unknown and never matches, so
+  // a program outside any app unit, or when no client has the focus, is denied by (b).
   // The data-control globals themselves are shown to every client; this rule decides each request.
   [[nodiscard]] bool dataControlGlobal(std::string_view interface);
   [[nodiscard]] bool dataControlAllowed(Grant grant, std::string_view appGroup, std::string_view focusedAppGroup);
