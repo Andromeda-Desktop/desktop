@@ -289,6 +289,8 @@ void FilesWindow::pickerAccept() {
         return;
       }
     } else {
+      // Holding Return must never re-submit a changed or just-confirmed target.
+      m_app.loop().wayland().stopKeyRepeat();
       const std::string& name = m_picker->name;
       if (const auto error = nameError(name); !error.empty()) {
         reject(error);
@@ -302,10 +304,13 @@ void FilesWindow::pickerAccept() {
       struct stat info{};
       if (::lstat(target.c_str(), &info) == 0) {
         const Picker::Target current{target, info.st_dev, info.st_ino, info.st_ctim.tv_sec, info.st_ctim.tv_nsec};
-        if (m_picker->confirmReplace != current) {
+        if (m_picker->confirmReplace && *m_picker->confirmReplace != current) {
+          reject(i18n::tr("files.picker.target-changed"));
+          return;
+        }
+        if (!m_picker->confirmReplace) {
           m_picker->confirmReplace = current;
           m_picker->saveError.clear();
-          m_app.loop().wayland().stopKeyRepeat();
           updatePickerFooter();
           return;
         }

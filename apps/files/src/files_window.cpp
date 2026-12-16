@@ -1265,7 +1265,7 @@ std::uint32_t FilesWindow::commandBarKey() const {
 }
 
 void FilesWindow::refreshCommandBar() {
-  if (m_browser != nullptr && commandBarKey() != m_commandBarKey) {
+  if (!m_picker && m_browser != nullptr && commandBarKey() != m_commandBarKey) {
     m_browser->refreshBarActions();
   }
 }
@@ -1516,7 +1516,10 @@ void FilesWindow::makePane(std::size_t index) {
     view_store::write(folder, view_store::encode(view));
     kLog.debug("view saved {} {}", folder.string(), view_store::encode(view));
   };
-  if (!m_picker) {
+  if (m_picker) {
+    // Keep the breadcrumb row, not Files’ selection, sharing or undo actions.
+    host.barActions = {};
+  } else {
     host.viewOptions = [this](const Node* anchor) { openViewOptions(anchor); };
   }
   host.tagOf = [this](const fs::path& path) -> std::optional<std::pair<int, std::string>> {
