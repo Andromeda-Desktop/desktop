@@ -125,7 +125,7 @@ private:
   [[nodiscard]] int editSlotAt(float x, float y) const;
   [[nodiscard]] static float offsetIn(const Node* node, const Node* ancestor, bool y);
   void refreshDots(float offset);
-  // A mixer card row: `icon`, a filled slider that grows, `trailer`.
+  // A mixer card row: `icon`, a thin accent slider that grows, `trailer`.
   std::unique_ptr<Flex> makeMixerRow(Slider*& slider, std::unique_ptr<Node> icon, std::unique_ptr<Node> trailer);
   std::unique_ptr<Flex> makeMediaTile();
   std::unique_ptr<Flex> makePhoneTile();

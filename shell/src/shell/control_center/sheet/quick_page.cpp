@@ -500,10 +500,11 @@ std::unique_ptr<Flex> QuickPage::makeMixerRow(
   auto bar = std::make_unique<Slider>();
   bar->setRange(0.0, 1.0);
   bar->setStep(0.01);
-  bar->setControlHeight(Tokens::componentMixerTrack * s);
-  bar->setFilled(true);
-  bar->setTrackRadius(Style::scaledRadius(Tokens::componentMixerTrackRadius, s));
-  bar->setColors(ColorRole::SliderFill, ColorRole::SliderTrack);
+  bar->setControlHeight(Tokens::componentMixerRow * s);
+  bar->setTrackHeight(Tokens::componentMixerTrack * s);
+  bar->setThumbSize(Tokens::componentMixerKnob * s);
+  bar->setThumbPressScale(Tokens::componentMixerKnobDrag / Tokens::componentMixerKnob);
+  bar->setColors(ColorRole::Accent, ColorRole::SliderTrack);
   bar->setFlexGrow(1.0F);
   slider = bar.get();
   row->addChild(std::move(bar));
