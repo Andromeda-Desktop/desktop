@@ -220,20 +220,21 @@ jobs:
               resized=shot()
               resized.save(f'/evidence/{mode}-note-resized.png')
               assert 'review draft' in recognize(resized).lower(), 'Unexpected note draft visibility after resize'
-              write('-M','ctrl','-s','60','-k','a','-s','60','-m','ctrl')
-              resize(1020,600)
-              write('-k','x')
-              time.sleep(.3)
-              replaced=shot()
-              replaced.save(f'/evidence/{mode}-note-replaced.png')
-              assert 'draft' not in recognize(replaced).lower(), 'Selection did not survive resize'
-              resize(950,520)
-              write('-M','ctrl','-s','60','-k','z','-s','60','-m','ctrl','-s','60','-k','End')
-              time.sleep(.3)
-              undone=shot()
-              undone.save(f'/evidence/{mode}-note-undone.png')
-              assert 'review draft' in recognize(undone).lower(), 'Undo did not recover the original note'
-              print('PASS: original selection survived a resize, replacement undone across a subsequent resize')
+              if mode!='before':
+                  write('-M','ctrl','-s','60','-k','a','-s','60','-m','ctrl')
+                  resize(1020,600)
+                  write('-s','200','x','-s','200')
+                  time.sleep(.3)
+                  replaced=shot()
+                  replaced.save(f'/evidence/{mode}-note-replaced.png')
+                  assert 'draft' not in recognize(replaced).lower(), 'Selection did not survive resize'
+                  resize(950,520)
+                  write('-s','130','-M','ctrl','-s','120','-k','z','-s','120','-m','ctrl','-s','120','-k','End','-s','120')
+                  time.sleep(.3)
+                  undone=shot()
+                  undone.save(f'/evidence/{mode}-note-undone.png')
+                  assert 'review draft' in recognize(undone).lower(), 'Undo did not recover the original note'
+                  print('PASS: original selection survived a resize, replacement undone across a subsequent resize')
               write('-s','35','survives','-k','Return')
               time.sleep(.8)
               shot().save(f'/evidence/{mode}-note-submitted.png')
@@ -421,11 +422,15 @@ jobs:
               done
               c++ -std=c++23 -I"$d" compositor/tests/harness/clients/pointer_client.cpp "$d"/*.o \
                 $(pkg-config --libs wayland-client xkbcommon) -o /tmp/viewer-pointer
-              timeout 240 dbus-run-session -- bash /verify.sh before
+              baseline=0
+              timeout 240 dbus-run-session -- bash /verify.sh before || baseline=$?
               python3 /patch.py
               python3 tools/core-check.py
               tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
-              git hash-object apps/viewer/src/viewer_window.h apps/viewer/src/viewer_window.cpp apps/viewer/src/viewer_tabs.cpp
+              test "$(git hash-object apps/viewer/src/viewer_window.cpp)" = "4803163b5b80755e1a3222829a59adea2573dbb8"
+              test "$(git hash-object apps/viewer/src/viewer_window.h)" = "e413ec774c8db3f92fcf6559c78a8c687cec3ea7"
+              test "$(git hash-object apps/viewer/src/viewer_tabs.cpp)" = "b269cb058fc32f214a7c55240086f7d6340f930d"
+              tools/build.sh meson test -C apps/viewer/build-debug --no-rebuild --print-errorlogs document_model tab_set signature
               timeout 240 dbus-run-session -- bash /verify.sh candidate
               python3 /force.py
               tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
@@ -435,6 +440,7 @@ jobs:
               export VIEWER_FAULT=DEFERRED
               timeout 240 dbus-run-session -- bash /verify.sh forced_deferred
               grep VIEWER_TEST_DEFERRED /evidence/forced_deferred-report.log
+              test "$baseline" = 0
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
