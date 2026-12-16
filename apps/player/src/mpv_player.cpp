@@ -11,6 +11,7 @@
 #include <format>
 #include <memory>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -27,6 +28,30 @@ namespace {
       }
     }
     return 0;
+  }
+
+  bool matchesEntry(const mpv_event_property* reply, std::int64_t expected) {
+    if (!reply || !reply->data || reply->format != MPV_FORMAT_NODE || expected <= 0) {
+      return false;
+    }
+    const auto& node = *static_cast<const mpv_node*>(reply->data);
+    if (node.format != MPV_FORMAT_NODE_MAP || !node.u.list) {
+      return false;
+    }
+    const auto& fields = *node.u.list;
+    bool playing = false, current = false, same = false;
+    for (int i = 0; i < fields.num; ++i) {
+      const std::string_view key = fields.keys[i];
+      const auto& value = fields.values[i];
+      if (key == "id" && value.format == MPV_FORMAT_INT64) {
+        same = value.u.int64 == expected;
+      } else if (key == "playing" && value.format == MPV_FORMAT_FLAG) {
+        playing = value.u.flag;
+      } else if (key == "current" && value.format == MPV_FORMAT_FLAG) {
+        current = value.u.flag;
+      }
+    }
+    return same && playing && current;
   }
 
   enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVideoTrack, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
@@ -268,12 +293,21 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
   m_wake.drain();
   bool changed = false;
   bool seeked = false;
+  std::function<void()> verified;
   for (;;) {
     const mpv_event* event = m_lib->waitEvent(m_mpv, 0);
     if (event->event_id == MPV_EVENT_NONE) {
       break;
     }
     switch (event->event_id) {
+    case MPV_EVENT_GET_PROPERTY_REPLY:
+      if (m_mediaProbe.current({event->reply_userdata})) {
+        auto callback = std::exchange(m_verified, {});
+        if (event->error >= 0 && matchesEntry(static_cast<const mpv_event_property*>(event->data), m_startedEntry)) {
+          verified = std::move(callback);
+        }
+      }
+      break;
     case MPV_EVENT_PROPERTY_CHANGE:
       onProperty(event->reply_userdata, *static_cast<const mpv_event_property*>(event->data));
       changed = true;
@@ -364,6 +398,9 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
   }
   if (changed && m_onChanged) {
     m_onChanged(seeked);
+  }
+  if (verified) {
+    verified();
   }
 }
 
@@ -746,18 +783,26 @@ void MpvPlayer::previous() {
   }
 }
 
-bool MpvPlayer::currentMedia() const {
+bool MpvPlayer::verifyCurrentMedia(std::function<void()> verified) {
+  m_verified = {};
+  const auto check = m_mediaProbe.begin();
   if (!m_mpv || m_startedEntry <= 0 || m_state.idle || m_state.path.empty() || m_state.queuePos < 0) {
     return false;
   }
-  // A replacement can already be playing while its START_FILE event is still queued.
-  const auto slot = std::format("playlist/{}/", m_state.queuePos);
-  int idle = 0, playing = 0, current = 0;
-  std::int64_t entry = 0;
-  return m_lib->getProperty(m_mpv, "idle-active", MPV_FORMAT_FLAG, &idle) >= 0 && !idle
-      && m_lib->getProperty(m_mpv, (slot + "playing").c_str(), MPV_FORMAT_FLAG, &playing) >= 0 && playing
-      && m_lib->getProperty(m_mpv, (slot + "current").c_str(), MPV_FORMAT_FLAG, &current) >= 0 && current
-      && m_lib->getProperty(m_mpv, (slot + "id").c_str(), MPV_FORMAT_INT64, &entry) >= 0 && entry == m_startedEntry;
+  // Sample one playlist slot without waiting for mpv on the UI loop.
+  const auto slot = std::format("playlist/{}", m_state.queuePos);
+  if (m_lib->getPropertyAsync(m_mpv, check.id, slot.c_str(), MPV_FORMAT_NODE) < 0) {
+    return false;
+  }
+  // Dispatch drains queued transitions and notifies observers before committing a sample.
+  m_verified = [this, alive = liveness(), check, entry = m_startedEntry, epoch = m_state.media.ticket(),
+                verified = std::move(verified)] {
+    if (!alive.expired() && m_mediaProbe.current(check) && m_state.media.current(epoch)
+        && m_startedEntry == entry && !m_state.idle) {
+      verified();
+    }
+  };
+  return true;
 }
 
 bool MpvPlayer::finishHandoffFrom(MpvPlayer& previous) {
@@ -845,6 +890,8 @@ void MpvPlayer::setVolume(double volume) {
 void MpvPlayer::stop() {
   if (m_mpv != nullptr) {
     m_handoff = Handoff::None;
-    command({"stop"});
+    if (command({"stop"})) {
+      m_startedEntry = 0;
+    }
   }
 }

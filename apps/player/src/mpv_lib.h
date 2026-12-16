@@ -17,6 +17,7 @@ struct MpvLib {
   decltype(&mpv_set_property) setProperty = nullptr;
   decltype(&mpv_set_property_string) setPropertyString = nullptr;
   decltype(&mpv_get_property) getProperty = nullptr;
+  decltype(&mpv_get_property_async) getPropertyAsync = nullptr;
   decltype(&mpv_observe_property) observeProperty = nullptr;
   decltype(&mpv_wait_event) waitEvent = nullptr;
   decltype(&mpv_set_wakeup_callback) setWakeupCallback = nullptr;

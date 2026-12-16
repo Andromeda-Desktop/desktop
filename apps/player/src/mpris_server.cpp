@@ -8,6 +8,7 @@
 #include "mpv_player.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <glib.h>
@@ -20,6 +21,7 @@ namespace {
   const sdbus::ServiceName kBusName{native_player_present::mprisName};
   const sdbus::ObjectPath kPath{"/org/mpris/MediaPlayer2"};
   constexpr std::uint64_t kPresentOwnerCheckUs = 50'000;
+  constexpr auto kPresentBudget = std::chrono::milliseconds(200);
   constexpr auto kRoot = "org.mpris.MediaPlayer2";
   constexpr auto kPlayer = "org.mpris.MediaPlayer2.Player";
   const sdbus::ObjectPath kNoTrack{"/org/mpris/MediaPlayer2/TrackList/NoTrack"};
@@ -142,21 +144,47 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerMethod(native_player_present::method)
               .withInputParamNames("activation_token", "expected_track")
               .implementedAs([this, &bus](const std::string& token, const sdbus::ObjectPath& expected) {
-                if (token.empty() || !m_actions.present || expected != trackId()) {
+                if (token.empty() || !m_actions.present || expected != trackId()
+                    || m_player.get().state().media.ticket().id != m_lastMedia) {
                   return;
                 }
-                auto& connection = bus.connection();
-                const auto owner = connection.getUniqueName();
-                if (isNameOwner(connection, native_player_present::mprisName, owner, kPresentOwnerCheckUs)
-                    && isNameOwner(connection, native_player_present::appId, owner, kPresentOwnerCheckUs)
-                    && expected == trackId() && m_player.get().state().media.ticket().id == m_lastMedia
-                    && m_player.get().currentMedia()) {
-                  m_actions.present(m_player.get(), token);
+                const auto limit = std::chrono::steady_clock::now() + kPresentBudget;
+                m_present = std::make_shared<std::string>(token);
+                auto finish = [this, &bus, expected, limit, request = std::weak_ptr(m_present)] {
+                  auto grant = request.lock();
+                  if (!grant || expected != trackId() || std::chrono::steady_clock::now() >= limit) {
+                    return;
+                  }
+                  auto& connection = bus.connection();
+                  const auto owner = connection.getUniqueName();
+                  if (isNameOwner(connection, native_player_present::mprisName, owner, kPresentOwnerCheckUs)
+                      && isNameOwner(connection, native_player_present::appId, owner, kPresentOwnerCheckUs)
+                      && grant == m_present && expected == trackId() && std::chrono::steady_clock::now() < limit) {
+                    cancelPresent();
+                    m_actions.present(m_player.get(), *grant);
+                  }
+                };
+                if (m_player.get().verifyCurrentMedia(std::move(finish))) {
+                  m_presentDeadline.start(kPresentBudget, [this] { m_present.reset(); });
+                } else {
+                  cancelPresent();
                 }
               })
        )
       .forInterface(native_player_present::interface);
   bus.connection().requestName(kBusName);
+  // Invalidate even a delayed call that arrives after the same connection regains a name.
+  const auto rebound = [this](const auto&, const auto&, const auto&) {
+    m_rebound = true;
+    update(false);
+  };
+  m_appWatch = NameOwnerWatch::changes(bus.connection(), native_player_present::appId, rebound);
+  m_mprisWatch = NameOwnerWatch::changes(bus.connection(), native_player_present::mprisName, rebound);
+}
+
+void MprisServer::cancelPresent() {
+  m_present.reset();
+  m_presentDeadline.stop();
 }
 
 MprisServer::~MprisServer() = default;
@@ -194,6 +222,7 @@ void MprisServer::update(bool seeked) {
   const bool newTrack = m_rebound || s.path != m_lastPath || s.media.ticket().id != m_lastMedia || s.idle != m_lastIdle;
   if (newTrack || s.title != m_lastTitle || s.duration != m_lastDuration) {
     if (newTrack) {
+      cancelPresent();
       m_rebound = false;
       m_lastMedia = s.media.ticket().id;
       m_lastIdle = s.idle;

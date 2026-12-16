@@ -319,6 +319,11 @@ PlayerApp::Hosts PlayerApp::committedHosts() const {
 }
 
 void PlayerApp::cancelOpen() {
+#if !defined(__APPLE__)
+  if (m_mpris) {
+    m_mpris->cancelPresent();
+  }
+#endif
   m_request.reset();
   m_deadline.stop();
   if (auto* pending = std::exchange(m_preparing, nullptr)) {

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "core/timer_manager.h"
+#include "dbus/name_owner_watch.h"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -33,6 +36,7 @@ public:
   // After a player change: emits PropertiesChanged for what changed, and Seeked after a seek.
   void update(bool seeked);
   void select(MpvPlayer& target);
+  void cancelPresent();
 
 private:
   MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions);
@@ -41,6 +45,10 @@ private:
 
   std::reference_wrapper<MpvPlayer> m_player;
   bool m_rebound = false;
+  std::shared_ptr<std::string> m_present;
+  Timer m_presentDeadline;
+  NameOwnerWatch m_appWatch;
+  NameOwnerWatch m_mprisWatch;
   Actions m_actions;
   std::unique_ptr<sdbus::IObject> m_object;
   std::string m_lastStatus;

@@ -56,6 +56,10 @@ int main(int argc, char** argv) {
     } while (std::chrono::steady_clock::now() < deadline);
     return false;
   };
+  const auto settle = [&] {
+    const auto until = std::chrono::steady_clock::now() + 60ms;
+    assert(wait([&] { return std::chrono::steady_clock::now() >= until; }));
+  };
   const auto cardAfter = [&](const std::string& before) {
     assert(wait([&] {
       const auto card = service.activePlayer();
@@ -77,7 +81,9 @@ int main(int argc, char** argv) {
   };
 
   assert(a.load(argv[1], 0) && b.load(argv[1], 0));
-  assert(wait([&] { return a.currentMedia() && b.currentMedia() && a.state().duration > 0 && b.state().duration > 0; }));
+  assert(wait([&] {
+    return a.state().queuePos == 0 && b.state().queuePos == 0 && a.state().duration > 0 && b.state().duration > 0;
+  }));
   assert(a.setPaused(true) && b.setPaused(true));
   assert(wait([&] { return a.state().paused && b.state().paused; }));
   assert(wait([&] {
@@ -85,26 +91,55 @@ int main(int argc, char** argv) {
     return card && card->playbackStatus == PlaybackStatus::Paused && card->lengthUs > 0;
   }));
   const auto first = cardAfter("");
+  bool oldRefused = false;
+  direct->callMethodAsync("Present")
+      .onInterface("dev.andromeda.PlayerPresentation1")
+      .withArguments(std::string{"legacy"})
+      .uponReplyInvoke([&](std::optional<sdbus::Error> error) {
+        assert(error && (error->getName() == "org.freedesktop.DBus.Error.UnknownMethod"
+                         || error->getName() == "org.freedesktop.DBus.Error.UnknownInterface"));
+        oldRefused = true;
+      });
+  assert(wait([&] { return oldRefused; }));
+  assert(calls.empty());
   service.presentNative(first, "first");
   assert(wait([&] { return calls.size() == 1; }));
   assert(calls.front() == "first");
 
+  dispatchPlayers = false;
+  incoming(first.trackId, "expired");
+  const auto deadline = std::chrono::steady_clock::now() + 300ms;
+  assert(wait([&] { return std::chrono::steady_clock::now() >= deadline; }));
+  dispatchPlayers = true;
+  a.dispatch({}, 0);
+  assert(calls.size() == 1);
+  dispatchPlayers = false;
+  incoming(first.trackId, "host-closed");
+  media->cancelPresent();
+  dispatchPlayers = true;
+  a.dispatch({}, 0);
+  assert(calls.size() == 1);
+  dispatchPlayers = false;
+  incoming(first.trackId, "waiting-on-a");
   service.presentNative(first, "pending-a");
   selected = &b;
   media->select(b);
+  dispatchPlayers = true;
   incoming(first.trackId, "stale-a");
+  settle();
   const auto other = cardAfter(first.trackId);
   assert(first.sourceUrl == other.sourceUrl && first.title == other.title);
   incoming(other.trackId, "fresh-b");
-  assert(calls.size() == 2 && calls.back() == "fresh-b");
+  assert(wait([&] { return calls.size() >= 2; }) && calls.size() == 2 && calls.back() == "fresh-b");
   selected = &a;
   media->select(a);
   incoming(first.trackId, "stale-a-again");
   incoming(other.trackId, "stale-b");
+  settle();
   const auto back = cardAfter(other.trackId);
   assert(back.trackId != first.trackId && calls.size() == 2);
   incoming(back.trackId, "fresh-a");
-  assert(calls.size() == 3 && calls.back() == "fresh-a");
+  assert(wait([&] { return calls.size() >= 3; }) && calls.size() == 3 && calls.back() == "fresh-a");
 
   const auto before = a.state().media.ticket();
   const auto* lib = a.lib();
@@ -122,32 +157,46 @@ int main(int argc, char** argv) {
   incoming(back.trackId, "pending-reload");
   assert(calls.size() == 3 && a.state().media.current(before));
   dispatchPlayers = true;
-  assert(wait([&] { return !a.state().media.current(before) && a.currentMedia(); }));
+  assert(wait([&] { return !a.state().media.current(before) && !a.state().idle && a.state().duration > 0; }));
   const auto fresh = cardAfter(back.trackId);
   incoming(back.trackId, "stale-reload");
+  settle();
   incoming(fresh.trackId, "fresh-reload");
-  assert(calls.size() == 4 && calls.back() == "fresh-reload");
+  assert(wait([&] { return calls.size() >= 4; }) && calls.size() == 4 && calls.back() == "fresh-reload");
 
+  dispatchPlayers = false;
+  incoming(fresh.trackId, "pending-owner-loss");
   server.connection().releaseName(appName);
   incoming(fresh.trackId, "lost-owner");
   assert(wait([&] {
     auto card = service.activePlayer();
     return card && card->nativePresentEpoch != fresh.nativePresentEpoch;
   }));
-  const auto lostEpoch = service.activePlayer()->nativePresentEpoch;
+  settle();
+  const auto lost = *service.activePlayer();
+  assert(lost.trackId != fresh.trackId);
   server.connection().requestName(appName);
   assert(wait([&] {
     const auto card = service.activePlayer();
-    return card && card->nativePresentEpoch != lostEpoch;
+    return card && card->nativePresentEpoch != lost.nativePresentEpoch && card->trackId != lost.trackId;
   }));
+  dispatchPlayers = true;
+  a.dispatch({}, 0);
+  assert(calls.size() == 4);
+  incoming(fresh.trackId, "old-reacquired");
+  incoming(lost.trackId, "lost-reacquired");
   service.presentNative(fresh, "old-app-epoch");
+  settle();
+  assert(calls.size() == 4);
+  const auto restored = *service.activePlayer();
   service.presentNative(*service.activePlayer(), "new-app-epoch");
   assert(wait([&] { return calls.size() == 5; }));
   assert(calls.back() == "new-app-epoch");
 
   a.stop();
   assert(wait([&] { return a.state().idle; }));
-  incoming(fresh.trackId, "idle");
+  incoming(restored.trackId, "idle");
   incoming("/org/mpris/MediaPlayer2/TrackList/NoTrack", "no-track");
+  settle();
   assert(calls.size() == 5);
 }

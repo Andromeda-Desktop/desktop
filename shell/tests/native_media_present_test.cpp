@@ -46,6 +46,10 @@ namespace {
               tokens.push_back(token);
             }))
             .forInterface(native_player_present::interface);
+      } else {
+        object->addVTable(sdbus::registerMethod("Present")
+            .implementedAs([this](const std::string& token) { tokens.push_back(token); }))
+            .forInterface("dev.andromeda.PlayerPresentation1");
       }
     }
 
@@ -141,7 +145,7 @@ int main() {
   settle();
   assert(selected->tokens.empty());
 
-  // An old native service with no private Present method gets no Raise.
+  // A token-only v1 service gets neither Present nor a fallback Raise.
   selected.reset();
   selected = std::make_unique<Peer>(primary, native_player_present::appId, true, false);
   assert(wait(hydrated));

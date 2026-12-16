@@ -112,7 +112,7 @@ public:
   enum class LoadMode { ReplaceAndPlay, PrepareHandoff };
   enum class Handoff { None, Loading, Loaded, Ready, Failed };
   [[nodiscard]] Handoff handoff() const noexcept { return m_handoff; }
-  [[nodiscard]] bool currentMedia() const;
+  [[nodiscard]] bool verifyCurrentMedia(std::function<void()> verified);
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
   bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
   bool append(const std::string& path);
@@ -158,6 +158,8 @@ private:
   mpv_handle* m_mpv = nullptr;
   sys::WakeFd m_wake;
   std::int64_t m_startedEntry = 0;
+  LatestRequest m_mediaProbe;
+  std::function<void()> m_verified;
   Handoff m_handoff = Handoff::None;
   std::int64_t m_handoffEntry = 0; // Tagged first loadfile reply, not a file name or row index.
   bool m_submittedMedia = false; // The playlist snapshot can still look empty after loadfile was accepted.
