@@ -25,10 +25,13 @@ jobs:
           set -euo pipefail
           export XDG_CACHE_HOME="$RUNNER_TEMP/build-cache"
           UBUNTU_IMAGE_ONLY=1 bash tools/ubuntu-build.sh 26.04 > "$RUNNER_TEMP/image.log" 2>&1 || { tail -60 "$RUNNER_TEMP/image.log"; exit 1; }
-          docker build -t native-bell-build - <<'EOF'
+          docker build --build-arg RUNNER_UID="$(id -u)" --build-arg RUNNER_GID="$(id -g)" -t native-bell-build - <<'EOF'
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get -o Acquire::Retries=4 update -qq && apt-get -y -qq --no-install-recommends install libgl1-mesa-dri mesa-vulkan-drivers libegl-mesa0 foot jq dbus-daemon fonts-dejavu-core >/dev/null
+          ARG RUNNER_UID
+          ARG RUNNER_GID
+          RUN apt-get -o Acquire::Retries=4 update -qq && apt-get -y -qq --no-install-recommends install libgl1-mesa-dri mesa-vulkan-drivers libegl-mesa0 foot jq dbus-daemon fonts-dejavu-core >/dev/null && if ! getent group "$RUNNER_GID"; then groupadd --gid "$RUNNER_GID" belltest; fi && if ! getent passwd "$RUNNER_UID"; then useradd --uid "$RUNNER_UID" --gid "$RUNNER_GID" --no-create-home --home-dir /tmp belltest; fi
           EOF
+          docker run --rm --user "$(id -u):$(id -g)" native-bell-build dbus-run-session -- true
           src=$XDG_CACHE_HOME/andromeda-ubuntu/build-26.04/src
           cat > "$src/compare.py" <<'PY'
           from pathlib import Path
@@ -119,7 +122,7 @@ jobs:
           record() { "$A" windows --json | jq -c '[.[]|{app_id,focused,urgent,workspace}]'; }
           until_ok test -S "$ANDROMEDA_SOCKET"
           until_ok test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          "$T" > "$D/terminal.log" 2>&1 &
+          "$T" -e "$D/terminal-shell" > "$D/terminal.log" 2>&1 &
           until_ok test -f "$D/pty.ready"
           until_ok app_id dev.andromeda.Terminal
           test "$(chosen)" = dev.andromeda.Terminal
@@ -130,15 +133,18 @@ jobs:
           test "$(chosen)" = foot
           test "$(ws)" = 2
           echo "BEFORE $variant $lane $mode $(record)"
+          start=$(wc -l < "$D/server.log")
+          since_bel() { tail -n +"$((start+1))" "$D/server.log"; }
+          bell_activation() { since_bel | grep -F "xdg-activation policy target_app_id='dev.andromeda.Terminal' trusted=false" >/dev/null; }
           touch "$D/ring"
           until_ok test -f "$D/bell.sent"
           # The tests never create real desktop input or control any other display.
           if [[ $variant == before && $mode != off ]]; then
-            until_ok grep -qF "xdg-activation policy target_app_id='dev.andromeda.Terminal' trusted=false" "$D/server.log"
+            until_ok bell_activation
           fi
           sleep .5
           echo "AFTER $variant $lane $mode WS=$(ws) focus=$(chosen) $(record)"
-          grep -E "xdg-activation policy|system bell from" "$D/server.log" || true
+          since_bel | grep -E "xdg-activation policy|system bell from" || true
           if [[ $variant == before && $mode == flash && $lane == default ]]; then
             test "$(chosen)" = foot
             test "$(ws)" = 2
@@ -149,7 +155,8 @@ jobs:
           else
             test "$(chosen)" = foot
             test "$(ws)" = 2
-            ! grep -q "xdg-activation policy target_app_id='dev.andromeda.Terminal' trusted=false" "$D/server.log"
+            if bell_activation; then echo "unexpected Bell activation"; exit 1; fi
+            "$A" windows --json | jq -e 'any(.[]; .app_id=="dev.andromeda.Terminal" and .focused==false and .urgent==false)' >/dev/null
           fi
           if [[ $mode == sound ]]; then
             grep -qF "system bell from 'dev.andromeda.Terminal'" "$D/server.log"
