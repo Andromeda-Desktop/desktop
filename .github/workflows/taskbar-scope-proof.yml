@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 11f8f9f9ad519668b368dc320aaa3d2e4ffbb8ac
+          ref: 2672b1bf50f46fb975996d459f6c4062a6bd9662
           persist-credentials: false
           submodules: recursive
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
