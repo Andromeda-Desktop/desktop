@@ -95,13 +95,16 @@ namespace {
     try {
       const auto connection = sdbus::createSystemBusConnection();
       auto proxy = loginProxy(*connection);
-      auto request = proxy->callMethod("Power");
-      request.onInterface(kLoginInterface);
-      if (manualHibernate) {
-        // Give the person time to complete the existing Polkit prompt.
-        request.withTimeout(std::chrono::minutes(5));
+      {
+        // The invoker sends the void method call at the end of this scope.
+        auto request = proxy->callMethod("Power");
+        request.onInterface(kLoginInterface);
+        if (manualHibernate) {
+          // Give the person time to complete the existing Polkit prompt.
+          request.withTimeout(std::chrono::minutes(5));
+        }
+        request.withArguments(std::string(power), interaction == PowerInteraction::Manual && !skipInhibitors, skipInhibitors);
       }
-      request.withArguments(std::string(power), interaction == PowerInteraction::Manual && !skipInhibitors, skipInhibitors);
       kLog.info("{}: logind {} accepted", action, power);
       return true;
     } catch (const sdbus::Error& e) {
