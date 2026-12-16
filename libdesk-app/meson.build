@@ -190,9 +190,13 @@ endforeach
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.
 test('app_zygote', executable('app_zygote_test', 'tests/app_zygote_test.cpp', dependencies: desk_app_dep,
   cpp_args: _warnings, link_args: '-Wl,--export-dynamic-symbol=g_thread_new'), timeout: 30)
+_single_instance_test = executable('single_instance_test', 'tests/single_instance_test.cpp',
+  dependencies: desk_app_dep, cpp_args: _warnings)
 test('single_instance', _dbus_run_session,
-  args: ['--', executable('single_instance_test', 'tests/single_instance_test.cpp', dependencies: desk_app_dep,
-    cpp_args: _warnings)],
+  args: ['--', _single_instance_test],
+  timeout: 30,
+)
+test('document_open_bus', find_program('bash'), args: [files('tests/document_open_bus.sh'), _single_instance_test],
   timeout: 30,
 )
 test('i18n_domains', executable('i18n_domains_test', 'tests/i18n_domains_test.cpp', dependencies: desk_app_dep,
