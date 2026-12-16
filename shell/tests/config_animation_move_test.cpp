@@ -3,8 +3,10 @@
 // config file that still has the section loads.
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "protocols/async_file_writer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -12,6 +14,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -27,13 +30,27 @@ namespace {
     }
   }
 
+  // ConfigService saves on the background writer; the file is read or replaced only once its queued write landed.
+  void awaitLanded(const std::filesystem::path& path) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (andromeda::pendingFileText(path)) {
+      if (std::chrono::steady_clock::now() > deadline) {
+        expect(false, "a queued write of the overrides file did not land within 5 s");
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+
   void writeFile(const std::filesystem::path& path, std::string_view content) {
+    awaitLanded(path);
     std::filesystem::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::trunc);
     out << content;
   }
 
   std::string readFile(const std::filesystem::path& path) {
+    awaitLanded(path);
     std::ifstream in(path);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   }
