@@ -19,8 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8e8d96e1d1eb3c867ae566a7ab4628abdb5a9c39
-          fetch-depth: 3
+          ref: 67c6c161909217b0d3eeb980c3329d8a145bc016
+          fetch-depth: 7
           persist-credentials: false
       - name: Build Ubuntu test image
         run: |
@@ -41,7 +41,7 @@ jobs:
               tools/build.sh ninja -j4 -C apps/player/build player_window_fixture
               tools/build.sh meson test -C apps/player/build --no-rebuild --print-errorlogs
               for attempt in 1 2 3; do
-                tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test"
+                timeout 60 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test"
                 echo "PASS: prepared handoff $attempt"
               done
             ' |& tee player-evidence/unit.log
@@ -64,43 +64,42 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
             --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
               failed=0
-              for test in player_windows player_resume player_pip_subs player_library; do
-                OUT=/src/player-evidence/$test ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash "tests/e2e/$test.sh" || failed=1
+              for test in player_windows player_library; do
+                OUT=/src/player-evidence/$test ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash "tests/e2e/$test.sh" || failed=1
+              done
+              for attempt in 1 2 3; do
+                for test in player_resume player_pip_subs; do
+                  echo "PR 156 $test $attempt"
+                  export OUT=/src/player-evidence/after-$test-$attempt
+                  mkdir -p "$OUT"
+                  ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash -x "tests/e2e/$test.sh" 2>"$OUT/trace" || failed=1
+                done
               done
               exit "$failed"
             ' |& tee player-evidence/replay.log
-      - name: Compare the superseded warm-open implementation
+      - name: Compare untouched seek and subtitle replays at the exact PR 144 parent
         if: ${{ !cancelled() && steps.replay.outcome != 'skipped' }}
         run: |
           set -eo pipefail
-          git show HEAD~2:apps/player/src/player_app.cpp > player-875.cpp
-          python3 - <<'PY'
-          from pathlib import Path
-          def locate(s):
-              start = s.index("bool PlayerApp::openSelection(")
-              end = s.index("void PlayerApp::action(", start)
-              return start, end
-          current = Path("apps/player/src/player_app.cpp").read_text()
-          old = Path("player-875.cpp").read_text()
-          a,b = locate(current)
-          c,d = locate(old)
-          Path("player-before.cpp").write_text(current[:a] + old[c:d] + current[b:])
-          PY
+          parent=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
+          test "$(git rev-parse HEAD~6)" = "$parent"
+          old_files=(apps/player/meson.build apps/player/src apps/player/tests/player_session_test.cpp)
+          git archive "$parent" -- "${old_files[@]}" | tar -x -m
+          git diff --exit-code "$parent" -- "${old_files[@]}" tests/e2e/player_resume.sh tests/e2e/player_pip_subs.sh
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
             --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
-              src=apps/player/src/player_app.cpp
-              cp "$src" /tmp/player-after.cpp
-              cp player-before.cpp "$src"
-              tools/build.sh ninja -j4 -C apps/player/build player_window_fixture
-              if OUT=/src/player-evidence/before ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash tests/e2e/player_windows.sh >player-evidence/before.log 2>&1; then
-                echo "Old path passed: focus race not reproduced"; exit 1
-              else
-                cat player-evidence/before.log
-                grep -F "ordinary Open lost during pending close" player-evidence/before.log
-              fi
-              cp /tmp/player-after.cpp "$src"
-            '
-          git diff --exit-code -- apps/player/src/player_app.cpp
+              tools/build.sh ninja -j4 -C apps/player/build andromeda-player
+              failed=0
+              for attempt in 1 2 3; do
+                for test in player_resume player_pip_subs; do
+                  echo "PR 144 $test $attempt"
+                  export OUT=/src/player-evidence/before-$test-$attempt
+                  mkdir -p "$OUT"
+                  ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash -x "tests/e2e/$test.sh" 2>"$OUT/trace" || failed=1
+                done
+              done
+              exit "$failed"
+            ' |& tee player-evidence/before.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
