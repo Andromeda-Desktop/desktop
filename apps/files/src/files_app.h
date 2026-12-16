@@ -129,6 +129,7 @@ private:
   std::unique_ptr<EmailPortal> m_emailPortal;
   std::unique_ptr<PrintPortal> m_printPortal;
   IndexSearch m_index;
+  std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::unique_ptr<FileManager1> m_fileManager;
   std::unique_ptr<LinkShare> m_linkShare;
   bool m_service = false;
