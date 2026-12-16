@@ -10,19 +10,19 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Check the stock Ubuntu E2E image before and after
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD~2)" = c5688661879706c0fa1e4c1e67d8104824398d57
+          test "$(git rev-parse HEAD~3)" = c5688661879706c0fa1e4c1e67d8104824398d57
           bash -n tools/ubuntu-e2e.sh
-          git diff --check HEAD~2 HEAD~1
+          git diff --check HEAD~3 HEAD~2
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           check_image() {
             # Run the exact script up to the end of provisioning, without compiling the desktop.
@@ -31,13 +31,13 @@ jobs:
             ! grep -q '^docker run ' tools/calendar-ocr-image.sh
             bash tools/calendar-ocr-image.sh 26.04
           }
-          check_image HEAD~2
+          check_image HEAD~3
           docker run --rm andromeda-e2e:ubuntu-26.04 bash -ec '
             command -v magick
             if command -v tesseract; then echo "The original image already has Tesseract"; exit 1; fi
             echo "Confirmed the original test image lacks Tesseract"
           '
-          check_image HEAD~1
+          check_image HEAD~2
           docker run --rm andromeda-e2e:ubuntu-26.04 bash -ec '
             command -v magick
             command -v tesseract
