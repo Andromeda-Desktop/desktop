@@ -1200,7 +1200,7 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   }
   if (m_picker.has_value()) {
     content->addChild(ui::separator({}));
-    content->addChild(buildPickerFooter(s, width));
+    content->addChild(buildPickerFooter(renderer, s, width));
   } else if (!m_toast.empty()) {
     // Mockup toast: a capsule floating 44 above the bottom edge, centred, menu material.
     const float h = Tokens::componentToastHeight * s;

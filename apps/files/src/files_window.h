@@ -512,5 +512,5 @@ private:
   std::optional<Picker> m_picker;
   void pickerAnswer(PickerPortal::Answer answer);
   void applyPickerFilter();
-  [[nodiscard]] std::unique_ptr<Node> buildPickerFooter(float scale, float width);
+  [[nodiscard]] std::unique_ptr<Node> buildPickerFooter(Renderer& renderer, float scale, float width);
 };

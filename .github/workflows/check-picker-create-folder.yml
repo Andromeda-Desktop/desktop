@@ -66,6 +66,7 @@ jobs:
               OUT=/src/artifacts/layout bash tests/e2e/picker-layout-proof.sh 2>&1 | tee "$OUT/layout.log" || status=1
               OUT=/src/artifacts/modes PICKER_WIDTH=800 bash tests/e2e/picker-modes.sh 1 dark || status=1
               OUT=/src/artifacts/options PICKER_WIDTH=760 bash tests/e2e/picker-modes.sh 1 light || status=1
+              OUT=/src/artifacts/narrow-options PICKER_WIDTH=480 bash tests/e2e/picker-modes.sh 1 dark || status=1
               if [ "$status" -ne 0 ]; then
                 for f in "$OUT"/{picker,portal,fileops,client-*}.log; do
                   test ! -f "$f" || tail -n 80 "$f"

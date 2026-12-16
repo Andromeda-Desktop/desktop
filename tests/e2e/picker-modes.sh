@@ -158,7 +158,7 @@ elif case == "savefiles":
 elif case == "changed":
     options.pop("current_folder")
     options["current_file"] = GLib.Variant("ay", (folder+"/Schedule.txt").encode() + b"\0")
-elif case == "long":
+elif case in ("long", "typed"):
     options["accept_label"] = GLib.Variant("s", "_Store a local copy in this destination")
     options["filters"] = GLib.Variant("a(sa(us))", [("Web Page, complete", [(0,"*.html")]), ("All files", [(0,"*")])])
     options["current_name"] = GLib.Variant("s", "Project notes and an exceptionally long title with characters and months.html")
@@ -191,9 +191,45 @@ expect() {
 }
 probe long SaveFile
 shot long
+win > "$OUT/window-long.json"
+python3 -I - "$OUT" "$PICKER_WIDTH" <<'CHECK'
+import json, sys
+from pathlib import Path
+from PIL import Image
+out = Path(sys.argv[1])
+win = json.loads((out / "window-long.json").read_text())
+assert win["w"] == int(sys.argv[2]), win
+im = Image.open(out / "long.png").convert("RGB")
+x, y, w, h = (win[key] for key in ("x","y","w","h"))
+assert x >= 0 and y >= 0 and x+w <= im.width and y+h <= im.height, win
+def accent(i,j):
+    r,g,b = im.getpixel((i,j))
+    return b-max(r,g)>72
+pixels = [(i,j) for j in range(y+h-48,y+h) for i in range(x,x+w) if accent(i,j)]
+assert pixels, "long action is not visible"
+left, right = min(i for i,j in pixels),max(i for i,j in pixels)+1
+top, bottom = min(j for i,j in pixels),max(j for i,j in pixels)+1
+print("Long primary",left,top,right,bottom,"window",x,y,w,h,flush=True)
+assert 8<=x+w-right<=24 and 8<=y+h-bottom<=24, "action cut at window edge"
+assert right-left>=200 and bottom-top>=28, "clipped primary"
+# The text in 'Save to docs' occupies the left edge of the metadata row.
+start = x+(56 if w==480 else 200)+12
+bg = im.getpixel((start-4,y+h-72))
+ink = sum(max(rgb)-min(rgb) < 20 and max(abs(a-b) for a,b in zip(rgb,bg))>44
+          for i in range(start+49,start+69) for j in range(y+h-81,y+h-61)
+          for rgb in [im.getpixel((i,j))])
+assert ink >= 25, ("missing destination basename",ink)
+print("PASS long primary bounds and visible destination",w,ink)
+CHECK
 action picker.accept
 expect long "file://$DOCS/Project%20notes%20and%20an%20exceptionally%20long%20title%20with%20characters%20and%20months.html"
 
+probe typed SaveFile
+keys tap 45
+shot typed
+keys tap 28
+expect typed "file://$DOCS/x.html"
+echo "PASS keyboard replaced only the long stem and kept both choices, extension and focus"
 if [[ $PICKER_WIDTH == 800 && $scale == 1 && $scheme == dark ]]; then
   probe many OpenFile
   select_names 2 "['Receipts.txt','Schedule.txt']"

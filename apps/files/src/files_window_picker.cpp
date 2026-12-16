@@ -123,6 +123,7 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   m_detailsKey = "/files/picker_show_details";
   m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
   m_browser->setExtraPlaces({}); // a picker returns files, never Trash items
+  m_browser->setEmptyDropHintVisible(false);
   applyPickerFilter();
   // Start: the caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.
   std::error_code ec;
@@ -448,7 +449,7 @@ void FilesWindow::openPickerOptions(const Node* anchor, bool tags) {
                            }, AppWindow::ContextMenuOrigin::Button);
 }
 
-std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s, float width) {
+std::unique_ptr<Node> FilesWindow::buildPickerFooter(Renderer& renderer, float s, float width) {
   const auto& request = m_picker->request;
   using Kind = PickerPortal::Request::Kind;
   auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP12 * s,
@@ -522,25 +523,21 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s, float width) {
     column->addChild(ui::label({.out = &m_pickerNote, .fontSize = Style::fontSizeCaption * s,
                                 .maxLines = 2, .ellipsize = TextEllipsize::Middle}));
   }
-  auto footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+  const float gap = Tokens::spaceP8 * s;
+  const float available = width - 2.0F * Tokens::spaceP12 * s;
+  const float nameMin = Tokens::componentFilesNameMin * s;
+  std::unique_ptr<Label> destination;
   if (request.kind != Kind::Open || request.directory) {
-    auto destination = ui::label({
+    destination = ui::label({
         .out = &m_pickerDestination, .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
         .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .ellipsize = TextEllipsize::Middle,
     });
-    if (narrow) {
-      column->addChild(std::move(destination));
-    } else {
-      destination->setFlexGrow(1.0F);
-      footer->addChild(std::move(destination));
-    }
   }
-  if (narrow || !m_pickerDestination) {
-    footer->addChild(ui::node({.flexGrow = 1.0F}));
-  }
-  const bool wrap = narrow && !m_picker->choices.empty() && !request.directory && request.filters.size() > 1;
+  auto footer = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = gap});
   if (!m_picker->choices.empty()) {
-    footer->addChild(options(false));
+    auto choices = options(false);
+    choices->setMaxWidth(nameMin);
+    footer->addChild(std::move(choices));
   }
   if (!request.directory && request.filters.size() > 1) {
     std::vector<std::string> names;
@@ -555,21 +552,38 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s, float width) {
         .onSelectionChanged = [this](std::size_t index, std::string_view) { setPickerFilter(index); },
     }));
   }
+  auto cancel = ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .fontSize = Style::fontSizeBody * s,
+                            .variant = ButtonVariant::Default, .maxWidth = nameMin, .onClick = [this] { pickerCancel(); }});
+  const float cancelSpace = cancel->measure(renderer, {}).width + gap;
+  const float primaryLimit = std::max(nameMin, available - cancelSpace);
+  auto primary = ui::button({.out = &m_pickerPrimary, .fontSize = Style::fontSizeBody * s, .variant = ButtonVariant::Primary,
+                             .maxWidth = primaryLimit, .onClick = [this] { pickerAccept(); }});
+  updatePickerFooter();
+
+  // A caller's label can be much wider than Save. Keep Cancel + the action together
+  // and move the pair below the options before they crowd the destination out.
+  const float primarySpace = m_picker->confirmReplace ? primaryLimit : std::max(nameMin, primary->measure(renderer, {}).width);
+  const float actions = cancelSpace + primarySpace;
+  const bool hasOptions = !footer->children().empty();
+  const float extras = hasOptions ? footer->measure(renderer, {}).width + gap : 0.0F;
+  const bool wrap = hasOptions && extras + actions + (destination ? nameMin + gap : 0.0F) > available;
+  if (destination && (wrap ? extras : actions + extras) + nameMin + gap > available) {
+    column->addChild(std::move(destination));
+  }
+  if (!wrap) {
+    // Changing to Replace or Open N must also respect this row's allocation.
+    primary->setMaxWidth(primaryLimit - extras - (destination ? nameMin + gap : 0.0F));
+  }
+  if (destination) {
+    destination->setFlexGrow(1.0F);
+    footer->insertChildAt(0, std::move(destination));
+  }
   if (wrap) {
     column->addChild(std::move(footer));
-    footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-    footer->addChild(ui::node({.flexGrow = 1.0F}));
+    footer = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = gap});
   }
-  footer->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .fontSize = Style::fontSizeBody * s,
-                               .variant = ButtonVariant::Default, .onClick = [this] { pickerCancel(); }}));
-  footer->addChild(ui::button({
-      .out = &m_pickerPrimary,
-      .fontSize = Style::fontSizeBody * s,
-      .variant = ButtonVariant::Primary,
-      .maxWidth = (narrow ? Tokens::componentFilesNameMin : Tokens::componentFilesColumnWidth) * s,
-      .onClick = [this] { pickerAccept(); },
-  }));
-  updatePickerFooter();
+  footer->addChild(std::move(cancel));
+  footer->addChild(std::move(primary));
   column->addChild(std::move(footer));
   return column;
 }
