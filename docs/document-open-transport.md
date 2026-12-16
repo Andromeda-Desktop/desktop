@@ -8,8 +8,8 @@ batch, and precedence and non-inheritance of startup data. Build and run
 
 No sender, default handler, compositor focus, workspace, app window behavior, or
 fallback rules change here. A native receipt means the handler got the request,
-not that it displayed a document or acquired focus. Neither startup field is
-authority to choose, move or raise an existing window.
+not that it displayed a document or acquired focus. Startup data can request normal compositor activation. It confers no additional
+authority to select, move or raise a different window.
 
 ## Gate for a sender pilot
 
