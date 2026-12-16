@@ -1,0 +1,111 @@
+# Temporary branch-only verification with calibrated Calendar captures. Remove after collecting the result.
+name: Calendar wheel settled-grid A/B
+on:
+  push:
+    branches: [ci/calendar-wheel-stable-grid]
+    paths: [.github/workflows/calendar-wheel-check.yml]
+
+concurrency:
+  group: calendar-wheel-ubuntu-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Check script syntax
+        run: |
+          bash -n tests/e2e/calendar_wheel.sh
+      - name: Run ownership guard
+        run: python3 tools/core-check.py
+      - name: Probe software-rendering device
+        run: |
+          uname -r
+          if ! test -c /dev/udmabuf; then
+            sudo modprobe udmabuf 2>/dev/null || {
+              sudo apt-get -o Acquire::Retries=5 update -qq
+              sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" &&
+                sudo modprobe udmabuf
+            } || true
+          fi
+          if test -c /dev/udmabuf; then
+            sudo chgrp "$(id -g)" /dev/udmabuf
+            sudo chmod 660 /dev/udmabuf
+          else
+            echo "::warning::No /dev/udmabuf on runner. Continue with build and non-UI checks."
+          fi
+      - name: Build just the shell, compositor and needed input client
+        run: |
+          set -o pipefail
+          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' 'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev dbus dbus-bin libnotify-bin grim wtype jq libgl1-mesa-dri fonts-noto-core imagemagick tesseract-ocr tesseract-ocr-eng' \
+            "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
+            docker build --progress=plain -f - -t calendar-wheel-calendar-test .
+          mkdir -p calendar-wheel-evidence
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -v "$PWD:/src" -w /src calendar-wheel-calendar-test bash -ec '
+            tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
+              -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+            tools/build.sh meson setup --buildtype=debug shell/build-debug shell
+            tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
+            tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+            tools/build.sh meson test -C shell/build-debug --print-errorlogs panel_lifecycle panel_edge_placement bikram_sambat
+          ' |& tee calendar-wheel-evidence/build.log
+      - name: Add a separate time-sampled replay (the production binaries are untouched)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          replay = Path("tests/e2e/calendar_wheel.sh").read_text()
+          replay = replay.replace('  day notch -1\n', '''  "$POINTER" 1280 720 move "$((x + width / 2))" "$((y + 172))" notch -1 >/dev/null
+            for i in $(seq -w 1 12); do
+              grim -g "$x,$y ${width}x316" "$OUT/slide-$i.png"
+            done
+            settle_shell
+          ''')
+          Path("tests/e2e/slide-check.sh").write_text(replay)
+          PY
+      - name: Replay wheel on Gregorian and Bikram Sambat date buttons
+        run: |
+          set -o pipefail
+          test -c /dev/udmabuf || { echo "Missing renderer device" >&2; exit 1; }
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            --device /dev/udmabuf -v "$PWD:/src" -w /src calendar-wheel-calendar-test bash -ec '
+              failed=0
+              for mode in false true; do
+                for repeat in 1 2; do
+                OUT="/src/calendar-wheel-evidence/calendar-$mode-$repeat" NEPALI=$mode bash tests/e2e/calendar_wheel.sh || failed=1
+                done
+              done
+              OUT="/src/calendar-wheel-evidence/slide" NEPALI=false bash tests/e2e/slide-check.sh || failed=1
+              exit "$failed"
+            ' |& tee calendar-wheel-evidence/replay.log
+      - name: Revert only the Calendar source in this disposable checkout and require the regression
+        if: ${{ !cancelled() && hashFiles('calendar-wheel-evidence/replay.log') != '' }}
+        run: |
+          set -eo pipefail
+          test "$(git rev-parse HEAD~2)" = c5688661879706c0fa1e4c1e67d8104824398d57
+          git restore --source=HEAD~2 -- shell/src/shell/control_center/sheet/calendar_page.cpp shell/src/shell/control_center/sheet/calendar_page.h
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            --device /dev/udmabuf -v "$PWD:/src" -w /src calendar-wheel-calendar-test bash -ec '
+              tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+              for mode in false true; do
+                log="/src/calendar-wheel-evidence/negative-$mode.log"
+                if OUT="/src/calendar-wheel-evidence/negative-$mode" NEPALI=$mode bash tests/e2e/calendar_wheel.sh > "$log" 2>&1; then
+                  echo "Unpatched version did not reproduce the bug"; exit 1
+                fi
+                cat "$log"
+                grep -Fq "FAIL: wheel over day did not return to current month" "$log"
+              done
+            ' |& tee calendar-wheel-evidence/negative.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: calendar-wheel-evidence
+          path: calendar-wheel-evidence/
