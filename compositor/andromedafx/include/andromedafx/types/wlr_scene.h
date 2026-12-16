@@ -898,6 +898,11 @@ struct wlr_scene_surface* wlr_scene_surface_try_from_buffer(struct wlr_scene_buf
 void wlr_scene_surface_send_frame_done(struct wlr_scene_surface* scene_surface, const struct timespec* when);
 
 /**
+ * Why a frame of `output` would not answer this surface's frame callbacks, or NULL when it would.
+ */
+const char* wlr_scene_surface_frame_done_blocker(struct wlr_scene_surface* scene_surface, struct wlr_output* output);
+
+/**
  * Add a node displaying a solid-colored rectangle to the scene-graph.
  *
  * The color argument must be a premultiplied color value.

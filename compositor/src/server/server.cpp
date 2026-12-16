@@ -157,6 +157,8 @@ namespace andromeda {
     constexpr Logger kLog("server");
     // Long enough for a resumed GPU and panel to show one frame; an output still silent then is stuck.
     constexpr int kResumeCheckMs = 5000;
+    // A frame callback of a shown surface is answered within one refresh; one waiting this long is lost.
+    constexpr int64_t kLockFrameStaleNs = 1'000'000'000;
     constexpr size_t kWaylandClientBufferSize = 1024 * 1024;
     // Security-context clients only receive reviewed, ordinary application
     // protocols. New globals stay unavailable until they are classified here.
@@ -1895,6 +1897,22 @@ namespace andromeda {
                       "output '{}': no frame presented {} ms after resume ({}, render_busy={})",
                       output->wlr()->name, kResumeCheckMs, *stall, fx_renderer_busy_since_ns(server->m_renderer) != 0
                   );
+                }
+              }
+              // A lock client that waits on an unanswered frame callback never draws again: a frozen lock screen.
+              if (const SessionLock* lock = server->sessionLock()) {
+                const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch()
+                )
+                                          .count();
+                for (const auto& surface : lock->surfaces()) {
+                  const Output* output = server->outputFromWlr(surface->output());
+                  if (output == nullptr || !output->wlr()->enabled || output->dpmsOff() || output->resumeStall()) {
+                    continue;
+                  }
+                  if (const std::optional<std::string> stale = surface->staleFrameCallback(nowNs, kLockFrameStaleNs)) {
+                    kLog.warn("output '{}': lock surface frame callback unanswered ({})", output->wlr()->name, *stale);
+                  }
                 }
               }
               if (!stalled) {
