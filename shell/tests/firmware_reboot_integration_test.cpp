@@ -9,9 +9,11 @@
 #include "shell/session/session_action_runner.h"
 #include "shell/session/session_guard.h"
 #include "tests/test_check.h"
+#include "ui/controls/flex.h"
 
 #include <chrono>
 #include <cstdlib>
+#include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>
 #include <string_view>
