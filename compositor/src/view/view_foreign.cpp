@@ -6,6 +6,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "server/server.h"
+#include "server/toplevel_thumbnail.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -234,5 +235,20 @@ namespace andromeda {
     wl_list_remove(&m_captureSourceDestroy.link);
     m_captureSourceDestroy.link.next = nullptr;
     m_captureSource = nullptr;
+  }
+
+  void View::dropThumbnailSources() {
+    for (ToplevelThumbnailSource* thumbnail : m_thumbnailSources) {
+      thumbnail->view = nullptr;
+    }
+    m_thumbnailSources.clear();
+  }
+
+  bool View::capturesFrom(const wlr_ext_image_capture_source_v1* source) const {
+    return source != nullptr
+        && (source == m_captureSource
+            || std::ranges::any_of(m_thumbnailSources, [source](const ToplevelThumbnailSource* thumbnail) {
+                 return thumbnail->source == source;
+               }));
   }
 } // namespace andromeda

@@ -10,6 +10,8 @@ public:
     int length = 20;
     // Draws the island divider (a 1 px label_3 line) instead of empty space; the bar keeps its gaps around it.
     bool line = false;
+    // Splits an islands lane into separate islands; takes the extent the bar gives it and no space otherwise.
+    bool islandBreak = false;
   };
 
   SpacerWidget(bool verticalBar, Options options);
@@ -19,9 +21,15 @@ public:
   bool noGapAroundMe() const noexcept override { return m_line == nullptr; }
   bool isBarClickThrough() const noexcept override { return true; }
 
+  [[nodiscard]] bool isIslandBreak() const noexcept { return m_islandBreak; }
+  // Main-axis extent of an island break; 0 hides it. Returns whether it changed.
+  bool setBreakExtent(float extent) noexcept;
+
 private:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   float m_fixedLength;
+  float m_breakExtent = 0.0F;
+  bool m_islandBreak = false;
   bool m_drawLine = false;
   Box* m_line = nullptr;
   bool m_verticalBar = false;

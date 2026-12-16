@@ -9,6 +9,7 @@
 #include "input/input_capture.h"
 #include "overview/overview.h"
 #include "layer/layer_surface.h"
+#include "lock/session_lock.h"
 #include "output/identity.h"
 #include "output/mode_selection.h"
 #include "output/output.h"
@@ -1832,6 +1833,20 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::lockHideForTest(Server& server, std::string_view arg) {
+    if (arg != "on" && arg != "off") {
+      return nlohmann::json{{"err", "expected on or off"}};
+    }
+    const SessionLock* lock = server.sessionLock();
+    if (lock == nullptr) {
+      return nlohmann::json{{"err", "no session lock"}};
+    }
+    for (const auto& surface : lock->surfaces()) {
+      surface->setHiddenForTest(arg == "on");
+    }
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json IpcCommands::lockKeysForTest(Server& server, std::string_view arg) {
     if (arg != "caps" && arg != "none") {
       return nlohmann::json{{"err", "expected caps or none"}};
@@ -2128,6 +2143,8 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::pinchForTest, nullptr},
       {"animation-capture-fail", "<on|off>", "inject animation capture failure (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::animationCaptureFail, nullptr},
+      {"lock-hide-test", "<on|off>", "hide the lock surfaces from the scene, so their frame callbacks go unanswered",
+       IpcCommandGroup::Harness, true, &IpcCommands::lockHideForTest, nullptr},
       {"lock-keys-test", "<caps|none>",
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::lockKeysForTest, nullptr},

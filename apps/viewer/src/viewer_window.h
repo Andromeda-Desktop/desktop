@@ -102,6 +102,8 @@ namespace viewer {
     [[nodiscard]] bool widthBound() const noexcept { return m_mode == Mode::Pdf; }
     [[nodiscard]] float builtWidth() const { return m_areaWidth; }
     [[nodiscard]] float builtHeight() const { return m_areaHeight; }
+    // A photo takes a new pane size in place: it keeps its fit, or its zoom around the view's centre.
+    void followSize(float width, float height);
     // Another tab shows: this one's scene nodes are about to go; its next build makes them again.
     void detach();
     // Sends queued render jobs while the window's budget has room.
@@ -430,10 +432,14 @@ namespace viewer {
     Image* m_photoNode = nullptr;
     float m_pointerX = -1.0F;
     float m_pointerY = -1.0F;
+    Node* m_photoCanvas = nullptr;
     Node* m_photoArrows = nullptr;
+    Node* m_photoPrev = nullptr;
+    Node* m_photoNext = nullptr;
     AnimationManager::Id m_arrowFade = 0;
     void showPhotoArrows(bool show);
     void placePhoto();
+    void placePhotoArrows();
     [[nodiscard]] std::string zoomText() const;
     void refreshZoom();
     void zoomPhoto(float scale);

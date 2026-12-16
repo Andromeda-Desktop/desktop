@@ -60,15 +60,25 @@ float rounded_rect_distance(
   return rounded_rect_distance_at(gl_FragCoord.xy, size, position, radius_tl, radius_tr, radius_bl, radius_br);
 }
 
-// Glass rim band in render px, at most a quarter of the short side, so every shape keeps a flat interior. Frosted
-// (liquid 0): a 16 px specular rim. Liquid: a lens bezel of 16 to 64 logical px.
-float liquid_band(vec2 size, float liquid, float scale) {
+// Specular rim band in render px: 16 to 64 logical px, at most a quarter of the short side.
+float rim_band(vec2 size, float liquid, float scale) {
   return min(min(size.x, size.y) * 0.25, (16.0 + 48.0 * liquid) * scale);
+}
+
+// Lens band in render px. Frosted (liquid 0): the rim band. Liquid: a bezel of up to TOKEN_LENS_BAND_MAX logical px,
+// at most TOKEN_LENS_BAND of the short side, so a capsule bends across its height while its light stays on the rim.
+float liquid_band(vec2 size, float liquid, float scale) {
+  if (liquid <= 0.0) {
+    return rim_band(size, liquid, scale);
+  }
+  return min(min(size.x, size.y) * TOKEN_LENS_BAND, TOKEN_LENS_BAND_MAX * (1.0 + 2.0 * liquid) / 3.0 * scale);
 }
 
 float bezel_slope(float t) { return 1.5 * t * t; }
 
-// Snell's law and Fresnel reflection use the same cubic bezel slope.
+// Snell's law and Fresnel reflection use the same cubic bezel slope. The shift (band widths) grows from 0 with zero
+// slope at the band's inner end; sampled outward, the image is squeezed toward the rim and never magnified.
+// fx_lens_reach (fx_pass.c) is its CPU twin at t = 1.
 float lens_shift(float t) {
   float slope = bezel_slope(t);
   float height = TOKEN_LENS_DEPTH + 1.5 - slope * t / 3.0;
@@ -81,12 +91,28 @@ float lens_shift(float t) {
 // part of the bezel, so labels inside the glass keep the blur behind them.
 float lens_cover(float t, float lens) { return min(1.6 * lens, 1.0) * smoothstep(0.45, 1.0, t); }
 
-// The sharp backdrop seen through the lens at uv, which sits `bend` (uv units) inward of the unbent point: red bends
+// The sharp backdrop seen through the lens at uv, which sits `-bend` (uv units) from the unbent point: red bends
 // TOKEN_LENS_DISPERSION less and blue more, the colour fringe of real glass.
+// A bend past the output's edge reads the backdrop mirrored there, as glass beside a frame would, not one edge texel
+// smeared into streaks.
+vec2 lens_mirror(vec2 uv) { return 1.0 - abs(1.0 - abs(uv)); }
+
+// The outward bend (px) of a bezel pixel at signed distance d, reflected 1.5 px inside the shape's edge where it would
+// reach it, so the filtered sample at the fold never touches the edge texel (the shape's own anti-aliased shadow). The
+// fold is rounded over 4 px, so it reads as the curve of the bezel, not a mirror line.
+// The bend is scaled so the edge pixel mirrors at most one band in: the rim shows what lies under the bezel, not a
+// mirror of the face's content.
+float lens_bend_inside(float d, float bend) {
+  bend /= lens_shift(1.0);
+  float inside = -2.0 * d - bend - 3.0;
+  float h = max(4.0 - abs(bend - inside), 0.0) / 4.0;
+  return min(bend, inside) - h * h;
+}
+
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend) {
-  vec4 color = texture2D(tex, clamp(uv, 0.0, 1.0));
-  color.r = texture2D(tex, clamp(uv + bend * TOKEN_LENS_DISPERSION, 0.0, 1.0)).r;
-  color.b = texture2D(tex, clamp(uv - bend * TOKEN_LENS_DISPERSION, 0.0, 1.0)).b;
+  vec4 color = texture2D(tex, lens_mirror(uv));
+  color.r = texture2D(tex, lens_mirror(uv + bend * TOKEN_LENS_DISPERSION)).r;
+  color.b = texture2D(tex, lens_mirror(uv - bend * TOKEN_LENS_DISPERSION)).b;
   return color;
 }
 
@@ -125,11 +151,16 @@ float hard_key_lit(float l) {
   return max(rim_key_lighting(l), TOKEN_LENS_RIM_AMBIENT);
 }
 
+// Liquid glass is lit at the corners that face the key and fill lights; the straight edges between them keep only
+// TOKEN_LENS_LIQUID_RIM_EDGE (toward the key) or TOKEN_LENS_LIQUID_RIM_AMBIENT, so the rim reads as light on a curve,
+// not as an even border.
 float liquid_key_lit(vec2 normal) {
-  // Interpolate the adjacent edge lights where the diagonal keys cancel.
   vec2 toward_key = min(normal, 0.0);
-  float ambient = mix(TOKEN_LENS_RIM_AMBIENT, 0.5, dot(toward_key, toward_key));
-  return max(ambient, rim_key_lighting(dot(normal, vec2(-0.70710678))));
+  float ambient = mix(TOKEN_LENS_LIQUID_RIM_AMBIENT, TOKEN_LENS_LIQUID_RIM_EDGE, dot(toward_key, toward_key));
+  // cos(2 * angle from the light's diagonal): 1 at the corner that faces it, 0 on a straight edge.
+  float l = dot(normal, vec2(-0.70710678));
+  float corner = max(2.0 * l * l - 1.0, 0.0);
+  return max(ambient, l > 0.0 ? corner : 0.75 * corner);
 }
 
 float rim_facing(vec2 normal, float near, bool soft) {
@@ -158,16 +189,20 @@ float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
 }
 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
-// glow that fills the outer half of the band, lit by rim_facing.
+// glow that fills the outer half of the band, lit by rim_facing; liquid glass keeps only the rim and the bezel's Fresnel.
 float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
   if (liquid > 0.0 && !soft) {
     float key = liquid_key_lit(normal);
     float facing = key * key + TOKEN_LENS_RIM_POINTER_BOOST * near;
-    float edge = rim_edge(d, scale, false);
+    float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
+    float fade = smoothstep(0.0, 1.0, 1.0 + (d + 0.5) / (TOKEN_LENS_LIQUID_RIM_FALLOFF * scale));
+    float edge = max(line, 0.5 * fade);
     float slope = bezel_slope(clamp(1.0 + d / band, 0.0, 1.0));
     float x = 1.0 - inversesqrt(1.0 + slope * slope);
-    float highlight = 0.65 * edge * min(facing, 1.0) + 0.16 * glow * glow * (key + near);
+    // The lit corners also catch a crescent across the outer half of the bezel; the dim straight edges do not.
+    float lit = min(facing, 1.0);
+    float highlight = 0.8 * edge * lit + 0.3 * glow * glow * lit * lit;
     return shine * mix(highlight, 1.0, x * x * x * x * x);
   }
   return shine * (0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft)) * rim_facing(normal, near, soft);

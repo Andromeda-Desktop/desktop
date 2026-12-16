@@ -3,6 +3,7 @@
 #include "check.h"
 
 #include <algorithm>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -121,6 +122,68 @@ ANDROMEDA_TEST(keepsSeparationFlagsRearrangements) {
   CHECK(!keepsSeparation(a, b));
   CHECK(keepsSeparation(b, c));
   CHECK(keepsSeparation(a, c));
+}
+
+constexpr wlr_box kViewport{0, 0, 1280, 800};
+
+// The opener's edge on the yielder's side stays within one gap of the yielder's edge at every progress step.
+void checkEdgeFollows(const MotionBox& yielder, const MotionBox& opener) {
+  for (int step = 0; step <= 20; ++step) {
+    const double progress = step * 0.05;
+    const wlr_box y = interpolateBox(yielder.from, yielder.to, progress);
+    const wlr_box o = interpolateBox(opener.from, opener.to, progress);
+    CHECK(!overlaps(y, o));
+    CHECK(o.x - (y.x + y.width) <= kGap);
+  }
+}
+
+ANDROMEDA_TEST(splitOpenerGrowsWithTheYieldingEdge) {
+  const MotionBox yielder{{0, 0, 1280, 800}, {0, 0, 634, 800}};
+  const wlr_box slot{634 + kGap, 0, 634, 800};
+  const std::optional<andromeda::SlideIn> slide =
+      andromeda::slideInFrom(slot, std::span(&yielder, 1), kViewport);
+  CHECK(slide.has_value());
+  CHECK(sameBox(slide->from, {1280, 0, 0, 800}));
+  CHECK(!slide->anchor.right && !slide->anchor.bottom);
+  checkEdgeFollows(yielder, {slide->from, slot});
+}
+
+ANDROMEDA_TEST(splitClosingTileShrinksWithTheTakingEdge) {
+  const MotionBox taker{{0, 0, 634, 800}, {0, 0, 1280, 800}};
+  const wlr_box slot{634 + kGap, 0, 634, 800};
+  const MotionBox reversed{taker.to, taker.from};
+  const std::optional<andromeda::SlideIn> slide =
+      andromeda::slideInFrom(slot, std::span(&reversed, 1), kViewport);
+  CHECK(slide.has_value());
+  checkEdgeFollows(taker, {slot, slide->from});
+}
+
+ANDROMEDA_TEST(scrolledOpenerEntersFromPastTheViewport) {
+  const MotionBox yielder{{291, 0, 698, 800}, {-135, 0, 698, 800}};
+  const wlr_box slot{574, 0, 698, 800};
+  const std::optional<andromeda::SlideIn> slide =
+      andromeda::slideInFrom(slot, std::span(&yielder, 1), kViewport);
+  CHECK(slide.has_value());
+  CHECK(sameBox(slide->from, {1280, 0, 698, 800}));
+  checkDisjointThroughout(std::vector<MotionBox>{yielder, {slide->from, slot}});
+}
+
+ANDROMEDA_TEST(columnInsertedBetweenGrowsFromItsSlotNotAcrossTheStill) {
+  const std::vector<MotionBox> members{
+      {{0, 0, 600, 800}, {0, 0, 600, 800}},
+      {{612, 0, 600, 800}, {1224, 0, 600, 800}},
+  };
+  const wlr_box slot{612, 0, 600, 800};
+  const std::optional<andromeda::SlideIn> slide = andromeda::slideInFrom(slot, members, kViewport);
+  CHECK(slide.has_value());
+  CHECK(sameBox(slide->from, {612, 0, 0, 800}));
+  CHECK(slide->anchor.right);
+  checkDisjointThroughout(std::vector<MotionBox>{members[0], members[1], {slide->from, slot}});
+}
+
+ANDROMEDA_TEST(openerBesideNoYielderHasNoSlide) {
+  const MotionBox peer{{0, 0, 634, 800}, {0, 0, 634, 400}};
+  CHECK(!andromeda::slideInFrom({646, 0, 634, 800}, std::span(&peer, 1), kViewport).has_value());
 }
 
 int main() { return RUN_TESTS(); }

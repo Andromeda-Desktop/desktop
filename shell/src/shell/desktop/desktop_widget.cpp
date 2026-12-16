@@ -166,6 +166,16 @@ void DesktopWidget::setBackgroundStyle(const ColorSpec& color, float radius, flo
   m_bgPadding = padding;
 }
 
+void DesktopWidget::setGlassDrawn(bool drawn) {
+  if (drawn == m_glassDrawn) {
+    return;
+  }
+  m_glassDrawn = drawn;
+  if (m_bgEnabled && m_bgBox != nullptr) {
+    m_bgBox->setFill(drawn ? clearColorSpec() : m_bgColor);
+  }
+}
+
 bool DesktopWidget::applySetting(
     const std::string& key, const WidgetSettingValue& value,
     const std::unordered_map<std::string, WidgetSettingValue>& allSettings, Renderer& renderer
@@ -237,7 +247,7 @@ void DesktopWidget::applyBackground() {
   if (m_bgEnabled && m_bgBox != nullptr) {
     m_bgBox->setPosition(0.0F, 0.0F);
     m_bgBox->setSize(boxW, boxH);
-    m_bgBox->setFill(m_bgColor);
+    m_bgBox->setFill(m_glassDrawn ? clearColorSpec() : m_bgColor);
     m_bgBox->setRadius(std::round(m_bgRadius * m_baseScale));
   }
 

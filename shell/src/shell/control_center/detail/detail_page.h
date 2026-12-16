@@ -38,11 +38,22 @@ namespace control_center {
     bool m_error = false;
   };
 
+  // A round symbol button beside a row (Copy, Show password), with its own action.
+  struct RowIcon {
+    std::string glyph;
+    std::string tooltip;
+    bool enabled = true;
+    std::function<void()> onClick;
+  };
+
   // One row of a grouped card (rulebook 9.7): symbol, title, optional second line, trailing value and symbols.
   struct DetailRow {
     std::string glyph;
     std::string title;
     std::string secondary;
+    bool labelAbove = false; // the second line sits over the title (a captioned value)
+    bool monoTitle = false;  // the title is a value in the mono face
+    std::vector<RowIcon> icons;
     std::string trailing;
     std::vector<std::string> trailingGlyphs;
     // A 24 round avatar before the title: the pixels, else the first icon name or file that resolves; none when neither does.

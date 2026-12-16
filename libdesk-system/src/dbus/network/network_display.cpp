@@ -108,6 +108,28 @@ namespace network_display {
     return nullptr;
   }
 
+  std::optional<std::uint32_t> wifiChannelForFrequency(std::uint32_t frequencyMhz) noexcept {
+    if (frequencyMhz == 2484) {
+      return 14;
+    }
+    if (frequencyMhz >= 2412 && frequencyMhz <= 2472 && (frequencyMhz - 2407) % 5 == 0) {
+      return (frequencyMhz - 2407) / 5;
+    }
+    if (frequencyMhz >= 5160 && frequencyMhz <= 5885 && (frequencyMhz - 5000) % 5 == 0) {
+      return (frequencyMhz - 5000) / 5;
+    }
+    if (frequencyMhz == 5935) {
+      return 2;
+    }
+    if (frequencyMhz >= 5955 && frequencyMhz <= 7115 && (frequencyMhz - 5950) % 5 == 0) {
+      return (frequencyMhz - 5950) / 5;
+    }
+    if (frequencyMhz >= 58320 && frequencyMhz <= 70200 && (frequencyMhz - 56160) % 2160 == 0) {
+      return (frequencyMhz - 56160) / 2160;
+    }
+    return std::nullopt;
+  }
+
   const char* cellularGlyphForSignal(std::uint8_t signal) noexcept {
     // cell-signal-* rather than antenna-bars-*: the antenna-bars outlines in the
     // vendored tabler.ttf are mangled and render as dots, while cell-signal

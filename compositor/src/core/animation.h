@@ -113,6 +113,8 @@ namespace andromeda {
     // Stop a physics spring once its remaining energy cannot leave the projected target's pixel rounding cell. Returns
     // true only when the spring was finished. The solver remains untouched while any visible motion is still possible.
     [[nodiscard]] bool finishSpringTail(double pixelsPerUnit);
+    // How far the value can still move: a physics spring's displacement bound, else the distance to the target.
+    [[nodiscard]] double remainingBound() const;
     // Shift from, current and target by the same amount, keeping any motion intact. For a coordinate space that is
     // renumbered under a running animation.
     void translate(double delta);

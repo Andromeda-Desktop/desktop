@@ -37,6 +37,9 @@ public:
 
   void setValue(std::string_view value);
   void setPlaceholder(std::string_view placeholder);
+  /// A caption over the value inside the frame (single-line fields; give the control room for both lines). It names
+  /// the field for assistive tech. Empty = none.
+  void setCaption(std::string_view caption);
   void setFontSize(float size);
   void setControlHeight(float height);
   void setHorizontalPadding(float padding);
@@ -199,6 +202,8 @@ private:
   [[nodiscard]] float wrapWidth() const noexcept;
   [[nodiscard]] bool multiline() const noexcept { return m_lines != Lines::Single; }
   [[nodiscard]] bool clearButtonVisible() const noexcept;
+  // The value's band in a control `height` tall: {top, height}; the whole control without a caption.
+  [[nodiscard]] std::pair<float, float> valueBand(float height) const noexcept;
   [[nodiscard]] float clearButtonHitWidth() const noexcept;
   [[nodiscard]] float clearButtonTextReserveWidth() const noexcept;
   [[nodiscard]] std::size_t selectionStart() const noexcept;
@@ -260,6 +265,7 @@ private:
   Node* m_textViewport = nullptr;
   RectNode* m_selectionRect = nullptr;
   Label* m_label = nullptr;
+  Label* m_caption = nullptr;
   RectNode* m_cursor = nullptr;
   InputArea* m_inputArea = nullptr;
   InputArea* m_clearButtonArea = nullptr;

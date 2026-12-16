@@ -62,8 +62,9 @@ public:
   [[nodiscard]] int percent() const noexcept { return m_percent; }
   [[nodiscard]] const std::string& resultMessage() const noexcept { return m_resultMessage; }
   [[nodiscard]] const std::vector<std::string>& questions() const noexcept { return m_choice.questions; }
-  // A kernel, Mesa, systemd or glibc update was installed: the session must restart to use it.
-  [[nodiscard]] bool restartNeeded() const noexcept { return m_restartNeeded; }
+  // A kernel, Mesa, systemd or glibc update was installed, here or by pacman outside Settings (the running kernel's
+  // modules are gone, or this program or one of those libraries was replaced on disk): the session must restart.
+  [[nodiscard]] bool restartNeeded() const noexcept { return m_restartNeeded || m_sessionOutdated; }
 
   // Reads the session service (D-Bus activates it); the page calls this when it opens.
   void refresh();
@@ -131,6 +132,8 @@ private:
   };
   Choice m_choice;
   bool m_restartNeeded = false;
+  // Read again each time Update1's properties load, which it changes after any package database change.
+  bool m_sessionOutdated = false;
   bool m_tonight = false;
   std::string m_snapshots;
   std::function<void(bool)> m_updateWaiter;

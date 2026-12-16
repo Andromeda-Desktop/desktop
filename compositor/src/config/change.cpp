@@ -301,6 +301,7 @@ namespace andromeda {
         .dialogAttachment = before.general.attachModalDialogs != after.general.attachModalDialogs
             || (before.windowRules != after.windowRules
                 && (decidesAttachment(before.windowRules) || decidesAttachment(after.windowRules))),
+        .screenCorners = before.screenCorners != after.screenCorners,
     };
   }
 
@@ -320,6 +321,7 @@ namespace andromeda {
         .overview = Overview::Close,
         .effects = true,
         .dialogAttachment = true,
+        .screenCorners = true,
     };
   }
 
@@ -330,6 +332,7 @@ namespace andromeda {
         .animation = true,
         .overview = true,
         .hotCorners = true,
+        .screenCorners = true,
         .layout = true,
         .workspaces = true,
         .general = true,
@@ -356,6 +359,7 @@ namespace andromeda {
         .animation = before.animation != after.animation,
         .overview = before.overview != after.overview,
         .hotCorners = before.hotCorners != after.hotCorners,
+        .screenCorners = before.screenCorners != after.screenCorners,
         .layout = before.layout != after.layout,
         .workspaces = before.workspaces != after.workspaces,
         .general = before.general != after.general,
@@ -391,6 +395,7 @@ namespace andromeda {
     add(animation, "animation");
     add(overview, "overview");
     add(hotCorners, "hot corners");
+    add(screenCorners, "screen corners");
     add(layout, "layout");
     add(workspaces, "workspaces");
     add(general, "general");
@@ -436,6 +441,7 @@ namespace andromeda {
     add(overview == Overview::Close, "overview close");
     add(effects, "effects");
     add(dialogAttachment, "dialog attachment");
+    add(screenCorners, "screen corners");
     return out;
   }
 } // namespace andromeda

@@ -1,5 +1,7 @@
 #include "config/config_migrations.h"
+#include "config/config_service.h"
 #include "protocols/toml.h"
+#include "wayland/wayland_connection.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -7,6 +9,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -226,9 +229,63 @@ namespace {
     expect(hasIssuePath(issues, "theme.accent_source"), "config.toml color gave no reminder");
   }
 
+  const std::vector<std::string> kPreviousDefaultEnd = {
+      "tray", "island_network", "island_bluetooth", "island_battery", "notifications", "island_divider",
+      "control_center_button"
+  };
+  const std::vector<std::string> kDefaultIslandEnd = {
+      "tray",          "island_break", "island_network", "island_bluetooth", "island_volume",
+      "island_battery", "notifications", "island_divider", "control_center_button"
+  };
+
+  BarConfig resolveBar(const BarConfig& base) {
+    const WaylandOutput output;
+    return ConfigService::resolveForOutput(base, output, 1.0F);
+  }
+
+  void checkDefaultIslandEndLane() {
+    const BarConfig resolved = resolveBar(BarConfig{});
+    expect(resolved.islands, "the default bar is not an islands bar");
+    expect(resolved.endWidgets == kDefaultIslandEnd, "the default end lane is not the tray island plus volume lane");
+    const std::vector<std::string> start = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
+    expect(resolved.startWidgets == start, "the default start lane changed");
+  }
+
+  void checkPreviousDefaultEndLaneUpgrades() {
+    BarConfig saved;
+    saved.endWidgets = kPreviousDefaultEnd;
+    expect(
+        resolveBar(saved).endWidgets == kDefaultIslandEnd, "a saved previous-default end lane was not upgraded"
+    );
+
+    BarConfig customStart;
+    customStart.startWidgets = {"clock"};
+    customStart.endWidgets = kPreviousDefaultEnd;
+    const BarConfig resolved = resolveBar(customStart);
+    expect(resolved.endWidgets == kDefaultIslandEnd, "the upgrade skipped a bar with a custom start lane");
+    expect(resolved.startWidgets == std::vector<std::string>{"clock"}, "the upgrade rewrote a custom start lane");
+  }
+
+  void checkCustomEndLaneUntouched() {
+    BarConfig custom;
+    custom.endWidgets = {"clock", "tray"};
+    expect(
+        resolveBar(custom).endWidgets == std::vector<std::string>({"clock", "tray"}),
+        "a custom end lane was rewritten"
+    );
+
+    BarConfig flat;
+    flat.islands = false;
+    flat.endWidgets = kPreviousDefaultEnd;
+    expect(resolveBar(flat).endWidgets == kPreviousDefaultEnd, "a non-islands bar end lane was upgraded");
+  }
+
 } // namespace
 
 int main() {
+  checkDefaultIslandEndLane();
+  checkPreviousDefaultEndLaneUpgrades();
+  checkCustomEndLaneUntouched();
   checkAccentSourceMigration();
   checkTaskbarCombineMigration();
   checkLockscreenThemeMigration();

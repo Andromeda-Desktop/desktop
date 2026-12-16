@@ -52,15 +52,19 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
     for s in 0 1; do
       started=$(date +%s%N)
       # Alone: the whole 12 cores and room for 12 compiles. Sharing: half of each, so two builds fit in 32 GB.
+      # A build that started alone is cut to the shared limits when the second one starts, so two never claim more.
       if flock -n "/tmp/desktop-build.$((1 - s)).lock" true 2> /dev/null; then
         jobs=12 high=16G max=20G
       else
         jobs=6 high=10G max=12G
+        for unit in $(systemctl --user list-units --plain --no-legend "desktop-build-$((1 - s))-*.scope" 2> /dev/null | awk '{print $1}'); do
+          systemctl --user set-property --runtime "$unit" MemoryHigh=10G MemoryMax=12G 2> /dev/null || true
+        done
       fi
       cmd=("$@")
       ((add_jobs)) && cmd=(ninja "-j$jobs" "${@:2}")
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
-        systemd-run --user --scope --quiet --collect --description="build: ${*:1:3}" -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
+        systemd-run --user --scope --quiet --collect --unit="desktop-build-$s-$$-$started" --description="build: ${*:1:3}" -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
         --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$jobs}" \
         taskset -c "${cores[$s]}" "${cmd[@]}"
       rc=$?

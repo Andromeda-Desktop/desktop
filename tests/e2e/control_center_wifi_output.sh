@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Retarget an empty Other network sheet, but never destroy an in-progress Wi-Fi form.
+# Uses a private NetworkManager fixture; it never submits the form or contacts the host network.
+set -euo pipefail
+OUT=${OUT:-$(pwd)/artifacts/control-center-wifi-output}
+source "$(dirname "$0")/lib.sh"
+export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+export MOCK_NM="$ROOT/tests/e2e/mock_nm.py"
+command -v tesseract >/dev/null || { echo 'SKIP: requires tesseract'; exit 77; }
+boot_headless 2
+
+cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'TOML'
+
+[shell.panel]
+control_center_placement = "attached"
+open_near_click_control_center = true
+
+[bar.main]
+position = "top"
+thickness = 40
+padding = 6
+margin_ends = 0
+margin_edge = 0
+shadow = false
+islands = false
+start = []
+center = []
+end = ["control-center"]
+
+[bar.main.dead_zone]
+click_through = false
+
+[bar.main.dead_zone.actions]
+left = "panel-open control-center detail-wifi-other"
+right = "panel-toggle control-center"
+TOML
+
+BEFORE_NOCTALIA='
+  MOCK_NM_PRIMARY=802-11-wireless python3 "$MOCK_NM" "$OUT/calls.txt" > "$OUT/mock.log" 2>&1 &
+  wait_for "mock NetworkManager" grep -q ready "$OUT/mock.log"
+' with_noctalia '
+  layers() { "$ANDROMEDA" layers --json; }
+  bars() { layers | jq -c "[.[] | select(.namespace == \"noctalia-bar-main\" and .mapped)] | sort_by(.x)"; }
+  ready() { bars | jq -e "length == 2 and .[0].x < .[1].x" >/dev/null; }
+  sheets() {
+    layers | jq -c "[.[] | select((.namespace == \"noctalia-attached-panel\" or .namespace == \"noctalia-panel\") and .mapped)]"
+  }
+  fail() { echo "FAIL: $*" >&2; layers; "$NOCTALIA" msg panel-state; exit 1; }
+  wait_for "expected two bars" ready
+  bars > "$OUT/bars.json"
+  click_bar() {
+    local x y
+    read -r x y < <(jq -r ".[$1] | [.x + 600, .y + (.h / 2 | floor)] | @tsv" "$OUT/bars.json")
+    "$POINTER" 2560 720 move "$x" "$y" click "$2" >/dev/null
+  }
+  shown() {
+    [[ $("$NOCTALIA" msg panel-state) == "control-center detail-wifi-other" ]] &&
+      sheets | jq -e --arg target "$1" "[.[].output] == [\$target]" >/dev/null
+  }
+  output() { jq -r ".[$1].output" "$OUT/bars.json"; }
+  capture() {
+    local x y w h
+    read -r x y w h < <(sheets | jq -r ".[0] | [.x, .y, .w, .h] | @tsv")
+    grim -g "$x,$y ${w}x${h}" "$OUT/$1.png"
+    tesseract "$OUT/$1.png" stdout --psm 11 > "$OUT/$1.txt" 2>/dev/null
+  }
+  click_bar 0 272
+  wait_for "open Other network on A" shown "$(output 0)"
+  click_bar 1 273
+  wait_for "an untouched sheet can follow to B" shown "$(output 1)"
+  settle_shell
+  wtype "DraftFixture"
+  typed() { capture typed && grep -iq DraftFixture "$OUT/typed.txt"; }
+  wait_for "the network name received the fixture text" typed
+  click_bar 0 273
+  settle_shell
+  shown "$(output 1)" || fail "Other network moved away from its draft"
+  capture retained
+  grep -iq DraftFixture "$OUT/retained.txt" || fail "network name was cleared"
+  ! grep -Eq "^(Add|Activate|Deactivate)" "$OUT/calls.txt" || fail "the test issued a network change"
+'
+echo "PASS: an empty Other network sheet follows its trigger, a draft stays put"

@@ -48,6 +48,11 @@ namespace noctalia::config {
   [[nodiscard]] std::vector<std::pair<std::string, std::string>> legacyShellAnimationSettings(const toml::table& root);
   // Removes [shell.animation]; true when `root` had it.
   bool eraseLegacyShellAnimation(toml::table& root);
+  // [shell.screen_corners] moved to the compositor's screen_corners.enabled and screen_corners.size. Returns the
+  // compositor settings (key, value) for the values in `root` that differ from the old shell defaults.
+  [[nodiscard]] std::vector<std::pair<std::string, std::string>> legacyShellScreenCornersSettings(const toml::table& root);
+  // Removes [shell.screen_corners]; true when `root` had it.
+  bool eraseLegacyShellScreenCorners(toml::table& root);
   // Config keys whose value lives in theme-overrides.toml [values] `themeKey`.
   struct LegacyThemeKey {
     std::string_view section;
