@@ -1274,6 +1274,32 @@ void QuickPage::placeProgress() {
   m_mediaProgress->setPosition(Style::rtl() ? m_mediaCard->width() - w : 0.0F, m_mediaCard->height() - h);
 }
 
+void QuickPage::syncProgress(const MprisPlayerInfo& player) {
+  const bool timed = player.lengthUs > 0;
+  m_mediaProgress->setVisible(timed);
+  m_mediaProgressFraction = timed
+      ? std::clamp(static_cast<float>(static_cast<double>(player.positionUs) / static_cast<double>(player.lengthUs)),
+                   0.0F, 1.0F)
+      : 0.0F;
+  placeProgress();
+  if (!timed || player.playbackStatus != PlaybackStatus::Playing || !m_active) {
+    m_progressTimer.stop();
+    return;
+  }
+  // MPRIS sends no Position change during playback: one wakeup per pixel of travel re-reads the projected position.
+  const float width = std::max(1.0F, m_mediaCard->width());
+  const auto intervalMs =
+      static_cast<std::int64_t>(std::clamp(static_cast<float>(player.lengthUs / 1000) / width, 250.0F, 1000.0F));
+  m_progressTimer.start(std::chrono::milliseconds(intervalMs), [this] {
+    const auto active = m_services.mpris != nullptr ? m_services.mpris->activePlayer() : std::nullopt;
+    if (!active.has_value() || m_mediaProgress == nullptr) {
+      return;
+    }
+    syncProgress(*active);
+    PanelManager::instance().requestRedraw();
+  });
+}
+
 void QuickPage::refreshDots(float offset) {
   if (m_pageStep <= 0.0F || m_pages.empty()) {
     return;
@@ -1565,13 +1591,7 @@ void QuickPage::syncMedia(Renderer& renderer) {
   const char* playGlyph = player->playbackStatus == PlaybackStatus::Playing ? "player-pause" : "player-play";
   m_playButton->setGlyph(playGlyph);
   m_artPlayButton->setGlyph(playGlyph);
-  const bool timed = player->lengthUs > 0;
-  m_mediaProgress->setVisible(timed);
-  m_mediaProgressFraction = timed
-      ? std::clamp(static_cast<float>(static_cast<double>(player->positionUs) / static_cast<double>(player->lengthUs)),
-                   0.0F, 1.0F)
-      : 0.0F;
-  placeProgress();
+  syncProgress(*player);
 
   const std::string url = mpris::effectiveArtUrl(*player);
   if (url == m_mediaArtUrl && (url.empty() || m_mediaArt->hasImage())) {
@@ -2104,6 +2124,14 @@ Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
 }
 
 void QuickPage::setActive(bool active) {
+  m_active = active;
+  if (!active) {
+    m_progressTimer.stop();
+  } else if (m_mediaProgress != nullptr && m_services.mpris != nullptr) {
+    if (const auto player = m_services.mpris->activePlayer()) {
+      syncProgress(*player);
+    }
+  }
   if (active && m_staggerPending) {
     m_staggerPending = false;
     startStagger();

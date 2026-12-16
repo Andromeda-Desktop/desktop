@@ -23,6 +23,7 @@ class Image;
 class InputArea;
 class Node;
 class Label;
+struct MprisPlayerInfo;
 class ScrollView;
 class Slider;
 class Spinner;
@@ -139,6 +140,7 @@ private:
   void syncNow();
   void sizeNow(float width);
   void placeProgress();
+  void syncProgress(const MprisPlayerInfo& player);
 
   ControlCenterServices m_services;
   OpenTabCallback m_openTab;
@@ -186,6 +188,8 @@ private:
   float m_dragY = 0.0F;
   void placeDraggedTile();
   std::array<Timer, 6> m_staggerTimers;
+  Timer m_progressTimer;
+  bool m_active = false;
   Button* m_tileSource = nullptr;
   bool m_tileDragging = false;
   bool m_swallowClick = false;
