@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "dbus/network/network_types.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/detail/detail_page.h"
 
@@ -14,6 +15,7 @@
 class BluetoothService;
 class BluetoothAgent;
 class BrightnessService;
+class ClipboardService;
 class SystemMonitorService;
 class ScreenTimeService;
 class MprisService;
@@ -39,7 +41,8 @@ namespace control_center {
 
   class WifiDetailPage final : public DetailPage {
   public:
-    WifiDetailPage(INetworkService* network, NmHotspot* hotspot) : m_network(network), m_hotspot(hotspot) {}
+    WifiDetailPage(INetworkService* network, NmHotspot* hotspot, std::function<void()> openNetworkDetails)
+        : m_network(network), m_hotspot(hotspot), m_openNetworkDetails(std::move(openNetworkDetails)) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
 
@@ -57,6 +60,7 @@ namespace control_center {
 
     INetworkService* m_network = nullptr;
     NmHotspot* m_hotspot = nullptr;
+    std::function<void()> m_openNetworkDetails;
     Toggle* m_toggle = nullptr;
     Input* m_password = nullptr;
     bool m_active = false;
@@ -65,6 +69,38 @@ namespace control_center {
     std::string m_error;
     std::optional<bool> m_pendingEnabled;
     std::chrono::steady_clock::time_point m_pendingSince;
+  };
+
+  // The connected Wi-Fi network: address, router, DNS, band, security and the autoconnect switch.
+  class WifiNetworkDetailPage final : public DetailPage {
+  public:
+    WifiNetworkDetailPage(INetworkService* network, ClipboardService* clipboard,
+                          std::function<void(std::string)> showToast, std::function<void()> back)
+        : m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)), m_back(std::move(back)) {}
+    [[nodiscard]] std::string headerTitle() const override;
+    void setActive(bool active) override;
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override { return {}; }
+    void sync() override;
+    [[nodiscard]] bool available() const;
+    [[nodiscard]] std::string stateSignature() const;
+    void requestDetails();
+    void addValueRow(Flex& card, std::string title, std::string value, bool wide = false);
+    void copy(const std::string& value);
+
+    INetworkService* m_network = nullptr;
+    ClipboardService* m_clipboard = nullptr;
+    std::function<void(std::string)> m_showToast;
+    std::function<void()> m_back;
+    std::optional<ConnectionDetails> m_details;
+    std::string m_detailsSsid;
+    std::string m_requestedSignature;
+    std::uint64_t m_generation = 0;
+    bool m_active = false;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0); // guards async detail replies
   };
 
   class BluetoothDetailPage final : public DetailPage {

@@ -79,7 +79,19 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
     page->setOnBack(back);
     m_tabs[tabIndex(id)] = std::move(page);
   };
-  addDetail(TabId::DetailWifi, std::make_unique<control_center::WifiDetailPage>(services.network, services.hotspot));
+  addDetail(TabId::DetailWifi,
+            std::make_unique<control_center::WifiDetailPage>(services.network, services.hotspot, [this] {
+              selectTab(TabId::DetailWifiNetwork, /*animated=*/true);
+              PanelManager::instance().refresh();
+            }));
+  const auto backToWifi = [this] {
+    selectTab(TabId::DetailWifi, /*animated=*/true);
+    PanelManager::instance().refresh();
+  };
+  auto wifiNetwork = std::make_unique<control_center::WifiNetworkDetailPage>(services.network, services.clipboard,
+                                                                              services.showToast, backToWifi);
+  wifiNetwork->setOnBack(backToWifi);
+  m_tabs[tabIndex(TabId::DetailWifiNetwork)] = std::move(wifiNetwork);
   addDetail(TabId::DetailBluetooth, std::make_unique<control_center::BluetoothDetailPage>(services.bluetooth, services.bluetoothAgent));
   addDetail(TabId::DetailSound, std::make_unique<control_center::SoundDetailPage>(services.audio, services.easyEffects));
   addDetail(TabId::DetailPower,
@@ -197,7 +209,7 @@ void ControlCenterPanel::create() {
   header->addChild(ui::button({
       .out = &m_backButton,
       .glyph = "chevron-left",
-      .onClick = [this] { selectTab(TabId::Quick, /*animated=*/true); },
+      .onClick = [this] { selectTab(m_activeTab == TabId::DetailWifiNetwork ? TabId::DetailWifi : TabId::Quick, /*animated=*/true); },
       .configure = [scale](Button& button) { panel_button_style::configureGlassIconButton(button, scale); },
   }));
   header->addChild(
@@ -459,7 +471,8 @@ std::vector<ControlCenterPanel::LauncherTabEntry> ControlCenterPanel::visibleTab
   std::vector<LauncherTabEntry> out;
   out.reserve(kTabCount - 1);
   for (const auto& meta : kTabs) {
-    if (meta.id == TabId::Quick || meta.id == TabId::DetailSearch || !isTabFeatureAvailable(meta.id)) {
+    if (meta.id == TabId::Quick || meta.id == TabId::DetailSearch || meta.id == TabId::DetailWifiNetwork
+        || !isTabFeatureAvailable(meta.id)) {
       continue;
     }
     out.push_back({.key = meta.key, .titleKey = meta.titleKey, .glyph = meta.glyph});

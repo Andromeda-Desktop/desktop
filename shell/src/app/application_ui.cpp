@@ -807,6 +807,7 @@ void Application::initPanelManagerAndPanels() {
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
       .softwareUpdates = [this] { return softwareUpdateService(); },
+      .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
   };
   auto controlCenterPanel = std::make_unique<ControlCenterPanel>(controlCenterServices);
   ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();

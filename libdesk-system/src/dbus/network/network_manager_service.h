@@ -86,6 +86,13 @@ public:
   // Whether any saved connection matches the SSID (uses cached snapshot refreshed on every refresh()).
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override;
 
+  // Reads the active Wi-Fi connection's IP configuration, device address and link speed, access point frequency and
+  // saved profile (security, autoconnect). nullopt when no Wi-Fi network is connected.
+  void requestConnectionDetails(ConnectionDetailsCallback callback) override;
+  [[nodiscard]] bool supportsAutoconnect() const noexcept override { return true; }
+  // Rewrites connection.autoconnect on every saved profile of the SSID. False when NetworkManager is off the bus.
+  bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override;
+
 private:
   // full = false: access points and state only, for scan results and signal strength.
   void runRefresh(bool full);

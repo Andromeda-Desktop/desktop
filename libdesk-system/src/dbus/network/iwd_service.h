@@ -48,6 +48,11 @@ public:
   void forgetSsid(const std::string& ssid) override;
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override;
 
+  // iwd keeps no IP configuration: the addresses, gateway and DNS stay empty.
+  void requestConnectionDetails(ConnectionDetailsCallback callback) override;
+  [[nodiscard]] bool supportsAutoconnect() const noexcept override { return true; }
+  bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override;
+
   void setSecretAgent(std::unique_ptr<class IwdSecretAgent> agent);
 
 private:
@@ -82,4 +87,6 @@ private:
   bool m_refreshQueued = false;
   ChangeCallback m_changeCallback;
   NameOwnerWatch m_iwdOwner;
+  // Expires with the service so a reply to a details or autoconnect call never reaches a dead object.
+  std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
 };

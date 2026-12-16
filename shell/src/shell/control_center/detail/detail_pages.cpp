@@ -20,6 +20,7 @@
 #include "system/system_monitor_service.h"
 #include "ui/controls/countdown_ring.h"
 
+#include "clipboard/clipboard_service.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/bluetooth/bluetooth_uuid_names.h"
@@ -52,6 +53,7 @@
 #include "ui/style.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <ctime>
@@ -284,9 +286,8 @@ namespace control_center {
       DetailRow details;
       details.title = tr("control-center.detail.wifi.network-details");
       details.trailingGlyphs = {Style::rtl() ? "chevron-left" : "chevron-right"};
-      details.onClick = [] { openSettings("wifi"); };
+      details.onClick = m_openNetworkDetails;
       addRow(*card, details);
-      // Forget lives under the SSID's details in Wi-Fi settings, away from Disconnect.
     }
 
     std::vector<const AccessPointInfo*> known;
@@ -400,6 +401,223 @@ namespace control_center {
         {tr("control-center.detail.wifi.other-network"), [] { openSettings("wifi"); }},
         {tr("control-center.detail.wifi.settings"), [] { openSettings("wifi"); }},
     };
+  }
+
+  // ---- Wi-Fi network details ----
+
+  namespace {
+
+    std::string securityLabel(const std::string& security) {
+      static constexpr std::array<std::pair<std::string_view, const char*>, 10> kLabels{{
+          {"open", "control-center.detail.wifi.security-open"},
+          {"wep", "control-center.detail.wifi.security-wep"},
+          {"none", "control-center.detail.wifi.security-wep"},
+          {"wpa-psk", "control-center.detail.wifi.security-wpa-psk"},
+          {"psk", "control-center.detail.wifi.security-psk"},
+          {"sae", "control-center.detail.wifi.security-sae"},
+          {"owe", "control-center.detail.wifi.security-owe"},
+          {"wpa-eap", "control-center.detail.wifi.security-wpa-eap"},
+          {"wpa-eap-suite-b-192", "control-center.detail.wifi.security-wpa-eap-suite-b-192"},
+          {"ieee8021x", "control-center.detail.wifi.security-802-1x"},
+      }};
+      for (const auto& [value, key] : kLabels) {
+        if (security == value) {
+          return tr(key);
+        }
+      }
+      return security;
+    }
+
+    std::string joinList(const std::vector<std::string>& items) {
+      std::string out;
+      for (const std::string& item : items) {
+        if (!out.empty()) {
+          out += ", ";
+        }
+        out += item;
+      }
+      return out;
+    }
+
+    std::string addressText(const IpAddressInfo& address) {
+      return address.prefix > 0 ? std::format("{}/{}", address.address, address.prefix) : address.address;
+    }
+
+  } // namespace
+
+  bool WifiNetworkDetailPage::available() const { return m_network != nullptr && m_network->available(); }
+
+  std::string WifiNetworkDetailPage::headerTitle() const {
+    if (available() && !m_network->state().ssid.empty()) {
+      return m_network->state().ssid;
+    }
+    return tr("control-center.detail.wifi.details-title");
+  }
+
+  std::string WifiNetworkDetailPage::stateSignature() const {
+    const NetworkState& state = m_network->state();
+    return std::format("{}|{}|{}|{}|{}|{}|{}", static_cast<int>(state.kind), state.connected, state.resolving,
+                       state.ssid, state.ipv4, state.frequencyMhz, state.interfaceName);
+  }
+
+  void WifiNetworkDetailPage::setActive(bool active) {
+    m_active = active;
+    m_requestedSignature.clear();
+    if (!active) {
+      ++m_generation;
+      m_details.reset();
+      m_detailsSsid.clear();
+    }
+  }
+
+  void WifiNetworkDetailPage::requestDetails() {
+    const NetworkState& state = m_network->state();
+    const std::uint64_t generation = ++m_generation;
+    if (state.kind != NetworkConnectivity::Wireless || !state.connected || state.ssid.empty()) {
+      m_details.reset();
+      m_detailsSsid.clear();
+      return;
+    }
+    if (m_detailsSsid != state.ssid) {
+      m_details.reset();
+      m_detailsSsid = state.ssid;
+    }
+    m_network->requestConnectionDetails(
+        [this, generation, lifetime = std::weak_ptr<int>(m_lifetime)](std::optional<ConnectionDetails> details) {
+          if (lifetime.expired() || generation != m_generation) {
+            return;
+          }
+          m_details = std::move(details);
+          requestRebuild();
+        }
+    );
+  }
+
+  void WifiNetworkDetailPage::sync() {
+    if (!m_active || !available()) {
+      return;
+    }
+    if (const std::string signature = stateSignature(); signature != m_requestedSignature) {
+      m_requestedSignature = signature;
+      requestDetails();
+    }
+  }
+
+  std::string WifiNetworkDetailPage::structureKey() const {
+    if (!available()) {
+      return "unavailable";
+    }
+    return std::format("{}|{}|{}", stateSignature(), m_network->supportsAutoconnect(),
+                       m_network->hasSavedConnection(m_network->state().ssid));
+  }
+
+  void WifiNetworkDetailPage::copy(const std::string& value) {
+    if (m_clipboard == nullptr || !m_clipboard->copyText(value)) {
+      return;
+    }
+    if (m_showToast) {
+      m_showToast(tr("launcher.clipboard.copied-toast"));
+    }
+  }
+
+  void WifiNetworkDetailPage::addValueRow(Flex& card, std::string title, std::string value, bool wide) {
+    if (value.empty()) {
+      return;
+    }
+    DetailRow row;
+    row.title = std::move(title);
+    (wide ? row.secondary : row.trailing) = value;
+    row.onClick = [this, value = std::move(value)] { copy(value); };
+    addRow(card, row);
+  }
+
+  void WifiNetworkDetailPage::build() {
+    if (!available()) {
+      addEmpty("wifi-off", tr("control-center.detail.wifi.unavailable"), tr("control-center.detail.wifi.unavailable-body"));
+      return;
+    }
+    const NetworkState& state = m_network->state();
+    if (state.kind != NetworkConnectivity::Wireless || !state.connected || state.ssid.empty()) {
+      addEmpty("wifi-off", tr("control-center.network.not-connected"), tr("control-center.detail.wifi.details-empty-body"));
+      return;
+    }
+
+    const ConnectionDetails* details = m_details.has_value() ? &*m_details : nullptr;
+    const std::string ssid = state.ssid;
+
+    if (details != nullptr && details->autoconnect.has_value() && m_network->supportsAutoconnect()) {
+      Flex* card = addDeviceGroup();
+      DetailRow row;
+      row.title = tr("control-center.detail.wifi.autoconnect");
+      row.toggle = *details->autoconnect;
+      row.onToggle = [this, ssid](bool on) {
+        if (m_details.has_value()) {
+          m_details->autoconnect = on;
+        }
+        const auto refresh = [this, lifetime = std::weak_ptr<int>(m_lifetime)] {
+          if (!lifetime.expired()) {
+            m_requestedSignature.clear();
+          }
+        };
+        if (!m_network->setAutoconnect(ssid, on, [refresh](bool) { refresh(); })) {
+          refresh();
+        }
+      };
+      addRow(*card, row);
+    }
+
+    Flex* card = addDeviceGroup();
+    {
+      DetailRow row;
+      row.title = tr("control-center.detail.wifi.status");
+      row.trailing = state.resolving ? tr("control-center.quick.connecting") : tr("control-center.detail.wifi.status-connected");
+      addRow(*card, row);
+    }
+    if (details != nullptr && !details->ipv4.empty()) {
+      addValueRow(*card, tr("control-center.detail.wifi.ip-address"), addressText(details->ipv4.front()));
+    } else {
+      addValueRow(*card, tr("control-center.detail.wifi.ip-address"), state.ipv4);
+    }
+    if (details != nullptr) {
+      for (const IpAddressInfo& address : details->ipv6) {
+        addValueRow(*card, tr("control-center.detail.wifi.ipv6-address"), addressText(address), true);
+      }
+      addValueRow(*card, tr("control-center.detail.wifi.gateway"), details->gateway);
+      addValueRow(*card, tr("control-center.detail.wifi.dns"), joinList(details->dns), true);
+    }
+    const std::uint32_t frequency = details != nullptr && details->frequencyMhz.has_value() ? *details->frequencyMhz : state.frequencyMhz;
+    if (const char* band = network_display::wifiFrequencyBandLabel(frequency); band != nullptr) {
+      const std::optional<std::uint32_t> channel = network_display::wifiChannelForFrequency(frequency);
+      addValueRow(*card, tr("control-center.detail.wifi.band"),
+                  channel.has_value() ? i18n::tr("control-center.detail.wifi.band-channel", "band", band, "channel", *channel)
+                                      : std::string(band));
+    }
+    if (details != nullptr) {
+      addValueRow(*card, tr("control-center.detail.wifi.security"), securityLabel(details->security));
+      addValueRow(*card, tr("control-center.detail.wifi.mac-address"), details->macAddress);
+      if (details->linkSpeedMbps.has_value()) {
+        addValueRow(*card, tr("control-center.detail.wifi.link-speed"),
+                    i18n::tr("control-center.detail.wifi.link-speed-value", "speed", *details->linkSpeedMbps));
+      }
+    }
+
+    if (!m_network->hasSavedConnection(ssid)) {
+      return;
+    }
+    const float s = contentScale();
+    auto forget = std::make_unique<Button>();
+    forget->setVariant(ButtonVariant::Destructive);
+    forget->setText(tr("control-center.detail.wifi.forget"));
+    forget->setControlHeight(Tokens::componentFieldHeight * s);
+    forget->setRadius(Style::scaledRadius(Tokens::componentButtonRadius, s));
+    forget->setPadding(0.0F, Tokens::componentButtonInsetM * s, 0.0F, Tokens::componentButtonInsetM * s);
+    forget->setOnClick([this, ssid] {
+      m_network->forgetSsid(ssid);
+      if (m_back) {
+        m_back();
+      }
+    });
+    addBlock(std::move(forget));
   }
 
   // ---- Bluetooth ----

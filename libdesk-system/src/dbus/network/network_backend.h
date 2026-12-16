@@ -67,6 +67,13 @@ public:
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override {
     return current().hasSavedConnection(ssid);
   }
+  void requestConnectionDetails(ConnectionDetailsCallback callback) override {
+    current().requestConnectionDetails(std::move(callback));
+  }
+  [[nodiscard]] bool supportsAutoconnect() const noexcept override { return current().supportsAutoconnect(); }
+  bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override {
+    return current().setAutoconnect(ssid, enabled, std::move(onComplete));
+  }
 
 private:
   [[nodiscard]] INetworkService& current() const noexcept;

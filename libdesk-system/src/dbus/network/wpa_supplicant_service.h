@@ -48,6 +48,12 @@ public:
   void forgetSsid(const std::string& ssid) override;
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override;
 
+  // Reads the active BSS (frequency, security) and the interface's own address. wpa_supplicant keeps no IP
+  // configuration, link speed or autoconnect flag: those stay empty.
+  void requestConnectionDetails(ConnectionDetailsCallback callback) override;
+  [[nodiscard]] bool supportsAutoconnect() const noexcept override { return false; }
+  bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override;
+
 private:
   using VariantMap = std::map<std::string, sdbus::Variant>;
   // A wpa_supplicant object and its last known properties. Destroying the proxy cancels its pending replies.
@@ -83,4 +89,6 @@ private:
   std::optional<bool> m_wirelessEnabledOverride;
   ChangeCallback m_changeCallback;
   NameOwnerWatch m_wpaOwner;
+  // Expires with the service so a reply to a details call never reaches a dead object.
+  std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
 };

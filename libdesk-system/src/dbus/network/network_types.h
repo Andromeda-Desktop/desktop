@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct AccessPointInfo {
   std::string path;       // Backend access point object path.
@@ -139,6 +140,28 @@ struct NetworkState {
   std::optional<JoinFailure> joinFailure;
 
   bool operator==(const NetworkState&) const = default;
+};
+
+struct IpAddressInfo {
+  std::string address;
+  std::uint32_t prefix = 0;
+
+  bool operator==(const IpAddressInfo&) const = default;
+};
+
+// What the connected network looks like on the wire. A backend that cannot know a field leaves it empty or nullopt.
+struct ConnectionDetails {
+  std::vector<IpAddressInfo> ipv4;
+  std::vector<IpAddressInfo> ipv6;
+  std::string gateway;
+  std::vector<std::string> dns;
+  std::string macAddress;
+  std::optional<std::uint32_t> linkSpeedMbps;
+  std::optional<std::uint32_t> frequencyMhz;
+  std::string security; // "wpa-psk", "sae", "owe", "wpa-eap", "wpa-eap-suite-b-192", "open"; empty when unknown
+  std::optional<bool> autoconnect;
+
+  bool operator==(const ConnectionDetails&) const = default;
 };
 
 enum class NetworkChangeOrigin : std::uint8_t {

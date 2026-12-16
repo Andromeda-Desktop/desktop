@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "dbus/network/enterprise_cert_store.h"
 #include "dbus/network/network_manager_security.h"
+#include "dbus/network/property_read.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
 #include "dbus/service_notice.h"
@@ -1537,6 +1538,260 @@ bool NetworkManagerService::hasSavedConnection(const std::string& ssid) const {
     }
   }
   return std::ranges::contains(m_savedSsids, ssid);
+}
+
+namespace {
+
+  using network_dbus::PropertyMap;
+  using network_dbus::propertyAs;
+
+  constexpr auto kNmIp6ConfigInterface = "org.freedesktop.NetworkManager.IP6Config";
+
+  void readIpConfig(
+      const PropertyMap& props, std::vector<IpAddressInfo>& addresses, std::string& gateway,
+      std::vector<std::string>& dns
+  ) {
+    if (const auto data = propertyAs<std::vector<PropertyMap>>(props, "AddressData")) {
+      for (const auto& entry : *data) {
+        const auto address = propertyAs<std::string>(entry, "address");
+        if (!address.has_value() || address->empty()) {
+          continue;
+        }
+        addresses.push_back({*address, propertyAs<std::uint32_t>(entry, "prefix").value_or(0U)});
+      }
+    }
+    if (const auto gw = propertyAs<std::string>(props, "Gateway"); gw.has_value() && !gw->empty()) {
+      gateway = *gw;
+    }
+    if (const auto data = propertyAs<std::vector<PropertyMap>>(props, "NameserverData")) {
+      for (const auto& entry : *data) {
+        const auto address = propertyAs<std::string>(entry, "address");
+        if (address.has_value() && !address->empty() && !std::ranges::contains(dns, *address)) {
+          dns.push_back(*address);
+        }
+      }
+    }
+  }
+
+  // The profile's key-mgmt: no security section is an open network. Empty when the profile does not say.
+  std::string securityFromSettings(const ConnectionSettings& cfg) {
+    const auto security = cfg.find("802-11-wireless-security");
+    if (security == cfg.end()) {
+      return "open";
+    }
+    return propertyAs<std::string>(security->second, "key-mgmt").value_or("");
+  }
+
+  struct AutoconnectOp {
+    std::string ssid;
+    bool enabled = true;
+    std::unique_ptr<sdbus::IProxy> settings;
+    std::unique_ptr<sdbus::IProxy> system1;
+    std::vector<std::unique_ptr<sdbus::IProxy>> targets;
+    int matched = 0;
+    int failed = 0;
+    int pending = 0;
+    bool listingDone = false;
+    bool finished = false;
+    INetworkService::AutoconnectCompletion onComplete;
+  };
+
+  void maybeFinishAutoconnect(const std::shared_ptr<AutoconnectOp>& op) {
+    if (op->finished || !op->listingDone || op->pending != 0) {
+      return;
+    }
+    op->finished = true;
+    kLog.info(
+        "setAutoconnect ssid=\"{}\" enabled={} matched={} failed={}", op->ssid, op->enabled, op->matched, op->failed
+    );
+    if (op->onComplete) {
+      op->onComplete(op->matched > 0 && op->failed == 0);
+    }
+  }
+
+} // namespace
+
+void NetworkManagerService::requestConnectionDetails(ConnectionDetailsCallback callback) {
+  if (!callback) {
+    return;
+  }
+  if (!available() || m_state.kind != NetworkConnectivity::Wireless || !m_state.connected
+      || m_activeConnectionPath.empty() || m_activeConnectionPath == "/") {
+    callback(std::nullopt);
+    return;
+  }
+
+  auto gather = std::make_shared<network_dbus::DetailsGather>();
+  gather->callback = std::move(callback);
+  // Nothing is known without the active connection; the IPv6 reads finish in any order against IPv4, so they are
+  // kept apart and merged once every read is in.
+  gather->valid = false;
+  auto ipv6 = std::make_shared<std::pair<std::string, std::vector<std::string>>>();
+  gather->finalize = [ipv6](ConnectionDetails& details) {
+    if (details.gateway.empty()) {
+      details.gateway = ipv6->first;
+    }
+    for (auto& server : ipv6->second) {
+      if (!std::ranges::contains(details.dns, server)) {
+        details.dns.push_back(std::move(server));
+      }
+    }
+  };
+
+  const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
+  SystemBus* const bus = &m_bus;
+  const auto read = [bus, lifetimeToken, gather](
+                        const std::string& path, const char* interface, std::function<void(const PropertyMap&)> apply
+                    ) {
+    network_dbus::gatherProperties(*bus, kNmBusName, lifetimeToken, gather, path, interface, std::move(apply));
+  };
+
+  read(m_activeConnectionPath, kNmActiveConnectionInterface, [bus, lifetimeToken, gather, ipv6, read](const PropertyMap& props) {
+    gather->valid = true;
+    if (const auto ip4 = propertyAs<sdbus::ObjectPath>(props, "Ip4Config")) {
+      read(std::string{*ip4}, k_nmIp4ConfigInterface, [gather](const PropertyMap& cfg) {
+        readIpConfig(cfg, gather->details.ipv4, gather->details.gateway, gather->details.dns);
+      });
+    }
+    if (const auto ip6 = propertyAs<sdbus::ObjectPath>(props, "Ip6Config")) {
+      read(std::string{*ip6}, kNmIp6ConfigInterface, [gather, ipv6](const PropertyMap& cfg) {
+        readIpConfig(cfg, gather->details.ipv6, ipv6->first, ipv6->second);
+      });
+    }
+    const auto profile = propertyAs<sdbus::ObjectPath>(props, "Connection");
+    if (!profile.has_value()) {
+      return;
+    }
+    const std::string profilePath{*profile};
+    if (profilePath.empty() || profilePath == "/") {
+      return;
+    }
+    ++gather->pending;
+    try {
+      auto proxy = std::shared_ptr<sdbus::IProxy>(
+          sdbus::createProxy(bus->connection(), kNmBusName, sdbus::ObjectPath{profilePath})
+      );
+      proxy->callMethodAsync("GetSettings")
+          .onInterface(kNmSettingsConnectionInterface)
+          .uponReplyInvoke([lifetimeToken, gather, proxy](std::optional<sdbus::Error> err, ConnectionSettings cfg) {
+            if (lifetimeToken.expired()) {
+              return;
+            }
+            if (!err.has_value()) {
+              gather->details.security = securityFromSettings(cfg);
+              bool autoconnect = true;
+              if (const auto section = cfg.find("connection"); section != cfg.end()) {
+                autoconnect = propertyAs<bool>(section->second, "autoconnect").value_or(true);
+              }
+              gather->details.autoconnect = autoconnect;
+            }
+            gather->release();
+          });
+    } catch (const sdbus::Error& e) {
+      kLog.debug("requestConnectionDetails: profile proxy failed: {}", e.what());
+      gather->release();
+    }
+  });
+
+  read(m_activeDevicePath, kNmDeviceWirelessInterface, [gather](const PropertyMap& props) {
+    if (const auto mac = propertyAs<std::string>(props, "HwAddress")) {
+      gather->details.macAddress = *mac;
+    }
+    if (const auto kbps = propertyAs<std::uint32_t>(props, "Bitrate"); kbps.has_value() && *kbps >= 1000U) {
+      gather->details.linkSpeedMbps = *kbps / 1000U;
+    }
+  });
+  read(m_activeApPath, kNmAccessPointInterface, [gather](const PropertyMap& props) {
+    if (const auto mhz = propertyAs<std::uint32_t>(props, "Frequency"); mhz.has_value() && *mhz != 0U) {
+      gather->details.frequencyMhz = *mhz;
+    }
+  });
+  gather->release();
+}
+
+bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete) {
+  if (!available() || ssid.empty()) {
+    return false;
+  }
+  auto op = std::make_shared<AutoconnectOp>();
+  op->ssid = ssid;
+  op->enabled = enabled;
+  const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
+  op->onComplete = [lifetimeToken, onComplete = std::move(onComplete)](bool success) {
+    if (lifetimeToken.expired() || !onComplete) {
+      return;
+    }
+    onComplete(success);
+  };
+  try {
+    op->settings = sdbus::createProxy(m_bus.connection(), kNmBusName, kNmSettingsObjectPath);
+    op->system1 = sdbus::createProxy(m_bus.connection(), kSystem1BusName, kSystem1NetworkPath);
+  } catch (const sdbus::Error& e) {
+    kLog.warn("setAutoconnect: proxy failed ssid=\"{}\": {}", ssid, e.what());
+    return false;
+  }
+
+  auto& bus = m_bus;
+  op->settings->callMethodAsync("ListConnections")
+      .onInterface(kNmSettingsInterface)
+      .uponReplyInvoke([op, &bus](std::optional<sdbus::Error> err, const std::vector<sdbus::ObjectPath>& paths) {
+        if (err.has_value()) {
+          kLog.warn("setAutoconnect: ListConnections failed ssid=\"{}\": {}", op->ssid, err->what());
+          ++op->failed;
+          op->listingDone = true;
+          maybeFinishAutoconnect(op);
+          return;
+        }
+        for (const auto& connectionPath : paths) {
+          std::unique_ptr<sdbus::IProxy> conn;
+          try {
+            conn = sdbus::createProxy(bus.connection(), kNmBusName, connectionPath);
+          } catch (const sdbus::Error& e) {
+            kLog.debug("setAutoconnect: proxy failed for {}: {}", std::string(connectionPath), e.what());
+            continue;
+          }
+          auto* connRaw = conn.get();
+          op->targets.push_back(std::move(conn));
+          ++op->pending;
+          const std::string pathStr{connectionPath};
+          connRaw->callMethodAsync("GetSettings")
+              .onInterface(kNmSettingsConnectionInterface)
+              .uponReplyInvoke([op, pathStr](std::optional<sdbus::Error> getErr, ConnectionSettings cfg) {
+                std::string foundSsid;
+                if (getErr.has_value() || !ssidFromSettings(cfg, foundSsid) || foundSsid != op->ssid) {
+                  if (getErr.has_value()) {
+                    kLog.debug("setAutoconnect: GetSettings failed for {}: {}", pathStr, getErr->what());
+                  }
+                  --op->pending;
+                  maybeFinishAutoconnect(op);
+                  return;
+                }
+                ++op->matched;
+                ++op->pending;
+                cfg["connection"]["autoconnect"] = sdbus::Variant{op->enabled};
+                const VariantMap args;
+                op->system1->callMethodAsync("UpdateConnection")
+                    .onInterface(kSystem1NetworkInterface)
+                    .withArguments(sdbus::ObjectPath{pathStr}, cfg, k_nmSettingsUpdate2FlagToDisk, args)
+                    .uponReplyInvoke([op, pathStr](std::optional<sdbus::Error> updateErr, const VariantMap&) {
+                      if (updateErr.has_value()) {
+                        ++op->failed;
+                        kLog.warn(
+                            "setAutoconnect: Update refused for {} ssid=\"{}\": {}", pathStr, op->ssid,
+                            updateErr->what()
+                        );
+                      }
+                      --op->pending;
+                      maybeFinishAutoconnect(op);
+                    });
+                --op->pending;
+                maybeFinishAutoconnect(op);
+              });
+        }
+        op->listingDone = true;
+        maybeFinishAutoconnect(op);
+      });
+  return true;
 }
 
 void NetworkManagerService::refreshSavedConnections(const std::function<void()>& onComplete) {

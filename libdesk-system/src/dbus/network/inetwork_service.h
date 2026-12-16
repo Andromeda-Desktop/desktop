@@ -4,6 +4,7 @@
 #include "dbus/network/network_types.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -57,4 +58,14 @@ public:
   virtual void disconnect() = 0;
   virtual void forgetSsid(const std::string& ssid) = 0;
   [[nodiscard]] virtual bool hasSavedConnection(const std::string& ssid) const = 0;
+
+  // Details of the connected Wi-Fi network, read over the bus. The callback runs on the main thread, once, with
+  // nullopt when nothing is connected or the read failed; it never runs after the service is destroyed.
+  using ConnectionDetailsCallback = std::function<void(std::optional<ConnectionDetails>)>;
+  virtual void requestConnectionDetails(ConnectionDetailsCallback callback) = 0;
+  // False for backends that keep no per-network autoconnect flag; setAutoconnect then returns false.
+  [[nodiscard]] virtual bool supportsAutoconnect() const noexcept = 0;
+  // False when the request could not be sent; otherwise onComplete reports whether the backend applied it.
+  using AutoconnectCompletion = std::function<void(bool success)>;
+  virtual bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) = 0;
 };
