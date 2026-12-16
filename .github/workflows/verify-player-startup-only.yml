@@ -1,0 +1,194 @@
+# Temporary startup diagnostic. This workflow does not publish product code.
+name: Player startup isolated device-list A-B
+on:
+  push:
+    branches: [ci/player-present-aa223756-e9f58e3f]
+    paths: [.github/workflows/verify-player-startup-only.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 34c66cd2d478172b32d7f6cf1d31dc03481034e4
+          persist-credentials: false
+      - name: Build only the instrumented Player engine and exercise 12 pairs
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          mkdir -p startup-evidence
+          cat > startup-evidence/startup.cpp <<'CPP'
+          #include "mpv_player.h"
+          #include "mpv_lib.h"
+          #include "core/log.h"
+          #include <chrono>
+          #include <cstdio>
+          #include <thread>
+          using Clock = std::chrono::steady_clock;
+          using namespace std::chrono_literals;
+          const auto start = Clock::now();
+          const MpvPlayer* first = nullptr;
+          const MpvPlayer* second = nullptr;
+          
+          static long long elapsed() {
+              return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+          }
+          void trace_startup(const MpvPlayer* which, const char* phase) {
+              std::fprintf(stderr, "t=%lldus engine=%s %-24s pos=%lld duration=%.6f idle=%d paused=%d\n",
+                    elapsed(), which == first ? "A" : which == second ? "B" : "?",
+                    phase, static_cast<long long>(which->state().queuePos), which->state().duration,
+                    which->state().idle, which->state().paused);
+          }
+          namespace detail {
+              void logMessage(LogLevel level, const char* section, std::string_view msg) {
+                  if (level >= LogLevel::Warn)
+                      std::fprintf(stderr, "t=%lldus %s %.*s\n", elapsed(), section ? section : "player",
+                           static_cast<int>(msg.size()), msg.data());
+              }
+          }
+          void sample_after_failure(MpvPlayer& a, MpvPlayer& b) {
+              for (auto* p : {&a, &b}) {
+                  // Diagnostic samples after the preserved assertion has already failed, not during the attempt.
+                  for (auto entry : {std::pair{91u, "playlist-pos"}, {92u, "duration"}})
+                      std::fprintf(stderr, "t=%lldus engine=%c query=%s enqueue=%d\n", elapsed(), p == &a ? 'A' : 'B', entry.second,
+                          p->lib()->getPropertyAsync(p->handle(), entry.first, entry.second, entry.first == 91 ? MPV_FORMAT_INT64 : MPV_FORMAT_DOUBLE));
+              }
+              const auto cutoff = Clock::now() + 240ms;
+              do {
+                  for (auto* p : {&a, &b}) {
+                      const auto* e = p->lib()->waitEvent(p->handle(), 0);
+                      if (e->event_id != MPV_EVENT_GET_PROPERTY_REPLY) continue;
+                      auto* val = static_cast<const mpv_event_property*>(e->data);
+                      std::fprintf(stderr, "t=%lldus engine=%c query=%llu err=%d fmt=%d value=%.6f\n", elapsed(), p == &a ? 'A' : 'B',
+                          static_cast<unsigned long long>(e->reply_userdata), e->error, val ? val->format : 0,
+                          !val || !val->data ? -1.0 : val->format == MPV_FORMAT_INT64 ? static_cast<double>(*static_cast<const int64_t*>(val->data)) :
+                          val->format == MPV_FORMAT_DOUBLE ? *static_cast<const double*>(val->data) : -1.0);
+                  }
+                  std::this_thread::sleep_for(1ms);
+              } while (Clock::now() < cutoff);
+          }
+          int boot(const char* file) {
+              MpvPlayer a, b;
+              first = &a; second = &b;
+              trace_startup(&a,"initialize begin");
+              const bool a_init = a.initialize();
+              trace_startup(&a,"initialize return");
+              trace_startup(&b,"initialize begin");
+              const bool b_init = b.initialize();
+              trace_startup(&b,"initialize return");
+              if (!a_init || !b_init) return 7;
+              trace_startup(&a,"load begin");
+              const bool a_load = a.load(file, 0);
+              trace_startup(&a,"load return");
+              trace_startup(&b,"load begin");
+              const bool b_load = b.load(file, 0);
+              trace_startup(&b,"load return");
+              if (!a_load || !b_load) return 8;
+              const auto deadline = Clock::now() + 4s;
+              do {
+                  a.dispatch({},0);
+                  b.dispatch({},0);
+                  if (a.state().queuePos == 0 && b.state().queuePos == 0 && a.state().duration > 0 && b.state().duration > 0) {
+                      trace_startup(&a,"READY"); trace_startup(&b,"READY");
+                      return 0;
+                  }
+                  std::this_thread::sleep_for(1ms);
+              } while (Clock::now() < deadline);
+              trace_startup(&a,"NOT_READY"); trace_startup(&b,"NOT_READY");
+              sample_after_failure(a,b);
+              return 4;
+          }
+          int main(int argc, char** argv) {
+              if (argc != 3) return 64;
+              const int result = boot(argv[1]);
+              std::fprintf(stderr, "t=%lldus RESULT=%d after_destructors\n", elapsed(), result);
+              return result;
+          }
+          CPP
+          cat > startup-evidence/instrument.py <<'PY'
+          from pathlib import Path
+          s = Path('apps/player/src/mpv_player.cpp').read_text()
+          def once(old,new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old,new)
+          once('#include "mpv_lib.h"', '#include "mpv_lib.h"\n\nvoid trace_startup(const MpvPlayer*, const char*);')
+          once('    case MPV_EVENT_START_FILE:\n      clearSeekState();', '    case MPV_EVENT_START_FILE:\n      trace_startup(this, "START_FILE");\n      clearSeekState();')
+          once('    case MPV_EVENT_FILE_LOADED: {\n      if (m_handoff', '    case MPV_EVENT_FILE_LOADED: {\n      trace_startup(this, "FILE_LOADED begin");\n      if (m_handoff')
+          once('      m_state.hasVideo = m_videoTrack && !m_albumArt;\n      changed = true;', '      m_state.hasVideo = m_videoTrack && !m_albumArt;\n      trace_startup(this, "FILE_LOADED end");\n      changed = true;')
+          once('    case MPV_EVENT_END_FILE:\n      m_startedEntry', '    case MPV_EVENT_END_FILE:\n      trace_startup(this, "END_FILE");\n      m_startedEntry')
+          once('case kDuration: m_state.duration = std::isfinite(dbl()) ? dbl() : 0.0; break;', 'case kDuration: m_state.duration = std::isfinite(dbl()) ? dbl() : 0.0; trace_startup(this, "duration property"); break;')
+          once('case kQueuePos: m_state.queuePos = has ? i64() : -1; break;', 'case kQueuePos: m_state.queuePos = has ? i64() : -1; trace_startup(this, "playlist-pos property"); break;')
+          once('      m_monitoringOutputs = m_lib->observeProperty(m_mpv, kOutputs, "audio-device-list", MPV_FORMAT_NODE) >= 0;', '''      trace_startup(this, "list observer begin");
+          #ifndef OMIT_DEVICE_LIST_FOR_DIAGNOSIS
+                m_monitoringOutputs = m_lib->observeProperty(m_mpv, kOutputs, "audio-device-list", MPV_FORMAT_NODE) >= 0;
+          #endif
+                trace_startup(this, "list observer return");''')
+          Path('/tmp/probe-player.cpp').write_text(s)
+          PY
+          cat > startup-evidence/run.sh <<'SH'
+          #!/bin/bash
+          set -euo pipefail
+          export LC_ALL=C CI=1 HOME=/tmp/probe-home
+          unset PULSE_SERVER PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+          mkdir -m700 "$HOME"
+          dpkg-query -W libmpv-dev libmpv2 libpipewire-0.3-0t64 libpipewire-0.3-common pipewire-bin pipewire-pulse ffmpeg
+          test "$(dpkg-query -W -f='${Version}' libmpv2)" = '0.41.0-2ubuntu4'
+          test "$(dpkg-query -W -f='${Version}' libpipewire-0.3-0t64)" = '1.6.2-1ubuntu1.3'
+          test "$(dpkg-query -W -f='${Version}' ffmpeg)" = '7:8.0.1-3ubuntu2'
+          python3 /probe/instrument.py
+          cpp=(g++ -std=c++23 -O0 -g0 -ffunction-sections -fdata-sections -Iapps/player/src -Ilibdesk-ui -Ilibdesk-ui/src)
+          tools/build.sh "${cpp[@]}" -c apps/player/src/mpv_lib.cpp -o /tmp/mpv-lib.o
+          tools/build.sh "${cpp[@]}" -c libdesk-ui/src/core/sys/sys_linux.cpp -o /tmp/sys-linux.o
+          tools/build.sh "${cpp[@]}" -c /probe/startup.cpp -o /tmp/startup.o
+          for variant in observed omitted; do
+            args=()
+            if [[ $variant == omitted ]]; then args=(-DOMIT_DEVICE_LIST_FOR_DIAGNOSIS); fi
+            tools/build.sh "${cpp[@]}" "${args[@]}" -c /tmp/probe-player.cpp -o "/tmp/$variant.o"
+            tools/build.sh g++ -Wl,--gc-sections -o "/tmp/$variant" "/tmp/$variant.o" /tmp/startup.o /tmp/mpv-lib.o /tmp/sys-linux.o -ldl -pthread
+          done
+          printf 'variant pair exit\n' >/probe/results.tsv
+          for i in {1..12}; do
+            variants=(observed omitted)
+            if (( i % 2 == 0 )); then variants=(omitted observed); fi
+            for variant in "${variants[@]}"; do
+              export XDG_RUNTIME_DIR
+              XDG_RUNTIME_DIR=$(mktemp -d)
+              test ! -S "$XDG_RUNTIME_DIR/pipewire-0" && test ! -S "$XDG_RUNTIME_DIR/pulse/native"
+              log="/probe/$variant-$i.log"
+              status=0
+              timeout -k 2s 11s dbus-run-session -- bash apps/player/tests/track_selection.sh "/tmp/$variant" >"$log" 2>&1 || status=$?
+              printf '%s %d %d\n' "$variant" "$i" "$status" | tee -a /probe/results.tsv
+              if (( status == 0 )); then
+                grep -E 'READY|RESULT=' "$log"
+              else
+                tail -n 70 "$log"
+              fi
+            done
+          done
+          awk 'NR>1 { observed[$1"_"$3]++ } END {for (k in observed) print k, observed[k]}' /probe/results.tsv
+          SH
+          base='mirror.gcr.io/library/ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd'
+          docker pull "$base"
+          docker tag "$base" startup-base:26.04
+          docker build --progress=plain -t startup-probe - <<'DOCKER'
+          FROM startup-base:26.04
+          ENV DEBIAN_FRONTEND=noninteractive
+          RUN apt-get -o Acquire::Retries=3 update -qq && apt-get install -y -qq --no-install-recommends g++ python3 dbus dbus-bin libmpv-dev ffmpeg pipewire-bin pipewire-pulse wireplumber libpipewire-0.3-common
+          DOCKER
+          docker run --rm --user "$(id -u):$(id -g)" --network none \
+            -v "$PWD:/src:ro" -v "$PWD/startup-evidence:/probe" -w /src startup-probe \
+            bash /probe/run.sh |& tee startup-evidence/driver.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: isolated-startup-traces
+          retention-days: 2
+          path: |
+            startup-evidence/*.log
+            startup-evidence/results.tsv
