@@ -58,10 +58,26 @@ with_noctalia '
   settle_shell
   settle_shell
   unchanged || fail "program action caused a move or activation"
+  # Observe the compositor events too: checking just the last active workspace could
+  # miss a switch to the source followed by an immediate switch back.
+  events="$RUNTIME/settings-workspaces.jsonl"
+  "$ANDROMEDA" subscribe workspaces > "$events" &
+  observer=$!
+  poll_for 5 test -s "$events" || fail "no initial workspace event"
   shortcut
   poll_for 5 presented || fail "simulated seat Mod+I did not summon the same root"
   tiled || fail "summon changed placement"
-  [[ $(workspace) == "$ws2" ]] || fail "summon visited the old workspace"
+  [[ $(workspace) == "$ws2" ]] || fail "summon finished on the wrong workspace"
+  focused_event() {
+    jq -se --arg id "$id" --arg ws "$ws2" \
+      "any(.[] | select(.event == \"workspaces\") | .data[]; .active and .id == \$ws and .focused_window == \$id)" \
+      "$events" > /dev/null
+  }
+  poll_for 5 focused_event || fail "no focus event for the moved root"
+  kill "$observer"
+  wait "$observer" || :
+  jq -se --arg ws "$ws2" "all(.[] | select(.event == \"workspaces\") | .data[] | select(.active); .id == \$ws)" \
+    "$events" > /dev/null || fail "summon published a switch to another workspace"
   shortcut
   presented && [[ $(workspace) == "$ws2" ]] || fail "a second press toggled or replaced the window"
 
