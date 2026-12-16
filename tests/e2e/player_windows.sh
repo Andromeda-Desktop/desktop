@@ -84,6 +84,22 @@ wait_for "missing file not attempted" logged windows 'playback failed'
 wait_for "failed candidate leaked a window" windows "$APP" 1
 playing && original && has_next || fail "failed open replaced playback or queue"
 echo "PASS first item failure preserves original playback"
+# Hold the candidate in libmpv loading, without a network request or a sleep.
+# A later ordinary Open must activate and replace only the committed host.
+ln "$CLIP" "$HOME_DIR/legacy.mkv"
+legacy() { mpris Metadata | grep -Fq '/legacy.mkv'; }
+mkfifo "$HOME_DIR/pending.mkv"
+exec 9<> "$HOME_DIR/pending.mkv"
+open_files "['file://$HOME_DIR/pending.mkv']"
+wait_for "pending host did not map" windows "$APP" 2
+original && playing && has_next || fail "preparation stole media controls"
+open_files "['file://$HOME_DIR/legacy.mkv', 'file://$HOME_DIR/queue.mkv']"
+exec 9>&-
+wait_for "cancelled pending host did not close" windows "$APP" 1
+wait_for "ordinary Open lost during pending close" legacy
+wait_for "ordinary queue lost" has_next
+wait_for "ordinary open stopped playback" playing
+echo "PASS pending to ordinary Open; ordinary host retained the queue"
 before=$(position_s)
 open_files "['file://$HOME_DIR/second.mkv']"
 wait_for "not exactly two main windows" windows "$APP" 2
@@ -100,11 +116,26 @@ wait_for "PiP did not close" windows "$APP.PiP" 0
 echo "PASS single PiP roundtrip with two main windows"
 action window.close
 wait_for "second main did not close" windows "$APP" 1
-wait_for "MPRIS did not return to the old session" original
+wait_for "MPRIS did not return to the old session" legacy
 wait_for "old session is not paused" paused
 has_next && [[ $(owner) == "$initial" ]] && (( $(position_s) >= before )) || fail "queue, bus owner or playhead lost"
 mpris_call org.mpris.MediaPlayer2.Player.Play
 wait_for "first session cannot resume" playing
 echo "PASS old session paused in place and resumable after peer close"
+# Track identity must also change when two sessions play the identical URI.
+track_id() { mpris Metadata | grep -oE '/dev/andromeda/Player/track/[0-9]+' | head -1; }
+old_id=$(track_id)
+different_track() { local id; id=$(track_id); [[ -n $id && $id != "$old_id" ]]; }
+open_files "['file://$HOME_DIR/legacy.mkv']"
+wait_for "same path did not open a new session" windows "$APP" 2
+wait_for "same-path rebind reused the old ID" different_track
+wait_for "same-path target not playing" playing
+legacy && ! has_next || fail "same path did not select the new queue"
+DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d org.mpris.MediaPlayer2.andromeda.Player \
+  -o /org/mpris/MediaPlayer2 -m org.mpris.MediaPlayer2.Player.SetPosition "$old_id" 45000000 > /dev/null
+grew() { local p; p=$(position_s); [[ -n $p ]] && (( p >= 1 )); }
+wait_for "same-path playback did not advance" grew
+(( $(position_s) < 30 )) || fail "old track id sought the new session"
+echo "PASS same-path handoff rejects a stale SetPosition"
 mpris_call org.mpris.MediaPlayer2.Quit
 wait_for "last window leaked" unmapped

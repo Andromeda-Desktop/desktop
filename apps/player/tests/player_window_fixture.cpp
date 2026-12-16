@@ -18,6 +18,8 @@ int main(int argc, char** argv) {
       });
     } else if (attempt == 2) {
       reply(Decision::Cancel);
+    } else if (attempt == 5) {
+      reply(Decision::Legacy);
     } else {
       reply(Decision::AllRemote);
       reply(Decision::AllRemote); // duplicate reply must be ignored

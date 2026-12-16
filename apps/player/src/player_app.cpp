@@ -381,8 +381,31 @@ bool PlayerApp::openSelection(const std::vector<std::string>& uris, const std::s
   if (quitting() || paths.empty()) {
     return false;
   }
-  DeskApp::activate(activationToken);
+  if (windows().empty()) {
+    DeskApp::activate(activationToken);
+    auto* opened = activeWindow();
+    return !quitting() && opened != nullptr && opened->isOpen() && m_selected->play(paths);
+  }
+
+  // closeWindow is deferred. A cancelled candidate can still have keyboard focus,
+  // but must never consume a later Open's activation token or receive its files.
+  const auto eligible = [this](AppWindow* host) {
+    auto* view = owner(host);
+    return view != nullptr && !view->m_pendingOpen && host->isOpen();
+  };
   auto* window = activeWindow();
+  if (!eligible(window)) {
+    window = nullptr;
+    for (const auto& host : windows()) {
+      if (eligible(host.get()) && (window == nullptr || host->focusOrder() >= window->focusOrder())) {
+        window = host.get();
+      }
+    }
+  }
+  if (window == nullptr) {
+    return false;
+  }
+  window->activate(activationToken);
   auto* view = owner(window);
   return !quitting() && view != nullptr && !view->m_pendingOpen && window->isOpen() && view->play(paths);
 }
