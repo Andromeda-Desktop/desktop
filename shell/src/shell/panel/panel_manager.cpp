@@ -680,7 +680,12 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   }
 
   if (request.output == nullptr && m_platform != nullptr) {
-    request.output = m_platform->focusedInteractiveOutput(std::chrono::milliseconds(1200));
+    if (request.probedOutput != nullptr && m_platform->findOutputByWl(request.probedOutput) == nullptr) {
+      return;
+    }
+    request.output = request.probedOutput != nullptr
+        ? request.probedOutput
+        : m_platform->focusedInteractiveOutput(std::chrono::milliseconds(1200));
     if (request.output == nullptr) {
       // No focus source resolved an output (e.g. a compositor with no focus
       // IPC/backend). Ask the compositor which output an unpinned surface lands
@@ -693,9 +698,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       m_platform->probeFocusedOutput(
           [this, panelId, request, context = std::string(request.context),
            sourceBarName = std::string(request.sourceBarName)](wl_output* probed) mutable {
-            request.output =
+            request.probedOutput =
                 probed != nullptr ? probed : m_platform->preferredInteractiveOutput(std::chrono::milliseconds(1200));
-            if (request.output == nullptr) {
+            if (request.probedOutput == nullptr) {
               return; // no usable output at all — nothing to open on.
             }
             request.context = context;

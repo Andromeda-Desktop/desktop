@@ -62,6 +62,9 @@ with_noctalia '
 
   click 0 600 272
   expect 0 detail-sound
+  "$POINTER" 2560 720 move 1990 20 >/dev/null
+  "$NOCTALIA" msg panel-open control-center >/dev/null
+  expect 0 detail-sound
   click 1 710 273
   expect 1 detail-sound
   click 0 700 274

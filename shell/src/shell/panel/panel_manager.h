@@ -72,6 +72,8 @@ struct PanelOpenRequest {
   std::weak_ptr<DskTrackerClient> tracker;
   double trackerRange = 0.0;
   std::function<void()> commitTracker;
+  // A deferred focus probe supplies placement only, never an invocation origin.
+  wl_output* probedOutput = nullptr;
 };
 
 class PanelManager : public PopupGrabHost {
