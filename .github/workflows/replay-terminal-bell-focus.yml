@@ -32,7 +32,7 @@ jobs:
           ARG RUNNER_GID
           RUN apt-get -o Acquire::Retries=4 update -qq && apt-get -y -qq --no-install-recommends install libgl1-mesa-dri mesa-vulkan-drivers libegl-mesa0 foot jq dbus-daemon fonts-dejavu-core >/dev/null && if ! getent group "$RUNNER_GID"; then groupadd --gid "$RUNNER_GID" belltest; fi && if ! getent passwd "$RUNNER_UID"; then useradd --uid "$RUNNER_UID" --gid "$RUNNER_GID" --no-create-home --home-dir /tmp belltest; fi
           EOF
-          docker run --rm --user "$(id -u):$(id -g)" --device /dev/udmabuf native-bell-build dbus-run-session -- python3 -c 'import os; os.close(os.open("/dev/udmabuf", os.O_RDWR))'
+          docker run --rm --init --user "$(id -u):$(id -g)" --device /dev/udmabuf native-bell-build dbus-run-session -- python3 -c 'import os; os.close(os.open("/dev/udmabuf", os.O_RDWR))'
           src=$XDG_CACHE_HOME/andromeda-ubuntu/build-26.04/src
           cat > "$src/compare.py" <<'PY'
           from pathlib import Path
@@ -43,15 +43,18 @@ jobs:
           prefix = text[:start].replace('.bellRang =\n            [this, id, alive]', '.bellRang =\n            [this, id]')
           p.write_text(prefix + text[end+1:])
           PY
-          run() { docker run --rm --user "$(id -u):$(id -g)" --cpus "$(nproc)" -v "$src:/src" -w /src -e HOME=/tmp -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 native-bell-build bash -ec "$1"; }
+          run() { docker run --rm --init --user "$(id -u):$(id -g)" --cpus "$(nproc)" -v "$src:/src" -w /src -e HOME=/tmp -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 native-bell-build bash -ec "$1"; }
           run 'meson setup --prefix=/usr -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false b compositor && ninja -j"$(nproc)" -C b andromeda' > "$RUNNER_TEMP/compositor.log" 2>&1 & comp=$!
           run 'tools/build-libghostty.sh &&
             meson setup --prefix=/usr t apps/terminal &&
             ninja -j"$(nproc)" -C t &&
-            cp t/andromeda-terminal t/andromeda-terminal-before &&
+            mkdir t/before &&
+            cp t/andromeda-terminal t/libandromeda-terminal.so t/before/ &&
+            sha256sum t/before/libandromeda-terminal.so &&
             python3 compare.py &&
             ninja -j"$(nproc)" -C t andromeda-terminal &&
-            meson test -C t --no-rebuild --print-errorlogs' > "$RUNNER_TEMP/terminal.log" 2>&1 & term=$!
+            sha256sum t/libandromeda-terminal.so &&
+            test "$(sha256sum t/libandromeda-terminal.so | cut -d " " -f1)" != "$(sha256sum t/before/libandromeda-terminal.so | cut -d " " -f1)"' > "$RUNNER_TEMP/terminal.log" 2>&1 & term=$!
           rc=0
           wait "$comp" || { tail -50 "$RUNNER_TEMP/compositor.log"; rc=1; }
           wait "$term" || { tail -75 "$RUNNER_TEMP/terminal.log"; rc=1; }
@@ -113,7 +116,9 @@ jobs:
           export SHELL="$D/terminal-shell"
           A=/src/b/andromeda
           T=/src/t/andromeda-terminal
-          if [[ $variant == before ]]; then T+=-before; fi
+          if [[ $variant == before ]]; then T=/src/t/before/andromeda-terminal; fi
+          export LD_LIBRARY_PATH=$(dirname "$T"):/src/t/subprojects/libdesk-app:/src/t/subprojects/libdesk-app/subprojects/libdesk-ui
+          ldd "$T" | grep -F "libandromeda-terminal.so => $(dirname "$T")/libandromeda-terminal.so"
           env -u WAYLAND_DISPLAY -u ANDROMEDA_SOCKET "$A" -c "$D/session.toml" > "$D/server.log" 2>&1 &
           until_ok() { for i in $(seq 245); do if "$@"; then return 0; fi; sleep .08; done; echo "timeout: $*"; return 1; }
           message() { "$A" msg "$1" >/dev/null; }
@@ -165,7 +170,7 @@ jobs:
           touch "$D/quit"
           echo "PASS $variant $lane $mode"
           SCRIPT
-          docker run --rm --user "$(id -u):$(id -g)" --device /dev/udmabuf -v "$src:/src:ro" -w /src -e HOME=/tmp native-bell-build bash -ec '
+          docker run --rm --init --user "$(id -u):$(id -g)" --device /dev/udmabuf -v "$src:/src:ro" -w /src -e HOME=/tmp native-bell-build bash -ec '
             for variant in before candidate; do
               for lane in default global rule; do
                 timeout 90 dbus-run-session -- bash replay-bell.sh "$variant" "$lane" flash
@@ -174,3 +179,10 @@ jobs:
               timeout 90 dbus-run-session -- bash replay-bell.sh "$variant" global off
             done
           '
+      - name: Terminal unit tests, isolated from the native BEL outcome
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          src=$RUNNER_TEMP/build-cache/andromeda-ubuntu/build-26.04/src
+          test -x "$src/t/andromeda-terminal"
+          docker run --rm --init --user "$(id -u):$(id -g)" -v "$src:/src" -w /src -e HOME=/tmp native-bell-build bash -ec 'meson test -C t --no-rebuild --print-errorlogs'
