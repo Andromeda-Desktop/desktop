@@ -1717,10 +1717,12 @@ void ConfigService::loadConfigFiles() {
 
   // Apply the app-writable overrides overlay last; sidecar wins. Compatibility
   // normalization must see the final effective values to preserve overlay intent.
-  // [shell.animation] and kLegacyThemeKeys in the overrides file wait for moveLegacyAnimationSettings() and
-  // moveLegacyThemeKeys(), so they raise no reminder; the persisted sidecar keeps them until then.
+  // [shell.animation], [shell.screen_corners] and kLegacyThemeKeys in the overrides file wait for
+  // moveLegacyCompositorSettings() and moveLegacyThemeKeys(), so they raise no reminder; the persisted sidecar keeps
+  // them until then.
   toml::table overlay = effectiveOverrides;
   noctalia::config::eraseLegacyShellAnimation(overlay);
+  noctalia::config::eraseLegacyShellScreenCorners(overlay);
   (void)noctalia::config::eraseLegacyThemeKeys(overlay);
   deepMerge(merged, overlay);
   merged.erase(noctalia::config::kConfigVersionKey);

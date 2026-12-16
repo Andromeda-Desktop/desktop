@@ -1188,6 +1188,7 @@ namespace andromeda {
       // An apply deferred past a pending page flip lands after the reload told every surface its scale.
       if (m_output->scale != data.previousScale) {
         m_server->refreshSurfaceScales();
+        m_server->syncScreenCorners();
       }
     } else if (!desktopEnabled() && m_mirrorSource == nullptr) {
       const OutputRule* rule = findOutputRule(config(), identity());
@@ -1237,6 +1238,7 @@ namespace andromeda {
       // frame is the mask (a black blink between the greeter and the desktop).
       if (m_heldFrame != nullptr && !m_server->sessionLocked()) {
         wlr_scene_node_raise_to_top(&m_server->heldFrameTree()->node);
+        m_server->raiseScreenCorners();
       }
     }
 
@@ -2350,6 +2352,7 @@ namespace andromeda {
     wlr_output_effective_resolution(m_output, &width, &height);
     m_themeFrame->setBox(m_sceneOutput->x, m_sceneOutput->y, width, height);
     wlr_scene_node_raise_to_top(&m_server->heldFrameTree()->node);
+    m_server->raiseScreenCorners();
     setThemeCross(ThemeCross::Held);
   }
 

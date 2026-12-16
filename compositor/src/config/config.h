@@ -1105,6 +1105,14 @@ namespace andromeda {
       bool operator==(const HotCorners&) const = default;
     } hotCorners;
 
+    // Black rounded corners drawn over every output, above all surfaces.
+    struct ScreenCorners {
+      bool enabled = false;
+      // Logical pixels; the size of the square each corner occupies.
+      int size = 32;
+      bool operator==(const ScreenCorners&) const = default;
+    } screenCorners;
+
     struct Layout {
       LayoutMode mode = LayoutMode::Scrolling;
       int gap = 8;

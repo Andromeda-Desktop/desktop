@@ -89,7 +89,6 @@ void Application::recoverGraphicsAfterReset() {
     m_lockScreen.onGpuResourcesInvalidated();
     m_trayMenu.requestLayout();
     m_settingsWindow.requestRedraw();
-    m_screenCorners.requestRedraw();
     requestAllSurfacesRedraw();
     m_graphicsRecovery.succeeded();
     kLog.info("graphics context recovery completed");

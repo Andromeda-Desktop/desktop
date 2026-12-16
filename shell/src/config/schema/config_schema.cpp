@@ -2723,32 +2723,6 @@ namespace noctalia::config::schema {
       return s;
     }
 
-    const Schema<ShellConfig::ScreenCornersConfig>& shellScreenCornersSchema() {
-      static const Schema<ShellConfig::ScreenCornersConfig> s = {
-          field(
-              &ShellConfig::ScreenCornersConfig::enabled, "enabled",
-              RowSpec{
-                  .section = "desktop",
-                  .group = "screen-corners",
-                  .label = "desktop.screen-corners-enabled",
-                  .tags = "screen corners rounded",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenCornersConfig::size, "size", kScreenCornersSizeRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Slider,
-                  .section = "desktop",
-                  .group = "screen-corners",
-                  .label = "desktop.screen-corners-size",
-                  .tags = "screen corners radius",
-                  .integer = true,
-              }
-          ),
-      };
-      return s;
-    }
-
     const Schema<ShellConfig::MprisConfig>& shellMprisSchema() {
       static const Schema<ShellConfig::MprisConfig> s = {
           field(&ShellConfig::MprisConfig::blacklist, "blacklist"),
@@ -3170,7 +3144,6 @@ namespace noctalia::config::schema {
   const Schema<ShellConfig::PanelConfig>& panelSchema() { return shellPanelSchema(); }
   const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema() { return shellWindowSwitcherSchema(); }
   const Schema<ShellConfig::PrivacyConfig>& privacySchema() { return shellPrivacySchema(); }
-  const Schema<ShellConfig::ScreenCornersConfig>& screenCornersSchema() { return shellScreenCornersSchema(); }
   const Schema<ShellSessionConfig>& sessionSchema() { return shellSessionSchema(); }
   const Schema<SystemConfig::MonitorConfig>& systemMonitorRowsSchema() { return systemMonitorSchema(); }
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema() { return calendarTabSchema(); }
@@ -3439,7 +3412,6 @@ namespace noctalia::config::schema {
         subTable(&ShellConfig::launcher, "launcher", shellLauncherSchema()),
         subTable(&ShellConfig::keyboardLayout, "keyboard_layout", shellKeyboardLayoutSchema()),
         subTable(&ShellConfig::windowSwitcher, "window_switcher", shellWindowSwitcherSchema()),
-        subTable(&ShellConfig::screenCorners, "screen_corners", shellScreenCornersSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::screenshot, "screenshot", shellScreenshotSchema()),
         subTable(&ShellConfig::privacy, "privacy", shellPrivacySchema()),

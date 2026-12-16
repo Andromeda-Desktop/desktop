@@ -134,7 +134,7 @@ namespace settings {
         "notification.enable_daemon", "notification.show_app_name",
         "notification.keep_dismissed_in_history", "osd.enabled", "osd.position",
         "dock.enabled", "theme-overrides.dock.icon", "dock.magnification", "dock.position", "dock.auto_hide", "dock.show_running",
-        "desktop_widgets.enabled", "shell.screen_corners.enabled", "desktop_icons.enabled",
+        "desktop_widgets.enabled", "andromeda.screen_corners.enabled", "desktop_icons.enabled",
         "desktop_icons.start_corner", "desktop_icons.snap_to_grid",
         "bar.*.enabled", "bar.*.position", "bar.*.auto_hide", "bar.*.auto_hide_delay_ms",
         "bar.*.show_on_workspace_switch", "bar.*.islands", "bar.*.thickness",
@@ -223,7 +223,7 @@ namespace settings {
         {"desktop_icons.start_corner", "desktop-icons"},
         {"desktop_icons.snap_to_grid", "desktop-icons"},
         {"desktop_widgets.enabled", "desktop"},
-        {"shell.screen_corners.enabled", "desktop"},
+        {"andromeda.screen_corners.enabled", "desktop"},
     });
     // Hooks are scripts the user writes; the whole Automation page is main.
     constexpr std::string_view kHookPrefix = "hooks.";

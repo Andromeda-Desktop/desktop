@@ -48,6 +48,7 @@
 #include "scene/hint_rect.h"
 #include "scene/launch_feedback.h"
 #include "scene/quit_confirm.h"
+#include "scene/screen_corners.h"
 #include "util/private_state_file.h"
 #include "view/snap_assist.h"
 #include "scene/ssd_frame.h"
@@ -1163,6 +1164,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_lockBlank->node, false);
     wlr_scene_node_set_enabled(&m_lockTree->node, false);
     m_heldFrameTree = wlr_scene_tree_create(&m_scene->tree);
+    m_screenCornersTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_lower_to_bottom(&m_backdrop->node);
     m_effects.syncLightLayer();
 
@@ -2441,6 +2443,7 @@ namespace andromeda {
     });
     m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
     m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
+    m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
     m_configWatcher->watch(configWatchPaths());
     showConfigDiagnostics();
     m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_quitConfirmTree);

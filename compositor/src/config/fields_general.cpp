@@ -1,5 +1,5 @@
-// [colors], [appearance], [overview], [hot_corners], [general], [environment], [events], [workspaces], and
-// [screencast].
+// [colors], [appearance], [overview], [hot_corners], [screen_corners], [general], [environment], [events], [workspaces],
+// and [screencast].
 
 #include "config/fields.h"
 #include "config/keybind_parse.h"
@@ -292,6 +292,15 @@ namespace andromeda {
       return fields;
     }
 
+    const registry::Fields<Config::ScreenCorners>& screenCornerFields() {
+      using C = Config::ScreenCorners;
+      static const registry::Fields<C> fields{
+          registry::boolean("enabled", &C::enabled),
+          registry::integer("size", 1, 100, &C::size),
+      };
+      return fields;
+    }
+
     const registry::Fields<Config::Workspaces>& workspaceSettingFields() {
       using W = Config::Workspaces;
       static const registry::Fields<W> fields{
@@ -434,6 +443,10 @@ namespace andromeda {
 
   registry::Field<Config> hotCornersTable() {
     return registry::table("hot_corners", &Config::hotCorners, hotCornerFields());
+  }
+
+  registry::Field<Config> screenCornersTable() {
+    return registry::table("screen_corners", &Config::screenCorners, screenCornerFields());
   }
 
   registry::Field<Config> generalTable() { return registry::table("general", &Config::general, generalFields()); }

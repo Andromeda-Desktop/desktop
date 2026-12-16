@@ -236,6 +236,9 @@ namespace andromeda {
         }
       }
     }
+    if (effects.screenCorners) {
+      syncScreenCorners();
+    }
     if (effects.dialogAttachment) {
       // Focus moves promote views in the registry, so walk a snapshot.
       std::vector<View*> views;

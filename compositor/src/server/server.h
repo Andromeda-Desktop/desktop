@@ -210,6 +210,7 @@ namespace andromeda {
   class ScratchpadManager;
   class ConfigBanner;
   class FpsOverlay;
+  class ScreenCorners;
   class QuitConfirm;
   class SnapFlyout;
   class TitleBarMotion;
@@ -305,6 +306,12 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* imPopupTree() const { return m_imPopupTree; }
     [[nodiscard]] wlr_scene_tree* lockTree() const { return m_lockTree; }
     [[nodiscard]] wlr_scene_tree* heldFrameTree() const { return m_heldFrameTree; }
+    // Above the held frame and the lock: the black screen corners (scene/screen_corners.h).
+    [[nodiscard]] wlr_scene_tree* screenCornersTree() const { return m_screenCornersTree; }
+    // Puts the screen corners back above a tree that was just raised to the top.
+    void raiseScreenCorners();
+    // Brings the screen corners in line with [screen_corners] and the output layout.
+    void syncScreenCorners();
     [[nodiscard]] wlr_scene_tree* shellLayerTree(uint32_t layer) const;
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
     [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
@@ -1093,6 +1100,7 @@ namespace andromeda {
     wlr_scene_tree* m_lockTree = nullptr;
     // The greeter's last frame during the login cross (output/held_frame.h), above everything.
     wlr_scene_tree* m_heldFrameTree = nullptr;
+    wlr_scene_tree* m_screenCornersTree = nullptr;
     wlr_scene_rect* m_lockBlank = nullptr;
     wlr_scene_rect* m_backdrop = nullptr;
     // The backdrop the blur caches last saw: an appearance reload that keeps it (a glass change) keeps the caches.
@@ -1597,6 +1605,7 @@ namespace andromeda {
     TeardownStep m_stepLayerSurfaces{this, &Server::clearLayerSurfaces};
     std::unique_ptr<SessionLock> m_sessionLock;
     std::unique_ptr<ConfigBanner> m_configBanner;
+    std::unique_ptr<ScreenCorners> m_screenCorners;
     TeardownStep m_stepCloseSnapshots{this, &Server::clearCloseSnapshots};
     std::unique_ptr<HintRect> m_insertHint;
     std::unique_ptr<Ipc> m_ipc;

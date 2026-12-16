@@ -1268,13 +1268,6 @@ struct ShellConfig {
     bool operator==(const KeyboardLayoutConfig&) const = default;
   };
 
-  struct ScreenCornersConfig {
-    bool enabled = false;
-    std::int32_t size = 32;
-
-    bool operator==(const ScreenCornersConfig&) const = default;
-  };
-
   struct MprisConfig {
     std::vector<std::string> blacklist;
 
@@ -1390,7 +1383,6 @@ struct ShellConfig {
   LauncherConfig launcher;
   WindowSwitcherConfig windowSwitcher;
   KeyboardLayoutConfig keyboardLayout;
-  ScreenCornersConfig screenCorners;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
   PrivacyConfig privacy;

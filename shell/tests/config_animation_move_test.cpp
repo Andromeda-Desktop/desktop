@@ -1,5 +1,6 @@
-// [shell.animation] moved to the compositor's animation.enabled and animation.speed. Settings values in the overrides
-// file move to the compositor once; a config file that still has the section loads.
+// [shell.animation] moved to the compositor's animation.enabled and animation.speed, and [shell.screen_corners] to its
+// screen_corners.enabled and screen_corners.size. Settings values in the overrides file move to the compositor once; a
+// config file that still has the section loads.
 #include "config/config_service.h"
 #include "config/config_types.h"
 
@@ -41,13 +42,18 @@ namespace {
 
   // The compositor end of dsk_settings_manager_v1: it holds values, and a set lands only when it accepts it.
   struct Compositor {
-    std::map<std::string, std::string, std::less<>> values{{"animation.enabled", "true"}, {"animation.speed", "1"}};
+    std::map<std::string, std::string, std::less<>> values{
+        {"animation.enabled", "true"},
+        {"animation.speed", "1"},
+        {"screen_corners.enabled", "false"},
+        {"screen_corners.size", "32"},
+    };
     Writes received;
 
     // One settings batch; returns the sets the shell sent in reply.
     Writes batch(ConfigService& config, std::string_view failure = {}) {
       Writes sent;
-      config.moveLegacyAnimationSettings(
+      config.moveLegacyCompositorSettings(
           [this](std::string_view key) {
             const auto it = values.find(key);
             return it != values.end() ? it->second : std::string();
@@ -119,6 +125,34 @@ int main() {
     Compositor compositor;
     expect(compositor.batch(config).empty(), "a default or non-finite value was sent to the compositor");
     expect(!readFile(overridesFile).contains("animation"), "a section with nothing to move stayed");
+  }
+
+  writeFile(configFile, "[shell.screen_corners]\nenabled = true\n");
+  writeFile(overridesFile, "[shell.screen_corners]\nenabled = true\nsize = 500\n\n[dock]\nshow_running = false\n");
+  {
+    ConfigService config;
+    expect(
+        std::ranges::contains(
+            config.legacyConfigIssues(), "shell.screen_corners", &noctalia::config::LegacyConfigIssue::path
+        ),
+        "the config file's [shell.screen_corners] raised no reminder"
+    );
+    Compositor compositor;
+    const Writes corners{{"screen_corners.enabled", "true"}, {"screen_corners.size", "100"}};
+    expect(compositor.batch(config) == corners, "the screen corner values were not sent, size clamped to 100");
+    expect(readFile(overridesFile).contains("screen_corners"), "the section went before the compositor confirmed it");
+    compositor.accept();
+    expect(compositor.batch(config).empty(), "a confirmed screen corner move sent again");
+    expect(!readFile(overridesFile).contains("screen_corners"), "a confirmed move kept [shell.screen_corners]");
+    expect(!config.config().dock.showRunning, "moving the screen corners dropped other overrides");
+  }
+
+  writeFile(overridesFile, "[shell.screen_corners]\nenabled = false\nsize = 32\n");
+  {
+    ConfigService config;
+    Compositor compositor;
+    expect(compositor.batch(config).empty(), "default screen corner values were sent to the compositor");
+    expect(!readFile(overridesFile).contains("screen_corners"), "screen corners with nothing to move stayed");
   }
 
   std::filesystem::remove_all(root);
