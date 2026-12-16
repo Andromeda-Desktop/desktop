@@ -2,6 +2,7 @@
 //! `PrepareForSleep(true)` the delay ends when every holder called `Login.SleepReady`, or when the budget ends.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -147,9 +148,49 @@ pub async fn budget(conn: &Connection) -> Duration {
     max.saturating_sub(MARGIN)
 }
 
+/// Where kernel packages put each kernel's modules.
+const MODULES: &str = "/usr/lib/modules";
+
+/// True when `modules` lists kernels but none for `release`: a package update replaced the running kernel and the
+/// system has not restarted since, so this kernel can load no module until the next boot.
+fn modules_gone(modules: &Path, release: &str) -> bool {
+    !release.is_empty()
+        && modules.read_dir().is_ok_and(|mut kernels| kernels.next().is_some())
+        && !modules.join(release).is_dir()
+}
+
+/// Before a sleep: says in the journal when the running kernel's modules are gone. A sleep that does not resume
+/// leaves no kernel log of its own, so this line is the one record of that state before it.
+pub fn note_replaced_kernel() {
+    let Ok(release) = std::fs::read_to_string("/proc/sys/kernel/osrelease") else { return };
+    let release = release.trim();
+    if modules_gone(Path::new(MODULES), release) {
+        log::warn!(
+            "login: sleeping on kernel {release}, whose modules an update removed from {MODULES}; \
+             a restart finishes that update"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modules_gone_only_when_other_kernels_are_listed() {
+        let root = std::env::temp_dir().join(format!("andromeda-modules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // No modules directory (a container): nothing to say.
+        assert!(!modules_gone(&root, "7.3.8-1"));
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(!modules_gone(&root, "7.3.8-1"));
+        std::fs::create_dir_all(root.join("7.3.9-1")).unwrap();
+        assert!(modules_gone(&root, "7.3.8-1"));
+        std::fs::create_dir_all(root.join("7.3.8-1")).unwrap();
+        assert!(!modules_gone(&root, "7.3.8-1"));
+        assert!(!modules_gone(&root, ""));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     const NAMES: [&str; 3] = [":1.1", ":1.2", ":1.3"];
 
