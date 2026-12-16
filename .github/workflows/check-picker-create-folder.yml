@@ -62,7 +62,10 @@ jobs:
               test -x "$PORTAL"
               status=0
               FILEOPS=/src/system/target/debug/andromeda-fileops bash -e tests/e2e/files_picker.sh 2>&1 | tee "$OUT/walkthrough.log" || status=1
+              FILEOPS=/src/system/target/debug/andromeda-fileops OUT=/src/artifacts/close bash tests/e2e/picker-caller-close.sh || status=1
               OUT=/src/artifacts/layout bash tests/e2e/picker-layout-proof.sh 2>&1 | tee "$OUT/layout.log" || status=1
+              OUT=/src/artifacts/modes PICKER_WIDTH=800 bash tests/e2e/picker-modes.sh 1 dark || status=1
+              OUT=/src/artifacts/options PICKER_WIDTH=760 bash tests/e2e/picker-modes.sh 1 light || status=1
               if [ "$status" -ne 0 ]; then
                 for f in "$OUT"/{picker,portal,fileops,client-*}.log; do
                   test ! -f "$f" || tail -n 80 "$f"

@@ -127,10 +127,20 @@ void FilesWindow::updateFolderButton() {
                              : !writable ? std::generic_category().message(here->access->error)
                              : !m_app.fileOps() ? i18n::tr("files.window.no-file-ops-dot")
                                                 : "Ctrl+Shift+N";
-  (*live)->setEnabled(writable && m_app.fileOps());
+  const bool enabled = writable && m_app.fileOps();
+  (*live)->setEnabled(enabled);
+  // The compact header can show only the glyph. Keep its reason available
+  // on hover, never on Tab or click, while the button remains disabled.
+  if (InputArea* hit = (*live)->inputArea()) {
+    hit->setAcceptedButtons(enabled ? InputArea::buttonMask(BTN_LEFT) : 0);
+    hit->setFocusable(enabled);
+    hit->setTabStop(enabled);
+    hit->setEnabled(true);
+  }
   const bool readOnly = here && here->access && (here->access->error == EACCES || here->access->error == EROFS);
-  (*live)->setText(i18n::tr(readOnly ? "files.picker.folder-read-only" : "files.picker.new-folder"));
-  (*live)->setTooltip(reason);
+  const auto label = i18n::tr(readOnly ? "files.picker.folder-read-only" : "files.picker.new-folder");
+  (*live)->setText(label);
+  (*live)->setTooltip(label + " (" + reason + ")");
   m_window.invalidate();
 }
 

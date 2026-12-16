@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Files P3: the FileChooser portal. A GTK 4 app (gtk_file_dialog.py, GDK_DEBUG=portals) opens Gtk.FileDialog;
+# xdg-desktop-portal routes it to `andromeda-files --picker` (andromeda-files.portal). Fails when:
+#   - the picker window does not map for OpenFile, or the app does not get back the chosen file,
+#   - the "*.txt" filter shows note.png, or the picker does not let the app pick note.txt,
+#   - SaveFile does not return <folder>/<typed name>, or Cancel does not end the dialog as cancelled,
+#   - Space on note.txt does not send ShowFile to the previewer (a windowless mock), or a second Space does not close it.
+# Writes the picker, portal and client logs to $OUT (default ./artifacts/files-picker).
+set -euo pipefail
+OUT=${OUT:-$(pwd)/artifacts/files-picker}
+source "$(dirname "$0")/lib.sh"
+FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
+PORTAL=${PORTAL:-/usr/lib/xdg-desktop-portal}
+# Set FILEOPS to the built daemon to include the separate New Folder replay. Stock picker smoke needs no daemon.
+CLIENT=$ROOT/tests/e2e/gtk_file_dialog.py
+PICKER=dev.andromeda.Files.Picker
+HOME_DIR=$RUNTIME/home
+DOCS=$HOME_DIR/docs
+boot_headless 1
+
+fail() { echo "FAIL: $*"; exit 1; }
+mkdir -p "$DOCS" "$RUNTIME/portals" "$HOME_DIR/.config/xdg-desktop-portal"
+echo text > "$DOCS/note.txt"
+printf 'png' > "$DOCS/note.png"
+cp "$ROOT/apps/files/data/andromeda-files.portal" "$RUNTIME/portals/"
+printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.FileChooser=andromeda-files\n' \
+  > "$HOME_DIR/.config/xdg-desktop-portal/andromeda-portals.conf"
+
+bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
+BUS=$(sed -n 1p <<< "$bus_info")
+BUS_PID=$(sed -n 2p <<< "$bus_info")
+cleanup_picker() {
+  if [[ -n ${paused_daemon:-} ]]; then
+    kill -CONT "$paused_daemon" 2>/dev/null || true
+  fi
+  kill "$BUS_PID" 2>/dev/null || true
+  kill $(jobs -p) 2>/dev/null || true
+  wait 2>/dev/null
+  rm_runtime
+}
+trap cleanup_picker EXIT
+env_all=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config"
+  XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CURRENT_DESKTOP=andromeda)
+
+if [[ -n ${FILEOPS:-} ]]; then
+  [[ -x $FILEOPS ]] || fail "missing FileOps executable: $FILEOPS"
+  spawn "${env_all[@]}" "$FILEOPS" > "$OUT/fileops.log" 2>&1
+  FILEOPS_PID=$!
+fi
+
+# A windowless previewer: Space in the picker reaches Quick Look, and focus stays in the picker.
+DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
+POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
+
+run "${env_all[@]}" ANDROMEDA_LOG_LEVEL=debug DESK_FILES_GEOMETRY=1 "$FILES" --picker > "$OUT/picker.log" 2>&1 &
+spawn "${env_all[@]}" XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" "$PORTAL" --verbose > "$OUT/portal.log" 2>&1
+PORTAL_PID=$!
+
+WAIT_S=5
+on_bus() { DBUS_SESSION_BUS_ADDRESS=$BUS gdbus introspect --session -d "$1" -o "$2" > /dev/null 2>&1; }
+if [[ -n ${FILEOPS:-} ]]; then
+  wait_for "the daemon is not on the bus" on_bus org.andromeda.FileOps1 /org/andromeda/FileOps1
+fi
+wait_for "the picker is not on the bus" on_bus org.freedesktop.impl.portal.desktop.andromeda.Files /org/freedesktop/portal/desktop
+wait_for "xdg-desktop-portal is not on the bus" on_bus org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop
+
+win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"$PICKER\")][0] // empty"; }
+mapped() { local w; w=$(win); [[ -n $w && $(jq .w <<< "$w") -gt 0 ]]; }
+unmapped() { [[ -z $(win) ]]; }
+action() { # name [gvariant parameter list]
+  DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$PICKER" -o /dev/andromeda/Files/Picker \
+    -m org.freedesktop.Application.ActivateAction "$1" "@av ${2:-[]}" '@a{sv} {}' > /dev/null
+}
+# The listing is async: select again until the picker logs the selection with the expected count.
+select_names() { # count, names gvariant
+  local before
+  for _ in $(seq 40); do
+    before=$(wc -l < "$OUT/picker.log")
+    action select "[<$2>]"
+    sleep 0.05
+    grep -q "selected $1 of " < <(tail -n +"$((before + 1))" "$OUT/picker.log") && return 0
+  done
+  fail "could not select $2 (wanted $1)"
+}
+client() { # name, mode, args...
+  local name=$1; shift
+  run "${env_all[@]}" GDK_DEBUG=portals GTK_A11Y=none python3 "$CLIENT" "$@" > "$OUT/client-$name.log" 2>&1 &
+  wait_for "the picker window did not map ($name)" mapped
+  run "$ANDROMEDA" settle > /dev/null
+}
+result() { # name
+  wait_for "the client got no answer ($1)" grep -qE "^(RESULT|CANCELLED)" "$OUT/client-$1.log"
+  grep -E "^(RESULT|CANCELLED)" "$OUT/client-$1.log"
+}
+
+# Sourced by files_picker.sh with FILEOPS set. Uses only the private session and its disposable home.
+LOG=$OUT/picker.log
+mark() { wc -l < "$LOG"; }
+point() {
+  local x y w
+  w=$(win)
+  read -r x y < <(grep -E "geometry $1 " "$LOG" | tail -1 | awk '{print $(NF-1), $NF}')
+  # "view" is eight pixels above the page bottom. A decorated window's
+  # content inset can otherwise put that click on the breadcrumb boundary.
+  if [[ $1 == view ]]; then
+    y=$((y - 64))
+  fi
+  run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" click "$2" > /dev/null
+}
+new_folder() {
+  local m
+  m=$(mark)
+  if [[ $1 == shortcut ]]; then
+    keys mod control+shift tap 49 mod none
+  elif [[ $1 == toolbar ]]; then
+    point new-folder 272
+  else
+    point "$1" 273
+    wait_log "$m" 'popup configured' || fail "no menu for $1"
+    shot "menu-$2"
+    keys tap 102 tap 28 # Home selects New Folder regardless of pointer hover
+  fi
+  wait_log "$m" 'new folder sheet 0' || fail "New Folder did not open from $1"
+  run "$ANDROMEDA" settle > /dev/null
+}
+mkdir -p "$DOCS/ab"
+m=$(mark)
+run "${env_all[@]}" python3 -I - "$DOCS" "$RUNTIME/close" > "$OUT/caller.log" 2>&1 <<'PY' &
+from gi.repository import GLib, Gio
+import pathlib, sys, os, time
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+frontend = 'org.freedesktop.portal.Desktop'
+options = {'handle_token': GLib.Variant('s', 'cancel_confirmed_folder'),
+           'current_folder': GLib.Variant('ay', os.fsencode(sys.argv[1]) + b'\0')}
+reply = bus.call_sync(frontend, '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.FileChooser',
+                      'OpenFile', GLib.Variant('(ssa{sv})', ('', 'Close while waiting', options)),
+                      GLib.VariantType('(o)'), Gio.DBusCallFlags.NONE, 5000, None)
+path = reply.unpack()[0]
+print('OpenFile', path, flush=True)
+for _ in range(600):
+    if pathlib.Path(sys.argv[2]).exists():
+        break
+    time.sleep(.05)
+else:
+    sys.exit("no Close trigger")
+bus.call_sync(frontend, path, 'org.freedesktop.portal.Request', 'Close', None,
+              GLib.VariantType('()'), Gio.DBusCallFlags.NONE, 5000, None)
+print('closed', flush=True)
+PY
+caller=$!
+wait_for "the private portal request didn't map" mapped
+run "$ANDROMEDA" settle > /dev/null
+wait_log "$m" 'new folder access 0' || fail 'Caller destination missing'
+new_folder toolbar
+paused_daemon=$FILEOPS_PID
+kill -STOP "$FILEOPS_PID"
+m=$(mark)
+keys tap 46 tap 28
+wait_log "$m" 'new folder submitted' || fail 'No pending confirmed create'
+touch "$RUNTIME/close"
+wait "$caller"
+wait_for "caller Close did not unmap picker" unmapped
+client live save "$DOCS/ab" next.txt
+m=$(mark)
+kill -CONT "$FILEOPS_PID"
+unset paused_daemon
+wait_for "confirmed operation not completed" test -d "$DOCS/c"
+sleep 0.6 # Ensure the already-created job result also reaches the Files client
+run "$ANDROMEDA" settle > /dev/null
+mapped || fail "Closed request answered another picker"
+! log_since "$LOG" "$m" "location $DOCS/c$" || fail "Closed request navigated another picker"
+shot pending-closed
+action picker.accept
+[[ $(result live) == "RESULT $DOCS/ab/next.txt" ]] || fail 'Wrong save URI after closing prior request'
+wait_for "replacement picker stayed open" unmapped
+echo "PASS caller Close while creating and a fresh GTK Save remained isolated"

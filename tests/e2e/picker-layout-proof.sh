@@ -131,6 +131,7 @@ LOG="$OUT/picker.log"
 client save save "$DOCS" draft.txt
 wait_log 0 'geometry item Nested ' || { tail -50 "$LOG"; exit 1; }
 win > "$OUT/window-save.json"
+wait_log 0 'geometry new-folder ' || fail "Missing header New Folder at $PICKER_WIDTH"
 shot save
 keys tap 45 # type x to replace the stem
 shot edited
@@ -144,6 +145,47 @@ shot replace
 keys tap 1
 [[ $(result replace) == CANCELLED* ]] || fail "Escape failed or Return also approved replacement"
 wait_for "the picker stayed open" unmapped
+if [[ $PICKER_WIDTH == 480 && $scale == 1 ]]; then
+  m=$(wc -l < "$LOG")
+  client compact save "$DOCS" narrow.txt
+  wait_log "$m" 'new folder access 0' || fail 'Narrow picker must be writable'
+  wait_log "$m" 'geometry new-folder ' || fail 'Compact action missing'
+  read -r x y < <(grep -E 'geometry new-folder ' "$LOG" | tail -1 | awk '{print $(NF-1), $NF}')
+  w=$(win)
+  run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" click 272 > /dev/null
+  wait_log "$m" 'new folder sheet 0' || fail 'Compact New Folder does not respond'
+  sleep 0.6 # The client spring is independent of compositor settle
+  shot compact-sheet
+  keys tap 1
+  run "$ANDROMEDA" settle > /dev/null
+  mapped || fail 'Dismissing New Folder dismissed Save'
+  action picker.cancel
+  [[ $(result compact) == CANCELLED* ]] || fail 'Narrow Save did not cancel'
+  wait_for 'Narrow Save stayed open' unmapped
+  mkdir -p "$DOCS/locked"
+  chmod 0555 "$DOCS/locked"
+  m=$(wc -l < "$LOG")
+  client locked save "$DOCS/locked" locked.txt
+  wait_log "$m" 'new folder access 13' || fail 'Narrow read-only destination not detected'
+  run "$ANDROMEDA" settle > /dev/null
+  wait_log "$m" 'geometry new-folder ' || fail 'No read-only icon'
+  read -r x y < <(grep -E 'geometry new-folder ' "$LOG" | tail -1 | awk '{print $(NF-1), $NF}')
+  w=$(win)
+  run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" pause 3000 > /dev/null &
+  hover=$!
+  sleep 1.5
+  shot reason
+  wait "$hover"
+  run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" click 272 > /dev/null
+  keys mod control+shift tap 49 mod none
+  run "$ANDROMEDA" settle > /dev/null
+  mapped || fail 'Read-only New Folder submitted'
+  ! log_since "$LOG" "$m" 'new folder sheet|new folder submitted' || fail 'Read-only New Folder activated'
+  action picker.cancel
+  [[ $(result locked) == CANCELLED* ]] || fail 'Locked Save did not cancel'
+  wait_for 'Locked Save stayed open' unmapped
+  chmod 0755 "$DOCS/locked"
+fi
 grep -F 'org.andromeda.appearance theme' "$OUT/theme.log" || fail "the private appearance provider was not read"
 echo PASS "$PICKER_WIDTH" "$scheme" "$scale"
 
