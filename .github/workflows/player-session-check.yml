@@ -21,6 +21,7 @@ jobs:
         with:
           ref: ca34c6cc95228c9964ca428c0d6883541aa69f76
           persist-credentials: false
+          fetch-depth: 4
       - name: Build Ubuntu test image
         run: |
           set -o pipefail
@@ -44,9 +45,9 @@ jobs:
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
             -v "$PWD:/src" -w /src player-test bash -ec '
-              meson setup --buildtype=debug -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff \
+              meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
                 -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
-              ninja -j4 -C compositor/build-debug andromeda
+              ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
             ' |& tee player-evidence/compositor.log
           test -c /dev/udmabuf || sudo modprobe udmabuf
           sudo chgrp "$(id -g)" /dev/udmabuf
@@ -58,7 +59,25 @@ jobs:
             --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
               failed=0
               for test in player_resume player_pip_subs player_library; do
-                OUT=/src/player-evidence/$test ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash "tests/e2e/$test.sh" || failed=1
+                echo "=== $test ==="
+                output=/src/player-evidence/$test
+                if ! OUT="$output" ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash "tests/e2e/$test.sh"; then
+                  failed=1
+                  tail -n 100 "$output"/player.log "$output"/first.log "$output"/andromeda.log 2>/dev/null || true
+                  if [[ "$test" == player_pip_subs ]]; then
+                    # Before diagnosing or changing playback, check the same older test on main.
+                    git worktree add --detach /src/player-base e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
+                    meson setup --buildtype=debug /src/player-base/apps/player/build /src/player-base/apps/player
+                    ninja -j4 -C /src/player-base/apps/player/build
+                    if OUT=/src/player-evidence/baseline-pip ANDROMEDA=/src/compositor/build-debug/andromeda \
+                       ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash /src/player-base/tests/e2e/player_pip_subs.sh; then
+                      echo "BASELINE: original PiP replay passed"
+                    else
+                      echo "BASELINE: original PiP replay also failed"
+                      tail -n 100 /src/player-evidence/baseline-pip/player.log 2>/dev/null || true
+                    fi
+                  fi
+                fi
               done
               exit "$failed"
             ' |& tee player-evidence/replay.log
