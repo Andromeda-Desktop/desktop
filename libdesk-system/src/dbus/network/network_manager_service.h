@@ -19,6 +19,7 @@
 class SystemBus;
 
 namespace sdbus {
+  class Error;
   class IProxy;
 }
 
@@ -100,14 +101,29 @@ private:
       std::vector<std::string>& cellularConnectionPaths, const std::function<void()>& onComplete
   );
   void finishRefreshAccessPoints(std::vector<AccessPointInfo>& aps, const std::function<void()>& onComplete);
+  // What one join attempt carries to the point where it succeeds or fails.
+  struct JoinAttempt {
+    std::optional<network_enterprise::EapMethod> method; // Set only by an enterprise sign-in made here.
+    // The private copies NM reads instead of the files the user chose; unset for a join without a certificate.
+    std::optional<network_enterprise::CertificatePaths> storedPaths;
+    // Copies made for this attempt; removed again when it fails.
+    std::vector<std::string> storedFiles;
+  };
+  // Copies the chosen certificate files into the private store; on failure records a BadCertificate join failure.
+  bool storeCertificates(
+      const std::string& ssid, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt& attempt
+  );
   bool addAndActivateAccessPoint(
       const AccessPointInfo& ap, std::optional<std::string_view> psk,
-      const network_enterprise::EnterpriseCredentials* credentials = nullptr
+      const network_enterprise::EnterpriseCredentials* credentials, JoinAttempt attempt
   );
   void watchPendingAccessPointActivation(
       const std::string& ssid, const std::string& devicePath, const std::string& connectionPath,
-      const std::string& activePath
+      const std::string& activePath, JoinAttempt attempt
   );
+  void clearJoinFailure(const std::string& ssid);
+  // A join NM refused before the device began: drops the attempt's copies, records the named failure, notifies.
+  void failJoinRequest(const std::string& ssid, const JoinAttempt& attempt, const sdbus::Error& err);
   void handlePendingAccessPointActivationState(const std::string& activePath, std::uint32_t state);
   void persistConnectionToDisk(const std::string& connectionPath, const std::string& ssid);
   void deleteUnsavedConnection(const std::string& connectionPath, const std::string& ssid);
@@ -159,6 +175,7 @@ private:
   std::string m_activeDevicePath;
   std::string m_activeApPath;
   NetworkState m_state;
+  std::optional<JoinFailure> m_joinFailure; // Copied into every state read.
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
   std::vector<std::string> m_savedSsids;

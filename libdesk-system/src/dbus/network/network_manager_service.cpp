@@ -2,6 +2,7 @@
 #include "protocols/bus_names.h"
 
 #include "core/log.h"
+#include "dbus/network/enterprise_cert_store.h"
 #include "dbus/network/network_manager_security.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
@@ -68,16 +69,6 @@ namespace {
   constexpr std::uint32_t kNmDeviceStateActivated = 100;
   constexpr std::uint32_t kNmDeviceStateFailed = 120;
 
-  // NMDeviceStateReason values a failed Wi-Fi activation reports.
-  constexpr std::uint32_t kNmDeviceStateReasonIpConfigUnavailable = 5;
-  constexpr std::uint32_t kNmDeviceStateReasonNoSecrets = 7;
-  constexpr std::uint32_t kNmDeviceStateReasonSupplicantDisconnect = 8;
-  constexpr std::uint32_t kNmDeviceStateReasonSupplicantTimeout = 11;
-  constexpr std::uint32_t kNmDeviceStateReasonDhcpStartFailed = 15;
-  constexpr std::uint32_t kNmDeviceStateReasonDhcpError = 16;
-  constexpr std::uint32_t kNmDeviceStateReasonDhcpFailed = 17;
-  constexpr std::uint32_t kNmDeviceStateReasonSsidNotFound = 53;
-
   // NMActiveConnectionState
   constexpr std::uint32_t kNmActiveConnectionStateActivating = 1;
   constexpr std::uint32_t kNmActiveConnectionStateActivated = 2;
@@ -110,21 +101,25 @@ namespace {
 
   // Body for an activation that started and then failed on the device.
   std::string connectFailureBody(std::uint32_t deviceReason) {
-    switch (deviceReason) {
-    case kNmDeviceStateReasonNoSecrets:
-    case kNmDeviceStateReasonSupplicantDisconnect:
+    switch (joinFailureKind(deviceReason)) {
+    case JoinFailureKind::Rejected:
       return i18n::tr("notifications.internal.network-connect-failed-auth");
-    case kNmDeviceStateReasonSupplicantTimeout:
+    case JoinFailureKind::NoAnswer:
       return i18n::tr("notifications.internal.network-connect-failed-timeout");
-    case kNmDeviceStateReasonSsidNotFound:
+    case JoinFailureKind::NotFound:
       return i18n::tr("notifications.internal.network-connect-failed-not-found");
-    case kNmDeviceStateReasonIpConfigUnavailable:
-    case kNmDeviceStateReasonDhcpStartFailed:
-    case kNmDeviceStateReasonDhcpError:
-    case kNmDeviceStateReasonDhcpFailed:
+    case JoinFailureKind::NoAddress:
       return i18n::tr("notifications.internal.network-connect-failed-ip");
-    default:
-      return i18n::tr("notifications.internal.network-connect-failed-generic");
+    case JoinFailureKind::BadCertificate:
+    case JoinFailureKind::Other:
+      break;
+    }
+    return i18n::tr("notifications.internal.network-connect-failed-generic");
+  }
+
+  void discardStoredCertificates(const std::vector<std::string>& files) {
+    for (const auto& file : files) {
+      network_enterprise::removeStoredCertificate(file);
     }
   }
 
@@ -214,6 +209,7 @@ struct NetworkManagerService::PendingAccessPointActivation {
   // Unset means the activation ended without a failure (user cancel, replaced).
   std::unique_ptr<sdbus::IProxy> deviceProxy;
   std::optional<std::uint32_t> failureReason;
+  JoinAttempt attempt;
 };
 
 NetworkManagerService::NetworkManagerService(SystemBus& bus) : m_bus(bus) {
@@ -311,6 +307,10 @@ void NetworkManagerService::detach() {
   m_activeAp.reset();
   m_wifiDevices.clear();
   m_vpnActiveWatchers.clear();
+  for (const auto& [activePath, pending] : m_pendingApActivations) {
+    (void)activePath;
+    discardStoredCertificates(pending->attempt.storedFiles);
+  }
   m_pendingApActivations.clear();
   m_retiredApActivations.clear();
   m_activeConnectionPath.clear();
@@ -335,6 +335,7 @@ void NetworkManagerService::detach() {
 
   const bool hadSnapshot = m_hasStateSnapshot;
   m_state = {};
+  m_joinFailure.reset();
   m_hasStateSnapshot = false;
   const auto completions = std::exchange(m_pendingWirelessCompletions, {});
   for (const auto& completion : completions) {
@@ -494,6 +495,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
   // the psk overload so the current connection is not torn down just to ask for
   // credentials.
   if (hasSavedConnection(ap.ssid)) {
+    clearJoinFailure(ap.ssid);
     const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
     try {
       m_nm->callMethodAsync("ActivateConnection")
@@ -507,17 +509,15 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
             if (err.has_value()) {
               kLog.debug("ActivateConnection(/) failed for ssid={}: {}; trying AddAndActivate", ap.ssid, err->what());
               if (!ap.requiresCredentials()) {
-                addAndActivateAccessPoint(ap, std::nullopt);
+                addAndActivateAccessPoint(ap, std::nullopt, nullptr, JoinAttempt{});
               } else {
-                notifyConnectFailed(ap.ssid, connectRequestErrorBody(*err));
-                m_emitOnNextRefresh = true;
-                refresh();
+                failJoinRequest(ap.ssid, JoinAttempt{}, *err);
               }
               return;
             }
             kLog.info("activating ap ssid={} active={}", ap.ssid, std::string(activePath));
             // The saved profile is not ours to persist or delete; watch only to report failure.
-            watchPendingAccessPointActivation(ap.ssid, ap.devicePath, std::string(), activePath);
+            watchPendingAccessPointActivation(ap.ssid, ap.devicePath, std::string(), activePath, JoinAttempt{});
             m_emitOnNextRefresh = true;
             refresh();
           });
@@ -530,7 +530,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
   if (ap.requiresCredentials()) {
     return false;
   }
-  return addAndActivateAccessPoint(ap, std::nullopt);
+  return addAndActivateAccessPoint(ap, std::nullopt, nullptr, JoinAttempt{});
 }
 
 bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap, const std::string& psk) {
@@ -550,7 +550,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap, const
     kLog.warn("ssid={} needs 802.1X credentials, not a pre-shared key", ap.ssid);
     return false;
   }
-  return addAndActivateAccessPoint(ap, psk);
+  return addAndActivateAccessPoint(ap, psk, nullptr, JoinAttempt{});
 }
 
 bool NetworkManagerService::activateEnterpriseAccessPoint(
@@ -566,8 +566,10 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
     kLog.warn("enterprise activation requested for non-802.1X ssid={}", ap.ssid);
     return false;
   }
-  if (!network_enterprise::passwordAuthUsable(ap.keyManagement)) {
-    kLog.warn("ssid={} requires certificate-based EAP (WPA3-Enterprise 192-bit); not supported yet", ap.ssid);
+  const bool certificate = credentials.eap == network_enterprise::EapMethod::Tls;
+  if (certificate ? !network_enterprise::certAuthUsable(ap.keyManagement)
+                  : !network_enterprise::passwordAuthUsable(ap.keyManagement)) {
+    kLog.warn("ssid={} cannot be joined with eap={}", ap.ssid, network_enterprise::eapName(credentials.eap));
     return false;
   }
   const auto problem = network_enterprise::validate(credentials);
@@ -575,16 +577,56 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
     kLog.warn("enterprise credentials rejected for ssid={} reason={}", ap.ssid, static_cast<std::uint32_t>(problem));
     return false;
   }
-  return addAndActivateAccessPoint(ap, std::nullopt, &credentials);
+  JoinAttempt attempt;
+  attempt.method = credentials.eap;
+  if (certificate && !storeCertificates(ap.ssid, credentials, attempt)) {
+    return false;
+  }
+  return addAndActivateAccessPoint(ap, std::nullopt, &credentials, std::move(attempt));
+}
+
+bool NetworkManagerService::storeCertificates(
+    const std::string& ssid, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt& attempt
+) {
+  const auto chosen = network_enterprise::certificatePaths(credentials);
+  network_enterprise::CertificatePaths stored;
+  const auto fail = [&] {
+    discardStoredCertificates(attempt.storedFiles);
+    attempt.storedFiles.clear();
+    m_joinFailure = JoinFailure{ssid, credentials.eap, JoinFailureKind::BadCertificate};
+    m_emitOnNextRefresh = true;
+    refresh();
+    return false;
+  };
+  const auto clientCopy = network_enterprise::storeCertificateCopy(chosen.clientCert);
+  if (!clientCopy.has_value()) {
+    return fail();
+  }
+  attempt.storedFiles.push_back(*clientCopy);
+  stored.clientCert = *clientCopy;
+  if (chosen.privateKey == chosen.clientCert) {
+    stored.privateKey = *clientCopy;
+  } else {
+    const auto keyCopy = network_enterprise::storeCertificateCopy(chosen.privateKey);
+    if (!keyCopy.has_value()) {
+      return fail();
+    }
+    attempt.storedFiles.push_back(*keyCopy);
+    stored.privateKey = *keyCopy;
+  }
+  attempt.storedPaths = std::move(stored);
+  return true;
 }
 
 bool NetworkManagerService::addAndActivateAccessPoint(
     const AccessPointInfo& ap, std::optional<std::string_view> psk,
-    const network_enterprise::EnterpriseCredentials* credentials
+    const network_enterprise::EnterpriseCredentials* credentials, JoinAttempt attempt
 ) {
   if (!available()) {
+    discardStoredCertificates(attempt.storedFiles);
     return false;
   }
+  clearJoinFailure(ap.ssid);
   ConnectionSettings settings;
   if (ap.secured) {
     // Minimal secured-wifi settings — NM fills in ssid from the specific_object.
@@ -597,12 +639,24 @@ bool NetworkManagerService::addAndActivateAccessPoint(
     if (credentials != nullptr) {
       // PMF is left to NM: it negotiates what the AP requires, and pinning a value
       // here would only be a guess about the other end.
-      const auto eap = network_enterprise::buildEapSetting(*credentials);
+      const auto eap = attempt.storedPaths.has_value()
+          ? network_enterprise::buildEapSetting(*credentials, *attempt.storedPaths)
+          : network_enterprise::buildEapSetting(*credentials);
       auto& eapSettings = settings["802-1x"];
       eapSettings["eap"] = sdbus::Variant{eap.eap};
       eapSettings["identity"] = sdbus::Variant{eap.identity};
-      eapSettings["phase2-auth"] = sdbus::Variant{eap.phase2Auth};
-      eapSettings["password"] = sdbus::Variant{std::string(eap.password)};
+      if (!eap.phase2Auth.empty()) {
+        eapSettings["phase2-auth"] = sdbus::Variant{eap.phase2Auth};
+      }
+      if (credentials->eap == network_enterprise::EapMethod::Tls) {
+        eapSettings["client-cert"] = sdbus::Variant{eap.clientCert};
+        eapSettings["private-key"] = sdbus::Variant{eap.privateKey};
+        if (!eap.privateKeyPassword.empty()) {
+          eapSettings["private-key-password"] = sdbus::Variant{std::string(eap.privateKeyPassword)};
+        }
+      } else {
+        eapSettings["password"] = sdbus::Variant{std::string(eap.password)};
+      }
       if (!eap.anonymousIdentity.empty()) {
         eapSettings["anonymous-identity"] = sdbus::Variant{eap.anonymousIdentity};
       }
@@ -623,19 +677,19 @@ bool NetworkManagerService::addAndActivateAccessPoint(
   const std::string ssid = ap.ssid;
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
 
-  auto onActivated = [this, ssid, devicePath](const std::string& connectionPath, const std::string& activePath) {
+  auto onActivated = [this, ssid, devicePath, attempt](const std::string& connectionPath, const std::string& activePath) {
     kLog.info("add+activate ap ssid={} conn={} active={}", ssid, connectionPath, activePath);
-    watchPendingAccessPointActivation(ssid, devicePath, connectionPath, activePath);
+    watchPendingAccessPointActivation(ssid, devicePath, connectionPath, activePath, attempt);
     m_emitOnNextRefresh = true;
     refresh();
   };
 
-  auto fallback = [this, lifetimeToken, settings, devicePath, apPath, ssid, onActivated] {
+  auto fallback = [this, lifetimeToken, settings, devicePath, apPath, ssid, onActivated, attempt] {
     try {
       m_nm->callMethodAsync("AddAndActivateConnection")
           .onInterface(kNmInterface)
           .withArguments(settings, devicePath, apPath)
-          .uponReplyInvoke([lifetimeToken, ssid, onActivated](
+          .uponReplyInvoke([this, lifetimeToken, ssid, onActivated, attempt](
                                std::optional<sdbus::Error> err, const sdbus::ObjectPath& connectionPath,
                                const sdbus::ObjectPath& activePath
                            ) {
@@ -644,14 +698,14 @@ bool NetworkManagerService::addAndActivateAccessPoint(
             }
             if (err.has_value()) {
               kLog.warn("AddAndActivateConnection failed ssid={} err={}", ssid, err->what());
-              notifyConnectFailed(ssid, connectRequestErrorBody(*err));
+              failJoinRequest(ssid, attempt, *err);
               return;
             }
             onActivated(connectionPath, activePath);
           });
     } catch (const sdbus::Error& e) {
       kLog.warn("AddAndActivateConnection dispatch failed ssid={} err={}", ssid, e.what());
-      notifyConnectFailed(ssid, connectRequestErrorBody(e));
+      failJoinRequest(ssid, attempt, e);
     }
   };
 
@@ -660,7 +714,7 @@ bool NetworkManagerService::addAndActivateAccessPoint(
     m_nm->callMethodAsync("AddAndActivateConnection2")
         .onInterface(kNmInterface)
         .withArguments(settings, devicePath, apPath, options)
-        .uponReplyInvoke([lifetimeToken, ssid, onActivated, fallback](
+        .uponReplyInvoke([this, lifetimeToken, ssid, onActivated, fallback, attempt](
                              std::optional<sdbus::Error> err, const sdbus::ObjectPath& connectionPath,
                              const sdbus::ObjectPath& activePath, const VariantMap& /*result*/
                          ) {
@@ -675,7 +729,7 @@ bool NetworkManagerService::addAndActivateAccessPoint(
               fallback();
             } else {
               kLog.warn("AddAndActivateConnection2 failed ssid={} err={}", ssid, err->what());
-              notifyConnectFailed(ssid, connectRequestErrorBody(*err));
+              failJoinRequest(ssid, attempt, *err);
             }
             return;
           }
@@ -684,22 +738,24 @@ bool NetworkManagerService::addAndActivateAccessPoint(
     return true;
   } catch (const sdbus::Error& e) {
     kLog.warn("AddAndActivateConnection2 dispatch failed ssid={} err={}", ssid, e.what());
-    notifyConnectFailed(ssid, connectRequestErrorBody(e));
+    failJoinRequest(ssid, attempt, e);
     return false;
   }
 }
 
 void NetworkManagerService::watchPendingAccessPointActivation(
     const std::string& ssid, const std::string& devicePath, const std::string& connectionPath,
-    const std::string& activePath
+    const std::string& activePath, JoinAttempt attempt
 ) {
   if (activePath.empty() || activePath == "/") {
+    discardStoredCertificates(attempt.storedFiles);
     return;
   }
   try {
     auto pending = std::make_unique<PendingAccessPointActivation>();
     pending->ssid = ssid;
     pending->connectionPath = connectionPath;
+    pending->attempt = attempt;
     pending->activeProxy = sdbus::createProxy(m_bus.connection(), kNmBusName, sdbus::ObjectPath{activePath});
     pending->deviceProxy = sdbus::createProxy(m_bus.connection(), kNmBusName, sdbus::ObjectPath{devicePath});
 
@@ -756,6 +812,9 @@ void NetworkManagerService::watchPendingAccessPointActivation(
         });
   } catch (const sdbus::Error& e) {
     kLog.debug("pending ap activation watch failed ssid={} active={}: {}", ssid, activePath, e.what());
+    if (!m_pendingApActivations.contains(activePath)) {
+      discardStoredCertificates(attempt.storedFiles);
+    }
   }
 }
 
@@ -772,21 +831,46 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
   const std::string ssid = it->second->ssid;
   const std::string connectionPath = it->second->connectionPath;
   const std::optional<std::uint32_t> failureReason = it->second->failureReason;
+  const JoinAttempt attempt = it->second->attempt;
   // We may be inside this activation proxy's own signal/reply handler, so its
   // destruction is deferred to the next refresh completion.
   m_retiredApActivations.push_back(std::move(it->second));
   m_pendingApActivations.erase(it);
   if (state == kNmActiveConnectionStateActivated) {
     kLog.info("ap activation succeeded ssid={} conn={}", ssid, connectionPath);
+    clearJoinFailure(ssid);
     persistConnectionToDisk(connectionPath, ssid);
   } else {
     kLog.info("ap activation did not complete ssid={} conn={}", ssid, connectionPath);
     if (failureReason.has_value()) {
       kLog.warn("ap activation failed ssid={} device-reason={}", ssid, *failureReason);
+      m_joinFailure = JoinFailure{ssid, attempt.method, joinFailureKind(*failureReason)};
+      m_emitOnNextRefresh = true;
       notifyConnectFailed(ssid, connectFailureBody(*failureReason));
     }
+    discardStoredCertificates(attempt.storedFiles);
     deleteUnsavedConnection(connectionPath, ssid);
   }
+  refresh();
+}
+
+void NetworkManagerService::clearJoinFailure(const std::string& ssid) {
+  if (m_joinFailure.has_value() && m_joinFailure->ssid == ssid) {
+    m_joinFailure.reset();
+  }
+}
+
+void NetworkManagerService::failJoinRequest(
+    const std::string& ssid, const JoinAttempt& attempt, const sdbus::Error& err
+) {
+  discardStoredCertificates(attempt.storedFiles);
+  const std::string& name = err.getName();
+  m_joinFailure = JoinFailure{
+      ssid, attempt.method,
+      joinFailureKindForRequestError(name, attempt.method == network_enterprise::EapMethod::Tls)
+  };
+  notifyConnectFailed(ssid, connectRequestErrorBody(err));
+  m_emitOnNextRefresh = true;
   refresh();
 }
 
@@ -1298,6 +1382,34 @@ namespace {
     }
   }
 
+  // The certificate and key files a profile points at; the store ignores any that are not its own copies.
+  std::vector<std::string> certificateFilesOf(const std::map<std::string, std::map<std::string, sdbus::Variant>>& cfg) {
+    std::vector<std::string> files;
+    const auto eapIt = cfg.find("802-1x");
+    if (eapIt == cfg.end()) {
+      return files;
+    }
+    constexpr std::string_view kScheme = "file://";
+    for (const char* key : {"client-cert", "private-key"}) {
+      const auto it = eapIt->second.find(key);
+      if (it == eapIt->second.end()) {
+        continue;
+      }
+      try {
+        const auto bytes = it->second.get<std::vector<std::uint8_t>>();
+        std::string uri(bytes.begin(), bytes.end());
+        while (!uri.empty() && uri.back() == '\0') {
+          uri.pop_back();
+        }
+        if (uri.starts_with(kScheme)) {
+          files.push_back(uri.substr(kScheme.size()));
+        }
+      } catch (const sdbus::Error&) {
+      }
+    }
+    return files;
+  }
+
   void maybeFinishForget(const std::shared_ptr<ForgetOp>& op) {
     if (op->listingDone && op->pendingGetSettings == 0 && op->pendingDeletes == 0) {
       kLog.info(
@@ -1388,7 +1500,9 @@ void NetworkManagerService::forgetSsid(const std::string& ssid) {
                 op->system1->callMethodAsync("DeleteConnection")
                     .onInterface(kSystem1NetworkInterface)
                     .withArguments(sdbus::ObjectPath{pathStr})
-                    .uponReplyInvoke([op, pathStr](std::optional<sdbus::Error> delErr) {
+                    .uponReplyInvoke([op, pathStr, certificateFiles = certificateFilesOf(cfg)](
+                                         std::optional<sdbus::Error> delErr
+                                     ) {
                       --op->pendingDeletes;
                       if (delErr.has_value()) {
                         // Common cause: system-owned profile + no polkit agent
@@ -1400,6 +1514,7 @@ void NetworkManagerService::forgetSsid(const std::string& ssid) {
                         );
                       } else {
                         ++op->removed;
+                        discardStoredCertificates(certificateFiles);
                       }
                       maybeFinishForget(op);
                     });
@@ -2584,6 +2699,7 @@ void NetworkManagerService::readStateAsync(const std::function<void(NetworkState
   next->scanning = m_scanning;
   next->vpn = m_anyVpnConnected ? VpnState::Up : VpnState::Off;
   next->cellularActive = m_anyCellularActive;
+  next->joinFailure = m_joinFailure;
 
   bool vpnFromList = false;
   for (const auto& vpn : m_vpnConnections) {
