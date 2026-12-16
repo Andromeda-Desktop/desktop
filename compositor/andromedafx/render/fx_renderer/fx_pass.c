@@ -3804,12 +3804,14 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
     sharp = blur_options.current_buffer;
     if (sharp_glass) {
-      // The live target cannot be sampled while it is drawn into: copy the node's rectangle and the lens reach.
+      // The live target cannot be sampled while it is drawn into: copy the node's rectangle, and the lens reach
+      // only for the lens layer, which samples this copy too.
       buffer = ensure_offscreen_buffer(pass, &target_buffers(pass)->lens_source, true);
       const struct wlr_box* box = &fx_options->tex_options.base.dst_box;
+      const int reach = fx_options->lens > 0.0f ? lens_reach : 0;
       pixman_region32_t region;
-      pixman_region32_init_rect(&region, box->x - lens_reach, box->y - lens_reach, box->width + 2 * lens_reach,
-                                box->height + 2 * lens_reach);
+      pixman_region32_init_rect(&region, box->x - reach, box->y - reach, box->width + 2 * reach,
+                                box->height + 2 * reach);
       if (buffer != NULL && !fx_render_pass_read_to_buffer(pass, &region, buffer, sharp)) {
         buffer = NULL;
       }
@@ -3945,7 +3947,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     tex_options->lens_texture = lens;
     // The bezel takes the body's grade: none over the sharp copy, else the blur's at this strength.
     tex_options->lens_grade = sharp_glass ? NULL : &applied;
-    tex_options->bend_inside = !sharp_glass;
+    tex_options->bend_inside = true;
     // Fading in from the sharp source: one opaque draw, so nothing under the node needs drawing.
     const float* alpha = tex_options->base.alpha;
     const float opaque = 1.0f;

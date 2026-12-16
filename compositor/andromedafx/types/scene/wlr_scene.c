@@ -7649,14 +7649,12 @@ static bool should_blur_node_extend_damage(
       break;
     }
     const int lens_reach = scene_blur_lens_reach(blur_node, data->scale);
-    // Glass without a blur pass reads its own rectangle and the lens reach around it.
+    // The bezel reflects at the shape's edge; only the sharp lens layer reads outside.
+    *sample_size = blur_node->lens > 0.0f ? lens_reach : 0;
     if (!is_scene_blur_enabled(blur_data) && blur_node_is_glass(blur_node)) {
       fx_pass->has_blur = true;
-      *sample_size = lens_reach;
-      return lens_reach > 0;
+      return *sample_size > 0;
     }
-    // A blurred bezel reflects at the shape's edge; only its sharp lens layer reads outside.
-    *sample_size = blur_node->lens > 0.0f ? lens_reach : 0;
     break;
   case WLR_SCENE_NODE_OPTIMIZED_BLUR:;
     struct wlr_scene_optimized_blur* optimized_node = wlr_scene_optimized_blur_from_node(node);

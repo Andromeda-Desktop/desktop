@@ -97,8 +97,9 @@ float lens_cover(float t, float lens) { return min(1.6 * lens, 1.0) * smoothstep
 // smeared into streaks.
 vec2 lens_mirror(vec2 uv) { return 1.0 - abs(1.0 - abs(uv)); }
 
-// The outward bend (px) of a bezel pixel at signed distance d, reflected at the shape's edge where it would leave it.
-float lens_bend_inside(float d, float bend) { return min(bend, -2.0 * d - bend); }
+// The outward bend (px) of a bezel pixel at signed distance d, reflected 1.5 px inside the shape's edge where it would
+// reach it, so the filtered sample at the fold never touches the edge texel (the shape's own anti-aliased shadow).
+float lens_bend_inside(float d, float bend) { return min(bend, -2.0 * d - bend - 3.0); }
 
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend) {
   vec4 color = texture2D(tex, lens_mirror(uv));

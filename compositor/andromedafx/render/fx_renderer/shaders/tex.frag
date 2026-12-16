@@ -73,7 +73,7 @@ uniform sampler2D lens_tex;
 // lens_grade_tf names the linear-light encoding of the texture; identity = none.
 uniform mat4 lens_grade;
 uniform int lens_grade_tf;
-// The texture is a blur valid only inside the shape: the bend reflects at the edge (lens_bend_inside).
+// The texture holds only what lies behind the shape: the bend reflects at the edge (lens_bend_inside).
 uniform bool bend_inside;
 // UV step of one framebuffer pixel; the y sign follows the texture orientation.
 uniform vec2 liquid_texel;
