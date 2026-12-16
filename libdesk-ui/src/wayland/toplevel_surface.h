@@ -27,6 +27,9 @@ public:
   bool initialize(OutputId output, const ToplevelSurfaceConfig& config) override;
   bool initialize(wl_output* output, const ToplevelSurfaceConfig& config);
 
+  // Requests focus for this surface through xdg-activation; the compositor may decline it.
+  void requestActivation();
+  [[nodiscard]] bool hasRootKeyboardFocus() const noexcept;
   void setClosedCallback(std::function<void()> callback) override;
   void setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) override;
   void setTitle(const std::string& title) override;

@@ -686,11 +686,7 @@ void Application::initPanelManagerAndPanels() {
   });
   m_panelManager.setCloseSettingsWindowCallback([this] { m_settingsWindow.close(); });
   m_panelManager.setToggleSettingsWindowCallback([this](std::string context) {
-    if (m_settingsWindow.isOpen()) {
-      m_settingsWindow.close();
-      return;
-    }
-    m_settingsWindow.open(std::move(context));
+    m_settingsWindow.toggle(std::move(context));
   });
   m_panelManager.setCloseDesktopWidgetsEditorCallback([this] {
     if (m_desktopWidgetsController.isEditing()) {

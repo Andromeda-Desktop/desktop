@@ -116,12 +116,6 @@ namespace {
     return {"bar", barName, std::string(lane)};
   }
 
-  void focusExistingSettingsWindow(CompositorPlatform& platform, ShellWaylandConnection& wayland, wl_surface* surface) {
-    static constexpr std::string_view kSettingsAppId = "dev.noctalia.Noctalia";
-    wayland.activateSurface(surface);
-    platform.activateToplevelForAppId(kSettingsAppId);
-  }
-
   [[nodiscard]] bool isSettingsSearchTypingKey(const KeyboardEvent& event) {
     if (!event.pressed || event.preedit) {
       return false;
@@ -450,7 +444,29 @@ std::optional<LayerPopupParentContext> SettingsWindow::popupParentContextForSurf
   return std::nullopt;
 }
 
+bool SettingsWindow::hasPendingInteraction() const noexcept {
+  return m_displayConfirmSecondsLeft > 0 || m_wifiJoin.isOpen() || m_modalHost.isOpen()
+      || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen())
+      || (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen())
+      || (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen())
+      || (m_enrollSheet != nullptr && m_enrollSheet->isOpen());
+}
+
+void SettingsWindow::toggle(std::string context) {
+  if (context.empty() && isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
+      && !hasPendingInteraction()) {
+    close();
+    return;
+  }
+  open(std::move(context));
+}
+
 void SettingsWindow::open(std::string context) {
+  // A link to another Settings page must not replace a live confirmation or draft.
+  if (isOpen() && !context.empty() && hasPendingInteraction()) {
+    m_surface->requestActivation();
+    return;
+  }
   TooltipManager::instance().forceDestroy();
 
   // Context forms: "bar:<name>", "search:<query>", "<page or legacy section id>" with an optional "/expert" suffix.
@@ -518,13 +534,7 @@ void SettingsWindow::open(std::string context) {
     if (navigate) {
       requestSceneRebuild();
     }
-    const auto refocus = [this] {
-      if (m_platform != nullptr && m_wayland != nullptr && m_surface != nullptr) {
-        focusExistingSettingsWindow(*m_platform, *m_wayland, m_surface->wlSurface());
-      }
-    };
-    refocus();
-    DeferredCall::callLater(refocus);
+    m_surface->requestActivation();
     // E2E hook: a second settings-open shows a modal, since headless tests have no pointer to reach the menus.
     if (const char* modal = (std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") ? std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") : std::getenv("NOCTALIA_SETTINGS_TEST_MODAL")); modal != nullptr && !m_modalHost.isOpen()) {
       DeferredCall::callLaterIfAlive(m_aliveGuard, [this, kind = std::string(modal)] {
@@ -643,6 +653,10 @@ void SettingsWindow::open(std::string context) {
 }
 
 void SettingsWindow::openToBarWidget(std::string barName, std::string widgetName) {
+  if (isOpen() && hasPendingInteraction()) {
+    m_surface->requestActivation();
+    return;
+  }
   clearStatusMessage();
   navigateTo("bar", std::move(barName));
   m_pendingOpenWidgetInspectorName = std::move(widgetName);
@@ -662,6 +676,10 @@ bool SettingsWindow::openToPlugin(std::string pluginId) {
     return false;
   }
 
+  if (isOpen() && hasPendingInteraction()) {
+    m_surface->requestActivation();
+    return true;
+  }
   clearStatusMessage();
   navigateTo("plugins");
   m_pendingOpenPluginSettingsId = std::move(pluginId);

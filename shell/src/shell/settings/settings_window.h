@@ -121,6 +121,7 @@ public:
   );
 
   void open(std::string context = "");
+  void toggle(std::string context);
   // Another caller changed the speaker sound: read the status again on the Sound page.
   void reloadSpeakerStatus();
   void openToBarWidget(std::string barName, std::string widgetName);
@@ -259,6 +260,7 @@ private:
   void destroyWindow();
   void openBrowserUrl(std::string url);
   [[nodiscard]] bool shouldUseModalDialogs() const noexcept;
+  [[nodiscard]] bool hasPendingInteraction() const noexcept;
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void buildScene(std::uint32_t width, std::uint32_t height);
   void rebuildSettingsContent();

@@ -183,6 +183,10 @@ void ActivityWindow::refreshRowStates(bool force) {
 }
 
 void ActivityWindow::open(const std::string& rowKey) {
+  if (isOpen() && (rowKey.empty() || m_confirm != Confirm::None)) {
+    m_surface->requestActivation();
+    return;
+  }
   if (rowKey == "containers" || rowKey.starts_with("ctr:")) {
     m_pane = Pane::Containers;
     setSelectedKey(rowKey == "containers" ? "" : rowKey);
@@ -203,6 +207,7 @@ void ActivityWindow::open(const std::string& rowKey) {
   }
   if (isOpen()) {
     requestRebuild();
+    m_surface->requestActivation();
     return;
   }
   if (m_surface != nullptr) {

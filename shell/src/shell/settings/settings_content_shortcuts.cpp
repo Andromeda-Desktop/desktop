@@ -359,7 +359,7 @@ namespace settings {
       static constexpr std::array<std::string_view, 26> kShell{
           "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
           "panel-toggle control-center", "panel-toggle notifications",  "panel-toggle session",
-          "panel-toggle wallpaper",      "settings-toggle",             "activity-open",
+          "panel-open wallpaper",        "settings-open",               "activity-open",
           "window-switcher",             "session lock",                "screenshot-region",
           "screenshot-fullscreen",       "screenshot-window",           "screenshot-annotate",
           "screen-record-toggle",        "volume-up",                   "volume-down",

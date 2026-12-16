@@ -56,11 +56,13 @@ float WallpaperWindow::uiScale() const {
 }
 
 void WallpaperWindow::toggle(wl_output* output) {
-  if (isOpen()) {
+  if (isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
+      && (output == nullptr || m_wayland->outputForSurface(m_surface->wlSurface()) == output)
+      && (m_selectPopup == nullptr || !m_selectPopup->isSelectDropdownOpen())) {
     close();
-  } else {
-    open(output);
+    return;
   }
+  open(output);
 }
 
 void WallpaperWindow::open(wl_output* output) {
@@ -68,6 +70,7 @@ void WallpaperWindow::open(wl_output* output) {
     return;
   }
   if (isOpen()) {
+    m_surface->requestActivation();
     return;
   }
   if (m_surface != nullptr) {
@@ -87,6 +90,12 @@ void WallpaperWindow::open(wl_output* output) {
   m_surface->setRenderContext(m_renderContext);
   m_surface->setAnimationManager(&m_animations);
   m_surface->setClosedCallback([this] { destroyWindow(); });
+  m_surface->setOutputChangedCallback([this](wl_output* currentOutput) {
+    m_output = currentOutput;
+    if (m_selectPopup != nullptr) {
+      m_selectPopup->setParent(m_surface.get(), m_wayland->outputId(currentOutput));
+    }
+  });
   m_surface->setConfigureCallback([this](std::uint32_t, std::uint32_t) {
     if (m_surface != nullptr) {
       m_surface->requestLayout();
