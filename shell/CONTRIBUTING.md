@@ -237,7 +237,6 @@ src/
     overview/       Overview capture helpers
     panel/          Panel base, manager, attached-panel context
     polkit/         Polkit prompt panel
-    screen_corners/ Screen corner overlays
     session/        Session panel and action runners
     settings/       Settings window, setting controls, registries, popups
     setup_wizard/   First-run setup wizard

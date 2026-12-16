@@ -48,6 +48,7 @@
 #include "scene/hint_rect.h"
 #include "scene/launch_feedback.h"
 #include "scene/quit_confirm.h"
+#include "scene/screen_corners.h"
 #include "util/private_state_file.h"
 #include "view/snap_assist.h"
 #include "scene/ssd_frame.h"
@@ -65,6 +66,7 @@
 #include "server/greeter_mode.h"
 #include "server/app_menu.h"
 #include "server/focus_grab.h"
+#include "server/toplevel_thumbnail.h"
 #include "server/fifo.h"
 #include "server/xdg_session.h"
 #include "server/ipc.h"
@@ -157,6 +159,8 @@ namespace andromeda {
     constexpr Logger kLog("server");
     // Long enough for a resumed GPU and panel to show one frame; an output still silent then is stuck.
     constexpr int kResumeCheckMs = 5000;
+    // A frame callback of a shown surface is answered within one refresh; one waiting this long is lost.
+    constexpr int64_t kLockFrameStaleNs = 1'000'000'000;
     constexpr size_t kWaylandClientBufferSize = 1024 * 1024;
     // Security-context clients only receive reviewed, ordinary application
     // protocols. New globals stay unavailable until they are classified here.
@@ -1160,6 +1164,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_lockBlank->node, false);
     wlr_scene_node_set_enabled(&m_lockTree->node, false);
     m_heldFrameTree = wlr_scene_tree_create(&m_scene->tree);
+    m_screenCornersTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_lower_to_bottom(&m_backdrop->node);
     m_effects.syncLightLayer();
 
@@ -1231,6 +1236,7 @@ namespace andromeda {
     m_toplevelCaptureSourceManager = wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(m_display, 1);
     m_toplevelCaptureRequest.notify = onToplevelCaptureRequest;
     wl_signal_add(&m_toplevelCaptureSourceManager->events.new_request, &m_toplevelCaptureRequest);
+    m_toplevelThumbnails = std::make_unique<ToplevelThumbnailManager>(*this);
 
     m_workspaceManager = wlr_ext_workspace_manager_v1_create(m_display, 1);
     m_workspaceCommit.notify = onWorkspaceCommit;
@@ -1897,6 +1903,22 @@ namespace andromeda {
                   );
                 }
               }
+              // A lock client that waits on an unanswered frame callback never draws again: a frozen lock screen.
+              if (const SessionLock* lock = server->sessionLock()) {
+                const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch()
+                )
+                                          .count();
+                for (const auto& surface : lock->surfaces()) {
+                  const Output* output = server->outputFromWlr(surface->output());
+                  if (output == nullptr || !output->wlr()->enabled || output->dpmsOff() || output->resumeStall()) {
+                    continue;
+                  }
+                  if (const std::optional<std::string> stale = surface->staleFrameCallback(nowNs, kLockFrameStaleNs)) {
+                    kLog.warn("output '{}': lock surface frame callback unanswered ({})", output->wlr()->name, *stale);
+                  }
+                }
+              }
               if (!stalled) {
                 kLog.info("resume check: every shown output presented a frame");
               }
@@ -2421,6 +2443,7 @@ namespace andromeda {
     });
     m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
     m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
+    m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
     m_configWatcher->watch(configWatchPaths());
     showConfigDiagnostics();
     m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_quitConfirmTree);
@@ -3101,7 +3124,9 @@ namespace andromeda {
     }
   }
 
-  void Server::CloseSnapshot::applyShrink(int width, int height) {
+  void Server::CloseSnapshot::applyShrink(int width, int height, std::optional<MotionAnchor> crop) {
+    const int shiftX = crop && crop->right ? m_captured.width - width : 0;
+    const int shiftY = crop && crop->bottom ? m_captured.height - height : 0;
     // Every border in a snapshot comes from one window, so the first one carries its ring.
     const BorderSnapshot captured = m_borders.empty() ? BorderSnapshot{} : m_borders.front();
     // Once the box is thinner than its own ring, shrink the ring with it so the decorated geometry collapses
@@ -3113,13 +3138,16 @@ namespace andromeda {
     const int outerWidth = static_cast<int>(std::lround(captured.outerWidth * ringScale));
     const int radius = static_cast<int>(std::lround(captured.cornerRadius * ringScale));
     const int padding = static_cast<int>(std::lround(captured.padding * ringScale));
-    const int top = m_captured.height > 0
+    const int top = crop ? m_topExtension
+        : m_captured.height > 0
         ? static_cast<int>(std::lround(static_cast<double>(m_topExtension) * height / m_captured.height))
         : 0;
     BorderRing ring = makeBorderRing(width, height + top, radius, innerWidth, outerWidth, padding);
-    ring.box.y -= top;
+    ring.box.x += shiftX;
+    ring.box.y += shiftY - top;
     const bool ringVisible = innerWidth + outerWidth > 0;
-    wlr_box treeClip = m_borders.empty() || !ringVisible ? wlr_box{0, -top, width, height + top} : ring.box;
+    wlr_box treeClip =
+        m_borders.empty() || !ringVisible ? wlr_box{shiftX, shiftY - top, width, height + top} : ring.box;
     // A frozen drag deformation draws past the box by its slot's expand.
     const int expand = wlr_scene_node_animation_expand(&m_tree->node);
     treeClip = {treeClip.x - expand, treeClip.y - expand, treeClip.width + 2 * expand, treeClip.height + 2 * expand};
@@ -3127,9 +3155,9 @@ namespace andromeda {
 
     if (m_content != nullptr && m_captured.width > 0 && m_captured.height > 0) {
       // Scale the frozen buffers into the shrinking box just like a live view's presented resize. The windows_out
-      // AnimatedValue remains the sole lifecycle clock.
-      const double scaleX = static_cast<double>(width) / m_captured.width;
-      const double scaleY = static_cast<double>(height) / m_captured.height;
+      // AnimatedValue remains the sole lifecycle clock. A cropped box shows them at their captured size.
+      const double scaleX = crop ? 1.0 : static_cast<double>(width) / m_captured.width;
+      const double scaleY = crop ? 1.0 : static_cast<double>(height) / m_captured.height;
       for (const Buffer& buffer : m_buffers) {
         wlr_scene_node_set_position(
             &buffer.node->node, static_cast<int>(std::lround(buffer.x * scaleX)),
@@ -3168,7 +3196,7 @@ namespace andromeda {
         wlr_scene_blur_set_corner_radii(blur.node, corner_radii_new(radius(0), radius(1), radius(2), radius(3)));
       }
       if (m_content != m_tree) {
-        const wlr_box contentClip{0, 0, width, height};
+        const wlr_box contentClip{shiftX, shiftY, width, height};
         wlr_scene_tree_set_clip(m_content, &contentClip);
       }
     }
@@ -3206,6 +3234,23 @@ namespace andromeda {
       return;
     }
     const bool sized = m_captured.width > 0 && m_captured.height > 0;
+    if (m_follow && sized) {
+      const wlr_box& box = m_follow->box;
+      const bool shown = box.width > 0 && box.height > 0;
+      const int shiftX = m_follow->anchor.right ? m_captured.width - box.width : 0;
+      const int shiftY = m_follow->anchor.bottom ? m_captured.height - box.height : 0;
+      wlr_scene_node_set_position(&m_tree->node, m_canvasX + box.x - shiftX, m_canvasY + box.y - shiftY);
+      (void)wlr_scene_node_set_animation_output_clip(&m_tree->node, nullptr);
+      wlr_scene_node_set_enabled(&m_tree->node, shown);
+      if (m_shadow.tree != nullptr) {
+        wlr_scene_node_set_position(&m_shadow.tree->node, m_canvasX + box.x, m_canvasY + box.y);
+        wlr_scene_node_set_enabled(&m_shadow.tree->node, shown);
+      }
+      if (shown) {
+        applyShrink(box.width, box.height, m_follow->anchor);
+      }
+      return;
+    }
     const bool targeted = m_target.has_value() && sized && m_tree->node.parent != nullptr;
     const bool shrinks = targeted || (m_shrinkTo < 1.0 && sized);
     const double closeProgress = 1.0 - std::clamp(m_alpha.current(), 0.0, 1.0);
@@ -3261,6 +3306,27 @@ namespace andromeda {
     applyPresentation();
   }
 
+  void Server::CloseSnapshot::follow(const wlr_box& box, MotionAnchor anchor) {
+    if (!m_follow) {
+      m_alpha.snap(1.0);
+      m_slide.snap(0.0);
+      m_shrinkTo = 1.0;
+      wlr_scene_node_set_animation(&m_tree->node, static_cast<unsigned>(m_event), nullptr, nullptr);
+      applyFade();
+    }
+    m_follow = Follow{.box = box, .anchor = anchor};
+    m_hold = Hold::Armed;
+    applyPresentation();
+  }
+
+  void Server::CloseSnapshot::release(bool fadeOut) {
+    m_hold = Hold::None;
+    if (fadeOut && m_follow && m_follow->box.width > 0 && m_follow->box.height > 0) {
+      const auto& close = config().animation.windowsOut;
+      m_alpha.retarget(0.0, std::max(close.durationMs, 1), close.curve);
+    }
+  }
+
   bool Server::CloseSnapshot::tickAnimations(double nowMsec) {
     if (m_hold == Hold::Armed) {
       m_hold = Hold::Timing;
@@ -3283,6 +3349,12 @@ namespace andromeda {
     if (!movedAlpha && !movedSlide) {
       return false;
     }
+    applyFade();
+    applyPresentation();
+    return m_alpha.animating() || m_slide.animating();
+  }
+
+  void Server::CloseSnapshot::applyFade() {
     // A lifecycle shader fades the whole snapshot at once, so its buffers and borders stay opaque under it.
     const FadeFacts facts{
         .animating = true,
@@ -3317,9 +3389,6 @@ namespace andromeda {
       color[3] *= effectSlides(facts) ? alpha : std::clamp(static_cast<float>(m_alpha.current()), 0.0F, 1.0F);
       wlr_scene_shadow_set_color(m_shadow.node, color.data());
     }
-
-    applyPresentation();
-    return m_alpha.animating() || m_slide.animating();
   }
 
   void Server::registerAnimatable(Animatable* animatable) {
@@ -3580,10 +3649,10 @@ namespace andromeda {
     }
   }
 
-  void Server::releaseCloseSnapshot(CloseSnapshotId id) {
+  void Server::releaseCloseSnapshot(CloseSnapshotId id, bool fadeOut) {
     for (const auto& snapshot : m_closeSnapshots) {
       if (snapshot->id() == id) {
-        snapshot->release();
+        snapshot->release(fadeOut);
         return;
       }
     }
@@ -3593,6 +3662,15 @@ namespace andromeda {
     for (const auto& snapshot : m_closeSnapshots) {
       if (snapshot->id() == id) {
         snapshot->setTarget(box);
+        return;
+      }
+    }
+  }
+
+  void Server::followCloseSnapshot(CloseSnapshotId id, const wlr_box& box, MotionAnchor anchor) {
+    for (const auto& snapshot : m_closeSnapshots) {
+      if (snapshot->id() == id) {
+        snapshot->follow(box, anchor);
         return;
       }
     }

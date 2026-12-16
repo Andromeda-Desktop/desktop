@@ -3,7 +3,8 @@
 HEADLESS_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) # canonical: --trust-binary matches /proc/<pid>/exe
 
 # headless_compositor RUNTIME OUTPUTS CONFIG [-uVAR | VAR=VALUE]... [-- WRAPPER...]: execs ${ANDROMEDA} headless with
-# RUNTIME as XDG_RUNTIME_DIR, OUTPUTS headless outputs and CONFIG; binaries under the repo, /usr/bin and RUNTIME (test
+# RUNTIME as XDG_RUNTIME_DIR, OUTPUTS headless outputs and CONFIG (empty for the installed layered lookup);
+# binaries under the repo, /usr/bin and RUNTIME (test
 # helpers built there) are trusted. Run it in the background (`headless_compositor ... &`):
 # the backgrounded subshell execs, so $! is the compositor (or WRAPPER, which must exec it). The caller redirects its
 # output. The compositor runs in its own dev-headless-* user scope unless the caller is already in one (DESKTOP_SCOPED)
@@ -11,7 +12,8 @@ HEADLESS_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) # canonical: -
 headless_compositor() {
   local runtime=$1 outputs=$2 config=$3
   shift 3
-  local unset=(-u WAYLAND_DISPLAY -u DISPLAY) assign=() wrapper=()
+  local unset=(-u WAYLAND_DISPLAY -u DISPLAY) assign=() wrapper=() config_arg=()
+  [[ -z $config ]] || config_arg=(-c "$config")
   while (($#)); do
     case $1 in
       --) shift; wrapper=("$@"); break ;;
@@ -24,7 +26,7 @@ headless_compositor() {
   exec "$HEADLESS_ROOT/tools/scope.sh" headless env "${unset[@]}" XDG_RUNTIME_DIR="$runtime" XDG_STATE_HOME="$runtime/xdg-state" WLR_BACKENDS=headless \
     WLR_LIBINPUT_NO_DEVICES=1 \
     WLR_HEADLESS_OUTPUTS="$outputs" "${assign[@]}" "${wrapper[@]}" \
-    "${ANDROMEDA:?}" -c "$config" --trust-binary "$HEADLESS_ROOT/" --trust-binary /usr/bin/ --trust-binary "$runtime/"
+    "${ANDROMEDA:?}" "${config_arg[@]}" --trust-binary "$HEADLESS_ROOT/" --trust-binary /usr/bin/ --trust-binary "$runtime/"
 }
 
 # wait_compositor PID PATH [TIMEOUT_S]: waits until the socket PATH exists. Returns 1 when PID exits first, 124 on timeout

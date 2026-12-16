@@ -849,6 +849,7 @@ namespace {
         {"Slice", sdbus::Variant{std::string("app.slice")}},
         {"CollectMode", sdbus::Variant{std::string("inactive-or-failed")}},
         {"CPUWeight", sdbus::Variant{std::uint64_t{1000}}},
+        {"OOMPolicy", sdbus::Variant{std::string("continue")}},
     };
     try {
       manager->callMethodAsync("StartTransientUnit")

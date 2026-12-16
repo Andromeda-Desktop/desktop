@@ -3,7 +3,8 @@
 // on stdin unlocks the session and prints "unlocked", which is what lets a check
 // compare focus before and after a real lock cycle. The deferred mode accepts
 // explicit "commit" and "unlock" commands. "finished" means the compositor
-// refused or dropped the lock.
+// refused or dropped the lock. "frame" requests a frame callback on every lock
+// surface and prints "frame-done" as each is answered.
 // LOG_LOCK_INPUT also logs keyboard input received by the real lock surfaces.
 
 #include "ext-session-lock-v1-client-protocol.h"
@@ -175,6 +176,14 @@ namespace {
   void registryRemove(void*, wl_registry*, uint32_t) {}
   constexpr wl_registry_listener kRegistryListener = {.global = registryGlobal, .global_remove = registryRemove};
 
+  constexpr wl_callback_listener kFrameListener = {
+      .done = [](void*, wl_callback* callback, uint32_t) {
+        wl_callback_destroy(callback);
+        std::println("frame-done");
+        std::fflush(stdout);
+      },
+  };
+
   void handleDeferredCommand(State& state, std::string_view command) {
     if (command == "commit") {
       if (!state.paintBuffers) {
@@ -182,6 +191,11 @@ namespace {
         for (LockOutput& output : state.outputs) {
           commitBuffer(output);
         }
+      }
+    } else if (command == "frame") {
+      for (LockOutput& output : state.outputs) {
+        wl_callback_add_listener(wl_surface_frame(output.surface), &kFrameListener, nullptr);
+        wl_surface_commit(output.surface);
       }
     } else if (command == "unlock") {
       state.unlockRequested = true;

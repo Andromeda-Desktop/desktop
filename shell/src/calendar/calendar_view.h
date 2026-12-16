@@ -2,7 +2,9 @@
 
 #include <utility>
 #include <chrono>
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +27,10 @@ namespace calendar_view {
     [[nodiscard]] bool valid() const noexcept { return year != 0 && month >= 0 && day > 0; }
     bool operator==(const Date&) const = default;
   };
+
+  // Gregorian is the default; Nepali draws the Bikram Sambat month around the same Gregorian days (selection, events
+  // and today stay Gregorian dates).
+  enum class CalendarSystem : std::uint8_t { Gregorian, Nepali };
 
   struct State {
     Date current;
@@ -53,11 +59,14 @@ namespace calendar_view {
     Label& monthLabel;
     const CalendarSnapshot* snapshot = nullptr;
     Date selected;
-    int monthOffset = 0;
+    int monthOffset = 0; // months from today's month, counted in `system`
+    CalendarSystem system = CalendarSystem::Gregorian;
     bool showWeekNumbers = false;
     float scale = 1.0F;
     MonthLayout layout;
     std::string fontFamily;
+    // Replaces the month label's "Today" hint when set.
+    std::string monthLabelTooltip;
     std::function<void(Date date, int monthShift)> onDateSelected;
     std::function<void(Date date)> onDateRightClicked;
   };
@@ -90,6 +99,12 @@ namespace calendar_view {
   };
 
   [[nodiscard]] State stateForOffset(int monthOffset);
+  // The month offset (from today's month, in `system`) of the month that holds `date`; none outside the B.S. table.
+  [[nodiscard]] std::optional<int> monthOffsetOf(Date date, CalendarSystem system);
+  // False for a Nepali month outside the B.S. table.
+  [[nodiscard]] bool monthAvailable(int monthOffset, CalendarSystem system);
+  // "1 Poush 2083" for a Gregorian date; empty outside the B.S. table.
+  [[nodiscard]] std::string nepaliDateText(Date date);
   [[nodiscard]] int dateKey(Date date) noexcept;
   // The local days an event covers as dateKey values (all-day events end the day before their end stamp).
   [[nodiscard]] std::pair<int, int> eventDayRange(const CalendarEvent& event);

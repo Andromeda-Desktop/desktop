@@ -3,6 +3,8 @@
 #include "capture/screencopy_util.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
+// Needs the ext-image-capture-source declarations above.
+#include "andromeda-toplevel-thumbnail-v1-client-protocol.h"
 #include "compositors/shell_wayland_connection.h"
 
 #include <algorithm>
@@ -140,6 +142,12 @@ std::optional<ScreencopyImage> capture::makeToplevelThumbnail(
   }
   screencopy::orientCaptureForTransform(image, transform);
   return image;
+}
+
+capture::ToplevelCaptureSource
+capture::toplevelCaptureSource(bool boundedSourceOffered, int maxWidth, int maxHeight) noexcept {
+  return boundedSourceOffered && maxWidth > 0 && maxHeight > 0 ? ToplevelCaptureSource::Bounded
+                                                               : ToplevelCaptureSource::FullSize;
 }
 
 struct ToplevelThumbnailCapturePending {
@@ -379,9 +387,17 @@ void ToplevelThumbnailCapture::capture(
   m_pending->owner = this;
   m_pending->maxWidth = maxWidth;
   m_pending->maxHeight = maxHeight;
-  m_pending->source = ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
-      m_wayland.foreignToplevelImageCaptureSourceManager(), handle
-  );
+  andromeda_toplevel_thumbnail_manager_v1* thumbnails = m_wayland.toplevelThumbnailManager();
+  if (capture::toplevelCaptureSource(thumbnails != nullptr, maxWidth, maxHeight)
+      == capture::ToplevelCaptureSource::Bounded) {
+    m_pending->source = andromeda_toplevel_thumbnail_manager_v1_create_source(
+        thumbnails, handle, static_cast<std::uint32_t>(maxWidth), static_cast<std::uint32_t>(maxHeight)
+    );
+  } else {
+    m_pending->source = ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
+        m_wayland.foreignToplevelImageCaptureSourceManager(), handle
+    );
+  }
   if (m_pending->source == nullptr) {
     fail("failed to create foreign-toplevel capture source");
     return;

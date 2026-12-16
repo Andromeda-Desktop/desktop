@@ -52,6 +52,8 @@ namespace {
   constexpr int kSepMargin = 4;
   constexpr int kSepExtra = 2 * kSepMargin + 1 + kGap;
   constexpr auto kRefresh = std::chrono::milliseconds(1000);
+  // Longest a switch keeps the previous button's cards while the new snapshots arrive.
+  constexpr auto kSwapWait = std::chrono::milliseconds(120);
 } // namespace
 
 TaskbarPreview::TaskbarPreview(CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext)
@@ -109,21 +111,23 @@ void TaskbarPreview::open(Request request) {
     }
     m_cards.push_back({.window = window});
   }
+  std::erase_if(m_snapshots, [this](const auto& entry) { return !handleLive(entry.second.handle); });
   for (Card& card : m_cards) {
     const auto kept = std::ranges::find_if(previous, [&](const Card& old) {
       return old.window.extHandle != nullptr && old.window.extHandle == card.window.extHandle;
     });
     if (kept != previous.end()) {
       card.snapshot = kept->snapshot;
+    } else if (const auto cached = m_snapshots.find(card.window.identifier);
+               cached != m_snapshots.end() && cached->second.handle == card.window.extHandle) {
+      card.snapshot = cached->second.image;
     }
   }
   m_hasHover = false;
   const PopupSurfaceConfig config = surfaceConfig();
   if (reuse) {
-    m_surface->resize(config.width, config.height, false);
-    m_surface->repositionAnchor(config);
-    popup_chrome::setContentInputRegion(*m_surface, m_chrome);
-    requestRebuild();
+    m_swapPending = true;
+    m_swapTimer.start(kSwapWait, [this] { finishSwap(); });
   } else {
     // Set the initial transform before configure can build the scene.
     m_scale = 0.92F;
@@ -138,7 +142,7 @@ void TaskbarPreview::open(Request request) {
       }
       m_renderContext.makeCurrent(m_surface->renderTarget());
       // A rebuild replaces the card areas and cancels a press on them, so it waits for the release.
-      if (m_sceneRoot == nullptr || ((needsLayout || m_dirty) && !m_buttonHeld)) {
+      if (canBuild() && (m_sceneRoot == nullptr || ((needsLayout || m_dirty) && !m_buttonHeld))) {
         build();
       }
     });
@@ -156,6 +160,28 @@ void TaskbarPreview::open(Request request) {
   // Shown first: captureNext() skips a closing preview, and a reopen during the Return fade is still closing.
   driveShown(true);
   captureNext();
+  finishSwapWhenReady();
+}
+
+bool TaskbarPreview::canBuild() const { return !m_swapPending && !m_surface->repositionPending(); }
+
+void TaskbarPreview::finishSwapWhenReady() {
+  if (m_swapPending && std::ranges::all_of(m_cards, [this](const Card& card) {
+        return card.snapshot != nullptr || !capturable(card.window);
+      })) {
+    finishSwap();
+  }
+}
+
+void TaskbarPreview::finishSwap() {
+  if (!m_swapPending || m_surface == nullptr) {
+    return;
+  }
+  m_swapPending = false;
+  m_swapTimer.stop();
+  m_surface->retarget(surfaceConfig());
+  popup_chrome::setContentInputRegion(*m_surface, m_chrome);
+  requestRebuild();
 }
 
 PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
@@ -233,6 +259,8 @@ void TaskbarPreview::close() {
     return;
   }
   m_closing = true;
+  m_swapPending = false;
+  m_swapTimer.stop();
   m_refresh.stop();
   m_capture->cancelInFlight();
   m_pointerInside = false;
@@ -246,6 +274,8 @@ void TaskbarPreview::closeNow() {
   m_animations.cancelAll();
   m_scaleAnim = m_opacityAnim = m_lensLeadAnim = m_lensTrailAnim = m_lensFadeAnim = 0;
   m_closing = false;
+  m_swapPending = false;
+  m_swapTimer.stop();
   m_refresh.stop();
   m_capture->cancelInFlight();
   m_input.setSceneRoot(nullptr);
@@ -361,34 +391,45 @@ void TaskbarPreview::applyLens() {
   }
 }
 
+bool TaskbarPreview::handleLive(const ext_foreign_toplevel_handle_v1* handle) const {
+  bool live = false;
+  m_platform.wayland().visitExtToplevelHandles([&](ext_foreign_toplevel_handle_v1* h) { live |= h == handle; });
+  return handle != nullptr && live;
+}
+
+// A minimized window has no fresh frame; its card keeps the icon.
+bool TaskbarPreview::capturable(const ToplevelInfo& window) const {
+  return handleLive(window.extHandle) && !(window.minimizeState.has_value() && window.minimizeState->minimized);
+}
+
 void TaskbarPreview::captureNext() {
   if (!isOpen() || m_capture->busy()) {
     return;
   }
   while (m_nextCapture < m_cards.size()) {
     const ToplevelInfo& window = m_cards[m_nextCapture].window;
-    ext_foreign_toplevel_handle_v1* handle = window.extHandle;
     const std::size_t index = m_nextCapture++;
-    // A minimized window has no fresh frame; its card keeps the icon.
-    bool live = false;
-    m_platform.wayland().visitExtToplevelHandles([&](ext_foreign_toplevel_handle_v1* h) { live |= h == handle; });
-    if (handle == nullptr || !live
-        || (window.minimizeState.has_value() && window.minimizeState->minimized)) {
+    if (!capturable(window)) {
       continue;
     }
     const auto s = m_request.contentScale;
     m_capture->capture(
-        handle, static_cast<int>(std::lround(m_thumbW * s)), static_cast<int>(std::lround(m_thumbH * s)),
+        window.extHandle, static_cast<int>(std::lround(m_thumbW * s)), static_cast<int>(std::lround(m_thumbH * s)),
         [this, index](std::optional<ScreencopyImage> image, const std::string& error) {
           if (isOpen() && error.empty() && image.has_value() && index < m_cards.size()) {
-            m_cards[index].snapshot = std::make_shared<ScreencopyImage>(std::move(*image));
+            Card& card = m_cards[index];
+            card.snapshot = std::make_shared<ScreencopyImage>(std::move(*image));
+            m_snapshots[card.window.identifier] = {.handle = card.window.extHandle, .image = card.snapshot};
             requestRebuild();
+            finishSwapWhenReady();
           }
           captureNext();
         }
     );
     return;
   }
+  // Nothing more will land for a card that failed to capture.
+  finishSwap();
   // Every card has a snapshot: refresh them while the popover stays open. A snap group that formed or broke up since
   // the popover opened (it stays open over the same button) rebuilds the cards.
   m_refresh.start(kRefresh, [this] {

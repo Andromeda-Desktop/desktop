@@ -10,6 +10,7 @@
 #include "protocols/toml.h"
 #include "ui/ui_settings.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -213,10 +214,11 @@ public:
   [[nodiscard]] std::vector<std::pair<std::vector<std::string>, std::string>>
   stashedOutside(const OverrideStash& stash) const;
   bool clearOverride(const std::vector<std::string>& path);
-  // Moves [shell.animation] out of the overrides file to the compositor; call it on every compositor settings batch.
-  // The first batch sends each non-default value through `set` (key, value). The section goes once a batch shows every
-  // sent value through `value`; a refusal (`failure` not empty) keeps it, so the next start tries again.
-  void moveLegacyAnimationSettings(
+  // Moves [shell.animation] and [shell.screen_corners] out of the overrides file to the compositor; call it on every
+  // compositor settings batch. The first batch sends each non-default value through `set` (key, value). A section goes
+  // once a batch shows every value sent for it through `value`; a refusal (`failure` not empty) keeps it, so the next
+  // start tries again.
+  void moveLegacyCompositorSettings(
       const std::function<std::string(std::string_view key)>& value, std::string_view failure,
       const std::function<void(const std::string& key, const std::string& value)>& set
   );
@@ -363,9 +365,17 @@ private:
   };
   ScaleKeysSet m_scaleKeysSet;
 
-  enum class LegacyAnimationMove : std::uint8_t { NotStarted, Waiting, Finished };
-  LegacyAnimationMove m_legacyAnimationMove = LegacyAnimationMove::NotStarted;
-  std::vector<std::pair<std::string, std::string>> m_legacyAnimationSent;
+  enum class LegacyCompositorMove : std::uint8_t { NotStarted, Waiting, Finished };
+  struct LegacyCompositorSection {
+    std::string_view name;
+    std::vector<std::pair<std::string, std::string>> (*settings)(const toml::table& root);
+    LegacyCompositorMove move = LegacyCompositorMove::NotStarted;
+    std::vector<std::pair<std::string, std::string>> sent;
+  };
+  std::array<LegacyCompositorSection, 2> m_legacyCompositorSections{{
+      {"animation", &noctalia::config::legacyShellAnimationSettings},
+      {"screen_corners", &noctalia::config::legacyShellScreenCornersSettings},
+  }};
   enum class CompositorThemeKeyMove : std::uint8_t { Pending, Done };
   CompositorThemeKeyMove m_compositorThemeKeyMove = CompositorThemeKeyMove::Pending;
 

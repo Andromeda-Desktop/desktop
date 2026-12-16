@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "dbus/network/iwd_diagnostics.h"
 #include "dbus/network/iwd_secret_agent.h"
+#include "dbus/network/property_read.h"
 #include "dbus/system_bus.h"
 #include "system/rfkill_helper.h"
 
@@ -457,6 +458,41 @@ bool IwdService::activateAccessPoint(const AccessPointInfo& ap, const std::strin
   return activateAccessPoint(ap);
 }
 
+bool IwdService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) {
+  if (ssid.empty() || m_deviceNames.empty()) {
+    return false;
+  }
+  if (security == HiddenSecurity::Password) {
+    if (psk.empty()) {
+      return false;
+    }
+    if (m_secretAgent == nullptr) {
+      kLog.warn("IWD secret agent not available; cannot connect to secured network");
+      return false;
+    }
+    m_pendingPsk.emplace(std::string_view(psk));
+  }
+  try {
+    m_connectProxy =
+        sdbus::createProxy(m_bus.connection(), kIwdBusName, sdbus::ObjectPath{m_deviceNames.begin()->first});
+    m_connectProxy->callMethodAsync("ConnectHiddenNetwork")
+        .onInterface(kStationInterface)
+        .withArguments(ssid)
+        .uponReplyInvoke([this, ssid](std::optional<sdbus::Error> error) {
+          m_pendingPsk.reset();
+          if (error) {
+            kLog.warn("ConnectHiddenNetwork failed for {}: {}", ssid, error->what());
+          }
+          refresh();
+        });
+    return true;
+  } catch (const sdbus::Error& e) {
+    m_pendingPsk.reset();
+    kLog.warn("ConnectHiddenNetwork dispatch failed for {}: {}", ssid, e.what());
+    return false;
+  }
+}
+
 void IwdService::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
   const bool softBlocked = !enabled;
   bool rfkillDone = false;
@@ -534,6 +570,122 @@ void IwdService::forgetSsid(const std::string& ssid) {
 }
 
 bool IwdService::hasSavedConnection(const std::string& ssid) const { return m_knownNetworks.contains(ssid); }
+
+void IwdService::requestConnectionDetails(ConnectionDetailsCallback callback) {
+  if (!callback) {
+    return;
+  }
+  std::string devicePath;
+  if (m_state.kind == NetworkConnectivity::Wireless && m_state.connected) {
+    for (const auto& [path, name] : m_deviceNames) {
+      if (name == m_state.interfaceName) {
+        devicePath = path;
+        break;
+      }
+    }
+  }
+  if (devicePath.empty()) {
+    callback(std::nullopt);
+    return;
+  }
+
+  auto gather = std::make_shared<network_dbus::DetailsGather>();
+  gather->callback = std::move(callback);
+  const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
+  const auto read = [this, lifetimeToken, gather](
+                        const std::string& path, const char* interface,
+                        std::function<void(const network_dbus::PropertyMap&)> apply
+                    ) {
+    network_dbus::gatherProperties(m_bus, kIwdBusName, lifetimeToken, gather, path, interface, std::move(apply));
+  };
+
+  read(devicePath, kDeviceInterface, [gather](const network_dbus::PropertyMap& props) {
+    if (const auto address = network_dbus::propertyAs<std::string>(props, "Address")) {
+      gather->details.macAddress = *address;
+    }
+  });
+
+  const auto network = std::ranges::find_if(m_accessPoints, [&](const AccessPointInfo& ap) {
+    return ap.active && ap.ssid == m_state.ssid;
+  });
+  if (network != m_accessPoints.end()) {
+    read(network->path, kNetworkInterface, [gather](const network_dbus::PropertyMap& props) {
+      const auto type = network_dbus::propertyAs<std::string>(props, "Type").value_or("");
+      if (type == "open" || type == "psk" || type == "wep") {
+        gather->details.security = type;
+      } else if (type == "8021x") {
+        gather->details.security = "wpa-eap";
+      }
+    });
+  }
+
+  if (const auto known = m_knownNetworks.find(m_state.ssid); known != m_knownNetworks.end()) {
+    read(known->second, kKnownNetworkInterface, [gather](const network_dbus::PropertyMap& props) {
+      if (const auto autoconnect = network_dbus::propertyAs<bool>(props, "AutoConnect")) {
+        gather->details.autoconnect = *autoconnect;
+      }
+    });
+  }
+
+  ++gather->pending;
+  try {
+    std::shared_ptr<sdbus::IProxy> proxy =
+        sdbus::createProxy(m_bus.connection(), kIwdBusName, sdbus::ObjectPath{devicePath});
+    proxy->callMethodAsync("GetDiagnostics")
+        .onInterface(kStationDiagnosticInterface)
+        .uponReplyInvoke([lifetimeToken, gather, proxy](std::optional<sdbus::Error> error, VariantMap diagnostics) {
+          if (lifetimeToken.expired()) {
+            return;
+          }
+          if (error) {
+            kLog.debug("GetDiagnostics for details failed: {}", error->what());
+          } else {
+            if (const auto mhz = network_dbus::propertyAs<std::uint32_t>(diagnostics, "Frequency"); mhz && *mhz != 0U) {
+              gather->details.frequencyMhz = *mhz;
+            }
+            // TxBitrate is in units of 100 kbit/s.
+            if (const auto rate = network_dbus::propertyAs<std::uint32_t>(diagnostics, "TxBitrate");
+                rate && *rate >= 10U) {
+              gather->details.linkSpeedMbps = *rate / 10U;
+            }
+          }
+          gather->release();
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.debug("GetDiagnostics for details dispatch failed: {}", e.what());
+    gather->release();
+  }
+  gather->release();
+}
+
+bool IwdService::setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete) {
+  const auto known = m_knownNetworks.find(ssid);
+  if (known == m_knownNetworks.end()) {
+    return false;
+  }
+  try {
+    std::shared_ptr<sdbus::IProxy> proxy =
+        sdbus::createProxy(m_bus.connection(), kIwdBusName, sdbus::ObjectPath{known->second});
+    const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
+    proxy->setPropertyAsync("AutoConnect")
+        .onInterface(kKnownNetworkInterface)
+        .toValue(enabled)
+        .uponReplyInvoke([lifetimeToken, proxy, ssid, onComplete = std::move(onComplete)](
+                             std::optional<sdbus::Error> error
+                         ) {
+          if (error) {
+            kLog.warn("setting AutoConnect failed for {}: {}", ssid, error->what());
+          }
+          if (!lifetimeToken.expired() && onComplete) {
+            onComplete(!error.has_value());
+          }
+        });
+    return true;
+  } catch (const sdbus::Error& e) {
+    kLog.warn("setting AutoConnect dispatch failed for {}: {}", ssid, e.what());
+    return false;
+  }
+}
 
 void IwdService::emitChangedIfNeeded(NetworkState next) {
   const bool firstSnapshot = !m_hasStateSnapshot;

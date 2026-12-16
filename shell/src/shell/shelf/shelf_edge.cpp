@@ -316,7 +316,8 @@ namespace shelf {
     if (!m_closing && !m_receipt && !m_pending) m_surface->setInputRegion({bounds});
     const auto material = Style::islandGlass();
     const bool tint = m_surface->setGlassCard(GlassCard{
-        .rect = GlassRect::from(bounds), .radius = radius, .material = material, .node = m_card});
+        .rect = GlassRect::from(bounds), .radius = radius, .material = material, .node = m_card,
+        .adaptiveRoot = m_root.get()});
     m_card->setFill(tint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
     m_glass.apply(*m_surface, GlassSurface::Kind::Shape);
     if (first) {

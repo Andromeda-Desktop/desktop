@@ -27,6 +27,7 @@
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
+#include "scene/screen_corners.h"
 #include "server/allocator.h"
 #include "server/apps_bus.h"
 #include "server/backend_manager.h"
@@ -397,7 +398,22 @@ namespace andromeda {
     m_appliedBackdrop = applied;
   }
 
-  void Server::raiseLockTree() { wlr_scene_node_raise_to_top(&m_lockTree->node); }
+  void Server::raiseLockTree() {
+    wlr_scene_node_raise_to_top(&m_lockTree->node);
+    raiseScreenCorners();
+  }
+
+  void Server::raiseScreenCorners() {
+    if (m_screenCornersTree != nullptr) {
+      wlr_scene_node_raise_to_top(&m_screenCornersTree->node);
+    }
+  }
+
+  void Server::syncScreenCorners() {
+    if (m_screenCorners != nullptr) {
+      m_screenCorners->sync();
+    }
+  }
 
   void Server::onLayerKeyboardFocusChange(wl_listener* listener, void* /*data*/) {
     Server* self;

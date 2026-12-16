@@ -26,6 +26,13 @@ different from choosing a specific window in the switcher.
 
 ## Boundaries
 
+For an installed session with layered shortcuts, the exact old shipped
+`Mod+I` non-repeating `shell:settings-toggle` entry in the root config gives
+way to the new shipped `shell:settings-open` binding. Explicit `-c` configs,
+included bindings and customized options are unchanged. To keep the old
+toggle deliberately, put it in an included config or bind a different chord.
+
+
 Cold open, explicit toggle, deep links, gestures, unregistered utilities,
 legacy shells and third-party applications keep their existing paths. Decline
 unsettled placements, unsupported window groups and ambiguous destinations

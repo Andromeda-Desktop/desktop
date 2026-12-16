@@ -45,6 +45,10 @@ public:
   // The glass parts of the tile (preview frame, caption plate); the switcher blurs only these, not the tile bounds.
   [[nodiscard]] const Box* frame() const noexcept { return m_frame; }
   [[nodiscard]] const Box* captionBadge() const noexcept { return m_captionBadge; }
+  [[nodiscard]] Box* frame() noexcept { return m_frame; }
+  [[nodiscard]] Box* captionBadge() noexcept { return m_captionBadge; }
+  // True while the compositor draws the frame and caption plate tint: their own fills go clear.
+  void setGlassDrawn(bool drawn);
   void setShadowStyle(const RoundedRectStyle& style);
   void setShowCaption(bool show);
   void setShowAppIcon(bool show);
@@ -93,6 +97,7 @@ protected:
   bool m_captionVisible = false;
   bool m_wideCaption = false;
   bool m_showAppIcon = true;
+  bool m_glassDrawn = false;
   WindowSwitcherHorizontalPlacement m_iconPlacement = WindowSwitcherHorizontalPlacement::Left;
   WindowSwitcherHorizontalPlacement m_closePlacement = WindowSwitcherHorizontalPlacement::Right;
   WindowSwitcherTileDepth m_depth = WindowSwitcherTileDepth::Far;
