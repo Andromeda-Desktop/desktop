@@ -1,4 +1,4 @@
-name: Viewer deferred rebuild, undo, photo, PDF and split resize replay
+name: Viewer split unlock regression and focused pane tests
 on:
   push:
     branches: ['ci/viewer-123-main-recheck-c5688661']
@@ -318,10 +318,66 @@ jobs:
               failures.append('split')
           finally:
               close(p)
+          # A control first distinguishes a bad click or test fixture from text loss on resize.
+          def unlock_button():
+              r=rect()
+              region=shot().crop((r['x']+220,r['y']+100,r['x']+r['width'],r['y']+r['height']))
+              png=io.BytesIO()
+              region.resize((region.width*3,region.height*3)).save(png,format='PNG')
+              for psm in ['11','6','12']:
+                  lines=sp.run(['tesseract','stdin','stdout','--psm',psm,'tsv'],input=png.getvalue(),
+                              stdout=sp.PIPE,stderr=sp.DEVNULL,check=True).stdout.decode().splitlines()
+                  for line in lines:
+                      cells=line.split('\t')
+                      if len(cells)==12 and 'unlock' in cells[11].lower():
+                          return r['x']+220+int((int(cells[6])+int(cells[8])/2)/3)-100,r['y']+100+int((int(cells[7])+int(cells[9])/2)/3)
+              raise AssertionError('Could not locate split Unlock button')
+          for shrink in [False,True]:
+              p=sp.Popen([os.environ['VIEWER'],fixture/'portrait.png',fixture/'locked.pdf'],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+              try:
+                  wait_for(rect,'Locked split not mapped')
+                  resize(1100,730)
+                  time.sleep(1)
+                  y=row_y('portrait')
+                  point(rect()['x']+95,y,'pause','150','mod','ctrl','pause','160','click','272','pause','230','mod','none')
+                  time.sleep(1.5)
+                  x,y=unlock_button()
+                  print('Split test: focusing unlock form at',x,y,'with resize=',shrink)
+                  assert not pdf_visible(shot())
+                  assert sum(1 for r,g,b in shot().crop((320,150,1180,715)).getdata() if r>170 and g<90 and b<100)>9000,'No second pane'
+                  point(x,y,'pause','150','click','272')
+                  time.sleep(.4)
+                  write('-s','35','fixture')
+                  if shrink:
+                      resize(950,520)
+                  write('-s','35','only','-k','Return')
+                  time.sleep(1.6)
+                  unlocked=pdf_visible(shot())
+                  print('SPLIT-LOCK: resize=',shrink,'opened=',unlocked)
+                  assert unlocked == (not shrink or mode!='before'),('split partial entry',mode,shrink,unlocked)
+              except Exception as e:
+                  print('FAIL (split lock):',repr(e))
+                  failures.append('split lock')
+              finally:
+                  close(p)
           assert not failures, failures
           PY
           exit "$photo_rc"
           VIEWERSCRIPT
+          cat >/tmp/patch-viewer.py <<'PYTHON'
+          from pathlib import Path
+          def edit(file, before, after):
+              path=Path('apps/viewer/src')/file
+              contents=path.read_text()
+              assert contents.count(before)==1,before
+              path.write_text(contents.replace(before,after))
+          edit("viewer_window.h", "    void resizePhoto(float width, float height);", "    void resizePhoto(float width, float height);\n    void resizeUnlock(float width, float height);")
+          edit("viewer_window.h", "    Input* m_password = nullptr;", "    Node* m_unlockPane = nullptr;\n    Input* m_password = nullptr;")
+          edit("viewer_window.cpp", "    m_password = nullptr;", "    m_unlockPane = nullptr;\n    m_password = nullptr;")
+          edit("viewer_window.cpp", "    case Mode::Locked:\n      root->addChild", "    case Mode::Locked:\n      m_unlockPane = root.get();\n      root->addChild")
+          edit("viewer_window.cpp", "  void ViewerWindow::resizePhoto(float width, float height) {", "  // A split sizes the holder, not its child. Resize the unlock form itself rather than replacing\n  // the focused password field or copying its contents into document state.\n  void ViewerWindow::resizeUnlock(float width, float height) {\n    if (m_mode != Mode::Locked || m_unlockPane == nullptr || m_password == nullptr ||\n        (m_areaWidth == width && m_areaHeight == height)) {\n      return;\n    }\n    m_areaWidth = width;\n    m_areaHeight = height;\n    m_unlockPane->setSize(width, height);\n    Node* row = m_password->parent();\n    row->setSize(std::min(Tokens::componentEmptyMaxWidth * m_window.uiScale(), width), row->height());\n  }\n\n  void ViewerWindow::resizePhoto(float width, float height) {")
+          edit("viewer_tabs.cpp", "    // An image shows in a node", "    doc.resizeUnlock(width, height);\n    // An image shows in a node")
+          PYTHON
           cat >/tmp/force-viewer.py <<'PYTHON'
           from pathlib import Path
           def hook(name, anchor, code, after=False):
@@ -347,7 +403,7 @@ jobs:
               requestRebuild();""")
           PYTHON
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
-            -v /tmp/force-viewer.py:/force.py:ro -v /tmp/viewer-refit.sh:/verify.sh:ro -v "$RUNNER_TEMP/viewer-resize:/evidence" \
+            -v /tmp/patch-viewer.py:/patch.py:ro -v /tmp/force-viewer.py:/force.py:ro -v /tmp/viewer-refit.sh:/verify.sh:ro -v "$RUNNER_TEMP/viewer-resize:/evidence" \
             -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold -e CARGO_PROFILE_DEV_DEBUG=0 \
             viewer-test bash -eux -o pipefail -c '
               just --list
@@ -365,6 +421,11 @@ jobs:
               done
               c++ -std=c++23 -I"$d" compositor/tests/harness/clients/pointer_client.cpp "$d"/*.o \
                 $(pkg-config --libs wayland-client xkbcommon) -o /tmp/viewer-pointer
+              timeout 240 dbus-run-session -- bash /verify.sh before
+              python3 /patch.py
+              python3 tools/core-check.py
+              tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
+              git hash-object apps/viewer/src/viewer_window.h apps/viewer/src/viewer_window.cpp apps/viewer/src/viewer_tabs.cpp
               timeout 240 dbus-run-session -- bash /verify.sh candidate
               python3 /force.py
               tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
@@ -378,6 +439,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: viewer-resize-check-b2364c8f
+          name: viewer-split-replay
           path: ${{ runner.temp }}/viewer-resize
           retention-days: 5
