@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: b833a9253a5499bc7566b9f48d1f8c656175b4fd
+          fetch-depth: 3
           persist-credentials: false
       - name: Build Ubuntu test image
         run: |
@@ -55,17 +56,40 @@ jobs:
           test -c /dev/udmabuf || sudo modprobe udmabuf
           sudo chgrp "$(id -g)" /dev/udmabuf
           sudo chmod 660 /dev/udmabuf
-      - name: Resume, queue, subtitle and PiP compatibility on headless Andromeda
+      - name: Compare untouched drag and resume checks against PR 144 on this same runner
         run: |
-          set -o pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
-            --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
-              failed=0
-              for test in player_resume player_pip_subs player_library; do
-                OUT=/src/player-evidence/$test ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash "tests/e2e/$test.sh" || failed=1
-              done
-              exit "$failed"
-            ' |& tee player-evidence/replay.log
+          set -euo pipefail
+          parent=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
+          test "$(git rev-parse HEAD~2)" = "$parent"
+          mapfile -t changes < <(git diff --name-only "$parent" HEAD)
+          test "${#changes[@]}" = 7
+          failed=0
+          for variant in before after; do
+            target=HEAD
+            if [ "$variant" = before ]; then target="$parent"; fi
+            git archive "$target" -- "${changes[@]}" | tar -x -m
+            git diff --exit-code "$target" -- apps/player
+            if ! docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
+                -e "variant=$variant" -e WLR_RENDERER_FORCE_SOFTWARE=1 --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
+                tools/build.sh ninja -j4 -C apps/player/build andromeda-player
+                failure=0
+                for attempt in 1 2 3; do
+                  echo "$variant attempt $attempt"
+                  export OUT=/src/player-evidence/$variant-$attempt
+                  mkdir -p "$OUT"
+                  if ! ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash -x tests/e2e/player_resume.sh 2>"$OUT/trace"; then
+                    failure=1
+                  fi
+                  grep -E "^(\\+ (p|w|x|y)=|.*pointer-client)" "$OUT/trace" | tail -16 || true
+                  grep -E "pointer button|pointer enter|inhibit want=|resume .+ at |eglSwapBuffers took" "$OUT/first.log" | tail -18 || true
+                done
+                exit "$failure"
+              ' |& tee "player-evidence/$variant.log"; then
+                failed=1
+            fi
+          done
+          git diff --exit-code
+          exit "$failed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
