@@ -806,6 +806,7 @@ void Application::initPanelManagerAndPanels() {
       .accounts = m_accountsService.get(),
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
+      .requestFirmwareReboot = [this] { m_sessionActionRunner.requestFirmwareReboot(true); },
       .softwareUpdates = [this] { return softwareUpdateService(); },
       .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
   };
