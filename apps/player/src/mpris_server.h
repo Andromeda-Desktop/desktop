@@ -19,6 +19,7 @@ class MprisServer {
 public:
   struct Actions {
     std::function<void()> raise;
+    std::function<void(const std::string& token)> present;
     std::function<void()> quit;
     std::function<void(const std::string& uri)> openUri;
   };

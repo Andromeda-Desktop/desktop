@@ -105,6 +105,19 @@ void PlayerApp::startup() {
                 m_window->activate(m_window->activationToken());
               }
             },
+            .present = [this](const std::string& token) {
+              if (quitting()) {
+                return;
+              }
+              // Only an existing presented surface in this session. Do not
+              // create or place a window as part of a media-card click.
+              for (AppWindow* window : {m_window, m_pip}) {
+                if (window != nullptr && window->isOpen() && window->surface()->hasPresented()) {
+                  window->activate(token);
+                  return;
+                }
+              }
+            },
             .quit = [this] { quit(0); },
             .openUri = [this](const std::string& uri) { play(pathFromUri(uri)); },
         }

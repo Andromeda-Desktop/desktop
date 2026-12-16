@@ -143,6 +143,7 @@ public:
   [[nodiscard]] virtual bool isShellLayer() const noexcept { return false; }
 
   [[nodiscard]] bool isRunning() const noexcept;
+  [[nodiscard]] bool hasPresented() const noexcept { return m_presentedOnce; }
 
   void setConfigureCallback(ConfigureCallback callback);
   void setPrepareFrameCallback(PrepareFrameCallback callback);

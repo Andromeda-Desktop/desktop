@@ -281,6 +281,10 @@ public:
   void requestActivationTokenAsync(
       wl_surface* surface, const std::string& appId, std::function<void(std::string token)> done
   ) const;
+  // Present an existing app from a real click. Never substitute the ambient seat serial.
+  void requestActivationTokenFromPress(
+      wl_surface* surface, std::uint32_t pressSerial, std::function<void(std::string token)> done
+  ) const;
   void activateSurface(wl_surface* surface);
   // A token with no input serial: activating with it is untrusted, so the compositor marks the window as needing
   // attention instead of focusing it (unless the user lets every activation focus). `done` as above.
@@ -371,7 +375,7 @@ protected:
 private:
   // Lost on a closed connection; logs and returns Error otherwise.
   [[nodiscard]] PumpResult pumpFailure(const char* what, int err) const;
-  void requestTokenAsync(wl_surface* surface, const std::string& appId, bool inputBacked,
+  void requestTokenAsync(wl_surface* surface, const std::string& appId, std::optional<std::uint32_t> serial,
                          std::function<void(std::string token)> done) const;
   void bindGlobal(wl_registry* registry, std::uint32_t name, const char* interface, std::uint32_t version);
   void bindTextInputService();
