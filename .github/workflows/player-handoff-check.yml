@@ -1,5 +1,5 @@
 # Temporary branch-only verification. Remove after collecting results.
-name: Player paired seek, in-process PiP ordering and live PipeWire stress
+name: Player cold and restored PiP race with live PipeWire
 on:
   push:
     branches: [ci/player-handoff-d9d30a79]
@@ -30,24 +30,6 @@ jobs:
             'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin pipewire pipewire-pulse wireplumber libpipewire-0.3-common pulseaudio-utils libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
-      - name: Build exact parent executable
-        run: |
-          set -eo pipefail
-          base=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
-          test "$(git rev-parse HEAD~6)" = "$base"
-          git diff --exit-code "$base" HEAD -- tests/e2e/player_library.sh tests/e2e/player_resume.sh tests/e2e/lib.sh libdesk-app libdesk-ui compositor
-          git archive "$base" apps/player | tar xf -
-          git diff --exit-code "$base" -- apps/player/src apps/player/meson.build
-          mkdir -p player-evidence
-          sha256sum tests/e2e/player_library.sh
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test bash -ec '
-              tools/build.sh meson setup --buildtype=debug apps/player/build-base apps/player
-              tools/build.sh ninja -j4 -C apps/player/build-base andromeda-player
-              ldd apps/player/build-base/andromeda-player | grep andromeda-player
-            ' |& tee player-evidence/build-base.log
-          git archive HEAD apps/player | tar xf -
-          git diff --exit-code HEAD -- apps/player/src apps/player/meson.build
       - name: Apply the candidate to a disposable checkout only
         run: |
           set -eo pipefail
@@ -322,32 +304,96 @@ jobs:
              }
           --- a/apps/player/tests/player_window_fixture.cpp
           +++ b/apps/player/tests/player_window_fixture.cpp
-          @@ -35,7 +35,12 @@
+          @@ -34,28 +34,34 @@
+               case 5: // Same main, now busy.
                  reply({Decision::Local, 0, remote.confirm});
                  break;
-               case 6:
+          -    case 6:
           -      late.start(std::chrono::milliseconds(1700), [reply, remote] {
-          +      late.start(std::chrono::milliseconds(1700), [reply, remote, &app, start = std::chrono::steady_clock::now()] {
+          +    case 6: // Cold: hold PiP open through the stale response.
+          +    case 7: // Warm: restore the original roster before the stale response.
+          +      late.start(std::chrono::milliseconds(1700), [reply, remote, &app, id = attempt, start = std::chrono::steady_clock::now()] {
           +        // Sample on the UI loop immediately before delivery. Polling the compositor
           +        // from the shell may only return after this callback has already run.
           +        const auto elapsed = std::chrono::steady_clock::now() - start;
           +        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
           +        std::fprintf(stderr, "pre-PiP reply hosts=%zu ms=%lld\n", app.windows().size(), static_cast<long long>(ms));
                    reply(remote);
-                   std::fprintf(stderr, "pre-PiP response delivered\n");
+          -        std::fprintf(stderr, "pre-PiP response delivered\n");
+          +        std::fprintf(stderr, "pre-PiP response %d delivered\n", id);
                  });
+                 break;
+          -    case 7:
+          +    case 8:
+                 late.start(std::chrono::milliseconds(2300), [reply, remote] {
+                   reply(remote);
+                   std::fprintf(stderr, "late response delivered\n");
+                 });
+                 break;
+          -    case 8:
+          +    case 9:
+                 reply({Decision::Cancel});
+                 break;
+          -    case 11: // Allow the candidate to decode normally, but hold the commit.
+          +    case 12: // Allow the candidate to decode normally, but hold the commit.
+                 reply({Decision::AllRemote, std::nullopt, [&](auto commit) {
+                   held = std::move(commit);
+                   std::fprintf(stderr, "candidate ready; awaiting confirmation\n");
+                 }});
+                 break;
+          -    case 12:
+          +    case 13:
+                 if (hosts.size() == 1 && app.activeWindow() != nullptr && hosts[0] != app.activeWindow()) {
+                   std::fprintf(stderr, "pending host active before ordinary Open\n");
+                 }
           --- a/tests/e2e/player_windows.sh
           +++ b/tests/e2e/player_windows.sh
-          @@ -90,8 +90,19 @@
+          @@ -85,19 +85,60 @@
+           windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "busy main was replaced"
+           echo "PASS exact pristine local main; missing, invalid and busy slots decline"
+           open_files "['file://$HOME_DIR/second.mkv']"
+          -wait_for "missing pending roster check" logged windows 'resolve 6 hosts=1'
+          +# Cold PiP may map slowly. Keep it open until the stale reply and prove
+          +# that the original queue and timeline survive while both hosts are live.
+          +wait_for "missing cold roster check" logged windows 'resolve 6 hosts=1'
+          +action view.pip
+          +wait_for "cold PiP did not open" windows "$APP.PiP" 1
+          +wait_for "no response while in PiP" logged windows 'pre-PiP response 6 delivered'
+          +awk '
+          +  /^resolve 6 hosts=1$/ { pending=1; next }
+          +  pending && /video moved to a new window/ { moves++ }
+          +  pending && /^pre-PiP reply hosts=2 ms=[0-9]+$/ {
+          +    sub(/^ms=/, "", $4)
+          +    if (moves == 1 && $4 + 0 < 2000) ok=1
+          +    pending=0
+          +  }
+          +  END { exit !ok }
+          +' "$OUT/windows.log" || fail "cold reply did not arrive during PiP before timeout"
+          +progresses() { local p; p=$(position_s); [[ -n $p ]] && (( p > held_position )); }
+          +held_position=$(position_s)
+          +wait_for "stale reply stalled PiP" progresses
+          +windows "$APP" 1 && windows "$APP.PiP" 1 && playing && original && has_next &&
+          +  ! logged windows 'play .*/second.mkv' || fail "stale reply affected cold PiP"
+          +action view.pip
+          +wait_for "cold PiP did not close" windows "$APP.PiP" 0
+          +held_position=$(position_s)
+          +wait_for "original did not resume after PiP" progresses
+          +echo "PASS cold stale reply ignored with both hosts; original advances in PiP and main"
+          +
+          +open_files "['file://$HOME_DIR/second.mkv']"
+          +wait_for "missing pending roster check" logged windows 'resolve 7 hosts=1'
+           action view.pip
            wait_for "pending PiP did not open" windows "$APP.PiP" 1
            action view.pip
            wait_for "pending PiP did not close" windows "$APP.PiP" 0
           -! logged windows 'pre-PiP response delivered' || fail "roster replay did not return to main before reply"
-           wait_for "no response after PiP roundtrip" logged windows 'pre-PiP response delivered'
+          -wait_for "no response after PiP roundtrip" logged windows 'pre-PiP response delivered'
+          -windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "stale roster accepted"
+          +wait_for "no response after PiP roundtrip" logged windows 'pre-PiP response 7 delivered'
           +# Both transfers and removal of the PiP host must precede the callback, and
           +# the callback must precede the 2s timeout or this would only test expiration.
           +awk '
-          +  /^resolve 6 hosts=1$/ { pending=1; next }
+          +  /^resolve 7 hosts=1$/ { pending=1; next }
           +  pending && /video moved to a new window/ { moves++ }
           +  pending && /^pre-PiP reply hosts=1 ms=[0-9]+$/ {
           +    sub(/^ms=/, "", $4)
@@ -356,17 +402,26 @@ jobs:
           +  }
           +  END { exit !ok }
           +' "$OUT/windows.log" || fail "roster replay did not return to main before an on-time reply"
-           windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "stale roster accepted"
+          +held_position=$(position_s)
+          +wait_for "stale reply stalled restored main" progresses
+          +windows "$APP" 1 && playing && original && has_next && ! logged windows 'play .*/second.mkv' || fail "stale roster accepted"
            echo "PASS stale decision ignored after main to PiP to main"
            open_files "['file://$HOME_DIR/second.mkv']"
+           wait_for "no late response" logged windows 'late response delivered'
+           open_files "['file://$HOME_DIR/second.mkv']"
+          -wait_for "cancellation missing" logged windows 'resolve 8 hosts=1'
+          +wait_for "cancellation missing" logged windows 'resolve 9 hosts=1'
+           windows "$APP" 1 && playing && original && has_next || fail "late/cancelled decision affected original"
+           echo "PASS late and cancelled decisions"
+           mkfifo "$HOME_DIR/stream.mkv"
           PATCH
           sha256sum -c - <<'SUMS'
           de4b5b3db4926843ee59f73c7c8c149655d28d95565818ef9db418fa33c0bf4b  apps/player/src/mpv_player.cpp
           c504aaa97434ba08acdf15a5e188a1d1624cc0b79910310b3dee4c37d44451f8  apps/player/src/mpv_player.h
           a2437128628242eae9d81297d62b67efdc2c5172618e57925fd92f0b5735fad9  apps/player/tests/player_session_test.cpp
           5aa5cdee563662bcccbc2e64e5f884cfb766707c807c93309d73f07f7888dba3  apps/player/src/player_app.cpp
-          9ab981ea0344925547e2919635c8b3ab08ec7ba08d1a3602d3329501906fda1f  apps/player/tests/player_window_fixture.cpp
-          55c579793779eaa52107b7fa78beaa2fa426b0c6bf7efbf138c36ac5291f73e8  tests/e2e/player_windows.sh
+          f1d420db0ed97c2bd8883933cb197974c30e556db01b95ee234e7bd58491d8bd  apps/player/tests/player_window_fixture.cpp
+          ec191953c4d5e512e0512fc7b787bb28e8c4a45b6808534a02e4dd4fabe54eff  tests/e2e/player_windows.sh
           SUMS
           git ls-files -s tests/e2e/player_windows.sh
           git diff --check
@@ -412,40 +467,10 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
             -v "$PWD:/src" -w /src player-test bash -ec '
               tools/build.sh meson setup --buildtype=debug apps/player/build apps/player
-              tools/build.sh ninja -j4 -C apps/player/build
               tools/build.sh ninja -j4 -C apps/player/build player_window_fixture
             ' |& tee player-evidence/build.log
-      - name: Player suites with output delivery check
-        id: units
-        run: |
-          set -o pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
-              tools/build.sh meson test -C apps/player/build --no-rebuild --print-errorlogs --repeat=3 --num-processes 1
-            ' |& tee player-evidence/unit.log
-      - name: Repeat the session fixture with no relaxed timeouts
-        if: ${{ !cancelled() && steps.units.outcome != 'skipped' }}
-        run: |
-          set -o pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
-              failed=0
-              for i in $(seq 1 24); do
-                log=player-evidence/candidate-$i.log
-                if MALLOC_PERTURB_=43 timeout -k 2 12 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test" > "$log" 2>&1; then
-                  echo "PASS session $i"
-                else
-                  echo "FAIL session $i $?"
-                  tail -8 "$log"
-                  failed=$((failed+1))
-                fi
-              done
-              echo "RESULT session failures=$failed/24"
-              exit "$failed"
-            ' |& tee player-evidence/stress.log
       - name: Compile the real compositor and enable headless software buffers
         id: compositor
-        if: ${{ !cancelled() && steps.units.outcome != 'skipped' }}
         run: |
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
@@ -457,7 +482,7 @@ jobs:
           test -c /dev/udmabuf || sudo modprobe udmabuf
           sudo chgrp "$(id -g)" /dev/udmabuf
           sudo chmod 660 /dev/udmabuf
-      - name: Resume, queue, subtitle and PiP compatibility on headless Andromeda
+      - name: Repeat stale replies in cold PiP and restored main, verify continued playback
         id: replay
         if: ${{ !cancelled() && steps.compositor.outcome == 'success' }}
         run: |
@@ -465,84 +490,24 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
             --device /dev/udmabuf -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
               failed=0
-              for test in player_windows player_library; do
-                OUT=/src/player-evidence/$test ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash "tests/e2e/$test.sh" || failed=1
-              done
-              for attempt in 1 2 3 4 5; do
-                order="base candidate"
-                if (( attempt%2 == 0 )); then order="candidate base"; fi
-                for label in $order; do
-                  export PLAYER=/src/apps/player/build/andromeda-player
-                  if [ "$label" = base ]; then export PLAYER=/src/apps/player/build-base/andromeda-player; fi
-                  export OUT=/src/player-evidence/paired-$label-$attempt
-                  mkdir -p "$OUT"
-                  echo "SEEK $label $attempt"
-                  if ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash -x tests/e2e/player_resume.sh 2>"$OUT/trace"; then
-                    echo "PASS paired seek $label $attempt"
-                  else
-                    echo "FAIL paired seek $label $attempt"
-                    failed=1
-                  fi
-                  grep -ha "inhibit want=" "$OUT/first.log" | tail -10 || true
-                  grep -hE "^[+] p=[0-9]|^[+] run .*pointer-client" "$OUT/trace" | tail -18 || true
-                done
-                unset PLAYER
-                if [ "$attempt" -gt 3 ]; then continue; fi
-                for test in player_pip_subs; do
-                  echo "PR 156 $test $attempt"
-                  export OUT=/src/player-evidence/after-$test-$attempt
-                  mkdir -p "$OUT"
-                  ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash -x "tests/e2e/$test.sh" 2>"$OUT/trace" || failed=1
-                done
+              for attempt in 1 2 3; do
+                export OUT=/src/player-evidence/player-windows-$attempt
+                mkdir -p "$OUT"
+                echo "BEGIN roster $attempt"
+                if ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash -x tests/e2e/player_windows.sh 2>"$OUT/trace"; then
+                  echo "PASS roster $attempt"
+                else
+                  failed=$((failed+1))
+                  echo "FAIL roster $attempt"
+                fi
+                grep -hE "pre-PiP|resolve (6|7) |video moved to a new window" "$OUT/windows.log" | head -15 || true
               done
               exit "$failed"
             ' |& tee player-evidence/replay.log
-      - name: Negative control removes only the live-state guard
-        if: ${{ !cancelled() && steps.units.outcome != 'skipped' }}
-        run: |
-          set -eo pipefail
-          cp apps/player/src/mpv_player.cpp /tmp/guarded.cpp
-          trap 'cp /tmp/guarded.cpp apps/player/src/mpv_player.cpp' EXIT
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path("apps/player/src/mpv_player.cpp")
-          text=p.read_text()
-          guard="  // Approval may arrive after the engine changed but before event dispatch.\n  // Sample the live entry, not its path: the queue can repeat the same file.\n  int idle = 0, eof = 0, prepared = 0, playing = 0, current = 0;\n  std::int64_t entry = 0;\n  if (m_handoffEntry <= 0\n      || m_lib->getProperty(m_mpv, \"playlist/0/playing\", MPV_FORMAT_FLAG, &playing) < 0 || !playing\n      || m_lib->getProperty(m_mpv, \"playlist/0/current\", MPV_FORMAT_FLAG, &current) < 0 || !current\n      || m_lib->getProperty(m_mpv, \"playlist/0/id\", MPV_FORMAT_INT64, &entry) < 0 || entry != m_handoffEntry\n      || m_lib->getProperty(m_mpv, \"idle-active\", MPV_FORMAT_FLAG, &idle) < 0 || idle\n      || m_lib->getProperty(m_mpv, \"eof-reached\", MPV_FORMAT_FLAG, &eof) < 0 || eof\n      || m_lib->getProperty(m_mpv, \"pause\", MPV_FORMAT_FLAG, &prepared) < 0 || !prepared) {\n    m_handoff = Handoff::Failed;\n    return false;\n  }\n"
-          assert text.count(guard)==1
-          p.write_text(text.replace(guard,""))
-          PY
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
-              tools/build.sh ninja -j4 -C apps/player/build player_session_test
-              if timeout -k 2 12 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test" > player-evidence/stale-negative.log 2>&1; then exit 1; fi
-              grep -Fx "player_session: stale approval for change 0 cold=true" player-evidence/stale-negative.log
-              echo "PASS stale pristine-host readiness reproduced without gate"
-            '
-      - name: Negative control removes only the submitted item match
-        if: ${{ !cancelled() && steps.units.outcome != 'skipped' }}
-        run: |
-          set -eo pipefail
-          cp apps/player/src/mpv_player.cpp /tmp/guarded.cpp
-          trap 'cp /tmp/guarded.cpp apps/player/src/mpv_player.cpp' EXIT
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path("apps/player/src/mpv_player.cpp")
-          text=p.read_text()
-          guard=" || entry != m_handoffEntry"
-          assert text.count(guard)==1
-          p.write_text(text.replace(guard,""))
-          PY
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
-              tools/build.sh ninja -j4 -C apps/player/build player_session_test
-              if timeout -k 2 12 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test" > player-evidence/id-negative.log 2>&1; then exit 1; fi
-              grep -Fx "player_session: stale approval for change 2 cold=true" player-evidence/id-negative.log
-              echo "PASS stale same-path replacement committed without ID match"
-            '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: player-windows-evidence
           path: |
             player-evidence/
-            apps/player/build/meson-logs/testlog.txt
+
