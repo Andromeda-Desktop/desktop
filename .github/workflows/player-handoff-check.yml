@@ -1,5 +1,5 @@
 # Temporary branch-only verification. Remove after collecting results.
-name: Player exact queue identity, pristine host and hotplug check
+name: Player exact queue identity and hotplug with Ubuntu PipeWire client
 on:
   push:
     branches: [ci/player-handoff-d9d30a79]
@@ -307,9 +307,10 @@ jobs:
           set -o pipefail
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
-            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
+          docker run --rm player-test sh -ec 'dpkg-query -W pipewire-bin libmpv2; dpkg-query -S /usr/share/pipewire/client.conf; test -s /usr/share/pipewire/client.conf'
       - name: Compile Player
         run: |
           set -o pipefail
