@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -23,11 +23,11 @@ jobs:
           restore-keys: ubuntu-26.04-build-
       - name: Verify checkout and prepare original sources
         run: |
-          test "$(git rev-parse HEAD^)" = "e47e9ba13703e377f0ac60cb4269a49e597ce52a"
-          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/verify-context-menu-generation-166.yml"
+          git merge-base --is-ancestor "e47e9ba13703e377f0ac60cb4269a49e597ce52a" HEAD
+          test "$(git diff --name-only "e47e9ba13703e377f0ac60cb4269a49e597ce52a" HEAD)" = ".github/workflows/verify-context-menu-generation-166.yml"
           mkdir -p .menu-baseline
           git archive "a5365908fe94db157cfd65f79e37c336c84e2092" libdesk-ui/src/ui/controls/context_menu_popup.cpp libdesk-ui/src/ui/controls/context_menu_popup.h shell/tests/context_menu_popup_test.cpp | tar -x -C .menu-baseline
-          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          UBUNTU_IMAGE_ONLY=1 bash -c "$(sed 's|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:26.04_stable|' tools/ubuntu-build.sh)" tools/ubuntu-build.sh 26.04
       - name: Run candidate three times, assert original source regression, then run original tests
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CCACHE_DIR=/ccache -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -e ANDROMEDA_ASSETS_DIR=/src/libdesk-ui/assets -v "$HOME/.cache/andromeda-ubuntu/build-26.04/ccache:/ccache" -v "$PWD:/src" -w /src andromeda-build:ubuntu-26.04 bash -euo pipefail -c '
