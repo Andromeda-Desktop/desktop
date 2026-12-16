@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: bf5f7c4d695e3fc35ec6e11eb1dcbe6a21fc338d
+          ref: 3e243efaab8a357b566e1d5cc82859c171e573a2
           persist-credentials: false
       - name: Compile real receiver and check against two disposable session buses
         run: |
