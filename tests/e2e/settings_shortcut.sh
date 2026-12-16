@@ -13,8 +13,8 @@ fi
 export SHORTCUT_FIXTURE=${1:-current}
 case $SHORTCUT_FIXTURE in
   current|explicit) boot_headless 1 ;;
-  copied|included|custom) boot_headless 1 layered ;;
-  *) echo "Usage: $0 [current|explicit|copied|included|custom]" >&2; exit 2 ;;
+  copied|included|custom|redundant) boot_headless 1 layered ;;
+  *) echo "Usage: $0 [current|explicit|copied|included|custom|redundant]" >&2; exit 2 ;;
 esac
 cat >> "$RUNTIME/andromeda.toml" <<'TOML'
 focus_on_activate = false
@@ -33,6 +33,7 @@ case $SHORTCUT_FIXTURE in
     printf '\n[include]\nfiles = ["shortcuts.toml"]\n' >> "$RUNTIME/andromeda.toml"
     printf '[keybinds]\n%s\n' "$binding" > "$RUNTIME/home/.config/andromeda/shortcuts.toml"
     binding="" ;;
+  redundant) binding='"Mod+I" = { action = "shell:settings-toggle", repeat = false, allow_when_locked = false }' ;;
   custom) binding='"Mod+I" = { action = "shell:settings-toggle", repeat = false, cooldown_ms = 30 }' ;;
 esac
 [[ -z $binding ]] || printf '\n[keybinds]\n%s\n' "$binding" >> "$RUNTIME/andromeda.toml"
@@ -71,7 +72,7 @@ with_noctalia '
   settle_shell
   settle_shell
   unchanged || fail "program action caused a move or activation"
-  if [[ $SHORTCUT_FIXTURE == included || $SHORTCUT_FIXTURE == custom || $SHORTCUT_FIXTURE == explicit ]]; then
+  if [[ $SHORTCUT_FIXTURE == included || $SHORTCUT_FIXTURE == custom || $SHORTCUT_FIXTURE == explicit || $SHORTCUT_FIXTURE == redundant ]]; then
     shortcut
     unchanged || fail "settings summon changed an intentional toggle"
     "$ANDROMEDA" msg workspace-prev > /dev/null

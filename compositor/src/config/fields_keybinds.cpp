@@ -121,9 +121,9 @@ namespace andromeda {
         const toml::node& entry, const Keybind& binding, const KeybindOptions& options, const Config& loaded
     ) {
       const auto* table = entry.as_table();
-      if (table == nullptr || table->size() != 2 || options.action != "shell:settings-toggle" || options.repeat || options.allowWhenLocked
-          || options.allowWhenInhibited || options.cooldownMs != 0 || binding.submapAfter.has_value()
-          || !options.release.empty()) {
+      const auto* repeat = table != nullptr ? table->get_as<bool>("repeat") : nullptr;
+      if (table == nullptr || table->size() != 2 || !table->contains("action") || repeat == nullptr || repeat->get()
+          || options.action != "shell:settings-toggle") {
         return false;
       }
       Keybind shipped;
