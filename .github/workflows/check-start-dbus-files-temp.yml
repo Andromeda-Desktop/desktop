@@ -4,6 +4,9 @@ on:
     branches: [verify/start-dbus-file-manager]
 permissions:
   contents: read
+concurrency:
+  group: start-dbus-verification-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   ubuntu-e2e:
     runs-on: ubuntu-latest
@@ -28,7 +31,7 @@ jobs:
         run: |
           set -eu
           sed -i 's/python3-gi python3-dbus python3-pil/python3-gi python3-dbus python3-pil at-spi2-core gir1.2-atspi-2.0/' tools/ubuntu-e2e.sh
-          sed -i 's@-e HOME=/tmp --cpus@-e HOME=/tmp -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 --cpus@' tools/ubuntu-e2e.sh
+          sed -i 's@-e HOME=/tmp --cpus@-e HOME=/tmp -e CI=1 -e CC_LD=mold -e CXX_LD=mold -e CFLAGS=-g0 -e CXXFLAGS=-g0 --cpus@' tools/ubuntu-e2e.sh
           sed -i 's@meson compile -C compositor/build-debug --ninja-args=-k0@./tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client@; s@meson compile -C shell/build-debug --ninja-args=-k0@./tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so@; s@meson setup @./tools/build.sh meson setup @g; s@meson compile -C indexer/build@true@; s@meson test -C compositor/build-debug --no-rebuild --print-errorlogs@true@; s@meson test -C shell/build-debug --no-rebuild --print-errorlogs@true@' tools/ubuntu-e2e.sh
           out="$HOME/.cache/andromeda-ubuntu/e2e-26.04/src"
           UBUNTU_BUILD_CPUS=4 tools/ubuntu-e2e.sh 26.04 launcher_start_files || { tail -n 100 "$out/e2e-logs/launcher_start_files.log" "$out/build.log" || true; exit 1; }
