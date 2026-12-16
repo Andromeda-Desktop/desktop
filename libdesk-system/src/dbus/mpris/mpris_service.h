@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/backoff.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "dbus/name_owner_watch.h"
 
@@ -146,7 +147,7 @@ private:
   void registerBusSignals();
   struct NativePresent {
     std::string owner;
-    std::uint64_t epoch;
+    LatestRequest::Ticket epoch;
     std::string token;
   };
   [[nodiscard]] bool nativePresentCurrent(const NativePresent& request) const;
@@ -237,7 +238,7 @@ private:
   std::unique_ptr<sdbus::IObject> m_controlObject;
   std::unique_ptr<sdbus::IProxy> m_dbusProxy;
   NameOwnerWatch m_ownerWatch;
-  std::uint64_t m_nativePresentEpoch = 0;
+  RequestEpoch m_nativePresentEpoch;
   std::unordered_map<std::string, std::unique_ptr<sdbus::IProxy>> m_playerProxies;
   std::unordered_map<std::string, MprisPlayerInfo> m_players;
   std::unordered_map<std::string, std::string> m_logicalTrackSignatures;

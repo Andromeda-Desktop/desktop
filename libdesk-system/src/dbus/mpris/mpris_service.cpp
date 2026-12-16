@@ -859,14 +859,14 @@ void MprisService::presentNative(const MprisPlayerInfo& selected, std::string to
       || selected.nativePresentOwner.empty() || token.empty()) {
     return;
   }
-  checkNativePresentOwner({.owner = selected.nativePresentOwner, .epoch = selected.nativePresentEpoch,
+  checkNativePresentOwner({.owner = selected.nativePresentOwner, .epoch = LatestRequest::Ticket{selected.nativePresentEpoch},
                            .token = std::move(token)}, false);
 }
 
 bool MprisService::nativePresentCurrent(const NativePresent& request) const {
   const auto cached = m_players.find(native_player_present::mprisName);
-  return request.epoch == m_nativePresentEpoch && cached != m_players.end()
-      && cached->second.nativePresentEpoch == request.epoch && cached->second.nativePresentOwner == request.owner;
+  return m_nativePresentEpoch.current(request.epoch) && cached != m_players.end()
+      && cached->second.nativePresentEpoch == request.epoch.id && cached->second.nativePresentOwner == request.owner;
 }
 
 void MprisService::checkNativePresentOwner(NativePresent request, bool mprisChecked) {
@@ -1640,7 +1640,7 @@ void MprisService::registerBusSignals() {
         kLog.debug(R"(name owner changed name={} old_owner="{}" new_owner="{}")", name, old_owner, new_owner);
 
         if (name == native_player_present::mprisName) {
-          ++m_nativePresentEpoch;
+          m_nativePresentEpoch.advance();
         }
         if (new_owner.empty()) {
           removePlayer(name);
@@ -1856,7 +1856,7 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
   m_pendingPositionSignalRefresh[busName] = false;
 
   const std::weak_ptr<void> aliveGuard = m_aliveGuard;
-  const std::uint64_t nativeEpoch = m_nativePresentEpoch;
+  const auto nativeEpoch = m_nativePresentEpoch.ticket();
   try {
     proxyIt->second->callMethodAsync("GetAll")
         .onInterface(kPropertiesInterface)
@@ -1874,6 +1874,15 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
             return;
           }
 
+          const bool native = busName == native_player_present::mprisName;
+          std::string nativeOwner;
+          if (native && !rootErr && m_nativePresentEpoch.current(nativeEpoch)) {
+            const char* sender = m_bus.connection().getCurrentlyProcessedMessage().getSender();
+            if (sender != nullptr && sender[0] == ':') {
+              nativeOwner = sender;
+            }
+          }
+
           try {
             proxyLookup->second->callMethodAsync("GetAll")
                 .onInterface(kPropertiesInterface)
@@ -1889,7 +1898,7 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
                         return;
                       }
 
-                      if (native && nativeEpoch != m_nativePresentEpoch) {
+                      if (native && !m_nativePresentEpoch.current(nativeEpoch)) {
                         return;
                       }
                       const bool rootFailed = rootErr.has_value();
@@ -1965,7 +1974,7 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
                         const char* replySender = m_bus.connection().getCurrentlyProcessedMessage().getSender();
                         if (replySender != nullptr && nativeOwner == replySender) {
                           info.nativePresentOwner = nativeOwner;
-                          info.nativePresentEpoch = nativeEpoch;
+                          info.nativePresentEpoch = nativeEpoch.id;
                         }
                       }
                       if (!hasStrongNowPlayingMetadata(info)) {
