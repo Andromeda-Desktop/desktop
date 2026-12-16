@@ -1,4 +1,4 @@
-# Temporary branch-only verification with calibrated captures and a unique tomorrow marker. Remove after collecting the result.
+# Temporary branch-only verification with same-run Calendar glyph continuity checks. Remove after collecting the result.
 name: Calendar keyboard date/output continuity verification
 on:
   push:

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Make the Calendar replay's agenda text readable over the glass gradient."""
+"""Extract Calendar agenda ink and compare same-run captions across glass backdrops."""
 
+import math
 import sys
 
 from PIL import Image, ImageChops, ImageFilter
 
 
-def main():
-    source, prefix = sys.argv[1:]
+def extract_agenda(source, prefix):
     with Image.open(source) as image:
         gray = image.convert("L")
     width, height = gray.size
@@ -23,6 +23,56 @@ def main():
         ink = residual.point(lambda pixel: 0 if pixel >= 7 else 255)
         ink.resize((crop.width * 4, crop.height * 4), Image.Resampling.NEAREST).save(f"{prefix}-{label}.png")
 
+def load_ink(path):
+    with Image.open(path) as image:
+        gray = image.convert("L")
+    # Remove the slowly changing backdrop, preserving the text stroke shapes.
+    return ImageChops.subtract(gray.filter(ImageFilter.GaussianBlur(3)), gray)
+
+
+def crop_text(ink, role):
+    # The isolated runner uses a fixed width, scale and theme on both outputs.
+    # Day and first event start below the fixed-height month card; the final
+    # event has a fixed inset from the bottom of the fully scrolled agenda.
+    h = ink.height
+    box = {
+        "month": (17, 15, 169, 41),
+        "day": (10, 334, 172, 358),
+        "first": (26, 368, 140, 392),
+        "last": (26, h - 57, 132, h - 39),
+    }[role]
+    if box[0] < 0 or box[1] < 0 or box[2] > ink.width or box[3] > h:
+        raise ValueError(f"{role} is outside the panel capture")
+    return ink.crop(box).tobytes()
+
+
+def compare_ink(before_path, after_path, roles):
+    before, after = load_ink(before_path), load_ink(after_path)
+    if before.width != after.width or not roles:
+        return False
+    ok = True
+    for role in roles:
+        a, b = crop_text(before, role), crop_text(after, role)
+        squared_a = sum(p * p for p in a)
+        squared_b = sum(p * p for p in b)
+        score = (
+            sum(x * y for x, y in zip(a, b)) / math.sqrt(squared_a * squared_b)
+            if squared_a and squared_b
+            else 0.0
+        )
+        # Original and retargeted glyphs compare above 0.99; the wrong-day and
+        # unscrolled rows are far below. Blank patches must never compare equal.
+        print(f"{role}: {score:.4f}")
+        ok = ok and score >= 0.90
+    return ok
+
+
+def main(args):
+    if args[0] == "--match":
+        return 0 if compare_ink(args[1], args[2], args[3:]) else 1
+    extract_agenda(*args)
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))
