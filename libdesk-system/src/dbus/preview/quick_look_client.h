@@ -22,7 +22,8 @@ public:
   QuickLookClient& operator=(const QuickLookClient&) = delete;
 
   // `uri` is a file:// URI; `parentHandle` an xdg-foreign handle, or "" for an unparented preview. With `toggle`, a
-  // call for the file the preview shows closes it. False when the previewer cannot be reached; nothing was sent.
+  // repeat from this requester for the file currently shown closes it. Older previewers only support open here.
+  // Returns true once sent. For selection replies, pass previous to require the exact predecessor request.
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle,
             std::uint32_t index, std::uint32_t total, std::uint64_t previous = 0);
@@ -42,7 +43,7 @@ public:
       return 0;
     }
   }
-  // Pass a selection event\x27s serial back as previous when opening its next item.
+  // Pass a selection event's serial back as previous when opening its next item.
   void setOnSelection(std::function<void(std::int32_t direction, std::uint64_t serial)> onSelection);
 
 private:
