@@ -420,6 +420,11 @@ namespace andromeda {
     self->m_settings = view; // Ref expires at unmap, including a subsequent remap of this wl_surface.
   }
 
+  void DesktopShell::cancelSettingsShortcut() {
+    m_shortcut.cancel();
+    m_presentation = {};
+  }
+
   void DesktopShell::offerSettingsShortcut() {
     cancelSettingsShortcut();
     if (!m_settingsOwner || !m_server.isSessionShell(wl_resource_get_client(m_settingsOwner))) {

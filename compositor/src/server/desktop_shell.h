@@ -40,10 +40,7 @@ namespace andromeda {
     void sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source);
     // False when no shell is bound. An Input command reaches a version 8 shell as user_action with a fresh grant.
     bool sendAction(std::string_view command, KeybindSource source);
-    void cancelSettingsShortcut() {
-      m_shortcut.cancel();
-      m_presentation = {};
-    }
+    void cancelSettingsShortcut();
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
     void setLockKeys(bool capsLock, bool numLock, bool scrollLock);
