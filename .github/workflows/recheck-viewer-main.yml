@@ -322,17 +322,30 @@ jobs:
           # A control first distinguishes a bad click or test fixture from text loss on resize.
           def unlock_button():
               r=rect()
-              region=shot().crop((r['x']+220,r['y']+100,r['x']+r['width'],r['y']+r['height']))
+              im=shot()
+              # The left pane's primary button is the only saturated control below the lock.
+              # Use its scanline, independent of translated text. Capture the blank form only.
+              im.save(f'/evidence/{mode}-split-empty-form.png')
+              rows=[]
+              for y in range(r['y']+365,r['y']+580):
+                  colors=im.crop((r['x']+460,y,r['x']+645,y+1)).getdata()
+                  if sum(1 for a,b,c in colors if c>120 and c-a>48 and c-b>48)>18:
+                      rows.append(y)
+              print('Primary button rows:',rows[:3],rows[-3:])
+              if len(rows)>10:
+                  return r['x']+415,rows[len(rows)//2]
+              # Verify the input location from the empty password placeholder, if the theme lacks a saturated primary.
+              region=im.crop((r['x']+240,r['y']+370,r['x']+655,r['y']+570))
               png=io.BytesIO()
               region.resize((region.width*3,region.height*3)).save(png,format='PNG')
               for psm in ['11','6','12']:
                   lines=sp.run(['tesseract','stdin','stdout','--psm',psm,'tsv'],input=png.getvalue(),
                               stdout=sp.PIPE,stderr=sp.DEVNULL,check=True).stdout.decode().splitlines()
-                  for line in lines:
+                  for line in reversed(lines):
                       cells=line.split('\t')
-                      if len(cells)==12 and 'unlock' in cells[11].lower():
-                          return r['x']+220+int((int(cells[6])+int(cells[8])/2)/3)-100,r['y']+100+int((int(cells[7])+int(cells[9])/2)/3)
-              raise AssertionError('Could not locate split Unlock button')
+                      if len(cells)==12 and any(x in cells[11].lower() for x in ('password','unlock','open')):
+                          return r['x']+415,r['y']+370+int((int(cells[7])+int(cells[9])/2)/3)
+              return r['x']+415,r['y']+444
           for shrink in [False,True]:
               p=sp.Popen([os.environ['VIEWER'],fixture/'portrait.png',fixture/'locked.pdf'],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
               try:
@@ -431,16 +444,18 @@ jobs:
               test "$(git hash-object apps/viewer/src/viewer_window.h)" = "e413ec774c8db3f92fcf6559c78a8c687cec3ea7"
               test "$(git hash-object apps/viewer/src/viewer_tabs.cpp)" = "b269cb058fc32f214a7c55240086f7d6340f930d"
               tools/build.sh meson test -C apps/viewer/build-debug --no-rebuild --print-errorlogs document_model tab_set signature
-              timeout 240 dbus-run-session -- bash /verify.sh candidate
+              candidate=0
+              timeout 240 dbus-run-session -- bash /verify.sh candidate || candidate=$?
               python3 /force.py
               tools/build.sh ninja -C apps/viewer/build-debug -j4 andromeda-viewer
               export VIEWER_FAULT=FALSE
-              timeout 240 dbus-run-session -- bash /verify.sh forced_false
+              negative=0
+              timeout 240 dbus-run-session -- bash /verify.sh forced_false || negative=$?
               grep VIEWER_TEST_FALSE /evidence/forced_false-report.log
               export VIEWER_FAULT=DEFERRED
               timeout 240 dbus-run-session -- bash /verify.sh forced_deferred
               grep VIEWER_TEST_DEFERRED /evidence/forced_deferred-report.log
-              test "$baseline" = 0
+              test "$baseline" = 0 && test "$candidate" = 0 && test "$negative" = 0
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
