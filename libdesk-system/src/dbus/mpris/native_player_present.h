@@ -7,7 +7,7 @@
 namespace native_player_present {
   inline constexpr char appId[] = "dev.andromeda.Player";
   inline constexpr char mprisName[] = "org.mpris.MediaPlayer2.andromeda.Player";
-  inline constexpr char interface[] = "dev.andromeda.PlayerPresentation1";
+  inline constexpr char interface[] = "dev.andromeda.PlayerPresentation2";
   inline constexpr char method[] = "Present";
 
   [[nodiscard]] constexpr bool isNative(std::string_view name, std::string_view desktopEntry) noexcept {

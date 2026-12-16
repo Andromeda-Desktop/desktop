@@ -148,6 +148,7 @@ private:
   struct NativePresent {
     std::string owner;
     LatestRequest::Ticket epoch;
+    std::string trackId;
     std::string token;
   };
   [[nodiscard]] bool nativePresentCurrent(const NativePresent& request) const;
@@ -238,6 +239,7 @@ private:
   std::unique_ptr<sdbus::IObject> m_controlObject;
   std::unique_ptr<sdbus::IProxy> m_dbusProxy;
   NameOwnerWatch m_ownerWatch;
+  NameOwnerWatch m_nativeAppWatch;
   RequestEpoch m_nativePresentEpoch;
   std::unordered_map<std::string, std::unique_ptr<sdbus::IProxy>> m_playerProxies;
   std::unordered_map<std::string, MprisPlayerInfo> m_players;

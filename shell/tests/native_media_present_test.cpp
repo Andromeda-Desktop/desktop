@@ -34,12 +34,17 @@ namespace {
       object->addVTable(
           sdbus::registerProperty("PlaybackStatus").withGetter([] { return std::string("Paused"); }),
           sdbus::registerProperty("Metadata").withGetter([] {
-            return std::map<std::string, sdbus::Variant>{{"xesam:title", sdbus::Variant(std::string("Same title"))}};
+            return std::map<std::string, sdbus::Variant>{
+                {"xesam:title", sdbus::Variant(std::string("Same title"))},
+                {"mpris:trackid", sdbus::Variant(sdbus::ObjectPath{"/test/track/1"})}};
           })
       ).forInterface("org.mpris.MediaPlayer2.Player");
       if (canPresent) {
         object->addVTable(sdbus::registerMethod(native_player_present::method)
-            .implementedAs([this](const std::string& token) { tokens.push_back(token); }))
+            .implementedAs([this](const std::string& token, const sdbus::ObjectPath& track) {
+              assert(track == "/test/track/1");
+              tokens.push_back(token);
+            }))
             .forInterface(native_player_present::interface);
       }
     }
@@ -98,6 +103,12 @@ int main() {
   assert(mpris.setPinnedPlayerPreference(other.busName));
   assert(mpris.activePlayer()->busName == other.busName);
 
+  auto missing = clicked;
+  missing.trackId.clear();
+  mpris.presentNative(missing, "missing-track");
+  auto stale = clicked;
+  stale.trackId = "/test/track/0";
+  mpris.presentNative(stale, "stale-track");
   mpris.presentNative(clicked, "fixture-gesture");
   assert(wait([&] { return selected->tokens.size() == 1; }));
   assert(selected->tokens.front() == "fixture-gesture" && other.tokens.empty() && selected->raised == 0);

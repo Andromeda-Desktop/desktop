@@ -856,17 +856,18 @@ bool MprisService::raise(const std::string& busName) {
 
 void MprisService::presentNative(const MprisPlayerInfo& selected, std::string token) {
   if (selected.busName != native_player_present::mprisName || selected.desktopEntry != native_player_present::appId
-      || selected.nativePresentOwner.empty() || token.empty()) {
+      || selected.nativePresentOwner.empty() || selected.trackId.empty() || token.empty()) {
     return;
   }
   checkNativePresentOwner({.owner = selected.nativePresentOwner, .epoch = LatestRequest::Ticket{selected.nativePresentEpoch},
-                           .token = std::move(token)}, false);
+                           .trackId = selected.trackId, .token = std::move(token)}, false);
 }
 
 bool MprisService::nativePresentCurrent(const NativePresent& request) const {
   const auto cached = m_players.find(native_player_present::mprisName);
   return m_nativePresentEpoch.current(request.epoch) && cached != m_players.end()
-      && cached->second.nativePresentEpoch == request.epoch.id && cached->second.nativePresentOwner == request.owner;
+      && cached->second.nativePresentEpoch == request.epoch.id && cached->second.nativePresentOwner == request.owner
+      && cached->second.trackId == request.trackId;
 }
 
 void MprisService::checkNativePresentOwner(NativePresent request, bool mprisChecked) {
@@ -896,7 +897,7 @@ void MprisService::checkNativePresentOwner(NativePresent request, bool mprisChec
                 const auto proxy = sdbus::createProxy(m_bus.connection(), sdbus::ServiceName{owner}, kMprisPath);
                 proxy->callMethod(native_player_present::method)
                     .onInterface(native_player_present::interface)
-                    .withArguments(request.token)
+                    .withArguments(request.token, sdbus::ObjectPath{request.trackId})
                     .dontExpectReply();
               } catch (const sdbus::Error& e) {
                 kLog.debug("native media present failed: {}", e.what());
@@ -1630,6 +1631,15 @@ void MprisService::syncSignals(const std::optional<MprisPlayerInfo>& previousAct
 }
 
 void MprisService::registerBusSignals() {
+  m_nativeAppWatch = NameOwnerWatch::changes(
+      m_bus.connection(), native_player_present::appId,
+      [this](const auto&, const auto&, const auto&) {
+        m_nativePresentEpoch.advance();
+        if (m_playerProxies.contains(native_player_present::mprisName)) {
+          addOrRefreshPlayer(native_player_present::mprisName);
+        }
+      }
+  );
   m_ownerWatch = NameOwnerWatch::prefix(
       m_bus.connection(), "org.mpris.MediaPlayer2",
       [this](const std::string& name, const std::string& old_owner, const std::string& new_owner) {
@@ -2257,6 +2267,8 @@ void MprisService::applyPlayerSnapshot(
         || previous_info.trackId != merged.trackId
         || previous_info.lengthUs != merged.lengthUs;
     const bool significantChanged = trackChanged
+        || previous_info.nativePresentEpoch != merged.nativePresentEpoch
+        || previous_info.nativePresentOwner != merged.nativePresentOwner
         || previous_info.identity != merged.identity
         || previous_info.playbackStatus != merged.playbackStatus
         || previous_info.volume != merged.volume

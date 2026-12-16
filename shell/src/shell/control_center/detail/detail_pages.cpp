@@ -2269,6 +2269,9 @@ namespace control_center {
     }
     if (const auto active = m_mpris->activePlayer(); active.has_value()) {
       key += std::format("*{}|{}|{}", active->busName, active->nativePresentOwner, active->nativePresentEpoch);
+      if (!active->nativePresentOwner.empty()) {
+        key += "|" + active->trackId;
+      }
     }
     return key;
   }
