@@ -1,6 +1,6 @@
 # Quick Look request ownership
 
-The Preview service keeps a single preview window. Each open replaces its current request. Repeating the same file toggles the window only if it belongs to the same requester. Arrows operate on the current owner's file list, not whichever Files window last heard a broadcast. A pending close from an older request cannot close its replacement. Launcher and Shelf each have their own request identity even though neither supplies a parent window.
+The Preview service keeps a single preview window. Each open replaces its current request. Repeating the same file toggles the window only if it belongs to the same requester. Arrows operate on the current owner's file list, not whichever Files window last heard a broadcast. A pending close from an older request cannot close its replacement, and a delayed arrow reply cannot take ownership back. Launcher and Shelf each have their own request identity even though neither supplies a parent window.
 
 On the session bus, the scoped methods (`ShowFileFor` and `CloseFor` on `dev.andromeda.Preview1`) combine the D-Bus sender with a client instance and the serial of its most recent Show. Only the current request receives `SelectionEventFor`; final close/supersession sends `ClosedFor` to the old request. This routes UI events; it does not grant additional file access. The underlying decoder/helper and fullscreen parent handling are unchanged.
 

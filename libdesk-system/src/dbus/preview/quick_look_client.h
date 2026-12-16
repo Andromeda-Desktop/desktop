@@ -25,7 +25,7 @@ public:
   // call for the file the preview shows closes it. False when the previewer cannot be reached; nothing was sent.
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle,
-            std::uint32_t index, std::uint32_t total);
+            std::uint32_t index, std::uint32_t total, std::uint64_t previous = 0);
   // Only close our current scoped request. Do not send a global Close to an older previewer.
   void close();
   void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
@@ -42,7 +42,8 @@ public:
       return 0;
     }
   }
-  void setOnSelection(std::function<void(std::int32_t direction)> onSelection);
+  // Pass a selection event\x27s serial back as previous when opening its next item.
+  void setOnSelection(std::function<void(std::int32_t direction, std::uint64_t serial)> onSelection);
 
 private:
   sdbus::IProxy* proxy();
@@ -56,6 +57,6 @@ private:
   std::uint64_t m_activeRequest = 0;
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_proxy;
-  std::function<void(std::int32_t)> m_onSelection;
+  std::function<void(std::int32_t, std::uint64_t)> m_onSelection;
   std::function<void()> m_onClosed;
 };

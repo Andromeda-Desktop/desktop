@@ -50,7 +50,7 @@ sdbus::IProxy* QuickLookClient::proxy() {
             return;
           }
           if (const auto step = selectionStep(direction); step != 0 && m_onSelection) {
-            m_onSelection(step);
+            m_onSelection(step, serial);
           }
         }
     );
@@ -66,7 +66,10 @@ bool QuickLookClient::show(const std::string& uri, const std::string& parentHand
 }
 
 bool QuickLookClient::show(const std::string& uri, const std::string& parentHandle, bool toggle,
-                           std::uint32_t index, std::uint32_t total) {
+                           std::uint32_t index, std::uint32_t total, std::uint64_t previous) {
+  if (previous != 0 && previous != m_activeRequest) {
+    return false;
+  }
   sdbus::IProxy* previewer = proxy();
   if (previewer == nullptr) {
     return false;
@@ -75,17 +78,19 @@ bool QuickLookClient::show(const std::string& uri, const std::string& parentHand
   m_activeRequest = request;
   try {
     auto call = previewer->createMethodCall(kPreview, sdbus::MethodName{"ShowFileFor"});
-    call << uri << parentHandle << toggle << index << total << m_requester << request;
-    previewer->callMethodAsync(call, [this, request, uri, parentHandle, index, total](
+    call << uri << parentHandle << toggle << index << total << m_requester << request << previous;
+    previewer->callMethodAsync(call, [this, request, uri, parentHandle, index, total, previous](
                                          sdbus::MethodReply reply, std::optional<sdbus::Error> error) {
       if (!error || request != m_activeRequest) {
         return;
       }
-      if (const char* owner = reply.getSender(); unsupported(*error) && owner != nullptr && owner[0] == ':') {
+      if (const char* owner = reply.getSender(); previous == 0 && unsupported(*error) && owner != nullptr && owner[0] == ':') {
         // The well-known name can change owners while the error is in flight. Do not replay the old open there.
         showLegacy(uri, parentHandle, index, total, request, owner);
       } else {
-        kLog.warn("Quick Look for {} failed: {}", uri, error->what());
+        if (error->getName() != "dev.andromeda.Preview1.StaleRequest") {
+          kLog.warn("Quick Look for {} failed: {}", uri, error->what());
+        }
         finish(request);
       }
     });
@@ -166,6 +171,6 @@ void QuickLookClient::finish(std::uint64_t request) {
   }
 }
 
-void QuickLookClient::setOnSelection(std::function<void(std::int32_t direction)> onSelection) {
+void QuickLookClient::setOnSelection(std::function<void(std::int32_t direction, std::uint64_t serial)> onSelection) {
   m_onSelection = std::move(onSelection);
 }

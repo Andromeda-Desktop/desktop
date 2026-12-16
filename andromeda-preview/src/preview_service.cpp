@@ -48,16 +48,16 @@ namespace preview {
               }),
           sdbus::registerSignal("Closed"),
           sdbus::registerMethod("ShowFileFor")
-              .withInputParamNames("uri", "window_handle", "toggle", "index", "total", "requester", "serial")
+              .withInputParamNames("uri", "window_handle", "toggle", "index", "total", "requester", "serial", "previous")
               .implementedAs([this](const std::string& uri, const std::string& handle, bool toggle,
                                     std::uint32_t index, std::uint32_t total,
-                                    std::uint64_t requester, std::uint64_t serial) {
+                                    std::uint64_t requester, std::uint64_t serial, std::uint64_t previous) {
                 if (requester == 0 || serial == 0) {
                   throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.InvalidArgs"},
                                     "requester and serial must be nonzero");
                 }
                 show({.sender = sender(), .requester = requester, .serial = serial},
-                     uri, handle, toggle, index, total);
+                     uri, handle, toggle, index, total, previous);
               }),
           sdbus::registerMethod("CloseFor")
               .withInputParamNames("requester", "serial")
@@ -90,7 +90,7 @@ namespace preview {
   }
 
   void PreviewService::show(Request request, const std::string& uri, const std::string& handle, bool toggle,
-                            std::uint32_t index, std::uint32_t total) {
+                            std::uint32_t index, std::uint32_t total, std::uint64_t previous) {
     const auto path = m_handlers.localPath(uri);
     if (path.empty() || request.sender.empty()) {
       // Keep the old no-op for non-local legacy requests. A scoped client can clear its pending state.
@@ -101,6 +101,9 @@ namespace preview {
     }
 
     const bool sameRequester = m_active && m_active->sameRequester(request);
+    if (previous != 0 && (!sameRequester || previous != m_active->serial)) {
+      throw sdbus::Error(sdbus::Error::Name{"dev.andromeda.Preview1.StaleRequest"}, "selection request was replaced");
+    }
     if (m_active && !sameRequester) {
       notifyClosed(*m_active);
     }

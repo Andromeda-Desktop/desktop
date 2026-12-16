@@ -32,7 +32,7 @@ namespace {
 
     explicit Client(SessionBus& bus) : quick(bus) {
       quick.setOnClosed([this] { ++closed; });
-      quick.setOnSelection([this](std::int32_t step) { steps.push_back(step); });
+      quick.setOnSelection([this](std::int32_t step, std::uint64_t) { steps.push_back(step); });
     }
   };
 } // namespace
@@ -140,10 +140,19 @@ int main() {
     check(waitFor([&] { return localCloses == 2; }) && visible.empty(), "owner CloseFor did not close");
 
     // Exercise exact D-Bus identity and serial, not just the client-side filter.
-    const auto showFor = [&](sdbus::IProxy& proxy, std::uint64_t requester, std::uint64_t serial) {
+    int stale = 0;
+    const auto showFor = [&](sdbus::IProxy& proxy, std::uint64_t requester, std::uint64_t serial,
+                             std::uint64_t previous = 0, bool reject = false) {
       proxy.callMethodAsync("ShowFileFor").onInterface(kPreview)
-          .withArguments(kUri, std::string{}, false, std::uint32_t{0}, std::uint32_t{0}, requester, serial)
-          .uponReplyInvoke([](std::optional<sdbus::Error> error) { check(!error, "raw show failed"); });
+          .withArguments(kUri, std::string{}, false, std::uint32_t{0}, std::uint32_t{0}, requester, serial, previous)
+          .uponReplyInvoke([&, reject](std::optional<sdbus::Error> error) {
+            if (reject) {
+              check(error && error->getName() == "dev.andromeda.Preview1.StaleRequest", "older selection was not rejected");
+              ++stale;
+            } else {
+              check(!error, "raw show failed");
+            }
+          });
     };
     const auto closeFor = [&](sdbus::IProxy& proxy, std::uint64_t requester, std::uint64_t serial) {
       proxy.callMethodAsync("CloseFor").onInterface(kPreview)
@@ -152,8 +161,11 @@ int main() {
     };
     showFor(*wire, 42, 1);
     check(waitFor([&] { return opens == 5; }), "raw owner did not open");
-    showFor(*wire, 42, 2);
-    check(waitFor([&] { return opens == 6; }), "raw owner's newer request did not open");
+    showFor(*wire, 42, 2, 1);
+    check(waitFor([&] { return opens == 6; }), "owner's selection continuation did not open");
+    showFor(*wire, 42, 3, 1, true);
+    showFor(*remote, 42, 3, 2, true);
+    check(waitFor([&] { return stale == 2; }) && opens == 6, "stale selection took ownership");
     closeFor(*wire, 42, 1);
     closeFor(*remote, 42, 2);
     barrier();
@@ -213,7 +225,8 @@ int main() {
   // The delayed downgrade must not send a legacy ShowFileAt/ShowFile to the newly started Preview.
   int errorsSent = 0;
   sushi->addVTable(sdbus::registerMethod("ShowFileFor").implementedAs(
-      [&](const std::string&, const std::string&, bool, std::uint32_t, std::uint32_t, std::uint64_t, std::uint64_t) {
+      [&](const std::string&, const std::string&, bool, std::uint32_t, std::uint32_t,
+          std::uint64_t, std::uint64_t, std::uint64_t) {
         ++errorsSent;
         throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.UnknownMethod"}, "old provider");
       }

@@ -46,7 +46,7 @@ namespace preview {
 
     [[nodiscard]] std::string sender() const;
     void show(Request request, const std::string& uri, const std::string& handle, bool toggle,
-              std::uint32_t index, std::uint32_t total);
+              std::uint32_t index, std::uint32_t total, std::uint64_t previous = 0);
     void close(std::uint64_t requester, std::uint64_t serial);
     void notifyClosed(const Request& request);
 
