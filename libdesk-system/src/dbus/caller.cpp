@@ -125,17 +125,20 @@ std::optional<BusCaller> processCaller(std::uint32_t pid) {
   return sandboxOf(pid);
 }
 
-bool isNameOwner(sdbus::IConnection& bus, std::string_view name, std::string_view sender) {
+bool isNameOwner(
+    sdbus::IConnection& bus, std::string_view name, std::string_view sender, std::uint64_t timeoutUs
+) {
   if (sender.empty()) {
     return false;
   }
   try {
     std::string owner;
-    daemonProxy(bus)
-        ->callMethod("GetNameOwner")
-        .onInterface(busname::kDaemon)
-        .withArguments(std::string{name})
-        .storeResultsTo(owner);
+    auto proxy = daemonProxy(bus);
+    auto call = proxy->callMethod("GetNameOwner");
+    if (timeoutUs != 0) {
+      call.withTimeout(timeoutUs);
+    }
+    call.onInterface(busname::kDaemon).withArguments(std::string{name}).storeResultsTo(owner);
     return owner == sender;
   } catch (const sdbus::Error& e) {
     kLog.debug("GetNameOwner({}) failed: {}", name, e.what());

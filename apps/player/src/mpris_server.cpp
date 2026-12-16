@@ -19,6 +19,7 @@ namespace {
   constexpr Logger kLog("mpris");
   const sdbus::ServiceName kBusName{native_player_present::mprisName};
   const sdbus::ObjectPath kPath{"/org/mpris/MediaPlayer2"};
+  constexpr std::uint64_t kPresentOwnerCheckUs = 50'000;
   constexpr auto kRoot = "org.mpris.MediaPlayer2";
   constexpr auto kPlayer = "org.mpris.MediaPlayer2.Player";
   const sdbus::ObjectPath kNoTrack{"/org/mpris/MediaPlayer2/TrackList/NoTrack"};
@@ -62,7 +63,7 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerProperty("CanRaise").withGetter([] { return true; }),
           sdbus::registerProperty("HasTrackList").withGetter([] { return false; }),
           sdbus::registerProperty("Identity").withGetter([] { return std::string("Player"); }),
-          sdbus::registerProperty("DesktopEntry").withGetter([] { return std::string("dev.andromeda.Player"); }),
+          sdbus::registerProperty("DesktopEntry").withGetter([] { return std::string(native_player_present::appId); }),
           sdbus::registerProperty("SupportedUriSchemes").withGetter([] {
             return std::vector<std::string>{"file", "http", "https"};
           }),
@@ -146,8 +147,8 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
                 }
                 auto& connection = bus.connection();
                 const auto owner = connection.getUniqueName();
-                if (isNameOwner(connection, native_player_present::mprisName, owner)
-                    && isNameOwner(connection, native_player_present::appId, owner)) {
+                if (isNameOwner(connection, native_player_present::mprisName, owner, kPresentOwnerCheckUs)
+                    && isNameOwner(connection, native_player_present::appId, owner, kPresentOwnerCheckUs)) {
                   m_actions.present(token);
                 }
               })
