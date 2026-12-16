@@ -67,7 +67,48 @@ int main(int argc, char** argv) {
     return fds.size();
   };
 
-  if (sources() != 2 || !a.load(argv[1], 0.0) || !b.load(argv[1], 0.0) || !a.append(argv[1])
+  using Mode = MpvPlayer::LoadMode;
+  using Handoff = MpvPlayer::Handoff;
+  const std::vector<std::string> queue{argv[1], argv[1]};
+  const std::vector<std::string> next{argv[1]};
+  if (sources() != 2 || !first->openDocuments(queue, 0.0, Mode::ReplaceAndPlay)
+      || first->openDocuments(next, 0.0, Mode::PrepareHandoff)
+      || !wait("first plays before handoff", [&] {
+           return !a.state().paused && a.state().position > 0.1 && a.state().queueCount == 2;
+         })) {
+    return 1;
+  }
+
+  {
+    PlayerSession failed;
+    failed.attach(loop, [](bool) {});
+    const std::vector<std::string> missing{std::string(argv[1]) + ".missing"};
+    const double before = a.state().position;
+    if (!failed.openDocuments(missing, 0.0, Mode::PrepareHandoff)
+        || !wait("failed handoff leaves first playing", [&] {
+             return failed.engine().handoff() == Handoff::Failed && a.state().position > before;
+           })
+        || failed.engine().finishHandoffFrom(a) || a.state().paused || a.state().queueCount != 2) {
+      return 1;
+    }
+  }
+
+  if (second.openDocuments({}, 0.0, Mode::PrepareHandoff)
+      || !second.openDocuments(next, 0.0, Mode::PrepareHandoff) || b.finishHandoffFrom(a)
+      || second.openDocuments(queue, 0.0, Mode::PrepareHandoff)
+      || !wait("the new session is ready but paused while the original plays", [&] {
+           return b.handoff() == Handoff::Ready && b.state().paused && !a.state().paused;
+         })) {
+    return 1;
+  }
+  const auto previousMedia = a.state().media.ticket();
+  const auto previousPosition = a.state().position;
+  if (b.finishHandoffFrom(b) || !b.finishHandoffFrom(a) || b.finishHandoffFrom(a)
+      || !wait("handoff pauses first in place and plays second", [&] {
+           return a.state().paused && !b.state().paused && b.state().position > 0.1;
+         })
+      || !a.state().media.current(previousMedia) || a.state().position + 0.1 < previousPosition
+      || a.state().queuePos != 0
       || !wait("callbacks, seekability and independent queue counts", [&] {
            return firstEvents > 0 && secondEvents > 0 && a.state().canSeek() && b.state().canSeek()
                  && a.state().queueCount == 2 && b.state().queueCount == 1;

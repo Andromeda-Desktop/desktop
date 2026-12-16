@@ -7,6 +7,7 @@
 #include "video_surface.h"
 #endif
 
+#include <algorithm>
 #include <utility>
 
 PlayerSession::PlayerSession() = default;
@@ -28,6 +29,21 @@ void PlayerSession::detach() {
     m_loop->removeSource(&m_engine);
     m_loop = nullptr;
   }
+}
+
+bool PlayerSession::openDocuments(std::span<const std::string> paths, double startSeconds, MpvPlayer::LoadMode mode) {
+  if (paths.empty() || std::ranges::any_of(paths, &std::string::empty) || !m_engine.load(paths.front(), startSeconds, mode)) {
+    return false;
+  }
+  for (const auto& path : paths.subspan(1)) {
+    if (!m_engine.append(path)) {
+      if (mode == MpvPlayer::LoadMode::PrepareHandoff) {
+        m_engine.stop();
+      }
+      return false;
+    }
+  }
+  return true;
 }
 
 void PlayerSession::setVideo(std::unique_ptr<VideoSurface> video) { m_video = std::move(video); }

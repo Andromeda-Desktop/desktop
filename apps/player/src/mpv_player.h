@@ -109,13 +109,17 @@ public:
   [[nodiscard]] const MpvLib* lib() const noexcept { return m_lib; }
 
   // True means mpv accepted the asynchronous command, not that the media decoded.
-  bool load(const std::string& path, double startSeconds);
+  enum class LoadMode { ReplaceAndPlay, PrepareHandoff };
+  enum class Handoff { None, Loading, Loaded, Ready, Failed };
+  [[nodiscard]] Handoff handoff() const noexcept { return m_handoff; }
+  [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
+  bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
   bool append(const std::string& path);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
   void next();
   void previous();
-  void setPaused(bool paused);
+  bool setPaused(bool paused);
   void togglePause() { setPaused(!m_state.paused); }
   void seekTo(double seconds);
   void seekBy(double seconds);
@@ -152,6 +156,8 @@ private:
   const MpvLib* m_lib = nullptr;
   mpv_handle* m_mpv = nullptr;
   sys::WakeFd m_wake;
+  Handoff m_handoff = Handoff::None;
+  bool m_submittedMedia = false; // The playlist snapshot can still look empty after loadfile was accepted.
   bool m_videoTrack = false;
   bool m_albumArt = false;
   bool m_hasCaptions = false;

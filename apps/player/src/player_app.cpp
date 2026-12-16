@@ -106,7 +106,7 @@ void PlayerApp::startup() {
               }
             },
             .quit = [this] { quit(0); },
-            .openUri = [this](const std::string& uri) { play(pathFromUri(uri)); },
+            .openUri = [this](const std::string& uri) { play(std::array{pathFromUri(uri)}); },
         }
     );
   }
@@ -429,13 +429,20 @@ void PlayerApp::open(const std::vector<std::string>& uris, const std::string& ac
 }
 
 bool PlayerApp::openSelection(const std::vector<std::string>& uris, const std::string& activationToken) {
-  if (quitting()) {
+  if (quitting() || uris.empty()) {
     return false;
+  }
+  std::vector<std::string> paths;
+  paths.reserve(uris.size());
+  for (const auto& uri : uris) {
+    paths.push_back(pathFromUri(uri));
+    if (paths.back().empty()) {
+      return false;
+    }
   }
   DeskApp::activate(activationToken);
   auto* window = activeWindow();
-  return !quitting() && window != nullptr && window->isOpen() && !uris.empty()
-      && play(pathFromUri(uris.front()), std::span(uris).subspan(1));
+  return !quitting() && window != nullptr && window->isOpen() && play(paths);
 }
 
 void PlayerApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) {
@@ -468,7 +475,11 @@ std::string PlayerApp::resumeKey(const std::string& path) {
   return out;
 }
 
-bool PlayerApp::play(const std::string& path, std::span<const std::string> remainingUris) {
+bool PlayerApp::play(std::span<const std::string> paths) {
+  if (paths.empty() || paths.front().empty()) {
+    return false;
+  }
+  const auto& path = paths.front();
   if (!mpv().initialize()) {
     kLog.warn("libmpv is not available");
     return false;
@@ -488,22 +499,16 @@ bool PlayerApp::play(const std::string& path, std::span<const std::string> remai
   if (!loop().renderContext().ensureGl()) {
     return false;
   }
-  if (!placeVideo()
-      && (!MusicLibrary::hasAudioExtension(path) || !std::ranges::all_of(remainingUris, [](const std::string& uri) {
-           return MusicLibrary::hasAudioExtension(pathFromUri(uri));
-         }))) {
+  if (!placeVideo() && !std::ranges::all_of(paths, [](const std::string& item) {
+        return MusicLibrary::hasAudioExtension(item);
+      })) {
     return false;
   }
 #else
   placeVideo();
 #endif
-  if (quitting() || !mpv().load(path, start)) {
+  if (quitting() || !m_session.openDocuments(paths, start, MpvPlayer::LoadMode::ReplaceAndPlay)) {
     return false;
-  }
-  for (const auto& uri : remainingUris) {
-    if (!mpv().append(pathFromUri(uri))) {
-      return false;
-    }
   }
   if (m_window != nullptr) {
     m_window->requestRebuild();

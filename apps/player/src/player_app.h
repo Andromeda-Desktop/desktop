@@ -44,7 +44,7 @@ protected:
 
 private:
   bool openSelection(const std::vector<std::string>& uris, const std::string& activationToken);
-  bool play(const std::string& path, std::span<const std::string> remainingUris = {});
+  bool play(std::span<const std::string> paths);
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);

@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 
 class PollLoop;
 class VideoSurface;
@@ -20,6 +21,8 @@ public:
   // The loop must outlive the attachment. Attach/detach on its thread.
   void attach(PollLoop& loop, std::function<void(bool)> changed);
   void detach();
+
+  [[nodiscard]] bool openDocuments(std::span<const std::string> paths, double startSeconds, MpvPlayer::LoadMode mode);
 
   [[nodiscard]] MpvPlayer& engine() noexcept { return m_engine; }
   [[nodiscard]] const MpvPlayer& engine() const noexcept { return m_engine; }
