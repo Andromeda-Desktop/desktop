@@ -387,8 +387,11 @@ namespace {
   }
 } // namespace
 
-FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bool photos)
-    : m_app(app), m_window(window), m_photos(photos) {
+FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mode mode)
+    : m_app(app), m_window(window), m_photos(mode == Mode::Photos) {
+  if (mode == Mode::Picker) {
+    m_picker.emplace();
+  }
   m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
   FileBrowser::Host host{
       .invalidate = [this] { m_window.invalidate(); },
@@ -396,7 +399,16 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
       .openFile =
           [this](const fs::path& path) {
             if (m_picker.has_value()) {
-              pickerAccept();
+              if (m_picker->request.kind == PickerPortal::Request::Kind::Save) {
+                if (path.parent_path() != this->location()) {
+                  go(path.parent_path());
+                }
+                setPickerName(path.filename().string());
+                return;
+              }
+              if (m_picker->request.kind == PickerPortal::Request::Kind::Open && !m_picker->request.directory) {
+                pickerAccept();
+              }
               return;
             }
             if (ArchiveListing::isArchive(path)) {
@@ -632,6 +644,14 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
       m_detailsOverlay = false;
       m_window.requestRebuild();
       return true;
+    }
+    if (m_picker && event.pressed && !event.preedit && !event.modifiers &&
+        (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter || event.sym == XKB_KEY_space)) {
+      const auto* focus = m_window.input().focusedArea();
+      if (focus && focus != m_browser->focusArea() && !focus->textInputClient() && !focus->capturesAllKeys()) {
+        m_window.input().keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+        return true;
+      }
     }
     return m_terminalOpen && m_terminal != nullptr && m_terminal->key(event);
   });
@@ -1048,6 +1068,9 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
 
 std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width, float height) {
   m_pickerPrimary = nullptr; // the old footer goes with this rebuild
+  m_pickerNote = nullptr;
+  m_pickerDestination = nullptr;
+  m_pickerName = nullptr;
   if (m_retiredPane != nullptr) { // the old scene, with the closed pane's nodes, is replaced when this returns
     DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
       if (!alive.expired()) {
@@ -1058,9 +1081,6 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   registerDropTarget();
   const float s = m_window.uiScale();
   m_browser->setScale(s);
-  if (m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save && !m_picker->expanded) {
-    return buildSaveCompact(s);
-  }
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   const float paneWidth = DetailsPane::kPaneWidth * s;
   const bool allowsDetails = canShowDetails();
@@ -1148,7 +1168,7 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   }
   if (m_picker.has_value()) {
     content->addChild(ui::separator({}));
-    content->addChild(buildPickerFooter(s));
+    content->addChild(buildPickerFooter(s, width));
   } else if (!m_toast.empty()) {
     // Mockup toast: a capsule floating 44 above the bottom edge, centred, menu material.
     const float h = Tokens::componentToastHeight * s;
@@ -1341,14 +1361,12 @@ void FilesWindow::onBrowserChanged() {
       }
     });
   }
-  if (m_picker.has_value() && m_pickerPrimary != nullptr && m_picker->confirmReplace.empty()) {
-    m_pickerPrimary->setText(pickerPrimaryLabel());
+  if (m_picker) {
+    updatePickerFooter();
   }
-  if (m_picker.has_value() && m_picker->request.directory && m_picker->request.title.empty()) {
-    m_window.refreshNavigation(); // the "Choose a Folder for …" title stays
-    return;
+  if (!m_picker) {
+    m_window.setTitle(m_browser->title());
   }
-  m_window.setTitle(m_browser->title());
   m_window.refreshNavigation();
   refreshSplitStatus();
   rememberPlace();
@@ -1498,7 +1516,9 @@ void FilesWindow::makePane(std::size_t index) {
     view_store::write(folder, view_store::encode(view));
     kLog.debug("view saved {} {}", folder.string(), view_store::encode(view));
   };
-  host.viewOptions = [this](const Node* anchor) { openViewOptions(anchor); };
+  if (!m_picker) {
+    host.viewOptions = [this](const Node* anchor) { openViewOptions(anchor); };
+  }
   host.tagOf = [this](const fs::path& path) -> std::optional<std::pair<int, std::string>> {
     // Groups of tags sort by name (rank 0 for all); the walk covers home only.
     const auto& tags = m_app.tags().tagsOf(path);
@@ -1570,6 +1590,9 @@ void FilesWindow::makePane(std::size_t index) {
   m_panes[index] = std::make_unique<FileBrowser>(m_app.watcher(), m_window.animations(), std::move(host),
                                                  FileBrowser::Options{.scale = m_window.uiScale(), .thumbnails = &m_app.thumbnails()});
   *self = m_panes[index].get();
+  if (m_picker) {
+    (*self)->setPathBarAbove(true);
+  }
 }
 
 void FilesWindow::toggleSplit() {
@@ -4104,7 +4127,9 @@ void FilesWindow::openSelection() {
   }
   const auto paths = selectedPaths();
   if (m_picker.has_value()) {
-    pickerAccept();
+    if (m_picker->request.kind == PickerPortal::Request::Kind::Open) {
+      pickerAccept();
+    }
     return;
   }
   std::vector<std::string> uris;
