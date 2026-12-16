@@ -398,8 +398,13 @@ namespace viewer {
 
   void ViewerTabs::rebuildPane(std::uint64_t id, bool sizeOnly) {
     // A lone pane's caption and sidebar come from the full rebuild; a new size leaves them as they are.
+    if (!std::ranges::contains(m_set.visible(), id)) {
+      return;
+    }
+    ViewerWindow& doc = *m_docs.at(id);
+    doc.retainNoteEditor();
     if ((m_split.split() || sizeOnly) && m_split.rebuildContent(id)) {
-      m_docs.at(id)->onLayout(m_set.focused() == id);
+      doc.onLayout(m_set.focused() == id);
     } else {
       m_window.requestRebuild();
     }
@@ -407,6 +412,7 @@ namespace viewer {
 
   void ViewerTabs::settlePane(std::uint64_t id, float width, float height) {
     ViewerWindow& doc = *m_docs.at(id);
+    doc.resizeUnlock(width, height);
     // An image shows in a node that SplitView sizes; a card's content keeps the size it was built at.
     const bool follows = !m_split.split() && !doc.widthBound();
     if (!follows && (doc.builtWidth() != width || doc.builtHeight() != height)) {

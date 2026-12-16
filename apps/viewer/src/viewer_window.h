@@ -93,6 +93,8 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
     void onLayout(bool active);
+    void resizeUnlock(float width, float height);
+    void retainNoteEditor();
     [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
@@ -269,6 +271,7 @@ namespace viewer {
     std::filesystem::path m_path;
     std::optional<FileId> m_identity;
     std::string m_error;
+    Node* m_unlockPane = nullptr;
     Input* m_password = nullptr;
     bool m_focusPassword = false;
     std::uint64_t m_generation = 0;
@@ -366,8 +369,6 @@ namespace viewer {
     float m_scrollOffset = 0.0F;
     bool m_restoreScroll = false;
     Input* m_searchInput = nullptr;
-    Input* m_noteInput = nullptr;
-    bool m_focusNote = false; // the next layout focuses the note field
     std::string m_searchText;
     bool m_scanPending = false;
     std::optional<Selection> m_selection;
@@ -400,7 +401,14 @@ namespace viewer {
     // annotation with a new id, so the file never matches again).
     std::optional<std::size_t> m_savedDepth = 0;
     bool m_saving = false;
-    std::optional<std::pair<std::size_t, annot::Point>> m_notePoint;
+    struct PendingNote {
+      std::size_t page;
+      annot::Point at;
+      bool focus = true;
+      Input* field = nullptr;
+      std::unique_ptr<Node> editor = nullptr;
+    };
+    std::optional<PendingNote> m_pendingNote;
     std::size_t m_strokePage = 0;
     annot::Stroke m_stroke;
     bool m_drawing = false;
