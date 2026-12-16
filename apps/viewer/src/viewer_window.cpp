@@ -233,9 +233,9 @@ namespace viewer {
     }
     // Once per rebuild: a document shorter than the old offset clamps, and must not loop.
     // A placed note's field takes the keys at once.
-    if (m_focusNote && m_noteInput != nullptr) {
-      m_focusNote = false;
-      m_window.input().setFocus(m_noteInput->inputArea());
+    if (active && m_pendingNote && m_pendingNote->focus && m_pendingNote->field != nullptr) {
+      m_pendingNote->focus = false;
+      m_window.input().setFocus(m_pendingNote->field->inputArea());
     }
     // Fit page follows the view height, known only after layout.
     bool rebuilding = false;
@@ -286,7 +286,7 @@ namespace viewer {
     m_undone.clear();
     m_stamp.reset();
     m_savedDepth = 0;
-    m_notePoint.reset();
+    m_pendingNote.reset();
     m_signing = false;
     m_drawing = false;
     m_path = path;
@@ -960,12 +960,12 @@ namespace viewer {
       handle->setPosition(b.x1 * zoom - side / 2.0F, b.y1 * zoom - side / 2.0F);
       layer->addChild(std::move(handle));
     }
-    if (m_notePoint && m_notePoint->first == i) {
+    if (m_pendingNote && m_pendingNote->page == i) {
       const float s = m_window.uiScale();
       const float side = 14.0F * s;
       auto pin = ui::box({.fill = fixedColorSpec(rgbHex(kNoteRgb)), .radius = 3.0F * s, .width = side, .height = side});
       pin->setParticipatesInLayout(false);
-      pin->setPosition(m_notePoint->second.x * zoom - side / 2.0F, m_notePoint->second.y * zoom - side / 2.0F);
+      pin->setPosition(m_pendingNote->at.x * zoom - side / 2.0F, m_pendingNote->at.y * zoom - side / 2.0F);
       layer->addChild(std::move(pin));
     }
   }
@@ -1552,10 +1552,10 @@ namespace viewer {
         m_window.invalidate();
         return true;
       }
-      if (m_signing || m_notePoint) {
+      if (m_signing || m_pendingNote) {
         m_signing = false;
         m_pendingSign.reset();
-        m_notePoint.reset();
+        m_pendingNote.reset();
         rebuild();
         return true;
       }
@@ -1578,7 +1578,10 @@ namespace viewer {
     m_scroll = nullptr;
     m_hscroll = nullptr;
     m_column = nullptr;
-    m_noteInput = nullptr;
+    if (m_pendingNote) {
+      m_pendingNote->field = nullptr;
+    }
+    m_unlockPane = nullptr;
     m_password = nullptr;
     m_window.animations().cancel(m_arrowFade);
     m_arrowFade = 0;
@@ -1640,6 +1643,7 @@ namespace viewer {
       root->addChild(ui::node({.flexGrow = 1.0F}));
       break;
     case Mode::Locked:
+      m_unlockPane = root.get();
       root->addChild(buildMessage(i18n::tr("viewer.locked.title"),
                                   i18n::tr("viewer.locked.caption", "name", m_path.filename().string())));
       break;
@@ -1700,10 +1704,24 @@ namespace viewer {
     m_window.invalidate();
   }
 
-  bool ViewerWindow::resizePhoto(float width, float height) {
+  // A split sizes the holder, not its child. Resize the unlock form itself rather than replacing
+  // the focused password field or copying its contents into document state.
+  void ViewerWindow::resizeUnlock(float width, float height) {
+    if (m_mode != Mode::Locked || m_unlockPane == nullptr || m_password == nullptr ||
+        (m_areaWidth == width && m_areaHeight == height)) {
+      return;
+    }
+    m_areaWidth = width;
+    m_areaHeight = height;
+    m_unlockPane->setSize(width, height);
+    Node* row = m_password->parent();
+    row->setSize(std::min(Tokens::componentEmptyMaxWidth * m_window.uiScale(), width), row->height());
+  }
+
+  void ViewerWindow::resizePhoto(float width, float height) {
     if (m_mode != Mode::Image || m_photoNode == nullptr || width <= 0.0F || height <= 0.0F ||
         (m_areaWidth == width && m_areaHeight == height)) {
-      return false;
+      return;
     }
     m_areaWidth = width;
     m_areaHeight = height;
@@ -1716,7 +1734,6 @@ namespace viewer {
       placePhotoArrows();
     }
     placePhoto();
-    return true;
   }
 
   void ViewerWindow::placePhotoArrows() {
@@ -1816,8 +1833,8 @@ namespace viewer {
         (prev ? m_photoPrev : m_photoNext) = button.get();
         arrows->addChild(std::move(button));
       }
-      canvas->addChild(std::move(arrows));
       placePhotoArrows();
+      canvas->addChild(std::move(arrows));
     }
     return canvas;
   }
@@ -1985,6 +2002,17 @@ namespace viewer {
     return bar;
   }
 
+  void ViewerWindow::retainNoteEditor() {
+    if (!m_pendingNote || m_pendingNote->field == nullptr) {
+      return;
+    }
+    auto& note = *m_pendingNote;
+    // The draft owns its live field until the pane is built, even if the renderer deferred the rebuild.
+    note.focus = note.focus || m_window.input().focusedArea() == note.field->inputArea();
+    note.editor = note.field->parent()->removeChild(note.field);
+    note.field = nullptr;
+  }
+
   // The note field floats beside its pin on the page, so the caption tools never move.
   std::unique_ptr<Node> ViewerWindow::buildNoteField(std::size_t page, annot::Point at, float pageWidth) {
     const float s = m_window.uiScale();
@@ -1994,19 +2022,19 @@ namespace viewer {
                             .fill = colorSpecFromRole(ColorRole::Popover),
                             .radius = Style::scaledRadius(Tokens::radiusR12, s), .width = w});
     card->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * s);
-    auto note = ui::input({
+    auto note = m_pendingNote->editor ? std::move(m_pendingNote->editor) : ui::input({
         .placeholder = i18n::tr("viewer.tools.note"),
-        .width = w - 2.0F * pad,
         .onSubmit =
             [this, page, at](const std::string& text) {
               if (!text.empty()) {
                 addAnnotation(page, preview::kAnnotNote, kNoteRgb, annot::noteBody(at, text));
               }
-              m_notePoint.reset();
+              m_pendingNote.reset();
               rebuild();
             },
     });
-    m_noteInput = note.get();
+    note->setSize(w - 2.0F * pad, note->height());
+    m_pendingNote->field = static_cast<Input*>(note.get());
     card->addChild(std::move(note));
     card->addChild(ui::label({.text = i18n::tr("viewer.note.hint"), .fontSize = Tokens::typeFootnote.size * s,
                               .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
@@ -2069,8 +2097,8 @@ namespace viewer {
       layer->setParticipatesInLayout(false);
       m_markLayers[i] = layer.get();
       sheet->addChild(std::move(layer));
-      if (m_notePoint && m_notePoint->first == i) {
-        sheet->addChild(buildNoteField(i, m_notePoint->second, w));
+      if (m_pendingNote && m_pendingNote->page == i) {
+        sheet->addChild(buildNoteField(i, m_pendingNote->at, w));
       }
       sheet->setOnPress([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
         if (d.button == BTN_LEFT) {
@@ -2486,7 +2514,7 @@ namespace viewer {
   void ViewerWindow::setTool(Tool tool) {
     m_tool = tool;
     m_selection.reset();
-    m_notePoint.reset();
+    m_pendingNote.reset();
     rebuild();
   }
 
@@ -2526,8 +2554,7 @@ namespace viewer {
       break;
     case Tool::Note:
       if (pressed) {
-        m_notePoint = {page, {x, y}};
-        m_focusNote = true;
+        m_pendingNote = PendingNote{.page = page, .at = {x, y}};
         rebuild();
       }
       break;

@@ -1,4 +1,5 @@
 #include "shell/control_center/sheet/calendar_page.h"
+#include "core/input/cursor_shape.h"
 #include "core/input/pointer_axis.h"
 
 #include "calendar/calendar_service.h"
@@ -22,12 +23,15 @@
 #include "ui/controls/button.h"
 #include "calendar/calendar_view.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <optional>
+#include <string>
 #include <wayland-client-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -69,6 +73,12 @@ std::unique_ptr<Flex> CalendarPage::create() {
   if (m_config != nullptr) {
     m_showEventsCard = m_config->config().controlCenter.calendarTab.showEventsCard;
     m_showWeekNumbers = m_config->config().controlCenter.calendarTab.showWeekNumbers;
+    const auto system = m_config->config().controlCenter.calendarTab.nepaliCalendar ? calendar_view::CalendarSystem::Nepali
+                                                                                    : calendar_view::CalendarSystem::Gregorian;
+    if (system != m_system) {
+      m_system = system;
+      focusToday();
+    }
   }
 
   // One-column clock sheet (.agent/DESIGN.md "Clock calendar + CC connectivity", direction A).
@@ -173,6 +183,13 @@ std::unique_ptr<Flex> CalendarPage::create() {
           .fontWeight = FontWeight::SemiBold,
           .color = colorSpecFromRole(ColorRole::Label1),
           .maxLines = 1,
+          // The month heading switches between the Gregorian and the Nepali (Bikram Sambat) calendar.
+          .configure =
+              [this](Label& label) {
+                label.setHitTestVisible(true);
+                label.setCursorShape(CursorShape::Pointer);
+                label.setOnClick([this](const InputArea::PointerData&) { toggleCalendarSystem(); });
+              },
       })
   ));
   // Pieces: round 32 well buttons (proto .o-rb).
@@ -548,6 +565,10 @@ bool CalendarPage::handleKey(std::uint32_t sym, std::uint32_t modifiers, bool pr
   case XKB_KEY_Page_Down:
     changeMonthBy(1);
     return true;
+  case XKB_KEY_n:
+  case XKB_KEY_N:
+    toggleCalendarSystem();
+    return true;
   case XKB_KEY_t:
   case XKB_KEY_T:
   case XKB_KEY_Home:
@@ -573,8 +594,10 @@ void CalendarPage::moveSelection(int days) {
   m_eventsDirty = true;
   // The shown month follows the selection: offset from today's month, not from the previous selection.
   cancelMonthSlide();
-  const calendar_view::State now = calendar_view::stateForOffset(0);
-  const int target = (m_selectedYear - now.current.year) * 12 + (m_selectedMonth - now.current.month);
+  const int target = calendar_view::monthOffsetOf(
+                         {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay}, m_system
+  )
+                         .value_or(m_monthOffset);
   if (target != m_monthOffset) {
     changeMonthBy(target - m_monthOffset);
   } else {
@@ -635,7 +658,7 @@ void CalendarPage::onClose() {
 }
 
 void CalendarPage::changeMonthBy(int delta) {
-  if (delta == 0) {
+  if (delta == 0 || !calendar_view::monthAvailable(m_monthOffset + delta, m_system)) {
     return;
   }
 
@@ -769,6 +792,7 @@ void CalendarPage::rebuild() {
       .snapshot = m_calendar != nullptr ? &m_calendar->snapshot() : nullptr,
       .selected = {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay},
       .monthOffset = m_monthOffset,
+      .system = m_system,
       .showWeekNumbers = m_showWeekNumbers,
       .scale = scale,
       .layout =
@@ -785,6 +809,10 @@ void CalendarPage::rebuild() {
               .weekDividerWidth = weekDividerWidth,
               .weekDaysGap = m_showWeekNumbers ? gridGap() * scale : 0.0F,
           },
+      .monthLabelTooltip = i18n::tr(
+          m_system == calendar_view::CalendarSystem::Nepali ? "control-center.calendar.show-gregorian"
+                                                            : "control-center.calendar.show-nepali"
+      ),
       .onDateSelected =
           [this](calendar_view::Date date, int monthShift) {
             m_selectedYear = date.year;
@@ -850,6 +878,14 @@ void CalendarPage::rebuildEventList(float scale) {
     const calendar_view::State now = calendar_view::stateForOffset(0);
     if (m_selectedYear == now.current.year && m_selectedMonth == now.current.month && m_selectedDay == now.current.day) {
       m_eventsTitle->setText(i18n::tr("control-center.calendar.today"));
+    } else if (m_system == calendar_view::CalendarSystem::Nepali) {
+      // The grid shows Bikram Sambat days, so the caption names the selected day the same way.
+      if (const std::string nepali = calendar_view::nepaliDateText(
+              {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay}
+          );
+          !nepali.empty()) {
+        m_eventsTitle->setText(nepali);
+      }
     }
   }
   addEventsEmptyState(scale);
@@ -938,4 +974,28 @@ void CalendarPage::toggleEventsCard() {
   if (m_eventsHeader != nullptr) {
     m_eventsHeader->setVisible(m_showEventsCard);
   }
+}
+
+void CalendarPage::toggleCalendarSystem() {
+  m_system = m_system == calendar_view::CalendarSystem::Nepali ? calendar_view::CalendarSystem::Gregorian
+                                                               : calendar_view::CalendarSystem::Nepali;
+  if (m_config != nullptr) {
+    m_config->setOverride(
+        {"control_center", "calendar", "nepali_calendar"}, m_system == calendar_view::CalendarSystem::Nepali
+    );
+  }
+  // Keep the selected day and show the month that holds it in the new calendar.
+  cancelMonthSlide();
+  const std::optional<int> offset = m_selectedDay < 0
+      ? std::nullopt
+      : calendar_view::monthOffsetOf({.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay}, m_system);
+  if (offset.has_value()) {
+    m_monthOffset = *offset;
+    m_lastDisplayYear = std::numeric_limits<int>::min();
+    m_lastDisplayMonth = -1;
+    m_eventsDirty = true;
+  } else {
+    focusToday();
+  }
+  PanelManager::instance().refresh();
 }

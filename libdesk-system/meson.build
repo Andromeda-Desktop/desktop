@@ -57,6 +57,7 @@ _sources = files(
   'src/calculator/calculation_worker.cpp',
   'src/dbus/andromeda/session_activity_watch.cpp',
   'src/dbus/andromeda/system_health_service.cpp',
+  'src/dbus/andromeda/session_outdated.cpp',
   'src/dbus/andromeda/software_update_service.cpp',
   'src/dbus/mpris/mpris_service.cpp',
   'src/dbus/link/link_lock_client.cpp',

@@ -116,6 +116,8 @@ namespace andromeda {
 
     void readKeybinds(Section& section, Config& loaded, registry::ReadContext& context) {
       std::vector<Keybind> configured;
+      // Shipped defaults copied into the user's file before they were retired; one log line names them all.
+      std::string retired;
       for (const auto& [key, entry] : section.table()) {
         const std::string chord(key.str());
         KeybindOptions options;
@@ -182,7 +184,7 @@ namespace andromeda {
         if (configStore().layeredKeybinds() && key.source().path != nullptr
             && *key.source().path == configStore().rootPath().string() && options.action
             && retiredDefault(binding, *options.action)) {
-          kLog.info("keybind {} = '{}' is a retired default; the current shipped binding applies", chord, *options.action);
+          retired += std::format("{}{} = '{}'", retired.empty() ? "" : ", ", chord, *options.action);
           continue;
         }
         if (options.action && !parseAction(*options.action, binding)) {
@@ -220,6 +222,12 @@ namespace andromeda {
         configured.push_back(binding);
         std::erase_if(loaded.keybinds, [&](const Keybind& existing) { return sameChord(existing, binding); });
         loaded.keybinds.push_back(std::move(binding));
+      }
+      if (!retired.empty()) {
+        kLog.info(
+            "ignoring retired default keybinds in {} (shipped bindings apply; these lines can be deleted): {}",
+            configStore().rootPath().string(), retired
+        );
       }
     }
 

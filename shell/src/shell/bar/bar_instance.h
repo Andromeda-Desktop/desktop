@@ -137,7 +137,7 @@ struct BarInstance {
   std::array<Box*, 3> islandShadows{};
   std::optional<RoundedRectStyle> islandShadowStyle;
   ShadowDirectionOffset islandShadowOffset{};
-  std::array<float, 6> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 7> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   std::optional<CenterIslandSpace> centerSpace;
   Box* shadow = nullptr;
   Node* shadowLeftClip = nullptr;

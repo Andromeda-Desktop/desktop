@@ -7,7 +7,6 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
-#include <unordered_set>
 
 #include "app/split_view.h"
 #include "tab_set.h"
@@ -72,10 +71,12 @@ namespace viewer {
     // `id` joins the focused document's split, or the half of a pane it was dropped on.
     void join(std::uint64_t id, const std::optional<ui::SplitDrop>& drop);
     void leave(std::uint64_t id);
-    // One pane's pages rebuild in place; the whole window when `id` shows alone.
-    void rebuildPane(std::uint64_t id);
-    // rebuildPane once, after the current event.
-    void schedulePane(std::uint64_t id);
+    // One pane's pages rebuild in place; the whole window when `id` shows alone, unless only its size changed.
+    void rebuildPane(std::uint64_t id, bool sizeOnly);
+    // rebuildPane once, after the current event; a request for more than the size wins.
+    void schedulePane(std::uint64_t id, bool sizeOnly = false);
+    // `id`'s pane is now width x height px and at rest: its pages rebuild for it when they depend on the size.
+    void settlePane(std::uint64_t id, float width, float height);
     // A Documents row dragged to the scene point: the drop preview, and on drop the join.
     void rowDrag(std::uint64_t id, bool drop, float sceneX, float sceneY);
     void openRowMenu(std::uint64_t id, float sceneX, float sceneY);
@@ -93,11 +94,10 @@ namespace viewer {
     SplitView m_split;
     // A window with no tab shows this never-opened one: the toolbar and the open-or-drop message.
     std::unique_ptr<ViewerWindow> m_blank;
-    Node* m_contentSlot = nullptr;
     Node* m_caption = nullptr; // the header accessory of the last build
     wl_surface* m_dropSurface = nullptr;
     bool m_immersive = false;
-    std::unordered_set<std::uint64_t> m_pendingPanes; // panes that rebuild after the current event
+    std::unordered_map<std::uint64_t, bool> m_pendingPanes; // panes that rebuild after the current event; true: size only
     bool m_dragGhost = false; // a dragged Documents row shows its ghost
     float m_rowWidth = 0.0F;  // a Documents row's width, for its drag ghost
     bool m_allDocuments = false;

@@ -376,6 +376,9 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
             Some(signal) = sleep.next() => match signal.args() {
                 Ok(args) => {
                     let start = *args.start();
+                    if start {
+                        sleep::note_replaced_kernel();
+                    }
                     delay.apply(conn, if start { Event::Prepare } else { Event::Resume }).await;
                     let sent = Login::prepare_for_sleep(emitter, start).await;
                     if !start {

@@ -909,7 +909,10 @@ void Bar::rebuildInstanceContents(BarInstance& instance, const BarConfig& newCon
     instance.startSection->setGap(widgetSpacing);
   }
   if (instance.centerSection != nullptr) {
-    instance.centerSection->setVisible(!(instance.barConfig.islands && m_centerIslandHiddenOutputs.contains(instance.output)));
+    instance.centerSection->setVisible(
+        !(instance.barConfig.islands && instance.barConfig.centerWidgets.empty()
+          && m_centerIslandHiddenOutputs.contains(instance.output))
+    );
     instance.centerSection->setGap(widgetSpacing);
   }
   if (instance.endSection != nullptr) {

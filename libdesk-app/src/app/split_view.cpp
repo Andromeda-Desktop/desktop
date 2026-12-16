@@ -450,6 +450,7 @@ void SplitView::revealFrom(Renderer& renderer, std::unique_ptr<Node> content, co
     }
     std::unique_ptr<Node> owned = clip->removeChild(inner);
     owned->setPosition(0.0F, 0.0F);
+    owned->setSize(m_width, m_height);
     m_slot->insertChildAt(0, std::move(owned));
     m_slot->removeChild(clip);
     m_slot->markLayoutDirty();
@@ -606,6 +607,20 @@ void SplitView::resize(float width, float height) {
 
 void SplitView::relayout(bool settle) {
   if (m_cards.empty()) {
+    if (m_single == nullptr) {
+      return;
+    }
+    m_window.updateInPlace([this](Renderer&) {
+      // Inside the reveal's clip the animation sizes the content; its end takes the slot's size.
+      if (m_single->parent() == m_slot) {
+        m_single->setSize(m_width, m_height);
+      }
+      m_slot->setSize(m_width, m_height);
+      m_slot->markLayoutDirty();
+    });
+    if (settle) {
+      m_callbacks.settle(m_built.front(), m_width, m_height);
+    }
     return;
   }
   const std::vector<PaneRect> rects = paneRects(m_built);
@@ -628,7 +643,21 @@ void SplitView::relayout(bool settle) {
 bool SplitView::rebuildContent(std::uint64_t id) {
   const auto it = std::ranges::find(m_cards, id, &Card::id);
   if (it == m_cards.end()) {
-    return false;
+    if (!m_cards.empty() || m_single == nullptr || m_built.size() != 1 || m_built.front() != id) {
+      return false;
+    }
+    m_window.updateInPlace([this, id](Renderer& renderer) {
+      // A reveal in progress ends here: its clip and animation go with the old content.
+      Node* top = m_single->parent() == m_slot ? m_single : m_single->parent();
+      ++m_fills;
+      m_single = nullptr;
+      (void)m_slot->removeChild(top);
+      auto content = m_callbacks.content(renderer, id, m_width, m_height);
+      m_single = content.get();
+      m_slot->insertChildAt(0, std::move(content));
+      m_slot->layout(renderer);
+    });
+    return true;
   }
   const float caption = Tokens::componentWindowCaption * m_window.uiScale();
   m_window.updateInPlace([this, &card = *it, caption](Renderer& renderer) {

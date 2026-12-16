@@ -1279,6 +1279,7 @@ namespace noctalia::config::schema {
     const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabSchema() {
       static const Schema<ControlCenterConfig::CalendarTabConfig> s = {
           field(&ControlCenterConfig::CalendarTabConfig::showEventsCard, "show_events_card"),
+          field(&ControlCenterConfig::CalendarTabConfig::nepaliCalendar, "nepali_calendar"),
           field(
               &ControlCenterConfig::CalendarTabConfig::showWeekNumbers, "show_week_numbers",
               RowSpec{
