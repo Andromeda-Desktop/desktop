@@ -55,7 +55,7 @@ jobs:
               -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
             meson setup --buildtype=debug shell/build-debug shell
             ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
-            ninja -j4 -C shell/build-debug andromeda-shell
+            ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
             meson test -C compositor/build-debug --print-errorlogs keybind-parse
           ' |& tee w10-evidence/build.log
       - name: Replay shortcuts and bell in headless Andromeda
