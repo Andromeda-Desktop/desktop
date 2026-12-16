@@ -1,6 +1,8 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "dbus/service_notice.h"
+#include "i18n/i18n.h"
 #include "launcher/session_provider.h"
 #include "protocols/bus_names.h"
 #include "shell/lockscreen/lock_screen.h"
@@ -16,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -35,6 +38,9 @@ int main() {
   std::vector<std::string> queries;
   std::string availability;
   bool reject = false;
+  constexpr std::string_view accessDenied = "org.freedesktop.DBus.Error.AccessDenied";
+  constexpr std::string_view connectionFailure = "org.freedesktop.DBus.Error.Failed";
+  std::string_view errorName = accessDenied;
   logind
       ->addVTable(
           sdbus::registerMethod("CanPower").implementedAs([&](const std::string& action) {
@@ -44,7 +50,7 @@ int main() {
           sdbus::registerMethod("Power").implementedAs([&](const std::string& action, bool interactive, bool skip) {
             calls.push_back(Power{.action = action, .interactive = interactive, .skipInhibitors = skip});
             if (reject) {
-              throw sdbus::Error{sdbus::Error::Name{"org.freedesktop.DBus.Error.AccessDenied"}, "fixture refusal"};
+              throw sdbus::Error{sdbus::Error::Name{std::string(errorName)}, "fixture refusal"};
             }
           })
       )
@@ -86,12 +92,25 @@ label = "Suspend then hibernate now"
   CompositorPlatform platform(wayland, CompositorPlatform::Role::Lock);
   LockScreen lockScreen;
   using Mode = SessionActionRunner::PowerInteraction;
+  struct Notice {
+    service_notice::Level level;
+    std::string app;
+    std::string title;
+    std::string body;
+  };
+  std::vector<Notice> notices;
+  service_notice::setSink([&](service_notice::Level level, std::string app, std::string title, std::string body) {
+    notices.push_back({level, std::move(app), std::move(title), std::move(body)});
+  });
   auto check = [&](const char* action, const char* verb, const char* can, Mode mode, bool dispatch,
-                   bool refuse = false, bool idle = false, std::string_view launcherLabel = {}) {
+                   bool refuse = false, bool idle = false, std::string_view launcherLabel = {},
+                   std::string_view outcome = "org.freedesktop.DBus.Error.AccessDenied") {
     calls.clear();
     queries.clear();
+    notices.clear();
     availability = can;
     reject = refuse;
+    errorName = outcome;
     int failed = 0;
     int arms = 0;
     int aborts = 0;
@@ -110,10 +129,26 @@ label = "Suspend then hibernate now"
     } else {
       runner.invoke({.action = action}, [&] { ++failed; }, mode);
     }
-    pump([&] { return ((!dispatch || refuse) ? failed != 0 : !calls.empty()); });
+    const bool didNotStart = !dispatch || refuse;
+    const bool viaLauncher = !launcherLabel.empty();
+    pump([&] {
+      return didNotStart ? (viaLauncher ? !notices.empty() : failed != 0) : !calls.empty();
+    });
     TEST_CHECK(queries == std::vector<std::string>{verb});
     TEST_CHECK(calls.size() == (dispatch ? 1U : 0U));
-    TEST_CHECK(failed == ((!dispatch || refuse) ? 1 : 0));
+    TEST_CHECK(failed == (didNotStart && !viaLauncher ? 1 : 0));
+    const bool showNotice = mode == Mode::Manual && didNotStart;
+    TEST_CHECK(notices.size() == (showNotice ? 1U : 0U));
+    if (showNotice) {
+      const auto& notice = notices.front();
+      TEST_CHECK(notice.level == service_notice::Level::Info && notice.app == "Andromeda");
+      TEST_CHECK(notice.title == i18n::tr(std::string_view(action) == "hibernate" ? "session.actions.hibernate"
+                                                                                 : "session.actions.suspend-then-hibernate"));
+      const char* message = !refuse ? "session.errors.hibernate-unavailable"
+          : outcome == accessDenied ? "session.errors.hibernate-authorization-incomplete"
+                                    : "session.errors.hibernate-result-unknown";
+      TEST_CHECK(notice.body == i18n::tr(message));
+    }
     if (dispatch) {
       TEST_CHECK(calls.front().action == verb && !calls.front().skipInhibitors);
       TEST_CHECK(calls.front().interactive == (mode == Mode::Manual));
@@ -127,6 +162,13 @@ label = "Suspend then hibernate now"
   check("hibernate", "hibernate", "challenge", Mode::Manual, true, false, false, "Hibernate now");
   check("suspend_then_hibernate", "suspend-then-hibernate", "challenge", Mode::Manual, true, false, false,
         "Suspend then hibernate now");
+  check("hibernate", "hibernate", "na", Mode::Manual, false, false, false, "Hibernate now");
+  check("hibernate", "hibernate", "challenge", Mode::Manual, true, true, false, "Hibernate now");
+  check("suspend_then_hibernate", "suspend-then-hibernate", "no", Mode::Manual, false, false, false,
+        "Suspend then hibernate now");
+  check("suspend_then_hibernate", "suspend-then-hibernate", "challenge", Mode::Manual, true, true, false,
+        "Suspend then hibernate now");
+  check("hibernate", "hibernate", "challenge", Mode::Manual, true, true, false, "Hibernate now", connectionFailure);
   check("hibernate", "hibernate", "challenge", Mode::Unattended, false);
   check("suspend_then_hibernate", "suspend-then-hibernate", "challenge", Mode::Unattended, false);
   check("hibernate", "hibernate", "challenge", Mode::Unattended, false, false, true);
@@ -137,5 +179,6 @@ label = "Suspend then hibernate now"
   }
   check("suspend_then_hibernate", "suspend-then-hibernate", "challenge", Mode::Manual, true, true);
   check("suspend_then_hibernate", "suspend-then-hibernate", "yes", Mode::Unattended, true, true);
+  service_notice::setSink({});
   std::filesystem::remove_all(fixture);
 }

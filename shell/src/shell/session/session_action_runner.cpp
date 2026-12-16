@@ -8,9 +8,11 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dbus/service_notice.h"
 #include "i18n/i18n.h"
 #include "notification/notifications.h"
 #include "shell/lockscreen/lock_screen.h"
+#include "shell/session/session_action_meta.h"
 #include "util/string_utils.h"
 
 #include <chrono>
@@ -72,21 +74,43 @@ namespace {
 
   using PowerInteraction = SessionActionRunner::PowerInteraction;
 
+  [[nodiscard]] bool isManualHibernate(std::string_view action, PowerInteraction interaction) {
+    return interaction == PowerInteraction::Manual && (action == "hibernate" || action == "suspend_then_hibernate");
+  }
+
+  void postManualHibernateNotice(std::string_view action, const char* message) {
+    DeferredCall::callLater([name = std::string(action), message] {
+      // Polkit currently returns AccessDenied both for denied and incomplete approval.
+      // Report the outcome without accusing the user or raising a critical alert.
+      service_notice::info("Andromeda", i18n::tr(session_action::labelKey(name)), i18n::tr(message));
+    });
+  }
+
   // `power` is a System1 Login action: reboot, power-off, suspend, hibernate or suspend-then-hibernate.
   [[nodiscard]] bool callPower(
       std::string_view action, const char* power, bool skipInhibitors = false,
       PowerInteraction interaction = PowerInteraction::Manual
   ) {
+    const bool manualHibernate = !skipInhibitors && isManualHibernate(action, interaction);
     try {
       const auto connection = sdbus::createSystemBusConnection();
-      loginProxy(*connection)
-          ->callMethod("Power")
-          .onInterface(kLoginInterface)
-          .withArguments(std::string(power), interaction == PowerInteraction::Manual && !skipInhibitors, skipInhibitors);
+      auto proxy = loginProxy(*connection);
+      auto request = proxy->callMethod("Power");
+      request.onInterface(kLoginInterface);
+      if (manualHibernate) {
+        // Give the person time to complete the existing Polkit prompt.
+        request.withTimeout(std::chrono::minutes(5));
+      }
+      request.withArguments(std::string(power), interaction == PowerInteraction::Manual && !skipInhibitors, skipInhibitors);
       kLog.info("{}: logind {} accepted", action, power);
       return true;
     } catch (const sdbus::Error& e) {
       kLog.warn("{}: logind {} failed: {}", action, power, e.what());
+      if (manualHibernate) {
+        const bool authorization = e.getName() == "org.freedesktop.DBus.Error.AccessDenied";
+        postManualHibernateNotice(action, authorization ? "session.errors.hibernate-authorization-incomplete"
+                                                        : "session.errors.hibernate-result-unknown");
+      }
       return false;
     }
   }
@@ -152,6 +176,9 @@ namespace {
     }
     if (checkAvailable && !canPower(action, power, interaction)) {
       kLog.warn("{}: logind reports {} unavailable", action, power);
+      if (isManualHibernate(action, interaction)) {
+        postManualHibernateNotice(action, "session.errors.hibernate-unavailable");
+      }
       return false;
     }
     // Keep the interaction policy of non-hibernate actions unchanged.
