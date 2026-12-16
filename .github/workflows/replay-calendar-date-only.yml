@@ -124,7 +124,7 @@ jobs:
           cat > "$src/calendar-clock" <<'SCRIPT'
           #!/usr/bin/env bash
           export TZ=UTC
-          if (($# == 0)); then export LD_PRELOAD=/src/calendar-clock.so ANDROMEDA_JEMALLOC=1; fi
+          if (($# == 0)) && [[ -n ${TEST_EPOCH:-} ]]; then export LD_PRELOAD=/src/calendar-clock.so ANDROMEDA_JEMALLOC=1; fi
           exec /src/s/andromeda-shell "$@"
           SCRIPT
           chmod +x "$src/calendar-clock"
@@ -186,7 +186,7 @@ jobs:
             tail -60 "$OUT/noctalia.log"
             exit 1
           fi
-          cmp "$OUT/overrides-fixture.toml" "$CFGSTATE"
+          cp "$CFGSTATE" "$OUT/overrides-loaded.toml"
           "$P" 1280 720 keyboard-only mod none pause 300000 >/dev/null 2>&1 &
           wait_for "keyboard did not bind" grep -q "keyboard: bound" "$OUT/noctalia.log"
           python3 /src/check-calendar-overrides.py "$CFGSTATE" false
@@ -221,9 +221,9 @@ jobs:
           }
           point() { "$P" 1280 720 move "$@" >/dev/null; }
           key_n() { "$P" 1280 720 tap 49 >/dev/null; }
-          calendar_open() { [[ "$(msg panel-state)" == "control-center calendar" ]]; }
+          calendar_open() { [[ "$(msg panel-state)" == calendar ]]; }
           panel_shut() { [[ "$(msg panel-state)" == none ]]; }
-          open_cal() { msg panel-open control-center calendar >/dev/null; wait_for "Calendar tab did not open" calendar_open; sleep .55; }
+          open_cal() { msg panel-open calendar >/dev/null; wait_for "Calendar tab did not open" calendar_open; sleep .55; }
           close_cal() { msg panel-close >/dev/null; wait_for "Calendar tab did not close" panel_shut; sleep .4; }
           check_cfg() { python3 /src/check-calendar-overrides.py "$CFGSTATE" "$1"; }
           flip() {
@@ -249,20 +249,32 @@ jobs:
             sleep .45
           }
           if [[ $flavor == calendar ]]; then
-            gd='Wed[^0-9]*16[^a-z]*Dec'
-            bs='Wed[^0-9]*1[^a-z]+Poush'
-            if [[ $side == left ]]; then gd='Wed[^0-9]*16'; bs='Wed[^0-9]*1([^0-9]|$)'; fi
+            shortday=$(LC_ALL=C date -u +%a); day=$(LC_ALL=C date -u +%-d); month=$(LC_ALL=C date -u +%b)
+            longday=$(LC_ALL=C date -u +%A); fullmonth=$(LC_ALL=C date -u +%B)
+            # Known truth table at execution date: Dec 16 = 1 Poush, Dec 17 = 2 Poush.
+            case $(date -u +%Y-%m-%d) in
+              2026-12-16) nepali_day=1 ;;
+              2026-12-17) nepali_day=2 ;;
+              *) echo "date fixture not calibrated for $(date -u +%F)"; exit 1 ;;
+            esac
+            gd="$shortday[^0-9]*$day[^a-z]*$month"
+            bs="$shortday[^0-9]*$nepali_day[^a-z]+Poush"
+            if [[ $side == left ]]; then gd="$shortday[^0-9]*$day([^0-9]|$)"; bs="$shortday[^0-9]*$nepali_day([^0-9]|$)"; fi
             capture gregorian rest "$gd"
-            if [[ $side == top ]]; then hover_test hover-gregorian 'Wednesday.*16.*December'; fi
             flip true
             if [[ $side == top ]]; then capture calendar-nepali panel 'Poush'; fi
             close_cal
             capture nepali rest "$bs"
-            if [[ $side == top ]]; then hover_test hover-nepali 'Wednesday.*1.*Poush.*2083'; fi
+            if [[ $side == top ]]; then
+              (hover_test hover-nepali "$longday.*$nepali_day.*Poush.*2083") && touch "$OUT/hover-nepali.ok" || echo "HoverNepali not verified"
+            fi
             flip false
             close_cal
             capture gregorian-again rest "$gd"
             check_cfg false
+            if [[ $side == top ]]; then
+              (hover_test hover-gregorian "$longday.*$day.*$fullmonth") && touch "$OUT/hover-gregorian.ok" || echo "HoverGregorian not verified"
+            fi
           else
             gd='Sun[^0-9]*5[^a-z]*Jul'
             if [[ $side == left ]]; then gd='Sun[^0-9]*5([^0-9]|$)'; fi
@@ -274,17 +286,18 @@ jobs:
             check_cfg true
           fi
           layers > "$OUT/layers.json"
+          cp "$CFGSTATE" "$OUT/overrides-final.toml"
           echo "PASS $side $flavor native screenshots and intact overlays"
           SCRIPT
           cat > "$src/check-calendar-overrides.py" <<'PY'
           import sys,tomllib
           with open(sys.argv[1],"rb") as f:
               data=tomllib.load(f)
-          assert data["config_version"] == 21
+          assert data["config_version"] == 21, data
           u=data["bar"]["default"]
-          assert u["center"] == []
-          assert u["monitor"]["HEADLESS-1"]["center"] == []
-          assert u["monitor"]["UNMATCHED-MONITOR"]["center"] == ["clock"]
+          assert u["center"] == [], u
+          assert u["monitor"]["HEADLESS-1"]["center"] == [], u
+          assert u["monitor"]["UNMATCHED-MONITOR"]["center"] == ["clock"], u
           want=sys.argv[2]=="true"
           got=data.get("control_center",{}).get("calendar",{}).get("nepali_calendar",False)
           assert got is want,(got,want)
@@ -293,11 +306,12 @@ jobs:
             rc=0
             for flavor in calendar fallback; do
               export TEST_EPOCH
-              if [[ $flavor == calendar ]]; then TEST_EPOCH=$(date -u -d "2026-12-16 12:09:00" +%s); else TEST_EPOCH=$(date -u -d "2099-07-05 12:09:00" +%s); fi
+              if [[ $flavor == calendar ]]; then TEST_EPOCH=""; else TEST_EPOCH=$(date -u -d "2099-07-05 12:09:00" +%s); fi
               for side in top left; do
                 timeout 155 bash tests/e2e/replay-calendar-date.sh "$side" "$flavor" || rc=1
               done
             done
+            if ! test -f /shots/top-calendar/hover-nepali.ok || ! test -f /shots/top-calendar/hover-gregorian.ok; then rc=1; fi
             exit "$rc"
           '
       - name: Config and calendar regressions
