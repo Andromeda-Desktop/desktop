@@ -30,14 +30,17 @@ CONFIG
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   panel_is() { [[ $("$NOCTALIA" msg panel-state) == "$1" ]]; }
-  press_bind() { "$POINTER" 1280 720 mod logo tap 49 mod none > /dev/null; } # evdev KEY_N
-  for binding in "$SHIPPED_N" "\"Mod+N\" = { action = \"shell:panel-toggle notifications\", repeat = false }"; do
-    printf "[general]\nautostart = []\n\n[keybinds]\n%s\n" "$binding" > "$RUNTIME/andromeda.toml"
-    "$ANDROMEDA" msg config-reload > /dev/null
-    press_bind
-    poll_for 5 panel_is notification-center || fail "did not open with $binding"
-    press_bind
-    poll_for 5 panel_is none || fail "did not close with $binding"
+  # Different chords prevent a stale reload from passing both tests via the
+  # same binding. The old action is unchanged.
+  printf "[general]\nautostart = []\n\n[keybinds]\n%s\n" "$SHIPPED_N" > "$RUNTIME/andromeda.toml"
+  printf "%s\n" "\"Mod+Y\" = { action = \"shell:panel-toggle notifications\", repeat = false }" >> "$RUNTIME/andromeda.toml"
+  "$ANDROMEDA" msg config-reload > /dev/null
+  press_bind() { "$POINTER" 1280 720 mod logo tap "$1" mod none > /dev/null; }
+  for key in 49 21; do # evdev KEY_N (shipped) and KEY_Y (legacy)
+    press_bind "$key"
+    poll_for 5 panel_is notification-center || fail "did not open with key $key"
+    press_bind "$key"
+    poll_for 5 panel_is none || fail "did not close with key $key"
   done
   "$ANDROMEDA" settle > /dev/null
   "$POINTER" 1280 720 move 640 20 click 272 > /dev/null
