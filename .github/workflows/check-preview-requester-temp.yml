@@ -1,0 +1,48 @@
+name: check Quick Look requester routing (temporary)
+on:
+  push:
+    branches: [quick-look/requester-routing]
+permissions:
+  contents: read
+jobs:
+  requester-routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UBUNTU_BUILD_DEBUG_INFO: "0"
+      UBUNTU_BUILD_LINKER: mold
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/andromeda-ubuntu/build-26.04/ccache
+          key: ubuntu-26.04-build-${{ github.run_id }}
+          restore-keys: ubuntu-26.04-build-
+      - name: Static and design checks
+        run: |
+          git diff --check e7161b978a8e7bb6cc74b1a070d7bc6a7043c802...
+          git worktree add --detach /tmp/preview-core-baseline e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
+          (cd /tmp/preview-core-baseline && python3 tools/core-check.py) > /tmp/base.core || true
+          python3 tools/core-check.py > /tmp/head.core || true
+          printf '\nBaseline:\n'; cat /tmp/base.core
+          printf '\nW05:\n'; cat /tmp/head.core
+          if grep -q '^core-check: ok' /tmp/head.core; then :
+          else diff -u /tmp/base.core /tmp/head.core; fi
+      - name: Build the Ubuntu 26.04 toolchain image
+        env:
+          UBUNTU_IMAGE_ONLY: "1"
+        run: tools/ubuntu-build.sh 26.04
+      - name: Build Preview and replay the private-bus cases five times
+        run: |
+          docker run --rm --cpus 4 --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:/src:ro" -w /src \
+            -v "$HOME/.cache/andromeda-ubuntu/build-26.04/ccache:/ccache" -e CCACHE_DIR=/ccache \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
+            andromeda-build:ubuntu-26.04 bash -euc '
+              meson setup --prefix=/usr /tmp/b andromeda-preview
+              meson compile -j4 -C /tmp/b andromeda-preview preview_bus_test selection_step_test
+              meson test -C /tmp/b --no-rebuild --print-errorlogs --repeat 5 preview_bus selection_step
+            '
