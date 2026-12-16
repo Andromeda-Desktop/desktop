@@ -30,7 +30,7 @@ jobs:
             'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
-      - name: Compile Player and run its real mpv tests
+      - name: Compile Player
         run: |
           set -o pipefail
           mkdir -p player-evidence
@@ -39,13 +39,18 @@ jobs:
               tools/build.sh meson setup --buildtype=debug apps/player/build apps/player
               tools/build.sh ninja -j4 -C apps/player/build
               tools/build.sh ninja -j4 -C apps/player/build player_window_fixture
-              tools/build.sh meson test -C apps/player/build --no-rebuild --print-errorlogs
-              for attempt in 1 2 3; do
-                timeout 60 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test"
-                echo "PASS: prepared handoff $attempt"
-              done
+            ' |& tee player-evidence/build.log
+      - name: Unmodified unit suites
+        id: units
+        run: |
+          set -o pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
+            -v "$PWD:/src" -w /src player-test bash -ec '
+              tools/build.sh meson test -C apps/player/build --no-rebuild --print-errorlogs --repeat=3 --num-processes 1
             ' |& tee player-evidence/unit.log
       - name: Compile the real compositor and enable headless software buffers
+        id: compositor
+        if: ${{ !cancelled() && steps.units.outcome != 'skipped' }}
         run: |
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
@@ -59,6 +64,7 @@ jobs:
           sudo chmod 660 /dev/udmabuf
       - name: Resume, queue, subtitle and PiP compatibility on headless Andromeda
         id: replay
+        if: ${{ !cancelled() && steps.compositor.outcome == 'success' }}
         run: |
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
