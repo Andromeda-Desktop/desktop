@@ -94,6 +94,9 @@ else
       include_directories: include_directories('src'), link_with: _player_app,
       dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
     test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
+    executable('player_window_fixture', 'tests/player_window_fixture.cpp',
+      include_directories: include_directories('src'), link_with: _player_app, build_by_default: false,
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers], cpp_args: _warnings)
     _session_test = executable('player_session_test', 'tests/player_session_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,
       dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)

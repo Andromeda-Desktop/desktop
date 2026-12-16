@@ -31,13 +31,15 @@ public:
 
   // After a player change: emits PropertiesChanged for what changed, and Seeked after a seek.
   void update(bool seeked);
+  void select(MpvPlayer& target);
 
 private:
   MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions);
   [[nodiscard]] std::string status() const;
   [[nodiscard]] sdbus::ObjectPath trackId() const;
 
-  MpvPlayer& m_player;
+  std::reference_wrapper<MpvPlayer> m_player;
+  bool m_rebound = false;
   Actions m_actions;
   std::unique_ptr<sdbus::IObject> m_object;
   std::string m_lastStatus;
