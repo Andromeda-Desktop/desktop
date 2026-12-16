@@ -7,12 +7,12 @@ permissions:
   contents: read
 jobs:
   ubuntu-headless:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 449f07c0715bfe56b6576f64528fde59e42e52d7
+          ref: 452b025b0fe72c8edfc6112992d5f3ec30ef5f9b
           persist-credentials: false
       - name: Syntax and ownership checks
         run: |
@@ -23,7 +23,7 @@ jobs:
             cat "$RUNNER_TEMP/candidate-core"
             git checkout --detach e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
             python3 tools/core-check.py > "$RUNNER_TEMP/base-core" 2>&1 || true
-            git checkout --detach 449f07c0715bfe56b6576f64528fde59e42e52d7
+            git checkout --detach 452b025b0fe72c8edfc6112992d5f3ec30ef5f9b
             diff -u "$RUNNER_TEMP/base-core" "$RUNNER_TEMP/candidate-core"
             echo "Same pre-existing ownership diagnostic on exact main and candidate; continue independent build."
           fi
@@ -44,7 +44,7 @@ jobs:
             -e 's/meson test -C compositor\/build-debug --no-rebuild --print-errorlogs/meson test -C compositor\/build-debug --no-rebuild --print-errorlogs action-grants settings-shortcut || exit 11/' \
             -e '/meson test -C shell\/build-debug --no-rebuild --print-errorlogs/d' tools/ubuntu-e2e.sh
           logs=~/.cache/andromeda-ubuntu/e2e-26.04/src
-          trap 'grep -in -A4 -e "error:" -e "failed:" "$logs/build.log" | tail -150 || :; cat "$logs"/e2e-logs/*.log || :' EXIT
+          trap 'grep -in -A4 -e "error:" -e "failed:" "$logs/build.log" | tail -150 || :; tail -60 "$logs/build.log"; tail -80 "$logs/unit.log"; cat "$logs"/e2e-logs/*.log || :' EXIT
           UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 settings_shortcut utility_window_intent
           grep -F "Mod+I summon, repeat, IPC and focus-rule negatives" "$logs/e2e-logs/settings_shortcut.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
