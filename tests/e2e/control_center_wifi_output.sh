@@ -36,6 +36,7 @@ right = "panel-toggle control-center"
 TOML
 
 BEFORE_NOCTALIA='
+  : > "$OUT/calls.txt"
   MOCK_NM_PRIMARY=802-11-wireless python3 "$MOCK_NM" "$OUT/calls.txt" > "$OUT/mock.log" 2>&1 &
   wait_for "mock NetworkManager" grep -q ready "$OUT/mock.log"
 ' with_noctalia '
@@ -54,7 +55,8 @@ BEFORE_NOCTALIA='
     "$POINTER" 2560 720 move "$x" "$y" click "$2" >/dev/null
   }
   shown() {
-    [[ $("$NOCTALIA" msg panel-state) == "control-center detail-wifi-other" ]] &&
+    local context=${2:-detail-wifi-other}
+    [[ $("$NOCTALIA" msg panel-state) == "control-center $context" ]] &&
       sheets | jq -e --arg target "$1" "[.[].output] == [\$target]" >/dev/null
   }
   output() { jq -r ".[$1].output" "$OUT/bars.json"; }
@@ -77,6 +79,25 @@ BEFORE_NOCTALIA='
   shown "$(output 1)" || fail "Other network moved away from its draft"
   capture retained
   grep -iq DraftFixture "$OUT/retained.txt" || fail "network name was cleared"
+  # Other is nested under Wi-Fi. A context toggle navigates in place, so Share/Hotspot
+  # must remember that same parent when the visible sheet is moved to the other bar.
+  from=1
+  to=0
+  "$NOCTALIA" msg panel-toggle control-center detail-wifi >/dev/null
+  wait_for "Wi-Fi detail on the original output" shown "$(output "$from")" detail-wifi
+  for detail in detail-wifi-share detail-hotspot; do
+    "$NOCTALIA" msg panel-toggle control-center "$detail" >/dev/null
+    wait_for "opened $detail from Wi-Fi" shown "$(output "$from")" "$detail"
+    click_bar "$to" 273
+    wait_for "$detail follows the other bar" shown "$(output "$to")" "$detail"
+    settle_shell
+    wtype -k Escape
+    wait_for "Back from $detail returns to Wi-Fi on the same output" shown "$(output "$to")" detail-wifi
+    tmp=$to
+    to=$from
+    from=$tmp
+  done
+  [[ -r $OUT/calls.txt ]] || fail "missing private network log"
   ! grep -Eq "^(Add|Activate|Deactivate)" "$OUT/calls.txt" || fail "the test issued a network change"
 '
-echo "PASS: an empty Other network sheet follows its trigger, a draft stays put"
+echo "PASS: empty sheet follows, draft stays put, and nested Wi-Fi Back survives a retarget"
