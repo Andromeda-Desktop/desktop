@@ -41,7 +41,7 @@ jobs:
           UBUNTU_IMAGE_ONLY=1 bash tools/ubuntu-build.sh 26.04 > "$RUNNER_TEMP/image.log" 2>&1 || { tail -50 "$RUNNER_TEMP/image.log"; exit 1; }
           docker build -t kitty-read-build - <<'EOF'
           FROM andromeda-build:ubuntu-26.04
-          RUN apt-get -o Acquire::Retries=4 update -qq && apt-get -y -qq --no-install-recommends install libgl1-mesa-dri mesa-vulkan-drivers libegl-mesa0 >/dev/null
+          RUN apt-get -o Acquire::Retries=4 update -qq && apt-get -y -qq --no-install-recommends install libxcb-xtest0-dev libgl1-mesa-dri mesa-vulkan-drivers libegl-mesa0 >/dev/null
           EOF
           src=$XDG_CACHE_HOME/andromeda-ubuntu/build-26.04/src
           git show HEAD^:compositor/src/server/server.cpp > "$src/parent.cpp"
