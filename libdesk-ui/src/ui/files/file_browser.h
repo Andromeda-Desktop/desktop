@@ -236,6 +236,8 @@ public:
   void setRowMarks(std::map<std::string, ColorSpec> marks);
   [[nodiscard]] bool showHidden() const noexcept { return m_options.showHidden; }
   void setExtraPlaces(std::vector<Place> places);
+  // Before first build, hosts that do not accept drops or Paste can omit the empty folder hint.
+  void setEmptyDropHintVisible(bool visible);
   // The current Gallery photo changed outside (starred, rotated): draw its state again.
   void refreshGallery();
   // From the host's Gallery video player.

@@ -117,6 +117,7 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   m_detailsKey = "/files/picker_show_details";
   m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
   m_browser->setExtraPlaces({}); // a picker returns files, never Trash items
+  m_browser->setEmptyDropHintVisible(false);
   applyPickerFilter();
   // Start: the caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.
   std::error_code ec;

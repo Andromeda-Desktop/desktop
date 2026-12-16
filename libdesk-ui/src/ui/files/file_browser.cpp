@@ -453,6 +453,7 @@ struct FileBrowser::Ui {
   Flex* pathRow = nullptr;
   Node* pathBar = nullptr;  // the rule and the bar: hidden in the immersive Gallery (mockup section 15)
   Node* pathRule = nullptr;
+  bool showEmptyDropHint = true;
   bool pathBarWanted = false;
   Flex* crumbRow = nullptr; // split pane only
   Label* status = nullptr;
@@ -2889,7 +2890,7 @@ void FileBrowser::refreshRows() {
       page.emptyAction->setVisible(m_host.search && !searchingEverywhere());
     } else if (page.status == "empty") {
       setEmpty(m_listingId == "trash" ? "trash" : "folder", m_listingId == "trash" ? "Trash is empty" : "Folder is empty",
-               m_listing.has_value() ? std::string() : std::string("Drop files here or press Ctrl+V."));
+               m_listing.has_value() || !m_ui->showEmptyDropHint ? std::string() : std::string("Drop files here or press Ctrl+V."));
     } else if (page.status == "denied") {
       setEmpty("lock", "No permission", "You can’t see the contents of this folder.");
     } else if (page.status == "missing") {
@@ -3719,6 +3720,10 @@ void FileBrowser::setShowHidden(bool show) {
 void FileBrowser::setRowMarks(std::map<std::string, ColorSpec> marks) {
   m_rowMarks = std::move(marks);
   rebindPages();
+}
+
+void FileBrowser::setEmptyDropHintVisible(bool visible) {
+  m_ui->showEmptyDropHint = visible;
 }
 
 void FileBrowser::setExtraPlaces(std::vector<Place> places) {
