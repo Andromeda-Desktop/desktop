@@ -4227,6 +4227,7 @@ namespace noctalia::config::schema {
           optionalBoolField(&DockMonitorOverride::runningBar, "running_bar"),
           optionalBoolField(&DockMonitorOverride::showInstanceCount, "show_instance_count"),
           optionalBoolField(&DockMonitorOverride::showTrash, "show_trash"),
+          optionalBoolField(&DockMonitorOverride::showStacks, "show_stacks"),
           optionalEnumField(&DockMonitorOverride::launcherPosition, "launcher_position", kDockLauncherPositions),
           field(&DockMonitorOverride::launcherIcon, "launcher_icon"),
           optionalPathStringField(&DockMonitorOverride::launcherCustomImage, "launcher_custom_image"),
@@ -4487,6 +4488,10 @@ namespace noctalia::config::schema {
         ),
         field(
             &DockConfig::showTrash, "show_trash", RowSpec{.section = "dock", .group = "behavior", .tags = "trash bin"}
+        ),
+        field(
+            &DockConfig::showStacks, "show_stacks",
+            RowSpec{.section = "dock", .group = "behavior", .tags = "downloads shelf stacks"}
         ),
         enumField(
             &DockConfig::launcherPosition, "launcher_position", kDockLauncherPositions,
