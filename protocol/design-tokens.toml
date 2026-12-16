@@ -537,6 +537,9 @@ gap = 8.0
 
 [component.field]  # 9.6
 height = 32.0
+# A field with its caption over the value (sign-in forms): caption, 4 gap, value.
+captioned_height = 52.0
+captioned_radius = 12.0
 radius = 8.0
 inset = 12.0
 symbol_inset = 8.0
