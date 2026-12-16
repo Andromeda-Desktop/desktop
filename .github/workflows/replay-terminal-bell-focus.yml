@@ -125,9 +125,9 @@ jobs:
           id_of() { "$A" windows --json | jq -er --arg a "$1" '.[] | select(.app_id==$a and .visible==true) | .id'; }
           focused_app() { [[ "$(chosen)" == "$1" ]]; }
           on_ws() { [[ "$(ws)" == "$1" ]]; }
-          chosen() { "$A" windows --json | jq -er '.[] | select(.focused == true) | .app_id'; }
+          chosen() { "$A" windows --json | jq -er '.[] | select(.active == true and .focused == true) | .app_id'; }
           ws() { "$A" workspaces --json | jq -er '.[] | select(.active) | .name'; }
-          record() { "$A" windows --json | jq -c '[.[]|{app_id,focused,urgent,workspace}]'; }
+          record() { "$A" windows --json | jq -c '[.[]|{app_id,active,focused,urgent,workspace}]'; }
           until_ok test -S "$ANDROMEDA_SOCKET"
           until_ok test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
           "$T" -e "$D/terminal-shell" > "$D/terminal.log" 2>&1 &
@@ -167,7 +167,7 @@ jobs:
             test "$(chosen)" = foot
             test "$(ws)" = 2
             if bell_activation; then echo "unexpected Bell activation"; exit 1; fi
-            "$A" windows --json | jq -e 'any(.[]; .app_id=="dev.andromeda.Terminal" and .focused==false and .urgent==false)' >/dev/null
+            "$A" windows --json | jq -e 'any(.[]; .app_id=="dev.andromeda.Terminal" and .active==false and .urgent==false)' >/dev/null
           fi
           if [[ $mode == sound ]]; then
             grep -qF "system bell from 'dev.andromeda.Terminal'" "$D/server.log"
