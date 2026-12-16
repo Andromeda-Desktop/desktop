@@ -9,9 +9,12 @@
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "server/actions.h"
+#include "server/focus_grab.h"
 #include "server/greeter_mode.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "view/snap_assist.h"
+#include "view/snap_flyout.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
@@ -351,7 +354,9 @@ namespace andromeda {
     return modifiers;
   }
 
-  std::optional<Keybind> Server::handleKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers) {
+  std::optional<Keybind> Server::handleKeybind(
+      uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard
+  ) {
     // The login screen runs no compositor actions; VT switching has its own path (handleVtSwitch).
     if (greeterMode()) {
       return std::nullopt;
@@ -362,8 +367,74 @@ namespace andromeda {
     }
     const Keybind matched = *bind;
     bool cooldownBlocked = false;
-    const bool handled = executeKeybindAction(matched, KeybindSource::Input, nullptr, &cooldownBlocked);
+    // Match using the normal seat-wide mask. Only a complete chord from this keyboard carries
+    // placement intent; a modifier held on a virtual device must not upgrade a plain key.
+    const uint32_t chord = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
+    const bool local = !keyboard.virtualDevice() && (wlr_keyboard_get_modifiers(keyboard.wlr()) & chord) == chord;
+    const auto source = local ? KeybindSource::SeatPress : KeybindSource::Input;
+    const bool handled = executeKeybindAction(matched, source, nullptr, &cooldownBlocked);
     return handled || cooldownBlocked ? std::optional<Keybind>{matched} : std::nullopt;
+  }
+
+  Workspace* Server::settingsShortcutTarget(View& view) const {
+    // Re-run before commit: during a shell round trip we may lock, start a grab, move a window,
+    // unplug an output or replace the bindings. Never activate an inactive workspace as a fallback.
+    if (stopping() || m_sessionExit != SessionExit::Idle || activity() != SessionActivity::Active
+        || !seat() || !cursor() || !cursor()->canCaptureInput() || exclusiveKeyboardLayer()
+        || keyboardShortcutsInhibited() || m_outputApplyInFlight
+        || (snapFlyout() && snapFlyout()->active()) || (snapAssist() && snapAssist()->active())
+        || (focusGrabs() && focusGrabs()->active()) || (inputCapture() && inputCapture()->active())) {
+      return nullptr;
+    }
+    wlr_seat* input = seat()->wlr();
+    if (input->pointer_state.grab != input->pointer_state.default_grab
+        || input->touch_state.grab != input->touch_state.default_grab) {
+      return nullptr;
+    }
+    Output* output = input->keyboard_state.focused_surface ? focusedOutput()
+        : outputAt(cursor()->wlr()->x, cursor()->wlr()->y);
+    Workspace* target = output && output->onDesktop() && output->workspaceGroup()
+        ? output->workspaceGroup()->active() : nullptr;
+    Workspace* source = view.workspace();
+    if (!source || !source->group() || !source->group()->output() || !source->group()->output()->onDesktop()
+        || !target || !target->active() || source->switchTransitionActive() || target->switchTransitionActive()
+        || source->displacedWorkspace() || target->displacedWorkspace()) {
+      return nullptr;
+    }
+    if (!view.mapped() || !view.toplevel() || view.placementRoot() != &view || view.inputDelegate() != &view
+        || view.shellParent() || !view.acceptsKeyboardFocus() || view.pinned() || view.displacedHome()
+        || view.minimized() || view.tabHidden() || view.tiledOpeningDeferred() || view.floatingMaximized()
+        || view.maximizedToEdges() || view.snapSpot() || view.namedScrollingColumnName()
+        || (scratchpadManager() && scratchpadManager()->contains(&view))) {
+      return nullptr;
+    }
+    const auto& rule = view.resolvedRules();
+    if (!rule.focusOnActivate.value_or(true) || !rule.defaultFocused.value_or(true) || rule.defaultOutput
+        || rule.defaultWorkspace || rule.defaultScratchpad || rule.defaultScrollingColumn || rule.defaultPosition
+        || rule.defaultPinned.value_or(false) || rule.defaultFullscreen.value_or(false)) {
+      return nullptr;
+    }
+    for (const auto& candidate : views()) {
+      if (!candidate->mapped()) {
+        continue;
+      }
+      if (candidate->shellParent() == &view || ((candidate->workspace() == source || candidate->workspace() == target)
+          && (candidate->scheduledFullscreen() || candidate->currentFullscreen() || candidate->layoutFullscreen()))) {
+        return nullptr;
+      }
+    }
+    if (source->active()) {
+      return view.onActiveWorkspace() && view.shown() ? target : nullptr;
+    }
+    if (view.onActiveWorkspace() || view.shown()) {
+      return nullptr;
+    }
+    // A selected tab isn't itself hidden. Don't pull it out of a group either.
+    const auto& columns = source->layout().columns();
+    if (std::ranges::any_of(columns, [&view](const Column& column) { return tabGroupOf(column, &view) != nullptr; })) {
+      return nullptr;
+    }
+    return target;
   }
 
   bool Server::handleWheelBind(WheelDirection direction, uint32_t modifiers) {

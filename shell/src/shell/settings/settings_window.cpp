@@ -651,6 +651,7 @@ void SettingsWindow::open(std::string context) {
     m_surface.reset();
     return;
   }
+  m_wayland->registerSettings(m_surface->wlSurface());
   // The maximize button shows restore while maximized.
   m_surface->setStateCallback([this, maximized = false](const ToplevelState& state) mutable {
     if (state.maximized != maximized) {

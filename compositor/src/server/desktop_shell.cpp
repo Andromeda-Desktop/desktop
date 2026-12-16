@@ -1,5 +1,6 @@
 #include "server/desktop_shell.h"
 
+#include "config/store.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/keyboard.h"
@@ -7,6 +8,9 @@
 #include "output/output.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "view/view.h"
+#include "wlr.h"
+#include "workspace/workspace.h"
 
 #include <algorithm>
 #include <chrono>
@@ -22,7 +26,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 9;
+    constexpr uint32_t kVersion = 10;
     constexpr size_t kMaxAppActivity = 256;
 
     DesktopShell* shellFrom(wl_resource* resource) {
@@ -79,6 +83,12 @@ namespace andromeda {
     if (DesktopShell* self = shellFrom(resource)) {
       std::erase(self->m_resources, resource);
       self->m_grants.drop(resource);
+      if (self->m_settingsOwner == resource) {
+        self->m_settingsOwner = nullptr;
+        self->m_settings.reset();
+        self->m_shortcut.cancel();
+        self->m_presentation = {};
+      }
       if (self->m_freezeOwner == resource) {
         self->m_freezeOwner = nullptr;
       }
@@ -112,9 +122,13 @@ namespace andromeda {
   }
 
   bool DesktopShell::sendAction(std::string_view command, KeybindSource source) {
+    if (source == KeybindSource::SeatPress && command == "settings-open" && m_settings) {
+      offerSettingsShortcut();
+      return true;
+    }
     const std::string line(command);
     for (wl_resource* resource : m_resources) {
-      if (source == KeybindSource::Input
+      if (source != KeybindSource::Program
           && wl_resource_get_version(resource) >= DSK_SHELL_V1_USER_ACTION_SINCE_VERSION) {
         dsk_shell_v1_send_user_action(resource, line.c_str(), m_grants.issue(resource, monotonicMs()));
       } else {
@@ -354,6 +368,8 @@ namespace andromeda {
       .freeze_frame = DesktopShell::handleFreezeFrame,
       .thaw_frame = DesktopShell::handleThawFrame,
       .name_token = DesktopShell::handleNameToken,
+      .register_settings = DesktopShell::handleRegisterSettings,
+      .present_settings = DesktopShell::handlePresentSettings,
   };
 
   void DesktopShell::handleFreezeFrame(wl_client* /*client*/, wl_resource* resource, uint32_t serial) {
@@ -387,6 +403,63 @@ namespace andromeda {
       return;
     }
     self->m_server.trustActivationToken(token);
+  }
+
+  void DesktopShell::handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface) {
+    DesktopShell* self = shellFrom(resource);
+    if (!self || self->m_settings || !self->m_server.isSessionShell(client)
+        || !surface || wl_resource_get_client(surface) != client) {
+      return;
+    }
+    wlr_surface* root = wlr_surface_from_resource(surface);
+    View* view = View::fromSurface(root);
+    if (!view || !view->toplevel() || view->rootSurface() != root || view->placementRoot() != view) {
+      return;
+    }
+    self->m_shortcut.cancel();
+    self->m_settingsOwner = resource;
+    self->m_settings = view; // Ref expires at unmap, including a subsequent remap of this wl_surface.
+  }
+
+  void DesktopShell::offerSettingsShortcut() {
+    m_shortcut.cancel();
+    if (!m_settingsOwner || !m_server.isSessionShell(wl_resource_get_client(m_settingsOwner))) {
+      return;
+    }
+    Workspace* target = m_server.settingsShortcutTarget(*m_settings);
+    if (!target) {
+      return;
+    }
+    m_presentation = {
+        .seat = m_server.seat(),
+        .source = m_settings->workspace(),
+        .target = target,
+        .output = target->group()->output(),
+        .config = configStore().generation(),
+    };
+    const auto serial = m_shortcut.offer(m_settingsOwner, monotonicMs(), m_server.m_presentationGeneration);
+    dsk_shell_v1_send_settings_shortcut(m_settingsOwner, serial);
+  }
+
+  void DesktopShell::handlePresentSettings(
+      wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (!self || !self->m_shortcut.take(resource, serial, monotonicMs(), self->m_server.m_presentationGeneration)) {
+      return;
+    }
+    const Presentation offer = std::exchange(self->m_presentation, Presentation{});
+    Server& server = self->m_server;
+    View* view = self->m_settings.get();
+    if (!surface || !view || self->m_settingsOwner != resource || !server.isSessionShell(client)
+        || wl_resource_get_client(surface) != client || view->rootSurface() != wlr_surface_from_resource(surface)
+        || !offer.source || !offer.target || !offer.output || offer.seat != server.seat()
+        || offer.config != configStore().generation() || offer.source.get() != view->workspace()
+        || server.settingsShortcutTarget(*view) != offer.target.get()
+        || offer.target->group()->output() != offer.output.get()) {
+      return;
+    }
+    server.presentSettings(*view, *offer.target);
   }
 
   void DesktopShell::outputFrozen() {

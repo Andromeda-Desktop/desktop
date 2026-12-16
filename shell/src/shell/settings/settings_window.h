@@ -137,6 +137,10 @@ public:
   [[nodiscard]] wl_surface* wlSurface() const noexcept {
     return m_surface != nullptr ? m_surface->wlSurface() : nullptr;
   }
+  // A shortcut may only present the live window. It must never deep-link, close, or discard an edit.
+  [[nodiscard]] wl_surface* shortcutSurface() const {
+    return isOpen() && !hasPendingInteraction() ? wlSurface() : nullptr;
+  }
   [[nodiscard]] bool ownsKeyboardSurface(wl_surface* surface) const noexcept;
   [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
   [[nodiscard]] std::optional<LayerPopupParentContext> fallbackPopupParentContext() const;

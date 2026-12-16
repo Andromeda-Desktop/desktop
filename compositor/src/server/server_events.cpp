@@ -976,6 +976,7 @@ namespace andromeda {
   }
 
   void Server::notifyInputActivity() {
+    ++m_presentationGeneration;
     wakeDpmsOutputs();
     notifyIdleActivity();
   }
@@ -1078,6 +1079,7 @@ namespace andromeda {
   }
 
   void Server::scheduleIpcWorkspacesEvent() {
+    ++m_presentationGeneration;
     // Outputs report their active workspace and focus, which move with the workspace list.
     scheduleIpcOutputsEvent();
     if (m_ipcWorkspacesPacer != nullptr) {

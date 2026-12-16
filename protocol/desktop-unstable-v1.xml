@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="9">
+  <interface name="dsk_shell_v1" version="10">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -511,6 +511,32 @@
       <arg name="dropped" type="uint"/>
       <arg name="alt" type="uint"/>
     </event>
+    <request name="register_settings" since="10">
+      <description summary="identify the session shell's Settings root">
+        Register the shell's own xdg toplevel. One root at a time; its
+        registration ends at unmap or shell resource destruction.
+        Registration alone never activates or moves a window.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <event name="settings_shortcut" since="10">
+      <description summary="offer a single presentation of the registered Settings window">
+        In place of user_action on a physical settings-open shortcut for
+        an existing Settings window. No placement authority passes to the
+        client. This serial is unrelated to user_action and name_token.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+    <request name="present_settings" since="10">
+      <description summary="accept a pending settings_shortcut">
+        Reply immediately with the original surface, or null to decline
+        during an edit or dialog. Only the first reply can take effect.
+        Late, superseded and mismatched replies have no effect. The
+        compositor alone chooses whether and where to present the window.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+    </request>
   </interface>
 
   <interface name="dsk_global_shortcuts_session_v1" version="1">

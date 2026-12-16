@@ -220,7 +220,11 @@ namespace andromeda {
     // Move `view` to `target` (possibly on another output), activate the target workspace, and focus the view. Floats
     // land proportionally via their remembered usable-area fraction. With `follow` clear the window lands on `target`
     // while the seat stays on the source workspace and the cursor stays where it was.
-    void moveViewToWorkspace(Server& server, View& view, Workspace& target, bool follow = true) {
+    enum class TransferFocus { Follow, Stay, PresentHere };
+
+    void moveViewToWorkspace(
+        Server& server, View& view, Workspace& target, TransferFocus focus = TransferFocus::Follow
+    ) {
       Workspace* source = view.workspace();
       const bool workspaceChanged = source != &target;
       ScratchpadManager* scratchpad = server.scratchpadManager();
@@ -252,7 +256,7 @@ namespace andromeda {
       if (!fromScratchpad) {
         view.moveToWorkspace(&target, true, LayoutAttachOrigin::MovedView); // layoutAttach self-guards on tiled()
       }
-      if (workspaceChanged && !view.tiled()) {
+      if (workspaceChanged && !view.tiled() && focus != TransferFocus::PresentHere) {
         // layoutAttach only handles tiled arrivals.
         target.exitFullscreenForIncomingView(&view);
       }
@@ -267,7 +271,18 @@ namespace andromeda {
           target.markArrange(true);
         }
       }
-      if (!follow) {
+      if (focus == TransferFocus::PresentHere) {
+        // The destination is already active. No workspace activation, pointer warp, source
+        // refocus or fullscreen exit. Layout attachment and floating geometry are shared.
+        if (floating && view.floating()) {
+          view.restoreFloatingPosition();
+        }
+        if (view.workspace() == &target && target.active() && view.onActiveWorkspace()) {
+          server.focusView(&view, FocusReason::Directional);
+        }
+        return;
+      }
+      if (focus == TransferFocus::Stay) {
         if (floating) {
           view.restoreFloatingPosition();
         }
@@ -1715,7 +1730,7 @@ namespace andromeda {
           view = placementTarget(server, {}, FocusSource::Recent).value_or(nullptr);
         }
         if (view != nullptr) {
-          moveViewToWorkspace(server, *view, **target, follow);
+          moveViewToWorkspace(server, *view, **target, follow ? TransferFocus::Follow : TransferFocus::Stay);
           return true;
         }
         if (!follow) {
@@ -1768,7 +1783,7 @@ namespace andromeda {
       View* view = scratchpadView != nullptr ? scratchpadView
                                              : placementTarget(server, {}, FocusSource::Layout).value_or(nullptr);
       if (view != nullptr) {
-        moveViewToWorkspace(server, *view, *target, Follow);
+        moveViewToWorkspace(server, *view, *target, Follow ? TransferFocus::Follow : TransferFocus::Stay);
       }
       return true;
     }
@@ -2563,6 +2578,14 @@ namespace andromeda {
     static_assert(everyActionHasHandler());
 
   } // namespace
+
+  void Server::presentSettings(View& view, Workspace& target) {
+    if (view.workspace()->active()) {
+      focusView(&view, FocusReason::Directional);
+    } else {
+      moveViewToWorkspace(*this, view, target, TransferFocus::PresentHere);
+    }
+  }
 
   ActionHandlerFn actionHandlerFor(KeybindAction action) {
     const auto index = static_cast<size_t>(action);

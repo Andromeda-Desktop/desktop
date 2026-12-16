@@ -29,7 +29,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 9;
+  constexpr std::uint32_t kDesktopShellVersion = 10;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -96,6 +96,9 @@ namespace {
       },
       .drag_ended = [](void* data, dsk_shell_v1*, uint32_t id, uint32_t dropped, uint32_t alt) {
         static_cast<ShellWaylandConnection*>(data)->onShelfDrag({.id = id, .ended = true, .dropped = dropped != 0, .alt = alt != 0});
+      },
+      .settings_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
+        static_cast<ShellWaylandConnection*>(data)->onSettingsShortcut(serial);
       },
   };
 
@@ -397,6 +400,18 @@ void ShellWaylandConnection::nameActivationToken(std::uint32_t grant, const std:
       && m_desktopShell != nullptr
       && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_NAME_TOKEN_SINCE_VERSION) {
     dsk_shell_v1_name_token(m_desktopShell, grant, token.c_str());
+  }
+}
+
+void ShellWaylandConnection::registerSettings(wl_surface* surface) {
+  if (surface && m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_REGISTER_SETTINGS_SINCE_VERSION) {
+    dsk_shell_v1_register_settings(m_desktopShell, surface);
+  }
+}
+
+void ShellWaylandConnection::onSettingsShortcut(std::uint32_t serial) {
+  if (m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_PRESENT_SETTINGS_SINCE_VERSION) {
+    dsk_shell_v1_present_settings(m_desktopShell, serial, m_settingsShortcut ? m_settingsShortcut() : nullptr);
   }
 }
 

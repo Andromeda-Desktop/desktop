@@ -1,6 +1,8 @@
 #pragma once
 
 #include "server/action_grants.h"
+#include "server/settings_shortcut.h"
+#include "util/tracked.h"
 
 #include <cstdint>
 #include <optional>
@@ -18,7 +20,11 @@ struct wl_resource;
 
 namespace andromeda {
 
+  class Output;
+  class Seat;
   class Server;
+  class View;
+  class Workspace;
   enum class KeybindSource : uint8_t;
 
   // Serves dsk_shell_v1: keybind actions, lock-key state, and system bells for the desktop shell.
@@ -75,7 +81,10 @@ namespace andromeda {
     static void handleFreezeFrame(wl_client* client, wl_resource* resource, uint32_t serial);
     static void handleThawFrame(wl_client* client, wl_resource* resource, uint32_t serial);
     static void handleNameToken(wl_client* client, wl_resource* resource, uint32_t grant, const char* token);
+    static void handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handlePresentSettings(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handleResourceDestroyed(wl_resource* resource);
+    void offerSettingsShortcut();
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;
@@ -109,6 +118,16 @@ namespace andromeda {
     // keysym -> evdev keycode of each key pressed and not yet released.
     std::unordered_map<uint32_t, uint32_t> m_pressedKeys;
     ActionGrants m_grants;
+    wl_resource* m_settingsOwner = nullptr;
+    Ref<View> m_settings;
+    SettingsShortcut m_shortcut;
+    struct Presentation {
+      Seat* seat = nullptr;
+      Ref<Workspace> source;
+      Ref<Workspace> target;
+      Ref<Output> output;
+      uint64_t config = 0;
+    } m_presentation;
   };
 
 } // namespace andromeda

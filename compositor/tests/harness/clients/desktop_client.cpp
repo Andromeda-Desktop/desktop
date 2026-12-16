@@ -203,6 +203,7 @@ namespace {
       },
       .drag_location = nullptr,
       .drag_ended = nullptr,
+      .settings_shortcut = nullptr,
   };
 
   uint32_t gSettingsVersion = 2;
