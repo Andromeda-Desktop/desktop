@@ -678,7 +678,8 @@ namespace {
       const auto first = std::ranges::find_if(widgets, isContent);
       const auto last = std::ranges::find_if(widgets.rbegin(), widgets.rend(), isContent).base();
       for (auto it = widgets.begin(); it != widgets.end(); ++it) {
-        if (dynamic_cast<SpacerWidget*>(it->get()) != nullptr && (*it)->root() != nullptr) {
+        const auto* spacer = dynamic_cast<SpacerWidget*>(it->get());
+        if (spacer != nullptr && !spacer->isIslandBreak() && (*it)->root() != nullptr) {
           (*it)->root()->setVisible(first != widgets.end() && it > first && it < last);
         }
       }
@@ -688,6 +689,7 @@ namespace {
       collapseEdgeSpacers(instance.centerWidgets);
       collapseEdgeSpacers(instance.endWidgets);
     }
+    resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
 
     auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = instance.barConfig.widgetCapsulePadding,
                              &renderer](std::vector<BarCapsuleRun>& runs) {
@@ -1271,6 +1273,8 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
 
     instance.surface->setSceneRoot(instance.sceneRoot.get());
   }
+
+  ensureExtraIslands(instance, shadowSize > 0.0F);
 
   // Update root size on reconfigure
   instance.sceneRoot->setSize(w, h);

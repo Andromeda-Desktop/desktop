@@ -692,6 +692,11 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     };
     limit(instance->islands[0], true);
     limit(instance->islands[2], false);
+    for (const auto& extra : instance->extraIslands) {
+      if (extra.lane == 0 || extra.lane == 2) {
+        limit(extra.island, extra.lane == 0);
+      }
+    }
     instance->centerSpace = CenterIslandSpace{
         .edgeMargin = cfg.marginEdge,
         .height = instance->bg->height(),
