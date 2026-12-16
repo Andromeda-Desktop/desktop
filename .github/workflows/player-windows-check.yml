@@ -31,7 +31,7 @@ jobs:
             'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin pipewire pipewire-pulse wireplumber libpipewire-0.3-common pulseaudio-utils libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
-      - name: Compare private PipeWire parent, ordinary, prepared and deferred-probe engines
+      - name: Measure prepared candidate under matching PipeWire config with native sink add/remove
         run: |
           set -eo pipefail
           mkdir -p player-evidence
@@ -300,7 +300,30 @@ jobs:
                  {kSpeed, {"speed", MPV_FORMAT_DOUBLE}}, {kRepeat, {"loop-file", MPV_FORMAT_STRING}},
                  {kQueuePos, {"playlist-pos", MPV_FORMAT_INT64}},  {kQueueCount, {"playlist-count", MPV_FORMAT_INT64}},
                  {kHeight, {"height", MPV_FORMAT_INT64}},       {kVolume, {"volume", MPV_FORMAT_DOUBLE}},
-          @@ -757,6 +757,12 @@
+          @@ -728,6 +728,14 @@
+             if (&previous == this || m_handoff != Handoff::Ready || !previous.ready()) {
+               return false;
+             }
+          +  // The core can finish or go idle before its pending property events reach the UI.
+          +  int idle = 0, eof = 0, prepared = 0;
+          +  if (m_lib->getProperty(m_mpv, "idle-active", MPV_FORMAT_FLAG, &idle) < 0 || idle
+          +      || m_lib->getProperty(m_mpv, "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || eof
+          +      || m_lib->getProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &prepared) < 0 || !prepared) {
+          +    m_handoff = Handoff::Failed;
+          +    return false;
+          +  }
+             int paused = 0;
+             if (previous.m_lib->getProperty(previous.m_mpv, "pause", MPV_FORMAT_FLAG, &paused) < 0
+                 || (!paused && !previous.setPaused(true))) {
+          @@ -739,7 +747,6 @@
+               }
+               return false;
+             }
+          -  m_handoff = Handoff::None;
+             return true;
+           }
+           
+          @@ -750,6 +757,12 @@
              }
              if (!paused) {
                m_handoff = Handoff::None;
@@ -325,7 +348,14 @@ jobs:
              bool m_hasCaptions = false;
           --- a/apps/player/tests/player_session_test.cpp
           +++ b/apps/player/tests/player_session_test.cpp
-          @@ -74,7 +74,8 @@
+          @@ -1,4 +1,6 @@
+           #include "player_session.h"
+          +
+          +#include "mpv_lib.h"
+           
+           #include "core/poll_loop.h"
+           
+          @@ -74,7 +76,8 @@
              if (sources() != 2 || !first->openDocuments(queue, 0.0, Mode::ReplaceAndPlay)
                  || first->openDocuments(next, 0.0, Mode::PrepareHandoff)
                  || !wait("first plays before handoff", [&] {
@@ -335,16 +365,42 @@ jobs:
                     })) {
                return 1;
              }
-          @@ -103,7 +104,7 @@
+          @@ -103,7 +106,33 @@
                         const auto& state = mixed.engine().state();
                         return state.queuePos == 1 && state.duration > 0.0 && state.paused && a.state().position > before;
                       })
           -        || mixed.engine().handoff() != Handoff::Failed || mixed.engine().finishHandoffFrom(a) || a.state().paused) {
           +        || !mixed.engine().state().outputs.empty() || mixed.engine().handoff() != Handoff::Failed || mixed.engine().finishHandoffFrom(a) || a.state().paused) {
+          +      return 1;
+          +    }
+          +  }
+          +
+          +  {
+          +    PlayerSession stale;
+          +    stale.attach(loop, [](bool) {});
+          +    auto& engine = stale.engine();
+          +    if (!stale.openDocuments(next, 0.0, Mode::PrepareHandoff)
+          +        || !wait("another paused candidate is ready", [&] {
+          +             return engine.handoff() == Handoff::Ready && engine.state().paused;
+          +           })) {
+          +      return 1;
+          +    }
+          +    // Change the core between the ready event and the asynchronous approval.
+          +    // Do not dispatch the queued property change to the UI before committing.
+          +    int flag = 0;
+          +    const auto* lib = MpvLib::get();
+          +    if (lib == nullptr || lib->setProperty(engine.handle(), "pause", MPV_FORMAT_FLAG, &flag) < 0
+          +        || engine.handoff() != Handoff::Ready || !engine.state().paused) {
+          +      return 1;
+          +    }
+          +    int oldPaused = 0;
+          +    if (engine.finishHandoffFrom(a) || engine.handoff() != Handoff::Failed
+          +        || lib->getProperty(a.handle(), "pause", MPV_FORMAT_FLAG, &oldPaused) < 0 || oldPaused) {
+          +      std::println(stderr, "player_session: stale ready event committed");
                  return 1;
                }
              }
-          @@ -119,7 +120,7 @@
+          @@ -119,7 +148,7 @@
                  cancelled.engine().stop();
                  if (!wait("stop revokes preparation before dispatch", [&] {
                        return cancelled.engine().handoff() == Handoff::None && a.state().position > beforeCancel;
@@ -353,7 +409,7 @@ jobs:
                    return 1;
                  }
                }
-          @@ -135,6 +136,9 @@
+          @@ -135,6 +164,9 @@
                  || !wait("the new session is ready but paused while the original plays", [&] {
                       return b.handoff() == Handoff::Ready && b.state().paused && !a.state().paused;
                     })) {
@@ -363,7 +419,7 @@ jobs:
                return 1;
              }
              const auto previousMedia = a.state().media.ticket();
-          @@ -147,7 +151,9 @@
+          @@ -147,7 +179,9 @@
                  || a.state().queuePos != 0
                  || !wait("callbacks, seekability and independent queue counts", [&] {
                       return firstEvents > 0 && secondEvents > 0 && a.state().canSeek() && b.state().canSeek()
@@ -378,7 +434,7 @@ jobs:
           cat > player-evidence/output.sha256 <<'SUMS'
           fd767b7da6ea1eeba3c9bd6f5c8b5a91ac2c8403b2cac5023b9a9f8861a5e894  apps/player/src/mpv_player.cpp
           8b68148992d5c2730362a6e70298ffed49b392a700e946eb040ef00bafa0c44e  apps/player/src/mpv_player.h
-          3ef93e0e026d55a352d8ed33474c65d18c45789bcadc8b48824cfa67b2317660  apps/player/tests/player_session_test.cpp
+          328cb9c7ce8b3d4f69125000abff769e6d5b7694a23d084747b885098ea9278a  apps/player/tests/player_session_test.cpp
           SUMS
           cat > player-evidence/runner.sh <<'SH'
           #!/bin/bash
@@ -435,7 +491,7 @@ jobs:
           parent=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
           test "$(git rev-parse HEAD~2)" = "$parent"
           failed=0
-          for mode in parent ordinary prepared candidate; do
+          for mode in candidate; do
             src=HEAD
             if [ "$mode" = parent ]; then src=$parent; fi
             git archive "$src" -- apps/player/src apps/player/tests/player_session_test.cpp | tar -xm
