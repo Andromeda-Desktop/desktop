@@ -943,12 +943,22 @@ void Application::initIpc() {
     if (match == kCategories.end()) {
       return "error: unknown category '" + name + "'\n";
     }
-    const std::vector<const DesktopEntry*> candidates =
-        default_apps::candidatesForCategory(desktopEntries(), match->second);
+    const auto& entries = desktopEntries();
     const std::string current = default_apps::effectiveDefault(match->second);
-    // With no default set, or one that is not installed, the first candidate opens.
-    const auto picked = std::ranges::find(candidates, current, [](const DesktopEntry* e) { return e->id + ".desktop"; });
-    const DesktopEntry* entry = picked != candidates.end() ? *picked : (candidates.empty() ? nullptr : candidates.front());
+    const DesktopEntry* entry = nullptr;
+    if (match->second == Category::FileManager && !current.empty()) {
+      const auto chosen = std::ranges::find_if(entries, [&current](const DesktopEntry& installed) {
+        return !installed.exec.empty() && installed.id + ".desktop" == current;
+      });
+      if (chosen != entries.end()) {
+        entry = &*chosen;
+      }
+    }
+    if (entry == nullptr) {
+      const auto candidates = default_apps::candidatesForCategory(entries, match->second);
+      const auto picked = std::ranges::find(candidates, current, [](const DesktopEntry* e) { return e->id + ".desktop"; });
+      entry = picked != candidates.end() ? *picked : (candidates.empty() ? nullptr : candidates.front());
+    }
     if (entry == nullptr) {
       return "error: no " + name + " app installed\n";
     }

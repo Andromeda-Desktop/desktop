@@ -46,8 +46,6 @@ cat > "$apps/w07-without-action.desktop" <<ENTRY
 Type=Application
 Name=ZZZ W07 Without Action
 Exec=$RUNTIME/record-launch without-action-main
-MimeType=inode/directory;
-Categories=FileManager;
 ENTRY
 : > "$OUT/launches"
 
@@ -102,7 +100,7 @@ BEFORE_NOCTALIA='
   check_pair with-action-new "with declared New Window"
 
   pick w07-without-action.desktop
-  check_pair without-action-main "without declared New Window"
+  check_pair without-action-main "registered without MIME/category/New Window"
 
   printf "[Default Applications]\n" > "$HOME/.config/mimeapps.list"
   check_pair with-action-new "with no registered default, using the first candidate"
