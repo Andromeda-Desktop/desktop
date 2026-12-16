@@ -4,7 +4,7 @@
 #   - the picker window does not map for OpenFile, or the app does not get back the chosen file,
 #   - the "*.txt" filter shows note.png, or the picker does not let the app pick note.txt,
 #   - SaveFile does not return <folder>/<typed name>, or Cancel does not end the dialog as cancelled,
-#   - Space on note.txt does not send ShowFile to the previewer (a windowless mock), or a second Space does not close it.
+#   - Space on note.txt does not send ShowFile to the previewer (a windowless mock), or a second Space does not toggle it.
 # Writes the picker, portal and client logs to $OUT (default ./artifacts/files-picker).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-picker}
@@ -104,13 +104,13 @@ wait_for "the primary button does not read Open" grep -Fq "picker primary [Open]
 select_names 1 "['note.txt']"
 select_names 0 "['note.png']"
 select_names 1 "['note.txt']"
-# Space previews the selected file, as in Files; a second Space closes the preview.
-before=$(wc -l < "$OUT/picker.log")
+# Space toggles Quick Look. The windowless previewer sees two ShowFile(toggle=true)
+# requests for the same URI, not an explicit Close or a particular debug log.
+preview_count() { [[ $(grep -Fxc "ShowFile file://$DOCS/note.txt True" "$OUT/previewer.log" 2>/dev/null || true) == "$1" ]]; }
 keys tap 57
-wait_for "Space in the picker did not open Quick Look" eval "tail -n +$((before + 1)) \"$OUT/picker.log\" | grep -q \"quick look show .*note.txt\""
-wait_for "Quick Look did not reach the previewer" grep -q "ShowFile file://.*note.txt" "$OUT/previewer.log"
+wait_for "Space did not request Quick Look" preview_count 1
 keys tap 57
-wait_for "a second Space did not close Quick Look" eval "tail -n +$((before + 1)) \"$OUT/picker.log\" | grep -q \"quick look close\""
+wait_for "a second Space did not toggle Quick Look" preview_count 2
 action picker.accept
 [[ $(result open) == "RESULT $DOCS/note.txt" ]] || fail "OpenFile returned: $(result open)"
 wait_for "the picker window stayed open after Open" unmapped
