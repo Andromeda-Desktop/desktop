@@ -145,6 +145,8 @@ public:
   [[nodiscard]] std::vector<wl_surface*> surfaces() const;
   [[nodiscard]] std::string clockText() const;
   [[nodiscard]] std::string clockTime() const; // the time of day in the user's 12/24 h format
+  // The clock calendar shows Bikram Sambat (control_center.calendar.nepali_calendar): the dates follow it.
+  [[nodiscard]] bool nepaliCalendar() const;
   bool pressActivityButton(bool secondary);
   // The bar layout, the config, or the privacy state changed.
   void refresh();

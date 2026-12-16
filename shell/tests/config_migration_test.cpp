@@ -11,9 +11,10 @@
 namespace {
 
   int g_failures = 0;
+  const toml::table kNoBase;
   int g_syntheticMigrationApplications = 0;
 
-  void countSyntheticMigration(toml::table&, noctalia::config::schema::Diagnostics&) {
+  void countSyntheticMigration(toml::table&, const toml::table&, noctalia::config::schema::Diagnostics&) {
     ++g_syntheticMigrationApplications;
   }
 
@@ -53,15 +54,15 @@ namespace {
     // The Settings overrides file migrates without inventing a theme.
     toml::table sidecar = toml::parse("[lockscreen]\nstyle = \"classic\"\n");
     noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(sidecar, 16, diag);
+    (void)noctalia::config::applyPendingConfigMigrations(sidecar, kNoBase, 16, diag);
     expect(sidecar["lockscreen"]["theme"].value<std::string>() == "andromeda", "sidecar style was not migrated");
     // An overrides file from an older install (it records config_version) keeps the Ryoku look it had.
     toml::table oldSidecar = toml::parse("config_version = 16\n[dock]\nradius = 8\n");
-    (void)noctalia::config::applyPendingConfigMigrations(oldSidecar, 16, diag);
+    (void)noctalia::config::applyPendingConfigMigrations(oldSidecar, kNoBase, 16, diag);
     expect(oldSidecar["lockscreen"]["theme"].value<std::string>() == "ryoku", "an older install lost the Ryoku look");
     // A fresh overrides file (no version yet, all migrations run) keeps the Andromeda default.
     toml::table freshSidecar = toml::parse("[dock]\nradius = 8\n");
-    (void)noctalia::config::applyPendingConfigMigrations(freshSidecar, 0, diag);
+    (void)noctalia::config::applyPendingConfigMigrations(freshSidecar, kNoBase, 0, diag);
     expect(!freshSidecar["lockscreen"], "a fresh install was moved to Ryoku");
   }
 
@@ -70,7 +71,7 @@ namespace {
     noctalia::config::schema::Diagnostics diag;
     const auto stored = noctalia::config::storedConfigVersion(legacy, diag);
     expect(stored == 0, "missing config_version was not treated as legacy version 0");
-    const int applied = noctalia::config::applyPendingConfigMigrations(legacy, stored.value_or(0), diag);
+    const int applied = noctalia::config::applyPendingConfigMigrations(legacy, kNoBase, stored.value_or(0), diag);
     expect(applied == noctalia::config::currentConfigVersion(), "pending migration did not reach current version");
     expect(legacy["lockscreen"]["theme"].value<std::string>() == "andromeda", "sidecar migration did not run");
 
@@ -80,7 +81,7 @@ namespace {
     noctalia::config::schema::Diagnostics currentDiag;
     const auto currentStored = noctalia::config::storedConfigVersion(current, currentDiag);
     expect(currentStored == noctalia::config::currentConfigVersion(), "current config_version was not read");
-    (void)noctalia::config::applyPendingConfigMigrations(current, currentStored.value_or(0), currentDiag);
+    (void)noctalia::config::applyPendingConfigMigrations(current, kNoBase, currentStored.value_or(0), currentDiag);
     expect(!current["lockscreen"]["theme"], "current sidecar replayed a historical migration");
 
     toml::table invalid = toml::parse("config_version = \"one\"");
@@ -185,11 +186,11 @@ namespace {
     toml::table root;
     noctalia::config::schema::Diagnostics diag;
     g_syntheticMigrationApplications = 0;
-    const int current = noctalia::config::applyPendingConfigMigrations(root, 100, diag, migrations);
+    const int current = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 100, diag, migrations);
     expect(current == 100, "synthetic current version changed");
     expect(g_syntheticMigrationApplications == 0, "current sidecar executed historical migration bodies");
 
-    const int upgraded = noctalia::config::applyPendingConfigMigrations(root, 99, diag, migrations);
+    const int upgraded = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 99, diag, migrations);
     expect(upgraded == 100, "synthetic upgrade did not reach the current version");
     expect(g_syntheticMigrationApplications == 1, "synthetic upgrade did not execute exactly one pending body");
   }
@@ -203,7 +204,7 @@ namespace {
         "[widget.other]\nrunning_bar = true\n"
     );
     noctalia::config::schema::Diagnostics diag;
-    const int applied = noctalia::config::applyPendingConfigMigrations(root, 17, diag);
+    const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 17, diag);
     expect(applied == noctalia::config::currentConfigVersion(), "combine migration did not reach current version");
     expect(root["widget"]["on"]["combine_apps"].value<std::string>() == "always", "true did not become always");
     expect(root["widget"]["off"]["combine_apps"].value<std::string>() == "never", "false did not become never");
@@ -214,10 +215,10 @@ namespace {
   void checkAccentSourceMigration() {
     toml::table root = toml::parse("config_version = 19\n[theme]\naccent_source = \"color\"\n");
     noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(root, 19, diag);
+    (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, 19, diag);
     expect(root["theme"]["accent_source"].value<std::string>() == "theme", "accent_source color did not become theme");
     toml::table wallpaper = toml::parse("config_version = 19\n[theme]\naccent_source = \"wallpaper\"\n");
-    (void)noctalia::config::applyPendingConfigMigrations(wallpaper, 19, diag);
+    (void)noctalia::config::applyPendingConfigMigrations(wallpaper, kNoBase, 19, diag);
     expect(wallpaper["theme"]["accent_source"].value<std::string>() == "wallpaper", "accent_source wallpaper was rewritten");
     toml::table handWritten = toml::parse("[theme]\naccent_source = \"color\"\n");
     noctalia::config::LegacyConfigIssues issues;
@@ -226,9 +227,36 @@ namespace {
     expect(hasIssuePath(issues, "theme.accent_source"), "config.toml color gave no reminder");
   }
 
+  void checkHiddenCenterWidgetsMigration() {
+    toml::table root = toml::parse(
+        "config_version = 21\n"
+        "[bar.islands]\ncenter = [\"windows_clock\"]\nend = [\"tray\"]\n"
+        "[bar.islands.monitor.\"DP-2\"]\ncenter = [\"clock\"]\n"
+        "[bar.full]\nislands = false\ncenter = [\"clock\"]\n"
+    );
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, 21, diag);
+    expect(!root["bar"]["islands"]["center"], "a hidden center lane on an islands bar was kept");
+    expect(!root["bar"]["islands"]["monitor"]["DP-2"]["center"], "a hidden monitor center lane was kept");
+    expect(root["bar"]["islands"]["end"].as_array() != nullptr, "the end lane was removed with the center lane");
+    expect(root["bar"]["full"]["center"].as_array() != nullptr, "a visible center lane on a full bar was removed");
+
+    // config.toml makes the bar a full bar: its center lane showed, and stays.
+    toml::table fullInBase = toml::parse("config_version = 21\n[bar.main]\ncenter = [\"clock\"]\n");
+    const toml::table base = toml::parse("[bar.main]\nislands = false\n");
+    (void)noctalia::config::applyPendingConfigMigrations(fullInBase, base, 21, diag);
+    expect(fullInBase["bar"]["main"]["center"].as_array() != nullptr, "a full bar from config.toml lost its center lane");
+
+    // A new overrides file has no config_version yet: its center widgets were added on a build that shows them.
+    toml::table fresh = toml::parse("[bar.islands]\ncenter = [\"windows_clock\"]\n");
+    (void)noctalia::config::applyPendingConfigMigrations(fresh, kNoBase, 0, diag);
+    expect(fresh["bar"]["islands"]["center"].as_array() != nullptr, "a new file lost its center widgets");
+  }
+
 } // namespace
 
 int main() {
+  checkHiddenCenterWidgetsMigration();
   checkAccentSourceMigration();
   checkTaskbarCombineMigration();
   checkLockscreenThemeMigration();

@@ -19,7 +19,8 @@ namespace noctalia::config {
   struct ConfigMigration {
     int toVersion;
     std::string_view summary;
-    void (*apply)(toml::table& root, schema::Diagnostics& diag);
+    // base: the config files under the overrides file (config.toml and its includes), read-only.
+    void (*apply)(toml::table& root, const toml::table& base, schema::Diagnostics& diag);
   };
 
   struct LegacyConfigIssue {
@@ -36,8 +37,9 @@ namespace noctalia::config {
   [[nodiscard]] const std::vector<ConfigMigration>& configMigrations();
   [[nodiscard]] int currentConfigVersion();
   [[nodiscard]] std::optional<int> storedConfigVersion(const toml::table& root, schema::Diagnostics& diag);
+  // root is the overrides file; base is the config files under it, which no migration changes.
   [[nodiscard]] int applyPendingConfigMigrations(
-      toml::table& root, int storedVersion, schema::Diagnostics& diag,
+      toml::table& root, const toml::table& base, int storedVersion, schema::Diagnostics& diag,
       std::span<const ConfigMigration> migrations = configMigrations()
   );
 
