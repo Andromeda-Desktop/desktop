@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check script syntax
-        run: bash -n tests/e2e/control_center_output.sh tests/e2e/control_center_wifi_output.sh
+        run: bash -n tests/e2e/control_center_output.sh && bash -n tests/e2e/control_center_wifi_output.sh
       - name: Run ownership guard
         run: python3 tools/core-check.py
       - name: Probe software-rendering device

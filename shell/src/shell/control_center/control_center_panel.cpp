@@ -470,10 +470,11 @@ void ControlCenterPanel::onOpen(std::string_view context) {
   const bool animateTabSwitch = !m_firstOpenAfterCreate;
   m_firstOpenAfterCreate = false;
   const TabId tab = tabFromContext(context);
-  if (animateTabSwitch || !m_continuingPage) {
+  const bool continuing = !animateTabSwitch && m_continuingPage;
+  if (!continuing) {
     m_openedOnDetail = isDetailTab(tab);
   }
-  selectTab(tab, animateTabSwitch);
+  selectTab(tab, animateTabSwitch, /*preserveDetailBack=*/continuing);
 }
 
 bool ControlCenterPanel::isContextActive(std::string_view context) const {
@@ -844,7 +845,7 @@ void ControlCenterPanel::stopTabTransition() {
   m_tabTransition.reset();
 }
 
-void ControlCenterPanel::selectTab(TabId tab, bool animated) {
+void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetailBack) {
   if (!isTabFeatureAvailable(tab)) {
     tab = TabId::Quick;
   }
@@ -884,7 +885,8 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated) {
     }
   }
   const bool backToPieces = animated && tab == TabId::Quick && isDetailTab(previousTab);
-  if (tabChanged && backTarget(previousTab) != tab) {
+  // A recreated scene starts on Quick; that is not where the user entered this detail.
+  if (!preserveDetailBack && tabChanged && backTarget(previousTab) != tab) {
     if (tab == TabId::DetailWifiShare) {
       m_shareBack = previousTab;
     } else if (tab == TabId::DetailHotspot) {
