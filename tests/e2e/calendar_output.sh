@@ -100,10 +100,15 @@ with_noctalia '
       ".[0] | .x - \$origin >= \$min and .x - \$origin <= \$max" "$OUT/$2.json" > /dev/null \
       || fail "wrong clock anchor on $1"
   }
-  sheet_has() {
-    local x y width height region=${3:-month}
+  capture_sheet() {
+    local x y width height
     read -r x y width height < <(calendar_rect)
-    grim -g "$x,$y ${width}x$height" "$OUT/$1.png" || return 1
+    grim -g "$x,$y ${width}x$height" "$OUT/$1.png" >/dev/null || return 1
+    printf "%d\n" "$width"
+  }
+  sheet_has() {
+    local width region=${3:-month}
+    width=$(capture_sheet "$1") || return 1
     if [[ $region == month ]]; then
       # Crop the month heading so OCR does not try to segment the grid as paragraphs.
       magick "$OUT/$1.png" -crop "$((width * 2 / 3))x40+9+10" +repage -colorspace gray -normalize \
@@ -122,6 +127,14 @@ with_noctalia '
     wait_for "expected $2 in $1 ${3:-month} capture" sheet_has "$@"
   }
 
+  same_ink() {
+    local before=$1 after=$2
+    shift 2
+    python3 "$AGENDA_OCR" --match "$OUT/$before.png" "$OUT/$after.png" "$@" > "$OUT/$after-vs-$before-ink.txt"
+  }
+  capture_same_ink() {
+    capture_sheet "$1" >/dev/null && same_ink "$2" "$1" "${@:3}"
+  }
   month_label() {
     sheet_has "$1" ""
     grep -Eio "(Baisakh|Jestha|Asar|Shrawan|Bhadra|Asoj|Kartik|Mangsir|Poush|Magh|Falgun|Chaitra) 20[0-9]{2}" \
@@ -164,7 +177,6 @@ with_noctalia '
       [[ $observed != "$selected_month" ]]
     }
     wait_for "month browsing did not change the displayed Bikram Sambat month" month_changed
-    following=$(month_label browsed)
   else
     following=$(date -d "$(date -d tomorrow +%Y-%m-01) +1 month" +%B)
     see browsed "$following"
@@ -180,23 +192,25 @@ with_noctalia '
   "$POINTER" 2560 720 move "$((x + 120))" "$((y + height - 38))" "${moves[@]}" >/dev/null
   settle_shell
   see scrolled Leopard agenda
+  same_ink browsed scrolled month day || fail "agenda wheel changed the month or selected date"
+  if same_ink scrolled browsed last; then fail "the last row looks the same before scrolling"; fi
 
   click_clock HEADLESS-1 1250
   expect HEADLESS-1 retarget 850 1000
-  see retarget "$following"
-  see retarget Leopard agenda
-  if sheet_has retarget Pelican agenda; then fail "moving the sheet reverted the selected date to today"; fi
+  # Compare real glyphs with the same-run scrolled frame: the destination
+  # glass changes the text contrast, even though the text and offset are equal.
+  wait_for "retarget lost the month, selected date or scroll" capture_same_ink retarget scrolled month day last
+  if same_ink initial retarget day; then fail "moving the sheet reverted the selected date to today"; fi
 
   "$NOCTALIA" msg panel-open calendar > /dev/null
   expect HEADLESS-1 socket 850 1000
-  see socket "$following"
-  see socket Leopard agenda
+  wait_for "source-less open lost the month, selected date or scroll" capture_same_ink socket scrolled month day last
 
   click_clock HEADLESS-1 1250
   wait_for "the local clock did not close the calendar" no_panel
   click_clock HEADLESS-2 640
   expect HEADLESS-2 reopened 325 650
-  see reopened "$current"
-  see reopened Pelican agenda
+  wait_for "fresh open did not reset to the initial month and today agenda" capture_same_ink reopened initial month day first
+  if same_ink scrolled reopened day; then fail "fresh open retained the previous selected date"; fi
 '
 echo "PASS: ${CALENDAR_OUTPUT_SYSTEM} Calendar retains keyboard-selected date, browsed month and agenda scroll across clocks"
