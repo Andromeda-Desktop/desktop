@@ -157,7 +157,9 @@ private:
   mpv_handle* m_mpv = nullptr;
   sys::WakeFd m_wake;
   Handoff m_handoff = Handoff::None;
+  std::int64_t m_handoffEntry = 0; // Tagged first loadfile reply, not a file name or row index.
   bool m_submittedMedia = false; // The playlist snapshot can still look empty after loadfile was accepted.
+  bool m_monitoringOutputs = false;
   bool m_videoTrack = false;
   bool m_albumArt = false;
   bool m_hasCaptions = false;

@@ -34,28 +34,34 @@ int main(int argc, char** argv) {
     case 5: // Same main, now busy.
       reply({Decision::Local, 0, remote.confirm});
       break;
-    case 6:
-      late.start(std::chrono::milliseconds(1700), [reply, remote] {
+    case 6: // Cold: hold PiP open through the stale response.
+    case 7: // Warm: restore the original roster before the stale response.
+      late.start(std::chrono::milliseconds(1700), [reply, remote, &app, id = attempt, start = std::chrono::steady_clock::now()] {
+        // Sample on the UI loop immediately before delivery. Polling the compositor
+        // from the shell may only return after this callback has already run.
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+        std::fprintf(stderr, "pre-PiP reply hosts=%zu ms=%lld\n", app.windows().size(), static_cast<long long>(ms));
         reply(remote);
-        std::fprintf(stderr, "pre-PiP response delivered\n");
+        std::fprintf(stderr, "pre-PiP response %d delivered\n", id);
       });
       break;
-    case 7:
+    case 8:
       late.start(std::chrono::milliseconds(2300), [reply, remote] {
         reply(remote);
         std::fprintf(stderr, "late response delivered\n");
       });
       break;
-    case 8:
+    case 9:
       reply({Decision::Cancel});
       break;
-    case 11: // Allow the candidate to decode normally, but hold the commit.
+    case 12: // Allow the candidate to decode normally, but hold the commit.
       reply({Decision::AllRemote, std::nullopt, [&](auto commit) {
         held = std::move(commit);
         std::fprintf(stderr, "candidate ready; awaiting confirmation\n");
       }});
       break;
-    case 12:
+    case 13:
       if (hosts.size() == 1 && app.activeWindow() != nullptr && hosts[0] != app.activeWindow()) {
         std::fprintf(stderr, "pending host active before ordinary Open\n");
       }

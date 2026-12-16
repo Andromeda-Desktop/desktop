@@ -85,19 +85,60 @@ wait_for "busy main not checked" logged windows 'resolve 5 hosts=1'
 windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "busy main was replaced"
 echo "PASS exact pristine local main; missing, invalid and busy slots decline"
 open_files "['file://$HOME_DIR/second.mkv']"
-wait_for "missing pending roster check" logged windows 'resolve 6 hosts=1'
+# Cold PiP may map slowly. Keep it open until the stale reply and prove
+# that the original queue and timeline survive while both hosts are live.
+wait_for "missing cold roster check" logged windows 'resolve 6 hosts=1'
+action view.pip
+wait_for "cold PiP did not open" windows "$APP.PiP" 1
+wait_for "no response while in PiP" logged windows 'pre-PiP response 6 delivered'
+awk '
+  /^resolve 6 hosts=1$/ { pending=1; next }
+  pending && /video moved to a new window/ { moves++ }
+  pending && /^pre-PiP reply hosts=2 ms=[0-9]+$/ {
+    sub(/^ms=/, "", $4)
+    if (moves == 1 && $4 + 0 < 2000) ok=1
+    pending=0
+  }
+  END { exit !ok }
+' "$OUT/windows.log" || fail "cold reply did not arrive during PiP before timeout"
+progresses() { local p; p=$(position_s); [[ -n $p ]] && (( p > held_position )); }
+held_position=$(position_s)
+wait_for "stale reply stalled PiP" progresses
+windows "$APP" 1 && windows "$APP.PiP" 1 && playing && original && has_next &&
+  ! logged windows 'play .*/second.mkv' || fail "stale reply affected cold PiP"
+action view.pip
+wait_for "cold PiP did not close" windows "$APP.PiP" 0
+held_position=$(position_s)
+wait_for "original did not resume after PiP" progresses
+echo "PASS cold stale reply ignored with both hosts; original advances in PiP and main"
+
+open_files "['file://$HOME_DIR/second.mkv']"
+wait_for "missing pending roster check" logged windows 'resolve 7 hosts=1'
 action view.pip
 wait_for "pending PiP did not open" windows "$APP.PiP" 1
 action view.pip
 wait_for "pending PiP did not close" windows "$APP.PiP" 0
-! logged windows 'pre-PiP response delivered' || fail "roster replay did not return to main before reply"
-wait_for "no response after PiP roundtrip" logged windows 'pre-PiP response delivered'
-windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "stale roster accepted"
+wait_for "no response after PiP roundtrip" logged windows 'pre-PiP response 7 delivered'
+# Both transfers and removal of the PiP host must precede the callback, and
+# the callback must precede the 2s timeout or this would only test expiration.
+awk '
+  /^resolve 7 hosts=1$/ { pending=1; next }
+  pending && /video moved to a new window/ { moves++ }
+  pending && /^pre-PiP reply hosts=1 ms=[0-9]+$/ {
+    sub(/^ms=/, "", $4)
+    if (moves == 2 && $4 + 0 < 2000) ok=1
+    pending=0
+  }
+  END { exit !ok }
+' "$OUT/windows.log" || fail "roster replay did not return to main before an on-time reply"
+held_position=$(position_s)
+wait_for "stale reply stalled restored main" progresses
+windows "$APP" 1 && playing && original && has_next && ! logged windows 'play .*/second.mkv' || fail "stale roster accepted"
 echo "PASS stale decision ignored after main to PiP to main"
 open_files "['file://$HOME_DIR/second.mkv']"
 wait_for "no late response" logged windows 'late response delivered'
 open_files "['file://$HOME_DIR/second.mkv']"
-wait_for "cancellation missing" logged windows 'resolve 8 hosts=1'
+wait_for "cancellation missing" logged windows 'resolve 9 hosts=1'
 windows "$APP" 1 && playing && original && has_next || fail "late/cancelled decision affected original"
 echo "PASS late and cancelled decisions"
 mkfifo "$HOME_DIR/stream.mkv"

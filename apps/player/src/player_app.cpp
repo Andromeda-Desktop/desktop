@@ -463,7 +463,7 @@ void PlayerApp::finishPrepared(bool valid) {
   if (!valid || m_request->hosts != committedHosts() || quitting() || !target.m_window->isOpen()
       || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()
       || engine.handoff() != MpvPlayer::Handoff::Ready
-      || (old.ready() ? !engine.finishHandoffFrom(old) : !engine.setPaused(false))) {
+      || !engine.finishHandoffFrom(old)) {
     cancelOpen();
     return;
   }
