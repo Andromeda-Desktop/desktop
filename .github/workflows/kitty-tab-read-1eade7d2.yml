@@ -21,7 +21,7 @@ jobs:
           test "$(git rev-parse HEAD^)" = c5688661879706c0fa1e4c1e67d8104824398d57
           uname -r
           sudo apt-get -o Acquire::Retries=4 update -qq
-          sudo apt-get install -y -qq --no-install-recommends wl-clipboard foot libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core jq dbus-user-session acl >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends wl-clipboard foot libgl1-mesa-dri libegl-mesa0 libgl1 libegl1 libgles2 libegl-dev libwayland-egl1 libglx-mesa0 xkb-data fonts-dejavu-core jq dbus-user-session acl >/dev/null
           test -e /dev/udmabuf || sudo modprobe udmabuf 2>/dev/null || { sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null; sudo modprobe udmabuf; }
           sudo setfacl -m "u:$(id -u):rw" /dev/udmabuf
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
@@ -34,6 +34,7 @@ jobs:
           tar xJf "$RUNNER_TEMP/kitty.txz" -C "$RUNNER_TEMP/kitty"
           "$RUNNER_TEMP/kitty/bin/kitty" --version
           wl-paste --version
+          python3 -c 'import ctypes; [ctypes.CDLL(lib) for lib in ["libEGL.so.1","libGL.so.1","libwayland-egl.so.1"]]'
       - name: Ubuntu compositor and focused unit checks
         run: |
           set -euo pipefail
@@ -100,7 +101,7 @@ jobs:
           windows() { XDG_RUNTIME_DIR="$D" WAYLAND_DISPLAY=wayland-0 "${A[@]}" windows --json; }
           focus() { local id; id=$(windows | jq -er --arg t "$1" '.[]|select(.title==$t)|.id') || return 1; XDG_RUNTIME_DIR="$D" WAYLAND_DISPLAY=wayland-0 "${A[@]}" msg "window-focus:$id" >/dev/null; }
           focused() { windows | jq -e --arg t "$1" 'any(.[]; .title==$t and .focused==true)' >/dev/null; }
-          focus_and_wait() { until_ok focus "$1"; until_ok focused "$1"; sleep .15; }
+          focus_and_wait() { windows; until_ok focus "$1"; until_ok focused "$1"; sleep .15; }
           cat > "$D/read.sh" <<'READER'
           set -eu
           t=$1
@@ -123,6 +124,7 @@ jobs:
           until_ok test -f "$D/k.ready"
           focus_and_wait pr152-kitty
           cat "$D/k.log"
+          cat "$D/k.tab" "$D/k.parent"
           grep -Eq '/kitty-[0-9]+-[0-9]+\.scope$' "$D/k.tab"
           grep -Eq '/app-andromeda-kitty-[0-9]+\.scope$' "$D/k.parent"
           req() {
