@@ -72,6 +72,7 @@ public:
 
   void create() override;
   void onFrameTick(float deltaMs) override;
+  [[nodiscard]] OutputPolicy outputPolicy() const override;
   void onOpen(std::string_view context) override;
   void onClose() override;
   // The quick page draws each card as its own glass; other pages sit on the sheet.

@@ -3,6 +3,8 @@
 #include "ui/controls/flex.h"
 #include "ui/style.h"
 
+#include <utility>
+
 float CalendarPanel::preferredWidth() const { return scaled(Tokens::componentCalendarWidth); }
 
 void CalendarPanel::create() {
@@ -14,7 +16,15 @@ void CalendarPanel::create() {
   }
 }
 
-void CalendarPanel::onOpen(std::string_view /*context*/) { m_page.setActive(true); }
+void CalendarPanel::beforeOutputRetarget() { m_navigationAtRetarget = m_page.navigation(); }
+
+void CalendarPanel::onOpen(std::string_view /*context*/) {
+  const auto navigation = std::exchange(m_navigationAtRetarget, std::nullopt);
+  m_page.setActive(true);
+  if (continuingPage() && navigation.has_value()) {
+    m_page.restoreNavigation(*navigation);
+  }
+}
 
 void CalendarPanel::onClose() {
   m_page.setActive(false);

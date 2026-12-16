@@ -39,6 +39,7 @@ namespace control_center {
 
   class WifiDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return !m_passwordSsid.empty() || deferRebuild(); }
     WifiDetailPage(INetworkService* network, NmHotspot* hotspot) : m_network(network), m_hotspot(hotspot) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
@@ -69,6 +70,7 @@ namespace control_center {
 
   class BluetoothDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override;
     BluetoothDetailPage(BluetoothService* bluetooth, BluetoothAgent* agent) : m_bluetooth(bluetooth), m_agent(agent) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
@@ -177,6 +179,7 @@ namespace control_center {
   // `/` on the quick sheet: modules with a detail page and Wi-Fi networks that match the typed text.
   class SearchDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return !m_query.empty(); }
     SearchDetailPage(INetworkService* network, std::function<void(std::string_view)> openTab)
         : m_network(network), m_openTab(std::move(openTab)) {}
     void setActive(bool active) override;
@@ -218,6 +221,7 @@ namespace control_center {
   // page shows the state and cannot change it.
   class PhoneDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return m_reply != nullptr || m_focusReply; }
     PhoneDetailPage(LinkService* link, NotificationManager* notifications)
         : m_link(link), m_notifications(notifications) {}
     [[nodiscard]] std::string headerTitle() const override;
