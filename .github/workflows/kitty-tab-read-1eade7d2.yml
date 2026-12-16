@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   paste:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -27,7 +27,7 @@ jobs:
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
           test -S "$XDG_RUNTIME_DIR/bus" || sudo systemctl start "user@$(id -u).service"
-          systemd-run --user --quiet --scope --unit=app-andromeda-kitty-0.scope cat /proc/self/cgroup
+          systemd-run --user --quiet --scope -p OOMPolicy=continue -p KillMode=process --unit=app-andromeda-kitty-0.scope cat /proc/self/cgroup
           mkdir -p "$RUNNER_TEMP/kitty"
           curl -fsSL --retry 3 https://github.com/kovidgoyal/kitty/releases/download/v0.42.2/kitty-0.42.2-x86_64.txz -o "$RUNNER_TEMP/kitty.txz"
           echo "38bdfb1ac691ed541ae00880932374270dbaea1b1eb60f8828135cf25d34844c  $RUNNER_TEMP/kitty.txz" | sha256sum -c -
