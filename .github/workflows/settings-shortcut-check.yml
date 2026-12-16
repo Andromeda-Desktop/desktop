@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 452b025b0fe72c8edfc6112992d5f3ec30ef5f9b
+          ref: 666cc850cd953a2dc796ba48a994dbe2f083d514
           persist-credentials: false
       - name: Syntax and ownership checks
         run: |
@@ -23,7 +23,7 @@ jobs:
             cat "$RUNNER_TEMP/candidate-core"
             git checkout --detach e7161b978a8e7bb6cc74b1a070d7bc6a7043c802
             python3 tools/core-check.py > "$RUNNER_TEMP/base-core" 2>&1 || true
-            git checkout --detach 452b025b0fe72c8edfc6112992d5f3ec30ef5f9b
+            git checkout --detach 666cc850cd953a2dc796ba48a994dbe2f083d514
             diff -u "$RUNNER_TEMP/base-core" "$RUNNER_TEMP/candidate-core"
             echo "Same pre-existing ownership diagnostic on exact main and candidate; continue independent build."
           fi
