@@ -81,6 +81,7 @@ namespace {
         path = path.parent_path();
       }
       const auto name = path.filename();
+      path = path.lexically_normal();
       if (name == "." || name == ".." || !seen.insert(path).second) {
         continue;
       }
@@ -117,7 +118,7 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
       FilesWindow& files = openWindow(group.folder);
       if (auto* window = windows().back().get(); window->isOpen()) {
         if (!group.names.empty()) {
-          files.selectNames(group.names);
+          files.browser().revealNames(group.names);
         }
         target = window;
       }

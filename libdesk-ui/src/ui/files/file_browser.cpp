@@ -3775,6 +3775,16 @@ void FileBrowser::setCursor(std::size_t index, bool scroll) {
   rebindPages();
 }
 
+void FileBrowser::revealNames(const std::vector<std::string>& names) {
+  // A fresh download can reach ShowItems before the shared folder's next watch batch.
+  if (m_model != nullptr && m_model->status() == FileModel::Status::Ready &&
+      std::ranges::any_of(names, [this](const auto& name) { return m_model->find(name) == nullptr; })) {
+    m_waiting = true;
+    m_model->reload();
+  }
+  selectNames(names);
+}
+
 void FileBrowser::selectNames(const std::vector<std::string>& names) {
   if (status() == FileModel::Status::Loading || m_waiting) {
     m_pendingSelect = names;

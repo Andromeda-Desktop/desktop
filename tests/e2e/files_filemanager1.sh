@@ -83,7 +83,7 @@ before=$(windows)
 request ShowItems '[]' 'unused-startup'
 request ShowItems "['', 'relative', 'file://elsewhere/a', 'file://$SRC/a%2Fb', 'file://$SRC/a%00b', 'file://$SRC/%zz']" 'unused-startup'
 m=$(mark)
-request ShowItems "['file://$SRC/report.txt', 'file://$SRC/Inner/third', 'file://$SRC/second%20item', 'file://localhost$SRC/report.txt']" 'batch-startup'
+request ShowItems "['file://$SRC/report.txt', 'file://$SRC/Inner/third', 'file://$SRC/second%20item', 'file://localhost$SRC/./report.txt']" 'batch-startup'
 wait_log "$m" "selected 2 of 2 in $SRC\$" || fail "ShowItems did not select the two distinct siblings together"
 wait_log "$m" "selected 1 of 1 in $SRC/Inner\$" || fail "ShowItems lost the other parent"
 run "$ANDROMEDA" settle > /dev/null

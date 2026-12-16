@@ -272,6 +272,7 @@ public:
   [[nodiscard]] std::size_t selectionCount() const noexcept { return m_selected.size(); }
   [[nodiscard]] std::filesystem::path pathOf(const FileInfo& info) const;
   void selectNames(const std::vector<std::string>& names);
+  void revealNames(const std::vector<std::string>& names);
   // Opens the file's folder with the file selected (Go to Folder on a file path, Show in Folder).
   void reveal(const std::filesystem::path& file) { goSelecting(file.parent_path(), {file.filename().string()}); }
   // Shows a listed photo in the Gallery without making it the folder's view; false for other files.
