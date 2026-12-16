@@ -1,5 +1,5 @@
 # Temporary branch-only verification. Remove after collecting results.
-name: Player prepared document handoff verification
+name: Player cancellation stress and teardown traces
 on:
   push:
     branches: [ci/player-handoff-d9d30a79]
@@ -9,13 +9,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: player-handoff-${{ github.ref }}
-  cancel-in-progress: true
+  group: isolated-player-cancel-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   verify:
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -30,70 +30,68 @@ jobs:
             'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
-      - name: Compile Player and run its real mpv tests
+      - name: Instrument a disposable test build only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          test = Path("apps/player/tests/player_session_test.cpp")
+          text = test.read_text()
+          text = text.replace("int main(int argc, char** argv) {", r"""
+          #include <execinfo.h>
+          #include <thread>
+          #include <csignal>
+          #include <pthread.h>
+          #include <unistd.h>
+          int main(int argc, char** argv) {
+            std::signal(SIGUSR1, [](int) {
+              void* calls[40];
+              int n = backtrace(calls, 40);
+              backtrace_symbols_fd(calls, n, STDERR_FILENO);
+              _exit(99);
+            });
+            std::thread([main = pthread_self()] {
+              std::this_thread::sleep_for(std::chrono::seconds(12));
+              pthread_kill(main, SIGUSR1);
+            }).detach();
+          """)
+          text = text.replace("for (bool stop : {true, false}) {", """for (bool stop : {true, false}) {
+              std::println(stderr, "cancel test: {}", stop ? "immediate stop" : "destruction");""")
+          text = text.replace("      cancelled.engine().stop();", """      cancelled.engine().stop();
+                std::println(stderr, "stop submitted");""")
+          text = text.replace("    // The other case destroys", """    std::println(stderr, "leaving cancellation scope");
+              // The other case destroys""")
+          test.write_text(text)
+          player = Path("apps/player/src/mpv_player.cpp")
+          text = player.read_text().replace("    m_lib->terminateDestroy(m_mpv);", r"""    std::fprintf(stderr, "callback unregistered; destroying engine\n");
+              m_lib->terminateDestroy(m_mpv);
+              std::fprintf(stderr, "destroyed\n");""")
+          player.write_text(text)
+          PY
+      - name: Build and repeat with the same real libmpv in Ubuntu
         run: |
           set -o pipefail
           mkdir -p player-evidence
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
             -v "$PWD:/src" -w /src player-test bash -ec '
+              dpkg-query -W libmpv2
               tools/build.sh meson setup --buildtype=debug apps/player/build apps/player
-              tools/build.sh ninja -j4 -C apps/player/build
-              tools/build.sh meson test -C apps/player/build --no-rebuild --print-errorlogs
-              for attempt in 1 2 3; do
-                tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test"
-                echo "PASS: prepared handoff $attempt"
+              tools/build.sh ninja -j4 -C apps/player/build player_session_test
+              failed=0
+              for attempt in $(seq 1 30); do
+                log=player-evidence/stress-$attempt.log
+                if MALLOC_PERTURB_=43 timeout -k 2 20 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test" >"$log" 2>&1; then
+                  echo "PASS $attempt"
+                else
+                  echo "FAIL $attempt"
+                  tail -35 "$log"
+                  failed=$((failed+1))
+                  if [ "$failed" -ge 3 ]; then break; fi
+                fi
               done
-            ' |& tee player-evidence/unit.log
-      - name: Compile the real compositor and enable headless software buffers
-        run: |
-          set -o pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test bash -ec '
-              tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
-                -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
-              tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
-            ' |& tee player-evidence/compositor.log
-          test -c /dev/udmabuf || sudo modprobe udmabuf
-          sudo chgrp "$(id -g)" /dev/udmabuf
-          sudo chmod 660 /dev/udmabuf
-      - name: Compare untouched drag and resume checks against PR 144 on this same runner
-        run: |
-          set -euo pipefail
-          parent=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
-          test "$(git rev-parse HEAD~2)" = "$parent"
-          mapfile -t changes < <(git diff --name-only "$parent" HEAD)
-          test "${#changes[@]}" = 7
-          failed=0
-          for variant in before after; do
-            target=HEAD
-            if [ "$variant" = before ]; then target="$parent"; fi
-            git archive "$target" -- "${changes[@]}" | tar -x -m
-            git diff --exit-code "$target" -- apps/player
-            if ! docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-                -e "variant=$variant" -e WLR_RENDERER_FORCE_SOFTWARE=1 --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
-                tools/build.sh ninja -j4 -C apps/player/build andromeda-player
-                failure=0
-                for attempt in 1 2 3; do
-                  echo "$variant attempt $attempt"
-                  export OUT=/src/player-evidence/$variant-$attempt
-                  mkdir -p "$OUT"
-                  if ! ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash -x tests/e2e/player_resume.sh 2>"$OUT/trace"; then
-                    failure=1
-                  fi
-                  grep -E "^(\\+ (p|w|x|y)=|.*pointer-client)" "$OUT/trace" | tail -16 || true
-                  grep -E "pointer button|pointer enter|inhibit want=|resume .+ at |eglSwapBuffers took" "$OUT/first.log" | tail -18 || true
-                done
-                exit "$failure"
-              ' |& tee "player-evidence/$variant.log"; then
-                failed=1
-            fi
-          done
-          git diff --exit-code
-          exit "$failed"
+              exit "$failed"
+            ' |& tee player-evidence/build.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: player-handoff-evidence
-          path: |
-            player-evidence/
-            apps/player/build/meson-logs/testlog.txt
+          name: player-session-stress
+          path: player-evidence/
