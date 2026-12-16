@@ -1,5 +1,5 @@
 # Temporary branch-only verification. Remove after collecting results.
-name: Player exact queue identity and hotplug with Ubuntu PipeWire client
+name: Player full native desktop stack with isolated running PipeWire
 on:
   push:
     branches: [ci/player-handoff-d9d30a79]
@@ -307,10 +307,34 @@ jobs:
           set -o pipefail
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
-            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin pipewire-bin pipewire pipewire-pulse wireplumber libpipewire-0.3-common pulseaudio-utils libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
-          docker run --rm player-test sh -ec 'dpkg-query -W pipewire-bin libmpv2; dpkg-query -S /usr/share/pipewire/client.conf; test -s /usr/share/pipewire/client.conf'
+      - name: Start a private daemon for each test container
+        run: |
+          mkdir -p player-evidence
+          cat > player-evidence/live.sh <<'SH'
+          #!/bin/bash
+          set -eo pipefail
+          export HOME=/tmp/test-user XDG_RUNTIME_DIR=/tmp/pw-player PIPEWIRE_RUNTIME_DIR=/tmp/pw-player PULSE_SERVER=unix:/tmp/pw-player/pulse/native
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$HOME"
+          dpkg-query -W pipewire pipewire-bin wireplumber libpipewire-0.3-common libmpv2
+          dpkg-query -S /usr/share/pipewire/client.conf
+          test -r /usr/share/pipewire/client.conf
+          pipewire > /tmp/pw.log 2>&1 &
+          for i in $(seq 1 100); do if pw-cli info 0 >/dev/null 2>&1; then break; fi; sleep 0.1; done
+          pw-cli info 0 | head -10 || true
+          wireplumber > /tmp/wp.log 2>&1 &
+          pipewire-pulse > /tmp/pwp.log 2>&1 &
+          for i in $(seq 1 100); do if pactl info >/dev/null 2>&1; then break; fi; sleep 0.1; done
+          pactl info || { tail -20 /tmp/pw.log /tmp/wp.log /tmp/pwp.log; exit 1; }
+          pactl load-module module-null-sink sink_name=fixture_default
+          pactl set-default-sink fixture_default
+          pactl list short sinks
+          "$@"
+          pw-cli info 0 >/dev/null
+          pactl list short sinks
+          SH
       - name: Compile Player
         run: |
           set -o pipefail
@@ -326,7 +350,7 @@ jobs:
         run: |
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test bash -ec '
+            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
               tools/build.sh meson test -C apps/player/build --no-rebuild --print-errorlogs --repeat=3 --num-processes 1
             ' |& tee player-evidence/unit.log
       - name: Repeat the session fixture with no relaxed timeouts
@@ -334,7 +358,7 @@ jobs:
         run: |
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test bash -ec '
+            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
               failed=0
               for i in $(seq 1 24); do
                 log=player-evidence/candidate-$i.log
@@ -369,7 +393,7 @@ jobs:
         run: |
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
-            --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
+            --device /dev/udmabuf -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
               failed=0
               for test in player_windows player_library; do
                 OUT=/src/player-evidence/$test ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null timeout 90 bash "tests/e2e/$test.sh" || failed=1
@@ -399,7 +423,7 @@ jobs:
           p.write_text(text.replace(guard,""))
           PY
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test bash -ec '
+            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
               tools/build.sh ninja -j4 -C apps/player/build player_session_test
               if timeout -k 2 12 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test" > player-evidence/stale-negative.log 2>&1; then exit 1; fi
               grep -Fx "player_session: stale approval for change 0 cold=true" player-evidence/stale-negative.log
@@ -420,173 +444,12 @@ jobs:
           p.write_text(text.replace(guard,""))
           PY
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-test bash -ec '
+            -v "$PWD:/src" -w /src player-test dbus-run-session -- bash player-evidence/live.sh bash -ec '
               tools/build.sh ninja -j4 -C apps/player/build player_session_test
               if timeout -k 2 12 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test" > player-evidence/id-negative.log 2>&1; then exit 1; fi
               grep -Fx "player_session: stale approval for change 2 cold=true" player-evidence/id-negative.log
               echo "PASS stale same-path replacement committed without ID match"
             '
-      - name: Real private PulseAudio output add, switch and remove
-        if: ${{ !cancelled() && steps.units.outcome != 'skipped' }}
-        run: |
-          set -eo pipefail
-          printf '%s\n' 'FROM player-test' \
-            'RUN apt-get update -qq && apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils' |
-              docker build --progress=plain -f - -t player-pulse .
-          cat > apps/player/tests/player_session_test.cpp <<'EOF'
-          #include "player_session.h"
-          
-          #include "core/poll_loop.h"
-          
-          #include <algorithm>
-          #include <cerrno>
-          #include <chrono>
-          #include <cmath>
-          #include <optional>
-          #include <poll.h>
-          #include <print>
-          
-          namespace {
-            using namespace std::chrono_literals;
-            using Kind = MpvPlayer::TrackKind;
-          
-            std::int64_t subtitle(const MpvPlayer& player) {
-              const auto& tracks = player.state().tracks;
-              const auto it = std::ranges::find_if(tracks, [](const MpvPlayer::Track& track) {
-                return track.kind == Kind::Subtitle && track.selected;
-              });
-              return it == tracks.end() ? 0 : it->id;
-            }
-          }
-          
-          int main(int argc, char** argv) {
-            if (argc != 3) {
-              return 1;
-            }
-          
-            PollLoop loop(PollLoop::Kind::Worker);
-            int firstEvents = 0;
-            int secondEvents = 0;
-            std::optional<PlayerSession> first(std::in_place);
-            PlayerSession second;
-            auto& a = first->engine();
-            auto& b = second.engine();
-            if (!a.initialize() || !b.initialize()) {
-              return 77;
-            }
-            const auto onFirst = [&](bool) { ++firstEvents; };
-            first->attach(loop, onFirst);
-            second.attach(loop, [&](bool) { ++secondEvents; });
-          
-            const auto wait = [&](const char* what, auto ready) {
-              const auto deadline = std::chrono::steady_clock::now() + 4s;
-              do {
-                std::vector<pollfd> fds;
-                loop.prepare(fds);
-                if (poll(fds.data(), fds.size(), 50) < 0) {
-                  if (errno == EINTR) {
-                    continue;
-                  }
-                  break;
-                }
-                loop.dispatch(fds);
-                if (ready()) {
-                  return true;
-                }
-              } while (std::chrono::steady_clock::now() < deadline);
-              std::println(stderr, "player_session: {}", what);
-              return false;
-            };
-            const auto sources = [&] {
-              std::vector<pollfd> fds;
-              loop.prepare(fds);
-              return fds.size();
-            };
-          
-            using Mode = MpvPlayer::LoadMode;
-            using Handoff = MpvPlayer::Handoff;
-            const std::vector<std::string> queue{argv[1], argv[1]};
-            const std::vector<std::string> next{argv[1]};
-            if (sources() != 2 || !first->openDocuments(queue, 0.0, Mode::ReplaceAndPlay)
-                || first->openDocuments(next, 0.0, Mode::PrepareHandoff)
-                || !wait("first plays before handoff", [&] {
-                     return !a.state().paused && a.state().position > 0.1 && a.state().queueCount == 2
-                         && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id);
-                   })) {
-              return 1;
-            }
-          
-            if (second.openDocuments({}, 0.0, Mode::PrepareHandoff)
-                || !second.openDocuments(next, 0.0, Mode::PrepareHandoff) || b.finishHandoffFrom(a)
-                || second.openDocuments(queue, 0.0, Mode::PrepareHandoff)
-                || !wait("the new session is ready but paused while the original plays", [&] {
-                     return b.handoff() == Handoff::Ready && b.state().paused && !a.state().paused;
-                   })) {
-              return 1;
-            }
-            if (!b.state().outputs.empty()) {
-              return 1;
-            }
-            const auto previousMedia = a.state().media.ticket();
-            const auto previousPosition = a.state().position;
-            if (b.finishHandoffFrom(b) || !b.finishHandoffFrom(a) || b.finishHandoffFrom(a)
-                || !wait("handoff pauses first in place and plays second", [&] {
-                     return a.state().paused && !b.state().paused && b.state().position > 0.1;
-                   })
-                || !a.state().media.current(previousMedia) || a.state().position + 0.1 < previousPosition
-                || a.state().queuePos != 0
-                || !wait("callbacks, seekability and independent queue counts", [&] {
-                     return firstEvents > 0 && secondEvents > 0 && a.state().canSeek() && b.state().canSeek()
-                           && a.state().queueCount == 2 && b.state().queueCount == 1
-                           && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id)
-                           && std::ranges::contains(b.state().outputs, "auto", &MpvPlayer::Output::id);
-                   })) {
-              return 1;
-            }
-          
-          
-            const auto named = [](const MpvPlayer& player) {
-              return std::ranges::any_of(player.state().outputs, [](const auto& o) {
-                return o.id=="pulse/session_fixture";
-              });
-            };
-            std::puts("LOAD"); std::fflush(stdout);
-            if (!wait("both sessions see added sink", [&]{return named(a)&&named(b);})) {
-              for(const auto& o:b.state().outputs) std::println(stderr, "fixture output {}", o.id);
-              return 1;
-            }
-            b.setOutput("pulse/session_fixture");
-            if(!wait("successor routes to added sink", [&]{
-                 return b.state().output=="pulse/session_fixture" && a.state().output=="auto";
-               })) return 1;
-            std::puts("UNLOAD"); std::fflush(stdout);
-            if (!wait("both remove sink and successor returns to auto", [&] {
-                return !named(a) && !named(b) && b.state().output=="auto" && a.state().output=="auto" && a.state().paused && !b.state().paused;
-            })) return 1;
-            std::puts("PASS both observed add and removal; successor recovered automatic route");
-            return 0;
-          }
-          EOF
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/user -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
-            -v "$PWD:/src" -w /src player-pulse bash -ec '
-              set -o pipefail
-              export XDG_RUNTIME_DIR=/tmp/run
-              mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$HOME"
-              tools/build.sh ninja -j4 -C apps/player/build player_session_test
-              pulseaudio -n --daemonize=yes --exit-idle-time=-1 --disable-shm=yes -L module-native-protocol-unix -L "module-null-sink sink_name=fixture_default"
-              pactl list short sinks
-              sed "s/ao=null/ao=pulse/" apps/player/tests/track_selection.sh > /tmp/pulse.sh
-              for i in 1 2 3; do
-                timeout -k 2 20 tools/build.sh bash /tmp/pulse.sh "$PWD/apps/player/build/player_session_test" |
-                  while read -r line; do
-                    echo "$line"
-                    case "$line" in
-                      LOAD) module=$(pactl load-module module-null-sink sink_name=session_fixture); pactl list short sinks;;
-                      UNLOAD) pactl unload-module "$module"; pactl list short sinks;;
-                    esac
-                  done
-              done
-            ' |& tee player-evidence/hotplug.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
