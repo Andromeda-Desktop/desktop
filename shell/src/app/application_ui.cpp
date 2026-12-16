@@ -884,6 +884,8 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel(
       "notification-center", std::make_unique<NotificationCenterPanel>(&m_notificationManager, &m_compositorPlatform, &m_configService)
   );
+  // Keep keybinds saved before the shortcut used the registered panel id.
+  m_panelManager.setPanelAlias("notifications", "notification-center", {});
   m_panelManager.registerPanel(
       "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform)
   );

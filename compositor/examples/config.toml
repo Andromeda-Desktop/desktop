@@ -169,7 +169,7 @@ numlock_toggle = true
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
-"Mod+N" = { action = "shell:panel-toggle notifications", repeat = false }
+"Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }
 "Mod+I" = { action = "shell:settings-toggle", repeat = false }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
 "Alt+Tab" = "shell:window-switcher"
