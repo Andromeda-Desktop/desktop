@@ -1,5 +1,5 @@
 # Temporary branch-only verification. Remove after collecting results.
-name: Minimal libmpv device observer control without playback
+name: Isolate player session startup during active event dispatch
 on:
   push:
     branches: [ci/player-handoff-d9d30a79]
@@ -26,69 +26,435 @@ jobs:
         run: |
           set -o pipefail
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
-          docker tag andromeda-build:ubuntu-26.04 player-test
-      - name: Compare bare mpv with and without device observations
+          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
+            "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
+              docker build --progress=plain -f - -t player-test .
+      - name: Compare full prepare protocol and active playback controls against PR 144
         run: |
           set -euo pipefail
           mkdir -p player-evidence
-          cat > player-evidence/observer.cpp <<'EOF'
-          #include <mpv/client.h>
-          #include <cstdio>
-          #include <cstdlib>
-          #include <cstring>
-          #include <clocale>
+          cat > player-evidence/fullFixture.cpp <<'EOF'
+          #include "player_session.h"
           
-          int main(int argc,char** argv) {
-              std::setlocale(LC_NUMERIC, "C");
-              if(argc!=2) return 2;
-              auto init = [&](int mode) {
-                auto m = mpv_create();
-                if(!m || mpv_set_option_string(m,"vo","null")<0 || mpv_set_option_string(m,"ao","null")<0 ||
-                   mpv_set_option_string(m,"terminal","no")<0 || mpv_initialize(m)<0)
-                   std::exit(3);
-                if((mode&1) && mpv_observe_property(m,1,"audio-device-list",MPV_FORMAT_NODE)<0) std::exit(4);
-                if((mode&2) && mpv_observe_property(m,2,"audio-device",MPV_FORMAT_STRING)<0) std::exit(5);
-                if(mpv_observe_property(m,3,"pause",MPV_FORMAT_FLAG)<0) std::exit(6);
-                return m;
-              };
-              int mode = std::atoi(argv[1]);
-              auto first = init(mode);
-              auto second = init(mode);
-              for(int i=0;i<10;i++) {
-                auto c = init(mode);
-                std::fprintf(stderr, "step=%d phase=init\n", i);
-                int flag = 1;
-                if(mpv_set_property(c,"pause",MPV_FORMAT_FLAG,&flag)<0) return 7;
-                std::fprintf(stderr, "step=%d phase=paused\n", i);
-                mpv_terminate_destroy(c);
-                std::fprintf(stderr, "step=%d phase=closed\n", i);
+          #include "core/poll_loop.h"
+          
+          #include <algorithm>
+          #include <cerrno>
+          #include <chrono>
+          #include <cmath>
+          #include <optional>
+          #include <poll.h>
+          #include <print>
+          
+          namespace {
+            using namespace std::chrono_literals;
+            using Kind = MpvPlayer::TrackKind;
+          
+            std::int64_t subtitle(const MpvPlayer& player) {
+              const auto& tracks = player.state().tracks;
+              const auto it = std::ranges::find_if(tracks, [](const MpvPlayer::Track& track) {
+                return track.kind == Kind::Subtitle && track.selected;
+              });
+              return it == tracks.end() ? 0 : it->id;
+            }
+          }
+          
+          #include <execinfo.h>
+          #include <thread>
+          #include <csignal>
+          #include <pthread.h>
+          #include <unistd.h>
+          #include <sys/syscall.h>
+          #include <filesystem>
+          #include <fstream>
+          int main(int argc, char** argv) {
+            std::signal(SIGUSR1, [](int) {
+              void* calls[40];
+              int n = backtrace(calls, 40);
+              backtrace_symbols_fd(calls, n, STDERR_FILENO);
+            });
+            std::thread([] {
+              std::this_thread::sleep_for(std::chrono::seconds(12));
+              for(auto& entry : std::filesystem::directory_iterator("/proc/self/task")) {
+                std::string name;
+                std::ifstream f(entry.path() / "comm");
+                std::getline(f, name);
+                int tid = std::stoi(entry.path().filename());
+                if(tid == gettid()) continue;
+                std::fprintf(stderr, "thread %d %s\n", tid, name.c_str());
+                syscall(SYS_tgkill, getpid(), tid, SIGUSR1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
               }
-              mpv_terminate_destroy(second);
-              mpv_terminate_destroy(first);
+              _exit(99);
+            }).detach();
+          
+            if (argc != 3) {
+              return 1;
+            }
+          
+            PollLoop loop(PollLoop::Kind::Worker);
+            int firstEvents = 0;
+            int secondEvents = 0;
+            std::optional<PlayerSession> first(std::in_place);
+            PlayerSession second;
+            auto& a = first->engine();
+            auto& b = second.engine();
+            if (!a.initialize() || !b.initialize()) {
+              return 77;
+            }
+            const auto onFirst = [&](bool) { ++firstEvents; };
+            first->attach(loop, onFirst);
+            second.attach(loop, [&](bool) { ++secondEvents; });
+          
+            const auto wait = [&](const char* what, auto ready) {
+              const auto deadline = std::chrono::steady_clock::now() + 4s;
+              do {
+                std::vector<pollfd> fds;
+                loop.prepare(fds);
+                if (poll(fds.data(), fds.size(), 50) < 0) {
+                  if (errno == EINTR) {
+                    continue;
+                  }
+                  break;
+                }
+                loop.dispatch(fds);
+                if (ready()) {
+                  return true;
+                }
+              } while (std::chrono::steady_clock::now() < deadline);
+              std::println(stderr, "player_session: {}", what);
+              return false;
+            };
+            const auto sources = [&] {
+              std::vector<pollfd> fds;
+              loop.prepare(fds);
+              return fds.size();
+            };
+          
+          
+            using Mode = MpvPlayer::LoadMode;
+            using Handoff = MpvPlayer::Handoff;
+            const std::vector<std::string> queue{argv[1], argv[1]};
+            const std::vector<std::string> next{argv[1]};
+            if (sources() != 2 || !first->openDocuments(queue, 0.0, Mode::ReplaceAndPlay)
+                || first->openDocuments(next, 0.0, Mode::PrepareHandoff)
+                || !wait("first plays before handoff", [&] {
+                     return !a.state().paused && a.state().position > 0.1 && a.state().queueCount == 2;
+                   })) {
+              return 1;
+            }
+          
+            {
+              PlayerSession failed;
+              failed.attach(loop, [](bool) {});
+              const std::vector<std::string> missing{std::string(argv[1]) + ".missing"};
+              const double before = a.state().position;
+              if (!failed.openDocuments(missing, 0.0, Mode::PrepareHandoff)
+                  || !wait("failed handoff leaves first playing", [&] {
+                       return failed.engine().handoff() == Handoff::Failed && a.state().position > before;
+                     })
+                  || failed.engine().finishHandoffFrom(a) || a.state().paused || a.state().queueCount != 2) {
+                return 1;
+              }
+            }
+          
+            {
+              PlayerSession mixed;
+              mixed.attach(loop, [](bool) {});
+              const std::vector<std::string> skip{std::string(argv[1]) + ".missing", argv[1]};
+              const double before = a.state().position;
+              if (!mixed.openDocuments(skip, 0.0, Mode::PrepareHandoff)
+                  || !wait("a playable second item cannot authorize a failed first item", [&] {
+                       const auto& state = mixed.engine().state();
+                       return state.queuePos == 1 && state.duration > 0.0 && state.paused && a.state().position > before;
+                     })
+                  || mixed.engine().handoff() != Handoff::Failed || mixed.engine().finishHandoffFrom(a) || a.state().paused) {
+                return 1;
+              }
+            }
+          
+            const double beforeCancel = a.state().position;
+            for (bool stop : {true, false}) {
+              PlayerSession cancelled;
+              cancelled.attach(loop, [](bool) {});
+              if (!cancelled.openDocuments(next, 0.0, Mode::PrepareHandoff)) {
+                return 1;
+              }
+              if (stop) {
+                cancelled.engine().stop();
+                if (!wait("stop revokes preparation before dispatch", [&] {
+                      return cancelled.engine().handoff() == Handoff::None && a.state().position > beforeCancel;
+                    }) || cancelled.engine().finishHandoffFrom(a)) {
+                  return 1;
+                }
+              }
+              // The other case destroys the session before any of its load events are dispatched.
+            }
+            if (sources() != 2 || a.state().paused || a.state().queueCount != 2) {
+              return 1;
+            }
+          
+            if (second.openDocuments({}, 0.0, Mode::PrepareHandoff)
+                || !second.openDocuments(next, 0.0, Mode::PrepareHandoff) || b.finishHandoffFrom(a)
+                || second.openDocuments(queue, 0.0, Mode::PrepareHandoff)
+                || !wait("the new session is ready but paused while the original plays", [&] {
+                     return b.handoff() == Handoff::Ready && b.state().paused && !a.state().paused;
+                   })) {
+              return 1;
+            }
+            const auto previousMedia = a.state().media.ticket();
+            const auto previousPosition = a.state().position;
+            if (b.finishHandoffFrom(b) || !b.finishHandoffFrom(a) || b.finishHandoffFrom(a)
+                || !wait("handoff pauses first in place and plays second", [&] {
+                     return a.state().paused && !b.state().paused && b.state().position > 0.1;
+                   })
+                || !a.state().media.current(previousMedia) || a.state().position + 0.1 < previousPosition
+                || a.state().queuePos != 0
+                || !wait("callbacks, seekability and independent queue counts", [&] {
+                     return firstEvents > 0 && secondEvents > 0 && a.state().canSeek() && b.state().canSeek()
+                           && a.state().queueCount == 2 && b.state().queueCount == 1;
+                   })) {
+              return 1;
+            }
+          
+            a.setPaused(true);
+            b.setPaused(true);
+            if (!wait("both engines pause", [&] { return a.state().paused && b.state().paused; })) {
+              return 1;
+            }
+            {
+              PlayerSession prepared;
+              prepared.attach(loop, [](bool) {});
+              const double held = a.state().position;
+              if (!prepared.openDocuments(next, 0.0, Mode::PrepareHandoff)
+                  || !wait("prepared with paused predecessor", [&] { return prepared.engine().handoff() == Handoff::Ready; })
+                  || !prepared.engine().finishHandoffFrom(a)
+                  || !wait("play new without resuming paused predecessor", [&] { return prepared.engine().state().position > 0.1; })
+                  || !a.state().paused || std::abs(a.state().position - held) > 0.1 || a.state().queueCount != 2) {
+                return 1;
+              }
+            }
+            if (!wait("second engine has an embedded subtitle", [&] {
+                  return std::ranges::any_of(b.state().tracks, [](const MpvPlayer::Track& track) {
+                    return track.kind == Kind::Subtitle && !track.external;
+                  });
+                })) {
+              return 1;
+            }
+            const auto embedded = std::ranges::find_if(b.state().tracks, [](const MpvPlayer::Track& track) {
+              return track.kind == Kind::Subtitle && !track.external;
+            })->id;
+            b.selectTrack(Kind::Subtitle, embedded);
+            if (!wait("second engine selects its embedded subtitle", [&] { return subtitle(b) == embedded; })) {
+              return 1;
+            }
+            const double positionB = b.state().position;
+            a.seekTo(4.0);
+            a.addSubtitle(argv[2]);
+            if (!wait("seek and external subtitle stay with the first engine", [&] {
+                  return !a.seekPending() && std::abs(a.state().position - 4.0) < 0.3
+                         && std::ranges::any_of(a.state().tracks, [](const MpvPlayer::Track& track) {
+                              return track.kind == Kind::Subtitle && track.external && track.selected;
+                            })
+                         && subtitle(b) == embedded;
+                }) || std::abs(b.state().position - positionB) >= 0.3
+                   || std::ranges::any_of(b.state().tracks, [](const MpvPlayer::Track& track) { return track.external; })) {
+              return 1;
+            }
+          
+            const auto external = subtitle(a);
+            b.selectTrack(Kind::Subtitle, 0);
+            if (!wait("second engine can switch off its own subtitle", [&] { return subtitle(b) == 0; })
+                || external == 0 || subtitle(a) != external) {
+              return 1;
+            }
+          
+            // Explicit detach stops event delivery, but does not tear down the other
+            // engine (or its poll registration). Destruction also detaches automatically.
+            const int stoppedAt = firstEvents;
+            first->detach();
+            a.setPaused(false);
+            b.seekTo(2.0);
+            if (sources() != 1 || !wait("remaining engine receives events after detach", [&] {
+                  return !b.seekPending() && std::abs(b.state().position - 2.0) < 0.3;
+                }) || firstEvents != stoppedAt) {
+              return 1;
+            }
+            first->attach(loop, onFirst);
+            if (sources() != 2) {
+              return 1;
+            }
+            first.reset();
+            b.seekTo(5.0);
+            if (sources() != 1 || !wait("remaining engine receives events after peer destruction", [&] {
+                  return !b.seekPending() && std::abs(b.state().position - 5.0) < 0.3;
+                }) || firstEvents != stoppedAt || b.state().queueCount != 1 || !b.state().paused) {
+              return 1;
+            }
+            return 0;
           }
           EOF
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 \
-            -v "$PWD/player-evidence:/probe" -w /probe player-test bash -ec '
-              dpkg-query -W libmpv2
-              g++ -std=c++20 observer.cpp -o observer -lmpv
-              failed=0
-              for mode in 0 1 2 3; do
+          cat > player-evidence/ctrlFixture.cpp <<'EOF'
+          #include "player_session.h"
+          
+          #include "core/poll_loop.h"
+          
+          #include <algorithm>
+          #include <cerrno>
+          #include <chrono>
+          #include <cmath>
+          #include <optional>
+          #include <poll.h>
+          #include <print>
+          
+          namespace {
+            using namespace std::chrono_literals;
+            using Kind = MpvPlayer::TrackKind;
+          
+            std::int64_t subtitle(const MpvPlayer& player) {
+              const auto& tracks = player.state().tracks;
+              const auto it = std::ranges::find_if(tracks, [](const MpvPlayer::Track& track) {
+                return track.kind == Kind::Subtitle && track.selected;
+              });
+              return it == tracks.end() ? 0 : it->id;
+            }
+          }
+          
+          #include <execinfo.h>
+          #include <thread>
+          #include <csignal>
+          #include <pthread.h>
+          #include <unistd.h>
+          #include <sys/syscall.h>
+          #include <filesystem>
+          #include <fstream>
+          int main(int argc, char** argv) {
+            std::signal(SIGUSR1, [](int) {
+              void* calls[40];
+              int n = backtrace(calls, 40);
+              backtrace_symbols_fd(calls, n, STDERR_FILENO);
+            });
+            std::thread([] {
+              std::this_thread::sleep_for(std::chrono::seconds(12));
+              for(auto& entry : std::filesystem::directory_iterator("/proc/self/task")) {
+                std::string name;
+                std::ifstream f(entry.path() / "comm");
+                std::getline(f, name);
+                int tid = std::stoi(entry.path().filename());
+                if(tid == gettid()) continue;
+                std::fprintf(stderr, "thread %d %s\n", tid, name.c_str());
+                syscall(SYS_tgkill, getpid(), tid, SIGUSR1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+              }
+              _exit(99);
+            }).detach();
+          
+            if (argc != 3) {
+              return 1;
+            }
+          
+            PollLoop loop(PollLoop::Kind::Worker);
+            int firstEvents = 0;
+            int secondEvents = 0;
+            std::optional<PlayerSession> first(std::in_place);
+            PlayerSession second;
+            auto& a = first->engine();
+            auto& b = second.engine();
+            if (!a.initialize() || !b.initialize()) {
+              return 77;
+            }
+            const auto onFirst = [&](bool) { ++firstEvents; };
+            first->attach(loop, onFirst);
+            second.attach(loop, [&](bool) { ++secondEvents; });
+          
+            const auto wait = [&](const char* what, auto ready) {
+              const auto deadline = std::chrono::steady_clock::now() + 4s;
+              do {
+                std::vector<pollfd> fds;
+                loop.prepare(fds);
+                if (poll(fds.data(), fds.size(), 50) < 0) {
+                  if (errno == EINTR) {
+                    continue;
+                  }
+                  break;
+                }
+                loop.dispatch(fds);
+                if (ready()) {
+                  return true;
+                }
+              } while (std::chrono::steady_clock::now() < deadline);
+              std::println(stderr, "player_session: {}", what);
+              return false;
+            };
+            const auto sources = [&] {
+              std::vector<pollfd> fds;
+              loop.prepare(fds);
+              return fds.size();
+            };
+          
+          
+            if (!a.load(argv[1], 0.0) || !a.append(argv[1]) || !wait("peer", [&] {return a.state().position > 0.1 && a.state().queueCount == 2;})) return 1;
+            for(int step=0; step<5; ++step) {
+              std::fprintf(stderr,"step=%d\n",step);
+              PlayerSession p;
+              p.attach(loop,[](bool){});
+              auto& c=p.engine();
+              double before=a.state().position;
+              std::string missing = std::string(argv[1]) + ".missing";
+              if (!c.load(step<2 ? missing : argv[1],0.0)) return 1;
+              c.setPaused(true);
+              if (step==1 && !c.append(argv[1])) return 1;
+              if (step==2) c.stop();
+              if (step!=3 && !wait("peer advanced and candidate settled", [&]{
+                  return a.state().position > before && (step!=1 || (c.state().queuePos==1 && c.state().duration>0));
+              })) return 1;
+              std::fprintf(stderr,"leaving scope\n");
+            }
+            return sources()==2 && !a.state().paused && a.state().queueCount==2 ? 0 : 1;
+          }
+          EOF
+          parent=2340f6bcbaade5bc0ec8bf3ac506d52114d9f5df
+          test "$(git rev-parse HEAD~2)" = "$parent"
+          failed=0
+          for mode in prepared ordinary parent no-list; do
+            if [ "$mode" = parent ]; then
+              git archive "$parent" -- apps/player/src | tar -xm
+              git diff --exit-code "$parent" -- apps/player/src
+            elif [ "$mode" = no-list ]; then
+              git archive HEAD -- apps/player/src | tar -xm
+              git diff --exit-code HEAD -- apps/player/src
+              sed -i 's/{kOutputs, {"audio-device-list", MPV_FORMAT_NODE}}, //' apps/player/src/mpv_player.cpp
+              git diff -- apps/player/src/mpv_player.cpp
+            fi
+            if [ "$mode" = prepared ] || [ "$mode" = no-list ]; then
+              cp player-evidence/fullFixture.cpp apps/player/tests/player_session_test.cpp
+            else
+              cp player-evidence/ctrlFixture.cpp apps/player/tests/player_session_test.cpp
+            fi
+            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e mode="$mode" \
+              -v "$PWD:/src" -w /src player-test bash -ec '
+                dpkg-query -W libmpv2
+                if [ ! -d apps/player/build ]; then tools/build.sh meson setup --buildtype=debug apps/player/build apps/player; fi
+                tools/build.sh ninja -j4 -C apps/player/build player_session_test
                 failures=0
-                for attempt in $(seq 1 10); do
-                  log=observer-$mode-$attempt.log
-                  if MALLOC_PERTURB_=43 timeout -k 2 10 ./observer "$mode" > "$log" 2>&1; then
+                for attempt in $(seq 1 15); do
+                  log=player-evidence/$mode-$attempt.log
+                  if MALLOC_PERTURB_=43 timeout -k 2 20 tools/build.sh bash apps/player/tests/track_selection.sh "$PWD/apps/player/build/player_session_test" >"$log" 2>&1; then
                     echo "PASS $mode $attempt"
                   else
                     echo "FAIL $mode $attempt $?"
-                    tail -4 "$log"
                     failures=$((failures+1))
-                    failed=1
+                    if [ "$failures" -eq 1 ]; then
+                      tail -320 "$log"
+                    fi
                   fi
                 done
-                echo "RESULT $mode failures=$failures/10"
-              done
-              exit "$failed"
-            ' |& tee player-evidence/observer.log
+                echo "RESULT $mode failures=$failures/15"
+                exit "$failures"
+              ' |& tee player-evidence/$mode-build.log || failed=1
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
