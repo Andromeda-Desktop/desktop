@@ -19,14 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8757919c02a10dd02513fc1696262e2f0ea1e1b5
+          ref: 458382c1f4d05329ded614f47234877f07bbf141
+          fetch-depth: 2
           persist-credentials: false
       - name: Build Ubuntu test image
         run: |
           set -o pipefail
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
-            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
       - name: Compile Player and run its real mpv tests
@@ -49,9 +50,9 @@ jobs:
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
             -v "$PWD:/src" -w /src player-test bash -ec '
-              tools/build.sh meson setup --buildtype=debug -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff \
+              tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
                 -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
-              tools/build.sh ninja -j4 -C compositor/build-debug andromeda
+              tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
             ' |& tee player-evidence/compositor.log
           test -c /dev/udmabuf || sudo modprobe udmabuf
           sudo chgrp "$(id -g)" /dev/udmabuf
@@ -67,6 +68,25 @@ jobs:
               done
               exit "$failed"
             ' |& tee player-evidence/replay.log
+      - name: Compare the superseded warm-open implementation
+        run: |
+          set -eo pipefail
+          git show HEAD^:apps/player/src/player_app.cpp > player-before.cpp
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            --device /dev/udmabuf -v "$PWD:/src" -w /src player-test bash -ec '
+              src=apps/player/src/player_app.cpp
+              cp "$src" /tmp/player-after.cpp
+              cp player-before.cpp "$src"
+              tools/build.sh ninja -j4 -C apps/player/build player_window_fixture
+              if OUT=/src/player-evidence/before ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null bash tests/e2e/player_windows.sh >player-evidence/before.log 2>&1; then
+                echo "Old path passed: focus race not reproduced"
+              else
+                cat player-evidence/before.log
+                grep -F "ordinary Open lost during pending close" player-evidence/before.log
+              fi
+              cp /tmp/player-after.cpp "$src"
+            '
+          git diff --exit-code -- apps/player/src/player_app.cpp
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
