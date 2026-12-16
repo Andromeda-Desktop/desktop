@@ -108,6 +108,21 @@ public:
     TaskbarWidget::combineAppTasks(allOutputs);
     TEST_CHECK(allOutputs.size() == 1 && allOutputs.front().instanceCount == 2);
 
+    // Focusing another member retargets activation without moving its combined slot around other apps.
+    auto first = inWorkspace("first", "A/2");
+    first.order = first.workspaceOrder = 1;
+    auto different = inWorkspace("different", "A/2");
+    different.idLower = "dev.andromeda.viewer";
+    different.order = different.workspaceOrder = 2;
+    auto focused = inWorkspace("focused", "A/2", true);
+    focused.order = focused.workspaceOrder = 3;
+    auto interleaved = std::vector{first, different, focused};
+    TaskbarWidget::combineAppTasks(interleaved);
+    TEST_CHECK(interleaved.size() == 2);
+    TEST_CHECK(interleaved.front().handleKey == first.handleKey && interleaved.front().order == 1);
+    TEST_CHECK(interleaved.front().workspaceOrder == 1 && interleaved.back().order == 2);
+    TEST_CHECK(TaskbarWidget::toplevelInfoForTask(interleaved.front()).identifier == "focused");
+
     // No window in scope: a pinned tile takes the launch path, never the hidden-window cycle.
     auto remoteOnly = std::vector{remote};
     TaskbarWidget::filterActiveWorkspaceTasks(remoteOnly, singleWorkspaces);

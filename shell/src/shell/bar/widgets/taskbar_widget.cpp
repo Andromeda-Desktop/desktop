@@ -876,7 +876,7 @@ std::vector<ToplevelInfo> TaskbarWidget::windowsForTask(const TaskModel& task, b
   return windows;
 }
 
-void TaskbarWidget::launchDesktopEntry(const TaskModel& task, bool preferNewWindow) {
+void TaskbarWidget::launchDesktopEntry(const TaskModel& task, bool preferNewWindow, wl_surface* origin) {
   auto entry = desktopEntryForTask(task);
   if (!entry.has_value() || entry->exec.empty()) {
     return;
@@ -890,7 +890,7 @@ void TaskbarWidget::launchDesktopEntry(const TaskModel& task, bool preferNewWind
   }
   auto& platform = m_platform;
   wl_output* const launchOutput = m_output;
-  wl_surface* const pointer = platform.lastPointerSurface();
+  wl_surface* const pointer = origin != nullptr ? origin : platform.lastPointerSurface();
   wl_surface* const launchSurface = action.has_value() && compositors::isAndromeda()
           && platform.layerSurfaceFor(pointer) != nullptr && platform.outputForSurface(pointer) == launchOutput
       ? pointer
@@ -920,18 +920,18 @@ void TaskbarWidget::launchDesktopEntry(const TaskModel& task, bool preferNewWind
   }
 }
 
-void TaskbarWidget::activateOrLaunchPinned(const TaskModel& task, bool primaryClick) {
+void TaskbarWidget::activateOrLaunchPinned(const TaskModel& task, bool primaryClick, wl_surface* origin) {
   bool excluded = false;
   auto windows = windowsForTask(task, &excluded);
   if (windows.empty()) {
-    if (scopeWindowActions() && !excluded && toplevelOutputFilter() != nullptr) {
+    if (!excluded && toplevelOutputFilter() != nullptr) {
       const auto runningElsewhere = [&](const std::string& id) {
         return !m_platform.enrichedWindowsForApp(id, task.startupWmClassLower).empty();
       };
       excluded = runningElsewhere(task.idLower)
           || (!task.appIdLower.empty() && task.appIdLower != task.idLower && runningElsewhere(task.appIdLower));
     }
-    launchDesktopEntry(task, excluded);
+    launchDesktopEntry(task, excluded, origin);
     return;
   }
   if (windows.size() == 1) {
@@ -1090,7 +1090,13 @@ void TaskbarWidget::combineAppTasks(std::vector<TaskModel>& tasks) {
         const auto count = representative.instanceCount + task.instanceCount;
         const auto minimized = representative.minimizedCount + task.minimizedCount;
         if (task.active && !representative.active) {
+          const auto handleKey = representative.handleKey;
+          const auto order = representative.order;
+          const auto workspaceOrder = representative.workspaceOrder;
           representative = std::move(task);
+          representative.handleKey = handleKey;
+          representative.order = order;
+          representative.workspaceOrder = workspaceOrder;
         }
         representative.instanceCount = count;
         representative.minimizedCount = minimized;
@@ -3799,7 +3805,8 @@ void TaskbarWidget::openOverflowMenu(InputArea& area, std::vector<TaskRef> hidde
   if (entries.empty()) {
     return;
   }
-  m_contextMenuPopup->setOnActivate([this, hidden = std::move(hidden)](const ContextMenuControlEntry& entry) {
+  wl_surface* const origin = m_platform.lastPointerSurface();
+  m_contextMenuPopup->setOnActivate([this, hidden = std::move(hidden), origin](const ContextMenuControlEntry& entry) {
     if (entry.id < 0 || static_cast<std::size_t>(entry.id) >= hidden.size()) {
       return;
     }
@@ -3808,7 +3815,7 @@ void TaskbarWidget::openOverflowMenu(InputArea& area, std::vector<TaskRef> hidde
       return;
     }
     if (task->pinned) {
-      activateOrLaunchPinned(*task);
+      activateOrLaunchPinned(*task, true, origin);
     } else {
       activateTaskModel(*task, true);
     }

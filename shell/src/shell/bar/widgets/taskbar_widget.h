@@ -281,8 +281,8 @@ private:
   void closeTaskModel(const TaskModel& task);
   void applyPinnedMerge(std::vector<TaskModel>& tasks);
   static void dropUnpinnedTasks(std::vector<TaskModel>& tasks, bool showRunning);
-  void activateOrLaunchPinned(const TaskModel& task, bool primaryClick = true);
-  void launchDesktopEntry(const TaskModel& task, bool preferNewWindow = false);
+  void activateOrLaunchPinned(const TaskModel& task, bool primaryClick = true, wl_surface* origin = nullptr);
+  void launchDesktopEntry(const TaskModel& task, bool preferNewWindow, wl_surface* origin);
   [[nodiscard]] std::vector<ToplevelInfo> windowsForTask(const TaskModel& task, bool* excluded = nullptr) const;
   [[nodiscard]] bool scopeWindowActions() const noexcept;
   static void filterActiveWorkspaceTasks(std::vector<TaskModel>& tasks, const std::vector<WorkspaceModel>& workspaces);
