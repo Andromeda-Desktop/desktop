@@ -508,17 +508,9 @@ namespace term {
               }
             },
         .bellRang =
-            [this, id, alive] {
+            [this, id] {
               if (std::ranges::contains(m_sessions.visible(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Bell);
-              }
-              // In the background, the bell marks the window as needing attention; it never takes focus.
-              if (const Toplevel* top = m_window.surface(); top != nullptr && !top->state().activated) {
-                m_loop.display().requestAttentionTokenAsync(*top, [this, alive](std::string token) {
-                  if (const Toplevel* now = m_window.surface(); !alive.expired() && now != nullptr) {
-                    m_loop.display().activateSurface(*now, token);
-                  }
-                });
               }
             },
         .secretInput =
