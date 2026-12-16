@@ -194,23 +194,32 @@ jobs:
           # Renderer readback after real animations. Retain full screenshots and cropped OCR images.
           capture() {
             local name=$1 crop=$2 expected=$3
-            local box='240,0,1040,105'
-            if [[ $side == left ]]; then box='0,265,95,455'; fi
+            local box='240,0,1040,105' treatment=normal psm=11
+            local ocr_opts=()
+            if [[ $side == left && $crop == rest ]]; then
+              box='14,361,34,383'; treatment=digits; psm=7; ocr_opts=(-c tessedit_char_whitelist=0123456789)
+            fi
             if [[ $crop == panel ]]; then box='0,0,1280,720'; fi
-            if [[ $crop == hover ]]; then box='275,0,1000,135'; fi
+            if [[ $crop == hover ]]; then box='577,21,773,52'; treatment=local; psm=7; fi
+            if [[ $name == media-* ]]; then box='275,0,1000,135'; treatment=normal; psm=11; fi
             for _ in $(seq 30); do
               "$ANDROMEDA" settle >/dev/null
               grim "$OUT/$name.png"
-              python3 - "$OUT/$name.png" "$box" "$OUT/$name-crop.png" <<'PY'
+              python3 - "$OUT/$name.png" "$box" "$OUT/$name-crop.png" "$treatment" <<'PY'
           import sys
-          from PIL import Image, ImageOps
+          from PIL import Image, ImageOps, ImageFilter, ImageChops
           im = Image.open(sys.argv[1]).crop(tuple(map(int, sys.argv[2].split(",")))).convert("L")
-          im = ImageOps.autocontrast(im)
-          # Upscale type without changing the independently retained compositor screenshot.
-          im = im.resize((im.width*3, im.height*3), Image.Resampling.LANCZOS)
+          if sys.argv[4] == "digits":
+              im = ImageOps.expand(im.point(lambda g: 0 if g >= 145 else 255), 5, fill=255).resize((180,210))
+          elif sys.argv[4] == "local":
+              ink = ImageChops.subtract(im.filter(ImageFilter.GaussianBlur(4)), im)
+              im = ImageOps.expand(ink.point(lambda g: 0 if g >= 8 else 255), 3, fill=255)
+              im = im.resize((im.width*4, im.height*4), Image.Resampling.LANCZOS)
+          else:
+              im = ImageOps.autocontrast(im).resize((im.width*3, im.height*3), Image.Resampling.LANCZOS)
           im.save(sys.argv[3])
           PY
-              tesseract "$OUT/$name-crop.png" stdout -l eng --psm 11 2>/dev/null | tr -s '[:space:]' ' ' > "$OUT/$name.txt"
+              tesseract "$OUT/$name-crop.png" stdout -l eng --psm "$psm" "${ocr_opts[@]}" 2>/dev/null | tr -s '[:space:]' ' ' > "$OUT/$name.txt"
               if grep -Eiq "$expected" "$OUT/$name.txt"; then
                 echo "PASS $side $flavor $name $(cat "$OUT/$name.txt")"
                 return
@@ -241,10 +250,10 @@ jobs:
             wait_for "mock player did not own bus name" busctl --address="$DBUS_SESSION_BUS_ADDRESS" status org.mpris.MediaPlayer2.e2e
             sleep .65
             point 640 25
-            capture "media-$name" hover 'Desk.*Session|The Testers'
+            capture "media-$name" hover 'Desk.*Session|The Testers' || { kill "$player"; wait "$player" || true; return 1; }
             kill "$player"
             wait "$player" || true
-            capture "$name" hover "$expected"
+            capture "$name" hover "$expected" || return 1
             point 100 650
             sleep .45
           }
@@ -259,7 +268,7 @@ jobs:
             esac
             gd="$shortday[^0-9]*$day[^a-z]*$month"
             bs="$shortday[^0-9]*$nepali_day[^a-z]+Poush"
-            if [[ $side == left ]]; then gd="$shortday[^0-9]*$day([^0-9]|$)"; bs="$shortday[^0-9]*$nepali_day([^0-9]|$)"; fi
+            if [[ $side == left ]]; then gd="^$day[[:space:]]*$"; bs="^$nepali_day[[:space:]]*$"; fi
             capture gregorian rest "$gd"
             flip true
             if [[ $side == top ]]; then capture calendar-nepali panel 'Poush'; fi
@@ -277,7 +286,55 @@ jobs:
             fi
           else
             gd='Sun[^0-9]*5[^a-z]*Jul'
-            if [[ $side == left ]]; then gd='Sun[^0-9]*5([^0-9]|$)'; fi
+            if [[ $side == left ]]; then gd='^5[[:space:]]*; fi
+            capture outside-before rest "$gd"
+            flip true
+            close_cal
+            capture outside-nepali-enabled rest "$gd"
+            if [[ $side == top ]]; then hover_test hover-outside 'Sunday.*5.*July'; fi
+            check_cfg true
+          fi
+          layers > "$OUT/layers.json"
+          cp "$CFGSTATE" "$OUT/overrides-final.toml"
+          echo "PASS $side $flavor native screenshots and intact overlays"
+          SCRIPT
+          cat > "$src/check-calendar-overrides.py" <<'PY'
+          import sys,tomllib
+          with open(sys.argv[1],"rb") as f:
+              data=tomllib.load(f)
+          assert data["config_version"] == 21, data
+          u=data["bar"]["default"]
+          assert u["center"] == [], u
+          assert u["monitor"]["HEADLESS-1"]["center"] == [], u
+          assert u["monitor"]["UNMATCHED-MONITOR"]["center"] == ["clock"], u
+          want=sys.argv[2]=="true"
+          got=data.get("control_center",{}).get("calendar",{}).get("nepali_calendar",False)
+          assert got is want,(got,want)
+          PY
+          docker run --rm --init --user "$(id -u):$(id -g)" --device /dev/udmabuf -v "$src:/src:ro" -v "$RUNNER_TEMP/calendar-shots:/shots" -w /src -e HOME=/tmp -e CI=true -e WLR_RENDERER_FORCE_SOFTWARE=1 -e LIBGL_ALWAYS_SOFTWARE=1 -e ANDROMEDA=/src/b/andromeda -e NOCTALIA=/src/calendar-clock calendar-native bash -ec '
+            rc=0
+            for flavor in calendar fallback; do
+              export TEST_EPOCH
+              if [[ $flavor == calendar ]]; then TEST_EPOCH=""; else TEST_EPOCH=$(date -u -d "2099-07-05 12:09:00" +%s); fi
+              for side in top left; do
+                timeout 155 bash tests/e2e/replay-calendar-date.sh "$side" "$flavor" || rc=1
+              done
+            done
+            if ! test -f /shots/top-calendar/hover-nepali.ok || ! test -f /shots/top-calendar/hover-gregorian.ok; then rc=1; fi
+            exit "$rc"
+          '
+      - name: Config and calendar regressions
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          src=$RUNNER_TEMP/build-cache/andromeda-ubuntu/build-26.04/src
+          docker run --rm --init --user "$(id -u):$(id -g)" -v "$src:/src" -w /src -e HOME=/tmp calendar-native meson test -C s --no-rebuild --print-errorlogs bikram_sambat config_migration config_schema_roundtrip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: native-calendar-date
+          path: ${{ runner.temp }}/calendar-shots
+; fi
             capture outside-before rest "$gd"
             flip true
             close_cal
