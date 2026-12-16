@@ -3,6 +3,7 @@
 #include "shell/control_center/shortcut_services.h"
 
 #include <functional>
+#include <string>
 
 class AccountsService;
 class BluetoothAgent;
@@ -86,6 +87,7 @@ struct ControlCenterServices {
   SessionGuard* sessionGuard = nullptr;
   // Created on first call (D-Bus activates Update1), so the power menu asks only when it opens.
   std::function<SoftwareUpdateService*()> softwareUpdates;
+  std::function<void(std::string)> showToast;
 
   [[nodiscard]] ShortcutServices shortcutServices() const {
     return {

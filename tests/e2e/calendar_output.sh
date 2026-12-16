@@ -5,26 +5,39 @@ OUT=${OUT:-$(pwd)/artifacts/calendar-output}
 source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 export LC_ALL=C TZ=UTC
+export CALENDAR_OUTPUT_SYSTEM=${1:-gregorian}
+case $CALENDAR_OUTPUT_SYSTEM in
+  gregorian) nepali=false ;;
+  nepali) nepali=true ;;
+  *) echo "Usage: $0 [gregorian|nepali]" >&2; exit 2 ;;
+esac
 boot_headless 2
 
 # Timed events with a deterministic order and unique first/last visible rows.
 CAL="$RUNTIME/calendars/w09"
 mkdir -p "$CAL"
 printf "W09\n" > "$CAL/displayname"
-day=$(date +%Y%m%d)
+write_event() {
+  local id=$1 day=$2 minute=$3 title=$4
+  printf "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//W09//EN\r\nBEGIN:VEVENT\r\nUID:w09-%s@local\r\nDTSTAMP:%sT000000Z\r\nDTSTART:%sT10%s00Z\r\nDTEND:%sT120000Z\r\nSUMMARY:%s\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" \
+    "$id" "$day" "$day" "$minute" "$day" "$title" > "$CAL/w09-$id.ics"
+}
+# Today and the date reached by Right must render measurably different agendas.
+write_event today "$(date +%Y%m%d)" 00 "Golden Pelican"
+day=$(date -d tomorrow +%Y%m%d)
 for n in $(seq -w 01 12); do
   name="Robin $n"
-  [[ $n != 01 ]] || name="Golden Pelican"
+  [[ $n != 01 ]] || name="Amber Ocelot"
   [[ $n != 12 ]] || name="Indigo Leopard"
-  printf "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//W09//EN\r\nBEGIN:VEVENT\r\nUID:w09-%s@local\r\nDTSTAMP:%sT000000Z\r\nDTSTART:%sT10%s00Z\r\nDTEND:%sT120000Z\r\nSUMMARY:%s\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" \
-    "$n" "$day" "$day" "$n" "$day" "$name" > "$CAL/w09-$n.ics"
+  write_event "$n" "$day" "$n" "$name"
 done
 printf '\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
   "$RUNTIME/calendars" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
-cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'TOML'
+cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<TOML
 
 [control_center.calendar]
+nepali_calendar = $nepali
 hide_past_events = false
 show_events_card = true
 
@@ -108,18 +121,53 @@ with_noctalia '
     wait_for "expected $2 in $1 ${3:-month} capture" sheet_has "$@"
   }
 
-  current=$(date +%B)
-  following=$(date -d "$(date +%Y-%m-01) +1 month" +%B)
+  month_label() {
+    sheet_has "$1" ""
+    grep -Eio "(Baisakh|Jestha|Asar|Shrawan|Bhadra|Asoj|Kartik|Mangsir|Poush|Magh|Falgun|Chaitra) 20[0-9]{2}" \
+      "$OUT/$1-month.txt" | head -n 1
+  }
+  month_ready() { month_label "$1" >/dev/null; }
+
   click_clock HEADLESS-2 640
   expect HEADLESS-2 initial 325 650
-  see initial "$current"
+  if [[ $CALENDAR_OUTPUT_SYSTEM == nepali ]]; then
+    wait_for "expected Bikram Sambat heading" month_ready initial
+    current=$(month_label initial)
+  else
+    current=$(date +%B)
+    see initial "$current"
+  fi
   WAIT_S=20 wait_for "first vdir event is not visible" sheet_has initial Pelican agenda
 
-  # The stock right button in the header advances the month.
+  # Exercise keyboard date selection, not only the visible month. An unselected date
+  # must not show the other agenda just because it is in the same displayed month.
+  if sheet_has initial Ocelot agenda; then fail "selected-day fixture visible before navigation"; fi
+  wtype -k Right
+  settle_shell
+  see selected Ocelot agenda
+
+  if [[ $CALENDAR_OUTPUT_SYSTEM == nepali ]]; then
+    wait_for "expected Bikram Sambat selected month" month_ready selected
+    selected_month=$(month_label selected)
+  fi
+
+  # The stock right button in the header advances the month without changing selected date.
   read -r x y width _ < <(calendar_rect)
   "$POINTER" 2560 720 move "$((x + width - 28))" "$((y + 29))" click 272 >/dev/null
   settle_shell
-  see initial "$following"
+  if [[ $CALENDAR_OUTPUT_SYSTEM == nepali ]]; then
+    month_changed() {
+      local observed
+      observed=$(month_label browsed) || return 1
+      [[ $observed != "$selected_month" ]]
+    }
+    wait_for "month browsing did not change the displayed Bikram Sambat month" month_changed
+    following=$(month_label browsed)
+  else
+    following=$(date -d "$(date -d tomorrow +%Y-%m-01) +1 month" +%B)
+    see browsed "$following"
+  fi
+  see browsed Ocelot agenda
 
   # Scroll the agenda independently of the month view. The bottom row cannot be seen at offset zero.
   if sheet_has initial Leopard agenda; then fail "unscrolled agenda already shows its last row"; fi
@@ -135,6 +183,7 @@ with_noctalia '
   expect HEADLESS-1 retarget 850 1000
   see retarget "$following"
   see retarget Leopard agenda
+  if sheet_has retarget Pelican agenda; then fail "moving the sheet reverted the selected date to today"; fi
 
   "$NOCTALIA" msg panel-open calendar > /dev/null
   expect HEADLESS-1 socket 850 1000
@@ -148,4 +197,4 @@ with_noctalia '
   see reopened "$current"
   see reopened Pelican agenda
 '
-echo "PASS: the Calendar follows its clock, keeps the browsed month and still dismisses locally"
+echo "PASS: ${CALENDAR_OUTPUT_SYSTEM} Calendar retains keyboard-selected date, browsed month and agenda scroll across clocks"

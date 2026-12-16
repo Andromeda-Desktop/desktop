@@ -2,6 +2,7 @@
 #include "protocols/bus_names.h"
 
 #include "core/log.h"
+#include "dbus/network/nm_profile.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
 
@@ -20,9 +21,8 @@ namespace {
 
   const sdbus::ServiceName kNmBusName{"org.freedesktop.NetworkManager"};
   const sdbus::ObjectPath kNmPath{"/org/freedesktop/NetworkManager"};
-  const sdbus::ObjectPath kSettingsPath{"/org/freedesktop/NetworkManager/Settings"};
   constexpr auto kNmInterface = "org.freedesktop.NetworkManager";
-  constexpr auto kSettingsInterface = "org.freedesktop.NetworkManager.Settings";
+  constexpr auto kSecuritySetting = "802-11-wireless-security";
   constexpr auto kConnectionInterface = "org.freedesktop.NetworkManager.Settings.Connection";
   constexpr auto kActiveInterface = "org.freedesktop.NetworkManager.Connection.Active";
   constexpr auto kWirelessInterface = "org.freedesktop.NetworkManager.Device.Wireless";
@@ -33,69 +33,24 @@ namespace {
   constexpr auto kDeviceInterface = "org.freedesktop.NetworkManager.Device";
   constexpr auto kAccessPointInterface = "org.freedesktop.NetworkManager.AccessPoint";
   constexpr std::uint32_t kDeviceStateDisconnected = 30;
+  // NM_SETTINGS_UPDATE2_FLAG_TO_DISK.
+  constexpr std::uint32_t kUpdateToDisk = 0x01;
   constexpr auto kDeviceWait = std::chrono::seconds(10);
   constexpr auto kQueryRetry = std::chrono::seconds(1);
   const sdbus::ServiceName kSystem1BusName{busname::kSystem1};
   const sdbus::ObjectPath kSystem1NetworkPath{"/org/andromeda/System1/Network"};
   constexpr auto kSystem1NetworkInterface = "org.andromeda.System1.Network";
 
-  using Settings = std::map<std::string, std::map<std::string, sdbus::Variant>>;
+  using Settings = nm_profile::Settings;
   using Properties = std::map<sdbus::PropertyName, sdbus::Variant>;
   using Proxy = std::shared_ptr<sdbus::IProxy>;
-  // An error message, or the found object path (empty when none matched).
-  using Found = std::function<void(std::optional<std::string> error, std::string path)>;
+  using Found = nm_profile::Found;
+  using FirstMatch = nm_profile::FirstMatch;
 
   // Callbacks hold their own proxy: destroying a proxy cancels its pending calls.
   Proxy proxy(SystemBus& bus, const std::string& path) {
     return Proxy(sdbus::createProxy(bus.connection(), kNmBusName, sdbus::ObjectPath{path}));
   }
-
-  bool isAccessPoint(const Settings& settings) {
-    const auto wireless = settings.find("802-11-wireless");
-    if (wireless == settings.end()) {
-      return false;
-    }
-    const auto mode = wireless->second.find("mode");
-    try {
-      return mode != wireless->second.end() && mode->second.get<std::string>() == "ap";
-    } catch (const sdbus::Error&) {
-      return false;
-    }
-  }
-
-  // One async check per object; reports the first object in list order that matched.
-  struct FirstMatch {
-    std::vector<sdbus::ObjectPath> paths;
-    std::vector<bool> matched;
-    std::size_t pending = 0;
-    Found done;
-
-    static std::shared_ptr<FirstMatch> start(std::vector<sdbus::ObjectPath> paths, Found done) {
-      auto match = std::make_shared<FirstMatch>();
-      match->matched.assign(paths.size(), false);
-      match->pending = paths.size();
-      match->paths = std::move(paths);
-      match->done = std::move(done);
-      if (match->pending == 0) {
-        match->done(std::nullopt, {});
-      }
-      return match;
-    }
-
-    void settle(std::size_t index, bool match) {
-      matched[index] = match;
-      if (--pending != 0) {
-        return;
-      }
-      for (std::size_t i = 0; i < paths.size(); ++i) {
-        if (matched[i]) {
-          done(std::nullopt, paths[i]);
-          return;
-        }
-      }
-      done(std::nullopt, {});
-    }
-  };
 
   void isAccessPointProfile(SystemBus& bus, const std::string& path, std::function<void(bool)> done) {
     try {
@@ -103,33 +58,15 @@ namespace {
       connection->callMethodAsync("GetSettings")
           .onInterface(kConnectionInterface)
           .uponReplyInvoke([connection, done](std::optional<sdbus::Error> error, const Settings& settings) {
-            done(!error.has_value() && isAccessPoint(settings));
+            done(!error.has_value() && nm_profile::isAccessPoint(settings));
           });
     } catch (const sdbus::Error&) {
       done(false);
     }
   }
 
-  void findProfile(SystemBus& bus, Found done) {
-    try {
-      auto settings = proxy(bus, kSettingsPath);
-      settings->callMethodAsync("ListConnections")
-          .onInterface(kSettingsInterface)
-          .uponReplyInvoke([settings, &bus, done](std::optional<sdbus::Error> error,
-                                                  std::vector<sdbus::ObjectPath> paths) {
-            if (error.has_value()) {
-              done(error->what(), {});
-              return;
-            }
-            auto match = FirstMatch::start(std::move(paths), done);
-            for (std::size_t i = 0; i < match->paths.size(); ++i) {
-              isAccessPointProfile(bus, match->paths[i], [match, i](bool ap) { match->settle(i, ap); });
-            }
-          });
-    } catch (const sdbus::Error& e) {
-      done(e.what(), {});
-    }
-  }
+  // The first saved access-point profile; empty when none.
+  void findProfile(SystemBus& bus, Found done) { nm_profile::findProfile(bus, nm_profile::isAccessPoint, std::move(done)); }
 
   void findApDevice(SystemBus& bus, sdbus::IProxy& nm, Found done) {
     try {
@@ -415,6 +352,9 @@ NmHotspot::~NmHotspot() {
 }
 
 void NmHotspot::notify(bool changed) {
+  if (changed && state() != HotspotState::On) {
+    clearDetails();
+  }
   if (changed && m_onChange) {
     m_onChange();
   }
@@ -425,6 +365,147 @@ void NmHotspot::advance(bool changed) {
   if (const auto work = m_machine.takeWork()) {
     run(*work);
   }
+  resumeRestart();
+}
+
+void NmHotspot::resumeRestart() {
+  if (!m_restartPending) {
+    return;
+  }
+  if (state() == HotspotState::Off) {
+    m_restartPending = false;
+    if (lastError().empty()) {
+      (void)setEnabled(true);
+    }
+  } else if (state() == HotspotState::On) {
+    // The switch-off failed: the hotspot keeps running with the old key.
+    m_restartPending = false;
+  }
+}
+
+void NmHotspot::clearDetails() {
+  ++m_detailsToken;
+  m_credentials.reset();
+  m_clients.clear();
+}
+
+void NmHotspot::refreshClients() {
+  std::vector<hotspot_clients::Client> clients =
+      m_activeInterface.empty() ? std::vector<hotspot_clients::Client>{} : hotspot_clients::read(m_activeInterface);
+  if (clients != m_clients) {
+    m_clients = std::move(clients);
+    notify(true);
+  }
+}
+
+void NmHotspot::refreshDetails() {
+  if (state() != HotspotState::On || m_activePath.empty()) {
+    return;
+  }
+  const std::weak_ptr<int> alive = m_lifetime;
+  const std::uint64_t token = ++m_detailsToken;
+  refreshClients();
+  readProperty<sdbus::ObjectPath>(
+      m_bus, m_activePath, kActiveInterface, "Connection",
+      [this, alive, token](std::optional<sdbus::ObjectPath> profile) {
+        if (alive.expired() || token != m_detailsToken || !profile.has_value()) {
+          return;
+        }
+        nm_profile::readWithSecrets(
+            m_bus, *profile, kSecuritySetting, [this, alive, token](std::optional<std::string> error, Settings settings) {
+              if (alive.expired() || token != m_detailsToken) {
+                return;
+              }
+              const auto ssid = error.has_value() ? std::nullopt : nm_profile::ssidOf(settings);
+              if (!ssid.has_value()) {
+                kLog.debug("hotspot credentials unavailable: {}", error.value_or("no network name"));
+                return;
+              }
+              Credentials credentials{
+                  .ssid = *ssid, .psk = nm_profile::stringOf(settings, kSecuritySetting, "psk").value_or("")};
+              if (m_credentials != credentials) {
+                m_credentials = std::move(credentials);
+                notify(true);
+              }
+            });
+      });
+}
+
+bool NmHotspot::regeneratePassword(std::function<void(std::optional<std::string> error)> done) {
+  if (pending()) {
+    return false;
+  }
+  m_passwordBusy = true;
+  const std::weak_ptr<int> alive = m_lifetime;
+  const std::string key = randomKey();
+  const auto settle = [this, alive, key, done](std::optional<std::string> error) {
+    if (alive.expired()) {
+      return;
+    }
+    m_passwordBusy = false;
+    if (error.has_value()) {
+      kLog.warn("hotspot key not changed: {}", *error);
+    } else {
+      if (m_credentials.has_value()) {
+        m_credentials->psk = key;
+      }
+      if (state() == HotspotState::On) {
+        m_restartPending = true;
+        if (!setEnabled(false)) {
+          m_restartPending = false;
+        }
+      }
+      notify(true);
+    }
+    if (done) {
+      done(std::move(error));
+    }
+  };
+  findProfile(m_bus, [this, alive, key, settle](std::optional<std::string> error, std::string profile) {
+    if (alive.expired()) {
+      return;
+    }
+    if (error.has_value() || profile.empty()) {
+      settle(error.value_or("no hotspot profile"));
+      return;
+    }
+    try {
+      auto connection = proxy(m_bus, profile);
+      connection->callMethodAsync("GetSettings")
+          .onInterface(kConnectionInterface)
+          .uponReplyInvoke([this, alive, connection, profile, key, settle](std::optional<sdbus::Error> reply,
+                                                                          Settings settings) {
+            if (alive.expired()) {
+              return;
+            }
+            if (reply.has_value()) {
+              settle(reply->what());
+              return;
+            }
+            const auto security = settings.find(kSecuritySetting);
+            if (security == settings.end()) {
+              settle("the hotspot has no password");
+              return;
+            }
+            security->second["psk"] = sdbus::Variant{key};
+            try {
+              auto system = m_system1;
+              system->callMethodAsync("UpdateConnection")
+                  .onInterface(kSystem1NetworkInterface)
+                  .withArguments(sdbus::ObjectPath{profile}, settings, kUpdateToDisk, std::map<std::string, sdbus::Variant>{})
+                  .uponReplyInvoke([system, settle](std::optional<sdbus::Error> updated,
+                                                    std::map<std::string, sdbus::Variant> /*result*/) {
+                    settle(updated.has_value() ? std::optional<std::string>(updated->what()) : std::nullopt);
+                  });
+            } catch (const sdbus::Error& e) {
+              settle(e.what());
+            }
+          });
+    } catch (const sdbus::Error& e) {
+      settle(e.what());
+    }
+  });
+  return true;
 }
 
 void NmHotspot::run(HotspotWork work) {
@@ -451,6 +532,9 @@ void NmHotspot::run(HotspotWork work) {
 }
 
 bool NmHotspot::setEnabled(bool enabled) {
+  if (m_passwordBusy) {
+    return false;
+  }
   const bool beside = enabled && m_plan.kind == ClientPlan::Kind::BesideClient;
   const HotspotEvent event = !enabled ? HotspotEvent::RequestOff
                              : beside ? HotspotEvent::RequestOnBesideClient
@@ -617,6 +701,7 @@ void NmHotspot::startQuery() {
     const auto finish = [this, token, path](HotspotObservation seen, const std::string& interface,
                                             const std::string& device) {
       m_activePath = path;
+      m_activeInterface = interface;
       std::string failure;
       if (seen == HotspotObservation::Off && m_machine.state() == HotspotState::Activating) {
         failure = m_failReason.empty()
@@ -904,32 +989,15 @@ void NmHotspot::startActivateOnInterface() {
         activateCopy(std::move(settings));
         return;
       }
-      auto connection = proxy(m_bus, profile);
-      connection->callMethodAsync("GetSettings")
-          .onInterface(kConnectionInterface)
-          .uponReplyInvoke([connection, settle, activateCopy](std::optional<sdbus::Error> reply, Settings settings) {
-            if (reply.has_value()) {
-              settle(reply->what());
-              return;
-            }
-            connection->callMethodAsync("GetSecrets")
-                .onInterface(kConnectionInterface)
-                .withArguments(std::string("802-11-wireless-security"))
-                .uponReplyInvoke([connection, activateCopy, settings](std::optional<sdbus::Error> secretsError,
-                                                                      const Settings& secrets) {
-                  // Without the stored key NetworkManager asks a secret agent.
-                  if (secretsError.has_value()) {
-                    kLog.debug("hotspot secrets unavailable: {}", secretsError->what());
-                  }
-                  Settings merged = settings;
-                  for (const auto& [setting, values] : secrets) {
-                    for (const auto& [key, value] : values) {
-                      merged[setting][key] = value;
-                    }
-                  }
-                  activateCopy(std::move(merged));
-                });
-          });
+      // Without the stored key NetworkManager asks a secret agent.
+      nm_profile::readWithSecrets(m_bus, profile, kSecuritySetting,
+                                  [settle, activateCopy](std::optional<std::string> readError, Settings settings) {
+                                    if (readError.has_value()) {
+                                      settle(readError);
+                                      return;
+                                    }
+                                    activateCopy(std::move(settings));
+                                  });
     } catch (const sdbus::Error& e) {
       settle(e.what());
     }

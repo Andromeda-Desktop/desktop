@@ -537,6 +537,8 @@ int main(int argc, char** argv) {
     }
   }
 
+  // A crash during startup (systemd then starts the compositor again) must leave whole lines up to the crash.
+  flushLogFileEachLineFor(std::chrono::seconds(15));
   try {
     kLog.info("starting andromeda version={} commit={}", andromeda::build_info::version(), andromeda::build_info::revision());
     // The event loop takes SIGINT and SIGTERM through a signalfd, which only works while every thread blocks them.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 struct NetworkState;
 
@@ -33,6 +34,10 @@ namespace network_display {
   // nullptr when the frequency is 0 or falls outside those bands. 802.11y 3.6 GHz
   // and S1G 900 MHz have no label here.
   [[nodiscard]] const char* wifiFrequencyBandLabel(std::uint32_t frequencyMhz) noexcept;
+
+  // IEEE 802.11 channel number of an operating frequency; nullopt for a frequency that is not a channel centre of
+  // the 2.4, 5, 6 or 60 GHz bands.
+  [[nodiscard]] std::optional<std::uint32_t> wifiChannelForFrequency(std::uint32_t frequencyMhz) noexcept;
 
   // Cellular (ModemManager) glyphs, banded the same way as wifi.
   [[nodiscard]] const char* cellularGlyphForSignal(std::uint8_t signal) noexcept;

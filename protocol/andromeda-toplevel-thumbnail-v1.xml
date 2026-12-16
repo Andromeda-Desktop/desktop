@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="andromeda_toplevel_thumbnail_v1">
+  <copyright>
+    Copyright 2026 Andromeda contributors
+    SPDX-License-Identifier: MIT
+  </copyright>
+  <description summary="window capture sources limited to a thumbnail size">
+    A window preview needs a small picture. The standard toplevel capture source
+    (ext_foreign_toplevel_image_capture_source_manager_v1) offers a window at its
+    full pixel size, which the compositor renders and copies in full. A source
+    from this global offers the same window content already scaled down to fit a
+    size the client names, so only that many pixels are rendered and copied.
+    The compositor offers the global to the clients it offers the standard
+    toplevel capture source manager to.
+  </description>
+  <interface name="andromeda_toplevel_thumbnail_manager_v1" version="1">
+    <enum name="error">
+      <entry name="invalid_size" value="0" summary="max_width or max_height is zero"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Sources created through this manager stay valid.
+      </description>
+    </request>
+    <request name="create_source">
+      <description summary="create a capture source bounded to a size">
+        Creates an ordinary ext_image_capture_source_v1 for ext-image-copy-capture.
+        Its buffer holds the window's content scaled uniformly so that it fits
+        inside max_width x max_height buffer pixels. It is never larger than the
+        window's own pixel size (its logical size times its output's scale), so
+        a bound larger than the window gives the window at native size, and never
+        smaller than 1x1. The compositor picks the size and sends it as the
+        session's buffer constraints; it sends new constraints when the window's
+        size or output scale changes. Redaction and capture policy are those of
+        the standard toplevel source. A window that is gone, or a session that is
+        locked, gives an inert source, as the standard source does. A capture
+        session created on the source keeps working after the client destroys
+        the source object; the source ends once neither the object nor any of
+        its sessions remain, or when the window is destroyed.
+
+        Zero in either bound is the invalid_size protocol error.
+      </description>
+      <arg name="source" type="new_id" interface="ext_image_capture_source_v1"/>
+      <arg name="toplevel_handle" type="object" interface="ext_foreign_toplevel_handle_v1"/>
+      <arg name="max_width" type="uint"/>
+      <arg name="max_height" type="uint"/>
+    </request>
+  </interface>
+</protocol>

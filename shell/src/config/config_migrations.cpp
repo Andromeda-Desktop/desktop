@@ -20,6 +20,8 @@ namespace noctalia::config {
     // Fingerprint id for the kLegacyThemeKeys reminders; no stored-file migration carries this number.
     constexpr int kLegacyThemeKeyIssueVersion = 20;
     constexpr int kAccentSourceMigrationVersion = 21;
+    // Fingerprint id for the [shell.screen_corners] reminder; no stored-file migration carries this number.
+    constexpr int kShellScreenCornersIssueVersion = 22;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -214,6 +216,13 @@ namespace noctalia::config {
           .message = "shell.animation is ignored; set enabled and speed in the compositor's [animation] section",
       });
     }
+    if (eraseLegacyShellScreenCorners(root)) {
+      issues.push_back({
+          .migrationVersion = kShellScreenCornersIssueVersion,
+          .path = "shell.screen_corners",
+          .message = "shell.screen_corners is ignored; set enabled and size in the compositor's [screen_corners] section",
+      });
+    }
     for (const LegacyThemeKey& legacy : eraseLegacyThemeKeys(root)) {
       issues.push_back({
           .migrationVersion = kLegacyThemeKeyIssueVersion,
@@ -242,6 +251,26 @@ namespace noctalia::config {
   bool eraseLegacyShellAnimation(toml::table& root) {
     auto* shell = root["shell"].as_table();
     return shell != nullptr && shell->erase("animation") > 0;
+  }
+
+  std::vector<std::pair<std::string, std::string>> legacyShellScreenCornersSettings(const toml::table& root) {
+    std::vector<std::pair<std::string, std::string>> settings;
+    const auto* section = root["shell"]["screen_corners"].as_table();
+    if (section == nullptr) {
+      return settings;
+    }
+    if (const auto enabled = (*section)["enabled"].value<bool>(); enabled.value_or(false)) {
+      settings.emplace_back("screen_corners.enabled", "true");
+    }
+    if (const auto size = (*section)["size"].value<std::int64_t>(); size.has_value() && *size != 32) {
+      settings.emplace_back("screen_corners.size", std::format("{}", std::clamp<std::int64_t>(*size, 1, 100)));
+    }
+    return settings;
+  }
+
+  bool eraseLegacyShellScreenCorners(toml::table& root) {
+    auto* shell = root["shell"].as_table();
+    return shell != nullptr && shell->erase("screen_corners") > 0;
   }
 
   std::vector<LegacyThemeKey> eraseLegacyThemeKeys(toml::table& root) {

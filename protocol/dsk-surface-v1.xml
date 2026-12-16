@@ -386,8 +386,10 @@
       <description summary="the backdrop beneath a measured glass shape">
         While set_backdrop_probe is enabled, a glass shape reports its first
         sample and visible changes. Merged shapes share a sample. Values are
-        display-encoded from 0 to 1. The range excludes the single darkest
-        and brightest samples. The surface still reports backdrop_luminance.
+        display-encoded from 0 to 1. luminance is the median, so it follows
+        what lies behind most of the shape. The range excludes the single
+        darkest and brightest samples. The surface still reports
+        backdrop_luminance.
       </description>
       <arg name="shape" type="object" interface="dsk_shape_v1"/>
       <arg name="luminance" type="fixed"/>

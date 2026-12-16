@@ -68,7 +68,6 @@
 #include "shell/osd/privacy_osd.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/plugin_layer/plugin_layer_host.h"
-#include "shell/screen_corners/screen_corners.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/settings/settings_window.h"
 #include "shell/session/power_overlay.h"
@@ -571,7 +570,6 @@ private:
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   HotCorners m_hotCorners{this};
-  ScreenCorners m_screenCorners;
   TrayMenu m_trayMenu;
   Wallpaper m_wallpaper;
   SettingsWindow m_settingsWindow;

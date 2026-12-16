@@ -8,6 +8,8 @@
 #include "ext-data-control-v1-client-protocol.h"
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
+// Needs the ext-image-capture-source and ext-foreign-toplevel-list declarations above.
+#include "andromeda-toplevel-thumbnail-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
 #include "ext-session-lock-v1-client-protocol.h"
 #include "ext-workspace-v1-client-protocol.h"
@@ -34,6 +36,7 @@ namespace {
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
   constexpr std::uint32_t kForeignToplevelImageCaptureSourceManagerVersion = 1;
+  constexpr std::uint32_t kToplevelThumbnailManagerVersion = 1;
 
   constexpr Logger kLog("wayland");
 
@@ -638,6 +641,14 @@ bool ShellWaylandConnection::bindExtensionGlobal(
     return true;
   }
 
+  if (interfaceName == andromeda_toplevel_thumbnail_manager_v1_interface.name) {
+    m_toplevelThumbnailManager = bindAs<andromeda_toplevel_thumbnail_manager_v1>(
+        registry, name, andromeda_toplevel_thumbnail_manager_v1_interface,
+        std::min(version, kToplevelThumbnailManagerVersion)
+    );
+    return true;
+  }
+
   if (interfaceName == "dsk_output_manager_v1") {
     m_desktopOutputGlobalName = name;
     m_desktopOutputGlobalVersion = std::min(version, 1U);
@@ -697,6 +708,7 @@ void ShellWaylandConnection::cleanupExtensions() {
   destroy(m_imageCopyCaptureManager, ext_image_copy_capture_manager_v1_destroy);
   destroy(m_outputImageCaptureSourceManager, ext_output_image_capture_source_manager_v1_destroy);
   destroy(m_foreignToplevelImageCaptureSourceManager, ext_foreign_toplevel_image_capture_source_manager_v1_destroy);
+  destroy(m_toplevelThumbnailManager, andromeda_toplevel_thumbnail_manager_v1_destroy);
   destroy(m_virtualKeyboardManager, zwp_virtual_keyboard_manager_v1_destroy);
   if (m_dataControlManager != nullptr && m_dataControlOps != nullptr) {
     m_dataControlOps->destroyManager(m_dataControlManager);

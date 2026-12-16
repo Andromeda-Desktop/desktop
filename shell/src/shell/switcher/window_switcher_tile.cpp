@@ -295,17 +295,27 @@ bool WindowSwitcherTile::refreshIcon(Renderer& renderer) {
   return ready;
 }
 
+void WindowSwitcherTile::setGlassDrawn(bool drawn) {
+  if (drawn == m_glassDrawn) {
+    return;
+  }
+  m_glassDrawn = drawn;
+  applyVisualState();
+}
+
 void WindowSwitcherTile::applyVisualState() {
+  const ColorSpec plate = m_glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular);
+  m_frame->setFill(plate);
+  if (m_captionBadge != nullptr) {
+    m_captionBadge->setFill(plate);
+  }
   if (m_selected) {
-    m_frame->setFill(colorSpecFromRole(ColorRole::SolidRegular));
     m_frame->setBorder(colorSpecFromRole(ColorRole::Accent), Style::emphasizedBorderWidth);
     m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
   } else if (m_pointerHovered) {
-    m_frame->setFill(colorSpecFromRole(ColorRole::SolidRegular));
     m_frame->setBorder(colorSpecFromRole(ColorRole::Fill3), Style::emphasizedBorderWidth);
     m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
   } else {
-    m_frame->setFill(colorSpecFromRole(ColorRole::SolidRegular));
     m_frame->setBorder(
         scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha), Style::borderWidth
     );

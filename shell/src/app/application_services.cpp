@@ -1140,7 +1140,6 @@ void Application::reconcileOutputSurfaces() {
   m_desktopWidgetsController.onOutputChange();
   m_desktopIcons.sync();
   m_lockscreenWidgetsController.onOutputChange();
-  m_screenCorners.onOutputChange();
   m_hotCorners.onOutputChange();
   m_lockScreen.onOutputChange();
   m_idleGraceOverlay.onOutputChange();

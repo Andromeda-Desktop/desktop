@@ -177,8 +177,9 @@ namespace andromeda {
     void layoutDetach(View* view, bool animate = false);
     // Returns a tile that was minimized to `slot` when the layout can still place it there, else attaches it as usual.
     void layoutShow(View* view, const TileSlot* slot);
-    // Keeps a closed tile's held snapshot until the tiles filling its space have redrawn at their new sizes.
-    void holdCloseSnapshot(CloseSnapshotId snapshot);
+    // A closed tile's snapshot, from `slot` in layout coordinates: held until the tiles filling its space have redrawn
+    // at their new sizes, or carried out of the slot by the layout motion of the next arrange.
+    void holdCloseSnapshot(CloseSnapshotId snapshot, const wlr_box& slot);
     void arrange(bool animate = true);
     // Record that the layout is stale instead of rebuilding it now. The work runs once, before the next frame, however
     // many times this is called in between: a touchpad swipe marks on every motion event, and unrelated paths reached
@@ -328,8 +329,11 @@ namespace andromeda {
     // Snap or animate every tiled member of the layout into its slot from wherever it is presented now.
     void applyTiledMotion(const wlr_box& usable, bool animate);
     void startLayoutTimelines(double positionSpeed, double sizeSpeed);
-    // Advances a motion held by windows_resize.wait_for_redraw; true while it still holds.
+    // Advances a motion held by windows_resize.wait_for_redraw, or one waiting for its growing tiles to redraw before
+    // it starts; true while it still holds.
     bool tickLayoutMotionWait(double nowMsec);
+    // Configure `view` at the size of its final box when the motion that kept it larger is done.
+    void requestFinalTiledSize(View* view, const wlr_box& box);
     [[nodiscard]] bool heldOpenerAlive(const View* view) const;
     void resumeHeldOpeners();
     void endLayoutMotion();
@@ -386,6 +390,7 @@ namespace andromeda {
         wlr_box from{};
         wlr_box to{};
         float direction = 1.0F;
+        MotionAnchor anchor{};
       };
       // windows_move drives position and windows_resize size; the motion runs until both have settled. A timeline
       // restarted mid-flight with a spring carries the members' speed and runs the physics solver, whose value is the
@@ -401,6 +406,9 @@ namespace andromeda {
       enum class Wait : uint8_t { None, Armed, Timing };
       Wait wait = Wait::None;
       double waitStartMsec = 0.0;
+      // The wait ends by starting the timelines from the start boxes, not by landing every member: an animated motion
+      // whose growing members' clients have not yet drawn at the larger size.
+      bool startsAfterWait = false;
       // Openers kept hidden, and members whose frame is frozen, until the held motion switches.
       struct Opener {
         View* view = nullptr;
@@ -409,8 +417,24 @@ namespace andromeda {
       std::vector<Opener> openers;
       std::vector<const View*> frozen;
       std::vector<ViewEntry> views;
+      // A closed tile's snapshot leaving its slot as the open slide in reverse: cropped from `from` to a zero-thickness
+      // box on the timelines of `views`.
+      struct Leaver {
+        CloseSnapshotId id = kInvalidCloseSnapshot;
+        wlr_box slot{};
+        wlr_box from{};
+        wlr_box to{};
+        wlr_box current{};
+        MotionAnchor anchor{};
+      };
+      std::vector<Leaver> leavers;
     };
     LayoutMotion m_motion;
+    // Closed tiles whose slot the next arrange hands to the members taking their space.
+    std::vector<LayoutMotion::Leaver> m_closingTiles;
+    void presentLeaver(LayoutMotion::Leaver& leaver, const wlr_box& box);
+    // `fadeOut` for leavers cut off mid-slide, which would otherwise vanish half shrunk.
+    void releaseLeavers(bool fadeOut);
     struct TrackedCloseSnapshot {
       CloseSnapshotId id = kInvalidCloseSnapshot;
       wlr_box canvas{};

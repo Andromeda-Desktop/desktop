@@ -78,6 +78,14 @@ namespace andromeda {
         return;
       }
       wlr_scene_node_lower_to_bottom(&node->node);
+      // Above the shape's own glass: the shadow shows only outside the shape (its hole), and the glass must not
+      // sample it, or the edge bend refracts it into a dark ring inside the rim.
+      wlr_scene_node* sibling = nullptr;
+      wl_list_for_each(sibling, &parent->children, link) {
+        if (sibling->type == WLR_SCENE_NODE_BLUR) {
+          wlr_scene_node_place_above(&node->node, sibling);
+        }
+      }
     }
 
     // Node geometry: shadow extends sigma px beyond the decorated box on each side.

@@ -241,6 +241,11 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 SpacerWidget::Options{.length = static_cast<int>(Tokens::componentIslandGroupGap)}
             );
           }},
+      {"island_break", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
+            return createWidget<SpacerWidget>(
+                context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 0, .islandBreak = true}
+            );
+          }},
       {"island_divider", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
             return createWidget<SpacerWidget>(
                 context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 1, .line = true}

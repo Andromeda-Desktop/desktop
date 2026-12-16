@@ -79,7 +79,46 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
     page->setOnBack(back);
     m_tabs[tabIndex(id)] = std::move(page);
   };
-  addDetail(TabId::DetailWifi, std::make_unique<control_center::WifiDetailPage>(services.network, services.hotspot));
+  const auto openFromWifi = [this](TabId target) {
+    return [this, target] {
+      selectTab(target, /*animated=*/true);
+      PanelManager::instance().refresh();
+    };
+  };
+  addDetail(TabId::DetailWifi,
+            std::make_unique<control_center::WifiDetailPage>(services.network, services.hotspot,
+                                                              openFromWifi(TabId::DetailWifiNetwork),
+                                                              openFromWifi(TabId::DetailWifiShare),
+                                                              openFromWifi(TabId::DetailHotspot),
+                                                              openFromWifi(TabId::DetailWifiOther)));
+  const auto backToWifi = [this] {
+    selectTab(TabId::DetailWifi, /*animated=*/true);
+    PanelManager::instance().refresh();
+  };
+  auto wifiOther = std::make_unique<control_center::WifiOtherDetailPage>(services.network, backToWifi);
+  wifiOther->setOnBack(backToWifi);
+  m_tabs[tabIndex(TabId::DetailWifiOther)] = std::move(wifiOther);
+  auto wifiNetwork = std::make_unique<control_center::WifiNetworkDetailPage>(
+      services.network, services.clipboard, services.showToast, backToWifi, [this] {
+        selectTab(TabId::DetailWifiShare, /*animated=*/true);
+        PanelManager::instance().refresh();
+      });
+  wifiNetwork->setOnBack(backToWifi);
+  m_tabs[tabIndex(TabId::DetailWifiNetwork)] = std::move(wifiNetwork);
+  auto wifiShare =
+      std::make_unique<control_center::WifiSharePage>(services.network, services.clipboard, services.showToast);
+  wifiShare->setOnBack([this] {
+    selectTab(m_shareBack, /*animated=*/true);
+    PanelManager::instance().refresh();
+  });
+  m_tabs[tabIndex(TabId::DetailWifiShare)] = std::move(wifiShare);
+  auto hotspot = std::make_unique<control_center::HotspotDetailPage>(services.hotspot, services.network,
+                                                                      services.clipboard, services.showToast);
+  hotspot->setOnBack([this] {
+    selectTab(m_hotspotBack, /*animated=*/true);
+    PanelManager::instance().refresh();
+  });
+  m_tabs[tabIndex(TabId::DetailHotspot)] = std::move(hotspot);
   addDetail(TabId::DetailBluetooth, std::make_unique<control_center::BluetoothDetailPage>(services.bluetooth, services.bluetoothAgent));
   addDetail(TabId::DetailSound, std::make_unique<control_center::SoundDetailPage>(services.audio, services.easyEffects));
   addDetail(TabId::DetailPower,
@@ -197,22 +236,34 @@ void ControlCenterPanel::create() {
   header->addChild(ui::button({
       .out = &m_backButton,
       .glyph = "chevron-left",
-      .onClick = [this] { selectTab(TabId::Quick, /*animated=*/true); },
+      .onClick = [this] { selectTab(backTarget(m_activeTab), /*animated=*/true); },
       .configure = [scale](Button& button) { panel_button_style::configureGlassIconButton(button, scale); },
   }));
-  header->addChild(
+  // The row gives the title column the width the back button and actions leave (flexGrow); both lines ellipsize there.
+  auto titleColumn = ui::column({.align = FlexAlign::Stretch, .justify = FlexJustify::Center, .flexGrow = 1.0F});
+  titleColumn->addChild(
       ui::label({
           .out = &m_contentTitle,
           .fontSize = Tokens::typeTitle3.size * scale,
           .fontWeight = static_cast<FontWeight>(Style::glassWeight(Tokens::typeTitle3.weight)),
           .color = colorSpecFromRole(ColorRole::Label1),
           .maxLines = 1,
-          // The row gives the title the width the back button and actions leave (flexGrow), so it ellipsizes there.
           .ellipsize = TextEllipsize::End,
-          .flexGrow = 1.0F,
       })
   );
   m_contentTitle->setLineHeight(Tokens::typeTitle3.line * scale);
+  titleColumn->addChild(
+      ui::label({
+          .out = &m_contentSubtitle,
+          .fontSize = Tokens::typeFootnote.size * scale,
+          .color = colorSpecFromRole(ColorRole::Label2),
+          .maxLines = 1,
+          .ellipsize = TextEllipsize::End,
+          .visible = false,
+      })
+  );
+  m_contentSubtitle->setLineHeight(Tokens::typeFootnote.line * scale);
+  header->addChild(std::move(titleColumn));
 
   auto headerActions = ui::row({
       .out = &m_contentHeaderActions,
@@ -325,6 +376,9 @@ void ControlCenterPanel::doUpdate(Renderer& renderer) {
   const std::size_t activeIdx = tabIndex(m_activeTab);
   if (m_tabs[activeIdx] != nullptr) {
     m_tabs[activeIdx]->update(renderer);
+    if (isDetailTab(m_activeTab)) {
+      updateHeaderSubtitle(m_activeTab);
+    }
   }
 }
 
@@ -416,10 +470,11 @@ void ControlCenterPanel::onOpen(std::string_view context) {
   const bool animateTabSwitch = !m_firstOpenAfterCreate;
   m_firstOpenAfterCreate = false;
   const TabId tab = tabFromContext(context);
-  if (animateTabSwitch || !m_continuingPage) {
+  const bool continuing = !animateTabSwitch && m_continuingPage;
+  if (!continuing) {
     m_openedOnDetail = isDetailTab(tab);
   }
-  selectTab(tab, animateTabSwitch);
+  selectTab(tab, animateTabSwitch, /*preserveDetailBack=*/continuing);
 }
 
 bool ControlCenterPanel::isContextActive(std::string_view context) const {
@@ -451,6 +506,7 @@ void ControlCenterPanel::onClose() {
   m_contentHeader = nullptr;
   m_contentHeaderActions = nullptr;
   m_contentTitle = nullptr;
+  m_contentSubtitle = nullptr;
   m_backButton = nullptr;
   m_tabBodies = nullptr;
   m_tabContainers.fill(nullptr);
@@ -466,7 +522,8 @@ std::vector<ControlCenterPanel::LauncherTabEntry> ControlCenterPanel::visibleTab
   std::vector<LauncherTabEntry> out;
   out.reserve(kTabCount - 1);
   for (const auto& meta : kTabs) {
-    if (meta.id == TabId::Quick || meta.id == TabId::DetailSearch || !isTabFeatureAvailable(meta.id)) {
+    if (meta.id == TabId::Quick || meta.id == TabId::DetailSearch || meta.id == TabId::DetailWifiNetwork
+        || meta.id == TabId::DetailWifiOther || meta.id == TabId::DetailWifiShare || !isTabFeatureAvailable(meta.id)) {
       continue;
     }
     out.push_back({.key = meta.key, .titleKey = meta.titleKey, .glyph = meta.glyph});
@@ -484,6 +541,7 @@ void ControlCenterPanel::updateTabChrome(TabId tab) {
     if (meta.id == tab && m_contentTitle != nullptr) {
       const std::string dynamicTitle = m_tabs[idx] != nullptr ? m_tabs[idx]->headerTitle() : std::string{};
       m_contentTitle->setText(!dynamicTitle.empty() ? dynamicTitle : i18n::tr(meta.titleKey));
+      updateHeaderSubtitle(tab);
     }
     if (m_tabHeaderActions[idx] != nullptr) {
       m_tabHeaderActions[idx]->setVisible(tabEnabled && meta.id == tab);
@@ -497,6 +555,35 @@ void ControlCenterPanel::updateTabChrome(TabId tab) {
   }
   if (m_contentHeader != nullptr) {
     m_contentHeader->setVisible(!ownHeader);
+  }
+}
+
+void ControlCenterPanel::updateHeaderSubtitle(TabId tab) {
+  if (m_contentSubtitle == nullptr || m_tabs[tabIndex(tab)] == nullptr) {
+    return;
+  }
+  const std::string subtitle = m_tabs[tabIndex(tab)]->headerSubtitle();
+  const bool shown = !subtitle.empty();
+  if (shown && m_contentSubtitle->text() != subtitle) {
+    m_contentSubtitle->setText(subtitle);
+  }
+  if (m_contentSubtitle->visible() != shown) {
+    m_contentSubtitle->setVisible(shown);
+    PanelManager::instance().requestLayout();
+  }
+}
+
+ControlCenterPanel::TabId ControlCenterPanel::backTarget(TabId tab) const noexcept {
+  switch (tab) {
+  case TabId::DetailWifiShare:
+    return m_shareBack;
+  case TabId::DetailHotspot:
+    return m_hotspotBack;
+  case TabId::DetailWifiNetwork:
+  case TabId::DetailWifiOther:
+    return TabId::DetailWifi;
+  default:
+    return TabId::Quick;
   }
 }
 
@@ -758,7 +845,7 @@ void ControlCenterPanel::stopTabTransition() {
   m_tabTransition.reset();
 }
 
-void ControlCenterPanel::selectTab(TabId tab, bool animated) {
+void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetailBack) {
   if (!isTabFeatureAvailable(tab)) {
     tab = TabId::Quick;
   }
@@ -798,6 +885,14 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated) {
     }
   }
   const bool backToPieces = animated && tab == TabId::Quick && isDetailTab(previousTab);
+  // A recreated scene starts on Quick; that is not where the user entered this detail.
+  if (!preserveDetailBack && tabChanged && backTarget(previousTab) != tab) {
+    if (tab == TabId::DetailWifiShare) {
+      m_shareBack = previousTab;
+    } else if (tab == TabId::DetailHotspot) {
+      m_hotspotBack = previousTab;
+    }
+  }
   m_activeTab = tab;
 
   updateTabChrome(tab);

@@ -77,6 +77,7 @@ public:
   void onClose() override;
   // The quick page draws each card as its own glass; other pages sit on the sheet.
   [[nodiscard]] bool usesGlassPieces() const override { return m_activeTab == TabId::Quick; }
+  [[nodiscard]] bool usesAdaptiveGlass() const override { return true; }
   // Glass pieces sit at the panel edge (mockup: 8 px from the bar and the screen edge); the sheet pads its pages.
   [[nodiscard]] bool padsContent() const noexcept override { return m_activeTab != TabId::Quick; }
   // Detail pages sit 8 from the sheet edge (mockup flow.css .detail .dc); the sheet keeps the 12-padded width.
@@ -103,6 +104,10 @@ private:
     Session,
     Calendar,
     DetailWifi,
+    DetailWifiNetwork,
+    DetailWifiOther,
+    DetailWifiShare,
+    DetailHotspot,
     DetailBluetooth,
     DetailSound,
     DetailPower,
@@ -130,6 +135,10 @@ private:
       {TabId::Session, "session", "control-center.power-menu.title", "power"},
       {TabId::Calendar, "calendar", "control-center.tabs.calendar", "calendar-event"},
       {TabId::DetailWifi, "detail-wifi", "control-center.network.wifi", "wifi"},
+      {TabId::DetailWifiNetwork, "detail-wifi-network", "control-center.detail.wifi.details-title", "wifi"},
+      {TabId::DetailWifiOther, "detail-wifi-other", "control-center.detail.wifi.other-title", "wifi"},
+      {TabId::DetailWifiShare, "detail-wifi-share", "control-center.detail.wifi.share", "qrcode"},
+      {TabId::DetailHotspot, "detail-hotspot", "control-center.detail.hotspot.title", "access-point"},
       {TabId::DetailBluetooth, "detail-bluetooth", "control-center.tabs.bluetooth", "bluetooth"},
       {TabId::DetailSound, "detail-sound", "control-center.detail.sound.title", "volume"},
       {TabId::DetailPower, "detail-power", "control-center.tabs.power", "battery-charging-2"},
@@ -144,7 +153,10 @@ private:
 
   // Sheet detail pages (rulebook 9.16): reached from the quick sheet, opened by context.
   [[nodiscard]] static constexpr bool isDetailTab(TabId tab) noexcept { return tab >= TabId::DetailWifi; }
-  void selectTab(TabId tab, bool animated = false);
+  void selectTab(TabId tab, bool animated = false, bool preserveDetailBack = false);
+  // The page the header back button returns to from `tab`.
+  [[nodiscard]] TabId backTarget(TabId tab) const noexcept;
+  void updateHeaderSubtitle(TabId tab);
   void scrollFocusedInputIntoView(InputArea* area) override;
   void scheduleMprisRefreshFor(TabId tab);
   void updateTabChrome(TabId tab);
@@ -173,6 +185,10 @@ private:
   Flex* m_contentHeader = nullptr;
   Flex* m_contentHeaderActions = nullptr;
   Label* m_contentTitle = nullptr;
+  Label* m_contentSubtitle = nullptr;
+  // Where Share network goes back to: the page it was opened from.
+  TabId m_shareBack = TabId::DetailWifi;
+  TabId m_hotspotBack = TabId::DetailWifi;
   // Returns from a detail page to the quick sheet.
   Button* m_backButton = nullptr;
   Flex* m_tabBodies = nullptr;

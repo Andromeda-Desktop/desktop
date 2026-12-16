@@ -467,6 +467,9 @@ bool link_tex_program(
   shader->effects.soft_rim = glGetUniformLocation(prog, "soft_rim");
   shader->effects.lens = glGetUniformLocation(prog, "lens");
   shader->effects.lens_tex = glGetUniformLocation(prog, "lens_tex");
+  shader->effects.lens_grade = glGetUniformLocation(prog, "lens_grade");
+  shader->effects.lens_grade_tf = glGetUniformLocation(prog, "lens_grade_tf");
+  shader->effects.bend_inside = glGetUniformLocation(prog, "bend_inside");
   shader->effects.liquid_texel = glGetUniformLocation(prog, "liquid_texel");
   shader->effects.liquid_size = glGetUniformLocation(prog, "liquid_size");
   shader->effects.liquid_position = glGetUniformLocation(prog, "liquid_position");

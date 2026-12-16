@@ -66,6 +66,8 @@ end    = ["network", "volume", "battery", "clock"]
 
 Radius precedence: `radius` is the global fallback; per-corner values override it when provided.
 
+On an islands bar the center lane is empty by default, and the center island shows its rest pill there (the date, the clock and the privacy dots). Widgets you add to `center` take that place instead: they show in their own island, and the center island shows only for a notification banner, a call or another live activity.
+
 #### Concave edge corners
 
 Keep every radius non-negative. `concave_edge_corners = true` selects which pair of corners uses the concave shape; `false` leaves all four corners convex. Concavity requires `margin_edge = 0`, because a floating bar does not touch the screen edge.

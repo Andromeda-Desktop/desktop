@@ -7,6 +7,7 @@
 #include "i18n/i18n.h"
 #include "preview_service.h"
 #include "preview_window.h"
+#include "protocols/bus_names.h"
 
 #include <chrono>
 #include <cstring>
@@ -62,7 +63,7 @@ int main(int argc, char* argv[]) {
        .chooseApplication = [&](int fd) {
          try {
            if (!portal) {
-             portal = sdbus::createProxy(bus.connection(), sdbus::ServiceName{"org.freedesktop.portal.Desktop"},
+             portal = sdbus::createProxy(bus.connection(), sdbus::ServiceName{busname::kPortalFrontend},
                                          sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
            }
            const std::map<std::string, sdbus::Variant> options{{"ask", sdbus::Variant{true}}};

@@ -134,7 +134,7 @@ namespace settings {
         "notification.enable_daemon", "notification.show_app_name",
         "notification.keep_dismissed_in_history", "osd.enabled", "osd.position",
         "dock.enabled", "theme-overrides.dock.icon", "dock.magnification", "dock.position", "dock.auto_hide", "dock.show_running",
-        "desktop_widgets.enabled", "shell.screen_corners.enabled", "desktop_icons.enabled",
+        "desktop_widgets.enabled", "andromeda.screen_corners.enabled", "desktop_icons.enabled",
         "desktop_icons.start_corner", "desktop_icons.snap_to_grid",
         "bar.*.enabled", "bar.*.position", "bar.*.auto_hide", "bar.*.auto_hide_delay_ms",
         "bar.*.show_on_workspace_switch", "bar.*.islands", "bar.*.thickness",
@@ -172,7 +172,7 @@ namespace settings {
         "andromeda.appearance.edge_reflection", "shell.settings_window_translucent", 
         "theme-overrides.corner.window", "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
         "andromeda.appearance.blur.enabled", "andromeda.appearance.reduce_motion",
-        "dock.reserve_space", "dock.show_trash", "dock.launcher_position",
+        "dock.reserve_space", "dock.show_trash", "dock.show_stacks", "dock.launcher_position",
         "dock.compositor_blur", "bar.*.reserve_space", "bar.*.background_opacity", "bar.*.compositor_blur",
         "nightlight.enabled", "nightlight.temperature_night",
         "audio.enable_notification_sounds", "audio.enable_volume_sounds", "audio.enable_screenshot_sounds",
@@ -207,6 +207,7 @@ namespace settings {
         {"dock.reserve_space", "~dock"},
         {"dock.show_running", "~dock"},
         {"dock.show_trash", "~dock"},
+        {"dock.show_stacks", "~dock"},
         {"lockscreen.enabled", "~lock"},
         {"lockscreen.lock_before_suspend", "~lock"},
         {"lockscreen.grace_period_seconds", "~lock"},
@@ -223,7 +224,7 @@ namespace settings {
         {"desktop_icons.start_corner", "desktop-icons"},
         {"desktop_icons.snap_to_grid", "desktop-icons"},
         {"desktop_widgets.enabled", "desktop"},
-        {"shell.screen_corners.enabled", "desktop"},
+        {"andromeda.screen_corners.enabled", "desktop"},
     });
     // Hooks are scripts the user writes; the whole Automation page is main.
     constexpr std::string_view kHookPrefix = "hooks.";

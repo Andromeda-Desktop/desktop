@@ -1582,7 +1582,9 @@ namespace viewer {
     m_password = nullptr;
     m_window.animations().cancel(m_arrowFade);
     m_arrowFade = 0;
+    m_photoCanvas = nullptr;
     m_photoArrows = nullptr;
+    m_photoPrev = m_photoNext = nullptr;
     m_photoNode = nullptr;
     m_pointerX = m_pointerY = -1.0F;
     m_pan.reset();
@@ -1697,11 +1699,41 @@ namespace viewer {
     m_window.invalidate();
   }
 
+  void ViewerWindow::placePhotoArrows() {
+    if (m_photoArrows == nullptr) {
+      return;
+    }
+    const float s = m_window.uiScale();
+    const float pad = Style::spaceLg * s;
+    const float size = Tokens::sizeControlL * s;
+    m_photoArrows->setSize(m_areaWidth, m_areaHeight);
+    if (m_photoPrev != nullptr) {
+      m_photoPrev->setPosition(pad, (m_areaHeight - size) / 2.0F);
+    }
+    if (m_photoNext != nullptr) {
+      m_photoNext->setPosition(m_areaWidth - size - pad, (m_areaHeight - size) / 2.0F);
+    }
+  }
+
+  void ViewerWindow::followSize(float width, float height) {
+    if (m_photoCanvas == nullptr || (width == m_areaWidth && height == m_areaHeight)) {
+      return;
+    }
+    m_areaWidth = width;
+    m_areaHeight = height;
+    m_photoCanvas->setSize(width, height);
+    const float pad = Style::spaceLg * m_window.uiScale();
+    m_photo.resize(width - 2.0F * pad, height - 2.0F * pad);
+    placePhotoArrows();
+    placePhoto();
+  }
+
   std::unique_ptr<Node> ViewerWindow::buildPhoto(Renderer& renderer) {
     const float pad = Style::spaceLg * m_window.uiScale();
     m_photo.resize(m_areaWidth - 2.0F * pad, m_areaHeight - 2.0F * pad);
     auto canvas = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE}),
                                  .width = m_areaWidth, .height = m_areaHeight, .clipChildren = true});
+    m_photoCanvas = canvas.get();
     auto image = ui::image({.fit = ImageFit::Stretch});
     image->setParticipatesInLayout(false);
     image->setSourceRaw(renderer, m_image.bytes.data(), m_image.bytes.size(), static_cast<int>(m_image.width),
@@ -1778,10 +1810,10 @@ namespace viewer {
                                   .participatesInLayout = false, .onClick = [this, stepBy] { step(stepBy); },
                                   .onEnter = [this] { showPhotoArrows(true); },
                                   .onLeave = [this] { showPhotoArrows(false); }});
-        button->setPosition(prev ? pad : m_areaWidth - size - pad, (m_areaHeight - size) / 2.0F);
-        arrows->addChild(std::move(button));
+        (prev ? m_photoPrev : m_photoNext) = arrows->addChild(std::move(button));
       }
       canvas->addChild(std::move(arrows));
+      placePhotoArrows();
     }
     return canvas;
   }

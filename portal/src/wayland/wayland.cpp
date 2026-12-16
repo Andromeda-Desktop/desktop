@@ -26,6 +26,9 @@
 #include <wayland-client.h>
 #include <xdg-output-unstable-v1-client-protocol.h>
 
+// Needs the ext-image-capture-source declarations above.
+#include <andromeda-toplevel-thumbnail-v1-client-protocol.h>
+
 namespace xdpu {
 
   namespace {
@@ -71,6 +74,7 @@ namespace xdpu {
     zwp_linux_dmabuf_v1* dmabuf = nullptr;
     ext_output_image_capture_source_manager_v1* outputSourceManager = nullptr;
     ext_foreign_toplevel_image_capture_source_manager_v1* toplevelSourceManager = nullptr;
+    andromeda_toplevel_thumbnail_manager_v1* thumbnailManager = nullptr;
     ext_image_copy_capture_manager_v1* captureManager = nullptr;
     andromeda_remote_input_manager_v1* remoteInputManager = nullptr;
     ext_data_control_manager_v1* dataControlManager = nullptr;
@@ -287,6 +291,10 @@ namespace xdpu {
       if (toplevelSourceManager != nullptr) {
         ext_foreign_toplevel_image_capture_source_manager_v1_destroy(toplevelSourceManager);
         toplevelSourceManager = nullptr;
+      }
+      if (thumbnailManager != nullptr) {
+        andromeda_toplevel_thumbnail_manager_v1_destroy(thumbnailManager);
+        thumbnailManager = nullptr;
       }
       if (outputSourceManager != nullptr) {
         ext_output_image_capture_source_manager_v1_destroy(outputSourceManager);
@@ -1084,6 +1092,12 @@ namespace xdpu {
             ));
         return;
       }
+      if (iface == andromeda_toplevel_thumbnail_manager_v1_interface.name) {
+        impl->thumbnailManager = static_cast<andromeda_toplevel_thumbnail_manager_v1*>(
+            wl_registry_bind(registry, name, &andromeda_toplevel_thumbnail_manager_v1_interface, std::min(version, 1U))
+        );
+        return;
+      }
       if (iface == ext_image_copy_capture_manager_v1_interface.name) {
         impl->captureManager = static_cast<ext_image_copy_capture_manager_v1*>(
             wl_registry_bind(registry, name, &ext_image_copy_capture_manager_v1_interface, std::min(version, 1U))
@@ -1338,6 +1352,25 @@ namespace xdpu {
 
     auto* source = ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
         m_impl->toplevelSourceManager, toplevel->handle
+    );
+    return makeCaptureSession(*m_impl, source, cursorMode, std::move(constraintsCb));
+  }
+
+  std::unique_ptr<WaylandContext::CaptureSession> WaylandContext::createToplevelThumbnailCapture(
+      const std::string& identifier, CaptureCursorMode cursorMode, uint32_t maxWidth, uint32_t maxHeight,
+      ConstraintsCallback constraintsCb
+  ) {
+    if (m_impl->thumbnailManager == nullptr || maxWidth == 0 || maxHeight == 0) {
+      return createToplevelCapture(identifier, cursorMode, std::move(constraintsCb));
+    }
+    Impl::ToplevelState* toplevel = m_impl->findToplevel(identifier);
+    if (toplevel == nullptr) {
+      fprintf(stderr, "wayland: toplevel '%s' is unavailable\n", identifier.c_str());
+      return nullptr;
+    }
+
+    auto* source = andromeda_toplevel_thumbnail_manager_v1_create_source(
+        m_impl->thumbnailManager, toplevel->handle, maxWidth, maxHeight
     );
     return makeCaptureSession(*m_impl, source, cursorMode, std::move(constraintsCb));
   }
