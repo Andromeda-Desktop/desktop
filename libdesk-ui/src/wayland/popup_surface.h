@@ -25,6 +25,11 @@ public:
   bool initializeAsChild(xdg_surface* parentXdgSurface, wl_output* output, PopupSurfaceConfig config);
   bool resize(std::uint32_t width, std::uint32_t height, bool commit = true) override;
   bool repositionAnchor(const PopupSurfaceConfig& anchorConfig, bool commit = true) override;
+  // New size and anchor in one reposition. The size applies on the compositor's configure, so no frame shows the new
+  // size at the old place.
+  bool retarget(const PopupSurfaceConfig& config);
+  // A reposition was sent and its configure is not yet applied.
+  [[nodiscard]] bool repositionPending() const noexcept { return m_appliedToken != m_repositionToken; }
 
   void setDismissedCallback(std::function<void()> callback) override;
 
@@ -56,6 +61,8 @@ private:
   // Token of the latest xdg_popup.repositioned. While it is behind m_repositionToken, a configure sequence answers an
   // older reposition and must not overwrite the size the newest request asked for.
   std::uint32_t m_repositionedToken = 0;
+  // Token whose configure placed the popup.
+  std::uint32_t m_appliedToken = 0;
   // xdg_popup.configure of the sequence in progress, applied on its xdg_surface.configure.
   struct SequenceGeometry {
     std::int32_t x = 0;

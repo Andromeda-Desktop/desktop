@@ -267,6 +267,36 @@ bool PopupSurface::repositionAnchor(const PopupSurfaceConfig& anchorConfig, bool
   return true;
 }
 
+bool PopupSurface::retarget(const PopupSurfaceConfig& config) {
+  if (m_surface == nullptr || m_popup == nullptr) {
+    return false;
+  }
+  if (xdg_popup_get_version(m_popup) < XDG_POPUP_REPOSITION_SINCE_VERSION) {
+    return resize(config.width, config.height) && repositionAnchor(config);
+  }
+  m_config.width = std::max(config.width, 1U);
+  m_config.height = std::max(config.height, 1U);
+  m_config.anchorX = config.anchorX;
+  m_config.anchorY = config.anchorY;
+  m_config.anchorWidth = std::max(config.anchorWidth, 1);
+  m_config.anchorHeight = std::max(config.anchorHeight, 1);
+  m_config.anchor = config.anchor;
+  m_config.gravity = config.gravity;
+  m_config.constraintAdjustment = config.constraintAdjustment;
+  m_config.offsetX = config.offsetX;
+  m_config.offsetY = config.offsetY;
+  m_pendingWidth = m_config.width;
+  m_pendingHeight = m_config.height;
+  xdg_positioner* positioner = createPositioner(m_connection.xdgWmBase(), m_config);
+  if (positioner == nullptr) {
+    return false;
+  }
+  xdg_popup_reposition(m_popup, positioner, ++m_repositionToken);
+  xdg_positioner_destroy(positioner);
+  wl_display_flush(m_connection.display());
+  return true;
+}
+
 void PopupSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface, std::uint32_t serial) {
   auto* self = static_cast<PopupSurface*>(data);
   xdg_surface_ack_configure(surface, serial);
@@ -275,6 +305,7 @@ void PopupSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface, s
   // request: keep the newest request's size instead of rendering at a stale one.
   if (const auto geometry = std::exchange(self->m_sequenceGeometry, std::nullopt);
       geometry.has_value() && self->m_repositionedToken == self->m_repositionToken) {
+    self->m_appliedToken = self->m_repositionToken;
     self->m_configuredX = geometry->x;
     self->m_configuredY = geometry->y;
     if (geometry->width > 0) {
@@ -398,6 +429,7 @@ bool PopupSurface::initializeAsChild(xdg_surface* parentXdgSurface, wl_output* o
 
 void PopupSurface::destroyRoleObjects() {
   m_repositionedToken = m_repositionToken;
+  m_appliedToken = m_repositionToken;
   m_sequenceGeometry.reset();
   if (m_popup != nullptr) {
     xdg_popup* popup = m_popup;
