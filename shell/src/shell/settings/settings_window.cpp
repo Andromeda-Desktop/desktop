@@ -477,7 +477,6 @@ void SettingsWindow::toggle(std::string context, wl_output* output) {
 void SettingsWindow::open(std::string context) {
   // A link to another Settings page must not replace a live confirmation or draft.
   if (isOpen() && !context.empty() && hasPendingInteraction()) {
-    m_surface->requestAttention();
     return;
   }
   TooltipManager::instance().forceDestroy();
@@ -544,10 +543,10 @@ void SettingsWindow::open(std::string context) {
   }
 
   if (isOpen()) {
+    // Route the page in place. An XDG activation can switch to this window's old workspace.
     if (navigate) {
       requestSceneRebuild();
     }
-    m_surface->requestAttention();
     // E2E hook: a second settings-open shows a modal, since headless tests have no pointer to reach the menus.
     if (const char* modal = (std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") ? std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") : std::getenv("NOCTALIA_SETTINGS_TEST_MODAL")); modal != nullptr && !m_modalHost.isOpen()) {
       DeferredCall::callLaterIfAlive(m_aliveGuard, [this, kind = std::string(modal)] {
@@ -668,7 +667,6 @@ void SettingsWindow::open(std::string context) {
 
 void SettingsWindow::openToBarWidget(std::string barName, std::string widgetName) {
   if (isOpen() && hasPendingInteraction()) {
-    m_surface->requestAttention();
     return;
   }
   clearStatusMessage();
@@ -691,7 +689,6 @@ bool SettingsWindow::openToPlugin(std::string pluginId) {
   }
 
   if (isOpen() && hasPendingInteraction()) {
-    m_surface->requestAttention();
     return true;
   }
   clearStatusMessage();
