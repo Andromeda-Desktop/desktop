@@ -74,6 +74,9 @@ public:
   bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override {
     return current().setAutoconnect(ssid, enabled, std::move(onComplete));
   }
+  void requestWifiSecret(const std::string& ssid, WifiSecretCallback callback) override {
+    current().requestWifiSecret(ssid, std::move(callback));
+  }
 
 private:
   [[nodiscard]] INetworkService& current() const noexcept;

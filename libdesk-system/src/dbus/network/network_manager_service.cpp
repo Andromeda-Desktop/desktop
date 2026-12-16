@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "dbus/network/enterprise_cert_store.h"
 #include "dbus/network/network_manager_security.h"
+#include "dbus/network/nm_profile.h"
 #include "dbus/network/property_read.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
@@ -1367,22 +1368,6 @@ namespace {
     std::function<void()> onComplete;
   };
 
-  bool ssidFromSettings(const std::map<std::string, std::map<std::string, sdbus::Variant>>& cfg, std::string& out) {
-    auto wifiIt = cfg.find("802-11-wireless");
-    if (wifiIt == cfg.end())
-      return false;
-    auto ssidIt = wifiIt->second.find("ssid");
-    if (ssidIt == wifiIt->second.end())
-      return false;
-    try {
-      const auto bytes = ssidIt->second.get<std::vector<std::uint8_t>>();
-      out.assign(bytes.begin(), bytes.end());
-      return true;
-    } catch (const sdbus::Error&) {
-      return false;
-    }
-  }
-
   // The certificate and key files a profile points at; the store ignores any that are not its own copies.
   std::vector<std::string> certificateFilesOf(const std::map<std::string, std::map<std::string, sdbus::Variant>>& cfg) {
     std::vector<std::string> files;
@@ -1491,8 +1476,7 @@ void NetworkManagerService::forgetSsid(const std::string& ssid) {
                   maybeFinishForget(op);
                   return;
                 }
-                std::string foundSsid;
-                if (!ssidFromSettings(cfg, foundSsid) || foundSsid != op->ssid) {
+                if (nm_profile::ssidOf(cfg) != op->ssid) {
                   maybeFinishForget(op);
                   return;
                 }
@@ -1607,6 +1591,26 @@ namespace {
     if (op->onComplete) {
       op->onComplete(op->matched > 0 && op->failed == 0);
     }
+  }
+
+  constexpr auto kNmWirelessSecuritySetting = "802-11-wireless-security";
+
+  // How a saved profile authenticates, from its key management; no security setting is an open network.
+  network_qr::Security shareSecurityOf(const nm_profile::Settings& settings) {
+    if (!settings.contains(kNmWirelessSecuritySetting)) {
+      return network_qr::Security::Open;
+    }
+    const auto keyManagement = nm_profile::stringOf(settings, kNmWirelessSecuritySetting, "key-mgmt");
+    if (keyManagement == "wpa-psk") {
+      return network_qr::Security::Wpa;
+    }
+    if (keyManagement == "sae") {
+      return network_qr::Security::Sae;
+    }
+    if (keyManagement == "owe") {
+      return network_qr::Security::Open;
+    }
+    return network_qr::Security::Unsupported;
   }
 
 } // namespace
@@ -1757,8 +1761,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
           connRaw->callMethodAsync("GetSettings")
               .onInterface(kNmSettingsConnectionInterface)
               .uponReplyInvoke([op, pathStr](std::optional<sdbus::Error> getErr, ConnectionSettings cfg) {
-                std::string foundSsid;
-                if (getErr.has_value() || !ssidFromSettings(cfg, foundSsid) || foundSsid != op->ssid) {
+                if (getErr.has_value() || nm_profile::ssidOf(cfg) != op->ssid || nm_profile::isAccessPoint(cfg)) {
                   if (getErr.has_value()) {
                     kLog.debug("setAutoconnect: GetSettings failed for {}: {}", pathStr, getErr->what());
                   }
@@ -1792,6 +1795,56 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
         maybeFinishAutoconnect(op);
       });
   return true;
+}
+
+void NetworkManagerService::requestWifiSecret(const std::string& ssid, WifiSecretCallback callback) {
+  if (!callback) {
+    return;
+  }
+  if (!available() || ssid.empty()) {
+    callback(std::nullopt, network_qr::Security::Wpa);
+    return;
+  }
+  const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
+  const auto isProfileOfSsid = [ssid](const nm_profile::Settings& settings) {
+    return nm_profile::stringOf(settings, "connection", "type") == "802-11-wireless"
+           && nm_profile::ssidOf(settings) == ssid && !nm_profile::isAccessPoint(settings);
+  };
+  nm_profile::findProfile(
+      m_bus, isProfileOfSsid,
+      [this, lifetimeToken, callback](std::optional<std::string> error, std::string path) {
+        if (lifetimeToken.expired()) {
+          return;
+        }
+        if (error.has_value() || path.empty()) {
+          kLog.debug("requestWifiSecret: no saved profile: {}", error.value_or("none matched"));
+          callback(std::nullopt, network_qr::Security::Wpa);
+          return;
+        }
+        nm_profile::readWithSecrets(
+            m_bus, path, kNmWirelessSecuritySetting,
+            [lifetimeToken, callback](std::optional<std::string> readError, nm_profile::Settings settings) {
+              if (lifetimeToken.expired()) {
+                return;
+              }
+              if (readError.has_value()) {
+                kLog.debug("requestWifiSecret: profile unreadable: {}", *readError);
+                callback(std::nullopt, network_qr::Security::Wpa);
+                return;
+              }
+              const network_qr::Security security = shareSecurityOf(settings);
+              std::optional<std::string> psk;
+              if (security == network_qr::Security::Wpa || security == network_qr::Security::Sae) {
+                psk = nm_profile::stringOf(settings, kNmWirelessSecuritySetting, "psk");
+                if (psk.has_value() && psk->empty()) {
+                  psk.reset();
+                }
+              }
+              callback(std::move(psk), security);
+            }
+        );
+      }
+  );
 }
 
 void NetworkManagerService::refreshSavedConnections(const std::function<void()>& onComplete) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dbus/network/enterprise_credentials.h"
+#include "dbus/network/network_qr.h"
 #include "dbus/network/network_types.h"
 
 #include <functional>
@@ -15,6 +16,8 @@ class INetworkService {
 public:
   using ChangeCallback = std::function<void(const NetworkState&, NetworkChangeOrigin)>;
   using WirelessEnabledCompletion = std::function<void(bool success)>;
+  // The saved key of a network (nullopt: not readable, or none) and how the network authenticates.
+  using WifiSecretCallback = std::function<void(std::optional<std::string> psk, network_qr::Security security)>;
 
   virtual ~INetworkService() = default;
 
@@ -68,4 +71,12 @@ public:
   // False when the request could not be sent; otherwise onComplete reports whether the backend applied it.
   using AutoconnectCompletion = std::function<void(bool success)>;
   virtual bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) = 0;
+  // Reads the key of the saved connection of `ssid` for a share code; `callback` runs once, possibly before this
+  // returns. Backends that cannot read a saved key (iwd and wpa_supplicant keep it out of D-Bus) answer without
+  // one, with Security::Wpa: the caller asks the user to type the password.
+  virtual void requestWifiSecret(const std::string& /*ssid*/, WifiSecretCallback callback) {
+    if (callback) {
+      callback(std::nullopt, network_qr::Security::Wpa);
+    }
+  }
 };

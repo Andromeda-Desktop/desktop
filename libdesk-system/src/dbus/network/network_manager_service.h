@@ -92,6 +92,8 @@ public:
   [[nodiscard]] bool supportsAutoconnect() const noexcept override { return true; }
   // Rewrites connection.autoconnect on every saved profile of the SSID. False when NetworkManager is off the bus.
   bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override;
+  // GetSecrets of the saved Wi-Fi profile of `ssid`; answers without a key when NetworkManager has none or refuses.
+  void requestWifiSecret(const std::string& ssid, WifiSecretCallback callback) override;
 
 private:
   // full = false: access points and state only, for scan results and signal strength.
