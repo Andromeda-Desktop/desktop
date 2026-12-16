@@ -1,0 +1,31 @@
+name: Verify document Open receiver
+on:
+  push:
+    branches: [ci/document-open-transport-bf5f7c4]
+    paths: [.github/workflows/document-open-test.yml]
+permissions:
+  contents: read
+jobs:
+  document-open:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bf5f7c4d695e3fc35ec6e11eb1dcbe6a21fc338d
+          persist-credentials: false
+      - name: Compile real receiver and check against two disposable session buses
+        run: |
+          docker run --rm --volume "$PWD:/src:ro" --workdir /src ubuntu:26.04 bash -euxo pipefail -c "
+            apt-get -o Acquire::Retries=5 update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends g++ pkg-config libsdbus-c++-dev libsystemd-dev dbus-daemon dbus-bin meson
+            g++ -std=c++23 -pthread -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wno-missing-field-initializers \
+              -Ilibdesk-app/src -Ilibdesk-system/src -Ilibdesk-system -Ilibdesk-ui/src \
+              libdesk-app/tests/single_instance_test.cpp libdesk-app/src/app/single_instance.cpp \
+              libdesk-system/src/dbus/session_bus.cpp protocol/log.cpp protocol/os_posix.cpp \
+              \$(pkg-config --cflags --libs sdbus-c++) -o /tmp/single_instance_test
+            dbus-run-session --config-file=libdesk-app/tests/isolated-bus.conf -- /tmp/single_instance_test
+            for repetition in 1 2 3; do
+              bash libdesk-app/tests/document_open_bus.sh /tmp/single_instance_test
+            done
+          "
