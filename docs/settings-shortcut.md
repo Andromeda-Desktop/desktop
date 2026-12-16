@@ -29,8 +29,13 @@ different from choosing a specific window in the switcher.
 Cold open, explicit toggle, deep links, gestures, other utilities, legacy
 shells and third-party applications keep their existing paths. Decline
 unsettled placements, unsupported window groups and ambiguous destinations
-rather than moving a different window. This is not a generic move API.
+rather than moving a different window. During a workspace transition or a
+conflicting fullscreen or pending interaction, the shortcut is a no-op;
+retry after it settles. Refuse moves between different layouts rather than
+silently floating a tile or tiling a float. This is not a generic move API.
 
 Verify with the compositor unit tests and `tests/e2e/settings_shortcut.sh`
 on an isolated desktop with test IPC and the actual shell in the configured
-bindir. An ordinary test client is not the session shell.
+bindir. This replay uses simulated seat input on one headless output, not
+hardware. Test the two-output and unsaved-edit cases separately. An
+ordinary test client is not the session shell.

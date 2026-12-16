@@ -393,10 +393,13 @@ namespace andromeda {
     }
     Output* output = input->keyboard_state.focused_surface ? focusedOutput()
         : outputAt(cursor()->wlr()->x, cursor()->wlr()->y);
-    Workspace* target = output && output->onDesktop() && output->workspaceGroup()
+    const auto usable = [](const Output* candidate) {
+      return candidate && candidate->onDesktop() && !candidate->dpmsOff() && !candidate->mirrorSource();
+    };
+    Workspace* target = usable(output) && output->workspaceGroup()
         ? output->workspaceGroup()->active() : nullptr;
     Workspace* source = view.workspace();
-    if (!source || !source->group() || !source->group()->output() || !source->group()->output()->onDesktop()
+    if (!source || !source->group() || !usable(source->group()->output())
         || !target || !target->active() || source->switchTransitionActive() || target->switchTransitionActive()
         || source->displacedWorkspace() || target->displacedWorkspace()) {
       return nullptr;
@@ -427,6 +430,13 @@ namespace andromeda {
       return view.onActiveWorkspace() && view.shown() ? target : nullptr;
     }
     if (view.onActiveWorkspace() || view.shown()) {
+      return nullptr;
+    }
+    // MovedView auto-floats tiles in a floating layout; addView can also retile a
+    // layout-floated view. A shortcut must not silently change placement in either direction.
+    if (source->layoutMode() != target->layoutMode()
+        || (view.tiled() && target->layoutMode() == LayoutMode::Floating)
+        || (view.layoutFloated() && target->layoutMode() != LayoutMode::Floating)) {
       return nullptr;
     }
     // A selected tab isn't itself hidden. Don't pull it out of a group either.

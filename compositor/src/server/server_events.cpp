@@ -975,8 +975,15 @@ namespace andromeda {
     }
   }
 
+  void Server::invalidateSettingsShortcut() {
+    // Invalidate the serial itself, even if the same objects become active again before the reply.
+    if (m_desktopShell) {
+      m_desktopShell->cancelSettingsShortcut();
+    }
+  }
+
   void Server::notifyInputActivity() {
-    ++m_presentationGeneration;
+    invalidateSettingsShortcut();
     wakeDpmsOutputs();
     notifyIdleActivity();
   }
@@ -1079,7 +1086,7 @@ namespace andromeda {
   }
 
   void Server::scheduleIpcWorkspacesEvent() {
-    ++m_presentationGeneration;
+    invalidateSettingsShortcut();
     // Outputs report their active workspace and focus, which move with the workspace list.
     scheduleIpcOutputsEvent();
     if (m_ipcWorkspacesPacer != nullptr) {

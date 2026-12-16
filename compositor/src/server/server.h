@@ -721,9 +721,7 @@ namespace andromeda {
 
   private:
     friend class DesktopShell;
-    // Invalidate outstanding presentations on a later input, desktop change or lock, even if the same
-    // objects become active again before the shell replies.
-    uint64_t m_presentationGeneration = 0;
+    void invalidateSettingsShortcut();
     [[nodiscard]] Workspace* settingsShortcutTarget(View& view) const;
     void presentSettings(View& view, Workspace& target);
     friend class EisInput;

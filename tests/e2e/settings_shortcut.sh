@@ -13,6 +13,11 @@ fi
 boot_headless 1
 cat >> "$RUNTIME/andromeda.toml" <<'TOML'
 focus_on_activate = false
+[layout]
+mode = "scrolling"
+[[window_rule]]
+match.app_id = "^dev.noctalia.Noctalia$"
+default_floating = false
 [output.HEADLESS-1]
 workspaces = 3
 [keybinds]
@@ -41,6 +46,8 @@ with_noctalia '
   poll_for 5 opened || fail "Settings not open"
   settle_shell
   id=$(settings | jq -er ".[0].id | select(length > 0)")
+  tiled() { settings | jq -e ".[0].floating == false" > /dev/null; }
+  tiled || fail "Settings fixture must start tiled"
   ws1=$(workspace)
   "$ANDROMEDA" msg workspace-next > /dev/null
   settle_shell
@@ -52,7 +59,8 @@ with_noctalia '
   settle_shell
   unchanged || fail "program action caused a move or activation"
   shortcut
-  poll_for 5 presented || fail "physical Mod+I did not summon the same root"
+  poll_for 5 presented || fail "simulated seat Mod+I did not summon the same root"
+  tiled || fail "summon changed placement"
   [[ $(workspace) == "$ws2" ]] || fail "summon visited the old workspace"
   shortcut
   presented && [[ $(workspace) == "$ws2" ]] || fail "a second press toggled or replaced the window"
@@ -62,6 +70,13 @@ with_noctalia '
   settle_shell
   ws2=$(workspace)
   unchanged || fail "could not hide the same window a second time"
+  "$ANDROMEDA" msg workspace-set-layout:floating > /dev/null
+  settle_shell
+  "$ANDROMEDA" workspaces --json | jq -e ".[] | select(.active and .layout == \"floating\")" > /dev/null
+  shortcut
+  unchanged && tiled || fail "summon would have floated a tile on another layout"
+  "$ANDROMEDA" msg workspace-set-layout:scrolling > /dev/null
+  settle_shell
   printf "\n[[window_rule]]\nmatch.app_id = \"^dev.noctalia.Noctalia$\"\nfocus_on_activate = false\n" >> "$RUNTIME/andromeda.toml"
   "$ANDROMEDA" msg config-reload > /dev/null
   settle_shell

@@ -86,8 +86,7 @@ namespace andromeda {
       if (self->m_settingsOwner == resource) {
         self->m_settingsOwner = nullptr;
         self->m_settings.reset();
-        self->m_shortcut.cancel();
-        self->m_presentation = {};
+        self->cancelSettingsShortcut();
       }
       if (self->m_freezeOwner == resource) {
         self->m_freezeOwner = nullptr;
@@ -416,13 +415,13 @@ namespace andromeda {
     if (!view || !view->toplevel() || view->rootSurface() != root || view->placementRoot() != view) {
       return;
     }
-    self->m_shortcut.cancel();
+    self->cancelSettingsShortcut();
     self->m_settingsOwner = resource;
     self->m_settings = view; // Ref expires at unmap, including a subsequent remap of this wl_surface.
   }
 
   void DesktopShell::offerSettingsShortcut() {
-    m_shortcut.cancel();
+    cancelSettingsShortcut();
     if (!m_settingsOwner || !m_server.isSessionShell(wl_resource_get_client(m_settingsOwner))) {
       return;
     }
@@ -437,7 +436,7 @@ namespace andromeda {
         .output = target->group()->output(),
         .config = configStore().generation(),
     };
-    const auto serial = m_shortcut.offer(m_settingsOwner, monotonicMs(), m_server.m_presentationGeneration);
+    const auto serial = m_shortcut.offer(m_settingsOwner, monotonicMs());
     dsk_shell_v1_send_settings_shortcut(m_settingsOwner, serial);
   }
 
@@ -445,7 +444,7 @@ namespace andromeda {
       wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
   ) {
     DesktopShell* self = shellFrom(resource);
-    if (!self || !self->m_shortcut.take(resource, serial, monotonicMs(), self->m_server.m_presentationGeneration)) {
+    if (!self || !self->m_shortcut.take(resource, serial, monotonicMs())) {
       return;
     }
     const Presentation offer = std::exchange(self->m_presentation, Presentation{});
