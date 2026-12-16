@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -87,6 +88,13 @@ public:
   [[nodiscard]] float backgroundRadius() const noexcept {
     return m_bgEnabled ? std::round(m_bgRadius * m_baseScale) : 0.0F;
   }
+  // The glass tint of a background in the theme colour, which the compositor may draw and adapt to the backdrop; a
+  // background in a colour the user picked has none.
+  [[nodiscard]] std::optional<float> themedGlassTint() const noexcept {
+    return m_bgEnabled && m_bgColor.role == ColorRole::SolidRegular ? std::optional{m_bgColor.alpha} : std::nullopt;
+  }
+  // The compositor draws the background's tint: the background box paints nothing.
+  void setGlassDrawn(bool drawn);
 
   virtual bool applySetting(
       const std::string& key, const WidgetSettingValue& value,
@@ -172,6 +180,7 @@ protected:
   FrameTickRequestCallback m_frameTickRequestCallback;
 
   bool m_bgEnabled = false;
+  bool m_glassDrawn = false;
   ColorSpec m_bgColor;
   float m_bgRadius = 0.0F;
   float m_bgPadding = 0.0F;
