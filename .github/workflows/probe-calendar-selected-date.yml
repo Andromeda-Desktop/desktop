@@ -43,8 +43,14 @@ jobs:
       - name: Build just the shell, compositor and needed input client
         run: |
           set -o pipefail
+          # Docker Hub authentication returned 429. Use Canonical's Ubuntu 26.04 LTS ECR image.
+          # Apply the registry switch only in a temporary copy of the image preparation script.
+          builder=$(mktemp "$PWD/tools/.calendar-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed 's|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:$VERSION|' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'FROM public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
           for attempt in 1 2 3 4; do
-            if UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04; then break; fi
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
             test "$attempt" -lt 4 || exit 1
             sleep 15
           done
