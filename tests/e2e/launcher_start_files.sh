@@ -88,7 +88,7 @@ BEFORE_NOCTALIA='
     "$POINTER" "$ow" "$oh" keyboard-only mod logo tap 18 mod none > /dev/null
     expect_launch "$1" "Mod+E $2"
     before=$(count)
-    click_start_files
+    press_start_files
     expect_launch "$1" "Start $2"
     wait_for "Start did not close after accepting Files" closed
   }
@@ -106,7 +106,7 @@ BEFORE_NOCTALIA='
   mkdir -p "$RUNTIME/removed"
   mv "$HOME/.local/share/applications"/w07-*.desktop "$RUNTIME/removed/"
   before=$(count)
-  click_start_files
+  press_start_files
   settle_shell
   [[ -n $(layer) && $(count) == "$before" ]] || fail "Start launched something or closed with no manager installed"
   [[ $("$NOCTALIA" msg default-app-open files || true) == "error: no files app installed" ]] || fail "no-manager fixture invalid"
