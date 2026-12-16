@@ -53,6 +53,8 @@ jobs:
                 mkdir -p "$OUT"
                 bash tests/e2e/files_picker.sh 2>&1 | tee "$OUT/walkthrough.log" || status=1
               done
+              OUT=/src/artifacts/files-save-browser/options PICKER_WIDTH=760 bash tests/e2e/picker-modes.sh 1 light || status=1
+              OUT=/src/artifacts/files-save-browser/modes PICKER_WIDTH=800 bash tests/e2e/picker-modes.sh 1 dark || status=1
               exit $status
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
