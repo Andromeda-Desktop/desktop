@@ -3,6 +3,7 @@
 #include "core/poll_loop.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <optional>
@@ -47,6 +48,9 @@ int main(int argc, char** argv) {
       std::vector<pollfd> fds;
       loop.prepare(fds);
       if (poll(fds.data(), fds.size(), 50) < 0) {
+        if (errno == EINTR) {
+          continue;
+        }
         break;
       }
       loop.dispatch(fds);
@@ -76,18 +80,38 @@ int main(int argc, char** argv) {
   if (!wait("both engines pause", [&] { return a.state().paused && b.state().paused; })) {
     return 1;
   }
+  if (!wait("second engine has an embedded subtitle", [&] {
+        return std::ranges::any_of(b.state().tracks, [](const MpvPlayer::Track& track) {
+          return track.kind == Kind::Subtitle && !track.external;
+        });
+      })) {
+    return 1;
+  }
+  const auto embedded = std::ranges::find_if(b.state().tracks, [](const MpvPlayer::Track& track) {
+    return track.kind == Kind::Subtitle && !track.external;
+  })->id;
+  b.selectTrack(Kind::Subtitle, embedded);
+  if (!wait("second engine selects its embedded subtitle", [&] { return subtitle(b) == embedded; })) {
+    return 1;
+  }
   const double positionB = b.state().position;
   a.seekTo(4.0);
-  b.selectTrack(Kind::Subtitle, 0);
   a.addSubtitle(argv[2]);
   if (!wait("seek and external subtitle stay with the first engine", [&] {
         return !a.seekPending() && std::abs(a.state().position - 4.0) < 0.3
                && std::ranges::any_of(a.state().tracks, [](const MpvPlayer::Track& track) {
                     return track.kind == Kind::Subtitle && track.external && track.selected;
                   })
-               && subtitle(b) == 0;
+               && subtitle(b) == embedded;
       }) || std::abs(b.state().position - positionB) >= 0.3
          || std::ranges::any_of(b.state().tracks, [](const MpvPlayer::Track& track) { return track.external; })) {
+    return 1;
+  }
+
+  const auto external = subtitle(a);
+  b.selectTrack(Kind::Subtitle, 0);
+  if (!wait("second engine can switch off its own subtitle", [&] { return subtitle(b) == 0; })
+      || external == 0 || subtitle(a) != external) {
     return 1;
   }
 
