@@ -594,6 +594,22 @@ void CalendarPage::focusToday() {
   m_eventsDirty = true;
 }
 
+CalendarPage::Navigation CalendarPage::navigation() const {
+  return {{m_selectedYear, m_selectedMonth, m_selectedDay}, m_monthOffset,
+          m_eventsScroll != nullptr ? m_eventsScroll->scrollOffset() : 0.0F};
+}
+
+void CalendarPage::restoreNavigation(const Navigation& navigation) {
+  m_selectedYear = navigation.selected.year;
+  m_selectedMonth = navigation.selected.month;
+  m_selectedDay = navigation.selected.day;
+  m_monthOffset = navigation.monthOffset;
+  m_eventsDirty = true;
+  if (m_eventsScroll != nullptr) {
+    m_eventsScroll->requestScrollToOffset(navigation.eventScrollOffset);
+  }
+}
+
 void CalendarPage::onClose() {
   m_eventFadeTimer.stop();
   cancelMonthSlide();

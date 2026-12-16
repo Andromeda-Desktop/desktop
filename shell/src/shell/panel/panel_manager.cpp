@@ -746,6 +746,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   }
   auto barConfig = std::move(*barConfigOpt);
   if (reanchor) {
+    if (continuingPage && m_sceneRoot != nullptr) {
+      m_activePanel->beforeOutputRetarget();
+    }
     destroyPanelNow();
   }
 

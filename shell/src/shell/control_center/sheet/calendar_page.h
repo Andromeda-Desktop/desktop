@@ -38,6 +38,14 @@ public:
   bool handleKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
   void onClose() override;
 
+  struct Navigation {
+    calendar_view::Date selected;
+    int monthOffset;
+    float eventScrollOffset;
+  };
+  [[nodiscard]] Navigation navigation() const;
+  void restoreNavigation(const Navigation& navigation);
+
 private:
   void focusToday();
   void moveSelection(int days);

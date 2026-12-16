@@ -35,6 +35,8 @@ public:
   [[nodiscard]] virtual OutputPolicy outputPolicy() const { return OutputPolicy::Shared; }
   virtual void onOpen(std::string_view context) { (void)context; }
   virtual void onClose() {}
+  // Snapshot interaction state before a same-panel output continuation tears down its scene.
+  virtual void beforeOutputRetarget() {}
   virtual void onIconThemeChanged() {}
   virtual void scrollFocusedInputIntoView(InputArea* area) { (void)area; }
   [[nodiscard]] virtual bool isContextActive(std::string_view context) const {
