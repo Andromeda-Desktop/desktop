@@ -14,12 +14,22 @@ jobs:
           persist-credentials: false
       - name: Build isolated Ubuntu toolchain
         run: |
-          UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
-          docker build --progress=plain -t shell-outcomes - <<EOF
+          # Ubuntu archive mirrors may be mid-sync; never skip index validation.
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep $((30 * attempt))
+          done
+          for attempt in 1 2 3; do
+          if docker build --progress=plain -t shell-outcomes - <<EOF
           FROM andromeda-build:ubuntu-26.04
           RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y -qq --no-install-recommends dbus-daemon
           RUN groupadd -o -g $(id -g) suite && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M suite
           EOF
+          then break; fi
+          test "$attempt" -lt 3 || exit 1
+          sleep $((30 * attempt))
+          done
       - name: Compile authorization outcome sources
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src shell-outcomes bash -euo pipefail -c '
