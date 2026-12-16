@@ -108,7 +108,8 @@
       <arg name="job" type="o" direction="out" />
     </method>
     <!-- A job on one file system; its Result is JSON: root, total, categories [[name, bytes]], largest
-         [[path, bytes]], trash, caches, old_downloads, old_download_items [[path, bytes]], scanned_at. A scan younger
+         [[path, bytes]], trash, caches, old_downloads, old_download_items [[path, bytes]],
+         old_download_candidates (opaque array for TrashOldDownloads), scanned_at. A scan younger
          than 10 min is reused unless fresh. Bytes are on disk; hard links count once. -->
     <method name="StorageScan">
       <arg name="root" type="ay" direction="in" />
@@ -118,6 +119,11 @@
     <!-- "caches" or "home-trash" only; a session job whose Result is JSON {removed, skipped}. -->
     <method name="StorageCleanup">
       <arg name="kind" type="s" direction="in" />
+      <arg name="job" type="o" direction="out" />
+    </method>
+    <!-- Revalidate the supplied StorageScan candidates; Result is JSON {removed, skipped}, with Undo for moves. -->
+    <method name="TrashOldDownloads">
+      <arg name="candidates" type="s" direction="in" />
       <arg name="job" type="o" direction="out" />
     </method>
     <!-- (path, bytes, is_dir) in path, largest first; folder sizes from the last StorageScan covering it. -->

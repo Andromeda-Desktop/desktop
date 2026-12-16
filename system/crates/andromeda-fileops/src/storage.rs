@@ -16,7 +16,8 @@ use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, ResolveFlags, openat
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
-use crate::ops::{Control, OpError, OpResult};
+use crate::ops::{Control, OpError, OpResult, UndoStep};
+use crate::trash;
 
 /// A scan younger than this is reused.
 const CACHE_AGE: Duration = Duration::from_secs(600);
@@ -108,10 +109,111 @@ pub struct Summary {
     pub cache_location: Option<PathBuf>,
     /// Downloads not changed for 90 days, largest first (at most 500).
     pub old_download_items: Vec<(PathBuf, u64)>,
+    #[serde(default)]
+    pub old_download_candidates: Vec<OldDownload>,
     pub scanned_at: u64,
     /// Read back from the disk cache of an earlier daemon run: the page shows it and asks for a fresh scan.
     #[serde(default)]
     pub cached: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct OldDownload {
+    path: PathBuf,
+    bytes: u64,
+    identity: FileIdentity,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+struct FileIdentity {
+    device: u64,
+    inode: u64,
+    size: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl FileIdentity {
+    fn from(meta: &fs::Metadata) -> Self {
+        Self {
+            device: meta.dev(),
+            inode: meta.ino(),
+            size: meta.len(),
+            modified: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        }
+    }
+}
+
+fn old_download(meta: &fs::Metadata, now: SystemTime) -> bool {
+    meta.is_file() && meta.modified().is_ok_and(|m| now.duration_since(m).is_ok_and(|age| age > OLD_DOWNLOAD))
+}
+
+pub fn parse_old_download_candidates(json: &str) -> Option<Vec<OldDownload>> {
+    let items: Vec<OldDownload> = serde_json::from_str(json).ok()?;
+    (!items.is_empty() && items.len() <= MAX_OLD_ITEMS).then_some(items)
+}
+
+pub fn trash_old_downloads(items: &[OldDownload], ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<CleanupReport>) {
+    let home = home();
+    let scope = CleanupScope::from_env(&home);
+    let result = match scope.trash {
+        Some(destination) => trash_old_downloads_rooted(&home, &destination, items, ctl),
+        None => (Vec::new(), Err(OpError::Io(home.clone(), io::Error::other("Home Trash is outside the home scan")))),
+    };
+    invalidate(&home, &[home.as_path()]);
+    result
+}
+
+fn trash_old_downloads_rooted(
+    home: &Path,
+    destination: &Path,
+    items: &[OldDownload],
+    ctl: &dyn Control,
+) -> (Vec<UndoStep>, OpResult<CleanupReport>) {
+    let home_fd = match openat(CWD, home, CLEAN_DIR, Mode::empty()) {
+        Ok(fd) => fd,
+        Err(e) => return (Vec::new(), Err(OpError::Io(home.to_path_buf(), e.into()))),
+    };
+    let downloads = home.join("Downloads");
+    let mut seen = HashSet::new();
+    let mut undo = Vec::new();
+    let mut report = CleanupReport::default();
+    let mut bytes: u64 = 0;
+    for item in items {
+        if ctl.cancelled() {
+            return (undo, Err(OpError::Cancelled));
+        }
+        if !item.path.starts_with(&downloads) || item.path == downloads || scoped(home, &item.path).is_none()
+            || !seen.insert(&item.path)
+        {
+            report.skipped += 1;
+            continue;
+        }
+        let result = trash::trash_candidate(&item.path, destination, || {
+            let rel = item.path.strip_prefix(home).expect("scoped candidate");
+            let relative_parent = rel.parent().expect("candidate is in Downloads");
+            let name = rel.file_name().expect("candidate has a file name");
+            let parent = clean_open(&home_fd, relative_parent)?;
+            // O_PATH | O_NOFOLLOW obtains metadata for the name itself without
+            // attempting to read it or following a symlink at the final component.
+            let source = openat2(
+                &parent, name, OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty(), CLEAN_RESOLVE,
+            )?;
+            let meta = fs::File::from(source).metadata()?;
+            Ok((!ctl.cancelled() && old_download(&meta, SystemTime::now()) && FileIdentity::from(&meta) == item.identity)
+                .then(|| (parent, name.to_os_string())))
+        });
+        if let Ok(Some(entry)) = result {
+            undo.push(UndoStep::Trashed(entry));
+            report.removed += 1;
+            bytes = bytes.saturating_add(item.bytes);
+        } else {
+            report.skipped += 1;
+        }
+        ctl.progress(report.removed, bytes, &item.path);
+    }
+    if ctl.cancelled() { (undo, Err(OpError::Cancelled)) } else { (undo, Ok(report)) }
 }
 
 struct Cache {
@@ -393,11 +495,10 @@ struct Part {
     /// Bytes of the files directly in each folder (every folder walked has an entry).
     direct: HashMap<PathBuf, u64>,
     per_category: HashMap<Category, u64>,
-    old_items: Vec<(PathBuf, u64)>,
+    old_items: Vec<OldDownload>,
     total: u64,
     trash: u64,
     caches: u64,
-    old: u64,
     files: u64,
     skipped: u64,
 }
@@ -501,11 +602,8 @@ impl Walk<'_> {
                         part.trash += bytes;
                     } else if in_cache {
                         part.caches += bytes;
-                    } else if path.starts_with(&self.downloads)
-                        && meta.modified().is_ok_and(|m| self.now.duration_since(m).is_ok_and(|age| age > OLD_DOWNLOAD))
-                    {
-                        part.old += bytes;
-                        part.old_items.push((path, bytes));
+                    } else if path.starts_with(&self.downloads) && path.to_str().is_some() && old_download(&meta, self.now) {
+                        part.old_items.push(OldDownload { path, bytes, identity: FileIdentity::from(&meta) });
                     }
                 }
             } else {
@@ -564,7 +662,7 @@ fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Contr
     let mut dirs: HashMap<PathBuf, u64> = HashMap::new();
     let mut per_category: HashMap<Category, u64> = HashMap::new();
     let mut old_items = Vec::new();
-    let (mut total, mut trash_bytes, mut cache_bytes, mut old_bytes, mut files) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut total, mut trash_bytes, mut cache_bytes, mut files) = (0u64, 0u64, 0u64, 0u64);
     let mut skipped = 0;
     for part in parts {
         skipped += part.skipped;
@@ -576,7 +674,6 @@ fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Contr
         total += part.total;
         trash_bytes += part.trash;
         cache_bytes += part.caches;
-        old_bytes += part.old;
         files += part.files;
     }
     // Deepest folders first, each adds its sum to its parent: every folder then holds all bytes under it.
@@ -594,7 +691,7 @@ fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Contr
         .filter_map(|c| per_category.get(c).filter(|&&b| b > 0).map(|&b| (c.name().to_owned(), b)))
         .collect();
     categories.sort_by_key(|item| std::cmp::Reverse(item.1));
-    old_items.sort_by_key(|item| std::cmp::Reverse(item.1));
+    old_items.sort_unstable_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
     old_items.truncate(MAX_OLD_ITEMS);
     let summary = Summary {
         root: root.to_path_buf(),
@@ -603,10 +700,11 @@ fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Contr
         largest: largest(root, &dirs),
         trash: if root == home { trash_bytes } else { 0 },
         caches: cache_bytes,
-        old_downloads: old_bytes,
+        old_downloads: old_items.iter().map(|item| item.bytes).sum(),
         skipped,
         cache_location: if root == home { cleanup.caches.clone() } else { None },
-        old_download_items: old_items,
+        old_download_items: old_items.iter().map(|item| (item.path.clone(), item.bytes)).collect(),
+        old_download_candidates: old_items,
         scanned_at: walk.now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
         cached: false,
     };
@@ -621,7 +719,7 @@ fn scan_rooted(root: &Path, home: &Path, cleanup: &CleanupScope, ctl: &dyn Contr
 
 /// The last scan of `root` on disk (`$XDG_CACHE_HOME/andromeda/storage`), so the page shows numbers at once after a
 /// restart while a fresh walk runs.
-const SCAN_CACHE_LOCATION: &str = "andromeda/storage-v2";
+const SCAN_CACHE_LOCATION: &str = "andromeda/storage-v3";
 
 fn saved_path(root: &Path) -> PathBuf {
     let base = xdg_home("XDG_CACHE_HOME", home().join(".cache"));
@@ -768,6 +866,79 @@ mod tests {
     fn scan_with_home(home: &Path, ctl: &dyn Control) -> Summary {
         let scope = CleanupScope::new(home, home.join(".cache"), &home.join(".local/share"));
         scan_rooted(home, home, &scope, ctl).expect("scan")
+    }
+
+    fn age_file(path: &Path) {
+        let then = SystemTime::now() - Duration::from_secs(120 * 24 * 3600);
+        fs::File::open(path).expect("open fixture")
+            .set_times(fs::FileTimes::new().set_modified(then)).expect("date fixture");
+    }
+
+    #[test]
+    fn old_download_cleanup_skips_edited_replaced_and_linked_candidates() {
+        let root = tempfile::tempdir().expect("private fixture");
+        let home = root.path().join("home");
+        let downloads = home.join("Downloads");
+        let data = home.join(".local/share");
+        let destination = data.join("Trash");
+        let linked_parent = downloads.join("directory");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(&linked_parent).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let edited = downloads.join("edited");
+        let replaced = downloads.join("replaced");
+        let moved = downloads.join("unchanged");
+        let linked = linked_parent.join("original");
+        let fresh = downloads.join("fresh");
+        for p in [&edited, &replaced, &moved, &linked, &fresh] {
+            fs::write(p, b"before").unwrap();
+            if p != &fresh { age_file(p); }
+        }
+        let scope = CleanupScope::new(&home, home.join(".cache"), &data);
+        let scan = scan_rooted(&home, &home, &scope, &Quietly).unwrap();
+        assert_eq!(scan.old_download_candidates.len(), 4);
+        let expected = parse_old_download_candidates(&serde_json::to_string(&scan.old_download_candidates).unwrap()).unwrap();
+
+        fs::write(&edited, b"edited").unwrap();
+        fs::write(downloads.join("replacement"), b"same bytes").unwrap();
+        fs::rename(downloads.join("replacement"), &replaced).unwrap();
+        age_file(&replaced); // even a backdated replacement must not be eligible.
+        fs::rename(&linked, outside.join("original")).unwrap();
+        fs::remove_dir(&linked_parent).unwrap();
+        std::os::unix::fs::symlink(&outside, &linked_parent).unwrap();
+
+        let (undo, result) = trash_old_downloads_rooted(&home, &destination, &expected, &Quietly);
+        let result = result.expect("scoped cleanup");
+        assert_eq!((result.removed, result.skipped, undo.len()), (1, 3, 1));
+        assert_eq!(fs::read(&edited).unwrap(), b"edited");
+        assert_eq!(fs::read(&replaced).unwrap(), b"same bytes");
+        assert_eq!(fs::read(outside.join("original")).unwrap(), b"before");
+        assert!(fresh.is_file());
+        assert!(!moved.exists());
+        assert_eq!(fs::read(destination.join("files/unchanged")).unwrap(), b"before");
+        assert_eq!(fs::read_dir(destination.join("info")).unwrap().count(), 1);
+        let UndoStep::Trashed(entry) = &undo[0] else { panic!("expected trash undo") };
+        assert_eq!(trash::restore(entry).unwrap(), moved);
+    }
+
+    #[test]
+    fn old_download_estimate_matches_the_actionable_batch() {
+        let root = tempfile::tempdir().expect("private fixture");
+        let home = root.path();
+        let downloads = home.join("Downloads");
+        fs::create_dir(&downloads).unwrap();
+        for i in 0..=MAX_OLD_ITEMS {
+            let p = downloads.join(format!("item-{i:04}"));
+            fs::write(&p, vec![1u8; 8192]).unwrap();
+            age_file(&p);
+        }
+        let scope = CleanupScope::new(home, home.join(".cache"), &home.join(".local/share"));
+        let scan = scan_rooted(home, home, &scope, &Quietly).unwrap();
+        assert_eq!(scan.old_download_candidates.len(), MAX_OLD_ITEMS);
+        assert_eq!(scan.old_downloads, scan.old_download_candidates.iter().map(|item| item.bytes).sum::<u64>());
+        assert_eq!(scan.old_download_items.len(), MAX_OLD_ITEMS);
+        let all: u64 = fs::read_dir(&downloads).unwrap().map(|entry| on_disk(&entry.unwrap().metadata().unwrap())).sum();
+        assert!(scan.old_downloads < all);
     }
 
     #[test]

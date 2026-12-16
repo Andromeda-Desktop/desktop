@@ -3129,13 +3129,13 @@ void FilesWindow::showStorage() {
       StoragePage::Actions{
           .rebuild = [this] { m_window.requestRebuild(); },
           .trash =
-              [this](std::vector<fs::path> paths, StoragePage::Finished finished) {
+              [this](const std::string& candidates, std::size_t count, StoragePage::Finished finished) {
                 if (m_app.fileOps() == nullptr) {
-                  finished(i18n::tr("files.toast.no-file-ops"));
+                  finished({}, i18n::tr("files.toast.no-file-ops"));
                   return;
                 }
-                startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) {
-                  ops.trashWithResult(paths, std::move(done), std::move(finished));
+                startJob("trash", count, [&](FileOpsClient& ops, auto done) {
+                  ops.trashOldDownloads(candidates, std::move(done), std::move(finished));
                 });
               },
           .open = [this](const fs::path& folder) { m_browser->jump(folder); },

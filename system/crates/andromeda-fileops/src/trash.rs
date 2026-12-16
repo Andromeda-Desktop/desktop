@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -150,6 +151,37 @@ fn shortened(name: &str) -> &str {
 pub fn trash(path: &Path) -> io::Result<Trashed> {
     let path = absolute(path)?;
     let (trash_dir, stored) = trash_for(&path)?;
+    trash_into(path.clone(), trash_dir, stored, |target| {
+        renameat_with(CWD, &path, CWD, target, RenameFlags::NOREPLACE)?;
+        Ok(true)
+    })?
+    .ok_or_else(|| io::Error::other("file check failed"))
+}
+
+/// Move a scoped Downloads candidate only if the last check succeeds. The source
+/// parent is pinned for rename, so an ancestor link cannot redirect the move.
+pub(crate) fn trash_candidate(
+    path: &Path,
+    destination: &Path,
+    check: impl FnOnce() -> io::Result<Option<(OwnedFd, OsString)>>,
+) -> io::Result<Option<Trashed>> {
+    ensure_trash(destination)?;
+    trash_into(path.to_path_buf(), destination.to_path_buf(), path.to_path_buf(), |target| {
+        let Some((parent, name)) = check()? else { return Ok(false) };
+        // Linux rename is conditional on the destination, not the source inode.
+        // Keep the final source check adjacent: a same-name substitution in that
+        // narrow interval is not atomic with this call.
+        renameat_with(&parent, name, CWD, target, RenameFlags::NOREPLACE)?;
+        Ok(true)
+    })
+}
+
+fn trash_into(
+    path: PathBuf,
+    trash_dir: PathBuf,
+    stored: PathBuf,
+    move_item: impl FnOnce(&Path) -> io::Result<bool>,
+) -> io::Result<Option<Trashed>> {
     let base = path.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?.to_string_lossy();
     let base = shortened(&base);
     let date = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S");
@@ -162,15 +194,15 @@ pub fn trash(path: &Path) -> io::Result<Trashed> {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         };
-        info.write_all(format!("[Trash Info]\nPath={encoded}\nDeletionDate={date}\n").as_bytes())?;
+        let written = info.write_all(format!("[Trash Info]\nPath={encoded}\nDeletionDate={date}\n").as_bytes());
         drop(info);
-        return match renameat_with(CWD, &path, CWD, entry.file(), RenameFlags::NOREPLACE) {
-            Ok(()) => Ok(entry),
-            Err(e) => {
+        match written.and_then(|()| move_item(&entry.file())) {
+            Ok(true) => return Ok(Some(entry)),
+            result => {
                 let _ = fs::remove_file(entry.info());
-                Err(e.into())
+                return result.map(|_| None);
             }
-        };
+        }
     }
     unreachable!("u32 names run out")
 }

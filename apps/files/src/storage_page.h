@@ -2,6 +2,7 @@
 
 #include "ui/controls/scroll_view.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -19,10 +20,10 @@ class Node;
 // confirm. The scan runs in andromeda-fileops (StorageScan); the host keeps this object alive while the page shows.
 class StoragePage : public std::enable_shared_from_this<StoragePage> {
 public:
-  using Finished = std::function<void(const std::string& error)>;
+  using Finished = std::function<void(const std::string& json, const std::string& error)>;
   struct Actions {
     std::function<void()> rebuild;
-    std::function<void(std::vector<std::filesystem::path>, Finished)> trash; // host's undo toast and settled result
+    std::function<void(const std::string&, std::size_t, Finished)> trash; // host's undo toast and settled result
     std::function<void(const std::filesystem::path&)> open;             // show the folder in Files
   };
 
@@ -35,7 +36,8 @@ public:
     std::uint64_t caches = 0;
     std::string cacheLocation;
     std::uint64_t oldDownloads = 0;
-    std::vector<std::filesystem::path> oldDownloadItems;
+    std::size_t oldDownloadCount = 0;
+    std::string oldDownloadCandidates;
     std::uint64_t skipped = 0;
     std::uint64_t scannedAt = 0; // seconds since the epoch
     bool cached = false;         // from the daemon's disk cache: may predate changes made while it was down
@@ -59,7 +61,8 @@ private:
 
   void drill(const std::filesystem::path& folder);
   void cleanup(const char* kind);
-  void trashDownloads(std::vector<std::filesystem::path> paths);
+  void trashDownloads(const std::string& candidates, std::size_t count);
+  void cleanupFinished(const std::string& json, const std::string& error, bool downloads);
   void later(std::function<void()> fn);
   [[nodiscard]] std::unique_ptr<Node> buildBar(float s) const;
   [[nodiscard]] std::unique_ptr<Node> buildFolders(float s);

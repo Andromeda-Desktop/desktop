@@ -158,11 +158,18 @@ raise SystemExit(1)
 
   before=$(scan_count)
   click_label before-downloads "Move to Trash"
+  # Two names still look old to the current scan; in fact one was edited and one replaced.
+  printf 'edited after scan\n' > "$HOME_DIR/Downloads/old2.zip"
+  printf 'replaced after scan\n' > "$HOME_DIR/replacement.zip"
+  mv -f "$HOME_DIR/replacement.zip" "$HOME_DIR/Downloads/old3.zip"
   confirm_rightmost downloads-confirm "3 old downloads"
+  wait_for "Downloads did not report the changes" grep -q "old downloads trashed 1, skipped 2" "$OUT/files.log"
   wait_for "the Storage page did not refresh after downloads moved" scan_updated "$before"
   fresh_ui
   capture downloads-result
   [[ ! -e "$HOME_DIR/Downloads/old1.zip" && -e "$HOME_DIR/Downloads/new.zip" ]] || fail "Old Downloads did not settle correctly"
+  grep -Fxq 'edited after scan' "$HOME_DIR/Downloads/old2.zip" || fail "An edited download was trashed"
+  grep -Fxq 'replaced after scan' "$HOME_DIR/Downloads/old3.zip" || fail "A replacement download was trashed"
   grep -E "storage scan [0-9]" "$OUT/files.log" | tail -n1 | grep -q "old downloads 0 in" || fail "Storage kept stale old-download totals"
 
   before=$(scan_count)

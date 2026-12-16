@@ -96,8 +96,9 @@ std::optional<StoragePage::Summary> StoragePage::parse(const std::string& json) 
   for (const auto& l : doc.value("largest", nlohmann::json::array())) {
     out.largest.emplace_back(l.at(0).get<std::string>(), l.at(1).get<std::uint64_t>());
   }
-  for (const auto& d : doc.value("old_download_items", nlohmann::json::array())) {
-    out.oldDownloadItems.emplace_back(d.at(0).get<std::string>());
+  if (auto candidates = doc.find("old_download_candidates"); candidates != doc.end() && candidates->is_array()) {
+    out.oldDownloadCount = candidates->size();
+    out.oldDownloadCandidates = candidates->dump();
   }
   return out;
 }
@@ -165,7 +166,7 @@ void StoragePage::scan(bool fresh) {
     const Summary empty;
     const Summary& sum = self->m_summary ? *self->m_summary : empty;
     kLog.debug("storage scan {} categories, trash {}, caches {}, old downloads {} in {} ms", sum.categories.size(),
-               sum.trash, sum.caches, sum.oldDownloadItems.size(),
+               sum.trash, sum.caches, sum.oldDownloadCount,
                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
     kLog.debug("storage total {}", sum.total);
     self->m_error = self->m_summary ? std::string() : error.empty() ? i18n::tr("files.storage.no-result") : error;
@@ -197,43 +198,48 @@ void StoragePage::cleanup(const char* kind) {
   m_cleanupMessage.clear();
   m_actions.rebuild();
   m_ops->storageCleanup(kind, [weak = weak_from_this()](const std::string& json, const std::string& error) {
-    auto self = weak.lock();
-    if (!self) {
-      return;
+    if (auto self = weak.lock()) {
+      self->cleanupFinished(json, error, false);
     }
-    self->m_cleaning = false;
-    const auto doc = nlohmann::json::parse(json, nullptr, false);
-    if (!error.empty() || !doc.is_object() || !doc.contains("removed") || !doc["removed"].is_number_unsigned() ||
-        !doc.contains("skipped") || !doc["skipped"].is_number_unsigned()) {
-      self->m_cleanupPartial = true;
-      self->m_cleanupMessage = error.empty() ? i18n::tr("files.storage.cleanup-error") : error;
-    } else {
-      const auto removed = doc["removed"].get<std::uint64_t>();
-      const auto skipped = doc["skipped"].get<std::uint64_t>();
-      self->m_cleanupPartial = skipped != 0;
-      self->m_cleanupMessage = skipped == 0 ? i18n::tr("files.storage.cleaned", "removed", removed)
-                                            : i18n::tr("files.storage.cleaned-partial", "removed", removed, "skipped", skipped);
-      kLog.debug("storage cleanup removed {}, skipped {}", removed, skipped);
-    }
-    self->refreshAfterFileChange();
   });
 }
 
-void StoragePage::trashDownloads(std::vector<fs::path> paths) {
-  if (!m_actions.trash || m_scanning || m_cleaning) {
+void StoragePage::trashDownloads(const std::string& candidates, std::size_t count) {
+  if (!m_actions.trash || m_scanning || m_cleaning || count == 0) {
     return;
   }
   m_cleaning = true;
   m_cleanupMessage.clear();
   m_actions.rebuild();
-  m_actions.trash(std::move(paths), [weak = weak_from_this()](const std::string& error) {
+  m_actions.trash(candidates, count, [weak = weak_from_this()](const std::string& json, const std::string& error) {
     if (auto self = weak.lock()) {
-      self->m_cleaning = false;
-      self->m_cleanupPartial = !error.empty();
-      self->m_cleanupMessage = error.empty() ? i18n::tr("files.storage.old-downloads-moved") : error;
-      self->refreshAfterFileChange();
+      self->cleanupFinished(json, error, true);
     }
   });
+}
+
+void StoragePage::cleanupFinished(const std::string& json, const std::string& error, bool downloads) {
+  m_cleaning = false;
+  const auto doc = nlohmann::json::parse(json, nullptr, false);
+  if (!error.empty() || !doc.is_object() || !doc.contains("removed") || !doc["removed"].is_number_unsigned() ||
+      !doc.contains("skipped") || !doc["skipped"].is_number_unsigned()) {
+    m_cleanupPartial = true;
+    m_cleanupMessage = error.empty() ? i18n::tr("files.storage.cleanup-error") : error;
+  } else {
+    const auto removed = doc["removed"].get<std::uint64_t>();
+    const auto skipped = doc["skipped"].get<std::uint64_t>();
+    m_cleanupPartial = skipped != 0;
+    if (downloads) {
+      m_cleanupMessage = skipped == 0 ? i18n::tr("files.storage.downloads-moved", "removed", removed)
+                                      : i18n::tr("files.storage.downloads-moved-partial", "removed", removed, "skipped", skipped);
+      kLog.debug("old downloads trashed {}, skipped {}", removed, skipped);
+    } else {
+      m_cleanupMessage = skipped == 0 ? i18n::tr("files.storage.cleaned", "removed", removed)
+                                      : i18n::tr("files.storage.cleaned-partial", "removed", removed, "skipped", skipped);
+      kLog.debug("storage cleanup removed {}, skipped {}", removed, skipped);
+    }
+  }
+  refreshAfterFileChange();
 }
 
 void StoragePage::drill(const fs::path& folder) {
@@ -425,11 +431,11 @@ std::unique_ptr<Node> StoragePage::buildRecommendations(float s) {
             i18n::tr("files.storage.empty-home-confirm"), i18n::tr("files.storage.empty-trash"),
             [this] { cleanup("home-trash"); }, {});
   const fs::path downloads = fs::path(g_get_home_dir()) / "Downloads";
-  recommend(Confirm::OldDownloads, i18n::tr("files.storage.old-downloads"), sum.oldDownloads,
+  recommend(Confirm::OldDownloads, i18n::tr("files.storage.old-downloads"), sum.oldDownloadCount == 0 ? 0 : sum.oldDownloads,
             i18n::tr("files.storage.trash-action"),
-            i18n::trp("files.storage.trash-confirm", static_cast<long>(sum.oldDownloadItems.size())),
+            i18n::trp("files.storage.trash-confirm", static_cast<long>(sum.oldDownloadCount)),
             i18n::tr("files.storage.trash-button"),
-            [this, items = sum.oldDownloadItems] { trashDownloads(items); },
+            [this, candidates = sum.oldDownloadCandidates, count = sum.oldDownloadCount] { trashDownloads(candidates, count); },
             m_actions.open ? std::function<void()>([this, downloads] { m_actions.open(downloads); }) : nullptr);
   recommend(Confirm::Caches, i18n::tr("files.storage.caches"), sum.cacheLocation.empty() ? 0 : sum.caches,
             i18n::tr("files.storage.clear-action"),
