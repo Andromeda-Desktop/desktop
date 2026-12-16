@@ -1,0 +1,130 @@
+name: Verify Files exact hidden reveal
+on:
+  push:
+    branches: [ci/files-139-hidden-replay]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+      - name: Check source and build isolated Ubuntu 26.04 image
+        run: |
+          test "$(git hash-object libdesk-ui/src/core/files/file_model.cpp)" = "c939c4861ef1679d28b7f6607dbce02d8a42cf42"
+          test "$(git hash-object libdesk-ui/src/core/files/file_model.h)" = "7d56f11a334da8f38d4f555a75b9cec16af83056"
+          test "$(git hash-object libdesk-ui/src/ui/files/file_browser.cpp)" = "fcc764522016ace5eb03ed8ce9996ec77cf4f4f1"
+          test "$(git hash-object libdesk-ui/src/ui/files/file_browser.h)" = "edbc35d4c62a661a9c21b1950b4c051a38db8057"
+          test "$(git hash-object tests/e2e/files_filemanager1.sh)" = "350b2f74590792ece155a7cb21f6697e6aaa873c"
+          bash -n tests/e2e/files_filemanager1.sh
+          python3 tools/core-check.py
+          for attempt in 1 2 3; do
+          if UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+          then break; fi
+          test "$attempt" -lt 3 || exit 1
+          sleep $((attempt*30))
+          done
+          for attempt in 1 2 3; do
+          if docker build -t files-reveal-test - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install --no-install-recommends -y -qq dbus-daemon python3-gi clang grim jq libglib2.0-bin libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data libxcb-xtest0-dev libei-dev
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+          then break; fi
+          test "$attempt" -lt 3 || exit 1
+          sleep $((attempt*30))
+          done
+      - name: Build the original grouped reveal on pinned main
+        run: |
+          git show 8a7a8e7727f748434c20660b1918290d1ba44315:libdesk-ui/src/core/files/file_model.cpp > libdesk-ui/src/core/files/file_model.cpp
+          git show 8a7a8e7727f748434c20660b1918290d1ba44315:libdesk-ui/src/core/files/file_model.h > libdesk-ui/src/core/files/file_model.h
+          git show 8a7a8e7727f748434c20660b1918290d1ba44315:libdesk-ui/src/ui/files/file_browser.cpp > libdesk-ui/src/ui/files/file_browser.cpp
+          git show 8a7a8e7727f748434c20660b1918290d1ba44315:libdesk-ui/src/ui/files/file_browser.h > libdesk-ui/src/ui/files/file_browser.h
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold files-reveal-test bash -euxc '
+              tools/build.sh tools/build-libghostty.sh
+              tools/build.sh meson setup apps/files/build apps/files --prefix=/usr --buildtype=debug
+              tools/build.sh ninja -C apps/files/build -j4 andromeda-files
+            '
+      - name: Prepare headless compositor
+        run: |
+          test -c /dev/udmabuf || sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          test -c /dev/udmabuf
+          sudo chmod g+rw /dev/udmabuf
+      - name: Reproduce the mixed request on the unchanged control
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            --device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)" -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold files-reveal-test bash -euxo pipefail -c '
+              tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
+                -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+              tools/build.sh ninja -C compositor/build-debug -j4 andromeda tests/pointer-client
+              export OUT=/src/artifacts/files-reveal/baseline
+              mkdir -p "$OUT"
+              if bash -e tests/e2e/files_filemanager1.sh 2>&1 | tee "$OUT/walkthrough.log"; then exit 1; fi
+              grep -F "FAIL: mixed reveal omitted or confused hidden siblings" "$OUT/walkthrough.log"
+              grep -E "selected 1 of 3 in .*/Mixed" "$OUT/files.log"
+            '
+      - name: Rebuild Files on the exact follow-up sources
+        run: |
+          git show 13002c444c54511aac73c5ee30f99898ec8e3c9c:libdesk-ui/src/core/files/file_model.cpp > libdesk-ui/src/core/files/file_model.cpp
+          git show 13002c444c54511aac73c5ee30f99898ec8e3c9c:libdesk-ui/src/core/files/file_model.h > libdesk-ui/src/core/files/file_model.h
+          git show 13002c444c54511aac73c5ee30f99898ec8e3c9c:libdesk-ui/src/ui/files/file_browser.cpp > libdesk-ui/src/ui/files/file_browser.cpp
+          git show 13002c444c54511aac73c5ee30f99898ec8e3c9c:libdesk-ui/src/ui/files/file_browser.h > libdesk-ui/src/ui/files/file_browser.h
+          test "$(git hash-object libdesk-ui/src/core/files/file_model.cpp)" = "c939c4861ef1679d28b7f6607dbce02d8a42cf42"
+          test "$(git hash-object libdesk-ui/src/core/files/file_model.h)" = "7d56f11a334da8f38d4f555a75b9cec16af83056"
+          test "$(git hash-object libdesk-ui/src/ui/files/file_browser.cpp)" = "fcc764522016ace5eb03ed8ce9996ec77cf4f4f1"
+          test "$(git hash-object libdesk-ui/src/ui/files/file_browser.h)" = "edbc35d4c62a661a9c21b1950b4c051a38db8057"
+          test "$(git hash-object tests/e2e/files_filemanager1.sh)" = "350b2f74590792ece155a7cb21f6697e6aaa873c"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold files-reveal-test bash -euxc '
+              just design-lint
+              tools/build.sh ninja -C apps/files/build -j4 andromeda-files
+            '
+      - name: Verify real ShowItems and FileManager1 three times
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            --device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)" -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold files-reveal-test bash -euxo pipefail -c '
+              for attempt in 1 2 3; do
+                export OUT=/src/artifacts/files-reveal/$attempt
+                mkdir -p "$OUT"
+                bash -e tests/e2e/files_filemanager1.sh 2>&1 | tee "$OUT/walkthrough.log" || { grep -E "FileManager1 show|selected [0-9]+ of|xdg_activation_v1.*activate" "$OUT/files.log" | tail -24; exit 1; }
+                grep -E "FileManager1 show|selected [0-9]+ of|xdg_activation_v1.*activate" "$OUT/files.log" | tail -24
+              done
+            '
+      - name: Check missing hidden name and Up then Back in a disposable copy
+        run: |
+          cp tests/e2e/files_filemanager1.sh tests/e2e/reveal_navigation.sh
+          cat >> tests/e2e/reveal_navigation.sh <<'NAVCHECK'
+          m=$(mark)
+          request ShowItems "['file://$mixed/.link', 'file://$mixed/.absent']" ""
+          wait_log "$m" "selected 1 of 2 in $mixed\$" || fail "missing hidden entry changed the reveal"
+          run "$ANDROMEDA" settle > /dev/null
+          m=$(mark); act go.up
+          wait_log "$m" "selected 1 of 1 in $HOME_DIR\$" || fail "Up did not select the folder"
+          run "$ANDROMEDA" settle > /dev/null
+          m=$(mark); act go.back
+          wait_log "$m" "location $mixed\$" || fail "Back did not return to Mixed"
+          run "$ANDROMEDA" settle > /dev/null
+          m=$(mark); act edit.invert-selection
+          wait_log "$m" 'selected 1 of 1$' || fail "navigation kept a hidden preview"
+          echo "PASS raw hidden reveal grant cleared by navigation"
+          NAVCHECK
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src \
+            --device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)" -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold files-reveal-test bash -euxo pipefail -c '
+            export OUT=/src/artifacts/files-reveal/navigation
+            mkdir -p "$OUT"
+            bash -e tests/e2e/reveal_navigation.sh 2>&1 | tee "$OUT/walkthrough.log"
+          '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: hidden-reveal-native
+          path: artifacts/files-reveal
+          retention-days: 7
