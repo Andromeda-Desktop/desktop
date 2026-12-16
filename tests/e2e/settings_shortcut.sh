@@ -75,7 +75,7 @@ with_noctalia '
   if [[ $SHORTCUT_FIXTURE == included || $SHORTCUT_FIXTURE == custom || $SHORTCUT_FIXTURE == explicit || $SHORTCUT_FIXTURE == redundant ]]; then
     shortcut
     unchanged || fail "settings summon changed an intentional toggle"
-    "$ANDROMEDA" msg workspace-prev > /dev/null
+    "$ANDROMEDA" msg workspace-previous > /dev/null
     focused() { settings | jq -e "length == 1 and .[0].active" > /dev/null; }
     poll_for 5 focused || fail "could not refocus the original Settings window"
     shortcut
