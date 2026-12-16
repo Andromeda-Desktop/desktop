@@ -498,6 +498,10 @@ namespace {
       applyLaneIslandInk(instance, lane, adaptive);
     }
     auto& shape = *instance.islandShapes[i];
+    // An island_break island sits islandGap from its neighbour, inside merge reach; it stays its own pill.
+    if (i >= instance.islands.size() && instance.dsk->hasSoloProperty()) {
+      shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
+    }
     appearance.send(shape, *instance.dsk, !Style::reduceTransparency(), instance.compositorTint, island);
   }
 

@@ -131,6 +131,14 @@ namespace bar_detail {
     return std::nullopt;
   }
 
+  std::optional<std::size_t> islandLaneAt(const BarInstance& instance, float sx, float sy) {
+    for (std::size_t i = 0; i < instance.islandCount(); ++i) {
+      if (islandRectAt(instance, sx, sy, instance.islandBox(i)).has_value()) {
+        return instance.islandLane(i);
+      }
+    }
+    return std::nullopt;
+  }
 
 } // namespace
 

@@ -83,6 +83,8 @@ namespace bar_detail {
   // only: limit the search to that one island.
   std::optional<std::array<float, 4>>
   islandRectAt(const BarInstance& instance, float sx, float sy, const Box* only = nullptr);
+  // The lane (start 0, center 1, end 2) of the shown island under the point.
+  [[nodiscard]] std::optional<std::size_t> islandLaneAt(const BarInstance& instance, float sx, float sy);
   [[nodiscard]] BarSurfaceSpec
   computeBarSurfaceSpec(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig);
   [[nodiscard]] float barInnerSurfaceExtension(

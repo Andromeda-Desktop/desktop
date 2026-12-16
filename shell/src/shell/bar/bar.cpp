@@ -1105,9 +1105,34 @@ std::optional<BarConfig> Bar::configForBar(wl_output* output, std::string_view b
   return instance->barConfig;
 }
 
+namespace {
+
+  std::optional<std::array<float, 4>> trayIslandRect(const BarInstance& instance) {
+    for (const auto& owned : instance.endWidgets) {
+      const Widget* widget = owned.get();
+      if (dynamic_cast<const TrayWidget*>(widget) == nullptr) {
+        continue;
+      }
+      const Node* node = widget->barHoverBox();
+      if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
+        node = widget->outerNode();
+      }
+      if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
+        return std::nullopt;
+      }
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(node, x, y);
+      return islandRectAt(instance, x + node->width() * 0.5F, y + node->height() * 0.5F);
+    }
+    return std::nullopt;
+  }
+
+} // namespace
+
 void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) const {
-  // The tray drawer and the notification center hang under the status island and end at its trailing edge, as when
-  // they are opened by a click on it.
+  // The tray drawer hangs under the tray's island and the notification center under the status island, each ending at
+  // the island's trailing edge, as when they are opened by a click on it.
   const bool endSheet = panelId == "tray-drawer" || panelId == "notification-center";
   if (panelId == "launcher") {
     fillLauncherSource(request);
@@ -1132,6 +1157,11 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
       float y = 0.0F;
       Node::absolutePosition(statusIsland, x, y);
       r = {x, y, statusIsland->width(), statusIsland->height()};
+      if (panelId == "tray-drawer") {
+        if (const auto trayIsland = trayIslandRect(*instance)) {
+          r = *trayIsland;
+        }
+      }
     } else if (instance->sheetTracker != nullptr) {
       r = instance->sheetTrackerRect;
     } else if (vertical && statusShown) {
