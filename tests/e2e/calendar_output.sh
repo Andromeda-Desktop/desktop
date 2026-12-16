@@ -61,6 +61,15 @@ with_noctalia '
   panels() {
     layers | jq -c "[.[] | select((.namespace == \"noctalia-panel\" or .namespace == \"noctalia-attached-panel\") and .mapped)]"
   }
+  calendar_rect() {
+    local left top width height output bx by
+    output=$(panels | jq -er ".[0].output")
+    read -r bx by < <(jq -r --arg output "$output" ".[] | select(.output == \$output) | [.x, .y] | @tsv" "$OUT/bars.json")
+    # The layer itself uses a tall slot; panel-rect reports the fitted visible card in output coordinates.
+    read -r left top width height _ < <("$NOCTALIA" msg panel-rect)
+    [[ "$left" != none && "$width" -gt 0 && "$height" -gt 0 ]]
+    printf "%d %d %d %d\n" "$((left + bx))" "$((top + by))" "$width" "$height"
+  }
   on_output() {
     [[ $("$NOCTALIA" msg panel-state) == calendar ]] &&
       panels | jq -e --arg target "$1" "map(.output) == [\$target]" >/dev/null
@@ -78,9 +87,9 @@ with_noctalia '
       || fail "wrong clock anchor on $1"
   }
   sheet_has() {
-    local spec
-    spec=$(jq -r ".[0] | \"\(.x),\(.y) \(.w)x\(.h)\"" "$OUT/$1.json")
-    grim -g "$spec" "$OUT/$1.png"
+    local x y width height
+    read -r x y width height < <(calendar_rect)
+    grim -g "$x,$y ${width}x$height" "$OUT/$1.png"
     magick "$OUT/$1.png" -resize 250% "$OUT/$1-ocr.png"
     tesseract "$OUT/$1-ocr.png" "$OUT/$1" --psm 11 2>/dev/null
     grep -Fiq "$2" "$OUT/$1.txt"
@@ -97,17 +106,17 @@ with_noctalia '
   WAIT_S=20 wait_for "vdir events did not load" sheet_has initial Pelican
 
   # Wheel over the month grid, not over the scrollable events card underneath it.
-  read -r x y < <(jq -r ".[0] | [.x + 120, .y + 140] | @tsv" "$OUT/initial.json")
-  "$POINTER" 2560 720 move "$x" "$y" notch 1 >/dev/null
+  read -r x y _ _ < <(calendar_rect)
+  "$POINTER" 2560 720 move "$((x + 120))" "$((y + 140))" notch 1 >/dev/null
   settle_shell
   see initial "$following"
 
   # Scroll the agenda independently of the month view. The bottom row cannot be seen at offset zero.
   panels > "$OUT/initial.json"
-  read -r x y < <(jq -r ".[0] | [.x + 120, .y + .h - 38] | @tsv" "$OUT/initial.json")
+  read -r x y _ height < <(calendar_rect)
   moves=()
   for _ in $(seq 20); do moves+=(notch 1); done
-  "$POINTER" 2560 720 move "$x" "$y" "${moves[@]}" >/dev/null
+  "$POINTER" 2560 720 move "$((x + 120))" "$((y + height - 38))" "${moves[@]}" >/dev/null
   settle_shell
   see initial Leopard
 
