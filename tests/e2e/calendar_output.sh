@@ -4,6 +4,7 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/calendar-output}
 source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+export AGENDA_OCR=$ROOT/tests/e2e/calendar_output_ocr.py
 export LC_ALL=C TZ=UTC
 export CALENDAR_OUTPUT_SYSTEM=${1:-gregorian}
 case $CALENDAR_OUTPUT_SYSTEM in
@@ -100,20 +101,20 @@ with_noctalia '
       || fail "wrong clock anchor on $1"
   }
   sheet_has() {
-    local x y width height crop region=${3:-month}
+    local x y width height region=${3:-month}
     read -r x y width height < <(calendar_rect)
-    grim -g "$x,$y ${width}x$height" "$OUT/$1.png"
+    grim -g "$x,$y ${width}x$height" "$OUT/$1.png" || return 1
     if [[ $region == month ]]; then
       # Crop the month heading so OCR does not try to segment the grid as paragraphs.
       magick "$OUT/$1.png" -crop "$((width * 2 / 3))x40+9+10" +repage -colorspace gray -normalize \
         -resize 350% -bordercolor white -border 12 "$OUT/$1-month.png"
       tesseract "$OUT/$1-month.png" "$OUT/$1-month" --psm 6 2>/dev/null
     else
-      # The event text is dark on glass. Normalize it separately from the heading.
-      crop="$((width - 45))x130+8+$((height - 139))"
-      magick "$OUT/$1.png" -crop "$crop" +repage -colorspace gray -threshold 35% \
-        -resize 350% -bordercolor white -border 12 "$OUT/$1-agenda.png"
-      tesseract "$OUT/$1-agenda.png" "$OUT/$1-agenda" --psm 6 2>/dev/null
+      # Calendar glass can vary with the backdrop. Keep evidence for both the
+      # all-row crop and a smaller crop that avoids the glass seam.
+      python3 "$AGENDA_OCR" "$OUT/$1.png" "$OUT/$1" || return 1
+      tesseract "$OUT/$1-agenda.png" stdout --psm 6 > "$OUT/$1-agenda.txt" 2>/dev/null || return 1
+      tesseract "$OUT/$1-agenda-tight.png" stdout --psm 6 >> "$OUT/$1-agenda.txt" 2>/dev/null || return 1
     fi
     grep -Fiq "$2" "$OUT/$1-$region.txt"
   }
@@ -170,14 +171,14 @@ with_noctalia '
   see browsed Ocelot agenda
 
   # Scroll the agenda independently of the month view. The bottom row cannot be seen at offset zero.
-  if sheet_has initial Leopard agenda; then fail "unscrolled agenda already shows its last row"; fi
-  panels > "$OUT/initial.json"
+  if sheet_has browsed Leopard agenda; then fail "unscrolled agenda already shows its last row"; fi
+  panels > "$OUT/browsed.json"
   read -r x y _ height < <(calendar_rect)
   moves=()
   for _ in $(seq 20); do moves+=(notch 1); done
   "$POINTER" 2560 720 move "$((x + 120))" "$((y + height - 38))" "${moves[@]}" >/dev/null
   settle_shell
-  see initial Leopard agenda
+  see scrolled Leopard agenda
 
   click_clock HEADLESS-1 1250
   expect HEADLESS-1 retarget 850 1000
