@@ -19,6 +19,11 @@ boot_headless 1
 
 fail() { echo "FAIL: $*"; exit 1; }
 mkdir -p "$DOCS" "$RUNTIME/portals" "$HOME_DIR/.config/xdg-desktop-portal"
+if [[ $PICKER_WIDTH != default ]]; then
+  state="$HOME_DIR/.local/state/andromeda/$PICKER"
+  mkdir -p "$state"
+  printf '{"window":{"picker":{"width":%s,"height":520}}}\n' "$PICKER_WIDTH" > "$state/state.json"
+fi
 echo text > "$DOCS/note.txt"
 printf 'png' > "$DOCS/note.png"
 cp "$ROOT/apps/files/data/andromeda-files.portal" "$RUNTIME/portals/"
@@ -76,6 +81,8 @@ result() { # name
 }
 
 client open open "$DOCS"
+win > "$OUT/window-open.json"
+shot open-browser
 wait_for "the primary button does not read Open" grep -Fq "picker primary [Open]" "$OUT/picker.log"
 # note.txt first: a count of 1 proves the listing is in, so the 0 for note.png comes from the filter.
 select_names 1 "['note.txt']"
@@ -107,6 +114,7 @@ echo old > "$DOCS/Nested/old.txt"
 before=$(wc -l < "$LOG")
 client save save "$DOCS" draft.txt
 wait_log "$before" 'geometry item Nested ' || fail "Save opened without a browser"
+win > "$OUT/window-save.json"
 shot save-browser
 keys tap 45 # typing x replaces the selected stem, not the extension
 open_row Nested
