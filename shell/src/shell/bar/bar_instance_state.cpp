@@ -391,12 +391,6 @@ bool Bar::retireInstance(std::unique_ptr<BarInstance> instance) {
     inst.surface->setExclusiveZone(0);
     inst.surface->requestRedraw();
   }
-  const bool islandsLeft = std::ranges::any_of(m_instances, [&inst](const auto& other) {
-    return other != nullptr && other->output == inst.output && other->barConfig.islands;
-  });
-  if (!islandsLeft && m_centerIslandRows.erase(inst.output) > 0 && m_centerIslandRowCallback) {
-    m_centerIslandRowCallback(inst.output, std::nullopt);
-  }
   m_retiring.add(std::move(instance));
   m_transition.retire(id);
   return !m_transition.contains(id);
@@ -513,69 +507,6 @@ namespace {
 
 } // namespace
 
-void Bar::setCenterIslandBackdrop(wl_output* output, std::optional<glass::BackdropSample> backdrop) {
-  const auto it = m_centerIslandBackdrops.find(output);
-  if (backdrop.has_value() ? it != m_centerIslandBackdrops.end() && it->second == *backdrop
-                           : it == m_centerIslandBackdrops.end()) {
-    return;
-  }
-  if (backdrop.has_value()) {
-    m_centerIslandBackdrops[output] = *backdrop;
-  } else {
-    m_centerIslandBackdrops.erase(it);
-  }
-  for (auto& instance : m_instances) {
-    if (instance->output == output) {
-      balanceIslandRow(*instance);
-    }
-  }
-}
-
-void Bar::balanceIslandRow(BarInstance& instance) {
-  // The center island takes its space from the first islands bar on its output (centerIslandSpace) and its row too.
-  const auto first = std::ranges::find_if(m_instances, [&instance](const auto& candidate) {
-    return candidate->output == instance.output && candidate->barConfig.islands;
-  });
-  const bool hostsCenter = first != m_instances.end() && first->get() == &instance;
-  std::vector<glass::BackdropSample> members;
-  if (instance.dsk != nullptr && barAdaptiveLiquid(instance)) {
-    for (std::size_t i = 0; i < instance.islandAppearances.size(); ++i) {
-      if (const auto backdrop = instance.islandAppearances[i].backdrop();
-          backdrop.has_value() && instance.islandShapeClips[i][2] > 0.0) {
-        members.push_back(*backdrop);
-      }
-    }
-    if (const auto it = m_centerIslandBackdrops.find(instance.output); hostsCenter && it != m_centerIslandBackdrops.end()) {
-      members.push_back(it->second);
-    }
-  }
-  const auto row = LiquidAppearance::balance(instance.islandRowTone, members);
-  if (row.has_value()) {
-    instance.islandRowTone = row->tone;
-  }
-  bool redraw = false;
-  for (std::size_t i = 0; i < instance.islandAppearances.size(); ++i) {
-    if (instance.islandAppearances[i].setRow(row)) {
-      sendBarIslandMaterial(instance, i);
-      redraw = true;
-    }
-  }
-  if (redraw && instance.surface != nullptr) {
-    instance.surface->requestRedraw();
-  }
-  if (!hostsCenter) {
-    return;
-  }
-  auto [sent, inserted] = m_centerIslandRows.try_emplace(instance.output, row);
-  if (!inserted && sent->second == row) {
-    return;
-  }
-  sent->second = row;
-  if (m_centerIslandRowCallback) {
-    m_centerIslandRowCallback(instance.output, row);
-  }
-}
-
 bool Bar::syncIslandLiquid(BarInstance& instance) {
   dsk_surface_manager_v1* manager = m_platform != nullptr ? m_platform->wayland().dskSurfaceManager() : nullptr;
   const bool want = instance.barConfig.islands && !Style::reduceTransparency();
@@ -592,7 +523,6 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
             inst->surface->requestRedraw();
           }
         }
-        balanceIslandRow(*inst);
         return;
       }
       if (!barInkFollowsBackdrop(barIsBare(inst->barConfig), Style::reduceTransparency())) {
@@ -667,7 +597,7 @@ void Bar::syncContentRegion(BarInstance& instance) const {
   }
 }
 
-bool Bar::syncIslandShapes(BarInstance& instance, bool material) {
+bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
   if (instance.dsk == nullptr || !instance.dsk->hasShapes() || !instance.barConfig.compositorBlur
       || !instance.barConfig.islands) {
     syncContentRegion(instance);
@@ -685,7 +615,6 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) {
       if (barAdaptiveLiquid(*inst) && barContentVisuallyShown(*inst) && inst->islandShapeClips[i][2] > 0.0
           && inst->islandAppearances[i].sample(sample)) {
         sendBarIslandMaterial(*inst, i);
-        balanceIslandRow(*inst);
         inst->surface->requestRedraw();
       }
     });
@@ -694,7 +623,6 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) {
     instance.islandAppearances.emplace_back();
     material = true;
   }
-  bool rebalance = false;
   for (std::size_t i = 0; i < instance.islandShapes.size(); ++i) {
     DskShapeClient& shape = *instance.islandShapes[i];
     const Box* island = i < instance.islandCount() ? instance.islandBox(i) : nullptr;
@@ -722,11 +650,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) {
       );
       sendBarIslandMaterial(instance, i);
       setSoftRim(shape, *instance.dsk, islandSoftRim(instance.barConfig));
-      rebalance = true;
     }
-  }
-  if (rebalance) {
-    balanceIslandRow(instance);
   }
   syncContentRegion(instance);
   return true;
@@ -916,7 +840,7 @@ void Bar::syncBarSlideLayerTransform(BarInstance& instance) const {
   }
 }
 
-void Bar::applyBarCompositorBlur(BarInstance& instance) {
+void Bar::applyBarCompositorBlur(BarInstance& instance) const {
   if (instance.surface == nullptr) {
     return;
   }

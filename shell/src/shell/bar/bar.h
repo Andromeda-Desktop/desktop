@@ -91,12 +91,6 @@ public:
   // True while bars on this output arrive or leave after a look change.
   [[nodiscard]] bool isTransitioning(wl_output* output) const;
   void setCenterIslandSpaceCallback(std::function<void()> callback) { m_centerIslandSpaceCallback = std::move(callback); }
-  // The center island's Liquid backdrop on `output` joins the islands of the bar it sits in as one row (one tone, one
-  // tint); the callback hands the island that row, nullopt when it has none.
-  using CenterIslandRowCallback = std::function<void(wl_output*, std::optional<LiquidAppearance::Row>)>;
-  void setCenterIslandBackdrop(wl_output* output, std::optional<glass::BackdropSample> backdrop);
-  void setCenterIslandRowCallback(CenterIslandRowCallback callback) { m_centerIslandRowCallback = std::move(callback); }
-  void balanceIslandRow(BarInstance& instance);
   void setAutoHideSuppressionCallback(std::function<bool(const BarInstance&)> callback);
   // Re-run auto-hide after a panel closes so unrelated bars are not left visible.
   void reevaluateAutoHide();
@@ -175,7 +169,7 @@ private:
   void buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t height);
   void prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout);
   void updateWidgets(BarInstance& instance);
-  void applyBarCompositorBlur(BarInstance& instance);
+  void applyBarCompositorBlur(BarInstance& instance) const;
   void syncBarSlideLayerTransform(BarInstance& instance) const;
   // Slides the bar to shown or hidden on a compositor spring; false when the compositor cannot (the shell slides).
   bool slideOnCompositor(BarInstance& instance, bool visible, std::function<void()> onSettled);
@@ -208,7 +202,7 @@ private:
   bool syncIslandLiquid(BarInstance& instance);
   // Islands as dsk shapes (v10): clip and radius from the island boxes, material from the glass slider. False when
   // the compositor has no shapes; the blur region path runs then.
-  bool syncIslandShapes(BarInstance& instance, bool material);
+  bool syncIslandShapes(BarInstance& instance, bool material) const;
   void syncContentRegion(BarInstance& instance) const;
   [[nodiscard]] std::string showBarIpc(std::string_view args);
   [[nodiscard]] std::string hideBarIpc(std::string_view args);
@@ -266,9 +260,6 @@ private:
   std::unordered_set<wl_output*> m_centerIslandHiddenOutputs;
   std::function<void()> m_centerIslandSpaceCallback;
   void notifyCenterIslandSpace(BarInstance& instance);
-  std::unordered_map<wl_output*, glass::BackdropSample> m_centerIslandBackdrops;
-  std::unordered_map<wl_output*, std::optional<LiquidAppearance::Row>> m_centerIslandRows;
-  CenterIslandRowCallback m_centerIslandRowCallback;
   // Wall-clock minute of the last full second-tick update, so minute-changing
   // widgets refresh on the first tick of a new minute even when it lands off
   // the :00 boundary (after suspend, a clock step, or the lock screen).

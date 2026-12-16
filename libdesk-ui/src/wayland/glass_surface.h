@@ -12,7 +12,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <span>
 #include <utility>
 
 
@@ -96,59 +95,31 @@ public:
     const auto oldBackdrop = m_backdrop;
     // Round toward worse contrast, so small changes do not keep rewriting the tint.
     m_backdrop = std::array{std::floor(sample.darkest * 32.0F) / 32.0F, std::ceil(sample.brightest * 32.0F) / 32.0F};
-    m_mean = std::round(sample.mean * 32.0F) / 32.0F;
     return m_tone != oldTone || m_backdrop != oldBackdrop;
   }
 
   void reset() { *this = {}; }
 
-  // Glass shown side by side as one row (bar islands and the center island) shares one tone and the densest tint any
-  // member needs in it, so the row reads as one material.
-  struct Row {
-    glass::Tone tone = glass::Tone::Scheme;
-    float tint = 0.0F;
-    bool operator==(const Row&) const = default;
-  };
-
-  // The last sample, rounded as kept; nullopt before one.
-  [[nodiscard]] std::optional<glass::BackdropSample> backdrop() const {
-    if (!m_backdrop) {
-      return std::nullopt;
+  [[nodiscard]] PaletteTone paletteTone() const {
+    switch (m_tone) {
+    case glass::Tone::Scheme: return glassTone(glass::Kind::Shape);
+    case glass::Tone::Dark: return PaletteTone::Dark;
+    case glass::Tone::Light: return PaletteTone::Light;
     }
-    return glass::BackdropSample{.mean = m_mean, .darkest = (*m_backdrop)[0], .brightest = (*m_backdrop)[1]};
+    std::unreachable();
   }
-
-  // Joins a row (its tone and tint replace this appearance's own) or leaves it (nullopt). True when that changed.
-  bool setRow(std::optional<Row> row) {
-    const auto old = m_row;
-    m_row = row;
-    return m_row != old;
-  }
-
-  // `current` is the row's last tone, so a mean inside the hysteresis band keeps it.
-  [[nodiscard]] static std::optional<Row> balance(glass::Tone current, std::span<const glass::BackdropSample> members) {
-    if (members.empty()) {
-      return std::nullopt;
-    }
-    float mean = 0.0F;
-    for (const auto& member : members) {
-      mean += member.mean;
-    }
-    Row row{.tone = glass::compactTone(current, mean / static_cast<float>(members.size()))};
-    for (const auto& member : members) {
-      row.tint = std::max(row.tint, neededTint(row.tone, {member.darkest, member.brightest}, std::nullopt));
-    }
-    return row;
-  }
-
-  [[nodiscard]] PaletteTone paletteTone() const { return paletteToneOf(m_row ? m_row->tone : m_tone); }
 
   [[nodiscard]] glass::Material material(std::optional<float> tint = std::nullopt) const {
-    const glass::Tone tone = m_row ? m_row->tone : m_tone;
-    auto material = Style::glassMaterial(glass::Kind::Shape, paletteToneOf(tone));
+    const PaletteTone tone = paletteTone();
+    auto material = Style::glassMaterial(glass::Kind::Shape, tone);
     material.tint = tint.value_or(material.tint);
     if (m_backdrop) {
-      material.tint = std::max(neededTint(tone, *m_backdrop, tint), m_row ? m_row->tint : 0.0F);
+      const bool light = tone == PaletteTone::Light || (tone == PaletteTone::Scheme && isLightPalette());
+      const float threat = (*m_backdrop)[light ? 0 : 1];
+      const std::array backdrop{rgba(threat, threat, threat, 1.0F)};
+      material.tint = tintForContrast(
+          colorForRole(ColorRole::Label1, tone), colorForRole(materialRole(), tone), backdrop, material.tint, 5.0
+      );
       material.dense = 0.0F;
     }
     return material;
@@ -178,37 +149,15 @@ public:
   template <typename Target> void sendTint(Target& target, float alpha, const Node* node) const {
     const auto value = glassTintValue(materialRole(), alpha, node);
     if (m_backdrop) {
-      target.setAdaptiveTint(m_row ? m_row->tone : m_tone, value);
+      target.setAdaptiveTint(m_tone, value);
     } else {
       target.set(DskSurfaceClient::Property::Tint, value);
     }
   }
 
 private:
-  [[nodiscard]] static PaletteTone paletteToneOf(glass::Tone tone) {
-    switch (tone) {
-    case glass::Tone::Scheme: return glassTone(glass::Kind::Shape);
-    case glass::Tone::Dark: return PaletteTone::Dark;
-    case glass::Tone::Light: return PaletteTone::Light;
-    }
-    std::unreachable();
-  }
-
-  // The tint the label contrast needs over `backdrop` {darkest, brightest}: a light glass guards against its darkest
-  // pixel, a dark glass against its brightest.
-  [[nodiscard]] static float neededTint(glass::Tone shapeTone, std::array<float, 2> backdrop, std::optional<float> tint) {
-    const PaletteTone tone = paletteToneOf(shapeTone);
-    const bool light = tone == PaletteTone::Light || (tone == PaletteTone::Scheme && isLightPalette());
-    const float threat = backdrop[light ? 0 : 1];
-    const std::array colors{rgba(threat, threat, threat, 1.0F)};
-    const float base = tint.value_or(Style::glassMaterial(glass::Kind::Shape, tone).tint);
-    return tintForContrast(colorForRole(ColorRole::Label1, tone), colorForRole(materialRole(), tone), colors, base, 5.0);
-  }
-
   glass::Tone m_tone = glass::Tone::Scheme;
   std::optional<std::array<float, 2>> m_backdrop;
-  float m_mean = 0.0F;
-  std::optional<Row> m_row;
 };
 
 // Sets the tone of a surface root drawn with no glass body (a bare bar): its ink follows the backdrop under it.

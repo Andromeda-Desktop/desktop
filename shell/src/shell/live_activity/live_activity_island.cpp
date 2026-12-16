@@ -261,34 +261,6 @@ void LiveActivityIsland::setVisibilityCallback(VisibilityCallback callback) {
 
 void LiveActivityIsland::setSpaceProvider(SpaceProvider provider) { m_spaceProvider = std::move(provider); }
 
-void LiveActivityIsland::setRow(wl_output* output, std::optional<LiquidAppearance::Row> row) {
-  if (row.has_value()) {
-    m_rows[output] = *row;
-  } else {
-    m_rows.erase(output);
-  }
-  for (auto& inst : m_instances) {
-    if (inst->output == output && inst->material != nullptr && inst->surface != nullptr) {
-      syncAppearance(*inst);
-      inst->surface->requestRedraw();
-    }
-  }
-}
-
-void LiveActivityIsland::reportBackdrop(Instance& inst) {
-  const auto backdrop = restHidden(inst)  ? std::nullopt
-                        : laneGlass(inst) ? inst.restAppearance.backdrop()
-                        : inst.morph.shown() == Face::Rest ? inst.cardAppearance.backdrop()
-                                                           : std::nullopt;
-  if (backdrop == inst.sentBackdrop) {
-    return;
-  }
-  inst.sentBackdrop = backdrop;
-  if (m_backdropSink) {
-    m_backdropSink(inst.output, backdrop);
-  }
-}
-
 void LiveActivityIsland::setRestSources(
     std::function<PipeWireService*()> pipewire, std::function<MprisService*()> mpris, NotificationManager* notifications,
     OpenCallback open
@@ -597,9 +569,6 @@ void LiveActivityIsland::ensureSurfaces() {
   std::vector<std::unique_ptr<Instance>> dropped;
   for (auto it = m_instances.begin(); it != m_instances.end();) {
     if (dropInstance(*it)) {
-      if ((*it)->sentBackdrop.has_value() && m_backdropSink) {
-        m_backdropSink((*it)->output, std::nullopt);
-      }
       dropped.push_back(std::move(*it));
       it = m_instances.erase(it);
     } else {
@@ -754,9 +723,6 @@ void LiveActivityIsland::destroySurfaces() {
     inst->animations.cancelAll();
     inst->arrivalTimer.stop();
     m_transition.forget(inst->transitionId);
-    if (inst->sentBackdrop.has_value() && m_backdropSink) {
-      m_backdropSink(inst->output, std::nullopt);
-    }
   }
   m_transition.flushRetiring();
   m_instances.clear();
@@ -2204,10 +2170,6 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
     inst.cardAppearance.reset();
   }
   const Face face = inst.morph.shown();
-  const auto row = m_rows.find(inst.output);
-  const auto restRow = row != m_rows.end() ? std::optional(row->second) : std::nullopt;
-  inst.restAppearance.setRow(laneGlass(inst) ? restRow : std::nullopt);
-  inst.cardAppearance.setRow(!laneGlass(inst) && face == Face::Rest ? restRow : std::nullopt);
   const bool adaptiveCard = face == Face::Banner || face == Face::Osd;
   const LiquidAppearance scheme;
   const auto& restAppearance = laneGlass(inst) ? inst.restAppearance : inst.cardAppearance;
@@ -2231,7 +2193,6 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
       }
     }
   }
-  reportBackdrop(inst);
 }
 
 void LiveActivityIsland::applyContent(Instance& inst) {

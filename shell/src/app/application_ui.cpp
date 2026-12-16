@@ -1073,12 +1073,6 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
-  m_liveActivity.setBackdropSink([this](wl_output* output, std::optional<glass::BackdropSample> backdrop) {
-    m_bar.setCenterIslandBackdrop(output, backdrop);
-  });
-  m_bar.setCenterIslandRowCallback([this](wl_output* output, std::optional<LiquidAppearance::Row> row) {
-    m_liveActivity.setRow(output, row);
-  });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
       [this](wl_output* output, std::string_view context, std::optional<LiveActivityIsland::SheetSource> source) {
