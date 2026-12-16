@@ -48,7 +48,7 @@ jobs:
           tools/build.sh ninja -j"$ANDROMEDA_BUILD_JOBS" -C compositor/build-debug > artifacts/compositor-build.log 2>&1
           tools/build.sh ninja -j"$ANDROMEDA_BUILD_JOBS" -C shell/build-debug > artifacts/shell-build.log 2>&1
           tools/build.sh meson test -C compositor/build-debug --no-rebuild --print-errorlogs settings-shortcut action-grants | tee artifacts/shortcut-unit.log
-          for config in current copied included custom explicit; do
+          for config in current copied included custom explicit redundant; do
             OUT="$PWD/artifacts/settings-$config" bash tests/e2e/settings_shortcut.sh "$config" 2>&1 | tee "artifacts/settings-$config.log"
           done
           for replay in utility_window_intent activity_shortcut settings_dialog wallpaper_panel_v2; do
