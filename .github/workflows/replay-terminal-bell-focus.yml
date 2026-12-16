@@ -19,7 +19,8 @@ jobs:
           set -euo pipefail
           uname -r
           test -e /dev/udmabuf || sudo modprobe udmabuf 2>/dev/null || { sudo apt-get -o Acquire::Retries=4 update -qq; sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null; sudo modprobe udmabuf; }
-          sudo setfacl -m "u:$(id -u):rw" /dev/udmabuf
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod g+rw /dev/udmabuf
       - name: Build exact main and compile the Bell-only comparison
         run: |
           set -euo pipefail
@@ -31,7 +32,7 @@ jobs:
           ARG RUNNER_GID
           RUN apt-get -o Acquire::Retries=4 update -qq && apt-get -y -qq --no-install-recommends install libgl1-mesa-dri mesa-vulkan-drivers libegl-mesa0 foot jq dbus-daemon fonts-dejavu-core >/dev/null && if ! getent group "$RUNNER_GID"; then groupadd --gid "$RUNNER_GID" belltest; fi && if ! getent passwd "$RUNNER_UID"; then useradd --uid "$RUNNER_UID" --gid "$RUNNER_GID" --no-create-home --home-dir /tmp belltest; fi
           EOF
-          docker run --rm --user "$(id -u):$(id -g)" native-bell-build dbus-run-session -- true
+          docker run --rm --user "$(id -u):$(id -g)" --device /dev/udmabuf native-bell-build dbus-run-session -- python3 -c 'import os; os.close(os.open("/dev/udmabuf", os.O_RDWR))'
           src=$XDG_CACHE_HOME/andromeda-ubuntu/build-26.04/src
           cat > "$src/compare.py" <<'PY'
           from pathlib import Path
@@ -47,10 +48,10 @@ jobs:
           run 'tools/build-libghostty.sh &&
             meson setup --prefix=/usr t apps/terminal &&
             ninja -j"$(nproc)" -C t &&
-            meson test -C t --no-rebuild --print-errorlogs &&
             cp t/andromeda-terminal t/andromeda-terminal-before &&
             python3 compare.py &&
-            ninja -j"$(nproc)" -C t andromeda-terminal' > "$RUNNER_TEMP/terminal.log" 2>&1 & term=$!
+            ninja -j"$(nproc)" -C t andromeda-terminal &&
+            meson test -C t --no-rebuild --print-errorlogs' > "$RUNNER_TEMP/terminal.log" 2>&1 & term=$!
           rc=0
           wait "$comp" || { tail -50 "$RUNNER_TEMP/compositor.log"; rc=1; }
           wait "$term" || { tail -75 "$RUNNER_TEMP/terminal.log"; rc=1; }
