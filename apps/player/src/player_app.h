@@ -35,11 +35,18 @@ class PlayerWindow;
 class PlayerApp final : public DeskApp {
 public:
   static constexpr const char* kAppId = "dev.andromeda.Player";
-  enum class Decision { Legacy, AllRemote, Cancel };
+  enum class Decision { Legacy, Local, AllRemote, Cancel };
+  // Revalidate the original decision when a new candidate finishes loading.
+  using Confirm = std::function<void(std::function<void(bool)>)>;
+  struct Resolution {
+    Decision decision = Decision::Cancel;
+    std::optional<std::size_t> localSlot;
+    Confirm confirm; // required for AllRemote; may answer asynchronously
+  };
   // Invoked on the UI loop. Legacy means no trusted Files intent. A failed or stale
   // locality check must cancel, never reinterpret the request as an ordinary open.
-  using ResolveOpen = std::function<void(const std::string&, std::span<AppWindow* const>,
-                                         std::function<void(Decision)>)>;
+  // The fixture never gets the XDG grant. No token string constitutes a proof.
+  using ResolveOpen = std::function<void(std::span<AppWindow* const>, std::function<void(Resolution)>)>;
   explicit PlayerApp(ResolveOpen resolveOpen = {});
   ~PlayerApp() override;
 
@@ -59,8 +66,18 @@ private:
   PlayerWindow* owner(AppWindow* window) const;
   PlayerWindow& focused() const;
   void select(PlayerWindow& target);
+  using Hosts = std::vector<AppWindow*>;
+  [[nodiscard]] Hosts committedHosts() const;
   void cancelOpen();
-  void prepare(std::span<const std::string> uris, const std::string& token);
+  struct OpenRequest {
+    enum class Stage { Resolving, Checking, Preparing, Confirming };
+    Hosts hosts;
+    Stage stage = Stage::Resolving;
+    Confirm confirm;
+  };
+  void resolved(Resolution result, const std::vector<std::string>& uris, const std::string& token);
+  void prepare(std::span<const std::string> paths, const std::string& token);
+  void finishPrepared(bool valid);
   void onPrepared(PlayerWindow& target);
   std::unique_ptr<MusicLibrary> m_library;
   AsyncTextureCache m_artCache;
@@ -72,7 +89,8 @@ private:
   std::unique_ptr<MprisServer> m_mpris;
 #endif
   ResolveOpen m_resolveOpen;
-  std::shared_ptr<int> m_request;
+  // Each snapshot is a separate request lifetime, even when a host returns A → B → A.
+  std::shared_ptr<OpenRequest> m_request;
   PlayerWindow* m_preparing = nullptr;
   Timer m_deadline;
 };

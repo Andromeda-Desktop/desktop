@@ -38,11 +38,6 @@ playing() { mpris PlaybackStatus | grep -q "'Playing'"; }
 paused() { mpris PlaybackStatus | grep -q "'Paused'"; }
 position_s() { mpris Position | grep -oE '[0-9]+' | tail -n 1 | awk '{print int($1 / 1000000)}'; }
 logged() { grep -q "$2" "$OUT/$1.log"; }
-start_player() { # name
-  run "${env_app[@]}" DBUS_SESSION_BUS_ADDRESS="$BUS" "$PLAYER" "$CLIP" "${@:2}" > "$OUT/$1.log" 2>&1 &
-  wait_for "the player window did not map ($1)" mapped
-  wait_for "MPRIS did not report Playing ($1)" playing
-}
 action() {
   DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$APP" -o /dev/andromeda/Player \
     -m org.freedesktop.Application.ActivateAction "$1" "${2:-[]}" '{}' > /dev/null
@@ -70,31 +65,65 @@ owner() {
 }
 ln "$CLIP" "$HOME_DIR/queue.mkv"
 ln "$CLIP" "$HOME_DIR/second.mkv"
-start_player windows "$HOME_DIR/queue.mkv"
-wait_for "first session has no queue" has_next
+run "${env_app[@]}" DBUS_SESSION_BUS_ADDRESS="$BUS" "$PLAYER" > "$OUT/windows.log" 2>&1 &
+wait_for "pristine main did not open" mapped
 initial=$(owner)
+open_files "['file://$HOME_DIR/second.mkv']"
+open_files "['file://$HOME_DIR/second.mkv']"
+wait_for "invalid decision not checked" logged windows 'resolve 2 hosts=1'
+windows "$APP" 1 && ! logged windows 'play .*/second.mkv' || fail "invalid slot replaced or created a window"
+open_files "['file://$CLIP', 'file://$HOME_DIR/queue.mkv']"
+wait_for "exact main did not receive first clip" original
+wait_for "first session has no queue" has_next
+wait_for "first session did not play" playing
+open_files "['file://$HOME_DIR/second.mkv']"
+wait_for "busy main not checked" logged windows 'resolve 4 hosts=1'
+windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "busy main was replaced"
+echo "PASS exact pristine local main; missing, invalid and busy slots decline"
+open_files "['file://$HOME_DIR/second.mkv']"
+wait_for "missing pending roster check" logged windows 'resolve 5 hosts=1'
+action view.pip
+wait_for "pending PiP did not open" windows "$APP.PiP" 1
+action view.pip
+wait_for "pending PiP did not close" windows "$APP.PiP" 0
+! logged windows 'pre-PiP response delivered' || fail "roster replay did not return to main before reply"
+wait_for "no response after PiP roundtrip" logged windows 'pre-PiP response delivered'
+windows "$APP" 1 && original && has_next && ! logged windows 'play .*/second.mkv' || fail "stale roster accepted"
+echo "PASS stale decision ignored after main to PiP to main"
 open_files "['file://$HOME_DIR/second.mkv']"
 wait_for "no late response" logged windows 'late response delivered'
 open_files "['file://$HOME_DIR/second.mkv']"
-wait_for "cancellation missing" logged windows 'resolve 2 hosts=1'
+wait_for "cancellation missing" logged windows 'resolve 7 hosts=1'
 windows "$APP" 1 && playing && original && has_next || fail "late/cancelled decision affected original"
 echo "PASS late and cancelled decisions"
-open_files "['file://$HOME_DIR/missing.mkv', 'file://$HOME_DIR/second.mkv']"
-wait_for "missing file not attempted" logged windows 'playback failed'
+mkfifo "$HOME_DIR/stream.mkv"
+open_files "['file://$HOME_DIR/stream.mkv']"
+wait_for "unsupported stream did not decline" logged windows 'discarding unavailable or stale document batch'
+windows "$APP" 1 && playing && original && has_next || fail "unsupported stream disrupted original"
+echo "PASS nonregular input declined without loading"
+printf 'not a movie' > "$HOME_DIR/broken.mkv"
+open_files "['file://$HOME_DIR/broken.mkv', 'file://$HOME_DIR/second.mkv']"
+wait_for "broken file not attempted" logged windows 'playback failed'
 wait_for "failed candidate leaked a window" windows "$APP" 1
 playing && original && has_next || fail "failed open replaced playback or queue"
 echo "PASS first item failure preserves original playback"
-# Hold the candidate in libmpv loading, without a network request or a sleep.
+# Hold only the asynchronous confirmation, never I/O or the event loop.
 # A later ordinary Open must activate and replace only the committed host.
 ln "$CLIP" "$HOME_DIR/legacy.mkv"
 legacy() { mpris Metadata | grep -Fq '/legacy.mkv'; }
-mkfifo "$HOME_DIR/pending.mkv"
-exec 9<> "$HOME_DIR/pending.mkv"
+ln "$CLIP" "$HOME_DIR/pending.mkv"
+old_host=$(win | jq -r .id)
+pending_active() {
+  run "$ANDROMEDA" windows --json | jq -e --arg app "$APP" --arg old "$old_host" \
+    'any(.[]; .app_id == $app and .id != $old and .focused)' > /dev/null
+}
 open_files "['file://$HOME_DIR/pending.mkv']"
+wait_for "candidate did not reach confirmation" logged windows 'candidate ready; awaiting confirmation'
 wait_for "pending host did not map" windows "$APP" 2
+wait_for "pending host did not receive focus" pending_active
 original && playing && has_next || fail "preparation stole media controls"
 open_files "['file://$HOME_DIR/legacy.mkv', 'file://$HOME_DIR/queue.mkv']"
-exec 9>&-
+wait_for "wrong host active on legacy re-entry" logged windows 'pending host active before ordinary Open'
 wait_for "cancelled pending host did not close" windows "$APP" 1
 wait_for "ordinary Open lost during pending close" legacy
 wait_for "ordinary queue lost" has_next

@@ -128,6 +128,9 @@ PlayerWindow& PlayerApp::focused() const {
 }
 
 void PlayerApp::select(PlayerWindow& target) {
+  if (m_request) {
+    cancelOpen();
+  }
   m_selected = &target;
 #if !defined(__APPLE__)
   if (m_mpris != nullptr) {
@@ -155,7 +158,7 @@ void PlayerApp::windowClosed(AppWindow& window) {
   }
   if (view == m_preparing) {
     m_preparing = nullptr;
-    m_deadline.stop();
+    cancelOpen();
   } else if (!view->m_pendingOpen) {
     cancelOpen();
   }
@@ -283,6 +286,24 @@ void PlayerWindow::toggleFullscreen() {
   }
 }
 
+PlayerApp::Hosts PlayerApp::committedHosts() const {
+  Hosts hosts;
+  for (const auto& view : m_sessions) {
+    if (!view->m_pendingOpen) {
+      for (auto* host : {view->m_window, view->m_pip}) {
+        if (host == nullptr) {
+          continue;
+        }
+        if (!host->isOpen()) {
+          return {}; // An incomplete roster cannot establish that every host is remote.
+        }
+        hosts.push_back(host);
+      }
+    }
+  }
+  return hosts;
+}
+
 void PlayerApp::cancelOpen() {
   m_request.reset();
   m_deadline.stop();
@@ -303,31 +324,17 @@ void PlayerApp::open(const std::vector<std::string>& uris, const std::string& ac
   // The regular executable has no resolver until the compositor supplies proof.
   // The resolver borrows these hosts only during submission; it never receives paths.
   if (m_resolveOpen && activeWindow() != nullptr) {
-    std::vector<AppWindow*> hosts;
-    for (const auto& view : m_sessions) {
-      if (!view->m_pendingOpen) {
-        for (auto* host : {view->m_window, view->m_pip}) {
-          if (host != nullptr && host->isOpen()) {
-            hosts.push_back(host);
-          }
-        }
-      }
-    }
-    if (hosts.empty()) {
+    auto submitted = std::make_shared<OpenRequest>();
+    submitted->hosts = committedHosts();
+    if (submitted->hosts.empty()) {
       return;
     }
-    m_request = std::make_shared<int>(0);
+    m_request = submitted;
     m_deadline.start(std::chrono::seconds(2), [this] { cancelOpen(); });
-    m_resolveOpen(activationToken, hosts, [this, request = std::weak_ptr(m_request), uris, activationToken](Decision result) {
-      if (request.expired() || quitting()) {
-        return;
-      }
-      m_request.reset();
-      m_deadline.stop();
-      if (result == Decision::AllRemote) {
-        prepare(uris, activationToken);
-      } else if (result == Decision::Legacy) {
-        openSelection(uris, activationToken);
+    m_resolveOpen(submitted->hosts, [this, request = std::weak_ptr(submitted), uris, activationToken](Resolution result) {
+      const auto current = request.lock();
+      if (current && current == m_request && current->stage == OpenRequest::Stage::Resolving && !quitting()) {
+        resolved(std::move(result), uris, activationToken);
       }
     });
     return;
@@ -336,9 +343,69 @@ void PlayerApp::open(const std::vector<std::string>& uris, const std::string& ac
   openSelection(uris, activationToken);
 }
 
-void PlayerApp::prepare(std::span<const std::string> uris, const std::string& token) {
+void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris, const std::string& token) {
+  if (m_request->hosts != committedHosts() || (result.decision == Decision::Local) != result.localSlot.has_value()) {
+    cancelOpen();
+    return;
+  }
+  if (result.decision == Decision::Legacy) {
+    cancelOpen();
+    openSelection(uris, token);
+    return;
+  }
+  if (result.decision == Decision::Local) {
+    if (*result.localSlot >= m_request->hosts.size()) {
+      cancelOpen();
+      return;
+    }
+  } else if (result.decision != Decision::AllRemote || !result.confirm) {
+    cancelOpen();
+    return;
+  }
+
+  // Experimental native Files route only. Preflight the whole batch off the UI
+  // thread: a stalled FIFO can block libmpv. Not a guarantee against later changes.
+  m_request->stage = OpenRequest::Stage::Checking;
+  m_request->confirm = std::move(result.confirm);
   auto paths = decodeDocuments(uris);
+  BlockingPool::instance().run<bool>(
+      m_request,
+      [paths] {
+        return !paths.empty() && std::ranges::all_of(paths, [](const std::filesystem::path& path) {
+          std::error_code ec;
+          return path.is_absolute() && std::filesystem::is_regular_file(path, ec);
+        });
+      },
+      [this, request = std::weak_ptr(m_request), paths, slot = result.localSlot, token](bool regular) {
+        const auto current = request.lock();
+        if (!current || current != m_request) {
+          return;
+        }
+        if (!regular || quitting() || current->hosts != committedHosts()) {
+          kLog.debug("discarding unavailable or stale document batch");
+          cancelOpen();
+          return;
+        }
+        if (!slot) {
+          current->stage = OpenRequest::Stage::Preparing;
+          prepare(paths, token);
+          return;
+        }
+        auto* host = current->hosts[*slot];
+        auto* view = owner(host);
+        cancelOpen();
+        // Only a pristine, selected main can be reused without a second handoff.
+        // Never guess another slot or displace a live queue.
+        if (view != nullptr && view == m_selected && view->m_window == host && view->m_pip == nullptr
+            && !view->mpv().ready() && view->play(paths) && host->isOpen()) {
+          host->activate(token);
+        }
+      });
+}
+
+void PlayerApp::prepare(std::span<const std::string> paths, const std::string& token) {
   if (paths.empty() || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()) {
+    cancelOpen();
     return;
   }
   auto& target = addSession();
@@ -361,8 +428,28 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
   if (engine.handoff() == MpvPlayer::Handoff::Loading || engine.handoff() == MpvPlayer::Handoff::Loaded) {
     return;
   }
+  if (engine.handoff() != MpvPlayer::Handoff::Ready || !m_request) {
+    cancelOpen();
+    return;
+  }
+  if (m_request->stage == OpenRequest::Stage::Preparing) {
+    m_request->stage = OpenRequest::Stage::Confirming;
+    auto confirm = std::move(m_request->confirm);
+    confirm([this, request = std::weak_ptr(m_request)](bool valid) {
+      const auto current = request.lock();
+      if (current && current == m_request && m_preparing != nullptr) {
+        finishPrepared(valid);
+      }
+    });
+  }
+}
+
+void PlayerApp::finishPrepared(bool valid) {
+  auto& target = *m_preparing;
+  auto& engine = target.mpv();
   auto& old = m_selected->mpv();
-  if (quitting() || !target.m_window->isOpen() || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()
+  if (!valid || m_request->hosts != committedHosts() || quitting() || !target.m_window->isOpen()
+      || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()
       || engine.handoff() != MpvPlayer::Handoff::Ready
       || (old.ready() ? !engine.finishHandoffFrom(old) : !engine.setPaused(false))) {
     cancelOpen();
@@ -370,6 +457,7 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
   }
   m_deadline.stop();
   m_preparing = nullptr;
+  m_request.reset();
   target.m_pendingOpen = false;
   select(target);
   target.updateSidebar();
@@ -438,6 +526,9 @@ void PlayerApp::action(const std::string& name, const std::vector<std::string>& 
 }
 
 AppWindow& PlayerWindow::createWindow() {
+  if (!m_pendingOpen) {
+    m_app.cancelOpen();
+  }
   AppWindow& window = m_app.addWindow({
       .appId = m_app.info().id,
       .title = m_app.info().name,
