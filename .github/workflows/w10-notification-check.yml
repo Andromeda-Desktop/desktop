@@ -44,8 +44,9 @@ jobs:
           fi
       - name: Build just the shell, compositor and needed input client
         run: |
+          set -o pipefail
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
-          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' 'RUN apt-get update -qq && apt-get install -y --no-install-recommends dbus dbus-bin libnotify-bin grim wtype jq libgl1-mesa-dri fonts-noto-core' \
+          printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' 'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev dbus dbus-bin libnotify-bin grim wtype jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
             docker build --progress=plain -f - -t w10-test .
           mkdir -p w10-evidence
@@ -59,6 +60,7 @@ jobs:
           ' |& tee w10-evidence/build.log
       - name: Replay shortcuts and bell in headless Andromeda
         run: |
+          set -o pipefail
           test -c /dev/udmabuf || { echo "Renderer device unavailable; no UI replay was run." >&2; exit 1; }
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
             --device /dev/udmabuf -v "$PWD:/src" -w /src w10-test bash -ec '
