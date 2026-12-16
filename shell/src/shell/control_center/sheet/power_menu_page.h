@@ -10,6 +10,7 @@
 
 class Flex;
 class Image;
+class InputArea;
 class Label;
 
 // Power menu (.agent/DESIGN.md "Power menu and session end", mockup power-menu.html section 0): who you are, the
@@ -47,6 +48,7 @@ private:
   Label* m_blockerTitle = nullptr;
   Label* m_blockerBody = nullptr;
   Label* m_restartLabel = nullptr;
+  InputArea* m_restartInput = nullptr;
   Label* m_shutdownLabel = nullptr;
   // Alt held: Restart becomes Restart to Firmware Setup (DESIGN.md).
   bool m_alt = false;

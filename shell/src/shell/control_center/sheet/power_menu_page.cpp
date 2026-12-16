@@ -6,6 +6,7 @@
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
 #include "render/core/async_texture_cache.h"
+#include "render/scene/input_area.h"
 #include "shell/control_center/control_center_services.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/profile/avatar_path.h"
@@ -210,7 +211,12 @@ void PowerMenuPage::syncState() {
     }
   }
   if (m_restartLabel != nullptr) {
-    m_restartToFirmware = m_alt && guard != nullptr && guard->firmwareSetup();
+    const bool firmware = m_alt && guard != nullptr && guard->firmwareSetup();
+    // A release may only activate what was pressed, even if Alt toggles twice.
+    if (firmware != m_restartToFirmware && m_restartInput != nullptr && m_restartInput->pressed()) {
+      m_restartInput->dispatchCancel();
+    }
+    m_restartToFirmware = firmware;
     m_restartLabel->setText(i18n::tr(m_restartToFirmware ? "control-center.power-menu.restart-firmware"
                                      : blocked           ? "control-center.power-menu.restart-when-done"
                                                          : "control-center.power-menu.restart"));
@@ -271,7 +277,16 @@ std::unique_ptr<Flex> PowerMenuPage::makeTile(std::string_view glyph, const std:
     text->setFlexGrow(1.0F);
   }
   button->addChild(std::move(text));
-  button->setOnClick([this, action = std::move(action)] { run(action); });
+  if (action == "reboot") {
+    m_restartInput = button->inputArea();
+    button->setOnClick([this, input = m_restartInput] {
+      if (input == m_restartInput) { // Reject an activation from a closed or rebuilt page.
+        run("reboot");
+      }
+    });
+  } else {
+    button->setOnClick([this, action = std::move(action)] { run(action); });
+  }
   auto card = ui::row({.align = FlexAlign::Stretch});
   button->setFlexGrow(1.0F);
   card->addChild(std::move(button));
@@ -351,6 +366,7 @@ void PowerMenuPage::onClose() {
   m_blockerTitle = nullptr;
   m_blockerBody = nullptr;
   m_restartLabel = nullptr;
+  m_restartInput = nullptr;
   m_shutdownLabel = nullptr;
   m_rootLayout = nullptr;
   m_avatar = nullptr;

@@ -1,25 +1,50 @@
 #include "compositors/compositor_platform.h"
 #include "core/deferred_call.h"
 #include "dbus/system_bus.h"
+#include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
 #include "protocols/bus_names.h"
+#include "render/scene/input_area.h"
 #include "shell/control_center/sheet/power_menu_page.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/session/session_guard.h"
 #include "tests/test_check.h"
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 
 #include <chrono>
 #include <cstdlib>
+#include <linux/input-event-codes.h>
 #include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 using namespace std::chrono_literals;
+
+namespace {
+  InputArea* restartInput(Node& node) {
+    if (auto* button = dynamic_cast<Button*>(&node)) {
+      for (const auto& child : button->children()) {
+        auto* label = dynamic_cast<Label*>(child.get());
+        if (label != nullptr && label->text() == i18n::tr("control-center.power-menu.restart")) {
+          return button->inputArea();
+        }
+      }
+    }
+    for (const auto& child : node.children()) {
+      if (auto* input = restartInput(*child)) {
+        return input;
+      }
+    }
+    return nullptr;
+  }
+} // namespace
 
 int main() {
   const auto* system = std::getenv("DBUS_SYSTEM_BUS_ADDRESS");
@@ -140,4 +165,48 @@ int main() {
   TEST_CHECK(manualRequests == 1 && sessions == 0 && ordinaryRestarts == 1);
   pump([&] { return sent == 1; });
   TEST_CHECK(queries == 1 && requestedInteractive);
+
+  // Drive the real tile without a display or power service. A changed target cancels a held press.
+  int firmwareClicks = 0;
+  services.requestFirmwareReboot = [&] { ++firmwareClicks; };
+  ordinaryRestarts = 0;
+  PowerMenuPage page(services);
+  auto root = page.create();
+  auto* input = restartInput(*root);
+  TEST_CHECK(input != nullptr);
+  input->setSize(40.0F, 40.0F);
+  const auto press = [&](bool down) { input->dispatchPress(10.0F, 10.0F, BTN_LEFT, down); };
+  const auto alt = [&](bool down) { page.handleKey(XKB_KEY_Alt_L, 0, down, false); };
+
+  press(true);
+  alt(true);
+  press(false);
+  TEST_CHECK(firmwareClicks == 0 && ordinaryRestarts == 0);
+  press(true);
+  alt(false);
+  press(false);
+  TEST_CHECK(firmwareClicks == 0 && ordinaryRestarts == 0);
+  press(true);
+  alt(true);
+  alt(false);
+  press(false);
+  TEST_CHECK(firmwareClicks == 0 && ordinaryRestarts == 0);
+
+  press(true);
+  press(false);
+  TEST_CHECK(ordinaryRestarts == 1 && firmwareClicks == 0);
+  alt(true);
+  press(true);
+  press(false);
+  TEST_CHECK(ordinaryRestarts == 1 && firmwareClicks == 1);
+  TEST_CHECK(input->activate()); // Assistive activation does not require a pointer press.
+  TEST_CHECK(ordinaryRestarts == 1 && firmwareClicks == 2);
+
+  press(true);
+  page.onClose();
+  auto rebuilt = page.create();
+  TEST_CHECK(restartInput(*rebuilt) != nullptr);
+  press(false);
+  TEST_CHECK(ordinaryRestarts == 1 && firmwareClicks == 2 && sessions == 0);
+  page.onClose();
 }
