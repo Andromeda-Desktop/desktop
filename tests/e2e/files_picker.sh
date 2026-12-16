@@ -42,16 +42,17 @@ trap cleanup_picker EXIT
 env_all=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config"
   XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CURRENT_DESKTOP=andromeda)
 
-# A windowless previewer: Space in the picker reaches Quick Look, and focus stays in the picker.
-DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
-POINTER=$ROOT/compositor/build-debug/tests/pointer-client
-keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
-
 if [[ -n ${FILEOPS:-} ]]; then
   [[ -x $FILEOPS ]] || fail "missing FileOps executable: $FILEOPS"
   spawn "${env_all[@]}" "$FILEOPS" > "$OUT/fileops.log" 2>&1
   FILEOPS_PID=$!
 fi
+
+# A windowless previewer: Space in the picker reaches Quick Look, and focus stays in the picker.
+DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
+POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
+
 run "${env_all[@]}" ANDROMEDA_LOG_LEVEL=debug DESK_FILES_GEOMETRY=1 "$FILES" --picker > "$OUT/picker.log" 2>&1 &
 spawn "${env_all[@]}" XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" "$PORTAL" --verbose > "$OUT/portal.log" 2>&1
 PORTAL_PID=$!

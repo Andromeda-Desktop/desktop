@@ -30,6 +30,7 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("files");
 
+  // A chooser browses and picks; it never changes files.
   // The compact Save sheet (mockup §6 dialog 456 wide): header, three field rows, buttons.
   constexpr std::uint32_t kSaveWidth = 456;
   constexpr std::uint32_t kSaveHeight = 272;
@@ -48,6 +49,7 @@ namespace {
   constexpr std::uint32_t kWallpaperWidth = 400;
   constexpr std::uint32_t kWallpaperHeight = 420;
 
+  // Only explicit folder creation may change the filesystem; the picker has its own guarded handler.
   bool allowedInPicker(std::string_view id) {
     return (id.starts_with("go.") && id != "go.trash") || id.starts_with("view.") || id.starts_with("picker.")
         || id == "file.open" || id == "edit.select-all" || id == "file.new-folder";
