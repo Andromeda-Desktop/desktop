@@ -62,6 +62,38 @@ namespace {
     }
     return uri::pathFromFileUri(uri).value_or("");
   }
+
+  struct RevealGroup {
+    fs::path folder;
+    std::vector<std::string> names;
+  };
+
+  std::vector<RevealGroup> groupReveals(const std::vector<std::string>& uris) {
+    std::vector<RevealGroup> groups;
+    std::map<fs::path, std::size_t> byFolder;
+    std::set<fs::path> seen;
+    for (const auto& item : uris) {
+      fs::path path = item.starts_with('/') ? item : uri::pathFromFileUri(item).value_or("");
+      if (path.empty()) {
+        continue;
+      }
+      if (!path.has_filename()) {
+        path = path.parent_path();
+      }
+      const auto name = path.filename();
+      if (name == "." || name == ".." || !seen.insert(path).second) {
+        continue;
+      }
+      const auto [it, added] = byFolder.try_emplace(path.parent_path(), groups.size());
+      if (added) {
+        groups.push_back({it->first, {}});
+      }
+      if (!name.empty()) {
+        groups[it->second].names.push_back(name.string());
+      }
+    }
+    return groups;
+  }
 } // namespace
 
 FilesApp::FilesApp(bool picker, bool service)
@@ -78,7 +110,23 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
     open(uris, startupId);
     return;
   }
-  // ShowItems and ShowItemProperties reveal each item in its folder, folders too.
+  if (show == FileManager1::Show::Items) {
+    AppWindow* target = nullptr;
+    for (const auto& group : groupReveals(uris)) {
+      // An existing browser may belong to Photos or another workspace.
+      FilesWindow& files = openWindow(group.folder);
+      if (auto* window = windows().back().get(); window->isOpen()) {
+        if (!group.names.empty()) {
+          files.selectNames(group.names);
+        }
+        target = window;
+      }
+    }
+    if (target != nullptr && !startupId.empty()) {
+      target->activate(startupId);
+    }
+    return;
+  }
   for (const std::string& uri : uris) {
     const fs::path path = pathFromUri(uri);
     if (path.empty() || !path.has_parent_path()) {
@@ -86,9 +134,7 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
     }
     FilesWindow& w = openWindow(path.parent_path());
     w.selectNames({path.filename().string()});
-    if (show == FileManager1::Show::Properties) {
-      w.getInfo({path});
-    }
+    w.getInfo({path});
     if (windows().back()->isOpen()) {
       windows().back()->activate(startupId);
     }
