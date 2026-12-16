@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/network_qr.h"
@@ -10,6 +11,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <unordered_set>
@@ -79,6 +81,8 @@ namespace control_center {
     std::string m_error;
     std::optional<bool> m_pendingEnabled;
     std::chrono::steady_clock::time_point m_pendingSince;
+    LatestRequest m_toggleRequest;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
   };
 
   // Joins a network that does not broadcast its name: name, how it locks, passphrase.

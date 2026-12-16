@@ -215,7 +215,13 @@ namespace control_center {
       }
       m_pendingEnabled = on;
       m_pendingSince = std::chrono::steady_clock::now();
-      m_network->setWirelessEnabled(on);
+      const auto ticket = m_toggleRequest.begin();
+      m_network->setWirelessEnabled(on, [this, alive = std::weak_ptr<int>(m_lifetime), ticket](bool success) {
+        if (!alive.expired() && m_toggleRequest.current(ticket) && !success) {
+          m_pendingEnabled.reset();
+          sync();
+        }
+      });
     });
   }
 

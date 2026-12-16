@@ -80,6 +80,16 @@ namespace {
   constexpr std::uint32_t kNmSettingsConnectionFlagUnsaved = 0x01;
   constexpr std::uint32_t k_nmSettingsUpdate2FlagToDisk = 0x01;
 
+  void wirelessFailed(std::string_view name = {}) {
+    service_notice::actionFailed(i18n::tr("notifications.internal.network"),
+                                 i18n::tr("notifications.internal.network-wireless-failed"), name);
+  }
+
+  void disconnectFailed(const sdbus::Error& e) {
+    service_notice::actionFailed(i18n::tr("notifications.internal.network"),
+                                 i18n::tr("notifications.internal.network-disconnect-failed"), e.getName());
+  }
+
   void notifyConnectFailed(const std::string& ssid, std::string body) {
     service_notice::error(
         i18n::tr("notifications.internal.network"),
@@ -341,6 +351,7 @@ void NetworkManagerService::detach() {
   m_hasStateSnapshot = false;
   const auto completions = std::exchange(m_pendingWirelessCompletions, {});
   for (const auto& completion : completions) {
+    wirelessFailed();
     if (auto onComplete = std::move(*completion)) {
       onComplete(false);
     }
@@ -1256,6 +1267,7 @@ void NetworkManagerService::tryActivateCellularConnection(
 
 void NetworkManagerService::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
   if (!available()) {
+    wirelessFailed();
     if (onComplete) {
       onComplete(false);
     }
@@ -1299,6 +1311,7 @@ void NetworkManagerService::setWirelessEnabled(bool enabled, WirelessEnabledComp
               m_pendingLocalWirelessEnabled.reset();
             }
             kLog.warn("WirelessEnabled write failed: {}", err->what());
+            wirelessFailed(err->getName());
             complete(false);
             return;
           }
@@ -1311,6 +1324,7 @@ void NetworkManagerService::setWirelessEnabled(bool enabled, WirelessEnabledComp
       m_pendingLocalWirelessEnabled.reset();
     }
     kLog.warn("WirelessEnabled write dispatch failed: {}", e.what());
+    wirelessFailed(e.getName());
     complete(false);
   }
 }
@@ -1324,7 +1338,7 @@ void NetworkManagerService::disconnect() {
   }
   // Async: DeactivateConnection on a system-owned profile is gated by polkit,
   // and a sync call would freeze the main loop while the polkit agent prompts
-  // (or while polkit waits for an agent to register). Fire-and-forget here.
+  // (or while polkit waits for an agent to register).
   const std::string activePath = m_activeConnectionPath;
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
   try {
@@ -1338,6 +1352,7 @@ void NetworkManagerService::disconnect() {
           }
           if (err.has_value()) {
             kLog.warn("DeactivateConnection failed path={}: {}", activePath, err->what());
+            disconnectFailed(*err);
           } else {
             kLog.info("deactivated connection path={}", activePath);
           }
@@ -1346,6 +1361,7 @@ void NetworkManagerService::disconnect() {
         });
   } catch (const sdbus::Error& e) {
     kLog.warn("DeactivateConnection dispatch failed: {}", e.what());
+    disconnectFailed(e);
   }
 }
 
@@ -1369,6 +1385,7 @@ bool NetworkManagerService::deactivateWiredConnection() {
           }
           if (err.has_value()) {
             kLog.warn("Device.Disconnect failed path={}: {}", devicePath, err->what());
+            disconnectFailed(*err);
           } else {
             kLog.info("disconnected wired device path={}", devicePath);
           }

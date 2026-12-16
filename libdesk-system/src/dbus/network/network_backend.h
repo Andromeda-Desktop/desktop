@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "dbus/network/inetwork_service.h"
 
 #include <cstdint>
@@ -63,9 +64,7 @@ public:
   }
   bool activateCellularConnection() override { return current().activateCellularConnection(); }
   bool deactivateCellularConnection() override { return current().deactivateCellularConnection(); }
-  void setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete = {}) override {
-    current().setWirelessEnabled(enabled, std::move(onComplete));
-  }
+  void setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete = {}) override;
   void disconnect() override { current().disconnect(); }
   void forgetSsid(const std::string& ssid) override { current().forgetSsid(ssid); }
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override {
@@ -85,6 +84,7 @@ public:
 private:
   [[nodiscard]] INetworkService& current() const noexcept;
   void emitCurrent();
+  void cancelWirelessRequest();
 
   std::unique_ptr<INetworkService> m_networkManager;
   StandaloneFactory m_makeStandalone;
@@ -92,4 +92,6 @@ private:
   std::unique_ptr<INetworkService> m_standalone;
   Active m_active = Active::Pending;
   ChangeCallback m_callback;
+  LatestRequest m_wirelessRequest;
+  WirelessEnabledCompletion m_wirelessCompletion;
 };
