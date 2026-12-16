@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   paste:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -22,7 +22,7 @@ jobs:
           uname -r
           sudo apt-get -o Acquire::Retries=4 update -qq
           sudo apt-get install -y -qq --no-install-recommends wl-clipboard foot libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core jq dbus-user-session acl >/dev/null
-          sudo modprobe udmabuf 2>/dev/null || { sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null; sudo modprobe udmabuf; }
+          test -e /dev/udmabuf || sudo modprobe udmabuf 2>/dev/null || { sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null; sudo modprobe udmabuf; }
           sudo setfacl -m "u:$(id -u):rw" /dev/udmabuf
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
