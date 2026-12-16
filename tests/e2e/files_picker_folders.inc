@@ -5,6 +5,11 @@ point() {
   local x y w
   w=$(win)
   read -r x y < <(grep -E "geometry $1 " "$LOG" | tail -1 | awk '{print $(NF-1), $NF}')
+  # "view" is eight pixels above the page bottom. A decorated window's
+  # content inset can otherwise put that click on the breadcrumb boundary.
+  if [[ $1 == view ]]; then
+    y=$((y - 64))
+  fi
   run "$POINTER" 1280 720 move "$(( $(jq .x <<< "$w") + x ))" "$(( $(jq .y <<< "$w") + y ))" click "$2" > /dev/null
 }
 new_folder() {
@@ -18,7 +23,7 @@ new_folder() {
     point "$1" 273
     wait_log "$m" 'popup configured' || fail "no menu for $1"
     shot "menu-$2"
-    keys tap 108 tap 28
+    keys tap 102 tap 28 # Home selects New Folder regardless of pointer hover
   fi
   wait_log "$m" 'new folder sheet 0' || fail "New Folder did not open from $1"
   run "$ANDROMEDA" settle > /dev/null
@@ -31,7 +36,7 @@ wait_log "$m" 'geometry item ab ' || fail 'folder row did not appear'
 shot folder-browser
 new_folder toolbar
 keys tap 45 tap 1
-run "$ANDROMEDA" settle > /dev/null
+shot cancelled-sheet
 [[ ! -e $DOCS/x ]] && mapped || fail 'Escape created a folder or cancelled Open'
 new_folder view background
 keys tap 30 tap 48
