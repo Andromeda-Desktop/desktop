@@ -19,14 +19,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: d9d30a79ab2e28f5f435ee75891388f5c3882027
+          ref: b833a9253a5499bc7566b9f48d1f8c656175b4fd
           persist-credentials: false
       - name: Build Ubuntu test image
         run: |
           set -o pipefail
           UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
           printf '%s\n' 'FROM andromeda-build:ubuntu-26.04' \
-            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
+            'RUN apt-get update -qq && apt-get install -y --no-install-recommends libxcb-xtest0-dev libxcb-xfixes0-dev libxcb-render0-dev libei-dev dbus dbus-bin libglib2.0-bin ffmpeg grim jq libgl1-mesa-dri fonts-noto-core' \
             "RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e" |
               docker build --progress=plain -f - -t player-test .
       - name: Compile Player and run its real mpv tests
@@ -48,9 +48,9 @@ jobs:
           set -o pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 \
             -v "$PWD:/src" -w /src player-test bash -ec '
-              tools/build.sh meson setup --buildtype=debug -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff \
+              tools/build.sh meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
                 -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
-              tools/build.sh ninja -j4 -C compositor/build-debug andromeda
+              tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
             ' |& tee player-evidence/compositor.log
           test -c /dev/udmabuf || sudo modprobe udmabuf
           sudo chgrp "$(id -g)" /dev/udmabuf
