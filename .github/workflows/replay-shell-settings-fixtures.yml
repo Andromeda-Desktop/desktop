@@ -1,4 +1,4 @@
-name: Reproduce Shell Settings fixture failures on main
+name: Verify hermetic Shell Settings tests and writer race control
 on:
   push:
     branches: ['ci/shell-settings-unit-replay-c5688661']
@@ -11,29 +11,47 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: c5688661879706c0fa1e4c1e67d8104824398d57
+          fetch-depth: 2
+          ref: d44d8b89654896832324c38ee4067752cbe0cb45
           persist-credentials: false
       - name: Build clean Ubuntu 26.04 image
         run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
-      - name: Reproduce focused unit results
+      - name: Verify focused fixtures and delayed writer control
         run: |
           mkdir -p "$RUNNER_TEMP/settings-evidence"
+          cat >/tmp/slow-writer.py <<'PY'
+          from pathlib import Path
+          p=Path("shell/src/config/atomic_file.cpp")
+          s=p.read_text()
+          anchor="return writeTextFileAtomic(target, text, mode);"
+          assert s.count(anchor)==1
+          s=s.replace(anchor, 'if (target.filename() == "overrides.toml") { std::this_thread::sleep_for(std::chrono::milliseconds(40)); }\n        '+anchor)
+          p.write_text("#include <chrono>\n#include <thread>\n"+s)
+          PY
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
-            -v "$PWD:/src" -v "$RUNNER_TEMP/settings-evidence:/evidence" -w /src andromeda-build:ubuntu-26.04 \
+            -v "$PWD:/src" -v /tmp/slow-writer.py:/slow-writer.py:ro -v "$RUNNER_TEMP/settings-evidence:/evidence" -w /src andromeda-build:ubuntu-26.04 \
             bash -eux -o pipefail -c '
               just --list
               python3 tools/core-check.py
               tools/build.sh meson setup --buildtype=debug shell/build-debug shell
               tools/build.sh ninja -C shell/build-debug -j4 config_scale_seed_test settings_rows_generated_test settings_rows_roundtrip_test
               fc-list : family | sort -u
-              result=0
-              tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat 12 config_scale_seed settings_rows_generated settings_rows_roundtrip | tee /evidence/replay.log || result=$?
+              tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat 12 config_scale_seed settings_rows_generated settings_rows_roundtrip | tee /evidence/replay.log
               cp shell/build-debug/meson-logs/testlog.txt /evidence/testlog.txt
-              exit "$result"
+              python3 /slow-writer.py
+              tools/build.sh ninja -C shell/build-debug -j4 config_scale_seed_test
+              tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat 3 config_scale_seed | tee /evidence/delayed-pass.log
+              git show HEAD~1:shell/tests/config_scale_seed_test.cpp > shell/tests/config_scale_seed_test.cpp
+              tools/build.sh ninja -C shell/build-debug -j4 config_scale_seed_test
+              regress=0
+              tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat 3 config_scale_seed | tee /evidence/delayed-before.log || regress=$?
+              test "$regress" -ne 0
+              test "$(grep -c "a seeded key was replaced at the next start" /evidence/delayed-before.log)" = 3
+              grep "a seeded corner scale was replaced at the next start" /evidence/delayed-before.log
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: shell-unit-main-c5688661
+          name: shell-unit-isolated-fixtures
           path: ${{ runner.temp }}/settings-evidence
           retention-days: 5
