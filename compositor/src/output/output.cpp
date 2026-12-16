@@ -2162,20 +2162,21 @@ namespace andromeda {
     m_server->scheduleIpcLayersEvent();
     m_server->scheduleIpcOutputsEvent();
     const wlr_box layoutUsableArea = this->usableArea();
-    // Arrangement runs on every layer commit; only a changed result is worth a line.
-    const wlr_box& logged = m_loggedUsableArea;
-    if (layoutUsableArea.x != logged.x
-        || layoutUsableArea.y != logged.y
-        || layoutUsableArea.width != logged.width
-        || layoutUsableArea.height != logged.height) {
-      m_loggedUsableArea = layoutUsableArea;
+    // Arrangement runs on every layer commit; only a changed usable area re-lays the workspace, so a commit that changes
+    // nothing cannot replace a pending animated arrange (a window opening in the same frame) with an instant one.
+    const wlr_box& arranged = m_arrangedUsableArea;
+    if (layoutUsableArea.x != arranged.x
+        || layoutUsableArea.y != arranged.y
+        || layoutUsableArea.width != arranged.width
+        || layoutUsableArea.height != arranged.height) {
+      m_arrangedUsableArea = layoutUsableArea;
       kLog.debug(
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
           layoutUsableArea.y
       );
-    }
-    if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
-      m_workspaceGroup->active()->markArrange(false);
+      if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
+        m_workspaceGroup->active()->markArrange(false);
+      }
     }
   }
 
