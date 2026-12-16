@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,8 +24,6 @@ jobs:
           persist-credentials: false
       - name: Check script syntax
         run: bash -n tests/e2e/notification_shortcut.sh
-      - name: Build Ubuntu test image
-        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
       - name: Enable software-rendering buffers
         run: |
           sudo modprobe udmabuf 2>/dev/null || {
@@ -35,6 +33,8 @@ jobs:
           }
           sudo chgrp "$(id -g)" /dev/udmabuf
           sudo chmod 660 /dev/udmabuf
+      - name: Build Ubuntu test image
+        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
       - name: Replay the keyboard shortcuts and bell
         run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 notification_shortcut notifications_tab_actions
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
