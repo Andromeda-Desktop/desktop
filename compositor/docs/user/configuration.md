@@ -126,7 +126,7 @@ honor_restored_maximize = false
 | `focus_on_activate`          | bool         | `false`                   | Let application activation requests focus and reveal their target.                                                                                                                   |
 | `developer_diagnostics`      | bool         | `false`                   | When a frame or a shell main-loop pass blocks 250 ms or more, write a report to `~/.local/state/andromeda/stalls/`: thread samples, the main thread's stack, and the kernel stacks of GPU tasks. At most 6 reports per hour. |
 | `attach_modal_dialogs`       | bool         | `true`                    | Attach a modal dialog to its parent, so it follows the parent and holds its input. See [Dialogs](layout.md#dialogs).                                                                 |
-| `honor_restored_maximize`    | bool         | `false`                   | Honor maximize requests an application makes while its window opens, until it acknowledges its opening layout.                                                                       |
+| `honor_restored_maximize`    | bool         | `false`                   | Honor maximize requests an application makes while its window opens, until it acknowledges its opening layout. Andromeda's own apps are honored without it, except as a new scrolling tile, which opens at `default_extent_fraction`. |
 
 `Xwayland` must be installed and available on `PATH` when X11 support is enabled. It starts when the first X11 application connects.
 

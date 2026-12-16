@@ -677,6 +677,7 @@ namespace andromeda {
     }
     // Replacement focus can hide the closing tab. Capture while its current visibility still decides eligibility.
     const CloseSnapshotId snapshot = animateClose ? beginCloseAnimation() : kInvalidCloseSnapshot;
+    const wlr_box closingSlot{layoutX(), layoutY(), m_presentedBox.width, m_presentedBox.height};
     // After the close capture, so a minimized window closes unseen. The live node is not re-enabled: a remap shows the
     // window normally.
     if (m_minimized) {
@@ -766,7 +767,7 @@ namespace andromeda {
     m_presentedTiledBox = {};
     if (m_workspace != nullptr) {
       if (tiled()) {
-        m_workspace->holdCloseSnapshot(snapshot);
+        m_workspace->holdCloseSnapshot(snapshot, closingSlot);
       }
       m_workspace->layoutDetach(this, tiled());
       if (focusRevealedTile) {
@@ -943,6 +944,7 @@ namespace andromeda {
 
       const LayoutMode targetMode = target != nullptr ? target->layoutMode() : resolveGlobalLayout(config()).mode;
       wantTiled = wantTiled && targetMode != LayoutMode::Floating;
+      m_openingTile = wantTiled;
       m_openingSplitTile = wantTiled && targetMode != LayoutMode::Scrolling;
 
       // A window that opens in the only tiled column is configured in its `match.is_alone` state right away, instead

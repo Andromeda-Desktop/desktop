@@ -841,9 +841,30 @@ namespace andromeda {
     }
   }
 
-  void Workspace::holdCloseSnapshot(CloseSnapshotId snapshot) {
-    if (snapshot != kInvalidCloseSnapshot && config().animation.holdsClosedTile()) {
+  void Workspace::holdCloseSnapshot(CloseSnapshotId snapshot, const wlr_box& slot) {
+    if (snapshot == kInvalidCloseSnapshot) {
+      return;
+    }
+    if (config().animation.holdsClosedTile()) {
       m_heldCloseSnapshots.push_back(snapshot);
+      return;
+    }
+    if (slot.width > 0 && slot.height > 0) {
+      m_closingTiles.push_back({.id = snapshot, .slot = slot, .from = slot, .to = slot, .current = slot});
+    }
+  }
+
+  void Workspace::presentLeaver(LayoutMotion::Leaver& leaver, const wlr_box& box) {
+    leaver.current = box;
+    const wlr_box local{box.x - leaver.slot.x, box.y - leaver.slot.y, box.width, box.height};
+    m_group->server()->followCloseSnapshot(leaver.id, local, leaver.anchor);
+  }
+
+  void Workspace::releaseLeavers(bool fadeOut) {
+    for (const LayoutMotion::Leaver& leaver : std::exchange(m_motion.leavers, {})) {
+      if (m_group != nullptr) {
+        m_group->server()->releaseCloseSnapshot(leaver.id, fadeOut);
+      }
     }
   }
 
@@ -928,6 +949,25 @@ namespace andromeda {
       preview->arrange(tiledArea());
     }
     return preview;
+  }
+
+  namespace {
+    // The size a tile's client draws at in `box`: the box clamped to the client's size hints.
+    View::ClientSize tiledClientSize(const View* view, const wlr_box& box) {
+      if (view->maximizedToEdges()) {
+        return {.width = box.width, .height = box.height};
+      }
+      const SizeHints hints = view->sizeHints();
+      return {.width = clampWidth(box.width, hints), .height = clampHeight(box.height, hints)};
+    }
+  } // namespace
+
+  void Workspace::requestFinalTiledSize(View* view, const wlr_box& box) {
+    const View::ClientSize size = tiledClientSize(view, box);
+    if (const View::ClientSize scheduled = view->scheduledSize();
+        size.width > 0 && size.height > 0 && (scheduled.width != size.width || scheduled.height != size.height)) {
+      view->requestTiledSize(size.width, size.height);
+    }
   }
 
   void Workspace::arrange(bool animate) {
@@ -1028,13 +1068,10 @@ namespace andromeda {
         }
         continue;
       }
-      const wlr_box target = tiledTargetBox(view, usable);
-      const SizeHints hints = view->sizeHints();
-      const int width = view->maximizedToEdges() ? target.width : clampWidth(target.width, hints);
-      const int height = view->maximizedToEdges() ? target.height : clampHeight(target.height, hints);
+      const View::ClientSize size = tiledClientSize(view, tiledTargetBox(view, usable));
       const View::ClientSize scheduled = view->scheduledSize();
-      if (scheduled.width != width || scheduled.height != height) {
-        resizeRequests.push_back({.view = view, .width = width, .height = height});
+      if (scheduled.width != size.width || scheduled.height != size.height) {
+        resizeRequests.push_back({.view = view, .width = size.width, .height = size.height});
       }
     }
     // Visual state below (scroll, positions) only applies while visible.
@@ -1054,8 +1091,26 @@ namespace andromeda {
     // layout-specific offset, and each view animates or snaps itself.
     applyPositions(animate);
     arrangePhase("positions");
+    // While a member moves, its client draws at the larger of its start and end size on each axis, so its buffer always
+    // covers the box cropped from it. requestFinalTiledSize sends the end size when the motion is done.
+    const bool timedMotion = m_motion.startsAfterWait
+        || (m_motion.wait == LayoutMotion::Wait::None && m_motion.progress.animating());
+    const auto motionClientSize = [&](const View* view, View::ClientSize end) {
+      const auto entry = std::ranges::find_if(m_motion.views, [view](const LayoutMotion::ViewEntry& running) {
+        return running.view == view;
+      });
+      if (!timedMotion || entry == m_motion.views.end()) {
+        return end;
+      }
+      const View::ClientSize start = tiledClientSize(view, entry->from);
+      return View::ClientSize{.width = std::max(start.width, end.width), .height = std::max(start.height, end.height)};
+    };
     for (const ResizeRequest& request : resizeRequests) {
-      request.view->requestTiledSize(request.width, request.height);
+      const View::ClientSize size = motionClientSize(request.view, {.width = request.width, .height = request.height});
+      if (const View::ClientSize scheduled = request.view->scheduledSize();
+          scheduled.width != size.width || scheduled.height != size.height) {
+        request.view->requestTiledSize(size.width, size.height);
+      }
       syncViewPresentation(request.view);
     }
     arrangePhase("requests");
@@ -1350,11 +1405,23 @@ namespace andromeda {
         stableViews.push_back(member);
         continue;
       }
+      // An opener still sliding in keeps its content on the edge it slides in by; any other member keeps it on the
+      // edges that stay put, so a tile resized from its left or top edge shows the part its client keeps in place.
+      const auto running = std::ranges::find_if(m_motion.views, [&](const LayoutMotion::ViewEntry& entry) {
+        return entry.view == member.view;
+      });
+      const MotionAnchor still{
+          .right = member.from.x != member.to.x
+              && member.from.x + member.from.width == member.to.x + member.to.width,
+          .bottom = member.from.y != member.to.y
+              && member.from.y + member.from.height == member.to.y + member.to.height,
+      };
       views.push_back({
           .view = member.view,
           .from = member.from,
           .to = member.to,
           .direction = motionDirection(member.from, member.to),
+          .anchor = running != m_motion.views.end() ? running->anchor : still,
       });
     }
 
@@ -1366,10 +1433,36 @@ namespace andromeda {
              return entry.from.width != entry.to.width || entry.from.height != entry.to.height;
            });
 
-    // A fresh map starts windows_in in its final slot on the same tick established members begin windows_move. The
-    // opener never joins the geometry motion, so its box is never interpolated, and the reflow it causes does not run
-    // ahead of it. View::handleMap only hides it until this arrange places it. A member that merely rejoins the layout,
-    // from floating or from another workspace, keeps whatever it is already showing.
+    // A fresh map that takes space from established members slides in with them: it joins the geometry motion from a
+    // zero-thickness box on the far side of its slot, so its moving edge travels with the yielding neighbour's on the
+    // same timelines. One that takes nobody's space starts windows_in in its final slot on the same tick. View::handleMap
+    // only hides it until this arrange places it. A member that merely rejoins the layout, from floating or from
+    // another workspace, keeps whatever it is already showing.
+    std::vector<MotionBox> yielding;
+    yielding.reserve(views.size());
+    for (const LayoutMotion::ViewEntry& entry : views) {
+      yielding.push_back({.from = entry.from, .to = entry.to});
+    }
+    // A closed tile whose space established members take leaves as that slide in reverse: its snapshot shrinks to the
+    // far side of its slot, the edge it shares with the takers travelling with theirs. Otherwise it runs windows_out.
+    const bool customClose = effectRegistry().animationEffect(AnimationEvent::WindowsOut) != nullptr;
+    std::vector<MotionBox> taking;
+    taking.reserve(yielding.size());
+    for (const MotionBox& box : yielding) {
+      taking.push_back({.from = box.to, .to = box.from});
+    }
+    for (LayoutMotion::Leaver& closing : std::exchange(m_closingTiles, {})) {
+      if (!animateMove || wait || customClose || !m_group->server()->closeSnapshotAlive(closing.id)) {
+        continue;
+      }
+      if (const std::optional<SlideIn> slide = slideInFrom(closing.slot, taking, usable)) {
+        closing.to = slide->from;
+        closing.anchor = slide->anchor;
+        presentLeaver(closing, closing.from);
+        m_motion.leavers.push_back(closing);
+      }
+    }
+    const bool customOpen = effectRegistry().animationEffect(AnimationEvent::WindowsIn) != nullptr;
     std::vector<View*> openingViews;
     for (const Member& member : members) {
       if (!member.opening) {
@@ -1378,6 +1471,18 @@ namespace andromeda {
       if (wait && member.view->tiledOpeningDeferred()) {
         std::erase_if(m_motion.openers, [&](const LayoutMotion::Opener& held) { return held.view == member.view; });
         m_motion.openers.push_back({.view = member.view, .box = member.to});
+        continue;
+      }
+      if (const std::optional<SlideIn> slide =
+              animateMove && !wait && !customOpen ? slideInFrom(member.to, yielding, usable) : std::nullopt) {
+        member.view->slideTiledOpening();
+        views.push_back({
+            .view = member.view,
+            .from = slide->from,
+            .to = member.to,
+            .direction = motionDirection(slide->from, member.to),
+            .anchor = slide->anchor,
+        });
         continue;
       }
       member.view->resumeTiledOpening();
@@ -1450,13 +1555,41 @@ namespace andromeda {
       return;
     }
 
-    if (wait) {
+    // A fresh motion that grows an established member waits for its client to draw at the larger size first, so the
+    // box never reveals past the buffer it crops; one already running bends at once.
+    const bool growsFromRest = !wait
+        && !m_motion.progress.animating()
+        && std::ranges::any_of(views, [](const LayoutMotion::ViewEntry& entry) {
+             return entry.from.width > 0
+                 && entry.from.height > 0
+                 && (entry.to.width > entry.from.width || entry.to.height > entry.from.height);
+           });
+    // A closed tile still shrinking follows the new takers from where it is; one no taker reaches any more fades out.
+    std::erase_if(m_motion.leavers, [&](LayoutMotion::Leaver& leaver) {
+      const std::optional<SlideIn> slide = slideInFrom(leaver.slot, taking, usable);
+      if (!slide) {
+        m_group->server()->releaseCloseSnapshot(leaver.id, true);
+        return true;
+      }
+      leaver.from = leaver.current;
+      leaver.to = slide->from;
+      leaver.anchor = slide->anchor;
+      presentLeaver(leaver, leaver.from);
+      return false;
+    });
+    // A reflow that lands while a grow already waits keeps that wait's deadline, so repeated actions cannot postpone it.
+    const bool keepsGrowDeadline =
+        growsFromRest && m_motion.startsAfterWait && m_motion.wait == LayoutMotion::Wait::Timing;
+    m_motion.startsAfterWait = growsFromRest;
+    if (wait || growsFromRest) {
       m_motion.views = std::move(views);
       m_motion.progress.snap(0.0);
       m_motion.size.snap(0.0);
       m_motion.progressPhysics = false;
       m_motion.sizePhysics = false;
-      m_motion.wait = LayoutMotion::Wait::Armed;
+      if (!keepsGrowDeadline) {
+        m_motion.wait = LayoutMotion::Wait::Armed;
+      }
     } else {
       // An interrupted motion hands its speed to the next one, so repeated actions bend the motion instead of stopping
       // it and starting again from rest.
@@ -1472,7 +1605,7 @@ namespace andromeda {
 
     for (size_t i = 0; i < m_motion.views.size(); ++i) {
       const LayoutMotion::ViewEntry& entry = m_motion.views[i];
-      entry.view->beginLayoutMotion(entry.direction);
+      entry.view->beginLayoutMotion(entry.direction, entry.anchor);
       entry.view->presentTiledBox(entry.from);
       // Freeze what a resized member shows, so its client's redraw stays out of sight until the switch.
       if (wait
@@ -1531,8 +1664,17 @@ namespace andromeda {
       return true;
     }
 
-    // One switch: the frozen frames go, the openers appear, and every member lands at its target in this tick.
     m_motion.wait = LayoutMotion::Wait::None;
+    if (std::exchange(m_motion.startsAfterWait, false)) {
+      startLayoutTimelines(0.0, 0.0);
+      // A client that never answered started the motion when the wait ran out, however late this tick came.
+      if (!ready) {
+        m_motion.progress.startClockAt(m_motion.waitStartMsec + kRedrawWaitMs);
+        m_motion.size.startClockAt(m_motion.waitStartMsec + kRedrawWaitMs);
+      }
+      return false;
+    }
+    // One switch: the frozen frames go, the openers appear, and every member lands at its target in this tick.
     releaseHeldCloseSnapshots();
     resumeHeldOpeners();
     m_motion.progress.snap(1.0);
@@ -1581,7 +1723,7 @@ namespace andromeda {
       static_cast<void>(m_motion.size.finishSpringTail(resize));
     }
     const bool running = m_motion.progress.animating() || m_motion.size.animating();
-    const bool needsFinalPresentation = !running && !m_motion.views.empty();
+    const bool needsFinalPresentation = !running && (!m_motion.views.empty() || !m_motion.leavers.empty());
     if (!positionTicked && !sizeTicked && !needsFinalPresentation) {
       return false;
     }
@@ -1597,14 +1739,20 @@ namespace andromeda {
         entry.view->presentTiledBox(interpolateBox(entry.from, entry.to, position, size));
       }
     }
+    for (LayoutMotion::Leaver& leaver : m_motion.leavers) {
+      presentLeaver(leaver, interpolateBox(leaver.from, leaver.to, position, size));
+    }
     if (running) {
       return true;
     }
+    releaseLeavers(false);
 
     std::vector<LayoutMotion::ViewEntry> views = std::move(m_motion.views);
     m_motion.views.clear();
     for (const LayoutMotion::ViewEntry& entry : views) {
       if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
+        // Sent first, so the view holds its final box until its client has drawn at this size.
+        requestFinalTiledSize(entry.view, entry.to);
         entry.view->completeLayoutMotion(entry.to);
       } else {
         entry.view->endLayoutMotion();
@@ -1615,7 +1763,9 @@ namespace andromeda {
 
   void Workspace::endLayoutMotion() {
     m_motion.wait = LayoutMotion::Wait::None;
+    m_motion.startsAfterWait = false;
     releaseHeldCloseSnapshots();
+    releaseLeavers(true);
     resumeHeldOpeners();
     m_motion.progress.snap(1.0);
     m_motion.size.snap(1.0);
@@ -1623,6 +1773,9 @@ namespace andromeda {
     m_motion.views.clear();
     for (const LayoutMotion::ViewEntry& entry : views) {
       entry.view->endLayoutMotion();
+      if (entry.view->mapped() && entry.view->tiled() && m_layout->columnOf(entry.view) >= 0) {
+        requestFinalTiledSize(entry.view, entry.to);
+      }
     }
   }
 
@@ -1659,6 +1812,8 @@ namespace andromeda {
       }
     }
     m_trackedCloseSnapshots.clear();
+    releaseLeavers(false);
+    m_closingTiles.clear();
   }
 
   void Workspace::releaseLayoutMotion(View* view) {

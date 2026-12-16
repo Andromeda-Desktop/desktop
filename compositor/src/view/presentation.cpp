@@ -184,7 +184,7 @@ namespace andromeda {
   // Buffer crop
   void ViewPresentation::applyCrop(
       wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& geometry, const wlr_box& content,
-      const wlr_box& surfaceClip
+      const wlr_box& surfaceClip, int shiftX, int shiftY
   ) const {
     // The root surface's own tree: subsurface positions are relative to it.
     wlr_scene_node* rootTree = nullptr;
@@ -211,7 +211,7 @@ namespace andromeda {
       int y = 0;
       wlr_scene_node_coords(&buffer->node.parent->node, &x, &y);
       const PresentedPiece piece =
-          presentedPiece(base, geometry, content, surfaceClip, x - rootX, y - rootY, width, height);
+          presentedPiece(base, geometry, content, surfaceClip, x - rootX, y - rootY, width, height, shiftX, shiftY);
       if (piece.dest.width <= 0 || piece.dest.height <= 0) {
         wlr_scene_node_set_enabled(&buffer->node, false);
         return;

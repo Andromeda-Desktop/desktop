@@ -2,6 +2,7 @@
 #include "config/config.h"
 #include "core/animation.h"
 #include "layout/layout.h"
+#include "layout/layout_motion.h"
 #include "scene/node.h"
 #include "util/tracked.h"
 #include "view/chrome_attachment.h"
@@ -399,9 +400,12 @@ namespace andromeda {
     // windows_in at that slot.
     void deferTiledOpening();
     void resumeTiledOpening();
+    // Reveal a fresh tiled opener without windows_in: the layout motion slides it in from the side its slot opens on.
+    void slideTiledOpening();
     [[nodiscard]] bool tiledOpeningDeferred() const { return m_lifecycle == Lifecycle::OpeningDeferred; }
-    // windows_move owns this established view's box until endLayoutMotion. `direction` feeds its custom shader.
-    void beginLayoutMotion(float direction);
+    // windows_move owns this view's box until endLayoutMotion, which draws the client buffer 1:1 cropped to the box.
+    // `direction` feeds its custom shader.
+    void beginLayoutMotion(float direction, MotionAnchor anchor = {});
     // Finish at the workspace target without falling back to an older committed client buffer. If the configure that
     // supplies the target buffer is still outstanding, compositor presentation remains authoritative until it lands.
     void completeLayoutMotion(const wlr_box& target);
@@ -795,6 +799,8 @@ namespace andromeda {
     void applyPresentedCrop(const wlr_box& content, const wlr_box& surfaceClip);
     // True while the presented size is programmed into the buffers rather than clipped 1:1.
     [[nodiscard]] bool programsPresentedBuffers() const;
+    // A tile whose box the layout motion owns draws its buffer 1:1, cropped to the box, never scaled to it.
+    [[nodiscard]] bool cropsLayoutMotion() const;
     [[nodiscard]] wlr_box presentedSurfaceClip(const wlr_box& content) const;
     // A subsurface's own commit resets its buffer to its natural size; put it back at the presented scale.
     void refreshSubsurfaceCrop();
@@ -1164,6 +1170,7 @@ namespace andromeda {
     // With honor_restored_maximize off, suppress a restored maximize re-assert
     // only through the first root commit after the opening gate.
     bool m_consumeRestoredMaximizeRequest = false;
+    bool m_openingTile = false;
     bool m_openingSplitTile = false;
     wl_event_source* m_acceptClientMaximizeIdle = nullptr;
     wl_event_source* m_effectSelectionIdle = nullptr;
@@ -1186,6 +1193,7 @@ namespace andromeda {
     };
     std::optional<TiledSizeRequest> m_tiledSizeRequest;
     float m_layoutMotionDirection = 1.0F;
+    MotionAnchor m_layoutMotionAnchor{};
     // Inset a built-in windows_in style starts an opener at, interpolated to rest by the fade: a popin or zoom scale
     // (1.0 = none) and a slide offset in logical pixels (0 = none).
     double m_openingScale = 1.0;

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Saved client maximization is ignored by default and honored only when configured.
+# Saved client maximization is ignored by default, even for an Andromeda app opening as a scrolling tile, and is
+# honored only when configured.
 set -euo pipefail
 
 source "$ANDROMEDA_HARNESS_LIB"
@@ -81,6 +82,16 @@ if (($(grep -c '^surface-committed$' "$FRAME_LOG") < 2)); then
 fi
 if grep -q '^configured-maximized$' "$FRAME_LOG"; then
   echo "maximize restored after the first frame was accepted by default"
+  exit 1
+fi
+stop_client
+
+# A new scrolling tile opens at the default column width, even for an Andromeda app restoring maximize.
+readonly TILE_LOG="$ANDROMEDA_RUNTIME_DIR/initial-maximize-tile.log"
+spawn_maximized_client initial-maximize-tile "$TILE_LOG" APP_ID=dev.andromeda.Probe REQUEST_MAXIMIZED=1 \
+  || exit 1
+if grep -q '^configured-maximized$' "$TILE_LOG"; then
+  echo "a restored maximize covered the new scrolling tile's column"
   exit 1
 fi
 stop_client
