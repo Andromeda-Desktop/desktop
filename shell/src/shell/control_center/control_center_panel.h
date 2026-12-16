@@ -76,7 +76,7 @@ public:
   void onClose() override;
   // The quick page draws each card as its own glass; other pages sit on the sheet.
   [[nodiscard]] bool usesGlassPieces() const override { return m_activeTab == TabId::Quick; }
-  [[nodiscard]] bool usesAdaptiveGlass() const override { return m_activeTab == TabId::Quick; }
+  [[nodiscard]] bool usesAdaptiveGlass() const override { return true; }
   // Glass pieces sit at the panel edge (mockup: 8 px from the bar and the screen edge); the sheet pads its pages.
   [[nodiscard]] bool padsContent() const noexcept override { return m_activeTab != TabId::Quick; }
   // Detail pages sit 8 from the sheet edge (mockup flow.css .detail .dc); the sheet keeps the 12-padded width.
