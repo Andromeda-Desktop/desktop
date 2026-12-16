@@ -129,8 +129,9 @@ void FilesWindow::updateFolderButton() {
                                                 : "Ctrl+Shift+N";
   (*live)->setEnabled(writable && m_app.fileOps());
   const bool readOnly = here && here->access && (here->access->error == EACCES || here->access->error == EROFS);
-  (*live)->setText(i18n::tr(readOnly ? "files.picker.folder-read-only" : "files.picker.new-folder"));
-  (*live)->setTooltip(reason);
+  const auto label = i18n::tr(readOnly ? "files.picker.folder-read-only" : "files.picker.new-folder");
+  (*live)->setText(label);
+  (*live)->setTooltip(label + " (" + reason + ")");
   m_window.invalidate();
 }
 

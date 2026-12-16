@@ -703,6 +703,14 @@ namespace {
         return;
       }
       show(t, true);
+      // A picker action can shed its label before it yields the entire button.
+      // Use the button's full measured width on every pass so resizing back restores
+      // the translated label. The button keeps its accessible name and tooltip.
+      Button* action = keepFirstAction && hostEnd > hostBegin ? dynamic_cast<Button*>(kids[hostBegin].get()) : nullptr;
+      Label* caption = action && action->glyph() ? action->label() : nullptr;
+      if (caption) {
+        show(caption, true);
+      }
       std::vector<float> widths(kids.size(), 0.0F);
       std::vector<bool> shown(kids.size(), true);
       for (std::size_t i = 0; i < kids.size(); ++i) {
@@ -744,6 +752,11 @@ namespace {
         }
         if (step == kSearch) {
           collapsed = true;
+        } else if (step == hostBegin && caption) {
+          show(caption, false);
+          widths[step] = action->measure(renderer, {}).width;
+          // Below two buttons, the search can still be opened with Ctrl+F.
+          shown[step] = widths[step] <= width;
         } else if (step < kids.size()) {
           shown[step] = false;
         }
