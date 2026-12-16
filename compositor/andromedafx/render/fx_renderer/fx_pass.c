@@ -2106,8 +2106,10 @@ render_texture_corner_split(struct fx_gles_render_pass* pass, const struct fx_re
 
 // liquid_band (corner_alpha.frag).
 static float liquid_band(float short_side, float liquid, float scale) {
-  const float side = short_side * (liquid > 0.0f ? (float)TOKEN_LENS_BAND : 0.25f);
-  return fminf(side, (16.0f + 48.0f * liquid) * scale);
+  if (liquid <= 0.0f) {
+    return fminf(short_side * 0.25f, 16.0f * scale);
+  }
+  return fminf(short_side * (float)TOKEN_LENS_BAND, (float)TOKEN_LENS_BAND_MAX * (1.0f + 2.0f * liquid) / 3.0f * scale);
 }
 
 int fx_lens_reach(float short_side, float liquid, float lens, float scale) {

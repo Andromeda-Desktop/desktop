@@ -65,13 +65,13 @@ float rim_band(vec2 size, float liquid, float scale) {
   return min(min(size.x, size.y) * 0.25, (16.0 + 48.0 * liquid) * scale);
 }
 
-// Lens band in render px. Frosted (liquid 0): the rim band. Liquid: a bezel of 16 to 64 logical px, at most
-// TOKEN_LENS_BAND of the short side, so a capsule bends across its height while its light stays on the rim.
+// Lens band in render px. Frosted (liquid 0): the rim band. Liquid: a bezel of up to TOKEN_LENS_BAND_MAX logical px,
+// at most TOKEN_LENS_BAND of the short side, so a capsule bends across its height while its light stays on the rim.
 float liquid_band(vec2 size, float liquid, float scale) {
   if (liquid <= 0.0) {
     return rim_band(size, liquid, scale);
   }
-  return min(min(size.x, size.y) * TOKEN_LENS_BAND, (16.0 + 48.0 * liquid) * scale);
+  return min(min(size.x, size.y) * TOKEN_LENS_BAND, TOKEN_LENS_BAND_MAX * (1.0 + 2.0 * liquid) / 3.0 * scale);
 }
 
 float bezel_slope(float t) { return 1.5 * t * t; }
@@ -98,8 +98,13 @@ float lens_cover(float t, float lens) { return min(1.6 * lens, 1.0) * smoothstep
 vec2 lens_mirror(vec2 uv) { return 1.0 - abs(1.0 - abs(uv)); }
 
 // The outward bend (px) of a bezel pixel at signed distance d, reflected 1.5 px inside the shape's edge where it would
-// reach it, so the filtered sample at the fold never touches the edge texel (the shape's own anti-aliased shadow).
-float lens_bend_inside(float d, float bend) { return min(bend, -2.0 * d - bend - 3.0); }
+// reach it, so the filtered sample at the fold never touches the edge texel (the shape's own anti-aliased shadow). The
+// fold is rounded over 4 px, so it reads as the curve of the bezel, not a mirror line.
+float lens_bend_inside(float d, float bend) {
+  float inside = -2.0 * d - bend - 3.0;
+  float h = max(4.0 - abs(bend - inside), 0.0) / 4.0;
+  return min(bend, inside) - h * h;
+}
 
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend) {
   vec4 color = texture2D(tex, lens_mirror(uv));

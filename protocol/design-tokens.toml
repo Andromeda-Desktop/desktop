@@ -246,6 +246,9 @@ depth = 3.5
 # Liquid bezel width, at most this fraction of the short side: the face inside it is flat and shows the backdrop 1:1
 # and sharp, like a water surface; a whole-height lens magnifies and smears it.
 band = 0.25
+# Liquid bezel width at full Liquid, logical px (a third of it at none): a tall panel (menu, launcher) keeps the bezel
+# of a capsule, so its face stays flat instead of mirroring the backdrop across its body.
+band_max = 24.0
 # Glass edge hairline width, logical px (scaled by the output and ui scale).
 rim_width = 1.0
 # The specular rim fades from the edge to nothing over this many logical px (smoothstep): a glow, not a drawn line.
