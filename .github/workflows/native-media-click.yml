@@ -61,6 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           test -c /dev/udmabuf
+          trap 'find card-evidence -name andromeda.log -exec grep -h "xdg-activation policy" {} + || true' EXIT
           cat > replay.sh <<'REPLAY'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -94,8 +95,9 @@ jobs:
             "$ANDROMEDA" windows --json > "$OUT/$stage-before.json"
             "$NOCTALIA" msg panel-open control-center detail-media >/dev/null
             wait_for "no Media page" shown
-            sleep 0.9
-            settle_shell
+            sleep 1.3
+            "$NOCTALIA" msg status >/dev/null
+            shown || fail "$stage: media page changed before click"
             read -r px py pw ph other <<< "$("$NOCTALIA" msg panel-rect)"
             echo "$stage panel: $px $py $pw $ph"
             grim "$OUT/$stage-card.png"
@@ -103,6 +105,7 @@ jobs:
             dx=137
             if [[ $stage == pip ]]; then dx=45; fi
             for dy in 98 82 112; do
+              echo "$stage: click at $((px+dx)), $((py+dy))"
               "$POINTER" 1280 720 move "$((px+dx))" "$((py+dy))" pause 80 click 272 >/dev/null
               if poll_for 1 closed; then break; fi
               shown || fail "$stage: unexpected panel transition"
@@ -112,7 +115,7 @@ jobs:
               fail "$stage: card stayed open after title/art clicks"
             fi
             wait_for "$stage: wrong window focused" focus "$target"
-            settle_shell
+            sleep 0.5
             focus "$target" || fail "$stage: focus changed after settlement"
             "$ANDROMEDA" windows --json > "$OUT/$stage-after.json"
             grim "$OUT/$stage-after.png"
@@ -158,8 +161,11 @@ jobs:
             tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
             tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat 3 native_media_present
           '
-          run_case candidate1
-          run_case candidate2
+          passed=0
+          for name in candidate1 candidate2 candidate3; do
+            if run_case "$name"; then passed=$((passed+1)); fi
+          done
+          test "$passed" == 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
