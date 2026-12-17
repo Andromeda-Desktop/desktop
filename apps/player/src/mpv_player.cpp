@@ -793,6 +793,12 @@ bool MpvPlayer::finishHandoffFrom(MpvPlayer& previous) {
   return true;
 }
 
+bool MpvPlayer::parkedForHandoff() const {
+  if (m_mpv == nullptr) return true;
+  int paused = 0;
+  return m_lib->getProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused != 0;
+}
+
 bool MpvPlayer::setPaused(bool paused) {
   int flag = paused ? 1 : 0;
   if (m_mpv == nullptr || m_lib->setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &flag) < 0) {

@@ -52,6 +52,7 @@ if is_wayland
     'src/app/appearance.cpp',
     'src/app/file_chooser.cpp',
     'src/app/single_instance.cpp',
+    'src/app/document_open_bus.cpp',
     'src/app/wayland_accessors.cpp',
     'src/files/file_ops_client.cpp',
     'src/share/link_share.cpp',
@@ -184,6 +185,14 @@ executable('desk-app-sample', 'examples/sample_app.cpp',
 )
 
 _dbus_run_session = find_program('dbus-run-session')
+if is_wayland
+  test('document_open_bus', _dbus_run_session,
+    args: ['--', executable('document_open_bus_test', 'tests/document_open_bus_test.cpp', dependencies: desk_app_dep,
+      cpp_args: _warnings)],
+    timeout: 30,
+  )
+endif
+
 foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header']
   test(_t, executable(_t + '_test', 'tests/' + _t + '_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings))
 endforeach

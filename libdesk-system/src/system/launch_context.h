@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,13 +27,17 @@ namespace app_launch {
   // .desktop. The compositor wakes a frozen app that a live token names.
   [[nodiscard]] std::string appIdOf(GAppInfo* app);
 
+  // A narrow caller policy may handle one already-selected native handler.
+  // nullopt uses ordinary GIO; true/false is terminal. No resolver is called for a portal fallback.
+  using NativeOpen = std::function<std::optional<bool>(GAppInfo*, GList*, const std::string&, GError**)>;
+
   // g_app_info_launch_uris with one token, minted before the launch for `app`.
-  bool launchUris(GAppInfo* app, GList* uris, const Minter& mint, GError** error);
+  bool launchUris(GAppInfo* app, GList* uris, const Minter& mint, GError** error, const NativeOpen& native = {});
   // g_app_info_launch_default_for_uri, resolved the way GIO resolves it, with one token minted for the app it picks.
-  bool openUri(const std::string& uri, const Minter& mint, GError** error);
+  bool openUri(const std::string& uri, const Minter& mint, GError** error, const NativeOpen& native = {});
 
   // One ordered launch per default application. A failed group reports its first input index.
   void openUris(const std::vector<std::string>& uris, const Minter& mint,
-                const std::function<void(std::size_t, const GError*)>& failed);
+                const std::function<void(std::size_t, const GError*)>& failed, const NativeOpen& native = {});
 
 } // namespace app_launch

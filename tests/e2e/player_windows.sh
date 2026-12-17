@@ -159,28 +159,42 @@ wait_for "broken file not attempted" logged windows 'playback failed'
 wait_for "failed candidate leaked a window" windows "$APP" 1
 playing && original && has_next || fail "failed open replaced playback or queue"
 echo "PASS first item failure preserves original playback"
-# Hold only the asynchronous confirmation, never I/O or the event loop.
-# A later ordinary Open must activate and replace only the committed host.
+# Hold the asynchronous decision, not I/O or the renderer. A fully prepared
+# candidate must not even enter DeskApp's window list or the compositor layout.
 ln "$CLIP" "$HOME_DIR/legacy.mkv"
 legacy() { mpris Metadata | grep -Fq '/legacy.mkv'; }
 ln "$CLIP" "$HOME_DIR/pending.mkv"
+ln "$CLIP" "$HOME_DIR/vanished.mkv"
 old_host=$(win | jq -r .id)
-pending_active() {
+old_active() {
   run "$ANDROMEDA" windows --json | jq -e --arg app "$APP" --arg old "$old_host" \
-    'any(.[]; .app_id == $app and .id != $old and .focused)' > /dev/null
+    'any(.[]; .app_id == $app and .id == $old and .active)' > /dev/null
 }
 open_files "['file://$HOME_DIR/pending.mkv']"
-wait_for "candidate did not reach confirmation" logged windows 'candidate ready; awaiting confirmation'
-wait_for "pending host did not map" windows "$APP" 2
-wait_for "pending host did not receive focus" pending_active
-original && playing && has_next || fail "preparation stole media controls"
+wait_for "candidate did not reach hidden confirmation" logged windows 'candidate ready but hidden; windows=1'
+held_position=$(position_s)
+wait_for "original did not play through held confirmation" progresses
+windows "$APP" 1 && old_active && original && playing && has_next ||
+  fail "preparation mapped a host, took focus or disrupted the original queue"
 open_files "['file://$HOME_DIR/legacy.mkv', 'file://$HOME_DIR/queue.mkv']"
-wait_for "wrong host active on legacy re-entry" logged windows 'pending host active before ordinary Open'
-wait_for "cancelled pending host did not close" windows "$APP" 1
-wait_for "ordinary Open lost during pending close" legacy
+wait_for "wrong host active on legacy re-entry" logged windows 'committed host is the only window before ordinary Open'
+wait_for "ordinary Open lost during pending cancellation" legacy
 wait_for "ordinary queue lost" has_next
 wait_for "ordinary open stopped playback" playing
-echo "PASS pending to ordinary Open; ordinary host retained the queue"
+windows "$APP" 1 && old_active || fail "superseded candidate subsequently mapped"
+echo "PASS hidden preparation, supersession and late approval left one original host"
+open_files "['file://$HOME_DIR/vanished.mkv']"
+wait_for "second candidate did not reach hidden confirmation" logged windows 'second candidate ready but hidden; windows=1'
+action view.pip
+wait_for "PiP did not map while a candidate was hidden" windows "$APP.PiP" 1
+wait_for "late approval was not delivered during PiP" logged windows 'second approval after host change; windows=2'
+held_position=$(position_s)
+wait_for "old video did not advance after stale approval" progresses
+windows "$APP" 1 && windows "$APP.PiP" 1 && legacy && playing && has_next ||
+  fail "invalidated candidate affected the PiP session or mapped"
+action view.pip
+wait_for "PiP did not close after invalidated candidate" windows "$APP.PiP" 0
+echo "PASS exact host change invalidates an already decoded candidate"
 before=$(position_s)
 open_files "['file://$HOME_DIR/second.mkv']"
 wait_for "not exactly two main windows" windows "$APP" 2

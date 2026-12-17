@@ -75,8 +75,12 @@ namespace app_launch {
     return std::string(desktopId);
   }
 
-  bool launchUris(GAppInfo* app, GList* uris, const Minter& mint, GError** error) {
-    const Context launch = context(mint(appIdOf(app)));
+  bool launchUris(GAppInfo* app, GList* uris, const Minter& mint, GError** error, const NativeOpen& native) {
+    const auto token = mint(appIdOf(app));
+    if (native) {
+      if (const auto result = native(app, uris, token, error)) return *result;
+    }
+    const Context launch = context(token);
     return g_app_info_launch_uris(app, uris, launch.get(), error) == TRUE;
   }
 
@@ -102,20 +106,20 @@ namespace app_launch {
     return g_app_info_launch_default_for_uri(uri.c_str(), launch.get(), error) == TRUE;
   }
 
-  bool openUri(const std::string& uri, const Minter& mint, GError** error) {
+  bool openUri(const std::string& uri, const Minter& mint, GError** error, const NativeOpen& native) {
     GAppInfo* app = handlerFor(uri);
     if (app == nullptr) {
       // No handler here: GIO's own path gives its error, or the portal in a sandbox.
       return fallback(uri, mint, error);
     }
     GList one{.data = const_cast<char*>(uri.c_str()), .next = nullptr, .prev = nullptr};
-    const bool launched = launchUris(app, &one, mint, error);
+    const bool launched = launchUris(app, &one, mint, error, native);
     g_object_unref(app);
     return launched;
   }
 
   void openUris(const std::vector<std::string>& uris, const Minter& mint,
-                const std::function<void(std::size_t, const GError*)>& failed) {
+                const std::function<void(std::size_t, const GError*)>& failed, const NativeOpen& native) {
     struct Group {
       GAppInfo* app;
       std::size_t first;
@@ -139,7 +143,7 @@ namespace app_launch {
     for (Group& group : groups) {
       GError* error = nullptr;
       group.items = g_list_reverse(group.items);
-      const bool opened = group.app != nullptr ? launchUris(group.app, group.items, mint, &error)
+      const bool opened = group.app != nullptr ? launchUris(group.app, group.items, mint, &error, native)
                                                : fallback(uris[group.first], mint, &error);
       if (!opened) {
         failed(group.first, error);

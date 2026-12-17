@@ -1,3 +1,4 @@
+#include "app/document_open_bus.h"
 #include "files_window.h"
 
 #include "drop_job_handoff.h"
@@ -61,6 +62,9 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/drag_and_drop.h"
+#include "wayland/dsk_surface_client.h"
+#include "wayland/surface.h"
+#include <wayland-client-core.h>
 #include "wayland/drag_icon_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/toplevel_surface.h"
@@ -425,7 +429,13 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
               return;
             }
             GError* error = nullptr;
-            if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
+            const auto alive = std::weak_ptr(m_alive);
+            if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error,
+                                    nativePlayerOpen())) {
+              if (alive.expired()) {
+                g_clear_error(&error);
+                return;
+              }
               showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
               kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
               g_clear_error(&error);
@@ -4259,6 +4269,61 @@ void FilesWindow::reload() {
 
 std::vector<fs::path> FilesWindow::selectedPaths() const { return m_browser->selectedPaths(); }
 
+app_launch::NativeOpen FilesWindow::nativePlayerOpen() {
+  if (m_photos || m_picker) return {};
+  return [this, life = std::weak_ptr(m_alive)](
+             GAppInfo* handler, GList* files, const std::string& token, GError** error
+         ) -> std::optional<bool> {
+    if (life.expired()) return false;
+    // Require the handler GIO already chose. A launcher override, a portal
+    // path, a flatpak or another application keeps its exact ordinary route.
+    if (handler == nullptr || !G_IS_DESKTOP_APP_INFO(handler) || token.empty()
+        || app_launch::appIdOf(handler) != document_open_bus::kPlayer
+        || !g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(handler), "DBusActivatable")) {
+      return std::nullopt;
+    }
+    const char* executable = g_app_info_get_executable(handler);
+    if (executable == nullptr || fs::path(executable).filename() != "andromeda-player") return std::nullopt;
+    auto* bus = m_app.bus();
+    auto* native = WaylandSurface::fromWl(m_window.wlSurface());
+    auto* dsk = native != nullptr ? native->dsk() : nullptr;
+    auto* display = m_app.loop().wayland().display();
+    if (bus == nullptr || dsk == nullptr || display == nullptr || !dsk->supportsDocumentOpen()) return std::nullopt;
+    const auto lookup = document_open_bus::findPlayer(*bus);
+    if (life.expired()) return false;
+    if (lookup.probe == document_open_bus::Probe::AbsentOrLegacy) return std::nullopt;
+    if (!lookup.offer) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Player cannot safely open this selection right now");
+      return false;
+    }
+    const auto& offer = *lookup.offer;
+
+    using Status = DskSurfaceClient::DocumentOffer;
+    auto verdict = std::make_shared<Status>(Status::Rejected);
+    if (!dsk->offerDocumentOpen(token, offer.registration, [verdict](Status status) { *verdict = status; })) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_PENDING, "Another Player open is still being checked");
+      return false;
+    }
+    std::vector<std::string> uris;
+    for (auto* link = files; link != nullptr; link = link->next) {
+      uris.emplace_back(static_cast<const char*>(link->data));
+    }
+    if (wl_display_roundtrip(display) >= 0 && !life.expired()) {
+      if (*verdict == Status::GuardedFresh && document_open_bus::send(
+              *bus, offer, uris, token, [this, life](bool opened) {
+                kLog.debug("guarded Player Open terminal result: {}", opened ? "opened" : "refused");
+                if (!opened && !life.expired()) {
+                  showToast(i18n::tr("files.window.cant-open", "name", "Player"), false);
+                }
+              }
+          )) return true; // The chosen handler accepted dispatch, not necessarily playback.
+    }
+
+    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Player could not confirm this workspace");
+    return false; // A guarded failure cannot become a second, ordinary Open.
+  };
+}
+
 void FilesWindow::openSelection() {
   if (inTrash()) {
     return;
@@ -4280,11 +4345,12 @@ void FilesWindow::openSelection() {
     uris.push_back(uriFor(path));
   }
   app_launch::openUris(uris, tokenFor(m_app.loop().wayland(), m_window.wlSurface()),
-                       [this, &paths](std::size_t first, const GError* error) {
+                       [this, &paths, alive = std::weak_ptr(m_alive)](std::size_t first, const GError* error) {
+                         if (alive.expired()) return;
                          const auto& path = paths[first];
                          showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
                          kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
-                       });
+                       }, nativePlayerOpen());
 }
 
 bool FilesWindow::canOpenWith() const {
