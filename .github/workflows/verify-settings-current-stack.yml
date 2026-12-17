@@ -1,0 +1,186 @@
+# Disposable branch-only build; remove the workflow after recording the result.
+name: Current Settings and Wallpaper stack, keyboard and real menu click
+on:
+  push:
+    branches: [ci/settings-current-stack-22a430f4]
+    paths: [.github/workflows/verify-settings-current-stack.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Integrate only pinned main and the two verified stack leaves
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = b48cfb7b6c12ad82848642921a8477eb9f65102c
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-settings-current-stack.yml
+          for sha in 07eefa28fc2de8d55c93031c5310b64add506613 22a430f410bb1134862ca185fdfcbd86be755948 7ea5fd76e98e830e05e12cee14cf7a6c95131aab 25ef210083f5f216f3a4bc36d68ec5881834bbb5 2a4e05752ce75b3cb37e3fb2f07cb88f36713a9c; do
+            git fetch --no-tags --depth=1 origin "$sha"
+          done
+          git checkout --detach b48cfb7b6c12ad82848642921a8477eb9f65102c
+          git diff --binary 07eefa28fc2de8d55c93031c5310b64add506613 22a430f410bb1134862ca185fdfcbd86be755948 | git apply --index --3way
+          # The prior native #165 merge resolved exactly one logging style difference.
+          # Verify its input before using that tested resolved file; preserve all other changes.
+          test "$(git rev-parse :compositor/src/config/fields_keybinds.cpp)" = 1145657206340e7ff69e1c1f703fb519b5c15131
+          git diff --binary 7ea5fd76e98e830e05e12cee14cf7a6c95131aab 25ef210083f5f216f3a4bc36d68ec5881834bbb5 -- . ':(exclude)compositor/src/config/fields_keybinds.cpp' | git apply --3way --index
+          git restore --staged --worktree --source=2a4e05752ce75b3cb37e3fb2f07cb88f36713a9c -- compositor/src/config/fields_keybinds.cpp
+          test "$(git rev-parse :compositor/src/config/fields_keybinds.cpp)" = 1e916c4e1358ba63fde98aea38342e09c45a2d77
+          test -z "$(git ls-files -u)"; git diff --cached --check
+          tree=$(git write-tree); echo "Combined exact product tree $tree" | tee -a "$GITHUB_STEP_SUMMARY"
+          git -c user.name=CI -c user.email=ci@invalid -c commit.gpgsign=false commit -m "Temporary exact settings integration for native test"
+          mkdir -p tests/e2e/gates
+          cat >tests/e2e/gates/settings_menu_click.sh <<'GATE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          OUT=${OUT:-$PWD/artifacts/menu}
+          source tests/e2e/lib.sh
+          boot_headless 1
+          mkdir -p "$RUNTIME/home/Desktop"
+          cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'EOF'
+          [desktop_icons]
+          enabled = true
+          EOF
+          cat >> "$RUNTIME/andromeda.toml" <<'EOF'
+          [layout]
+          mode = "scrolling"
+          [output.HEADLESS-1]
+          workspaces = 2
+          EOF
+          run "$ANDROMEDA" msg config-reload >/dev/null
+          export POINTER="$ROOT/compositor/build-debug/tests/pointer-client"
+          with_noctalia '
+            set -euo pipefail
+            picker(){ "$ANDROMEDA" windows --json | jq -c "[.[]|select(.app_id==\"dev.andromeda.Wallpaper\")]"; }
+            ws(){ "$ANDROMEDA" workspaces --json | jq -er ".[]|select(.active)|.id"; }
+            open_here(){ picker | jq -e --arg w "$(ws)" "length==1 and .[0].workspace==\$w and .[0].visible" >/dev/null; }
+            click_menu(){
+              "$POINTER" 1280 720 move 195 150 click 273 > /dev/null
+              settle_shell
+              xy=""
+              for i in 1 2 3; do
+                grim "$OUT/menu.png"
+                xy=$(python3 /src/tests/e2e/gates/settings_menu_ocr.py "$OUT/menu.png") || :
+                test -z "$xy" || break
+                sleep .25
+              done
+              test -n "$xy" || { echo "INCONCLUSIVE: menu label was not observed"; return 2; }
+              read -r x y <<<"$xy"
+              "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
+              settle_shell
+              for i in 1 2 3 4; do
+                grim "$OUT/after-click.png"
+                if ! python3 /src/tests/e2e/gates/settings_menu_ocr.py "$OUT/after-click.png" >/dev/null; then return 0; fi
+                sleep .25
+              done
+              echo "INCONCLUSIVE: desktop menu did not dismiss"; return 2
+            }
+            click_menu
+            poll_for 8 open_here || { echo "INCONCLUSIVE: native menu did not cold-open wallpaper"; exit 2; }
+            id=$(picker | jq -er ".[0].id"); first=$(ws); echo "PASS menu cold-open"
+            "$ANDROMEDA" msg workspace-next >/dev/null; settle_shell
+            second=$(ws); test "$second" != "$first"
+            picker | jq -e --arg w "$first" --arg i "$id" "length==1 and .[0].workspace==\$w and .[0].id==\$i and (.[0].visible|not)" >/dev/null
+            click_menu
+            if poll_for 4 open_here && test "$(picker | jq -er ".[0].id")" = "$id" && test "$(ws)" = "$second"; then
+              echo "PASS warm desktop menu summons same picker without workspace hop"
+            elif test "$(ws)" = "$second" && picker | jq -e --arg w "$first" --arg i "$id" "length==1 and .[0].workspace==\$w and .[0].id==\$i and (.[0].visible|not)" >/dev/null; then
+              echo "GAP: genuine desktop menu click leaves the existing picker hidden"; exit 1
+            else
+              echo "FAIL: unexpected workspace or picker change"; exit 1
+            fi
+          '
+          GATE
+          cat >tests/e2e/gates/settings_menu_ocr.py <<'PY'
+          import csv, io, subprocess, sys
+          from PIL import Image, ImageOps
+          im = Image.open(sys.argv[1]).convert("L")
+          im = ImageOps.autocontrast(im.resize((im.width*2,im.height*2)))
+          for a in (im,ImageOps.invert(im)):
+              proc=subprocess.run(["tesseract","stdin","stdout","--psm","11","tsv"],input=(lambda b: (a.save(b,format="PNG"),b.getvalue())[1])(io.BytesIO()),capture_output=True)
+              rows=csv.DictReader(io.StringIO(proc.stdout.decode("utf-8","replace")),delimiter="\t")
+              lines={}
+              for r in rows:
+                  w=r.get("text","").strip().lower()
+                  if w: lines.setdefault(tuple(r[k] for k in ("block_num","par_num","line_num")),[]).append((w,r))
+              for words in lines.values():
+                  s=" ".join(t for t,_ in words)
+                  if "change wallpaper" in s:
+                      r=next(r for w,r in words if "wallpaper" in w)
+                      print((int(r["left"])+int(r["width"])//2)//2,(int(r["top"])+int(r["height"])//2)//2);sys.exit(0)
+          sys.exit(1)
+          PY
+          bash -n tests/e2e/gates/settings_menu_click.sh
+          python3 -m py_compile tests/e2e/gates/settings_menu_ocr.py
+          python3 tools/core-check.py
+      - name: Build Ubuntu 26.04 toolchain
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.wallpaper-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-wallpaper-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil tesseract-ocr tesseract-ocr-eng python3-dbus python3-gi xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" wallpaper-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M wallpaper-test
+          DOCKER
+      - name: Compile real Wayland clients and compositor
+        run: |
+          mkdir -p wallpaper-proof
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-wallpaper-verify \
+            bash -eux -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=disabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client tests/settings-shortcut-test tests/action-grants-test \
+            2>&1 | tee wallpaper-proof/compositor-build.log
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so \
+            2>&1 | tee wallpaper-proof/shell-build.log
+          BUILD
+      - name: Verify exact old defaults, user customizations, and focus policy
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-wallpaper-verify \
+            bash -eux -o pipefail <<'REPLAY'
+          git config --global --add safe.directory /src
+          tools/build.sh meson test -C compositor/build-debug --no-rebuild --print-errorlogs settings-shortcut action-grants
+          for c in current copied included custom explicit redundant; do
+            OUT="$PWD/wallpaper-proof/settings-$c" bash tests/e2e/settings_shortcut.sh "$c"
+          done
+          for replay in utility_window_intent activity_shortcut wallpaper_shortcut; do
+            OUT="$PWD/wallpaper-proof/$replay" bash "tests/e2e/$replay.sh"
+          done
+          REPLAY
+      - name: Check actual desktop menu click with a cold and existing Wallpaper window
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-wallpaper-verify \
+            bash -eux -o pipefail <<'REPLAY'
+          OUT="$PWD/wallpaper-proof/menu" bash tests/e2e/gates/settings_menu_click.sh
+          REPLAY
