@@ -33,10 +33,10 @@ _apps=(files viewer player calculator editor terminal)
 [[ -z ${ANDROMEDA_CORE:-} ]] || _apps=()
 # Epoch keeps the monorepo revision newer than the per-fork versions it replaces.
 epoch=1
-pkgver=2026.11.14.r17375
+pkgver=2026.12.14.r18527
 pkgrel=1
 arch=(x86_64)
-license=(GPL-3.0-or-later MIT)
+license=(GPL-3.0-or-later MIT Apache-2.0)
 # The debug packages hold every binary's symbols, several times the desktop's size: only a release build
 # (ANDROMEDA_SYMBOLS=1) makes them, from the binaries it ships; tools/symbols-pack.sh keeps them out of the repository.
 if [[ -n ${ANDROMEDA_SYMBOLS:-} ]]; then options=(debug); else options=(!debug); fi
@@ -339,7 +339,7 @@ package_andromeda-files-git() {
 package_andromeda-player-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Player: media player and library'
-  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" mpv ffmpeg)
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" mpv ffmpeg icu)
   python3 desktop/tools/stage-app.py player build-player "$pkgdir" "$_libdesk_abi" "$pkgname" || return 1
   _pin_depends
 }
@@ -366,10 +366,12 @@ package_andromeda-editor-git() {
   depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" tree-sitter)
   meson install --no-rebuild -C build-editor --destdir "$pkgdir" --skip-subprojects
   local lang
-  for lang in c cpp python rust; do
+  for lang in c cpp python rust json toml yaml bash javascript typescript html css markdown go make diff ini; do
     install -Dm644 desktop/apps/editor/subprojects/tree-sitter-$lang-*/LICENSE \
       "$pkgdir/usr/share/licenses/$pkgname/tree-sitter-$lang-LICENSE"
   done
+  install -Dm644 desktop/apps/editor/subprojects/tree-sitter-lua-*/LICENSE.md \
+    "$pkgdir/usr/share/licenses/$pkgname/tree-sitter-lua-LICENSE"
   _pin_depends
 }
 
