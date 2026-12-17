@@ -1276,11 +1276,16 @@ namespace shelf {
     else if (KeySymbol::isUp(key) || KeySymbol::isDown(key)) {
       const bool down = KeySymbol::isDown(key);
       auto* grid = m_inTray ? m_tray : m_grid;
+      const std::size_t columns = std::max<std::size_t>(1, m_grid->layoutColumns());
+      // The held tray is above the results when compact and below them when expanded.
       if (auto next = grid->indexInNextRow(m_selectedIndex, down ? 1 : -1)) choose(m_inTray, *next, true);
-      else if (m_inTray && down && !m_listing.paths.empty())
-        choose(false, std::min(m_selectedIndex % 4, m_grid->layoutColumns() - 1), true);
-      else if (!m_inTray && !down && !m_ids.empty())
-        choose(true, (m_ids.size() - 1) / 4 * 4 + std::min(m_selectedIndex % std::max<std::size_t>(1, m_grid->layoutColumns()), 3UZ), true);
+      else if (!m_inTray && down == m_expanded && !m_ids.empty()) {
+        const auto column = std::min(m_selectedIndex % columns, 3UZ);
+        choose(true, m_expanded ? column : (m_ids.size() - 1) / 4 * 4 + column, true);
+      } else if (m_inTray && down != m_expanded && !m_listing.paths.empty()) {
+        const auto column = m_selectedIndex % 4;
+        choose(false, m_expanded ? (m_listing.paths.size() - 1) / columns * columns + column : std::min(column, columns - 1), true);
+      }
     } else return false;
     return true;
   }
