@@ -143,6 +143,7 @@ struct PrintPortal::Pending {
   std::string appId;
   std::string title;
   int fd = -1;
+  std::shared_ptr<pdfSave::CommitGate> saveCommit;
 
   explicit Pending(sdbus::Result<std::uint32_t, Options>&& r) : result(std::move(r)) {}
   Pending(const Pending&) = delete;
@@ -190,6 +191,8 @@ PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handle
                     ->addVTable(sdbus::registerMethod("Close").implementedAs([this, id] {
                       requirePortalFrontend(m_bus.connection());
                       const bool sheetOpen = stageOf(id) == PrintStage::SheetOpen;
+                      if (const auto it = m_pending.find(id); it != m_pending.end() && it->second->saveCommit)
+                        it->second->saveCommit->cancel();
                       if (apply(id, PrintEvent::CallerClose) && sheetOpen && m_handlers.closed)
                         m_handlers.closed(id);
                     }))
@@ -205,7 +208,13 @@ PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handle
       .forInterface(kInterface);
 }
 
-PrintPortal::~PrintPortal() { *m_alive = false; }
+PrintPortal::~PrintPortal() {
+  *m_alive = false;
+  for (const auto& [id, pending] : m_pending) {
+    if (pending->saveCommit)
+      pending->saveCommit->cancel();
+  }
+}
 
 std::optional<PrintStage> PrintPortal::stageOf(std::uint64_t id) const {
   const auto it = m_pending.find(id);
@@ -259,46 +268,29 @@ void PrintPortal::print(std::uint64_t id, const PrintOptions& options, const std
   });
 }
 
-void PrintPortal::savePdf(std::uint64_t id, const std::filesystem::path& path) {
+void PrintPortal::savePdf(std::uint64_t id, pdfSave::Target target) {
   if (!apply(id, PrintEvent::UserPrint))
     return;
-  const Pending& p = *m_pending.at(id);
-  BlockingPool::instance().run([this, id, fd = ::dup(p.fd), path, title = p.title, alive = std::weak_ptr<bool>(m_alive)] {
-    std::error_code ec;
-    const std::filesystem::path tmp = path.string() + ".part";
-    bool ok = false;
-    if (const int out = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); out >= 0) {
-      char buf[65536];
-      ok = true;
-      for (off_t offset = 0;;) {
-        const ssize_t n = ::pread(fd, buf, sizeof buf, offset);
-        if (n <= 0) {
-          ok = n == 0;
-          break;
+  Pending& p = *m_pending.at(id);
+  const auto gate = p.saveCommit = std::make_shared<pdfSave::CommitGate>();
+  const std::filesystem::path path = target.path;
+  BlockingPool::instance().run<pdfSave::Result>(
+      m_alive,
+      [fd = ::fcntl(p.fd, F_DUPFD_CLOEXEC, 0), target = std::move(target), gate] {
+        const auto outcome = pdfSave::write(fd, target, *gate);
+        if (fd >= 0)
+          (void)::close(fd);
+        return outcome;
+      },
+      [this, id, path, title = p.title](pdfSave::Result outcome) {
+        const bool saved = outcome == pdfSave::Result::Saved;
+        if (!saved && outcome != pdfSave::Result::Cancelled && stageOf(id) != PrintStage::CallerGone) {
+          kLog.warn("save as PDF failed: {}", path.string());
+          m_jobs.failed(i18n::tr("files.printing.save-failed", "title", title),
+                        i18n::tr(outcome == pdfSave::Result::Changed ? "files.printing.save-conflict-detail"
+                                                                   : "files.printing.save-failed-detail",
+                                 "name", path.filename().string()));
         }
-        if (::write(out, buf, static_cast<std::size_t>(n)) != n) {
-          ok = false;
-          break;
-        }
-        offset += n;
-      }
-      ok = ::close(out) == 0 && ok;
-    }
-    ::close(fd);
-    if (ok)
-      std::filesystem::rename(tmp, path, ec);
-    if (!ok || ec)
-      std::filesystem::remove(tmp, ec);
-    const bool saved = ok && !ec;
-    DeferredCall::callLater([this, id, saved, path, title, alive] {
-      if (alive.expired())
-        return;
-      if (!saved) {
-        kLog.warn("save as PDF failed: {}", path.string());
-        m_jobs.failed(i18n::tr("files.printing.save-failed", "title", title),
-                      i18n::tr("files.printing.save-failed-detail", "name", path.filename().string()));
-      }
-      apply(id, saved ? PrintEvent::JobSent : PrintEvent::JobFailed);
-    });
-  });
+        apply(id, saved ? PrintEvent::JobSent : PrintEvent::JobFailed);
+      });
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pdf_save.h"
 #include "print_jobs.h"
 #include "printing/print_settings.h"
 
@@ -45,8 +46,8 @@ public:
   // Sends the job and follows it in a notification; a failure shows one too. Remembers the options for the app and
   // printer. pages = the pages the job prints, for the progress line.
   void print(std::uint64_t id, const PrintOptions& options, const std::string& printerLabel, int pages);
-  // Copies the document to path as the app made it.
-  void savePdf(std::uint64_t id, const std::filesystem::path& path);
+  // Copies the document to the destination the user chose and separately authorized for replacement, if needed.
+  void savePdf(std::uint64_t id, pdfSave::Target target);
   [[nodiscard]] bool idle() const noexcept { return m_pending.empty() && m_jobs.idle(); }
 
 private:

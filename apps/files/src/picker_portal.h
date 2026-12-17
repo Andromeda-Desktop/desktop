@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pdf_save.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -57,6 +59,7 @@ public:
     std::vector<std::string> uris;
     std::optional<std::size_t> filter;
     std::vector<Choice> choices; // returned as results["choices"] (id, value)
+    std::optional<pdfSave::Target> saveTarget; // only for a local picker; never exported over D-Bus
   };
 
   using RequestHandler = std::function<void(std::uint64_t id, const Request& request)>;

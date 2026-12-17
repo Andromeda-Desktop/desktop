@@ -284,12 +284,12 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
                 std::string name = title.empty() ? i18n::tr("files.picker.document") : title;
                 if (!name.ends_with(".pdf"))
                   name = fs::path(name).stem().string() + ".pdf";
-                pickSaveFile(i18n::tr("files.picker.save-pdf"), name, [this, &window, id](std::vector<fs::path> paths) {
+                pickSaveFile(i18n::tr("files.picker.save-pdf"), name, [this, &window, id](std::optional<pdfSave::Target> target) {
                   const auto it = m_dialogs.find(&window);
-                  if (paths.empty() || it == m_dialogs.end() || it->second.id != id || it->second.answered)
+                  if (!target || it == m_dialogs.end() || it->second.id != id || it->second.answered)
                     return;
                   it->second.answered = true;
-                  m_printPortal->savePdf(id, paths.front());
+                  m_printPortal->savePdf(id, std::move(*target));
                   closeWindow(window);
                 });
               },
@@ -421,9 +421,9 @@ void FilesApp::pickFiles(std::string title, std::string acceptLabel,
 }
 
 void FilesApp::pickSaveFile(std::string title, std::string currentName,
-                            std::function<void(std::vector<fs::path>)> done) {
+                            std::function<void(std::optional<pdfSave::Target>)> done) {
   const std::uint64_t id = m_nextLocalPick++;
-  m_localPicks.emplace(id, std::move(done));
+  m_localSavePicks.emplace(id, std::move(done));
   PickerPortal::Request request;
   request.kind = PickerPortal::Request::Kind::Save;
   request.title = std::move(title);
@@ -433,6 +433,12 @@ void FilesApp::pickSaveFile(std::string title, std::string currentName,
 }
 
 void FilesApp::pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer) {
+  if (auto it = m_localSavePicks.find(id); it != m_localSavePicks.end()) {
+    auto done = std::move(it->second);
+    m_localSavePicks.erase(it);
+    done(answer.response == 0 ? answer.saveTarget : std::nullopt);
+    return;
+  }
   if (auto it = m_localPicks.find(id); it != m_localPicks.end()) {
     auto done = std::move(it->second);
     m_localPicks.erase(it);

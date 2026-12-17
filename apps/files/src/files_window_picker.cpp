@@ -202,6 +202,9 @@ void FilesWindow::applyPickerFilter() {
 void FilesWindow::setPickerName(std::string name) {
   if (m_picker.has_value()) {
     m_picker->name = std::move(name);
+    m_picker->confirmReplace.clear();
+    m_picker->replaceQuestion.reset();
+    m_picker->destinationUnavailable = false;
     rebuild();
   }
 }
@@ -260,12 +263,22 @@ void FilesWindow::pickerAccept() {
       go(target);
       return;
     }
-    std::error_code ec;
-    if (fs::exists(target, ec) && m_picker->confirmReplace != name) {
-      m_picker->confirmReplace = name; // the footer asks Replace / Cancel in place (mockup §13)
+    auto snapshot = pdfSave::inspectTarget(target);
+    if (!snapshot) {
+      m_picker->destinationUnavailable = true;
+      m_picker->confirmReplace.clear();
+      m_picker->replaceQuestion.reset();
       rebuild();
       return;
     }
+    m_picker->destinationUnavailable = false;
+    if (snapshot->replace && m_picker->replaceQuestion != snapshot) {
+      m_picker->replaceQuestion = snapshot;
+      m_picker->confirmReplace = name;
+      rebuild();
+      return;
+    }
+    answer.saveTarget = std::move(snapshot);
     answer.uris.push_back(uriFor(target));
   } else {
     const fs::path folder = selected.size() == 1 && isDir(selected.front()) ? selected.front() : location();
@@ -299,8 +312,8 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
                             .paddingH = Tokens::spaceP12 * s});
   // Save: the name row with its inline error (mockup §25), or the in-place replace question.
   if (request.kind == Kind::Save) {
-    const std::string error = m_picker->name == request.currentName && m_picker->name.empty() ? std::string()
-                                                                                             : nameError(m_picker->name);
+    const std::string error = m_picker->destinationUnavailable ? i18n::tr("files.picker.destination-unavailable")
+        : m_picker->name == request.currentName && m_picker->name.empty() ? std::string() : nameError(m_picker->name);
     const bool replacing = !m_picker->confirmReplace.empty() && m_picker->confirmReplace == m_picker->name;
     auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
     row->addChild(ui::label({.text = i18n::tr("files.picker.save-as"), .fontSize = Style::fontSizeBody * s,
@@ -320,8 +333,11 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
               if (m_picker.has_value()) {
                 const bool hadError = !nameError(m_picker->name).empty();
                 m_picker->name = text;
-                if (hadError != !nameError(text).empty() || !m_picker->confirmReplace.empty()) {
+                if (hadError != !nameError(text).empty() || !m_picker->confirmReplace.empty() ||
+                    m_picker->destinationUnavailable) {
                   m_picker->confirmReplace.clear();
+                  m_picker->replaceQuestion.reset();
+                  m_picker->destinationUnavailable = false;
                   rebuild();
                 }
               }

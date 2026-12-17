@@ -473,7 +473,9 @@ private:
     PickerPortal::Request request;
     std::string name;
     std::optional<std::size_t> filter;
-    std::string confirmReplace; // the name the last Save found taken; a second Save of it replaces
+    std::string confirmReplace; // current Replace prompt text
+    std::optional<pdfSave::Target> replaceQuestion;
+    bool destinationUnavailable = false;
     std::vector<PickerPortal::Choice> choices;
     bool nameFocused = false; // the stem is selected and focused once, on the first build
     bool expanded = false;    // Save: false = the compact sheet (name, Tags, Where); true = the full browser

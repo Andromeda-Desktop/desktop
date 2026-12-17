@@ -80,9 +80,9 @@ public:
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
                  std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false);
-  // A Save picker window of this app: done gets the one chosen path, empty when cancelled.
+  // A local Save picker returns the exact destination the user approved, or none when cancelled.
   void pickSaveFile(std::string title, std::string currentName,
-                    std::function<void(std::vector<std::filesystem::path>)> done);
+                    std::function<void(std::optional<pdfSave::Target>)> done);
   void searchAnswered(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows);
 
 protected:
@@ -131,6 +131,7 @@ private:
   std::unique_ptr<LinkShare> m_linkShare;
   // pickFiles requests by id; ids start high so they never meet a portal request id.
   std::map<std::uint64_t, std::function<void(std::vector<std::filesystem::path>)>> m_localPicks;
+  std::map<std::uint64_t, std::function<void(std::optional<pdfSave::Target>)>> m_localSavePicks;
   std::uint64_t m_nextLocalPick = std::uint64_t{1} << 62;
   void showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId);
   struct Dialog { // an Open With or Access window and its portal request
