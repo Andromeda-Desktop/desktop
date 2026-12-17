@@ -80,14 +80,20 @@ namespace {
       if (id == nullptr || id->u.int64 <= 0 || (type != "sub" && type != "audio")) {
         return;
       }
-      const auto* selected = field("selected", MPV_FORMAT_FLAG);
-      const auto* external = field("external", MPV_FORMAT_FLAG);
+      const auto flag = [&](std::string_view name) {
+        const auto* value = field(name, MPV_FORMAT_FLAG);
+        return value != nullptr && value->u.flag != 0;
+      };
+      const auto* channels = field("demux-channel-count", MPV_FORMAT_INT64);
+      const bool external = flag("external");
       const std::string filename = text("external-filename");
       tracks.push_back({.kind = type == "sub" ? MpvPlayer::TrackKind::Subtitle : MpvPlayer::TrackKind::Audio,
-                        .id = id->u.int64, .language = text("lang"),
-                        .title = external && external->u.flag && !filename.empty()
-                            ? std::filesystem::path(filename).filename().string() : text("title"),
-                        .selected = selected && selected->u.flag, .external = external && external->u.flag});
+                        .id = id->u.int64, .language = text("lang"), .title = text("title"),
+                        .selected = flag("selected"), .external = external,
+                        .file = external && !filename.empty() ? std::filesystem::path(filename).filename().string() : "",
+                        .forced = flag("forced"), .hearingImpaired = flag("hearing-impaired"),
+                        .channels = channels != nullptr && channels->u.int64 > 0 && channels->u.int64 <= 64
+                            ? static_cast<int>(channels->u.int64) : 0});
     });
   }
 } // namespace

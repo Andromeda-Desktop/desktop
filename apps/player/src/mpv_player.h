@@ -26,6 +26,10 @@ public:
     std::string title;
     bool selected;
     bool external;
+    std::string file; // an external track's file name
+    bool forced = false;
+    bool hearingImpaired = false;
+    int channels = 0; // as the container states it; 0 when unknown
   };
 
   struct SubtitleStyle {

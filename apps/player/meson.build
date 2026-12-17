@@ -30,11 +30,17 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/track_panel.cpp')
+_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/track_names.cpp', 'src/track_panel.cpp')
+# Language names come from the system's locale data: ICU here, CoreFoundation on macOS.
+_language_names = is_macos ? dependency('appleframeworks', modules: ['CoreFoundation']) : dependency('icu-uc')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 
 test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
   dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
+
+test('track_names', executable('track_names_test', 'tests/track_names_test.cpp', 'src/track_names.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings,
+  dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), _language_names]))
 
 test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
@@ -44,7 +50,7 @@ if is_macos
   executable('andromeda-player',
     _common_sources + files('src/main.cpp', 'src/media_session_macos.mm', 'src/video_surface_macos.cpp'),
     dependencies: [_desk_app_sp.get_variable('desk_app_dep'), _mpv_headers, dependency('libavformat'),
-      dependency('libavutil'), dependency('egl'), dependency('appleframeworks', modules: ['Foundation', 'MediaPlayer'])],
+      dependency('libavutil'), dependency('egl'), dependency('appleframeworks', modules: ['Foundation', 'MediaPlayer']), _language_names],
     cpp_args: _app_args,
     objcpp_args: ['-std=c++23', '-fobjc-arc'] + _warnings,
     link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
@@ -65,7 +71,7 @@ else
   _player_app = shared_library('andromeda-player',
     _inhibit,
     sources: _common_sources + files('src/mpris_server.cpp', 'src/video_surface.cpp'),
-    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers, dependency('libavformat'), dependency('libavutil'), dependency('wayland-egl'), dependency('egl'), dependency('dl')],
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers, dependency('libavformat'), dependency('libavutil'), dependency('wayland-egl'), dependency('egl'), dependency('dl'), _language_names],
     cpp_args: _app_args,
     install: true,
     install_dir: _app_dir,

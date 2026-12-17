@@ -44,8 +44,13 @@
     "audio": "Audio",
     "subtitles": "Subtitles",
     "add": "Add Subtitle File…",
-    "external": "External",
-    "number": "Track {id}"
+    "number": "Track {id}",
+    "numbered": "{name} ({id})",
+    "forced": "Forced",
+    "sdh": "SDH",
+    "mono": "Mono",
+    "stereo": "Stereo",
+    "channels": "{count} ch"
   },
   "appearance": {
     "title": "Appearance",
