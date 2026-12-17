@@ -4146,6 +4146,7 @@ app_launch::NativeOpen FilesWindow::nativePlayerOpen() {
     if (wl_display_roundtrip(display) >= 0 && !life.expired()) {
       if (*verdict == Status::GuardedFresh && document_open_bus::send(
               *bus, offer, uris, token, [this, life](bool opened) {
+                kLog.debug("guarded Player Open terminal result: {}", opened ? "opened" : "refused");
                 if (!opened && !life.expired()) {
                   showToast(i18n::tr("files.window.cant-open", "name", "Player"), false);
                 }
