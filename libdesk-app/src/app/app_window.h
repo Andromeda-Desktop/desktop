@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/app_popover.h"
+#include "core/deferred_close.h"
 #include "core/shown_timer.h"
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"
@@ -110,6 +111,10 @@ public:
   bool open();
   void close();
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && m_surface->isRunning(); }
+  // isOpen() stays true while a close guard decides; do not route a new launch to a retiring window.
+  [[nodiscard]] bool acceptsLaunch() const noexcept {
+    return isOpen() && !m_deferredClose.pending() && !m_surface->closePending();
+  }
 
   void setContentBuilder(ContentBuilder builder) { m_builder = std::move(builder); }
   void setSidebarBuilder(SidebarBuilder builder) { m_sidebarBuilder = std::move(builder); }
@@ -232,6 +237,7 @@ public:
   [[nodiscard]] bool closeAllowed() const { return !m_closeGuard || m_closeGuard(); }
   // Closes the window past its guard and tells the app, as a compositor close does.
   void finishClose();
+  void deferClose(std::function<void()> callback) { m_deferredClose.post(m_alive, std::move(callback)); }
   // Runs when the compositor activates or deactivates the window (xdg_toplevel activated state).
   void setActiveCallback(std::function<void(bool active)> callback) { m_onActive = std::move(callback); }
   void setTitle(std::string title);
@@ -383,6 +389,7 @@ private:
   float m_sheetMix = 1.0F; // open motion: card opacity, scale 0.96 -> 1 (M31)
   std::uint32_t m_sheetAnim = 0;
   std::function<void()> m_onClosed;
+  DeferredClose m_deferredClose;
   std::function<bool()> m_closeGuard;
   std::function<void()> m_onLayout;
   bool m_sheetAttach = false; // a sheet waits to join the scene without a rebuild

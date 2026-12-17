@@ -23,6 +23,9 @@ focused() { run "$ANDROMEDA" focused-window | grep -q "$APP"; }
 launch() { run env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" timeout 10 "$FILES" "$@"; }
 for mode in --service --gapplication-service; do
   LOG="$OUT/${mode#--}.log"
+  # Files can restore tabs from the previous run. Give each Photos check a new, otherwise unopened folder.
+  gallery="$RUNTIME/home/Pictures/${mode#--}"
+  mkdir -p "$gallery"
   spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" ANDROMEDA_LOG_LEVEL=debug "$FILES" "$mode" >"$LOG" 2>&1
   pid=$!
   wait_for "$mode did not own FileManager1" owner org.freedesktop.FileManager1
@@ -48,9 +51,9 @@ for mode in --service --gapplication-service; do
   wait_log 0 "shown" || fail "$mode did not leave Hidden"
   [[ $identity == "$(owner "$APP")" ]] || fail "$mode replaced the owner while hidden"
 
-  launch --action=gallery "$RUNTIME/home/Pictures"
+  launch --action=gallery "$gallery"
   wait_for "$mode Photos did not open" count_is dev.andromeda.Photos 1
-  launch "$RUNTIME/home/Pictures"
+  launch "$gallery"
   wait_for "$mode Files open reused the Photos window" count_is "$APP" 2
   count_is dev.andromeda.Photos 1 || fail "$mode Files displaced Photos"
   kill -TERM "$pid"

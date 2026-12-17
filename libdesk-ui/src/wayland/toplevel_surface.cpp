@@ -1,6 +1,5 @@
 #include "wayland/toplevel_surface.h"
 
-#include "core/deferred_call.h"
 #include "core/log.h"
 #include "dsk-app-menu-v1-client-protocol.h"
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
@@ -353,7 +352,7 @@ void ToplevelSurface::handleToplevelClose(void* data, xdg_toplevel* /*toplevel*/
     self->setRunning(false);
     return;
   }
-  DeferredCall::callLaterIfAlive(self->m_alive, [self] {
+  self->m_deferredClose.post(self->m_alive, [self] {
     if (self->m_closedCallback) {
       self->m_closedCallback();
     }

@@ -110,4 +110,6 @@ public:
 
   // Returns the leading inset for the host's window buttons, or 0 for client controls. Pass 0 to hide.
   [[nodiscard]] virtual float setNativeWindowControls(float /*headerHeight*/) { return 0.0F; }
+  // A native close is waiting for delivery to the application, which can still refuse it.
+  [[nodiscard]] virtual bool closePending() const noexcept { return false; }
 };

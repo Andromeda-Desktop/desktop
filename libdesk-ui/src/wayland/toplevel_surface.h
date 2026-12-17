@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/deferred_close.h"
 #include "platform/toplevel.h"
 #include "wayland/surface.h"
 
@@ -28,6 +29,7 @@ public:
   bool initialize(wl_output* output, const ToplevelSurfaceConfig& config);
 
   void setClosedCallback(std::function<void()> callback) override;
+  [[nodiscard]] bool closePending() const noexcept override { return m_deferredClose.pending(); }
   void setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) override;
   void setTitle(const std::string& title) override;
   void beginMove(std::uint32_t serial) override;
@@ -78,6 +80,7 @@ private:
   dsk_app_menu_v1* m_menuBar = nullptr; // made on the first non-empty setMenuBar
   std::function<void(std::uint32_t)> m_menuActivated;
   std::function<void()> m_closedCallback;
+  DeferredClose m_deferredClose;
   // The closed callback runs deferred, out of the Wayland event, and only while this surface lives: an owner that
   // replaced the surface in between never gets the old surface's close.
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

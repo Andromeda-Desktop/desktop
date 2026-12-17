@@ -630,7 +630,7 @@ void FilesApp::activate(const std::string& activationToken) {
   const AppWindow* active = activeWindow();
   AppWindow* target = nullptr;
   for (const auto& [window, files] : m_windows) {
-    if (!window->isOpen() || files->isPicker() || files->isPhotos()) {
+    if (!window->acceptsLaunch() || files->isPicker() || files->isPhotos()) {
       continue;
     }
     if (window == active) {
@@ -671,7 +671,7 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
     const fs::path dir = folder ? path : path.parent_path();
     // A window that already shows the folder comes to the front instead of a second one.
     const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
-      return entry.first->isOpen() && !entry.second->isPicker() && !entry.second->isPhotos()
+      return entry.first->acceptsLaunch() && !entry.second->isPicker() && !entry.second->isPhotos()
           && entry.second->location() == dir;
     });
     AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;

@@ -1,4 +1,5 @@
 #include "app/app_lifecycle.h"
+#include "core/deferred_close.h"
 
 #include <print>
 #include <random>
@@ -17,6 +18,34 @@ namespace {
 // Random open/close/expire/lease/quit sequences against the window and lease counts DeskApp keeps; checks the
 // invariants on every step.
 int main() {
+  // Super+Q: the native request, guard and final close occupy separate dispatches. An Activate between
+  // any two of them must not see the still-running surface as a valid destination.
+  {
+    auto alive = std::make_shared<bool>(true);
+    DeferredClose native;
+    DeferredClose app;
+    bool open = true;
+    const auto accepts = [&] { return open && !native.pending() && !app.pending(); };
+    const auto dispatch = [] {
+      for (auto& fn : DeferredCall::takePending()) fn();
+    };
+    expect(accepts(), "live window is a launch target", 0, 0);
+    native.post(alive, [&] { app.post(alive, [&] { app.post(alive, [&] { open = false; }); }); });
+    for (int i = 1; i <= 3; ++i) {
+      expect(open && !accepts(), "launch target during pending close", 0, i);
+      dispatch();
+    }
+    expect(!open && !accepts(), "closed window became reusable", 0, 4);
+    open = true;
+    app.post(alive, [] {}); // a refused close
+    app.post(alive, [&] { expect(!accepts(), "a second close was still pending", 0, 5); });
+    dispatch();
+    expect(accepts(), "refused close prevented later launch", 0, 6);
+    native.post(alive, [&] { open = false; });
+    alive.reset(); // old native surface was replaced
+    dispatch();
+    expect(accepts(), "stale close reached replacement", 0, 7);
+  }
   for (unsigned seed = 0; seed < 400; ++seed) {
     std::mt19937 rng(seed);
     const bool hide = (seed & 1U) != 0;

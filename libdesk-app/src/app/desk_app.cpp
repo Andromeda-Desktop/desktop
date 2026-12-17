@@ -393,7 +393,7 @@ void DeskApp::showUpdate(AppWindow& window) {
 }
 
 void DeskApp::closeWindow(AppWindow& window) {
-  DeferredCall::callLaterIfAlive(window.aliveToken(), [this, w = &window] {
+  window.deferClose([this, w = &window] {
     if (w->closeAllowed()) {
       w->close();
     }

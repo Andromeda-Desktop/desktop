@@ -799,8 +799,8 @@ void AppWindow::close() {
 
 void AppWindow::onClosedByCompositor() {
   // Out of the surface's own callback: destroying it inside would free the listener that runs.
-  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
-    if (!alive.expired() && closeAllowed()) {
+  deferClose([this] {
+    if (closeAllowed()) {
       finishClose();
     }
   });
@@ -808,10 +808,7 @@ void AppWindow::onClosedByCompositor() {
 
 void AppWindow::finishClose() {
   // Two windows can close in one dispatch; the first reap may destroy this one before its lambda runs.
-  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
-    if (alive.expired()) {
-      return;
-    }
+  deferClose([this] {
     // The callback may destroy this window: keep a copy and touch no member after it.
     const auto onClosed = m_onClosed;
     close();
