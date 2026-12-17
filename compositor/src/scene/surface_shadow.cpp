@@ -67,7 +67,7 @@ namespace andromeda {
   }
 
   void SurfaceShadow::place(
-      wlr_scene_shadow*& node, wlr_scene_tree* parent, int sigma, int offsetX, int offsetY,
+      SceneNodeRef<wlr_scene_shadow>& node, wlr_scene_tree* parent, int sigma, int offsetX, int offsetY,
       const std::array<float, 4>& color, int decWidth, int decHeight, int borderTotal, int topExtension, int originX,
       int originY, int cornerRadius
   ) {

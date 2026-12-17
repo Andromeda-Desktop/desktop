@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/glass_material.h"
+#include "util/scene_node_ref.h"
 
 #include <pixman.h>
 extern "C" {
@@ -149,7 +150,7 @@ namespace andromeda {
   private:
     void applyStrength();
 
-    wlr_scene_blur* m_node = nullptr;
+    SceneNodeRef<wlr_scene_blur> m_node;
     bool m_masked = false;
     bool m_optimized = false;
     bool m_live = false;
