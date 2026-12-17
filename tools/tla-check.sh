@@ -16,8 +16,10 @@ for cfg in "${cfgs[@]}"; do
   name=$(basename "$cfg" .cfg)
   module=${name%MustFail}
   [[ -f $dir/$module.tla ]] || { echo "FAIL $name: no $module.tla"; fail=1; continue; }
-  out=$(cd "$dir" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -deadlock -workers auto -metadir "$work/$name" \
-    -config "$name.cfg" "$module.tla" 2>&1)
+  # TLC writes trace specs beside the module it checks: run it on a copy, so nothing lands in the tree.
+  mkdir -p "$work/$name/src" && cp "$dir"/*.tla "$cfg" "$work/$name/src/"
+  out=$(cd "$work/$name/src" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -deadlock -workers auto \
+    -metadir "$work/$name/meta" -config "$name.cfg" "$module.tla" 2>&1)
   if grep -q "No error has been found" <<< "$out"; then got=pass
   elif grep -qE "Invariant .* is violated|Action property .* is violated" <<< "$out"; then got=violated
   else got=error; fi
