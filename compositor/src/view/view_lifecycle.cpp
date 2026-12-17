@@ -447,10 +447,20 @@ namespace andromeda {
     Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
         ? preferredOutput->workspaceGroup()->active()
         : nullptr;
-    const bool launchPlacementSilent = launchPlacementUsed
-        && (assignedLaunchScratchpad ? m_server->scratchpadManager()->activeOn(preferredOutput)
-                    != m_server->scratchpadManager()->nameFor(this)
-                                     : m_workspace != preferredWorkspace);
+    // Removing an output invalidates its pending launch reservations. A late
+    // root still gets ordinary fallback placement, but it must not displace
+    // a visible window that already holds the seat on the surviving desktop.
+    const bool launchOriginLost = firstMap && m_launchPlacementPending && m_launchWorkspace != nullptr
+        && m_launchWorkspace->workspace == nullptr;
+    const View* incumbent = launchOriginLost && !assignedScratchpad && !openingParented()
+        ? View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface)
+        : nullptr;
+    const bool keepIncumbentFocus = incumbent != nullptr && incumbent != this && incumbent->shown();
+    const bool launchPlacementSilent = keepIncumbentFocus
+        || (launchPlacementUsed
+            && (assignedLaunchScratchpad ? m_server->scratchpadManager()->activeOn(preferredOutput)
+                            != m_server->scratchpadManager()->nameFor(this)
+                                         : m_workspace != preferredWorkspace));
     if (m_launchPlacementPending) {
       clearLaunchPlacement(!launchPlacementUsed, !launchPlacementUsed);
     }
