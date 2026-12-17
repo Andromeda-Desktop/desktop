@@ -4,7 +4,6 @@
 #include "core/timer_manager.h"
 #include "mpv_player.h"
 #include "transport_progress.h"
-#include "render/core/async_texture_cache.h"
 #include "ui/controls/scroll_view.h"
 
 #include <filesystem>
@@ -108,7 +107,6 @@ private:
   std::unique_ptr<MprisServer> m_mpris;
 #endif
   std::unique_ptr<VideoSurface> m_video;
-  AsyncTextureCache m_artCache;
   std::string m_looseArtPath;
   std::filesystem::path m_looseArt;
   AppWindow* m_window = nullptr;

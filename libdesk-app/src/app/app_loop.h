@@ -2,6 +2,7 @@
 
 #include "core/poll_loop.h"
 #include "core/poll_source.h"
+#include "render/core/async_texture_cache.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "platform/key_repeat_poll_source.h"
@@ -37,6 +38,8 @@ public:
   [[nodiscard]] const Display& display() const noexcept { return *m_display; }
   [[nodiscard]] GlSharedContext& gl() noexcept { return m_gl; }
   [[nodiscard]] RenderContext& renderContext() noexcept { return m_render; }
+  // Decodes file images off the loop thread; the render context hands it to Image::load.
+  [[nodiscard]] AsyncTextureCache& textures() noexcept { return m_textures; }
 
   // The caller keeps ownership; remove a source before it is destroyed.
   void addSource(PollSource* source);
@@ -58,12 +61,14 @@ public:
   void quit(int code = 0);
 
 private:
+  void attachTextures();
 
   std::unique_ptr<Display> m_display;
   GlSharedContext m_gl;
   RenderContext m_render;
   std::future<void> m_eglReady; // EGL is initialized; m_egl also covers the program preload after it
   std::future<void> m_egl; // declared after m_gl and m_display: its destructor waits for the worker that uses them
+  AsyncTextureCache m_textures; // after m_gl and m_render: its destructor unloads on their context
   KeyRepeatPollSource m_keyRepeat;
   PollLoop m_loop;
   std::function<bool()> m_onDisconnect;

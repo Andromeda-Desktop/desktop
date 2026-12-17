@@ -102,19 +102,14 @@ PlayerApp::PlayerApp() : DeskApp({.id = kAppId, .name = "Player"}) {
 
 PlayerApp::~PlayerApp() {
   releaseInhibitor();
-  // The album images hold textures of m_artCache: the windows go before it, the video before its windows.
+  // The video goes before its windows.
   m_video.reset();
   destroyWindows();
-  loop().removeSource(&m_artCache);
 }
 
 void PlayerApp::startup() {
   commands().setGroupTitle("Playback", i18n::tr("player.menu.playback"));
   loop().addSource(&m_mpv);
-  m_artCache.initialize(&loop().gl());
-  m_artCache.setMakeCurrentCallback([this] { (void)loop().renderContext().backend().makeCurrentNoSurface(); });
-  m_artCache.releaseUnusedOn(loop().renderContext().unusedCacheRelease());
-  loop().addSource(&m_artCache);
   m_mpv.setChangedCallback([this](bool seeked) { onPlayerChanged(seeked); });
 #if defined(__APPLE__)
   m_media = std::make_unique<MediaSessionMacos>(m_mpv);
@@ -1251,7 +1246,7 @@ std::unique_ptr<Node> PlayerApp::buildArt(Renderer& renderer, const std::filesys
   }
   auto image = ui::image({.fit = ImageFit::Cover, .radius = Style::scaledRadiusSm(s), .width = size, .height = size});
   // Decoded off the loop thread once; later rebuilds take the resident texture.
-  (void)image->setSourceFileAsync(renderer, m_artCache, path.string(), static_cast<int>(size), true);
+  (void)image->load(renderer, path.string(), {.targetSize = static_cast<int>(size), .mipmap = true});
   box->addChild(std::move(image));
   return box;
 }

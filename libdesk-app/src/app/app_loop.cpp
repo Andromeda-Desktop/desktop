@@ -20,6 +20,14 @@ namespace {
 
 AppLoop::AppLoop() : m_display(createDisplay()), m_keyRepeat(*m_display) {
   m_loop.addSource(&m_keyRepeat);
+  m_textures.setMakeCurrentCallback([this] {
+    if (m_render.ensureGl()) {
+      (void)m_render.backend().makeCurrentNoSurface();
+    }
+  });
+  m_textures.releaseUnusedOn(m_render.unusedCacheRelease());
+  m_render.setAsyncTextures(&m_textures);
+  m_loop.addSource(&m_textures);
 }
 
 AppLoop::~AppLoop() = default;
@@ -58,8 +66,16 @@ bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitStart).count()
     );
     m_render.attachGl(m_gl);
+    attachTextures();
   });
   return true;
+}
+
+// Until GL is attached the cache binds through the render context, which waits for EGL; then the share group.
+void AppLoop::attachTextures() {
+  if (m_sharedGl) {
+    m_textures.initialize(&m_gl);
+  }
 }
 
 void AppLoop::addSource(PollSource* source) {
@@ -75,9 +91,11 @@ void AppLoop::quit(int code) {
 }
 
 void AppLoop::recoverGraphics() {
+  m_textures.abandonGpuResources();
   m_render.prepareForGraphicsReset();
   m_gl.recreateRootContext();
   m_render.restoreAfterGraphicsReset(m_gl);
+  m_textures.reloadResidentTextures();
   m_render.finishGraphicsResetRecovery();
 }
 
@@ -85,6 +103,8 @@ bool AppLoop::reconnect(std::chrono::milliseconds timeout) {
   if (m_egl.valid()) {
     m_egl.wait();
   }
+  m_textures.abandonGpuResources();
+  m_textures.initialize(nullptr);
   m_render.cleanup();
   m_gl.cleanup();
   display().disconnect();
@@ -134,6 +154,7 @@ bool AppLoop::reconnect(std::chrono::milliseconds timeout) {
     return false;
   }
   m_render.attachGl(m_gl);
+  attachTextures();
   kLog.info("reconnected to the compositor");
   return true;
 }
