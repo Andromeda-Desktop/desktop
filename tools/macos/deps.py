@@ -125,6 +125,12 @@ def resolve(roots):
 
 
 def main():
+    if not os.path.isdir(SDK):
+        sys.exit(f"no Darwin SDK at {SDK}: run 'xtool sdk' (needs Xcode.xip) or set DARWIN_SDK")
+    # cross.ini marks a complete sysroot (just macos-check skips this script when it exists): it lands last.
+    cross = os.path.join(os.path.dirname(PREFIX), "cross.ini")
+    if os.path.exists(cross):
+        os.remove(cross)
     os.makedirs(CACHE, exist_ok=True)
     shutil.rmtree(PREFIX, ignore_errors=True)
     os.makedirs(PREFIX)
@@ -167,7 +173,7 @@ def main():
 
     # The SDK may be newer than the target (xtool ships 27): a call into a newer API must fail the build.
     flags = f"['-target', '{TARGET}', '-isysroot', '{SDK}']"
-    with open(os.path.join(os.path.dirname(PREFIX), "cross.ini"), "w") as f:
+    with open(cross + ".part", "w") as f:
         f.write(f"""[binaries]
 c = ['clang'] + {flags}
 cpp = ['clang++'] + {flags}
@@ -198,7 +204,8 @@ cpu_family = 'aarch64'
 cpu = 'arm64'
 endian = 'little'
 """)
-    cairo(infos["cairo"], os.path.join(os.path.dirname(PREFIX), "cross.ini"))
+    cairo(infos["cairo"], cross + ".part")
+    os.replace(cross + ".part", cross)
 
 
 if __name__ == "__main__":
