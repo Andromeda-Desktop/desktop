@@ -357,7 +357,7 @@ void DragAndDrop::onDrop() {
   const std::string mime = m_mime;
   const auto alive = std::weak_ptr(m_alive);
   const auto id = m_nextDrop++;
-  auto& pendingDrop = m_pendingDrops.try_emplace(offer, PendingDrop{.id = id, .deadline = {}}).first->second;
+  auto& pendingDrop = m_pendingDrops.try_emplace(offer, PendingDrop{.id = id, .deadline = {}, .receipt = {}}).first->second;
   const auto active = [this, alive, offer, id] {
     if (alive.expired()) return false;
     const auto pending = m_pendingDrops.find(offer);
@@ -367,7 +367,7 @@ void DragAndDrop::onDrop() {
   const auto commit = [this, offer, action, active,
                        settled = custom == m_receivers.end() ? std::function<void(bool)>{} : custom->second.settled](
                           bool accepted) {
-    if (!active()) return;
+    if (!active() || !m_pendingDrops.at(offer).receipt.finish(accepted)) return;
     m_pendingDrops.erase(offer);
     if (accepted && v3(offer)) {
       // Finish under Ask is a protocol error. Copy leaves the source's files alone.
@@ -377,7 +377,16 @@ void DragAndDrop::onDrop() {
     releaseOffer(offer);
     if (settled) settled(accepted);
   };
-  pendingDrop.deadline.start(kDropDeadline, [commit] { commit(false); });
+  const auto adopt = [this, offer, active] {
+    if (!active()) return false;
+    auto& pending = m_pendingDrops.at(offer);
+    if (!pending.receipt.take()) return false;
+    pending.deadline.stop();
+    return true;
+  };
+  pendingDrop.deadline.start(kDropDeadline, [this, offer, active, commit] {
+    if (active() && m_pendingDrops.at(offer).receipt.canExpire()) commit(false);
+  });
   if (m_receiving) {
     const auto receiver = m_receivers.find(surface);
     if (receiver == m_receivers.end()) {
@@ -418,9 +427,10 @@ void DragAndDrop::onDrop() {
     }
     if (released) released();
     pipe_io::readPipeAsync(fds[0], limit, alive,
-      [receive = std::move(receive), mime, active, commit, fallback = std::move(fallback)](pipe_io::ReadResult read) {
+      [receive = std::move(receive), mime, active, adopt, commit, fallback = std::move(fallback)](pipe_io::ReadResult read) {
         if (!active()) return;
         if (!read.ok()) return commit(false);
+        if (!adopt()) return;
         receive(mime, std::move(read.bytes), commit, fallback);
       });
     return;
@@ -434,11 +444,11 @@ void DragAndDrop::onDrop() {
     return receiver && it != m_targets.end() && it->second == receiver;
   };
   pipe_io::readPipeAsync(fds[0], static_cast<std::size_t>(-1), alive,
-      [active, registered, x, y, action, mime, target, commit](pipe_io::ReadResult read) {
+      [active, registered, adopt, x, y, action, mime, target, commit](pipe_io::ReadResult read) {
         if (!active()) return;
         const auto receiver = target.lock();
         if (!read.ok() || !registered() || !receiver->drop) return commit(false);
         receiver->drop(x, y, action, mime, std::move(read.bytes),
-                       [registered, commit](bool accepted) { commit(accepted && registered()); });
+                       DropReceipt{.acquire = [registered, adopt] { return registered() && adopt(); }, .finish = commit});
       });
 }

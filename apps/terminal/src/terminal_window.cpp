@@ -581,7 +581,9 @@ namespace term {
               }
             },
         .closeNotice = [this, id](const std::string& key) { m_notifier.close(std::format("{}/{}", id, key)); },
-        .confirmPaste = [this](const std::string& text, std::function<void()> paste) { askPaste(text, std::move(paste)); },
+        .confirmPaste = [this](const std::string& text, std::function<void(bool)> answer) {
+          askPaste(text, std::move(answer));
+        },
         .confirmClipboardRead = [this](std::function<void(bool)> decide) { askClipboardRead(std::move(decide)); },
         .titleChanged = [this, id](std::string title) { apply(session_event::Title{id, std::move(title)}); },
         .commandStarted =
@@ -1864,22 +1866,25 @@ fi)", {path, prompt})});
         [this] { m_window.dismissSheet(); });
   }
 
-  void TerminalWindow::askPaste(const std::string& text, std::function<void()> paste) {
+  void TerminalWindow::askPaste(const std::string& text, std::function<void(bool)> answer) {
+    const auto answerOnce = [answer = std::make_shared<std::function<void(bool)>>(std::move(answer))](bool confirmed) {
+      if (auto callback = std::exchange(*answer, {})) callback(confirmed);
+    };
     const auto lines = pasteLineCount(text);
     // Paste is the default, so Enter pastes; Tab reaches Cancel and Escape cancels.
     m_window.presentAlert({.title = lines == 1 ? std::string(i18n::tr("terminal.paste.title-one"))
                                                : i18n::tr("terminal.paste.title-many", "count", lines),
                            .body = i18n::tr("terminal.paste.body"),
                            .excerpt = text.substr(0, 400),
-                           .buttons = {{.text = i18n::tr("terminal.common.cancel"), .onClick = [this] { m_window.dismissSheet(); }},
+                           .buttons = {{.text = i18n::tr("terminal.common.cancel"), .onClick = [this, answerOnce] { m_window.dismissSheet(); answerOnce(false); }},
                                        {.text = i18n::tr("terminal.menu.paste"), .variant = ButtonVariant::Destructive,
                                         .onClick =
-                                            [this, paste] {
+                                            [this, answerOnce] {
                                               m_window.dismissSheet();
-                                              paste();
+                                              answerOnce(true);
                                             }}},
                            .defaultIndex = 1},
-                          [this] { m_window.dismissSheet(); });
+                          [this, answerOnce] { m_window.dismissSheet(); answerOnce(false); });
   }
 
   void TerminalWindow::syncTitle() {
@@ -2750,8 +2755,11 @@ fi)", {path, prompt})});
                 [this, over](float x, float y, std::uint32_t, const std::string& mime, std::string data,
                              DropTarget::Done done) {
                   if (mime == kSessionMime) {
-                    done(std::exchange(m_sessionOffer, false) && s_dragOut
-                         && rowDrag(s_dragOut->id, StatusRow::DragPhase::Drop, x, y));
+                    if (!std::exchange(m_sessionOffer, false) || !s_dragOut) return done(false);
+                    if (!done.take()) return;
+                    if (const auto result = rowDrag(s_dragOut->id, StatusRow::DragPhase::Drop, x, y, done)) {
+                      done(*result);
+                    }
                   } else if (TerminalView* view = over(x, y); view != nullptr) {
                     view->pasteDrop(mime, data, std::move(done));
                   } else {
@@ -3101,7 +3109,8 @@ fi)", {path, prompt})});
     return hit != m_barWindows.end() ? std::optional(hit->first) : std::nullopt;
   }
 
-  bool TerminalWindow::rowDrag(std::uint64_t id, StatusRow::DragPhase phase, float sceneX, float sceneY) {
+  std::optional<bool> TerminalWindow::rowDrag(std::uint64_t id, StatusRow::DragPhase phase, float sceneX, float sceneY,
+                                             std::function<void(bool)> deferredResult) {
     if (phase == StatusRow::DragPhase::Move && dragOutOfWindow(id, sceneX, sceneY)) {
       return false;
     }
@@ -3133,15 +3142,18 @@ fi)", {path, prompt})});
       const TerminalWindow* fromWindow = holderOf(id);
       if (phase == StatusRow::DragPhase::Drop && fromWindow != nullptr && fromWindow->windowId() != *barWindow) {
         // Later: the move frees the row whose release runs this.
-        DeferredCall::callLater([this, id, to = *barWindow, alive = std::weak_ptr<bool>(m_alive)] {
+        DeferredCall::callLater([this, id, to = *barWindow, alive = std::weak_ptr<bool>(m_alive), deferredResult = std::move(deferredResult)] {
           if (alive.expired()) {
+            if (deferredResult) deferredResult(false);
             return;
           }
           if (TerminalWindow* from = holderOf(id); from != nullptr && from->windowId() != to) {
             from->moveToWindow(id, to);
           }
+          const TerminalWindow* current = holderOf(id);
+          if (deferredResult) deferredResult(current != nullptr && current->windowId() == to);
         });
-        return true;
+        return std::nullopt;
       }
       return false;
     }

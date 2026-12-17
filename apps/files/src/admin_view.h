@@ -47,7 +47,8 @@ public:
 private:
   static constexpr const char* kPrefix = "admin:";
   void start();
-  void change(nlohmann::json op, std::string done, std::function<void(const std::string& error)> then = {});
+  void change(nlohmann::json op, std::string done, std::function<void(const std::string& error)> then = {},
+              bool finishDetached = false);
   void show(bool navigate);
   void releaseIfIdle();
   [[nodiscard]] AdminSession::Phase phase() const; // Closed without a helper
@@ -55,7 +56,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> statusPage(float scale);
 
   Host m_host;
-  std::unique_ptr<AdminProcess> m_process;
+  std::shared_ptr<AdminProcess> m_process;
   std::filesystem::path m_dir;
   std::vector<std::shared_ptr<const FileInfo>> m_rows;
   std::string m_error; // the last listing error ("Permission denied"); empty after a good listing

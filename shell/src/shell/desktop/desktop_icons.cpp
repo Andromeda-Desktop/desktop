@@ -242,7 +242,7 @@ void DesktopIcons::open() {
             },
         .drop = [this](float x, float y, std::uint32_t action, const std::string&, std::string data,
                        DropTarget::Done done) {
-          onDropTarget(x, y, action, data, std::move(done));
+          if (done.take()) onDropTarget(x, y, action, data, std::move(done));
         },
     });
   }

@@ -165,7 +165,8 @@ namespace viewer {
                   paths.emplace_back(*path);
                 }
               }
-              done(openDropped && !paths.empty() && openDropped(paths));
+              if (paths.empty() || !openDropped) return done(false);
+              if (done.take()) done(openDropped(paths));
             },
     });
   }

@@ -183,7 +183,7 @@ namespace {
               settle();
               if (shell::dock::onTrash(*inst, x, y)) {
                 if (const auto paths = shell::dock::localPaths(data); !paths.empty()) {
-                  trashPaths(paths, std::move(done));
+                  if (done.take()) trashPaths(paths, std::move(done));
                 } else {
                   done(false);
                 }
@@ -203,6 +203,7 @@ namespace {
               }
               // Through desktop_entry_launch, so the systemd-service and custom-command options apply as on a click.
               launchWithDockToken(platform, config, entry, [entry, lines, done = std::move(done)](auto options) {
+                if (!done.take()) return;
                 options.dbusActivatable = false;
                 bool accepted = true;
                 for (const std::string& line : lines) {

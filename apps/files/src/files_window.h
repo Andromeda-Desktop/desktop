@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/drop_target.h"
+
 #include "app/app_window.h"
 #include "core/latest_request.h"
 #include "vault_sheet.h"
@@ -280,7 +282,8 @@ private:
   void rebuild();
   // `started` gets the job path once the daemon accepted it; `refused` runs when it did not.
   void startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
-                std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {});
+                std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {},
+                std::function<void(bool)> settled = {});
   // Calls `issue` makes on `ops` show a refused start as a toast of this window, with Retry when the daemon was down.
   void reportStartFailures(FileOpsClient& ops, const std::function<void()>& issue);
   void showToast(std::string text, bool undo, std::function<void()> retry = {});
@@ -299,9 +302,8 @@ private:
   [[nodiscard]] std::optional<DropOp> adminDropOp(const FileBrowser::DropTarget& target,
                                                   const std::vector<std::filesystem::path>& sources, DropOp op) const;
   void drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action,
-            std::function<void(bool)> done);
-  void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data,
-                std::function<void(bool)> done);
+            DropReceipt done);
+  void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data, DropReceipt done);
 
   FilesApp& m_app;
   std::string m_tagShown; // the tag whose listing shows, re-listed when the index walks again
@@ -365,7 +367,6 @@ private:
   std::uint32_t m_commandBarKey = 0;
   std::map<std::string, FileOpsClient::Job> m_phoneJobs; // Link transfers this window started, by "link:<id>"
   std::set<std::string> m_trashReloaded; // other windows' finished jobs the Trash view reloaded for
-  std::map<std::string, std::function<void(bool)>> m_dropJobs;
   std::map<std::string, std::function<void(const std::string&)>> m_renameDone; // rename job -> its inline field
   struct wl_surface* m_dropSurface = nullptr;
   std::uint32_t m_dragMods = 0; // modifiers at the last drag motion

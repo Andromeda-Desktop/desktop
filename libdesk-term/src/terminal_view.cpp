@@ -3024,7 +3024,7 @@ namespace term {
     }
   }
 
-  void TerminalView::pasteDrop(const std::string& mime, const std::string& data, std::function<void(bool)> done) {
+  void TerminalView::pasteDrop(const std::string& mime, const std::string& data, DropReceipt done) {
     if (mime != uri::kUriListMime) {
       pasteText(data, std::move(done));
       return;
@@ -3053,22 +3053,19 @@ namespace term {
     pasteText(std::move(text), std::move(done));
   }
 
-  void TerminalView::pasteText(std::string text, std::function<void(bool)> done) {
-    if (text.empty()) {
-      if (done) done(false);
-      return;
-    }
+  void TerminalView::pasteText(std::string text, DropReceipt done) {
+    if (text.empty()) return done(false);
     const bool bracketed = bracketedPaste();
-    // Without bracketed paste a newline runs what came before it: the user confirms such a paste first.
+    // A sheet makes no claim until the user confirms. Expired drops cannot paste later.
     if (!bracketed && text.find_first_of("\r\n") != std::string::npos && m_host.confirmPaste) {
-      m_host.confirmPaste(text, [this, alive = std::weak_ptr<bool>(m_alive), text, done = std::move(done)] {
-        const bool wrote = !alive.expired() && writePaste(text, false);
-        if (done) done(wrote);
+      m_host.confirmPaste(text, [this, alive = std::weak_ptr<bool>(m_alive), text, done = std::move(done)](
+                                bool confirmed) {
+        if (!confirmed || alive.expired()) return done(false);
+        if (done.take()) done(writePaste(text, false));
       });
       return;
     }
-    const bool wrote = writePaste(std::move(text), bracketed);
-    if (done) done(wrote);
+    if (done.take()) done(writePaste(std::move(text), bracketed));
   }
 
   bool TerminalView::bracketedPaste() {

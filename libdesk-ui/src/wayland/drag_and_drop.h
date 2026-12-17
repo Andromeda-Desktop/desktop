@@ -128,6 +128,7 @@ private:
   struct PendingDrop {
     std::uint64_t id;
     Timer deadline;
+    DropReceiptState receipt;
   };
   std::map<wl_data_offer*, PendingDrop> m_pendingDrops;
   std::uint64_t m_nextDrop = 1;
