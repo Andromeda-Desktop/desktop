@@ -12,7 +12,23 @@ using AudioDeviceRoutes = std::span<const PipeWireService::DeviceRouteData>;
     const spa_pod* param, const spa_pod** outProps = nullptr
 );
 [[nodiscard]] const spa_pod* buildOutputRoute(struct spa_pod_builder& builder, AudioPortId port);
+[[nodiscard]] std::optional<PipeWireService::DeviceProfileData> parseAudioProfile(const spa_pod* param);
+// An unsaved card profile switch: WirePlumber restores a saved profile on every jack change while it stays available
+// (state-profile.lua), which would stop headphones from taking over when plugged in.
+[[nodiscard]] const spa_pod* buildProfileRequest(struct spa_pod_builder& builder, std::int32_t profile);
+
+// Appends the card's `direction` ports that only an inactive profile offers, one per port. Each id.profile is the
+// available profile holding the port that keeps the most of the card's active routes, then the higher priority, so
+// picking Speaker keeps the current microphone. A card without an active route offers none.
+void appendOtherProfilePorts(
+    std::vector<AudioPort>& out, std::uint32_t card, std::uint32_t direction, AudioDeviceRoutes routes,
+    AudioDeviceRoutes ports, std::span<const PipeWireService::DeviceProfileData> profiles
+);
+// The card route showing `port` active in its target profile, nullptr until the switch lands.
+[[nodiscard]] const PipeWireService::DeviceRouteData*
+otherProfilePortRoute(AudioPortId port, std::uint32_t direction, AudioDeviceRoutes routes);
 [[nodiscard]] std::string audioPortSignature(const AudioNode& node);
+[[nodiscard]] std::string otherProfileSignature(const AudioState& state);
 void bindOutputPorts(AudioNode& node, std::int32_t device, AudioDeviceRoutes routes, AudioDeviceRoutes ports);
 
 // Passed as profileDevice when a route list is not bound to a card.profile.device.
@@ -46,15 +62,15 @@ activeAudioDeviceRoute(AudioDeviceRoutes routes, std::uint32_t wantDirection, st
 
 // One output row a user picks from. A virtual sink that enhances another (andromeda.enhances) is not a row: the sink
 // it enhances stands for it, and picking that row picks the enhancer (`pickId`). Unavailable ports are dropped unless
-// current.
+// current. A port of another card profile has no node and pickId 0 (AudioState::otherProfileOutputs).
 struct SinkChoice {
   const AudioNode* node = nullptr;
   std::uint32_t pickId = 0;
   bool current = false;
-  const AudioOutputPort* port = nullptr;
+  const AudioPort* port = nullptr;
 
   [[nodiscard]] AudioPortId portId() const { return port ? port->id : AudioPortId{}; }
-  [[nodiscard]] bool available() const { return node->available || (port && !port->active); }
+  [[nodiscard]] bool available() const { return node == nullptr || node->available || (port && !port->active); }
   [[nodiscard]] std::string label() const { return port ? port->label : audioDeviceLabel(*node); }
 };
 [[nodiscard]] std::vector<SinkChoice> sinkChoices(const AudioState& state);

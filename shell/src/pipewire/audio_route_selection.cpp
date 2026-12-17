@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <spa/param/profile.h>
 #include <spa/param/props.h>
 #include <spa/param/route.h>
 #include <spa/pod/builder.h>
@@ -111,6 +112,75 @@ const spa_pod* buildOutputRoute(spa_pod_builder& builder, AudioPortId port) {
       SPA_PARAM_ROUTE_index, SPA_POD_Int(port.index),
       SPA_PARAM_ROUTE_device, SPA_POD_Int(port.device),
       SPA_PARAM_ROUTE_save, SPA_POD_Bool(true)));
+}
+
+std::optional<PipeWireService::DeviceProfileData> parseAudioProfile(const spa_pod* param) {
+  PipeWireService::DeviceProfileData profile;
+  if (!param || spa_pod_parse_object(
+          param, SPA_TYPE_OBJECT_ParamProfile, nullptr,
+          SPA_PARAM_PROFILE_index, SPA_POD_Int(&profile.index),
+          SPA_PARAM_PROFILE_priority, SPA_POD_OPT_Int(&profile.priority),
+          SPA_PARAM_PROFILE_available, SPA_POD_OPT_Id(&profile.available)
+      ) < 0 || profile.index < 0) {
+    return std::nullopt;
+  }
+  return profile;
+}
+
+const spa_pod* buildProfileRequest(spa_pod_builder& builder, std::int32_t profile) {
+  return static_cast<const spa_pod*>(spa_pod_builder_add_object(
+      &builder, SPA_TYPE_OBJECT_ParamProfile, SPA_PARAM_Profile,
+      SPA_PARAM_PROFILE_index, SPA_POD_Int(profile),
+      SPA_PARAM_PROFILE_save, SPA_POD_Bool(false)));
+}
+
+void appendOtherProfilePorts(
+    std::vector<AudioPort>& out, std::uint32_t card, std::uint32_t direction, AudioDeviceRoutes routes,
+    AudioDeviceRoutes ports, std::span<const PipeWireService::DeviceProfileData> profiles
+) {
+  const auto active = std::ranges::find_if(routes, [](const auto& r) { return r.profile >= 0; });
+  if (active == routes.end()) {
+    return;
+  }
+  const auto holds = [](const PipeWireService::DeviceRouteData& port, std::int32_t profile) {
+    return std::ranges::find(port.profiles, profile) != port.profiles.end();
+  };
+  const auto kept = [&](std::int32_t profile) {
+    return std::ranges::count_if(routes, [&](const auto& route) {
+      return std::ranges::any_of(ports, [&](const auto& port) {
+        return port.index == route.index && port.direction == route.direction && holds(port, profile);
+      });
+    });
+  };
+  for (const auto& port : ports) {
+    if (port.direction != direction || port.index < 0 || port.label.empty() || port.profiles.empty()
+        || port.available == SPA_PARAM_AVAILABILITY_no || holds(port, active->profile)) {
+      continue;
+    }
+    const PipeWireService::DeviceProfileData* best = nullptr;
+    std::ptrdiff_t bestKept = -1;
+    for (const auto& profile : profiles) {
+      if (profile.available == SPA_PARAM_AVAILABILITY_no || !holds(port, profile.index)) {
+        continue;
+      }
+      const auto k = kept(profile.index);
+      if (best == nullptr || k > bestKept || (k == bestKept && profile.priority > best->priority)) {
+        best = &profile;
+        bestKept = k;
+      }
+    }
+    if (best != nullptr) {
+      out.push_back({{card, -1, best->index, port.index}, port.label, port.portType, false});
+    }
+  }
+}
+
+const PipeWireService::DeviceRouteData*
+otherProfilePortRoute(AudioPortId port, std::uint32_t direction, AudioDeviceRoutes routes) {
+  const auto it = std::ranges::find_if(routes, [&](const auto& r) {
+    return r.index == port.index && r.direction == direction && r.profile == port.profile && r.device >= 0;
+  });
+  return it != routes.end() ? &*it : nullptr;
 }
 
 void bindOutputPorts(AudioNode& node, std::int32_t device, AudioDeviceRoutes routes, AudioDeviceRoutes ports) {
@@ -249,6 +319,17 @@ std::string audioPortSignature(const AudioNode& node) {
   return key;
 }
 
+std::string otherProfileSignature(const AudioState& state) {
+  std::string key;
+  for (const auto* ports : {&state.otherProfileOutputs, &state.otherProfileInputs}) {
+    key += '|';
+    for (const AudioPort& p : *ports) {
+      key += std::format(":{}:{}:{}:{}:{}", p.id.card, p.id.profile, p.id.index, p.label, p.type);
+    }
+  }
+  return key;
+}
+
 std::vector<SinkChoice> sinkChoices(const AudioState& state) {
   std::vector<SinkChoice> out;
   for (const AudioNode& n : state.sinks) {
@@ -272,6 +353,9 @@ std::vector<SinkChoice> sinkChoices(const AudioState& state) {
     } else if (n.available || current) {
       out.push_back({.node = &n, .pickId = pick, .current = current});
     }
+  }
+  for (const AudioPort& port : state.otherProfileOutputs) {
+    out.push_back({.port = &port});
   }
   return out;
 }

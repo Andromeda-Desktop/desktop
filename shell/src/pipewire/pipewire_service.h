@@ -33,13 +33,13 @@ struct AudioPortId {
   bool operator==(const AudioPortId&) const = default;
 };
 
-struct AudioOutputPort {
+struct AudioPort {
   AudioPortId id;
   std::string label;
   std::string type;
   bool active = false;
 
-  bool operator==(const AudioOutputPort&) const = default;
+  bool operator==(const AudioPort&) const = default;
 };
 
 struct AudioNode {
@@ -67,7 +67,7 @@ struct AudioNode {
   bool portConnected = false; // that route reports availability yes (a jack or HDMI sink is plugged in)
   std::string enhances;       // node.name of the sink this virtual sink processes (prop andromeda.enhances), else empty
 
-  std::vector<AudioOutputPort> ports;
+  std::vector<AudioPort> ports;
   bool operator==(const AudioNode&) const = default;
 };
 
@@ -79,6 +79,10 @@ struct AudioState {
   std::vector<AudioNode> sinks;
   std::vector<AudioNode> sources;
   std::vector<AudioNode> programOutputs; // "Stream/Output/Audio" (application playback streams)
+  // Card ports that only an inactive card profile offers (UCM puts Speaker and Headphones in separate profiles);
+  // id.profile is the profile that picking the port switches to, id.device stays -1 until then.
+  std::vector<AudioPort> otherProfileOutputs;
+  std::vector<AudioPort> otherProfileInputs;
   std::uint32_t defaultSinkId = 0;
   std::uint32_t defaultSourceId = 0;
   // Processes with a running audio stream (playback or capture), sorted: QoS keeps them out of the hidden tiers.
@@ -153,7 +157,8 @@ public:
   void setSourceVolume(std::uint32_t id, float volume);
   void setSourceMuted(std::uint32_t id, bool muted);
   void setDefaultSource(std::uint32_t id);
-  // Queue the choice without publishing an optimistic default; metadata confirms the switch.
+  // Queue the choice without publishing an optimistic default; metadata confirms the switch. id 0 with a port of
+  // otherProfileOutputs/Inputs switches the card profile, then makes the port's new node the default.
   [[nodiscard]] bool requestDefaultDevice(std::uint32_t id, AudioPortId port = {});
 
   // Convenience (operates on default sink/source)
@@ -186,6 +191,11 @@ public:
     std::int32_t profile = -1;
     std::vector<std::int32_t> profiles;
     std::vector<std::int32_t> devices;
+  };
+  struct DeviceProfileData {
+    std::int32_t index = -1;
+    std::int32_t priority = 0;
+    std::uint32_t available = SPA_PARAM_AVAILABILITY_unknown;
   };
   struct NodeData {
     PipeWireService* service = nullptr;
@@ -255,15 +265,20 @@ public:
     spa_hook* listener = nullptr;
     std::vector<DeviceRouteData> routes;
     std::vector<DeviceRouteData> ports;
+    std::vector<DeviceProfileData> profiles;
     std::uint32_t enumFlags = 0;
+    std::uint32_t profileFlags = 0;
     // A Route re-read in flight: its params collect here until the core sync with this sequence, then replace routes.
     struct RouteRefresh {
       int sequence = 0;
       int activeSeq = -1;
       int portsSeq = -1;
+      int profilesSeq = -1;
       std::uint32_t enumFlags = 0;
+      std::uint32_t profileFlags = 0;
       std::vector<DeviceRouteData> routes;
       std::vector<DeviceRouteData> ports;
+      std::vector<DeviceProfileData> profiles;
     };
     std::optional<RouteRefresh> refresh;
   };
@@ -304,6 +319,16 @@ private:
   void enumDefaultAudioDeviceParams();
 
   void rebuildState();
+  // A port of another card profile the user picked: the profile switch is sent; once the card's routes show the
+  // port active, its node becomes the default. A newer pick, the card's removal, a disconnect or `until` drops it.
+  struct ProfileSwitch {
+    AudioPortId port;
+    std::uint32_t direction = 0;
+    bool routeSent = false;
+    std::chrono::steady_clock::time_point until;
+  };
+  std::optional<ProfileSwitch> m_profileSwitch;
+  void finishProfileSwitch(const AudioState& next);
   // Resolves a metadata "target.object" value to a sink node id, or 0 when no sink matches.
   [[nodiscard]] std::uint32_t resolveTargetObjectSink(const std::string& target) const;
   void refreshNodeIdentity(NodeData& nd);

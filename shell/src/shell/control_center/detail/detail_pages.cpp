@@ -1727,6 +1727,7 @@ namespace control_center {
     for (const AudioNode& n : state.sources) {
       key += std::format("|i{}:{}:{}:{}", n.id, n.name, n.description, n.available);
     }
+    key += otherProfileSignature(state);
     for (const AudioNode& n : state.programOutputs) {
       key += std::format("|p{}:{}:{}:{}:{}:{}", n.id, n.applicationName, n.iconName, n.applicationId, n.applicationBinary, audioDeviceLabel(n));
       key += std::format(":{}:{}", n.routePinned, n.routeSinkId);
@@ -1804,7 +1805,7 @@ namespace control_center {
     const auto& state = m_audio->state();
     const auto& nodes = input ? state.sources : state.sinks;
     const auto target = std::ranges::find(nodes, id, &AudioNode::id);
-    if (target == nodes.end() || (!target->available && port.index < 0)) {
+    if (id != 0 && (target == nodes.end() || (!target->available && port.index < 0))) {
       return;
     }
     auto& change = input ? m_input : m_output;
@@ -1814,7 +1815,7 @@ namespace control_center {
     change.timer.stop();
     change.target = id;
     change.port = port;
-    change.name = target->name;
+    change.name = id != 0 ? target->name : std::string{};
     if (m_audio->requestDefaultDevice(id, port)) {
       change.timer.start(kPendingTimeout, [] { PanelManager::instance().refresh(); });
     }
@@ -1828,6 +1829,11 @@ namespace control_center {
     const auto& state = m_audio->state();
     const auto settle = [&state](Switch& change, const auto& nodes, std::uint32_t current) {
       if (change.target == 0) {
+        // Another profile's port leaves its list once the card switched profile.
+        const auto& other = &nodes == &state.sources ? state.otherProfileInputs : state.otherProfileOutputs;
+        if (change.port.index >= 0 && std::ranges::find(other, change.port, &AudioPort::id) == other.end()) {
+          change = {};
+        }
         return;
       }
       const auto it = std::ranges::find(nodes, change.target, &AudioNode::id);
@@ -1886,10 +1892,9 @@ namespace control_center {
     const std::size_t shownOutputs = m_showAllOutputs ? outputs.size() : std::min(outputs.size(), kCollapsedRows);
     for (std::size_t i = 0; i < shownOutputs; ++i) {
       const SinkChoice& choice = outputs[i];
-      const auto& node = *choice.node;
-      const bool bluetooth = node.name.starts_with("bluez_output.");
+      const bool bluetooth = choice.node != nullptr && choice.node->name.starts_with("bluez_output.");
       DetailRow row;
-      const auto& type = choice.port ? choice.port->type : node.portType;
+      const auto& type = choice.port ? choice.port->type : choice.node->portType;
       row.glyph = bluetooth || type == "headphones" || type == "headset" ? "headphones"
           : type == "hdmi" || type == "displayport" ? "device-desktop" : "volume";
       row.title = choice.label();
@@ -1897,7 +1902,7 @@ namespace control_center {
         row.secondary = tr("control-center.detail.sound.missing");
       } else if (bluetooth) {
         row.secondary = tr("control-center.tabs.bluetooth");
-        if (node.portConnected) {
+        if (choice.node->portConnected) {
           row.secondary += " · " + tr("control-center.detail.bluetooth.status-connected");
         } else if (!choice.current) {
           row.secondary += " · " + tr("control-center.bluetooth.sections.available");
@@ -1943,7 +1948,7 @@ namespace control_center {
       addSliderRow(*inputs, {.glyph = "microphone", .compact = true,
                              .value = level(source->id, true),
                              .onChange = [this, id = source->id](float v) { m_audio->setSourceVolume(id, v); }});
-    } else if (std::ranges::none_of(state.sources, &AudioNode::available)) {
+    } else if (std::ranges::none_of(state.sources, &AudioNode::available) && state.otherProfileInputs.empty()) {
       DetailRow row;
       row.title = tr("control-center.detail.sound.no-input");
       addRow(*inputs, row);
@@ -1952,6 +1957,14 @@ namespace control_center {
       if (n.available && !n.isDefault) {
         addInput(n);
       }
+    }
+    for (const AudioPort& port : state.otherProfileInputs) {
+      DetailRow row;
+      row.glyph = "microphone";
+      row.title = port.label;
+      row.indicator = &m_devices.emplace_back(Device{0, true, false, {}, port.id}).indicator;
+      row.onClick = [this, id = port.id] { switchDevice(0, true, id); };
+      addRow(*inputs, row)->setTooltip(row.title);
     }
     addEffectsRows(*inputs, EffectsList::Input);
 

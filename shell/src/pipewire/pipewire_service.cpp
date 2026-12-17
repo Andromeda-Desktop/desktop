@@ -50,6 +50,8 @@ namespace {
   // Volume change thresholds.
   constexpr auto kVolumeStepDefault = 0.05F;
   constexpr auto kVolumeChangeEpsilon = 0.0001F;
+  // As long as the Sound page shows "Switching" before it offers a retry.
+  constexpr auto kProfileSwitchTimeout = std::chrono::seconds(6);
 
   // Held-key relative adjustment: accumulate a gesture-local target so async read-back echoes
   // can't rubber-band the ramp; a gap past the window or a direction change restarts the gesture.
@@ -895,6 +897,7 @@ void PipeWireService::disconnectRemote(bool notifyState) {
     }
   }
   m_devices.clear();
+  m_profileSwitch.reset();
   m_links.clear();
   m_metadataTargetObjects.clear();
 
@@ -983,6 +986,10 @@ void PipeWireService::onCoreDone(std::uint32_t id, int sequence) {
       if (device.refresh->portsSeq >= 0 || device.refresh->enumFlags == 0) {
         device.ports = std::move(device.refresh->ports);
         device.enumFlags = device.refresh->enumFlags;
+      }
+      if (device.refresh->profilesSeq >= 0 || device.refresh->profileFlags == 0) {
+        device.profiles = std::move(device.refresh->profiles);
+        device.profileFlags = device.refresh->profileFlags;
       }
       device.refresh.reset();
       commitDeviceRoutes(deviceId, device, std::move(routes));
@@ -1665,9 +1672,15 @@ void PipeWireService::onDeviceInfo(std::uint32_t id, const pw_device_info* info)
       if (p.flags != device.enumFlags || (device.refresh && device.refresh->portsSeq >= 0)) {
         refresh.portsSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, UINT32_MAX, nullptr);
       }
+    } else if (p.id == SPA_PARAM_EnumProfile) {
+      refresh.profileFlags = p.flags;
+      if (p.flags != device.profileFlags || (device.refresh && device.refresh->profilesSeq >= 0)) {
+        refresh.profilesSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, UINT32_MAX, nullptr);
+      }
     }
   }
-  if (refresh.activeSeq < 0 && refresh.portsSeq < 0 && device.ports.empty() && device.routes.empty() && !device.refresh) {
+  if (refresh.activeSeq < 0 && refresh.portsSeq < 0 && refresh.profilesSeq < 0 && device.ports.empty()
+      && device.routes.empty() && !device.refresh) {
     return;
   }
   refresh.sequence = pw_core_sync(m_core, PW_ID_CORE, 0);
@@ -1699,6 +1712,14 @@ void PipeWireService::onDeviceParam(
     return;
   }
   auto& refresh = *it->second.refresh;
+  if (paramId == SPA_PARAM_EnumProfile) {
+    if (seq == refresh.profilesSeq) {
+      if (auto profile = parseAudioProfile(param)) {
+        refresh.profiles.push_back(*profile);
+      }
+    }
+    return;
+  }
   const bool ports = paramId == SPA_PARAM_EnumRoute && seq == refresh.portsSeq;
   if (!ports && (paramId != SPA_PARAM_Route || seq != refresh.activeSeq)) {
     return;
@@ -1966,6 +1987,15 @@ void PipeWireService::rebuildState() {
   }
   std::ranges::sort(next.audioPids);
   next.audioPids.erase(std::ranges::unique(next.audioPids).begin(), next.audioPids.end());
+
+  for (const auto& [deviceId, device] : m_devices) {
+    appendOtherProfilePorts(next.otherProfileOutputs, deviceId, SPA_DIRECTION_OUTPUT, device.routes, device.ports, device.profiles);
+    appendOtherProfilePorts(next.otherProfileInputs, deviceId, SPA_DIRECTION_INPUT, device.routes, device.ports, device.profiles);
+  }
+  const auto byPort = [](const AudioPort& p) { return std::tie(p.id.card, p.id.index); };
+  std::ranges::sort(next.otherProfileOutputs, {}, byPort);
+  std::ranges::sort(next.otherProfileInputs, {}, byPort);
+  finishProfileSwitch(next);
 
   // Sort by id for stable ordering
   std::ranges::sort(next.sinks, {}, &AudioNode::id);
@@ -2297,7 +2327,84 @@ void PipeWireService::setDefaultSource(std::uint32_t id) { setDefaultNode(id, "d
 void PipeWireService::setProgramOutputVolume(std::uint32_t id, float volume) { setNodeVolume(id, volume); }
 void PipeWireService::setProgramOutputMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
 
+void PipeWireService::finishProfileSwitch(const AudioState& next) {
+  if (!m_profileSwitch) {
+    return;
+  }
+  auto& pending = *m_profileSwitch;
+  const auto card = m_devices.find(pending.port.card);
+  if (card == m_devices.end() || card->second.proxy == nullptr || m_wpMixer == nullptr
+      || std::chrono::steady_clock::now() > pending.until) {
+    m_profileSwitch.reset();
+    return;
+  }
+  const auto& device = card->second;
+  const auto* route = otherProfilePortRoute(pending.port, pending.direction, device.routes);
+  if (route == nullptr) {
+    // A profile with several ports on one PCM (ACP analog) may land on another port of the same device.
+    const bool landed = std::ranges::any_of(device.routes, [&](const auto& r) { return r.profile == pending.port.profile; });
+    const auto entry = std::ranges::find_if(device.ports, [&](const auto& p) {
+      return p.index == pending.port.index && p.direction == pending.direction;
+    });
+    if (!landed || pending.routeSent || entry == device.ports.end()) {
+      return;
+    }
+    for (const std::int32_t d : entry->devices) {
+      if (std::ranges::any_of(device.routes, [&](const auto& r) { return r.device == d && r.direction == pending.direction; })) {
+        alignas(8) std::uint8_t buffer[256];
+        spa_pod_builder builder;
+        spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+        const auto* pod = buildOutputRoute(builder, {pending.port.card, d, pending.port.profile, pending.port.index});
+        pending.routeSent = pod != nullptr && pw_device_set_param(device.proxy, SPA_PARAM_Route, 0, pod) >= 0;
+        break;
+      }
+    }
+    return;
+  }
+  const bool output = pending.direction == SPA_DIRECTION_OUTPUT;
+  const auto node = std::ranges::find_if(m_nodes, [&](const auto& entry) {
+    const auto& nd = entry.second;
+    return nd != nullptr && nd->deviceId == pending.port.card && nd->profileDevice == route->device
+        && nd->mediaClass == (output ? "Audio/Sink" : "Audio/Source");
+  });
+  if (node == m_nodes.end()) {
+    return;
+  }
+  std::uint32_t pick = node->first;
+  if (output) {
+    for (const SinkChoice& choice : sinkChoices(next)) {
+      if (choice.node != nullptr && choice.node->id == pick) {
+        pick = choice.pickId;
+        break;
+      }
+    }
+  }
+  m_profileSwitch.reset();
+  m_wpMixer->setDefaultNode(pick);
+}
+
 bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
+  if (id == 0) {
+    const auto& outputs = m_state.otherProfileOutputs;
+    const auto& inputs = m_state.otherProfileInputs;
+    const bool output = std::ranges::find(outputs, port, &AudioPort::id) != outputs.end();
+    const auto card = m_devices.find(port.card);
+    if ((!output && std::ranges::find(inputs, port, &AudioPort::id) == inputs.end()) || card == m_devices.end()
+        || card->second.proxy == nullptr || m_wpMixer == nullptr) {
+      return false;
+    }
+    alignas(8) std::uint8_t buffer[128];
+    spa_pod_builder builder;
+    spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+    const auto* pod = buildProfileRequest(builder, port.profile);
+    if (!pod || pw_device_set_param(card->second.proxy, SPA_PARAM_Profile, 0, pod) < 0) {
+      return false;
+    }
+    m_profileSwitch = ProfileSwitch{.port = port, .direction = output ? SPA_DIRECTION_OUTPUT : SPA_DIRECTION_INPUT,
+                                    .until = std::chrono::steady_clock::now() + kProfileSwitchTimeout};
+    return true;
+  }
+  m_profileSwitch.reset();
   const auto it = m_nodes.find(id);
   if (it == m_nodes.end() || (it->second->mediaClass != "Audio/Sink" && it->second->mediaClass != "Audio/Source")) {
     return false;
@@ -2342,6 +2449,7 @@ void PipeWireService::setDefaultNode(std::uint32_t id, const char* key) {
     kLog.warn("unable to set {} - WirePlumber unavailable", key);
     return;
   }
+  m_profileSwitch.reset();
 
   // Selects the configured default through default-nodes-api (what `wpctl set-default` does): applied
   // live and persisted across reboots, with no subprocess. The mixer resolves media.class/node.name.
