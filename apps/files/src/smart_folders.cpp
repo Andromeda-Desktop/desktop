@@ -6,7 +6,7 @@
 #include "state_file.h"
 #include "core/deferred_call.h"
 #include "core/files/file_info.h"
-#include "index_search.h"
+#include "system/index_search.h"
 
 #include <algorithm>
 #include <chrono>

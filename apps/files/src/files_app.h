@@ -8,7 +8,7 @@
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
-#include "index_search.h"
+#include "system/index_search.h"
 #include "share/link_share.h"
 #include "picker_portal.h"
 #include "portal_sheets.h"

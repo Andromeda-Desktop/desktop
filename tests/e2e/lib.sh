@@ -79,6 +79,18 @@ export -f stable_grim
 settle_shell() { "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null; }
 export -f settle_shell
 
+# Shelf's test instrumentation projects control hits through a nominal card origin. A compositor-assigned
+# backing slot can shift the actual layer due to reserved edges, so replay input in mapped coordinates.
+shelf_mapped_point() {
+  local log=$1 x=$2 y=$3 nx ny lx ly surface sx sy
+  read -r nx ny lx ly <<< "$(awk '$1 == "shelf" && $2 == "origin" {print $3, $4, $5, $6}' "$log" | tail -1)"
+  [[ -n $ly ]] || return 1
+  surface=$("$ANDROMEDA" layers --json | jq -cer '[.[] | select(.mapped and .namespace == "noctalia-panel")] | last // empty') || return 1
+  read -r sx sy <<< "$(jq -r '[.x, .y] | @tsv' <<< "$surface")"
+  printf '%d %d\n' "$((x+sx+lx-nx))" "$((y+sy+ly-ny))"
+}
+export -f shelf_mapped_point
+
 # shot NAME: save $OUT/NAME.png once the compositor has settled.
 shot() { run "$ANDROMEDA" settle > /dev/null; run grim "$OUT/$1.png"; }
 

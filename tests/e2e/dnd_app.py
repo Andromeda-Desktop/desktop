@@ -32,6 +32,18 @@ def on_activate(app):
     drag.connect("prepare", lambda *_: provider)
     drag.connect("drag-end", lambda _s, _d, deleted: print(f"drag ended deleted={deleted}", flush=True))
     source.add_controller(drag)
+    if "--clipboard-source" in sys.argv:
+        click = Gtk.GestureClick()
+        click.set_button(1)
+
+        def copy_file(_gesture, _n_press, _x, _y):
+            uri = Gio.File.new_for_path(sys.argv[2]).get_uri() + "\r\n"
+            value = Gdk.ContentProvider.new_for_bytes("text/uri-list", GLib.Bytes.new(uri.encode()))
+            source.get_clipboard().set_content(value)
+            print("clipboard ready", flush=True)
+
+        click.connect("released", copy_file)
+        source.add_controller(click)
 
     drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
 
