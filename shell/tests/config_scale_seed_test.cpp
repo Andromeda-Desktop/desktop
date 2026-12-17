@@ -2,7 +2,9 @@
 // shell key that no config file sets takes the compositor's value once, clamped to the shell range.
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "protocols/async_file_writer.h"
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -10,6 +12,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unistd.h>
 
 namespace {
@@ -32,6 +35,18 @@ namespace {
   std::string readFile(const std::filesystem::path& path) {
     std::ifstream in(path);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  }
+
+  bool waitForWrite(const std::filesystem::path& path) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (andromeda::pendingFileText(path)) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        std::println(stderr, "config_scale_seed: override write did not settle");
+        return false;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
   }
 
   bool near(float a, float b) { return std::abs(a - b) < 1.0e-4F; }
@@ -67,6 +82,9 @@ int main() {
     batch(config, "1.4", "1.5");
     expect(near(config.config().accessibility.uiScale, 1.25F), "a later batch (the shell's own mirror) seeded again");
   }
+  if (!waitForWrite(overridesFile)) {
+    return 1;
+  }
   {
     ConfigService restarted;
     batch(restarted, "1.4", "1.5");
@@ -81,6 +99,9 @@ int main() {
     batch(config, "1.4", "3");
     expect(near(config.config().accessibility.uiScale, 1.1F), "a ui_scale the config file sets was replaced");
     expect(near(config.config().shell.cornerRadiusScale, 2.0F), "the compositor corner scale was not clamped to the shell range");
+    if (!waitForWrite(overridesFile)) {
+      return 1;
+    }
   }
 
   std::filesystem::remove(overridesFile);
@@ -89,6 +110,9 @@ int main() {
     ConfigService config;
     batch(config, "9", "1");
     expect(near(config.config().accessibility.uiScale, 1.5F), "the compositor ui scale was not clamped to the shell range");
+    if (!waitForWrite(overridesFile)) {
+      return 1;
+    }
     expect(!readFile(overridesFile).contains("corner_radius_scale"), "a value equal to the shell default was written");
   }
 
@@ -97,6 +121,9 @@ int main() {
     ConfigService config;
     batch(config, "abc", "");
     expect(near(config.config().accessibility.uiScale, 1.0F), "an unparsable compositor value changed the shell key");
+    if (!waitForWrite(overridesFile)) {
+      return 1;
+    }
     expect(!readFile(overridesFile).contains("scale"), "an unparsable compositor value was written");
   }
 
