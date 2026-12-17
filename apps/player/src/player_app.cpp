@@ -548,10 +548,8 @@ bool PlayerApp::openSelection(const std::vector<std::string>& uris, const std::s
 }
 
 void PlayerApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) {
-  auto& view = focused();
-  if (view.m_pendingOpen) {
-    return;
-  }
+  auto& candidate = focused();
+  auto& view = candidate.m_pendingOpen ? *m_selected : candidate;
   if (name == "seek" && !parameter.empty()) {
     view.mpv().seekTo(std::strtod(parameter.front().c_str(), nullptr));
     return;
