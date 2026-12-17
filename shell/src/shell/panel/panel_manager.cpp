@@ -2441,6 +2441,17 @@ void PanelManager::requestActivationToken(
   m_platform->requestActivationTokenAsync(surface, {}, std::move(done));
 }
 
+void PanelManager::requestActivationTokenForPress(
+    std::string_view panelId, std::uint32_t pressSerial, std::function<void(std::string token)> done
+) const {
+  if (m_platform == nullptr || m_activePanelId != panelId || m_lifecycle.phase() != panel_lifecycle::Phase::Open
+      || m_surface == nullptr || !m_surface->hasPresented()) {
+    done({});
+    return;
+  }
+  m_platform->wayland().requestActivationTokenFromPress(m_wlSurface, pressSerial, std::move(done));
+}
+
 bool PanelManager::onKeyboardEvent(const KeyboardEvent& event) {
   if (m_persistentHost.onKeyboardEvent(event)) {
     return true;

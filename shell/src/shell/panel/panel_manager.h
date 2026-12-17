@@ -186,6 +186,9 @@ public:
   popupParentContextForPanel(std::string_view panelId) const noexcept;
   // An activation token for a launch from the panel, so the launched app's window comes forward; empty without one.
   void requestActivationToken(std::string_view panelId, std::function<void(const std::string& token)> done) const;
+  void requestActivationTokenForPress(
+      std::string_view panelId, std::uint32_t pressSerial, std::function<void(std::string token)> done
+  ) const;
 
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
   [[nodiscard]] WaylandConnection* wayland() const noexcept;

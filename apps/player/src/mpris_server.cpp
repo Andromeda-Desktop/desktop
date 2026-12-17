@@ -3,6 +3,8 @@
 #include "core/log.h"
 #include "protocols/uri.h"
 #include "dbus/session_bus.h"
+#include "dbus/caller.h"
+#include "dbus/mpris/native_player_present.h"
 #include "mpv_player.h"
 
 #include <algorithm>
@@ -15,8 +17,9 @@
 
 namespace {
   constexpr Logger kLog("mpris");
-  const sdbus::ServiceName kBusName{"org.mpris.MediaPlayer2.andromeda.Player"};
+  const sdbus::ServiceName kBusName{native_player_present::mprisName};
   const sdbus::ObjectPath kPath{"/org/mpris/MediaPlayer2"};
+  constexpr std::uint64_t kPresentOwnerCheckUs = 50'000;
   constexpr auto kRoot = "org.mpris.MediaPlayer2";
   constexpr auto kPlayer = "org.mpris.MediaPlayer2.Player";
   const sdbus::ObjectPath kNoTrack{"/org/mpris/MediaPlayer2/TrackList/NoTrack"};
@@ -60,7 +63,7 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerProperty("CanRaise").withGetter([] { return true; }),
           sdbus::registerProperty("HasTrackList").withGetter([] { return false; }),
           sdbus::registerProperty("Identity").withGetter([] { return std::string("Player"); }),
-          sdbus::registerProperty("DesktopEntry").withGetter([] { return std::string("dev.andromeda.Player"); }),
+          sdbus::registerProperty("DesktopEntry").withGetter([] { return std::string(native_player_present::appId); }),
           sdbus::registerProperty("SupportedUriSchemes").withGetter([] {
             return std::vector<std::string>{"file", "http", "https"};
           }),
@@ -134,6 +137,23 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerProperty("CanControl").withGetter([] { return true; })
       )
       .forInterface(kPlayer);
+  m_object
+      ->addVTable(
+          sdbus::registerMethod(native_player_present::method)
+              .withInputParamNames("activation_token")
+              .implementedAs([this, &bus](const std::string& token) {
+                if (token.empty() || !m_actions.present) {
+                  return;
+                }
+                auto& connection = bus.connection();
+                const auto owner = connection.getUniqueName();
+                if (isNameOwner(connection, native_player_present::mprisName, owner, kPresentOwnerCheckUs)
+                    && isNameOwner(connection, native_player_present::appId, owner, kPresentOwnerCheckUs)) {
+                  m_actions.present(token);
+                }
+              })
+       )
+      .forInterface(native_player_present::interface);
   bus.connection().requestName(kBusName);
 }
 

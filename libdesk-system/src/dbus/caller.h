@@ -30,8 +30,10 @@ struct BusCaller {
 // The identity of process `pid` (a Wayland client's, from the compositor); nullopt when its root cannot be read.
 [[nodiscard]] std::optional<BusCaller> processCaller(std::uint32_t pid);
 
-// True when `sender` (a unique name) owns `name` now. Blocks for one bus round trip.
-[[nodiscard]] bool isNameOwner(sdbus::IConnection& bus, std::string_view name, std::string_view sender);
+// True when `sender` (a unique name) owns `name` now. Blocks for one bus round trip; zero uses the bus timeout.
+[[nodiscard]] bool isNameOwner(
+    sdbus::IConnection& bus, std::string_view name, std::string_view sender, std::uint64_t timeoutUs = 0
+);
 
 // Throws org.freedesktop.DBus.Error.AccessDenied unless the message `bus` is processing comes from the owner of
 // `name`: a daemon that calls back into our agent objects (NetworkManager, iwd).

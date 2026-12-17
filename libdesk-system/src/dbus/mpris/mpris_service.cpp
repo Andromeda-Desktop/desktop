@@ -1,4 +1,5 @@
 #include "dbus/mpris/mpris_service.h"
+#include "dbus/mpris/native_player_present.h"
 #include "protocols/bus_names.h"
 
 #include "core/deferred_call.h"
@@ -853,6 +854,60 @@ bool MprisService::raise(const std::string& busName) {
   }
 }
 
+void MprisService::presentNative(const MprisPlayerInfo& selected, std::string token) {
+  if (selected.busName != native_player_present::mprisName || selected.desktopEntry != native_player_present::appId
+      || selected.nativePresentOwner.empty() || token.empty()) {
+    return;
+  }
+  checkNativePresentOwner({.owner = selected.nativePresentOwner, .epoch = LatestRequest::Ticket{selected.nativePresentEpoch},
+                           .token = std::move(token)}, false);
+}
+
+bool MprisService::nativePresentCurrent(const NativePresent& request) const {
+  const auto cached = m_players.find(native_player_present::mprisName);
+  return m_nativePresentEpoch.current(request.epoch) && cached != m_players.end()
+      && cached->second.nativePresentEpoch == request.epoch.id && cached->second.nativePresentOwner == request.owner;
+}
+
+void MprisService::checkNativePresentOwner(NativePresent request, bool mprisChecked) {
+  if (!nativePresentCurrent(request)) {
+    return;
+  }
+  const std::weak_ptr<void> alive = m_aliveGuard;
+  try {
+    m_dbusProxy->callMethodAsync("GetNameOwner")
+        .onInterface(kDbusInterface)
+        .withTimeout(300000)
+        .withArguments(std::string(mprisChecked ? native_player_present::appId : native_player_present::mprisName))
+        .uponReplyInvoke(
+            [this, alive, request = std::move(request), mprisChecked](
+                std::optional<sdbus::Error> error, const std::string& owner
+            ) {
+              if (alive.expired() || error || owner != request.owner || !nativePresentCurrent(request)) {
+                return;
+              }
+              if (!mprisChecked) {
+                checkNativePresentOwner(request, true);
+                return;
+              }
+              // Address the unique owner. If it exits after the check, the
+              // bus cannot hand this token to a replacement under either name.
+              try {
+                const auto proxy = sdbus::createProxy(m_bus.connection(), sdbus::ServiceName{owner}, kMprisPath);
+                proxy->callMethod(native_player_present::method)
+                    .onInterface(native_player_present::interface)
+                    .withArguments(request.token)
+                    .dontExpectReply();
+              } catch (const sdbus::Error& e) {
+                kLog.debug("native media present failed: {}", e.what());
+              }
+            }
+        );
+  } catch (const sdbus::Error& e) {
+    kLog.debug("native media owner check failed: {}", e.what());
+  }
+}
+
 bool MprisService::stop(const std::string& busName) {
   const auto it = m_players.find(busName);
   if (it == m_players.end()) {
@@ -1584,6 +1639,9 @@ void MprisService::registerBusSignals() {
 
         kLog.debug(R"(name owner changed name={} old_owner="{}" new_owner="{}")", name, old_owner, new_owner);
 
+        if (name == native_player_present::mprisName) {
+          m_nativePresentEpoch.advance();
+        }
         if (new_owner.empty()) {
           removePlayer(name);
           return;
@@ -1798,11 +1856,12 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
   m_pendingPositionSignalRefresh[busName] = false;
 
   const std::weak_ptr<void> aliveGuard = m_aliveGuard;
+  const auto nativeEpoch = m_nativePresentEpoch.ticket();
   try {
     proxyIt->second->callMethodAsync("GetAll")
         .onInterface(kPropertiesInterface)
         .withArguments(std::string{kMprisRootInterface})
-        .uponReplyInvoke([this, aliveGuard, busName, hadPositionSignal](
+        .uponReplyInvoke([this, aliveGuard, busName, hadPositionSignal, nativeEpoch](
                              std::optional<sdbus::Error> rootErr, // NOLINT(performance-unnecessary-value-param)
                              std::map<std::string, sdbus::Variant> rootProps
                          ) {
@@ -1815,12 +1874,21 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
             return;
           }
 
+          const bool native = busName == native_player_present::mprisName;
+          std::string nativeOwner;
+          if (native && !rootErr && m_nativePresentEpoch.current(nativeEpoch)) {
+            const char* sender = m_bus.connection().getCurrentlyProcessedMessage().getSender();
+            if (sender != nullptr && sender[0] == ':') {
+              nativeOwner = sender;
+            }
+          }
+
           try {
             proxyLookup->second->callMethodAsync("GetAll")
                 .onInterface(kPropertiesInterface)
                 .withArguments(std::string{kMprisPlayerInterface})
                 .uponReplyInvoke(
-                    [this, aliveGuard, busName, hadPositionSignal, rootErr,
+                    [this, aliveGuard, busName, hadPositionSignal, rootErr, native, nativeEpoch, nativeOwner,
                      rootProps = std::move(rootProps)](
                         std::optional<sdbus::Error> playerErr, // NOLINT(performance-unnecessary-value-param)
 
@@ -1830,6 +1898,9 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
                         return;
                       }
 
+                      if (native && !m_nativePresentEpoch.current(nativeEpoch)) {
+                        return;
+                      }
                       const bool rootFailed = rootErr.has_value();
                       const bool playerFailed = playerErr.has_value();
                       const bool hadFullRefreshFailure = rootFailed && playerFailed;
@@ -1897,8 +1968,15 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
                         effectivePlayerProps = std::move(playerProps);
                       }
 
-                      const MprisPlayerInfo info =
+                      MprisPlayerInfo info =
                           readPlayerInfoFromProperties(busName, effectiveRootProps, effectivePlayerProps);
+                      if (native && info.desktopEntry == native_player_present::appId && !nativeOwner.empty()) {
+                        const char* replySender = m_bus.connection().getCurrentlyProcessedMessage().getSender();
+                        if (replySender != nullptr && nativeOwner == replySender) {
+                          info.nativePresentOwner = nativeOwner;
+                          info.nativePresentEpoch = nativeEpoch.id;
+                        }
+                      }
                       if (!hasStrongNowPlayingMetadata(info)) {
                         removePlayerCacheEntry(busName);
                         return;

@@ -1623,6 +1623,14 @@ if build_tests
       ],
       depends: firmware_runner_exe,
     )
+    native_media_present_exe = executable('native_media_present_test',
+      sources: files('tests/native_media_present_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('native_media_present', dbus_run_session,
+      args: ['--', native_media_present_exe.full_path()], depends: native_media_present_exe,
+    )
     test('secret_collection_probe_integration',
       dbus_run_session,
       args: ['--', secret_collection_probe_integration_exe.full_path()],

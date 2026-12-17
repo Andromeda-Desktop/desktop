@@ -1050,7 +1050,8 @@ std::string WaylandConnection::requestActivationToken(wl_surface* surface, const
 }
 
 void WaylandConnection::requestTokenAsync(
-    wl_surface* surface, const std::string& appId, bool inputBacked, std::function<void(std::string token)> done
+    wl_surface* surface, const std::string& appId, std::optional<std::uint32_t> serial,
+    std::function<void(std::string token)> done
 ) const {
   if (m_xdgActivation == nullptr || m_display == nullptr) {
     done({});
@@ -1066,8 +1067,8 @@ void WaylandConnection::requestTokenAsync(
       },
   };
   xdg_activation_token_v1_add_listener(token, &tokenListener, new Done(std::move(done)));
-  if (inputBacked) {
-    xdg_activation_token_v1_set_serial(token, m_seatHandler.activationSerial(), m_seatHandler.seat());
+  if (serial) {
+    xdg_activation_token_v1_set_serial(token, *serial, m_seatHandler.seat());
   }
   if (surface != nullptr) {
     xdg_activation_token_v1_set_surface(token, surface);
@@ -1082,11 +1083,23 @@ void WaylandConnection::requestTokenAsync(
 void WaylandConnection::requestActivationTokenAsync(
     wl_surface* surface, const std::string& appId, std::function<void(std::string token)> done
 ) const {
-  requestTokenAsync(surface, appId, true, std::move(done));
+  requestTokenAsync(surface, appId, m_seatHandler.activationSerial(), std::move(done));
+}
+
+void WaylandConnection::requestActivationTokenFromPress(
+    wl_surface* surface, std::uint32_t pressSerial, std::function<void(std::string token)> done
+) const {
+  if (surface == nullptr || surface != m_seatHandler.lastPointerSurface() || m_seatHandler.seat() == nullptr
+      || pressSerial == 0 || pressSerial != m_seatHandler.lastPressSerial()
+      || pressSerial != m_seatHandler.activationSerial()) {
+    done({});
+    return;
+  }
+  requestTokenAsync(surface, {}, pressSerial, std::move(done));
 }
 
 void WaylandConnection::requestAttentionTokenAsync(wl_surface* surface, std::function<void(std::string token)> done) const {
-  requestTokenAsync(surface, {}, false, std::move(done));
+  requestTokenAsync(surface, {}, std::nullopt, std::move(done));
 }
 
 void WaylandConnection::activateSurface(wl_surface* surface) {

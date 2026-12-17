@@ -125,6 +125,22 @@ void PlayerApp::startup() {
                 m_window->activate(m_window->activationToken());
               }
             },
+            .present = [this](const std::string& token) {
+              if (quitting()) {
+                return;
+              }
+              // The playing surface is PiP while it hosts video. Fall back
+              // only to this session's main window if PiP is not yet presented.
+              auto* host = videoHost();
+              const auto live = [](AppWindow* window) {
+                return window != nullptr && window->isOpen() && window->surface()->hasPresented();
+              };
+              if (live(host)) {
+                host->activate(token);
+              } else if (host != m_window && live(m_window)) {
+                m_window->activate(token);
+              }
+            },
             .quit = [this] { quit(0); },
             .openUri = [this](const std::string& uri) { play(pathFromUri(uri)); },
         }

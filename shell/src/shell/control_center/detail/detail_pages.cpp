@@ -18,6 +18,7 @@
 #include "system/easyeffects_service.h"
 #include "system/format_units.h"
 #include "system/media_player_open.h"
+#include "dbus/mpris/native_player_present.h"
 #include "system/screen_time_service.h"
 #include "system/system_monitor_service.h"
 #include "ui/controls/countdown_ring.h"
@@ -3304,7 +3305,7 @@ namespace control_center {
                          mpris::effectiveArtUrl(player), player.positionUs / 1'000'000, player.shuffle, player.loopStatus);
     }
     if (const auto active = m_mpris->activePlayer(); active.has_value()) {
-      key += "*" + active->busName;
+      key += std::format("*{}|{}|{}", active->busName, active->nativePresentOwner, active->nativePresentEpoch);
     }
     return key;
   }
@@ -3349,12 +3350,27 @@ namespace control_center {
     head->addChild(std::move(text));
     // The art and title open the player.
     auto openArea = ui::inputArea({.cursorShape = CursorShape::Pointer});
-    openArea->setParticipatesInLayout(false);
-    openArea->setOnClick([this, bus, entryId = player->desktopEntry](const InputArea::PointerData&) {
-      media_player_open::openPlayer(*m_mpris, m_platform, bus, entryId, media_player_open::Launch::Allowed);
-      PanelManager::instance().close();
+    openArea->setOnClick([this, selected = *player](const InputArea::PointerData& press) {
+      auto& panels = PanelManager::instance();
+      if (!native_player_present::isNative(selected.busName, selected.desktopEntry)) {
+        media_player_open::openPlayer(
+            *m_mpris, m_platform, selected.busName, selected.desktopEntry, media_player_open::Launch::Allowed
+        );
+      } else {
+        // Commit the gesture request while this exact card's panel is
+        // still visible. Never guess a native window on failure.
+        panels.requestActivationTokenForPress(
+            "control-center", press.serial,
+            [alive = std::weak_ptr(m_alive), mpris = m_mpris, selected](std::string token) {
+              if (!alive.expired()) {
+                mpris->presentNative(selected, std::move(token));
+              }
+            }
+        );
+      }
+      panels.close();
     });
-    head->addChild(std::move(openArea));
+    head->setCover(std::move(openArea));
     body->addChild(std::move(head));
 
     if (player->lengthUs > 0) {
