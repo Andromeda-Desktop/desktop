@@ -10,6 +10,7 @@
 
 class Flex;
 class Image;
+class InputArea;
 class Label;
 
 // Power menu (.agent/DESIGN.md "Power menu and session end", mockup power-menu.html section 0): who you are, the
@@ -47,12 +48,15 @@ private:
   Label* m_blockerTitle = nullptr;
   Label* m_blockerBody = nullptr;
   Label* m_restartLabel = nullptr;
+  InputArea* m_restartInput = nullptr;
   Label* m_shutdownLabel = nullptr;
   // Alt held: Restart becomes Restart to Firmware Setup (DESIGN.md).
   bool m_alt = false;
+  // Match the action to the label shown, not to a capability that can change before dispatch.
+  bool m_restartToFirmware = false;
   bool m_watching = false;
 };
 
 // Runs a session action from any power surface: the firmware restart (toFirmware), the blocker queue for Restart and
 // Shut Down, and the session-end overlay for Restart, Shut Down and Log Out.
-void runSessionAction(const std::string& action, const ControlCenterServices& services, bool toFirmware = false);
+void runSessionAction(std::string action, const ControlCenterServices& services, bool toFirmware = false);
