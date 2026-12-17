@@ -2,6 +2,7 @@
 
 #include "net/uri.h"
 #include "platform/drop_target.h"
+#include "protocols/posix_publish_sync.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -301,11 +302,11 @@ namespace shelf {
       offset += written;
     }
     struct stat info{};
-    const bool complete = offset == bytes.size() && ::fstat(fd, &info) == 0 && ::fsync(fd) == 0;
-    if (complete && ::fsync(pending.fd) == 0
+    const bool complete = offset == bytes.size() && ::fstat(fd, &info) == 0 && andromeda::syncPublicationFd(fd, root);
+    if (complete && andromeda::syncPublicationFd(pending.fd, root)
         && ::linkat(pending.fd, name.c_str(), dir.fd, name.c_str(), 0) == 0) {
       // A process that stops here leaves a journal link, and no successful receipt.
-      if (::fsync(dir.fd) == 0) {
+      if (andromeda::syncPublicationFd(dir.fd, root)) {
         Capture capture{root / name, info.st_dev, info.st_ino};
         capture.pending = std::move(lock);
         return capture;
