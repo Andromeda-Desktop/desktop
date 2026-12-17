@@ -9,7 +9,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
-#include "calendar/bikram_sambat.h"
+#include "shell/live_activity/island_date.h"
 #include "calendar/calendar_service.h"
 #include "dbus/mpris/mpris_art.h"
 #include "shell/notification_center/notification_icon.h"
@@ -186,21 +186,8 @@ namespace {
     return local;
   }
 
-  std::string localText(const char* format, const std::tm& local) {
-    std::array<char, 64> buffer{};
-    return {buffer.data(), std::strftime(buffer.data(), buffer.size(), format, &local)};
-  }
-
-  // Today in Bikram Sambat when the clock calendar shows it; none for Gregorian or outside the B.S. table.
-  std::optional<bikram_sambat::Date> nepaliToday(bool nepali, const std::tm& local) {
-    if (!nepali) {
-      return std::nullopt;
-    }
-    return bikram_sambat::fromGregorian(std::chrono::sys_days{
-        std::chrono::year{local.tm_year + 1900} / std::chrono::month{static_cast<unsigned>(local.tm_mon + 1)}
-        / std::chrono::day{static_cast<unsigned>(local.tm_mday)}
-    });
-  }
+  using island_date::localText;
+  using island_date::nepaliToday;
 
   // "Wednesday, 16 December", or "Wednesday, 1 Poush 2083" in B.S.
   std::string fullDateText(bool nepali) {
@@ -220,15 +207,6 @@ namespace {
     return localText("%a %-d %b", local);
   }
 
-  // The day of the month under the weekday caption in the lane pill.
-  std::string dayText(bool nepali) {
-    const std::tm local = localToday();
-    if (const auto bs = nepaliToday(nepali, local)) {
-      return std::to_string(bs->day);
-    }
-    return localText("%-d", local);
-  }
-
   float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
   constexpr float kLaneArt = 22.0F;
@@ -240,17 +218,6 @@ namespace {
   }
   float restPillHeight(const CenterIslandSpace& space, float scale) {
     return std::min(space.height / scale, static_cast<float>(kHeight));
-  }
-
-  // Day number under the weekday caption (MON / 2) in the lane pill.
-  std::string laneDateText(const char* format) {
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-    localtime_r(&now, &local);
-    std::array<char, 32> buffer{};
-    std::string out(buffer.data(), std::strftime(buffer.data(), buffer.size(), format, &local));
-    std::ranges::transform(out, out.begin(), [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
-    return out;
   }
 
   // Minutes over seconds, stacked like the vertical bar clock.
@@ -2305,8 +2272,9 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   ));
   inst.weekday->setVisible(lane && !playing && !compactCall);
   if (lane) {
-    inst.weekday->setText(laneDateText("%a"));
-    inst.date->setText(compactCall ? stackedElapsedText(*m_activity->since) : dayText(nepaliCalendar()));
+    const auto date = island_date::laneDate(nepaliCalendar(), localToday());
+    inst.weekday->setText(date.weekday);
+    inst.date->setText(compactCall ? stackedElapsedText(*m_activity->since) : date.day);
   } else {
     inst.date->setText(dateText(nepaliCalendar()) + " ");
     inst.time->setText(compactCall ? elapsedText(*m_activity->since) : clockTime());
