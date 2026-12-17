@@ -22,6 +22,7 @@ namespace noctalia::config {
     constexpr int kAccentSourceMigrationVersion = 21;
     // Fingerprint id for the [shell.screen_corners] reminder; no stored-file migration carries this number.
     constexpr int kShellScreenCornersIssueVersion = 22;
+    constexpr int kHiddenCenterWidgetsMigrationVersion = 23;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -48,7 +49,7 @@ namespace noctalia::config {
       }
     }
 
-    void migrateLockscreenThemeSidecar(toml::table& root, schema::Diagnostics& diag) {
+    void migrateLockscreenThemeSidecar(toml::table& root, const toml::table&, schema::Diagnostics& diag) {
       // A file that records an older config_version comes from an install that had the Ryoku look; a fresh overrides
       // file has no version yet and keeps the Andromeda default.
       migrateLockscreenTheme(root, root.contains(kConfigVersionKey), [&diag](const std::string& path) {
@@ -57,7 +58,7 @@ namespace noctalia::config {
     }
 
     // taskbar combine_apps (bool) became an enum: true is "always", false is "never".
-    void migrateTaskbarCombine(toml::table& root, schema::Diagnostics& diag) {
+    void migrateTaskbarCombine(toml::table& root, const toml::table&, schema::Diagnostics& diag) {
       auto* widgets = root["widget"].as_table();
       if (widgets == nullptr) {
         return;
@@ -87,8 +88,39 @@ namespace noctalia::config {
       onChanged();
     }
 
-    void migrateAccentSourceSidecar(toml::table& root, schema::Diagnostics& diag) {
+    void migrateAccentSourceSidecar(toml::table& root, const toml::table&, schema::Diagnostics& diag) {
       migrateAccentSource(root, [&diag] { diag.warn("theme.accent_source", std::string(kAccentSourceMessage)); });
+    }
+
+    // Before version 23 the live activity island hid the center lane of an islands bar, so its widgets never showed.
+    // They show now and take the island's rest pill: drop them so the bar keeps the look it had. A file with no
+    // config_version is new, and its center widgets were added on purpose. A bar is an islands bar unless the overrides
+    // file, or else the config files under it, set islands = false.
+    void migrateHiddenCenterWidgets(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr || !root.contains(kConfigVersionKey)) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar == nullptr
+            || !(*bar)["islands"].value<bool>().value_or(base["bar"][name.str()]["islands"].value_or(true))) {
+          continue;
+        }
+        if (bar->erase("center") > 0) {
+          diag.warn(std::format("bar.{}.center", name.str()), "removed: an islands bar never showed these widgets");
+        }
+        if (auto* monitors = (*bar)["monitor"].as_table()) {
+          for (auto&& [match, monitor] : *monitors) {
+            if (auto* table = monitor.as_table(); table != nullptr && table->erase("center") > 0) {
+              diag.warn(
+                  std::format("bar.{}.monitor.{}.center", name.str(), match.str()),
+                  "removed: an islands bar never showed these widgets"
+              );
+            }
+          }
+        }
+      }
     }
 
     std::uint64_t stableIssueHash(int migrationVersion, std::string_view path) {
@@ -143,6 +175,11 @@ namespace noctalia::config {
             .summary = "theme: accent_source color is now theme or custom",
             .apply = migrateAccentSourceSidecar,
         },
+        {
+            .toVersion = kHiddenCenterWidgetsMigrationVersion,
+            .summary = "bar: center widgets an islands bar never showed are removed",
+            .apply = migrateHiddenCenterWidgets,
+        },
     };
     return migrations;
   }
@@ -181,14 +218,15 @@ namespace noctalia::config {
   }
 
   int applyPendingConfigMigrations(
-      toml::table& root, int storedVersion, schema::Diagnostics& diag, std::span<const ConfigMigration> migrations
+      toml::table& root, const toml::table& base, int storedVersion, schema::Diagnostics& diag,
+      std::span<const ConfigMigration> migrations
   ) {
     int appliedVersion = storedVersion;
     for (const ConfigMigration& migration : migrations) {
       if (migration.toVersion <= storedVersion) {
         continue;
       }
-      migration.apply(root, diag);
+      migration.apply(root, base, diag);
       appliedVersion = migration.toVersion;
     }
     return appliedVersion;
