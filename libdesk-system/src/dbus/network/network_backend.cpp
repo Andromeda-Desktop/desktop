@@ -1,6 +1,8 @@
 #include "dbus/network/network_backend.h"
 
 #include "core/log.h"
+#include "dbus/service_notice.h"
+#include "i18n/i18n.h"
 
 #include <utility>
 
@@ -33,6 +35,7 @@ void NetworkBackend::setNetworkManagerOwned(bool owned) {
     if (m_active == Active::Standalone) {
       kLog.info("NetworkManager appeared; it replaces the standalone network service");
     }
+    cancelWirelessRequest();
     m_standalone.reset();
     m_active = Active::NetworkManager;
     kLog.info("network service active (NetworkManager)");
@@ -42,6 +45,7 @@ void NetworkBackend::setNetworkManagerOwned(bool owned) {
   if (m_active == Active::Standalone || m_active == Active::None) {
     return;
   }
+  cancelWirelessRequest();
   m_standalone = m_makeStandalone();
   if (m_standalone == nullptr) {
     m_active = Active::None;
@@ -56,6 +60,36 @@ void NetworkBackend::setNetworkManagerOwned(bool owned) {
     }
   });
   emitCurrent();
+}
+
+void NetworkBackend::cancelWirelessRequest() {
+  m_wirelessRequest.cancel();
+  if (auto done = std::exchange(m_wirelessCompletion, {})) {
+    done(false);
+  }
+}
+
+void NetworkBackend::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
+  cancelWirelessRequest();
+  m_wirelessCompletion = std::move(onComplete);
+  const auto ticket = m_wirelessRequest.begin();
+  current().setWirelessEnabled(enabled, [this, standalone = m_active == Active::Standalone, ticket](bool success) {
+    if (!m_wirelessRequest.current(ticket)) {
+      return;
+    }
+    m_wirelessRequest.cancel();
+    auto done = std::exchange(m_wirelessCompletion, {});
+    if (!success) {
+      if (standalone) {
+        service_notice::actionFailed(i18n::tr("notifications.internal.network"),
+                                     i18n::tr("notifications.internal.network-wireless-failed"));
+      }
+      emitCurrent();
+    }
+    if (done) {
+      done(success);
+    }
+  });
 }
 
 void NetworkBackend::emitCurrent() {

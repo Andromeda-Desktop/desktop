@@ -149,10 +149,11 @@ void registerNetworkIpc(IpcService& ipc, INetworkService& service, const std::fu
     if (service.state().wirelessEnabled == enabled) {
       return "ok\n";
     }
-    service.setWirelessEnabled(enabled);
-    if (wirelessFeedback) {
-      wirelessFeedback(enabled);
-    }
+    service.setWirelessEnabled(enabled, [wirelessFeedback, enabled](bool success) {
+      if (success && wirelessFeedback) {
+        wirelessFeedback(enabled);
+      }
+    });
     return "ok\n";
   };
 
