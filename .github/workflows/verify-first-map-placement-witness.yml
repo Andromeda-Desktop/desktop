@@ -1,0 +1,60 @@
+name: Native first-map placement witness check
+on:
+  push:
+    branches: [ci/first-map-placement-witness-169]
+    paths: [.github/workflows/verify-first-map-placement-witness.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Require exact witness source without any other patch
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor d95dff512545b93c62de4a4b89f8c958e18c17da HEAD
+          index_dir=$(mktemp -d)
+          export GIT_INDEX_FILE="$index_dir/index"
+          git read-tree HEAD
+          git update-index --force-remove .github/workflows/verify-first-map-placement-witness.yml
+          # cde0b60d exact tree. A GitHub-authored commit may have a different commit id.
+          test "$(git write-tree)" = 44b22e3fdd4d90d37c23bb65cf8ca8d541ceef4c
+      - name: Prepare pinned Ubuntu 26.04 compiler and native software renderer
+        run: |
+          set -euo pipefail
+          builder=$(mktemp tools/ubuntu-ci-witness.XXXXXXXX)
+          trap 'rm -f "$builder"' EXIT
+          # Match the registry/image proven in run 50052326437. #169 uses a
+          # literal FROM, not the newer BASE variable in that workflow.
+          sed 's|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:26.04@sha256:b9cc851925f944293bc482b65ac026c8aac7cb8deec319604f62bf1d4728a43f|' tools/ubuntu-build.sh > "$builder"
+          grep -Fq 'FROM public.ecr.aws/lts/ubuntu:26.04@sha256:b9cc851925f944293bc482b65ac026c8aac7cb8deec319604f62bf1d4728a43f' "$builder"
+          UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          docker build --progress=plain -f - -t andromeda-first-map-witness . <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin jq libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data systemd procps
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+          if ! test -c /dev/udmabuf; then
+            sudo modprobe udmabuf || {
+              sudo apt-get -o Acquire::Retries=5 update -qq
+              sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+              sudo modprobe udmabuf
+            }
+          fi
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+      - name: Compile exact compositor and test receipt and existing native launch behavior
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" --device /dev/udmabuf             -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -e CC_LD=mold -e CXX_LD=mold             -v "$PWD:/src" -w /src andromeda-first-map-witness bash -euc '
+              tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled                 --force-fallback-for=wlroots-0.20,libliftoff                 -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false                 compositor/build-debug compositor
+              tools/build.sh ninja -j4 -C compositor/build-debug andromeda                 tests/first-map-launch-receipt-test tests/placement-state-test tests/session-activity-test                 tests/unmap-client tests/pointer-client tests/lock-client
+              meson test --no-rebuild --print-errorlogs -C compositor/build-debug                 first-map-launch-receipt placement-state session-activity
+              cd compositor
+              dbus-run-session -- bash tests/harness/check.sh ./build-debug/andromeda -j1                 session/client_activation session/input_activation session/spawn_workspace protocol/session_lock_focus
+            '
