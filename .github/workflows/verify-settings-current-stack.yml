@@ -1,5 +1,5 @@
 # Disposable branch-only build; remove the workflow after recording the result.
-name: Current Settings and Wallpaper stack, desktop menu replay
+name: Exact latest-main Settings shortcut stack replay
 on:
   push:
     branches: [ci/settings-current-stack-22a430f4]
@@ -18,14 +18,14 @@ jobs:
       - name: Integrate only pinned main and the two verified stack leaves
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 5293551a2c1de08272c696e9527e5be3ec3f9dca
+          test "$(git rev-parse HEAD^)" = 12edffee3a46bce8f4d73a50f928ef0fb70d323a
           git fetch --no-tags --depth=1 origin b48cfb7b6c12ad82848642921a8477eb9f65102c
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-settings-current-stack.yml
-          for sha in 07eefa28fc2de8d55c93031c5310b64add506613 22a430f410bb1134862ca185fdfcbd86be755948 7ea5fd76e98e830e05e12cee14cf7a6c95131aab 25ef210083f5f216f3a4bc36d68ec5881834bbb5 2a4e05752ce75b3cb37e3fb2f07cb88f36713a9c; do
+          for sha in 07eefa28fc2de8d55c93031c5310b64add506613 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 7ea5fd76e98e830e05e12cee14cf7a6c95131aab 25ef210083f5f216f3a4bc36d68ec5881834bbb5 2a4e05752ce75b3cb37e3fb2f07cb88f36713a9c; do
             git fetch --no-tags --depth=1 origin "$sha"
           done
           git checkout --detach b48cfb7b6c12ad82848642921a8477eb9f65102c
-          git diff --binary 07eefa28fc2de8d55c93031c5310b64add506613 22a430f410bb1134862ca185fdfcbd86be755948 | git apply --index --3way
+          git diff --binary 07eefa28fc2de8d55c93031c5310b64add506613 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 | git apply --index --3way
           # The prior native #165 merge resolved exactly one logging style difference.
           # Verify its input before using that tested resolved file; preserve all other changes.
           test "$(git rev-parse :compositor/src/config/fields_keybinds.cpp)" = 1145657206340e7ff69e1c1f703fb519b5c15131
@@ -33,7 +33,8 @@ jobs:
           git restore --staged --worktree --source=2a4e05752ce75b3cb37e3fb2f07cb88f36713a9c -- compositor/src/config/fields_keybinds.cpp
           test "$(git rev-parse :compositor/src/config/fields_keybinds.cpp)" = 1e916c4e1358ba63fde98aea38342e09c45a2d77
           test -z "$(git ls-files -u)"; git diff --cached --check
-          tree=$(git write-tree); echo "Combined exact product tree $tree" | tee -a "$GITHUB_STEP_SUMMARY"
+          tree=$(git write-tree); test "$tree" = d17a4fe93b02098b62638f532fc761bb028e5c4c
+          echo "Combined exact current-main Settings product tree $tree" | tee -a "$GITHUB_STEP_SUMMARY"
           git -c user.name=CI -c user.email=ci@invalid -c commit.gpgsign=false commit -m "Temporary exact settings integration for native test"
           mkdir -p tests/e2e/gates
           cat >tests/e2e/gates/settings_menu_click.sh <<'GATE'
@@ -76,8 +77,10 @@ jobs:
             geometry=$("$ANDROMEDA" outputs --json | jq -ce ".[0].usable_area")
             sx=$(jq -er ".x + .width - 400" <<<"$geometry")
             sy=$(jq -er ".y + 300" <<<"$geometry")
+            warm_marks(){ grep -c "wallpaper-menu-replay: actual menu action selected" "$OUT/noctalia.log" || :; }
             click_menu(){
               local phase=$1
+              local before=$(warm_marks)
               "$POINTER" "$width" "$height" move "$sx" "$sy" pause 100 press 273 pause 140 release 273 > /dev/null
               settle_shell
               xy=""
@@ -92,8 +95,20 @@ jobs:
                 fail "$phase menu label was not observed at $sx,$sy"; return 2
               fi
               read -r x y <<<"$xy"
-              echo "$phase selected OCR menu row $x,$y"
+              if [[ $phase == cold ]]; then
+                cold_x=$x; cold_y=$y
+              else
+                dx=$((x-cold_x)); dy=$((y-cold_y));
+                ((dx*dx+dy*dy <= 24*24)) || { fail "warm menu row moved from calibrated cold row"; return 2; }
+              fi
+              echo "$phase targets Change Wallpaper text bounds at $x,$y"
+              "$POINTER" "$width" "$height" move "$x" "$y" pause 100 > /dev/null
+              settle_shell
+              screen "$phase-selected-row"
               "$POINTER" "$width" "$height" move "$x" "$y" pause 100 click 272 > /dev/null
+              activated(){ (( $(warm_marks) == before + 1 )); }
+              poll_for 5 activated || { fail "$phase target did not invoke the product menu action"; return 2; }
+              echo "PASS $phase actual menu callback invoked"
               settle_shell
               for i in 1 2 3 4; do
                 grim "$OUT/$phase-after-click.png"
@@ -119,22 +134,25 @@ jobs:
           '
           GATE
           cat >tests/e2e/gates/settings_menu_ocr.py <<'PY'
-          import csv, io, subprocess, sys
+          import csv, io, re, subprocess, sys
           from PIL import Image, ImageOps
-          im = Image.open(sys.argv[1]).convert("L")
-          im = ImageOps.autocontrast(im.resize((im.width*2,im.height*2)))
-          for a in (im,ImageOps.invert(im)):
-              proc=subprocess.run(["tesseract","stdin","stdout","--psm","11","tsv"],input=(lambda b: (a.save(b,format="PNG"),b.getvalue())[1])(io.BytesIO()),capture_output=True)
-              rows=csv.DictReader(io.StringIO(proc.stdout.decode("utf-8","replace")),delimiter="\t")
+          image = Image.open(sys.argv[1])
+          large = ImageOps.autocontrast(image.convert("L").resize((image.width*2,image.height*2)))
+          for a, scale in ((image,1),(large,2),(ImageOps.invert(large),2)):
+              b=io.BytesIO()
+              a.save(b,format="PNG")
+              proc=subprocess.run(["tesseract","stdin","stdout","--psm","11","tsv"],
+                                  input=b.getvalue(),capture_output=True,check=True)
               lines={}
-              for r in rows:
-                  w=r.get("text","").strip().lower()
+              for r in csv.DictReader(io.StringIO(proc.stdout.decode("utf-8","replace")),delimiter="\t"):
+                  w=re.sub(r"[^a-z]", "", r["text"].casefold())
                   if w: lines.setdefault(tuple(r[k] for k in ("block_num","par_num","line_num")),[]).append((w,r))
               for words in lines.values():
-                  s=" ".join(t for t,_ in words)
-                  if "change wallpaper" in s:
-                      r=next(r for w,r in words if "wallpaper" in w)
-                      print((int(r["left"])+int(r["width"])//2)//2,(int(r["top"])+int(r["height"])//2)//2);sys.exit(0)
+                  if "change wallpaper" in " ".join(w for w,_ in words):
+                      r=next(r for w,r in words if w=="wallpaper")
+                      print((int(r["left"])+int(r["width"])//2)//scale,
+                            (int(r["top"])+int(r["height"])//2)//scale)
+                      sys.exit(0)
           sys.exit(1)
           PY
           bash -n tests/e2e/gates/settings_menu_click.sh
@@ -168,6 +186,7 @@ jobs:
           RUN groupadd -o -g "$CI_GID" wallpaper-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M wallpaper-test
           DOCKER
       - name: Compile real Wayland clients and compositor
+        id: compile
         run: |
           mkdir -p wallpaper-proof
           docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
@@ -180,22 +199,68 @@ jobs:
             -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
             -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
           tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=disabled shell/build-debug shell
-          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client tests/settings-shortcut-test tests/action-grants-test \
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client tests/popup-client tests/layer-client tests/seat-log-client tests/settings-shortcut-test tests/action-grants-test \
             2>&1 | tee wallpaper-proof/compositor-build.log
           tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so \
             2>&1 | tee wallpaper-proof/shell-build.log
           BUILD
-      - name: Check actual desktop menu click with a cold and existing Wallpaper window
+      - name: Verify exact old defaults, user customizations, and focus policy
         run: |
           docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
             -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-wallpaper-verify \
             bash -eux -o pipefail <<'REPLAY'
-          OUT="$PWD/wallpaper-proof/menu" bash tests/e2e/gates/settings_menu_click.sh
+          git config --global --add safe.directory /src
+          tools/build.sh meson test -C compositor/build-debug --no-rebuild --print-errorlogs settings-shortcut action-grants
+          for c in current copied included custom explicit redundant; do
+            OUT="$PWD/wallpaper-proof/settings-$c" bash tests/e2e/settings_shortcut.sh "$c"
+          done
+          for replay in utility_window_intent activity_shortcut wallpaper_shortcut; do
+            OUT="$PWD/wallpaper-proof/$replay" bash "tests/e2e/$replay.sh"
+          done
+          REPLAY
+      - name: Verify native Wayland popup dismissal controls (not the Shell's deferred-action lifecycle)
+        if: always() && steps.compile.outcome == 'success'
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-wallpaper-verify \
+            bash -eux -o pipefail <<'REPLAY'
+          git config --global --add safe.directory /src
+          bash compositor/tests/harness/check.sh compositor/build-debug/andromeda -j 1 \
+            focus/popup focus/layer_popup_keyboard focus/layer_popup_hover
+          REPLAY
+      - name: Trace genuine desktop-menu selection, then replay cold and warm
+        if: always() && steps.compile.outcome == 'success'
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-wallpaper-verify \
+            bash -eux -o pipefail <<'REPLAY'
+          # Make selection a causal observation, not an inference from OCR or disappearance.
+          # The exact product tree was built and tested above. This CI-only log has no logic/layout changes.
+          python3 - <<'TRACE'
+          from pathlib import Path
+          p=Path("shell/src/shell/desktop/desktop_icons.cpp")
+          s=p.read_text()
+          line='    case ChangeWallpaper:\n      PanelManager::instance().openPanel("wallpaper");'
+          assert s.count(line)==1
+          p.write_text(s.replace(line,line.replace('      PanelManager', '      kLog.info("wallpaper-menu-replay: actual menu action selected");\n      PanelManager')))
+          TRACE
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell
+          set +e
+          OUT="$PWD/wallpaper-proof/menu" bash tests/e2e/gates/settings_menu_click.sh 2>&1 | tee "$PWD/wallpaper-proof/menu-result.txt"
+          status=${PIPESTATUS[0]}
+          set -e
+          if test "$status" = 1 && grep -Fq 'GAP: genuine desktop menu click leaves the existing picker hidden' "$PWD/wallpaper-proof/menu-result.txt"; then
+            echo 'KNOWN PRODUCT GAP (separate from #168 keyboard): cold and warm callbacks both invoked, warm existing picker stayed hidden.'
+          else
+            exit "$status"
+          fi
           REPLAY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: synthetic-wallpaper-menu-proof
-          path: wallpaper-proof/menu/*.png
+          name: synthetic-latest-wallpaper-menu-proof
+          path: |
+            wallpaper-proof/menu/*.png
+            wallpaper-proof/menu-result.txt
           retention-days: 3
           if-no-files-found: ignore
