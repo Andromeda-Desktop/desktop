@@ -1611,6 +1611,19 @@ if build_tests
       args: ['--', secret_service_prompt_integration_exe.full_path()],
       depends: secret_service_prompt_integration_exe,
     )
+    polkit_owner_exe = executable('polkit_owner_integration_test',
+      sources: files('tests/polkit_owner_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('polkit_owner_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', polkit_owner_exe.full_path(),
+      ],
+      depends: polkit_owner_exe,
+    )
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
       dependencies: noctalia_core_dep,

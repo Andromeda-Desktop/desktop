@@ -488,7 +488,7 @@ struct PolkitAgent::Impl {
   }
 
   void start() {
-    if (registration != Registration::Idle) {
+    if (busWatch || registration != Registration::Idle) {
       return;
     }
     std::string error;
@@ -521,21 +521,21 @@ struct PolkitAgent::Impl {
           )
           .forInterface(kAgentInterface);
       authority = sdbus::createProxy(bus.connection(), kAuthorityName, kAuthorityPath);
-      // polkitd forgets its agents when it restarts (a package upgrade), so a new owner gets the registration again.
-      busWatch = NameOwnerWatch::changes(
+      // Watch before looking up the owner: polkitd may first start after the shell.
+      busWatch = NameOwnerWatch::name(
           bus.connection(), kAuthorityName,
-          [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
+          [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& newOwner) {
             guard("NameOwnerChanged", [&] {
-              clearPending(kErrorCancelled, "polkitd restarted");
               registration = Registration::Idle;
               ++registerCall;
+              if (!oldOwner.empty()) {
+                clearPending(kErrorCancelled, "polkitd restarted");
+              }
               if (!newOwner.empty()) {
-                kLog.info("polkitd restarted; registering the agent again");
                 registerWithAuthority();
               }
             });
           });
-      registerWithAuthority();
     } catch (const sdbus::Error& e) {
       registration = Registration::Idle;
       ready(false, e.getMessage());
@@ -1007,6 +1007,8 @@ void PolkitAgent::registerWithGaze() {
 PolkitAgent::~PolkitAgent() = default;
 
 void PolkitAgent::start() { m_impl->start(); }
+
+bool PolkitAgent::registered() const noexcept { return m_impl->registration == Registration::Registered; }
 
 void PolkitAgent::setStateCallback(StateCallback callback) { m_impl->stateCallback = std::move(callback); }
 
