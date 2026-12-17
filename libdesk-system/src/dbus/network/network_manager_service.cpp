@@ -385,6 +385,8 @@ void NetworkManagerService::runRefresh(bool full) {
       if (lifetimeToken.expired()) {
         return;
       }
+      // Read at landing: a join started while the read was in flight has already cleared the old failure.
+      next.joinFailure = m_joinFailure;
       const bool apsChanged = pending->capturedAps != m_accessPoints;
       const bool vpnsChanged = pending->capturedVpns != m_vpnConnections;
       const bool savedChanged = pending->capturedSaved != m_savedSsids;
@@ -890,6 +892,9 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
 void NetworkManagerService::clearJoinFailure(const std::string& ssid) {
   if (m_joinFailure.has_value() && m_joinFailure->ssid == ssid) {
     m_joinFailure.reset();
+  }
+  if (m_state.joinFailure.has_value() && m_state.joinFailure->ssid == ssid) {
+    m_state.joinFailure.reset();
   }
 }
 
@@ -3045,7 +3050,6 @@ void NetworkManagerService::readStateAsync(const std::function<void(NetworkState
   next->scanning = m_scanning;
   next->vpn = m_anyVpnConnected ? VpnState::Up : VpnState::Off;
   next->cellularActive = m_anyCellularActive;
-  next->joinFailure = m_joinFailure;
 
   bool vpnFromList = false;
   for (const auto& vpn : m_vpnConnections) {

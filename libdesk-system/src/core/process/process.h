@@ -41,6 +41,12 @@ namespace process {
     ExitCallback onExit;
   };
 
+  // Bytes handed to the child on one more fd (a password beside the file on stdin).
+  struct InputFd {
+    int fd = 0; // at least 3
+    std::string data;
+  };
+
   struct RunOptions {
     std::optional<std::chrono::milliseconds> timeout;
     std::size_t maxOutputBytes = std::numeric_limits<std::size_t>::max();
@@ -52,6 +58,9 @@ namespace process {
     std::vector<EnvOverride> env;
     // AsyncProcessManager only: fed to the child's stdin from the polling loop, then EOF.
     std::optional<std::string> stdinData;
+    // AsyncProcessManager only: each entry is fed to the child on its fd like stdinData, then EOF, and wiped once
+    // sent. The start fails when an fd is below 3 or listed twice.
+    std::vector<InputFd> extraInputs;
   };
 
   [[nodiscard]] bool commandExists(const char* name);

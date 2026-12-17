@@ -200,6 +200,51 @@ namespace {
     return ok;
   }
 
+  bool asyncFeedsExtraInputFds() {
+    process::RunOptions options;
+    options.stdinData = "in";
+    options.extraInputs.push_back({.fd = 5, .data = "five"});
+    options.extraInputs.push_back({.fd = 3, .data = "three"});
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool done = false;
+    process::RunResult result;
+    process::RunCallbacks callbacks{.onExit = [&](process::RunResult r) {
+      std::scoped_lock lock(mutex);
+      result = std::move(r);
+      done = true;
+      cv.notify_all();
+    }};
+    bool ok = expect(
+        process::runAsync(
+            {"/bin/sh", "-c", "cat <&3; printf :; cat <&5; printf :; cat"}, std::move(callbacks), options
+        ),
+        "extra input command did not launch"
+    );
+    std::unique_lock lock(mutex);
+    ok = expect(waitPumping(lock, std::chrono::seconds(5), [&] { return done; }), "extra input command timed out") && ok;
+    lock.unlock();
+    ok = expect(result.out == "three:five:in", "extra input bytes did not reach their fds") && ok;
+
+    process::RunOptions lowFd;
+    lowFd.extraInputs.push_back({.fd = 2, .data = "x"});
+    ok = expect(
+             !process::runAsync({"/bin/true"}, process::RunCallbacks{.onExit = [](process::RunResult) {}}, lowFd),
+             "an extra input below fd 3 should not launch"
+         )
+         && ok;
+    process::RunOptions twice;
+    twice.extraInputs.push_back({.fd = 4, .data = "x"});
+    twice.extraInputs.push_back({.fd = 4, .data = "y"});
+    ok = expect(
+             !process::runAsync({"/bin/true"}, process::RunCallbacks{.onExit = [](process::RunResult) {}}, twice),
+             "two extra inputs on one fd should not launch"
+         )
+         && ok;
+    return ok;
+  }
+
   bool stringCommandsSupportShellComposition() {
     const auto result = process::runShellSync("printf first && printf second");
     bool ok = expect(result.exitCode == 0, "composed shell command failed");
@@ -346,6 +391,7 @@ int main() {
   ok = capturedAsyncDeliversCompletionOnly() && ok;
   ok = syncAppliesEnvOverrides() && ok;
   ok = asyncFeedsStdinAndEnv() && ok;
+  ok = asyncFeedsExtraInputFds() && ok;
   ok = stringCommandsSupportShellComposition() && ok;
   ok = detachedAsyncInheritsLaunchEnvironment() && ok;
   ok = detachedMissingBinaryReturnsFalse() && ok;

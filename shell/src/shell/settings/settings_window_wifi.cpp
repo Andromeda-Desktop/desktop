@@ -65,30 +65,39 @@ void SettingsWindow::addWifiContent(float scale) {
     return;
   }
   bool joinRowShown = false;
+  bool signInShown = false;
+  INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
   settings::addSettingsWifi(
       *m_contentContainer,
       settings::SettingsWifiContext{
           .scale = scale,
-          .network = m_networkProvider ? m_networkProvider() : nullptr,
+          .network = network,
           .detail = m_detail,
           .joinSsid = m_wifiJoin.ssid(),
           .joinError = m_wifiJoin.error(),
           .password = [this] { return m_wifiJoin.password(); },
-          .identity = [this] { return m_wifiJoin.identity(); },
+          .signIn = m_signIn.get(),
           .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
           .setJoinSsid =
               [this](std::string ssid) {
+                closeSignIn();
                 m_wifiJoin.open(std::move(ssid));
                 requestContentRebuild();
               },
           .setPassword = [this](const std::string& text) { m_wifiJoin.setPassword(text); },
-          .setIdentity = [this](const std::string& text) { m_wifiJoin.setIdentity(text); },
           .setJoinError =
               [this](std::string error) {
                 m_wifiJoin.fail(std::move(error));
                 requestContentRebuild();
               },
+          .openSignIn =
+              [this, network](const AccessPointInfo& ap) {
+                m_wifiJoin.close();
+                signInFor(network).open(ap);
+                requestContentRebuild();
+              },
           .joinRowShown = [&joinRowShown] { joinRowShown = true; },
+          .signInShown = [&signInShown] { signInShown = true; },
           .back = [this] { leaveDetail(); },
       }
   );
@@ -97,10 +106,48 @@ void SettingsWindow::addWifiContent(float scale) {
   if (m_wifiJoin.isOpen() && !joinRowShown) {
     m_wifiJoin.close();
   }
+  if (m_signIn != nullptr && m_signIn->isOpen() && !signInShown) {
+    closeSignIn();
+  }
+}
+
+network_sign_in::EnterpriseSignIn& SettingsWindow::signInFor(INetworkService* network) {
+  if (m_signIn == nullptr || m_signInNetwork != network) {
+    m_signInNetwork = network;
+    m_signIn = std::make_unique<network_sign_in::EnterpriseSignIn>(
+        network, network_sign_in::Host{
+                     .changed = [this] { requestContentRebuild(); },
+                     .cancel =
+                         [this] {
+                           closeSignIn();
+                           requestContentRebuild();
+                         },
+                     .joined =
+                         [this] {
+                           closeSignIn();
+                           requestContentRebuild();
+                         },
+                 }
+    );
+  }
+  return *m_signIn;
+}
+
+void SettingsWindow::closeSignIn() {
+  if (m_signIn != nullptr) {
+    m_signIn->close();
+  }
 }
 
 void SettingsWindow::onConnectivityChanged() {
-  if (!isOpen() || m_wifiJoin.isOpen()) {
+  if (!isOpen()) {
+    return;
+  }
+  if (m_signIn != nullptr && m_signIn->isOpen()) {
+    m_signIn->update();
+    return;
+  }
+  if (m_wifiJoin.isOpen()) {
     return;
   }
   if (m_selectedSection == "wifi" || m_selectedSection == "bluetooth" || m_selectedSection == "network") {

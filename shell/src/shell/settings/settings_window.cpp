@@ -717,6 +717,7 @@ void SettingsWindow::openBrowserUrl(std::string url) {
 void SettingsWindow::destroyWindow() {
   leavePrivacy();
   m_wifiJoin.close();
+  closeSignIn();
   // The next open reads the update service again.
   m_softwareUpdateRead = false;
   if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {

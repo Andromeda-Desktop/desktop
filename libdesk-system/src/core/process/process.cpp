@@ -6,6 +6,7 @@
 #include "core/process/async_process_manager.h"
 #include "core/sys/sys.h"
 #include "protocols/xdg_dirs.h"
+#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <sdbus-c++/sdbus-c++.h>
@@ -1014,6 +1015,12 @@ namespace process {
     int inFd = -1;
     std::string inData;
     std::size_t inOffset = 0;
+    struct ExtraInput {
+      int fd = -1;
+      std::string data;
+      std::size_t offset = 0;
+    };
+    std::vector<ExtraInput> extraIn;
     std::string out;
     std::string err;
     bool outTruncated = false;
@@ -1049,6 +1056,13 @@ namespace process {
     }
   }
 
+  static void feedSecretInput(int& fd, std::string& data, std::size_t& offset) {
+    feedStdin(fd, data, offset);
+    if (fd < 0) {
+      util::secureWipe(data);
+    }
+  }
+
   AsyncProcessManager& AsyncProcessManager::instance() {
     static AsyncProcessManager manager;
     return manager;
@@ -1064,6 +1078,21 @@ namespace process {
       options.maxOutputBytes = 0;
     }
 
+    // Sources are parked above every target before any moves home, so a socket that sits on another input's number
+    // survives.
+    int parkFrom = 3;
+    for (std::size_t i = 0; i < options.extraInputs.size(); ++i) {
+      const int fd = options.extraInputs[i].fd;
+      const bool repeated = std::ranges::any_of(
+          options.extraInputs.begin(), options.extraInputs.begin() + static_cast<std::ptrdiff_t>(i),
+          [fd](const InputFd& other) { return other.fd == fd; }
+      );
+      if (fd < 3 || repeated) {
+        return false;
+      }
+      parkFrom = std::max(parkFrom, fd + 1);
+    }
+
     int outPipe[2] = {-1, -1};
     int errPipe[2] = {-1, -1};
     if (::pipe(outPipe) != 0) {
@@ -1075,17 +1104,34 @@ namespace process {
     }
 
     int inSock[2] = {-1, -1};
+    std::vector<std::array<int, 2>> extraSock(options.extraInputs.size(), std::array<int, 2>{-1, -1});
+    const auto closeInputs = [&] {
+      closePipe(inSock);
+      for (auto& pair : extraSock) {
+        closeFd(pair[0]);
+        closeFd(pair[1]);
+      }
+    };
     if (options.stdinData.has_value() && ::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, inSock) != 0) {
       closePipe(outPipe);
       closePipe(errPipe);
       return false;
     }
+    for (auto& pair : extraSock) {
+      if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair.data()) != 0) {
+        closePipe(outPipe);
+        closePipe(errPipe);
+        closeInputs();
+        return false;
+      }
+    }
+    std::vector<int> parked(options.extraInputs.size(), -1);
 
     const pid_t pid = ::fork();
     if (pid < 0) {
       closePipe(outPipe);
       closePipe(errPipe);
-      closePipe(inSock);
+      closeInputs();
       return false;
     }
 
@@ -1103,6 +1149,17 @@ namespace process {
       ::dup2(errPipe[1], STDERR_FILENO);
       closeFd(outPipe[1]);
       closeFd(errPipe[1]);
+      for (std::size_t i = 0; i < extraSock.size(); ++i) {
+        parked[i] = ::fcntl(extraSock[i][0], F_DUPFD_CLOEXEC, parkFrom);
+        if (parked[i] < 0) {
+          ::_exit(127);
+        }
+      }
+      for (std::size_t i = 0; i < parked.size(); ++i) {
+        if (::dup2(parked[i], options.extraInputs[i].fd) < 0) {
+          ::_exit(127);
+        }
+      }
 
       applyEnvOverrides(options.env);
       std::vector<char*> argv = makeArgv(args);
@@ -1123,6 +1180,10 @@ namespace process {
     child->inFd = inSock[1];
     if (options.stdinData.has_value()) {
       child->inData = std::move(*options.stdinData);
+    }
+    for (std::size_t i = 0; i < extraSock.size(); ++i) {
+      closeFd(extraSock[i][0]);
+      child->extraIn.push_back({.fd = extraSock[i][1], .data = std::move(options.extraInputs[i].data)});
     }
     // A failed pidfd_open (old kernel, pid already reaped) just falls back to the bounded poll
     // interval pollTimeoutMs() advertises whenever a child has no pidfd.
@@ -1206,6 +1267,11 @@ namespace process {
       if (child->inFd >= 0) {
         fds.push_back(pollfd{.fd = child->inFd, .events = POLLOUT, .revents = 0});
       }
+      for (const auto& input : child->extraIn) {
+        if (input.fd >= 0) {
+          fds.push_back(pollfd{.fd = input.fd, .events = POLLOUT, .revents = 0});
+        }
+      }
     }
   }
 
@@ -1228,6 +1294,9 @@ namespace process {
         const auto* stdErrCallback = &child.callbacks.stdErr;
 
         feedStdin(child.inFd, child.inData, child.inOffset);
+        for (auto& input : child.extraIn) {
+          feedSecretInput(input.fd, input.data, input.offset);
+        }
         // Safe to call even when nothing is ready: a non-blocking read just returns EAGAIN.
         drainAvailable(child.outFd, child.out, child.maxOutputBytes, &child.outTruncated, stdOutCallback);
         drainAvailable(child.errFd, child.err, child.maxOutputBytes, &child.errTruncated, stdErrCallback);
@@ -1271,6 +1340,10 @@ namespace process {
         closeFd(child.outFd);
         closeFd(child.errFd);
         closeFd(child.inFd);
+        for (auto& input : child.extraIn) {
+          closeFd(input.fd);
+          util::secureWipe(input.data);
+        }
         closeFd(child.pidfd);
 
         trimTrailingLineEndings(child.out);

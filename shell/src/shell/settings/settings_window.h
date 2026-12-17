@@ -17,6 +17,7 @@
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_users.h"
+#include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
 #include "shell/settings/settings_registry.h"
@@ -324,6 +325,8 @@ private:
   void addProblemsContent(float scale);
   void addSoftwareUpdateContent(float scale);
   void addWifiContent(float scale);
+  [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
+  void closeSignIn();
   void addBluetoothContent(float scale);
   void addNetworkContent(float scale);
   void addPrintersContent(float scale);
@@ -627,6 +630,9 @@ private:
   Slider* m_soundInputSlider = nullptr;
   // The Wi-Fi network whose password row is open, and the text typed so far.
   settings::WifiJoinForm m_wifiJoin;
+  // The 802.1X sign-in sheet of one network; made when the first enterprise network is opened.
+  std::unique_ptr<network_sign_in::EnterpriseSignIn> m_signIn;
+  INetworkService* m_signInNetwork = nullptr;
   settings::NewUserDraft m_newUser;
   bool m_renaming = false;
   // Problems page: nullopt until coredumpctl answers; reloaded each time the page opens.

@@ -599,6 +599,7 @@ group_gap = 24.0
 table_header = 32.0
 status_dot = 6.0     # state dot beside a row subtitle (printer status)
 app_icon = 32.0      # app icon leading a two-line group header (Global Shortcuts cards)
+danger_wash = 0.22   # failure card among list cards (Wi-Fi sign-in): danger at this alpha
 
 [component.sidebar]
 width = 240.0

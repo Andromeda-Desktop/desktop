@@ -85,16 +85,23 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
       PanelManager::instance().refresh();
     };
   };
-  addDetail(TabId::DetailWifi,
-            std::make_unique<control_center::WifiDetailPage>(services.network, services.hotspot,
-                                                              openFromWifi(TabId::DetailWifiNetwork),
-                                                              openFromWifi(TabId::DetailWifiShare),
-                                                              openFromWifi(TabId::DetailHotspot),
-                                                              openFromWifi(TabId::DetailWifiOther)));
   const auto backToWifi = [this] {
     selectTab(TabId::DetailWifi, /*animated=*/true);
     PanelManager::instance().refresh();
   };
+  auto wifiSignIn = std::make_unique<control_center::WifiSignInDetailPage>(services.network, backToWifi);
+  wifiSignIn->setOnBack(backToWifi);
+  control_center::WifiSignInDetailPage* signInPage = wifiSignIn.get();
+  m_tabs[tabIndex(TabId::DetailWifiSignIn)] = std::move(wifiSignIn);
+  addDetail(TabId::DetailWifi,
+            std::make_unique<control_center::WifiDetailPage>(
+                services.network, services.hotspot, openFromWifi(TabId::DetailWifiNetwork),
+                openFromWifi(TabId::DetailWifiShare), openFromWifi(TabId::DetailHotspot),
+                openFromWifi(TabId::DetailWifiOther), [this, signInPage](const AccessPointInfo& ap) {
+                  signInPage->open(ap);
+                  selectTab(TabId::DetailWifiSignIn, /*animated=*/true);
+                  PanelManager::instance().refresh();
+                }));
   auto wifiOther = std::make_unique<control_center::WifiOtherDetailPage>(services.network, backToWifi);
   wifiOther->setOnBack(backToWifi);
   m_tabs[tabIndex(TabId::DetailWifiOther)] = std::move(wifiOther);
@@ -515,7 +522,8 @@ std::vector<ControlCenterPanel::LauncherTabEntry> ControlCenterPanel::visibleTab
   out.reserve(kTabCount - 1);
   for (const auto& meta : kTabs) {
     if (meta.id == TabId::Quick || meta.id == TabId::DetailSearch || meta.id == TabId::DetailWifiNetwork
-        || meta.id == TabId::DetailWifiOther || meta.id == TabId::DetailWifiShare || !isTabFeatureAvailable(meta.id)) {
+        || meta.id == TabId::DetailWifiOther || meta.id == TabId::DetailWifiSignIn || meta.id == TabId::DetailWifiShare
+        || !isTabFeatureAvailable(meta.id)) {
       continue;
     }
     out.push_back({.key = meta.key, .titleKey = meta.titleKey, .glyph = meta.glyph});
@@ -573,6 +581,7 @@ ControlCenterPanel::TabId ControlCenterPanel::backTarget(TabId tab) const noexce
     return m_hotspotBack;
   case TabId::DetailWifiNetwork:
   case TabId::DetailWifiOther:
+  case TabId::DetailWifiSignIn:
     return TabId::DetailWifi;
   default:
     return TabId::Quick;

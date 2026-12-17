@@ -20,7 +20,6 @@ namespace settings {
     [[nodiscard]] bool isOpen() const noexcept { return !m_ssid.empty(); }
     [[nodiscard]] const std::string& ssid() const noexcept { return m_ssid; }
     [[nodiscard]] const std::string& password() const noexcept { return m_password; }
-    [[nodiscard]] const std::string& identity() const noexcept { return m_identity; }
     [[nodiscard]] const std::string& error() const noexcept { return m_error; }
 
     // An empty SSID closes the form.
@@ -32,7 +31,6 @@ namespace settings {
     void close() {
       m_ssid.clear();
       util::secureWipe(m_password);
-      m_identity.clear();
       m_error.clear();
     }
 
@@ -45,12 +43,6 @@ namespace settings {
       m_password = text;
     }
 
-    void setIdentity(const std::string& text) {
-      if (isOpen()) {
-        m_identity = text;
-      }
-    }
-
     void fail(std::string error) {
       if (isOpen()) {
         m_error = std::move(error);
@@ -60,7 +52,6 @@ namespace settings {
   private:
     std::string m_ssid;
     std::string m_password;
-    std::string m_identity;
     std::string m_error;
   };
 

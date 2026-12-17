@@ -268,6 +268,9 @@ namespace control_center {
                        m_hotspot != nullptr ? std::format("{}:{}:{}", static_cast<int>(m_hotspot->state()),
                                                           m_hotspot->lastError(), m_hotspot->turnsOffWifi())
                                             : std::string());
+    if (state.joinFailure.has_value()) {
+      key += std::format("|{}:{}", state.joinFailure->ssid, static_cast<int>(state.joinFailure->kind));
+    }
     if (state.wirelessEnabled) {
       for (const AccessPointInfo& ap : m_network->accessPoints()) {
         key += std::format("|{}:{}:{}:{}:{}", ap.ssid, network_display::wifiSignalBand(ap.strength), ap.secured,
@@ -408,16 +411,17 @@ namespace control_center {
       DetailRow row;
       row.glyph = network_display::wifiGlyphForSignal(ap.strength);
       row.title = ap.ssid;
-      if (ap.isEnterprise()) {
-        row.secondary = tr("control-center.detail.wifi.needs-settings");
+      const bool signIn = network_sign_in::EnterpriseSignIn::needsSheet(*m_network, ap);
+      if (signIn) {
+        row.secondary = tr("control-center.detail.wifi.sign-in");
       }
       if (ap.secured) {
         row.trailingGlyphs.push_back("lock");
       }
-      row.onClick = [this, ap, saved] {
+      row.onClick = [this, ap, saved, signIn] {
         m_error.clear();
-        if (ap.isEnterprise()) {
-          openSettings("wifi");
+        if (signIn) {
+          m_openSignIn(ap);
           return;
         }
         if (ap.requiresCredentials() && !saved) {
@@ -668,6 +672,58 @@ namespace control_center {
     m_joinButton->setEnabled(canJoin());
     column->addChild(std::move(actions));
     addBlock(std::move(column));
+  }
+
+  // ---- Wi-Fi sign in ----
+
+  WifiSignInDetailPage::WifiSignInDetailPage(INetworkService* network, std::function<void()> back)
+      : m_network(network),
+        m_signIn(network, {.changed = [this] { requestRebuild(); }, .cancel = back, .joined = back}) {}
+
+  bool WifiSignInDetailPage::available() const { return m_network != nullptr && m_network->available(); }
+
+  void WifiSignInDetailPage::open(const AccessPointInfo& ap) {
+    m_signIn.open(ap);
+    requestRebuild();
+  }
+
+  void WifiSignInDetailPage::setActive(bool active) {
+    if (!active) {
+      m_signIn.close();
+    }
+  }
+
+  std::string WifiSignInDetailPage::headerTitle() const {
+    if (!m_signIn.isOpen()) {
+      return tr("control-center.sign-in.title-fallback");
+    }
+    return i18n::tr("control-center.sign-in.title", "ssid", m_signIn.ssid());
+  }
+
+  std::string WifiSignInDetailPage::headerSubtitle() const { return m_signIn.isOpen() ? m_signIn.subtitle() : std::string{}; }
+
+  std::string WifiSignInDetailPage::structureKey() const {
+    return std::format("{}|{}", available(), m_signIn.isOpen() ? m_signIn.structureKey() : std::string{});
+  }
+
+  void WifiSignInDetailPage::releaseControls() { m_signIn.releaseControls(); }
+
+  void WifiSignInDetailPage::build() {
+    m_signIn.releaseControls();
+    if (!available()) {
+      addEmpty("wifi-off", tr("control-center.detail.wifi.unavailable"), tr("control-center.detail.wifi.unavailable-body"));
+      return;
+    }
+    if (m_signIn.isOpen()) {
+      addBlock(m_signIn.build({.scale = contentScale(), .surfaceOpacity = panelCardOpacity()}));
+    }
+  }
+
+  void WifiSignInDetailPage::sync() {
+    m_signIn.update();
+    if (Input* target = m_signIn.takeFocusTarget(); target != nullptr) {
+      PanelManager::instance().inputDispatcher().setFocus(target->inputArea());
+    }
   }
 
   // ---- Wi-Fi network details ----

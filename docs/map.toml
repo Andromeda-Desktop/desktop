@@ -478,6 +478,14 @@ test = ""
 build = "shell"
 
 [[feature]]
+name = "wifi: enterprise (802.1X) sign-in sheet"
+keywords = ["enterprise wifi", "802.1x", "eap", "peap", "ttls", "eap-tls", "sign in sheet", "eduroam", "wifi certificate"]
+module = "shell"
+entry = ["shell/src/shell/network/enterprise_sign_in.cpp", "shell/src/shell/network/enterprise_failure.cpp", "shell/src/shell/network/enterprise_certificate.cpp"]
+test = "enterprise_failure"
+build = "shell"
+
+[[feature]]
 name = "settings page: notification filter"
 keywords = ["notification filter", "notification settings", "notification rules"]
 module = "shell"

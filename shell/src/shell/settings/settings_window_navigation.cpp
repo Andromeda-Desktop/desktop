@@ -26,6 +26,7 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   m_expertOpen = entry.expert;
   m_detail = entry.detail;
   m_wifiJoin.close();
+  closeSignIn();
   m_expertQuery.clear();
   m_moreFilter = settings::MoreFilter::All;
   m_moreCurrent = 0;

@@ -10,22 +10,20 @@ namespace {
   void testTypingNeedsAnOpenForm() {
     WifiJoinForm form;
     form.setPassword("hunter2");
-    form.setIdentity("me");
     form.fail("nope");
     TEST_CHECK(!form.isOpen());
-    TEST_CHECK(form.password().empty() && form.identity().empty() && form.error().empty());
+    TEST_CHECK(form.password().empty() && form.error().empty());
   }
 
   void testClosingForgetsEverything() {
     WifiJoinForm form;
     form.open("Cafe");
     form.setPassword("hunter2");
-    form.setIdentity("me");
-    form.fail("identity required");
+    form.fail("password required");
     TEST_CHECK(form.isOpen() && form.ssid() == "Cafe" && form.password() == "hunter2");
     form.close();
     TEST_CHECK(!form.isOpen());
-    TEST_CHECK(form.ssid().empty() && form.password().empty() && form.identity().empty() && form.error().empty());
+    TEST_CHECK(form.ssid().empty() && form.password().empty() && form.error().empty());
   }
 
   // Opening another network, or Join (which opens the empty SSID), starts from nothing.
