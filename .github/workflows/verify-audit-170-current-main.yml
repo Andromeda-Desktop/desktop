@@ -1,0 +1,241 @@
+# Disposable branch-only build; remove the workflow after recording the result.
+name: PR 170 current-main reliability and launch verification
+on:
+  push:
+    branches: [ci/audit-170-main-native-6d2a51a8-20261217]
+    paths: [.github/workflows/verify-audit-170-current-main.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Construct the candidate as a local FF of PR 170
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-audit-170-current-main.yml
+          cat > "$RUNNER_TEMP/resolve-launchbus.patch" <<'PATCH'
+          diff --git a/shell/src/system/desktop_entry_launch.cpp b/shell/src/system/desktop_entry_launch.cpp
+          --- a/shell/src/system/desktop_entry_launch.cpp
+          +++ b/shell/src/system/desktop_entry_launch.cpp
+          @@ -4,6 +4,7 @@
+           #include "core/deferred_call.h"
+           #include "core/log.h"
+           #include "core/shared_worker.h"
+          +#include "dbus/bus_thread.h"
+           #include "dbus/name_owner_watch.h"
+           #include "core/process/process.h"
+           #include "system/desktop_entry.h"
+          @@ -19,6 +20,7 @@
+           #include <map>
+           #include <memory>
+           #include <mutex>
+          +#include <optional>
+           #include <sdbus-c++/sdbus-c++.h>
+           #include <set>
+           #include <string>
+          @@ -253,13 +255,30 @@
+                 constexpr auto kIface = "org.freedesktop.Application";
+                 // As the forward in libdesk-app: under load a running app can take seconds to open its window.
+                 constexpr auto kActivateTimeout = std::chrono::seconds(5);
+          -      auto& proxy = m_apps[options.dbusAppId];
+          -      if (proxy == nullptr) {
+          -        proxy = sdbus::createProxy(
+          -            *m_connection, sdbus::ServiceName{options.dbusAppId},
+          -            sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
+          -        );
+          +      std::optional<sdbus::AsyncMethodInvoker> call;
+          +      try {
+          +        auto& proxy = m_apps[options.dbusAppId];
+          +        if (proxy == nullptr) {
+          +          proxy = sdbus::createProxy(
+          +              *m_connection, sdbus::ServiceName{options.dbusAppId},
+          +              sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
+          +          );
+          +        }
+          +        call.emplace(proxy->callMethodAsync(options.desktopActionId.empty() ? "Activate" : "ActivateAction"));
+          +        call->onInterface(kIface).withTimeout(kActivateTimeout);
+          +        const auto platformData = dbusPlatformData(options.activationToken);
+          +        if (options.desktopActionId.empty()) {
+          +          call->withArguments(platformData);
+          +        } else {
+          +          call->withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData);
+          +        }
+          +      } catch (const sdbus::Error& error) {
+          +        kLog.warn("dbus activation of '{}' could not be prepared ({}); falling back to Exec",
+          +                  options.dbusAppId, error.getMessage());
+          +        missing();
+          +        return;
+                 }
+          +
+                 auto onReply = [appId = options.dbusAppId, attempt = options.attempt,
+                                 missing = std::move(missing)](std::optional<sdbus::Error> error) {
+                   if (!error) {
+          @@ -267,27 +286,21 @@
+                     return;
+                   }
+                   if (desktop_entry_launch::mayFallbackToExec(error->getName())) {
+          -          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, std::string_view(error->getName()));
+          +          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec",
+          +                     appId, std::string_view(error->getName()));
+                     missing();
+                   } else {
+          -          if (attempt) attempt->stage = Stage::Unconfirmed;
+          +          if (attempt) attempt->accepted(Stage::Bus, Stage::Unconfirmed);
+                     kLog.warn("dbus activation of '{}' did not finish: {}", appId, error->what());
+                   }
+                 };
+                 if (options.attempt && !options.attempt->begin(Stage::Bus)) return;
+          -      const auto platformData = dbusPlatformData(options.activationToken);
+          -      if (options.desktopActionId.empty()) {
+          -        proxy->callMethodAsync("Activate")
+          -            .onInterface(kIface)
+          -            .withTimeout(kActivateTimeout)
+          -            .withArguments(platformData)
+          -            .uponReplyInvoke(std::move(onReply));
+          -      } else {
+          -        proxy->callMethodAsync("ActivateAction")
+          -            .onInterface(kIface)
+          -            .withTimeout(kActivateTimeout)
+          -            .withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData)
+          -            .uponReplyInvoke(std::move(onReply));
+          +      try {
+          +        (void)call->uponReplyInvoke(std::move(onReply));
+          +      } catch (const sdbus::Error& error) {
+          +        // The transport may throw after submission. Never issue a second launch.
+          +        if (options.attempt) options.attempt->accepted(Stage::Bus, Stage::Unconfirmed);
+          +        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
+                 }
+               }
+           
+          @@ -324,7 +337,7 @@
+                       }
+                     }
+                 );
+          -      m_connection->enterEventLoopAsync();
+          +      m_loop = std::make_unique<BusThread>(*m_connection);
+                 std::vector<std::string> names;
+                 m_dbus->callMethod("ListNames").onInterface(busname::kDaemon).storeResultsTo(names);
+                 const std::lock_guard lock(m_mutex);
+          @@ -336,6 +349,7 @@
+               }
+           
+               std::unique_ptr<sdbus::IConnection> m_connection;
+          +    std::unique_ptr<BusThread> m_loop;
+               std::unique_ptr<sdbus::IProxy> m_dbus;
+               std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_apps;
+               std::mutex m_mutex;
+          @@ -363,13 +377,7 @@
+                   execLater();
+                   return;
+                 }
+          -      try {
+          -        bus->activate(options, execLater);
+          -      } catch (const sdbus::Error& error) {
+          -        // Do not let proxy construction or a transport exception terminate the shared worker.
+          -        if (options.attempt) options.attempt->stage = Stage::Unconfirmed;
+          -        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
+          -      }
+          +      bus->activate(options, execLater);
+               });
+               return true;
+             }
+          PATCH
+          git fetch --no-tags origin 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
+          git config user.name "Andromeda integration CI"
+          git config user.email "ci@invalid.example"
+          git checkout --detach 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
+          status=0
+          git merge --no-commit --no-ff 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 || status=$?
+          test "$status" -eq 1
+          conflict=shell/src/system/desktop_entry_launch.cpp
+          test "$(git diff --name-only --diff-filter=U)" = "$conflict"
+          git restore --source=37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf --staged --worktree -- "$conflict"
+          git apply --check "$RUNNER_TEMP/resolve-launchbus.patch"
+          git apply "$RUNNER_TEMP/resolve-launchbus.patch"
+          git add -- "$conflict"
+          git diff --cached --check
+          git commit -m "Merge current main into audit remediation and preserve safe launch fallback"
+          git config --global --add safe.directory "$PWD"
+          test "$(git rev-parse HEAD^1)" = 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
+          test "$(git rev-parse HEAD^2)" = 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
+          git merge-base --is-ancestor 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf HEAD
+          git merge-base --is-ancestor 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 HEAD
+          test ! -e libdesk-ui/assets/dock/shelf.svg
+          test ! -e libdesk-system/src/system/index_search.h
+          git diff --exit-code 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf HEAD -- shell/src/shell/shelf/shelf_edge.cpp
+          mkdir -p shelf-proof
+          git log -1 --format='source=%H tree=%T parents=%P' | tee shelf-proof/candidate.txt
+          git diff --check 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 HEAD
+          git diff --name-status 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 HEAD | tee shelf-proof/current-main-change-list.txt
+          git diff --binary 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 HEAD > shelf-proof/current-main-170.patch
+          git diff --binary 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf HEAD > shelf-proof/ff-from-170.patch
+          git branch verify-pr170-result HEAD
+          git bundle create shelf-proof/pr170-ff.bundle verify-pr170-result ^37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf ^6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
+          python3 tools/core-check.py
+      - name: Build Ubuntu 26.04 toolchain
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.shelf-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-shelf-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev libsqlite3-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" shelf-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M shelf-test
+          DOCKER
+      - name: Build Andromeda and Shell
+        id: build
+        run: |
+          mkdir -p shelf-proof
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-verify \
+            bash -eux -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client 2>&1 | tee shelf-proof/compositor-build.log
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so shelf_test dock_launch_test dock_launch_bus_test dock_shelf_press_test clipboard_service_test 2>&1 | tee shelf-proof/shell-build.log
+          tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs shelf dock_launch dock_launch_bus dock_shelf_press clipboard_service | tee shelf-proof/unit.log
+          BUILD
+      - name: Headless compositor launch regression
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eux -o pipefail <<'REPLAY'
+          failed=0
+          OUT="$PWD/shelf-proof/app-raise" timeout -k 12s 175s bash tests/e2e/app_raise.sh 2>&1 | tee shelf-proof/app-raise.log || failed=1
+          exit "$failed"
+          REPLAY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: pr170-current-main-proof
+          path: shelf-proof/
