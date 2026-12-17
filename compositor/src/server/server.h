@@ -817,9 +817,11 @@ namespace andromeda {
     bool claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token);
     // Document broker only. Map ownership comes from server resources; app
     // IDs and opaque token strings alone cannot attest receiver identity.
-    bool markDocumentOpen(std::string_view tokenName, wl_client& issuer, View& source);
+    bool markDocumentOpen(
+        std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
+    );
     bool bindDocumentOpenPlacement(
-        std::string_view tokenName, View& verifiedReceiver, View& candidate,
+        std::string_view tokenName, View& candidate,
         const std::shared_ptr<FirstMapPlacementReply>& reply
     );
     static void observeDocumentOpenPlacement(

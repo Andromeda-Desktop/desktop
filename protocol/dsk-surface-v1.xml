@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="29">
+  <interface name="dsk_surface_manager_v1" version="30">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="29">
+  <interface name="dsk_surface_v1" version="30">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -408,6 +408,22 @@
         Sent on subscription and when it changes. A zero radius means square.
       </description>
       <arg name="radius" type="uint"/>
+    </event>
+    <request name="register_document_receiver" since="30">
+      <description summary="register this existing root for a document placement observation">
+        One registration for this mapped native toplevel. Registering gives
+        neither placement nor activation authority. The client publishes this
+        rendezvous only to a verified caller of its native document service.
+        Other roles, locked sessions and unavailable registrations report an
+        empty value. Destroying the dsk_surface ends the registration.
+      </description>
+    </request>
+    <event name="document_receiver" since="30">
+      <description summary="opaque rendezvous with this existing root">
+        Reply to register_document_receiver. The empty string means unavailable.
+        This is not an xdg_activation token and must not be logged.
+      </description>
+      <arg name="registration" type="string"/>
     </event>
   </interface>
 

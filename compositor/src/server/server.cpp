@@ -1044,6 +1044,11 @@ namespace andromeda {
     m_backgroundEffects = std::make_unique<BackgroundEffectManager>(m_display);
     m_dskSurfaces = std::make_unique<DskSurfaceManager>(m_display);
     m_dskSurfaces->setPresenceLookup([this](wlr_surface* surface) { return surfacePresence(surface); });
+    m_dskSurfaces->setDocumentReceiverPolicy([this](wlr_surface* root) {
+      const auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
+      return !sessionLocked() && view != nullptr && view->rootSurface() == root
+          && view->toplevel() != nullptr && view->mapped() && !view->attached() && !view->pinned();
+    });
     m_dskSurfaces->setOriginLookup([](wlr_surface* surface) -> std::optional<std::pair<int, int>> {
       // A surface that maps with this commit is not mapped yet, but its layer node is already placed.
       const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;

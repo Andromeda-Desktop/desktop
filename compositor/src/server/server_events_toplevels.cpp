@@ -32,6 +32,7 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
+#include "server/dsk_surface.h"
 #include "server/ipc.h"
 #include "overview/app_icons.h"
 #include "server/server.h"
@@ -797,8 +798,10 @@ namespace andromeda {
     return assigned;
   }
 
-  bool Server::markDocumentOpen(std::string_view tokenName, wl_client& issuer, View& source) {
-    if (m_xdgActivation == nullptr || tokenName.empty() || sessionLocked()) {
+  bool Server::markDocumentOpen(
+      std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
+  ) {
+    if (m_xdgActivation == nullptr || m_dskSurfaces == nullptr || tokenName.empty() || sessionLocked()) {
       return false;
     }
     const std::string name(tokenName);
@@ -811,12 +814,17 @@ namespace andromeda {
         || !documentOriginCurrent(*watch->documentOrigin, *this)) {
       return false;
     }
+    auto* receiver = viewForSurface(*this, m_dskSurfaces->registeredDocumentReceiver(receiverRegistration));
+    if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface())) {
+      return false;
+    }
+    watch->documentReceiver = receiver;
     watch->documentOpenMarked = true;
     return true;
   }
 
   bool Server::bindDocumentOpenPlacement(
-      std::string_view tokenName, View& verifiedReceiver, View& candidate,
+      std::string_view tokenName, View& candidate,
       const std::shared_ptr<FirstMapPlacementReply>& reply
   ) {
     if (m_xdgActivation == nullptr || tokenName.empty() || sessionLocked()) {
@@ -825,18 +833,18 @@ namespace andromeda {
     const std::string name(tokenName);
     auto* token = wlr_xdg_activation_v1_find_token(m_xdgActivation, name.c_str());
     auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
-    // The future broker supplies the verified existing receiver independently
-    // of the candidate/claimant. Do not expose this lookup to client app-id text.
+    // The receiver was resolved from its registration at mark time, never
+    // from the candidate's app id or a client-supplied PID.
     if (watch == nullptr || watch->launchClaimed || !watch->documentOpenMarked || !watch->documentOrigin
         || watch->documentOpenBound || !documentOriginCurrent(*watch->documentOrigin, *this)
-        || !verifiedReceiver.mapped() || verifiedReceiver.toplevel() == nullptr || candidate.toplevel() == nullptr
-        || &candidate == &verifiedReceiver || candidate.mapped() || candidate.m_hasEverMapped
-        || !sameWaylandClient(verifiedReceiver.rootSurface(), candidate.rootSurface())
+        || !watch->documentReceiver || !watch->documentReceiver->mapped()
+        || watch->documentReceiver->toplevel() == nullptr || candidate.toplevel() == nullptr
+        || watch->documentReceiver == &candidate || candidate.mapped() || candidate.m_hasEverMapped
+        || !sameWaylandClient(watch->documentReceiver->rootSurface(), candidate.rootSurface())
         || !reply || !reply->arm()) {
       return false;
     }
     watch->documentOpenBound = true;
-    watch->documentReceiver = &verifiedReceiver;
     watch->documentTarget = &candidate;
     watch->documentReply = reply;
     return true;

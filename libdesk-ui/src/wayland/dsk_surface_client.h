@@ -56,6 +56,9 @@ public:
   DskSurfaceClient& operator=(const DskSurfaceClient&) = delete;
 
   void watchFrame(bool contentCard, std::function<void(int)> changed);
+  // Only on a mapped root of an installed Player with compositor support.
+  [[nodiscard]] bool registerDocumentReceiver(std::function<void(std::string)> reply);
+
   void setElevation(Elevation level);
   // Protocol version 14: captures show the surface and its subsurfaces as black. False on an older compositor.
   bool setSecure(bool secure);
@@ -138,6 +141,9 @@ public:
 
 private:
   static const dsk_surface_v1_listener kListener;
+  static void handleDocumentReceiver(void*, dsk_surface_v1*, const char*);
+  std::function<void(std::string)> m_documentRegistration;
+
   static void handleFrameRadius(void* data, dsk_surface_v1*, uint32_t radius);
   static void handleStarted(void* data, dsk_surface_v1* surface, uint32_t serial, uint32_t time);
   static void handleDone(void* data, dsk_surface_v1* surface, uint32_t serial, uint32_t reason);

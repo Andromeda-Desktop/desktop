@@ -1,4 +1,5 @@
 #include "server/dsk_surface.h"
+#include "server/document_peer_registration.h"
 
 #include "config/config.h"
 #include "dsk-surface-v1-protocol.h"
@@ -10,7 +11,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 29;
+    constexpr int kVersion = 30;
     constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 16;
     constexpr uint32_t kElevationCount = 3;
@@ -70,6 +71,7 @@ namespace andromeda {
       .set_backdrop_probe = handleSetBackdropProbe,
       .set_backdrop_probe_rect = handleSetBackdropProbeRect,
       .watch_frame = handleWatchFrame,
+      .register_document_receiver = handleRegisterDocumentReceiver,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -102,6 +104,31 @@ namespace andromeda {
     if (m_global != nullptr) {
       wl_global_destroy(m_global);
     }
+  }
+
+  wlr_surface* DskSurfaceManager::registeredDocumentReceiver(std::string_view registration) const {
+    if (!document_peer::validRegistration(registration)) return nullptr;
+    const auto found = m_documentRegistrations.find(std::string(registration));
+    if (found == m_documentRegistrations.end() || !m_documentReceiverPolicy) return nullptr;
+    auto* root = found->second->surface;
+    return m_documentReceiverPolicy(root) ? root : nullptr;
+  }
+
+  void DskSurfaceManager::handleRegisterDocumentReceiver(wl_client*, wl_resource* resource) {
+    auto* surface = fromResource(resource);
+    if (surface == nullptr) return;
+    auto* manager = surface->manager;
+    if (!manager->m_documentReceiverPolicy || !manager->m_documentReceiverPolicy(surface->surface)) {
+      dsk_surface_v1_send_document_receiver(resource, "");
+      return;
+    }
+    if (surface->documentRegistration.empty()) {
+      auto id = document_peer::createRegistration();
+      if (!id.empty() && manager->m_documentRegistrations.emplace(id, surface).second) {
+        surface->documentRegistration = std::move(id);
+      }
+    }
+    dsk_surface_v1_send_document_receiver(resource, surface->documentRegistration.c_str());
   }
 
   void DskSurfaceManager::handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard) {
@@ -753,6 +780,9 @@ namespace andromeda {
   }
 
   void DskSurfaceManager::destroySurfaceState(Surface* state, bool surfaceAlive) {
+    if (!state->documentRegistration.empty()) {
+      state->manager->m_documentRegistrations.erase(state->documentRegistration);
+    }
     if (state->current.secure && surfaceAlive) {
       // The secret buffer stays on screen until the client commits another one.
       state->manager->addSecureTail(state->surface);

@@ -78,6 +78,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .backdrop_luminance = handleBackdropLuminance,
     .shape_luminance = handleShapeLuminance,
     .frame_radius = handleFrameRadius,
+    .document_receiver = handleDocumentReceiver,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -88,6 +89,20 @@ DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* 
 DskSurfaceClient::~DskSurfaceClient() {
   cancelAdaptiveTint(m_wlSurface, this);
   dsk_surface_v1_destroy(m_surface);
+}
+
+bool DskSurfaceClient::registerDocumentReceiver(std::function<void(std::string)> reply) {
+  if (!reply || m_documentRegistration
+      || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_REGISTER_DOCUMENT_RECEIVER_SINCE_VERSION) return false;
+  m_documentRegistration = std::move(reply);
+  dsk_surface_v1_register_document_receiver(m_surface);
+  return true;
+}
+
+void DskSurfaceClient::handleDocumentReceiver(void* data, dsk_surface_v1*, const char* registration) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  auto reply = std::exchange(self->m_documentRegistration, {});
+  if (reply) reply(registration != nullptr ? registration : "");
 }
 
 void DskSurfaceClient::watchFrame(bool contentCard, std::function<void(int)> changed) {
