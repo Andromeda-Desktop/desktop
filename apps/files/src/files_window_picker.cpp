@@ -5,7 +5,10 @@
 #include "core/log.h"
 #include "files_app.h"
 #include "files_window.h"
+#include "core/blocking_pool.h"
+#include "pdf_save.h"
 #include "picker_name.h"
+#include "picker_targets.h"
 #include "tags.h"
 #include "ui/builders.h"
 #include "ui/files/file_browser.h"
@@ -108,6 +111,7 @@ namespace {
 void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   Picker picker{.id = id, .request = std::move(request), .name = {}, .filter = {}, .confirmReplace = {}};
   picker.name = picker.request.currentName;
+  picker.printConflict = picker.request.printRetry;
   picker.choices = picker.request.choices;
   if (!picker.request.filters.empty()) {
     picker.filter = picker.request.currentFilter.value_or(0);
@@ -157,6 +161,8 @@ void FilesWindow::rememberPickerFolder() const {
 std::string FilesWindow::pickerPrimaryLabel() const {
   const auto& request = m_picker->request;
   using Kind = PickerPortal::Request::Kind;
+  if (m_picker->proposedCopy)
+    return i18n::tr("files.picker.save-copy");
   if (!request.acceptLabel.empty()) {
     return request.acceptLabel;
   }
@@ -174,7 +180,7 @@ std::string FilesWindow::pickerPrimaryLabel() const {
 }
 
 std::optional<std::uint64_t> FilesWindow::pickerId() const noexcept {
-  return m_picker.has_value() ? std::optional{m_picker->id} : std::nullopt;
+  return m_picker && !m_picker->retiring ? std::optional{m_picker->id} : std::nullopt;
 }
 
 void FilesWindow::applyPickerFilter() {
@@ -197,6 +203,8 @@ void FilesWindow::setPickerName(std::string name) {
     m_picker->nameFocused = false;
     m_picker->saveError.clear();
     m_picker->confirmReplace.reset();
+    m_picker->printConflict = false;
+    m_picker->proposedCopy.reset();
     rebuild();
   }
 }
@@ -211,8 +219,15 @@ void FilesWindow::setPickerFilter(std::size_t index) {
 
 void FilesWindow::pickerCancel() { pickerAnswer({.response = 1, .uris = {}, .filter = {}}); }
 
-void FilesWindow::pickerAccept() {
-  if (!m_picker.has_value() || m_window.hasSheet() || inTrash()) {
+void FilesWindow::retirePicker() {
+  if (m_picker)
+    m_picker->retiring = true;
+}
+
+void FilesWindow::pickerAccept(bool confirmCopy) {
+  const auto id = pickerId();
+  if (!id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen() ||
+      m_picker->batchPlanning || m_window.hasSheet() || inTrash()) {
     return;
   }
   const auto& request = m_picker->request;
@@ -253,9 +268,8 @@ void FilesWindow::pickerAccept() {
       }
       answer.uris.push_back(uriFor(location()));
     }
-    if (!request.multiple) {
+    if (!request.multiple && answer.uris.size() > 1)
       answer.uris.resize(1);
-    }
   } else {
     const bool save = request.kind == Kind::Save;
     const fs::path folder = pickerDestination();
@@ -269,11 +283,37 @@ void FilesWindow::pickerAccept() {
           reject(nameError(file.filename().string()));
           return;
         }
-        answer.uris.push_back(uriFor(folder / file.filename()));
       }
-      if (answer.uris.empty()) {
+      if (request.files.empty()) {
         return;
       }
+      if (::access(folder.c_str(), W_OK | X_OK) != 0) {
+        reject(std::error_code(errno, std::generic_category()).message());
+        return;
+      }
+      m_picker->batchPlanning = true;
+      updatePickerFooter();
+      using Plan = std::optional<std::vector<fs::path>>;
+      BlockingPool::instance().run<Plan>(
+          m_alive, [folder, names = request.files] { return pickerTargets::forBatch(folder, names); },
+          [this, id = *id, folder, reject](Plan plan) {
+            if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
+              return;
+            m_picker->batchPlanning = false;
+            if (pickerDestination() != folder) {
+              updatePickerFooter();
+              return;
+            }
+            if (!plan) {
+              reject(i18n::tr("files.picker.batch-unavailable"));
+              return;
+            }
+            PickerPortal::Answer batch{.response = 0, .choices = m_picker->choices};
+            for (const auto& path : *plan)
+              batch.uris.push_back(uriFor(path));
+            pickerAnswer(std::move(batch));
+          });
+      return;
     } else {
       // Holding Return must never re-submit a changed or just-confirmed target.
       m_app.loop().wayland().stopKeyRepeat();
@@ -283,7 +323,9 @@ void FilesWindow::pickerAccept() {
         return;
       }
       const fs::path target = folder / name;
-      if (isDir(target)) {
+      const bool confirmingCopy = request.printCopyOnly && m_picker->proposedCopy &&
+          m_picker->proposedCopy->target == target;
+      if (!confirmingCopy && isDir(target)) {
         // A stale Replace must report a changed target, not turn into navigation.
         if (m_picker->confirmReplace) {
           reject(i18n::tr("files.picker.target-changed"));
@@ -292,26 +334,58 @@ void FilesWindow::pickerAccept() {
         }
         return;
       }
-      struct stat info{};
-      if (::lstat(target.c_str(), &info) == 0) {
-        const Picker::Target current{target, info.st_dev, info.st_ino, info.st_ctim.tv_sec, info.st_ctim.tv_nsec};
-        if (m_picker->confirmReplace && *m_picker->confirmReplace != current) {
+      auto snapshot = pdfSave::inspectTarget(target);
+      if (!snapshot && !confirmingCopy) {
+        reject(i18n::tr("files.picker.destination-unavailable"));
+        return;
+      }
+      if (request.printCopyOnly) {
+        if (!snapshot || snapshot->replace) {
+          // Regenerate from the original basename if the offered sibling is now
+          // occupied. There is still no write until the newly visible offer is accepted.
+          const auto originalName = confirmingCopy ? m_picker->proposedCopy->originalName : target.filename();
+          m_picker->batchPlanning = true;
+          m_picker->printConflict = false;
+          updatePickerFooter();
+          BlockingPool::instance().run<std::optional<fs::path>>(
+              m_alive, [target, originalName] { return pickerTargets::forCopy(target.parent_path(), originalName); },
+              [this, id = *id, folder, target, originalName, reject](std::optional<fs::path> plan) {
+                if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
+                  return;
+                m_picker->batchPlanning = false;
+                if (pickerDestination() != folder || folder / m_picker->name != target) {
+                  updatePickerFooter();
+                  return;
+                }
+                if (!plan) {
+                  reject(i18n::tr("files.picker.destination-unavailable"));
+                  return;
+                }
+                m_picker->proposedCopy = Picker::CopyOffer{*plan, originalName};
+                m_picker->name = plan->filename().string();
+                m_picker->nameFocused = false;
+                rebuild();
+              });
+          return;
+        }
+        // Enter in the name field does not approve a generated name. The changed
+        // primary control is still reachable by keyboard or accessibility.
+        if (confirmingCopy && !confirmCopy)
+          return;
+        m_picker->printConflict = false;
+      } else {
+        if (m_picker->confirmReplace && *m_picker->confirmReplace != *snapshot) {
           reject(i18n::tr("files.picker.target-changed"));
           return;
         }
-        if (!m_picker->confirmReplace) {
-          m_picker->confirmReplace = current;
+        if (snapshot->replace && !m_picker->confirmReplace) {
+          m_picker->confirmReplace = std::move(snapshot);
           m_picker->saveError.clear();
           updatePickerFooter();
           return;
         }
-      } else if (errno != ENOENT) {
-        reject(std::error_code(errno, std::generic_category()).message());
-        return;
-      } else if (m_picker->confirmReplace) {
-        reject(i18n::tr("files.picker.target-changed"));
-        return;
       }
+      answer.saveTarget = std::move(snapshot);
       answer.uris.push_back(uriFor(target));
     }
     if (::access(folder.c_str(), W_OK | X_OK) != 0) {
@@ -319,22 +393,24 @@ void FilesWindow::pickerAccept() {
       return;
     }
   }
+  std::erase(answer.uris, std::string());
+  if (answer.uris.empty())
+    return;
   answer.choices = m_picker->choices;
-  if (request.kind == Kind::Save && !m_picker->tags.empty()) {
-    m_app.tagWhenWritten(location() / m_picker->name, m_picker->tags);
-  }
-  rememberPickerFolder();
   pickerAnswer(std::move(answer));
 }
 
 void FilesWindow::pickerAnswer(PickerPortal::Answer answer) {
-  if (!m_picker.has_value()) {
+  const auto id = pickerId();
+  if (!id)
     return;
-  }
-  const std::uint64_t id = m_picker->id;
-  m_picker.reset();
+  retirePicker();
   kLog.debug("answer {} with {} uris", answer.response, answer.uris.size());
-  m_app.pickerAnswered(id, answer);
+  if (m_app.pickerAnswered(*id, answer) && answer.response == 0) {
+    if (answer.saveTarget && !m_picker->request.printCopyOnly && !m_picker->tags.empty())
+      m_app.tagWhenWritten(answer.saveTarget->path, m_picker->tags);
+    rememberPickerFolder();
+  }
   m_app.closeWindow(m_window);
 }
 
@@ -358,6 +434,10 @@ void FilesWindow::updatePickerFooter() {
     m_picker->destination = destination;
     m_picker->confirmReplace.reset();
     m_picker->saveError.clear();
+    if (m_picker->proposedCopy && m_picker->proposedCopy->target.parent_path() != destination) {
+      m_picker->proposedCopy.reset();
+      m_picker->printConflict = false;
+    }
   }
   if (!m_pickerPrimary) {
     return;
@@ -376,17 +456,24 @@ void FilesWindow::updatePickerFooter() {
   }
   if (m_pickerNote) {
     auto note = m_picker->saveError;
+    bool informational = false;
     if (replacing) {
       note = i18n::tr("files.picker.replace-confirm", "name", m_picker->name);
+      informational = true;
+    } else if (note.empty() && m_picker->printConflict) {
+      note = i18n::tr("files.picker.print-retry");
+    } else if (note.empty() && m_picker->proposedCopy) {
+      note = i18n::tr("files.picker.print-copy-note", "name", m_picker->name);
+      informational = true;
     } else if (note.empty() && (!m_picker->name.empty() || !request.currentName.empty())) {
       note = error;
     }
     m_pickerNote->setVisible(!note.empty());
     m_pickerNote->setParticipatesInLayout(!note.empty());
     m_pickerNote->setText(note);
-    m_pickerNote->setColor(colorSpecFromRole(replacing ? ColorRole::Label2 : ColorRole::DangerText));
+    m_pickerNote->setColor(colorSpecFromRole(informational ? ColorRole::Label2 : ColorRole::DangerText));
     if (m_pickerName) {
-      m_pickerName->setInvalid(!replacing && !note.empty());
+      m_pickerName->setInvalid(!informational && !note.empty());
     }
   }
   const auto text = replacing ? i18n::tr("files.picker.replace") : pickerPrimaryLabel();
@@ -395,7 +482,7 @@ void FilesWindow::updatePickerFooter() {
     m_pickerPrimary->setText(text);
   }
   m_pickerPrimary->setVariant(replacing ? ButtonVariant::Destructive : ButtonVariant::Primary);
-  m_pickerPrimary->setEnabled(error.empty() && (request.kind == Kind::Open ? !request.directory || !folder.empty() : inFolder()));
+  m_pickerPrimary->setEnabled(!m_picker->batchPlanning && error.empty() && (request.kind == Kind::Open ? !request.directory || !folder.empty() : inFolder()));
   m_window.invalidate();
 }
 
@@ -493,6 +580,8 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(Renderer& renderer, float s
                 m_picker->name = text;
                 m_picker->confirmReplace.reset();
                 m_picker->saveError.clear();
+                m_picker->printConflict = false;
+                m_picker->proposedCopy.reset();
                 updatePickerFooter();
               }
             },
@@ -521,7 +610,9 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(Renderer& renderer, float s
               }
             },
     }));
-    row->addChild(options(true));
+    if (!request.printCopyOnly) {
+      row->addChild(options(true));
+    }
     column->addChild(std::move(row));
   }
   if (request.kind != Kind::Open) {
@@ -562,7 +653,7 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(Renderer& renderer, float s
   const float cancelSpace = cancel->measure(renderer, {}).width + gap;
   const float primaryLimit = std::max(nameMin, available - cancelSpace);
   auto primary = ui::button({.out = &m_pickerPrimary, .fontSize = Style::fontSizeBody * s, .variant = ButtonVariant::Primary,
-                             .maxWidth = primaryLimit, .onClick = [this] { pickerAccept(); }});
+                             .maxWidth = primaryLimit, .onClick = [this] { pickerAccept(true); }});
   updatePickerFooter();
 
   // A caller's label can be much wider than Save. Keep Cancel + the action together

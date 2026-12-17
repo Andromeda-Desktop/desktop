@@ -1,6 +1,7 @@
 // A pipe read ends at its total deadline even while the writer keeps it busy, fails past its byte cap, and tells an
 // empty transfer from a failed one.
 #include "tests/test_check.h"
+#include "platform/drop_target.h"
 #include "wayland/pipe_io.h"
 
 #include <chrono>
@@ -11,6 +12,21 @@
 
 int main() {
   using namespace std::chrono_literals;
+  {
+    DropReceiptState waiting;
+    TEST_CHECK(waiting.canExpire() && !waiting.finish(true));
+    TEST_CHECK(waiting.finish(false) && !waiting.take() && !waiting.finish(false));
+  }
+  {
+    DropReceiptState owned;
+    TEST_CHECK(owned.take() && !owned.take() && !owned.canExpire());
+    // The application can settle a long-running accepted job after the old UI watchdog would have fired.
+    TEST_CHECK(owned.finish(true) && !owned.finish(true) && !owned.take());
+  }
+  {
+    DropReceiptState refused;
+    TEST_CHECK(refused.take() && refused.finish(false) && !refused.finish(true));
+  }
   // The timed-out read closes its end while the writer still writes.
   std::signal(SIGPIPE, SIG_IGN);
   {

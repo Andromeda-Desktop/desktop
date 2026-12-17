@@ -37,7 +37,7 @@ namespace viewer {
     [[nodiscard]] ViewerWindow* active() const;
     [[nodiscard]] ViewerTabs* activeTabs() const;
     void chooseFile();
-    void openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token);
+    bool openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token);
 
     std::unique_ptr<desk::FileChooser> m_chooser;
     std::unique_ptr<LinkShare> m_linkShare; // null without a session bus

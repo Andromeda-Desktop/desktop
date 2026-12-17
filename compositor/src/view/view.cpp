@@ -1180,12 +1180,10 @@ namespace andromeda {
     return fs ? m_server->fullscreenTree() : m_server->xdgTree();
   }
 
-  void View::deferActivation(bool trusted) {
-    // A trusted launch request wins if clients race multiple tokens during role creation. An untrusted request must
-    // not downgrade it before the first buffer arrives.
-    if (trusted || !m_deferredActivationTrusted.has_value()) {
-      m_deferredActivationTrusted = trusted;
-    }
+  void View::deferActivation(bool trusted, ActivationContext origin) {
+    // A current trusted request beats a current untrusted one; a current
+    // request always beats one retired by the session lock.
+    m_deferredActivation.offer(origin, m_server->activationContext(), trusted);
   }
 
   void View::setXdgTag(std::string_view tag) {

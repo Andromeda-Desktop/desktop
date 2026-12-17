@@ -1,5 +1,8 @@
 #pragma once
 
+#include "dbus/name_owner_watch.h"
+#include "pdf_save.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -43,6 +46,8 @@ public:
     std::string acceptLabel;
     bool multiple = false;
     bool directory = false;
+    bool printCopyOnly = false; // local Print picker; not a D-Bus option
+    bool printRetry = false;
     std::vector<Filter> filters;
     std::optional<std::size_t> currentFilter;
     std::string currentName;
@@ -57,6 +62,7 @@ public:
     std::vector<std::string> uris;
     std::optional<std::size_t> filter;
     std::vector<Choice> choices; // returned as results["choices"] (id, value)
+    std::optional<pdfSave::Target> saveTarget; // only for a local picker; never exported over D-Bus
   };
 
   using RequestHandler = std::function<void(std::uint64_t id, const Request& request)>;
@@ -68,7 +74,8 @@ public:
   PickerPortal(const PickerPortal&) = delete;
   PickerPortal& operator=(const PickerPortal&) = delete;
 
-  void answer(std::uint64_t id, const Answer& answer);
+  // Consumes the request exactly once. False means the caller no longer owns the answer.
+  bool answer(std::uint64_t id, const Answer& answer);
   [[nodiscard]] bool idle() const noexcept { return m_pending.empty(); }
 
   // Matches a name against one portal filter (globs case-insensitive, MIME types through GIO).
@@ -77,6 +84,8 @@ public:
 private:
   struct Pending;
 
+  bool finish(std::uint64_t id, const Answer& answer, bool retireWindow);
+
   SessionBus& m_bus;
   RequestHandler m_onRequest;
   CloseHandler m_onClose;
@@ -84,4 +93,5 @@ private:
   std::map<std::uint64_t, std::unique_ptr<Pending>> m_pending;
   std::uint64_t m_nextId = 1;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+  NameOwnerWatch m_frontendOwner;
 };

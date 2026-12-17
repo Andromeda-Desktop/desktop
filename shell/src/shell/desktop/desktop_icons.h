@@ -113,7 +113,8 @@ private:
   // Copies (or moves) files into `dir` as one FileOps1 job (undo with Ctrl+Z); the first new file in ~/Desktop lands
   // at the surface point `at`.
   void transferIn(const std::vector<std::filesystem::path>& paths, const std::filesystem::path& dir, bool move,
-                  std::optional<std::pair<float, float>> at = std::nullopt, bool duplicate = false);
+                  std::optional<std::pair<float, float>> at = std::nullopt, bool duplicate = false,
+                  std::function<void(bool)> done = {});
   // Gives `name` (in ~/Desktop, maybe not listed yet) the place under the surface point: the nearest free grid cell,
   // or the point itself with Snap to Grid off. Every listed icon keeps its place from then on.
   void placeAt(const std::string& name, float x, float y);
@@ -142,7 +143,7 @@ private:
   // A drag past the slop becomes a system drag (text/uri-list) so other apps and the dock take it.
   void startSystemDrag();
   void endSystemDrag(bool droppedHere);
-  void onDropTarget(float x, float y, std::uint32_t action, const std::string& data);
+  void onDropTarget(float x, float y, std::uint32_t action, const std::string& data, std::function<void(bool)> done);
   // The folder cell under a surface point that is not part of the selection, if any.
   [[nodiscard]] std::optional<std::size_t> folderAt(float x, float y) const;
   [[nodiscard]] Slot slotAt(float x, float y) const;

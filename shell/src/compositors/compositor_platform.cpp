@@ -525,18 +525,23 @@ void CompositorPlatform::activateToplevelForAppId(std::string_view appId) {
   activateToplevelInfo(windows.back());
 }
 
-void CompositorPlatform::activateToplevelInfo(const ToplevelInfo& window) {
+compositors::WindowActionResult CompositorPlatform::activateToplevelInfo(const ToplevelInfo& window) {
+  using enum compositors::WindowActionResult;
   if (window.exactIdentity && !window.identifier.empty() && m_workspaceMetadataBackend != nullptr) {
-    (void)m_workspaceMetadataBackend->focusWindowById(window.identifier);
-    return;
+    if (window.extHandle != nullptr && m_wayland.extHandleForIdentifier(window.identifier) != window.extHandle) {
+      return Unconfirmed; // A broken identity join alone does not prove the window is gone.
+    }
+    return m_workspaceMetadataBackend->requestExactFocus(window.identifier);
   }
   if (window.handle != nullptr) {
     activateToplevel(window.handle);
-    return;
+    return Submitted;
   }
   if (!window.identifier.empty()) {
     focusCompositorWindow(window.identifier);
+    return Submitted;
   }
+  return Unconfirmed;
 }
 
 std::optional<WindowMinimizeState> CompositorPlatform::windowMinimizeState(const ToplevelInfo& window) const {
@@ -557,7 +562,7 @@ bool CompositorPlatform::minimizeToplevelInfo(const ToplevelInfo& window) {
   return m_workspaceMetadataBackend->minimizeWindowById(window.identifier);
 }
 
-void CompositorPlatform::activateOrMinimizeToplevelInfo(const ToplevelInfo& window) {
+compositors::WindowActionResult CompositorPlatform::activateOrMinimizeToplevelInfo(const ToplevelInfo& window) {
   const auto state = windowMinimizeState(window);
   const auto active = activeToplevel();
   const bool focused = window.handle != nullptr ? active.has_value() && active->handle == window.handle
@@ -565,10 +570,10 @@ void CompositorPlatform::activateOrMinimizeToplevelInfo(const ToplevelInfo& wind
       ? focusedCompositorWindowId() == std::optional(window.identifier)
       : active.has_value() && !window.identifier.empty() && active->identifier == window.identifier;
   if (state.has_value() && !state->minimized && state->minimizable && focused) {
-    (void)minimizeToplevelInfo(window);
-    return;
+    return minimizeToplevelInfo(window) ? compositors::WindowActionResult::Minimized
+                                        : compositors::WindowActionResult::Unconfirmed;
   }
-  activateToplevelInfo(window);
+  return activateToplevelInfo(window);
 }
 
 std::optional<bool> CompositorPlatform::hasUnminimizedToplevels(wl_output* outputFilter) const {

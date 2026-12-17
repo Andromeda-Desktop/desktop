@@ -22,6 +22,9 @@ int main() {
     assert(request && request->targetId == buds.id && request->appliesTo(graph));
     graph.playing = true;
     assert(!policy.observe(graph, true, true, start + 2s));
+    graph.sinks.back().serial = 9002;
+    assert(!request->appliesTo(graph)); // Same ID and name, different node incarnation.
+    graph.sinks.back().serial = buds.serial;
     graph.sinks.pop_back();
     assert(!request->appliesTo(graph));
     assert(!policy.observe(graph, true, true, start + 3s));
@@ -88,6 +91,31 @@ int main() {
     assert(handoff && handoff->targetId == buds.id);
   }
 
+  for (bool expires : {false, true}) {
+    HdmiAudioSwitch duringSync;
+    AudioState graph{.sinks = {speaker, dsp}, .defaultSinkId = dsp.id, .playing = true};
+    assert(!duringSync.observe(graph, true, false, start));
+    graph.sinks.push_back(buds);
+    assert(!duringSync.observe(graph, true, false, start + 1s));
+    const auto request = duringSync.observe(graph, true, true, start + (expires ? 6s : 5s));
+    assert(request.has_value() != expires);
+    if (request) assert(request->targetId == buds.id && request->appliesTo(graph));
+  }
+  {
+    HdmiAudioSwitch disappeared;
+    AudioState graph{.sinks = {speaker}, .defaultSinkId = speaker.id};
+    assert(!disappeared.observe(graph, true, false, start));
+    graph.sinks.push_back(buds);
+    assert(!disappeared.observe(graph, true, false, start + 1s));
+    graph.sinks.pop_back();
+    assert(!disappeared.observe(graph, true, true, start + 2s));
+    graph.sinks = {};
+    assert(!disappeared.observe(graph, true, false, start + 3s));
+    graph.sinks = {speaker, buds};
+    assert(!disappeared.observe(graph, true, false, start + 4s));
+    assert(!disappeared.observe(graph, true, true, start + 5s));
+  }
+
   HdmiAudioSwitch policy;
   AudioState graph{.sinks = {speaker, buds}, .defaultSinkId = 1};
   assert(!policy.observe(graph, true, false, start));
@@ -113,7 +141,7 @@ int main() {
     graph.sinks.back().available = false;
     assert(!policy.observe(graph, true, true, start + 11s));
     graph.sinks.back().available = true;
-    auto request = policy.observe(graph, true, true, start + (expired ? 15s : 12s));
+    auto request = policy.observe(graph, true, true, start + (expired ? 16s : 15s));
     assert(request.has_value() != expired);
   }
 

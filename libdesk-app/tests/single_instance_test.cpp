@@ -131,6 +131,8 @@ int main(int argc, char** argv) {
   std::vector<std::string> opened;
   std::string openToken;
   std::atomic<int> activations = 0;
+  std::atomic<int> actions = 0;
+  std::atomic<bool> quitting = false;
 
   SessionBus primaryBus;
   SingleInstance primary(&primaryBus, kId);
@@ -143,12 +145,20 @@ int main(int argc, char** argv) {
                     opened = uris;
                     openToken = token;
                   },
+              .action = [&](const auto&, const auto&, const auto&) { ++actions; },
+              .quitting = [&] { return quitting.load(); },
           }
   );
   expect(role == SingleInstance::Role::Primary, "the first claim owns the name");
   // The primary answers on its own thread, as its app loop would, while the second launch blocks in its call.
   primaryBus.connection().enterEventLoopAsync();
 
+  {
+    SessionBus serviceBus;
+    SingleInstance service(&serviceBus, kId);
+    expect(service.claim({}, {}, {}, true) == SingleInstance::Role::AlreadyRunning, "service start finds the owner");
+    expect(activations == 0, "a second service start must not synthesize Activate on the owner");
+  }
   ::setenv("XDG_ACTIVATION_TOKEN", "token-42", 1);
   {
     SessionBus secondBus;
@@ -189,6 +199,27 @@ int main(int argc, char** argv) {
 
   expect(SingleInstance(nullptr, kId).claim({}, {}) == SingleInstance::Role::Alone, "no bus runs alone");
 
+  // Exercise the method boundary directly: this is not an assertion that a later poll source runs after quit.
+  quitting = true;
+  {
+    SessionBus sender;
+    SingleInstance late(&sender, kId);
+    expect(!late.forwardIfRunning({}, {}), "a quitting owner does not acknowledge Activate");
+    expect(!late.forwardIfRunning({"file:///tmp/late"}, {}), "a quitting owner does not acknowledge Open");
+    expect(!late.forwardIfRunning({}, "new-window"), "a quitting owner does not acknowledge ActivateAction");
+    auto proxy = sdbus::createProxy(sender.connection(), sdbus::ServiceName{kId},
+                                    sdbus::ObjectPath{SingleInstance::objectPathFor(kId)});
+    bool rejected = false;
+    try {
+      proxy->callMethod("Activate").onInterface("org.freedesktop.Application")
+          .withArguments(std::map<std::string, sdbus::Variant>{});
+    } catch (const sdbus::Error& e) {
+      rejected = e.getName() == "dev.andromeda.Application.Quitting";
+    }
+    expect(rejected, "explicit rejection is distinguishable from transport failure");
+    const std::scoped_lock guard(lock);
+    expect(activations == 2 && actions == 0 && opened.size() == 2, "rejected requests were not adopted");
+  }
   primaryBus.connection().leaveEventLoop();
   return g_failures == 0 ? 0 : 1;
 }

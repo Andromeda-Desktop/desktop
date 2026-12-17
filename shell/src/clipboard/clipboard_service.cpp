@@ -916,17 +916,18 @@ void ClipboardService::setPersistenceState(ClipboardPersistenceState state, bool
   }
 }
 
-std::size_t ClipboardService::addPollFds(std::vector<pollfd>& fds) const {
-  const std::size_t start = fds.size();
+void ClipboardService::addPollFds(std::vector<pollfd>& fds, std::vector<PollTicket>& tickets) const {
+  tickets.clear();
   if (m_activeRead.fd >= 0) {
     fds.push_back({.fd = m_activeRead.fd, .events = POLLIN | POLLHUP | POLLERR, .revents = 0});
+    tickets.push_back({.kind = PollTicket::Kind::Read, .generation = m_activeRead.generation});
   }
   for (const auto& write : m_activeWrites) {
     if (write.fd >= 0) {
       fds.push_back({.fd = write.fd, .events = POLLOUT | POLLHUP | POLLERR, .revents = 0});
+      tickets.push_back({.kind = PollTicket::Kind::Write, .generation = write.generation});
     }
   }
-  return fds.size() - start;
 }
 
 bool ClipboardService::hasPendingOrphanAdopt() const noexcept { return m_pendingOrphanAdopt; }
@@ -1430,22 +1431,24 @@ void ClipboardService::dispatchReadEvents(short revents) {
   }
 }
 
-void ClipboardService::dispatchPollEvents(const std::vector<pollfd>& fds, std::size_t startIdx, std::size_t count) {
-  const std::size_t end = std::min(fds.size(), startIdx + count);
+void ClipboardService::dispatchPollEvents(
+    const std::vector<pollfd>& fds, std::size_t startIdx, std::span<const PollTicket> tickets
+) {
+  const std::size_t end = std::min(fds.size(), startIdx + tickets.size());
+  // Wayland dispatch can replace a transfer between poll and delivery of its readiness.
   for (std::size_t i = startIdx; i < end; ++i) {
-    if (fds[i].revents == 0) {
+    const auto& ticket = tickets[i - startIdx];
+    const auto& event = fds[i];
+    if (event.revents == 0) {
       continue;
     }
-    if (fds[i].fd == m_activeRead.fd) {
-      dispatchReadEvents(fds[i].revents);
+    if (ticket.kind == PollTicket::Kind::Read) {
+      if (event.fd == m_activeRead.fd && ticket.generation == m_activeRead.generation) {
+        dispatchReadEvents(event.revents);
+      }
+    } else {
+      dispatchWriteEvents(event.fd, ticket.generation, event.revents);
     }
-  }
-
-  for (std::size_t i = startIdx; i < end; ++i) {
-    if (fds[i].revents == 0) {
-      continue;
-    }
-    dispatchWriteEvents(fds[i].fd, fds[i].revents);
   }
 
   flushPendingOrphanAdopt();
@@ -1695,6 +1698,7 @@ bool ClipboardService::startReceive(void* offer) {
   close(pipeFds[1]);
 
   m_activeRead.fd = pipeFds[0];
+  m_activeRead.generation = m_nextPollGeneration++;
   m_activeRead.offer = offer;
   m_activeRead.mimeType = mimeType;
   m_activeRead.buffer.clear();
@@ -2493,6 +2497,7 @@ bool ClipboardService::queueOutgoingWrite(void* source, int fd, std::shared_ptr<
   m_activeWrites.push_back(
       ActiveWrite{
           .fd = fd,
+          .generation = m_nextPollGeneration++,
           .source = source,
           .data = std::move(data),
           .offset = 0,
@@ -2502,12 +2507,16 @@ bool ClipboardService::queueOutgoingWrite(void* source, int fd, std::shared_ptr<
   return true;
 }
 
-void ClipboardService::dispatchWriteEvents(int fd, short revents) {
+void ClipboardService::dispatchWriteEvents(int fd, std::uint64_t generation, short revents) {
   if (fd < 0 || revents == 0) {
     return;
   }
 
-  const auto findWrite = [this, fd] { return std::ranges::find(m_activeWrites, fd, &ActiveWrite::fd); };
+  const auto findWrite = [this, fd, generation] {
+    return std::ranges::find_if(m_activeWrites, [fd, generation](const ActiveWrite& write) {
+      return write.fd == fd && write.generation == generation;
+    });
+  };
 
   auto it = findWrite();
   if (it == m_activeWrites.end()) {

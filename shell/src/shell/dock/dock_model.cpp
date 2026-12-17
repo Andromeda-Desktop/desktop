@@ -184,23 +184,34 @@ namespace shell::dock {
     held.held = heldCount;
   }
 
+  namespace {
+    bool sameDockIdentity(const DockItemModel& a, const DockItemModel& b) {
+      return a.stack == b.stack && a.entry.id == b.entry.id && a.idLower == b.idLower
+          && a.startupWmClassLower == b.startupWmClassLower;
+    }
+  } // namespace
+
   bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b) {
-    if (a.items.size() != b.items.size()) {
-      return false;
+    return std::ranges::equal(a.items, b.items, sameDockIdentity);
+  }
+
+  bool applyDockSnapshot(DockSnapshot& current, DockSnapshot next, bool& shelfDirty, bool appPressed) {
+    const bool sameSource = current.sourceSerial == next.sourceSerial && current.output == next.output
+        && current.filterOutput == next.filterOutput && current.pinnedCount == next.pinnedCount;
+    if (sameSource && shelfDirty && appPressed) {
+      // Stacks form a suffix. Keep its old geometry while an app owns the press, but never mask a
+      // changed app, a reorder or a disabled Shelf. The existing release/cancel path schedules a fresh sync.
+      const auto isStack = [](const DockItemModel& item) { return item.stack != Stack::None; };
+      const auto oldStack = std::ranges::find_if(current.items, isStack);
+      const auto newStack = std::ranges::find_if(next.items, isStack);
+      if (std::equal(current.items.begin(), oldStack, next.items.begin(), newStack, sameDockIdentity)) {
+        return false;
+      }
     }
-    for (std::size_t i = 0; i < a.items.size(); ++i) {
-      if (a.items[i].stack != b.items[i].stack) return false;
-      if (a.items[i].entry.id != b.items[i].entry.id) {
-        return false;
-      }
-      if (a.items[i].idLower != b.items[i].idLower) {
-        return false;
-      }
-      if (a.items[i].startupWmClassLower != b.items[i].startupWmClassLower) {
-        return false;
-      }
-    }
-    return true;
+    const bool rebuild = !sameSource || shelfDirty || !sameDockItemSet(current, next);
+    shelfDirty = false;
+    current = std::move(next);
+    return rebuild;
   }
 
   void keepRunningItemOrder(const DockSnapshot& previous, DockSnapshot& next) {

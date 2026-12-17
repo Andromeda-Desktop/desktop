@@ -59,13 +59,16 @@ namespace sys {
     }
   }
 
-  void notifyServiceReady() {
-    const std::string socketPath = std::exchange(g_notifySocket, {});
+  ServiceReadyResult notifyServiceReady() {
+    if (g_notifySocket.empty()) {
+      return ServiceReadyResult::NotPending;
+    }
+    const std::string& socketPath = g_notifySocket;
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
-    if (socketPath.empty() || socketPath.size() >= sizeof(address.sun_path)
-        || (socketPath.front() != '/' && socketPath.front() != '@')) {
-      return;
+    if (socketPath.size() >= sizeof(address.sun_path) || (socketPath.front() != '/' && socketPath.front() != '@')) {
+      errno = EINVAL;
+      return ServiceReadyResult::Failed;
     }
     std::memcpy(address.sun_path, socketPath.data(), socketPath.size());
     const bool abstract = socketPath.front() == '@';
@@ -75,13 +78,22 @@ namespace sys {
     const auto length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + socketPath.size() + !abstract);
     const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
-      return;
+      return ServiceReadyResult::Failed;
     }
     constexpr std::string_view kReady = "READY=1";
-    while (::sendto(fd, kReady.data(), kReady.size(), MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&address), length) < 0
-           && errno == EINTR) {
-    }
+    ssize_t result;
+    do {
+      result = ::sendto(fd, kReady.data(), kReady.size(), MSG_NOSIGNAL | MSG_DONTWAIT,
+                        reinterpret_cast<sockaddr*>(&address), length);
+    } while (result < 0 && errno == EINTR);
+    const int error = errno;
     ::close(fd);
+    if (result != static_cast<ssize_t>(kReady.size())) {
+      errno = result < 0 ? error : EIO;
+      return ServiceReadyResult::Failed;
+    }
+    g_notifySocket.clear();
+    return ServiceReadyResult::Sent;
   }
 
   double processStartBootMs() {

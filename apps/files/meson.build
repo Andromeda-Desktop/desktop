@@ -37,7 +37,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
-    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp'),
+    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
 )
@@ -77,6 +77,7 @@ _files_app = shared_library('andromeda-files',
     'src/service_menus.cpp',
     'src/files_window_picker.cpp',
     'src/files_window_picker_folder.cpp',
+    'src/picker_targets.cpp',
     'src/app_chooser_portal.cpp',
     'src/email_portal.cpp',
     'src/print_jobs.cpp',
@@ -113,10 +114,14 @@ test('server_url', executable('server_url_test', 'tests/server_url_test.cpp', li
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('exif_date', executable('exif_date_test', 'tests/exif_date_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('print_settings', executable('print_settings_test', 'tests/print_settings_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('safe_regex', executable('safe_regex_test', 'tests/safe_regex_test.cpp', dependencies: _desk_app_dep,
   cpp_args: _warnings))
+test('picker_targets', executable('picker_targets_test', 'tests/picker_targets_test.cpp', 'src/picker_targets.cpp',
+  dependencies: _gio_unix_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('picker_match', executable('picker_match_test', 'tests/picker_match_test.cpp', 'src/picker_portal.cpp',
   dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings))
 _dbus_run_session = find_program('dbus-run-session', required: false)
@@ -132,6 +137,8 @@ if _dbus_run_session.found()
   test('print_portal_dbus', _dbus_run_session, args: ['--', _print_portal_dbus_exe.full_path()],
     depends: _print_portal_dbus_exe)
 endif
+test('drop_job_handoff', executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
+  include_directories: include_directories('src')))
 test('admin_session', executable('admin_session_test', 'tests/admin_session_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files_lib, dependencies: _desk_app_dep,

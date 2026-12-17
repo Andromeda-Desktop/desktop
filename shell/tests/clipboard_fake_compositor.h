@@ -134,20 +134,21 @@ class UnavailableSecretBackend final : public security::SecretStoreBackend {
   inline void drainReads(ClipboardService& clipboard) {
     for (int attempt = 0; attempt < 20000; ++attempt) {
       std::vector<pollfd> fds;
-      const std::size_t count = clipboard.addPollFds(fds);
-      if (count == 0) {
+      std::vector<ClipboardService::PollTicket> tickets;
+      clipboard.addPollFds(fds, tickets);
+      if (tickets.empty()) {
         if (gFake->writeFd >= 0) {
           ::close(gFake->writeFd);
           gFake->writeFd = -1;
         }
-        clipboard.dispatchPollEvents(fds, 0, 0);
+        clipboard.dispatchPollEvents(fds, 0, {});
         return;
       }
       const int ready = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 500);
       if (ready <= 0) {
         return;
       }
-      clipboard.dispatchPollEvents(fds, 0, count);
+      clipboard.dispatchPollEvents(fds, 0, tickets);
       pumpWrites();
     }
   }

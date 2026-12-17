@@ -199,6 +199,12 @@ bool AndromedaWorkspaceBackend::focusWindowById(const std::string& windowId, boo
   return m_runtime.requestAction(std::string(warpPointer ? "window-focus-warp:" : "window-focus:") + windowId);
 }
 
+compositors::WindowActionResult AndromedaWorkspaceBackend::requestExactFocus(const std::string& id) {
+  const auto reply = m_runtime.commandResult("msg", "window-focus:" + id);
+  return reply.has_value() ? compositors::WindowActionResult::Submitted
+                           : compositors::classifyFocusError(id, reply.error());
+}
+
 std::optional<std::string> AndromedaWorkspaceBackend::focusedWindowId() const { return m_focusedWindowId; }
 
 bool AndromedaWorkspaceBackend::closeWindowById(const std::string& windowId) {

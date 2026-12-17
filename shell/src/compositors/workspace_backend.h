@@ -170,6 +170,14 @@ public:
 
 namespace compositors {
 
+  enum class WindowActionResult { Submitted, Minimized, Missing, Unconfirmed };
+
+  // Only an explicit rejection naming the requested ext identifier permits a launch instead.
+  inline WindowActionResult classifyFocusError(const std::string& windowId, const std::string& error) {
+    return !windowId.empty() && error == "unknown window: " + windowId
+        ? WindowActionResult::Missing : WindowActionResult::Unconfirmed;
+  }
+
   class WorkspaceMetadataBackend {
   public:
     using ChangeCallback = std::function<void()>;
@@ -208,6 +216,9 @@ namespace compositors {
     // distinctly from WorkspaceBackend::focusWindow so backends that implement
     // both interfaces don't hit a conflicting-return-type override.
     virtual bool focusWindowById(const std::string& /*windowId*/, bool /*warpPointer*/ = false) { return false; }
+    virtual WindowActionResult requestExactFocus(const std::string& id) {
+      return focusWindowById(id) ? WindowActionResult::Submitted : WindowActionResult::Unconfirmed;
+    }
     virtual bool closeWindowById(const std::string& /*windowId*/) { return false; }
     [[nodiscard]] virtual std::optional<WindowMinimizeState> windowMinimizeState(std::string_view /*windowId*/) const {
       return std::nullopt;

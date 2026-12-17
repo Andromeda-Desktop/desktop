@@ -16,8 +16,11 @@ public:
   using Clock = std::chrono::steady_clock;
   struct Switch {
     std::uint32_t targetId;
+    std::uint64_t targetSerial;
     std::string targetName;
     std::string from;
+    std::uint64_t fromSerial;
+    Clock::time_point expires;
     [[nodiscard]] bool appliesTo(const AudioState& state) const;
   };
 
@@ -26,11 +29,14 @@ public:
   observe(const AudioState& state, bool enabled, bool registryReady, Clock::time_point now);
 
 private:
-  struct Arrival {
-    Switch request;
-    Clock::time_point expires;
+  std::optional<Switch> m_pending;
+  struct SeenEndpoint {
+    std::uint64_t serial;
+    std::string name;
+    bool operator==(const SeenEndpoint&) const = default;
   };
-  std::optional<Arrival> m_pending;
-  std::unordered_map<std::uint32_t, bool> m_connected;
+  std::unordered_map<std::uint32_t, SeenEndpoint> m_connected;
+  bool m_hasBaseline = false;
+  std::uint64_t m_selectionRevision = 0;
   Clock::time_point m_populatedAt;
 };

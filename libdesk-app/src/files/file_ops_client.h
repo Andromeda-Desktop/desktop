@@ -134,6 +134,8 @@ public:
   // Every job of the daemon, from any app.
   [[nodiscard]] const std::map<std::string, Job>& jobs() const noexcept { return m_jobs; }
   [[nodiscard]] const Job* job(const std::string& path) const;
+  // Observe a submitted job beyond the lifetime of a particular receiving window.
+  void whenJobFinished(const std::string& path, JobChanged finished);
   void setJobChangedCallback(JobChanged callback) { m_onJobChanged = std::move(callback); }
   // A job that left the daemon's list (it keeps finished jobs for undo until it drops them).
   void setJobRemovedCallback(std::function<void(const std::string& path)> callback) {

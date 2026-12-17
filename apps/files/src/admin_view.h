@@ -36,7 +36,8 @@ public:
   void newFolder(std::function<void(const std::filesystem::path&)> made);
   void rename(const std::filesystem::path& path, const std::string& name, std::function<void(const std::string& error)> done);
   void remove(const std::vector<std::filesystem::path>& paths);
-  void transfer(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& dest, bool move);
+  void transfer(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& dest, bool move,
+                std::function<void(const std::string& error)> done = {});
   // done gets the helper's error, empty on success.
   void chmod(const std::vector<std::filesystem::path>& paths, std::uint32_t mode, std::uint32_t mask, bool recursive,
              std::function<void(const std::string& error)> done);
@@ -46,7 +47,8 @@ public:
 private:
   static constexpr const char* kPrefix = "admin:";
   void start();
-  void change(nlohmann::json op, std::string done, std::function<void(const std::string& error)> then = {});
+  void change(nlohmann::json op, std::string done, std::function<void(const std::string& error)> then = {},
+              bool finishDetached = false);
   void show(bool navigate);
   void releaseIfIdle();
   [[nodiscard]] AdminSession::Phase phase() const; // Closed without a helper
@@ -54,7 +56,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> statusPage(float scale);
 
   Host m_host;
-  std::unique_ptr<AdminProcess> m_process;
+  std::shared_ptr<AdminProcess> m_process;
   std::filesystem::path m_dir;
   std::vector<std::shared_ptr<const FileInfo>> m_rows;
   std::string m_error; // the last listing error ("Permission denied"); empty after a good listing

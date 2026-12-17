@@ -1,7 +1,9 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,9 +26,19 @@ namespace shelf {
     Id device;
     Id inode;
     Time expires = 0;
+    // Even generations can be retained; the odd successor belongs to one expiry worker.
+    std::shared_ptr<std::atomic<Id>> lease = std::make_shared<std::atomic<Id>>(0);
+    Id generation = 0;
+    std::shared_ptr<void> pending; // live import lock; not part of the manifest
+    [[nodiscard]] bool deleting() const { return (lease->load() & 1U) != 0; }
     bool operator==(const Capture&) const = default;
   };
-  using Undo = std::vector<std::pair<std::size_t, Held>>;
+  struct Removed {
+    std::size_t index;
+    Held entry;
+    std::optional<Capture> capture;
+  };
+  using Undo = std::vector<Removed>;
 
   class HeldFiles {
   public:
@@ -39,16 +51,16 @@ namespace shelf {
     Paths park(const Paths&, Time);
     bool renamed(const std::filesystem::path&, const std::filesystem::path&);
     Undo remove(const std::vector<Id>&, Time);
-    void restore(const Undo&);
+    std::size_t restore(const Undo&);
     void keep(Capture, Time);
     std::optional<Time> nextExpiry() const;
     void forget(const std::vector<Capture>&);
     std::vector<Id> ids() const;
     std::string uris(const std::vector<Id>&) const;
     std::string encode() const;
-    static HeldFiles read(const std::filesystem::path&, const std::filesystem::path&);
+    static HeldFiles read(const std::filesystem::path&, const std::filesystem::path&, bool* trusted = nullptr);
   private:
-    void setExpiry(const std::filesystem::path&, Time);
+    bool setExpiry(const std::filesystem::path&, Time);
     std::vector<Held> m_items;
     std::vector<Capture> m_captures;
     Id m_next = 1;
@@ -66,5 +78,8 @@ namespace shelf {
   bool validPath(const std::filesystem::path&);
   std::size_t byteLimit(std::string_view);
   std::optional<Capture> importData(const std::filesystem::path&, std::string_view, const std::string&, Time);
+  // Stage links are an ownership journal for raw captures already on disk.
+  void recoverImports(const std::filesystem::path&, const HeldFiles&);
+  bool settleImport(const std::filesystem::path&, const Capture&);
   std::vector<Capture> purge(const std::filesystem::path&, const std::vector<Capture>&, Time);
 }

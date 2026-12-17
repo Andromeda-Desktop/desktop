@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sdbus-c++/sdbus-c++.h>
 #include <set>
 #include <string>
@@ -227,14 +228,7 @@ namespace {
     return platformData;
   }
 
-  // The app is not there to take the call: the launch falls back to Exec. A timeout is not one of them: the app runs
-  // but is slow, and a second Exec would open a second instance.
-  bool targetMissing(const sdbus::Error& error) {
-    const std::string name = error.getName();
-    return name == "org.freedesktop.DBus.Error.ServiceUnknown" || name == "org.freedesktop.DBus.Error.NameHasNoOwner"
-        || name == "org.freedesktop.DBus.Error.UnknownObject" || name == "org.freedesktop.DBus.Error.UnknownInterface"
-        || name == "org.freedesktop.DBus.Error.UnknownMethod";
-  }
+  using Stage = desktop_entry_launch::Attempt::Stage;
 
   // One session-bus connection for warm launches, made on the SharedWorker at the first launch. Its event loop
   // thread keeps the set of owned well-known names (ListNames once, then NameOwnerChanged), so a launch needs no
@@ -257,37 +251,56 @@ namespace {
       constexpr auto kIface = "org.freedesktop.Application";
       // As the forward in libdesk-app: under load a running app can take seconds to open its window.
       constexpr auto kActivateTimeout = std::chrono::seconds(5);
-      auto& proxy = m_apps[options.dbusAppId];
-      if (proxy == nullptr) {
-        proxy = sdbus::createProxy(
-            *m_connection, sdbus::ServiceName{options.dbusAppId},
-            sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
-        );
-      }
-      auto onReply = [appId = options.dbusAppId, missing = std::move(missing)](std::optional<sdbus::Error> error) {
-        if (!error) {
+      std::optional<sdbus::AsyncMethodInvoker> call;
+      try {
+        auto& proxy = m_apps[options.dbusAppId];
+        if (proxy == nullptr) {
+          proxy = sdbus::createProxy(
+              *m_connection, sdbus::ServiceName{options.dbusAppId},
+              sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
+          );
+        }
+        call.emplace(proxy->callMethodAsync(options.desktopActionId.empty() ? "Activate" : "ActivateAction"));
+        call->onInterface(kIface).withTimeout(kActivateTimeout);
+        const auto platformData = dbusPlatformData(options.activationToken);
+        if (options.desktopActionId.empty()) {
+          call->withArguments(platformData);
+        } else {
+          call->withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData);
+        }
+      } catch (const sdbus::Error& error) {
+        if (!missing) {
+          kLog.warn("dbus activation of '{}' failed: {}", options.dbusAppId, error.getMessage());
           return;
         }
-        if (missing && targetMissing(*error)) {
-          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, std::string_view{error->getName()});
+        kLog.warn("dbus activation of '{}' could not be prepared ({}); falling back to Exec",
+                  options.dbusAppId, error.getMessage());
+        missing();
+        return;
+      }
+
+      auto onReply = [appId = options.dbusAppId, attempt = options.attempt,
+                      missing = std::move(missing)](std::optional<sdbus::Error> error) {
+        if (!error) {
+          if (attempt) attempt->accepted(Stage::Bus, Stage::BusAccepted);
+          return;
+        }
+        if (missing && desktop_entry_launch::mayFallbackToExec(error->getName())) {
+          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec",
+                     appId, std::string_view(error->getName()));
           missing();
         } else {
+          if (attempt) attempt->accepted(Stage::Bus, Stage::Unconfirmed);
           kLog.warn("dbus activation of '{}' did not finish: {}", appId, error->what());
         }
       };
-      const auto platformData = dbusPlatformData(options.activationToken);
-      if (options.desktopActionId.empty()) {
-        proxy->callMethodAsync("Activate")
-            .onInterface(kIface)
-            .withTimeout(kActivateTimeout)
-            .withArguments(platformData)
-            .uponReplyInvoke(std::move(onReply));
-      } else {
-        proxy->callMethodAsync("ActivateAction")
-            .onInterface(kIface)
-            .withTimeout(kActivateTimeout)
-            .withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData)
-            .uponReplyInvoke(std::move(onReply));
+      if (options.attempt && !options.attempt->begin(Stage::Bus)) return;
+      try {
+        (void)call->uponReplyInvoke(std::move(onReply));
+      } catch (const sdbus::Error& error) {
+        // The transport may throw after submission. Never issue a second launch.
+        if (options.attempt) options.attempt->accepted(Stage::Bus, Stage::Unconfirmed);
+        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
       }
     }
 
@@ -344,6 +357,8 @@ namespace {
     NameOwnerWatch m_ownerWatch;
   };
 
+  // A running D-Bus-activatable app takes the launch over the bus, with no new process; otherwise `exec` runs on the
+  // main loop. True means dispatch was accepted.
   bool activateOrExec(const desktop_entry_launch::LaunchOptions& options, std::function<bool()> exec = {}) {
     if (!options.dbusActivatable || !g_application_id_is_valid(options.dbusAppId.c_str()) ||
         (exec && !options.customCommand.empty())) {
@@ -351,9 +366,10 @@ namespace {
     }
     std::function<void()> execLater;
     if (exec) {
-      execLater = [exec = std::move(exec), appId = options.dbusAppId] {
-        DeferredCall::callLater([exec, appId] {
+      execLater = [exec = std::move(exec), appId = options.dbusAppId, attempt = options.attempt] {
+        DeferredCall::callLater([exec, appId, attempt] {
           if (!exec()) {
+            if (attempt) attempt->stage = Stage::NotSent;
             kLog.warn("launch of '{}' failed after D-Bus activation was not possible", appId);
           }
         });
@@ -369,17 +385,8 @@ namespace {
         kLog.warn("cannot activate '{}': no session bus", options.dbusAppId);
         return;
       }
-      try {
-        // A bus-only app is auto-started by this same method call if not already owned.
-        bus->activate(options, execLater);
-      } catch (const sdbus::Error& error) {
-        if (!execLater) {
-          kLog.warn("dbus activation of '{}' failed: {}", options.dbusAppId, error.getMessage());
-          return;
-        }
-        kLog.warn("dbus activation of '{}' not sent ({}); falling back to Exec", options.dbusAppId, error.getMessage());
-        execLater();
-      }
+      // A bus-only app is auto-started by this same method call if not already owned.
+      bus->activate(options, execLater);
     });
     return true;
   }
@@ -392,11 +399,20 @@ namespace {
   ) {
     SharedWorker::instance().post(
         [args, name = appNameOrDefault(appName), workingDir = std::string(workingDir),
-         token = options.activationToken, runAsSystemdService] {
-          const bool started = runAsSystemdService ? process::runAsyncAsSystemdService(args, name, token, workingDir)
-                                                   : process::runAsync(args, token, workingDir);
-          if (!started) {
-            kLog.warn("failed to start '{}'", args.front());
+         token = options.activationToken, attempt = options.attempt, runAsSystemdService] {
+          if (attempt && !attempt->begin(Stage::Process)) return;
+          auto unconfirmed = [attempt] {
+            if (attempt) attempt->stage = Stage::Unconfirmed;
+          };
+          const bool submitted = runAsSystemdService
+              ? process::runAsyncAsSystemdService(args, name, token, workingDir, unconfirmed)
+              : process::runAsync(args, token, workingDir);
+          if (submitted) {
+            if (attempt) attempt->accepted(Stage::Process, Stage::ProcessAccepted);
+          } else {
+            // May include an unknown appd outcome. Never retry a possible fork.
+            unconfirmed();
+            kLog.warn("could not confirm launch of '{}'", args.front());
           }
         }
     );

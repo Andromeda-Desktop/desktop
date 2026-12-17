@@ -147,11 +147,13 @@ bool isNameOwner(
 }
 
 namespace {
-  void requireOwner(sdbus::IConnection& bus, std::string_view name, const std::string& refusal) {
+  std::string requireOwner(sdbus::IConnection& bus, std::string_view name, const std::string& refusal) {
     const char* sender = bus.getCurrentlyProcessedMessage().getSender();
-    if (!isNameOwner(bus, name, std::string{sender != nullptr ? sender : ""})) {
+    std::string uniqueName{sender != nullptr ? sender : ""};
+    if (!isNameOwner(bus, name, uniqueName)) {
       throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.AccessDenied"}, refusal);
     }
+    return uniqueName;
   }
 } // namespace
 
@@ -159,6 +161,8 @@ void requireNameOwner(sdbus::IConnection& bus, std::string_view name) {
   requireOwner(bus, name, "Only the owner of " + std::string{name} + " may call");
 }
 
-void requirePortalFrontend(sdbus::IConnection& bus) {
-  requireOwner(bus, busname::kPortalFrontend, "Only the portal frontend may call");
+void requirePortalFrontend(sdbus::IConnection& bus) { (void)requirePortalFrontendOwner(bus); }
+
+std::string requirePortalFrontendOwner(sdbus::IConnection& bus) {
+  return requireOwner(bus, busname::kPortalFrontend, "Only the portal frontend may call");
 }

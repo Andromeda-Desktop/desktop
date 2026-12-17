@@ -1053,20 +1053,26 @@ void WaylandConnection::requestTokenAsync(
     wl_surface* surface, const std::string& appId, std::optional<std::uint32_t> serial,
     std::function<void(std::string token)> done
 ) const {
-  if (m_xdgActivation == nullptr || m_display == nullptr) {
+  if (m_xdgActivation == nullptr || m_display == nullptr || (serial && m_seatHandler.seat() == nullptr)) {
     done({});
     return;
   }
-  using Done = std::function<void(std::string)>;
   auto* token = xdg_activation_v1_get_activation_token(m_xdgActivation);
+  if (token == nullptr) {
+    done({});
+    return;
+  }
   static const xdg_activation_token_v1_listener tokenListener = {
       .done = [](void* data, xdg_activation_token_v1* activationToken, const char* tokenStr) {
-        const std::unique_ptr<Done> callback(static_cast<Done*>(data));
-        xdg_activation_token_v1_destroy(activationToken);
-        (*callback)(tokenStr);
+        static_cast<wayland::ActivationRequests*>(data)->finish(activationToken, tokenStr);
       },
   };
-  xdg_activation_token_v1_add_listener(token, &tokenListener, new Done(std::move(done)));
+  // A stalled token is no more authority than a missing protocol. Never issue a fresh one on timeout.
+  m_tokenRequests.add(token, xdg_activation_token_v1_destroy, std::move(done));
+  if (xdg_activation_token_v1_add_listener(token, &tokenListener, &m_tokenRequests) != 0) {
+    m_tokenRequests.finish(token, {});
+    return;
+  }
   if (serial) {
     xdg_activation_token_v1_set_serial(token, *serial, m_seatHandler.seat());
   }
@@ -1886,6 +1892,7 @@ void WaylandConnection::cleanup() {
     m_decorationManager = nullptr;
   }
 
+  m_tokenRequests.clear();
   if (m_xdgActivation != nullptr) {
     xdg_activation_v1_destroy(m_xdgActivation);
     m_xdgActivation = nullptr;

@@ -196,7 +196,8 @@ RULES = {
                 CPP, r"\bstd::ofstream\b|\b(fsync|fdatasync)\s*\(|\bfopen\s*\([^;]*\"[wa]\+?b?x?\"",
                 ("compositor/src/config/generated_file.", "compositor/src/util/private_state_file.",
                  "shell/src/config/atomic_file.", "shell/src/security/encrypted_file_store.", "apps/files/src/state_file.",
-                 "libdesk-app/src/app/state_store.", "apps/files/src/exif_date.", "apps/player/src/music_library.")),
+                 "libdesk-app/src/app/state_store.", "apps/files/src/exif_date.", "apps/files/src/pdf_save.cpp",
+                 "apps/player/src/music_library.")),
     "final-path-write": ("a write to the final path leaves a truncated file after a full disk or a crash: replace the file "
                          "whole (writeFileReplacing / writeFileAsync in protocol/async_file_writer.h, writeTextFileAtomic, "
                          "Files writeStateFile, libdesk-app StateStore); sysfs, markers and debug dumps are allowlisted",

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "core/poll_source.h"
+#include "pipewire/audio_default_requests.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <poll.h>
+#include <string_view>
 #include <vector>
 
 // Sets volume/mute for device sinks/sources through WirePlumber's mixer-api plugin
@@ -34,10 +36,10 @@ public:
   using ChangeCallback = std::function<void(std::uint32_t id, float volume, bool muted)>;
   void setChangeCallback(ChangeCallback callback);
 
-  // Selects the configured default device by node id, mirroring `wpctl set-default`: looks the node
-  // up in our own WpCore, reads its media.class + node.name, and drives default-nodes-api. WirePlumber
-  // applies it live and persists it across reboots.
-  void setDefaultNode(std::uint32_t id);
+  // Selection changes configure a default; effective output comes from PipeWire metadata.
+  using DefaultRequest = AudioDefaultRequests::Request;
+  void setDefaultNode(DefaultRequest request);
+  void cancelDefaultNode(std::string_view mediaClass);
 
   [[nodiscard]] int pollTimeoutMs() const override;
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;

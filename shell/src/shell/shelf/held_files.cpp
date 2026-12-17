@@ -2,14 +2,17 @@
 
 #include "net/uri.h"
 #include "platform/drop_target.h"
+#include "protocols/posix_publish_sync.h"
 
 #include <algorithm>
 #include <cerrno>
+#include <dirent.h>
 #include <fcntl.h>
 #include <fstream>
 #include <glib.h>
 #include <nlohmann/json.hpp>
 #include <ranges>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_set>
@@ -21,6 +24,15 @@ namespace shelf {
     constexpr std::size_t kQuota = 256 * kMiB;
     constexpr std::size_t kMaxCaptures = 4096;
     constexpr std::size_t kMaxState = 4 * kMiB;
+    constexpr const char* kPending = ".andromeda-pending";
+    bool captureName(const fs::path& name) {
+      return name.native().starts_with("Shelf-") && !name.has_parent_path()
+          && (name.extension() == ".txt" || name.extension() == ".png"
+              || name.extension() == ".jpg" || name.extension() == ".webp");
+    }
+    bool sameFile(const struct stat& a, const struct stat& b) {
+      return a.st_dev == b.st_dev && a.st_ino == b.st_ino && S_ISREG(a.st_mode) && S_ISREG(b.st_mode);
+    }
 
     std::string suffix(std::string_view mime) {
       if (mime == "image/png") return ".png";
@@ -30,10 +42,23 @@ namespace shelf {
       return {};
     }
 
+    struct Descriptor {
+      explicit Descriptor(int opened) : fd(opened) {}
+      Descriptor(const Descriptor&) = delete;
+      Descriptor& operator=(const Descriptor&) = delete;
+      ~Descriptor() { if (fd >= 0) ::close(fd); }
+      const int fd;
+    };
+
     struct Directory {
       explicit Directory(const fs::path& root) {
-        if (!root.is_absolute()) return;
-        fd = ::open(root.c_str(), O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC | O_RDONLY);
+        if (root.is_absolute()) validate(::open(root.c_str(), O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC | O_RDONLY));
+      }
+      Directory(const Directory& parent, const char* name) {
+        if (parent.fd >= 0) validate(::openat(parent.fd, name, O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC | O_RDONLY));
+      }
+      void validate(int opened) {
+        fd = opened;
         struct stat info{};
         if (fd >= 0 && (::fstat(fd, &info) != 0 || info.st_uid != ::geteuid() || (info.st_mode & 0077) != 0)) {
           ::close(std::exchange(fd, -1));
@@ -71,9 +96,14 @@ namespace shelf {
     return std::ranges::find(m_items, path, &Held::path) != m_items.end();
   }
 
-  void HeldFiles::setExpiry(const fs::path& path, Time deadline) {
+  bool HeldFiles::setExpiry(const fs::path& path, Time deadline) {
     auto it = std::ranges::find(m_captures, path, &Capture::path);
-    if (it != m_captures.end()) it->expires = deadline;
+    if (it == m_captures.end()) return true; // a user's file, not a Shelf capture
+    auto generation = it->generation;
+    if (!it->lease->compare_exchange_strong(generation, generation + 2)) return false;
+    it->generation += 2;
+    it->expires = deadline;
+    return true;
   }
 
   Paths HeldFiles::park(const Paths& paths, Time now) {
@@ -84,9 +114,9 @@ namespace shelf {
     next.reserve(kLimit);
     for (const auto& path : paths) {
       if (next.size() == kLimit) break;
-      if (!validPath(path) || !seen.insert(path).second) continue;
+      if (!validPath(path) || seen.contains(path) || !setExpiry(path, 0)) continue;
+      seen.insert(path);
       next.push_back({.path = path, .parked = now, .id = m_next++});
-      setExpiry(path, 0);
     }
     for (auto& item : m_items) {
       if (seen.contains(item.path)) continue;
@@ -113,6 +143,7 @@ namespace shelf {
 
   void HeldFiles::keep(Capture capture, Time now) {
     capture.expires = now + kRetention;
+    capture.pending.reset();
     m_captures.push_back(std::move(capture));
   }
 
@@ -123,8 +154,9 @@ namespace shelf {
     std::erase_if(m_items, [&](const Held& item) {
       const bool take = selected.contains(item.id);
       if (take) {
-        removed.push_back({i, item});
         setExpiry(item.path, now + kRetention);
+        const auto capture = std::ranges::find(m_captures, item.path, &Capture::path);
+        removed.push_back({i, item, capture == m_captures.end() ? std::nullopt : std::optional(*capture)});
       }
       ++i;
       return take;
@@ -132,12 +164,15 @@ namespace shelf {
     return removed;
   }
 
-  void HeldFiles::restore(const Undo& removed) {
-    for (const auto& [index, entry] : removed) {
-      if (has(entry.path) || m_items.size() == kLimit) continue;
+  std::size_t HeldFiles::restore(const Undo& removed) {
+    std::size_t restored = 0;
+    for (const auto& [index, entry, capture] : removed) {
+      if (has(entry.path) || m_items.size() == kLimit || (capture && capture->deleting())
+          || !setExpiry(entry.path, 0)) continue;
       m_items.insert(m_items.begin() + std::min(m_items.size(), index), {entry.path, entry.parked, m_next++});
-      setExpiry(entry.path, 0);
+      ++restored;
     }
+    return restored;
   }
 
   std::vector<Id> HeldFiles::ids() const {
@@ -177,9 +212,18 @@ namespace shelf {
     return doc.dump();
   }
 
-  HeldFiles HeldFiles::read(const fs::path& file, const fs::path& root) {
+  HeldFiles HeldFiles::read(const fs::path& file, const fs::path& root, bool* trusted) {
     HeldFiles result;
     std::error_code ec;
+    if (trusted) {
+      *trusted = false;
+      const auto type = fs::symlink_status(file, ec).type();
+      if (type == fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory)) {
+        *trusted = true;
+        return result;
+      }
+      if (ec || type != fs::file_type::regular) return result;
+    }
     const auto size = fs::file_size(file, ec);
     if (ec || !size || size > kMaxState) return result;
     std::ifstream stream(file);
@@ -203,9 +247,10 @@ namespace shelf {
         if (!name.native().starts_with("Shelf-") || name.has_parent_path() || !validPath(root / name)) continue;
         Capture capture{root / name, item.at(1).get<Id>(), item.at(2).get<Id>(), item.at(3).get<Time>()};
         if (result.has(capture.path)) capture.expires = 0;
+        if (result.m_captures.size() >= kMaxCaptures) return {};
         result.m_captures.push_back(capture);
-        if (result.m_captures.size() >= kMaxCaptures) break;
       }
+      if (trusted) *trusted = true;
     } catch (const nlohmann::json::exception&) {
       return {};
     }
@@ -237,9 +282,18 @@ namespace shelf {
       total += entry.st_size;
     }
     if (ec) return {};
+    if (::mkdirat(dir.fd, kPending, 0700) != 0 && errno != EEXIST) return {};
+    Directory pending(dir, kPending);
+    if (pending.fd < 0) return {};
     const std::string name = "Shelf-" + std::to_string(now) + "-" + std::to_string(g_random_int()) + ext;
-    const int fd = ::openat(dir.fd, name.c_str(), O_CREAT | O_WRONLY | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    auto lock = std::make_shared<Descriptor>(
+        ::openat(pending.fd, name.c_str(), O_CREAT | O_WRONLY | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+    const int fd = lock->fd;
     if (fd < 0) return {};
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+      (void)::unlinkat(pending.fd, name.c_str(), 0);
+      return {};
+    }
     std::size_t offset = 0;
     while (offset < bytes.size()) {
       const auto written = ::write(fd, bytes.data() + offset, bytes.size() - offset);
@@ -248,10 +302,71 @@ namespace shelf {
       offset += written;
     }
     struct stat info{};
-    const bool complete = offset == bytes.size() && ::fstat(fd, &info) == 0;
-    if (::close(fd) == 0 && complete) return Capture{root / name, info.st_dev, info.st_ino};
-    ::unlinkat(dir.fd, name.c_str(), 0);
+    const bool complete = offset == bytes.size() && ::fstat(fd, &info) == 0 && andromeda::syncPublicationFd(fd, root);
+    if (complete && andromeda::syncPublicationFd(pending.fd, root)
+        && ::linkat(pending.fd, name.c_str(), dir.fd, name.c_str(), 0) == 0) {
+      // A process that stops here leaves a journal link, and no successful receipt.
+      if (andromeda::syncPublicationFd(dir.fd, root)) {
+        Capture capture{root / name, info.st_dev, info.st_ino};
+        capture.pending = std::move(lock);
+        return capture;
+      }
+      return {}; // recovery still has both links; do not lose the ownership marker
+    }
+    ::unlinkat(pending.fd, name.c_str(), 0);
     return {};
+  }
+
+  bool settleImport(const fs::path& root, const Capture& capture) {
+    if (capture.path.parent_path() != root || !captureName(capture.path.filename())) return false;
+    Directory dir(root);
+    Directory pending(dir, kPending);
+    if (pending.fd < 0) return false;
+    const auto name = capture.path.filename();
+    struct stat entry{};
+    struct stat staged{};
+    if (::fstatat(dir.fd, name.c_str(), &entry, AT_SYMLINK_NOFOLLOW) != 0
+        || ::fstatat(pending.fd, name.c_str(), &staged, AT_SYMLINK_NOFOLLOW) != 0
+        || !sameFile(entry, staged) || staged.st_ino != capture.inode || staged.st_dev != capture.device) {
+      return false;
+    }
+    return ::unlinkat(pending.fd, name.c_str(), 0) == 0;
+  }
+
+  void recoverImports(const fs::path& root, const HeldFiles& files) {
+    Directory dir(root);
+    Directory pending(dir, kPending);
+    if (pending.fd < 0) return;
+    const int iteratorFd = ::fcntl(pending.fd, F_DUPFD_CLOEXEC, 0);
+    if (iteratorFd < 0) return;
+    DIR* entries = ::fdopendir(iteratorFd);
+    if (entries == nullptr) {
+      ::close(iteratorFd);
+      return;
+    }
+    while (const dirent* entry = ::readdir(entries)) {
+      const fs::path name = entry->d_name;
+      if (!captureName(name)) continue;
+      const Descriptor lock(::openat(pending.fd, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+      struct stat staged{};
+      if (lock.fd < 0 || ::flock(lock.fd, LOCK_EX | LOCK_NB) != 0 || ::fstat(lock.fd, &staged) != 0
+          || !S_ISREG(staged.st_mode)
+          || (staged.st_mode & 0077) != 0 || staged.st_uid != ::geteuid()) continue;
+      struct stat installed{};
+      if (::fstatat(dir.fd, name.c_str(), &installed, AT_SYMLINK_NOFOLLOW) == 0) {
+        const auto path = root / name;
+        const bool recorded = files.has(path) || std::ranges::any_of(files.captures(), [&](const auto& owned) {
+          return owned.path == path && owned.device == staged.st_dev && owned.inode == staged.st_ino;
+        });
+        // Never delete a replacement or a path referenced by the manifest. An unrecorded final may be
+        // removed only when the private staging link proves it is the capture left by our own import.
+        if (!recorded && sameFile(installed, staged) && ::unlinkat(dir.fd, name.c_str(), 0) != 0) continue;
+      } else if (errno != ENOENT) {
+        continue;
+      }
+      (void)::unlinkat(pending.fd, name.c_str(), 0);
+    }
+    ::closedir(entries);
   }
 
   std::vector<Capture> purge(const fs::path& root, const std::vector<Capture>& files, Time now) {
@@ -262,13 +377,18 @@ namespace shelf {
       if (item.expires <= 0 || item.expires > now || item.path.parent_path() != root) continue;
       const auto name = item.path.filename();
       if (!name.native().starts_with("Shelf-")) continue;
+      auto generation = item.generation;
+      if (!item.lease->compare_exchange_strong(generation, generation + 1)) continue;
+      bool forget = false;
       struct stat info{};
       if (::fstatat(dir.fd, name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
-        if (errno == ENOENT) removed.push_back(item);
+        forget = errno == ENOENT;
       } else if (!S_ISREG(info.st_mode) || item.device != info.st_dev || item.inode != info.st_ino
                  || ::unlinkat(dir.fd, name.c_str(), 0) == 0) {
-        removed.push_back(item);
+        forget = true;
       }
+      if (forget) removed.push_back(item); // keep the claim through main-loop forget and old Undo tickets
+      else item.lease->store(item.generation);
     }
     return removed;
   }
