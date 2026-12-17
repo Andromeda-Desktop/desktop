@@ -177,7 +177,7 @@ namespace viewer {
                                        .sidebarToggle = true});
     m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state());
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
-      openPaths(target, paths, {});
+      return openPaths(target, paths, {});
     };
     return window;
   }
@@ -195,7 +195,7 @@ namespace viewer {
     openPaths(activeWindow(), paths, activationToken);
   }
 
-  void ViewerApp::openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token) {
+  bool ViewerApp::openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token) {
     if (target == nullptr && !m_windows.empty()) {
       target = m_windows.begin()->first;
     }
@@ -249,6 +249,7 @@ namespace viewer {
       m_windows.at(first)->select(firstTab);
       first->activate(activation);
     }
+    return first != nullptr;
   }
 
   void ViewerApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& token) {

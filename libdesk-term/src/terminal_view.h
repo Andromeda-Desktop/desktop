@@ -208,7 +208,7 @@ namespace term {
     void findStep(bool older);
     void closeFind();
     // A drop on the grid: text/uri-list as shell-quoted paths, any other type as text, both through paste.
-    void pasteDrop(const std::string& mime, const std::string& data);
+    void pasteDrop(const std::string& mime, const std::string& data, std::function<void(bool)> done);
     // Screen and scrollback as plain text, soft wraps joined.
     [[nodiscard]] std::string scrollbackText();
     enum class TextExtent : std::uint8_t { Screen, All, Selection, LastOutput };
@@ -340,8 +340,8 @@ namespace term {
     void flushWordCopy();
     void dropWordCopy();
     void paste();
-    void pasteText(std::string text);
-    void writePaste(std::string text, bool bracketed);
+    void pasteText(std::string text, std::function<void(bool)> done = {});
+    bool writePaste(std::string text, bool bracketed);
     bool bracketedPaste(); // the program asked for bracketed paste (DECSET 2004)
 
     Host m_host;

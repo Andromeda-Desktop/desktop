@@ -11,13 +11,14 @@ enum DropAction : std::uint32_t { DropNone = 0, DropCopy = 1, DropMove = 2, Drop
 
 // A surface that takes drops from other apps.
 struct DropTarget {
+  using Done = std::function<void(bool accepted)>;
   // Pointer entered with these types; return false to refuse every drop on this surface.
   std::function<bool(const std::vector<std::string>& mimes)> enter;
   // Surface-local position; returns the DropAction a drop here would take (DropNone = not here).
   std::function<std::uint32_t(float x, float y)> motion;
   std::function<void()> leave;
-  // The dropped data of the first accepted type, read off the main thread and delivered on it.
-  std::function<void(float x, float y, std::uint32_t action, const std::string& mime, std::string data)> drop;
+  // The bytes arrive on the main thread. Acknowledge only after the receiver accepts the drop.
+  std::function<void(float x, float y, std::uint32_t action, const std::string& mime, std::string data, Done done)> drop;
 };
 
 // A drag this app starts from a pointer press, offered to every drop target (its own surfaces too).

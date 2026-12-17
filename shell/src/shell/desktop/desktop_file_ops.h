@@ -38,9 +38,11 @@ public:
   DesktopFileOps(const DesktopFileOps&) = delete;
   DesktopFileOps& operator=(const DesktopFileOps&) = delete;
 
+  using Done = std::function<void(bool accepted)>;
+
   // One job for the batch; false when the bus is missing or the call cannot be sent.
-  bool transfer(bool move, const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destination);
-  bool trash(const std::vector<std::filesystem::path>& paths);
+  bool transfer(bool move, const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destination, Done done = {});
+  bool trash(const std::vector<std::filesystem::path>& paths, Done done = {});
   // Deletes for good, as one job that cannot be undone.
   bool remove(const std::vector<std::filesystem::path>& paths);
   // Undoes the newest finished job that can be undone; false when there is none.
@@ -70,12 +72,13 @@ private:
     std::uint64_t totalFiles = 0;
     std::string current;
     std::string error;
+    Done done;
   };
 
   [[nodiscard]] const Job* shown() const; // the job progress() reports
   bool start(Kind kind, const std::vector<std::filesystem::path>& sources,
-             const std::optional<std::filesystem::path>& destination);
-  void track(const std::string& path, Kind kind, std::size_t items);
+             const std::optional<std::filesystem::path>& destination, Done done = {});
+  void track(const std::string& path, Kind kind, std::size_t items, Done done = {});
   void apply(const std::string& path, const std::map<std::string, sdbus::Variant>& changed);
   void finish(const std::string& path, const std::string& state, bool undoable);
 

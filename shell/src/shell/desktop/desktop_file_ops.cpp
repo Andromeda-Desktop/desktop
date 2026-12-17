@@ -56,12 +56,12 @@ DesktopFileOps::DesktopFileOps(SessionBus* bus) : m_bus(bus) {
 DesktopFileOps::~DesktopFileOps() = default;
 
 bool DesktopFileOps::transfer(bool move, const std::vector<std::filesystem::path>& sources,
-                              const std::filesystem::path& destination) {
-  return start(move ? Kind::Move : Kind::Copy, sources, destination);
+                              const std::filesystem::path& destination, Done done) {
+  return start(move ? Kind::Move : Kind::Copy, sources, destination, std::move(done));
 }
 
-bool DesktopFileOps::trash(const std::vector<std::filesystem::path>& paths) {
-  return start(Kind::Trash, paths, std::nullopt);
+bool DesktopFileOps::trash(const std::vector<std::filesystem::path>& paths, Done done) {
+  return start(Kind::Trash, paths, std::nullopt, std::move(done));
 }
 
 bool DesktopFileOps::remove(const std::vector<std::filesystem::path>& paths) {
@@ -69,7 +69,7 @@ bool DesktopFileOps::remove(const std::vector<std::filesystem::path>& paths) {
 }
 
 bool DesktopFileOps::start(Kind kind, const std::vector<std::filesystem::path>& sources,
-                           const std::optional<std::filesystem::path>& destination) {
+                           const std::optional<std::filesystem::path>& destination, Done done) {
   if (m_manager == nullptr || sources.empty()) {
     return false;
   }
@@ -78,11 +78,12 @@ bool DesktopFileOps::start(Kind kind, const std::vector<std::filesystem::path>& 
     list.push_back(bytes(source));
   }
   const auto reply = [this, alive = std::weak_ptr<bool>(m_alive), kind,
-                      count = sources.size()](std::optional<sdbus::Error> error, sdbus::ObjectPath job) {
+                      count = sources.size(), done](std::optional<sdbus::Error> error, sdbus::ObjectPath job) {
     if (alive.expired()) {
       return;
     }
     if (error.has_value()) {
+      if (done) done(false);
       kLog.warn("FileOps1 {} failed: {}", methodOf(kind), error->getMessage());
       if (m_onError) {
         m_onError(kind, error->getMessage());
@@ -90,7 +91,7 @@ bool DesktopFileOps::start(Kind kind, const std::vector<std::filesystem::path>& 
       return;
     }
     kLog.debug("desktop {} of {} items as {}", methodOf(kind), count, std::string(job));
-    track(job, kind, count);
+    track(job, kind, count, done);
   };
   try {
     auto call = m_manager->callMethodAsync(methodOf(kind)).onInterface(kInterface);
@@ -106,7 +107,7 @@ bool DesktopFileOps::start(Kind kind, const std::vector<std::filesystem::path>& 
   return true;
 }
 
-void DesktopFileOps::track(const std::string& path, Kind kind, std::size_t items) {
+void DesktopFileOps::track(const std::string& path, Kind kind, std::size_t items, Done done) {
   auto proxy = sdbus::createProxy(m_bus->connection(), kName, sdbus::ObjectPath{path});
   proxy->uponSignal("PropertiesChanged")
       .onInterface(kProperties)
@@ -117,7 +118,7 @@ void DesktopFileOps::track(const std::string& path, Kind kind, std::size_t items
       });
   auto* raw = proxy.get();
   Job& job = m_jobs[path] = Job{.proxy = std::move(proxy), .kind = kind, .items = items,
-                                .started = std::chrono::steady_clock::now()};
+                                .started = std::chrono::steady_clock::now(), .done = std::move(done)};
   job.reveal.start(kShowAfter, [this] {
     if (m_onProgress) {
       m_onProgress();
@@ -133,6 +134,7 @@ void DesktopFileOps::track(const std::string& path, Kind kind, std::size_t items
           return;
         }
         if (error.has_value()) {
+          if (auto completion = std::move(m_jobs.at(path).done)) completion(false);
           m_jobs.erase(path); // gone already (daemon restart): nothing to follow
           return;
         }
@@ -183,6 +185,7 @@ void DesktopFileOps::apply(const std::string& path, const Properties& changed) {
 void DesktopFileOps::finish(const std::string& path, const std::string& state, bool undoable) {
   Job& job = m_jobs.at(path);
   job.phase = Phase::Finishing; // the signal and the first GetAll can both report the end
+  if (auto completion = std::move(job.done)) completion(state == "done");
   if (state == "failed") {
     kLog.warn("desktop {} job {} failed: {}", methodOf(job.kind), path, job.error);
     if (m_onError) {

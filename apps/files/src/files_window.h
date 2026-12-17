@@ -198,7 +198,8 @@ public:
   // Share › (mockup §4): each paired Link phone, Email…; the selection goes.
   [[nodiscard]] std::vector<LinkShare::Device> shareDevices() const;
   void shareTo(const std::string& deviceId);
-  void sendToPhone(const std::string& deviceId, std::vector<std::filesystem::path> paths);
+  void sendToPhone(const std::string& deviceId, std::vector<std::filesystem::path> paths,
+                   std::function<void(bool)> done = {});
   // Phone page (FILES-UI-SPEC §20) for a paired Link phone, and its Import view.
   void showPhone(const std::string& deviceId);
   void showPhoneImport(std::shared_ptr<PhonePage> page = nullptr);
@@ -297,8 +298,10 @@ private:
   // copy as the user, so FileOps1 never changes the admin folder. nullopt: no drop.
   [[nodiscard]] std::optional<DropOp> adminDropOp(const FileBrowser::DropTarget& target,
                                                   const std::vector<std::filesystem::path>& sources, DropOp op) const;
-  void drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action);
-  void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data);
+  void drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action,
+            std::function<void(bool)> done);
+  void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data,
+                std::function<void(bool)> done);
 
   FilesApp& m_app;
   std::string m_tagShown; // the tag whose listing shows, re-listed when the index walks again
@@ -362,6 +365,7 @@ private:
   std::uint32_t m_commandBarKey = 0;
   std::map<std::string, FileOpsClient::Job> m_phoneJobs; // Link transfers this window started, by "link:<id>"
   std::set<std::string> m_trashReloaded; // other windows' finished jobs the Trash view reloaded for
+  std::map<std::string, std::function<void(bool)>> m_dropJobs;
   std::map<std::string, std::function<void(const std::string&)>> m_renameDone; // rename job -> its inline field
   struct wl_surface* m_dropSurface = nullptr;
   std::uint32_t m_dragMods = 0; // modifiers at the last drag motion

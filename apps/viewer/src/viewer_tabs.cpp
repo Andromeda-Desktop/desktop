@@ -150,10 +150,8 @@ namespace viewer {
         .motion = [](float, float) -> std::uint32_t { return DragAndDrop::Copy; },
         .leave = [] {},
         .drop =
-            [this](float, float, std::uint32_t, const std::string& mime, std::string data) {
-              if (mime != uri::kUriListMime) {
-                return;
-              }
+            [this](float, float, std::uint32_t, const std::string& mime, std::string data, DropTarget::Done done) {
+              if (mime != uri::kUriListMime) return done(false);
               std::istringstream lines(data);
               std::vector<std::filesystem::path> paths;
               for (std::string line; std::getline(lines, line);) {
@@ -167,9 +165,7 @@ namespace viewer {
                   paths.emplace_back(*path);
                 }
               }
-              if (openDropped && !paths.empty()) {
-                openDropped(paths);
-              }
+              done(openDropped && !paths.empty() && openDropped(paths));
             },
     });
   }

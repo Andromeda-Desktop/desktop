@@ -157,11 +157,12 @@ void AdminView::remove(const std::vector<fs::path>& paths) {
                   paths.size() == 1 ? paths.front().filename().string() : i18n::trp("files.job.items", static_cast<long>(paths.size()))));
 }
 
-void AdminView::transfer(const std::vector<fs::path>& sources, const fs::path& dest, bool move) {
+void AdminView::transfer(const std::vector<fs::path>& sources, const fs::path& dest, bool move,
+                         std::function<void(const std::string& error)> done) {
   change({{"op", move ? "move" : "copy"}, {"sources", pathList(sources)}, {"dest", dest.string()}},
          i18n::tr(move ? "files.admin.moved" : "files.admin.copied", "items",
                   sources.size() == 1 ? sources.front().filename().string()
-                                      : i18n::trp("files.job.items", static_cast<long>(sources.size()))));
+                                      : i18n::trp("files.job.items", static_cast<long>(sources.size()))), std::move(done));
 }
 
 void AdminView::chmod(const std::vector<fs::path>& paths, std::uint32_t mode, std::uint32_t mask, bool recursive,

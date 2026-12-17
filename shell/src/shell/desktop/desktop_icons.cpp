@@ -240,15 +240,17 @@ void DesktopIcons::open() {
                 resetDraggedCells();
               }
             },
-        .drop = [this](float x, float y, std::uint32_t action, const std::string&, std::string data) {
-          onDropTarget(x, y, action, data);
+        .drop = [this](float x, float y, std::uint32_t action, const std::string&, std::string data,
+                       DropTarget::Done done) {
+          onDropTarget(x, y, action, data, std::move(done));
         },
     });
   }
   loadSlots();
 }
 
-void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const std::string& data) {
+void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const std::string& data,
+                                std::function<void(bool)> done) {
   setDropHighlight(std::nullopt);
   const std::optional<std::size_t> folder = folderAt(x, y);
   const bool move = action == DragAndDrop::Move;
@@ -258,14 +260,15 @@ void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const st
     if (folder.has_value()) {
       const auto paths = selectedPaths();
       kLog.debug("desktop drop {} {} items into {}", move ? "moves" : "copies", paths.size(), m_cells[*folder].info->name);
-      transferIn(paths, pathOf(*m_cells[*folder].info), move);
+      transferIn(paths, pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
       resetDraggedCells();
     } else if (move) {
       moveSelected(x - m_pressX, y - m_pressY);
       drop();
+      done(true);
     } else {
       kLog.debug("desktop drop duplicates {} items", selectedPaths().size());
-      transferIn(selectedPaths(), m_dir, false, std::nullopt, true);
+      transferIn(selectedPaths(), m_dir, false, std::nullopt, true, done);
       resetDraggedCells();
     }
     endSystemDrag(true);
@@ -273,11 +276,11 @@ void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const st
   }
   if (folder.has_value()) {
     kLog.debug("desktop drop {} into {}", move ? "moves" : "copies", m_cells[*folder].info->name);
-    transferIn(urisToPaths(data), pathOf(*m_cells[*folder].info), move);
+    transferIn(urisToPaths(data), pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
   } else {
     const Slot slot = slotAt(x, y);
     kLog.debug("desktop drop {} in at {},{}", move ? "moves" : "copies", slot.column, slot.row);
-    transferIn(urisToPaths(data), m_dir, move, std::pair{x, y});
+    transferIn(urisToPaths(data), m_dir, move, std::pair{x, y}, false, done);
   }
 }
 
@@ -456,7 +459,8 @@ std::vector<std::filesystem::path> DesktopIcons::urisToPaths(const std::string& 
 }
 
 void DesktopIcons::transferIn(const std::vector<std::filesystem::path>& paths, const std::filesystem::path& dir,
-                              bool move, std::optional<std::pair<float, float>> at, bool duplicate) {
+                              bool move, std::optional<std::pair<float, float>> at, bool duplicate,
+                              std::function<void(bool)> done) {
   std::vector<std::filesystem::path> sources;
   for (const auto& source : paths) {
     // Nothing into the folder it is already in (a pasted copy there is a duplicate), and no folder into itself.
@@ -466,6 +470,7 @@ void DesktopIcons::transferIn(const std::vector<std::filesystem::path>& paths, c
     }
   }
   if (sources.empty()) {
+    if (done) done(false);
     return;
   }
   std::error_code error;
@@ -473,7 +478,8 @@ void DesktopIcons::transferIn(const std::vector<std::filesystem::path>& paths, c
     placeAt(sources.front().filename().string(), at->first, at->second);
   }
   std::filesystem::create_directories(dir, error);
-  if (m_fileOps == nullptr || !m_fileOps->transfer(move, sources, dir)) {
+  if (m_fileOps == nullptr || !m_fileOps->transfer(move, sources, dir, done)) {
+    if (done) done(false);
     kLog.warn("{} {} items into {} failed: no FileOps1", move ? "moving" : "copying", sources.size(), dir.string());
   }
 }

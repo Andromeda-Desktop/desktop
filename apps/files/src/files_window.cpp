@@ -710,12 +710,15 @@ void FilesWindow::registerDropTarget() {
             }
           },
       .drop =
-          [this](float x, float y, std::uint32_t action, const std::string& mime, std::string data) {
+          [this](float x, float y, std::uint32_t action, const std::string& mime, std::string data,
+                 DropTarget::Done done) {
             const auto target = dragOver(x, y);
             if (target.has_value() && mime == uri::kUriListMime) {
-              drop(*target, data, action);
+              drop(*target, data, action, std::move(done));
             } else if (target.has_value() && target->kind == FileBrowser::DropTarget::Kind::Folder) {
-              dropData(target->folder, mime, data);
+              dropData(target->folder, mime, data, std::move(done));
+            } else {
+              done(false);
             }
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
@@ -821,9 +824,11 @@ void FilesWindow::finishDragExtract(const fs::path& dir, bool ok) {
   }
 }
 
-void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action) {
+void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action,
+                       std::function<void(bool)> done) {
   const std::vector<fs::path> sources = parseUriList(uriList);
   if (sources.empty()) {
+    done(false);
     return;
   }
   if (m_dragExtract.has_value() && std::ranges::any_of(sources, [&](const fs::path& s) {
@@ -831,17 +836,18 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
       })) {
     if (m_dragExtract->phase == DragExtract::Phase::Extracting) {
       kLog.debug("drop waits for the drag-out extract");
-      m_dragExtract->waiting.push_back([this, target, uriList, action] { drop(target, uriList, action); });
+      m_dragExtract->waiting.push_back([this, target, uriList, action, done] { drop(target, uriList, action, done); });
       return;
     }
     if (m_dragExtract->phase == DragExtract::Phase::Failed) {
       kLog.debug("drop dropped: the drag-out extract failed");
+      done(false);
       return;
     }
   }
   if (target.kind == FileBrowser::DropTarget::Kind::Place && target.place.starts_with("phone:")) {
     kLog.debug("drop {} items onto {}", sources.size(), target.place);
-    sendToPhone(target.place.substr(6), sources);
+    sendToPhone(target.place.substr(6), sources, done);
     return;
   }
   // The negotiated action is what the cursor showed; recomputing with the now-known sources could turn Copy into Move.
@@ -852,28 +858,40 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
                                    : action == DragAndDrop::Ask     ? DropOp::Link
                                                                     : dropOp(target, sources, m_dragMods));
   if (!adminOp.has_value()) {
+    done(false);
     return;
   }
   const DropOp op = *adminOp;
   if (target.kind == FileBrowser::DropTarget::Kind::Listing) {
     kLog.debug("drop {} items op {} into admin {}", sources.size(), static_cast<int>(op), target.folder.string());
-    m_admin->transfer(sources, target.folder, op == DropOp::Move);
+    m_admin->transfer(sources, target.folder, op == DropOp::Move,
+                      [done](const std::string& error) { done(error.empty()); });
     return;
   }
   kLog.debug("drop {} items op {} into {}", sources.size(), static_cast<int>(op),
              target.kind == FileBrowser::DropTarget::Kind::Trash ? std::string("trash") : target.folder.string());
+  const auto started = [this, done](const std::string& job) {
+    FileOpsClient* ops = m_app.fileOps();
+    const auto* current = ops == nullptr ? nullptr : ops->job(job);
+    if (current != nullptr && current->finished()) {
+      done(current->state == "done");
+      return;
+    }
+    m_dropJobs[job] = done;
+  };
+  const auto refused = [done] { done(false); };
   switch (op) {
   case DropOp::Trash:
-    startJob("trash", sources.size(), [&](FileOpsClient& ops, auto done) { ops.trash(sources, done); });
+    startJob("trash", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.trash(sources, reply); }, started, refused);
     break;
   case DropOp::Move:
-    startJob("move", sources.size(), [&](FileOpsClient& ops, auto done) { ops.move(sources, target.folder, done); });
+    startJob("move", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.move(sources, target.folder, reply); }, started, refused);
     break;
   case DropOp::Copy:
-    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto done) { ops.copy(sources, target.folder, done); });
+    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.copy(sources, target.folder, reply); }, started, refused);
     break;
   case DropOp::Link:
-    startJob("link", sources.size(), [&](FileOpsClient& ops, auto done) { ops.link(sources, target.folder, done); });
+    startJob("link", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.link(sources, target.folder, reply); }, started, refused);
     break;
   }
 }
@@ -947,7 +965,8 @@ void FilesWindow::renameSelection() {
                         [this] { m_window.dismissSheet(); });
 }
 
-void FilesWindow::dropData(const fs::path& folder, const std::string& mime, const std::string& data) {
+void FilesWindow::dropData(const fs::path& folder, const std::string& mime, const std::string& data,
+                           std::function<void(bool)> done) {
   // Raw data from another app becomes a new file with a free name, then opens in rename (FILES-UX §2.3).
   const bool image = mime == "image/png";
   const std::string stem = i18n::tr(image ? "files.drop.image" : "files.drop.text");
@@ -972,7 +991,8 @@ void FilesWindow::dropData(const fs::path& folder, const std::string& mime, cons
         }
         return false;
       },
-      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, name](bool ok) {
+      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, name, done = std::move(done)](bool ok) {
+        done(ok);
         if (alive.expired()) {
           return;
         }
@@ -3244,16 +3264,19 @@ std::vector<LinkShare::Device> FilesWindow::shareDevices() const {
 
 void FilesWindow::shareTo(const std::string& deviceId) { sendToPhone(deviceId, m_browser->selectedPaths()); }
 
-void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path> paths) {
+void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path> paths,
+                              std::function<void(bool)> done) {
   LinkShare* link = m_app.linkShare();
   std::erase_if(paths, [](const fs::path& p) {
     std::error_code ec;
     return !fs::is_regular_file(p, ec); // folders do not go to a phone
   });
   if (link == nullptr) {
+    if (done) done(false);
     return;
   }
   if (paths.empty()) {
+    if (done) done(false);
     showToast(i18n::tr("files.toast.phone-folders"), false);
     return;
   }
@@ -3268,9 +3291,10 @@ void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path>
     std::error_code ec;
     bytes += fs::file_size(p, ec);
   }
-  link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, alive = std::weak_ptr<bool>(m_alive)](
+  link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, done = std::move(done), alive = std::weak_ptr<bool>(m_alive)](
                                   const std::string& transferId, const std::string& error) {
     if (alive.expired()) {
+      if (done) done(false);
       return;
     }
     kLog.debug("share result {}", error.empty() ? "sent" : error);
@@ -3293,7 +3317,7 @@ void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path>
                                    updateJobPill();
                                  }
                                },
-                               .finished = [this, alive, name, count, key](const std::string& status,
+                               .finished = [this, alive, name, count, key, done](const std::string& status,
                                                                            const std::string&) {
                                  if (alive.expired()) {
                                    return;
@@ -3302,8 +3326,11 @@ void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path>
                                  updateJobPill();
                                  kLog.debug("share finished {}", status);
                                  const std::string why = LinkShare::outcome(status, name);
+                                 if (done) done(why.empty());
                                  showToast(why.empty() ? i18n::tr("files.toast.sent", "items", noun(count), "name", name) : why, false);
                                }});
+    } else if (done) {
+      done(false);
     }
   });
 }
@@ -4253,6 +4280,7 @@ void FilesWindow::startJob(const char* verb, std::size_t count, std::function<vo
   FileOpsClient* ops = m_app.fileOps();
   if (ops == nullptr) {
     showToast(i18n::tr("files.toast.no-file-ops"), false);
+    if (refused) refused();
     return;
   }
   showToast(i18n::tr((std::string("files.job.progress-") + verb).c_str(), "items", noun(count)), false);
@@ -4260,6 +4288,7 @@ void FilesWindow::startJob(const char* verb, std::size_t count, std::function<vo
     start(*ops, [this, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
                  refused = std::move(refused)](const std::string& job, const std::string&) {
       if (alive.expired()) {
+        if (refused) refused();
         return;
       }
       if (job.empty()) {
@@ -4810,6 +4839,9 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     return; // the job pill shows the progress
   }
   m_jobs.erase(job.path);
+  if (auto drop = m_dropJobs.extract(job.path)) {
+    drop.mapped()(job.state == "done");
+  }
   m_conflictClosed.erase(job.path);
   std::optional<HistoryStep> history;
   if (auto node = m_historyJobs.extract(job.path)) {

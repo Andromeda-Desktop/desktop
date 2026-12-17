@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "platform/drop_target.h"
 #include "protocols/uri.h"
 
@@ -124,7 +125,13 @@ private:
   float m_y = 0.0F;
   std::string m_mime;
   std::vector<std::string> m_accepted{uri::kUriListMime};
-  std::map<wl_surface*, Target> m_targets;
+  struct PendingDrop {
+    std::uint64_t id;
+    Timer deadline;
+  };
+  std::map<wl_data_offer*, PendingDrop> m_pendingDrops;
+  std::uint64_t m_nextDrop = 1;
+  std::map<wl_surface*, std::shared_ptr<Target>> m_targets;
   std::map<wl_surface*, Receiver> m_receivers;
   bool m_performed = false;
   bool m_receiving = false;

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -25,8 +26,8 @@ constexpr std::chrono::milliseconds kReadDeadline{5000};
 // `deadline` and stay within `maxBytes`.
 ReadResult readPipe(int fd, std::size_t maxBytes = static_cast<std::size_t>(-1),
                     std::chrono::milliseconds deadline = kReadDeadline);
-// readPipe off the main thread; `done` runs on the main loop, unless `alive`
-// expired first.
+// Reads off the main thread with a deadline measured from enqueue.
+// `done` runs on the main loop unless `alive` expired first.
 void readPipeAsync(int fd, std::size_t maxBytes, std::weak_ptr<void> alive,
                    std::function<void(ReadResult)> done);
 // Takes ownership of fd; sends larger payloads on a worker.

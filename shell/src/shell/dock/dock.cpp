@@ -116,7 +116,7 @@ namespace {
   // File drags over the dock reveal and magnify it like the pointer; a drop on an app that takes files opens them.
   void attachDropTarget(
       CompositorPlatform& platform, ConfigService& config, shell::dock::DockInstance& instance,
-      std::function<void(const std::vector<std::filesystem::path>&)> trashPaths
+      std::function<void(const std::vector<std::filesystem::path>&, DropTarget::Done)> trashPaths
   ) {
     DragAndDrop* dnd = platform.wayland().dragAndDrop();
     if (dnd == nullptr || instance.surface == nullptr) {
@@ -178,34 +178,40 @@ namespace {
         .leave = settle,
         .drop =
             [&platform, &config, inst, accepting, settle, trashPaths = std::move(trashPaths)](
-                float x, float y, std::uint32_t, const std::string&, std::string data
+                float x, float y, std::uint32_t, const std::string&, std::string data, DropTarget::Done done
             ) {
               settle();
               if (shell::dock::onTrash(*inst, x, y)) {
                 if (const auto paths = shell::dock::localPaths(data); !paths.empty()) {
-                  trashPaths(paths);
+                  trashPaths(paths, std::move(done));
+                } else {
+                  done(false);
                 }
                 return;
               }
               const auto index = accepting(x, y);
               if (!index.has_value()) {
+                done(false);
                 return;
               }
               const DesktopEntry entry = inst->snapshot.items[*index].entry;
               kLog.debug("dock drop on {}", entry.id);
               const auto lines = shell::dock::execLines(entry.exec, data);
               if (lines.empty()) {
+                done(false);
                 return;
               }
               // Through desktop_entry_launch, so the systemd-service and custom-command options apply as on a click.
-              launchWithDockToken(platform, config, entry, [entry, lines](auto options) {
+              launchWithDockToken(platform, config, entry, [entry, lines, done = std::move(done)](auto options) {
                 options.dbusActivatable = false;
+                bool accepted = true;
                 for (const std::string& line : lines) {
                   DesktopEntry withFiles = entry;
                   withFiles.exec = line;
                   withFiles.dbusActivatable = false;
-                  (void)desktop_entry_launch::launchEntry(withFiles, options);
+                  accepted = desktop_entry_launch::launchEntry(withFiles, options) && accepted;
                 }
+                done(accepted);
                 kLog.debug("dock opened {} launches with {}", lines.size(), entry.id);
               });
             },
@@ -658,8 +664,8 @@ void Dock::setShelf(shelf::Store* store, std::function<void()> changed) {
     inst->visibilityChanged = m_visibilityChanged;
     if (!inst->surface || !m_platform || !m_config) continue;
     if (auto* dnd = m_platform->wayland().dragAndDrop()) dnd->clearTarget(inst->surface->wlSurface());
-    attachDropTarget(*m_platform, *m_config, *inst, [this](const auto& paths) {
-      if (m_fileOps) (void)m_fileOps->trash(paths);
+    attachDropTarget(*m_platform, *m_config, *inst, [this](const auto& paths, DropTarget::Done done) {
+      if (!m_fileOps || !m_fileOps->trash(paths, done)) done(false);
     });
   }
   shelfChanged();
@@ -1203,9 +1209,9 @@ void Dock::createInstance(const WaylandOutput& output) {
   m_surfaceMap[instance->surface->wlSurface()] = instance.get();
   instance->shelf = m_shelf;
   instance->visibilityChanged = m_visibilityChanged;
-  attachDropTarget(*m_platform, *m_config, *instance, [this](const std::vector<std::filesystem::path>& paths) {
-    if (m_fileOps != nullptr) {
-      (void)m_fileOps->trash(paths);
+  attachDropTarget(*m_platform, *m_config, *instance, [this](const auto& paths, DropTarget::Done done) {
+    if (m_fileOps == nullptr || !m_fileOps->trash(paths, done)) {
+      done(false);
     }
   });
   instance->transitionId = m_transition.add(output.name);

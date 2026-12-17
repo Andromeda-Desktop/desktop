@@ -36,7 +36,8 @@ public:
   void newFolder(std::function<void(const std::filesystem::path&)> made);
   void rename(const std::filesystem::path& path, const std::string& name, std::function<void(const std::string& error)> done);
   void remove(const std::vector<std::filesystem::path>& paths);
-  void transfer(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& dest, bool move);
+  void transfer(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& dest, bool move,
+                std::function<void(const std::string& error)> done = {});
   // done gets the helper's error, empty on success.
   void chmod(const std::vector<std::filesystem::path>& paths, std::uint32_t mode, std::uint32_t mask, bool recursive,
              std::function<void(const std::string& error)> done);
