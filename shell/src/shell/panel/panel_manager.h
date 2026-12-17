@@ -118,6 +118,8 @@ public:
   // clicks on bar widgets keep flowing to the bar while a panel is open.
   // An app dragged out of a panel must reach the surfaces below: the outside-click shield goes until the panel closes.
   void dropClickShield();
+  // An outgoing Wayland drag keeps its panel surface as origin, but must hit apps below it until the receipt closes it.
+  void suspendInputForOutgoingDrag(wl_surface* origin);
   void setClickShieldExcludeRectsProvider(std::function<std::vector<InputRect>(wl_output*)> provider);
   // Callback returning every bar wl_surface. Used to seed the focus
   // grab whitelist so bar widgets keep receiving clicks while a panel is open.
@@ -534,6 +536,7 @@ private:
   // size in buildScene; that math also needs the trailing shadow bleed.
   bool m_panelFillWidth = false;
   bool m_panelFillHeight = false;
+  bool m_outgoingDragInputSuspended = false;
   std::int32_t m_detachedBleedRight = 0;
   std::int32_t m_detachedBleedBottom = 0;
   float m_attachedBackgroundOpacity = 1.0F;

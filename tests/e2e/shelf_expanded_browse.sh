@@ -74,19 +74,27 @@ with_noctalia '
     reset_log
     click "$x" "$y"
   }
+  card() {
+    local x y w h surface
+    read -r x y w h <<< "$(awk "\$1 == \"shelf\" && \$2 == \"bounds\" {print \$3, \$4, \$5, \$6}" "$log" | tail -1)"
+    surface=$(layer)
+    printf "%d %d %d %d\n" "$((x + $(jq .x <<< "$surface")))" "$((y + $(jq .y <<< "$surface")))" "$w" "$h"
+  }
   work_area_ok() {
-    local left top view_w view_h body_h sx sy fx fy
+    local left top view_w view_h ax ay aw ah sx sy fx fy
     read -r left top view_w view_h <<< "$("$ANDROMEDA" outputs --json | jq -re ".[] | select(.name == \"HEADLESS-1\") | .usable_area | [ .x, .y, .width, .height ] | @tsv")"
-    body_h=$(fresh | awk "\$1 == \"shelf\" && \$2 == \"results\" && \$3 == \"expanded\" {print \$5}" | tail -1)
+    read -r ax ay aw ah <<< "$(card)"
     read -r sx sy <<< "$(control search)"
     read -r sx sy <<< "$(point "$sx" "$sy")"
     read -r fx fy <<< "$(control open-files)"
     read -r fx fy <<< "$(point "$fx" "$fy")"
-    (( body_h <= view_h && sy >= top + 10 && fy < top + view_h - 8 &&
+    (( ax >= left && ay >= top && ax + aw <= left + view_w && ay + ah <= top + view_h &&
+       sy >= top + 10 && fy < top + view_h - 8 &&
        sx >= left && sx < left + view_w && fx >= left && fx < left + view_w ))
   }
   held_visible() { fresh | grep -Eq "^shelf tray-layout 1 1 "; }
   target() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-browse-target\")][0]"; }
+  tile104() { fresh | grep -Eq "^shelf tile [0-9.]+ 104\.0$"; }
   no_files() {
     "$ANDROMEDA" windows --json | jq -e "all(.. | objects; .app_id? != \"dev.andromeda.Files\")" >/dev/null
   }
@@ -100,7 +108,7 @@ with_noctalia '
     ty=$(( $(jq .y <<< "$w") + $(jq .h <<< "$w") / 2 ))
   }
   drag_result() {
-    local name=$1 expected=$2 x y
+    local name=$1 expected=$2 x y ax ay aw ah mark drag_pid
     if [[ $name == file://* ]]; then
       local rank
       read -r rank x y <<< "$(ranked "${name#file://}")"
@@ -108,9 +116,27 @@ with_noctalia '
       read -r x y <<< "$(result "$name")"
     fi
     read -r x y <<< "$(point "$x" "$y")"
-    ptr move "$x" "$y" press 272 move "$((x+24))" "$((y+12))" pause 250 move "$tx" "$ty" \
-        pause 180 move "$((tx+1))" "$ty" pause 200 release 272
-    wait_for "GTK did not receive $expected" grep -Fxq "dropped file://$H/$expected" "$OUT/target.log"
+    # Always put the native GTK drop point behind the expanded Shelf; a regression cannot pass by missing the card.
+    read -r ax ay aw ah <<< "$(card)"
+    if (( tx <= ax || tx + 1 >= ax + aw || ty <= ay || ty >= ay + ah )); then
+      echo "FAIL: GTK point $tx,$ty is not behind Shelf $ax,$ay ($aw x $ah)"; exit 1
+    fi
+    mark=$(($(wc -l < "$log") + 1))
+    rm -f "$RUNTIME/shelf-outgoing"
+    mkfifo "$RUNTIME/shelf-outgoing"
+    exec 8<>"$RUNTIME/shelf-outgoing"
+    "$POINTER" "$SCREEN_W" "$SCREEN_H" move "$x" "$y" pause 180 press 272 move "$((x+24))" "$((y+12))" \
+        mark initiated hold move "$tx" "$ty" pause 350 move "$((tx+1))" "$ty" pause 250 release 272 \
+        <&8 > "$OUT/outgoing-pointer.log" &
+    drag_pid=$!
+    outgoing_started() { tail -n "+$mark" "$log" | grep -Fxq "shelf outgoing-drag active"; }
+    wait_for "compositor did not start the native Shelf drag" outgoing_started
+    shown
+    settle_shell
+    printf "\n" >&8
+    wait "$drag_pid"
+    exec 8>&-
+    wait_for "GTK did not receive $expected underneath Shelf" grep -Fxq "dropped file://$H/$expected" "$OUT/target.log"
     wait_for "Shelf did not close after drag" closed
     test -f "$H/$expected"
     held_unchanged
@@ -134,7 +160,10 @@ with_noctalia '
       END { exit !ok }
     "
   }
-  tail -f /dev/null | "$POINTER" "$SCREEN_W" "$SCREEN_H" keyboard-only mod none hold > /dev/null &
+  # One directly owned job PID: the fixture cleanup can terminate it even if an input provider stops first.
+  mkfifo "$RUNTIME/shelf-keyboard"
+  exec 9<>"$RUNTIME/shelf-keyboard"
+  "$POINTER" "$SCREEN_W" "$SCREEN_H" keyboard-only mod none hold <&9 > /dev/null &
   if [[ ${SHELF_TEST_NARROW:-0} == 1 || ${SHELF_TEST_HEADER_ONLY:-0} == 1 ]]; then
     reset_log
     enter_shelf
@@ -156,6 +185,7 @@ with_noctalia '
     wait_for "Search capsule did not provide a usable text field" coords search
     wait_for "Shelf header or footer overlapped the real compositor work area" work_area_ok
     wait_for "Expanding the Shelf lost the held file tray" held_visible
+    wait_for "Expanded tiles did not have the intended 104 px height" tile104
     settle_shell
     "$ANDROMEDA" layers --json > "$OUT/header-layers.json"
     "$ANDROMEDA" outputs --json > "$OUT/header-outputs.json"
@@ -191,6 +221,7 @@ with_noctalia '
   wait_for "Search is not a 232 px capsule beside Collapse" header_search 230 234
   wait_for "Expanded Shelf overlapped a bar or dock" work_area_ok
   wait_for "Expanding the Shelf lost the held file tray" held_visible
+  wait_for "Expanded tiles did not have the intended 104 px height" tile104
   settle_shell
   expanded_height=$(fresh | awk "\$1 == \"shelf\" && \$2 == \"results\" && \$3 == \"expanded\" && \$4 == 107 {print \$5}" | tail -1)
   (( expanded_height >= compact_height && expanded_height <= 720 ))
@@ -212,6 +243,7 @@ with_noctalia '
   # Folder navigation, not the normal file opener.
   press_result 00-nested
   wait_for "Nested file not visible inside Shelf" seen nested-clip.txt
+  settle_shell
   no_files
   drag_result nested-clip.txt Downloads/00-nested/nested-clip.txt
 

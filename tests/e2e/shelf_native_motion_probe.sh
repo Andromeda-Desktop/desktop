@@ -129,7 +129,10 @@ with_noctalia '
 
   GDK_BACKEND=wayland python3 -I "$TARGET" shelf-motion-source "$H/incoming.txt" > "$OUT/source.log" 2>&1 &
   wait_for "GTK background app did not map" item
-  tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
+  # One directly owned job PID: the fixture cleanup can terminate it even if an input provider stops first.
+  mkfifo "$RUNTIME/shelf-keyboard"
+  exec 9<>"$RUNTIME/shelf-keyboard"
+  "$POINTER" 1280 720 keyboard-only mod none hold <&9 > /dev/null &
   before_focus=$(foreground)
   "$NOCTALIA" msg wallpaper-set "$BACKDROP" >/dev/null
   settle_shell

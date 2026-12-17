@@ -52,7 +52,10 @@ with_noctalia '
     reset_log
     ptr move "$((x+$1*w/3))" "$y" click 272
   }
-  tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
+  # One directly owned job PID: the fixture cleanup can terminate it even if an input provider stops first.
+  mkfifo "$RUNTIME/shelf-keyboard"
+  exec 9<>"$RUNTIME/shelf-keyboard"
+  "$POINTER" 1280 720 keyboard-only mod none hold <&9 > /dev/null &
   # A real focused app supplies the clipboard from a genuine click. wl-paste can wait forever for a keyboard
   # serial when invoked before any app has focus, which makes the old replay hang before ever opening Shelf.
   GDK_BACKEND=wayland python3 -I "$TARGET" shelf-tray-clipboard "$H/held.txt" --clipboard-source > "$OUT/clipboard.log" 2>&1 &

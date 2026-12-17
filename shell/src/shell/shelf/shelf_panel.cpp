@@ -305,10 +305,27 @@ namespace shelf {
   }
 
   float ShelfPanel::preferredWidth() const {
-    return scaled(Tokens::componentShelfPanelWidth * (pendingOpenContext() == kExpandedContext ? 2.0F : 1.0F));
+    const float compact = scaled(Tokens::componentShelfPanelWidth);
+    if (pendingOpenContext() != kExpandedContext) return compact;
+    return m_browseBounds ? std::clamp(m_browseBounds->first - 2.0F * Style::spaceSm, 1.0F, 2.0F * compact)
+                          : 2.0F * compact;
   }
   float ShelfPanel::preferredHeight() const {
-    return scaled(pendingOpenContext() == kExpandedContext ? expandedHeight() : Tokens::componentShelfPanelHeight);
+    if (pendingOpenContext() != kExpandedContext) return scaled(Tokens::componentShelfPanelHeight);
+    const float expanded = scaled(expandedHeight());
+    return m_browseBounds ? std::clamp(m_browseBounds->second - 2.0F * Style::spaceSm, 1.0F, expanded)
+                          : expanded;
+  }
+
+  bool ShelfPanel::fillsWidth() const noexcept {
+    return pendingOpenContext() == kExpandedContext && m_browseBounds &&
+           m_browseBounds->first < 2.0F * scaled(Tokens::componentShelfPanelWidth) + 2.0F * Style::spaceSm;
+  }
+
+  bool ShelfPanel::fillsHeight() const noexcept {
+    // The no-sheet reopen must use the compositor's assigned work area on short outputs too.
+    return pendingOpenContext() == kExpandedContext &&
+           (!m_browseBounds || m_browseBounds->second < scaled(expandedHeight()) + 2.0F * Style::spaceSm);
   }
 
   std::optional<Panel::CardSlotSize> ShelfPanel::modeCardSlotSize() const {
@@ -370,6 +387,7 @@ namespace shelf {
           .out = held ? &m_tray : &m_grid, .contentScale = s,
           .columns = !held && m_expanded ? 0U : 4U, .minCellWidth = kBrowseTileWidth * s,
           .cellHeight = (!held && m_expanded ? kBrowseTileHeight : Tokens::componentShelfCellHeight) * s,
+          .squareCells = held || !m_expanded,
           .columnGap = Tokens::spaceP4 * s, .rowGap = Tokens::spaceP4 * s, .overscanRows = 0,
           .adapter = held ? m_parked.get() : m_results.get(), .flexGrow = held ? 0 : 1,
           .configure = [held, s](VirtualGridView& view) {
@@ -763,6 +781,9 @@ namespace shelf {
     // Controls below are projected through the manager's nominal card bounds. Tests can recover actual output
     // coordinates from the surface-local content origin and the compositor's mapped layer location.
     std::fprintf(stderr, "shelf origin %d %d %d %d\n", rect->x, rect->y, int(left), int(top));
+    const float inset = padsContent() && hasDecoration() ? scaled(contentPadding()) : 0.0F;
+    std::fprintf(stderr, "shelf bounds %d %d %d %d\n", int(std::lround(left - inset)), int(std::lround(top - inset)),
+                 rect->width, rect->height);
     if (!m_ids.empty() && m_tray->absoluteAnchorForIndex(0, x, y)) {
       std::fprintf(stderr, "shelf geometry %zu %d %d\n", m_ids.size(), rect->x + int(x - left), rect->y + int(y - top));
     }
@@ -1267,8 +1288,13 @@ namespace shelf {
 
   void ShelfPanel::onDrag(const ShellWaylandConnection::ShelfDrag& event) {
     if (m_transfer && ((event.own && !event.ended) || m_transfer->drag == event.id)) {
-      if (event.ended) m_transfer->release(event.id, event.dropped, event.alt);
-      else m_transfer->drag = event.id;
+      if (event.ended) {
+        m_transfer->release(event.id, event.dropped, event.alt);
+      } else if (m_transfer->drag != event.id) {
+        m_transfer->drag = event.id;
+        static const bool trace = std::getenv("DESK_SHELF_GEOMETRY") != nullptr;
+        if (trace) std::fprintf(stderr, "shelf outgoing-drag active\n");
+      }
       return;
     }
     m_edge.drag(event);
@@ -1329,7 +1355,7 @@ namespace shelf {
     m_transfer = std::make_shared<Transfer>();
     m_transfer->ids = std::move(m_dragIds);
     m_store.draggingOut = true;
-    manager.dropClickShield();
+    auto* origin = manager.wlSurface();
     auto receipt = [this, alive = std::weak_ptr(m_alive), transfer = m_transfer](bool performed, bool finished, std::uint32_t action) {
       if (alive.expired() || transfer != m_transfer) return;
       m_store.finish(*transfer, performed, finished, action);
@@ -1343,9 +1369,13 @@ namespace shelf {
         PanelManager::instance().closePanelById("shelf");
       });
     };
-    if (!dnd->startDrag(manager.wlSurface(), m_press->serial, {
+    if (dnd->startDrag(origin, m_press->serial, {
         .mimeTypes = {uri::kUriListMime}, .data = [data = std::move(m_dragData)](const auto&) { return data; },
         .actions = DragAndDrop::Copy, .icon = m_icon ? m_icon->wlSurface() : nullptr, .receipt = receipt,
-    })) receipt(false, false, DragAndDrop::None);
+    })) {
+      manager.suspendInputForOutgoingDrag(origin);
+    } else {
+      receipt(false, false, DragAndDrop::None);
+    }
   }
 }

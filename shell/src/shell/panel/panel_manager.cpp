@@ -535,6 +535,15 @@ void PanelManager::setAttachedPanelGeometryCallback(
 
 void PanelManager::dropClickShield() { m_clickShield.deactivate(); }
 
+void PanelManager::suspendInputForOutgoingDrag(wl_surface* origin) {
+  if (origin == nullptr || origin != m_wlSurface || m_layerSurface == nullptr || m_lifecycle.closing()) return;
+  dropClickShield();
+  m_outgoingDragInputSuspended = true;
+  m_layerSurface->setInputRegion({});
+  // Apply the region without unmapping (which would cancel the drag), or waiting on a repaint.
+  m_layerSurface->noteUncommittedCommand();
+}
+
 void PanelManager::setClickShieldExcludeRectsProvider(std::function<std::vector<InputRect>(wl_output*)> provider) {
   m_clickShieldExcludeRectsProvider = std::move(provider);
 }
@@ -1939,6 +1948,7 @@ void PanelManager::destroyPanel() {
   m_panelOutputInputRect.reset();
   m_panelFillWidth = false;
   m_panelFillHeight = false;
+  m_outgoingDragInputSuspended = false;
   m_modeCard.reset();
   m_detachedBleedRight = 0;
   m_detachedBleedBottom = 0;
@@ -4347,7 +4357,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     } else if (availH > 0 && (m_panelFillHeight || m_panelVisualHeight > static_cast<std::uint32_t>(availH))) {
       m_panelVisualHeight = static_cast<std::uint32_t>(availH);
     }
-    if (m_surface != nullptr) {
+    if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
       m_surface->setInputRegion({InputRect{
           m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(m_panelVisualHeight)
       }});
@@ -4501,7 +4511,7 @@ void PanelManager::applyModeCardRect(InputRect rect) {
   m_panelInsetY = rect.y;
   m_panelVisualWidth = static_cast<std::uint32_t>(rect.width);
   m_panelVisualHeight = static_cast<std::uint32_t>(rect.height);
-  if (m_surface != nullptr) m_surface->setInputRegion({rect});
+  if (m_surface != nullptr && !m_outgoingDragInputSuspended) m_surface->setInputRegion({rect});
   if (m_panelOutputInputRect) {
     *m_panelOutputInputRect = {static_cast<int>(m_panelSurfaceOrigin[0]) + rect.x,
                               static_cast<int>(m_panelSurfaceOrigin[1]) + rect.y, rect.width, rect.height};
@@ -4644,7 +4654,7 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
   m_panelInsetY = m_contentFit.slotInsetY + offset;
 
   // Everything outside the scene that describes the panel's body follows the card.
-  if (m_surface != nullptr) {
+  if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
     m_surface->setInputRegion(
         {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(height)}}
     );
