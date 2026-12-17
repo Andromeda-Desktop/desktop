@@ -15,6 +15,7 @@ jobs:
         with:
           ref: 418bf0bf81d2ddd91887d0f436011a3b91f02052
           path: source
+          fetch-depth: 2
           persist-credentials: false
       - name: Stage native checks without changing product source
         env:
@@ -22,6 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C source rev-parse HEAD)" = "$EXACT_PRODUCT"
+          test "$(git -C source rev-parse HEAD^)" = 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
           test "$(git -C source show --pretty=format: --name-only HEAD | sed '/^$/d')" = compositor/src/view/view_lifecycle.cpp
           mkdir -p fixture/session fixture/protocol fixture/workspace fixture/output evidence
           git -C source show -s --format='commit=%H tree=%T%n%s' HEAD | tee evidence/product-ref.txt
