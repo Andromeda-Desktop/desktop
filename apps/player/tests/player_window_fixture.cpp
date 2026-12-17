@@ -58,17 +58,27 @@ int main(int argc, char** argv) {
     case 12: // Allow the candidate to decode normally, but hold the commit.
       reply({Decision::AllRemote, std::nullopt, [&](auto commit) {
         held = std::move(commit);
-        std::fprintf(stderr, "candidate ready; awaiting confirmation\n");
+        std::fprintf(stderr, "candidate ready but hidden; windows=%zu\n", app.windows().size());
       }});
       break;
     case 13:
-      if (hosts.size() == 1 && app.activeWindow() != nullptr && hosts[0] != app.activeWindow()) {
-        std::fprintf(stderr, "pending host active before ordinary Open\n");
+      if (hosts.size() == 1 && app.windows().size() == 1 && hosts[0] == app.activeWindow()) {
+        std::fprintf(stderr, "committed host is the only window before ordinary Open\n");
       }
       reply({Decision::Legacy});
       if (held) {
         held(true); // A superseded commit arriving late must have no effect.
+        held = {};
       }
+      break;
+    case 14:
+      reply({Decision::AllRemote, std::nullopt, [&](auto commit) {
+        std::fprintf(stderr, "second candidate ready but hidden; windows=%zu\n", app.windows().size());
+        late.start(std::chrono::milliseconds(1700), [commit, &app] {
+          std::fprintf(stderr, "second approval after host change; windows=%zu\n", app.windows().size());
+          commit(true);
+        });
+      }});
       break;
     default:
       reply(remote);
