@@ -1,0 +1,2369 @@
+diff --git a/apps/files/src/app_main.cpp b/apps/files/src/app_main.cpp
+index 4647a96d0322de9469fe3863209af8829db4fae4..dbdc3f6ecf6ac86fc9b98ac62a40ee7f396e1596 100644
+--- a/apps/files/src/app_main.cpp
++++ b/apps/files/src/app_main.cpp
+@@ -5,16 +5,19 @@
+ #include "network_page.h"
+ #include "vaults.h"
+ 
++#include <chrono>
+ #include <string_view>
+ 
+ int desk_app_main(int argc, char* argv[]) {
+   bool picker = false;
+   bool service = false; // D-Bus activation for org.freedesktop.FileManager1: no window until a request
+   for (int i = 1; i < argc; ++i) {
++    if (std::string_view(argv[i]) == "--") break; // action parameters are not launch options
+     picker = picker || std::string_view(argv[i]) == "--picker";
+     service = service || std::string_view(argv[i]) == "--service";
+   }
+   for (int i = 1; i < argc; ++i) {
++    if (std::string_view(argv[i]) == "--") break;
+     if (std::string_view(argv[i]) == "--vault-guard" && i + 1 < argc) { // locks an unlocked vault before sleep
+       return Vaults::guard(argv[i + 1]);
+     }
+@@ -38,6 +41,7 @@ int desk_app_main(int argc, char* argv[]) {
+       return *exit;
+     }
+   }
+-  FilesApp app(picker, service);
+-  return app.run(argc, argv);
++  FilesApp app(picker);
++  // Waiting for FileManager1 is not an Activate. A real Activate may be the first request instead.
++  return service && !picker ? app.run(argc, argv, std::chrono::minutes(2)) : app.run(argc, argv);
+ }
+diff --git a/apps/files/src/files_app.cpp b/apps/files/src/files_app.cpp
+index 8f6f679cc7c3b98a57f6d969ca76a849cf25c1eb..bbba2eddde4e9764ee92e30b5a39ecb0001b3e9e 100644
+--- a/apps/files/src/files_app.cpp
++++ b/apps/files/src/files_app.cpp
+@@ -1,6 +1,7 @@
+ #include "files_app.h"
+ 
+ #include "app/app_notifier.h"
++#include "app/single_instance.h"
+ #include "core/input/key_modifiers.h"
+ #include "core/log.h"
+ #include "dbus/session_bus.h"
+@@ -64,9 +65,8 @@ namespace {
+   }
+ } // namespace
+ 
+-FilesApp::FilesApp(bool picker, bool service)
+-    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker),
+-      m_service(service) {
++FilesApp::FilesApp(bool picker)
++    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker) {
+   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
+   i18n::Service::instance().addDomain("terminal", ANDROMEDA_TERMINAL_TRANSLATIONS_DIR); // the terminal pane (libdesk-term)
+ }
+@@ -199,12 +199,10 @@ void FilesApp::startup() {
+     m_linkShare->setChanged([this] { refreshPlaces(); });
+     m_fileManager = std::make_unique<FileManager1>(
+         *bus(), [this](FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId) {
++          SingleInstance::requireLiveOwner(quitting());
+           showFromFileManager(show, uris, startupId);
+         });
+   }
+-  if (m_service) {
+-    m_idleQuit.start(std::chrono::minutes(2), [this] { quitWhenIdle(); });
+-  }
+ }
+ 
+ void FilesApp::scheduleIdleQuit() {
+@@ -598,7 +596,6 @@ void FilesApp::windowClosed(AppWindow& window) {
+ 
+ FilesWindow& FilesApp::openWindow(const fs::path& location) {
+   m_nextLocation = location;
+-  m_hadWindow = true;
+   // GVolumeMonitor starts the gvfs monitors over D-Bus: after the first frame, never in the picker.
+   if (!m_picker && m_drives == nullptr) {
+     m_drivesStart.start(std::chrono::milliseconds(300), [this] {
+@@ -609,7 +606,10 @@ FilesWindow& FilesApp::openWindow(const fs::path& location) {
+     });
+   }
+   AppWindow& window = createWindow();
+-  window.open();
++  if (!window.open()) {
++    // Keep the reference valid for this dispatch, but never retain a failed toplevel as a usable window.
++    closeWindow(window);
++  }
+   return *m_windows.at(&window);
+ }
+ 
+@@ -623,9 +623,6 @@ FilesWindow* FilesApp::activeFilesWindow() const {
+ }
+ 
+ void FilesApp::activate(const std::string& activationToken) {
+-  if (m_service && !m_hadWindow) { // the activation start itself; the request that started us opens the window
+-    return;
+-  }
+   if (m_picker) {
+     return;
+   }
+@@ -633,7 +630,7 @@ void FilesApp::activate(const std::string& activationToken) {
+   const AppWindow* active = activeWindow();
+   AppWindow* target = nullptr;
+   for (const auto& [window, files] : m_windows) {
+-    if (!window->isOpen() || files->isPicker() || files->isPhotos()) {
++    if (!window->acceptsLaunch() || files->isPicker() || files->isPhotos()) {
+       continue;
+     }
+     if (window == active) {
+@@ -673,7 +670,10 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
+     const bool folder = fs::is_directory(path, ec);
+     const fs::path dir = folder ? path : path.parent_path();
+     // A window that already shows the folder comes to the front instead of a second one.
+-    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) { return entry.second->location() == dir; });
++    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
++      return entry.first->acceptsLaunch() && !entry.second->isPicker() && !entry.second->isPhotos()
++          && entry.second->location() == dir;
++    });
+     AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;
+     FilesWindow& w = window != nullptr ? *shown->second : openWindow(dir);
+     if (window == nullptr) {
+diff --git a/apps/files/src/files_app.h b/apps/files/src/files_app.h
+index d32e5f7b9fca691d7acb22b1c9bf2edf7f031641..0540fb980d71b15eae87d3d7dace706a6c86590f 100644
+--- a/apps/files/src/files_app.h
++++ b/apps/files/src/files_app.h
+@@ -46,8 +46,7 @@ public:
+   };
+ 
+   // picker: `andromeda-files --picker`, the FileChooser portal service (app id dev.andromeda.Files.Picker).
+-  // service: started by D-Bus activation of org.freedesktop.FileManager1; it opens no window of its own.
+-  FilesApp(bool picker, bool service = false);
++  explicit FilesApp(bool picker);
+   ~FilesApp() override;
+ 
+   [[nodiscard]] DirectoryWatcher& watcher() noexcept { return m_watcher; }
+@@ -94,8 +93,7 @@ protected:
+   AppWindow& createWindow() override;
+   void windowClosed(AppWindow& window) override;
+   void gpuLost() override;
+-  // A service start quits with its last window once it opened one (idle quit covers a start with no request).
+-  [[nodiscard]] bool quitWithLastWindow() const override { return !m_picker && (!m_service || m_hadWindow); }
++  [[nodiscard]] bool quitWithLastWindow() const override { return !m_picker; }
+   [[nodiscard]] bool hideWhenClosed() const override { return true; }
+ 
+ private:
+@@ -131,8 +129,6 @@ private:
+   IndexSearch m_index;
+   std::unique_ptr<FileManager1> m_fileManager;
+   std::unique_ptr<LinkShare> m_linkShare;
+-  bool m_service = false;
+-  bool m_hadWindow = false;
+   // pickFiles requests by id; ids start high so they never meet a portal request id.
+   std::map<std::uint64_t, std::function<void(std::vector<std::filesystem::path>)>> m_localPicks;
+   std::uint64_t m_nextLocalPick = std::uint64_t{1} << 62;
+diff --git a/libdesk-app/src/app/app_services.h b/libdesk-app/src/app/app_services.h
+index 12f00132024f69231b41cdb496447f35e439970a..e141862d8915ca26028f3958c453405b8b22306f 100644
+--- a/libdesk-app/src/app/app_services.h
++++ b/libdesk-app/src/app/app_services.h
+@@ -20,12 +20,13 @@ public:
+         action;
+     std::function<void()> appearanceChanged;
+     std::function<void()> sessionLost; // the session ended under the app: quit and flush
++    std::function<bool()> quitting;
+   };
+ 
+   virtual ~AppServices() = default;
+ 
+-  // Claims the app id for this process; false when a running instance took this launch.
+-  [[nodiscard]] virtual bool claim(const std::vector<std::string>& uris, const std::string& action) = 0;
++  // False when a running instance took the launch or already serves the requested name.
++  [[nodiscard]] virtual bool claim(const std::vector<std::string>& uris, const std::string& action, bool serviceStart) = 0;
+   // Adds the services' poll sources to the loop; detach() removes them.
+   virtual void attach(AppLoop& loop) = 0;
+   virtual void detach(AppLoop& loop) = 0;
+diff --git a/libdesk-app/src/app/app_services_linux.cpp b/libdesk-app/src/app/app_services_linux.cpp
+index 16d192b17df267a9871fbdb4a91ca165777256f2..934036afb2e8284b8cc7ec4e8900f34b4cc22876 100644
+--- a/libdesk-app/src/app/app_services_linux.cpp
++++ b/libdesk-app/src/app/app_services_linux.cpp
+@@ -35,11 +35,14 @@ namespace {
+       m_instance = std::make_unique<SingleInstance>(singleInstance ? m_bus.get() : nullptr, appId);
+     }
+ 
+-    bool claim(const std::vector<std::string>& uris, const std::string& action) override {
+-      return m_instance->claim(
+-                 uris,
+-                 {.activate = m_callbacks.activate, .open = m_callbacks.open, .action = m_callbacks.action}, action
+-             ) != SingleInstance::Role::Forwarded;
++    bool claim(const std::vector<std::string>& uris, const std::string& action, bool serviceStart) override {
++      const auto role = m_instance->claim(
++          uris,
++          {.activate = m_callbacks.activate, .open = m_callbacks.open, .action = m_callbacks.action,
++           .quitting = m_callbacks.quitting},
++          action, serviceStart
++      );
++      return role == SingleInstance::Role::Primary || role == SingleInstance::Role::Alone;
+     }
+ 
+     void attach(AppLoop& loop) override {
+diff --git a/libdesk-app/src/app/app_services_none.cpp b/libdesk-app/src/app/app_services_none.cpp
+index 218994a0a372f0c36c011a3660e74e8b4bade663..83a3266b164ed0a8f2f495bf045bb743eb42f7d5 100644
+--- a/libdesk-app/src/app/app_services_none.cpp
++++ b/libdesk-app/src/app/app_services_none.cpp
+@@ -7,7 +7,9 @@ namespace {
+   // No session services: every launch runs alone, with the default appearance.
+   class NoServices final : public AppServices {
+   public:
+-    bool claim(const std::vector<std::string>& /*uris*/, const std::string& /*action*/) override { return true; }
++    bool claim(const std::vector<std::string>& /*uris*/, const std::string& /*action*/, bool /*serviceStart*/) override {
++      return true;
++    }
+     void attach(AppLoop& /*loop*/) override {}
+     void detach(AppLoop& /*loop*/) override {}
+     void processPendingEvents() override {}
+diff --git a/libdesk-app/src/app/app_window.cpp b/libdesk-app/src/app/app_window.cpp
+index 83c1483ce3b9fa6662423ec702de625c553be452..4fd86a9aa43fe108fb5856da9f77b69ed8284576 100644
+--- a/libdesk-app/src/app/app_window.cpp
++++ b/libdesk-app/src/app/app_window.cpp
+@@ -799,8 +799,8 @@ void AppWindow::close() {
+ 
+ void AppWindow::onClosedByCompositor() {
+   // Out of the surface's own callback: destroying it inside would free the listener that runs.
+-  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+-    if (!alive.expired() && closeAllowed()) {
++  deferClose([this] {
++    if (closeAllowed()) {
+       finishClose();
+     }
+   });
+@@ -808,10 +808,7 @@ void AppWindow::onClosedByCompositor() {
+ 
+ void AppWindow::finishClose() {
+   // Two windows can close in one dispatch; the first reap may destroy this one before its lambda runs.
+-  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+-    if (alive.expired()) {
+-      return;
+-    }
++  deferClose([this] {
+     // The callback may destroy this window: keep a copy and touch no member after it.
+     const auto onClosed = m_onClosed;
+     close();
+diff --git a/libdesk-app/src/app/app_window.h b/libdesk-app/src/app/app_window.h
+index bf04e4a07fef48400f9bfb75147c7b62568a5736..d8efe7641c5bec460c355ba4cbefc6d834d2da11 100644
+--- a/libdesk-app/src/app/app_window.h
++++ b/libdesk-app/src/app/app_window.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "app/app_popover.h"
++#include "core/deferred_close.h"
+ #include "core/shown_timer.h"
+ #include "ui/controls/context_menu.h"
+ #include "ui/palette.h"
+@@ -110,6 +111,10 @@ public:
+   bool open();
+   void close();
+   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && m_surface->isRunning(); }
++  // isOpen() stays true while a close guard decides; do not route a new launch to a retiring window.
++  [[nodiscard]] bool acceptsLaunch() const noexcept {
++    return isOpen() && !m_deferredClose.pending() && !m_surface->closePending();
++  }
+ 
+   void setContentBuilder(ContentBuilder builder) { m_builder = std::move(builder); }
+   void setSidebarBuilder(SidebarBuilder builder) { m_sidebarBuilder = std::move(builder); }
+@@ -232,6 +237,7 @@ public:
+   [[nodiscard]] bool closeAllowed() const { return !m_closeGuard || m_closeGuard(); }
+   // Closes the window past its guard and tells the app, as a compositor close does.
+   void finishClose();
++  void deferClose(std::function<void()> callback) { m_deferredClose.post(m_alive, std::move(callback)); }
+   // Runs when the compositor activates or deactivates the window (xdg_toplevel activated state).
+   void setActiveCallback(std::function<void(bool active)> callback) { m_onActive = std::move(callback); }
+   void setTitle(std::string title);
+@@ -383,6 +389,7 @@ private:
+   float m_sheetMix = 1.0F; // open motion: card opacity, scale 0.96 -> 1 (M31)
+   std::uint32_t m_sheetAnim = 0;
+   std::function<void()> m_onClosed;
++  DeferredClose m_deferredClose;
+   std::function<bool()> m_closeGuard;
+   std::function<void()> m_onLayout;
+   bool m_sheetAttach = false; // a sheet waits to join the scene without a rebuild
+diff --git a/libdesk-app/src/app/desk_app.cpp b/libdesk-app/src/app/desk_app.cpp
+index 8d308983b7d129136aa807e1372f25fe69be9841..8aead27d866570d09659959f3df3ec16b0d17bde 100644
+--- a/libdesk-app/src/app/desk_app.cpp
++++ b/libdesk-app/src/app/desk_app.cpp
+@@ -170,10 +170,12 @@ void DeskApp::acceptDocumentOpens(std::function<bool(const std::vector<std::stri
+   }
+ }
+ 
+-int DeskApp::run(int argc, char* argv[]) {
++int DeskApp::run(int argc, char* argv[]) { return run(argc, argv, {}); }
++
++int DeskApp::run(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
+   std::optional<int> exit;
+   try {
+-    exit = start(argc, argv);
++    exit = start(argc, argv, serviceTimeout);
+   } catch (const std::exception& e) {
+     // GL setup failed, or the bus died while the start registered objects; a later bus loss quits through the loop.
+     kLog.error("{} start: {}", m_info.id, e.what());
+@@ -209,9 +211,11 @@ std::filesystem::path DeskApp::fontWarmupDir() {
+   return cache.empty() ? cache : cache / "andromeda" / "font-warmup";
+ }
+ 
+-std::optional<int> DeskApp::start(int argc, char* argv[]) {
++std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
+   initLogLevelOnce();
+-  auto [uris, serviceStart, startAction, launchDocument] = parseLaunchArgs(argc, argv);
++  auto [uris, applicationService, startAction, launchDocument] = parseLaunchArgs(argc, argv);
++  if (applicationService) serviceTimeout = std::chrono::seconds(30);
++  const bool serviceStart = serviceTimeout.count() > 0 && uris.empty() && startAction.empty();
+   i18n::Service::instance().setLanguage({});
+ 
+   m_services = createAppServices(
+@@ -234,9 +238,10 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
+                 }
+               },
+           .sessionLost = [this] { quit(0); },
++          .quitting = [this] { return quitting(); },
+       }
+   );
+-  if (!m_services->claim(uris, startAction)) {
++  if (!m_services->claim(uris, startAction, serviceStart)) {
+     return 0;
+   }
+ 
+@@ -317,12 +322,11 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
+     return m_exitCode;
+   }
+   auto* documents = m_loop.display().documentOpen();
+-  if (serviceStart && uris.empty()) {
+-    m_serviceQuit.start(std::chrono::seconds(30), [this] {
+-      if (quitWithLastWindow()) {
+-        quitWhenIdle();
+-      }
+-    });
++  if (serviceStart) {
++    // Never arm the idle-start timer over a window already opened during startup.
++    if (m_windows.empty() && quitWithLastWindow()) {
++      m_serviceQuit.start(serviceTimeout, [this] { quitWhenIdle(); });
++    }
+   } else if (!startAction.empty()) {
+     action(startAction, uris, launchToken);
+   } else if (uris.empty() || (documents != nullptr && documents->bindLaunchSelection(uris, launchDocument))) {
+@@ -332,8 +336,10 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
+   }
+   m_phase = Phase::Started;
+   for (auto& request : std::exchange(m_earlyRequests, {})) {
++    if (quitting()) return m_exitCode;
+     request();
+   }
++  if (quitting()) return m_exitCode;
+   if (!serviceStart && m_windows.empty() && quitWithLastWindow()) {
+     kLog.error("{} opened no window", m_info.id);
+     return 1;
+@@ -387,7 +393,7 @@ void DeskApp::showUpdate(AppWindow& window) {
+ }
+ 
+ void DeskApp::closeWindow(AppWindow& window) {
+-  DeferredCall::callLaterIfAlive(window.aliveToken(), [this, w = &window] {
++  window.deferClose([this, w = &window] {
+     if (w->closeAllowed()) {
+       w->close();
+     }
+diff --git a/libdesk-app/src/app/desk_app.h b/libdesk-app/src/app/desk_app.h
+index 58ccff4d9289ee28199a71c3d356baca6715743d..8895cfd13306203d9f47eb686337c08080dd892e 100644
+--- a/libdesk-app/src/app/desk_app.h
++++ b/libdesk-app/src/app/desk_app.h
+@@ -13,6 +13,7 @@
+ #include "core/memory_pressure_poll_source.h"
+ #include "core/timer_manager.h"
+ 
++#include <chrono>
+ #include <filesystem>
+ #include <functional>
+ #include <memory>
+@@ -46,6 +47,9 @@ public:
+ 
+   // Arguments after argv[0] that are not options are files or URIs to open. Returns the process exit code.
+   int run(int argc, char* argv[]);
++  // An extra D-Bus service (e.g. FileManager1) starts without a window. Wait for its first request instead
++  // of synthesizing Activate; an explicit action or file still takes precedence.
++  int run(int argc, char* argv[], std::chrono::seconds serviceTimeout);
+   // Call first in main(), before the app object exists: when the app already runs, it gets this launch and the
+   // exit code returns, so a second launch builds no app members. Empty when this process must start the app.
+   static std::optional<int> forwardToRunning(const std::string& appId, int argc, char* argv[]);
+@@ -140,7 +144,7 @@ protected:
+ 
+ private:
+   // Everything before the loop runs; an exit code when the process must end without the loop.
+-  std::optional<int> start(int argc, char* argv[]);
++  std::optional<int> start(int argc, char* argv[], std::chrono::seconds serviceTimeout);
+   void addStandardCommands();
+   void routePointer(const PointerEvent& event);
+   void routeKey(const KeyboardEvent& event);
+diff --git a/libdesk-app/src/app/single_instance.cpp b/libdesk-app/src/app/single_instance.cpp
+index bd31c7f63c3bd8484c0b435e0ceda41c2ff97dcd..d29cde6bf0c6a957ceeb11bc248db1c4853d26f7 100644
+--- a/libdesk-app/src/app/single_instance.cpp
++++ b/libdesk-app/src/app/single_instance.cpp
+@@ -54,7 +54,8 @@ std::string SingleInstance::objectPathFor(std::string_view appId) {
+   return path;
+ }
+ 
+-SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris, Handlers handlers, const std::string& action) {
++SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris, Handlers handlers,
++                                           const std::string& action, bool serviceStart) {
+   if (m_bus == nullptr) {
+     return Role::Alone;
+   }
+@@ -62,6 +63,11 @@ SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris,
+   try {
+     m_bus->connection().requestName(sdbus::ServiceName{m_appId});
+   } catch (const sdbus::Error& e) {
++    // An activation service startup carries no user intent. Only the bus itself has the pending request.
++    if (serviceStart && uris.empty() && action.empty()) {
++      if (hasOwner()) return Role::AlreadyRunning;
++      throw; // name acquisition failed for another reason; don't claim a successful launch
++    }
+     if (forward(uris, action)) {
+       return Role::Forwarded;
+     }
+@@ -74,12 +80,16 @@ SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris,
+ }
+ 
+ bool SingleInstance::forwardIfRunning(const std::vector<std::string>& uris, const std::string& action) {
++  return hasOwner() && forward(uris, action);
++}
++
++bool SingleInstance::hasOwner() const {
+   bool owned = false;
+   auto dbus = sdbus::createProxy(
+       m_bus->connection(), sdbus::ServiceName{busname::kDaemon}, sdbus::ObjectPath{busname::kDaemonPath}
+   );
+   dbus->callMethod("NameHasOwner").onInterface(busname::kDaemon).withArguments(m_appId).storeResultsTo(owned);
+-  return owned && forward(uris, action);
++  return owned;
+ }
+ 
+ bool SingleInstance::forward(const std::vector<std::string>& uris, const std::string& action) {
+@@ -107,6 +117,14 @@ bool SingleInstance::forward(const std::vector<std::string>& uris, const std::st
+   }
+ }
+ 
++void SingleInstance::requireLiveOwner(bool quitting) {
++  if (quitting) {
++    throw sdbus::Error(sdbus::Error::Name{"dev.andromeda.Application.Quitting"}, "Application is quitting");
++  }
++}
++
++void SingleInstance::checkOwner() const { requireLiveOwner(m_handlers.quitting && m_handlers.quitting()); }
++
+ void SingleInstance::serve() {
+   m_object = sdbus::createObject(m_bus->connection(), sdbus::ObjectPath{objectPathFor(m_appId)});
+   m_object
+@@ -114,6 +132,7 @@ void SingleInstance::serve() {
+           sdbus::registerMethod("Activate")
+               .withInputParamNames("platform_data")
+               .implementedAs([this](const PlatformData& data) {
++                checkOwner();
+                 if (m_handlers.activate) {
+                   m_handlers.activate(tokenFrom(data));
+                 }
+@@ -121,6 +140,7 @@ void SingleInstance::serve() {
+           sdbus::registerMethod("Open")
+               .withInputParamNames("uris", "platform_data")
+               .implementedAs([this](const std::vector<std::string>& uris, const PlatformData& data) {
++                checkOwner();
+                 if (m_handlers.open) {
+                   m_handlers.open(uris, tokenFrom(data));
+                 } else if (m_handlers.activate) {
+@@ -133,6 +153,7 @@ void SingleInstance::serve() {
+                                  const std::string& action, const std::vector<sdbus::Variant>& parameter,
+                                  const PlatformData& data
+                              ) {
++                checkOwner();
+                 std::vector<std::string> values;
+                 for (const sdbus::Variant& v : parameter) {
+                   if (v.containsValueOfType<std::string>()) {
+diff --git a/libdesk-app/src/app/single_instance.h b/libdesk-app/src/app/single_instance.h
+index 0ea256a5d989f965a9625ab12efb16250c25b902..44dc654a858c93028a4fa1d1a4c7d5e438410e6a 100644
+--- a/libdesk-app/src/app/single_instance.h
++++ b/libdesk-app/src/app/single_instance.h
+@@ -19,6 +19,7 @@ public:
+     Primary,   // this process owns the name and serves the interface
+     Forwarded, // another process owns it and took the request; exit now
+     Alone,     // no session bus: run without single-instance
++    AlreadyRunning, // service bootstrap only: the owner receives the actual request from D-Bus
+   };
+ 
+   struct Handlers {
+@@ -28,6 +29,7 @@ public:
+     // parameter: the string values of the action's parameter (s or as), else empty.
+     std::function<void(const std::string& action, const std::vector<std::string>& parameter, const std::string& activationToken)>
+         action;
++    std::function<bool()> quitting;
+   };
+ 
+   SingleInstance(SessionBus* bus, std::string appId);
+@@ -38,7 +40,10 @@ public:
+ 
+   // uris empty = Activate; a non-empty `action` forwards ActivateAction(action, uris) instead. The launch's
+   // XDG_ACTIVATION_TOKEN goes along as platform data.
+-  Role claim(const std::vector<std::string>& uris, Handlers handlers, const std::string& action = {});
++  Role claim(const std::vector<std::string>& uris, Handlers handlers, const std::string& action = {},
++             bool serviceStart = false);
++  // Reject before adopting a request. A sender can distinguish this from an ambiguous transport failure.
++  static void requireLiveOwner(bool quitting);
+   // Before the app is built: true when the name has an owner and it took the request. Claims nothing.
+   bool forwardIfRunning(const std::vector<std::string>& uris, const std::string& action);
+ 
+@@ -46,8 +51,10 @@ public:
+   [[nodiscard]] static std::string objectPathFor(std::string_view appId);
+ 
+ private:
++  bool hasOwner() const;
+   bool forward(const std::vector<std::string>& uris, const std::string& action);
+   void serve();
++  void checkOwner() const;
+ 
+   SessionBus* m_bus = nullptr;
+   std::string m_appId;
+diff --git a/libdesk-app/tests/app_lifecycle_test.cpp b/libdesk-app/tests/app_lifecycle_test.cpp
+index 6926c504721bbe4a97782910e75c73e3deff33ba..3dd321cf2283e3d4b07d7f09c1678c204d329661 100644
+--- a/libdesk-app/tests/app_lifecycle_test.cpp
++++ b/libdesk-app/tests/app_lifecycle_test.cpp
+@@ -1,4 +1,5 @@
+ #include "app/app_lifecycle.h"
++#include "core/deferred_close.h"
+ 
+ #include <print>
+ #include <random>
+@@ -17,6 +18,34 @@ namespace {
+ // Random open/close/expire/lease/quit sequences against the window and lease counts DeskApp keeps; checks the
+ // invariants on every step.
+ int main() {
++  // Super+Q: the native request, guard and final close occupy separate dispatches. An Activate between
++  // any two of them must not see the still-running surface as a valid destination.
++  {
++    auto alive = std::make_shared<bool>(true);
++    DeferredClose native;
++    DeferredClose app;
++    bool open = true;
++    const auto accepts = [&] { return open && !native.pending() && !app.pending(); };
++    const auto dispatch = [] {
++      for (auto& fn : DeferredCall::takePending()) fn();
++    };
++    expect(accepts(), "live window is a launch target", 0, 0);
++    native.post(alive, [&] { app.post(alive, [&] { app.post(alive, [&] { open = false; }); }); });
++    for (int i = 1; i <= 3; ++i) {
++      expect(open && !accepts(), "launch target during pending close", 0, i);
++      dispatch();
++    }
++    expect(!open && !accepts(), "closed window became reusable", 0, 4);
++    open = true;
++    app.post(alive, [] {}); // a refused close
++    app.post(alive, [&] { expect(!accepts(), "a second close was still pending", 0, 5); });
++    dispatch();
++    expect(accepts(), "refused close prevented later launch", 0, 6);
++    native.post(alive, [&] { open = false; });
++    alive.reset(); // old native surface was replaced
++    dispatch();
++    expect(accepts(), "stale close reached replacement", 0, 7);
++  }
+   for (unsigned seed = 0; seed < 400; ++seed) {
+     std::mt19937 rng(seed);
+     const bool hide = (seed & 1U) != 0;
+diff --git a/libdesk-app/tests/single_instance_test.cpp b/libdesk-app/tests/single_instance_test.cpp
+index e4dc708beac38696f12da38d9717bf06645aaeba..0d57eccfebb8a08336eab6d05bff8b5dcace872a 100644
+--- a/libdesk-app/tests/single_instance_test.cpp
++++ b/libdesk-app/tests/single_instance_test.cpp
+@@ -39,6 +39,8 @@ int main() {
+   std::vector<std::string> opened;
+   std::string openToken;
+   std::atomic<int> activations = 0;
++  std::atomic<int> actions = 0;
++  std::atomic<bool> quitting = false;
+ 
+   SessionBus primaryBus;
+   SingleInstance primary(&primaryBus, kId);
+@@ -51,12 +53,20 @@ int main() {
+                     opened = uris;
+                     openToken = token;
+                   },
++              .action = [&](const auto&, const auto&, const auto&) { ++actions; },
++              .quitting = [&] { return quitting.load(); },
+           }
+   );
+   expect(role == SingleInstance::Role::Primary, "the first claim owns the name");
+   // The primary answers on its own thread, as its app loop would, while the second launch blocks in its call.
+   primaryBus.connection().enterEventLoopAsync();
+ 
++  {
++    SessionBus serviceBus;
++    SingleInstance service(&serviceBus, kId);
++    expect(service.claim({}, {}, {}, true) == SingleInstance::Role::AlreadyRunning, "service start finds the owner");
++    expect(activations == 0, "a second service start must not synthesize Activate on the owner");
++  }
+   ::setenv("XDG_ACTIVATION_TOKEN", "token-42", 1);
+   {
+     SessionBus secondBus;
+@@ -97,6 +107,27 @@ int main() {
+ 
+   expect(SingleInstance(nullptr, kId).claim({}, {}) == SingleInstance::Role::Alone, "no bus runs alone");
+ 
++  // Exercise the method boundary directly: this is not an assertion that a later poll source runs after quit.
++  quitting = true;
++  {
++    SessionBus sender;
++    SingleInstance late(&sender, kId);
++    expect(!late.forwardIfRunning({}, {}), "a quitting owner does not acknowledge Activate");
++    expect(!late.forwardIfRunning({"file:///tmp/late"}, {}), "a quitting owner does not acknowledge Open");
++    expect(!late.forwardIfRunning({}, "new-window"), "a quitting owner does not acknowledge ActivateAction");
++    auto proxy = sdbus::createProxy(sender.connection(), sdbus::ServiceName{kId},
++                                    sdbus::ObjectPath{SingleInstance::objectPathFor(kId)});
++    bool rejected = false;
++    try {
++      proxy->callMethod("Activate").onInterface("org.freedesktop.Application")
++          .withArguments(std::map<std::string, sdbus::Variant>{});
++    } catch (const sdbus::Error& e) {
++      rejected = e.getName() == "dev.andromeda.Application.Quitting";
++    }
++    expect(rejected, "explicit rejection is distinguishable from transport failure");
++    const std::scoped_lock guard(lock);
++    expect(activations == 2 && actions == 0 && opened.size() == 2, "rejected requests were not adopted");
++  }
+   primaryBus.connection().leaveEventLoop();
+   return g_failures == 0 ? 0 : 1;
+ }
+diff --git a/libdesk-system/src/core/process/process.cpp b/libdesk-system/src/core/process/process.cpp
+index fffa7440a1d7f5a01d860cdfa22bb3f9edb093bb..44e98959cbc1efe38418c96e8583f3a68e296efd 100644
+--- a/libdesk-system/src/core/process/process.cpp
++++ b/libdesk-system/src/core/process/process.cpp
+@@ -753,7 +753,7 @@ namespace {
+   // StartTransientUnit with the properties systemd-run sends for the same arguments, without its process start.
+   bool startSystemdServiceOverBus(
+       const std::vector<std::string>& args, const std::string& activationToken, const std::string& workingDir,
+-      const std::string& unit, bool launchBoost
++      const std::string& unit, bool launchBoost, const std::function<void()>& onUnconfirmed
+   ) {
+     sdbus::IProxy* manager = systemdManager();
+     const std::string executable = resolveCommand(args.front());
+@@ -806,9 +806,10 @@ namespace {
+               unit, std::string("fail"), properties,
+               std::vector<sdbus::Struct<std::string, std::vector<Property>>>{}
+           )
+-          .uponReplyInvoke([unit](std::optional<sdbus::Error> error, const sdbus::ObjectPath& /*job*/) {
++          .uponReplyInvoke([unit, onUnconfirmed](std::optional<sdbus::Error> error, const sdbus::ObjectPath& /*job*/) {
+             if (error.has_value()) {
+               kLog.error("launch: StartTransientUnit {} failed: {}", unit, error->getMessage());
++              if (onUnconfirmed) onUnconfirmed();
+             }
+           });
+     } catch (const sdbus::Error& e) {
+@@ -868,14 +869,14 @@ namespace {
+ 
+   bool startSystemdService(
+       const std::vector<std::string>& args, const std::string& activationToken, const std::string& workingDir,
+-      const std::string& appName
++      const std::string& appName, const std::function<void()>& onUnconfirmed
+   ) {
+     std::string uuid = StringUtils::generateUuid();
+     std::erase(uuid, '-');
+     const std::string busUnit = !appName.empty()
+         ? std::format("app-{}@{}.service", escapeSystemdUnitName(appName), uuid)
+         : std::format("app-noctalia-{}.service", uuid);
+-    if (!uuid.empty() && startSystemdServiceOverBus(args, activationToken, workingDir, busUnit, !appName.empty())) {
++    if (!uuid.empty() && startSystemdServiceOverBus(args, activationToken, workingDir, busUnit, !appName.empty(), onUnconfirmed)) {
+       return true;
+     }
+     std::vector<std::string> systemdArgs;
+@@ -936,10 +937,9 @@ namespace {
+             .stdOut = [](std::string_view) {},
+             .stdErr = [](std::string_view) {},
+             .onExit =
+-                [](process::RunResult result) {
++                [onUnconfirmed](process::RunResult result) {
+                   if (result.exitCode != 0) {
+-                    // We'd like to show a toast or notification here, but the callback is not on the UI thread, so
+-                    // unclear how to
++                    if (onUnconfirmed) onUnconfirmed();
+                     kLog.error(
+                         "startSystemdService: systemd-run failed with exit code {}: {}", result.exitCode, result.err
+                     );
+@@ -1556,7 +1556,7 @@ namespace process {
+ 
+   bool runAsyncAsSystemdService(
+       const std::vector<std::string>& args, const std::string& appName, const std::string& activationToken,
+-      const std::string& workingDir
++      const std::string& workingDir, [[maybe_unused]] std::function<void()> onUnconfirmed
+   ) {
+ #ifdef __linux__
+     if (args.empty() || args.front().empty()) {
+@@ -1581,7 +1581,7 @@ namespace process {
+         case Refused:
+           break;
+       }
+-      return startSystemdService(args, activationToken, workingDir, appName);
++      return startSystemdService(args, activationToken, workingDir, appName, onUnconfirmed);
+     }
+ #endif
+     return runAsync(args, activationToken, workingDir);
+diff --git a/libdesk-system/src/core/process/process.h b/libdesk-system/src/core/process/process.h
+index d21bca83bc8f3ee04b0cbc22b60a6fde9bf9a779..33a8a4389b2efeab8c7e29faa700367d2aba67ee 100644
+--- a/libdesk-system/src/core/process/process.h
++++ b/libdesk-system/src/core/process/process.h
+@@ -126,6 +126,6 @@ namespace process {
+   [[nodiscard]] bool runningUnderSystemdUserManager();
+   [[nodiscard]] bool runAsyncAsSystemdService(
+       const std::vector<std::string>& args, const std::string& appName, const std::string& activationToken = {},
+-      const std::string& workingDir = {}
++      const std::string& workingDir = {}, std::function<void()> onUnconfirmed = {}
+   );
+ } // namespace process
+diff --git a/libdesk-ui/assets/translations/en.json b/libdesk-ui/assets/translations/en.json
+index 3215ccc0403c31a9a66a3b4df5928f65fd54604f..c2e28f32432ef711acc07f628f4a5e9b221b021f 100644
+--- a/libdesk-ui/assets/translations/en.json
++++ b/libdesk-ui/assets/translations/en.json
+@@ -1381,6 +1381,8 @@
+       "close-all": "Close All"
+     },
+     "launcher": "Launcher",
++    "launch-unconfirmed": "Couldn’t confirm that the window opened",
++    "launch-unfocused": "The window opened but didn’t come to the front",
+     "trash": "Trash",
+     "trash-menu": {
+       "hide": "Hide Trash",
+diff --git a/libdesk-ui/src/core/deferred_close.h b/libdesk-ui/src/core/deferred_close.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1f6776e43a1b965fa52012728c0ee47da678bd0
+--- /dev/null
++++ b/libdesk-ui/src/core/deferred_close.h
+@@ -0,0 +1,30 @@
++#pragma once
++
++#include "core/deferred_call.h"
++
++#include <functional>
++#include <memory>
++#include <utility>
++
++// Closing is deferred and a guard can refuse it. Keep a window drawable, but not a launch target, until all
++// its queued close callbacks finish. A callback may queue another close or destroy the owner synchronously.
++class DeferredClose {
++public:
++  [[nodiscard]] bool pending() const noexcept { return !m_pending.expired(); }
++
++  void post(std::weak_ptr<const void> alive, std::function<void()> callback) {
++    auto ticket = m_pending.lock();
++    if (!ticket) {
++      ticket = std::make_shared<Ticket>();
++      m_pending = ticket;
++    }
++    DeferredCall::callLaterIfAlive(std::move(alive), [ticket = std::move(ticket), callback = std::move(callback)]() mutable {
++      callback();
++      ticket.reset(); // takePending() can still own the callback until the end of the batch
++    });
++  }
++
++private:
++  struct Ticket {};
++  std::weak_ptr<Ticket> m_pending;
++};
+diff --git a/libdesk-ui/src/platform/toplevel.h b/libdesk-ui/src/platform/toplevel.h
+index 6fe2318872852d40a325b75eab52c1b789c49e80..b9b05cb9a49815547c9c3f7e84556dbae5201983 100644
+--- a/libdesk-ui/src/platform/toplevel.h
++++ b/libdesk-ui/src/platform/toplevel.h
+@@ -110,4 +110,6 @@ public:
+ 
+   // Returns the leading inset for the host's window buttons, or 0 for client controls. Pass 0 to hide.
+   [[nodiscard]] virtual float setNativeWindowControls(float /*headerHeight*/) { return 0.0F; }
++  // A native close is waiting for delivery to the application, which can still refuse it.
++  [[nodiscard]] virtual bool closePending() const noexcept { return false; }
+ };
+diff --git a/libdesk-ui/src/wayland/activation_requests.h b/libdesk-ui/src/wayland/activation_requests.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2d24cfca6748c5229fba8ca1bec1a148099dd04
+--- /dev/null
++++ b/libdesk-ui/src/wayland/activation_requests.h
+@@ -0,0 +1,60 @@
++#pragma once
++
++#include "core/timer_manager.h"
++
++#include <chrono>
++#include <functional>
++#include <memory>
++#include <string>
++#include <unordered_map>
++#include <utility>
++
++struct xdg_activation_token_v1;
++
++namespace wayland {
++
++  // Wayland replies and the timeout run on the same main loop. Retire the proxy
++  // and timer before calling the client, which may re-enter or close the display.
++  class ActivationRequests {
++  public:
++    using Token = xdg_activation_token_v1;
++    using Done = std::function<void(std::string)>;
++    using Destroy = void (*)(Token*);
++
++    ActivationRequests() = default;
++    ActivationRequests(const ActivationRequests&) = delete;
++    ActivationRequests& operator=(const ActivationRequests&) = delete;
++
++    void add(Token* token, Destroy destroy, Done done, std::chrono::milliseconds budget = std::chrono::seconds(1)) {
++      const auto [it, inserted] = m_pending.try_emplace(token, token, destroy, std::move(done), Clock::now() + budget);
++      if (!inserted) return;
++      it->second.timer.start(budget, [this, token] { finish(token, {}); });
++    }
++
++    void finish(Token* token, std::string value) {
++      const auto it = m_pending.find(token);
++      if (it == m_pending.end()) return;
++      if (Clock::now() >= it->second.deadline) value.clear();
++      auto done = std::move(it->second.done);
++      m_pending.erase(it);
++      done(std::move(value));
++    }
++
++    // Disconnect cancels requests silently: the clients may already be tearing down.
++    void clear() { m_pending.clear(); }
++
++  private:
++    using Clock = std::chrono::steady_clock;
++    struct Pending {
++      Pending(Token* proxy, Destroy destroy, Done callback, Clock::time_point end)
++          : token(proxy, destroy), done(std::move(callback)), deadline(end) {}
++
++      std::unique_ptr<Token, Destroy> token;
++      Done done;
++      Clock::time_point deadline;
++      Timer timer;
++    };
++    std::unordered_map<Token*, Pending> m_pending;
++  };
++
++} // namespace wayland
+diff --git a/libdesk-ui/src/wayland/toplevel_surface.cpp b/libdesk-ui/src/wayland/toplevel_surface.cpp
+index d882180b06469bc69c10a827073ac7c4468e0fd9..9b83d36661e52f2209afdca18651fe88bc631338 100644
+--- a/libdesk-ui/src/wayland/toplevel_surface.cpp
++++ b/libdesk-ui/src/wayland/toplevel_surface.cpp
+@@ -1,6 +1,5 @@
+ #include "wayland/toplevel_surface.h"
+ 
+-#include "core/deferred_call.h"
+ #include "core/log.h"
+ #include "dsk-app-menu-v1-client-protocol.h"
+ #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
+@@ -353,7 +352,7 @@ void ToplevelSurface::handleToplevelClose(void* data, xdg_toplevel* /*toplevel*/
+     self->setRunning(false);
+     return;
+   }
+-  DeferredCall::callLaterIfAlive(self->m_alive, [self] {
++  self->m_deferredClose.post(self->m_alive, [self] {
+     if (self->m_closedCallback) {
+       self->m_closedCallback();
+     }
+diff --git a/libdesk-ui/src/wayland/toplevel_surface.h b/libdesk-ui/src/wayland/toplevel_surface.h
+index e8043d8a0d7e309415fc4e86297e664b32dd4439..b9e644679605ee3efb0b0974e2c44622c5801386 100644
+--- a/libdesk-ui/src/wayland/toplevel_surface.h
++++ b/libdesk-ui/src/wayland/toplevel_surface.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "core/deferred_close.h"
+ #include "platform/toplevel.h"
+ #include "wayland/surface.h"
+ 
+@@ -28,6 +29,7 @@ public:
+   bool initialize(wl_output* output, const ToplevelSurfaceConfig& config);
+ 
+   void setClosedCallback(std::function<void()> callback) override;
++  [[nodiscard]] bool closePending() const noexcept override { return m_deferredClose.pending(); }
+   void setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) override;
+   void setTitle(const std::string& title) override;
+   void beginMove(std::uint32_t serial) override;
+@@ -78,6 +80,7 @@ private:
+   dsk_app_menu_v1* m_menuBar = nullptr; // made on the first non-empty setMenuBar
+   std::function<void(std::uint32_t)> m_menuActivated;
+   std::function<void()> m_closedCallback;
++  DeferredClose m_deferredClose;
+   // The closed callback runs deferred, out of the Wayland event, and only while this surface lives: an owner that
+   // replaced the surface in between never gets the old surface's close.
+   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+diff --git a/libdesk-ui/src/wayland/wayland_connection.cpp b/libdesk-ui/src/wayland/wayland_connection.cpp
+index 8fec3bd66ed3c03f25aeea5573b7fbe77955818e..137f61fb75aebbc8b6d3d2d88dead2fcabaa6904 100644
+--- a/libdesk-ui/src/wayland/wayland_connection.cpp
++++ b/libdesk-ui/src/wayland/wayland_connection.cpp
+@@ -1052,20 +1052,26 @@ std::string WaylandConnection::requestActivationToken(wl_surface* surface, const
+ void WaylandConnection::requestTokenAsync(
+     wl_surface* surface, const std::string& appId, bool inputBacked, std::function<void(std::string token)> done
+ ) const {
+-  if (m_xdgActivation == nullptr || m_display == nullptr) {
++  if (m_xdgActivation == nullptr || m_display == nullptr || (inputBacked && m_seatHandler.seat() == nullptr)) {
+     done({});
+     return;
+   }
+-  using Done = std::function<void(std::string)>;
+   auto* token = xdg_activation_v1_get_activation_token(m_xdgActivation);
++  if (token == nullptr) {
++    done({});
++    return;
++  }
+   static const xdg_activation_token_v1_listener tokenListener = {
+       .done = [](void* data, xdg_activation_token_v1* activationToken, const char* tokenStr) {
+-        const std::unique_ptr<Done> callback(static_cast<Done*>(data));
+-        xdg_activation_token_v1_destroy(activationToken);
+-        (*callback)(tokenStr);
++        static_cast<wayland::ActivationRequests*>(data)->finish(activationToken, tokenStr);
+       },
+   };
+-  xdg_activation_token_v1_add_listener(token, &tokenListener, new Done(std::move(done)));
++  // A stalled token is no more authority than a missing protocol. Never issue a fresh one on timeout.
++  m_tokenRequests.add(token, xdg_activation_token_v1_destroy, std::move(done));
++  if (xdg_activation_token_v1_add_listener(token, &tokenListener, &m_tokenRequests) != 0) {
++    m_tokenRequests.finish(token, {});
++    return;
++  }
+   if (inputBacked) {
+     xdg_activation_token_v1_set_serial(token, m_seatHandler.activationSerial(), m_seatHandler.seat());
+   }
+@@ -1873,6 +1879,7 @@ void WaylandConnection::cleanup() {
+     m_decorationManager = nullptr;
+   }
+ 
++  m_tokenRequests.clear();
+   if (m_xdgActivation != nullptr) {
+     xdg_activation_v1_destroy(m_xdgActivation);
+     m_xdgActivation = nullptr;
+diff --git a/libdesk-ui/src/wayland/wayland_connection.h b/libdesk-ui/src/wayland/wayland_connection.h
+index 4ef6df08db9062b74bf7878346202f254a5144b8..bceb9a2171dd98e9f82639353ea38e38718ec5ae 100644
+--- a/libdesk-ui/src/wayland/wayland_connection.h
++++ b/libdesk-ui/src/wayland/wayland_connection.h
+@@ -3,6 +3,7 @@
+ #include "platform/display.h"
+ #include "platform/output_id.h"
+ #include "ui/signal.h"
++#include "wayland/activation_requests.h"
+ #include "wayland/output_scale.h"
+ #include "wayland/wayland_seat.h"
+ 
+@@ -277,7 +278,7 @@ public:
+   [[nodiscard]] std::string requestActivationToken(wl_surface* surface, const std::string& appId = {}) const;
+   // Raises and focuses surface with a token from another client (a second app launch); no-op without a token.
+   void activateSurface(wl_surface* surface, const std::string& token) const;
+-  // The same token without a blocking roundtrip: `done` runs from the event loop with it ("" without xdg-activation).
++  // Nonblocking. `done` receives "" without xdg-activation or after one second; disconnect cancels it.
+   void requestActivationTokenAsync(
+       wl_surface* surface, const std::string& appId, std::function<void(std::string token)> done
+   ) const;
+@@ -300,6 +301,7 @@ public:
+   [[nodiscard]] std::vector<std::string> keyboardLayoutNames() const;
+   [[nodiscard]] WaylandSeat::LockKeysState keyboardLockKeysState() const;
+   [[nodiscard]] std::uint32_t lastInputSerial() const noexcept override;
++  [[nodiscard]] std::uint32_t activationSerial() const noexcept { return m_seatHandler.activationSerial(); }
+   [[nodiscard]] double userIdleSeconds() const noexcept;
+   [[nodiscard]] bool hasFreshPointerOutput(std::chrono::milliseconds maxAge) const noexcept;
+   [[nodiscard]] wl_output* outputForSurface(wl_surface* surface) const noexcept;
+@@ -393,6 +395,7 @@ private:
+   wp_cursor_shape_manager_v1* m_cursorShapeManager = nullptr;
+   zwp_pointer_gestures_v1* m_pointerGestures = nullptr;
+   xdg_activation_v1* m_xdgActivation = nullptr;
++  mutable wayland::ActivationRequests m_tokenRequests;
+   xdg_system_bell_v1* m_systemBell = nullptr;
+   zxdg_decoration_manager_v1* m_decorationManager = nullptr;
+   ext_idle_notifier_v1* m_idleNotifier = nullptr;
+diff --git a/shell/meson.build b/shell/meson.build
+index 7d022933ae5717b6792c5f29b9874d3e21d9198a..135341ffc5d3fde2ade76b417536092c4eb4b79c 100644
+--- a/shell/meson.build
++++ b/shell/meson.build
+@@ -1309,8 +1309,10 @@ if build_tests
+     'desktop_widget_output',
+     'disk_mounts',
+     'dock_edge_overlap',
++    'dock_launch',
+     'dock_pinned_apps',
+     'dock_preview',
++    'dock_shelf_press',
+     'dock_slide',
+     'dock_state',
+     'enterprise_credentials',
+@@ -1593,6 +1595,15 @@ if build_tests
+       args: ['--', secret_collection_probe_integration_exe.full_path()],
+       depends: secret_collection_probe_integration_exe,
+     )
++    dock_launch_bus_exe = executable('dock_launch_bus_test',
++      sources: files('tests/dock_launch_bus_test.cpp'),
++      dependencies: noctalia_core_dep,
++      override_options: ['b_ndebug=false'],
++    )
++    test('dock_launch_bus', dbus_run_session,
++      args: ['--', dock_launch_bus_exe.full_path()],
++      depends: dock_launch_bus_exe,
++    )
+     secret_service_prompt_integration_exe = executable('secret_service_prompt_integration_test',
+       sources: files('tests/secret_service_prompt_integration_test.cpp'),
+       dependencies: noctalia_core_dep,
+diff --git a/shell/src/compositors/andromeda/andromeda_workspace_backend.cpp b/shell/src/compositors/andromeda/andromeda_workspace_backend.cpp
+index 161bdeb60507d871c21f78d271ebd5b571351328..b41017b0bc4c321b9d7f9997dc7af5b837383802 100644
+--- a/shell/src/compositors/andromeda/andromeda_workspace_backend.cpp
++++ b/shell/src/compositors/andromeda/andromeda_workspace_backend.cpp
+@@ -199,6 +199,12 @@ bool AndromedaWorkspaceBackend::focusWindowById(const std::string& windowId, boo
+   return m_runtime.requestAction(std::string(warpPointer ? "window-focus-warp:" : "window-focus:") + windowId);
+ }
+ 
++compositors::WindowActionResult AndromedaWorkspaceBackend::requestExactFocus(const std::string& id) {
++  const auto reply = m_runtime.commandResult("msg", "window-focus:" + id);
++  return reply.has_value() ? compositors::WindowActionResult::Submitted
++                           : compositors::classifyFocusError(id, reply.error());
++}
++
+ std::optional<std::string> AndromedaWorkspaceBackend::focusedWindowId() const { return m_focusedWindowId; }
+ 
+ bool AndromedaWorkspaceBackend::closeWindowById(const std::string& windowId) {
+diff --git a/shell/src/compositors/andromeda/andromeda_workspace_backend.h b/shell/src/compositors/andromeda/andromeda_workspace_backend.h
+index 4244ef85346ee8099ccd66a9c61c8bd509a1d9a8..725a99c511bb0d7ea76d8731f12bdb1f7d6d1a49 100644
+--- a/shell/src/compositors/andromeda/andromeda_workspace_backend.h
++++ b/shell/src/compositors/andromeda/andromeda_workspace_backend.h
+@@ -54,6 +54,7 @@ public:
+   [[nodiscard]] bool hasExactWindowIdentity() const noexcept override { return true; }
+   [[nodiscard]] std::optional<std::string> focusedWindowId() const override;
+   bool focusWindowById(const std::string& windowId, bool warpPointer = false) override;
++  compositors::WindowActionResult requestExactFocus(const std::string& id) override;
+   bool closeWindowById(const std::string& windowId) override;
+   [[nodiscard]] std::optional<WindowMinimizeState> windowMinimizeState(std::string_view windowId) const override;
+   bool minimizeWindowById(const std::string& windowId) override;
+diff --git a/shell/src/compositors/compositor_platform.cpp b/shell/src/compositors/compositor_platform.cpp
+index 96a6e5efdae5fff9dceea4b0ea094bb1a7762bd0..b29a4292b1251c3398d84216f5ec977a0e7d822b 100644
+--- a/shell/src/compositors/compositor_platform.cpp
++++ b/shell/src/compositors/compositor_platform.cpp
+@@ -525,18 +525,23 @@ void CompositorPlatform::activateToplevelForAppId(std::string_view appId) {
+   activateToplevelInfo(windows.back());
+ }
+ 
+-void CompositorPlatform::activateToplevelInfo(const ToplevelInfo& window) {
++compositors::WindowActionResult CompositorPlatform::activateToplevelInfo(const ToplevelInfo& window) {
++  using enum compositors::WindowActionResult;
+   if (window.exactIdentity && !window.identifier.empty() && m_workspaceMetadataBackend != nullptr) {
+-    (void)m_workspaceMetadataBackend->focusWindowById(window.identifier);
+-    return;
++    if (window.extHandle != nullptr && m_wayland.extHandleForIdentifier(window.identifier) != window.extHandle) {
++      return Unconfirmed; // A broken identity join alone does not prove the window is gone.
++    }
++    return m_workspaceMetadataBackend->requestExactFocus(window.identifier);
+   }
+   if (window.handle != nullptr) {
+     activateToplevel(window.handle);
+-    return;
++    return Submitted;
+   }
+   if (!window.identifier.empty()) {
+     focusCompositorWindow(window.identifier);
++    return Submitted;
+   }
++  return Unconfirmed;
+ }
+ 
+ std::optional<WindowMinimizeState> CompositorPlatform::windowMinimizeState(const ToplevelInfo& window) const {
+@@ -557,7 +562,7 @@ bool CompositorPlatform::minimizeToplevelInfo(const ToplevelInfo& window) {
+   return m_workspaceMetadataBackend->minimizeWindowById(window.identifier);
+ }
+ 
+-void CompositorPlatform::activateOrMinimizeToplevelInfo(const ToplevelInfo& window) {
++compositors::WindowActionResult CompositorPlatform::activateOrMinimizeToplevelInfo(const ToplevelInfo& window) {
+   const auto state = windowMinimizeState(window);
+   const auto active = activeToplevel();
+   const bool focused = window.handle != nullptr ? active.has_value() && active->handle == window.handle
+@@ -565,10 +570,10 @@ void CompositorPlatform::activateOrMinimizeToplevelInfo(const ToplevelInfo& wind
+       ? focusedCompositorWindowId() == std::optional(window.identifier)
+       : active.has_value() && !window.identifier.empty() && active->identifier == window.identifier;
+   if (state.has_value() && !state->minimized && state->minimizable && focused) {
+-    (void)minimizeToplevelInfo(window);
+-    return;
++    return minimizeToplevelInfo(window) ? compositors::WindowActionResult::Minimized
++                                        : compositors::WindowActionResult::Unconfirmed;
+   }
+-  activateToplevelInfo(window);
++  return activateToplevelInfo(window);
+ }
+ 
+ std::optional<bool> CompositorPlatform::hasUnminimizedToplevels(wl_output* outputFilter) const {
+diff --git a/shell/src/compositors/compositor_platform.h b/shell/src/compositors/compositor_platform.h
+index df1d7f31522f0af0254b6820e163bb5cd08ea8da..5ca95c7b0637b8d709a14199a9f608cb4bf41f72 100644
+--- a/shell/src/compositors/compositor_platform.h
++++ b/shell/src/compositors/compositor_platform.h
+@@ -109,9 +109,9 @@ public:
+   [[nodiscard]] bool containsWlrToplevelHandle(zwlr_foreign_toplevel_handle_v1* handle) const;
+   void activateToplevel(zwlr_foreign_toplevel_handle_v1* handle);
+   void activateToplevelForAppId(std::string_view appId);
+-  void activateToplevelInfo(const ToplevelInfo& window);
++  compositors::WindowActionResult activateToplevelInfo(const ToplevelInfo& window);
+   // Primary click on one window; multi-window cycling continues to use activation.
+-  void activateOrMinimizeToplevelInfo(const ToplevelInfo& window);
++  compositors::WindowActionResult activateOrMinimizeToplevelInfo(const ToplevelInfo& window);
+   [[nodiscard]] std::optional<WindowMinimizeState> windowMinimizeState(const ToplevelInfo& window) const;
+   [[nodiscard]] bool minimizeToplevelInfo(const ToplevelInfo& window);
+   [[nodiscard]] std::optional<bool> hasUnminimizedToplevels(wl_output* outputFilter) const;
+diff --git a/shell/src/compositors/workspace_backend.h b/shell/src/compositors/workspace_backend.h
+index 8c5c88cc68f7d51bd4a922d466e8169328c2b1e0..bf5c26af0f4f79c52966fa4d8d0fec675b2ddcd1 100644
+--- a/shell/src/compositors/workspace_backend.h
++++ b/shell/src/compositors/workspace_backend.h
+@@ -170,6 +170,14 @@ public:
+ 
+ namespace compositors {
+ 
++  enum class WindowActionResult { Submitted, Minimized, Missing, Unconfirmed };
++
++  // Only an explicit rejection naming the requested ext identifier permits a launch instead.
++  inline WindowActionResult classifyFocusError(const std::string& windowId, const std::string& error) {
++    return !windowId.empty() && error == "unknown window: " + windowId
++        ? WindowActionResult::Missing : WindowActionResult::Unconfirmed;
++  }
++
+   class WorkspaceMetadataBackend {
+   public:
+     using ChangeCallback = std::function<void()>;
+@@ -208,6 +216,9 @@ namespace compositors {
+     // distinctly from WorkspaceBackend::focusWindow so backends that implement
+     // both interfaces don't hit a conflicting-return-type override.
+     virtual bool focusWindowById(const std::string& /*windowId*/, bool /*warpPointer*/ = false) { return false; }
++    virtual WindowActionResult requestExactFocus(const std::string& id) {
++      return focusWindowById(id) ? WindowActionResult::Submitted : WindowActionResult::Unconfirmed;
++    }
+     virtual bool closeWindowById(const std::string& /*windowId*/) { return false; }
+     [[nodiscard]] virtual std::optional<WindowMinimizeState> windowMinimizeState(std::string_view /*windowId*/) const {
+       return std::nullopt;
+diff --git a/shell/src/shell/dock/dock.cpp b/shell/src/shell/dock/dock.cpp
+index 0e9fb1f6cb39d9220f2c592b9f08729be3876501..bab45320e03a91a6e39b2157f7ce44857a5c0f97 100644
+--- a/shell/src/shell/dock/dock.cpp
++++ b/shell/src/shell/dock/dock.cpp
+@@ -6,6 +6,8 @@
+ #include "core/files/directory_watcher.h"
+ #include "core/log.h"
+ #include "ipc/ipc_service.h"
++#include "i18n/i18n.h"
++#include "notification/notifications.h"
+ #include "render/animation/motion_service.h"
+ #include "render/scene/node.h"
+ #include "shell/chrome_motion.h"
+@@ -21,6 +23,7 @@
+ #include "shell/dock/pinned_apps.h"
+ #include "shell/panel/panel_manager.h"
+ #include "shell/tooltip/tooltip_manager.h"
++#include "system/app_identity.h"
+ #include "system/desktop_entry.h"
+ #include "system/desktop_entry_launch.h"
+ #include "ui/app_icon_colorization.h"
+@@ -249,15 +252,11 @@ namespace {
+     return window.handle != nullptr || !window.identifier.empty();
+   }
+ 
+-  [[nodiscard]] const ToplevelInfo* newestActivatableWindow(const std::vector<ToplevelInfo>& windows) {
+-    const ToplevelInfo* best = nullptr;
+-    for (const auto& window : windows) {
+-      if (!canActivateWindow(window)) {
+-        continue;
+-      }
+-      best = &window;
++  std::string activeWorkspaceId(const CompositorPlatform& platform, wl_output* output) {
++    for (const auto& workspace : platform.workspaces(output)) {
++      if (workspace.active) return workspace.id;
+     }
+-    return best;
++    return {};
+   }
+ 
+   [[nodiscard]] bool matchesActiveWindow(
+@@ -384,7 +383,14 @@ namespace {
+ // ── Lifecycle ─────────────────────────────────────────────────────────────────
+ 
+ Dock::Dock() : m_transition(transitionHooks()) {}
+-Dock::~Dock() = default;
++Dock::~Dock() { cancelLaunches(); }
++
++void Dock::cancelLaunches() {
++  m_launchFocus.cancel();
++  for (const auto& launch : m_launches) launch.attempt->retired = true;
++  m_launches.clear();
++  m_launchTimer.stop();
++}
+ 
+ bool Dock::initialize(
+     CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext,
+@@ -578,6 +584,7 @@ void Dock::suppressDisplay() {
+     return;
+   }
+   m_overlayDisplaySuppressed = true;
++  cancelLaunches();
+   m_hadInstancesBeforeOverlaySuppress = !m_instances.empty();
+   closeAllInstances();
+ }
+@@ -640,6 +647,7 @@ void Dock::onOutputChange() {
+     return;
+   }
+   syncInstances();
++  tryFulfillPendingLaunchFocus();
+ }
+ 
+ void Dock::setShelf(shelf::Store* store, std::function<void()> changed) {
+@@ -665,8 +673,10 @@ bool Dock::visibleOn(wl_output* output) const {
+ 
+ void Dock::shelfChanged() {
+   for (auto& inst : m_instances) {
+-    ++inst->modelSerial; // The top three can change without a count change.
+-    if (inst->surface) inst->surface->requestLayout();
++    if (!inst->config.showStacks) continue;
++    // A fan can change without a count change. Never defer removal on lock or teardown.
++    inst->shelfDirty = m_shelf != nullptr && m_shelf->enabled();
++    if (inst->surface) inst->surface->requestUpdate();
+   }
+ }
+ 
+@@ -948,6 +958,9 @@ void Dock::onWorkspaceChanged() {
+   if (m_platform == nullptr || m_overlayDisplaySuppressed) {
+     return;
+   }
++  // Workspace/focus events can occur without a toplevel change. Retire at the
++  // first mismatch: coming back to the same workspace must not revive a token.
++  tryFulfillPendingLaunchFocus();
+   scheduleSmartAutoHideReevaluation();
+ }
+ 
+@@ -1341,12 +1354,17 @@ bool Dock::syncInstanceModel(shell::dock::DockInstance& instance) {
+   shell::dock::keepRunningItemOrder(instance.snapshot, next);
+   if (m_shelf && instance.config.showStacks) shell::dock::appendStacks(next, *m_shelf);
+ 
+-  const bool needRebuild = instance.snapshot.sourceSerial != next.sourceSerial
+-      || instance.snapshot.filterOutput != next.filterOutput
+-      || !shell::dock::sameDockItemSet(instance.snapshot, next);
+-  instance.snapshot = std::move(next);
+-
+-  return needRebuild;
++  bool appPressed = false;
++  if (instance.shelfDirty && instance.inputDispatcher.pointerCaptured()) {
++    for (std::size_t i = 0; i < instance.items.size() && i < instance.snapshot.items.size(); ++i) {
++      const auto* area = instance.items[i].area;
++      if (area != nullptr && area->pressed() && instance.snapshot.items[i].stack == shell::dock::Stack::None) {
++        appPressed = true;
++        break;
++      }
++    }
++  }
++  return shell::dock::applyDockSnapshot(instance.snapshot, std::move(next), instance.shelfDirty, appPressed);
+ }
+ 
+ // ── Private: item population ──────────────────────────────────────────────────
+@@ -1652,84 +1670,109 @@ void Dock::closeItemMenu() {
+   shell::dock::startHideFadeOut(*owner);
+ }
+ 
+-void Dock::tryFulfillPendingLaunchFocus() {
+-  if (m_platform == nullptr || !m_pendingLaunchFocus.has_value()) {
+-    return;
+-  }
++bool Dock::launchOriginCurrent(const shell::dock::LaunchObservation& launch) const {
++  if (!m_launchFocus.current({launch.attempt->id}) || m_overlayDisplaySuppressed) return false;
++  const auto& outputs = m_platform->outputs();
++  const auto it = std::ranges::find(outputs, launch.output, &WaylandOutput::name);
++  return it != outputs.end() && it->output != nullptr
++      && launch.originCurrent(m_platform->wayland().activationSerial(), activeWorkspaceId(*m_platform, it->output),
++                              m_platform->focusedCompositorWindowId());
++}
+ 
+-  PendingLaunchFocus pending = *m_pendingLaunchFocus;
+-  if (std::chrono::steady_clock::now() > pending.deadline) {
+-    m_pendingLaunchFocus.reset();
++void Dock::scheduleLaunchDeadline() {
++  if (m_launches.empty()) {
++    m_launchTimer.stop();
+     return;
+   }
++  // Insertion order is deadline order. Compositor changes drive normal completion;
++  // one wake handles even a silent worker, bus, application or compositor.
++  const auto delay = m_launches.front().attempt->deadline - std::chrono::steady_clock::now();
++  m_launchTimer.start(std::chrono::ceil<std::chrono::milliseconds>(delay), [this] { tryFulfillPendingLaunchFocus(); });
++}
+ 
+-  auto windowsOnTarget =
+-      shell::dock::windowsForDockItem(*m_platform, pending.idLower, pending.wmClassLower, pending.targetOutput);
+-  std::optional<ToplevelInfo> window;
+-  if (const ToplevelInfo* candidate = newestActivatableWindow(windowsOnTarget); candidate != nullptr) {
+-    window = *candidate;
+-  }
+-  if (!window.has_value()) {
+-    auto windows =
+-        shell::dock::windowsForDockItem(*m_platform, pending.idLower, pending.wmClassLower, pending.outputFilter);
+-    if (windows.empty() && pending.outputFilter != nullptr) {
+-      windows = shell::dock::windowsForDockItem(*m_platform, pending.idLower, pending.wmClassLower, nullptr);
+-    }
+-    const ToplevelInfo* candidate = newestActivatableWindow(windows);
+-    if (candidate == nullptr) {
+-      return;
++void Dock::tryFulfillPendingLaunchFocus() {
++  if (m_platform == nullptr || m_launches.empty()) return;
++  using Result = shell::dock::LaunchObservation::Result;
++  using Stage = desktop_entry_launch::Attempt::Stage;
++  const auto now = std::chrono::steady_clock::now();
++  const auto focused = m_platform->focusedCompositorWindowId();
++  std::vector<std::pair<std::string, Result>> notices;
++  std::vector<std::uint64_t> claims;
++  std::optional<std::pair<std::shared_ptr<desktop_entry_launch::Attempt>, ToplevelInfo>> joined;
++  std::erase_if(m_launches, [&](auto& launch) {
++    const bool current = launchOriginCurrent(launch);
++    if (!current) launch.attempt->retired = true;
++    const auto windows = shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower, nullptr);
++    if (launch.attempt->stage == Stage::Join && current && now < launch.attempt->deadline) {
++      const auto& outputs = m_platform->outputs();
++      const auto output = std::ranges::find(outputs, launch.output, &WaylandOutput::name);
++      if (output != outputs.end()) {
++        const auto candidates = shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower,
++                                                               launch.localOnly ? output->output : nullptr);
++        if (candidates.size() == 1 && launch.canResolveJoin(candidates.front(), current, now)) {
++          launch.exactTarget = candidates.front().identifier;
++          launch.attempt->stage = Stage::Focus;
++          if (focused != launch.exactTarget) joined.emplace(launch.attempt, candidates.front());
++        }
++      }
+     }
+-    window = *candidate;
+-    // Landed off the launch monitor; relocate before activate.
+-    if (pending.targetOutput != nullptr) {
+-      m_platform->moveToplevelToOutput(*window, pending.targetOutput);
++    const auto result = launch.observe(windows, focused, claims, now);
++    if (result == Result::Waiting) return false;
++    if (result != Result::Focused && result != Result::Presented) {
++      const auto stage = launch.attempt->stage.load();
++      // Background/tray entries need not open a window. Files always does.
++      if ((launch.exact && launch.expectWindow) || stage == Stage::NotSent || stage == Stage::Unconfirmed) {
++        kLog.warn("dock launch {} for '{}' did not confirm focus (stage {})", launch.attempt->id,
++                  launch.idLower, static_cast<int>(stage));
++        notices.emplace_back(launch.app, result);
++      }
+     }
++    return true;
++  });
++  for (auto& launch : m_launches) {
++    launch.previous.insert(launch.previous.end(), claims.begin(), claims.end());
++  }
++  scheduleLaunchDeadline();
++  if (joined && !joined->first->retired
++      && m_platform->activateToplevelInfo(joined->second) != compositors::WindowActionResult::Submitted) {
++    joined->first->stage = Stage::Unconfirmed;
++  }
++  for (const auto& [app, result] : notices) {
++    notify::info("Andromeda", app, i18n::tr(result == Result::Unfocused ? "dock.launch-unfocused" : "dock.launch-unconfirmed"));
+   }
+-
+-  m_pendingLaunchFocus.reset();
+-  m_platform->activateToplevelInfo(*window);
+ }
+ 
+ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell::dock::DockItemAction& action) {
+   assertDockInitialized(m_platform, m_config, m_renderContext);
+-
+   pruneCachedToplevelHandles();
+-
+-  auto windows = shell::dock::windowsForDockItem(
+-      *m_platform, action.windowLookupIdLower, action.windowLookupWmClassLower,
+-      shell::dock::dockFilterOutput(instance.config, instance.output)
+-  );
+-
+-  if (windows.empty()) {
+-    m_pendingLaunchFocus = PendingLaunchFocus{
+-        .idLower = action.windowLookupIdLower,
+-        .wmClassLower = action.windowLookupWmClassLower,
+-        .outputFilter = shell::dock::dockFilterOutput(instance.config, instance.output),
+-        .targetOutput = instance.output,
+-        .deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8),
+-    };
+-    m_platform->prepareAppLaunchOnOutput(instance.output);
+-    if (instance.clickedItem != nullptr && instance.dsk != nullptr) {
+-      float x = 0.0F;
+-      float y = 0.0F;
+-      Node::absolutePosition(instance.clickedItem, x, y);
+-      (void)instance.dsk->launchFrom(
+-          static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)),
+-          static_cast<int>(std::lround(instance.clickedItem->width())),
+-          static_cast<int>(std::lround(instance.clickedItem->height()))
+-      );
+-    }
+-    launchWithDockToken(*m_platform, *m_config, action.entry, [entry = action.entry](auto options) {
+-      (void)desktop_entry_launch::launchEntry(entry, options);
+-    });
+-    return;
+-  }
+-
+-  if (windows.size() == 1) {
+-    m_platform->activateOrMinimizeToplevelInfo(windows[0]);
+-    return;
+-  }
+-
++  using enum compositors::WindowActionResult;
++  using Attempt = desktop_entry_launch::Attempt;
++  for (const auto& outstanding : m_launches) outstanding.attempt->retired = true;
++  const auto ticket = m_launchFocus.begin();
++  const auto* origin = m_platform->findOutputByWl(instance.output);
++  shell::dock::LaunchObservation launch{
++      .attempt = std::make_shared<Attempt>(ticket.id, Attempt::Clock::now() + std::chrono::seconds(8)),
++      .app = action.entry.name.empty() ? action.entry.id : action.entry.name,
++      .idLower = action.windowLookupIdLower,
++      .wmClassLower = action.windowLookupWmClassLower,
++      .output = origin ? origin->name : 0,
++      .serial = m_platform->wayland().activationSerial(),
++      .workspace = activeWorkspaceId(*m_platform, instance.output),
++      .initialFocus = m_platform->focusedCompositorWindowId(),
++      .expectWindow = desktopEntryAppId(action.entry.id) == "dev.andromeda.Files",
++      .exact = m_platform->hasExactWindowIdentity(),
++      .localOnly = shell::dock::dockFilterOutput(instance.config, instance.output) != nullptr,
++  };
++  const auto startObservation = [&] {
++    m_launches.push_back(launch);
++    if (!m_launchTimer.active()) scheduleLaunchDeadline();
++  };
++  const auto unconfirmed = [&] { notify::info("Andromeda", launch.app, i18n::tr("dock.launch-unconfirmed")); };
++  const auto candidates = [&] {
++    return shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower,
++        shell::dock::dockFilterOutput(instance.config, instance.output));
++  };
++  auto windows = candidates();
+   const auto active = m_platform->activeToplevel();
+   std::string preferredIdentifier;
+   if (const auto it = m_lastActiveIdentifierByAppIdLower.find(action.idLower);
+@@ -1745,11 +1788,76 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
+   const auto focusedCompositorWindowId = m_platform->focusedCompositorWindowId();
+   const std::string_view focusedCompositorWindowIdView =
+       focusedCompositorWindowId.has_value() ? std::string_view(*focusedCompositorWindowId) : std::string_view{};
+-  if (const ToplevelInfo* nextWindow =
+-          nextActivatableWindow(windows, active, focusedCompositorWindowIdView, preferredIdentifier, preferredHandle);
+-      nextWindow != nullptr) {
+-    m_platform->activateToplevelInfo(*nextWindow);
++  // Re-resolve once on a definitive "unknown window: <exact id>" reply. An IPC timeout, a
++  // partial join or a rejected minimize is not permission to create another instance.
++  auto& missing = launch.missing;
++  while (!windows.empty()) {
++    const auto* target = windows.size() == 1 ? &windows.front()
++        : nextActivatableWindow(windows, active, focusedCompositorWindowIdView, preferredIdentifier, preferredHandle);
++    if (target == nullptr) return unconfirmed();
++    const auto result = windows.size() == 1 && missing.empty()
++        ? m_platform->activateOrMinimizeToplevelInfo(*target) : m_platform->activateToplevelInfo(*target);
++    if (result == Minimized) return;
++    if (result == Submitted) {
++      if (launch.expectWindow && target->exactIdentity && target->identifier != launch.initialFocus) {
++        launch.exactTarget = target->identifier;
++        launch.attempt->stage = Attempt::Stage::Focus;
++        startObservation();
++      }
++      return;
++    }
++    if (result != Missing || !target->exactIdentity) return unconfirmed();
++    missing.push_back(target->identifier);
++    windows = candidates();
++    std::erase_if(windows, [&](const auto& w) { return std::ranges::contains(missing, w.identifier); });
++    if (!windows.empty() && missing.size() == 2) return unconfirmed();
+   }
++
++  if (launch.exact) {
++    std::vector<std::string> ext, ipc;
++    for (const auto& w : m_platform->wayland().extWindowsForApp(launch.idLower, launch.wmClassLower)) {
++      ext.push_back(w.identifier);
++    }
++    for (const auto& w : m_platform->workspaceWindowAssignments()) {
++      if (app_identity::matchesLower(StringUtils::toLower(w.appId), launch.idLower, launch.wmClassLower, {}))
++        ipc.push_back(w.windowId);
++    }
++    launch.recordPartial(ext, ipc);
++    if (!launch.partial.empty()) {
++      // Recheck on compositor publication; never Exec or focus by app-id on a partial join.
++      launch.attempt->stage = Attempt::Stage::Join;
++      startObservation();
++      return;
++    }
++  }
++  // Existing windows on another output must not count as a new map.
++  for (const auto& window : shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower, nullptr)) {
++    launch.previous.push_back(window.order);
++  }
++  startObservation();
++  m_platform->prepareAppLaunchOnOutput(instance.output);
++  if (instance.clickedItem != nullptr && instance.dsk != nullptr) {
++    float x = 0.0F;
++    float y = 0.0F;
++    Node::absolutePosition(instance.clickedItem, x, y);
++    (void)instance.dsk->launchFrom(
++        static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)),
++        static_cast<int>(std::lround(instance.clickedItem->width())),
++        static_cast<int>(std::lround(instance.clickedItem->height()))
++    );
++  }
++  launchWithDockToken(*m_platform, *m_config, action.entry,
++      [this, alive = std::weak_ptr(m_alive), launch, entry = action.entry](auto options) {
++        if (alive.expired()) return;
++        if (launch.attempt->retired || !launchOriginCurrent(launch)) {
++          launch.attempt->stage = Attempt::Stage::NotSent;
++          return;
++        }
++        options.attempt = launch.attempt;
++        if (!desktop_entry_launch::launchEntry(entry, options)) {
++          launch.attempt->stage = Attempt::Stage::NotSent;
++        }
++      });
+ }
+ 
+ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::DockItemAction& action) {
+diff --git a/shell/src/shell/dock/dock.h b/shell/src/shell/dock/dock.h
+index 75154c73a1f46416c60cd8e26269f2ee7bcf7d68..312e4e1e0cd600609427be5dd97c47c9dd3ee6f3 100644
+--- a/shell/src/shell/dock/dock.h
++++ b/shell/src/shell/dock/dock.h
+@@ -3,6 +3,7 @@
+ #include "config/config_types.h"
+ #include "core/timer_manager.h"
+ #include "shell/chrome_leaving.h"
++#include "shell/dock/dock_launch.h"
+ #include "shell/bar/widgets/taskbar_preview.h"
+ #include "system/desktop_entry.h"
+ #include "system/icon_resolver.h"
+@@ -121,18 +122,15 @@ private:
+   float m_lastUiScale = 1.0F;
+   float m_lastCornerRadiusScale = 1.0F;
+   IconResolver m_iconResolver;
+-  struct PendingLaunchFocus {
+-    std::string idLower;
+-    std::string wmClassLower;
+-    wl_output* outputFilter = nullptr;
+-    // Launch target output (always set); outputFilter is only for active_monitor_only.
+-    wl_output* targetOutput = nullptr;
+-    std::chrono::steady_clock::time_point deadline;
+-  };
++  LatestRequest m_launchFocus;
++  std::vector<shell::dock::LaunchObservation> m_launches;
++  Timer m_launchTimer;
++  void cancelLaunches();
++  void scheduleLaunchDeadline();
++  [[nodiscard]] bool launchOriginCurrent(const shell::dock::LaunchObservation& launch) const;
+ 
+   std::unordered_map<std::string, zwlr_foreign_toplevel_handle_v1*> m_lastActiveHandleByAppIdLower;
+   std::unordered_map<std::string, std::string> m_lastActiveIdentifierByAppIdLower;
+-  std::optional<PendingLaunchFocus> m_pendingLaunchFocus;
+   std::vector<std::unique_ptr<shell::dock::DockInstance>> m_instances;
+   // Docks a reload replaced while they animate out; never searched by lookups. m_transition is declared after the list
+   // it destroys from.
+diff --git a/shell/src/shell/dock/dock_instance.h b/shell/src/shell/dock/dock_instance.h
+index 8041038a043fdd7d095446471a5355dccc726a8c..31cde6f98f62e5ee37159f5d256dcaa092049cdf 100644
+--- a/shell/src/shell/dock/dock_instance.h
++++ b/shell/src/shell/dock/dock_instance.h
+@@ -69,6 +69,7 @@ namespace shell::dock {
+     std::vector<std::string> lastPinnedConfig;
+     std::vector<DesktopEntry> pinnedEntries;
+     std::uint64_t modelSerial = 0;
++    bool shelfDirty = false; // A fan refresh can wait for a captured app press; a desktop-entry change cannot.
+     // Each item's main-axis place before a rebuild, by app id, so the next rest sync can glide it from there.
+     std::unordered_map<std::string, float> glideFrom;
+     std::uint64_t entriesVersion = 0;
+diff --git a/shell/src/shell/dock/dock_items.cpp b/shell/src/shell/dock/dock_items.cpp
+index 91c0476e656e2afdb5ccde0f6b1b8eb120867421..6bac12ab79bdf656b2e16c303b941f7f17fe9035 100644
+--- a/shell/src/shell/dock/dock_items.cpp
++++ b/shell/src/shell/dock/dock_items.cpp
+@@ -872,7 +872,13 @@ namespace shell::dock {
+       configureDockTooltip(*areaNode, cfg, item.tooltipText);
+       areaNode->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+       const bool itemPinned = itemIndex < pinnedCount;
+-      areaNode->setOnPress([instPtr, clickContext, itemIndex, itemPinned](const InputArea::PointerData& d) {
++      // Retry a coalesced Shelf refresh after the normal InputArea click, or after capture was cancelled.
++      const auto flushShelf = [instPtr] {
++        if (instPtr->shelfDirty && instPtr->surface) instPtr->surface->requestUpdate();
++      };
++      areaNode->setOnCancel(flushShelf);
++      areaNode->setOnPress([instPtr, clickContext, itemIndex, itemPinned, flushShelf](const InputArea::PointerData& d) {
++        if (!d.pressed) flushShelf();
+         if (d.button != BTN_LEFT) {
+           return;
+         }
+diff --git a/shell/src/shell/dock/dock_launch.h b/shell/src/shell/dock/dock_launch.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..35f37f9a1308def30d9aefa6dff8055c5d449850
+--- /dev/null
++++ b/shell/src/shell/dock/dock_launch.h
+@@ -0,0 +1,107 @@
++#pragma once
++
++#include "compositors/wayland_toplevels.h"
++#include "core/latest_request.h"
++#include "system/desktop_entry_launch.h"
++
++#include <algorithm>
++#include <string>
++#include <vector>
++
++namespace shell::dock {
++
++  // An observation belongs to one click. App-id evidence can suppress a spurious
++  // timeout notice, but must never grant focus or prove which launch made a window.
++  struct LaunchObservation {
++    using Attempt = desktop_entry_launch::Attempt;
++    enum class Result { Waiting, Focused, Presented, Unfocused, Unconfirmed };
++
++    std::shared_ptr<Attempt> attempt;
++    std::string app;
++    std::string idLower;
++    std::string wmClassLower;
++    std::string exactTarget; // Existing window selected by the user; never substitute a sibling.
++    std::vector<std::uint64_t> previous;
++    std::vector<std::string> missing; // IPC rejected these IDs before the matching Wayland closes arrived.
++    std::uint32_t output = 0; // registry name, never a retained wl_output*
++    std::uint32_t serial = 0;
++    std::string workspace;
++    std::optional<std::string> initialFocus;
++    bool expectWindow = false;
++    bool exact = false;
++    bool localOnly = false;
++    std::vector<std::string> partial;
++    std::optional<Attempt::Stage> witnessed;
++
++    // Empty joined candidates do not prove absence: either side may arrive first.
++    // The caller supplies only app-matching IDs, *before* output filtering.
++    void recordPartial(const std::vector<std::string>& ext, const std::vector<std::string>& ipc) {
++      auto capture = [&](const auto& ids, const auto& other) {
++        for (const auto& id : ids) {
++          if (!std::ranges::contains(missing, id) && (id.empty() || !std::ranges::contains(other, id))) {
++            partial.push_back(id);
++          }
++        }
++      };
++      capture(ext, ipc);
++      capture(ipc, ext);
++    }
++
++    [[nodiscard]] bool canResolveJoin(const ToplevelInfo& window, bool current, Attempt::Clock::time_point now) const {
++      return current && !attempt->retired && now < attempt->deadline && window.exactIdentity
++          && !window.identifier.empty() && partial.size() == 1 && partial.front() == window.identifier;
++    }
++
++    [[nodiscard]] bool originCurrent(std::uint32_t currentSerial, const std::string& activeWorkspace,
++                                     const std::optional<std::string>& focused) const {
++      if (serial == 0 || serial != currentSerial || workspace != activeWorkspace || initialFocus != focused) {
++        attempt->retired = true;
++      }
++      return !attempt->retired;
++    }
++
++    // Claims live for this update and are added to every surviving intent's exclusion
++    // set below. One presentation cannot settle two overlapping dispatches.
++    [[nodiscard]] Result observe(
++        const std::vector<ToplevelInfo>& windows, const std::optional<std::string>& focused,
++        std::vector<std::uint64_t>& claims, Attempt::Clock::time_point now
++    ) {
++      using Stage = Attempt::Stage;
++      const auto stage = attempt->stage.load();
++      const auto absent = now < attempt->deadline ? Result::Waiting : Result::Unconfirmed;
++      if (stage == Stage::NotSent) return Result::Unconfirmed;
++      if (stage == Stage::Focus) {
++        for (const auto& w : windows) {
++          if (w.exactIdentity && !exactTarget.empty() && w.identifier == exactTarget && focused == exactTarget)
++            return Result::Focused;
++        }
++        return absent;
++      }
++      if (stage == Stage::Waiting || stage == Stage::Join || stage == Stage::Unconfirmed || !exact) return absent;
++
++      const bool acknowledged = stage == Stage::BusAccepted || stage == Stage::ProcessAccepted;
++      const auto source = stage == Stage::Bus || stage == Stage::BusAccepted ? Stage::Bus : Stage::Process;
++      // A negative bus reply followed by Exec must not inherit evidence from the bus.
++      if (witnessed != source) witnessed.reset();
++      bool mapped = false;
++      if (!witnessed) {
++        for (const auto& w : windows) {
++          if (!w.exactIdentity || w.identifier.empty() || std::ranges::contains(missing, w.identifier)
++              || std::ranges::contains(previous, w.order) || std::ranges::contains(claims, w.order)) continue;
++          mapped = true;
++          if (focused != w.identifier || focused == initialFocus) continue;
++          witnessed = source;
++          claims.push_back(w.order);
++          break;
++        }
++      }
++      // Keep observing until the budget expires: the job can still fail after a PID
++      // or an async systemd submission. Never label this heuristic an exact receipt.
++      if (now < attempt->deadline) return Result::Waiting;
++      if (!acknowledged) return Result::Unconfirmed;
++      if (witnessed) return Result::Presented;
++      return mapped ? Result::Unfocused : Result::Unconfirmed;
++    }
++  };
++
++} // namespace shell::dock
+diff --git a/shell/src/shell/dock/dock_model.cpp b/shell/src/shell/dock/dock_model.cpp
+index dea8ec641838a6537c2b007ffc1f0cdf0a4e37ad..112250e2e3accfc3f4aabde226641d4fdbd3ab5e 100644
+--- a/shell/src/shell/dock/dock_model.cpp
++++ b/shell/src/shell/dock/dock_model.cpp
+@@ -190,23 +190,34 @@ namespace shell::dock {
+     held.held = count;
+   }
+ 
+-  bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b) {
+-    if (a.items.size() != b.items.size()) {
+-      return false;
++  namespace {
++    bool sameDockIdentity(const DockItemModel& a, const DockItemModel& b) {
++      return a.stack == b.stack && a.entry.id == b.entry.id && a.idLower == b.idLower
++          && a.startupWmClassLower == b.startupWmClassLower;
+     }
+-    for (std::size_t i = 0; i < a.items.size(); ++i) {
+-      if (a.items[i].stack != b.items[i].stack) return false;
+-      if (a.items[i].entry.id != b.items[i].entry.id) {
+-        return false;
+-      }
+-      if (a.items[i].idLower != b.items[i].idLower) {
+-        return false;
+-      }
+-      if (a.items[i].startupWmClassLower != b.items[i].startupWmClassLower) {
++  } // namespace
++
++  bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b) {
++    return std::ranges::equal(a.items, b.items, sameDockIdentity);
++  }
++
++  bool applyDockSnapshot(DockSnapshot& current, DockSnapshot next, bool& shelfDirty, bool appPressed) {
++    const bool sameSource = current.sourceSerial == next.sourceSerial && current.output == next.output
++        && current.filterOutput == next.filterOutput && current.pinnedCount == next.pinnedCount;
++    if (sameSource && shelfDirty && appPressed) {
++      // Stacks form a suffix. Keep its old geometry while an app owns the press, but never mask a
++      // changed app, a reorder or a disabled Shelf. The existing release/cancel path schedules a fresh sync.
++      const auto isStack = [](const DockItemModel& item) { return item.stack != Stack::None; };
++      const auto oldStack = std::ranges::find_if(current.items, isStack);
++      const auto newStack = std::ranges::find_if(next.items, isStack);
++      if (std::equal(current.items.begin(), oldStack, next.items.begin(), newStack, sameDockIdentity)) {
+         return false;
+       }
+     }
+-    return true;
++    const bool rebuild = !sameSource || shelfDirty || !sameDockItemSet(current, next);
++    shelfDirty = false;
++    current = std::move(next);
++    return rebuild;
+   }
+ 
+   void keepRunningItemOrder(const DockSnapshot& previous, DockSnapshot& next) {
+diff --git a/shell/src/shell/dock/dock_model.h b/shell/src/shell/dock/dock_model.h
+index fd9b3adb21db1f1f182f49d7e5bad10b314edc4b..dea11bf0a163478403ddad489c75505299e1d2d9 100644
+--- a/shell/src/shell/dock/dock_model.h
++++ b/shell/src/shell/dock/dock_model.h
+@@ -64,6 +64,8 @@ namespace shell::dock {
+   [[nodiscard]] DockSnapshot buildDockSnapshot(DockModelDependencies deps);
+   void appendStacks(DockSnapshot&, const shelf::Store&);
+   [[nodiscard]] bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b);
++  // True requires rebuilding the row. Preserve a captured app's area across Shelf-only updates.
++  [[nodiscard]] bool applyDockSnapshot(DockSnapshot& current, DockSnapshot next, bool& shelfDirty, bool appPressed);
+   // Keeps unpinned running items in their previous order and appends new ones; pinned items stay in config order.
+   void keepRunningItemOrder(const DockSnapshot& previous, DockSnapshot& next);
+   [[nodiscard]] std::vector<ToplevelInfo>
+diff --git a/shell/src/shell/panel/panel_manager.cpp b/shell/src/shell/panel/panel_manager.cpp
+index 41a67b031c92e037a6820fef26e1b6aee615a3d2..e154f2e35dec57b2452346570f307846c07fc2b9 100644
+--- a/shell/src/shell/panel/panel_manager.cpp
++++ b/shell/src/shell/panel/panel_manager.cpp
+@@ -1718,6 +1718,11 @@ void PanelManager::closePanel(bool animateClose) {
+   // Disable input during close animation; the window below gets keyboard focus back now, not when the spring settles.
+   m_inputDispatcher.setSceneRoot(nullptr);
+   if (m_layerSurface != nullptr) {
++    if (m_activePanelId == "shelf") {
++      // The fading layer remains mapped. Commit an empty region now so the next real press hits
++      // the Dock (or other surface below it), even when keyboard interactivity is already None.
++      m_layerSurface->setClickThrough(true);
++    }
+     m_layerSurface->setKeyboardInteractivity(LayerShellKeyboard::None);
+   }
+   m_attachedOpenAnimationPending = false;
+@@ -4313,7 +4318,8 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
+     } else if (availH > 0 && (m_panelFillHeight || m_panelVisualHeight > static_cast<std::uint32_t>(availH))) {
+       m_panelVisualHeight = static_cast<std::uint32_t>(availH);
+     }
+-    if (m_surface != nullptr) {
++    // A late configure must not restore a closing Shelf's pointer region.
++    if (m_surface != nullptr && !(m_activePanelId == "shelf" && m_lifecycle.closing())) {
+       m_surface->setInputRegion({InputRect{
+           m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(m_panelVisualHeight)
+       }});
+diff --git a/shell/src/system/desktop_entry_launch.cpp b/shell/src/system/desktop_entry_launch.cpp
+index 9c8fdbc4dfd888297933fb358131fd39f93acb97..8a1a98a8ec2a13380c4833ae066bfeed103289d6 100644
+--- a/shell/src/system/desktop_entry_launch.cpp
++++ b/shell/src/system/desktop_entry_launch.cpp
+@@ -230,14 +230,7 @@ namespace {
+     return options.dbusActivatable && !options.dbusAppId.empty() && options.customCommand.empty();
+   }
+ 
+-  // The app is not there to take the call: the launch falls back to Exec. A timeout is not one of them: the app runs
+-  // but is slow, and a second Exec would open a second instance.
+-  bool targetMissing(const sdbus::Error& error) {
+-    const std::string name = error.getName();
+-    return name == "org.freedesktop.DBus.Error.ServiceUnknown" || name == "org.freedesktop.DBus.Error.NameHasNoOwner"
+-        || name == "org.freedesktop.DBus.Error.UnknownObject" || name == "org.freedesktop.DBus.Error.UnknownInterface"
+-        || name == "org.freedesktop.DBus.Error.UnknownMethod";
+-  }
++  using Stage = desktop_entry_launch::Attempt::Stage;
+ 
+   // One session-bus connection for warm launches, made on the SharedWorker at the first launch. Its event loop
+   // thread keeps the set of owned well-known names (ListNames once, then NameOwnerChanged), so a launch needs no
+@@ -267,17 +260,21 @@ namespace {
+             sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
+         );
+       }
+-      auto onReply = [appId = options.dbusAppId, missing = std::move(missing)](std::optional<sdbus::Error> error) {
++      auto onReply = [appId = options.dbusAppId, attempt = options.attempt,
++                      missing = std::move(missing)](std::optional<sdbus::Error> error) {
+         if (!error) {
++          if (attempt) attempt->accepted(Stage::Bus, Stage::BusAccepted);
+           return;
+         }
+-        if (targetMissing(*error)) {
+-          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, error->getName());
++        if (desktop_entry_launch::mayFallbackToExec(error->getName())) {
++          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, std::string_view(error->getName()));
+           missing();
+         } else {
++          if (attempt) attempt->stage = Stage::Unconfirmed;
+           kLog.warn("dbus activation of '{}' did not finish: {}", appId, error->what());
+         }
+       };
++      if (options.attempt && !options.attempt->begin(Stage::Bus)) return;
+       const auto platformData = dbusPlatformData(options.activationToken);
+       if (options.desktopActionId.empty()) {
+         proxy->callMethodAsync("Activate")
+@@ -347,15 +344,15 @@ namespace {
+   };
+ 
+   // A running D-Bus-activatable app takes the launch over the bus, with no new process; otherwise `exec` runs on the
+-  // main loop. True means the launch started.
++  // main loop. True means dispatch was accepted.
+   bool activateOrExec(const desktop_entry_launch::LaunchOptions& options, std::function<bool()> exec) {
+     if (!dbusCandidate(options)) {
+       return exec();
+     }
+-    auto execLater = [exec, appId = options.dbusAppId] {
+-      DeferredCall::callLater([exec, appId] {
+-        // The caller already saw "started"; a failed fallback can only be logged.
++    auto execLater = [exec, appId = options.dbusAppId, attempt = options.attempt] {
++      DeferredCall::callLater([exec, appId, attempt] {
+         if (!exec()) {
++          if (attempt) attempt->stage = Stage::NotSent;
+           kLog.warn("launch of '{}' failed after D-Bus activation was not possible", appId);
+         }
+       });
+@@ -366,7 +363,13 @@ namespace {
+         execLater();
+         return;
+       }
+-      bus->activate(options, execLater);
++      try {
++        bus->activate(options, execLater);
++      } catch (const sdbus::Error& error) {
++        // Do not let proxy construction or a transport exception terminate the shared worker.
++        if (options.attempt) options.attempt->stage = Stage::Unconfirmed;
++        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
++      }
+     });
+     return true;
+   }
+@@ -379,11 +382,20 @@ namespace {
+   ) {
+     SharedWorker::instance().post(
+         [args, name = appNameOrDefault(appName), workingDir = std::string(workingDir),
+-         token = options.activationToken, runAsSystemdService] {
+-          const bool started = runAsSystemdService ? process::runAsyncAsSystemdService(args, name, token, workingDir)
+-                                                   : process::runAsync(args, token, workingDir);
+-          if (!started) {
+-            kLog.warn("failed to start '{}'", args.front());
++         token = options.activationToken, attempt = options.attempt, runAsSystemdService] {
++          if (attempt && !attempt->begin(Stage::Process)) return;
++          auto unconfirmed = [attempt] {
++            if (attempt) attempt->stage = Stage::Unconfirmed;
++          };
++          const bool submitted = runAsSystemdService
++              ? process::runAsyncAsSystemdService(args, name, token, workingDir, unconfirmed)
++              : process::runAsync(args, token, workingDir);
++          if (submitted) {
++            if (attempt) attempt->accepted(Stage::Process, Stage::ProcessAccepted);
++          } else {
++            // May include an unknown appd outcome. Never retry a possible fork.
++            unconfirmed();
++            kLog.warn("could not confirm launch of '{}'", args.front());
+           }
+         }
+     );
+diff --git a/shell/src/system/desktop_entry_launch.h b/shell/src/system/desktop_entry_launch.h
+index d8ba9f32208cf9f8ce98963c4a10b106c33df7d0..d32c88f168a22c2f808654777aa3815a4cc44ca1 100644
+--- a/shell/src/system/desktop_entry_launch.h
++++ b/shell/src/system/desktop_entry_launch.h
+@@ -1,5 +1,9 @@
+ #pragma once
+ 
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <memory>
+ #include <optional>
+ #include <string>
+ #include <string_view>
+@@ -10,6 +14,41 @@ struct DesktopEntry;
+ 
+ namespace desktop_entry_launch {
+ 
++  // Optional per-gesture receipt. Workers never own or call a UI object. A bus reply, appd PID
++  // or transient-unit submission is NOT proof of a window: only the compositor can confirm that.
++  struct Attempt {
++    using Clock = std::chrono::steady_clock;
++    enum class Stage { Waiting, Join, Focus, Bus, BusAccepted, Process, ProcessAccepted, Unconfirmed, NotSent };
++    const std::uint64_t id;
++    const Clock::time_point deadline;
++    std::atomic<Stage> stage{Stage::Waiting};
++    // Invalidate work still queued on the worker or waiting for a definite negative reply.
++    // An already submitted call is not revocable, and remains independently observable.
++    std::atomic<bool> retired{false};
++
++    Attempt(std::uint64_t requestId, Clock::time_point expires) : id(requestId), deadline(expires) {}
++    [[nodiscard]] bool begin(Stage next, Clock::time_point now = Clock::now()) {
++      if (retired.load() || now >= deadline) {
++        stage = Stage::NotSent;
++        return false;
++      }
++      stage = next;
++      return true;
++    }
++    void accepted(Stage pending, Stage ack) {
++      // An async service failure may race the synchronous submission return.
++      (void)stage.compare_exchange_strong(pending, ack);
++    }
++  };
++
++  // Only a definitive rejection before the request was adopted permits Exec. A timeout,
++  // disconnect or arbitrary application error might already have had a side effect.
++  [[nodiscard]] constexpr bool mayFallbackToExec(std::string_view name) {
++    return name == "org.freedesktop.DBus.Error.ServiceUnknown" || name == "org.freedesktop.DBus.Error.NameHasNoOwner"
++        || name == "org.freedesktop.DBus.Error.UnknownObject" || name == "org.freedesktop.DBus.Error.UnknownInterface"
++        || name == "org.freedesktop.DBus.Error.UnknownMethod" || name == "dev.andromeda.Application.Quitting";
++  }
++
+   struct LaunchOptions {
+     std::string activationToken;
+     bool runAsSystemdService = false;
+@@ -20,6 +59,7 @@ namespace desktop_entry_launch {
+     std::string dbusAppId;
+     // Empty → Activate; otherwise ActivateAction(action_name, ...).
+     std::string desktopActionId;
++    std::shared_ptr<Attempt> attempt;
+   };
+ 
+   struct PrepareOptions {
+@@ -37,6 +77,7 @@ namespace desktop_entry_launch {
+   // Launches the configured MIME handler without passing a file or URI; its window activates with `activationToken`.
+   [[nodiscard]] bool launchDefaultForMimeType(std::string_view mimeType, const std::string& activationToken);
+ 
++  // True means queued or submitted. It never confirms that the target displayed a window.
+   [[nodiscard]] bool launchEntry(const DesktopEntry& entry, const LaunchOptions& options = {});
+ 
+   [[nodiscard]] bool launchAction(
+diff --git a/shell/tests/dock_launch_bus_test.cpp b/shell/tests/dock_launch_bus_test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d077b2bbd858f05fd80ff285e52dafb62b256e9b
+--- /dev/null
++++ b/shell/tests/dock_launch_bus_test.cpp
+@@ -0,0 +1,61 @@
++// On a private bus, a stand-in Files owner can decline a request before adoption,
++// reply ambiguously, or hold a reply past the real transport's timeout.
++#include "system/desktop_entry.h"
++#include "system/desktop_entry_launch.h"
++#include "tests/test_check.h"
++#include "tests/test_deferred.h"
++
++#include <atomic>
++#include <chrono>
++#include <map>
++#include <memory>
++#include <sdbus-c++/sdbus-c++.h>
++#include <thread>
++
++int main() {
++  using namespace std::chrono_literals;
++  using desktop_entry_launch::Attempt;
++  using Stage = Attempt::Stage;
++  const DesktopEntry app{.id = "dev.andromeda.TestLaunch", .exec = "/bin/true", .dbusActivatable = true};
++  std::atomic<int> calls{0};
++  auto bus = sdbus::createSessionBusConnection(sdbus::ServiceName{app.id});
++  auto object = sdbus::createObject(*bus, sdbus::ObjectPath{"/dev/andromeda/TestLaunch"});
++  object->addVTable(sdbus::registerMethod("Activate").implementedAs([&](const std::map<std::string, sdbus::Variant>& data) {
++    const auto token = data.at("activation-token").get<std::string>();
++    ++calls;
++    if (token == "quit") throw sdbus::Error(sdbus::Error::Name{"dev.andromeda.Application.Quitting"}, "not adopted");
++    if (token == "uncertain") throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.Disconnected"}, "uncertain");
++    if (token == "slow") std::this_thread::sleep_for(5500ms);
++  })).forInterface("org.freedesktop.Application");
++  bus->enterEventLoopAsync();
++
++  int id = 0;
++  auto dispatch = [&](const std::string& token, const auto deadline) {
++    auto attempt = std::make_shared<Attempt>(++id, deadline);
++    TEST_CHECK(desktop_entry_launch::launchEntry(app, {.activationToken = token, .attempt = attempt}));
++    return attempt;
++  };
++  auto wait = [](const auto& attempt, Stage stage) {
++    const auto end = Attempt::Clock::now() + 7s;
++    while (Attempt::Clock::now() < end && attempt->stage != stage) {
++      (void)runDeferredOnce(20ms);
++    }
++    TEST_CHECK(attempt->stage == stage);
++  };
++  wait(dispatch("late", Attempt::Clock::now()), Stage::NotSent);
++  TEST_CHECK(calls == 0);
++  wait(dispatch("quit", Attempt::Clock::now() + 8s), Stage::ProcessAccepted);
++  TEST_CHECK(calls == 1);
++  wait(dispatch("uncertain", Attempt::Clock::now() + 8s), Stage::Unconfirmed);
++  TEST_CHECK(calls == 2);
++  auto slow = dispatch("slow", Attempt::Clock::now() + 8s);
++  wait(slow, Stage::Unconfirmed);
++  TEST_CHECK(calls == 3);
++  // A following request must still work after the delayed response. The previous
++  // attempt remains unconfirmed, with no Exec on an ambiguous result.
++  wait(dispatch("quit", Attempt::Clock::now() + 8s), Stage::ProcessAccepted);
++  TEST_CHECK(calls == 4 && slow->stage == Stage::Unconfirmed);
++  wait(dispatch("accepted", Attempt::Clock::now() + 8s), Stage::BusAccepted);
++  TEST_CHECK(calls == 5);
++  bus->leaveEventLoop();
++}
+diff --git a/shell/tests/dock_launch_test.cpp b/shell/tests/dock_launch_test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b130675402387fef77881297366206f8f452e67
+--- /dev/null
++++ b/shell/tests/dock_launch_test.cpp
+@@ -0,0 +1,151 @@
++#include "compositors/workspace_backend.h"
++#include "shell/dock/dock_launch.h"
++#include "tests/test_check.h"
++#include "wayland/activation_requests.h"
++
++#include <chrono>
++#include <memory>
++
++int main() {
++  using namespace std::chrono_literals;
++  using desktop_entry_launch::Attempt;
++  using desktop_entry_launch::mayFallbackToExec;
++  using shell::dock::LaunchObservation;
++  using Result = LaunchObservation::Result;
++  using enum compositors::WindowActionResult;
++
++  TEST_CHECK(compositors::classifyFocusError("a", "unknown window: a") == Missing);
++  TEST_CHECK(compositors::classifyFocusError("a", "unknown window: ab") == Unconfirmed);
++  TEST_CHECK(compositors::classifyFocusError("a", "") == Unconfirmed);
++  TEST_CHECK(compositors::classifyFocusError("a", "denied") == Unconfirmed);
++  TEST_CHECK(mayFallbackToExec("dev.andromeda.Application.Quitting"));
++  TEST_CHECK(mayFallbackToExec("org.freedesktop.DBus.Error.NameHasNoOwner"));
++  TEST_CHECK(!mayFallbackToExec("org.freedesktop.DBus.Error.NoReply"));
++  TEST_CHECK(!mayFallbackToExec("org.freedesktop.DBus.Error.Disconnected"));
++  TEST_CHECK(!mayFallbackToExec("org.freedesktop.DBus.Error.Timeout"));
++
++  // Feed the production one-shot timer and reply path with opaque proxy stand-ins.
++  // No server, sleeps or races are required to check either ordering.
++  using Requests = wayland::ActivationRequests;
++  Requests requests;
++  int destroyed = 0;
++  auto* proxy = reinterpret_cast<Requests::Token*>(&destroyed);
++  auto destroy = [](Requests::Token* token) { ++*reinterpret_cast<int*>(token); };
++  std::vector<std::string> replies;
++  auto done = [&](std::string value) {
++    TEST_CHECK(destroyed > static_cast<int>(replies.size()));
++    replies.push_back(value);
++  };
++  requests.add(proxy, destroy, done);
++  requests.add(proxy, destroy, done, 0ms); // Duplicate registration cannot destroy a live request.
++  TEST_CHECK(destroyed == 0);
++  requests.finish(proxy, "valid");
++  requests.finish(proxy, "duplicate");
++  TEST_CHECK(destroyed == 1 && replies.size() == 1 && replies.back() == "valid");
++  requests.add(proxy, destroy, done, 0ms);
++  TimerManager::instance().tick();
++  requests.finish(proxy, "late");
++  TEST_CHECK(destroyed == 2 && replies.size() == 2 && replies.back().empty());
++  requests.add(proxy, destroy, done, 0ms);
++  requests.finish(proxy, "late-before-tick");
++  TimerManager::instance().tick();
++  TEST_CHECK(destroyed == 3 && replies.size() == 3 && replies.back().empty());
++  requests.add(proxy, destroy, done, 0ms);
++  requests.clear();
++  TimerManager::instance().tick();
++  TEST_CHECK(destroyed == 4 && replies.size() == 3);
++
++  const auto now = Attempt::Clock::time_point{};
++  const auto deadline = now + 8s;
++  LaunchObservation launch{
++      .attempt = std::make_shared<Attempt>(1, deadline),
++      .previous = {1},
++      .missing = {"gone"},
++      .serial = 5,
++      .workspace = "screen:1",
++      .initialFocus = "other",
++      .exact = true,
++  };
++  TEST_CHECK(launch.originCurrent(5, "screen:1", "other"));
++  auto departed = launch;
++  departed.attempt = std::make_shared<Attempt>(3, deadline);
++  TEST_CHECK(!departed.originCurrent(5, "screen:2", "other"));
++  TEST_CHECK(!departed.originCurrent(5, "screen:1", "other")); // A -> B -> A does not restore permission.
++  TEST_CHECK(!departed.attempt->begin(Attempt::Stage::Process, now));
++  departed.attempt = std::make_shared<Attempt>(4, deadline);
++  TEST_CHECK(!departed.originCurrent(6, "screen:1", "other"));
++  departed.attempt = std::make_shared<Attempt>(5, deadline);
++  TEST_CHECK(!departed.originCurrent(5, "screen:1", "different"));
++  const ToplevelInfo mapped{.identifier = "new", .order = 2, .exactIdentity = true};
++  const ToplevelInfo original{.identifier = "other", .order = 1, .exactIdentity = true};
++  const ToplevelInfo stale{.identifier = "gone", .order = 3, .exactIdentity = true};
++  const ToplevelInfo legacy{.identifier = "wlr:42", .order = 4};
++  const ToplevelInfo sibling{.identifier = "prior", .order = 5, .exactIdentity = true};
++  launch.previous.push_back(sibling.order);
++  using Stage = Attempt::Stage;
++  std::vector<std::uint64_t> claims;
++  TEST_CHECK(launch.observe({mapped}, "new", claims, now) == Result::Waiting);
++  TEST_CHECK(launch.observe({}, {}, claims, deadline) == Result::Unconfirmed);
++  for (const auto stage : {Stage::NotSent, Stage::Unconfirmed, Stage::Process, Stage::Bus}) {
++    auto failed = launch;
++    failed.attempt->stage = stage;
++    claims.clear();
++    TEST_CHECK(failed.observe({mapped}, "new", claims, deadline) == Result::Unconfirmed);
++    TEST_CHECK(failed.observe({legacy}, {}, claims, deadline) == Result::Unconfirmed);
++  }
++  for (const auto stage : {Stage::BusAccepted, Stage::ProcessAccepted}) {
++    auto accepted = launch;
++    accepted.attempt->stage = stage;
++    claims.clear();
++    TEST_CHECK(accepted.observe({}, {}, claims, deadline) == Result::Unconfirmed);
++    TEST_CHECK(accepted.observe({original}, "other", claims, deadline) == Result::Unconfirmed);
++    TEST_CHECK(accepted.observe({sibling}, "prior", claims, deadline) == Result::Unconfirmed);
++    TEST_CHECK(accepted.observe({stale}, "gone", claims, deadline) == Result::Unconfirmed);
++    TEST_CHECK(accepted.observe({legacy}, {}, claims, deadline) == Result::Unconfirmed);
++    TEST_CHECK(accepted.observe({mapped}, "other", claims, deadline) == Result::Unfocused);
++    TEST_CHECK(accepted.observe({mapped}, "new", claims, now) == Result::Waiting);
++    TEST_CHECK(accepted.observe({}, {}, claims, deadline) == Result::Presented);
++    accepted.attempt->stage = Stage::Unconfirmed; // late systemd failure
++    TEST_CHECK(accepted.observe({mapped}, "new", claims, deadline) == Result::Unconfirmed);
++  }
++  // A fresh map before the bus reply is remembered only for that dispatch. A second
++  // click cannot reuse it either in this update or after the first observation retires.
++  auto second = launch;
++  second.attempt = std::make_shared<Attempt>(2, deadline + 1s);
++  second.attempt->stage = Stage::ProcessAccepted;
++  launch.attempt->stage = Stage::Bus;
++  claims.clear();
++  TEST_CHECK(launch.observe({mapped}, "new", claims, now) == Result::Waiting);
++  TEST_CHECK(second.observe({mapped}, "new", claims, now) == Result::Waiting);
++  TEST_CHECK(claims.size() == 1 && !second.witnessed);
++  second.previous.insert(second.previous.end(), claims.begin(), claims.end());
++  claims.clear();
++  launch.attempt->accepted(Stage::Bus, Stage::BusAccepted);
++  TEST_CHECK(launch.observe({}, {}, claims, deadline) == Result::Presented);
++  TEST_CHECK(second.observe({mapped}, "new", claims, deadline + 1s) == Result::Unconfirmed);
++  launch.attempt->stage = Stage::ProcessAccepted; // bus rejected, later Exec never mapped
++  TEST_CHECK(launch.observe({}, {}, claims, deadline) == Result::Unconfirmed);
++
++  launch.attempt->stage = Stage::Focus;
++  launch.exactTarget = "prior";
++  TEST_CHECK(launch.observe({mapped}, "new", claims, deadline) == Result::Unconfirmed);
++  TEST_CHECK(launch.observe({sibling}, "prior", claims, now) == Result::Focused);
++  launch.exactTarget.clear();
++  launch.attempt->stage = Stage::Join;
++  launch.recordPartial({"gone", "new", "other"}, {"other"});
++  TEST_CHECK(launch.partial.size() == 1 && launch.canResolveJoin(mapped, true, now));
++  TEST_CHECK(!launch.canResolveJoin(mapped, false, now));
++  TEST_CHECK(!launch.canResolveJoin(mapped, true, deadline));
++  TEST_CHECK(!launch.canResolveJoin(sibling, true, now));
++  launch.partial.clear();
++  launch.recordPartial({}, {"new"});
++  TEST_CHECK(launch.canResolveJoin(mapped, true, now));
++  launch.attempt->retired = true; // lock followed by unlock, identical focus/workspace/seat
++  TEST_CHECK(!launch.canResolveJoin(mapped, true, now));
++  TEST_CHECK(!launch.attempt->begin(Stage::Bus, now));
++  TEST_CHECK(!launch.attempt->begin(Stage::Process, now));
++  TEST_CHECK(!second.attempt->begin(Stage::Process, deadline + 1s));
++  second.attempt->stage = Stage::Unconfirmed;
++  second.attempt->accepted(Stage::Process, Stage::ProcessAccepted);
++  TEST_CHECK(second.attempt->stage == Stage::Unconfirmed);
++}
+diff --git a/shell/tests/dock_shelf_press_test.cpp b/shell/tests/dock_shelf_press_test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0e937e7eaaa1ad7db029b5e75f61ca388ab5c8a
+--- /dev/null
++++ b/shell/tests/dock_shelf_press_test.cpp
+@@ -0,0 +1,114 @@
++#include "render/scene/input_area.h"
++#include "render/scene/input_dispatcher.h"
++#include "render/scene/node.h"
++#include "shell/dock/dock_model.h"
++#include "tests/test_check.h"
++
++#include <linux/input-event-codes.h>
++#include <memory>
++#include <utility>
++
++namespace {
++  using namespace shell::dock;
++
++  DockSnapshot snapshot(bool held) {
++    DockSnapshot row;
++    row.pinnedCount = 2;
++    for (const char* id : {"dev.andromeda.Files.desktop", "dev.andromeda.Terminal.desktop"}) {
++      auto& app = row.items.emplace_back();
++      app.entry.id = id;
++    }
++    if (held) row.items.emplace_back().stack = Stack::Held;
++    return row;
++  }
++
++  // Model a row replacement using real scene objects. A release must not be turned into a second, synthetic press.
++  struct Fixture {
++    Node root;
++    InputDispatcher dispatcher;
++    DockSnapshot current = snapshot(true);
++    InputArea* first = nullptr;
++    bool dirty = false;
++    int clicks = 0;
++
++    Fixture() {
++      root.setSize(100, 100);
++      dispatcher.setSceneRoot(&root);
++      rebuild();
++      dispatcher.pointerEnter(15, 15, 1);
++    }
++    void rebuild() {
++      if (first) root.removeChild(first);
++      first = static_cast<InputArea*>(root.addChild(std::make_unique<InputArea>()));
++      first->setSize(40, 40);
++      first->setOnClick([this](const InputArea::PointerData& data) {
++        TEST_CHECK(data.serial == 7);
++        ++clicks;
++      });
++    }
++    void press(bool touch) {
++      TEST_CHECK(dispatcher.pointerButton(15, 15, BTN_LEFT, true, 7, 100, touch));
++      TEST_CHECK(dispatcher.pointerCaptured() && first->pressed());
++    }
++    void release(bool touch, float x = 15) {
++      (void)dispatcher.pointerButton(x, 15, BTN_LEFT, false, 8, 104, touch);
++    }
++    void update(DockSnapshot next, bool shelfRefresh = true) {
++      dirty = shelfRefresh;
++      if (applyDockSnapshot(current, std::move(next), dirty, dispatcher.pointerCaptured() && first->pressed())) {
++        rebuild();
++      }
++    }
++  };
++} // namespace
++
++int main() {
++  for (const bool touch : {false, true}) {
++    Fixture f;
++    f.press(touch);
++    f.update(snapshot(true)); // thumbnail or fan changed with no count change
++    f.update(snapshot(false)); // last file expired; stack would shrink
++    TEST_CHECK(f.dirty && f.current.items.size() == 3 && f.first->pressed());
++    f.release(touch);
++    TEST_CHECK(f.clicks == 1);
++    f.update(snapshot(false));
++    TEST_CHECK(!f.dirty && f.current.items.size() == 2);
++    f.press(touch);
++    f.update(snapshot(true)); // first file arrived
++    f.release(touch, 65); // outside
++    TEST_CHECK(f.clicks == 1);
++    f.update(snapshot(true));
++    TEST_CHECK(!f.dirty && f.current.items.size() == 3);
++    f.press(touch);
++    f.update(snapshot(false));
++    f.dispatcher.pointerLeave();
++    f.update(snapshot(false));
++    TEST_CHECK(!f.dirty && f.clicks == 1);
++  }
++
++  {
++    Fixture f;
++    f.press(false);
++    f.update(snapshot(true));
++    f.update(snapshot(false), false); // lock or teardown: remove the Shelf immediately
++    TEST_CHECK(!f.dirty && !f.dispatcher.pointerCaptured());
++    f.release(false);
++    TEST_CHECK(f.clicks == 0);
++  }
++
++  for (const auto& change : {
++           +[](DockSnapshot& next) { std::swap(next.items[0], next.items[1]); },
++           +[](DockSnapshot& next) { next.items.erase(next.items.begin()); --next.pinnedCount; },
++           +[](DockSnapshot& next) { next.items[0].entry.id = "other.desktop"; },
++           +[](DockSnapshot& next) { ++next.sourceSerial; },
++       }) {
++    Fixture f;
++    f.press(false);
++    auto next = snapshot(false);
++    change(next);
++    f.update(std::move(next));
++    TEST_CHECK(!f.dirty && !f.dispatcher.pointerCaptured());
++    f.release(false);
++    TEST_CHECK(f.clicks == 0);
++  }
++}
+diff --git a/tests/e2e/files_service_activation.sh b/tests/e2e/files_service_activation.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..d508d6479892a35a8cd22c8b20eb3ec9ce66347e
+--- /dev/null
++++ b/tests/e2e/files_service_activation.sh
+@@ -0,0 +1,64 @@
++#!/usr/bin/env bash
++# A windowless FileManager1 (or application service) owner must honor a first desktop Activate.
++# Verify actual mapped windows, not just a successful D-Bus reply or an existing process.
++set -euo pipefail
++OUT=${OUT:-$(pwd)/artifacts/files-service-activation}
++source "$(dirname "$0")/lib.sh"
++FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
++POINTER=$ROOT/compositor/build-debug/tests/pointer-client
++APP=dev.andromeda.Files
++boot_headless 1
++mkdir -p "$RUNTIME/home/Pictures"
++fail() { echo "FAIL: $*"; exit 1; }
++bus() { DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" gdbus call --session --timeout 5 "$@"; }
++owner() {
++  bus -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.GetNameOwner "$1" 2>/dev/null
++}
++activate() { bus -d "$APP" -o /dev/andromeda/Files -m org.freedesktop.Application.Activate '{}' >/dev/null; }
++count_is() {
++  run "$ANDROMEDA" windows --json | jq -e --arg app "$1" --argjson n "$2" \
++    '[.. | objects | select(.app_id? == $app)] | length == $n' >/dev/null
++}
++focused() { run "$ANDROMEDA" focused-window | grep -q "$APP"; }
++launch() { run env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" timeout 10 "$FILES" "$@"; }
++for mode in --service --gapplication-service; do
++  LOG="$OUT/${mode#--}.log"
++  # Files can restore tabs from the previous run. Give each Photos check a new, otherwise unopened folder.
++  gallery="$RUNTIME/home/Pictures/${mode#--}"
++  mkdir -p "$gallery"
++  spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" ANDROMEDA_LOG_LEVEL=debug "$FILES" "$mode" >"$LOG" 2>&1
++  pid=$!
++  wait_for "$mode did not own FileManager1" owner org.freedesktop.FileManager1
++  identity=$(owner "$APP")
++  [[ $identity == "$(owner org.freedesktop.FileManager1)" ]] || fail "$mode not the same owner"
++  # A second service start is not a desktop request, even when it loses the name race.
++  launch --service
++  bus -d "$APP" -o /dev/andromeda/Files -m org.freedesktop.DBus.Peer.Ping >/dev/null
++  run "$ANDROMEDA" settle >/dev/null
++  count_is "$APP" 0 || fail "$mode opened a window before a request"
++
++  activate
++  wait_for "$mode acknowledged Activate without mapping Files" count_is "$APP" 1
++  wait_for "$mode did not focus Files" focused
++  activate
++  run "$ANDROMEDA" settle >/dev/null
++  count_is "$APP" 1 || fail "$mode duplicated Files on repeat Activate"
++  run "$POINTER" 1280 720 keyboard-only mod logo tap 16 mod none >/dev/null # Super+Q, not app.quit
++  wait_for "$mode Super+Q did not close Files" count_is "$APP" 0
++  wait_log 0 "hidden" || fail "$mode did not become hidden"
++  launch
++  wait_for "$mode forwarded launch did not reopen Files" count_is "$APP" 1
++  wait_log 0 "shown" || fail "$mode did not leave Hidden"
++  [[ $identity == "$(owner "$APP")" ]] || fail "$mode replaced the owner while hidden"
++
++  launch --action=gallery "$gallery"
++  wait_for "$mode Photos did not open" count_is dev.andromeda.Photos 1
++  launch "$gallery"
++  wait_for "$mode Files open reused the Photos window" count_is "$APP" 2
++  count_is dev.andromeda.Photos 1 || fail "$mode Files displaced Photos"
++  kill -TERM "$pid"
++  wait "$pid"
++  wait_for "$mode left Files mapped after exit" count_is "$APP" 0
++  wait_for "$mode left Photos mapped after exit" count_is dev.andromeda.Photos 0
++done
++echo "pass files_service_activation"
