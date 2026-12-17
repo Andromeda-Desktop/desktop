@@ -195,7 +195,7 @@ pub fn hook(phase: &str, action: &str) -> anyhow::Result<()> {
 }
 
 /// The bracketed word of `/sys/power/mem_sleep`.
-fn selected(mem_sleep: &str) -> Option<String> {
+pub fn selected(mem_sleep: &str) -> Option<String> {
     let start = mem_sleep.find('[')? + 1;
     let len = mem_sleep[start..].find(']')?;
     Some(mem_sleep[start..start + len].to_owned())

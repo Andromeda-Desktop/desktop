@@ -31,6 +31,7 @@ mod rules;
 mod sensors;
 mod session;
 mod sleep;
+mod sleep_cooldown;
 mod sleep_stats;
 mod startup;
 mod state;
@@ -49,7 +50,16 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("--sleep-hook") {
         // systemd-sleep: `pre|post`; SYSTEMD_SLEEP_ACTION names the phase (suspend-then-hibernate has two).
         let phase = std::env::args().nth(2).unwrap_or_default();
-        return sleep_stats::hook(&phase, &std::env::var("SYSTEMD_SLEEP_ACTION").unwrap_or_default());
+        let action = std::env::var("SYSTEMD_SLEEP_ACTION").unwrap_or_default();
+        if phase == "pre" {
+            let mode = std::fs::read_to_string("/sys/power/mem_sleep").ok().and_then(|s| sleep_stats::selected(&s));
+            sleep_cooldown::pre(&action, mode.as_deref().unwrap_or_default());
+        }
+        let stats = sleep_stats::hook(&phase, &action);
+        if phase == "post" {
+            sleep_cooldown::post();
+        }
+        return stats;
     }
     let session = std::env::args().nth(1).as_deref() == Some("--session");
     crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
