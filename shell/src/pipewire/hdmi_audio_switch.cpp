@@ -11,6 +11,7 @@ namespace {
   constexpr Logger kLog("hdmi-audio");
   constexpr auto kDisplayRouteGrace = std::chrono::seconds(5);
   constexpr auto kRouteWait = std::chrono::seconds(3);
+  constexpr auto kBluetoothRouteWait = std::chrono::seconds(5);
 
   bool isDisplayPort(const AudioNode& sink) { return sink.portType == "hdmi" || sink.portType == "displayport"; }
   bool isBluetooth(const AudioNode& sink) { return sink.name.starts_with("bluez_output."); }
@@ -56,35 +57,38 @@ std::optional<HdmiAudioSwitch::Switch>
 HdmiAudioSwitch::observe(const AudioState& state, bool enabled, bool registryReady, Clock::time_point now) {
   if (state.sinks.empty()) {
     m_connected.clear();
+    m_hasBaseline = false;
     m_pending.reset();
     return {};
   }
-  const bool first = m_connected.empty();
+  const bool first = !m_hasBaseline;
+  m_hasBaseline = true;
   if (first) {
     m_populatedAt = now;
   }
 
   const AudioNode* plugged = nullptr;
-  std::unordered_map<std::uint32_t, bool> connected;
+  std::unordered_map<std::uint32_t, std::string> connected;
   for (const AudioNode& sink : state.sinks) {
     const bool bluetooth = isBluetooth(sink);
     const bool present = bluetooth || (isDisplayPort(sink) && sink.portConnected);
-    connected[sink.id] = present;
+    if (present) connected.emplace(sink.id, sink.name);
     const auto previous = m_connected.find(sink.id);
-    if (present && (previous == m_connected.end() || !previous->second) && plugged == nullptr
+    if (present && (previous == m_connected.end() || previous->second != sink.name) && plugged == nullptr
         && (bluetooth || now - m_populatedAt >= kDisplayRouteGrace)) {
       plugged = &sink;
     }
   }
   m_connected = std::move(connected);
-  if (first || !enabled || !registryReady) {
+  if (first || !enabled) {
     m_pending.reset();
     return {};
   }
 
   const auto* current = sinkById(state, state.defaultSinkId);
   if (plugged != nullptr) {
-    m_pending = Arrival{{plugged->id, plugged->name, current ? current->name : ""}, now + kRouteWait};
+    const auto wait = isBluetooth(*plugged) ? kBluetoothRouteWait : kRouteWait;
+    m_pending = Arrival{{plugged->id, plugged->name, current ? current->name : ""}, now + wait};
   }
   if (!m_pending) {
     return {};
@@ -94,6 +98,12 @@ HdmiAudioSwitch::observe(const AudioState& state, bool enabled, bool registryRea
   if (now >= m_pending->expires || !target || target->name != request.targetName
       || (!request.from.empty() && (!current || current->name != request.from))) {
     m_pending.reset();
+    return {};
+  }
+
+  // An arrival after the first snapshot can precede the registry sync reply.
+  // Remember it only for its original lease; registry readiness does not renew it.
+  if (!registryReady) {
     return {};
   }
 

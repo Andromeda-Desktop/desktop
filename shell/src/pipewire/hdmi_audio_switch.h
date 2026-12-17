@@ -31,6 +31,7 @@ private:
     Clock::time_point expires;
   };
   std::optional<Arrival> m_pending;
-  std::unordered_map<std::uint32_t, bool> m_connected;
+  std::unordered_map<std::uint32_t, std::string> m_connected;
+  bool m_hasBaseline = false;
   Clock::time_point m_populatedAt;
 };
