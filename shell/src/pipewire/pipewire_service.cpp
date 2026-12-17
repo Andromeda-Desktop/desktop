@@ -858,8 +858,8 @@ bool PipeWireService::connectRemote() {
 }
 
 void PipeWireService::disconnectRemote(bool notifyState) {
-  ++m_graphGeneration;
-  ++m_outputSelectionRevision;
+  m_graphGeneration.advance();
+  m_outputSelectionRevision.advance();
   m_pendingDefaultAudioDevicePropsEnum = false;
   setConnection(Disconnected{});
 
@@ -2282,7 +2282,7 @@ void PipeWireService::requestAutomaticSink(std::uint32_t id, std::uint64_t selec
                                            std::chrono::steady_clock::time_point expires,
                                            std::function<bool(const AudioState&)> stillApplies) {
   (void)queueDefaultNode(id, expires, [this, selectionRevision, applies = std::move(stillApplies)](const auto& state) {
-    return selectionRevision == m_outputSelectionRevision && applies(state);
+    return m_outputSelectionRevision.current({selectionRevision}) && applies(state);
   });
 }
 void PipeWireService::setSourceVolume(std::uint32_t id, float volume) {
@@ -2308,7 +2308,7 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
   }
   const bool output = it->second->mediaClass == "Audio/Sink";
   if (output) {
-    ++m_outputSelectionRevision;
+    m_outputSelectionRevision.advance();
     // Even reselecting the same output is user intent and supersedes a queued automatic route.
     m_wpMixer->cancelDefaultNode("Audio/Sink");
   }
@@ -2353,8 +2353,8 @@ bool PipeWireService::queueDefaultNode(std::uint32_t id, std::chrono::steady_clo
       .expires = expires,
       .automatic = automatic,
       .stillValid = [this, alive = std::weak_ptr(m_defaultRequestOwner), id, serial = node.serial,
-                     generation = m_graphGeneration, applies = std::move(stillApplies)] {
-        if (alive.expired() || generation != m_graphGeneration) return false;
+                     generation = m_graphGeneration.ticket(), applies = std::move(stillApplies)] {
+        if (alive.expired() || !m_graphGeneration.current(generation)) return false;
         const auto target = m_nodes.find(id);
         return target != m_nodes.end() && target->second->serial == serial
             && (!applies || (registryReady() && applies(m_state)));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pipewire/audio_glyphs.h"
+#include "core/latest_request.h"
 
 #include <chrono>
 #include <cstdint>
@@ -150,7 +151,7 @@ public:
   // Control
   void setSinkVolume(std::uint32_t id, float volume);
   void setSinkMuted(std::uint32_t id, bool muted);
-  [[nodiscard]] std::uint64_t outputSelectionRevision() const { return m_outputSelectionRevision; }
+  [[nodiscard]] std::uint64_t outputSelectionRevision() const { return m_outputSelectionRevision.ticket().id; }
   void requestAutomaticSink(std::uint32_t id, std::uint64_t selectionRevision,
                             std::chrono::steady_clock::time_point expires,
                             std::function<bool(const AudioState&)> stillApplies);
@@ -294,7 +295,7 @@ public:
   void onEffectiveDefaultMetadata(bool output, std::string name);
   void onConfiguredOutputMetadata() {
     // Initial metadata is a snapshot, not a selection made after a hotplug.
-    if (registryReady()) ++m_outputSelectionRevision;
+    if (registryReady()) m_outputSelectionRevision.advance();
   }
 
   // Authoritative device volume/mute from WirePlumber's mixer-api (see setWirePlumberMixer).
@@ -393,8 +394,8 @@ private:
   VolumePreviewCallback m_volumePreviewCallback;
   ChangeCallback m_headphonesUnplugged;
   WirePlumberMixer* m_wpMixer = nullptr;
-  std::uint64_t m_graphGeneration = 0;
-  std::uint64_t m_outputSelectionRevision = 0;
+  RequestEpoch m_graphGeneration;
+  RequestEpoch m_outputSelectionRevision;
   std::shared_ptr<void> m_defaultRequestOwner = std::make_shared<int>(0);
   std::uint64_t m_changeVersion = 0;
 
