@@ -44,12 +44,6 @@ namespace shelf {
     constexpr int kPixels = 128;
     constexpr std::string_view kExpandedContext = "browse";
     constexpr std::string_view kCompactContext = "compact";
-    constexpr float kRailWidth = 144.0F;
-    constexpr float kWideLayoutWidth = 600.0F;
-    constexpr float kBrowseTileWidth = 126.0F;
-    constexpr float kBrowseIconSize = 36.0F;
-    constexpr float kBrowseTileHeight = 104.0F;
-    constexpr float kBrowseSearchMaxWidth = 232.0F;
     constexpr auto kPlaceNames = std::array{"Home", "Downloads", "Recent", "Screenshots"};
     constexpr auto kPlaceGlyphs = std::array{"home", "download", "clock", "photo"};
     float expandedHeight() {
@@ -93,12 +87,12 @@ namespace shelf {
       const bool expandedTile = !tray && owner.m_expanded;
       cell->addChild(ui::box({.out = &cell->highlight, .radius = Style::scaledRadius(Tokens::radiusR12, s)}));
       cell->addChild(ui::glyph({.out = &cell->file, .glyph = "file",
-                                .glyphSize = (expandedTile ? kBrowseIconSize : Tokens::componentShelfFileGlyph) * s,
+                                .glyphSize = (expandedTile ? Tokens::componentShelfBrowseIcon : Tokens::componentShelfFileGlyph) * s,
                                 .color = colorSpecFromRole(ColorRole::AccentText)}));
       if (expandedTile) {
         cell->addChild(ui::box({.out = &cell->previewWell, .fill = colorSpecFromRole(ColorRole::Fill2),
                                  .radius = Style::scaledRadius(Tokens::radiusR8, s)}));
-        auto art = std::make_unique<FileIcon>(kBrowseIconSize * s);
+        auto art = std::make_unique<FileIcon>(Tokens::componentShelfBrowseIcon * s);
         cell->art = art.get();
         cell->addChild(std::move(art));
         cell->art->setVisible(false);
@@ -135,7 +129,7 @@ namespace shelf {
       if (expandedTile) {
         cell.previewWell->setSize(previewWidth, previewHeight);
         cell.previewWell->setPosition(cardInset, cardInset);
-        cell.art->setPosition((w - kBrowseIconSize * s) * 0.5F, cardInset + (previewHeight - kBrowseIconSize * s) * 0.5F);
+        cell.art->setPosition((w - Tokens::componentShelfBrowseIcon * s) * 0.5F, cardInset + (previewHeight - Tokens::componentShelfBrowseIcon * s) * 0.5F);
       }
       cell.highlight->setSize(w, h);
       cell.highlight->setFill(colorSpecFromRole(ColorRole::Accent,
@@ -385,8 +379,8 @@ namespace shelf {
     auto grid = [&](bool held) {
       return ui::virtualGridView({
           .out = held ? &m_tray : &m_grid, .contentScale = s,
-          .columns = !held && m_expanded ? 0U : 4U, .minCellWidth = kBrowseTileWidth * s,
-          .cellHeight = (!held && m_expanded ? kBrowseTileHeight : Tokens::componentShelfCellHeight) * s,
+          .columns = !held && m_expanded ? 0U : 4U, .minCellWidth = Tokens::componentShelfBrowseTileWidth * s,
+          .cellHeight = (!held && m_expanded ? Tokens::componentShelfBrowseTileHeight : Tokens::componentShelfCellHeight) * s,
           .squareCells = held || !m_expanded,
           .columnGap = Tokens::spaceP4 * s, .rowGap = Tokens::spaceP4 * s, .overscanRows = 0,
           .adapter = held ? m_parked.get() : m_results.get(), .flexGrow = held ? 0 : 1,
@@ -457,8 +451,8 @@ namespace shelf {
       auto content = ui::row({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .fillWidth = true, .flexGrow = 1});
       auto places = ui::column({.out = &m_placesRail, .align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s,
                                 .padding = Tokens::spaceP8 * s, .fill = colorSpecFromRole(ColorRole::Fill1),
-                                .radius = Style::scaledRadius(Tokens::radiusR12, s), .minWidth = kRailWidth * s,
-                                .maxWidth = kRailWidth * s, .visible = false});
+                                .radius = Style::scaledRadius(Tokens::radiusR12, s), .minWidth = Tokens::componentShelfRailWidth * s,
+                                .maxWidth = Tokens::componentShelfRailWidth * s, .visible = false});
       places->addChild(ui::label({.text = "Places", .fontSize = Tokens::typeCaption.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2)}));
       for (std::size_t i = 0; i < kPlaceNames.size(); ++i) {
@@ -757,13 +751,13 @@ namespace shelf {
       float budget = room(true, true);
       if (budget < scaled(keepSearch)) budget = room(true, false);
       if (budget < scaled(keepSearch)) budget = room(false, false);
-      const auto pillWidth = std::clamp(budget, 1.0F, scaled(kBrowseSearchMaxWidth));
+      const auto pillWidth = std::clamp(budget, 1.0F, scaled(Tokens::componentShelfBrowseSearchMax));
       m_searchPill->setMinWidth(pillWidth);
       m_searchPill->setMaxWidth(pillWidth);
     }
     if (m_expanded && m_browseWidth != width) {
       m_browseWidth = width;
-      m_browseRail = width >= scaled(kWideLayoutWidth);
+      m_browseRail = width >= scaled(Tokens::componentShelfWideWidth);
       m_placesRail->setVisible(m_browseRail);
       m_placesMenu->setVisible(!m_browseRail);
       refreshBreadcrumbs();
@@ -940,7 +934,7 @@ namespace shelf {
     }
     const std::size_t slots = m_browseRail ? 4 : 2;
     const auto first = parts.size() > slots ? parts.size() - slots : 0;
-    const float fixed = m_browseRail ? kRailWidth + 2.5F * Tokens::sizeControlXl : 4.0F * Tokens::sizeControlXl;
+    const float fixed = m_browseRail ? Tokens::componentShelfRailWidth + 2.5F * Tokens::sizeControlXl : 4.0F * Tokens::sizeControlXl;
     const float partWidth = std::max(scaled(Tokens::sizeControlXl), (m_browseWidth - scaled(fixed)) / static_cast<float>(slots));
     if (first != 0) {
       m_crumbs->addChild(ui::glyph({.glyph = "dots", .glyphSize = Tokens::sizeSymbol * s,
@@ -981,7 +975,7 @@ namespace shelf {
     for (std::size_t i = 0; i < kPlaceNames.size(); ++i) {
       entries.push_back({.id = static_cast<std::int32_t>(i), .label = kPlaceNames[i], .glyph = kPlaceGlyphs[i]});
     }
-    PanelManager::instance().openPanelMenu(std::move(entries), *m_placesMenu, scaled(kRailWidth + Tokens::spaceP24),
+    PanelManager::instance().openPanelMenu(std::move(entries), *m_placesMenu, scaled(Tokens::componentShelfRailWidth + Tokens::spaceP24),
         [this, alive = std::weak_ptr(m_alive), surface = m_target](std::int32_t place) {
           if (!alive.expired() && surface == m_target && place >= 0) choosePlace(static_cast<std::size_t>(place));
         });
