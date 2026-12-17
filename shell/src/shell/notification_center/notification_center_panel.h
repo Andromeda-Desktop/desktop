@@ -13,6 +13,7 @@
 #include <vector>
 
 class Button;
+class ClipboardService;
 class CompositorPlatform;
 class Flex;
 class Glyph;
@@ -30,8 +31,11 @@ class ConfigService;
 
 class NotificationCenterPanel final : public Panel {
 public:
-  NotificationCenterPanel(NotificationManager* notifications, CompositorPlatform* platform, const ConfigService* config)
-      : m_notifications(notifications), m_platform(platform), m_config(config) {}
+  NotificationCenterPanel(
+      NotificationManager* notifications, CompositorPlatform* platform, const ConfigService* config,
+      ClipboardService* clipboard
+  )
+      : m_notifications(notifications), m_platform(platform), m_config(config), m_clipboard(clipboard) {}
 
   void create() override;
   void onOpen(std::string_view context) override;
@@ -87,11 +91,14 @@ private:
   void openReply(std::uint32_t id);
   void closeReply();
   void sendReply(std::uint32_t id, const std::string& text);
+  // The card's Copy action: its one-time code to the clipboard, kept out of clipboard history.
+  void copyCode(std::uint32_t id);
   void loadIcons(Renderer& renderer);
 
   NotificationManager* m_notifications = nullptr;
   CompositorPlatform* m_platform = nullptr;
   const ConfigService* m_config = nullptr;
+  ClipboardService* m_clipboard = nullptr;
   IconResolver m_iconResolver{true};
   std::optional<int> m_eventToken;
 
@@ -115,6 +122,7 @@ private:
   std::set<std::string> m_openGroups;
   std::string m_key;
   std::uint32_t m_replyId = 0;
+  std::uint32_t m_copiedId = 0; // its Copy pill reads "Copied" until the center closes
   Input* m_reply = nullptr;
   std::string m_replyDraft;
   bool m_focusReply = false;

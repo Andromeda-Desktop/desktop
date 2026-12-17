@@ -10,6 +10,7 @@
 #include "core/log.h"
 #include "core/ui_phase.h"
 #include "calendar/calendar_service.h"
+#include "clipboard/clipboard_service.h"
 #include "dbus/mpris/mpris_art.h"
 #include "shell/notification_center/notification_icon.h"
 #include "shell/notification_center/notification_reply_field.h"
@@ -22,6 +23,7 @@
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
 #include "notification/notification.h"
+#include "notification/verification_code.h"
 #include "pipewire/pipewire_spectrum.h"
 #include "shell/chrome_motion.h"
 #include "shell/live_activity/island_lane_layout.h"
@@ -360,7 +362,15 @@ bool LiveActivityIsland::showOsd(const OsdContent& content) {
 
 bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent event) {
   const NotificationConfig* shown = m_config != nullptr ? &m_config->config().notification : nullptr;
-  const auto item = [&n, shown] {
+  const auto item = [this, &n, shown] {
+    const bool actionsShown = shown == nullptr || shown->showActions;
+    // A one-time code in the text puts a Copy action first; the shell takes it, the app never sees it.
+    const std::optional<VerificationCode> code =
+        actionsShown && m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
+    auto actions = actionsShown ? namedActions(n, code.has_value() ? 2 : 3) : decltype(namedActions(n, 3)){};
+    if (code.has_value()) {
+      actions.insert(actions.begin(), {std::string(kCopyCodeAction), i18n::tr("notifications.copy-code.button", "code", code->code)});
+    }
     return BannerItem{
         .id = n.id,
         .title = n.summary.empty() || n.hideContent ? notificationDisplayAppName(n) : n.summary,
@@ -371,7 +381,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
         .imageData = n.hideContent ? std::nullopt : n.imageData,
-        .actions = shown == nullptr || shown->showActions ? namedActions(n, 3) : decltype(namedActions(n, 3)){},
+        .actions = std::move(actions),
         .timeoutMs = n.timeout,
         .critical = n.urgency == Urgency::Critical,
         .respectsDnd = n.dndPolicy == NotificationDndPolicy::Respect,
@@ -2462,7 +2472,10 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       const bool on = i < m_banner->actions.size();
       button->setVisible(on);
       if (on) {
-        button->setText(m_banner->actions[i].second);
+        const auto& [key, label] = m_banner->actions[i];
+        button->setText(
+            key == kCopyCodeAction && m_copiedBanner == m_banner->id ? i18n::tr("notifications.copy-code.copied") : label
+        );
       }
     }
     inst.bannerActionRow->setVisible(!m_banner->actions.empty());
@@ -3044,12 +3057,35 @@ void LiveActivityIsland::bannerAction(Instance& inst, std::size_t index) {
     startReply(inst);
     return;
   }
+  if (m_banner->actions[index].first == kCopyCodeAction) {
+    copyBannerCode();
+    return;
+  }
   const std::string key = m_banner->actions[index].first;
   const std::string token = m_wayland->requestActivationToken(inst.surface->wlSurface());
   const std::uint32_t id = takeBanner();
   // A taken action closes the notification as Dismissed; one that could not run lets it end as the banner did.
   if (m_notifications != nullptr && !m_notifications->invokeAction(id, key, token, true)) {
     m_notifications->popupEnded(id);
+  }
+}
+
+void LiveActivityIsland::copyBannerCode() {
+  if (!m_banner.has_value() || m_clipboard == nullptr || m_notifications == nullptr) {
+    return;
+  }
+  // The code is found again in the notification itself, so it never waits in the banner's state.
+  const std::uint32_t id = m_banner->id;
+  const Notification* notification = m_notifications->findNotification(id);
+  if (notification == nullptr) {
+    return;
+  }
+  if (auto code = notificationVerificationCode(*notification);
+      code.has_value() && m_clipboard->copySecretText(std::move(code->code))) {
+    m_copiedBanner = id;
+    for (auto& own : m_instances) {
+      own->surface->requestLayout();
+    }
   }
 }
 

@@ -1,11 +1,13 @@
 #include "shell/notification_center/notification_center_panel.h"
 
+#include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
+#include "notification/verification_code.h"
 #include "render/scene/input_area.h"
 #include "shell/notification_center/notification_icon.h"
 #include "shell/notification_center/notification_reply_field.h"
@@ -96,6 +98,7 @@ void NotificationCenterPanel::onClose() {
   m_replyId = 0;
   m_replyDraft.clear();
   m_focusReply = false;
+  m_copiedId = 0;
   m_cards.clear();
   m_peeks.clear();
   m_moving.clear();
@@ -447,13 +450,21 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
         .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeFootnote.line * scale); },
     }));
   }
-  // Up to three named actions as pills under the text; "default" is the card click. An open reply field
-  // replaces the pills.
+  // Up to three named actions as pills under the text; "default" is the card click. A one-time code in the text adds
+  // a Copy pill in front, which works after the app has gone too. An open reply field replaces the pills.
   std::vector<std::pair<Node*, std::string>> actions;
   bool replying = false;
-  if (m_notifications != nullptr && m_notifications->canInvokeActions(n.id)
-      && (m_config == nullptr || m_config->config().notification.showActions)) {
-    auto named = namedActions(n, 3);
+  const bool actionsShown = m_config == nullptr || m_config->config().notification.showActions;
+  const std::optional<VerificationCode> code =
+      actionsShown && m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
+  const bool appActions = actionsShown && m_notifications != nullptr && m_notifications->canInvokeActions(n.id);
+  if (appActions || code.has_value()) {
+    auto named = appActions ? namedActions(n, code.has_value() ? 2 : 3) : std::vector<std::pair<std::string, std::string>>{};
+    if (code.has_value()) {
+      named.insert(named.begin(), {std::string(kCopyCodeAction),
+                                   m_copiedId == n.id ? i18n::tr("notifications.copy-code.copied")
+                                                      : i18n::tr("notifications.copy-code.button", "code", code->code)});
+    }
     replying = m_replyId == n.id && std::ranges::any_of(named, [](const auto& a) { return a.first == "inline-reply"; });
     if (replying) {
       text->addChild(ui::column(
@@ -528,6 +539,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
         if (on(button)) {
           if (key == "inline-reply") {
             openReply(id);
+          } else if (key == kCopyCodeAction) {
+            copyCode(id);
           } else {
             activate(id, key);
           }
@@ -567,6 +580,21 @@ void NotificationCenterPanel::sendReply(std::uint32_t id, const std::string& tex
     return;
   }
   closeReply();
+}
+
+void NotificationCenterPanel::copyCode(std::uint32_t id) {
+  if (m_notifications == nullptr || m_clipboard == nullptr) {
+    return;
+  }
+  const Notification* notification = m_notifications->findNotification(id);
+  if (notification == nullptr) {
+    return;
+  }
+  if (auto code = notificationVerificationCode(*notification);
+      code.has_value() && m_clipboard->copySecretText(std::move(code->code))) {
+    m_copiedId = id;
+    requestRebuild();
+  }
 }
 
 void NotificationCenterPanel::activate(std::uint32_t id, const std::string& action) {
