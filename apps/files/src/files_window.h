@@ -193,6 +193,7 @@ public:
   void makeLink(); // symlinks to the selection, next to it
   void getInfo(std::vector<std::filesystem::path> paths = {}); // empty = the selection, else the folder
   void showStorage();
+  [[nodiscard]] bool storageShown() const;
   void emptyTrash();    // no question: the caller confirmed
   void askEmptyTrash(); // the confirm sheet, then emptyTrash()
   // New › Document templates (~/Templates) and making a file from one, then renaming it.
@@ -435,7 +436,7 @@ private:
   void completePath();
   void submitPath();
   [[nodiscard]] std::unique_ptr<Node> buildPathSheet(float scale);
-  std::vector<std::weak_ptr<StoragePage>> m_storagePages;
+  std::shared_ptr<StoragePage> m_storagePage;
   std::shared_ptr<PhonePage> m_phone;
   bool m_dragHasUris = false; // the drag over this window offers text/uri-list
   struct PendingExtract {

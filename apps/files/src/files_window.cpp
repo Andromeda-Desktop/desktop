@@ -3248,25 +3248,31 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
   m_window.presentSheet([info](float scale) { return info->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
+bool FilesWindow::storageShown() const {
+  return std::ranges::any_of(m_panes, [](const auto& pane) { return pane != nullptr && pane->listingId() == "storage"; });
+}
+
 void FilesWindow::showStorage() {
-  auto page = std::make_shared<StoragePage>(
-      m_app.fileOps(), g_get_home_dir(),
-      StoragePage::Actions{
-          .rebuild = [this] { m_window.requestRebuild(); },
-          .trash =
-              [this](const std::string& candidates, std::size_t count, StoragePage::Finished finished) {
-                if (m_app.fileOps() == nullptr) {
-                  finished({}, i18n::tr("files.toast.no-file-ops"));
-                  return;
-                }
-                startJob("trash", count, [&](FileOpsClient& ops, auto done) {
-                  ops.trashOldDownloads(candidates, std::move(done), std::move(finished));
-                });
-              },
-          .open = [this](const fs::path& folder) { m_browser->jump(folder); },
-      });
-  std::erase_if(m_storagePages, [](const auto& weak) { return weak.expired(); });
-  m_storagePages.emplace_back(page);
+  if (m_storagePage == nullptr) {
+    m_storagePage = std::make_shared<StoragePage>(
+        m_app.fileOps(), g_get_home_dir(),
+        StoragePage::Actions{
+            .rebuild = [this] { m_window.requestRebuild(); },
+            .shown = [this] { return storageShown(); },
+            .trash =
+                [this](const std::string& candidates, std::size_t count, StoragePage::Finished finished) {
+                  if (m_app.fileOps() == nullptr) {
+                    finished({}, i18n::tr("files.toast.no-file-ops"));
+                    return;
+                  }
+                  startJob("trash", count, [&](FileOpsClient& ops, auto done) {
+                    ops.trashOldDownloads(candidates, std::move(done), std::move(finished));
+                  });
+                },
+            .open = [this](const fs::path& folder) { m_browser->jump(folder); },
+        });
+  }
+  const auto page = m_storagePage;
   page->scan();
   m_browser->showListing({.id = "storage", .title = i18n::tr("files.listing.storage"), .rows = {}, .activatable = false,
                           .page = [page](float scale) { return page->build(scale); }});
@@ -4927,11 +4933,8 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
   if (touchesStorage && job.finished() && m_trashReloaded.insert(job.path).second) {
     forgetTrashDirs();
     loadTrash();
-    std::erase_if(m_storagePages, [](const auto& weak) { return weak.expired(); });
-    for (const auto& weak : m_storagePages) {
-      if (auto page = weak.lock()) {
-        page->refreshAfterFileChange();
-      }
+    if (m_storagePage != nullptr) {
+      m_storagePage->refreshAfterFileChange();
     }
   }
   if (!m_jobs.contains(job.path)) {
