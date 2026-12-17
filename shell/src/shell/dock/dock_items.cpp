@@ -872,7 +872,13 @@ namespace shell::dock {
       configureDockTooltip(*areaNode, cfg, item.tooltipText);
       areaNode->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
       const bool itemPinned = itemIndex < pinnedCount;
-      areaNode->setOnPress([instPtr, clickContext, itemIndex, itemPinned](const InputArea::PointerData& d) {
+      // Retry a coalesced Shelf refresh after the normal InputArea click, or after capture was cancelled.
+      const auto flushShelf = [instPtr] {
+        if (instPtr->shelfDirty && instPtr->surface) instPtr->surface->requestUpdate();
+      };
+      areaNode->setOnCancel(flushShelf);
+      areaNode->setOnPress([instPtr, clickContext, itemIndex, itemPinned, flushShelf](const InputArea::PointerData& d) {
+        if (!d.pressed) flushShelf();
         if (d.button != BTN_LEFT) {
           return;
         }

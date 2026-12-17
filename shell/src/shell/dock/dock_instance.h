@@ -69,6 +69,7 @@ namespace shell::dock {
     std::vector<std::string> lastPinnedConfig;
     std::vector<DesktopEntry> pinnedEntries;
     std::uint64_t modelSerial = 0;
+    bool shelfDirty = false; // A fan refresh can wait for a captured app press; a desktop-entry change cannot.
     // Each item's main-axis place before a rebuild, by app id, so the next rest sync can glide it from there.
     std::unordered_map<std::string, float> glideFrom;
     std::uint64_t entriesVersion = 0;

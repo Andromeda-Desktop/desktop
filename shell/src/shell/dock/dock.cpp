@@ -665,8 +665,10 @@ bool Dock::visibleOn(wl_output* output) const {
 
 void Dock::shelfChanged() {
   for (auto& inst : m_instances) {
-    ++inst->modelSerial; // The top three can change without a count change.
-    if (inst->surface) inst->surface->requestLayout();
+    if (!inst->config.showStacks) continue;
+    // A fan can change without a count change. Never defer removal on lock or teardown.
+    inst->shelfDirty = m_shelf != nullptr && m_shelf->enabled();
+    if (inst->surface) inst->surface->requestUpdate();
   }
 }
 
@@ -1341,12 +1343,17 @@ bool Dock::syncInstanceModel(shell::dock::DockInstance& instance) {
   shell::dock::keepRunningItemOrder(instance.snapshot, next);
   if (m_shelf && instance.config.showStacks) shell::dock::appendStacks(next, *m_shelf);
 
-  const bool needRebuild = instance.snapshot.sourceSerial != next.sourceSerial
-      || instance.snapshot.filterOutput != next.filterOutput
-      || !shell::dock::sameDockItemSet(instance.snapshot, next);
-  instance.snapshot = std::move(next);
-
-  return needRebuild;
+  bool appPressed = false;
+  if (instance.shelfDirty && instance.inputDispatcher.pointerCaptured()) {
+    for (std::size_t i = 0; i < instance.items.size() && i < instance.snapshot.items.size(); ++i) {
+      const auto* area = instance.items[i].area;
+      if (area != nullptr && area->pressed() && instance.snapshot.items[i].stack == shell::dock::Stack::None) {
+        appPressed = true;
+        break;
+      }
+    }
+  }
+  return shell::dock::applyDockSnapshot(instance.snapshot, std::move(next), instance.shelfDirty, appPressed);
 }
 
 // ── Private: item population ──────────────────────────────────────────────────
