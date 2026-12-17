@@ -1,0 +1,31 @@
+# Model-checks every TLA+ spec in docs/specs/tla: each config passes, and each *MustFail config finds its violation.
+# A newer push to main cancels the run before it. Other branches and pull requests are checked locally (CONTRIBUTING.md).
+name: check-tla
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/specs/tla/**"
+      - "tools/tla-check.sh"
+      - ".github/workflows/check-tla.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: check-tla-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: TLA+ tools
+        run: |
+          jar=$RUNNER_TEMP/tla2tools.jar
+          curl -sSfL --retry 5 -o "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          echo "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  $jar" | sha256sum -c
+          echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"
+      - name: Model check
+        run: tools/tla-check.sh
