@@ -324,12 +324,15 @@ namespace andromeda {
     if (guardedOpening) {
       const auto generation = m_server->sessionActivityGeneration();
       const auto* destination = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
-      const auto* focused = destination != nullptr ? destination->focusedView() : nullptr;
+      const bool hasFullscreen = destination != nullptr
+          && std::ranges::any_of(destination->allViews(), [this](const View* other) {
+               return other != this && other->layoutFullscreen();
+             });
       if (!receipt || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), generation)
           || !m_launchPlacementPending || destination == nullptr || launchRuleOverride
           || openingParented() || requestedFullscreen() || scheduledFullscreen()
           || rule.defaultPinned.value_or(false) || rule.defaultFullscreen.value_or(false)
-          || destination->floatingLayerRaised() || (focused != nullptr && focused->scheduledFullscreen())) {
+          || destination->floatingLayerRaised() || hasFullscreen) {
         // A rejected holding root must not run opening-rule side effects
         // (scratchpad summon, fullscreen changes or normal startup focus).
         // The client closes this suppressed root after the terminal refusal.
