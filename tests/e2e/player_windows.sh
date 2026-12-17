@@ -5,10 +5,12 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-windows}
 source "$(dirname "$0")/lib.sh"
 PLAYER=${PLAYER_WINDOW_FIXTURE:-$ROOT/apps/player/build/player_window_fixture}
-if [[ ! -x $PLAYER ]]; then
-  printf 'Player fixture missing at %s; build player_window_fixture or run tools/ubuntu-e2e.sh 26.04 player_windows\n' "$PLAYER" >&2
-  exit 1
+if [[ ! -x $PLAYER && -z ${PLAYER_WINDOW_FIXTURE:-} ]]; then
+  [[ -f $ROOT/apps/player/build/build.ninja ]] || { echo "SKIP: apps/player/build is not set up (just build player)"; exit 77; }
+  "$ROOT/tools/build.sh" meson compile -C "$ROOT/apps/player/build" player_window_fixture > "$RUNTIME/fixture-build.log" 2>&1 ||
+    { tail -n 20 "$RUNTIME/fixture-build.log" >&2; echo "FAIL: player_window_fixture did not build" >&2; exit 1; }
 fi
+[[ -x $PLAYER ]] || { echo "FAIL: PLAYER_WINDOW_FIXTURE=$PLAYER is not executable" >&2; exit 1; }
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home
 CLIP=$HOME_DIR/clip.mkv

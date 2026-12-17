@@ -116,16 +116,15 @@ void StoragePage::later(std::function<void()> fn) {
 
 void StoragePage::refreshAfterFileChange() {
   m_refreshPending = true;
-  if (m_scanning || m_cleaning || m_refreshScheduled) {
+  if (m_scanning || m_cleaning || m_refreshScheduled || !m_actions.shown()) {
     return;
   }
   m_refreshScheduled = true;
   later([this] {
     m_refreshScheduled = false;
-    if (m_scanning || m_cleaning) {
+    if (m_scanning || m_cleaning || !m_actions.shown()) {
       return;
     }
-    m_refreshPending = false;
     scan(true);
   });
 }
@@ -134,6 +133,8 @@ void StoragePage::scan(bool fresh) {
   if (m_ops == nullptr || m_scanning || m_cleaning) {
     return;
   }
+  fresh = fresh || m_refreshPending;
+  m_refreshPending = false;
   m_scanning = true;
   m_error.clear();
   std::weak_ptr<StoragePage> weak = weak_from_this();
@@ -239,7 +240,11 @@ void StoragePage::cleanupFinished(const std::string& json, const std::string& er
       kLog.debug("storage cleanup removed {}, skipped {}", removed, skipped);
     }
   }
-  refreshAfterFileChange();
+  // The host's finished-job signal asks for the rescan; one that came while cleaning waits here.
+  m_actions.rebuild();
+  if (m_refreshPending) {
+    refreshAfterFileChange();
+  }
 }
 
 void StoragePage::drill(const fs::path& folder) {
@@ -266,6 +271,9 @@ void StoragePage::drill(const fs::path& folder) {
 
 std::unique_ptr<Node> StoragePage::build(float scale) {
   const float s = scale;
+  if (m_refreshPending) {
+    refreshAfterFileChange(); // the page shows again after a file change it did not rescan for
+  }
   auto scroll = ui::scrollView({.state = &m_scroll, .contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s, .padding = Tokens::spaceP24 * s});
 

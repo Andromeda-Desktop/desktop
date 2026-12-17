@@ -23,6 +23,7 @@ public:
   using Finished = std::function<void(const std::string& json, const std::string& error)>;
   struct Actions {
     std::function<void()> rebuild;
+    std::function<bool()> shown; // true while a pane of the host lists this page
     std::function<void(const std::string&, std::size_t, Finished)> trash; // host's undo toast and settled result
     std::function<void(const std::filesystem::path&)> open;             // show the folder in Files
   };
@@ -46,8 +47,9 @@ public:
 
   StoragePage(FileOpsClient* ops, std::filesystem::path root, Actions actions);
 
-  // Starts a scan (a recent one is reused unless fresh).
+  // Starts a scan (a recent one is reused unless fresh or a file change is waiting).
   void scan(bool fresh = false);
+  // A file change may have moved the numbers: rescans now while the page shows, else when it is built again.
   void refreshAfterFileChange();
   [[nodiscard]] std::unique_ptr<Node> build(float scale);
 
