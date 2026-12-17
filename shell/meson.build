@@ -1317,6 +1317,7 @@ if build_tests
     'dock_drop_launch',
     'dock_edge_overlap',
     'dock_launch',
+    'dock_launch_nobus',
     'dock_pinned_apps',
     'dock_preview',
     'dock_shelf',

@@ -271,6 +271,7 @@ namespace {
       } catch (const sdbus::Error& error) {
         if (!missing) {
           kLog.warn("dbus activation of '{}' failed: {}", options.dbusAppId, error.getMessage());
+          if (options.attempt) options.attempt->stage = Stage::NotSent;
           return;
         }
         kLog.warn("dbus activation of '{}' could not be prepared ({}); falling back to Exec",
@@ -383,6 +384,7 @@ namespace {
       }
       if (bus == nullptr) {
         kLog.warn("cannot activate '{}': no session bus", options.dbusAppId);
+        if (options.attempt) options.attempt->stage = Stage::NotSent;
         return;
       }
       // A bus-only app is auto-started by this same method call if not already owned.
