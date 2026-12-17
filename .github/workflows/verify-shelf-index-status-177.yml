@@ -13,15 +13,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Check exact source scope
         run: |
           set -euo pipefail
           product=b4d3aa5342d295d1156f617d07d7c01bf4a58134
-          test "$(git rev-parse HEAD^)" = 13c65e4776b94a7eae74c2e328a7007674c63e4b
-          test "$(git rev-parse HEAD^^)" = "$product"
-          test "$(git show -s --format=%P "$product")" = "6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 2ff136af3ef6b0e4d51499aa18dece89ec9e71ea"
+          test "$(git rev-parse HEAD^)" = 3baf14978cb098ed5756afd025019f4a11876caf
+          test "$(git rev-parse HEAD~2)" = 13c65e4776b94a7eae74c2e328a7007674c63e4b
+          test "$(git rev-parse HEAD~3)" = "$product"
+          # The exact product merge is shallow; inspect actual headers, not log traversal.
+          parents=$(git cat-file -p "$product" | awk '/^$/{exit} /^parent /{print $2}')
+          test "$parents" = "$(printf '%s\n%s' 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 2ff136af3ef6b0e4d51499aa18dece89ec9e71ea)"
           printf 'Exact current-main test tree: %s\n' "$(git rev-parse "$product^{tree}")"
           test "$(git diff --name-only "$product" HEAD)" = .github/workflows/verify-shelf-index-status-177.yml
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-shelf-index-status-177.yml
