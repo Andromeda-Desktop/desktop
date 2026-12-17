@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <cstdint>
 #include <linux/input-event-codes.h>
@@ -743,24 +744,37 @@ namespace shell::dock {
         areaNode->setSize(cellCross, cellMain);
       }
 
+      const bool isShelf = model.stack == Stack::Held;
       std::string iconPath;
-      if (!model.entry.icon.empty()) {
-        iconPath = deps.iconResolver.resolve(model.entry.icon, iconDecodeTarget);
-      }
-      if (iconPath.empty()) {
-        if (const auto internal = internal_apps::metadataForDesktopEntry(model.entry); internal.has_value()) {
-          iconPath = internal->iconPath;
+      if (isShelf) {
+        if (model.held == 0) {
+          const auto asset = paths::assetPath("dock/shelf.svg");
+          std::error_code ec;
+          if (std::filesystem::is_regular_file(asset, ec)) {
+            iconPath = asset.string();
+          }
         }
-      }
-      if (iconPath.empty()) {
-        iconPath = deps.iconResolver.resolve("application-x-executable", iconDecodeTarget);
+      } else {
+        if (!model.entry.icon.empty()) {
+          iconPath = deps.iconResolver.resolve(model.entry.icon, iconDecodeTarget);
+        }
+        if (iconPath.empty()) {
+          if (const auto internal = internal_apps::metadataForDesktopEntry(model.entry); internal.has_value()) {
+            iconPath = internal->iconPath;
+          }
+        }
+        if (iconPath.empty()) {
+          iconPath = deps.iconResolver.resolve("application-x-executable", iconDecodeTarget);
+        }
       }
       auto iconImg = ui::image({
           .width = iSize,
           .height = iSize,
-          .configure = [&renderer, iconPath, iconDecodeTarget,
+          .configure = [&renderer, iconPath, iconDecodeTarget, isShelf,
                         &shell = deps.model.config.config().shell](Image& image) {
-            image.setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+            if (!isShelf) {
+              image.setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+            }
             if (!iconPath.empty()) {
               image.load(renderer, iconPath, {.targetSize = iconDecodeTarget, .mipmap = true});
             }
@@ -768,22 +782,17 @@ namespace shell::dock {
           },
       });
 
-      if (model.stack == Stack::Held && instance.shelf) {
-        if (model.held) {
-          item.iconFallback = areaNode->addChild(DragIconSurface::fileFan(renderer, instance.shelf->fan(), iSize));
-        } else {
-          item.iconFallback = areaNode->addChild(ui::glyph({.glyph = "inbox", .glyphSize = iSize,
-              .color = colorSpecFromRole(ColorRole::AccentText), .width = iSize, .height = iSize}));
-        }
+      if (isShelf && instance.shelf && model.held > 0) {
+        item.iconFallback = areaNode->addChild(DragIconSurface::fileFan(renderer, instance.shelf->fan(), iSize));
         item.iconFallback->setPosition(kCellPad, kCellPad);
       } else if (iconImg->loadState() != ImageLoad::Failed) {
         item.iconImage = static_cast<Image*>(areaNode->addChild(std::move(iconImg)));
       } else {
         item.iconFallback = static_cast<Glyph*>(areaNode->addChild(
             ui::glyph({
-                .glyph = model.stack == Stack::Downloads ? "folder-down" : "app-window",
+                .glyph = isShelf ? "inbox" : "app-window",
                 .glyphSize = iSize,
-                .color = colorSpecFromRole(ColorRole::Label1),
+                .color = colorSpecFromRole(isShelf ? ColorRole::AccentText : ColorRole::Label1),
                 .width = iSize,
                 .height = iSize,
                 .configure = [](Glyph& glyph) { glyph.setPosition(kCellPad, kCellPad); },
@@ -965,7 +974,7 @@ namespace shell::dock {
         if (stack != Stack::None) {
           if (d.button == BTN_LEFT && instPtr->shelf && instPtr->shelf->enabled() && clickContext->callbacks.togglePanel) {
             dismissDockTooltipImpl();
-            clickContext->callbacks.togglePanel(*instPtr, item, stack == Stack::Downloads ? "downloads" : "recent");
+            clickContext->callbacks.togglePanel(*instPtr, item, "recent");
           }
           return;
         }

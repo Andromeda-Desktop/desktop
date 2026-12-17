@@ -4023,8 +4023,8 @@
           "label": "Show Running Apps"
         },
         "show-stacks": {
-          "description": "Show the Downloads and Shelf stacks after the dock items",
-          "label": "Show Downloads and Shelf"
+          "description": "Show Shelf after the dock apps, with Downloads available inside it",
+          "label": "Show Shelf"
         },
         "show-trash": {
           "description": "Show a Trash item after the last dock item",

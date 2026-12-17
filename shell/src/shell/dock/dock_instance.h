@@ -38,6 +38,10 @@ class Node;
 class RenderContext;
 struct wl_output;
 
+namespace shelf {
+  class Store;
+}
+
 namespace shell::dock {
 
   // Auto-hide slide: no overshoot on the way out, the page spring on the way in.

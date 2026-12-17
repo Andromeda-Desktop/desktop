@@ -13,10 +13,9 @@ class NotificationManager;
 struct ToplevelInfo;
 struct wl_output;
 
-namespace shelf { class Store; }
 namespace shell::dock {
 
-  enum class Stack { None, Downloads, Held };
+  enum class Stack { None, Held };
   struct DockItemModel {
     DesktopEntry entry;
     std::string idLower;
@@ -62,7 +61,7 @@ namespace shell::dock {
       std::uint64_t& modelSerial, std::uint64_t& entriesVersion
   );
   [[nodiscard]] DockSnapshot buildDockSnapshot(DockModelDependencies deps);
-  void appendStacks(DockSnapshot&, const shelf::Store&);
+  void appendShelf(DockSnapshot&, bool enabled, std::size_t heldCount);
   [[nodiscard]] bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b);
   // Keeps unpinned running items in their previous order and appends new ones; pinned items stay in config order.
   void keepRunningItemOrder(const DockSnapshot& previous, DockSnapshot& next);

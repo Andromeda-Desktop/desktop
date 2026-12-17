@@ -1339,7 +1339,9 @@ bool Dock::syncInstanceModel(shell::dock::DockInstance& instance) {
       .notifications = m_notifications,
   });
   shell::dock::keepRunningItemOrder(instance.snapshot, next);
-  if (m_shelf && instance.config.showStacks) shell::dock::appendStacks(next, *m_shelf);
+  if (m_shelf && instance.config.showStacks) {
+    shell::dock::appendShelf(next, m_shelf->enabled(), m_shelf->files().entries().size());
+  }
 
   const bool needRebuild = instance.snapshot.sourceSerial != next.sourceSerial
       || instance.snapshot.filterOutput != next.filterOutput

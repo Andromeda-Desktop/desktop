@@ -1311,6 +1311,7 @@ if build_tests
     'dock_edge_overlap',
     'dock_pinned_apps',
     'dock_preview',
+    'dock_shelf',
     'dock_slide',
     'dock_state',
     'enterprise_credentials',
