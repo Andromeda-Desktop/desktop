@@ -697,7 +697,16 @@ impl Login {
             if root != "yes" {
                 return Ok(root);
             }
-            return Ok(can_answer(&[polkit::test(conn, &header, FIRMWARE_ACTION).await?]).into());
+            // Power(FIRMWARE) also authorizes the whole reboot and honors block inhibitors.
+            let uid = caller(conn, &header).await?.uid;
+            let Ok((checks, _)) = power_plan_for(conn, uid, PowerAction::Reboot, false).await? else {
+                return Ok("no".into());
+            };
+            let mut answers = vec![polkit::test(conn, &header, FIRMWARE_ACTION).await?];
+            for check in &checks {
+                answers.push(polkit::test(conn, &header, check).await?);
+            }
+            return Ok(can_answer(&answers).into());
         }
         let action = PowerAction::parse(&action)?;
         let root: String = manager(conn, action.can_method(), &()).await?;
