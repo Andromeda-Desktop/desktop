@@ -1280,7 +1280,7 @@ namespace shelf {
       else if (m_inTray && down && !m_listing.paths.empty())
         choose(false, std::min(m_selectedIndex % 4, m_grid->layoutColumns() - 1), true);
       else if (!m_inTray && !down && !m_ids.empty())
-        choose(true, (m_ids.size() - 1) / 4 * 4 + std::min(m_selectedIndex % m_grid->layoutColumns(), 3UZ), true);
+        choose(true, (m_ids.size() - 1) / 4 * 4 + std::min(m_selectedIndex % std::max<std::size_t>(1, m_grid->layoutColumns()), 3UZ), true);
     } else return false;
     return true;
   }
