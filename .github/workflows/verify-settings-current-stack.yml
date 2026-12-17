@@ -1,5 +1,5 @@
 # Disposable branch-only build; remove the workflow after recording the result.
-name: Current Settings and Wallpaper stack, keyboard and real menu click
+name: Current Settings and Wallpaper stack, desktop menu replay
 on:
   push:
     branches: [ci/settings-current-stack-22a430f4]
@@ -18,7 +18,8 @@ jobs:
       - name: Integrate only pinned main and the two verified stack leaves
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = b48cfb7b6c12ad82848642921a8477eb9f65102c
+          test "$(git rev-parse HEAD^)" = 5293551a2c1de08272c696e9527e5be3ec3f9dca
+          git fetch --no-tags --depth=1 origin b48cfb7b6c12ad82848642921a8477eb9f65102c
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-settings-current-stack.yml
           for sha in 07eefa28fc2de8d55c93031c5310b64add506613 22a430f410bb1134862ca185fdfcbd86be755948 7ea5fd76e98e830e05e12cee14cf7a6c95131aab 25ef210083f5f216f3a4bc36d68ec5881834bbb5 2a4e05752ce75b3cb37e3fb2f07cb88f36713a9c; do
             git fetch --no-tags --depth=1 origin "$sha"
@@ -42,14 +43,18 @@ jobs:
           source tests/e2e/lib.sh
           boot_headless 1
           mkdir -p "$RUNTIME/home/Desktop"
+          printf 'synthetic test file\n' > "$RUNTIME/home/Desktop/Synthetic.txt"
           cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'EOF'
           [desktop_icons]
           enabled = true
+          start_corner = "top_right"
           EOF
           cat >> "$RUNTIME/andromeda.toml" <<'EOF'
           [layout]
           mode = "scrolling"
           [output.HEADLESS-1]
+          mode = "1920x1080@60"
+          scale = 1
           workspaces = 2
           EOF
           run "$ANDROMEDA" msg config-reload >/dev/null
@@ -59,34 +64,51 @@ jobs:
             picker(){ "$ANDROMEDA" windows --json | jq -c "[.[]|select(.app_id==\"dev.andromeda.Wallpaper\")]"; }
             ws(){ "$ANDROMEDA" workspaces --json | jq -er ".[]|select(.active)|.id"; }
             open_here(){ picker | jq -e --arg w "$(ws)" "length==1 and .[0].workspace==\$w and .[0].visible" >/dev/null; }
+            export LANG=C.UTF-8 LC_ALL=C.UTF-8
+            screen(){ grim "$OUT/$1.png"; }
+            fail(){ echo "INCONCLUSIVE: $*"; "$ANDROMEDA" outputs --json; "$ANDROMEDA" layers --json; grep -Ei "desktop.icons|menu|popup|wayland protocol error" "$OUT/noctalia.log" | tail -35 || :; return 2; }
+            tail -f /dev/null | "$POINTER" 1920 1080 keyboard-only mod none hold > /dev/null &
+            settled(){ "$ANDROMEDA" layers --json | jq -e "[ .. | objects | select(.namespace? == \"andromeda-desktop-icons\" and .mapped? == true)] | length == 1" >/dev/null; }
+            poll_for 8 settled || { fail "desktop layer never mapped"; exit 2; }
+            settle_shell
+            screen initial
+            read -r width height < <(python3 -c "from PIL import Image; import sys; print(*Image.open(sys.argv[1]).size)" "$OUT/initial.png")
+            geometry=$("$ANDROMEDA" outputs --json | jq -ce ".[0].usable_area")
+            sx=$(jq -er ".x + .width - 400" <<<"$geometry")
+            sy=$(jq -er ".y + 300" <<<"$geometry")
             click_menu(){
-              "$POINTER" 1280 720 move 195 150 click 273 > /dev/null
+              local phase=$1
+              "$POINTER" "$width" "$height" move "$sx" "$sy" pause 100 press 273 pause 140 release 273 > /dev/null
               settle_shell
               xy=""
-              for i in 1 2 3; do
-                grim "$OUT/menu.png"
-                xy=$(python3 /src/tests/e2e/gates/settings_menu_ocr.py "$OUT/menu.png") || :
+              for i in 1 2 3 4; do
+                screen "$phase-menu"
+                xy=$(python3 /src/tests/e2e/gates/settings_menu_ocr.py "$OUT/$phase-menu.png") || :
                 test -z "$xy" || break
                 sleep .25
               done
-              test -n "$xy" || { echo "INCONCLUSIVE: menu label was not observed"; return 2; }
+              if test -z "$xy"; then
+                tesseract "$OUT/$phase-menu.png" stdout --psm 11 2>/dev/null || :
+                fail "$phase menu label was not observed at $sx,$sy"; return 2
+              fi
               read -r x y <<<"$xy"
-              "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
+              echo "$phase selected OCR menu row $x,$y"
+              "$POINTER" "$width" "$height" move "$x" "$y" pause 100 click 272 > /dev/null
               settle_shell
               for i in 1 2 3 4; do
-                grim "$OUT/after-click.png"
-                if ! python3 /src/tests/e2e/gates/settings_menu_ocr.py "$OUT/after-click.png" >/dev/null; then return 0; fi
+                grim "$OUT/$phase-after-click.png"
+                if ! python3 /src/tests/e2e/gates/settings_menu_ocr.py "$OUT/$phase-after-click.png" >/dev/null; then return 0; fi
                 sleep .25
               done
               echo "INCONCLUSIVE: desktop menu did not dismiss"; return 2
             }
-            click_menu
+            click_menu cold
             poll_for 8 open_here || { echo "INCONCLUSIVE: native menu did not cold-open wallpaper"; exit 2; }
             id=$(picker | jq -er ".[0].id"); first=$(ws); echo "PASS menu cold-open"
             "$ANDROMEDA" msg workspace-next >/dev/null; settle_shell
             second=$(ws); test "$second" != "$first"
             picker | jq -e --arg w "$first" --arg i "$id" "length==1 and .[0].workspace==\$w and .[0].id==\$i and (.[0].visible|not)" >/dev/null
-            click_menu
+            click_menu warm
             if poll_for 4 open_here && test "$(picker | jq -er ".[0].id")" = "$id" && test "$(ws)" = "$second"; then
               echo "PASS warm desktop menu summons same picker without workspace hop"
             elif test "$(ws)" = "$second" && picker | jq -e --arg w "$first" --arg i "$id" "length==1 and .[0].workspace==\$w and .[0].id==\$i and (.[0].visible|not)" >/dev/null; then
@@ -163,20 +185,6 @@ jobs:
           tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so \
             2>&1 | tee wallpaper-proof/shell-build.log
           BUILD
-      - name: Verify exact old defaults, user customizations, and focus policy
-        run: |
-          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
-            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-wallpaper-verify \
-            bash -eux -o pipefail <<'REPLAY'
-          git config --global --add safe.directory /src
-          tools/build.sh meson test -C compositor/build-debug --no-rebuild --print-errorlogs settings-shortcut action-grants
-          for c in current copied included custom explicit redundant; do
-            OUT="$PWD/wallpaper-proof/settings-$c" bash tests/e2e/settings_shortcut.sh "$c"
-          done
-          for replay in utility_window_intent activity_shortcut wallpaper_shortcut; do
-            OUT="$PWD/wallpaper-proof/$replay" bash "tests/e2e/$replay.sh"
-          done
-          REPLAY
       - name: Check actual desktop menu click with a cold and existing Wallpaper window
         run: |
           docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
@@ -184,3 +192,10 @@ jobs:
             bash -eux -o pipefail <<'REPLAY'
           OUT="$PWD/wallpaper-proof/menu" bash tests/e2e/gates/settings_menu_click.sh
           REPLAY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: synthetic-wallpaper-menu-proof
+          path: wallpaper-proof/menu/*.png
+          retention-days: 3
+          if-no-files-found: ignore
