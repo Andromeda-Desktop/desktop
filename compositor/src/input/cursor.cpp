@@ -247,17 +247,49 @@ namespace andromeda {
     wlr_cursor_set_surface(m_cursor, nullptr, 0, 0);
   }
 
-  void Cursor::forwardEffectPointer() const {
+  void Cursor::forwardEffectPointer() {
     if (m_server->effects().cursorEffectActive()) {
       m_server->effects().pointerMoved(m_cursor->x, m_cursor->y, !m_cursorHidden);
     }
-    const float reach = m_cursorHidden ? 0.0F : glass::kPointerLightReach;
-    for (const auto& output : m_server->outputs()) {
-      wlr_scene_output_set_glass_light(output->sceneOutput(), m_cursor->x, m_cursor->y, reach);
+    m_glassGlint.update();
+  }
+
+  Cursor::GlassGlint::GlassGlint(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->registerAnimatable(this); }
+
+  Cursor::GlassGlint::~GlassGlint() { m_cursor.m_server->unregisterAnimatable(this); }
+
+  void Cursor::GlassGlint::update() {
+    const double target = m_cursor.m_cursorHidden ? 0.0 : 1.0;
+    if (m_strength.target() != target) {
+      if (config().animation.enabled) {
+        m_strength.settleSpring(target, motionSpring(target > 0.0 ? Tokens::springFade : Tokens::springFadeOut));
+        for (const auto& output : m_cursor.m_server->outputs()) {
+          output->requestFrame();
+        }
+      } else {
+        m_strength.snap(target);
+      }
+    }
+    apply();
+  }
+
+  bool Cursor::GlassGlint::tickAnimations(double nowMsec) {
+    if (!m_strength.tick(nowMsec)) {
+      return false;
+    }
+    apply();
+    return m_strength.animating();
+  }
+
+  void Cursor::GlassGlint::apply() const {
+    const wlr_cursor* cursor = m_cursor.m_cursor;
+    const auto strength = static_cast<float>(std::clamp(m_strength.current(), 0.0, 1.0));
+    for (const auto& output : m_cursor.m_server->outputs()) {
+      wlr_scene_output_set_glass_light(output->sceneOutput(), cursor->x, cursor->y, glass::kPointerLightReach, strength);
     }
   }
 
-  void Cursor::handleOutputLayoutChange() const {
+  void Cursor::handleOutputLayoutChange() {
     m_server->effects().forgetPointerOutput();
     forwardEffectPointer();
   }

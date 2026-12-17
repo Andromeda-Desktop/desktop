@@ -1,5 +1,6 @@
 #pragma once
 #include "config/keybind_parse.h"
+#include "core/animation.h"
 #include "layout/drop_target.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/listener.h"
@@ -161,7 +162,7 @@ namespace andromeda {
     [[nodiscard]] bool visible() const { return !m_cursorHidden; }
     // Re-sends the pointer to the cursor effect after outputs were added, moved or removed. wlr_cursor must have
     // clamped the pointer onto the new layout first.
-    void handleOutputLayoutChange() const;
+    void handleOutputLayoutChange();
     [[nodiscard]] wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
     [[nodiscard]] bool isPassthrough() const;
     [[nodiscard]] bool canCaptureInput() const;
@@ -425,7 +426,7 @@ namespace andromeda {
     static void onClientCursorCommit(Cursor* self, void* data);
     void updateHideTimer();
     // Sends the pointer and its visibility to the cursor effect, only while one is active.
-    void forwardEffectPointer() const;
+    void forwardEffectPointer();
     static int onHideTimer(void* data);
     void updateHotCorner();
     void cancelHotCorner();
@@ -450,6 +451,31 @@ namespace andromeda {
     TabletToolState* toolState(wlr_tablet_tool* tool);
     void setToolEmulating(TabletToolState* state, bool emulating);
     void processTabletMotion(uint32_t timeMsec, double oldX, double oldY, TabletToolState* state, wlr_tablet* tablet);
+
+    // The glass rims' pointer glint: it comes in on the rulebook `fade` spring when the cursor shows and leaves on
+    // `fade_out` when it hides, so a hiding cursor does not switch the rim light off in one frame.
+    class GlassGlint final : public Animatable {
+    public:
+      explicit GlassGlint(Cursor& cursor);
+      ~GlassGlint() override;
+      GlassGlint(const GlassGlint&) = delete;
+      GlassGlint& operator=(const GlassGlint&) = delete;
+
+      // Fades toward the cursor's visibility, then puts the glint at the cursor on every output.
+      void update();
+      [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
+      bool tickAnimations(double nowMsec) override;
+      [[nodiscard]] bool hasActiveAnimations() const override { return m_strength.animating(); }
+      [[nodiscard]] bool animatesOn(const Output* output) const override {
+        return output != nullptr && m_strength.animating();
+      }
+
+    private:
+      void apply() const;
+
+      Cursor& m_cursor;
+      AnimatedValue m_strength{1.0};
+    };
 
     Server* m_server = nullptr;
     wlr_cursor* m_cursor = nullptr;
@@ -621,6 +647,7 @@ namespace andromeda {
     Listener m_clientCursorDestroy;
     Listener m_clientCursorClientCommit;
     Listener m_clientCursorCommit;
+    GlassGlint m_glassGlint{*this};
   };
 
 } // namespace andromeda

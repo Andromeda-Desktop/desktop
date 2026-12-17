@@ -4994,6 +4994,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       blur_options.light[0] = (float)light.x;
       blur_options.light[1] = (float)light.y;
       blur_options.light[2] = data->output->glass_light.reach * data->scale;
+      blur_options.light[3] = data->output->glass_light.strength;
     }
     if (blur->backdrop_sampling) {
       struct wlr_renderer* renderer = data->output->output->renderer;
@@ -6125,13 +6126,18 @@ static void glass_light_damage(struct wlr_scene_output* output, pixman_region32_
   glass_light_region(&output->scene->tree.node, &box, damage);
 }
 
-void wlr_scene_output_set_glass_light(struct wlr_scene_output* output, double lx, double ly, float reach) {
-  if (reach <= 0.0f) {
+void wlr_scene_output_set_glass_light(
+    struct wlr_scene_output* output, double lx, double ly, float reach, float strength
+) {
+  strength = fminf(strength, 1.0f);
+  if (reach <= 0.0f || !(strength > 0.0f)) {
     reach = 0.0f;
+    strength = 0.0f;
     lx = output->glass_light.x;
     ly = output->glass_light.y;
   }
-  if (output->glass_light.x == lx && output->glass_light.y == ly && output->glass_light.reach == reach) {
+  if (output->glass_light.x == lx && output->glass_light.y == ly && output->glass_light.reach == reach
+      && output->glass_light.strength == strength) {
     return;
   }
   pixman_region32_t damage;
@@ -6140,6 +6146,7 @@ void wlr_scene_output_set_glass_light(struct wlr_scene_output* output, double lx
   output->glass_light.x = lx;
   output->glass_light.y = ly;
   output->glass_light.reach = reach;
+  output->glass_light.strength = strength;
   glass_light_damage(output, &damage);
   if (pixman_region32_not_empty(&damage)) {
     pixman_region32_translate(&damage, -output->x, -output->y);

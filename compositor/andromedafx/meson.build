@@ -358,6 +358,7 @@ if build_tests
     'popup-blur-exact-corners',
     'glass-exact-whole-pixels',
     'glass-exact-fills-half-pixel-node',
+    'glass-pointer-light-strength',
     'glass-rotated',
     'glass-rotated-probe',
     'glass-flare-across',

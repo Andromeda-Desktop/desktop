@@ -510,6 +510,7 @@ struct wlr_scene_output {
     struct {
         double x, y;
         float reach;
+        float strength;
     } glass_light;
     float hdr_white_point[3];
     bool hdr_white_point_active;

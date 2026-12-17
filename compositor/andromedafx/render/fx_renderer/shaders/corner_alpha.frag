@@ -122,14 +122,15 @@ float smooth_union(float a, float b, float k) {
   return mix(b, a, h) - k * h * (1.0 - h);
 }
 
-// How near the pointer (light.xy, reach light.z render px) is to p: a Gaussian, 1 at it, 2 % at the reach. It depends on
-// distance only, so the light slides along the rim with no side flip when the pointer crosses the edge.
-float pointer_near(vec2 p, vec3 light) {
+// How near the pointer (light.xy, reach light.z render px, strength light.w) is to p: a Gaussian, light.w at it, 2 % of
+// that at the reach. It depends on distance only, so the light slides along the rim with no side flip when the pointer
+// crosses the edge.
+float pointer_near(vec2 p, vec4 light) {
   if (light.z <= 0.0) {
     return 0.0;
   }
   float x = length(light.xy - p) / (0.5 * light.z);
-  return exp(-x * x);
+  return light.w * exp(-x * x);
 }
 
 // The specular rim: a TOKEN_LENS_RIM_WIDTH logical px line at the clip edge (1) over a soft glow that eases to 0

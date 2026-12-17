@@ -3468,6 +3468,47 @@ static bool test_glass_exact_fills_half_pixel_node(struct fixture* fixture) {
   return ok;
 }
 
+// The pointer glint on a glass rim scales with the light's strength, so a cursor that hides can fade it out: at half
+// strength the rim near the pointer lies strictly between no glint and the full one.
+static bool test_glass_pointer_light_strength(struct fixture* fixture) {
+  static const float black[4] = {0, 0, 0, 1};
+  static const float strengths[3] = {0.0f, 0.5f, 1.0f};
+  long sums[3] = {0};
+  bool ok = true;
+  for (int i = 0; ok && i < 3; i++) {
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+    wlr_scene_set_blur_data(scene, 1, 1, 0, 1.5f, 1, 1);
+    wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, black);
+    struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, 12, 12);
+    wlr_scene_node_set_position(&blur->node, 2, 2);
+    wlr_scene_blur_set_alpha(blur, 0.6f);
+    wlr_scene_blur_set_rim(blur, 0.3f);
+    const struct wlr_fbox shape = {.width = 12, .height = 12};
+    wlr_scene_blur_set_liquid_shape_exact(blur, &shape, 3.0f, 0.0f);
+    wlr_scene_output_set_glass_light(output, 8.0, 2.0, 8.0f, strengths[i]);
+    struct wlr_buffer* rendered = render_transformed(fixture, output, 1.0f, WL_OUTPUT_TRANSFORM_NORMAL);
+    ok &= check(rendered != NULL, "lit glass renders");
+    uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+    if (rendered != NULL) {
+      ok &= check(read_buffer(fixture, rendered, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, pixels), "pixel readback");
+      wlr_buffer_unlock(rendered);
+      for (int y = 0; y < 5; y++) {
+        for (int x = 4; x < 12; x++) {
+          const uint8_t* p = pixels[y * TEST_WIDTH + x];
+          sums[i] += p[0] + p[1] + p[2];
+        }
+      }
+    }
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  ok &= check(sums[0] < sums[1] && sums[1] < sums[2], "half strength dims the pointer glint between off and full");
+  if (!ok) {
+    fprintf(stderr, "  rim near the pointer: off %ld, half %ld, full %ld\n", sums[0], sums[1], sums[2]);
+  }
+  return ok;
+}
+
 // A 40 x 20 glass shape rotated 45 degrees clockwise about the centre of a 48 x 48 quad: its outline, not the quad or
 // the unrotated box, is the coverage.
 static bool test_glass_rotated(struct fixture* fixture) {
@@ -4227,6 +4268,8 @@ int main(int argc, char* argv[]) {
     ok = test_glass_exact_whole_pixels(&fixture);
   } else if (strcmp(argv[1], "glass-exact-fills-half-pixel-node") == 0) {
     ok = test_glass_exact_fills_half_pixel_node(&fixture);
+  } else if (strcmp(argv[1], "glass-pointer-light-strength") == 0) {
+    ok = test_glass_pointer_light_strength(&fixture);
   } else if (strcmp(argv[1], "glass-rotated") == 0) {
     ok = test_glass_rotated(&fixture);
   } else if (strcmp(argv[1], "glass-flare-across") == 0) {
