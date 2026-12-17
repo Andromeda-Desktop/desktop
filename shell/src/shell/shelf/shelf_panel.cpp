@@ -988,11 +988,11 @@ namespace shelf {
     goBrowse(std::move(previous), true, false);
   }
 
-  void ShelfPanel::setExpanded(bool expanded) {
-    if (!m_open || !m_store.enabled() || m_transfer || m_transitionPending || m_expanded == expanded) return;
+  bool ShelfPanel::setExpanded(bool expanded) {
+    if (!m_open || !m_store.enabled() || m_transfer || m_transitionPending || m_expanded == expanded) return false;
     auto* output = PanelManager::instance().attachedPanelOutput();
     const auto* info = output != nullptr ? m_wayland.findOutputByWl(output) : nullptr;
-    if (info == nullptr) return;
+    if (info == nullptr) return false;
     m_transitionPending = true;
     invalidateSearch();
     clearPress();
@@ -1043,7 +1043,7 @@ namespace shelf {
     };
     if (!expanded || info->connectorName.empty()) {
       DeferredCall::callLaterIfAlive(m_alive, [finish] { finish(std::nullopt); });
-      return;
+      return true;
     }
     // Read the real per-output work area without a socket wait on the render thread. The native top bar
     // and dock both reserve space; wl_output's logical size describes the full screen, not that usable area.
@@ -1070,6 +1070,7 @@ namespace shelf {
           }
           return std::nullopt;
         }, finish);
+    return true;
   }
 
   void ShelfPanel::goBrowse(fs::path dir, bool resetSearch, bool rememberBack) {
@@ -1216,8 +1217,7 @@ namespace shelf {
     auto& manager = PanelManager::instance();
     auto* focused = manager.inputDispatcher().focusedArea();
     if (KeySymbol::isEscape(key)) {
-      if (m_expanded) setExpanded(false);
-      else manager.closePanelById("shelf");
+      if (!m_expanded || !setExpanded(false)) manager.closePanelById("shelf");
       return true;
     }
     if (m_expanded && mods == KeyMod::Alt && KeySymbol::isUp(key) && m_browseDirectory.has_relative_path()) {
