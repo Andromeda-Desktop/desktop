@@ -670,6 +670,7 @@ namespace andromeda {
     void sleepReady();
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
     void readyForSleepIfLocked();
+    void darkenForSleep(bool dark);
     void unlockSession();
     // Whether the session's phase takes a lock client's unlock: a restart lock or a suspend refuses it.
     [[nodiscard]] bool sessionUnlockAllowed() const {

@@ -177,6 +177,16 @@ namespace andromeda {
     }
   }
 
+  // The sleep hooks run after user processes are frozen and may hold sleep while the CPU cools: the panels must not
+  // show the frozen session meanwhile. Runs as the sleep hold ends and again at resume.
+  void Server::darkenForSleep(bool dark) {
+    for (const auto& output : m_outputs) {
+      if (!output->setSleepDark(dark)) {
+        kLog.warn("output '{}': cannot power {} for sleep", output->wlr()->name, dark ? "off" : "on");
+      }
+    }
+  }
+
   void Server::lockBehindBlank() {
     if (m_lockFileManaged) {
       const std::string path = lockFilePath();

@@ -152,8 +152,10 @@ namespace andromeda {
     [[nodiscard]] bool setPowered(bool powered);
     // A closed lid powers a built-in panel off on top of the DPMS request; opening it restores that request.
     [[nodiscard]] bool setLidDark(bool dark);
-    // Powered off now, by DPMS or by the lid.
-    [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark; }
+    // Going to sleep powers every output off before user processes are frozen; resume restores the other requests.
+    [[nodiscard]] bool setSleepDark(bool dark);
+    // Powered off now, by DPMS, the lid or sleep.
+    [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark || m_sleepDark; }
     [[nodiscard]] bool lidDark() const { return m_lidDark; }
     [[nodiscard]] bool configuredEnabled() const;
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
@@ -489,6 +491,7 @@ namespace andromeda {
     bool m_desktopEnabled = true;
     bool m_dpmsOff = false;
     bool m_lidDark = false;
+    bool m_sleepDark = false;
     bool m_modeFallbackWarned = false;
     std::optional<FormatTier> m_vrrDroppedTier;
     bool m_fullscreenHdrRequested = false;

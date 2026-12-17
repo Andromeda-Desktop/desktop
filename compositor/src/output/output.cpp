@@ -684,7 +684,8 @@ namespace andromeda {
   }
 
   bool Output::configuredPowered() const {
-    return m_mirrorSource != nullptr ? !m_lidDark && !m_mirrorSource->dpmsOff() : desktopEnabled() && !dpmsOff();
+    return m_mirrorSource != nullptr ? !m_lidDark && !m_sleepDark && !m_mirrorSource->dpmsOff()
+                                     : desktopEnabled() && !dpmsOff();
   }
 
   CommitResult Output::applyConfiguredState(PowerState restore, bool stageGeometry, ConfiguredOrigin origin) {
@@ -1675,6 +1676,19 @@ namespace andromeda {
     m_lidDark = dark;
     kLog.info("output '{}': lid {}, panel power {}", m_output->name, dark ? "closed" : "opened", dpmsOff() ? "off" : "on");
     return applyPowerChange(powerState(), before);
+  }
+
+  bool Output::setSleepDark(bool dark) {
+    if (m_sleepDark == dark) {
+      return true;
+    }
+    const PowerState previous = powerState();
+    m_sleepDark = dark;
+    if (applyPowerChange(previous, m_lidDark)) {
+      return true;
+    }
+    m_sleepDark = !dark;
+    return false;
   }
 
   bool Output::applyPowerChange(PowerState previous, bool lidDarkBefore) {

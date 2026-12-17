@@ -29,7 +29,8 @@ int main() {
   wl_event_loop* loop = wl_event_loop_create();
   {
     andromeda::SleepWatch watch(
-        loop, [](bool sleeping) { std::printf("sleeping %d\n", sleeping ? 1 : 0); }, [] { std::printf("late\n"); }
+        loop, [](bool sleeping) { std::printf("sleeping %d\n", sleeping ? 1 : 0); }, [] { std::printf("late\n"); },
+        [] {}
     );
     wl_event_loop_add_fd(loop, STDIN_FILENO, WL_EVENT_READABLE, onStdin, &watch);
     while (running) {
