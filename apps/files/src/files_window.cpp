@@ -1,4 +1,6 @@
 #include "files_window.h"
+
+#include "drop_job_handoff.h"
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
 #include "protocols/async_file_writer.h"
@@ -866,23 +868,32 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
   if (target.kind == FileBrowser::DropTarget::Kind::Listing) {
     kLog.debug("drop {} items op {} into admin {}", sources.size(), static_cast<int>(op), target.folder.string());
     m_admin->transfer(sources, target.folder, op == DropOp::Move,
-                      [done](const std::string& error) { done(error.empty()); });
+                      [done, action, op](const std::string& error) {
+                        done(error.empty() && (action != DragAndDrop::Move || op == DropOp::Move));
+                      });
     return;
   }
   kLog.debug("drop {} items op {} into {}", sources.size(), static_cast<int>(op),
              target.kind == FileBrowser::DropTarget::Kind::Trash ? std::string("trash") : target.folder.string());
+  const auto settled = [done, action, op, sources](const FileOpsClient::Job* job) {
+    if (job == nullptr || job->state != "done") return done(false);
+    if (action == DragAndDrop::Move && op != DropOp::Trash) {
+      return done(op == DropOp::Move && dropMoveProven(sources, job->moves));
+    }
+    done(true);
+  };
   switch (op) {
   case DropOp::Trash:
-    startJob("trash", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.trash(sources, reply); }, {}, {}, done);
+    startJob("trash", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.trash(sources, reply); }, {}, {}, settled);
     break;
   case DropOp::Move:
-    startJob("move", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.move(sources, target.folder, reply); }, {}, {}, done);
+    startJob("move", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.move(sources, target.folder, reply); }, {}, {}, settled);
     break;
   case DropOp::Copy:
-    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.copy(sources, target.folder, reply); }, {}, {}, done);
+    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.copy(sources, target.folder, reply); }, {}, {}, settled);
     break;
   case DropOp::Link:
-    startJob("link", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.link(sources, target.folder, reply); }, {}, {}, done);
+    startJob("link", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.link(sources, target.folder, reply); }, {}, {}, settled);
     break;
   }
 }
@@ -4267,32 +4278,43 @@ void FilesWindow::copyPaths(const std::vector<fs::path>& paths) {
 
 void FilesWindow::startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
                            std::function<void(const std::string& job)> started, std::function<void()> refused,
-                           std::function<void(bool)> settled) {
+                           std::function<void(const FileOpsClient::Job*)> settled) {
   FileOpsClient* ops = m_app.fileOps();
   if (ops == nullptr) {
     showToast(i18n::tr("files.toast.no-file-ops"), false);
     if (refused) refused();
-    if (settled) settled(false);
+    if (settled) settled(nullptr);
     return;
   }
   showToast(i18n::tr((std::string("files.job.progress-") + verb).c_str(), "items", noun(count)), false);
   reportStartFailures(*ops, [&] {
-    start(*ops, [this, ops, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
+    start(*ops, [this, app = &m_app, ops, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
                  refused = std::move(refused), settled = std::move(settled)](
                     const std::string& job, const std::string&) {
       if (job.empty()) {
         if (!alive.expired() && refused) refused();
-        if (settled) settled(false);
+        if (settled) settled(nullptr);
         return;
       }
-      if (!alive.expired()) {
-        m_jobs.insert(job);
-        if (started) started(job);
-      }
-      if (settled) {
+      const auto observe = [&] {
         ops->whenJobFinished(job, [settled](const FileOpsClient::Job& finished) {
-          settled(finished.state == "done");
+          settled(&finished);
         });
+      };
+      if (alive.expired()) {
+        if (!settled) return;
+        handoffLateDrop(observe, [&] {
+          const auto* current = ops->job(job);
+          return current != nullptr && current->finished();
+        }, [&] { return app->adoptLateDropJob(job); }, [&] { ops->cancel(job); });
+        return;
+      }
+      m_jobs.insert(job);
+      if (started) started(job);
+      if (settled) {
+        // Replay a conflict if the daemon published it before Start replied.
+        adoptJobs({job});
+        observe();
       }
     });
   });

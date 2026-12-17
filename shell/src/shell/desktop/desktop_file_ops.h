@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/name_owner_watch.h"
+
 #include "core/timer_manager.h"
 
 #include <chrono>
@@ -75,6 +77,7 @@ private:
     Done done;
   };
 
+  void ownerLost();
   [[nodiscard]] const Job* shown() const; // the job progress() reports
   bool start(Kind kind, const std::vector<std::filesystem::path>& sources,
              const std::optional<std::filesystem::path>& destination, Done done = {});
@@ -84,6 +87,10 @@ private:
 
   SessionBus* m_bus = nullptr;
   std::unique_ptr<sdbus::IProxy> m_manager;
+  NameOwnerWatch m_ownerWatch;
+  std::uint64_t m_ownerGeneration = 0;
+  std::uint64_t m_nextStart = 0;
+  std::map<std::uint64_t, Done> m_pendingReceipts;
   std::map<std::string, Job> m_jobs; // by object path
   std::vector<std::string> m_undo;   // newest last
   std::function<void()> m_onProgress;

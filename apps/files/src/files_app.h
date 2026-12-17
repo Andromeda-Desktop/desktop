@@ -62,6 +62,7 @@ public:
   FilesWindow& openWindow(const std::filesystem::path& location);
   // The FilesWindow of the active AppWindow, or null.
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
+  [[nodiscard]] bool adoptLateDropJob(const std::string& path);
   void refreshPlaces(); // sidebar drives and Trash count in every window
   // A Save picker chose tags: set them once the asking app has written the file (polled up to kTagWaitTime).
   void tagWhenWritten(const std::filesystem::path& file, std::vector<std::string> tags);

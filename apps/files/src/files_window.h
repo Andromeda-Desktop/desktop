@@ -283,7 +283,7 @@ private:
   // `started` gets the job path once the daemon accepted it; `refused` runs when it did not.
   void startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
                 std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {},
-                std::function<void(bool)> settled = {});
+                std::function<void(const FileOpsClient::Job*)> settled = {});
   // Calls `issue` makes on `ops` show a refused start as a toast of this window, with Retry when the daemon was down.
   void reportStartFailures(FileOpsClient& ops, const std::function<void()>& issue);
   void showToast(std::string text, bool undo, std::function<void()> retry = {});

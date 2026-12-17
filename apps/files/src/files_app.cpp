@@ -645,6 +645,17 @@ void FilesApp::windowClosed(AppWindow& window) {
   }
 }
 
+bool FilesApp::adoptLateDropJob(const std::string& path) {
+  // Same recipient rule as the ordinary handoff of jobs from a closing window.
+  for (auto& [window, files] : m_windows) {
+    if (window->isOpen() && !files->isPicker()) {
+      files->adoptJobs({path}); // replay current state, including an already waiting conflict
+      return true;
+    }
+  }
+  return false;
+}
+
 FilesWindow& FilesApp::openWindow(const fs::path& location) {
   m_nextLocation = location;
   // GVolumeMonitor starts the gvfs monitors over D-Bus: after the first frame, never in the picker.
