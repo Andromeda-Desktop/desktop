@@ -753,7 +753,7 @@ namespace {
   // StartTransientUnit with the properties systemd-run sends for the same arguments, without its process start.
   bool startSystemdServiceOverBus(
       const std::vector<std::string>& args, const std::string& activationToken, const std::string& workingDir,
-      const std::string& unit, bool launchBoost
+      const std::string& unit, bool launchBoost, const std::function<void()>& onUnconfirmed
   ) {
     sdbus::IProxy* manager = systemdManager();
     const std::string executable = resolveCommand(args.front());
@@ -806,9 +806,10 @@ namespace {
               unit, std::string("fail"), properties,
               std::vector<sdbus::Struct<std::string, std::vector<Property>>>{}
           )
-          .uponReplyInvoke([unit](std::optional<sdbus::Error> error, const sdbus::ObjectPath& /*job*/) {
+          .uponReplyInvoke([unit, onUnconfirmed](std::optional<sdbus::Error> error, const sdbus::ObjectPath& /*job*/) {
             if (error.has_value()) {
               kLog.error("launch: StartTransientUnit {} failed: {}", unit, error->getMessage());
+              if (onUnconfirmed) onUnconfirmed();
             }
           });
     } catch (const sdbus::Error& e) {
@@ -868,14 +869,14 @@ namespace {
 
   bool startSystemdService(
       const std::vector<std::string>& args, const std::string& activationToken, const std::string& workingDir,
-      const std::string& appName
+      const std::string& appName, const std::function<void()>& onUnconfirmed
   ) {
     std::string uuid = StringUtils::generateUuid();
     std::erase(uuid, '-');
     const std::string busUnit = !appName.empty()
         ? std::format("app-{}@{}.service", escapeSystemdUnitName(appName), uuid)
         : std::format("app-noctalia-{}.service", uuid);
-    if (!uuid.empty() && startSystemdServiceOverBus(args, activationToken, workingDir, busUnit, !appName.empty())) {
+    if (!uuid.empty() && startSystemdServiceOverBus(args, activationToken, workingDir, busUnit, !appName.empty(), onUnconfirmed)) {
       return true;
     }
     std::vector<std::string> systemdArgs;
@@ -936,10 +937,9 @@ namespace {
             .stdOut = [](std::string_view) {},
             .stdErr = [](std::string_view) {},
             .onExit =
-                [](process::RunResult result) {
+                [onUnconfirmed](process::RunResult result) {
                   if (result.exitCode != 0) {
-                    // We'd like to show a toast or notification here, but the callback is not on the UI thread, so
-                    // unclear how to
+                    if (onUnconfirmed) onUnconfirmed();
                     kLog.error(
                         "startSystemdService: systemd-run failed with exit code {}: {}", result.exitCode, result.err
                     );
@@ -1556,7 +1556,7 @@ namespace process {
 
   bool runAsyncAsSystemdService(
       const std::vector<std::string>& args, const std::string& appName, const std::string& activationToken,
-      const std::string& workingDir
+      const std::string& workingDir, [[maybe_unused]] std::function<void()> onUnconfirmed
   ) {
 #ifdef __linux__
     if (args.empty() || args.front().empty()) {
@@ -1581,7 +1581,7 @@ namespace process {
         case Refused:
           break;
       }
-      return startSystemdService(args, activationToken, workingDir, appName);
+      return startSystemdService(args, activationToken, workingDir, appName, onUnconfirmed);
     }
 #endif
     return runAsync(args, activationToken, workingDir);

@@ -109,9 +109,9 @@ public:
   [[nodiscard]] bool containsWlrToplevelHandle(zwlr_foreign_toplevel_handle_v1* handle) const;
   void activateToplevel(zwlr_foreign_toplevel_handle_v1* handle);
   void activateToplevelForAppId(std::string_view appId);
-  void activateToplevelInfo(const ToplevelInfo& window);
+  compositors::WindowActionResult activateToplevelInfo(const ToplevelInfo& window);
   // Primary click on one window; multi-window cycling continues to use activation.
-  void activateOrMinimizeToplevelInfo(const ToplevelInfo& window);
+  compositors::WindowActionResult activateOrMinimizeToplevelInfo(const ToplevelInfo& window);
   [[nodiscard]] std::optional<WindowMinimizeState> windowMinimizeState(const ToplevelInfo& window) const;
   [[nodiscard]] bool minimizeToplevelInfo(const ToplevelInfo& window);
   [[nodiscard]] std::optional<bool> hasUnminimizedToplevels(wl_output* outputFilter) const;

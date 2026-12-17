@@ -126,6 +126,6 @@ namespace process {
   [[nodiscard]] bool runningUnderSystemdUserManager();
   [[nodiscard]] bool runAsyncAsSystemdService(
       const std::vector<std::string>& args, const std::string& appName, const std::string& activationToken = {},
-      const std::string& workingDir = {}
+      const std::string& workingDir = {}, std::function<void()> onUnconfirmed = {}
   );
 } // namespace process

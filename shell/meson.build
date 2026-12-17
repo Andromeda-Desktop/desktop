@@ -1309,6 +1309,7 @@ if build_tests
     'desktop_widget_output',
     'disk_mounts',
     'dock_edge_overlap',
+    'dock_launch',
     'dock_pinned_apps',
     'dock_preview',
     'dock_shelf_press',
@@ -1593,6 +1594,15 @@ if build_tests
       dbus_run_session,
       args: ['--', secret_collection_probe_integration_exe.full_path()],
       depends: secret_collection_probe_integration_exe,
+    )
+    dock_launch_bus_exe = executable('dock_launch_bus_test',
+      sources: files('tests/dock_launch_bus_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('dock_launch_bus', dbus_run_session,
+      args: ['--', dock_launch_bus_exe.full_path()],
+      depends: dock_launch_bus_exe,
     )
     secret_service_prompt_integration_exe = executable('secret_service_prompt_integration_test',
       sources: files('tests/secret_service_prompt_integration_test.cpp'),

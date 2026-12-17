@@ -1,5 +1,9 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -9,6 +13,34 @@ struct DesktopAction;
 struct DesktopEntry;
 
 namespace desktop_entry_launch {
+
+  // Optional per-gesture receipt. Workers never own or call a UI object. A bus reply, appd PID
+  // or transient-unit submission is NOT proof of a window: only the compositor can confirm that.
+  struct Attempt {
+    using Clock = std::chrono::steady_clock;
+    enum class Stage { Waiting, Focus, Bus, Process, Unconfirmed, NotSent };
+    const std::uint64_t id;
+    const Clock::time_point deadline;
+    std::atomic<Stage> stage{Stage::Waiting};
+
+    Attempt(std::uint64_t id, Clock::time_point deadline) : id(id), deadline(deadline) {}
+    [[nodiscard]] bool begin(Stage next, Clock::time_point now = Clock::now()) {
+      if (now >= deadline) {
+        stage = Stage::NotSent;
+        return false;
+      }
+      stage = next;
+      return true;
+    }
+  };
+
+  // Only a definitive rejection before the request was adopted permits Exec. A timeout,
+  // disconnect or arbitrary application error might already have had a side effect.
+  [[nodiscard]] constexpr bool mayFallbackToExec(std::string_view name) {
+    return name == "org.freedesktop.DBus.Error.ServiceUnknown" || name == "org.freedesktop.DBus.Error.NameHasNoOwner"
+        || name == "org.freedesktop.DBus.Error.UnknownObject" || name == "org.freedesktop.DBus.Error.UnknownInterface"
+        || name == "org.freedesktop.DBus.Error.UnknownMethod" || name == "dev.andromeda.Application.Quitting";
+  }
 
   struct LaunchOptions {
     std::string activationToken;
@@ -20,6 +52,7 @@ namespace desktop_entry_launch {
     std::string dbusAppId;
     // Empty → Activate; otherwise ActivateAction(action_name, ...).
     std::string desktopActionId;
+    std::shared_ptr<Attempt> attempt;
   };
 
   struct PrepareOptions {
@@ -37,6 +70,7 @@ namespace desktop_entry_launch {
   // Launches the configured MIME handler without passing a file or URI; its window activates with `activationToken`.
   [[nodiscard]] bool launchDefaultForMimeType(std::string_view mimeType, const std::string& activationToken);
 
+  // True means queued or submitted. It never confirms that the target displayed a window.
   [[nodiscard]] bool launchEntry(const DesktopEntry& entry, const LaunchOptions& options = {});
 
   [[nodiscard]] bool launchAction(

@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
+#include "shell/dock/dock_launch.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
@@ -121,18 +122,14 @@ private:
   float m_lastUiScale = 1.0F;
   float m_lastCornerRadiusScale = 1.0F;
   IconResolver m_iconResolver;
-  struct PendingLaunchFocus {
-    std::string idLower;
-    std::string wmClassLower;
-    wl_output* outputFilter = nullptr;
-    // Launch target output (always set); outputFilter is only for active_monitor_only.
-    wl_output* targetOutput = nullptr;
-    std::chrono::steady_clock::time_point deadline;
-  };
+  LatestRequest m_launchFocus;
+  std::vector<shell::dock::LaunchObservation> m_launches;
+  Timer m_launchTimer;
+  void scheduleLaunchDeadline();
+  [[nodiscard]] bool launchOriginCurrent(const shell::dock::LaunchObservation& launch) const;
 
   std::unordered_map<std::string, zwlr_foreign_toplevel_handle_v1*> m_lastActiveHandleByAppIdLower;
   std::unordered_map<std::string, std::string> m_lastActiveIdentifierByAppIdLower;
-  std::optional<PendingLaunchFocus> m_pendingLaunchFocus;
   std::vector<std::unique_ptr<shell::dock::DockInstance>> m_instances;
   // Docks a reload replaced while they animate out; never searched by lookups. m_transition is declared after the list
   // it destroys from.

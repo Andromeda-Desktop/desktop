@@ -54,6 +54,7 @@ public:
   [[nodiscard]] bool hasExactWindowIdentity() const noexcept override { return true; }
   [[nodiscard]] std::optional<std::string> focusedWindowId() const override;
   bool focusWindowById(const std::string& windowId, bool warpPointer = false) override;
+  compositors::WindowActionResult requestExactFocus(const std::string& id) override;
   bool closeWindowById(const std::string& windowId) override;
   [[nodiscard]] std::optional<WindowMinimizeState> windowMinimizeState(std::string_view windowId) const override;
   bool minimizeWindowById(const std::string& windowId) override;
