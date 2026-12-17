@@ -88,6 +88,7 @@ S1 | shell/src/shell/control_center/sheet/weather_page.cpp | kHourStripHeight = 
 S1 | shell/src/shell/control_center/sheet/weather_page.cpp | kDayLabelWidth = | weather 7-day weekday column 56
 S1 | shell/src/shell/control_center/sheet/weather_page.cpp | kTempLabelWidth = | weather 7-day temperature column 36
 S1 | shell/src/shell/control_center/sheet/weather_page.cpp | kRangeBarHeight = | weather range bar height 4
+S1 | shell/src/shell/control_center/detail/wifi_scan_page.cpp | 2.0F * side | the viewfinder ring spans two corner marks; 2.0F counts both sides, not a size
 S1 | shell/src/shell/wallpaper/wallpaper_window.cpp | kWindowWidth = | Wallpaper window frame 980 x 700 (the v2 panel size, .agent/DESIGN.md "Wallpaper panel v2")
 S1 | shell/src/shell/wallpaper/wallpaper_window.cpp | kWindowHeight = | Wallpaper window frame 980 x 700
 S1 | shell/src/shell/wallpaper/wallpaper_window.cpp | kWindowMinWidth = | Wallpaper window minimum: preview card + 2 grid columns fit
