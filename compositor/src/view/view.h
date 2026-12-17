@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <cmath>
 #include <expected>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -957,8 +956,10 @@ namespace andromeda {
     bool consumeLaunchActivation(std::string_view token);
     using FirstMapReceipt = FirstMapLaunchReceipt<View, Workspace, Output>;
     // Server-only observer, installed after claiming the exact root's Open
-    // grant. The callback only queues its reply and must not re-enter View.
-    bool watchVerifiedLaunchPlacement(FirstMapReceipt::Origin origin, std::function<void(bool)> reply);
+    // grant; the broker owns the one-shot reply mailbox.
+    bool watchVerifiedLaunchPlacement(
+        FirstMapReceipt::Origin origin, const std::shared_ptr<FirstMapPlacementReply>& reply
+    );
     // The first launch token a never-mapped view names (activation or environment) is the launch it ends on map.
     void noteLaunchToken(std::string_view token) {
       if (!m_hasEverMapped && !m_launchBusyToken) {
@@ -1163,7 +1164,7 @@ namespace andromeda {
     wl_event_source* m_launchPlacementTimer = nullptr;
     struct LaunchReceiptWatch {
       FirstMapReceipt receipt;
-      std::function<void(bool)> reply;
+      std::weak_ptr<FirstMapPlacementReply> reply;
     };
     std::optional<LaunchReceiptWatch> m_launchReceipt;
     // The raw pre-map set_parent request. wlroots discards an unmapped target,

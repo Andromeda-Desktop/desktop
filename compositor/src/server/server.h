@@ -399,6 +399,8 @@ namespace andromeda {
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
     [[nodiscard]] SessionActivity activity() const { return m_activity; }
+    // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
+    [[nodiscard]] uint64_t sessionActivityGeneration() const { return m_sessionActivityGeneration; }
     [[nodiscard]] const std::string& activeSubmap() const {
       static const std::string empty;
       return m_activeSubmaps.empty() ? empty : m_activeSubmaps.back();
@@ -1095,6 +1097,7 @@ namespace andromeda {
     };
     std::optional<AppliedBackdrop> m_appliedBackdrop;
     SessionActivity m_activity = SessionActivity::Active;
+    uint64_t m_sessionActivityGeneration = 0;
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
     bool applyActivity(SessionEvent event);
     void leaveLock();

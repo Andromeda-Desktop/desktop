@@ -206,6 +206,7 @@ namespace andromeda {
     if (next == from) {
       return true;
     }
+    ++m_sessionActivityGeneration;
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
       m_restartLockEscape = nullptr;

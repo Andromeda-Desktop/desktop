@@ -35,12 +35,12 @@ namespace {
     }
 
     Receipt::Origin origin() {
-      return {&source, &workspace, &output, workspace.activationGeneration(), minted + 2s};
+      return {&source, &workspace, &output, workspace.activationGeneration(), 7, minted + 2s};
     }
     Receipt::Map landed() {
       return {
         .firstMap = true, .usedOrdinaryLaunchOrigin = true, .visibleAndFocused = true, .sessionUnlocked = true,
-        .workspace = &workspace, .output = &output,
+        .sessionGeneration = 7, .workspace = &workspace, .output = &output,
       };
     }
   };
@@ -115,6 +115,31 @@ ANDROMEDA_TEST(sourceAndDestinationLifetimesStayBound) {
   Receipt lostWorkspace(f.origin());
   f.workspace.invalidateRefs();
   CHECK(!lostWorkspace.consume(f.landed(), f.minted));
+}
+
+ANDROMEDA_TEST(unlockDoesNotRevivePriorMapProof) {
+  Fixture f;
+  auto later = f.landed();
+  later.sessionGeneration += 2;
+  CHECK(!Receipt(f.origin()).consume(later, f.minted));
+
+  FirstMapPlacementReply afterMap;
+  CHECK(afterMap.arm());
+  afterMap.publish(true, f.origin().sessionGeneration);
+  CHECK(afterMap.take(later.sessionGeneration) == false);
+  CHECK(!afterMap.take(f.origin().sessionGeneration));
+}
+
+ANDROMEDA_TEST(cancellationIsTerminalAndMailboxCannotFollowAnotherRoot) {
+  FirstMapPlacementReply reply;
+  CHECK(!reply.take(7));
+  CHECK(reply.arm());
+  CHECK(!reply.arm());
+  reply.publish(false, 7);
+  reply.publish(true, 7);
+  CHECK(reply.take(7) == false);
+  CHECK(!reply.take(7));
+  CHECK(!reply.arm());
 }
 
 int main() { return RUN_TESTS(); }

@@ -616,7 +616,9 @@ namespace andromeda {
     return true;
   }
 
-  bool View::watchVerifiedLaunchPlacement(FirstMapReceipt::Origin origin, std::function<void(bool)> reply) {
+  bool View::watchVerifiedLaunchPlacement(
+      FirstMapReceipt::Origin origin, const std::shared_ptr<FirstMapPlacementReply>& reply
+  ) {
     if (m_toplevel == nullptr
         || mapped()
         || m_hasEverMapped
@@ -627,10 +629,13 @@ namespace andromeda {
         || !origin.workspace
         || origin.workspace != m_launchWorkspace->workspace
         || !m_launchScratchpad.empty()
-        || !reply) {
+        || m_server->sessionLocked()
+        || origin.sessionGeneration != m_server->sessionActivityGeneration()
+        || !reply
+        || !reply->arm()) {
       return false;
     }
-    m_launchReceipt.emplace(LaunchReceiptWatch{FirstMapReceipt(std::move(origin)), std::move(reply)});
+    m_launchReceipt.emplace(LaunchReceiptWatch{FirstMapReceipt(std::move(origin)), reply});
     return true;
   }
 
@@ -665,7 +670,11 @@ namespace andromeda {
     m_launchScratchpad.clear();
     m_launchPlacementPending = false;
     m_launchWorkspaceId.clear();
-    m_launchReceipt.reset();
+    if (auto watch = std::exchange(m_launchReceipt, std::nullopt)) {
+      if (const auto reply = watch->reply.lock()) {
+        reply->publish(false, m_server->sessionActivityGeneration());
+      }
+    }
     if (clearToken) {
       m_launchToken.reset();
     }
