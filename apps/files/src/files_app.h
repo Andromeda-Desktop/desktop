@@ -76,7 +76,7 @@ public:
   // Search This PC: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
-  void pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
+  bool pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
                  std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false);

@@ -403,7 +403,9 @@ void FilesApp::openAccess(std::uint64_t id, const AppChooserPortal::AccessReques
 void FilesApp::closePicker(std::uint64_t id) {
   for (auto& [appWindow, window] : m_windows) {
     if (window->pickerId() == id) {
+      window->retirePicker();
       closeWindow(*appWindow);
+      return;
     }
   }
 }
@@ -432,12 +434,12 @@ void FilesApp::pickSaveFile(std::string title, std::string currentName,
   openPicker(id, request);
 }
 
-void FilesApp::pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer) {
+bool FilesApp::pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer) {
   if (auto it = m_localSavePicks.find(id); it != m_localSavePicks.end()) {
     auto done = std::move(it->second);
     m_localSavePicks.erase(it);
     done(answer.response == 0 ? answer.saveTarget : std::nullopt);
-    return;
+    return true;
   }
   if (auto it = m_localPicks.find(id); it != m_localPicks.end()) {
     auto done = std::move(it->second);
@@ -449,11 +451,9 @@ void FilesApp::pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answ
       }
     }
     done(std::move(files));
-    return;
+    return true;
   }
-  if (m_portal != nullptr) {
-    m_portal->answer(id, answer);
-  }
+  return m_portal != nullptr && m_portal->answer(id, answer);
 }
 
 namespace {

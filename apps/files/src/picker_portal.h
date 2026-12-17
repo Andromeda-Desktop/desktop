@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dbus/name_owner_watch.h"
 #include "pdf_save.h"
 
 #include <cstdint>
@@ -71,7 +72,8 @@ public:
   PickerPortal(const PickerPortal&) = delete;
   PickerPortal& operator=(const PickerPortal&) = delete;
 
-  void answer(std::uint64_t id, const Answer& answer);
+  // Consumes the request exactly once. False means the caller no longer owns the answer.
+  bool answer(std::uint64_t id, const Answer& answer);
   [[nodiscard]] bool idle() const noexcept { return m_pending.empty(); }
 
   // Matches a name against one portal filter (globs case-insensitive, MIME types through GIO).
@@ -80,6 +82,8 @@ public:
 private:
   struct Pending;
 
+  bool finish(std::uint64_t id, const Answer& answer, bool retireWindow);
+
   SessionBus& m_bus;
   RequestHandler m_onRequest;
   CloseHandler m_onClose;
@@ -87,4 +91,5 @@ private:
   std::map<std::uint64_t, std::unique_ptr<Pending>> m_pending;
   std::uint64_t m_nextId = 1;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+  NameOwnerWatch m_frontendOwner;
 };

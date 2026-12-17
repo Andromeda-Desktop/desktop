@@ -267,6 +267,7 @@ public:
   [[nodiscard]] std::optional<std::uint64_t> pickerId() const noexcept;
   void pickerAccept();
   void pickerCancel();
+  void retirePicker();
   void setPickerName(std::string name);
   void setPickerFilter(std::size_t index);
 
@@ -476,6 +477,7 @@ private:
     std::string confirmReplace; // current Replace prompt text
     std::optional<pdfSave::Target> replaceQuestion;
     bool destinationUnavailable = false;
+    bool retiring = false; // the wire request ended before native window teardown
     std::vector<PickerPortal::Choice> choices;
     bool nameFocused = false; // the stem is selected and focused once, on the first build
     bool expanded = false;    // Save: false = the compact sheet (name, Tags, Where); true = the full browser

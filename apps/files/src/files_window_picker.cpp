@@ -182,7 +182,7 @@ std::string FilesWindow::pickerPrimaryLabel() const {
 }
 
 std::optional<std::uint64_t> FilesWindow::pickerId() const noexcept {
-  return m_picker.has_value() ? std::optional{m_picker->id} : std::nullopt;
+  return m_picker && !m_picker->retiring ? std::optional{m_picker->id} : std::nullopt;
 }
 
 void FilesWindow::applyPickerFilter() {
@@ -218,8 +218,13 @@ void FilesWindow::setPickerFilter(std::size_t index) {
 
 void FilesWindow::pickerCancel() { pickerAnswer({.response = 1, .uris = {}, .filter = {}}); }
 
+void FilesWindow::retirePicker() {
+  if (m_picker)
+    m_picker->retiring = true;
+}
+
 void FilesWindow::pickerAccept() {
-  if (!m_picker.has_value() || inTrash()) {
+  if (!pickerId() || inTrash()) {
     return;
   }
   const auto& request = m_picker->request;
@@ -287,21 +292,20 @@ void FilesWindow::pickerAccept() {
     }
   }
   answer.choices = m_picker->choices;
-  if (request.kind == Kind::Save && !m_picker->tags.empty()) {
-    m_app.tagWhenWritten(location() / m_picker->name, m_picker->tags);
-  }
-  rememberPickerFolder();
   pickerAnswer(std::move(answer));
 }
 
 void FilesWindow::pickerAnswer(PickerPortal::Answer answer) {
-  if (!m_picker.has_value()) {
+  const auto id = pickerId();
+  if (!id)
     return;
-  }
-  const std::uint64_t id = m_picker->id;
-  m_picker.reset();
+  retirePicker();
   kLog.debug("answer {} with {} uris", answer.response, answer.uris.size());
-  m_app.pickerAnswered(id, answer);
+  if (m_app.pickerAnswered(*id, answer) && answer.response == 0) {
+    if (answer.saveTarget && !m_picker->tags.empty())
+      m_app.tagWhenWritten(answer.saveTarget->path, m_picker->tags);
+    rememberPickerFolder();
+  }
   m_app.closeWindow(m_window);
 }
 
