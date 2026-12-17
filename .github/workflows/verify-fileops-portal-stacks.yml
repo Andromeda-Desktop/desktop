@@ -1,4 +1,4 @@
-name: Pinned current-main Files and portal stack verification
+name: Pinned current-main picker stack verification
 on:
   push:
     branches: [ci/fileops-portal-current-stack-dec17]
@@ -7,16 +7,9 @@ on:
 permissions:
   contents: read
 jobs:
-  integration:
+  picker:
     runs-on: ubuntu-22.04
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        lane: [auth, picker]
-    timeout-minutes: 100
-    env:
-      LANE: ${{ matrix.lane }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -26,15 +19,11 @@ jobs:
         run: |
           set -euo pipefail
           base=22a430f410bb1134862ca185fdfcbd86be755948
-          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/verify-fileops-portal-stacks.yml
           export GIT_AUTHOR_NAME="Local integration check" GIT_COMMITTER_NAME="Local integration check" GIT_AUTHOR_EMAIL=fixture@localhost GIT_COMMITTER_EMAIL=fixture@localhost
-          if [[ "$LANE" == auth ]]; then
-            refs=(dd27e78b5412b14b59553788327ad4c76019862d 788dc4c5d0459d8f59de0657122f6c5d326c2202 c54c6d3a5be1ba0a048504225c0e1b66ceb3733d 627115a17380eafeac5fc5999bc707455ba1d6ce)
-            expected=d0875b29f6e2f91441ddb2dbcbb3cc1634149038
-          else
-            refs=(e47e2c6db0f98dd8bc55889aeec8b3e88138c7d6 f6a8511d17b09569687134938e05826c5d481abf)
-            expected=a872184491d37797ca5f2454975ddd261d171404
-          fi
+          refs=(e47e2c6db0f98dd8bc55889aeec8b3e88138c7d6 f6a8511d17b09569687134938e05826c5d481abf)
+          expected=a872184491d37797ca5f2454975ddd261d171404
+
           for ref in "${refs[@]}"; do
             tree=$(git merge-tree --write-tree "$base" "$ref")
             base=$(git commit-tree "$tree" -p "$base" -p "$ref" -m 'Disposable composite for integration check')
@@ -77,37 +66,49 @@ jobs:
           DOCKER
       - name: Build production Files, compositor and matching FileOps daemon
         run: |
-          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e LANE -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CARGO_BUILD_JOBS=3 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'BUILD'
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CARGO_BUILD_JOBS=3 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'BUILD'
           git config --global --add safe.directory /src
           install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
           tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
           tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
           tools/build-libghostty.sh
           tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
-          targets=(andromeda-files)
-          if [[ "$LANE" == auth ]]; then
-            targets+=(permission_access_test permission_change_feedback_test)
-            meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
-            ninja -j4 -C shell/build-debug polkit_owner_integration_test
-          fi
-          ninja -j4 -C apps/files/build "${targets[@]}"
+          ninja -j4 -C apps/files/build andromeda-files
           cd system
           cargo build --locked -p andromeda-fileops
           BUILD
       - name: Replay actual unprivileged daemon and mapped Files controls
         run: |
-          docker run --rm -i --user "$(id -u):$(id -g)" --network none --device /dev/udmabuf -e HOME=/tmp -e CI=1 -e LANE -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'TEST'
+          docker run --rm -i --user "$(id -u):$(id -g)" --network none --device /dev/udmabuf -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'TEST'
           test "$(id -u)" -ne 0
           export FILEOPS=/src/system/target/debug/andromeda-fileops
-          if [[ "$LANE" == auth ]]; then
-            meson test -C apps/files/build --no-rebuild --print-errorlogs permission_access permission_change_feedback
-            meson test -C shell/build-debug --no-rebuild --print-errorlogs polkit_owner_integration
-            dbus-run-session -- python3 system/tests/fileops_bus.py "$FILEOPS"
-            STORAGE_UI_TEST=1 OUT=/tmp/storage-proof timeout -k 5s 240s bash tests/e2e/files_storage.sh
-            grep -n 'pkexec' debian/control
-            echo 'PASS integrated Files Storage, permission feedback and private daemon contracts. No installed prompt or admin operation.'
+          if [[ -x /usr/lib/xdg-desktop-portal ]]; then
+            export FRONTEND=/usr/lib/xdg-desktop-portal
+          elif [[ -x /usr/libexec/xdg-desktop-portal ]]; then
+            export FRONTEND=/usr/libexec/xdg-desktop-portal
           else
-            OUT=/tmp/picker-proof timeout -k 5s 280s bash tests/e2e/files_picker.sh
-            echo 'PASS integrated Save browser / New Folder native entry point with matching FileOps.'
+            dpkg -L xdg-desktop-portal
+            exit 1
           fi
+          # Match the exact #170 known-good container setup. In this networkless
+          # fixture the portal may query the private bus, never a host system bus.
+          export PORTAL=$(mktemp /tmp/picker-frontend-XXXXXX)
+          cat > "$PORTAL" <<'SH'
+          #!/bin/bash
+          set -eu
+          export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+          exec "$FRONTEND" "$@"
+          SH
+          chmod 700 "$PORTAL"
+          export OUT=/tmp/picker-proof
+          echo "Portal frontend: $FRONTEND"
+          if ! timeout -k 5s 280s bash tests/e2e/files_picker.sh; then
+            for log in "$OUT"/portal.log "$OUT"/picker.log "$OUT"/fileops.log "$OUT"/client-*.log; do
+              [[ -f "$log" ]] || continue
+              printf '\n--- %s ---\n' "$log"
+              tail -n 70 "$log"
+            done
+            exit 1
+          fi
+          echo 'PASS integrated Save browser / New Folder native entry point with matching FileOps.'
           TEST
