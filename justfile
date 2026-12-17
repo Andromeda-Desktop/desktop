@@ -181,12 +181,12 @@ package *flags:
     # flock: runs share pkg/src, so a second session's run waits. Normal priority on cores 0-11, as tools/build.sh.
     # One makepkg per release unit, as CI: each package takes its own unit's version, so a local build sorts above that
     # unit's last release and below its next one (one run would give every app the core version).
-    cd pkg && for unit in core libdesk; do \
+    # makepkg writes the resolved pkgver into the script it runs: it runs a copy, so edits in the PKGBUILD stay.
+    cd pkg && script=$(mktemp -p . .PKGBUILD.XXXXXX) && trap 'rm -f "$script"' EXIT && cp PKGBUILD "$script" && \
+    for unit in core libdesk; do \
       if [ "$unit" = core ]; then sel=ANDROMEDA_CORE=1; else sel=ANDROMEDA_APP=$unit; fi; \
-      env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock taskset -c 0-11 makepkg -f {{flags}} || exit; \
+      env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock taskset -c 0-11 makepkg -f -p "$script" {{flags}} || exit; \
     done
-    # makepkg writes the resolved pkgver back into the PKGBUILD.
-    git checkout pkg/PKGBUILD
 
 # The design reference: tokens.css from protocol/design-tokens.toml, then docs/design/reference.png (1600 px wide).
 # Rebuild docs/design/rulebook.html from rulebook.md, deviations.md and rulebook-specimen.html.
