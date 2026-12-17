@@ -51,7 +51,8 @@ private:
   InputArea* m_restartInput = nullptr;
   Label* m_shutdownLabel = nullptr;
   // Alt held: Restart becomes Restart to Firmware Setup (DESIGN.md).
-  bool m_alt = false;
+  bool m_leftAlt = false;
+  bool m_rightAlt = false;
   // Match the action to the label shown, not to a capability that can change before dispatch.
   bool m_restartToFirmware = false;
   bool m_watching = false;

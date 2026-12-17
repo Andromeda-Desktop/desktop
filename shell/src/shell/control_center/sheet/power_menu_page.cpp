@@ -211,7 +211,7 @@ void PowerMenuPage::syncState() {
     }
   }
   if (m_restartLabel != nullptr) {
-    const bool firmware = m_alt && guard != nullptr && guard->firmwareSetup();
+    const bool firmware = (m_leftAlt || m_rightAlt) && guard != nullptr && guard->firmwareSetup();
     // A release may only activate what was pressed, even if Alt toggles twice.
     if (firmware != m_restartToFirmware && m_restartInput != nullptr && m_restartInput->pressed()) {
       m_restartInput->dispatchCancel();
@@ -231,7 +231,11 @@ bool PowerMenuPage::handleKey(std::uint32_t sym, std::uint32_t /*modifiers*/, bo
   if (sym != XKB_KEY_Alt_L && sym != XKB_KEY_Alt_R) {
     return false;
   }
-  m_alt = pressed;
+  if (sym == XKB_KEY_Alt_L) {
+    m_leftAlt = pressed;
+  } else {
+    m_rightAlt = pressed;
+  }
   syncState();
   PanelManager::instance().refresh();
   return false;
@@ -358,7 +362,8 @@ void PowerMenuPage::onClose() {
     m_services.sessionGuard->watch(false);
   }
   m_watching = false;
-  m_alt = false;
+  m_leftAlt = false;
+  m_rightAlt = false;
   m_restartToFirmware = false;
   m_updateRow = nullptr;
   m_updateLabel = nullptr;
