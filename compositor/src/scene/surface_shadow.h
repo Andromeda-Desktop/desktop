@@ -1,6 +1,7 @@
 #pragma once
 
 #include "design_tokens.h"
+#include "util/scene_node_ref.h"
 
 #include <array>
 #include <optional>
@@ -81,13 +82,13 @@ namespace andromeda {
     [[nodiscard]] std::array<float, 4> baseColor(ShadowOpacity opacity) const;
     // Creates `node` when null, then sizes, places and colours it around the decorated box.
     void place(
-        wlr_scene_shadow*& node, wlr_scene_tree* parent, int sigma, int offsetX, int offsetY,
+        SceneNodeRef<wlr_scene_shadow>& node, wlr_scene_tree* parent, int sigma, int offsetX, int offsetY,
         const std::array<float, 4>& color, int decWidth, int decHeight, int borderTotal, int topExtension, int originX,
         int originY, int cornerRadius
     );
 
-    wlr_scene_shadow* m_node = nullptr;
-    wlr_scene_shadow* m_contact = nullptr; // only with a style that has a contact shadow
+    SceneNodeRef<wlr_scene_shadow> m_node;
+    SceneNodeRef<wlr_scene_shadow> m_contact; // only with a style that has a contact shadow
     float m_alpha = 1.0F;
     std::optional<float> m_backdrop;
     // Follows appearance.shadow.enabled until an owner overrides it either way.

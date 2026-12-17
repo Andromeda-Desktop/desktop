@@ -329,6 +329,8 @@ namespace andromeda {
       );
     }
 
+    bool denyAllDataControl(wl_client* /*client*/, void* /*data*/) { return false; }
+
     void onClientCreated(wl_listener* /*listener*/, void* data) {
       attachClientGlobalPolicy(static_cast<wl_client*>(data));
     }
@@ -1675,6 +1677,13 @@ namespace andromeda {
         source = nullptr;
       }
     }
+  }
+
+  // dataControlFilter reads the seat; clients asking during their destruction come after it, and a dying session
+  // hands its clipboard to no one.
+  void Server::denyDataControl() {
+    wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, denyAllDataControl, nullptr);
+    wlr_data_control_manager_v1_set_filter(m_dataControlManager, denyAllDataControl, nullptr);
   }
 
   // Runs after the desktop globals are gone and before the managers that clients still reference.

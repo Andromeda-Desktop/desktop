@@ -4,6 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/shared_worker.h"
+#include "dbus/bus_thread.h"
 #include "dbus/name_owner_watch.h"
 #include "core/process/process.h"
 #include "system/desktop_entry.h"
@@ -19,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sdbus-c++/sdbus-c++.h>
 #include <set>
 #include <string>
@@ -253,13 +255,30 @@ namespace {
       constexpr auto kIface = "org.freedesktop.Application";
       // As the forward in libdesk-app: under load a running app can take seconds to open its window.
       constexpr auto kActivateTimeout = std::chrono::seconds(5);
-      auto& proxy = m_apps[options.dbusAppId];
-      if (proxy == nullptr) {
-        proxy = sdbus::createProxy(
-            *m_connection, sdbus::ServiceName{options.dbusAppId},
-            sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
-        );
+      std::optional<sdbus::AsyncMethodInvoker> call;
+      try {
+        auto& proxy = m_apps[options.dbusAppId];
+        if (proxy == nullptr) {
+          proxy = sdbus::createProxy(
+              *m_connection, sdbus::ServiceName{options.dbusAppId},
+              sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
+          );
+        }
+        call.emplace(proxy->callMethodAsync(options.desktopActionId.empty() ? "Activate" : "ActivateAction"));
+        call->onInterface(kIface).withTimeout(kActivateTimeout);
+        const auto platformData = dbusPlatformData(options.activationToken);
+        if (options.desktopActionId.empty()) {
+          call->withArguments(platformData);
+        } else {
+          call->withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData);
+        }
+      } catch (const sdbus::Error& error) {
+        kLog.warn("dbus activation of '{}' could not be prepared ({}); falling back to Exec",
+                  options.dbusAppId, error.getMessage());
+        missing();
+        return;
       }
+
       auto onReply = [appId = options.dbusAppId, attempt = options.attempt,
                       missing = std::move(missing)](std::optional<sdbus::Error> error) {
         if (!error) {
@@ -267,27 +286,21 @@ namespace {
           return;
         }
         if (desktop_entry_launch::mayFallbackToExec(error->getName())) {
-          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, std::string_view(error->getName()));
+          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec",
+                     appId, std::string_view(error->getName()));
           missing();
         } else {
-          if (attempt) attempt->stage = Stage::Unconfirmed;
+          if (attempt) attempt->accepted(Stage::Bus, Stage::Unconfirmed);
           kLog.warn("dbus activation of '{}' did not finish: {}", appId, error->what());
         }
       };
       if (options.attempt && !options.attempt->begin(Stage::Bus)) return;
-      const auto platformData = dbusPlatformData(options.activationToken);
-      if (options.desktopActionId.empty()) {
-        proxy->callMethodAsync("Activate")
-            .onInterface(kIface)
-            .withTimeout(kActivateTimeout)
-            .withArguments(platformData)
-            .uponReplyInvoke(std::move(onReply));
-      } else {
-        proxy->callMethodAsync("ActivateAction")
-            .onInterface(kIface)
-            .withTimeout(kActivateTimeout)
-            .withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData)
-            .uponReplyInvoke(std::move(onReply));
+      try {
+        (void)call->uponReplyInvoke(std::move(onReply));
+      } catch (const sdbus::Error& error) {
+        // The transport may throw after submission. Never issue a second launch.
+        if (options.attempt) options.attempt->accepted(Stage::Bus, Stage::Unconfirmed);
+        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
       }
     }
 
@@ -324,7 +337,7 @@ namespace {
             }
           }
       );
-      m_connection->enterEventLoopAsync();
+      m_loop = std::make_unique<BusThread>(*m_connection);
       std::vector<std::string> names;
       m_dbus->callMethod("ListNames").onInterface(busname::kDaemon).storeResultsTo(names);
       const std::lock_guard lock(m_mutex);
@@ -336,6 +349,7 @@ namespace {
     }
 
     std::unique_ptr<sdbus::IConnection> m_connection;
+    std::unique_ptr<BusThread> m_loop;
     std::unique_ptr<sdbus::IProxy> m_dbus;
     std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_apps;
     std::mutex m_mutex;
@@ -363,13 +377,7 @@ namespace {
         execLater();
         return;
       }
-      try {
-        bus->activate(options, execLater);
-      } catch (const sdbus::Error& error) {
-        // Do not let proxy construction or a transport exception terminate the shared worker.
-        if (options.attempt) options.attempt->stage = Stage::Unconfirmed;
-        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
-      }
+      bus->activate(options, execLater);
     });
     return true;
   }

@@ -191,6 +191,9 @@ public:
   };
   [[nodiscard]] static FilesPreview parseFilesPreview(std::string_view preview);
   bool copyText(std::string text, const std::string& mimeType);
+  // Text that pastes but stays out of clipboard history, here and in other clipboard managers: the selection carries
+  // the password-manager hint (x-kde-passwordManagerHint = "secret"). For one-time codes and the like.
+  bool copySecretText(std::string text);
   bool copyImagePng(std::vector<std::uint8_t> png);
   bool copyEntry(const ClipboardEntry& entry);
   bool promoteEntry(std::size_t index);

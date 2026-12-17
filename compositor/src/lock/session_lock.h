@@ -62,6 +62,9 @@ namespace andromeda {
     int m_configuredWidth = -1;
     int m_configuredHeight = -1;
     int64_t m_lastCommitNs = 0;
+    // The "lock frame" debug line: when it was last written and the commits since.
+    int64_t m_lastFrameLogNs = 0;
+    uint32_t m_unloggedFrames = 0;
 
     wl_listener m_map{};
     wl_listener m_unmap{};

@@ -384,6 +384,9 @@ private:
   void focusSheetDefault();
   std::function<std::unique_ptr<Node>(float)> m_sheetBuilder;
   std::function<void()> m_sheetCancel;
+  // Builders of sheets dismissed or replaced while their card is still in the scene: a builder owns what its card's
+  // nodes call into and write through, so it goes only once that card has left.
+  std::vector<std::function<std::unique_ptr<Node>(float)>> m_sheetsLeaving;
   Node* m_sheetCard = nullptr;
   Node* m_overlay = nullptr; // the last root child: holds the drag ghost
   Node* m_ghost = nullptr;

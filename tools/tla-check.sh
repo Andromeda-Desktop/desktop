@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Model-checks every docs/specs/tla/*.cfg with TLC: a config named *MustFail must report a violation (it models the
+# shipped bug, so a pass means the model went vacuous); every other config must pass.
+# Usage: tools/tla-check.sh [Name...]. TLA2TOOLS overrides the jar path.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+dir=$root/docs/specs/tla
+jar=${TLA2TOOLS:-$HOME/.local/share/tla/tla2tools.jar}
+[[ -f $jar ]] || { echo "tla-check: no tla2tools.jar at $jar (set TLA2TOOLS)" >&2; exit 2; }
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/tla-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+fail=0
+cfgs=()
+if (($#)); then for n in "$@"; do cfgs+=("$dir/$n.cfg"); done; else cfgs=("$dir"/*.cfg); fi
+for cfg in "${cfgs[@]}"; do
+  name=$(basename "$cfg" .cfg)
+  module=${name%MustFail}
+  [[ -f $dir/$module.tla ]] || { echo "FAIL $name: no $module.tla"; fail=1; continue; }
+  out=$(cd "$dir" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -deadlock -workers auto -metadir "$work/$name" \
+    -config "$name.cfg" "$module.tla" 2>&1)
+  if grep -q "No error has been found" <<< "$out"; then got=pass
+  elif grep -qE "Invariant .* is violated|Action property .* is violated" <<< "$out"; then got=violated
+  else got=error; fi
+  want=pass
+  [[ $name == *MustFail ]] && want=violated
+  if [[ $got == "$want" ]]; then
+    echo "ok   $name ($got)"
+  else
+    echo "FAIL $name: want $want, got $got"
+    tail -n 15 <<< "$out" | sed 's/^/     /'
+    fail=1
+  fi
+done
+exit $fail

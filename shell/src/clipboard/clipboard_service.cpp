@@ -1173,6 +1173,12 @@ bool ClipboardService::copyText(std::string text, const std::string& mimeType) {
   return copyData(mimeTypesForPayload(mimeType), std::move(data));
 }
 
+bool ClipboardService::copySecretText(std::string text) {
+  std::vector<std::uint8_t> data(text.begin(), text.end());
+  util::secureWipe(text.data(), text.size());
+  return copyData({"text/plain;charset=utf-8", "text/plain", std::string(kPasswordHintMimeTypes.front())}, std::move(data));
+}
+
 bool ClipboardService::copyImagePng(std::vector<std::uint8_t> png) {
   if (png.empty()) {
     return false;
@@ -1574,7 +1580,14 @@ void ClipboardService::handleSourceSend(void* source, const char* mimeType, int 
   const auto it = std::ranges::find(m_outgoingSources, source, &OutgoingSource::source);
   if (it != m_outgoingSources.end() && mimeType != nullptr) {
     const auto mimeIt = std::ranges::find(it->mimeTypes, std::string_view(mimeType));
-    if (mimeIt != it->mimeTypes.end() && it->data != nullptr) {
+    if (mimeIt != it->mimeTypes.end() && *mimeIt == kPasswordHintMimeTypes.front()) {
+      // The hint's own payload is the word "secret", never the text it marks.
+      static const auto kSecret =
+          std::make_shared<const std::vector<std::uint8_t>>(std::vector<std::uint8_t>{'s', 'e', 'c', 'r', 'e', 't'});
+      if (queueOutgoingWrite(source, fd, kSecret)) {
+        return;
+      }
+    } else if (mimeIt != it->mimeTypes.end() && it->data != nullptr) {
       const bool derived = it->mimeTypes.front() == uri::kUriListMime && *mimeIt != uri::kUriListMime;
       if (queueOutgoingWrite(source, fd, derived ? copiedFilesAs(*mimeIt, *it->data) : it->data)) {
         return;

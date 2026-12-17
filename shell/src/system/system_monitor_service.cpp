@@ -269,9 +269,10 @@ namespace {
       return {};
     }
 
-    for (const auto& entry : fs::directory_iterator{hwmonDir, ec}) {
-      if (entry.is_directory()) {
-        return entry.path();
+    for (fs::directory_iterator it{hwmonDir, ec}, end; !ec && it != end; it.increment(ec)) {
+      std::error_code entryError;
+      if (it->is_directory(entryError)) {
+        return it->path();
       }
     }
     return {};
@@ -287,13 +288,15 @@ namespace {
       return devices;
     }
 
-    for (const auto& entry : fs::directory_iterator{drmRoot, ec}) {
-      if (!entry.is_directory() || !isDrmCardName(entry.path().filename().string())) {
+    for (fs::directory_iterator it{drmRoot, ec}, end; !ec && it != end; it.increment(ec)) {
+      const fs::directory_entry& entry = *it;
+      std::error_code entryError;
+      if (!entry.is_directory(entryError) || !isDrmCardName(entry.path().filename().string())) {
         continue;
       }
 
       const fs::path devicePath = entry.path() / "device";
-      if (!fs::exists(devicePath)) {
+      if (!fs::exists(devicePath, entryError)) {
         continue;
       }
 
@@ -301,8 +304,8 @@ namespace {
         continue;
       }
 
-      const fs::path driverLink = fs::read_symlink(devicePath / "driver", ec);
-      if (ec || driverLink.filename().string() != "amdgpu") {
+      const fs::path driverLink = fs::read_symlink(devicePath / "driver", entryError);
+      if (entryError || driverLink.filename().string() != "amdgpu") {
         continue;
       }
 
@@ -315,10 +318,10 @@ namespace {
       AmdGpuSysfsDevice device;
       device.devicePath = devicePath;
       device.hwmonPath = findAmdGpuHwmonPath(devicePath);
-      device.hasBusy = fs::exists(devicePath / "gpu_busy_percent");
-      device.hasVram = fs::exists(devicePath / "mem_info_vram_total");
+      device.hasBusy = fs::exists(devicePath / "gpu_busy_percent", entryError);
+      device.hasVram = fs::exists(devicePath / "mem_info_vram_total", entryError);
       if (!device.hwmonPath.empty()) {
-        device.hasTemp = fs::exists(device.hwmonPath / "temp1_input");
+        device.hasTemp = fs::exists(device.hwmonPath / "temp1_input", entryError);
       }
 
       if (device.hasBusy || device.hasVram || device.hasTemp) {
@@ -425,13 +428,17 @@ namespace {
 
     GpuHwmonProbe probe;
     const fs::path hwmonRoot{"/sys/class/hwmon"};
-    if (!fs::exists(hwmonRoot) || !fs::is_directory(hwmonRoot)) {
+    // A hwmon device can unbind or suspend between the listing and a read: every step takes an error code.
+    std::error_code rootError;
+    if (!fs::is_directory(hwmonRoot, rootError)) {
       return probe;
     }
 
     int bestScore = -1;
-    for (const auto& hwmonEntry : fs::directory_iterator{hwmonRoot}) {
-      if (!hwmonEntry.is_directory()) {
+    for (fs::directory_iterator it{hwmonRoot, rootError}, end; !rootError && it != end; it.increment(rootError)) {
+      const fs::directory_entry& hwmonEntry = *it;
+      std::error_code entryError;
+      if (!hwmonEntry.is_directory(entryError)) {
         continue;
       }
 
@@ -448,8 +455,12 @@ namespace {
         continue;
       }
 
-      for (const auto& fileEntry : fs::directory_iterator{hwmonEntry.path()}) {
-        if (!fileEntry.is_regular_file()) {
+      std::error_code dirError;
+      for (fs::directory_iterator file{hwmonEntry.path(), dirError}, fileEnd; !dirError && file != fileEnd;
+           file.increment(dirError)) {
+        const fs::directory_entry& fileEntry = *file;
+        std::error_code fileError;
+        if (!fileEntry.is_regular_file(fileError)) {
           continue;
         }
 
@@ -1761,13 +1772,16 @@ SystemMonitorService::NvidiaDisplayDeviceState SystemMonitorService::detectNvidi
   namespace fs = std::filesystem;
 
   const fs::path pciRoot{"/sys/bus/pci/devices"};
-  if (!fs::exists(pciRoot) || !fs::is_directory(pciRoot)) {
+  std::error_code ec;
+  if (!fs::is_directory(pciRoot, ec)) {
     return NvidiaDisplayDeviceState::None;
   }
 
   bool foundInactiveNvidiaDisplay = false;
-  for (const auto& entry : fs::directory_iterator{pciRoot}) {
-    if (!entry.is_directory()) {
+  for (fs::directory_iterator it{pciRoot, ec}, end; !ec && it != end; it.increment(ec)) {
+    const fs::directory_entry& entry = *it;
+    std::error_code entryError;
+    if (!entry.is_directory(entryError)) {
       continue;
     }
 

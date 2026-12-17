@@ -384,6 +384,14 @@ int main() {
         fake.offeredMimeTypes == std::vector<std::string>{"text/html"},
         "non-plain text copied with an explicit MIME type was widened"
     );
+
+    // A one-time code copied from a notification carries the password-manager hint, so no history keeps it.
+    expect(harness.clipboard.copySecretText("482913"), "copying secret text failed");
+    expect(
+        fake.offeredMimeTypes
+            == std::vector<std::string>{"text/plain;charset=utf-8", "text/plain", "x-kde-passwordManagerHint"},
+        "secret text was offered without the password-manager hint"
+    );
   }
 
   {

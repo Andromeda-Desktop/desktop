@@ -5,6 +5,7 @@
 #include "core/process/app_zygote.h"
 #include "core/process/async_process_manager.h"
 #include "core/sys/sys.h"
+#include "dbus/bus_thread.h"
 #include "protocols/xdg_dirs.h"
 #include "util/string_utils.h"
 
@@ -717,11 +718,12 @@ namespace {
     return {};
   }
 
-  // The launch connection to the user manager: made on the first launch, its replies run on sdbus's own thread.
+  // The launch connection to the user manager: made on the first launch, its replies run on its bus thread.
   sdbus::IProxy* systemdManager() {
     static std::once_flag once;
     static std::unique_ptr<sdbus::IConnection> connection;
     static std::unique_ptr<sdbus::IProxy> manager;
+    static std::unique_ptr<BusThread> loop;
     std::call_once(once, [] {
       try {
         connection = sdbus::createSessionBusConnection();
@@ -741,7 +743,7 @@ namespace {
         manager = sdbus::createProxy(
             *connection, sdbus::ServiceName{"org.freedesktop.systemd1"}, sdbus::ObjectPath{"/org/freedesktop/systemd1"}
         );
-        connection->enterEventLoopAsync();
+        loop = std::make_unique<BusThread>(*connection);
       } catch (const sdbus::Error& e) {
         kLog.warn("launch: no session bus for StartTransientUnit ({}); using systemd-run", e.getMessage());
         manager.reset();

@@ -495,6 +495,7 @@ _noctalia_source_paths = [
   'src/notification/focus_triggers.cpp',
   'src/notification/notification_display_name.cpp',
   'src/notification/notification_history_store.cpp',
+  'src/notification/verification_code.cpp',
   'src/pipewire/pipewire_service.cpp',
   'src/pipewire/pipewire_error.cpp',
   'src/pipewire/audio_glyphs.cpp',
@@ -1495,6 +1496,7 @@ if build_tests
     'launcher_settings',
     'menu_provider',
     'notification_center_model',
+    'verification_code',
     'link_commands',
   ]
 
