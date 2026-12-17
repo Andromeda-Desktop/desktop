@@ -74,6 +74,9 @@ private:
     Hosts hosts;
     Stage stage = Stage::Resolving;
     Confirm confirm;
+    PlayerWindow* predecessor = nullptr;
+    LatestRequest::Ticket predecessorMedia;
+    std::string activationToken;
   };
   void resolved(Resolution result, const std::vector<std::string>& uris, const std::string& token);
   void confirmLocal(std::size_t slot, const std::vector<std::string>& paths, const std::string& token);
@@ -93,6 +96,7 @@ private:
   // Each snapshot is a separate request lifetime, even when a host returns A → B → A.
   std::shared_ptr<OpenRequest> m_request;
   PlayerWindow* m_preparing = nullptr;
+  std::shared_ptr<const void> m_openLifetime = std::make_shared<int>(0);
   Timer m_deadline;
 };
 

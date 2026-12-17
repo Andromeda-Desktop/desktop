@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <wayland-client.h>
 #include <wayland-egl.h>
 
@@ -53,6 +54,17 @@ VideoSurface::~VideoSurface() {
     eglDestroyContext(display, m_context);
   }
   detach();
+  if (m_stagingParent != nullptr) {
+    wl_surface_destroy(m_stagingParent);
+  }
+}
+
+bool VideoSurface::initializeStaged() {
+  if (m_render != nullptr || m_stagingParent != nullptr || m_wayland.compositor() == nullptr) {
+    return false;
+  }
+  m_stagingParent = wl_compositor_create_surface(m_wayland.compositor());
+  return m_stagingParent != nullptr && initialize(m_stagingParent);
 }
 
 bool VideoSurface::initialize(wl_surface* parent) {
@@ -181,19 +193,27 @@ void VideoSurface::detach() {
 }
 
 bool VideoSurface::reparent(wl_surface* parent) {
-  if (m_render == nullptr) {
+  if (m_render == nullptr || parent == nullptr) {
     return false;
   }
   // The GL context and mpv's render context stay: only the Wayland and EGL surfaces move, so playback goes on.
   const CurrentContextScope restore(m_gl.display());
   eglMakeCurrent(m_gl.display(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   detach();
+  auto* staged = std::exchange(m_stagingParent, nullptr);
+  if (staged != nullptr) {
+    wl_surface_destroy(staged);
+  }
   attach(parent);
   if (!createEglSurface()) {
     return false;
   }
   m_dirty = true;
-  kLog.debug("video moved to a new window");
+  if (staged != nullptr) {
+    kLog.debug("prepared video attached to an approved window");
+  } else {
+    kLog.debug("video moved to a new window");
+  }
   return true;
 }
 

@@ -1,0 +1,83 @@
+name: Native Player hidden preparation prerequisite
+on:
+  push:
+    branches: [ci/player-hidden-preparation-20261217]
+    paths: [.github/workflows/probe-hidden-player-prerequisite.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check exact scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = e9f58e3f42b8b254d2aa441018fbde4cef436883
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 7
+          git diff --exit-code HEAD^ HEAD -- apps/player/src/main.cpp
+          bash -n tests/e2e/player_windows.sh
+      - name: Prepare scoped Ubuntu image and headless renderer
+        run: |
+          set -euo pipefail
+          builder=$(mktemp tools/ubuntu-ci-hidden.XXXXXXXX)
+          trap 'rm -f "$builder"' EXIT
+          sed 's|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:26.04@sha256:b9cc851925f944293bc482b65ac026c8aac7cb8deec319604f62bf1d4728a43f|' tools/ubuntu-build.sh > "$builder"
+          grep -Fq 'FROM public.ecr.aws/lts/ubuntu:26.04@sha256:' "$builder"
+          UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          docker build --progress=plain -f - -t hidden-player-replay . <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y --no-install-recommends dbus dbus-bin libglib2.0-bin ffmpeg jq libgl1-mesa-dri fonts-noto-core pipewire pipewire-bin wireplumber
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+          test -c /dev/udmabuf || sudo modprobe udmabuf || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" && sudo modprobe udmabuf; }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+      - name: Build Player, noninstalled Player fixture and compositor
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
+            -v "$PWD:/src" -w /src hidden-player-replay bash -euxc '
+              meson setup --buildtype=debug apps/player/build apps/player
+              ninja -j4 -C apps/player/build andromeda-player player_window_fixture player_session_test
+              meson setup --buildtype=debug -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff \
+                -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+              ninja -j4 -C compositor/build-debug andromeda
+            ' |& tee evidence/build.log
+      - name: Rehearse native hidden preparation three times
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            --device /dev/udmabuf -v "$PWD:/src" -w /src hidden-player-replay dbus-run-session -- bash -euc '
+              export XDG_RUNTIME_DIR=$(mktemp -d /tmp/audio.XXXXXXXX)
+              export PIPEWIRE_RUNTIME_DIR=$XDG_RUNTIME_DIR
+              pipewire > /src/evidence/pipewire.log 2>&1 &
+              pw=$!
+              wireplumber > /src/evidence/wireplumber.log 2>&1 &
+              wp=$!
+              trap "kill $pw $wp 2>/dev/null || true" EXIT
+              for try in $(seq 60); do
+                if pw-cli info 0 >/dev/null 2>&1; then break; fi
+                sleep .1
+              done
+              pw-cli info 0 > /src/evidence/pipewire-cli.txt
+              rc=0
+              for trial in 1 2 3; do
+                OUT=/src/evidence/fixture-$trial ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null \
+                  bash tests/e2e/player_windows.sh || rc=1
+              done
+              meson test -C apps/player/build --no-rebuild --print-errorlogs player_session || rc=1
+              exit "$rc"
+            ' |& tee evidence/replay.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: hidden-player-prerequisite-proof
+          path: |
+            evidence/
+            apps/player/build/meson-logs/testlog.txt

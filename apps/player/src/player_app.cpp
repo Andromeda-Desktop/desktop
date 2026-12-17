@@ -91,6 +91,7 @@ PlayerApp::PlayerApp(ResolveOpen resolveOpen)
 }
 
 PlayerApp::~PlayerApp() {
+  m_openLifetime.reset();
   m_request.reset();
   m_deadline.stop();
   // Artwork outlives its image nodes. Each video must go before its host window.
@@ -311,6 +312,15 @@ void PlayerApp::cancelOpen() {
     pending->mpv().stop();
     if (pending->m_window != nullptr) {
       closeWindow(*pending->m_window);
+    } else {
+      pending->m_session.clearVideo();
+      // A failed preparation can cancel from its own engine callback. Keep the
+      // controller alive until libmpv and its callback have returned.
+      DeferredCall::callLaterIfAlive(m_openLifetime, [this] {
+        std::erase_if(m_sessions, [this](const auto& session) {
+          return session.get() != m_preparing && session->m_pendingOpen && session->m_window == nullptr;
+        });
+      });
     }
   }
 }
@@ -416,19 +426,25 @@ void PlayerApp::confirmLocal(std::size_t slot, const std::vector<std::string>& p
 }
 
 void PlayerApp::prepare(std::span<const std::string> paths, const std::string& token) {
-  if (paths.empty() || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()) {
+  // For this prerequisite, only one committed session can be the predecessor.
+  // An active MPRIS selection alone cannot choose among independent sessions.
+  const auto hasOtherSession = std::ranges::any_of(m_sessions, [this](const auto& session) {
+    return session.get() != m_selected && !session->m_pendingOpen && session->videoHost() != nullptr;
+  });
+  if (paths.empty() || hasOtherSession || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()) {
     cancelOpen();
     return;
   }
+  m_request->predecessor = m_selected;
+  m_request->predecessorMedia = m_selected->mpv().state().media.ticket();
+  m_request->activationToken = token;
   auto& target = addSession();
   m_preparing = &target;
   target.m_pendingOpen = true;
-  auto& window = target.createWindow();
-  if (!window.open() || !target.play(paths, MpvPlayer::LoadMode::PrepareHandoff)) {
+  if (!target.play(paths, MpvPlayer::LoadMode::PrepareHandoff)) {
     cancelOpen();
     return;
   }
-  window.activate(token);
   m_deadline.start(std::chrono::seconds(15), [this] { cancelOpen(); });
 }
 
@@ -447,24 +463,53 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
   if (m_request->stage == OpenRequest::Stage::Preparing) {
     m_request->stage = OpenRequest::Stage::Confirming;
     auto confirm = std::move(m_request->confirm);
-    confirm([this, request = std::weak_ptr(m_request)](bool valid) {
-      const auto current = request.lock();
-      if (current && current == m_request && m_preparing != nullptr) {
-        finishPrepared(valid);
-      }
+    confirm([this, lifetime = std::weak_ptr(m_openLifetime), request = std::weak_ptr(m_request)](bool valid) {
+      DeferredCall::callLaterIfAlive(lifetime, [this, request, valid] {
+        const auto current = request.lock();
+        if (current && current == m_request && m_preparing != nullptr) {
+          finishPrepared(valid);
+        }
+      });
     });
   }
 }
 
 void PlayerApp::finishPrepared(bool valid) {
+#if defined(__APPLE__)
+  (void)valid;
+  cancelOpen(); // The native Finder path does not use the resolver.
+#else
+  const auto request = m_request;
   auto& target = *m_preparing;
   auto& engine = target.mpv();
-  auto& old = m_selected->mpv();
-  if (!valid || m_request->hosts != committedHosts() || quitting() || !target.m_window->isOpen()
-      || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()
-      || engine.handoff() != MpvPlayer::Handoff::Ready
-      || !engine.finishHandoffFrom(old)) {
+  const auto current = [&] {
+    return request == m_request && m_preparing == &target && !quitting()
+        && request->predecessor == m_selected && m_selected->videoHost() && m_selected->videoHost()->isOpen()
+        && m_selected->mpv().state().media.current(request->predecessorMedia)
+        && request->hosts == committedHosts() && engine.handoff() == MpvPlayer::Handoff::Ready;
+  };
+  // Fixture confirmation is not production placement authority. Production
+  // must also prove placement at first-map consumption before allowing handoff.
+  if (!valid || !current() || target.m_session.video() == nullptr) {
     cancelOpen();
+    return;
+  }
+  auto& window = target.createWindow();
+  if (!window.open()) {
+    if (request == m_request) {
+      cancelOpen();
+    }
+    return;
+  }
+  // open() does its configure roundtrip without committing a root buffer.
+  // Keep it that way on any reparent, readiness or unpause failure.
+  Surface* surface = window.surface();
+  surface->holdRender(true);
+  if (!current() || !target.m_session.video()->reparent(window.wlSurface()) || !current()
+      || !engine.finishHandoffFrom(m_selected->mpv())) {
+    if (request == m_request) {
+      cancelOpen();
+    }
     return;
   }
   m_deadline.stop();
@@ -473,7 +518,10 @@ void PlayerApp::finishPrepared(bool valid) {
   target.m_pendingOpen = false;
   select(target);
   target.updateSidebar();
-  target.m_window->requestRebuild();
+  window.requestRebuild();
+  window.activate(request->activationToken);
+  surface->holdRender(false);
+#endif
 }
 
 bool PlayerApp::openSelection(const std::vector<std::string>& uris, const std::string& activationToken) {
@@ -827,8 +875,14 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     return false;
   }
 #else
-  if (!placeVideo() && mode == MpvPlayer::LoadMode::PrepareHandoff) {
-    return false;
+  if (mode == MpvPlayer::LoadMode::PrepareHandoff) {
+    auto video = std::make_unique<VideoSurface>(m_app.loop().wayland(), m_app.loop().gl(), mpv());
+    if (!video->initializeStaged()) {
+      return false;
+    }
+    m_session.setVideo(std::move(video));
+  } else {
+    placeVideo();
   }
 #endif
   if (m_app.quitting() || !m_session.openDocuments(paths, start, mode)) {
