@@ -66,6 +66,7 @@ with_noctalia '
     wait_for "parked tray has wrong size ($n)" geometry
     read -r _ _ count sx sy <<< "$(geometry)"
     [[ "$count" == "$n" ]]
+    read -r sx sy <<< "$(shelf_mapped_point "$OUT/noctalia.log" "$sx" "$sy")"
   }
   tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
   wait_for "pill missing after restart" pill

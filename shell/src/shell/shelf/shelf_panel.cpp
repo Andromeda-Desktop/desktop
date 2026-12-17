@@ -782,8 +782,11 @@ namespace shelf {
     // coordinates from the surface-local content origin and the compositor's mapped layer location.
     std::fprintf(stderr, "shelf origin %d %d %d %d\n", rect->x, rect->y, int(left), int(top));
     const float inset = padsContent() && hasDecoration() ? scaled(contentPadding()) : 0.0F;
-    std::fprintf(stderr, "shelf bounds %d %d %d %d\n", int(std::lround(left - inset)), int(std::lround(top - inset)),
-                 rect->width, rect->height);
+    if (const auto* contentClip = m_layout->parent(); contentClip != nullptr) {
+      // The output estimate can precede a legacy surface configure. Measure the laid-out clip, not its requested extent.
+      std::fprintf(stderr, "shelf bounds %d %d %d %d\n", int(std::lround(left - inset)), int(std::lround(top - inset)),
+                   int(std::lround(contentClip->width() + 2.0F * inset)), int(std::lround(contentClip->height() + 2.0F * inset)));
+    }
     if (!m_ids.empty() && m_tray->absoluteAnchorForIndex(0, x, y)) {
       std::fprintf(stderr, "shelf geometry %zu %d %d\n", m_ids.size(), rect->x + int(x - left), rect->y + int(y - top));
     }

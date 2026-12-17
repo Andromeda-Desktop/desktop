@@ -55,10 +55,7 @@ with_noctalia '
     "$ANDROMEDA" layers --json | jq -cer "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)] | last // empty"
   }
   point() {
-    local nx ny cx cy surface
-    read -r _ _ nx ny cx cy <<< "$(grep -E "^shelf origin " "$log" | tail -1)"
-    surface=$(layer)
-    printf "%d %d\n" "$(($1 + $(jq .x <<< "$surface") + cx - nx))" "$(($2 + $(jq .y <<< "$surface") + cy - ny))"
+    shelf_mapped_point "$log" "$1" "$2"
   }
   click() { ptr move "$1" "$2" click 272; }
   press_control() {
@@ -266,7 +263,7 @@ with_noctalia '
   index_pid=$!
   wait_for "Indexer did not start" test -S "$RUNTIME/andromeda-index.sock"
   # Ensure content extraction is ready before testing the UI; no canned socket and no whole-disk scan.
-  python3 -I -c "
+  python3 -I - "$RUNTIME/andromeda-index.sock" << "PY"
 import socket, sys, time
 deadline = time.monotonic() + 20
 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
@@ -285,7 +282,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         time.sleep(0.10)
     else:
         raise RuntimeError("content-only hit was not indexed")
-" "$RUNTIME/andromeda-index.sock"
+PY
 
   reset_log
   enter_shelf

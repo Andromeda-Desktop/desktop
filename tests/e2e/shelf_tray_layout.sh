@@ -49,6 +49,7 @@ with_noctalia '
     local x y w
     read -r x y <<< "$(awk "\$1 == \"shelf\" && \$2 == \"control\" && \$3 == \"downloads\" {print \$4, \$5}" "$log" | tail -1)"
     w=$(awk "\$1 == \"shelf\" && \$2 == \"tab-width\" {print int(\$3)}" "$log" | tail -1)
+    read -r x y <<< "$(shelf_mapped_point "$log" "$x" "$y")"
     reset_log
     ptr move "$((x+$1*w/3))" "$y" click 272
   }
