@@ -364,13 +364,14 @@ private:
   std::map<std::string, std::function<void(const std::string&)>> m_renameDone; // rename job -> its inline field
   struct wl_surface* m_dropSurface = nullptr;
   std::uint32_t m_dragMods = 0; // modifiers at the last drag motion
-  std::unique_ptr<BatchRenameSheet> m_batchRename;
+  // The window owns each sheet controller through its builder until the sheet's card leaves the scene.
+  std::weak_ptr<BatchRenameSheet> m_batchRename;
   std::unique_ptr<ArchiveListing> m_archive; // the archive open as a listing
   std::unique_ptr<AdminView> m_admin;         // set while a tab shows an administrator folder
   // The administrator view while it shows in the current tab; changes then go to its helper, not FileOps1.
   [[nodiscard]] AdminView* adminHere() const;
-  std::unique_ptr<CompressSheet> m_compress;
-  std::unique_ptr<ExtractSheet> m_extract;
+  std::weak_ptr<CompressSheet> m_compress;
+  std::weak_ptr<ExtractSheet> m_extract;
   std::string m_archivePassword; // the last password an extract was started with: a drag-out from it uses it
   struct DragExtract {
     enum class Phase : std::uint8_t { Extracting, Extracted, Failed };
@@ -381,7 +382,6 @@ private:
   void finishDragExtract(const std::filesystem::path& dir, bool ok);
   std::optional<DragExtract> m_dragExtract;
   [[nodiscard]] std::vector<std::filesystem::path> dragOutOfArchive(const std::vector<std::filesystem::path>& dragged);
-  std::unique_ptr<GetInfoSheet> m_info;
   std::shared_ptr<class NetworkPage> m_network; // made on the first Network visit; discovery keeps running after
   std::shared_ptr<class ConnectSheet> m_connect;
   std::shared_ptr<class VaultSheet> m_vaultSheet;
