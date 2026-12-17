@@ -239,7 +239,10 @@ namespace andromeda {
 
     // A /proc read of the peer counts only while its pidfd still names a live process: a pid reused after the read
     // would name another process.
-    bool peerAlive(const ipc::Peer& peer) { return syscall(SYS_pidfd_send_signal, peer.pidfd.get(), 0, nullptr, 0) == 0; }
+    bool processRunning(const ipc::Fd& pidfd) {
+      return syscall(SYS_pidfd_send_signal, pidfd.get(), 0, nullptr, 0) == 0;
+    }
+    bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
     // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
     // process. No pidfd, no identity.
@@ -256,18 +259,56 @@ namespace andromeda {
       return std::string(stripDeleted(exe));
     }
 
-    // The app id of the client's systemd unit (/proc/<pid>/cgroup), read like clientBinary; empty when unknown.
+    std::string readProcFile(pid_t pid, std::string_view name) {
+      std::ifstream stream(std::format("/proc/{}/{}", pid, name));
+      return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    }
+
+    // A program in a terminal tab sits a few processes under the terminal; the bound only stops a runaway walk.
+    constexpr int kAppGroupAncestors = 16;
+
+    // The app id of the client's systemd unit (/proc/<pid>/cgroup), read like clientBinary. When that unit names no
+    // app, the unit of the first ancestor outside it decides, and no unit further up: kitty starts each tab in a scope
+    // of its own (kitty-<pid>-<n>.scope) under its own process, so a program in the tab belongs to the terminal's app,
+    // while a scope or service started by anything else (the user manager for a service) stays without one.
+    // Empty when unknown, or when a process of the walk exits during it.
     std::string clientAppGroup(const wl_client* client) {
-      const std::optional<ipc::Peer> peer = clientPeer(client);
+      std::optional<ipc::Peer> peer = clientPeer(client);
       if (!peer) {
         return {};
       }
-      std::ifstream stream(std::format("/proc/{}/cgroup", peer->pid));
-      const std::string cgroup((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-      if (!peerAlive(*peer)) {
-        return {};
+      pid_t pid = peer->pid;
+      ipc::Fd pidfd = std::move(peer->pidfd);
+      std::string clientUnit;
+      for (int depth = 0; depth <= kAppGroupAncestors; ++depth) {
+        const std::string cgroup = readProcFile(pid, "cgroup");
+        const std::string status = readProcFile(pid, "status");
+        if (!processRunning(pidfd)) {
+          return {};
+        }
+        std::string unit = systemdUnitFromCgroup(cgroup);
+        if (depth == 0) {
+          if (std::string appId = appIdFromSystemdUnit(unit); !appId.empty()) {
+            return appId;
+          }
+          clientUnit = std::move(unit);
+        } else if (unit != clientUnit) {
+          return appIdFromSystemdUnit(unit);
+        }
+        const pid_t parent = parentPidFromStatus(status);
+        if (parent <= 1) {
+          return {};
+        }
+        ipc::Fd parentPidfd(static_cast<int>(syscall(SYS_pidfd_open, parent, 0)));
+        // The pidfd names the parent only if the process still has that parent after the open: a parent that exited
+        // first leaves it to a subreaper, and its pid may already name a new process.
+        if (!parentPidfd || parentPidFromStatus(readProcFile(pid, "status")) != parent || !processRunning(pidfd)) {
+          return {};
+        }
+        pid = parent;
+        pidfd = std::move(parentPidfd);
       }
-      return appIdFromSystemdUnit(systemdUnitFromCgroup(cgroup));
+      return {};
     }
 
     Grant clientGrant(Server& server, const wl_client* client, ClientGlobalPolicy& policy) {

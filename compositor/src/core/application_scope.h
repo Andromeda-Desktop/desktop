@@ -27,6 +27,9 @@ namespace andromeda {
   // target does not link; keep the two in step.
   [[nodiscard]] std::string appIdFromSystemdUnit(std::string_view unit);
 
+  // The PPid field of /proc/<pid>/status contents; 0 when absent or malformed.
+  [[nodiscard]] pid_t parentPidFromStatus(std::string_view status);
+
   inline constexpr std::array<const char*, 3> kSystemdControlEnvironmentVariables{
       "XDG_RUNTIME_DIR",
       "DBUS_SESSION_BUS_ADDRESS",
