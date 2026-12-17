@@ -22,6 +22,7 @@ unit_tests = [
   ['configure-state', ['unit/configure_state.cpp'], []],
   ['placement-state', ['unit/placement_state.cpp'], []],
   ['first-map-launch-receipt', ['unit/first_map_launch_receipt.cpp'], []],
+  ['document-open-roster', ['unit/document_open_roster.cpp'], []],
   ['xdg-session-state', ['unit/xdg_session_state.cpp'], []],
   ['gesture-physics', ['unit/gesture_physics.cpp'], []],
   ['presented-crop', ['unit/presented_crop.cpp'], []],
