@@ -1,0 +1,285 @@
+# Disposable verification carrier; remove this file and its test-only probe after evidence is recorded.
+name: Shelf indexed Retry native regression
+on:
+  push:
+    branches: [ci/shelf-retry-177-native]
+    paths: [.github/workflows/verify-shelf-retry-177.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check exact source scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 2ff136af3ef6b0e4d51499aa18dece89ec9e71ea
+          test "$(git rev-parse 'HEAD^^{tree}')" = 6180afa7a40bc5275b5a5d8802deb5c7c7ef80bf
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-shelf-retry-177.yml
+          bash -n tests/e2e/shelf_expanded_browse.sh
+          python3 -m py_compile tests/e2e/shelf_index_timeout.py
+          cat > tests/e2e/shelf_retry_177_focus.sh <<'FIXTURE'
+          #!/usr/bin/env bash
+          # Native Shelf: beyond the quick list, responsive grid, ranked cross-folder search, then direct GTK drops.
+          # The index and all file contents belong to the disposable compositor session.
+          set -euo pipefail
+          OUT=$(realpath -m "${OUT:-$PWD/artifacts/shelf-expanded-browse}")
+          source "$(dirname "$0")/lib.sh"
+          POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+          TARGET=$ROOT/tests/e2e/dnd_app.py
+          INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
+          INDEX_TIMEOUT_FIXTURE=$ROOT/tests/e2e/shelf_index_timeout.py
+          boot_headless 1
+          SCREEN_W=1280 SCREEN_H=720
+          if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
+            SCREEN_W=350 SCREEN_H=650
+            printf '\n[output.HEADLESS-1]\nmode = "%dx%d@60"\n' "$SCREEN_W" "$SCREEN_H" >> "$RUNTIME/andromeda.toml"
+            run "$ANDROMEDA" msg config-reload > /dev/null
+          fi
+          H=$RUNTIME/home
+          STATE=$H/.local/state/andromeda/shell/shelf.json
+          mkdir -p "$H/Downloads/00-nested" "$H/Documents" "$(dirname "$STATE")"
+          printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$H/.config/user-dirs.dirs"
+          for n in $(seq -w 1 105); do
+            printf 'download %s\n' "$n" > "$H/Downloads/archive-$n.txt"
+          done
+          # The searched row is deliberately outside the 100 newest quick results.
+          touch -d "2 days ago" "$H/Downloads/archive-105.txt"
+          printf "nested file\n" > "$H/Downloads/00-nested/nested-clip.txt"
+          printf "same name in Downloads\n" > "$H/Downloads/invoice.txt"
+          printf "same name in Documents\n" > "$H/Documents/invoice.txt"
+          printf "index-only invoice phrase\n" > "$H/Documents/minutes.txt"
+          printf "already parked\n" > "$H/held.txt"
+          jq -n --arg held "file://$H/held.txt" --argjson parked "$(date +%s)" \
+             '{version:1, output:"HEADLESS-1", right:true, position:0.5, held:[[$held,$parked]], owned:[]}' > "$STATE"
+          export H STATE TARGET POINTER INDEX INDEX_TIMEOUT_FIXTURE SCREEN_W SCREEN_H SHELF_TEST_NARROW SHELF_TEST_HEADER_ONLY SHELF_TEST_LOCAL_ONLY DESK_SHELF_GEOMETRY=1
+          
+          with_noctalia '
+            WAIT_S=10
+            ptr() { "$POINTER" "$SCREEN_W" "$SCREEN_H" "$@" > /dev/null; }
+            log=$OUT/noctalia.log
+            fresh() { tail -n "+$since" "$log"; }
+            reset_log() { since=$(($(wc -l < "$log") + 1)); }
+            control() { awk -v key="$1" "\$1 == \"shelf\" && \$2 == \"control\" && \$3 == key { print \$4, \$5 }" "$log" | tail -1; }
+            result() { fresh | awk -v key="$1" "\$1 == \"shelf\" && \$2 == \"result\" && \$3 == key { print \$4, \$5 }" | tail -1; }
+            seen() { test -n "$(result "$1")"; }
+            ranked() { fresh | awk -v key="file://$H/$1" "\$1 == \"shelf\" && \$2 == \"indexed\" && \$3 == key { print \$4, \$5, \$6 }" | tail -1; }
+            indexed() { test -n "$(ranked "$1")"; }
+            shelf_status() { fresh | grep -Fxq "shelf status $*"; }
+            coords() { [[ -n $(control "$1") ]]; }
+            query() { ptr mod control tap 33 tap 30 mod none "$@"; }
+            INVOICE=(tap 23 tap 49 tap 47 tap 24 tap 23 tap 46 tap 18)
+            NO_MATCH=(tap 44 tap 44 tap 44 tap 44 tap 44 tap 44)
+            loaded() { fresh | grep -E "shelf results $1 $2 [0-9]+ [1-9][0-9]*$" >/dev/null; }
+            shown() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
+            closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
+            layer() {
+              "$ANDROMEDA" layers --json | jq -cer "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)] | last // empty"
+            }
+            point() {
+              shelf_mapped_point "$log" "$1" "$2"
+            }
+            click() { ptr move "$1" "$2" click 272; }
+            press_control() {
+              local x y
+              read -r x y <<< "$(control "$1")"
+              read -r x y <<< "$(point "$x" "$y")"
+              click "$x" "$y"
+            }
+            press_result() {
+              local x y
+              read -r x y <<< "$(result "$1")"
+              read -r x y <<< "$(point "$x" "$y")"
+              reset_log
+              click "$x" "$y"
+            }
+            card() {
+              local x y w h surface
+              read -r x y w h <<< "$(awk "\$1 == \"shelf\" && \$2 == \"bounds\" {print \$3, \$4, \$5, \$6}" "$log" | tail -1)"
+              surface=$(layer)
+              printf "%d %d %d %d\n" "$((x + $(jq .x <<< "$surface")))" "$((y + $(jq .y <<< "$surface")))" "$w" "$h"
+            }
+            work_area_ok() {
+              local left top view_w view_h ax ay aw ah sx sy fx fy
+              read -r left top view_w view_h <<< "$("$ANDROMEDA" outputs --json | jq -re ".[] | select(.name == \"HEADLESS-1\") | .usable_area | [ .x, .y, .width, .height ] | @tsv")"
+              read -r ax ay aw ah <<< "$(card)"
+              read -r sx sy <<< "$(control search)"
+              read -r sx sy <<< "$(point "$sx" "$sy")"
+              read -r fx fy <<< "$(control open-files)"
+              read -r fx fy <<< "$(point "$fx" "$fy")"
+              (( ax >= left && ay >= top && ax + aw <= left + view_w && ay + ah <= top + view_h &&
+                 sy >= top + 10 && fy < top + view_h - 8 &&
+                 sx >= left && sx < left + view_w && fx >= left && fx < left + view_w ))
+            }
+            held_visible() { fresh | grep -Eq "^shelf tray-layout 1 1 "; }
+            target() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-browse-target\")][0]"; }
+            tile104() { fresh | grep -Eq "^shelf tile [0-9.]+ 104\.0$"; }
+            no_files() {
+              "$ANDROMEDA" windows --json | jq -e "all(.. | objects; .app_id? != \"dev.andromeda.Files\")" >/dev/null
+            }
+            held_unchanged() {
+              jq -e --arg p "file://$H/held.txt" "(.held | length) == 1 and .held[0][0] == \$p and (.owned | length) == 0" "$STATE" >/dev/null
+            }
+            wait_for_window() {
+              local w
+              w=$(target)
+              tx=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") - 32 ))
+              ty=$(( $(jq .y <<< "$w") + $(jq .h <<< "$w") / 2 ))
+            }
+            drag_result() {
+              local name=$1 expected=$2 x y ax ay aw ah mark drag_pid
+              if [[ $name == file://* ]]; then
+                local rank
+                read -r rank x y <<< "$(ranked "${name#file://}")"
+              else
+                read -r x y <<< "$(result "$name")"
+              fi
+              read -r x y <<< "$(point "$x" "$y")"
+              # Always put the native GTK drop point behind the expanded Shelf; a regression cannot pass by missing the card.
+              read -r ax ay aw ah <<< "$(card)"
+              if (( tx <= ax || tx + 1 >= ax + aw || ty <= ay || ty >= ay + ah )); then
+                echo "FAIL: GTK point $tx,$ty is not behind Shelf $ax,$ay ($aw x $ah)"; exit 1
+              fi
+              mark=$(($(wc -l < "$log") + 1))
+              rm -f "$RUNTIME/shelf-outgoing"
+              mkfifo "$RUNTIME/shelf-outgoing"
+              exec 8<>"$RUNTIME/shelf-outgoing"
+              "$POINTER" "$SCREEN_W" "$SCREEN_H" move "$x" "$y" pause 180 press 272 move "$((x+24))" "$((y+12))" \
+                  mark initiated hold move "$tx" "$ty" pause 350 move "$((tx+1))" "$ty" pause 250 release 272 \
+                  <&8 > "$OUT/outgoing-pointer.log" &
+              drag_pid=$!
+              outgoing_started() { tail -n "+$mark" "$log" | grep -Fxq "shelf outgoing-drag active"; }
+              wait_for "compositor did not start the native Shelf drag" outgoing_started
+              shown
+              settle_shell
+              printf "\n" >&8
+              wait "$drag_pid"
+              exec 8>&-
+              wait_for "GTK did not receive $expected underneath Shelf" grep -Fxq "dropped file://$H/$expected" "$OUT/target.log"
+              wait_for "Shelf did not close after drag" closed
+              test -f "$H/$expected"
+              held_unchanged
+              no_files
+            }
+            enter_shelf() {
+              ptr mod logo tap 52 mod none
+              wait_for "Super+. did not open Shelf" shown
+              settle_shell
+              press_control downloads
+              settle_shell
+            }
+            header_search() {
+              fresh | awk -v lo="$1" -v hi="$2" "
+                \$1 == \"shelf\" && \$2 == \"search-pill\" {
+                  if (\$3 >= lo && \$3 <= hi && \$4 > 0 &&
+                      2 * \$5 >= \$4 - 1 && 2 * \$5 <= \$4 + 1 &&
+                      \$6 + \$3 <= \$8 && \$8 - \$6 - \$3 <= 20 &&
+                      \$7 >= \$9 - 1 && \$7 <= \$9 + 1) ok=1
+                }
+                END { exit !ok }
+              "
+            }
+            # One directly owned job PID: the fixture cleanup can terminate it even if an input provider stops first.
+            mkfifo "$RUNTIME/shelf-keyboard"
+            exec 9<>"$RUNTIME/shelf-keyboard"
+            "$POINTER" "$SCREEN_W" "$SCREEN_H" keyboard-only mod none hold <&9 > /dev/null &
+          
+            reset_log
+            enter_shelf
+            wait_for "Compact Downloads did not load" loaded compact 100
+            reset_log
+            press_control expand
+            wait_for "Expanded Downloads did not load" loaded expanded 107
+            wait_for "Scope buttons did not lay out" coords scope-pc
+            wait_for "Search did not lay out" coords search
+            press_control search
+            reset_log
+            ptr "${INVOICE[@]}"
+            wait_for "Focused local search did not find Downloads fixture" loaded expanded 1
+            wait_for "Focused local search did not show invoice" seen invoice.txt
+            echo "retry-proof-local-before"
+            # An ordinary request stays pending on a live socket. Retry must make a new
+            # connection; a disconnect test alone cannot catch this queueing failure.
+            rm -f "$RUNTIME/andromeda-index.sock"
+            timeout 25s python3 "$INDEX_TIMEOUT_FIXTURE" "$RUNTIME/andromeda-index.sock" "$H/Documents/invoice.txt" &
+            stalled_index_pid=$!
+            wait_for "stalled index fixture did not listen" test -S "$RUNTIME/andromeda-index.sock"
+            reset_log
+            press_control scope-pc
+            wait_for "stalled search never reached its deadline" shelf_status "Indexed search unavailable"
+            wait_for "stalled search did not show Retry" coords retry-index
+            echo "retry-proof-deadline"
+            reset_log
+            press_control retry-index
+            wait_for "Retry did not return a result over a fresh socket" indexed Documents/invoice.txt
+            ! indexed Documents/minutes.txt
+            kill "$stalled_index_pid" || true
+            wait "$stalled_index_pid" || true
+            echo "PASS Shelf index timeout recovers from a live but incomplete reply"
+            no_files
+            held_unchanged
+          '
+          FIXTURE
+          bash -n tests/e2e/shelf_retry_177_focus.sh
+      - name: Prepare renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.shelf-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-shelf-dock-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil python3-dbus python3-gi xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" shelf-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M shelf-test
+          DOCKER
+      - name: Build exact Shell and compositor, then exercise the native Retry
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-dock-verify \
+            bash -eu -o pipefail <<'CHECK'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+          log=/tmp/shelf-177-retry.log
+          result=0
+          OUT=/tmp/shelf-177-retry timeout --kill-after=6s 130s bash tests/e2e/shelf_retry_177_focus.sh >"$log" 2>&1 || result=$?
+          for checkpoint in retry-proof-local-before retry-proof-deadline "PASS Shelf index timeout recovers from a live but incomplete reply"; do
+            if grep -Fxq "$checkpoint" "$log"; then echo "$checkpoint"; fi
+          done
+          if [[ $result -ne 0 ]]; then
+            for checkpoint in "did not open Shelf" "Downloads did not load" "Scope buttons did not lay out" "Search did not lay out" \
+              "Focused local search did not" "stalled index fixture did not listen" "stalled search never reached" "stalled search did not show Retry" \
+              "Retry did not return a result over a fresh socket"; do
+              if grep -Fq "$checkpoint" "$log"; then echo "checkpoint failure: $checkpoint"; fi
+            done
+          fi
+          exit "$result"
+          CHECK
