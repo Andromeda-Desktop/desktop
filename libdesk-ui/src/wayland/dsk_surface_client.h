@@ -37,8 +37,9 @@ public:
     SoftRim
   };
   static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::SoftRim) + 1;
-  enum class Curve : uint32_t { None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose, SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast };
-  // A compositor that binds protocol version < 3 knows only the first seven curves: use the closest one.
+  enum class Curve : uint32_t { None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose, SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast, SpringAdapt };
+  // A compositor that binds protocol version < 3 knows only the first seven curves, < 30 not SpringAdapt: use the
+  // closest one.
   [[nodiscard]] static Curve compatCurve(Curve curve, uint32_t version);
   // Values 1 and 2 are the protocol levels e1 and e2; they draw tokens elevation.e2 (float) and e3 (over).
   enum class Elevation : uint32_t { None, E2, E3 };

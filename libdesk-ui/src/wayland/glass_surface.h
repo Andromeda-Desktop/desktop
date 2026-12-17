@@ -92,6 +92,9 @@ public:
     }
     const auto oldTone = m_tone;
     m_tone = glass::compactTone(m_tone, sample.mean);
+    if (m_tone != oldTone) {
+      m_fade = oldTone != glass::Tone::Scheme;
+    }
     const auto oldBackdrop = m_backdrop;
     // Round toward worse contrast, so small changes do not keep rewriting the tint.
     m_backdrop = std::array{std::floor(sample.darkest * 32.0F) / 32.0F, std::ceil(sample.brightest * 32.0F) / 32.0F};
@@ -99,6 +102,9 @@ public:
   }
 
   void reset() { *this = {}; }
+
+  // A backdrop sample has set this appearance since the last reset.
+  [[nodiscard]] bool measured() const noexcept { return m_backdrop.has_value(); }
 
   [[nodiscard]] PaletteTone paletteTone() const {
     switch (m_tone) {
@@ -125,8 +131,13 @@ public:
     return material;
   }
 
+  // A flip between two measured tones fades the ink (spring.adapt, as the tint); the first measurement sets it.
   void apply(Node& node, bool overrideTone = true) const {
-    node.setPaletteTone(overrideTone ? std::optional{paletteTone()} : std::nullopt);
+    if (overrideTone && m_fade) {
+      node.fadePaletteTone(paletteTone(), Style::spring(Tokens::springAdapt));
+    } else {
+      node.setPaletteTone(overrideTone ? std::optional{paletteTone()} : std::nullopt);
+    }
   }
 
   template <typename Target>
@@ -157,6 +168,7 @@ public:
 
 private:
   glass::Tone m_tone = glass::Tone::Scheme;
+  bool m_fade = false; // the last tone change left a measured tone
   std::optional<std::array<float, 2>> m_backdrop;
 };
 

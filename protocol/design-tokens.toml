@@ -366,6 +366,9 @@ damping = 1.00
 [spring.fade_out]  # response 0.10 s, bounce 0: opacity, colour, blur out
 stiffness = 3947.8
 damping = 1.00
+[spring.adapt]     # response 0.40 s, bounce 0: adaptive glass changes tone (ink and tint cross together)
+stiffness = 246.7
+damping = 1.00
 
 [motion]  # rulebook 7.4 / 7.7
 content_gate = 0.35      # content fades in after this fraction of the shape's travel

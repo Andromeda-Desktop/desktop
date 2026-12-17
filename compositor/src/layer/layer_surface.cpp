@@ -21,6 +21,7 @@ extern "C" {
 #include "server/dsk_surface.h"
 #include "server/server.h"
 #include "view/popup.h"
+#include "workspace/workspace.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -1016,37 +1017,97 @@ namespace andromeda {
         m_heldDensitySample.reset();
         densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
-      sendLuminance();
     }
     constexpr int kBackdropRecheckMs = 16;
-    return pending ? kBackdropRecheckMs : 0;
+    const int dueMs = area > 0.0 ? sendLuminance() : 0;
+    const int recheckMs = pending ? kBackdropRecheckMs : 0;
+    return dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
   }
 
-  void LayerSurface::sendLuminance() {
+  namespace {
+    // Whether a client that last saw `sent` flips its ink at `next` (glass::compactTone, as the client decides).
+    bool flipsTone(float sent, float next) {
+      const glass::Tone from = glass::compactTone(glass::Tone::Scheme, sent);
+      return glass::compactTone(from, next) != from;
+    }
+
+    // Decides when a moved backdrop value reaches the client: the first value and a move that keeps the ink's tone go
+    // at once; a tone flip goes once it has held for glass::kAdaptFlipHoldMs, and nothing goes while `sliding` (the
+    // glass or its backdrop in motion). Returns true when `next` is due; `dueMs` gets the ms until a held value needs
+    // another look.
+    template <typename T, typename Near, typename Flips>
+    bool settled(const std::optional<T>& sent, std::optional<T>& pending, std::chrono::steady_clock::time_point& since,
+                 const T& next, Near near, Flips flips, bool sliding, std::chrono::steady_clock::time_point now,
+                 int& dueMs) {
+      if (!sent) {
+        pending.reset();
+        return true;
+      }
+      if (near(*sent, next)) {
+        pending.reset();
+        return false;
+      }
+      const bool flip = flips(*sent, next);
+      if (!sliding && !flip) {
+        pending.reset();
+        return true;
+      }
+      if (!pending || !near(*pending, next)) {
+        pending = next;
+        since = now;
+      }
+      const auto held = std::chrono::duration_cast<std::chrono::milliseconds>(now - since).count();
+      if (!sliding && held >= glass::kAdaptFlipHoldMs) {
+        pending.reset();
+        return true;
+      }
+      constexpr int kSlideRecheckMs = 16;
+      const int left = sliding ? kSlideRecheckMs : glass::kAdaptFlipHoldMs - static_cast<int>(held);
+      dueMs = dueMs == 0 ? left : std::min(dueMs, left);
+      return false;
+    }
+  } // namespace
+
+  int LayerSurface::sendLuminance() {
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state == nullptr || !state->probe) {
-      return;
+      return 0;
     }
-    if (!m_sentLuminance || std::abs(*m_sentLuminance - m_backdropLuminance) >= glass::kAdaptDeadband) {
+    const auto now = std::chrono::steady_clock::now();
+    // The glass or what lies behind it is in motion (its own dsk motion, as for the density, or a workspace slide).
+    const Output* out = output();
+    const bool sliding = state->motion.settling()
+        || (out != nullptr && out->workspaceGroup() != nullptr && out->workspaceGroup()->slideActive());
+    int dueMs = 0;
+    const auto nearValue = [](float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; };
+    if (settled(m_sentLuminance, m_pendingLuminance, m_pendingLuminanceSince, m_backdropLuminance, nearValue, flipsTone,
+                sliding, now, dueMs)) {
       m_sentLuminance = m_backdropLuminance;
       dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
     }
+    const auto nearSample = [](const fx_backdrop_luminance& a, const fx_backdrop_luminance& b) {
+      return std::abs(a.median - b.median) < glass::kAdaptDeadband
+          && std::abs(a.darkest - b.darkest) < glass::kAdaptDeadband
+          && std::abs(a.brightest - b.brightest) < glass::kAdaptDeadband;
+    };
+    const auto sampleFlips = [](const fx_backdrop_luminance& a, const fx_backdrop_luminance& b) {
+      return flipsTone(a.median, b.median);
+    };
     for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
       auto& probe = m_shapeProbes[i];
       const auto& sample = m_nodeLuminance[probe.node];
       if (!sample || m_nodeArea[probe.node] <= 0) {
         continue;
       }
-      if (probe.sent && std::abs(probe.sent->median - sample->median) < glass::kAdaptDeadband
-          && std::abs(probe.sent->darkest - sample->darkest) < glass::kAdaptDeadband
-          && std::abs(probe.sent->brightest - sample->brightest) < glass::kAdaptDeadband) {
+      if (!settled(probe.sent, probe.pending, probe.pendingSince, *sample, nearSample, sampleFlips, sliding, now, dueMs)) {
         continue;
       }
       probe.sent = sample;
       dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
                               sample->median, sample->darkest, sample->brightest);
     }
+    return dueMs;
   }
 
   void LayerSurface::densityChanged(bool glides) {
@@ -1441,7 +1502,7 @@ namespace andromeda {
       const auto identity = state->shapes[m_shapeMaterials[i].source]->identity;
       const auto node = mergedInto[i].value_or(i);
       if (target.identity != identity || target.node != node) {
-        target = {.identity = identity, .node = node, .sent = std::nullopt};
+        target = {.identity = identity, .node = node, .sent = std::nullopt, .pending = std::nullopt, .pendingSince = {}};
         // A reused blur node can still have the previous shape's readback in flight.
         if (i < m_nodeLuminance.size()) {
           m_nodeLuminance[i].reset();

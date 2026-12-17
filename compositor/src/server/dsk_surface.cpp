@@ -10,9 +10,9 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 29;
+    constexpr int kVersion = 30;
     constexpr uint32_t kPropertyCount = 18;
-    constexpr uint32_t kCurveCount = 16;
+    constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
 
     constexpr int kElevationPropertySince = 4;

@@ -161,6 +161,9 @@ namespace glass {
   // kAdaptFadeMs stays constexpr: callers derive constexpr steps from it.
   extern const float kAdaptDeadband;
   inline constexpr int kAdaptFadeMs = 600;
+  // A backdrop move that flips the ink's tone (compactTone) reaches the client once it has held this long, two probe
+  // periods: a window passing behind the glass does not flip it. Moves inside a tone go at once.
+  inline constexpr int kAdaptFlipHoldMs = 200;
   [[nodiscard]] float adaptDensity(bool lightTint, float luminance) noexcept;
 
   // The tint for a backdrop of the tint's own tone, `density` (0 to 1) of the way to full density; `dense` is

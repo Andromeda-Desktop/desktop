@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -75,8 +76,10 @@ namespace andromeda {
     // Moves the density toward the tone of the last backdrop sample.
     // Sends the density target to the client and draws the tint at the current density; `glides` asks for a frame.
     void densityChanged(bool glides);
-    // dsk_surface_v1.backdrop_luminance (v21) after a sample, when the probe is on and the value moved a visible step.
-    void sendLuminance();
+    // dsk_surface_v1.backdrop_luminance (v21) and shape_luminance (v28) when the probe is on and a value moved a visible
+    // step; a tone flip waits out a workspace slide and glass::kAdaptFlipHoldMs. Returns the ms until a held change
+    // needs another look, or 0.
+    int sendLuminance();
     // Sends the density to the blur nodes as a backdrop pre-mix toward the tint.
     void applyDensity();
     [[nodiscard]] SurfaceBlurOptions popupBlurOptions() const;
@@ -143,6 +146,8 @@ namespace andromeda {
     DskGlass m_glass;
     float m_backdropLuminance = 0.5F; // the last probe sample, 0 to 1
     std::optional<float> m_sentLuminance; // the last backdrop_luminance sent; nullopt = none since the probe turned on
+    std::optional<float> m_pendingLuminance; // moved from m_sentLuminance, held (settled() in the .cpp)
+    std::chrono::steady_clock::time_point m_pendingLuminanceSince;
     // Per blur node (m_blur, then m_shapeBlurs): the last backdrop sample and the node's area in px; m_backdropLuminance
     // is their area-weighted mean for the surface shadow and legacy probe.
     std::vector<std::optional<fx_backdrop_luminance>> m_nodeLuminance;
@@ -159,6 +164,8 @@ namespace andromeda {
       uint64_t identity = 0;
       std::size_t node = 0;
       std::optional<fx_backdrop_luminance> sent;
+      std::optional<fx_backdrop_luminance> pending; // moved from `sent`, held (settled() in the .cpp)
+      std::chrono::steady_clock::time_point pendingSince;
     };
     std::vector<ShapeProbe> m_shapeProbes;
     // Per m_shapeBlurs entry: its shape's opacity, multiplied into the fade alpha.
