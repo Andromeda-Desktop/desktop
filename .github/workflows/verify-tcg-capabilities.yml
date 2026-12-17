@@ -1,0 +1,49 @@
+# No product binaries or guest images are touched here.
+name: Probe no-KVM software VM rendering
+on:
+  push:
+    branches: [ci/audit-tcg-capabilities]
+    paths: [.github/workflows/verify-tcg-capabilities.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  software:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Prepare disposable QEMU and Xvfb image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -t andromeda-tcg-smoke:ci - <<'DOCKER'
+          FROM public.ecr.aws/lts/ubuntu:24.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils xvfb xauth libgl1-mesa-dri mesa-utils python3 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+      - name: Realize paused software GPU, no guest execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --tmpfs /tmp:rw,exec,mode=1777 --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e LIBGL_ALWAYS_SOFTWARE=1 -e GALLIUM_DRIVER=llvmpipe -e GDK_BACKEND=x11 \
+            andromeda-tcg-smoke:ci xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' python3 - <<'CAPABILITY'
+          import json, os, subprocess, sys, tempfile
+          if os.geteuid() == 0 or os.path.exists('/dev/kvm') or os.path.exists('/dev/dri'):
+              sys.exit('REFUSED: TCG container must be non-root with no hardware device mounts.')
+          ds=subprocess.run(['glxinfo','-B'],capture_output=True,text=True,timeout=8)
+          if ds.returncode or 'llvmpipe' not in ds.stdout.lower():
+              sys.exit('BLOCKED: private Xvfb software OpenGL context not verified.')
+          names=['qmp_capabilities','query-kvm','query-status','query-pci','quit']
+          req=''.join(json.dumps({'execute':x,'id':x})+'\n' for x in names)
+          try:
+              r=subprocess.run(['qemu-system-x86_64','-no-user-config','-nodefaults','-S','-machine','q35',
+                '-accel','tcg,thread=multi','-cpu','max','-m','192M','-smp','2','-nic','none','-monitor','none',
+                '-serial','none','-device','virtio-vga-gl,id=softwarevirgl','-display','gtk,gl=on','-qmp','stdio'],
+                input=req,text=True,capture_output=True,timeout=25)
+              out={x['id']:x.get('return') for line in r.stdout.splitlines() if (x:=json.loads(line)).get('id')}
+          except (ValueError,subprocess.TimeoutExpired):
+              sys.exit('BLOCKED: timed out or invalid QMP response.')
+          if r.returncode or out.get('query-kvm',{}).get('enabled') is not False or out.get('query-status',{}).get('running') is not False or '"softwarevirgl"' not in json.dumps(out.get('query-pci',[])):
+              sys.exit('BLOCKED: TCG+virtio-vga-gl device initialization not demonstrated.')
+          print('PASS TCG (KVM inactive), host GL llvmpipe, and realized virtio-vga-gl; guest unbooted.')
+          CAPABILITY
