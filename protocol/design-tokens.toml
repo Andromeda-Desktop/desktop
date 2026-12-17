@@ -470,9 +470,9 @@ padding = 12.0
 gap = 12.0           # R4: round icon to text
 drop_glyph = 20.0    # concept C drop icon
 
-[component.tray]  # concept C drawer: one row of round glass items
-item = "= component.round_icon.size"
-icon = 24.0
+[component.tray]  # concept C drawer: one row of round glass items, each the size of the bar island they pour from
+item = "= component.island.height"
+icon = "= component.island.icon"
 gap = 8.0
 columns = 5
 pour_scale = 0.6  # items grow in from this scale, 0.3 of the way from the chevron and 16 above (proto overlays.js tray)
