@@ -1,0 +1,803 @@
+# Isolated exact-tree runner; synthetic policy/stream test only, no hardware or installed login.
+name: PR 170 combined audio profile and native regression
+on:
+  push:
+    branches: [ci/audit-audio-profile-170-74d55906]
+    paths: [.github/workflows/verify-170-audio-profile-integration.yml]
+permissions:
+  contents: read
+jobs:
+  route:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconstruct reviewed current-main tree and gate exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr=5626e3b92affb32790a128aaef061529b3a9e1eb
+          main=74d55906c30d5505fbde4f33e6c9c7937f289efa
+          tree=45994cc009b49c4d960ae9c54c363b9f17f4c788
+          test "$(git rev-parse HEAD^)" = "$pr"
+          test "$(git diff --name-only "$pr" HEAD)" = .github/workflows/verify-170-audio-profile-integration.yml
+          cat >"$RUNNER_TEMP/audio-resolution.patch" <<'AUDIO_RESOLUTION'
+          diff --git a/shell/meson.build b/shell/meson.build
+          index 1eaad4b..eaf3a2e 100644
+          --- a/shell/meson.build
+          +++ b/shell/meson.build
+          @@ -1249,6 +1249,7 @@ if build_tests
+               'audio_media_class',
+               'audio_route_selection',
+               'audio_default_requests',
+          +    'audio_profile_intents',
+               'hdmi_audio_switch',
+               'speaker_sound',
+               'ambient_brightness',
+          diff --git a/shell/src/pipewire/audio_profile_intents.h b/shell/src/pipewire/audio_profile_intents.h
+          new file mode 100644
+          index 0000000..f91ce1a
+          --- /dev/null
+          +++ b/shell/src/pipewire/audio_profile_intents.h
+          @@ -0,0 +1,114 @@
+          +#pragma once
+          +
+          +#include <array>
+          +#include <chrono>
+          +#include <cstddef>
+          +#include <cstdint>
+          +#include <optional>
+          +#include <string>
+          +#include <utility>
+          +
+          +struct AudioPortId {
+          +  std::uint32_t card = 0;
+          +  std::int32_t device = -1;
+          +  std::int32_t profile = -1;
+          +  std::int32_t index = -1;
+          +
+          +  bool operator==(const AudioPortId&) const = default;
+          +};
+          +
+          +// One default per direction, but a card profile changes both directions on the
+          +// same card. Keep local manual ownership separate from PipeWire metadata, which
+          +// can change as a consequence of the request itself.
+          +class AudioProfileIntents {
+          +public:
+          +  using Clock = std::chrono::steady_clock;
+          +  enum class Direction { Output, Input };
+          +
+          +  struct Ticket {
+          +    Direction direction;
+          +    std::uint64_t generation;
+          +  };
+          +  struct Target {
+          +    std::uint32_t id;
+          +    std::uint64_t serial;
+          +    std::string name;
+          +
+          +    bool operator==(const Target&) const = default;
+          +  };
+          +  struct Pending {
+          +    AudioPortId port;
+          +    Clock::time_point deadline;
+          +    bool routeSent = false;
+          +  };
+          +
+          +  void begin(Direction direction, AudioPortId port, Clock::time_point deadline) {
+          +    const auto other = direction == Direction::Output ? Direction::Input : Direction::Output;
+          +    if (slot(other).card == port.card) cancel(other);
+          +    cancel(direction);
+          +    auto& current = slot(direction);
+          +    current.card = port.card;
+          +    current.pending = Pending{.port = port, .deadline = deadline};
+          +  }
+          +
+          +  void cancel(Direction direction) {
+          +    auto& current = slot(direction);
+          +    ++current.generation;
+          +    current.card.reset();
+          +    current.pending.reset();
+          +    current.target.reset();
+          +  }
+          +
+          +  void removeCard(std::uint32_t card) {
+          +    for (const auto direction : {Direction::Output, Direction::Input}) {
+          +      if (slot(direction).card == card) cancel(direction);
+          +    }
+          +  }
+          +
+          +  void reset() {
+          +    cancel(Direction::Output);
+          +    cancel(Direction::Input);
+          +  }
+          +
+          +  [[nodiscard]] Pending* pending(Direction direction, Clock::time_point now) {
+          +    auto& current = slot(direction).pending;
+          +    if (current && now >= current->deadline) {
+          +      cancel(direction);
+          +      return nullptr;
+          +    }
+          +    return current ? &*current : nullptr;
+          +  }
+          +
+          +  [[nodiscard]] bool blocksAutomaticOutput(Clock::time_point now) const {
+          +    const auto& current = slot(Direction::Output).pending;
+          +    return current && now < current->deadline;
+          +  }
+          +
+          +  [[nodiscard]] Ticket ticket(Direction direction) const { return {direction, slot(direction).generation}; }
+          +  [[nodiscard]] bool isCurrent(Ticket ticket) const {
+          +    return slot(ticket.direction).generation == ticket.generation && slot(ticket.direction).card.has_value();
+          +  }
+          +
+          +  void selectTarget(Direction direction, Target target) { slot(direction).target = std::move(target); }
+          +  void clearTarget(Direction direction) { slot(direction).target.reset(); }
+          +  [[nodiscard]] bool ownsTarget(Ticket ticket, const Target& target) const {
+          +    return isCurrent(ticket) && slot(ticket.direction).target == target;
+          +  }
+          +
+          +  // The effective-default observation lifts the temporary automatic exclusion.
+          +  // Retain ownership of the configured request: a pending mixer write can still
+          +  // persist an already-effective choice, but a later local choice/card removal
+          +  // must invalidate it.
+          +  void confirm(Direction direction) { slot(direction).pending.reset(); }
+          +
+          +private:
+          +  struct Slot {
+          +    std::uint64_t generation = 0;
+          +    std::optional<std::uint32_t> card;
+          +    std::optional<Pending> pending;
+          +    std::optional<Target> target;
+          +  };
+          +  [[nodiscard]] Slot& slot(Direction direction) { return m_slots[static_cast<std::size_t>(direction)]; }
+          +  [[nodiscard]] const Slot& slot(Direction direction) const { return m_slots[static_cast<std::size_t>(direction)]; }
+          +  std::array<Slot, 2> m_slots;
+          +};
+          diff --git a/shell/src/pipewire/pipewire_service.cpp b/shell/src/pipewire/pipewire_service.cpp
+          index 1bccf6d..a133bc1 100644
+          --- a/shell/src/pipewire/pipewire_service.cpp
+          +++ b/shell/src/pipewire/pipewire_service.cpp
+          @@ -901,7 +901,7 @@ void PipeWireService::disconnectRemote(bool notifyState) {
+               }
+             }
+             m_devices.clear();
+          -  m_profileSwitch.reset();
+          +  m_profileIntents.reset();
+             m_links.clear();
+             m_metadataTargetObjects.clear();
+           
+          @@ -1365,6 +1365,7 @@ void PipeWireService::onRegistryGlobalRemove(std::uint32_t id) {
+               if (it->second.proxy != nullptr) {
+                 pw_proxy_destroy(reinterpret_cast<pw_proxy*>(it->second.proxy));
+               }
+          +    m_profileIntents.removeCard(id);
+               m_devices.erase(it);
+               for (auto& [nid, node] : m_nodes) {
+                 if (node != nullptr && node->deviceId == id) {
+          @@ -1989,7 +1990,8 @@ void PipeWireService::rebuildState() {
+             const auto byPort = [](const AudioPort& p) { return std::tie(p.id.card, p.id.index); };
+             std::ranges::sort(next.otherProfileOutputs, {}, byPort);
+             std::ranges::sort(next.otherProfileInputs, {}, byPort);
+          -  finishProfileSwitch(next);
+          +  finishProfileSwitch(AudioProfileIntents::Direction::Output, next);
+          +  finishProfileSwitch(AudioProfileIntents::Direction::Input, next);
+           
+             // Sort by id for stable ordering
+             std::ranges::sort(next.sinks, {}, &AudioNode::id);
+          @@ -2311,8 +2313,12 @@ void PipeWireService::setSinkMuted(std::uint32_t id, bool muted) { setNodeMuted(
+           void PipeWireService::requestAutomaticSink(std::uint32_t id, std::uint64_t selectionRevision,
+                                                      std::chrono::steady_clock::time_point expires,
+                                                      std::function<bool(const AudioState&)> stillApplies) {
+          +  if (m_profileIntents.blocksAutomaticOutput(AudioProfileIntents::Clock::now())) {
+          +    return;
+          +  }
+             (void)queueDefaultNode(id, expires, [this, selectionRevision, applies = std::move(stillApplies)](const auto& state) {
+          -    return m_outputSelectionRevision.current({selectionRevision}) && applies(state);
+          +    return !m_profileIntents.blocksAutomaticOutput(AudioProfileIntents::Clock::now())
+          +        && m_outputSelectionRevision.current({selectionRevision}) && applies(state);
+             });
+           }
+           void PipeWireService::setSourceVolume(std::uint32_t id, float volume) {
+          @@ -2327,30 +2333,42 @@ void PipeWireService::setDefaultSource(std::uint32_t id) { (void)requestDefaultD
+           void PipeWireService::setProgramOutputVolume(std::uint32_t id, float volume) { setNodeVolume(id, volume); }
+           void PipeWireService::setProgramOutputMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
+           
+          -void PipeWireService::finishProfileSwitch(const AudioState& next) {
+          -  if (!m_profileSwitch) {
+          +void PipeWireService::noteManualDefault(AudioProfileIntents::Direction direction) {
+          +  const bool output = direction == AudioProfileIntents::Direction::Output;
+          +  m_wpMixer->cancelDefaultNode(output ? "Audio/Sink" : "Audio/Source");
+          +  if (output) {
+          +    // A manual choice wins before the new node exists, and even when reselecting the same output.
+          +    m_outputSelectionRevision.advance();
+          +  }
+          +}
+          +
+          +void PipeWireService::finishProfileSwitch(AudioProfileIntents::Direction direction, const AudioState& next) {
+          +  auto* intent = m_profileIntents.pending(direction, AudioProfileIntents::Clock::now());
+          +  if (!intent) {
+               return;
+             }
+          -  auto& pending = *m_profileSwitch;
+          +  auto& pending = *intent;
+             const auto card = m_devices.find(pending.port.card);
+          -  if (card == m_devices.end() || card->second.proxy == nullptr || m_wpMixer == nullptr
+          -      || std::chrono::steady_clock::now() > pending.until) {
+          -    m_profileSwitch.reset();
+          +  if (card == m_devices.end() || card->second.proxy == nullptr || m_wpMixer == nullptr) {
+          +    m_profileIntents.cancel(direction);
+               return;
+             }
+          +  const bool output = direction == AudioProfileIntents::Direction::Output;
+          +  const std::uint32_t spaDirection = output ? SPA_DIRECTION_OUTPUT : SPA_DIRECTION_INPUT;
+             const auto& device = card->second;
+          -  const auto* route = otherProfilePortRoute(pending.port, pending.direction, device.routes);
+          +  const auto* route = otherProfilePortRoute(pending.port, spaDirection, device.routes);
+             if (route == nullptr) {
+          +    m_profileIntents.clearTarget(direction);
+               // A profile with several ports on one PCM (ACP analog) may land on another port of the same device.
+               const bool landed = std::ranges::any_of(device.routes, [&](const auto& r) { return r.profile == pending.port.profile; });
+               const auto entry = std::ranges::find_if(device.ports, [&](const auto& p) {
+          -      return p.index == pending.port.index && p.direction == pending.direction;
+          +      return p.index == pending.port.index && p.direction == spaDirection;
+               });
+               if (!landed || pending.routeSent || entry == device.ports.end()) {
+                 return;
+               }
+               for (const std::int32_t d : entry->devices) {
+          -      if (std::ranges::any_of(device.routes, [&](const auto& r) { return r.device == d && r.direction == pending.direction; })) {
+          +      if (std::ranges::any_of(device.routes, [&](const auto& r) { return r.device == d && r.direction == spaDirection; })) {
+                   alignas(8) std::uint8_t buffer[256];
+                   spa_pod_builder builder;
+                   spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+          @@ -2361,13 +2379,13 @@ void PipeWireService::finishProfileSwitch(const AudioState& next) {
+               }
+               return;
+             }
+          -  const bool output = pending.direction == SPA_DIRECTION_OUTPUT;
+             const auto node = std::ranges::find_if(m_nodes, [&](const auto& entry) {
+               const auto& nd = entry.second;
+               return nd != nullptr && nd->deviceId == pending.port.card && nd->profileDevice == route->device
+                   && nd->mediaClass == (output ? "Audio/Sink" : "Audio/Source");
+             });
+             if (node == m_nodes.end()) {
+          +    m_profileIntents.clearTarget(direction);
+               return;
+             }
+             std::uint32_t pick = node->first;
+          @@ -2379,8 +2397,25 @@ void PipeWireService::finishProfileSwitch(const AudioState& next) {
+                 }
+               }
+             }
+          -  m_profileSwitch.reset();
+          -  m_wpMixer->setDefaultNode(pick);
+          +  const auto selected = m_nodes.find(pick);
+          +  if (selected == m_nodes.end() || selected->second->serial == 0 || selected->second->name.empty()) {
+          +    m_profileIntents.clearTarget(direction);
+          +    return;
+          +  }
+          +  const AudioProfileIntents::Target identity{pick, selected->second->serial, selected->second->name};
+          +  const auto ticket = m_profileIntents.ticket(direction);
+          +  if (m_profileIntents.ownsTarget(ticket, identity)) {
+          +    if ((output ? next.defaultSinkId : next.defaultSourceId) == pick) {
+          +      m_profileIntents.confirm(direction);
+          +    }
+          +    return;
+          +  }
+          +  // If the route appeared on a replacement node, retarget under the original
+          +  // deadline. The old node's queued callback no longer owns this intent.
+          +  m_profileIntents.selectTarget(direction, identity);
+          +  if (!queueDefaultNode(pick, pending.deadline, {}, ticket)) {
+          +    m_profileIntents.clearTarget(direction);
+          +  }
+           }
+           
+           bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
+          @@ -2400,11 +2435,11 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
+               if (!pod || pw_device_set_param(card->second.proxy, SPA_PARAM_Profile, 0, pod) < 0) {
+                 return false;
+               }
+          -    m_profileSwitch = ProfileSwitch{.port = port, .direction = output ? SPA_DIRECTION_OUTPUT : SPA_DIRECTION_INPUT,
+          -                                    .until = std::chrono::steady_clock::now() + kProfileSwitchTimeout};
+          +    const auto direction = output ? AudioProfileIntents::Direction::Output : AudioProfileIntents::Direction::Input;
+          +    m_profileIntents.begin(direction, port, AudioProfileIntents::Clock::now() + kProfileSwitchTimeout);
+          +    noteManualDefault(direction);
+               return true;
+             }
+          -  m_profileSwitch.reset();
+             const auto it = m_nodes.find(id);
+             if (it == m_nodes.end() || (it->second->mediaClass != "Audio/Sink" && it->second->mediaClass != "Audio/Source")) {
+               return false;
+          @@ -2413,12 +2448,12 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
+               kLog.warn("unable to set the default audio device - WirePlumber unavailable");
+               return false;
+             }
+          -  const bool output = it->second->mediaClass == "Audio/Sink";
+          -  if (output) {
+          -    m_outputSelectionRevision.advance();
+          -    // Even reselecting the same output is user intent and supersedes a queued automatic route.
+          -    m_wpMixer->cancelDefaultNode("Audio/Sink");
+          +  if (it->second->serial == 0) {
+          +    return false;
+             }
+          +  const auto direction = it->second->mediaClass == "Audio/Sink"
+          +      ? AudioProfileIntents::Direction::Output : AudioProfileIntents::Direction::Input;
+          +  bool alreadyDefault = false;
+             if (port.index >= 0) {
+               const auto choices = sinkChoices(m_state);
+               const auto row = std::ranges::find_if(choices, [&](const SinkChoice& c) {
+          @@ -2437,20 +2472,20 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
+                   return false;
+                 }
+               }
+          -    if (m_state.defaultSinkId == id || m_state.defaultSinkId == row->node->id) {
+          -      return true;
+          -    }
+          +    alreadyDefault = m_state.defaultSinkId == id || m_state.defaultSinkId == row->node->id;
+             }
+          -  return queueDefaultNode(id, std::chrono::steady_clock::now() + std::chrono::seconds(3));
+          +  m_profileIntents.cancel(direction);
+          +  noteManualDefault(direction);
+          +  return alreadyDefault || queueDefaultNode(id, AudioProfileIntents::Clock::now() + std::chrono::seconds(3));
+           }
+           
+           bool PipeWireService::queueDefaultNode(std::uint32_t id, std::chrono::steady_clock::time_point expires,
+          -                                       std::function<bool(const AudioState&)> stillApplies) {
+          +                                       std::function<bool(const AudioState&)> stillApplies,
+          +                                       std::optional<AudioProfileIntents::Ticket> profileTicket) {
+             const auto it = m_nodes.find(id);
+             if (it == m_nodes.end() || it->second->serial == 0 || m_wpMixer == nullptr) {
+               return false;
+             }
+          -<<<<<<< 5626e3b92affb32790a128aaef061529b3a9e1eb
+             const auto& node = *it->second;
+             const bool automatic = static_cast<bool>(stillApplies);
+             m_wpMixer->setDefaultNode({
+          @@ -2460,37 +2495,17 @@ bool PipeWireService::queueDefaultNode(std::uint32_t id, std::chrono::steady_clo
+                 .mediaClass = node.mediaClass,
+                 .expires = expires,
+                 .automatic = automatic,
+          -      .stillValid = [this, alive = std::weak_ptr(m_defaultRequestOwner), id, serial = node.serial,
+          -                     generation = m_graphGeneration.ticket(), applies = std::move(stillApplies)] {
+          -        if (alive.expired() || !m_graphGeneration.current(generation)) return false;
+          -        const auto target = m_nodes.find(id);
+          -        return target != m_nodes.end() && target->second->serial == serial
+          -            && (!applies || (registryReady() && applies(m_state)));
+          +      .stillValid = [this, alive = std::weak_ptr(m_defaultRequestOwner),
+          +                     identity = AudioProfileIntents::Target{id, node.serial, node.name},
+          +                     generation = m_graphGeneration.ticket(), profileTicket, applies = std::move(stillApplies)] {
+          +        if (alive.expired() || !m_graphGeneration.current(generation)
+          +            || (profileTicket && !m_profileIntents.ownsTarget(*profileTicket, identity))) return false;
+          +        const auto target = m_nodes.find(identity.id);
+          +        return target != m_nodes.end() && target->second->serial == identity.serial
+          +            && target->second->name == identity.name && (!applies || (registryReady() && applies(m_state)));
+                 },
+             });
+             return true;
+          -=======
+          -
+          -  if (m_wpMixer == nullptr) {
+          -    kLog.warn("unable to set {} - WirePlumber unavailable", key);
+          -    return;
+          -  }
+          -  m_profileSwitch.reset();
+          -
+          -  // Selects the configured default through default-nodes-api (what `wpctl set-default` does): applied
+          -  // live and persisted across reboots, with no subprocess. The mixer resolves media.class/node.name.
+          -  if (std::strcmp(key, "default.audio.sink") == 0) {
+          -    m_defaultSinkName = it->second->name;
+          -  } else if (std::strcmp(key, "default.audio.source") == 0) {
+          -    m_defaultSourceName = it->second->name;
+          -  } else {
+          -    kLog.warn("unable to set unknown default key {}", key);
+          -    return;
+          -  }
+          -
+          -  m_wpMixer->setDefaultNode(id);
+          -  rebuildState();
+          ->>>>>>> 74d55906c30d5505fbde4f33e6c9c7937f289efa
+           }
+           
+           void PipeWireService::setVolume(float volume) {
+          diff --git a/shell/src/pipewire/pipewire_service.h b/shell/src/pipewire/pipewire_service.h
+          index 0a55b59..1a46370 100644
+          --- a/shell/src/pipewire/pipewire_service.h
+          +++ b/shell/src/pipewire/pipewire_service.h
+          @@ -1,6 +1,7 @@
+           #pragma once
+           
+           #include "pipewire/audio_glyphs.h"
+          +#include "pipewire/audio_profile_intents.h"
+           #include "core/latest_request.h"
+           
+           #include <chrono>
+          @@ -25,15 +26,6 @@ class ConfigService;
+           class IpcService;
+           class WirePlumberMixer;
+           
+          -struct AudioPortId {
+          -  std::uint32_t card = 0;
+          -  std::int32_t device = -1;
+          -  std::int32_t profile = -1;
+          -  std::int32_t index = -1;
+          -
+          -  bool operator==(const AudioPortId&) const = default;
+          -};
+          -
+           struct AudioPort {
+             AudioPortId id;
+             std::string label;
+          @@ -68,12 +60,8 @@ struct AudioNode {
+             bool portConnected = false; // that route reports availability yes (a jack or HDMI sink is plugged in)
+             std::string enhances;       // node.name of the sink this virtual sink processes (prop andromeda.enhances), else empty
+           
+          -<<<<<<< 5626e3b92affb32790a128aaef061529b3a9e1eb
+          -  std::vector<AudioOutputPort> ports;
+          -  std::uint64_t serial = 0;
+          -=======
+             std::vector<AudioPort> ports;
+          ->>>>>>> 74d55906c30d5505fbde4f33e6c9c7937f289efa
+          +  std::uint64_t serial = 0;
+             bool operator==(const AudioNode&) const = default;
+           };
+           
+          @@ -332,16 +320,9 @@ private:
+             void enumDefaultAudioDeviceParams();
+           
+             void rebuildState();
+          -  // A port of another card profile the user picked: the profile switch is sent; once the card's routes show the
+          -  // port active, its node becomes the default. A newer pick, the card's removal, a disconnect or `until` drops it.
+          -  struct ProfileSwitch {
+          -    AudioPortId port;
+          -    std::uint32_t direction = 0;
+          -    bool routeSent = false;
+          -    std::chrono::steady_clock::time_point until;
+          -  };
+          -  std::optional<ProfileSwitch> m_profileSwitch;
+          -  void finishProfileSwitch(const AudioState& next);
+          +  AudioProfileIntents m_profileIntents;
+          +  void noteManualDefault(AudioProfileIntents::Direction direction);
+          +  void finishProfileSwitch(AudioProfileIntents::Direction direction, const AudioState& next);
+             // Resolves a metadata "target.object" value to a sink node id, or 0 when no sink matches.
+             [[nodiscard]] std::uint32_t resolveTargetObjectSink(const std::string& target) const;
+             void refreshNodeIdentity(NodeData& nd);
+          @@ -363,7 +344,8 @@ private:
+             };
+             RelativeAdjust m_relativeAdjust;
+             bool queueDefaultNode(std::uint32_t id, std::chrono::steady_clock::time_point expires,
+          -                        std::function<bool(const AudioState&)> stillApplies = {});
+          +                        std::function<bool(const AudioState&)> stillApplies = {},
+          +                        std::optional<AudioProfileIntents::Ticket> profileTicket = {});
+           
+             // Writes a node's volume directly (device nodes via mixer-api, program streams via SPA props) and
+             // optimistically updates local state. Returns true if the local volume changed.
+          diff --git a/shell/tests/audio_profile_intents_test.cpp b/shell/tests/audio_profile_intents_test.cpp
+          new file mode 100644
+          index 0000000..69dbec0
+          --- /dev/null
+          +++ b/shell/tests/audio_profile_intents_test.cpp
+          @@ -0,0 +1,129 @@
+          +#include "pipewire/audio_default_requests.h"
+          +#include "pipewire/audio_profile_intents.h"
+          +#include "tests/test_check.h"
+          +
+          +#include <chrono>
+          +#include <string_view>
+          +
+          +using namespace std::chrono_literals;
+          +using Dir = AudioProfileIntents::Direction;
+          +using Clock = AudioProfileIntents::Clock;
+          +constexpr Clock::time_point start{};
+          +constexpr AudioPortId speakers{.card = 40, .profile = 7, .index = 1};
+          +constexpr AudioPortId headphones{.card = 40, .profile = 9, .index = 2};
+          +constexpr AudioPortId headsetMic{.card = 40, .profile = 8, .index = 3};
+          +constexpr AudioPortId webcamMic{.card = 41, .profile = 3, .index = 4};
+          +
+          +static void manualOwnership() {
+          +  AudioProfileIntents intents;
+          +  TEST_CHECK(!intents.blocksAutomaticOutput(start));
+          +  intents.begin(Dir::Output, speakers, start + 6s);
+          +  const auto speaker = intents.ticket(Dir::Output);
+          +  intents.begin(Dir::Input, webcamMic, start + 6s);
+          +  const auto webcam = intents.ticket(Dir::Input);
+          +  TEST_CHECK(intents.blocksAutomaticOutput(start + 1s));
+          +  TEST_CHECK(intents.isCurrent(speaker) && intents.isCurrent(webcam));
+          +
+          +  intents.cancel(Dir::Input); // direct input selection cannot retire pending output
+          +  TEST_CHECK(intents.isCurrent(speaker) && !intents.isCurrent(webcam));
+          +  intents.begin(Dir::Input, headsetMic, start + 6s); // same card profile affects both directions
+          +  TEST_CHECK(!intents.isCurrent(speaker) && !intents.blocksAutomaticOutput(start + 2s));
+          +  const auto mic = intents.ticket(Dir::Input);
+          +  intents.begin(Dir::Output, headphones, start + 6s);
+          +  TEST_CHECK(!intents.isCurrent(mic));
+          +  auto* current = intents.pending(Dir::Output, start + 2s);
+          +  TEST_CHECK(current && current->port == headphones);
+          +  const auto old = intents.ticket(Dir::Output);
+          +  intents.cancel(Dir::Output); // a later direct output or reselect wins
+          +  TEST_CHECK(!intents.isCurrent(old) && !intents.blocksAutomaticOutput(start + 2s));
+          +}
+          +
+          +static void completionAndRemoval() {
+          +  AudioProfileIntents intents;
+          +  intents.begin(Dir::Output, speakers, start + 6s);
+          +  const auto before = intents.ticket(Dir::Output);
+          +  auto* pending = intents.pending(Dir::Output, start + 5s);
+          +  TEST_CHECK(pending && pending->deadline == start + 6s);
+          +  // Publishing a route, or queueing work in the mixer, is not effective confirmation.
+          +  pending->routeSent = true;
+          +  const AudioProfileIntents::Target old{30, 300, "speakers"};
+          +  const AudioProfileIntents::Target replacement{30, 301, "speakers"};
+          +  intents.selectTarget(Dir::Output, old);
+          +  TEST_CHECK(intents.ownsTarget(before, old) && !intents.ownsTarget(before, replacement));
+          +  intents.clearTarget(Dir::Output); // the old route or node disappeared
+          +  TEST_CHECK(!intents.ownsTarget(before, old));
+          +  intents.selectTarget(Dir::Output, replacement);
+          +  TEST_CHECK(intents.ownsTarget(before, replacement) && !intents.ownsTarget(before, old));
+          +  TEST_CHECK(intents.pending(Dir::Output, start + 5s)->deadline == start + 6s);
+          +  TEST_CHECK(intents.blocksAutomaticOutput(start + 5s));
+          +  intents.confirm(Dir::Output);
+          +  TEST_CHECK(!intents.blocksAutomaticOutput(start + 5s) && intents.ownsTarget(before, replacement));
+          +  intents.removeCard(speakers.card);
+          +  TEST_CHECK(!intents.isCurrent(before));
+          +  intents.begin(Dir::Output, speakers, start + 8s); // recycled card ID, different ownership
+          +  TEST_CHECK(intents.isCurrent(intents.ticket(Dir::Output)) && !intents.isCurrent(before));
+          +  TEST_CHECK(!intents.blocksAutomaticOutput(start + 8s));
+          +  TEST_CHECK(intents.pending(Dir::Output, start + 8s) == nullptr);
+          +  const auto stale = intents.ticket(Dir::Output);
+          +  intents.reset();
+          +  TEST_CHECK(!intents.isCurrent(stale));
+          +}
+          +
+          +static void deferredAutomaticVersusManualProfile() {
+          +  AudioProfileIntents intents;
+          +  AudioDefaultRequests requests;
+          +  int writes = 0;
+          +  auto observed = start;
+          +  std::uint64_t revision = 1;
+          +  const auto automatic = [&](std::uint64_t capturedRevision) {
+          +    return AudioDefaultRequests::Request{
+          +        .id = 12, .serial = 200, .name = "earbuds", .mediaClass = "Audio/Sink", .expires = start + 7s,
+          +        .automatic = true,
+          +        .stillValid = [&, capturedRevision] {
+          +          return revision == capturedRevision && !intents.blocksAutomaticOutput(observed);
+          +        },
+          +    };
+          +  };
+          +  auto drain = [&](auto now) {
+          +    observed = now;
+          +    (void)requests.drain(now, [&](const auto& request) {
+          +      ++writes;
+          +      return request.matches(request.mediaClass, request.name, std::to_string(request.serial));
+          +    }, [](const auto&) {});
+          +  };
+          +
+          +  requests.submit(automatic(revision), start);
+          +  drain(start);
+          +  TEST_CHECK(writes == 1); // ordinary fresh arrival remains eligible when there is no profile pick
+          +  requests.submit(automatic(revision), start);
+          +  // Accepting a real manual output profile invalidates even if its node hasn't appeared.
+          +  const auto older = revision++;
+          +  requests.cancel("Audio/Sink");
+          +  intents.begin(Dir::Output, speakers, start + 6s);
+          +  requests.submit(automatic(older), start + 1s);
+          +  drain(start + 1s);
+          +  requests.submit(automatic(revision), start + 2s);
+          +  drain(start + 2s);
+          +  TEST_CHECK(writes == 1); // neither the queued/initiated old arrival nor a new arrival during the hold wins
+          +
+          +  const auto ticket = intents.ticket(Dir::Output);
+          +  const AudioProfileIntents::Target target{30, 300, "speakers"};
+          +  intents.selectTarget(Dir::Output, target);
+          +  requests.submit({
+          +      .id = 30, .serial = 300, .name = "speakers", .mediaClass = "Audio/Sink", .expires = start + 6s,
+          +      .automatic = false, .stillValid = [&] { return intents.ownsTarget(ticket, target); },
+          +  }, start + 3s);
+          +  ++revision;
+          +  intents.cancel(Dir::Output); // later direct manual has priority, even before mixer got a graph update
+          +  drain(start + 4s);
+          +  TEST_CHECK(writes == 1);
+          +  requests.submit(automatic(revision), start + 5s);
+          +  drain(start + 5s);
+          +  TEST_CHECK(writes == 2);
+          +}
+          +
+          +int main() {
+          +  manualOwnership();
+          +  completionAndRemoval();
+          +  deferredAutomaticVersusManualProfile();
+          +}
+          AUDIO_RESOLUTION
+          git fetch --no-tags origin "$main"
+          test "$(git merge-base "$pr" "$main")" = 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
+          status=0
+          git merge-tree --write-tree "$pr" "$main" >"$RUNNER_TEMP/audio-merge.txt" || status=$?
+          test "$status" -eq 1
+          tentative=$(head -n1 "$RUNNER_TEMP/audio-merge.txt")
+          test "$tentative" = d2b00aee9057706095991c434af96a9d1f9e9019
+          test "$(grep -c '^CONFLICT' "$RUNNER_TEMP/audio-merge.txt")" -eq 2
+          grep -q '^CONFLICT .*shell/src/pipewire/pipewire_service.cpp$' "$RUNNER_TEMP/audio-merge.txt"
+          grep -q '^CONFLICT .*shell/src/pipewire/pipewire_service.h$' "$RUNNER_TEMP/audio-merge.txt"
+          git checkout --detach "$pr"
+          git read-tree --reset -u "$tentative"
+          git apply --index --check "$RUNNER_TEMP/audio-resolution.patch"
+          git apply --index "$RUNNER_TEMP/audio-resolution.patch"
+          test "$(git write-tree)" = "$tree"
+          candidate=$(git -c user.name=Integration -c user.email=ci@invalid.example \
+            commit-tree "$tree" -p "$pr" -p "$main" -m 'Integrate current sound-card profile picks with guarded audio routing')
+          git checkout --detach "$candidate"
+          git diff --exit-code --quiet HEAD --
+          git log -1 --format='source=%H tree=%T parents=%P'
+          python3 tools/core-check.py
+          mkdir -p "$RUNNER_TEMP/audio-handoff" "$RUNNER_TEMP/audio-proof"
+          cat >"$RUNNER_TEMP/audio-handoff/probe.sh" <<'AUDIO_HANDOFF_PROBE'
+          #!/usr/bin/env bash
+          # Disposable CI runner ONLY. Run twice, never against a logged-in person's machine.
+          # Usage ANDROMEDA_TEST_ROOT=/path/to/tree bash audio_handoff_native.sh on|off
+          # Dependencies: exact built shell/compositor, pactl/pacat, PipeWire+Pulse bridge, WirePlumber, jq.
+          set -euo pipefail
+          mode=${1:?choose on or off}; [[ $mode == on || $mode == off ]] || exit 2
+          [[ ${ANDROMEDA_DISPOSABLE_CI:-} == 1 && $EUID != 0 && ( -e /.dockerenv || -e /run/.containerenv ) && ! -e /dev/snd && ! -e /dev/rfkill ]] || { echo 'refusing: disposable nonroot container required'; exit 2; }
+          if [[ ${2:-} == --probe ]]; then
+            : "${RUNTIME:?}" "${OUT:?}" "${PULSE_SERVER:?}" "${PIPEWIRE_RUNTIME_DIR:?}"
+            [[ $RUNTIME == /tmp/dsk.???? && -f $RUNTIME/andromeda-audio-probe && $PULSE_SERVER == "unix:$RUNTIME/pulse/native" && $PIPEWIRE_RUNTIME_DIR == "$RUNTIME" && $XDG_RUNTIME_DIR == "$RUNTIME" ]] || exit 2
+            spk=alsa_output.andromeda_e2e.HiFi__Speaker__sink; bud=bluez_output.andromeda_e2e.1
+            snap(){ { printf 'default=%s\n' "$(pactl get-default-sink)"; pactl list short sinks; pactl list short sink-inputs; } >>"$OUT/observations.txt"; }
+            new_sink(){ pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=$1 node.description=$2 media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] priority.session=$3 ${4-} }" >/dev/null; }
+            id(){ pactl -f json list sinks | jq -er --arg name "$1" '.[]|select(.name==$name)|.index'; }
+            pair(){ pactl -f json list sink-inputs | jq -er '[.[]|select(.properties["application.name"]=="andromeda-e2e-unpinned")]|select(length==1)|.[0]|[.index,.properties["object.serial"],.sink]|map(tostring)|join(" ")'; }
+            wait_for_it(){ local n; for n in $(seq 1 80); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep .1; done; snap; echo "FAIL/TIMEOUT $*" >&2; return 1; }
+            on_route(){ [[ $(pactl get-default-sink) == "$1" && $(pair) == "$stream $serial $2" ]]; }
+            # Populated before Buds arrive. Use nonzero synthetic device.id + UCM name (same classification as the reported speaker when port.type is absent).
+            new_sink "$spk" Fixture_Speakers 1000 device.id=424242
+            wait_for_it id "$spk"; s=$(id "$spk")
+            pw-dump | jq -e --arg n "$spk" 'any(.[]; .info.props["node.name"]==$n and (.info.props["device.id"]|tostring)=="424242")' >/dev/null || { echo 'FIXTURE INVALID: missing UCM speaker node/card metadata'; exit 1; }
+            pactl set-default-sink "$spk"; [[ $(pactl get-default-sink) == "$spk" ]]
+            pacat --playback --raw --format=s16le --rate=48000 --channels=2 --client-name=andromeda-e2e-unpinned --stream-name=ongoing </dev/zero &
+            play=$!; trap 'kill "$play" 2>/dev/null || true; wait "$play" 2>/dev/null || true' EXIT
+            wait_for_it pair; read -r stream serial where <<<"$(pair)"; [[ $where == "$s" && $serial =~ ^[0-9]+$ ]]
+            # Give the shell and WirePlumber a stable speaker-only baseline before generating a fresh arrival.
+            for _ in $(seq 1 10); do on_route "$spk" "$s"; sleep .1; done
+            snap; new_sink "$bud" Fixture_Buds 50; wait_for_it id "$bud"; b=$(id "$bud")
+            if [[ $mode == on ]]; then
+              wait_for_it on_route "$bud" "$b"; snap
+              grep -F "moving the default output off" "$OUT/noctalia.log" | grep -F Fixture_Buds >/dev/null || { echo 'FAIL: stream moved but no evidence Andromeda requested it'; exit 1; }
+              # External session-manager selection: not a substitute for clicking the Shell mixer.
+              pactl set-default-sink "$spk"; wait_for_it on_route "$spk" "$s"
+              for _ in $(seq 1 60); do on_route "$spk" "$s" || { echo 'FAIL manual speaker route reverted'; exit 1; }; sleep .1; done
+            else
+              # Negative control: configured speaker must win even after the identical low-priority Buds arrival.
+              for _ in $(seq 1 60); do on_route "$spk" "$s" || { echo 'FAIL uncontrolled route changed with Andromeda auto switch off'; exit 1; }; sleep .1; done
+              ! grep -F "moving the default output off" "$OUT/noctalia.log" >/dev/null || { echo 'FAIL unexpected auto-route request'; exit 1; }
+            fi
+            snap; echo "PASS synthetic handoff mode=$mode, persistent stream=$stream serial=$serial"; exit 0
+          fi
+          # Require isolated, non-root container without host audio/radio devices. Never open the host's Pulse socket.
+          root=${ANDROMEDA_TEST_ROOT:?set to exact checked-out repo}; root=$(cd "$root" && pwd -P)
+          EXPECT_TREE=45994cc009b49c4d960ae9c54c363b9f17f4c788
+          [[ $(git -C "$root" rev-parse 'HEAD^{tree}') == "$EXPECT_TREE" ]] || { echo "refusing: requires exact #170 tree $EXPECT_TREE (keep fixture external)"; exit 2; }
+          git -C "$root" diff --quiet HEAD -- || { echo 'refusing dirty source'; exit 2; }
+          for dep in pipewire pipewire-pulse wireplumber pw-cli pw-dump pactl pacat jq; do command -v "$dep" >/dev/null || { echo "MISSING $dep"; exit 2; }; done
+          unset PIPEWIRE_REMOTE PULSE_SERVER PIPEWIRE_RUNTIME_DIR PULSE_RUNTIME_PATH PULSE_SINK PULSE_CLIENTCONFIG PIPEWIRE_CONFIG_DIR DBUS_SYSTEM_BUS_ADDRESS NESTED_PARENT BEFORE_NOCTALIA AUTOSTART
+          probe=$(realpath "$0"); OUT=${OUT:-$PWD/handoff-$mode}; mkdir -p "$OUT"; OUT=$(realpath "$OUT")
+          source "$root/tests/e2e/lib.sh"
+          boot_headless 1
+          touch "$RUNTIME/andromeda-audio-probe"
+          printf '\n[audio]\nauto_switch_hdmi = %s\n' "$(if [[ $mode == on ]]; then echo true; else echo false; fi)" >>"$RUNTIME/home/.config/andromeda/shell/config.toml"
+          export PIPEWIRE_RUNTIME_DIR="$RUNTIME" PULSE_RUNTIME_PATH="$RUNTIME/pulse" PULSE_SERVER="unix:$RUNTIME/pulse/native" PROBE_PATH="$probe" PROBE_MODE="$mode" ANDROMEDA_LOG_LEVEL=info
+          for daemon in pipewire wireplumber pipewire-pulse; do
+            spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" "$daemon" >"$OUT/$daemon.log" 2>&1
+            if [[ $daemon == pipewire ]]; then poll_for 10 test -S "$RUNTIME/pipewire-0"; fi
+          done
+          poll_for 10 run pactl info >/dev/null
+          with_noctalia 'bash "$PROBE_PATH" "$PROBE_MODE" --probe'
+          AUDIO_HANDOFF_PROBE
+          bash -n "$RUNNER_TEMP/audio-handoff/probe.sh"
+          sha256sum "$RUNNER_TEMP/audio-handoff/probe.sh"
+      - name: Prepare headless renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          # Use the same public AWS mirror as the verified Shelf jobs.
+          builder=$(mktemp "$PWD/tools/.files-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-audio-handoff-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev libsqlite3-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard \
+            pipewire pipewire-bin pipewire-pulse pulseaudio-utils wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
+            python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+      - name: Build exact compositor and shell
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -i --user "$(id -u):$(id -g)" --security-opt no-new-privileges --cap-drop ALL \
+            -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-audio-handoff-verify \
+            bash -euo pipefail 2>&1 <<'BUILD' | tee "$RUNNER_TEMP/audio-proof/build.log"
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data \
+            --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled \
+            -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so hdmi_audio_switch_test audio_default_requests_test audio_route_selection_test audio_profile_intents_test dock_launch_test dock_launch_bus_test
+          tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs hdmi_audio_switch audio_default_requests audio_route_selection audio_profile_intents dock_launch dock_launch_bus
+          BUILD
+          tail -n 23 "$RUNNER_TEMP/audio-proof/build.log"
+      - name: Run actual graph with negative and positive controls
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          for mode in off on; do
+            # No network, display server, system bus, audio hardware, bluetooth, host /run, or Docker socket.
+            # /dev/udmabuf is the software Wayland compositor's buffer allocator; not audio hardware.
+            if timeout -k 8s 120s docker run --rm --init --network none --read-only --tmpfs /tmp:rw,exec,mode=1777 \
+               --cap-drop ALL --security-opt no-new-privileges --device /dev/udmabuf --user "$(id -u):$(id -g)" \
+               -e CI=1 -e HOME=/tmp -e ANDROMEDA_LOG_LEVEL=info -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+               -e ANDROMEDA_DISPOSABLE_CI=1 -e ANDROMEDA_TEST_ROOT=/src -e "OUT=/proof/$mode" \
+               -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+               -v "$PWD:/src:ro" -v "$RUNNER_TEMP/audio-handoff:/fixture:ro" \
+               -v "$RUNNER_TEMP/audio-proof:/proof" -w /src andromeda-audio-handoff-verify \
+               bash /fixture/probe.sh "$mode" >"$RUNNER_TEMP/audio-proof/$mode-stage.log" 2>&1; then
+              echo "PASS synthetic audio graph: Andromeda auto-route=$mode" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              failed=1
+              echo "FAIL synthetic audio graph: Andromeda auto-route=$mode" | tee -a "$GITHUB_STEP_SUMMARY"
+              # Report only fixed reason labels; no device identifiers, graph dumps, logs or raw uploads.
+              for marker in 'FIXTURE INVALID' 'uncontrolled route changed' 'no evidence Andromeda' 'manual speaker route reverted' 'FAIL/TIMEOUT' 'did not start' 'MISSING ' 'refusing:'; do
+                if grep -Fq "$marker" "$RUNNER_TEMP/audio-proof/$mode-stage.log"; then echo "category: $marker" >>"$GITHUB_STEP_SUMMARY"; fi
+              done
+            fi
+          done
+          test "$failed" = 0
+      - name: Files service and compositor smoke on the exact tree
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt no-new-privileges --cap-drop ALL -e HOME=/tmp -e CI=1 \
+            -e WLR_RENDERER_FORCE_SOFTWARE=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 \
+            -v "$PWD:/src" -v "$RUNNER_TEMP/audio-proof:/proof" -w /src andromeda-audio-handoff-verify \
+            bash -euo pipefail 2>&1 <<'FILES' | tee "$RUNNER_TEMP/audio-proof/files.log"
+          git config --global --add safe.directory /src
+          for tool in gdbus dbus-daemon jq timeout; do command -v "$tool"; done
+          test -x compositor/build-debug/tests/pointer-client
+          timeout -k 10s 12m tools/build-libghostty.sh
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
+          timeout -k 15s 18m tools/build.sh ninja -j4 -C apps/files/build andromeda-files picker_portal_dbus_test
+          timeout -k 10s 100s tools/build.sh meson test -C apps/files/build --no-rebuild --print-errorlogs picker_portal_dbus
+          OUT=/proof/files-service timeout -k 8s 120s bash tests/e2e/files_service_activation.sh
+          OUT=/proof/files-exit timeout -k 8s 95s bash tests/e2e/files_exit.sh
+          FILES
+      - name: Summarize scope limitations
+        if: always()
+        run: |
+          printf '%s\n' 'The live graph uses virtual endpoints and silent PCM, not real Bluetooth, card-profile hardware, or an installed login. Inactive card-profile intent/ordering is covered by C++ tests, not this live graph.' >> "$GITHUB_STEP_SUMMARY"
