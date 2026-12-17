@@ -349,6 +349,9 @@ namespace andromeda {
     const char* tokenName = token != nullptr ? wlr_xdg_activation_token_v1_get_name(token) : nullptr;
     const auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
     const bool trusted = watch != nullptr && (watch->compositorIssued || watch->inputBacked);
+    const auto now = self->activationContext();
+    const auto origin = watch != nullptr ? watch->context : now;
+    const bool current = origin.current(now);
     const auto age = watch != nullptr
         ? std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - watch->createdAt)
               .count()
@@ -393,15 +396,13 @@ namespace andromeda {
       const bool associated = tokenName != nullptr && target->consumeLaunchActivation(tokenName);
       launchStartup = assigned || associated;
     }
-    if (launchStartup && target != nullptr && !target->mapped()) {
-      target->deferActivation(trusted);
-      kLog.debug(
-          "xdg-activation startup placement target_app_id='{}' mapped={} action=defer",
-          target != nullptr && target->appId() != nullptr ? target->appId() : "", target != nullptr && target->mapped()
-      );
+    if (target != nullptr && !target->mapped() && (launchStartup || !current)) {
+      // Honor a placement already assigned above, but retain a no-focus
+      // decision for a retired request so startup focus cannot revive it.
+      target->deferActivation(trusted, origin);
       return;
     }
-    if (self->sessionLocked()) {
+    if (!current) {
       return;
     }
 
@@ -436,7 +437,7 @@ namespace andromeda {
         if (alreadyFocused) {
           entry->setUrgent(false);
         } else if (!entry->mapped()) {
-          entry->deferActivation(trusted);
+          entry->deferActivation(trusted, origin);
         } else if (focusOnActivate && !launchAway) {
           self->focusView(entry.get(), FocusReason::XdgActivation);
         } else {
@@ -609,6 +610,7 @@ namespace andromeda {
     auto* watch = new ActivationTokenWatch();
     watch->server = this;
     watch->createdAt = std::chrono::steady_clock::now();
+    watch->context = activationContext();
     watch->compositorIssued = compositorIssued;
     // wlroots has checked that the seat serial went to this client, not that it is recent. The seat's latest click or
     // touch counts; any other serial only from the client that holds the keyboard (a key in the focused window), so a
@@ -785,8 +787,14 @@ namespace andromeda {
     if (watch == nullptr || !watch->compositorIssued) {
       return;
     }
+    const auto origin = watch->context;
     view.noteLaunchToken(*tokenName);
     claimLaunchOrigin(view, token);
+    // Some startup clients honor placement from the environment without an
+    // activate call. Don't fall back to normal startup focus for these old launches.
+    if (!origin.current(activationContext())) {
+      view.deferActivation(true, origin);
+    }
   }
 
   void Server::completeIpcLaunch(std::string_view tokenName, pid_t pid) {

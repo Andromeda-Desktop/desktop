@@ -15,6 +15,7 @@ unit_tests = [
   ['snap-assist-mode', ['unit/snap_assist_mode.cpp'], []],
   ['slide-mode', ['unit/slide_mode.cpp'], []],
   ['view-visibility', ['unit/view_visibility.cpp'], []],
+  ['deferred-activation', ['unit/deferred_activation.cpp'], []],
   ['presence', ['unit/presence.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
   ['session-activity', ['unit/session_activity.cpp'], []],

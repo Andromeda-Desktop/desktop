@@ -212,6 +212,8 @@ namespace andromeda {
       m_restartLockEscape = nullptr;
     }
     if (!locked(from) && locked(next)) {
+      // Focus authority granted before lock may never become current on unlock.
+      ++m_activationLockEpoch;
       m_lockFocusOutput.clear();
       if (View* focused = View::fromSurface(m_seat->wlr()->keyboard_state.focused_surface)) {
         if (Workspace* workspace = focused->workspace(); workspace != nullptr && workspace->group() != nullptr) {
@@ -254,6 +256,7 @@ namespace andromeda {
     } else {
       m_activity = next;
       if (locked(from) && !locked(next)) {
+        ++m_activationLockEpoch;
         leaveLock();
         promptLayerShellAccess();
       }

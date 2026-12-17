@@ -9,6 +9,7 @@
 #include "view/configure_state.h"
 #include "view/placement_state.h"
 #include "view/decoration.h"
+#include "view/deferred_activation.h"
 #include "view/deferred_unfullscreen.h"
 #include "view/drag_physics.h"
 #include "view/effects.h"
@@ -310,7 +311,7 @@ namespace andromeda {
     void setUrgent(bool urgent);
     // Activation can arrive after the XDG role exists but before its first buffer. Preserve its provenance until map,
     // when the window's final metadata is available for rule matching.
-    void deferActivation(bool trusted);
+    void deferActivation(bool trusted, ActivationContext origin);
     // Focus ring only. Public alongside setForeignActivated because both are
     // activation chrome the focus manager drives from outside.
     void setBorderFocused(bool focused);
@@ -1235,7 +1236,7 @@ namespace andromeda {
     std::uint64_t m_focusSerial = 0;
     // nullopt means no pre-map request, false means untrusted, true means trusted. A trusted request wins if both
     // arrive before map. Window-rule policy is deliberately resolved only after the window maps.
-    std::optional<bool> m_deferredActivationTrusted;
+    DeferredActivation m_deferredActivation;
     AnimatedValue m_posX;
     AnimatedValue m_posY;
     AnimatedValue m_fade;

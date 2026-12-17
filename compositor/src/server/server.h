@@ -1,6 +1,7 @@
 #pragma once
 #include "config/change.h"
 #include "config/value_parse.h"
+#include "core/activation_context.h"
 #include "core/animation.h"
 #include "core/application_scope.h"
 #include "core/dirty.h"
@@ -407,6 +408,7 @@ namespace andromeda {
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
+    [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch, !sessionLocked()}; }
     [[nodiscard]] SessionActivity activity() const { return m_activity; }
     [[nodiscard]] const std::string& activeSubmap() const {
       static const std::string empty;
@@ -1007,6 +1009,7 @@ namespace andromeda {
     struct ActivationTokenWatch {
       Server* server = nullptr;
       std::chrono::steady_clock::time_point createdAt;
+      ActivationContext context;
       bool compositorIssued = false;
       bool inputBacked = false;
       bool pointerBacked = false;
@@ -1111,6 +1114,7 @@ namespace andromeda {
     };
     std::optional<AppliedBackdrop> m_appliedBackdrop;
     SessionActivity m_activity = SessionActivity::Active;
+    uint64_t m_activationLockEpoch = 0;
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
     bool applyActivity(SessionEvent event);
     void leaveLock();
