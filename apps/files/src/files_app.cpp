@@ -131,6 +131,10 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
       }
     }
     const auto reveal = [this, startupId](const std::vector<RevealGroup>& groups) {
+      // The worker completion can follow Quit in the same deferred batch while Files is still alive.
+      if (quitting()) {
+        return;
+      }
       AppWindow* target = nullptr;
       for (const auto& group : groups) {
         // An existing browser may belong to Photos or another workspace.
