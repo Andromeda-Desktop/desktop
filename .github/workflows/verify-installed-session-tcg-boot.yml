@@ -1,0 +1,595 @@
+# Temporary verification carrier. No product code changes, artifact publication, KVM or GPU passthrough.
+name: Verify exact installed session under TCG
+on:
+  push:
+    branches: [ci/audit-installed-session-tcg-boot]
+    paths: [.github/workflows/verify-installed-session-tcg-boot.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  software-session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 135
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Gate exact product tree and extract external fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
+          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/verify-installed-session-tcg-boot.yml
+          git checkout --detach "$base"
+          test "$(git rev-parse 'HEAD^{tree}')" = 30c34a9295a1ad035088ba6a658400f43fe7e5fb
+          mkdir -p "$RUNNER_TEMP"/{fixtures,proof,candidate-debs,pkg-cache,vm-base,vm-preflight}
+          cat >"$RUNNER_TEMP/fixtures/installed-session-smoke.sh" <<'OBSERVER'
+          #!/usr/bin/env bash
+          # Read-only guest observer. Does not start/stop a service, trigger a crash, or touch user's audio.
+          set -euo pipefail
+          phase=${1:-}; case "$phase" in healthy|recovered|logged-out) ;; *) echo "usage: $0 healthy|recovered|logged-out EXPECTED_DPKG_VERSION [prior-evidence-file]" >&2; exit 2 ;; esac
+          expect=${2:?exact candidate DPKG version}; prior=${3:-}
+          fail(){ printf 'FAIL %s\n' "$*" >&2; exit 1; }
+          # Require a disposable QEMU guest marked by the operator. Installing or marking is deliberately not part of the probe.
+          [[ $(id -u) != 0 && $(cat /proc/1/comm) == systemd && -f /run/andromeda-exact-vm-smoke ]] || fail 'not the disposable systemd guest'
+          [[ $(stat -c %u /run/andromeda-exact-vm-smoke) == 0 && $(cat /run/andromeda-exact-vm-smoke) == 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf ]] || fail 'missing exact guest marker'
+          case $(systemd-detect-virt --vm) in kvm|qemu) ;; *) fail 'not the isolated QEMU/KVM guest';; esac
+          for pkg in andromeda-compositor andromeda-shell; do
+            [[ $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "$pkg") == "ii  $expect" ]] || fail "wrong or unconfigured $pkg"
+          done
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          [[ -S $XDG_RUNTIME_DIR/bus ]] || fail 'guest user manager absent (keep a separate SSH session as the same guest user)'
+          mgr(){ systemctl --user show-environment | sed -n "s/^$1=//p"; }
+          prop(){ systemctl --user show "$1" -p "$2" --value; }
+          old(){ [[ -r "$prior" ]] || fail 'missing saved healthy snapshot'; sed -n "s/^$1=//p" "$prior"; }
+          boot=$(cat /proc/sys/kernel/random/boot_id)
+          if [[ $phase == logged-out ]]; then
+            [[ $boot == "$(old boot)" ]] || fail 'guest rebooted instead of logging out'
+            oldseat=$(old session); [[ -n $oldseat ]]
+            state=$(loginctl show-session "$oldseat" -p State --value 2>/dev/null || true)
+            [[ -z $state || $state == closing ]] || fail 'old graphical login still active'
+            for u in andromeda.service andromeda-shell.service andromeda.socket andromeda-session.target; do
+              [[ $(prop "$u" ActiveState) == inactive ]] || fail "$u not inactive after logout"
+            done
+            [[ -z $(mgr WAYLAND_DISPLAY) && -z $(mgr ANDROMEDA_SOCKET) ]] || fail 'user manager retained old display or IPC'
+            echo 'PASS clean graphical logout'; exit 0
+          fi
+          systemctl is-active --quiet systemd-logind || fail 'no real logind'
+          s=$(loginctl show-seat seat0 -p ActiveSession --value)
+          [[ -n $s ]] || fail 'no active seat0 session'
+          for propval in "User=$(id -u)" "Type=wayland" "Active=yes" "Remote=no" "Seat=seat0"; do
+           [[ $(loginctl show-session "$s" -p "${propval%%=*}" --value) == "${propval#*=}" ]] || fail "seat0 $propval"
+          done
+          [[ $(mgr XDG_SESSION_ID) == "$s" ]] || fail 'user-manager session does not match seat0'
+          for u in andromeda.socket andromeda.service andromeda-shell.service andromeda-session.target graphical-session.target; do
+           systemctl --user is-active --quiet "$u" || fail "$u not active"
+          done
+          for u in andromeda.service andromeda-shell.service; do
+           [[ $(prop "$u" Type) == notify && $(prop "$u" SubState) == running && $(prop "$u" MainPID) -gt 1 ]] || fail "$u did not attain installed notify readiness"
+          done
+          case $(prop andromeda.socket SubState) in listening|running) ;; *) fail 'managed Wayland socket not listening or serving';; esac
+          display=$(mgr WAYLAND_DISPLAY); [[ $display == wayland-0 && -S $XDG_RUNTIME_DIR/$display ]] || fail 'managed Wayland socket absent'
+          export WAYLAND_DISPLAY="$display"; ipc=$(mgr ANDROMEDA_SOCKET); [[ -z $ipc || -S $ipc ]] || fail 'invalid IPC socket'
+          if [[ -n $ipc ]]; then export ANDROMEDA_SOCKET="$ipc"; else unset ANDROMEDA_SOCKET; fi
+          # Type=notify alone is insufficient: Shell has a 3-second fallback. Demand real mapped shell furniture.
+          timeout 8 andromeda layers --json | jq -e '[..|objects|select((.namespace? // "")|startswith("noctalia-bar"))|select(.mapped == true)]|length>0' >/dev/null || fail 'no real mapped shell bar'
+          timeout 8 andromeda settle >/dev/null || fail 'compositor unresponsive'
+          inv=$(prop andromeda.service InvocationID); pid=$(prop andromeda.service MainPID)
+          num=$(prop andromeda.service NRestarts); socket=$(stat -Lc '%d:%i' "$XDG_RUNTIME_DIR/$display")
+          sockinv=$(prop andromeda.socket InvocationID)
+          [[ -n $inv && -n $sockinv && $num =~ ^[0-9]+$ ]] || fail 'missing process identity'
+          if [[ $phase == recovered ]]; then
+            [[ $boot == "$(old boot)" && $s == "$(old session)" && $socket == "$(old socket)" && $sockinv == "$(old socket_invocation)" ]] || fail 'restart replaced guest/login/listening socket'
+            [[ $inv != "$(old compositor_invocation)" && $num -gt $(old restarts) ]] || fail 'managed compositor restart not observed'
+          fi
+          printf 'PASS %s installed session\nboot=%s\nsession=%s\nsocket=%s\nsocket_invocation=%s\ncompositor_invocation=%s\npid=%s\nrestarts=%s\n' "$phase" "$boot" "$s" "$socket" "$sockinv" "$inv" "$pid" "$num"
+          OBSERVER
+          cat >"$RUNNER_TEMP/fixtures/tcg-installed-guest.sh" <<'GUEST'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          [[ $EUID != 0 && -e /.dockerenv && ! -e /dev/kvm && ! -e /dev/dri && ! -e /dev/snd ]] || { echo 'FAIL isolation'; exit 2; }
+          cd /proof
+          stage(){ printf '%s\n' "$1" | tee -a /proof/status.txt; }
+          p= x=
+          cleanup(){
+            # The enclosing bounded Docker container is the final cleanup if either child resists TERM.
+            for pid in "$p" "$x"; do [[ -z $pid ]] || kill "$pid" >/dev/null 2>&1 || :; done
+          }
+          trap cleanup EXIT
+          phase=setup
+          trap 'stage "FAIL guest stage $phase (line $LINENO)"' ERR
+          export GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 LP_NUM_THREADS=2
+          unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SSH_AUTH_SOCK
+          version=0.0.0+audit170.37c81cc6
+          phase=ubuntu-image
+          stage 'START Ubuntu guest image'
+          guest=ubuntu-26.04-server-cloudimg-amd64.img
+          url=https://cloud-images.ubuntu.com/releases/26.04/release
+          if [[ ${AUDIT_VM_BOOT_ONLY:-} == 1 ]]; then
+            curl -fsSL --connect-timeout 20 --max-time 90 --retry 2 "$url/SHA256SUMS" | awk -v name="$guest" '$2==name || $2=="*"name {print; n++} END {exit n!=1}' > /base/guest.sha256
+            curl -fLsS --connect-timeout 20 --max-time 600 --retry 2 "$url/$guest" -o "/base/$guest"
+          fi
+          (cd /base && sha256sum -c --status guest.sha256)
+          [[ $(qemu-img info --output=json "/base/$guest" | jq -r .format) == qcow2 ]]
+          qemu-img create -q -f qcow2 -F qcow2 -b "/base/$guest" guest-overlay.qcow2 22G
+          stage 'PASS Ubuntu guest image checksum and independent overlay'
+          phase=ssh-seed
+          getent passwd "$EUID" >/dev/null
+          ssh-keygen -q -N '' -t ed25519 -C 'isolated Andromeda CI VM' -f /proof/test_key
+          stage 'PASS named non-root account and ephemeral SSH key'
+          {
+            printf '#cloud-config\nssh_pwauth: false\nusers:\n  - name: vmproof\n    groups: [adm, sudo]\n    shell: /bin/bash\n    lock_passwd: true\n    sudo: "ALL=(ALL) NOPASSWD:ALL"\n    ssh_authorized_keys:\n      - '
+            cat /proof/test_key.pub
+          } > user-data
+          printf 'instance-id: exact-audit170-tcg\nlocal-hostname: audit170-test\n' > meta-data
+          cloud-localds /proof/seed.img user-data meta-data
+          stage 'PASS cloud-init seed'
+          sbase=(-o ConnectTimeout=5 -o BatchMode=yes -o IdentitiesOnly=yes -i /proof/test_key -o UserKnownHostsFile=/proof/test_known_hosts -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR)
+          guestsh(){ ssh -p 22029 "${sbase[@]}" vmproof@127.0.0.1 "$@"; }
+          copy_to_guest(){ scp -P 22029 "${sbase[@]}" "$@" vmproof@127.0.0.1:staging/; }
+          phase=tcg-graphics
+          stage 'START bounded TCG VM'
+          export DISPLAY=:99
+          unset XAUTHORITY
+          export SDL_VIDEODRIVER=x11
+          mkdir -m 700 /tmp/audit-render-state
+          export XDG_RUNTIME_DIR=/tmp/audit-render-state
+          stage 'START private X11'
+          Xvfb :99 -screen 0 1024x768x24 -nolisten tcp -ac </dev/null >/proof/xvfb.log 2>&1 &
+          x=$!
+          xok=no
+          for _ in $(seq 1 12); do
+            kill -0 "$x" || break
+            if [[ -S /tmp/.X11-unix/X99 ]] && timeout -k 1s 2s xdpyinfo >/proof/x11.log 2>&1; then xok=yes; break; fi
+            sleep .3
+          done
+          [[ $xok == yes ]]
+          stage 'PASS private X11'
+          stage 'START software GL'
+          timeout -k 2s 8s glxinfo -B >/proof/gl.log 2>&1
+          grep -qi llvmpipe /proof/gl.log
+          stage 'PASS llvmpipe renderer'
+          mode=$(cat /proof/display-mode)
+          [[ $mode == gtk || $mode == sdl ]]
+          stage 'START QEMU software VM'
+          qemu-system-x86_64 -no-user-config -nodefaults -machine q35 -accel tcg,thread=multi -cpu max \
+             -smp 4 -m 4608M -device virtio-vga-gl -display "$mode,gl=on" -device qemu-xhci -device usb-tablet \
+             -drive if=virtio,file=/proof/guest-overlay.qcow2,format=qcow2 \
+             -drive if=virtio,file=/proof/seed.img,format=raw,readonly=on \
+             -netdev user,id=net,hostfwd=tcp:127.0.0.1:22029-:22 -device virtio-net-pci,netdev=net \
+             -serial file:/proof/serial.log -monitor none </dev/null >/proof/qemu.log 2>&1 &
+          p=$!
+          wait_for_guest(){ for _ in $(seq 1 95); do kill -0 "$p" && guestsh true >/dev/null 2>&1 && return 0; kill -0 "$p" || return 1; sleep 2; done; return 1; }
+          phase=guest-ssh
+          wait_for_guest
+          stage 'PASS guest accepted SSH key on private loopback'
+          phase=cloud-init
+          guestsh 'timeout -k 10s 340s cloud-init status --wait' >/proof/cloud-init.log 2>&1
+          guestsh 'test "$(cat /proc/1/comm)" = systemd'
+          stage 'PASS boot, cloud-init and guest systemd'
+          if [[ ${AUDIT_VM_BOOT_ONLY:-} == 1 ]]; then
+            stage 'PASS disposable guest boot prereqs; product not yet installed'
+            exit 0
+          fi
+          phase=guest-install
+          guestsh 'install -d -m 700 staging' 
+          copy_to_guest /packages/*.deb /packages/candidate.sha256 /smoke/installed-session-smoke.sh
+          guestsh 'cd staging && sha256sum -c candidate.sha256' >/proof/package-hashes.log 2>&1
+          guestsh 'sudo timeout -k 15s 780s bash -euc '"'"'
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get -o Acquire::Retries=5 update -qq
+            apt-get -o Acquire::Retries=5 install -y --no-install-recommends /home/vmproof/staging/*.deb greetd jq libgl1-mesa-dri
+          '"'"'' >/proof/guest-install.log 2>&1
+          if ! guestsh 'sudo modprobe virtio_gpu && test -c /dev/dri/card0' >/proof/guest-drm.log 2>&1; then
+            stage 'Guest generic kernel fallback'
+            guestsh 'sudo timeout -k 10s 600s apt-get -y -o Acquire::Retries=5 install --no-install-recommends linux-generic' >/proof/guest-kernel.log 2>&1
+            old_boot=$(guestsh cat /proc/sys/kernel/random/boot_id)
+            guestsh 'sudo systemctl reboot' >/dev/null 2>&1 || :
+            rebooted=no
+            for _ in $(seq 1 95); do b=$(guestsh cat /proc/sys/kernel/random/boot_id 2>/dev/null || :); if [[ -n $b && $b != "$old_boot" ]]; then rebooted=yes; break; fi; sleep 2; done
+            [[ $rebooted == yes ]]
+            guestsh 'sudo modprobe virtio_gpu && ls /dev/dri/card*' >>/proof/guest-drm.log 2>&1
+          fi
+          stage 'PASS guest-local package install and virtio DRM'
+          phase=seat-setup
+          guestsh 'sudo bash -se' >/proof/seat-setup.log 2>&1 <<'SEAT'
+          set -euo pipefail
+          printf '%s\n' 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf > /run/andromeda-exact-vm-smoke
+          test -x /usr/bin/start-andromeda
+          agreety=$(dpkg-query -L greetd | grep -m1 -E '/s?bin/agreety$')
+          test -x "$agreety"
+          systemctl stop greetd.service || true
+          cat > /etc/pam.d/greetd <<'PAM'
+          # Disposable fixture only: actual pam_systemd/logind registration on VT1, no host units.
+          auth include common-auth
+          account include common-account
+          session required pam_limits.so
+          session required pam_systemd.so type=wayland class=user
+          PAM
+          cat > /etc/greetd/config.toml <<GREETD
+          [terminal]
+          vt = 1
+          [general]
+          runfile = "/run/andromeda-audit-greetd.ran"
+          [initial_session]
+          command = "/usr/bin/start-andromeda"
+          user = "vmproof"
+          [default_session]
+          command = "$agreety --cmd /usr/bin/start-andromeda"
+          user = "greeter"
+          GREETD
+          install -d -o vmproof -g vmproof /home/vmproof/.config/andromeda/shell
+          cat >/home/vmproof/.config/andromeda/shell/config.toml <<'SHELLCONFIG'
+          [plugins]
+          auto_update = "none"
+          [shell]
+          setup_wizard_enabled = false
+          [shell.greeter_sync]
+          auto_sync = false
+          SHELLCONFIG
+          chown vmproof:vmproof /home/vmproof/.config/andromeda/shell/config.toml
+          systemctl start greetd.service
+          SEAT
+          # Keep a guest-side SSH connection alive for the actual user manager across graphical logout.
+          guestsh 'sleep 420' >/dev/null 2>&1 &
+          try_probe(){
+            local phase=$1
+            for _ in $(seq 1 72); do
+              if guestsh "bash staging/installed-session-smoke.sh $phase $version /home/vmproof/staging/healthy.txt" >"/proof/$phase.log" 2>&1; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          phase=real-graphical-login
+          try_probe healthy
+          guestsh 'cat > staging/healthy.txt' </proof/healthy.log
+          stage 'PASS installed seat0 Wayland login, notify units and mapped bar'
+          guestsh 'systemctl --user kill --kill-whom=main --signal=SIGKILL andromeda.service'
+          phase=compositor-recovery
+          try_probe recovered
+          stage 'PASS managed compositor restart, same seat and listening socket, bar recovered'
+          guestsh 'export XDG_RUNTIME_DIR=/run/user/$(id -u); export WAYLAND_DISPLAY=wayland-0; andromeda msg session-quit:skip-confirmation' >/proof/quit.log 2>&1 || true
+          phase=graphical-logout
+          try_probe logged-out
+          stage 'PASS graphical logout cleaned up units, socket and manager environment'
+          GUEST
+          bash -n "$RUNNER_TEMP/fixtures/installed-session-smoke.sh"
+          bash -n "$RUNNER_TEMP/fixtures/tcg-installed-guest.sh"
+      - name: Prepare TCG Xvfb tooling and validate software graphics before building
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-tcg-smoke:ci - <<'DOCKER'
+          FROM public.ecr.aws/lts/ubuntu:24.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils xvfb x11-utils libgl1-mesa-dri mesa-utils cloud-image-utils jq openssh-client ca-certificates curl python3 && rm -rf /var/lib/apt/lists/*
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" ci-vm && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M ci-vm
+          DOCKER
+          name="andromeda-vmcheck-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'timeout -k 2s 5s docker rm -f "$name" >/dev/null 2>&1 || :' EXIT
+          echo 'START bounded Docker preflight' | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout -k 5s 65s docker run --name "$name" --rm --init -i --network none --cap-drop ALL \
+            --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,mode=1777 \
+            --user "$(id -u):$(id -g)" -e PYTHONUNBUFFERED=1 -e HOME=/tmp \
+            andromeda-tcg-smoke:ci python3 - <<'CAPABILITY' | tee "$RUNNER_TEMP/proof/preflight.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          import pathlib
+          import signal
+          import socket
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          
+          def emit(label):
+              print(label, flush=True)
+          
+          def terminate(proc):
+              if proc is None: return
+              # Signals go only to the process/session we created in this private container.
+              for sig in (signal.SIGTERM, signal.SIGKILL):
+                  try: os.killpg(proc.pid, sig)
+                  except ProcessLookupError: return
+                  try: proc.wait(timeout=2); return
+                  except subprocess.TimeoutExpired: pass
+          
+          def check_tool(args, log, timeout):
+              with open(log, 'wb') as stream:
+                  p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+                  try: return p.wait(timeout=timeout) == 0
+                  except subprocess.TimeoutExpired: return False
+                  finally: terminate(p)
+          
+          if os.geteuid() == 0 or any(os.path.exists(x) for x in ('/dev/kvm','/dev/dri','/dev/snd')):
+              sys.exit('BLOCKED isolation')
+          emit('START isolated tool container')
+          os.environ.pop('XAUTHORITY', None)
+          os.environ.pop('WAYLAND_DISPLAY', None)
+          os.environ.update(DISPLAY=':99', HOME='/tmp', LIBGL_ALWAYS_SOFTWARE='1', GALLIUM_DRIVER='llvmpipe',
+                            GDK_BACKEND='x11', SDL_VIDEODRIVER='x11', LP_NUM_THREADS='2')
+          with tempfile.TemporaryDirectory(prefix='tcg-') as td:
+              path = pathlib.Path(td)
+              os.environ['XDG_RUNTIME_DIR'] = td
+              x = q = None
+              try:
+                  emit('START Xvfb')
+                  with (path/'xvfb.log').open('wb') as log:
+                      x = subprocess.Popen(['Xvfb',':99','-screen','0','1024x768x24','-nolisten','tcp','-ac'],
+                                           stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                  ready = False
+                  end = time.monotonic() + 8
+                  while time.monotonic() < end and x.poll() is None:
+                      if (pathlib.Path('/tmp/.X11-unix/X99').exists() and
+                          check_tool(['xdpyinfo','-display',':99'],path/'x11.log',2)):
+                          ready = True
+                          break
+                      time.sleep(.25)
+                  if not ready: sys.exit('BLOCKED Xvfb readiness')
+                  emit('PASS private X11')
+                  emit('START software GL')
+                  if not check_tool(['glxinfo','-B'],path/'gl.log',8):
+                      sys.exit('BLOCKED llvmpipe context command')
+                  if 'llvmpipe' not in (path/'gl.log').read_text(errors='replace').lower():
+                      sys.exit('BLOCKED llvmpipe renderer not verified')
+                  emit('PASS llvmpipe renderer')
+                  for mode in ('gtk','sdl'):
+                      emit('START QEMU '+mode)
+                      sockpath=path/('qmp-'+mode+'.sock')
+                      argv=['qemu-system-x86_64','-no-user-config','-nodefaults','-S','-machine','q35','-accel','tcg,thread=multi',
+                            '-cpu','max','-m','192M','-smp','2','-nic','none','-monitor','none','-serial','none','-device',
+                            'virtio-vga-gl,id=softwarevirgl','-display',mode+',gl=on','-qmp','unix:'+str(sockpath)+',server=on,wait=off']
+                      step='launch'
+                      try:
+                          with (path/('qemu-'+mode+'.log')).open('wb') as log:
+                              q=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                          deadline=time.monotonic()+12
+                          step='socket'
+                          with socket.socket(socket.AF_UNIX) as s:
+                              while True:
+                                  if q.poll() is not None: raise RuntimeError('early exit')
+                                  if time.monotonic() >= deadline: raise RuntimeError('socket timeout')
+                                  try:
+                                      s.connect(str(sockpath)); break
+                                  except (FileNotFoundError,ConnectionRefusedError): time.sleep(.15)
+                              with s.makefile('rb') as f:
+                                  def read():
+                                      left=deadline-time.monotonic()
+                                      if left<=0: raise TimeoutError()
+                                      s.settimeout(left)
+                                      line=f.readline(65537)
+                                      if not line: raise EOFError()
+                                      if len(line)>65536: raise ValueError()
+                                      value=json.loads(line)
+                                      if not isinstance(value,dict): raise ValueError()
+                                      return value
+                                  step='greeting'
+                                  if not read().get('QMP'): raise ValueError()
+                                  emit('PASS QMP greeting '+mode)
+                                  def call(name, args=None):
+                                      body={'execute':name,'id':name}
+                                      if args is not None: body['arguments']=args
+                                      s.sendall((json.dumps(body)+'\n').encode())
+                                      while True:
+                                          msg=read()
+                                          if msg.get('id')==name:
+                                              if 'error' in msg:
+                                                  tag=(msg.get('error') or {}).get('class')
+                                                  if tag not in ('CommandNotFound','DeviceNotFound','GenericError','InvalidParameter','InvalidParameterValue'): tag='unclassified'
+                                                  raise RuntimeError('QMP error '+tag)
+                                              if 'return' not in msg: raise ValueError()
+                                              return msg['return']
+                                  step='qmp_capabilities'
+                                  call(step)
+                                  emit('PASS QMP negotiate '+mode)
+                                  step='query-kvm'
+                                  kvm=call(step)
+                                  if not isinstance(kvm,dict) or kvm.get('enabled') is not False:
+                                      raise RuntimeError('KVM absence was not verified')
+                                  emit('PASS TCG with KVM disabled '+mode)
+                                  step='query-status'
+                                  status=call(step)
+                                  if not isinstance(status,dict) or status.get('running') is not False:
+                                      raise RuntimeError('paused VM was not verified')
+                                  emit('PASS paused QMP machine '+mode)
+                                  step='qom-list'
+                                  # The device was explicitly assigned this QOM id. Do not infer realization
+                                  # from GTK windows or a substring of a PCI report.
+                                  children=call(step,{'path':'/machine/peripheral'})
+                                  if not isinstance(children,list) or not any(
+                                      p.get('name')=='softwarevirgl' and 'virtio-vga-gl' in p.get('type','')
+                                      for p in children if isinstance(p,dict)
+                                  ): raise RuntimeError('virtio-vga-gl was not realized')
+                                  emit('PASS realized virtual display '+mode)
+                          # No QMP quit RPC: EOF during destruction is not a capability failure.
+                          step='reap'
+                          terminate(q)
+                          if q.poll() is None: raise RuntimeError('owned paused VM did not exit')
+                          emit('PASS TCG GPU '+mode)
+                          break
+                      except RuntimeError as e:
+                          emit('BLOCKED QEMU '+mode+' at '+step+': '+str(e))
+                      except EOFError:
+                          emit('BLOCKED QEMU '+mode+' at '+step+': QMP EOF')
+                      except (ValueError,KeyError,TypeError):
+                          emit('BLOCKED QEMU '+mode+' at '+step+': invalid QMP result')
+                      except (TimeoutError,subprocess.TimeoutExpired):
+                          emit('BLOCKED QEMU '+mode+' at '+step+': QMP deadline')
+                      except OSError:
+                          emit('BLOCKED QEMU '+mode+' at '+step+': QMP socket/process failure')
+                      finally:
+                          terminate(q); q=None
+                  else: sys.exit(1)
+              finally:
+                  terminate(q); terminate(x)
+          CAPABILITY
+          sed -n 's/^PASS TCG GPU \(gtk\|sdl\)$/\1/p' "$RUNNER_TEMP/proof/preflight.txt" > "$RUNNER_TEMP/proof/display-mode"
+          grep -Eq '^(gtk|sdl)$' "$RUNNER_TEMP/proof/display-mode"
+      - name: Boot one disposable Ubuntu guest before any product build
+        timeout-minutes: 13
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="andromeda-boot-prereq-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'timeout -k 2s 8s docker rm -f "$name" >/dev/null 2>&1 || :' EXIT
+          status=0
+          cp "$RUNNER_TEMP/proof/display-mode" "$RUNNER_TEMP/vm-preflight/display-mode"
+          timeout -k 10s 11m docker run --name "$name" --rm --init --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,exec,mode=1777 --user "$(id -u):$(id -g)" -e HOME=/tmp -e AUDIT_VM_BOOT_ONLY=1 \
+            -v "$RUNNER_TEMP/fixtures:/smoke:ro" -v "$RUNNER_TEMP/vm-preflight:/proof" -v "$RUNNER_TEMP/vm-base:/base" \
+            andromeda-tcg-smoke:ci bash /smoke/tcg-installed-guest.sh >"$RUNNER_TEMP/vm-preflight/runner.log" 2>&1 || status=$?
+          if test -f "$RUNNER_TEMP/vm-preflight/status.txt"; then
+            grep -E '^(PASS|START|FAIL guest stage)' "$RUNNER_TEMP/vm-preflight/status.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if test "$status" != 0; then
+            for f in runner.log qemu.log serial.log cloud-init.log; do
+              if test -f "$RUNNER_TEMP/vm-preflight/$f"; then echo "boot diagnostic $f: present" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+            done
+            echo 'BLOCKED guest boot preflight; product build not started.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+      - name: Build exact compositor, Shell and system packages
+        shell: bash
+        timeout-minutes: 80
+        run: |
+          set -euo pipefail
+          export XDG_CACHE_HOME="$RUNNER_TEMP/pkg-cache"
+          export AUDIT_PACKAGE_ROOT="$PWD"
+          tools_copy="$RUNNER_TEMP/packaging-tools"
+          cache="$XDG_CACHE_HOME/andromeda-ubuntu"
+          version=0.0.0+audit170.37c81cc6
+          status(){ echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          # These selectors only emit fixed error labels from a bounded last 160 lines. Never expose raw logs.
+          diagnose() {
+            python3 - "$@" <<'DIAGNOSTICS'
+          from collections import deque
+          from pathlib import Path
+          import re, sys
+          records = []
+          for i, arg in enumerate(sys.argv[1:]):
+              p = Path(arg)
+              if p.is_file():
+                  with p.open(errors="replace") as f:
+                      records.append(''.join(deque(f, maxlen=160)))
+                  print("diagnostic log " + str(i+1) + ": collected")
+          failure = '\n'.join(records)
+          found = False
+          for label, pattern in (
+              ("registry authorization", r"unauthorized|pull access denied|requested access .*denied|authentication required|status code: 40[13]"),
+              ("registry image or manifest absent", r"manifest unknown|manifest .* not found|no matching manifest|repository does not exist"),
+              ("registry rate limit", r"toomanyrequests|rate limit|status code: 429"),
+              ("network or DNS", r"temporary failure resolving|failed to connect|could not resolve|failed to fetch|connection reset|i/o timeout"),
+              ("missing runner program", r"command not found|no such file or directory"),
+              ("apt dependency resolution", r"unable to locate package|held broken packages|unmet dependencies|dependency problems"),
+              ("disk space exhausted", r"no space left on device|disk quota exceeded"),
+              ("Docker CPU quota rejected", r"range of CPUs is from|only [0-9]+ CPUs available|NanoCPUs can not be set|invalid.*cpu quota|cpu cfs scheduler"),
+              ("Docker child create/run failed", r"docker: Error response from daemon|OCI runtime create failed|failed to create task for container"),
+              ("source or checksum mismatch", r"checksum mismatch|sha256sum: WARNING|revision .* not found|invalid reference format"),
+              ("compiler or linker", r"(?m)(^error(:|\[)|fatal error:|undefined reference|collect2: error|meson.build.*ERROR|ninja: build stopped)"),
+              ("killed or out of memory", r"out of memory|killed signal|oom-kill|fatal error: killed"),
+              ("package validation", r"dpkg-deb: error|dpkg-buildpackage: error|dpkg: error|error processing package"),
+          ):
+              if re.search(pattern, failure, re.I):
+                  print("diagnostic category: "+label); found=True
+          if not found: print("diagnostic category: no allowlisted error in bounded tail")
+          DIAGNOSTICS
+          }
+          # Both checked-in scripts select an org GHCR mirror when CI=1. Use the already validated public
+          # 26.04 image instead without touching exact product sources or changing flags inside those sources.
+          mkdir -p "$tools_copy"
+          python3 - "$tools_copy" <<'ADAPTER'
+          from pathlib import Path
+          import sys
+          out=Path(sys.argv[1])
+          for name in ('deb-xwayland-satellite.sh','ubuntu-deb.sh'):
+              src=(Path('tools')/name).read_text()
+              old='[[ -z ${CI:-} ]] || BASE=ghcr.io/andromeda-desktop/desktop-ci/$BASE'
+              assert src.count(old)==1
+              src=src.replace(old,'BASE=public.ecr.aws/lts/ubuntu:$VERSION')
+              if name=='ubuntu-deb.sh':
+                  old='ROOT=$(cd "$(dirname "$0")/.." && pwd)'
+                  assert src.count(old)==1
+                  src=src.replace(old,'ROOT=${AUDIT_PACKAGE_ROOT:?}')
+              (out/name).write_text(src)
+          ADAPTER
+          bash -n "$tools_copy/deb-xwayland-satellite.sh"
+          bash -n "$tools_copy/ubuntu-deb.sh"
+          git diff --exit-code --quiet HEAD --
+          image=public.ecr.aws/lts/ubuntu:26.04
+          status 'START Ubuntu 26.04 build image'
+          { timeout -k 5s 180s docker pull "$image" && timeout -k 5s 25s docker run --rm --network none "$image" /bin/true; } \
+             >"$RUNNER_TEMP/proof/package-image.log" 2>&1 || {
+                status 'FAIL Ubuntu 26.04 build image'
+                diagnose "$RUNNER_TEMP/proof/package-image.log" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 1
+          }
+          status 'PASS Ubuntu 26.04 build image'
+          # Repository check-ubuntu.yml exports 4 to BOTH builders. Satellite defaults to 6 without it.
+          daemon_cpus=$(docker info --format '{{.NCPU}}')
+          [[ $daemon_cpus =~ ^[1-9][0-9]*$ ]] || { status 'BLOCKED no numeric Docker CPU capacity'; exit 1; }
+          if (( daemon_cpus < 6 )); then status 'CONFIRMED previous default satellite quota exceeds runner capacity'; fi
+          UBUNTU_BUILD_CPUS=$((daemon_cpus < 4 ? daemon_cpus : 4))
+          export UBUNTU_BUILD_CPUS
+          status "START validating shared package CPU quota $UBUNTU_BUILD_CPUS"
+          if ! timeout -k 5s 25s docker run --rm --network none --cpus "$UBUNTU_BUILD_CPUS" "$image" /bin/true \
+              >"$RUNNER_TEMP/proof/package-cpu.log" 2>&1; then
+            status 'FAIL bounded package container CPU quota'
+            diagnose "$RUNNER_TEMP/proof/package-cpu.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          status 'PASS bounded package container CPU quota'
+          status 'START pinned Xwayland Satellite package'
+          if ! bash "$tools_copy/deb-xwayland-satellite.sh" 26.04 >"$RUNNER_TEMP/proof/xwayland-build.log" 2>&1; then
+            status 'FAIL Xwayland Satellite package'
+            diagnose "$RUNNER_TEMP/proof/xwayland-build.log" "$cache/xwayland-satellite-26.04/build.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          status 'PASS pinned Xwayland Satellite package'
+          status 'START exact Andromeda packaging'
+          if ! ANDROMEDA_CORE=1 ANDROMEDA_ONLY='compositor shell system' DEB_VERSION="$version" UBUNTU_DEB_CHECK=1 \
+            bash "$tools_copy/ubuntu-deb.sh" --clean 26.04 >"$RUNNER_TEMP/proof/product-build.log" 2>&1; then
+            status 'FAIL exact Andromeda packaging'
+            diagnose "$RUNNER_TEMP/proof/product-build.log" "$cache/deb-26.04/build.log" "$cache/deb-26.04/install.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          for p in andromeda-compositor andromeda-shell andromeda-system; do
+            files=("$cache/deb-26.04/${p}_"*.deb)
+            if [[ ${#files[@]} != 1 || ! -f ${files[0]} ]]; then status 'FAIL expected product package missing'; exit 1; fi
+            if [[ $(dpkg-deb -f "${files[0]}" Package) != "$p" || $(dpkg-deb -f "${files[0]}" Version) != "$version" ]]; then
+              status 'FAIL expected product package name or version'; exit 1
+            fi
+            cp "${files[0]}" "$RUNNER_TEMP/candidate-debs/"
+          done
+          files=("$cache/xwayland-satellite-26.04/xwayland-satellite_"*.deb)
+          test "${#files[@]}" = 1 && test -f "${files[0]}" || { status 'FAIL expected Xwayland package missing'; exit 1; }
+          cp "${files[0]}" "$RUNNER_TEMP/candidate-debs/"
+          (cd "$RUNNER_TEMP/candidate-debs" && sha256sum ./*.deb > candidate.sha256)
+          rm -rf -- "$XDG_CACHE_HOME/andromeda-ubuntu"
+          status 'PASS exact candidate packages built, validated and hashed'
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -gt 3145728 || { status 'BLOCKED runner free disk <3GiB'; exit 1; }
+      - name: Boot isolated Ubuntu guest and check installed session
+        shell: bash
+        timeout-minutes: 39
+        run: |
+          set -euo pipefail
+          # Container has only its own network namespace (default bridge + NAT for Ubuntu archives).
+          # No listening runner port, host net, /dev/kvm, sound/DRM devices, secrets, host caches or Docker socket.
+          status=0
+          name="andromeda-installed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'timeout -k 2s 8s docker rm -f "$name" >/dev/null 2>&1 || :' EXIT
+          timeout -k 25s 36m docker run --name "$name" --rm --init --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,exec,mode=1777 --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$RUNNER_TEMP/fixtures:/smoke:ro" -v "$RUNNER_TEMP/proof:/proof" \
+            -v "$RUNNER_TEMP/candidate-debs:/packages:ro" -v "$RUNNER_TEMP/vm-base:/base:ro" andromeda-tcg-smoke:ci \
+            bash /smoke/tcg-installed-guest.sh >"$RUNNER_TEMP/proof/runner.log" 2>&1 || status=$?
+          if test -f "$RUNNER_TEMP/proof/status.txt"; then
+            grep -E '^(PASS|START|Guest generic kernel fallback|FAIL guest stage)' "$RUNNER_TEMP/proof/status.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if test "$status" != 0; then
+            echo 'Installed runtime proof not achieved; see fixed phase markers (no raw upload).' >>"$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
