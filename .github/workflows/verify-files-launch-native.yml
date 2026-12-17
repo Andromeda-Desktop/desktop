@@ -14,27 +14,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Record exact source and validate fixtures
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 07eefa28fc2de8d55c93031c5310b64add506613
-          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/verify-files-launch-native.yml"$'\n'"tests/e2e/files-launch-native-candidate.patch"$'\n'"tests/e2e/files_dock_open_native_probe.sh"
+          base=07eefa28fc2de8d55c93031c5310b64add506613
+          test "$(git rev-parse HEAD^^)" = "$base"
+          test "$(git rev-parse HEAD^)" = 49d1b904a665c8c41381a3129ce0cc90c5fa2d9c
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-files-launch-native.yml
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/verify-files-launch-native.yml"$'\n'"tests/e2e/files-launch-native-candidate.patch"$'\n'"tests/e2e/files_dock_open_native_probe.sh"
           candidate_index=$(mktemp)
           rm -f "$candidate_index"
           trap 'rm -f "$candidate_index"' EXIT
           export GIT_INDEX_FILE="$candidate_index"
-          git read-tree HEAD^
+          git read-tree "$base"
           git apply --cached --check tests/e2e/files-launch-native-candidate.patch
           git apply --cached tests/e2e/files-launch-native-candidate.patch
           test "$(git write-tree)" = 6b3af9346a00d92339498fb1847e80a3f89609f9
+          git diff --cached --check "$base"
           unset GIT_INDEX_FILE
           git apply --check tests/e2e/files-launch-native-candidate.patch
           git apply tests/e2e/files-launch-native-candidate.patch
           mkdir -p files-launch-proof
-          git rev-parse HEAD HEAD^ | tee files-launch-proof/revisions.txt
-          git diff --check HEAD^ HEAD
+          git rev-parse HEAD "$base" | tee files-launch-proof/revisions.txt
+          git diff --check "$base" HEAD -- .github/workflows/verify-files-launch-native.yml tests/e2e/files_dock_open_native_probe.sh
           python3 tools/core-check.py | tee files-launch-proof/core-check.log
           for test in files_dock_open_native_probe files_service_activation files_filemanager1 files_exit files_shelf; do
             bash -n "tests/e2e/$test.sh"
