@@ -22,10 +22,12 @@ public:
   QuickLookClient& operator=(const QuickLookClient&) = delete;
 
   // `uri` is a file:// URI; `parentHandle` an xdg-foreign handle, or "" for an unparented preview. With `toggle`, a
-  // call for the file the preview shows closes it. False when the previewer cannot be reached; nothing was sent.
+  // repeat from this requester for the file currently shown closes it. Older previewers only support open here.
+  // Returns true once sent. For selection replies, pass previous to require the exact predecessor request.
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle);
   bool show(const std::string& uri, const std::string& parentHandle, bool toggle,
-            std::uint32_t index, std::uint32_t total);
+            std::uint32_t index, std::uint32_t total, std::uint64_t previous = 0);
+  // Only close our current scoped request. Do not send a global Close to an older previewer.
   void close();
   void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // The preview's arrow keys: -1 for the previous item, 1 for the next.
@@ -41,14 +43,21 @@ public:
       return 0;
     }
   }
-  void setOnSelection(std::function<void(std::int32_t direction)> onSelection);
+  // Pass a selection event's serial back as previous when opening its next item.
+  void setOnSelection(std::function<void(std::int32_t direction, std::uint64_t serial)> onSelection);
 
 private:
   sdbus::IProxy* proxy();
 
-  std::uint64_t m_request = 0;
+  void showLegacy(const std::string& uri, const std::string& parentHandle,
+                  std::uint32_t index, std::uint32_t total, std::uint64_t request, const std::string& owner);
+  void finish(std::uint64_t request);
+
+  const std::uint64_t m_requester;
+  std::uint64_t m_serial = 0;
+  std::uint64_t m_activeRequest = 0;
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_proxy;
-  std::function<void(std::int32_t)> m_onSelection;
+  std::function<void(std::int32_t, std::uint64_t)> m_onSelection;
   std::function<void()> m_onClosed;
 };
