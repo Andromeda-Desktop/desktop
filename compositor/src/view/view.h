@@ -1167,6 +1167,7 @@ namespace andromeda {
       std::weak_ptr<FirstMapPlacementReply> reply;
     };
     std::optional<LaunchReceiptWatch> m_launchReceipt;
+    bool m_guardedOpening = false; // exact root armed, even before the XDG grant is consumed
     // The raw pre-map set_parent request. wlroots discards an unmapped target,
     // but its presence still determines the window's opening layout policy.
     bool m_openingParentRequested = false;

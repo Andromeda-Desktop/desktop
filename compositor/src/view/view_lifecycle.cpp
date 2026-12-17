@@ -256,6 +256,7 @@ namespace andromeda {
 
   void View::handleMap() {
     const bool firstMap = !m_hasEverMapped;
+    const bool guardedOpening = std::exchange(m_guardedOpening, false);
     auto receipt = std::exchange(m_launchReceipt, std::nullopt);
     if (firstMap) {
       m_launchIconBox = m_server->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
@@ -477,7 +478,8 @@ namespace andromeda {
     const bool focusOnMap =
         activateOnMap || (!deferredActivation.value_or(false) && rule.defaultFocused.value_or(!protectsFullscreen));
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
-    const bool guardedOriginCurrent = !receipt || (launchPlacementUsed && placed && !assignedScratchpad && !pinned()
+    const bool guardedOriginCurrent = !guardedOpening
+        || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
         && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityGeneration()));
     if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap && !hiddenScratchpad && !launchPlacementSilent) {
       m_server->focusView(this, activateOnMap ? FocusReason::XdgActivation : FocusReason::Startup);

@@ -399,6 +399,9 @@ namespace andromeda {
     // exact receiver is no longer ready, do not let legacy policy choose a
     // different target. Non-guarded activations never enter this check.
     if (watch != nullptr && watch->documentOpenMarked && !documentOpenTargetCurrent(target, event->surface, *token)) {
+      if (const auto reply = watch->documentReply.lock()) {
+        reply->publish(false, self->sessionActivityGeneration());
+      }
       return;
     }
     if (target != nullptr && target->mapped() && tokenName != nullptr) {
@@ -871,6 +874,7 @@ namespace andromeda {
     }
     watch->documentOpenBound = true;
     watch->documentTarget = &candidate;
+    candidate.m_guardedOpening = true;
     watch->documentReply = reply;
     return true;
   }
