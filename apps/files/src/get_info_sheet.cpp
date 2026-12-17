@@ -627,7 +627,10 @@ void GetInfoSheet::apply(std::vector<AdminChange> changes) {
       }
       ops->waitForFinished(job, [finish](const FileOpsClient::Job& result) {
         const bool ok = result.state == "done";
-        const bool denied = !ok && result.errorCode == "permission-denied";
+        // Older daemons send no ErrorCode: EPERM (the items belong to another user) is told from the message.
+        const bool denied = !ok && (result.errorCode.empty() ? result.error.find("Operation not permitted") != std::string::npos ||
+                                                                result.error.find("os error 1)") != std::string::npos
+                                                              : result.errorCode == "permission-denied");
         finish(ok ? std::string() : result.error.empty() ? result.state : result.error, denied, result.undoable);
       });
     };
