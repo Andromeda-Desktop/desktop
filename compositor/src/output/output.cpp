@@ -684,7 +684,7 @@ namespace andromeda {
   }
 
   bool Output::configuredPowered() const {
-    return m_mirrorSource != nullptr ? !m_mirrorSource->m_dpmsOff : desktopEnabled() && !m_dpmsOff;
+    return m_mirrorSource != nullptr ? !m_lidDark && !m_mirrorSource->dpmsOff() : desktopEnabled() && !dpmsOff();
   }
 
   CommitResult Output::applyConfiguredState(PowerState restore, bool stageGeometry, ConfiguredOrigin origin) {
@@ -1664,7 +1664,22 @@ namespace andromeda {
 
     const PowerState previous = powerState();
     m_dpmsOff = dpmsOff;
+    return applyPowerChange(previous, m_lidDark);
+  }
+
+  bool Output::setLidDark(bool dark) {
+    if (m_lidDark == dark) {
+      return true;
+    }
+    const bool before = m_lidDark;
+    m_lidDark = dark;
+    kLog.info("output '{}': lid {}, panel power {}", m_output->name, dark ? "closed" : "opened", dpmsOff() ? "off" : "on");
+    return applyPowerChange(powerState(), before);
+  }
+
+  bool Output::applyPowerChange(PowerState previous, bool lidDarkBefore) {
     if (applyConfiguredState(previous) == CommitResult::Failed) {
+      m_lidDark = lidDarkBefore;
       return false;
     }
     for (const auto& output : m_server->outputs()) {
@@ -1674,7 +1689,7 @@ namespace andromeda {
     }
     applyOutputEffects();
 
-    if (powered) {
+    if (!dpmsOff()) {
       m_gammaDirty = true;
       markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
       if (m_server->sessionLocked()) {
