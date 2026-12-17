@@ -6,6 +6,7 @@
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
 #include "render/core/async_texture_cache.h"
+#include "render/scene/input_area.h"
 #include "shell/control_center/control_center_services.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/profile/avatar_path.h"
@@ -209,11 +210,16 @@ void PowerMenuPage::syncState() {
                                                     : "control-center.power-menu.restart-update"));
     }
   }
-  const bool firmware = m_alt && guard != nullptr && guard->firmwareSetup();
   if (m_restartLabel != nullptr) {
-    m_restartLabel->setText(i18n::tr(firmware  ? "control-center.power-menu.restart-firmware"
-                                     : blocked ? "control-center.power-menu.restart-when-done"
-                                               : "control-center.power-menu.restart"));
+    const bool firmware = (m_leftAlt || m_rightAlt) && guard != nullptr && guard->firmwareSetup();
+    // A release may only activate what was pressed, even if Alt toggles twice.
+    if (firmware != m_restartToFirmware && m_restartInput != nullptr && m_restartInput->pressed()) {
+      m_restartInput->dispatchCancel();
+    }
+    m_restartToFirmware = firmware;
+    m_restartLabel->setText(i18n::tr(m_restartToFirmware ? "control-center.power-menu.restart-firmware"
+                                     : blocked           ? "control-center.power-menu.restart-when-done"
+                                                         : "control-center.power-menu.restart"));
   }
   if (m_shutdownLabel != nullptr) {
     m_shutdownLabel->setText(i18n::tr(blocked ? "control-center.power-menu.shut-down-when-done"
@@ -225,7 +231,11 @@ bool PowerMenuPage::handleKey(std::uint32_t sym, std::uint32_t /*modifiers*/, bo
   if (sym != XKB_KEY_Alt_L && sym != XKB_KEY_Alt_R) {
     return false;
   }
-  m_alt = pressed;
+  if (sym == XKB_KEY_Alt_L) {
+    m_leftAlt = pressed;
+  } else {
+    m_rightAlt = pressed;
+  }
   syncState();
   PanelManager::instance().refresh();
   return false;
@@ -271,24 +281,42 @@ std::unique_ptr<Flex> PowerMenuPage::makeTile(std::string_view glyph, const std:
     text->setFlexGrow(1.0F);
   }
   button->addChild(std::move(text));
-  button->setOnClick([this, action = std::move(action)] { run(action); });
+  if (action == "reboot") {
+    m_restartInput = button->inputArea();
+    button->setOnClick([this, input = m_restartInput] {
+      if (input == m_restartInput) { // Reject an activation from a closed or rebuilt page.
+        run("reboot");
+      }
+    });
+  } else {
+    button->setOnClick([this, action = std::move(action)] { run(action); });
+  }
   auto card = ui::row({.align = FlexAlign::Stretch});
   button->setFlexGrow(1.0F);
   card->addChild(std::move(button));
   return card;
 }
 
-void PowerMenuPage::run(const std::string& action) { runSessionAction(action, m_services, m_alt); }
+void PowerMenuPage::run(const std::string& action) { runSessionAction(action, m_services, m_restartToFirmware); }
 
-void runSessionAction(const std::string& action, const ControlCenterServices& services, bool toFirmware) {
+void runSessionAction(std::string action, const ControlCenterServices& services, bool toFirmware) {
   SessionGuard* guard = services.sessionGuard;
-  const bool firmware = action == "reboot" && toFirmware && guard != nullptr && guard->firmwareSetup();
-  PanelManager::instance().closePanel();
-  if (services.ipc == nullptr) {
+  if (action == "reboot" && toFirmware) {
+    // Never downgrade a firmware-labelled click to ordinary Restart.
+    if (guard == nullptr || !guard->firmwareSetup()) {
+      return;
+    }
+    // The session IPC is deliberately unattended. Only this explicit click may prompt.
+    // Copy before closing the panel: the services belong to the page we're dismissing.
+    if (auto request = services.requestFirmwareReboot) {
+      PanelManager::instance().closePanel();
+      request();
+    }
     return;
   }
-  if (firmware) {
-    (void)services.ipc->execute("session reboot_uefi");
+  IpcService* ipc = services.ipc;
+  PanelManager::instance().closePanel();
+  if (ipc == nullptr) {
     return;
   }
   // A block inhibitor holds the machine: Restart and Shut Down wait for it ("When done", island live activity).
@@ -298,7 +326,7 @@ void runSessionAction(const std::string& action, const ControlCenterServices& se
   }
   // Restart, Shut Down and Log Out first ask every window to close (D3 session end).
   const bool ends = action == "reboot" || action == "shutdown" || action == "logout";
-  (void)services.ipc->execute((ends ? "power-overlay end " : "session ") + action);
+  (void)ipc->execute((ends ? "power-overlay end " : "session ") + action);
 }
 
 void PowerMenuPage::syncWho(Renderer& renderer) {
@@ -334,13 +362,16 @@ void PowerMenuPage::onClose() {
     m_services.sessionGuard->watch(false);
   }
   m_watching = false;
-  m_alt = false;
+  m_leftAlt = false;
+  m_rightAlt = false;
+  m_restartToFirmware = false;
   m_updateRow = nullptr;
   m_updateLabel = nullptr;
   m_blockerRow = nullptr;
   m_blockerTitle = nullptr;
   m_blockerBody = nullptr;
   m_restartLabel = nullptr;
+  m_restartInput = nullptr;
   m_shutdownLabel = nullptr;
   m_rootLayout = nullptr;
   m_avatar = nullptr;
