@@ -380,6 +380,8 @@ enum Request {
     Checksum(PathBuf, String),
     /// Root, walk again even when a recent scan exists.
     StorageScan(PathBuf, bool),
+    StorageCleanup(storage::CleanupKind),
+    TrashOldDownloads(Vec<storage::OldDownload>),
     /// Paths, tags, mode.
     SetTags(Vec<PathBuf>, Vec<String>, tags::Mode),
 }
@@ -408,7 +410,11 @@ fn run(request: Request, shared: &Shared) {
     let (undo, result) = match request {
         Request::Copy(sources, dir) => ops::copy(&sources, &dir, shared),
         Request::Move(sources, dir) => ops::move_to(&sources, &dir, shared),
-        Request::Trash(sources) => ops::trash_all(&sources, shared),
+        Request::Trash(sources) => {
+            let result = ops::trash_all(&sources, shared);
+            storage::invalidate_trash(&sources);
+            result
+        },
         Request::Delete(sources) => (Vec::new(), ops::delete(&sources, shared)),
         Request::Rename(path, name) => ops::rename(&path, &name, shared),
         Request::RenameMany(items) => ops::rename_many(&items, shared),
@@ -442,6 +448,19 @@ fn run(request: Request, shared: &Shared) {
                 (Vec::new(), Ok(()))
             }
             Err(e) => (Vec::new(), Err(e)),
+        },
+        Request::StorageCleanup(kind) => match storage::cleanup(kind, shared) {
+            Ok(report) => {
+                lock(&shared.status).result = serde_json::to_string(&report).unwrap_or_default();
+                (Vec::new(), Ok(()))
+            }
+            Err(e) => (Vec::new(), Err(e)),
+        },
+        Request::TrashOldDownloads(items) => {
+            let (undo, result) = storage::trash_old_downloads(&items, shared);
+            (undo, result.map(|report| {
+                lock(&shared.status).result = serde_json::to_string(&report).unwrap_or_default();
+            }))
         },
         Request::Undo(steps, origin) => {
             let (redo, result, left) = ops::undo(&steps, shared);
@@ -513,10 +532,11 @@ fn totals(request: &Request) -> (u64, u64, u64) {
         | Request::Delete(sources)
         | Request::Compress(sources, ..) => ops::measure(sources),
         Request::Undo(steps, _) => (steps.len() as u64, 0),
+        Request::TrashOldDownloads(items) => (items.len() as u64, 0),
         Request::Link(sources, _) => (sources.len() as u64, 0),
         Request::Rename(..) | Request::NewFolder(..) => (1, 0),
         Request::RenameMany(items) => (items.len() as u64, 0),
-        Request::Extract(..) | Request::StorageScan(..) => (0, 0),
+        Request::Extract(..) | Request::StorageScan(..) | Request::StorageCleanup(..) => (0, 0),
         Request::SetPermissions(paths, ..) | Request::SetOwner(paths, ..) | Request::SetTags(paths, ..) => {
             (paths.len() as u64, 0)
         }
@@ -850,7 +870,7 @@ impl Manager {
     }
 
     /// Scans `root` (one file system) as a job: its Result is JSON {root, total, categories [[name, bytes]],
-    /// largest [[path, bytes]], trash, caches, `old_downloads`, `old_download_items` [[path, bytes]], `scanned_at`,
+    /// largest [[path, bytes]], trash, caches, `old_downloads`, `old_download_items` [[path, bytes]], `old_download_candidates` (pass to TrashOldDownloads), `scanned_at`,
     /// cached (read from disk after a daemon restart)}. A scan
     /// younger than 10 min is reused unless `fresh`.
     async fn storage_scan(
@@ -862,6 +882,34 @@ impl Manager {
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         let root = paths(vec![root])?.remove(0);
         let job = self.start(conn, "storage_scan", Request::StorageScan(root, fresh)).await?;
+        self.jobs_changed(&emitter).await?;
+        Ok(job)
+    }
+
+    /// Cleans just the user's scan-scoped caches or home Trash. Result: JSON {removed, skipped}.
+    async fn storage_cleanup(
+        &mut self,
+        kind: String,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let kind = storage::CleanupKind::parse(&kind)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("invalid storage cleanup kind".into()))?;
+        let job = self.start(conn, "storage_cleanup", Request::StorageCleanup(kind)).await?;
+        self.jobs_changed(&emitter).await?;
+        Ok(job)
+    }
+
+    /// Moves only still-old, unchanged candidates from the Storage scan.
+    async fn trash_old_downloads(
+        &mut self,
+        candidates: String,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let items = storage::parse_old_download_candidates(&candidates)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("invalid old downloads list".into()))?;
+        let job = self.start(conn, "trash_old_downloads", Request::TrashOldDownloads(items)).await?;
         self.jobs_changed(&emitter).await?;
         Ok(job)
     }

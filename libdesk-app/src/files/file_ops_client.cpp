@@ -253,6 +253,11 @@ void FileOpsClient::storageScan(const std::filesystem::path& root, bool fresh, S
                   std::move(finished));
 }
 
+void FileOpsClient::storageCleanup(const std::string& kind,
+                                   std::function<void(const std::string& json, const std::string& error)> finished) {
+  startWithResult("StorageCleanup", [=](auto& c) { c.withArguments(kind); }, {}, std::move(finished));
+}
+
 void FileOpsClient::storageFolder(const std::filesystem::path& folder, FolderSizes done) {
   std::weak_ptr<bool> alive = m_alive;
   try {
@@ -316,6 +321,11 @@ void FileOpsClient::waitForFinished(const std::string& path, JobChanged done) {
 
 void FileOpsClient::trash(const std::vector<std::filesystem::path>& sources, Started done) {
   start("Trash", [=](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
+}
+
+void FileOpsClient::trashOldDownloads(const std::string& candidates, Started started,
+                                     std::function<void(const std::string& json, const std::string& error)> finished) {
+  startWithResult("TrashOldDownloads", [=](auto& c) { c.withArguments(candidates); }, std::move(started), std::move(finished));
 }
 
 void FileOpsClient::remove(const std::vector<std::filesystem::path>& sources, Started done) {
