@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "languages.h"
 #include "syntax.h"
 
 #include "core/deferred_call.h"
@@ -113,7 +114,7 @@ namespace editor {
       Node* selected = nullptr;
       for (const auto& tab : m_session->tabs()) {
         auto row = listRow(s, {.symbol=tab->language=="Markdown" ? "markdown" :
-            (tab->language=="C++" || tab->language=="C") ? "file-code" : "file-text",
+            (tab->language=="Plain text" || tab->language=="Log") ? "file-text" : "file-code",
             .symbolDanger=tab->failed, .name=tab->title(), .status=tab->status(), .selected=tab==t},
             [this,tab]{ remember(); m_session->focus(tab); });
         row->setActions({{.glyph="x", .tooltip="Close document",
@@ -321,8 +322,13 @@ namespace editor {
     if (!t) return;
     remember();
     if (slot==0) { commands().run("go.line"); return; }
+    std::vector<std::string> names;
+    for (const auto& language : languages()) {
+      names.emplace_back(language.name);
+      if (language.name=="Markdown") names.emplace_back("Markdown · UI font");
+    }
     const std::vector<std::vector<std::string>> lists{
-      {}, {"Plain text","Markdown","Markdown · UI font","Python","C","C++","Rust","Log"}, {"2 spaces","4 spaces","8 spaces","Tabs"},
+      {}, std::move(names), {"2 spaces","4 spaces","8 spaces","Tabs"},
       {"UTF-8","UTF-8 with BOM","UTF-16 LE","UTF-16 BE"}, {"LF","CRLF","CR"}};
     const auto labels=lists.at(slot);
     std::vector<ContextMenuControlEntry> items;
@@ -446,27 +452,16 @@ namespace editor {
     field->setFontFamily(family);
     field->setFontSize(fontSize);
     const auto gutterWidth=std::min(width/5,Tokens::sizeControlM*s);
-    const bool code=t->language!="Plain text" && t->language!="Markdown";
     auto group=ui::row({.align=FlexAlign::Stretch,.clipChildren=true,.width=width,.flexGrow=1.0F});
-    float inset=0;
-    if (!code) {
-      auto* surface=m_window->surface();
-      ScaledRenderer metrics(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
-      const std::string sample(t->language=="Markdown" ? 68 : 72,'0');
-      const float measure=metrics.measureText(sample,fontSize,{.family=family}).width;
-      if (measure>0) inset=std::max(0.0F,(width-measure)*0.5F-Style::spaceMd*s);
-    }
-    if (inset>0) group->addChild(ui::node({.width=inset}));
-    field->setSize(width-(code ? gutterWidth : inset*2),height);
+    field->setSize(width-gutterWidth,height);
     field->setFlexGrow(1.0F);
-    std::unique_ptr<Node> gutter;
-    if (code) {
-      field->setMarkup(syntax(t->language,[this,input]{
-        if (!m_window) return;
-        input->refreshMarkup();
-        m_window->invalidate();
-      }));
-      gutter=ui::node({.width=gutterWidth,.hitTestVisible=false,.clipChildren=true});
+    field->setMarkup(syntax(t->language,[this,input]{
+      if (!m_window) return;
+      input->refreshMarkup();
+      m_window->invalidate();
+    }));
+    auto gutter=ui::node({.width=gutterWidth,.hitTestVisible=false,.clipChildren=true});
+    {
       std::vector<Label*> numbers;
       const auto count=static_cast<std::size_t>(std::min(160.0F, std::max(1.0F,height/(Tokens::typeMono.size*s)+2)));
       for (std::size_t i=0;i<count;++i) {
@@ -504,17 +499,8 @@ namespace editor {
           m_position->setText(position(text,view,m_terseChip));
         if (m_built==t && secondary==m_secondary) refreshChip();
       });
-      group->addChild(ui::node({.width=gutterWidth}));
-
     }
-    if (!code) field->onViewport([this,t,input,secondary]{
-      rememberPane(t,input,secondary);
-      if (!m_position || m_built!=t || secondary!=m_secondary) return;
-      const auto view=input->selection();
-      const auto& text=t->buffer->text();
-      if (!input->composing() && text.boundary(view.caret)) m_position->setText(position(text,view,m_terseChip));
-      refreshChip();
-    });
+    group->addChild(ui::node({.width=gutterWidth}));
     field->onCommand([this,t,input](auto k,auto mods){
       if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
         const auto indent=t->indent==0 ? std::string("\t") : std::string(static_cast<std::size_t>(t->indent),' ');
@@ -556,12 +542,9 @@ namespace editor {
       });
     });
     group->addChild(std::move(field));
-    if (inset>0) group->addChild(ui::node({.width=inset}));
-    if (gutter) {
-      gutter->setParticipatesInLayout(false);
-      gutter->setSize(gutterWidth,height);
-      group->addChild(std::move(gutter));
-    }
+    gutter->setParticipatesInLayout(false);
+    gutter->setSize(gutterWidth,height);
+    group->addChild(std::move(gutter));
     return group;
   }
 
