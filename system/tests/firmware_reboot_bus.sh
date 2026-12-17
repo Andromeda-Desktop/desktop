@@ -105,6 +105,27 @@ echo unavailable >"$work/case.read"
 deny
 expect_calls ""
 
+# CanPower and AuthorizePower answer what Power would, and neither changes anything.
+reset_case
+"${bus[@]}" CanPower s reboot-to-firmware-setup | grep -q 's "yes"' || fail "CanPower refused an allowed firmware reboot"
+"${bus[@]}" AuthorizePower sb reboot-to-firmware-setup true || fail "AuthorizePower refused an allowed firmware reboot"
+expect_calls ""
+reset_case
+echo "shutdown block 12345" >"$work/inhibitors"
+"${bus[@]}" CanPower s reboot-to-firmware-setup | grep -q 's "no"' || fail "CanPower ignored a block inhibitor"
+if "${bus[@]}" AuthorizePower sb reboot-to-firmware-setup true >"$work/last-response" 2>&1; then
+    fail "AuthorizePower ignored a block inhibitor"
+fi
+expect_calls ""
+for action in org.freedesktop.login1.set-reboot-to-firmware-setup org.freedesktop.login1.reboot-multiple-sessions; do
+    reset_case
+    echo "$action" >"$work/deny"
+    if "${bus[@]}" AuthorizePower sb reboot-to-firmware-setup true >"$work/last-response" 2>&1; then
+        fail "AuthorizePower succeeded without $action"
+    fi
+    expect_calls ""
+done
+
 reset_case false accept
 power
 expect_calls $'SetRebootToFirmwareSetup True\nRebootWithFlags 1'

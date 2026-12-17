@@ -51,13 +51,16 @@ private:
     std::function<bool()> call;
     // A plain suspend arms the lock-before-sleep skip on the main loop first.
     bool plainSuspend = false;
+    // Runs on a worker thread before the hooks; false stops the request so no hook runs for a refused or dismissed
+    // authorization prompt. Unset where the call needs none.
+    std::function<bool()> authorize;
   };
   enum class PowerRun : std::uint8_t { Idle, Running };
 
   [[nodiscard]] PowerCall powerCall(
       std::string_view action, PowerInteraction interaction = PowerInteraction::Unattended
   ) const;
-  // Hooks first, then the call on a worker thread; refused while another one runs.
+  // Authorization, then the hooks, then the call on a worker thread; refused while another one runs.
   void runQueued(
       SessionActionHooks::AsyncHook hook, PowerCall power, std::string_view action, std::function<void()> failed
   ) const;

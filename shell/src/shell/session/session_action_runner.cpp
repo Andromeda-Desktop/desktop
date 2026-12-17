@@ -137,6 +137,40 @@ namespace {
     }
   }
 
+  [[nodiscard]] bool isDismissed(const sdbus::Error& e) {
+    return e.getName() == "org.andromeda.System1.Error.AuthorizationCancelled" ||
+           e.getName() == "org.freedesktop.PolicyKit1.Error.Cancelled";
+  }
+
+  // Asks System1 for the authorization `Power` will need, before the hooks run. False: do not run them. A System1
+  // without AuthorizePower leaves the question to Power.
+  [[nodiscard]] bool authorizePower(std::string_view action, const char* power, bool interactive, bool notify) {
+    try {
+      const auto connection = sdbus::createSystemBusConnection();
+      loginProxy(*connection)
+          ->callMethod("AuthorizePower")
+          .onInterface(kLoginInterface)
+          .withTimeout(std::chrono::minutes(5))
+          .withArguments(std::string(power), interactive);
+      return true;
+    } catch (const sdbus::Error& e) {
+      if (e.getName() == "org.freedesktop.DBus.Error.UnknownMethod") {
+        return true;
+      }
+      if (isDismissed(e)) {
+        kLog.debug("{}: authorization dismissed", action);
+        return false;
+      }
+      kLog.warn("{}: authorization failed: {}", action, e.what());
+      if (notify) {
+        DeferredCall::callLater([name = std::string(action), error = e.getMessage()] {
+          service_notice::error("Andromeda", i18n::tr(session_action::labelKey(name)), error);
+        });
+      }
+      return false;
+    }
+  }
+
   [[nodiscard]] bool callFirmwareReboot(bool interactive) {
     try {
       const auto connection = sdbus::createSystemBusConnection();
@@ -147,8 +181,7 @@ namespace {
           .withArguments(std::string{"reboot-to-firmware-setup"}, interactive, false);
       return true;
     } catch (const sdbus::Error& e) {
-      if (e.getName() == "org.andromeda.System1.Error.AuthorizationCancelled" ||
-          e.getName() == "org.freedesktop.PolicyKit1.Error.Cancelled") {
+      if (isDismissed(e)) {
         kLog.debug("reboot_uefi: authorization dismissed");
         return false;
       }
@@ -353,10 +386,18 @@ SessionActionRunner::PowerCall SessionActionRunner::powerCall(
     return {resolved(m_suspendCommandOverride, "suspend"), true};
   }
   if (action == "reboot") {
-    return {resolved(m_rebootCommandOverride, "reboot")};
+    PowerCall call{resolved(m_rebootCommandOverride, "reboot")};
+    if (!m_rebootCommandOverride.has_value()) {
+      call.authorize = [] { return authorizePower("reboot", "reboot", true, false); };
+    }
+    return call;
   }
   if (action == "shutdown") {
-    return {resolved(m_shutdownCommandOverride, "power-off")};
+    PowerCall call{resolved(m_shutdownCommandOverride, "power-off")};
+    if (!m_shutdownCommandOverride.has_value()) {
+      call.authorize = [] { return authorizePower("shutdown", "power-off", true, false); };
+    }
+    return call;
   }
   if (action == "hibernate") {
     return {resolved(m_hibernateCommandOverride, "hibernate", true)};
@@ -382,7 +423,8 @@ void SessionActionRunner::runQueued(
   }
   m_powerRun = PowerRun::Running;
   const std::weak_ptr<void> guard = m_aliveGuard;
-  auto start = [this, guard, power = std::move(power), action = std::string(action), failed = std::move(failed)] {
+  auto authorize = std::move(power.authorize);
+  auto start = [this, guard, power = std::move(power), action = std::string(action), failed] {
     if (power.plainSuspend && m_hooks.onBeforePlainSuspend) {
       m_hooks.onBeforePlainSuspend();
     }
@@ -405,20 +447,42 @@ void SessionActionRunner::runQueued(
       });
     });
   };
-  if (!hook) {
-    start();
-    return;
-  }
-  hook([guard, start = std::move(start), action = std::string(action)](bool ok) {
-    if (guard.expired()) {
+  auto runHook = [this, guard, hook = std::move(hook), start = std::move(start), action = std::string(action)] {
+    if (!hook) {
+      start();
       return;
     }
-    // A failing hook (e.g. killing an app that isn't running) must not block the action.
-    if (!ok) {
-      kLog.warn("{}: a configured hook failed, continuing", action);
-    }
-    start();
-  });
+    hook([guard, start, action](bool ok) {
+      if (guard.expired()) {
+        return;
+      }
+      // A failing hook (e.g. killing an app that isn't running) must not block the action.
+      if (!ok) {
+        kLog.warn("{}: a configured hook failed, continuing", action);
+      }
+      start();
+    });
+  };
+  if (!authorize) {
+    runHook();
+    return;
+  }
+  BlockingPool::instance().run(
+      [this, guard, authorize = std::move(authorize), runHook = std::move(runHook), failed = std::move(failed)] {
+        nameThisThread("dsk-action");
+        const bool granted = authorize();
+        DeferredCall::callLaterIfAlive(guard, [this, granted, runHook, failed] {
+          if (granted) {
+            runHook();
+            return;
+          }
+          m_powerRun = PowerRun::Idle;
+          if (failed) {
+            failed();
+          }
+        });
+      }
+  );
 }
 
 void SessionActionRunner::requestSuspend(std::function<void()> failed) const {
@@ -447,7 +511,9 @@ void SessionActionRunner::requestFirmwareReboot(bool interactive, std::function<
     );
     DeferredCall::callLaterIfAlive(guard, [this, interactive, supported, failed] {
       if (supported) {
-        runQueued(m_hooks.onReboot, {[interactive] { return callFirmwareReboot(interactive); }}, "reboot_uefi", failed);
+        PowerCall call{[interactive] { return callFirmwareReboot(interactive); }};
+        call.authorize = [interactive] { return authorizePower("reboot_uefi", "reboot-to-firmware-setup", interactive, true); };
+        runQueued(m_hooks.onReboot, std::move(call), "reboot_uefi", failed);
       } else {
         kLog.warn("reboot_uefi: firmware reboot unavailable or not authorized");
         // Preflight has not asked for authorization, so this is never a dismissed prompt.

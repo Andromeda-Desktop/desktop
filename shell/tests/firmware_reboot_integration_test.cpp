@@ -66,6 +66,9 @@ int main() {
   bool requestedInteractive = false;
   bool preflightError = false;
   std::string powerError;
+  std::string authorizeError;
+  int authorized = 0;
+  bool authorizedInteractive = false;
   constexpr auto kDismissed = "org.andromeda.System1.Error.AuthorizationCancelled";
   struct Notice {
     service_notice::Level level;
@@ -82,6 +85,14 @@ int main() {
               throw sdbus::Error{sdbus::Error::Name{"org.freedesktop.DBus.Error.Failed"}, "fixture preflight error"};
             }
             return availability;
+          }),
+          sdbus::registerMethod("AuthorizePower").implementedAs([&](const std::string& action, bool interactive) {
+            TEST_CHECK(action == "reboot-to-firmware-setup" || action == "reboot" || action == "power-off");
+            authorizedInteractive = interactive;
+            ++authorized;
+            if (!authorizeError.empty()) {
+              throw sdbus::Error{sdbus::Error::Name{authorizeError}, "fixture authorization refusal"};
+            }
           }),
           sdbus::registerMethod("Power").implementedAs([&](const std::string& action, bool interactive, bool skip) {
             TEST_CHECK(action == "reboot-to-firmware-setup" && !skip);
@@ -215,6 +226,33 @@ label = "Restart to firmware now"
   }
   preflightError = false;
   powerError.clear();
+
+  // The authorization prompt comes before the reboot hooks: a dismissed or refused one runs none.
+  for (const auto* refusal : {kDismissed, "org.freedesktop.PolicyKit1.Error.Cancelled",
+                              "org.freedesktop.DBus.Error.AccessDenied", ""}) {
+    queries = sent = authorized = 0;
+    notices.clear();
+    availability = "challenge";
+    authorizeError = refusal;
+    int hooks = 0;
+    int hooksAfterAuthorization = 0;
+    int completed = 0;
+    SessionActionHooks runnerHooks;
+    runnerHooks.onReboot = [&](auto done) {
+      ++hooks;
+      hooksAfterAuthorization += authorized == 1 ? 1 : 0;
+      done(true);
+    };
+    SessionActionRunner runner(platform, lockScreen, runnerHooks);
+    runner.requestFirmwareReboot(true, [&] { ++completed; });
+    const bool granted = authorizeError.empty();
+    pump([&] { return granted ? sent == 1 : completed == 1; });
+    TEST_CHECK(authorized == 1 && authorizedInteractive);
+    TEST_CHECK(hooks == (granted ? 1 : 0) && hooksAfterAuthorization == hooks && sent == (granted ? 1 : 0));
+    const bool dismissed = authorizeError != "org.freedesktop.DBus.Error.AccessDenied" && !granted;
+    TEST_CHECK(notices.size() == (!granted && !dismissed ? 1U : 0U));
+  }
+  authorizeError.clear();
 
   // Alt + Restart in Control Center is a manual action, not an unattended session command.
   PanelManager panels;
