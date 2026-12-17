@@ -76,7 +76,7 @@ _files_app = shared_library('andromeda-files',
     'src/files_window.cpp',
     'src/view_store.cpp',
     'src/service_menus.cpp',
-    'src/files_window_picker.cpp',
+    'src/files_window_picker.cpp', 'src/picker_targets.cpp',
     'src/app_chooser_portal.cpp',
     'src/email_portal.cpp',
     'src/print_jobs.cpp',
@@ -116,6 +116,8 @@ test('print_settings', executable('print_settings_test', 'tests/print_settings_t
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('safe_regex', executable('safe_regex_test', 'tests/safe_regex_test.cpp', dependencies: _desk_app_dep,
   cpp_args: _warnings))
+test('picker_targets', executable('picker_targets_test', 'tests/picker_targets_test.cpp', 'src/picker_targets.cpp',
+  dependencies: _gio_unix_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('picker_match', executable('picker_match_test', 'tests/picker_match_test.cpp', 'src/picker_portal.cpp',
   dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings))
 _dbus_run_session = find_program('dbus-run-session', required: false)

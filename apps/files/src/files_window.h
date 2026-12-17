@@ -477,6 +477,7 @@ private:
     std::string confirmReplace; // current Replace prompt text
     std::optional<pdfSave::Target> replaceQuestion;
     bool destinationUnavailable = false;
+    bool batchPlanning = false;
     bool retiring = false; // the wire request ended before native window teardown
     std::vector<PickerPortal::Choice> choices;
     bool nameFocused = false; // the stem is selected and focused once, on the first build

@@ -4,6 +4,9 @@
 #include "core/log.h"
 #include "files_app.h"
 #include "files_window.h"
+
+#include "core/blocking_pool.h"
+#include "picker_targets.h"
 #include "tags.h"
 #include "ui/builders.h"
 #include "ui/files/file_browser.h"
@@ -224,7 +227,8 @@ void FilesWindow::retirePicker() {
 }
 
 void FilesWindow::pickerAccept() {
-  if (!pickerId() || inTrash()) {
+  const auto id = pickerId();
+  if (!id || m_picker->batchPlanning || inTrash()) {
     return;
   }
   const auto& request = m_picker->request;
@@ -249,14 +253,13 @@ void FilesWindow::pickerAccept() {
     }
   } else if (request.kind == Kind::Open) {
     for (const fs::path& path : selected) {
-      answer.uris.push_back(uriFor(path));
+      if (isDir(path))
+        answer.uris.push_back(uriFor(path));
     }
-    if (answer.uris.empty()) {
+    if (selected.empty() && isDir(location()))
       answer.uris.push_back(uriFor(location()));
-    }
-    if (!request.multiple) {
+    if (!request.multiple && answer.uris.size() > 1)
       answer.uris.resize(1);
-    }
   } else if (request.kind == Kind::Save) {
     const std::string& name = m_picker->name;
     if (!nameError(name).empty()) {
@@ -286,11 +289,40 @@ void FilesWindow::pickerAccept() {
     answer.saveTarget = std::move(snapshot);
     answer.uris.push_back(uriFor(target));
   } else {
-    const fs::path folder = selected.size() == 1 && isDir(selected.front()) ? selected.front() : location();
-    for (const fs::path& file : request.files) {
-      answer.uris.push_back(uriFor(folder / file.filename()));
-    }
+    const auto batchFolder = [this] {
+      const auto paths = selectedPaths();
+      return paths.size() == 1 && isDir(paths.front()) ? paths.front() : location();
+    };
+    const fs::path folder = batchFolder();
+    m_picker->batchPlanning = true;
+    m_picker->destinationUnavailable = false;
+    rebuild();
+    using Plan = std::optional<std::vector<fs::path>>;
+    BlockingPool::instance().run<Plan>(
+        m_alive, [folder, names = request.files] { return pickerTargets::forBatch(folder, names); },
+        [this, id = *id, folder, batchFolder](Plan plan) {
+          if (pickerId() != id)
+            return;
+          m_picker->batchPlanning = false;
+          if (batchFolder() != folder) {
+            rebuild();
+            return;
+          }
+          if (!plan) {
+            m_picker->destinationUnavailable = true;
+            rebuild();
+            return;
+          }
+          PickerPortal::Answer batch{.response = 0, .choices = m_picker->choices};
+          for (const auto& path : *plan)
+            batch.uris.push_back(uriFor(path));
+          pickerAnswer(std::move(batch));
+        });
+    return;
   }
+  std::erase(answer.uris, std::string());
+  if (answer.uris.empty())
+    return;
   answer.choices = m_picker->choices;
   pickerAnswer(std::move(answer));
 }
@@ -424,7 +456,11 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
                                .variant = ButtonVariant::Default, .onClick = [this] { pickerCancel(); }}));
   const bool replacing = request.kind == Kind::Save && !m_picker->confirmReplace.empty() &&
                          m_picker->confirmReplace == m_picker->name;
-  const bool blocked = request.kind == Kind::Save && !nameError(m_picker->name).empty();
+  if (request.kind == Kind::SaveFiles && m_picker->destinationUnavailable) {
+    column->addChild(ui::label({.text = i18n::tr("files.picker.batch-unavailable"), .fontSize = Style::fontSizeCaption * s,
+                               .color = colorSpecFromRole(ColorRole::Label2)}));
+  }
+  const bool blocked = m_picker->batchPlanning || (request.kind == Kind::Save && !nameError(m_picker->name).empty());
   footer->addChild(ui::button({
       .text = replacing ? i18n::tr("files.picker.replace") : pickerPrimaryLabel(),
       .fontSize = Style::fontSizeBody * s,
