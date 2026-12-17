@@ -1,0 +1,404 @@
+# Temporary test-only workflow for the isolated Shelf edge patch.
+name: Shelf edge native replay
+on:
+  push:
+    branches: [ci/shelf-edge-dismiss-20261217]
+    paths: [.github/workflows/verify-shelf-edge-dismiss.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Apply the exact isolated patch
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 07eefa28fc2de8d55c93031c5310b64add506613
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-shelf-edge-dismiss.yml
+          cat > "$RUNNER_TEMP/shelf-edge.patch" <<'PATCH'
+          diff --git a/libdesk-ui/src/wayland/drag_icon_surface.cpp b/libdesk-ui/src/wayland/drag_icon_surface.cpp
+          index 5f54565..7a3d547 100644
+          --- a/libdesk-ui/src/wayland/drag_icon_surface.cpp
+          +++ b/libdesk-ui/src/wayland/drag_icon_surface.cpp
+          @@ -37,13 +37,20 @@ std::unique_ptr<Node> DragIconSurface::fileFan(Renderer& renderer, const std::ve
+               const float spread = i == 0 ? 0.0F : (i == 1 ? -1.0F : 1.0F);
+               tile->setRotation(spread * 0.20F);
+               tile->setPosition((side - width) * 0.5F + spread * side * 0.12F, side * (i == 0 ? 0.17F : 0.09F));
+          -    tile->addChild(ui::glyph({.glyph = "file", .glyphSize = side * 0.42F,
+          -                              .color = colorSpecFromRole(ColorRole::OnAccent), .width = width, .height = height}));
+          +    auto fallback = ui::glyph({.glyph = "file", .glyphSize = side * 0.42F,
+          +                               .color = colorSpecFromRole(ColorRole::OnAccent)});
+          +    auto* glyph = fallback.get();
+          +    tile->addChild(std::move(fallback));
+          +    // The drag/pill scene is manually positioned. Arrange in the whole card
+          +    // so the font baseline cannot put the glyph above the colored tile.
+          +    glyph->arrange(renderer, LayoutRect{.width = width, .height = height});
+               if (!previews[i].empty()) {
+          -      tile->addChild(ui::image({.fit = ImageFit::Cover, .radius = radius, .width = width, .height = height,
+          -                                .configure = [&](Image& pic) {
+          -                                  pic.load(renderer, previews[i], {.targetSize = static_cast<int>(side), .mipmap = true});
+          -                                }}));
+          +      auto image = ui::image({.fit = ImageFit::Cover, .radius = radius, .width = width, .height = height});
+          +      auto* photo = image.get();
+          +      tile->addChild(std::move(image));
+          +      photo->setAsyncReadyCallback([photo, glyph] { glyph->setVisible(photo->loadState() != ImageLoad::Ready); });
+          +      glyph->setVisible(photo->load(renderer, previews[i], {.targetSize = static_cast<int>(side), .mipmap = true})
+          +                        != ImageLoad::Ready);
+               }
+               root->addChild(std::move(tile));
+             }
+          diff --git a/shell/src/shell/shelf/shelf_edge.cpp b/shell/src/shell/shelf/shelf_edge.cpp
+          index 9d510f2..de96865 100644
+          --- a/shell/src/shell/shelf/shelf_edge.cpp
+          +++ b/shell/src/shell/shelf/shelf_edge.cpp
+          @@ -79,6 +79,9 @@ namespace shelf {
+               m_root.reset();
+               m_card = m_slot = nullptr;
+               m_caption = nullptr;
+          +    m_dismiss = nullptr;
+          +    m_dismissGlyph = nullptr;
+          +    m_dismissPressed = false;
+               m_face = nullptr;
+               m_previews.clear();
+               m_glass.reset();
+          @@ -99,7 +102,9 @@ namespace shelf {
+                 else retreat();
+                 return;
+               }
+          -    if (!m_pill && m_surface && m_id != event.id) reset();
+          +    if (m_surface && ((!m_pill && m_id != event.id) || (m_pill && m_closing))) reset();
+          +    // Only an incoming drag can reveal a dismissed pill with still-held files.
+          +    m_pillDismissed = false;
+               m_location = event;
+               sync();
+             }
+          @@ -120,7 +125,11 @@ namespace shelf {
+               }
+               if (m_surface && !m_pill) return;
+               const auto& files = m_store.files();
+          -    if (files.entries().empty()) return reset();
+          +    if (files.entries().empty()) {
+          +      m_pillDismissed = false;
+          +      return reset();
+          +    }
+          +    if (m_pillDismissed) return reset();
+               const WaylandOutput* selected = nullptr;
+               for (const auto& out : m_wayland.outputs()) {
+                 if (!out.output || !out.done || !out.hasUsableGeometry()) continue;
+          @@ -231,15 +240,31 @@ namespace shelf {
+               wl_surface_commit(m_surface->wlSurface());
+             }
+           
+          +  void Edge::dismissPill() {
+          +    if (!m_pill || !m_surface || m_closing) return;
+          +    m_pillDismissed = true;
+          +    retreat();
+          +  }
+          +
+             bool Edge::pointer(const PointerEvent& event) {
+               if (!m_pill || !m_surface || event.nativeSurface != m_surface->wlSurface()) return false;
+          +    if (m_closing) return true;
+               if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
+          +      const bool onDismiss = m_dismiss != nullptr
+          +          && m_dismiss->containsScenePoint(static_cast<float>(event.sx), static_cast<float>(event.sy));
+                 if (event.pressed) {
+          +        m_dismissPressed = onDismiss;
+          +        if (onDismiss) {
+          +          m_pressed = false;
+          +          return true;
+          +        }
+                   m_pressed = true;
+                   m_moved = false;
+                   m_pressY = event.sy;
+                   if (m_moveSync == nullptr) m_shownTop = m_top;
+                   m_wantTop = m_top;
+          +      } else if (std::exchange(m_dismissPressed, false)) {
+          +        if (onDismiss) m_dismiss->activate();
+                 } else if (std::exchange(m_pressed, false)) {
+                   if (m_moved) {
+                     m_store.remember(m_connector, m_right, m_range ? static_cast<double>(m_wantTop - m_inset) / m_range : 0.5);
+          @@ -252,6 +277,8 @@ namespace shelf {
+                     });
+                   }
+                 }
+          +    } else if (event.type == PointerEvent::Type::Leave) {
+          +      m_dismissPressed = false;
+               } else if (m_pressed && event.type == PointerEvent::Type::Motion &&
+                          (m_moved || std::abs(event.sy - m_pressY) >= Style::dragStartThreshold * m_scale)) {
+                 m_moved = true;
+          @@ -278,6 +305,17 @@ namespace shelf {
+                 m_card->addChild(ui::box({.out = &m_slot, .radius = Style::scaledRadius(Tokens::radiusR16, s)}));
+                 m_card->addChild(ui::label({.out = &m_caption, .fontSize = Tokens::typeBody.size * s,
+                                             .color = colorSpecFromRole(ColorRole::Label1)}));
+          +      if (m_pill) {
+          +        auto dismiss = ui::inputArea({
+          +            .out = &m_dismiss, .focusable = false,
+          +            .onClick = [this](const InputArea::PointerData&) { dismissPill(); },
+          +        });
+          +        dismiss->setAccessible({.role = AccessibleRole::Button, .name = "Hide Shelf edge indicator",
+          +                                .description = "Held files remain available in Shelf", .actionName = "Hide"});
+          +        dismiss->addChild(ui::glyph({.out = &m_dismissGlyph, .glyph = "x", .glyphSize = Tokens::sizeSymbol * s,
+          +                                    .color = colorSpecFromRole(ColorRole::Label2)}));
+          +        m_card->addChild(std::move(dismiss));
+          +      }
+                 m_surface->setSceneRoot(m_root.get());
+               }
+               const float body = m_pill ? h : std::lerp(Tokens::componentShelfSlotRest * s, h, m_growth);
+          @@ -309,9 +347,21 @@ namespace shelf {
+               m_face->setPosition((w - m_face->width()) / 2, body / 2 - m_face->height() / 2 - pad);
+               const auto count = std::to_string(m_store.files().entries().size());
+               m_caption->setText(m_pill ? count : (filled ? count + " held" : "Drop to hold"));
+          -    m_caption->setMaxWidth(std::max(1.0F, w - pad));
+          -    m_caption->layout(renderer);
+          -    m_caption->setPosition((w - m_caption->width()) / 2, body / 2 + m_face->height() / 2 - pad / 2);
+          +    if (m_dismiss != nullptr) {
+          +      const float side = Tokens::spaceP24 * s;
+          +      const float left = std::max(0.0F, w - pad - side);
+          +      const float top = std::max(0.0F, body - pad - side);
+          +      m_dismiss->setPosition(left, top);
+          +      m_dismiss->setSize(side, side);
+          +      m_dismissGlyph->arrange(renderer, LayoutRect{.width = side, .height = side});
+          +      m_caption->setMaxWidth(std::max(1.0F, left - Tokens::spaceP4 * s));
+          +      m_caption->layout(renderer);
+          +      m_caption->setPosition((left - m_caption->width()) / 2, top + (side - m_caption->height()) / 2);
+          +    } else {
+          +      m_caption->setMaxWidth(std::max(1.0F, w - pad));
+          +      m_caption->layout(renderer);
+          +      m_caption->setPosition((w - m_caption->width()) / 2, body / 2 + m_face->height() / 2 - pad / 2);
+          +    }
+               const InputRect bounds{0, int(y), int(w), int(std::ceil(body))};
+               if (!m_closing && !m_receipt && !m_pending) m_surface->setInputRegion({bounds});
+               const auto material = Style::islandGlass();
+          diff --git a/shell/src/shell/shelf/shelf_edge.h b/shell/src/shell/shelf/shelf_edge.h
+          index bdcad53..84b843b 100644
+          --- a/shell/src/shell/shelf/shelf_edge.h
+          +++ b/shell/src/shell/shelf/shelf_edge.h
+          @@ -10,6 +10,8 @@ class Dock;
+           class Box;
+           class ConfigService;
+           class Label;
+          +class InputArea;
+          +class Glyph;
+           
+           namespace shelf {
+             class Store;
+          @@ -28,6 +30,7 @@ namespace shelf {
+               void arm(bool);
+               void landed();
+               void retreat();
+          +    void dismissPill();
+               float scale() const;
+               void moveTo(int top);
+               static void moveSynced(void* data, wl_callback* callback, std::uint32_t);
+          @@ -46,6 +49,8 @@ namespace shelf {
+               Box* m_card = nullptr;
+               Box* m_slot = nullptr;
+               Label* m_caption = nullptr;
+          +    InputArea* m_dismiss = nullptr;
+          +    Glyph* m_dismissGlyph = nullptr;
+               Node* m_face = nullptr;
+               std::vector<std::string> m_previews;
+               ShellWaylandConnection::ShelfDrag m_location;
+          @@ -58,6 +63,7 @@ namespace shelf {
+               int m_shownTop = 0, m_wantTop = 0;
+               wl_callback* m_moveSync = nullptr;
+               bool m_pill = false, m_right = false, m_pressed = false, m_moved = false;
+          +    bool m_pillDismissed = false, m_dismissPressed = false;
+               bool m_armed = false, m_pending = false, m_receipt = false, m_closing = false;
+               std::uint32_t m_id = 0;
+               std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+          diff --git a/tests/e2e/files_shelf.sh b/tests/e2e/files_shelf.sh
+          index fd1a981..13984cc 100755
+          --- a/tests/e2e/files_shelf.sh
+          +++ b/tests/e2e/files_shelf.sh
+          @@ -118,5 +118,43 @@ with_noctalia '
+                 move 1198 360 pause 300 move 1200 360 pause 180 release 272
+             wait_for "browser fallback did not persist a text file" jq -e "(.held|length)==1 and (.held[0][0]|endswith(\".txt\")) and (.owned|length)==1" "$STATE"
+             grep -Fx "selected browser text" "$H/.local/share/andromeda/shelf/$(jq -r .owned[0][0] "$STATE")"
+          +
+          +  # The parked edge indicator must be dismissible without consuming its file
+          +  # or taking focus from the foreground app. A later drag brings it back.
+          +  wait_for "pill missing after text drop" pill
+          +  settle_shell
+          +  edge=$("$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"andromeda-shelf\" and .mapped and .w == 64)][0]")
+          +  edge_x=$(jq .x <<< "$edge")
+          +  edge_y=$(jq .y <<< "$edge")
+          +  hide_x=$((edge_x + 44))
+          +  hide_y=$((edge_y + 68))
+          +  body_x=$((edge_x + 32))
+          +  body_y=$((edge_y + 38))
+          +  held_before=$(jq -c .held "$STATE")
+          +  foreground() { "$ANDROMEDA" windows --json | jq -ce "[.[] | select(.active and .title == \"shelf-target\")][0].id | select(length > 0)"; }
+          +  foreground_before=$(foreground)
+          +  grim "$OUT/edge-before-dismiss.png"
+          +  # Releasing off the hide control must neither dismiss nor toggle the panel.
+          +  ptr move "$hide_x" "$hide_y" press 272 move "$body_x" "$body_y" release 272
+          +  pill
+          +  closed
+          +  ptr move "$hide_x" "$hide_y" click 272
+          +  hidden() { "$ANDROMEDA" layers --json | jq -e "all(.[]; (.namespace != \"andromeda-shelf\" or (.mapped | not)))" > /dev/null; }
+          +  wait_for "edge hide control left the pill visible" hidden
+          +  closed
+          +  [[ "$(foreground)" == "$foreground_before" ]]
+          +  [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+          +  grim "$OUT/edge-dismissed.png"
+          +  open 1
+          +  ptr tap 1
+          +  wait_for "Escape did not dismiss the reopened Shelf panel" closed
+          +  hidden
+          +
+          +  # Approach and leave the edge during a different drag, but do not park it.
+          +  ptr move "$wx" "$ty" pause 200 press 272 move "$((wx+20))" "$ty" pause 250 move 920 360 pause 450 \
+          +      move 1198 360 pause 300 move 1200 360 pause 180 move 920 360 pause 450 release 272
+          +  wait_for "a subsequent incoming drag did not restore the access pill" pill
+          +  [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+          +  grim "$OUT/edge-restored.png"
+           '
+           echo "PASS Files Shelf"
+          PATCH
+          echo '8a68ece76b8b94faf2597013f7af8d94e3ae761adb6c7c883b9dbd777da0c4b8  '"$RUNNER_TEMP/shelf-edge.patch" | sha256sum -c -
+          git apply --index "$RUNNER_TEMP/shelf-edge.patch"
+          git diff --cached --binary | cmp - "$RUNNER_TEMP/shelf-edge.patch"
+          git diff --cached --check
+          python3 tools/core-check.py
+          bash -n tests/e2e/files_shelf.sh
+          cat > /tmp/shelf-edge-replay.sh <<'PROBE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          OUT=$(realpath -m "${OUT:-$PWD/shelf-edge-proof/native}")
+          source tests/e2e/lib.sh
+          POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+          TARGET=$ROOT/tests/e2e/dnd_app.py
+          boot_headless 1
+          H=$RUNTIME/home
+          mkdir -p "$H/Docs"
+          echo "held original" > "$H/Docs/held.txt"
+          printf '\n[dock]\nenabled = false\n' >> "$H/.config/andromeda/shell/config.toml"
+          export H POINTER TARGET STATE=$H/.local/state/andromeda/shell/shelf.json DESK_SHELF_GEOMETRY=1
+          
+          with_noctalia '
+            set -euo pipefail
+            WAIT_S=12
+            fail() { echo "FAIL: $1"; "$ANDROMEDA" layers --json; "$ANDROMEDA" windows --json; cat "$STATE" 2>/dev/null || true; }
+            ptr() { "$POINTER" 1280 720 "$@" > /dev/null; }
+            opened() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
+            closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
+            pill() {
+              "$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"andromeda-shelf\" and .mapped and .w == 64)][0] // empty"
+            }
+            hidden() { "$ANDROMEDA" layers --json | jq -e "all(.[]; .namespace != \"andromeda-shelf\" or (.mapped | not))" > /dev/null; }
+            GDK_BACKEND=wayland python3 -I "$TARGET" shelf-edge-source "$H/Docs/held.txt" > "$OUT/source.log" 2>&1 &
+            item() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-edge-source\")][0] // empty"; }
+            foreground() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.active? == true and .title? == \"shelf-edge-source\")][0].id | select(length > 0)"; }
+            wait_for "GTK source not mapped" item
+            tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
+            settle_shell
+            w=$(item)
+            x=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") / 4 ))
+            y=$(( $(jq .y <<< "$w") + $(jq .h <<< "$w") / 2 ))
+            approach() {
+              ptr move "$x" "$y" pause 200 press 272 move "$((x+20))" "$y" pause 250 move 920 360 pause 450 \
+                  move 1198 360 pause 300 move 1200 360 pause 180 "$@"
+            }
+            approach release 272
+            wait_for "GTK source did not park the original file" jq -e "(.held | length)==1 and (.held[0][0] | endswith(\"/Docs/held.txt\"))" "$STATE"
+            wait_for "dock-off pill not mapped" pill
+            stable_grim "$OUT/pill.png"
+            edge=$(pill)
+            edge_x=$(jq .x <<< "$edge"); edge_y=$(jq .y <<< "$edge")
+            hide_x=$((edge_x + 44)); hide_y=$((edge_y + 68))
+            body_x=$((edge_x + 32)); body_y=$((edge_y + 38))
+            held_before=$(jq -c .held "$STATE")
+            before=$(foreground)
+            ptr move "$hide_x" "$hide_y" press 272 move "$body_x" "$body_y" release 272
+            pill
+            closed
+            [[ "$(foreground)" == "$before" ]]
+            ptr move "$hide_x" "$hide_y" click 272
+            wait_for "pill did not hide on explicit click" hidden
+            closed
+            [[ "$(foreground)" == "$before" ]]
+            [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+            "$ANDROMEDA" layers --json > "$OUT/hidden-layers.json"
+            stable_grim "$OUT/dismissed.png"
+            ptr mod logo tap 52 mod none
+            wait_for "Super+. did not show Shelf after pill was hidden" opened
+            wait_for "Shelf lost its held item" grep -F "shelf geometry 1 " "$OUT/noctalia.log"
+            stable_grim "$OUT/reopened.png"
+            ptr tap 1
+            wait_for "Escape did not close Shelf" closed
+            hidden
+            approach move 920 360 pause 450 release 272
+            wait_for "next incoming drag did not restore dock-off pill" pill
+            [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+            test -f "$H/Docs/held.txt"
+            stable_grim "$OUT/returned.png"
+          '
+          echo "PASS native edge dismiss, exact held file, keyboard reopen, and incoming drag restore"
+          PROBE
+          bash -n /tmp/shelf-edge-replay.sh
+      - name: Prepare renderer and Ubuntu toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp tools/.shelf-edge-ubuntu.XXXXXX)
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-shelf-edge-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-gi gir1.2-gtk-4.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" shelf-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M shelf-test
+          DOCKER
+      - name: Build Andromeda and Shell
+        run: |
+          mkdir -p shelf-edge-proof
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src andromeda-shelf-edge-verify \
+            bash -eux -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client \
+            2>&1 | tee shelf-edge-proof/compositor-build.log
+          ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so shelf_test \
+            2>&1 | tee shelf-edge-proof/shell-build.log
+          BUILD
+      - name: Park from GTK, dismiss without clearing or moving focus, and restore
+        run: |
+          set -euo pipefail
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -v /tmp/shelf-edge-replay.sh:/tmp/shelf-edge-replay.sh:ro -w /src andromeda-shelf-edge-verify \
+            bash -eux -o pipefail <<'REPLAY'
+          git config --global --add safe.directory /src
+          meson test -C shell/build-debug --no-rebuild --print-errorlogs shelf | tee shelf-edge-proof/unit.log
+          for trial in 1 2; do
+            OUT="$PWD/shelf-edge-proof/trial-$trial" bash /tmp/shelf-edge-replay.sh 2>&1 | tee "shelf-edge-proof/native-$trial.log"
+          done
+          REPLAY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shelf-edge-native
+          path: shelf-edge-proof/
