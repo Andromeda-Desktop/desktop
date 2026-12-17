@@ -120,6 +120,7 @@ private:
   void applyScrollOffsetValue(float offset, bool allowOverscroll = false);
   void releaseDrag();
   void stopScrollAnimation();
+  void jumpTo(float offset);
   void animateScrollTo(float target, float velocityPxPerS = 0.0F);
   void startFling();
   void settlePage(float velocityPxPerMs);
@@ -173,6 +174,9 @@ private:
   bool m_showScrollbar = true;
   bool m_reserveScrollbarGutter = false;
   bool m_dragging = false;
+  // The pointer moves the content (wheel, touchpad, drag, scrollbar): hover follows the rows passing under it.
+  // A scroll the app asks for (keyboard highlight, scroll into view) leaves hover until the pointer moves.
+  bool m_pointerScroll = false;
   float m_pageStep = 0.0F;
   ScrollOrientation m_orientation = ScrollOrientation::Vertical;
 };
