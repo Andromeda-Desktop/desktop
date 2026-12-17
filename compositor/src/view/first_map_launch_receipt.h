@@ -10,6 +10,20 @@
 
 namespace andromeda {
 
+  enum class OpeningRestorePhase { Configure, Map };
+
+  // A guarded document is a new root, never a crash/session recovery. Its
+  // placement comes from the original Open, not an app-wide restore record.
+  // Ordinary roots still inspect without consuming until their first map.
+  [[nodiscard]] constexpr std::optional<bool> openingRestoreConsumption(
+      bool guardedDocumentRoot, OpeningRestorePhase phase
+  ) {
+    if (guardedDocumentRoot) {
+      return std::nullopt;
+    }
+    return phase == OpeningRestorePhase::Map;
+  }
+
   // A one-shot observation of the result of policy that the compositor has
   // ALREADY authorized. This is not an activation grant or a placement rule.
   // The caller binds this to the exact destination root's first map and

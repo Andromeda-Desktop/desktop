@@ -156,4 +156,34 @@ ANDROMEDA_TEST(delayedReplyRechecksPlacement) {
   CHECK(!receipt.take(7));
 }
 
+ANDROMEDA_TEST(guardedRootLeavesBothRestoreRecordsForOrdinaryRecovery) {
+  bool crashRecord = true;
+  bool xdgRecord = true;
+  int crashLookups = 0;
+  int xdgLookups = 0;
+  const auto configureOrMap = [&](bool guarded, OpeningRestorePhase phase) {
+    if (const auto consume = openingRestoreConsumption(guarded, phase)) {
+      ++crashLookups;
+      ++xdgLookups;
+      if (*consume) {
+        crashRecord = false;
+        xdgRecord = false;
+      }
+    }
+  };
+
+  // Ordinary configure may inspect both records; the fresh, rejected document
+  // root cannot inspect or consume them at map or on a later remap.
+  configureOrMap(false, OpeningRestorePhase::Configure);
+  configureOrMap(true, OpeningRestorePhase::Configure);
+  configureOrMap(true, OpeningRestorePhase::Map);
+  configureOrMap(true, OpeningRestorePhase::Map);
+  CHECK(crashRecord && xdgRecord);
+  CHECK(crashLookups == 1 && xdgLookups == 1);
+
+  configureOrMap(false, OpeningRestorePhase::Map);
+  CHECK(!crashRecord && !xdgRecord);
+  CHECK(crashLookups == 2 && xdgLookups == 2);
+}
+
 int main() { return RUN_TESTS(); }
