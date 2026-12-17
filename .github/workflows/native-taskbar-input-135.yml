@@ -1,0 +1,257 @@
+name: Native Taskbar pin, overflow and two-workspace input
+on:
+  push:
+    branches: [ci/native-taskbar-input-135-retry]
+    paths: [.github/workflows/native-taskbar-input-135.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Pin both inputs and stage the shared transport on scratch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 7f7c4a56a35ba318ba576d88a72ba1740b1fa74e
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/native-taskbar-input-135.yml
+          test "$(git hash-object shell/src/shell/bar/widgets/taskbar_widget.cpp)" = 21f75c030b054dde272ec84fa735615da6e6c727
+          dep=c4316e4f9104bd117f383793da958ad247663752
+          git fetch --no-tags --depth=1 https://github.com/Andromeda-Desktop/desktop.git "$dep"
+          test "$(git rev-parse FETCH_HEAD)" = "$dep"
+          git show "$dep:shell/src/system/desktop_entry.cpp" > "shell/src/system/desktop_entry.cpp"
+          test "$(git hash-object shell/src/system/desktop_entry.cpp)" = 50f72637a82f45bd6b010f494b3a2b2458172a66
+          git show "$dep:shell/src/system/desktop_entry_launch.cpp" > "shell/src/system/desktop_entry_launch.cpp"
+          test "$(git hash-object shell/src/system/desktop_entry_launch.cpp)" = b51ec527d07a671601b2a4baaa828468be88616f
+          git show "$dep:tests/e2e/launcher_start_files_bus.py" > tests/e2e/taskbar_bus_fixture.py
+          # #135 predates the private-bus config selector. Same test-only seam as #141.
+          python3 - <<'PATCH'
+          from pathlib import Path
+          p=Path("tests/e2e/lib.sh")
+          old='--config-file="$ROOT/tests/e2e/private-bus.conf"'; assert p.read_text().count(old)==1
+          p.write_text(p.read_text().replace(old,'--config-file="${PRIVATE_BUS_CONFIG:-$ROOT/tests/e2e/private-bus.conf}"'))
+          PATCH
+          cat > tests/e2e/taskbar_marker.py <<'FIXTURE'
+          """Derive click targets from actual composited pixels/OCR, not estimated slots."""
+          import csv, io, statistics, subprocess, sys
+          from PIL import Image
+          mode,path=sys.argv[1:3]; im=Image.open(path).convert('RGB'); w,h=im.size
+          if mode in ('strip','overflow'):
+              # Red and blue high, green low: the fixture's unique icon color.
+              bands=[]
+              for x in range(w):
+                  ys=[y for y in range(h-55,h) if (lambda c:c[0]>165 and c[1]<95 and c[2]>165)(im.getpixel((x,y)))]
+                  if len(ys)<4: continue
+                  if not bands or bands[-1][-1][0]+1!=x: bands.append([])
+                  bands[-1].append((x,statistics.median(ys)))
+              centers=[(round(statistics.mean(x for x,_ in b)),round(statistics.median(y for _,y in b))) for b in bands if len(b)>=6]
+              if mode=='strip':
+                  if len(centers)!=1: sys.exit(1)
+                  print(*centers[0])
+              else:
+                  if not 2<=len(centers)<45: sys.exit(1)
+                  pitch=round(statistics.median(b[0]-a[0] for a,b in zip(centers,centers[1:])))
+                  x,y=centers[-1]; x+=pitch
+                  if not 0<=x<w or pitch<15: sys.exit(1)
+                  print(x,y,len(centers))
+          else:
+              label=sys.argv[3]
+              # Keep rendering coordinates after scaling; crop out the bottom bar. The isolated scene
+              # has no other text for these exact words. Select the uppermost visible matching row.
+              im=im.crop((0,0,w,h-48)).resize((2*w,2*(h-48)))
+              data=io.BytesIO(); im.save(data,format='PNG')
+              rows=csv.DictReader(subprocess.run(['tesseract','stdin','stdout','--psm','11','tsv'],input=data.getvalue(),capture_output=True,check=True).stdout.decode().splitlines(),delimiter='\t')
+              pts=[((int(r['left'])+int(r['width'])/2)/2,(int(r['top'])+int(r['height'])/2)/2) for r in rows if r['text'].strip()==label]
+              if not pts: sys.exit(1)
+              print(*(round(v) for v in min(pts,key=lambda xy:xy[1])))
+          FIXTURE
+          cat > tests/e2e/taskbar_clicks.sh <<'FIXTURE'
+          pointer="$(dirname "$ANDROMEDA")/tests/pointer-client"
+          client="$(dirname "$ANDROMEDA")/tests/unmap-client"
+          read -r ow oh < <("$ANDROMEDA" outputs --json | jq -r '.[0].logical_size|"\(.width) \(.height)"')
+          [[ $ow == 1280 && $oh == 720 ]] || { echo "unexpected headless geometry"; exit 1; }
+          click() { "$pointer" "$ow" "$oh" move "$1" "$2" click "${3:-272}" >/dev/null; }
+          # Confirm a fresh frame rather than using a previously located control in a different state.
+          locate() {
+            local mode=$1 label=${2:-x}
+            for _ in $(seq 1 15); do
+              if grim "$RUNTIME/frame.png" && python3 -I "$here/taskbar_marker.py" "$mode" "$RUNTIME/frame.png" "$label" > "$RUNTIME/point";then return 0; fi
+              sleep .15
+            done
+            echo "No rendered target: $mode $label" >&2; return 1
+          }
+          bar_reserved() { "$ANDROMEDA" outputs --json | jq -e '.[0].usable_area.height|type=="number" and .>0 and .<720' >/dev/null; }
+          active() { "$ANDROMEDA" workspaces --json | jq -er '.[]|select(.output=="HEADLESS-1" and .active)|.id'; }
+          workspace_two() { "$ANDROMEDA" workspaces --json | jq -er '.[]|select(.output=="HEADLESS-1" and .active and .index==2)|.id'; }
+          window_id() { "$ANDROMEDA" windows --json | jq -er 'map(select(.title=="taskbar-native-fixture"))|if length==1 then .[0].id else empty end'; }
+          window_gone() { "$ANDROMEDA" windows --json | jq -e 'all(.[]; .title!="taskbar-native-fixture")' >/dev/null; }
+          id=dev.andromeda.Board00
+          matches() { cmp -s "$OUT/launches" "$RUNTIME/expected"; }
+          record() {
+            printf '%s\n' "$1" >> "$RUNTIME/expected"
+            WAIT_S=6 wait_for "wrong D-Bus call for input" matches
+            # settle any subsequent stray duplicate. Cold service ownership is separately checked.
+            settle_shell; sleep .25; matches
+          }
+          : > "$RUNTIME/expected"
+          WAIT_S=10 wait_for "taskbar did not reserve its bottom row" bar_reserved
+          home=$(active); [[ -n $home ]]
+          if [[ $kind == pin ]]; then
+            APP_ID=$id "$client" taskbar-native-fixture 280 180 >"$OUT/window.log" 2>&1 & old=$!
+            wait_for "fixture window didn't map" window_id
+            settle_shell
+            # Read rendered tile coordinates after the real window and its icon are available.
+            locate strip; read -r x y < "$RUNTIME/point"; click "$x" "$y" 273
+            locate menu Pin; read -r x y < "$RUNTIME/point"; click "$x" "$y"
+            pinned() { grep -qF "$id" "$HOME/.local/state/andromeda/shell/overrides.toml"; }
+            wait_for "pin was not persisted" pinned
+            kill "$old"; wait "$old" || true
+            wait_for "fixture window did not close" window_gone
+            settle_shell
+            locate strip; read -r x y < "$RUNTIME/point"
+            # No window remains: cold activation must be the ordinary Activate on the configured pin.
+            [[ ! -s "$OUT/providers" ]]
+            click "$x" "$y"; record "$id Activate"
+            [[ $(cat "$OUT/providers") == "$id" ]]
+            # Make an actual matching remote window and switch away. A primary pin click must not
+            # switch back to, move or minimize it; the provider receives the documented New Window action.
+            APP_ID=$id "$client" taskbar-native-fixture 280 180 >"$OUT/remote.log" 2>&1 &
+            wait_for "remote candidate didn't map" window_id
+            remote=$(window_id)
+            original=$("$ANDROMEDA" windows --json | jq -cer --arg id "$remote" '.[]|select((.id|tostring)==$id)|[.workspace,.minimized]')
+            jq -e --arg home "$home" '.[0]==$home and .[1]==false' <<< "$original" >/dev/null
+            "$ANDROMEDA" msg workspace-switch:2 >/dev/null
+            wait_for "workspace 2 never became active" workspace_two
+            settle_shell; away_id=$(workspace_two); [[ -n $away_id && $away_id != "$home" ]]
+            locate strip; read -r x y < "$RUNTIME/point"; click "$x" "$y"
+            record "$id ActivateAction new-window"
+            [[ $(active) == "$away_id" && $(cat "$OUT/providers") == "$id" ]]
+            "$ANDROMEDA" windows --json | jq -e --arg id "$remote" --argjson orig "$original" 'any(.[]; (.id|tostring)==$id and [.workspace,.minimized]==$orig)' >/dev/null
+            echo 'PASS native click-to-pin, cold pinned launch, warm workspace-local new window dispatch'
+          else
+            settle_shell
+            locate overflow; read -r x y number_shown < "$RUNTIME/point"
+            # #135 assigns hidden items in original order; all are inactive pins. The first popup
+            # row's matching bus ID is computed from actual visible icon count, not a fixed slot.
+            printf -v target 'dev.andromeda.Board%02d' "$number_shown"
+            click "$x" "$y"; locate menu Lemon; read -r x y < "$RUNTIME/point"; click "$x" "$y"
+            record "$target Activate"
+            [[ $(cat "$OUT/providers") == "$target" && $(active) == "$home" ]]
+            echo 'PASS native overflow click and exact hidden pin activation'
+          fi
+          FIXTURE
+          cat > tests/e2e/taskbar_scenarios.sh <<'FIXTURE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          kind=$1
+          here=$(cd "$(dirname "$0")" && pwd); export here kind
+          source "$here/lib.sh"
+          # Service activation is confined to this test's temporary service directory.
+          mkdir -p "$RUNTIME/services" "$RUNTIME/home/.local/share/applications" "$OUT"
+          sed "s|</busconfig>|<servicedir>$RUNTIME/services</servicedir></busconfig>|" "$here/private-bus.conf" > "$RUNTIME/private.conf"
+          export PRIVATE_BUS_CONFIG=$RUNTIME/private.conf
+          boot_headless 1
+          sed -i '/^\[shell\]$/a app_icon_colorize = false' "$RUNTIME/home/.config/andromeda/shell/config.toml"
+          : > "$OUT/launches"
+          cat > "$RUNTIME/marker.svg" <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#ff00ff"/></svg>
+          SVG
+          total=1; [[ $kind != overflow ]] || total=46
+          pins=()
+          for ((i=0;i<total;i++)); do
+            printf -v id 'dev.andromeda.Board%02d' "$i"; pins+=("\"$id\"")
+            cat > "$RUNTIME/home/.local/share/applications/$id.desktop" <<ENTRY
+          [Desktop Entry]
+          Type=Application
+          Name=Lemon
+          DBusActivatable=true
+          Icon=$RUNTIME/marker.svg
+          StartupWMClass=$id
+          Actions=new-window;
+
+          [Desktop Action new-window]
+          Name=New Window
+          ENTRY
+            cat > "$RUNTIME/services/$id.service" <<SERVICE
+          [D-BUS Service]
+          Name=$id
+          Exec=/usr/bin/python3 -I "$here/taskbar_bus_fixture.py" "$id" "$OUT" false
+          SERVICE
+          done
+          pinlist=""; if [[ $kind == overflow ]]; then pinlist=$(IFS=,; echo "${pins[*]}"); fi
+          cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<CFG
+          [bar.default]
+          position = "bottom"
+          islands = false
+          start = []
+          center = ["windows_taskbar"]
+          end = []
+          thickness = 48
+          margin_ends = 0
+          margin_edge = 0
+          padding = 0
+          widget_spacing = 0
+          [widget.windows_taskbar]
+          type = "taskbar"
+          only_active_workspace = true
+          group_by_workspace = false
+          show_running = true
+          prefer_symbolic_icons = false
+          window_previews = false
+          show_window_title = false
+          active_opacity = 1.0
+          inactive_opacity = 1.0
+          cell_size = 44
+          pinned_opacity = 1.0
+          pinned = [$pinlist]
+          [dock]
+          enabled=false
+          CFG
+          with_noctalia 'source "$here/taskbar_clicks.sh"'
+          FIXTURE
+          bash -n tests/e2e/taskbar_scenarios.sh; bash -n tests/e2e/taskbar_clicks.sh
+      - name: Prepare native Ubuntu 26.04 software compositor
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf || { sudo apt-get update -qq; sudo apt-get install -y "linux-modules-extra-$(uname -r)"; sudo modprobe udmabuf; }
+          sudo chgrp "$(id -g)" /dev/udmabuf; sudo chmod 660 /dev/udmabuf
+          # The stock script archives the full tree into cache. We need only its pinned package recipe.
+          sed -n '/^FROM ubuntu:/,/^EOF$/p' tools/ubuntu-build.sh | sed '$d;s|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:26.04|' > "$RUNNER_TEMP/Dockerfile"
+          grep -Fxq 'FROM public.ecr.aws/lts/ubuntu:26.04' "$RUNNER_TEMP/Dockerfile"
+          cat >> "$RUNNER_TEMP/Dockerfile" <<EOF
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps tesseract-ocr tesseract-ocr-eng
+          RUN groupadd -o -g $(id -g) replay && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M replay
+          EOF
+          docker build -t taskbar-native - < "$RUNNER_TEMP/Dockerfile"
+      - name: Build unmodified compositor and integrated Shell
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src taskbar-native bash -eu -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          pkg-config --exists xcb-xtest 'libei-1.0 >= 1.3'
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -C compositor/build-debug -j4 andromeda tests/unmap-client tests/pointer-client
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -C shell/build-debug -j4 andromeda-shell andromeda-shell.so
+          BUILD
+      - name: Replay real input in two private compositor sessions
+        run: |
+          docker run --rm -i --network none --user "$(id -u):$(id -g)" --device /dev/udmabuf -e HOME=/tmp -e LC_ALL=C.UTF-8 -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src taskbar-native bash -eu -o pipefail <<'TEST'
+          for cmd in grim tesseract dbus-daemon jq; do command -v "$cmd" >/dev/null; done
+          tesseract --list-langs | grep -Fxq eng
+          /usr/bin/python3 -I -c 'from PIL import Image; import dbus; from gi.repository import GLib'
+          failed=0
+          for kind in pin overflow; do
+            OUT=$(mktemp -d); export OUT
+            if timeout -k 5s 120s bash tests/e2e/taskbar_scenarios.sh "$kind"; then
+              printf 'PASS replay: %s\n' "$kind"
+            else
+              printf 'FAILED replay: %s\n' "$kind"
+              failed=1
+            fi
+          done
+          test "$failed" = 0
+          TEST
