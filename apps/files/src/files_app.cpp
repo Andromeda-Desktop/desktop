@@ -4,12 +4,14 @@
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "dbus/session_bus.h"
+#include "design_tokens.h"
 #include "files_window.h"
 #include "i18n/i18n.h"
 #include "job_text.h"
 #include "protocols/uri.h"
 #include "tag_manager_sheet.h"
 #include "terminal_pane.h"
+#include "ui/controls/input.h"
 #include "select_pattern_sheet.h"
 #include "smart_folder_sheet.h"
 
@@ -40,8 +42,8 @@ namespace {
   constexpr std::uint32_t kPrintMinWidth = 760;
   constexpr std::uint32_t kPrintMinHeight = 480;
   // Open With (mockup §4) and the Access dialog (FILES-UI-SPEC §11).
-  constexpr std::uint32_t kChooserWidth = 416;
-  constexpr std::uint32_t kChooserHeight = 560;
+  std::uint32_t chooserWidth() { return static_cast<std::uint32_t>(Tokens::componentDialogWidth); }
+  constexpr std::uint32_t kChooserHeight = 640;
   constexpr std::uint32_t kAccessWidth = 400;
   constexpr std::uint32_t kAccessHeight = 280;
   constexpr std::uint32_t kDialogMinHeight = 240;
@@ -321,8 +323,8 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
 }
 
 void FilesApp::openChooser(std::uint64_t id, const AppChooserPortal::ChooseRequest& request) {
-  AppWindow& window = addWindow({.appId = info().id, .title = i18n::tr("files.window.open-with"), .stateKey = "open-with", .width = kChooserWidth,
-                                 .height = kChooserHeight, .minWidth = kChooserWidth, .minHeight = kDialogMinHeight,
+  AppWindow& window = addWindow({.appId = info().id, .title = i18n::tr("files.window.open-with"), .stateKey = "open-with", .width = chooserWidth(),
+                                 .height = kChooserHeight, .minWidth = chooserWidth(), .minHeight = kDialogMinHeight,
                                  .parentWindow = request.parentWindow});
   Dialog& dialog = m_dialogs[&window];
   dialog.id = id;
@@ -335,7 +337,8 @@ void FilesApp::openChooser(std::uint64_t id, const AppChooserPortal::ChooseReque
           closeWindow(window);
         }
       },
-      [&window] { window.requestRebuild(); });
+      [&window] { window.requestRebuild(); },
+      [&window](Input& input) { window.input().setFocus(input.inputArea()); });
   window.setContentBuilder([chooser = dialog.chooser.get(), &window](Renderer&, float, float) {
     return chooser->build(window.uiScale());
   });

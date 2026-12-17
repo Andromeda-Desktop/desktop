@@ -5,6 +5,7 @@
 #include "core/files/file_info.h"
 #include "design_tokens.h"
 #include "details_pane.h"
+#include "file_icon_node.h"
 #include "i18n/i18n.h"
 #include "portal_sheets.h"
 #include "render/core/renderer.h"
@@ -33,32 +34,6 @@ namespace {
   constexpr float kSheetWidth = 576.0F; // mockup .cf
   constexpr float kMergeWidth = 456.0F; // mockup .cf-merge
   constexpr std::int64_t kNsPerDay = 86'400'000'000'000;
-
-  // A file icon bound at the first layout, when the renderer is there.
-  class IconNode final : public Node {
-  public:
-    IconNode(FileInfo info, fs::path path, ThumbnailService* thumbnails, float size)
-        : m_info(std::move(info)), m_path(std::move(path)), m_thumbnails(thumbnails) {
-      m_icon = static_cast<FileIcon*>(addChild(std::make_unique<FileIcon>(size)));
-      setSize(size, size);
-    }
-
-  protected:
-    void doLayout(Renderer& renderer) override {
-      if (!m_bound) {
-        m_icon->bind(renderer, m_info, m_path, m_thumbnails);
-        m_bound = true;
-      }
-      m_icon->layout(renderer);
-    }
-
-  private:
-    FileInfo m_info;
-    fs::path m_path;
-    ThumbnailService* m_thumbnails;
-    FileIcon* m_icon = nullptr;
-    bool m_bound = false;
-  };
 
   // A click area the size of its one child: a plain InputArea measures as zero, so a row would give it no height.
   class CardArea final : public InputArea {
@@ -160,7 +135,7 @@ std::unique_ptr<Node> ConflictSheet::buildMerge(float s) {
                          .width = kMergeWidth * s});
   auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
   if (const auto folder = statFile(m_info.target)) {
-    head->addChild(std::make_unique<IconNode>(*folder, m_info.target, m_thumbnails, kThumb * s));
+    head->addChild(std::make_unique<FileIconNode>(*folder, m_info.target, m_thumbnails, kThumb * s));
   }
   auto titles = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   titles->addChild(ui::label({.text = i18n::tr("files.conflict.folder-exists", "name", m_info.target.filename().string(), "folder", m_info.target.parent_path().filename().string()),
@@ -197,7 +172,7 @@ std::unique_ptr<Node> ConflictSheet::buildMerge(float s) {
                           .height = Tokens::sizeControlM * s});
       const fs::path inside = m_info.target / path;
       if (const auto info = statFile(inside)) {
-        row->addChild(std::make_unique<IconNode>(*info, inside, m_thumbnails, Tokens::spaceP20 * s));
+        row->addChild(std::make_unique<FileIconNode>(*info, inside, m_thumbnails, Tokens::spaceP20 * s));
       }
       row->addChild(ui::label({.text = path.string(), .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label1),
                                .maxLines = 1, .ellipsize = TextEllipsize::Middle, .flexGrow = 1.0F}));
@@ -236,7 +211,7 @@ std::unique_ptr<Node> ConflictSheet::build(float s) {
   // Head: thumbnail, "“name” is already in <folder>", the job line.
   auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
   if (source) {
-    head->addChild(std::make_unique<IconNode>(*source, m_info.source, m_thumbnails, kThumb * s));
+    head->addChild(std::make_unique<FileIconNode>(*source, m_info.source, m_thumbnails, kThumb * s));
   }
   auto titles = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   titles->addChild(ui::label({.text = i18n::tr("files.conflict.already-in", "name", m_info.target.filename().string(), "folder", m_info.target.parent_path().filename().string()),
@@ -276,7 +251,7 @@ std::unique_ptr<Node> ConflictSheet::build(float s) {
                             .clipChildren = true, .height = kPreviewHeight * s});
       if (info) {
         // Videos and documents show their thumbnail as large as the preview allows.
-        pv->addChild(std::make_unique<IconNode>(*info, path, m_thumbnails, (kPreviewHeight - Tokens::spaceP16) * s));
+        pv->addChild(std::make_unique<FileIconNode>(*info, path, m_thumbnails, (kPreviewHeight - Tokens::spaceP16) * s));
       }
       if (mediaInfo.seconds) {
         // Mockup .cf-card .pv .dur (600 10; caption 11 is the smallest type token): white on black 55 %, padding 2 4, r4, 4 in from the corner.
