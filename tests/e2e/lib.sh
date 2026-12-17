@@ -11,7 +11,7 @@ RUNTIME=$(mktemp -d /tmp/dsk.XXXX)
 source "$ROOT/tests/headless.sh"
 trap rm_runtime EXIT
 
-# boot_headless OUTPUTS: start Andromeda with that many headless outputs; its log goes to $OUT/andromeda.log. The private
+# boot_headless OUTPUTS [layered]: start Andromeda with that many headless outputs; its log goes to $OUT/andromeda.log. The private
 # bus is its session and system bus, so the host's power profile, keymap and logind never reach a test.
 # SLEEP_ON_TEST_BUS=1: the compositor holds the logind sleep it follows on the private bus.
 boot_headless() {
@@ -31,9 +31,16 @@ boot_headless() {
   # NESTED_PARENT (a parent Wayland socket path): one output as a window on that session, with its GPU and vsync.
   local nested=() session_bus=$BUS_ADDRESS
   [[ -n ${NESTED_PARENT:-} ]] && nested=(WLR_BACKENDS=wayland "WAYLAND_DISPLAY=$NESTED_PARENT")
+  local config="$RUNTIME/andromeda.toml" config_env=()
+  if [[ ${2:-} == layered ]]; then
+    # Without -c the compositor reads the packaged shortcuts and the private XDG root.
+    ln "$config" "$RUNTIME/home/.config/andromeda/config.toml"
+    config=""
+    config_env=("XDG_CONFIG_HOME=$RUNTIME/home/.config")
+  fi
   # A test that links $RUNTIME/bus to the real user bus gives the compositor the real systemd user manager.
   [[ -S $RUNTIME/bus ]] && session_bus=unix:path=$RUNTIME/bus
-  headless_compositor "$RUNTIME" "$1" "$RUNTIME/andromeda.toml" DBUS_SESSION_BUS_ADDRESS="$session_bus" \
+  headless_compositor "$RUNTIME" "$1" "$config" "${config_env[@]}" DBUS_SESSION_BUS_ADDRESS="$session_bus" \
     DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" XDG_STATE_HOME="$RUNTIME/home/.local/state" \
     ${SLEEP_ON_TEST_BUS:+ANDROMEDA_TEST_SLEEP_HOLD=1} "${nested[@]}" > "$OUT/andromeda.log" 2>&1 &
   # The IPC socket comes after the Wayland socket (server.cpp creates Ipc later); `msg` needs it.

@@ -10,7 +10,12 @@ if [[ -e $ROOT/compositor/build-debug/andromeda_data_dir.h ]] &&
   echo 'SKIP: configure compositor bindir to the private shell build directory'
   exit 77
 fi
-boot_headless 1
+export SHORTCUT_FIXTURE=${1:-current}
+case $SHORTCUT_FIXTURE in
+  current|explicit) boot_headless 1 ;;
+  copied|included|custom|redundant) boot_headless 1 layered ;;
+  *) echo "Usage: $0 [current|explicit|copied|included|custom|redundant]" >&2; exit 2 ;;
+esac
 cat >> "$RUNTIME/andromeda.toml" <<'TOML'
 focus_on_activate = false
 [layout]
@@ -20,9 +25,18 @@ match.app_id = "^dev.noctalia.Noctalia$"
 default_floating = false
 [output.HEADLESS-1]
 workspaces = 3
-[keybinds]
-"Mod+I" = { action = "shell:settings-open", repeat = false }
 TOML
+binding='"Mod+I" = { action = "shell:settings-toggle", repeat = false }'
+case $SHORTCUT_FIXTURE in
+  current) binding='"Mod+I" = { action = "shell:settings-open", repeat = false }' ;;
+  included)
+    printf '\n[include]\nfiles = ["shortcuts.toml"]\n' >> "$RUNTIME/andromeda.toml"
+    printf '[keybinds]\n%s\n' "$binding" > "$RUNTIME/home/.config/andromeda/shortcuts.toml"
+    binding="" ;;
+  redundant) binding='"Mod+I" = { action = "shell:settings-toggle", repeat = false, allow_when_locked = false }' ;;
+  custom) binding='"Mod+I" = { action = "shell:settings-toggle", repeat = false, cooldown_ms = 30 }' ;;
+esac
+[[ -z $binding ]] || printf '\n[keybinds]\n%s\n' "$binding" >> "$RUNTIME/andromeda.toml"
 run "$ANDROMEDA" msg config-reload > /dev/null
 
 with_noctalia '
@@ -58,6 +72,21 @@ with_noctalia '
   settle_shell
   settle_shell
   unchanged || fail "program action caused a move or activation"
+  if [[ $SHORTCUT_FIXTURE == included || $SHORTCUT_FIXTURE == custom || $SHORTCUT_FIXTURE == explicit || $SHORTCUT_FIXTURE == redundant ]]; then
+    shortcut
+    unchanged || fail "settings summon changed an intentional toggle"
+    "$ANDROMEDA" msg workspace-previous > /dev/null
+    focused() { settings | jq -e "length == 1 and .[0].active" > /dev/null; }
+    poll_for 5 focused || fail "could not refocus the original Settings window"
+    shortcut
+    settings | jq -e "length == 0" > /dev/null || fail "intentional toggle was swallowed"
+    echo "PASS: preserved intentionally configured Settings toggle ($SHORTCUT_FIXTURE)"
+    exit 0
+  fi
+  if [[ $SHORTCUT_FIXTURE == copied ]]; then
+    grep -Fq "Mod+I = '\''shell:settings-toggle'\''" "$OUT/andromeda.log" ||
+      fail "copied settings shortcut was not migrated"
+  fi
   # Observe the compositor events too: checking just the last active workspace could
   # miss a switch to the source followed by an immediate switch back.
   events="$RUNTIME/settings-workspaces.jsonl"
