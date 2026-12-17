@@ -364,6 +364,8 @@ void PlayerApp::open(const std::vector<std::string>& uris, const std::string& ac
     auto submitted = std::make_shared<OpenRequest>();
     submitted->hosts = committedHosts();
     if (submitted->hosts.empty()) {
+      kLog.debug("open: no committed host to resolve against; using the legacy route");
+      openSelection(uris, activationToken);
       return;
     }
     m_request = submitted;
