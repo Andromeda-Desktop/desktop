@@ -3428,6 +3428,46 @@ static bool test_glass_exact_whole_pixels(struct fixture* fixture) {
   return ok;
 }
 
+// At scale 1.5 a 7 x 5 node at (1, 1) has edges on half pixels (1.5, 10.5 and 12, 9): a liquid shape that fills it
+// is its quad, so it draws its own outline whether the node also carries quad corners or not.
+static bool test_glass_exact_fills_half_pixel_node(struct fixture* fixture) {
+  static const float black[4] = {0, 0, 0, 1};
+  uint8_t pixels[2][TEST_WIDTH * TEST_HEIGHT][4];
+  bool ok = true;
+  for (int corners = 0; ok && corners <= 1; corners++) {
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+    wlr_scene_set_blur_data(scene, 1, 1, 0, 1.5f, 1, 1);
+    wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, black);
+    struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, 7, 5);
+    wlr_scene_node_set_position(&blur->node, 1, 1);
+    wlr_scene_blur_set_corner_radii(blur, corner_radii_all(corners ? 4 : 0));
+    wlr_scene_blur_set_alpha(blur, 0.6f);
+    wlr_scene_blur_set_rim(blur, 0.3f);
+    const struct wlr_fbox shape = {.width = 7, .height = 5};
+    wlr_scene_blur_set_liquid_shape_exact(blur, &shape, 2.0f, 0.0f);
+    struct wlr_buffer* rendered = render_transformed(fixture, output, 1.5f, WL_OUTPUT_TRANSFORM_NORMAL);
+    ok &= check(rendered != NULL, "half-pixel glass renders");
+    if (rendered != NULL) {
+      ok &= check(read_buffer(fixture, rendered, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, pixels[corners]), "pixel readback");
+      wlr_buffer_unlock(rendered);
+    }
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  int worst = 0;
+  for (size_t p = 0; ok && p < (size_t)(TEST_WIDTH * TEST_HEIGHT); p++) {
+    for (int ch = 0; ch < 3; ch++) {
+      const int diff = abs((int)pixels[0][p][ch] - (int)pixels[1][p][ch]);
+      worst = diff > worst ? diff : worst;
+    }
+  }
+  ok &= check(worst <= 2, "a shape that fills a half-pixel node draws its own outline, not the quad's corners");
+  if (!ok) {
+    fprintf(stderr, "  half-pixel node: worst channel difference %d\n", worst);
+  }
+  return ok;
+}
+
 // A 40 x 20 glass shape rotated 45 degrees clockwise about the centre of a 48 x 48 quad: its outline, not the quad or
 // the unrotated box, is the coverage.
 static bool test_glass_rotated(struct fixture* fixture) {
@@ -4185,6 +4225,8 @@ int main(int argc, char* argv[]) {
     ok = test_popup_blur_exact_corners(&fixture);
   } else if (strcmp(argv[1], "glass-exact-whole-pixels") == 0) {
     ok = test_glass_exact_whole_pixels(&fixture);
+  } else if (strcmp(argv[1], "glass-exact-fills-half-pixel-node") == 0) {
+    ok = test_glass_exact_fills_half_pixel_node(&fixture);
   } else if (strcmp(argv[1], "glass-rotated") == 0) {
     ok = test_glass_rotated(&fixture);
   } else if (strcmp(argv[1], "glass-flare-across") == 0) {

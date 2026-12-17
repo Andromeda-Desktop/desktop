@@ -1270,27 +1270,45 @@ static void transform_output_box(struct wlr_box* box, const struct render_data* 
   box->y += data->capture_y;
 }
 
-// A node-local box (logical px) of a node at output-local `x`, `y`, in render coords.
-static struct wlr_box node_box_to_render(int x, int y, struct wlr_box local, const struct render_data* data) {
-  struct wlr_box box = {
-      .x = (int)round(x * data->scale) + (int)lround(local.x * data->scale),
-      .y = (int)round(y * data->scale) + (int)lround(local.y * data->scale),
-      .width = (int)lround(local.width * data->scale),
-      .height = (int)lround(local.height * data->scale),
-  };
-  wlr_box_transform(&box, &box, wlr_output_transform_invert(data->transform), data->trans_width, data->trans_height);
+// The node-local box (logical px) of `node` at output-local `x`, `y`, in untransformed render px: the node's own quad
+// (transform_output_box) stretched over the node, so a box that fills the node lands on that quad's whole pixels.
+static struct wlr_fbox node_local_to_quad(
+    struct wlr_scene_node* node, int x, int y, struct wlr_fbox local, const struct render_data* data
+) {
+  struct wlr_box quad = {.x = x, .y = y};
+  scene_node_get_size(node, &quad.width, &quad.height);
+  const int width = quad.width;
+  const int height = quad.height;
+  const bool touches_right = width > 0 && x + width == data->logical.width;
+  const bool touches_bottom = height > 0 && y + height == data->logical.height;
+  scale_box(&quad, data->scale);
+  if (touches_right) {
+    quad.width = data->trans_width - quad.x;
+  }
+  if (touches_bottom) {
+    quad.height = data->trans_height - quad.y;
+  }
+  const double sx = width > 0 ? (double)quad.width / width : data->scale;
+  const double sy = height > 0 ? (double)quad.height / height : data->scale;
+  return (struct wlr_fbox){quad.x + local.x * sx, quad.y + local.y * sy, local.width * sx, local.height * sy};
+}
+
+static struct wlr_box node_box_to_render(
+    struct wlr_scene_node* node, int x, int y, struct wlr_box local, const struct render_data* data
+) {
+  const struct wlr_fbox f = node_local_to_quad(node, x, y, (struct wlr_fbox){local.x, local.y, local.width, local.height}, data);
+  const int x1 = (int)round(f.x);
+  const int y1 = (int)round(f.y);
+  struct wlr_box box = {x1, y1, (int)round(f.x + f.width) - x1, (int)round(f.y + f.height) - y1};  wlr_box_transform(&box, &box, wlr_output_transform_invert(data->transform), data->trans_width, data->trans_height);
   box.x += data->capture_x;
   box.y += data->capture_y;
   return box;
 }
 
-static struct wlr_fbox node_fbox_to_render(int x, int y, struct wlr_fbox local, const struct render_data* data) {
-  struct wlr_fbox box = {
-      .x = round(x * data->scale) + local.x * data->scale,
-      .y = round(y * data->scale) + local.y * data->scale,
-      .width = local.width * data->scale,
-      .height = local.height * data->scale,
-  };
+static struct wlr_fbox node_fbox_to_render(
+    struct wlr_scene_node* node, int x, int y, struct wlr_fbox local, const struct render_data* data
+) {
+  struct wlr_fbox box = node_local_to_quad(node, x, y, local, data);
   wlr_fbox_transform(&box, &box, wlr_output_transform_invert(data->transform), data->trans_width, data->trans_height);
   box.x += data->capture_x;
   box.y += data->capture_y;
@@ -4942,7 +4960,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .liquid_box =
             wlr_box_empty(&blur->liquid_box)
                 ? (struct wlr_box){0}
-                : node_box_to_render(x, y, blur->liquid_box, data),
+                : node_box_to_render(node, x, y, blur->liquid_box, data),
         .liquid_radius = blur->liquid_radius * data->scale,
         .liquid_rotation = blur->liquid_exact.width > 0.0 ? rotation_to_render(blur->liquid_rotation, data) : 0.0f,
         .flare_across = blur->flare_across,
@@ -4954,7 +4972,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       blur_options.liquid_exact_clip = blur_options.liquid_rotation == 0.0f && blur->liquid_radius > 0.0f
           && (fx_corner_radii_is_empty(&blur->corners) || wlr_box_equal(&blur_options.liquid_box, &dst_box));
       const struct wlr_box* box = &blur_options.liquid_box;
-      const struct wlr_fbox exact = node_fbox_to_render(x, y, blur->liquid_exact, data);
+      const struct wlr_fbox exact = node_fbox_to_render(node, x, y, blur->liquid_exact, data);
       blur_options.liquid_frac[0] = (float)(exact.x - box->x);
       blur_options.liquid_frac[1] = (float)(exact.y - box->y);
       blur_options.liquid_frac[2] = (float)(exact.width - box->width);
@@ -4964,7 +4982,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     blur_options.merge.reach = (float)blur->liquid_merge.reach * data->scale;
     for (int i = 0; i < blur->liquid_merge.count; i++) {
       const struct wlr_box b = blur->liquid_merge.boxes[i];
-      blur_options.merge.boxes[i] = node_box_to_render(x, y, b, data);
+      blur_options.merge.boxes[i] = node_box_to_render(node, x, y, b, data);
       blur_options.merge.radii[i] = (float)blur->liquid_merge.radii[i] * data->scale;
     }
     if (data->output->glass_light.reach > 0.0f) {
@@ -4991,7 +5009,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       // A window can reach past the output or lie partly under another: the probe reads only the part shown here.
       // A rotated shape's bounds reach past it: its probe reads the largest upright box inside it.
       const struct wlr_box glass_box = blur_options.liquid_rotation != 0.0f
-          ? rotated_inner_box(node_fbox_to_render(x, y, blur->liquid_exact, data), blur_options.liquid_rotation)
+          ? rotated_inner_box(node_fbox_to_render(node, x, y, blur->liquid_exact, data), blur_options.liquid_rotation)
           : wlr_box_empty(&blur_options.liquid_box) ? dst_box
                                                      : blur_options.liquid_box;
       pixman_region32_t shown;
@@ -5365,7 +5383,7 @@ static int begin_shared_blur_run(
       scene_node_get_size(entries[k].node, &box.width, &box.height);
       transform_output_box(&box, data);
       if (!wlr_box_empty(&blur->liquid_box)) {
-        box = node_box_to_render(node_x, node_y, blur->liquid_box, data);
+        box = node_box_to_render(entries[k].node, node_x, node_y, blur->liquid_box, data);
       }
       const int reach = fx_lens_reach(fminf((float)box.width, (float)box.height), blur->liquid, blur->lens,
                                       data->scale * blur->content_scale);

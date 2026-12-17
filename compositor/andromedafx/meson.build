@@ -357,6 +357,7 @@ if build_tests
     'glass-split-full-corners',
     'popup-blur-exact-corners',
     'glass-exact-whole-pixels',
+    'glass-exact-fills-half-pixel-node',
     'glass-rotated',
     'glass-rotated-probe',
     'glass-flare-across',
