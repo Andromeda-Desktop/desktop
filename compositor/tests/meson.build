@@ -21,6 +21,7 @@ unit_tests = [
   ['screencast-consent', ['unit/screencast_consent.cpp'], []],
   ['configure-state', ['unit/configure_state.cpp'], []],
   ['placement-state', ['unit/placement_state.cpp'], []],
+  ['first-map-launch-receipt', ['unit/first_map_launch_receipt.cpp'], []],
   ['xdg-session-state', ['unit/xdg_session_state.cpp'], []],
   ['gesture-physics', ['unit/gesture_physics.cpp'], []],
   ['presented-crop', ['unit/presented_crop.cpp'], []],

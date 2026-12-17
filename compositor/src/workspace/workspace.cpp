@@ -259,6 +259,7 @@ namespace andromeda {
       return;
     }
     m_active = active;
+    ++m_activationGeneration;
     if (!active) {
       m_group->server()->dismissSnapChrome();
     }
