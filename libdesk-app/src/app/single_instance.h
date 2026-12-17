@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/document_open_bus.h"
+
 #include <functional>
 #include <map>
 #include <memory>
@@ -28,6 +30,7 @@ public:
     // parameter: the string values of the action's parameter (s or as), else empty.
     std::function<void(const std::string& action, const std::vector<std::string>& parameter, const std::string& activationToken)>
         action;
+    document_open_bus::Callbacks documentOpen;
   };
 
   SingleInstance(SessionBus* bus, std::string appId);
