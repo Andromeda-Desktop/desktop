@@ -18,6 +18,7 @@
 #include "job_pill.h"
 #include "share/link_share.h"
 #include "service_menus.h"
+#include "system/launch_context.h"
 #include "phone_page.h"
 #include "storage_page.h"
 #include "ui/files/file_browser.h"
@@ -173,6 +174,8 @@ public:
   [[nodiscard]] FileBrowser& browser() noexcept { return *m_browser; }
 
   void openSelection();
+  [[nodiscard]] app_launch::NativeOpen nativePlayerOpen();
+
   void copySelection(bool cut);
   void paste();
   void pasteInternal();

@@ -234,6 +234,7 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
                 }
               },
           .sessionLost = [this] { quit(0); },
+          .documentOpen = documentOpenCallbacks(),
       }
   );
   if (!m_services->claim(uris, startAction)) {

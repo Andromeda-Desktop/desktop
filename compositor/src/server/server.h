@@ -817,12 +817,17 @@ namespace andromeda {
     bool claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token);
     // Document broker only. Map ownership comes from server resources; app
     // IDs and opaque token strings alone cannot attest receiver identity.
-    bool markDocumentOpen(
+    enum class DocumentOffer : uint32_t { Rejected, ReceiverHere, GuardedRemote };
+    DocumentOffer markDocumentOpen(
         std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
     );
+    [[nodiscard]] bool singleDocumentReceiver(const View& receiver) const;
     bool bindDocumentOpenPlacement(
         std::string_view tokenName, View& candidate,
         const std::shared_ptr<FirstMapPlacementReply>& reply
+    );
+    [[nodiscard]] static bool documentOpenTargetCurrent(
+        const View* target, const wlr_surface* activationSurface, const wlr_xdg_activation_token_v1& token
     );
     static void observeDocumentOpenPlacement(
         View& target, wlr_surface& activationSurface, wlr_xdg_activation_token_v1& token
@@ -1020,6 +1025,8 @@ namespace andromeda {
       bool documentOpenMarked = false;
       bool documentOpenBound = false;
       Ref<View> documentReceiver;
+      Ref<Workspace> documentReceiverWorkspace;
+      Ref<Output> documentReceiverOutput;
       Ref<View> documentTarget;
       std::weak_ptr<FirstMapPlacementReply> documentReply;
 

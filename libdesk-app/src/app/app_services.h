@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/color_scheme.h"
+#include "app/document_open_bus.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -20,6 +21,7 @@ public:
         action;
     std::function<void()> appearanceChanged;
     std::function<void()> sessionLost; // the session ended under the app: quit and flush
+    document_open_bus::Callbacks documentOpen;
   };
 
   virtual ~AppServices() = default;

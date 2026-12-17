@@ -11,6 +11,9 @@
 #if !defined(__APPLE__)
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "mpris_server.h"
+#include "wayland/dsk_surface_client.h"
+#include "wayland/surface.h"
+#include <wayland-client-core.h>
 #include "wayland/wayland_connection.h"
 #endif
 #include "music_library.h"
@@ -326,6 +329,63 @@ void PlayerApp::cancelOpen() {
   }
 }
 
+document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
+#if defined(__APPLE__)
+  return {};
+#else
+  if (m_resolveOpen) return {}; // The scripted resolver is never a real registration provider.
+  return {
+      .registration = [this] {
+        auto hosts = committedHosts();
+        if (quitting() || m_selected == nullptr || hosts.size() != 1 || hosts[0] != m_selected->m_window) {
+          return std::string{};
+        }
+        auto* native = WaylandSurface::fromWl(hosts[0]->wlSurface());
+        auto* dsk = native != nullptr ? native->dsk() : nullptr;
+        auto* display = loop().wayland().display();
+        auto registration = std::make_shared<std::string>();
+        if (dsk == nullptr || display == nullptr || !dsk->registerDocumentReceiver(
+                [registration](std::string value) { *registration = std::move(value); }
+            ) || wl_display_roundtrip(display) < 0 || hosts != committedHosts()) {
+          return std::string{};
+        }
+        return *registration;
+      },
+      .guardedOpen = [this](const std::vector<std::string>& uris, const std::string& token) {
+        auto hosts = committedHosts();
+        if (quitting() || uris.empty() || token.empty() || m_selected == nullptr || hosts.size() != 1
+            || hosts[0] != m_selected->m_window) {
+          return false;
+        }
+        // Do not run the candidate transaction re-entrantly inside the bus method.
+        DeferredCall::callLaterIfAlive(m_openLifetime, [this, uris, token, hosts = std::move(hosts)] {
+          if (quitting() || hosts != committedHosts()) return;
+          cancelOpen();
+          m_request = std::make_shared<OpenRequest>();
+          m_request->hosts = hosts;
+          m_deadline.start(std::chrono::seconds(15), [this] { cancelOpen(); });
+          resolved(
+              {
+                  .decision = Decision::GuardedRemote,
+                  .observeMap = [this](AppWindow& candidate, const std::string& originalToken, auto receipt) {
+                    auto* native = WaylandSurface::fromWl(candidate.wlSurface());
+                    auto* dsk = native != nullptr ? native->dsk() : nullptr;
+                    auto* display = loop().wayland().display();
+                    auto armed = std::make_shared<bool>(false);
+                    return dsk != nullptr && display != nullptr && dsk->observeDocumentOpen(
+                               originalToken, [armed](bool result) { *armed = result; }, std::move(receipt)
+                           ) && wl_display_roundtrip(display) >= 0 && *armed;
+                  },
+              },
+              uris, token
+          );
+        });
+        return true;
+      },
+  };
+#endif
+}
+
 void PlayerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
   cancelOpen();
   if (quitting() || uris.empty()) {
@@ -365,7 +425,8 @@ void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris
     return;
   }
   const bool guarded = result.decision == Decision::GuardedRemote;
-  if (!result.confirm || (!guarded && result.decision != Decision::Local && result.decision != Decision::AllRemote)
+  if ((!guarded && !result.confirm)
+      || (!guarded && result.decision != Decision::Local && result.decision != Decision::AllRemote)
       || guarded != static_cast<bool>(result.observeMap)
       || (guarded && token.empty())
       || (result.localSlot && *result.localSlot >= m_request->hosts.size())) {
@@ -468,6 +529,12 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
   if (m_request->stage == OpenRequest::Stage::Preparing) {
     m_request->stage = OpenRequest::Stage::Confirming;
     auto confirm = std::move(m_request->confirm);
+    if (!confirm && m_request->observeMap) {
+      // Preparation alone opens only the holding root. A compositor receipt
+      // remains mandatory before touching either audible transport.
+      finishPrepared(true);
+      return;
+    }
     confirm([this, lifetime = std::weak_ptr(m_openLifetime), request = std::weak_ptr(m_request)](bool valid) {
       DeferredCall::callLaterIfAlive(lifetime, [this, request, valid] {
         const auto current = request.lock();

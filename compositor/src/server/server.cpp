@@ -1049,6 +1049,18 @@ namespace andromeda {
       return !sessionLocked() && view != nullptr && view->rootSurface() == root
           && view->toplevel() != nullptr && view->mapped() && !view->attached() && !view->pinned();
     });
+    m_dskSurfaces->setDocumentOpenProvider(
+        [this](wl_client& issuer, wlr_surface* root, std::string_view token, std::string_view receiver) {
+          auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
+          return static_cast<uint32_t>(view != nullptr && view->rootSurface() == root
+              ? markDocumentOpen(token, issuer, *view, receiver) : DocumentOffer::Rejected);
+        },
+        [this](wlr_surface* root, std::string_view token, const std::shared_ptr<FirstMapPlacementReply>& reply) {
+          auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
+          return view != nullptr && view->rootSurface() == root && bindDocumentOpenPlacement(token, *view, reply);
+        },
+        [this] { return sessionActivityGeneration(); }
+    );
     m_dskSurfaces->setOriginLookup([](wlr_surface* surface) -> std::optional<std::pair<int, int>> {
       // A surface that maps with this commit is not mapped yet, but its layer node is already placed.
       const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;

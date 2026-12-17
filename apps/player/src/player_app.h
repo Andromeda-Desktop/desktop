@@ -56,6 +56,7 @@ public:
 
 protected:
   void startup() override;
+  document_open_bus::Callbacks documentOpenCallbacks() override;
   void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
   void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) override;
   AppWindow& createWindow() override;

@@ -79,6 +79,9 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .shape_luminance = handleShapeLuminance,
     .frame_radius = handleFrameRadius,
     .document_receiver = handleDocumentReceiver,
+    .document_offer = handleDocumentOffer,
+    .document_observer = handleDocumentObserver,
+    .document_placement = handleDocumentPlacement,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -103,6 +106,48 @@ void DskSurfaceClient::handleDocumentReceiver(void* data, dsk_surface_v1*, const
   auto* self = static_cast<DskSurfaceClient*>(data);
   auto reply = std::exchange(self->m_documentRegistration, {});
   if (reply) reply(registration != nullptr ? registration : "");
+}
+
+bool DskSurfaceClient::supportsDocumentOpen() const noexcept {
+  return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_OFFER_DOCUMENT_OPEN_SINCE_VERSION;
+}
+
+bool DskSurfaceClient::offerDocumentOpen(
+    const std::string& token, const std::string& registration, std::function<void(DocumentOffer)> reply
+) {
+  if (!reply || token.empty() || registration.empty() || m_documentOffer
+      || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_OFFER_DOCUMENT_OPEN_SINCE_VERSION) return false;
+  m_documentOffer = std::move(reply);
+  dsk_surface_v1_offer_document_open(m_surface, token.c_str(), registration.c_str());
+  return true;
+}
+
+bool DskSurfaceClient::observeDocumentOpen(
+    const std::string& token, std::function<void(bool)> armed, std::function<void(bool)> reply
+) {
+  if (!armed || !reply || token.empty() || m_documentArmed || m_documentPlacement
+      || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_OBSERVE_DOCUMENT_OPEN_SINCE_VERSION) return false;
+  m_documentArmed = std::move(armed);
+  m_documentPlacement = std::move(reply);
+  dsk_surface_v1_observe_document_open(m_surface, token.c_str());
+  return true;
+}
+
+void DskSurfaceClient::handleDocumentOffer(void* data, dsk_surface_v1*, uint32_t status) {
+  auto reply = std::exchange(static_cast<DskSurfaceClient*>(data)->m_documentOffer, {});
+  if (reply) reply(status <= 2 ? static_cast<DocumentOffer>(status) : DocumentOffer::Rejected);
+}
+
+void DskSurfaceClient::handleDocumentObserver(void* data, dsk_surface_v1*, uint32_t armed) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  auto reply = std::exchange(self->m_documentArmed, {});
+  if (armed != 1) self->m_documentPlacement = {};
+  if (reply) reply(armed == 1);
+}
+
+void DskSurfaceClient::handleDocumentPlacement(void* data, dsk_surface_v1*, uint32_t accepted) {
+  auto reply = std::exchange(static_cast<DskSurfaceClient*>(data)->m_documentPlacement, {});
+  if (reply) reply(accepted == 1);
 }
 
 void DskSurfaceClient::watchFrame(bool contentCard, std::function<void(int)> changed) {

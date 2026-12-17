@@ -425,6 +425,37 @@
       </description>
       <arg name="registration" type="string"/>
     </event>
+    <enum name="document_offer_status" since="30">
+      <entry name="rejected" value="0" summary="unsafe or stale, do not turn this into ordinary Open"/>
+      <entry name="receiver_here" value="1" summary="ordinary local Open may proceed, token unmodified"/>
+      <entry name="guarded_remote" value="2" summary="offer marked for this exact receiver"/>
+    </enum>
+    <request name="offer_document_open" since="30">
+      <description summary="mark an existing launch from this root">
+        The request must name an existing input-backed token issued to this
+        exact root and a registration obtained from the native recipient.
+        It neither creates a token nor grants any new activation authority.
+      </description>
+      <arg name="token" type="string"/>
+      <arg name="registration" type="string"/>
+    </request>
+    <event name="document_offer" since="30">
+      <arg name="status" type="uint" enum="document_offer_status"/>
+    </event>
+    <request name="observe_document_open" since="30">
+      <description summary="observe first-map placement for this exact pending root">
+        Submit before activating and mapping this root. Positive acknowledgment
+        is possible only after existing launch policy accepts the original
+        activation and the first map lands in the initiating workspace.
+      </description>
+      <arg name="token" type="string"/>
+    </request>
+    <event name="document_observer" since="30">
+      <arg name="armed" type="uint" summary="1 means the client may now activate and map the pending root"/>
+    </event>
+    <event name="document_placement" since="30">
+      <arg name="accepted" type="uint" summary="1 means exact placement observed, 0 is terminal refusal"/>
+    </event>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

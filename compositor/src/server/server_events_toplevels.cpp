@@ -395,6 +395,12 @@ namespace andromeda {
         targetWorkspace != nullptr && targetWorkspace->active(),
         targetWorkspace != nullptr && !targetWorkspace->active(), self->sessionLocked()
     );
+    // A purpose-marked token is no longer an ordinary activation. If the
+    // exact receiver is no longer ready, do not let legacy policy choose a
+    // different target. Non-guarded activations never enter this check.
+    if (watch != nullptr && watch->documentOpenMarked && !documentOpenTargetCurrent(target, event->surface, *token)) {
+      return;
+    }
     if (target != nullptr && target->mapped() && tokenName != nullptr) {
       self->endLaunchBusy(std::string(tokenName)); // the launch raised a running app
     }
@@ -798,11 +804,19 @@ namespace andromeda {
     return assigned;
   }
 
-  bool Server::markDocumentOpen(
+  bool Server::singleDocumentReceiver(const View& receiver) const {
+    if (!receiver.mapped() || receiver.toplevel() == nullptr) return false;
+    const auto* root = receiver.rootSurface();
+    return std::ranges::count_if(m_registry.all(), [root](const auto& view) {
+      return view->mapped() && sameWaylandClient(root, view->rootSurface());
+    }) == 1;
+  }
+
+  Server::DocumentOffer Server::markDocumentOpen(
       std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
   ) {
     if (m_xdgActivation == nullptr || m_dskSurfaces == nullptr || tokenName.empty() || sessionLocked()) {
-      return false;
+      return DocumentOffer::Rejected;
     }
     const std::string name(tokenName);
     auto* token = wlr_xdg_activation_v1_find_token(m_xdgActivation, name.c_str());
@@ -812,15 +826,22 @@ namespace andromeda {
         || watch->documentOrigin->source != &source || root == nullptr || root != token->surface
         || root->resource == nullptr || wl_resource_get_client(root->resource) != &issuer
         || !documentOriginCurrent(*watch->documentOrigin, *this)) {
-      return false;
+      return DocumentOffer::Rejected;
     }
     auto* receiver = viewForSurface(*this, m_dskSurfaces->registeredDocumentReceiver(receiverRegistration));
-    if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface())) {
-      return false;
+    if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface()) || !singleDocumentReceiver(*receiver)
+        || receiver->workspace() == nullptr || receiver->currentOutput() == nullptr) {
+      return DocumentOffer::Rejected;
+    }
+    if (receiver->workspace() == watch->documentOrigin->workspace.get()
+        && receiver->currentOutput() == watch->documentOrigin->output.get()) {
+      return DocumentOffer::ReceiverHere;
     }
     watch->documentReceiver = receiver;
+    watch->documentReceiverWorkspace = receiver->workspace();
+    watch->documentReceiverOutput = receiver->currentOutput();
     watch->documentOpenMarked = true;
-    return true;
+    return DocumentOffer::GuardedRemote;
   }
 
   bool Server::bindDocumentOpenPlacement(
@@ -837,8 +858,11 @@ namespace andromeda {
     // from the candidate's app id or a client-supplied PID.
     if (watch == nullptr || watch->launchClaimed || !watch->documentOpenMarked || !watch->documentOrigin
         || watch->documentOpenBound || !documentOriginCurrent(*watch->documentOrigin, *this)
-        || !watch->documentReceiver || !watch->documentReceiver->mapped()
-        || watch->documentReceiver->toplevel() == nullptr || candidate.toplevel() == nullptr
+        || !watch->documentReceiver || !singleDocumentReceiver(*watch->documentReceiver)
+        || !watch->documentReceiverWorkspace || !watch->documentReceiverOutput
+        || watch->documentReceiver->workspace() != watch->documentReceiverWorkspace.get()
+        || watch->documentReceiver->currentOutput() != watch->documentReceiverOutput.get()
+        || candidate.toplevel() == nullptr
         || watch->documentReceiver == &candidate || candidate.mapped() || candidate.m_hasEverMapped
         || !sameWaylandClient(watch->documentReceiver->rootSurface(), candidate.rootSurface())
         || !reply || !reply->arm()) {
@@ -850,17 +874,26 @@ namespace andromeda {
     return true;
   }
 
+  bool Server::documentOpenTargetCurrent(
+      const View* target, const wlr_surface* activationSurface, const wlr_xdg_activation_token_v1& token
+  ) {
+    const auto* watch = static_cast<const ActivationTokenWatch*>(token.data);
+    return watch != nullptr
+        && watch->documentOpenBound && !watch->documentReply.expired() && watch->documentOrigin && watch->server != nullptr
+        && documentOriginCurrent(*watch->documentOrigin, *watch->server)
+        && target != nullptr && watch->documentTarget == target && target->rootSurface() == activationSurface
+        && watch->documentReceiver && watch->server->singleDocumentReceiver(*watch->documentReceiver)
+        && watch->documentReceiverWorkspace && watch->documentReceiverOutput
+        && watch->documentReceiver->workspace() == watch->documentReceiverWorkspace.get()
+        && watch->documentReceiver->currentOutput() == watch->documentReceiverOutput.get()
+        && sameWaylandClient(watch->documentReceiver->rootSurface(), activationSurface);
+  }
+
   void Server::observeDocumentOpenPlacement(
       View& target, wlr_surface& activationSurface, wlr_xdg_activation_token_v1& token
   ) {
+    if (!documentOpenTargetCurrent(&target, &activationSurface, token)) return;
     auto* watch = static_cast<ActivationTokenWatch*>(token.data);
-    if (watch == nullptr || !watch->documentOpenBound || !watch->documentOrigin || watch->server == nullptr
-        || !documentOriginCurrent(*watch->documentOrigin, *watch->server)
-        || watch->documentTarget != &target || target.rootSurface() != &activationSurface
-        || !watch->documentReceiver || !watch->documentReceiver->mapped()
-        || !sameWaylandClient(watch->documentReceiver->rootSurface(), &activationSurface)) {
-      return;
-    }
     if (const auto reply = watch->documentReply.lock()) {
       if (target.watchVerifiedLaunchPlacement(*watch->documentOrigin, reply)) {
         watch->documentReply.reset(); // Ownership of the result transfers to the View, not the activation grant.
