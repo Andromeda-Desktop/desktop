@@ -468,7 +468,7 @@ namespace andromeda {
 
   void Gestures::handleSwipeUpdate(void* data) {
     auto* event = static_cast<wlr_pointer_swipe_update_event*>(data);
-    m_server->notifyInputActivity();
+    m_server->notifyMotionActivity();
     if (m_server->sessionLocked()) {
       silentCancel();
       return;
@@ -980,7 +980,7 @@ namespace andromeda {
 
   void Gestures::handlePinchUpdate(void* data) {
     auto* event = static_cast<wlr_pointer_pinch_update_event*>(data);
-    m_server->notifyInputActivity();
+    m_server->notifyMotionActivity();
     if (m_server->sessionLocked()) {
       return;
     }

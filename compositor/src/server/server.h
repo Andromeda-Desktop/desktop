@@ -685,7 +685,10 @@ namespace andromeda {
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
     // outputs that were powered off through a DPMS action.
     void notifyIdleActivity();
+    // A deliberate press, touch or scroll also withdraws a pending utility shortcut offer.
     void notifyInputActivity();
+    // Pointer, touch and tablet movement wakes outputs but keeps an offer: its reply re-validates the placement.
+    void notifyMotionActivity();
     // Input wake applies only when every configured output is powered off. A named DPMS action therefore remains in
     // effect while another configured output is still awake.
     void wakeDpmsOutputs();

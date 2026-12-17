@@ -936,7 +936,7 @@ namespace andromeda {
   void Cursor::handleMotion(void* data) {
     auto* event = static_cast<wlr_pointer_motion_event*>(data);
     noteActivity();
-    m_server->notifyInputActivity();
+    m_server->notifyMotionActivity();
 
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       if (m_server->physicalInputDevice(&event->pointer->base)) {
@@ -981,7 +981,7 @@ namespace andromeda {
   void Cursor::handleMotionAbsolute(void* data) {
     auto* event = static_cast<wlr_pointer_motion_absolute_event*>(data);
     noteActivity();
-    m_server->notifyInputActivity();
+    m_server->notifyMotionActivity();
     if (m_activeConstraint != nullptr && !constraintSurfaceActive()) {
       clearConstraint();
     }

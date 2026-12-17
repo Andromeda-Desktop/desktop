@@ -39,7 +39,7 @@ namespace andromeda {
     }
     auto* event = static_cast<wlr_tablet_tool_axis_event*>(data);
     noteActivity();
-    m_server->notifyInputActivity();
+    m_server->notifyMotionActivity();
     TabletToolState* state = toolState(event->tool);
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
