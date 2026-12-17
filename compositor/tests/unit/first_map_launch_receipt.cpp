@@ -145,4 +145,15 @@ ANDROMEDA_TEST(cancellationIsTerminalAndMailboxCannotFollowAnotherRoot) {
   CHECK(!reply.arm());
 }
 
+ANDROMEDA_TEST(delayedReplyRechecksPlacement) {
+  bool samePlacement = true;
+  FirstMapPlacementReply receipt;
+  CHECK(receipt.arm());
+  receipt.publish(true, 7, [&samePlacement] { return samePlacement; });
+  samePlacement = false;
+  CHECK(receipt.take(7) == false);
+  samePlacement = true;
+  CHECK(!receipt.take(7));
+}
+
 int main() { return RUN_TESTS(); }

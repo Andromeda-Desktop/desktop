@@ -58,7 +58,7 @@ public:
   void watchFrame(bool contentCard, std::function<void(int)> changed);
   // Only on a mapped root of an installed Player with compositor support.
   [[nodiscard]] bool registerDocumentReceiver(std::function<void(std::string)> reply);
-  enum class DocumentOffer : uint32_t { Rejected, ReceiverHere, GuardedRemote };
+  enum class DocumentOffer : uint32_t { Rejected = 0, GuardedFresh = 2 };
   [[nodiscard]] bool supportsDocumentOpen() const noexcept;
   [[nodiscard]] bool offerDocumentOpen(
       const std::string& token, const std::string& registration, std::function<void(DocumentOffer)> reply

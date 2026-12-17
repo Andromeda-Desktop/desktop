@@ -144,8 +144,7 @@ void PlayerApp::select(PlayerWindow& target) {
 }
 
 void PlayerApp::shutdown() {
-  m_request.reset();
-  m_deadline.stop();
+  cancelOpen();
   for (const auto& view : m_sessions) {
     view->saveResume();
   }
@@ -309,8 +308,11 @@ PlayerApp::Hosts PlayerApp::committedHosts() const {
 }
 
 void PlayerApp::cancelOpen() {
-  if (m_request) m_request->mapOrder.cancel();
-  m_request.reset();
+  auto cancelled = std::exchange(m_request, {});
+  if (cancelled) {
+    cancelled->mapOrder.cancel();
+    if (cancelled->terminal) cancelled->terminal(false);
+  }
   m_deadline.stop();
   if (auto* pending = std::exchange(m_preparing, nullptr)) {
     pending->mpv().stop();
@@ -337,10 +339,10 @@ document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
   return {
       .registration = [this] {
         auto hosts = committedHosts();
-        if (quitting() || m_selected == nullptr || hosts.size() != 1 || hosts[0] != m_selected->m_window) {
+        if (quitting() || m_selected == nullptr || hosts.empty() || m_selected->videoHost() == nullptr) {
           return std::string{};
         }
-        auto* native = WaylandSurface::fromWl(hosts[0]->wlSurface());
+        auto* native = WaylandSurface::fromWl(m_selected->videoHost()->wlSurface());
         auto* dsk = native != nullptr ? native->dsk() : nullptr;
         auto* display = loop().wayland().display();
         auto registration = std::make_shared<std::string>();
@@ -351,18 +353,24 @@ document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
         }
         return *registration;
       },
-      .guardedOpen = [this](const std::vector<std::string>& uris, const std::string& token) {
+      .guardedOpen = [this](
+                         const std::vector<std::string>& uris, const std::string& token, std::function<void(bool)> terminal
+                       ) {
         auto hosts = committedHosts();
-        if (quitting() || uris.empty() || token.empty() || m_selected == nullptr || hosts.size() != 1
-            || hosts[0] != m_selected->m_window) {
-          return false;
+        if (quitting() || uris.empty() || token.empty() || m_selected == nullptr || hosts.empty() || m_selected->videoHost() == nullptr) {
+          terminal(false);
+          return;
         }
         // Do not run the candidate transaction re-entrantly inside the bus method.
-        DeferredCall::callLaterIfAlive(m_openLifetime, [this, uris, token, hosts = std::move(hosts)] {
-          if (quitting() || hosts != committedHosts()) return;
+        DeferredCall::callLaterIfAlive(m_openLifetime, [this, uris, token, hosts = std::move(hosts), terminal] {
+          if (quitting() || hosts != committedHosts()) {
+            terminal(false);
+            return;
+          }
           cancelOpen();
           m_request = std::make_shared<OpenRequest>();
           m_request->hosts = hosts;
+          m_request->terminal = terminal;
           m_deadline.start(std::chrono::seconds(15), [this] { cancelOpen(); });
           resolved(
               {
@@ -380,7 +388,6 @@ document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
               uris, token
           );
         });
-        return true;
       },
   };
 #endif
@@ -495,7 +502,9 @@ void PlayerApp::prepare(std::span<const std::string> paths, const std::string& t
   // For this prerequisite, only one committed session can be the predecessor.
   // An active MPRIS selection alone cannot choose among independent sessions.
   const auto hasOtherSession = std::ranges::any_of(m_sessions, [this](const auto& session) {
-    return session.get() != m_selected && !session->m_pendingOpen && session->videoHost() != nullptr;
+    if (session.get() == m_selected || session->m_pendingOpen || session->videoHost() == nullptr) return false;
+    // Use the live pause property rather than an asynchronous property cache.
+    return !m_request->observeMap || !session->mpv().parkedForHandoff();
   });
   if (paths.empty() || hasOtherSession || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()) {
     cancelOpen();
@@ -546,11 +555,19 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
   }
 }
 
+bool PlayerApp::otherSessionsParked() const {
+  return std::ranges::all_of(m_sessions, [this](const auto& session) {
+    return session.get() == m_selected || session->m_pendingOpen || session->videoHost() == nullptr
+        || session->mpv().parkedForHandoff();
+  });
+}
+
 bool PlayerApp::currentPrepared(const OpenRequest& request, const PlayerWindow& target) const {
   return m_request.get() == &request && m_preparing == &target && !quitting()
       && m_selected != nullptr && request.predecessor == m_selected && m_selected->videoHost() && m_selected->videoHost()->isOpen()
       && m_selected->mpv().state().media.current(request.predecessorMedia)
-      && request.hosts == committedHosts() && target.mpv().handoff() == MpvPlayer::Handoff::Ready;
+      && request.hosts == committedHosts() && target.mpv().handoff() == MpvPlayer::Handoff::Ready
+      && (request.stage != OpenRequest::Stage::AwaitingMap || otherSessionsParked());
 }
 
 void PlayerApp::finishPrepared(bool valid) {
@@ -638,11 +655,12 @@ void PlayerApp::mappedPrepared(bool accepted, AppWindow* mapped, Surface* surfac
 void PlayerApp::commitPrepared(PlayerWindow& target, AppWindow& window) {
   m_deadline.stop();
   m_preparing = nullptr;
-  m_request.reset();
+  auto committed = std::exchange(m_request, {});
   target.m_pendingOpen = false;
   select(target);
   target.updateSidebar();
   window.requestRebuild();
+  if (committed && committed->terminal) committed->terminal(true);
 }
 
 bool PlayerApp::openSelection(const std::vector<std::string>& uris, const std::string& activationToken) {

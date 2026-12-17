@@ -4124,13 +4124,18 @@ app_launch::NativeOpen FilesWindow::nativePlayerOpen() {
     auto* dsk = native != nullptr ? native->dsk() : nullptr;
     auto* display = m_app.loop().wayland().display();
     if (bus == nullptr || dsk == nullptr || display == nullptr || !dsk->supportsDocumentOpen()) return std::nullopt;
-    const auto offer = document_open_bus::findPlayer(*bus);
+    const auto lookup = document_open_bus::findPlayer(*bus);
     if (life.expired()) return false;
-    if (!offer) return std::nullopt; // No warm native companion on this session.
+    if (lookup.probe == document_open_bus::Probe::AbsentOrLegacy) return std::nullopt;
+    if (!lookup.offer) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Player cannot safely open this selection right now");
+      return false;
+    }
+    const auto& offer = *lookup.offer;
 
     using Status = DskSurfaceClient::DocumentOffer;
     auto verdict = std::make_shared<Status>(Status::Rejected);
-    if (!dsk->offerDocumentOpen(token, offer->registration, [verdict](Status status) { *verdict = status; })) {
+    if (!dsk->offerDocumentOpen(token, offer.registration, [verdict](Status status) { *verdict = status; })) {
       g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_PENDING, "Another Player open is still being checked");
       return false;
     }
@@ -4139,8 +4144,13 @@ app_launch::NativeOpen FilesWindow::nativePlayerOpen() {
       uris.emplace_back(static_cast<const char*>(link->data));
     }
     if (wl_display_roundtrip(display) >= 0 && !life.expired()) {
-      if (*verdict == Status::ReceiverHere) return std::nullopt; // Proven local; ordinary Open is unchanged.
-      if (*verdict == Status::GuardedRemote && document_open_bus::send(*bus, *offer, uris, token)) return true;
+      if (*verdict == Status::GuardedFresh && document_open_bus::send(
+              *bus, offer, uris, token, [this, life](bool opened) {
+                if (!opened && !life.expired()) {
+                  showToast(i18n::tr("files.window.cant-open", "name", "Player"), false);
+                }
+              }
+          )) return true; // The chosen handler accepted dispatch, not necessarily playback.
     }
 
     g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Player could not confirm this workspace");

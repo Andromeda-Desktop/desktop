@@ -804,12 +804,14 @@ namespace andromeda {
     return assigned;
   }
 
-  bool Server::singleDocumentReceiver(const View& receiver) const {
-    if (!receiver.mapped() || receiver.toplevel() == nullptr) return false;
+  std::vector<Ref<View>> Server::committedDocumentRoots(const View& receiver) const {
+    std::vector<Ref<View>> roots;
+    if (!receiver.mapped() || receiver.toplevel() == nullptr) return roots;
     const auto* root = receiver.rootSurface();
-    return std::ranges::count_if(m_registry.all(), [root](const auto& view) {
-      return view->mapped() && sameWaylandClient(root, view->rootSurface());
-    }) == 1;
+    for (const auto& view : m_registry.all()) {
+      if (view->mapped() && sameWaylandClient(root, view->rootSurface())) roots.emplace_back(view.get());
+    }
+    return roots;
   }
 
   Server::DocumentOffer Server::markDocumentOpen(
@@ -829,19 +831,18 @@ namespace andromeda {
       return DocumentOffer::Rejected;
     }
     auto* receiver = viewForSurface(*this, m_dskSurfaces->registeredDocumentReceiver(receiverRegistration));
-    if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface()) || !singleDocumentReceiver(*receiver)
+    if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface())
         || receiver->workspace() == nullptr || receiver->currentOutput() == nullptr) {
       return DocumentOffer::Rejected;
     }
-    if (receiver->workspace() == watch->documentOrigin->workspace.get()
-        && receiver->currentOutput() == watch->documentOrigin->output.get()) {
-      return DocumentOffer::ReceiverHere;
-    }
+    auto roots = committedDocumentRoots(*receiver);
+    if (roots.empty()) return DocumentOffer::Rejected;
     watch->documentReceiver = receiver;
+    watch->documentRoots = std::move(roots);
     watch->documentReceiverWorkspace = receiver->workspace();
     watch->documentReceiverOutput = receiver->currentOutput();
     watch->documentOpenMarked = true;
-    return DocumentOffer::GuardedRemote;
+    return DocumentOffer::GuardedFresh;
   }
 
   bool Server::bindDocumentOpenPlacement(
@@ -858,7 +859,7 @@ namespace andromeda {
     // from the candidate's app id or a client-supplied PID.
     if (watch == nullptr || watch->launchClaimed || !watch->documentOpenMarked || !watch->documentOrigin
         || watch->documentOpenBound || !documentOriginCurrent(*watch->documentOrigin, *this)
-        || !watch->documentReceiver || !singleDocumentReceiver(*watch->documentReceiver)
+        || !watch->documentReceiver || committedDocumentRoots(*watch->documentReceiver) != watch->documentRoots
         || !watch->documentReceiverWorkspace || !watch->documentReceiverOutput
         || watch->documentReceiver->workspace() != watch->documentReceiverWorkspace.get()
         || watch->documentReceiver->currentOutput() != watch->documentReceiverOutput.get()
@@ -882,7 +883,7 @@ namespace andromeda {
         && watch->documentOpenBound && !watch->documentReply.expired() && watch->documentOrigin && watch->server != nullptr
         && documentOriginCurrent(*watch->documentOrigin, *watch->server)
         && target != nullptr && watch->documentTarget == target && target->rootSurface() == activationSurface
-        && watch->documentReceiver && watch->server->singleDocumentReceiver(*watch->documentReceiver)
+        && watch->documentReceiver && watch->server->committedDocumentRoots(*watch->documentReceiver) == watch->documentRoots
         && watch->documentReceiverWorkspace && watch->documentReceiverOutput
         && watch->documentReceiver->workspace() == watch->documentReceiverWorkspace.get()
         && watch->documentReceiver->currentOutput() == watch->documentReceiverOutput.get()

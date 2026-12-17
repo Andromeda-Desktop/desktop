@@ -81,6 +81,7 @@ private:
     Confirm confirm;
     ObserveMap observeMap;
     GuardedMapOrder mapOrder;
+    std::function<void(bool)> terminal;
     PlayerWindow* predecessor = nullptr;
     LatestRequest::Ticket predecessorMedia;
     std::string activationToken;
@@ -90,6 +91,7 @@ private:
   void prepare(std::span<const std::string> paths, const std::string& token);
   void finishPrepared(bool valid);
   [[nodiscard]] bool currentPrepared(const OpenRequest& request, const PlayerWindow& target) const;
+  [[nodiscard]] bool otherSessionsParked() const;
   void mappedPrepared(bool accepted, AppWindow* mapped, Surface* surface);
   void commitPrepared(PlayerWindow& target, AppWindow& window);
   void onPrepared(PlayerWindow& target);

@@ -477,7 +477,9 @@ namespace andromeda {
     const bool focusOnMap =
         activateOnMap || (!deferredActivation.value_or(false) && rule.defaultFocused.value_or(!protectsFullscreen));
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
-    if (!m_server->sessionLocked() && focusOnMap && !hiddenScratchpad && !launchPlacementSilent) {
+    const bool guardedOriginCurrent = !receipt || (launchPlacementUsed && placed && !assignedScratchpad && !pinned()
+        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityGeneration()));
+    if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap && !hiddenScratchpad && !launchPlacementSilent) {
       m_server->focusView(this, activateOnMap ? FocusReason::XdgActivation : FocusReason::Startup);
     } else if (deferredActivation.has_value()) {
       setUrgent(true);
@@ -619,7 +621,18 @@ namespace andromeda {
             },
             FirstMapReceipt::Clock::now()
         );
-        reply->publish(accepted, generation);
+        if (accepted && workspace() != nullptr) {
+          const auto activation = workspace()->activationGeneration();
+          reply->publish(true, generation,
+              [target = Ref<View>(this), space = Ref<Workspace>(workspace()),
+               output = Ref<Output>(currentOutput()), activation] {
+                return target && space && output && target->mapped() && target->onActiveWorkspace()
+                    && target->activated() && target->workspace() == space.get() && target->currentOutput() == output.get()
+                    && space->active() && space->activationGeneration() == activation && output->wlr()->enabled;
+              });
+        } else {
+          reply->publish(false, generation);
+        }
       }
     }
   }

@@ -23,15 +23,20 @@ namespace document_open_bus {
   };
   struct Callbacks {
     std::function<std::string()> registration;
-    // Must arrange a real compositor check; this bool only says the request
-    // was queued, not that playback started or that placement succeeded.
-    std::function<bool(const std::vector<std::string>&, const std::string&)> guardedOpen;
+    // Reply once, after real placement and successful handoff, or on refusal.
+    std::function<void(const std::vector<std::string>&, const std::string&, std::function<void(bool)>)> guardedOpen;
   };
 
-  [[nodiscard]] std::optional<Offer> findPlayer(SessionBus& bus);
+  enum class Probe { AbsentOrLegacy, Ineligible, Ready };
+  struct Lookup {
+    Probe probe = Probe::Ineligible;
+    std::optional<Offer> offer;
+  };
+  [[nodiscard]] Lookup findPlayer(SessionBus& bus);
   // A false result after a guarded attempt must not be retried as ordinary Open.
   [[nodiscard]] bool send(
-      SessionBus& bus, const Offer& offer, const std::vector<std::string>& uris, const std::string& activationToken
+      SessionBus& bus, const Offer& offer, const std::vector<std::string>& uris, const std::string& activationToken,
+      std::function<void(bool)> terminal
   );
   // Registered on the primary Player object only when wired to a compositor capability.
   void serve(sdbus::IObject& object, SessionBus& bus, Callbacks& callbacks);

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
+#include <utility>
 
 namespace document_open_bus {
 
@@ -33,40 +35,48 @@ namespace document_open_bus {
     }
   } // namespace
 
-  std::optional<Offer> findPlayer(SessionBus& bus) {
+  Lookup findPlayer(SessionBus& bus) {
+    Offer offer;
     try {
-      Offer offer;
       auto daemon = sdbus::createProxy(
           bus.connection(), sdbus::ServiceName{busname::kDaemon}, sdbus::ObjectPath{busname::kDaemonPath}
       );
-      // GetNameOwner does not auto-start Player. Pin all subsequent requests
-      // to this connection; a same-name replacement must not receive the grant.
       daemon->callMethod("GetNameOwner").onInterface(busname::kDaemon)
           .withTimeout(kTimeoutUs).withArguments(std::string{kPlayer}).storeResultsTo(offer.owner);
-      if (!offer.owner.starts_with(':')) return std::nullopt;
+    } catch (const sdbus::Error& error) {
+      return {error.getName() == "org.freedesktop.DBus.Error.NameHasNoOwner" ? Probe::AbsentOrLegacy : Probe::Ineligible, {}};
+    }
+    if (!offer.owner.starts_with(':')) return {};
+    try {
       playerPeer(bus, offer.owner)->callMethod("Registration").onInterface(kInterface)
           .withTimeout(kTimeoutUs).storeResultsTo(offer.registration);
-      if (boundedGrant(offer.registration) && isNameOwner(bus.connection(), kPlayer, offer.owner)) return offer;
-    } catch (const sdbus::Error&) {
-      // No guard was sent; the original GIO operation can still be used.
+    } catch (const sdbus::Error& error) {
+      const bool unsupported = error.getName() == "org.freedesktop.DBus.Error.UnknownMethod"
+          || error.getName() == "org.freedesktop.DBus.Error.UnknownInterface";
+      return {unsupported && isNameOwner(bus.connection(), kPlayer, offer.owner)
+          ? Probe::AbsentOrLegacy : Probe::Ineligible, {}};
     }
-    return std::nullopt;
+    if (!boundedGrant(offer.registration) || !isNameOwner(bus.connection(), kPlayer, offer.owner)) return {};
+    return {Probe::Ready, std::move(offer)};
   }
 
   bool send(
-      SessionBus& bus, const Offer& offer, const std::vector<std::string>& uris, const std::string& activationToken
+      SessionBus& bus, const Offer& offer, const std::vector<std::string>& uris, const std::string& activationToken,
+      std::function<void(bool)> terminal
   ) {
-    if (!offer.owner.starts_with(':') || !boundedGrant(offer.registration) || !boundedRequest(uris, activationToken)
-        || !isNameOwner(bus.connection(), kPlayer, offer.owner)) {
+    if (!terminal || !offer.owner.starts_with(':') || !boundedGrant(offer.registration)
+        || !boundedRequest(uris, activationToken) || !isNameOwner(bus.connection(), kPlayer, offer.owner)) {
       return false;
     }
     try {
-      bool queued = false;
-      playerPeer(bus, offer.owner)->callMethod("OpenGuarded").onInterface(kInterface).withTimeout(kTimeoutUs)
-          .withArguments(uris, activationToken, offer.registration).storeResultsTo(queued);
-      return queued;
+      auto peer = std::shared_ptr<sdbus::IProxy>(playerPeer(bus, offer.owner));
+      peer->callMethodAsync("OpenGuarded").onInterface(kInterface).withTimeout(32'000'000)
+          .withArguments(uris, activationToken, offer.registration)
+          .uponReplyInvoke([peer, terminal = std::move(terminal)](std::optional<sdbus::Error> error, bool opened) {
+            terminal(!error && opened);
+          });
+      return true; // Delivery initiated, NOT opened.
     } catch (const sdbus::Error&) {
-      // A timed-out call may already be in flight. No legacy fallback here.
       return false;
     }
   }
@@ -78,7 +88,7 @@ namespace document_open_bus {
           return callbacks.registration();
         }),
         sdbus::registerMethod("OpenGuarded").implementedAs([&bus, &callbacks](
-              const std::vector<std::string>& uris, const std::string& token, const std::string& registration
+              sdbus::Result<bool>&& result, std::vector<std::string> uris, std::string token, std::string registration
         ) {
           // D-Bus's own sender metadata names the real caller. This is
           // separate from the compositor's subsequent purpose/gesture check.
@@ -86,9 +96,19 @@ namespace document_open_bus {
           if (!isNameOwner(bus.connection(), kPlayer, bus.connection().getUniqueName())
               || !boundedRequest(uris, token) || !boundedGrant(registration)
               || registration != callbacks.registration()) {
-            return false;
+            result.returnResults(false);
+            return;
           }
-          return callbacks.guardedOpen(uris, token);
+          auto terminal = std::make_shared<std::optional<sdbus::Result<bool>>>(std::move(result));
+          callbacks.guardedOpen(uris, token, [terminal](bool opened) {
+            if (auto reply = std::exchange(*terminal, std::nullopt)) {
+              try {
+                reply->returnResults(opened);
+              } catch (const sdbus::Error&) {
+                // The originating connection is gone. Never retry an Open.
+              }
+            }
+          });
         })
     ).forInterface(kInterface);
   }

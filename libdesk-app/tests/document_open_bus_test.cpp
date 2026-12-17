@@ -7,6 +7,8 @@
 #include <atomic>
 #include <cstdlib>
 #include <map>
+#include <chrono>
+#include <future>
 
 int main() {
   using namespace document_open_bus;
@@ -21,22 +23,29 @@ int main() {
       .open = [&](const auto&, const auto&) { ++ordinary; },
       .documentOpen = {
           .registration = [] { return std::string{"private-bus-test-registration"}; },
-          .guardedOpen = [&](const auto& uris, const auto& token) {
+          .guardedOpen = [&](const auto& uris, const auto& token, auto terminal) {
             ++guarded;
-            return uris == expected && token == "fixture-not-an-activation-grant";
+            terminal(uris == expected && token == "fixture-not-an-activation-grant");
           },
       },
   });
   if (role != SingleInstance::Role::Primary) return EXIT_FAILURE;
   playerBus.connection().enterEventLoopAsync();
 
-  const auto offer = findPlayer(filesBus);
-  const bool delivery = offer && offer->owner == playerBus.connection().getUniqueName()
-      && send(filesBus, *offer, expected, "fixture-not-an-activation-grant");
-  const bool foreignDenied = !findPlayer(foreignBus)
-      && (!offer || !send(foreignBus, *offer, expected, "fixture-not-an-activation-grant"));
-  const bool staleRegistrationDenied = !offer
-      || !send(filesBus, {offer->owner, "old-registration"}, expected, "fixture-not-an-activation-grant");
+  const auto lookup = findPlayer(filesBus);
+  const auto& offer = lookup.offer;
+  filesBus.connection().enterEventLoopAsync();
+  foreignBus.connection().enterEventLoopAsync();
+  auto delivered = [&](SessionBus& bus, const Offer& target) {
+    auto terminal = std::make_shared<std::promise<bool>>();
+    auto result = terminal->get_future();
+    return send(bus, target, expected, "fixture-not-an-activation-grant",
+                [terminal](bool opened) { terminal->set_value(opened); })
+        && result.wait_for(std::chrono::seconds(2)) == std::future_status::ready && result.get();
+  };
+  const bool delivery = offer && offer->owner == playerBus.connection().getUniqueName() && delivered(filesBus, *offer);
+  const bool foreignDenied = findPlayer(foreignBus).probe == Probe::Ineligible && (!offer || !delivered(foreignBus, *offer));
+  const bool staleRegistrationDenied = !offer || !delivered(filesBus, {offer->owner, "old-registration"});
 
   auto ordinaryProxy = sdbus::createProxy(
       foreignBus.connection(), sdbus::ServiceName{kPlayer}, sdbus::ObjectPath{kPath}
@@ -48,9 +57,10 @@ int main() {
   // well-known owner should receive the already-pinned guarded request.
   playerBus.connection().releaseName(sdbus::ServiceName{kPlayer});
   SessionBus replacement{sdbus::ServiceName{kPlayer}};
-  const bool reassignedOwnerDenied = !offer
-      || !send(filesBus, *offer, expected, "fixture-not-an-activation-grant");
+  const bool reassignedOwnerDenied = !offer || !delivered(filesBus, *offer);
 
+  foreignBus.connection().leaveEventLoop();
+  filesBus.connection().leaveEventLoop();
   playerBus.connection().leaveEventLoop();
   return delivery && foreignDenied && staleRegistrationDenied && reassignedOwnerDenied
       && guarded == 1 && ordinary == 1 ? EXIT_SUCCESS : EXIT_FAILURE;

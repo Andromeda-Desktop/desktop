@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -39,30 +40,25 @@ namespace andromeda {
     FirstMapLaunchReceipt& operator=(const FirstMapLaunchReceipt&) = delete;
     FirstMapLaunchReceipt(FirstMapLaunchReceipt&& other) noexcept : m_origin(std::exchange(other.m_origin, std::nullopt)) {}
 
+    [[nodiscard]] bool validOrigin(Clock::time_point now, uint64_t sessionGeneration) const {
+      return m_origin && originCurrent(*m_origin, now, sessionGeneration);
+    }
+
     [[nodiscard]] bool consume(const Map& map, Clock::time_point now) {
       auto origin = std::exchange(m_origin, std::nullopt);
-      if (!origin
-          || !map.firstMap
-          || !map.usedOrdinaryLaunchOrigin
-          || !map.visibleAndFocused
-          || !map.sessionUnlocked
-          || map.sessionGeneration != origin->sessionGeneration
-          || now >= origin->deadline
-          || !origin->source
-          || !origin->source->mapped()
-          || !origin->workspace
-          || !origin->output) {
-        return false;
-      }
-      return origin->workspace == map.workspace
-          && origin->output == map.output
-          && origin->workspace->active()
-          && origin->workspace->activationGeneration() == origin->workspaceActivation
-          && origin->source->workspace() == map.workspace
-          && origin->source->currentOutput() == map.output;
+      return origin && originCurrent(*origin, now, map.sessionGeneration)
+          && map.firstMap && map.usedOrdinaryLaunchOrigin && map.visibleAndFocused && map.sessionUnlocked
+          && origin->workspace == map.workspace && origin->output == map.output;
     }
 
   private:
+    static bool originCurrent(const Origin& origin, Clock::time_point now, uint64_t sessionGeneration) {
+      return sessionGeneration == origin.sessionGeneration && now < origin.deadline
+          && origin.source && origin.source->mapped() && origin.workspace && origin.output
+          && origin.workspace->active() && origin.workspace->activationGeneration() == origin.workspaceActivation
+          && origin.source->workspace() == origin.workspace.get() && origin.source->currentOutput() == origin.output.get();
+    }
+
     std::optional<Origin> m_origin;
   };
 
@@ -83,11 +79,12 @@ namespace andromeda {
       return true;
     }
     [[nodiscard]] bool awaitingResult() const { return m_state == State::Watching; }
-    void publish(bool accepted, uint64_t sessionGeneration) {
+    void publish(bool accepted, uint64_t sessionGeneration, std::function<bool()> stillPlaced = {}) {
       if (m_state == State::Watching) {
         m_state = State::Ready;
         m_result = accepted;
         m_sessionGeneration = sessionGeneration;
+        m_stillPlaced = std::move(stillPlaced);
       }
     }
     // The broker drains this from its own dispatch after View state settles.
@@ -97,7 +94,8 @@ namespace andromeda {
         return std::nullopt;
       }
       m_state = State::Taken;
-      return m_result && m_sessionGeneration == sessionGeneration;
+      auto stillPlaced = std::move(m_stillPlaced);
+      return m_result && m_sessionGeneration == sessionGeneration && (!stillPlaced || stillPlaced());
     }
 
   private:
@@ -105,6 +103,7 @@ namespace andromeda {
     State m_state = State::Unused;
     uint64_t m_sessionGeneration = 0;
     bool m_result = false;
+    std::function<bool()> m_stillPlaced;
   };
 
 } // namespace andromeda

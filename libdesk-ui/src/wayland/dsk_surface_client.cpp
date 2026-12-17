@@ -135,7 +135,7 @@ bool DskSurfaceClient::observeDocumentOpen(
 
 void DskSurfaceClient::handleDocumentOffer(void* data, dsk_surface_v1*, uint32_t status) {
   auto reply = std::exchange(static_cast<DskSurfaceClient*>(data)->m_documentOffer, {});
-  if (reply) reply(status <= 2 ? static_cast<DocumentOffer>(status) : DocumentOffer::Rejected);
+  if (reply) reply(status == 2 ? DocumentOffer::GuardedFresh : DocumentOffer::Rejected);
 }
 
 void DskSurfaceClient::handleDocumentObserver(void* data, dsk_surface_v1*, uint32_t armed) {

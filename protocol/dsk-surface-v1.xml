@@ -427,8 +427,7 @@
     </event>
     <enum name="document_offer_status" since="30">
       <entry name="rejected" value="0" summary="unsafe or stale, do not turn this into ordinary Open"/>
-      <entry name="receiver_here" value="1" summary="ordinary local Open may proceed, token unmodified"/>
-      <entry name="guarded_remote" value="2" summary="offer marked for this exact receiver"/>
+      <entry name="guarded_fresh" value="2" summary="offer marked for a fresh root of this exact receiver"/>
     </enum>
     <request name="offer_document_open" since="30">
       <description summary="mark an existing launch from this root">
