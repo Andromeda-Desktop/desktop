@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dbus/name_owner_watch.h"
 #include "pdf_save.h"
 #include "print_jobs.h"
 #include "printing/print_settings.h"
@@ -53,6 +54,7 @@ public:
 private:
   struct Pending;
   [[nodiscard]] std::optional<PrintStage> stageOf(std::uint64_t id) const;
+  void closeFromCaller(std::uint64_t id);
   bool apply(std::uint64_t id, PrintEvent event); // false = not valid now
 
   SessionBus& m_bus;
@@ -64,4 +66,5 @@ private:
   std::uint64_t m_nextId = 1;
   std::uint32_t m_nextToken = 1;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+  NameOwnerWatch m_frontendOwner;
 };

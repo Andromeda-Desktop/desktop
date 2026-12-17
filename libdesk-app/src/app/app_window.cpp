@@ -694,6 +694,7 @@ bool AppWindow::open() {
       .maximized = maximized,
       .resizeMargin = static_cast<std::uint32_t>(std::lround(kResizeBand * m_uiScale)),
       .parentWindow = m_config.parentWindow,
+      .parentLost = m_onParentLost,
       .contentCard = m_config.contentCard && !m_config.transparentContent,
       .frameChanged = [this](int radius) {
         if (m_frameRadius != radius) {

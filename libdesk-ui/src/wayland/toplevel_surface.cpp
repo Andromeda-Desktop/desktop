@@ -140,6 +140,7 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
     xdg_toplevel_set_maximized(m_toplevel);
   }
 
+  m_parentLost = config.parentLost;
   setParentWindow(config.parentWindow);
   commitNative();
   wl_display_flush(m_connection.display());
@@ -376,6 +377,7 @@ void ToplevelSurface::
     handleToplevelWmCapabilities(void* /*data*/, xdg_toplevel* /*toplevel*/, wl_array* /*capabilities*/) {}
 
 void ToplevelSurface::destroyRoleObjects() {
+  m_parentLost = {};
   setParentWindow({});
   if (m_exported != nullptr) {
     zxdg_exported_v2_destroy(m_exported);
@@ -426,10 +428,14 @@ void ToplevelSurface::setParentWindow(std::string_view handle) {
 
 void ToplevelSurface::handleImportedDestroyed(void* data, zxdg_imported_v2* imported) {
   auto* self = static_cast<ToplevelSurface*>(data);
-  if (self->m_imported == imported) {
+  const bool current = self->m_imported == imported;
+  if (current)
     self->m_imported = nullptr;
-  }
   zxdg_imported_v2_destroy(imported);
+  if (current && self->m_parentLost) {
+    auto lost = self->m_parentLost;
+    lost();
+  }
 }
 
 void ToplevelSurface::exportHandle(std::function<void(const std::string& handle)> ready) {

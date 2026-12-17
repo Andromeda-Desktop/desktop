@@ -80,9 +80,6 @@ public:
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
                  std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false);
-  // A local Save picker returns the exact destination the user approved, or none when cancelled.
-  void pickSaveFile(std::string title, std::string currentName,
-                    std::function<void(std::optional<pdfSave::Target>)> done);
   void searchAnswered(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows);
 
 protected:
@@ -105,6 +102,7 @@ private:
   void openAccess(std::uint64_t id, const AppChooserPortal::AccessRequest& request);
   void openPortalSheet(std::uint64_t id, const SystemPortals::Request& request);
   void openPrint(std::uint64_t id, const PrintPortal::PrintRequest& request);
+  void openPrintSavePicker(AppWindow& parent, std::string currentName);
   void dialogAction(const std::string& name, const std::vector<std::string>& parameter);
   void tagAction(FilesWindow& window, const std::string& name, const std::vector<std::string>& parameter);
   void scheduleIdleQuit();
@@ -140,8 +138,10 @@ private:
     std::unique_ptr<AccessSheet> access;
     std::unique_ptr<PortalSheet> portal;
     std::unique_ptr<PrintSheet> print;
+    std::optional<std::uint64_t> savePicker;
     bool answered = false;
   };
+  void closePrintSavePicker(Dialog& dialog);
   std::map<AppWindow*, Dialog> m_dialogs;
   Timer m_idleQuit;
   struct PendingTags {

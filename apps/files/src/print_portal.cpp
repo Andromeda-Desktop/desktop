@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "printing/cups_printers.h"
 #include "dbus/session_bus.h"
+#include "protocols/bus_names.h"
 #include "state_file.h"
 
 #include <glib.h>
@@ -140,6 +141,7 @@ struct PrintPortal::Pending {
   sdbus::Result<std::uint32_t, Options> result;
   std::unique_ptr<sdbus::IObject> requestObject;
   PrintStage stage = PrintStage::SheetOpen;
+  std::string owner;
   std::string appId;
   std::string title;
   int fd = -1;
@@ -157,6 +159,16 @@ struct PrintPortal::Pending {
 PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handlers, std::filesystem::path stateFile)
     : m_bus(bus), m_handlers(std::move(handlers)), m_stateFile(std::move(stateFile)), m_jobs(notifier) {
   m_object = sdbus::createObject(m_bus.connection(), kObjectPath);
+  m_frontendOwner = NameOwnerWatch::changes(
+      m_bus.connection(), busname::kPortalFrontend,
+      [this](const std::string&, const std::string& previous, const std::string&) {
+        if (!previous.empty()) {
+          for (const auto& [id, pending] : m_pending) {
+            if (pending->owner == previous)
+              closeFromCaller(id);
+          }
+        }
+      });
   m_object
       ->addVTable(
           sdbus::registerMethod("PreparePrint")
@@ -180,21 +192,19 @@ PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handle
               .implementedAs([this](sdbus::Result<std::uint32_t, Options>&& result, sdbus::ObjectPath handle,
                                     std::string appId, std::string parent, std::string title, sdbus::UnixFd fd,
                                     Options /*options*/) {
-                requirePortalFrontend(m_bus.connection());
+                std::string owner = requirePortalFrontendOwner(m_bus.connection());
                 const std::uint64_t id = m_nextId++;
                 auto pending = std::make_unique<Pending>(std::move(result));
+                pending->owner = std::move(owner);
                 pending->appId = appId;
                 pending->title = title;
                 pending->fd = ::dup(fd.get());
                 pending->requestObject = sdbus::createObject(m_bus.connection(), handle);
                 pending->requestObject
                     ->addVTable(sdbus::registerMethod("Close").implementedAs([this, id] {
-                      requirePortalFrontend(m_bus.connection());
-                      const bool sheetOpen = stageOf(id) == PrintStage::SheetOpen;
-                      if (const auto it = m_pending.find(id); it != m_pending.end() && it->second->saveCommit)
-                        it->second->saveCommit->cancel();
-                      if (apply(id, PrintEvent::CallerClose) && sheetOpen && m_handlers.closed)
-                        m_handlers.closed(id);
+                      const std::string closer = requirePortalFrontendOwner(m_bus.connection());
+                      if (const auto it = m_pending.find(id); it != m_pending.end() && it->second->owner == closer)
+                        closeFromCaller(id);
                     }))
                     .forInterface(kRequestInterface);
                 const PrintRequest request{.appId = appId, .parentWindow = std::move(parent),
@@ -213,7 +223,25 @@ PrintPortal::~PrintPortal() {
   for (const auto& [id, pending] : m_pending) {
     if (pending->saveCommit)
       pending->saveCommit->cancel();
+    if (pending->stage == PrintStage::SheetOpen || pending->stage == PrintStage::Submitting) {
+      try {
+        pending->result.returnResults(std::uint32_t{2}, Options{});
+      } catch (const sdbus::Error& e) {
+        kLog.debug("Print request {} not answered at exit: {}", id, e.getMessage());
+      }
+    }
   }
+}
+
+void PrintPortal::closeFromCaller(std::uint64_t id) {
+  const auto it = m_pending.find(id);
+  if (it == m_pending.end())
+    return;
+  const bool sheetOpen = it->second->stage == PrintStage::SheetOpen;
+  if (it->second->saveCommit)
+    it->second->saveCommit->cancel();
+  if (apply(id, PrintEvent::CallerClose) && sheetOpen && m_handlers.closed)
+    m_handlers.closed(id);
 }
 
 std::optional<PrintStage> PrintPortal::stageOf(std::uint64_t id) const {
@@ -229,8 +257,13 @@ bool PrintPortal::apply(std::uint64_t id, PrintEvent event) {
   if (!t)
     return false;
   it->second->stage = t->next;
-  if (t->reply)
-    it->second->result.returnResults(*t->reply, Options{});
+  if (t->reply) {
+    try {
+      it->second->result.returnResults(*t->reply, Options{});
+    } catch (const sdbus::Error& e) {
+      kLog.debug("Print request {} could not reply: {}", id, e.getMessage());
+    }
+  }
   if (t->next == PrintStage::Ended) {
     // A Close callback belongs to the Request object: drop the request after the callback returns.
     DeferredCall::callLater([this, id, alive = std::weak_ptr<bool>(m_alive)] {

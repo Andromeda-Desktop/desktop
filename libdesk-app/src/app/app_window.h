@@ -231,6 +231,7 @@ public:
   // Expires when this window is destroyed; deferred work for this window passes it to callLaterIfAlive.
   [[nodiscard]] std::weak_ptr<const void> aliveToken() const noexcept { return m_alive; }
   void setClosedCallback(std::function<void()> callback) { m_onClosed = std::move(callback); }
+  void setParentLostCallback(std::function<void()> callback) { m_onParentLost = std::move(callback); }
   // Runs before a close from the header, Ctrl+W or the compositor; false keeps the window open, and the app later
   // closes it with finishClose (for example after it asks to save).
   void setCloseGuard(std::function<bool()> guard) { m_closeGuard = std::move(guard); }
@@ -390,6 +391,7 @@ private:
   std::uint32_t m_sheetAnim = 0;
   std::function<void()> m_onClosed;
   DeferredClose m_deferredClose;
+  std::function<void()> m_onParentLost;
   std::function<bool()> m_closeGuard;
   std::function<void()> m_onLayout;
   bool m_sheetAttach = false; // a sheet waits to join the scene without a rebuild
