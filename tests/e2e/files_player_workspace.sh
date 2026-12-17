@@ -35,7 +35,7 @@ property() {
 track() { property Metadata | grep -Fq -- "$1"; }
 status() { property PlaybackStatus | grep -Fq -- "'$1'"; }
 has_queue() { property CanGoNext | grep -Fq true; }
-position() { property Position | sed -En 's/^\(int64 ([0-9]+),\)$/\1/p'; }
+position() { property Position | sed -En 's/^\(<int64 ([0-9]+)>,\)$/\1/p'; }
 same_bus_owner() { [[ $(owner) == "$original_owner" ]]; }
 owner() {
   run env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" gdbus call --session --timeout 2 \
@@ -85,10 +85,17 @@ poll_for 15 only_window "$FILES_APP" > /dev/null || fail "Files did not map"
 poll_for 10 grep -qE 'geometry item fresh\.mkv( |$)' "$OUT/files.log" || fail "media item did not lay out"
 run "$ANDROMEDA" settle > /dev/null
 files=$(only_window "$FILES_APP")
-jq -e --arg ws "$files_space" '.workspace == $ws and .focused' <<< "$files" > /dev/null || fail "Files not focused in workspace 2"
+jq -e --arg ws "$files_space" '.workspace == $ws and .focused and .active' <<< "$files" > /dev/null || fail "Files not focused in workspace 2"
 read -r wx wy <<< "$(jq -r '[.x,.y]|@tsv' <<< "$files")"
 read -r ix iy <<< "$(awk '/geometry item fresh\.mkv( |$)/ {print $(NF-1), $NF}' "$OUT/files.log" | tail -n1)"
 win > "$OUT/before.json"
+has_nonzero_position() {
+  local pos
+  pos=$(position)
+  [[ $pos =~ ^[0-9]+$ ]] && (( pos >= 1000000 ))
+}
+# A nonzero sample prevents a reset to zero from looking like preservation.
+poll_for 8 has_nonzero_position || fail "original playhead did not advance"
 before_pos=$(position)
 [[ $before_pos =~ ^[0-9]+$ ]] || fail "could not read initial playhead"
 case ${OPEN_GESTURE:-keyboard} in
@@ -109,7 +116,7 @@ same_bus_owner || fail "application owner changed instead of handling warm Open"
 if [[ ${STOCK_EXPECTATION:-} == old ]]; then
   [[ $(active_space) == "$original_space" ]] || fail "baseline did not switch to old workspace"
   jq -e --arg app "$APP" --arg id "$original_id" \
-    '[.[] | select(.app_id==$app)] | length == 1 and .[0].id==$id and .[0].focused' "$OUT/after.json" > /dev/null ||
+    '[.[] | select(.app_id==$app)] | length == 1 and .[0].id==$id and .[0].focused and .[0].active' "$OUT/after.json" > /dev/null ||
     fail "baseline did not focus the old Player window"
   ! has_queue || fail "baseline unexpectedly preserved the original queue in its active session"
   echo "BASELINE: real Files -> native Player reused old window, switched workspace, and replaced queue"
@@ -120,7 +127,7 @@ fi
 old_where=$(jq -r --arg id "$original_id" '.[] | select(.id==$id) | .workspace' "$OUT/after.json")
 [[ $old_where == "$original_space" ]] || fail "old Player was moved or replaced"
 new_id=$(jq -r --arg app "$APP" --arg ws "$files_space" --arg id "$original_id" \
-  '.[] | select(.app_id==$app and .workspace==$ws and .id!=$id and .focused) | .id' "$OUT/after.json")
+  '.[] | select(.app_id==$app and .workspace==$ws and .id!=$id and .focused and .active) | .id' "$OUT/after.json")
 [[ $(player_set | jq 'length') == 2 && -n $new_id ]] || fail "one fresh Player did not map and focus on the initiating workspace"
 
 run "$ANDROMEDA" msg "window-close:$new_id" > /dev/null
