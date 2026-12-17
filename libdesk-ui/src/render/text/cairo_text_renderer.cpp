@@ -47,6 +47,8 @@ void setGrayscaleFontOptions(PangoContext* context) {
 }
 
   constexpr Logger kLog("text");
+  // Set on a layout whose paragraphs were cut to the line budget (see buildLayout).
+  constexpr const char* kCutParagraphsKey = "desk-cut-paragraphs";
 
   // Cache keys can hold text drawn before a password field was masked again; wipe each one as it leaves the cache.
   // extract() keeps the bucket valid: wiping a key in place would change its hash.
@@ -612,6 +614,8 @@ PangoLayout* CairoTextRenderer::buildLayout(
     }
     cut += "\u2026";
     pango_layout_set_text(layout, cut.data(), static_cast<int>(cut.size()));
+    // Pango does not count this cut as its own ellipsis; metricsFromLayout reads the mark.
+    g_object_set_data(G_OBJECT(layout), kCutParagraphsKey, GINT_TO_POINTER(1));
   }
 
   return layout;
@@ -648,7 +652,8 @@ CairoTextRenderer::TextMetrics CairoTextRenderer::metricsFromLayout(float conten
   m.inkLeft = inkLeft;
   m.inkRight = inkRight;
   m.lineCount = pango_layout_get_line_count(layout);
-  m.ellipsized = pango_layout_is_ellipsized(layout) != FALSE;
+  m.ellipsized =
+      pango_layout_is_ellipsized(layout) != FALSE || g_object_get_data(G_OBJECT(layout), kCutParagraphsKey) != nullptr;
   // Whole raster pixels, as rasterizeLayout's blockLeftPx.
   m.alignOffsetX = static_cast<float>(logical.x / PANGO_SCALE) * invScale;
   return m;

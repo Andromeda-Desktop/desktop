@@ -88,6 +88,7 @@ void NotificationCenterPanel::onClose() {
   }
   m_eventToken.reset();
   m_openGroups.clear();
+  m_expanded.clear();
   m_clearAll = nullptr;
   m_column = nullptr;
   m_scroll = nullptr;
@@ -164,6 +165,9 @@ std::string NotificationCenterPanel::contentKey() const {
   }
   for (const std::string& group : m_openGroups) {
     key += "+" + group;
+  }
+  for (const std::uint32_t id : m_expanded) {
+    key += std::format("~{}", id);
   }
   return key;
 }
@@ -277,11 +281,24 @@ void NotificationCenterPanel::collapseGroup(const std::string& key) {
   }
 }
 
+void NotificationCenterPanel::toggleExpanded(std::uint32_t id) {
+  captureReflow();
+  if (!m_expanded.erase(id)) {
+    m_expanded.insert(id);
+  }
+  requestRebuild();
+}
+
 void NotificationCenterPanel::rebuild() {
   if (m_list == nullptr) {
     return;
   }
   m_dirty = false;
+  if (m_notifications != nullptr) {
+    std::erase_if(m_expanded, [this](std::uint32_t id) {
+      return std::ranges::none_of(m_notifications->history(), [id](const NotificationHistoryEntry& e) { return e.notification.id == id; });
+    });
+  }
   // The reply field comes back with its draft and focus; it closes when its notification left the list.
   m_focusReply = m_focusReply
                  || (m_reply != nullptr && PanelManager::instance().inputDispatcher().focusedArea() == m_reply->inputArea());
@@ -420,6 +437,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   card->addChild(std::move(frame));
 
   Card entry;
+  entry.expanded = m_expanded.contains(n.id);
+  entry.hover = std::make_shared<CardHover>();
   const float small = Tokens::typeFootnote.size * scale;
   const bool showAppName = m_config == nullptr || m_config->config().notification.showAppName;
   auto top = ui::row(
@@ -430,20 +449,23 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   );
   auto text = ui::column({.align = FlexAlign::Stretch, .fillWidth = true}, std::move(top));
   text->setFlexGrow(1.0F);
+  // An expanded card shows every line (maxLines 0); otherwise one title line and two body lines, as a banner.
   text->addChild(ui::label({
+      .out = &entry.title,
       .text = n.summary.empty() ? notificationDisplayAppName(n) : n.summary,
       .fontSize = Tokens::typeHeadline.size * scale,
       .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
       .color = colorSpecFromRole(ColorRole::Label1),
-      .maxLines = 1,
+      .maxLines = entry.expanded ? 0 : 1,
       .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeHeadline.line * scale); },
   }));
   if (!n.body.empty()) {
     text->addChild(ui::label({
+        .out = &entry.body,
         .text = n.body,
         .fontSize = small,
         .color = colorSpecFromRole(ColorRole::Label2),
-        .maxLines = 2,
+        .maxLines = entry.expanded ? 0 : 2,
         .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeFootnote.line * scale); },
     }));
   }
@@ -492,20 +514,30 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
                         .visible = false, .participatesInLayout = false},
                        ui::glyph({.glyph = "x", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
   card->addChild(std::move(clear));
+  // The chevron mark beside it shows while the text is cut or the card is expanded (doLayout knows which).
+  auto expand = ui::row({.out = &entry.expand, .align = FlexAlign::Center, .justify = FlexJustify::Center,
+                         .fill = colorSpecFromRole(ColorRole::Fill1), .radius = mark * 0.5F, .width = mark, .height = mark,
+                         .visible = false, .participatesInLayout = false},
+                        ui::glyph({.glyph = entry.expanded ? "chevron-up" : "chevron-down", .glyphSize = Tokens::sizeSymbol * scale,
+                                   .color = colorSpecFromRole(ColorRole::Label1)}));
+  card->addChild(std::move(expand));
   auto area = std::make_unique<InputArea>();
   area->setParticipatesInLayout(false);
   area->setCursorShape(CursorShape::Pointer);
   entry.area = area.get();
   Flex* clearPtr = entry.clear;
+  Flex* expandPtr = entry.expand;
   Label* agePtr = entry.age;
-  const auto show = [clearPtr, agePtr](bool hover) {
+  const auto show = [clearPtr, expandPtr, agePtr, state = entry.hover](bool hover) {
+    state->hovered = hover;
     clearPtr->setVisible(hover);
+    expandPtr->setVisible(hover && state->expandable);
     agePtr->setOpacity(hover ? 0.0F : 1.0F);
     PanelManager::instance().requestRedraw();
   };
   area->setOnEnter([show](const InputArea::PointerData&) { show(true); });
   area->setOnLeave([show] { show(false); });
-  area->setOnClick([this, areaPtr = entry.area, clearPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
+  area->setOnClick([this, areaPtr = entry.area, clearPtr, expandPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
     const auto on = [&p, areaPtr](const Node* node) {
       if (node == nullptr || !node->visible()) {
         return false;
@@ -523,6 +555,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
     if (on(clearPtr)) {
       m_notifications->removeHistoryEntry(id);
       requestRebuild();
+    } else if (on(expandPtr)) {
+      toggleExpanded(id);
     } else {
       for (const auto& [button, key] : actions) {
         if (on(button)) {
@@ -633,6 +667,10 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
     card.area->setSize(card.node->width(), card.node->height());
     const float inset = Tokens::spaceP8 * scale;
     card.clear->setPosition(card.node->width() - inset - card.clear->width(), inset);
+    card.expand->setPosition(card.clear->x() - Tokens::spaceP4 * scale - card.expand->width(), inset);
+    // Whether the text was cut is known only after this layout.
+    card.hover->expandable = card.expanded || card.title->ellipsized() || (card.body != nullptr && card.body->ellipsized());
+    card.expand->setVisible(card.hover->hovered && card.hover->expandable);
   }
   for (const Peek& peek : m_peeks) {
     // A back card `depth` steps deep: scaled about its bottom centre, its bottom edge `depth` steps under the front card's.
