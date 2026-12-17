@@ -891,13 +891,13 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
       requestSceneRebuild();
     }
   }
-  // Grow then clamp: the column follows the window at once (layout only); pages with art sized to the column
+  // Grow, clamp, then centre: the column follows the window at once (layout only); pages with art sized to the column
   // (charts) rebuild once the size rests, so a window animation causes no rebuild storm.
   if (const float column = settings::metrics::contentWidthFor(static_cast<float>(width) / scale, m_sidebarMode);
       column != settings::metrics::liveContentWidth()) {
     settings::metrics::liveContentWidth() = column;
     if (m_contentScrollView != nullptr) {
-      m_contentScrollView->setMaxContentWidth(column * scale, ScrollView::ContentAlign::Start);
+      m_contentScrollView->setMaxContentWidth(column * scale, ScrollView::ContentAlign::Centre);
     }
     if (!firstBuild) {
       m_columnRebuildTimer.start(std::chrono::milliseconds(200), [this] { requestContentRebuild(); });
