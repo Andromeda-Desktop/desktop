@@ -40,6 +40,7 @@ image.save(name)
 PY
 export H STATE TARGET POINTER BACKDROP DESK_SHELF_GEOMETRY=1 ANDROMEDA_LOG_LEVEL=debug
 export SHELF_TEST_REDUCE=${SHELF_TEST_REDUCE:-0} SHELF_TEST_BG=${SHELF_TEST_BG:-colour}
+export SHELF_TEST_REQUIRE_MORPH=${SHELF_TEST_REQUIRE_MORPH:-0}
 
 with_noctalia '
   WAIT_S=12
@@ -100,6 +101,32 @@ with_noctalia '
     "$@"
     wait "$capture_pid"
   }
+  card_stamp() { awk "\$1 == \"shelf\" && \$2 == \"card-frame\" {print \$3,\$4,\$5,\$6,\$7}" "$log" | tail -1; }
+  layer_churn() { grep -Ec "new layer surface ns=noctalia-panel " "$OUT/andromeda.log" || true; }
+  verify_morph() {
+    local phase=$1 host0 x0 y0 w0 h0 host1 x1 y1 w1 h1 restore
+    restore=$(layer_churn)
+    [[ "$restore" == "$mode_layers" ]]
+    read -r host0 x0 y0 w0 h0 <<< "$2"
+    read -r host1 x1 y1 w1 h1 <<< "$(card_stamp)"
+    [[ -n $host0 && "$host0" == "$host1" ]]
+    # The default top-mounted shelf keeps the same horizontal centre and top edge.
+    (( 2*x0 + w0 >= 2*x1 + w1 - 2 && 2*x0 + w0 <= 2*x1 + w1 + 2 && y0 == y1 ))
+    case "$phase" in
+      expand) (( w1 > w0 && h1 >= h0 ));;
+      collapse) (( w1 < w0 && h1 <= h0 ));;
+    esac
+    tail -n "+$mode_since" "$log" | awk -v first="$w0" -v last="$w1" -v host="$host0" -v reduced="$SHELF_TEST_REDUCE" "
+       \$1 == \"shelf\" && \$2 == \"card-frame\" {
+         if (\$3 != host) stale=1
+         if (\$6 > (first<last?first:last) && \$6 < (first>last?first:last)) sizes[\$6]=1
+       }
+       END { intermediate=0; for (i in sizes) intermediate++; if (reduced==1) exit(stale || intermediate!=0);
+             exit(stale || intermediate<2) }
+    "
+    printf "%s host=%s width=%d→%d centre×2=%d top=%d reduced=%s\n"       "$phase" "$host1" "$w0" "$w1" "$((2*x0+w0))" "$y0" "$SHELF_TEST_REDUCE" | tee -a "$OUT/morph-proof.txt"
+  }
+
   GDK_BACKEND=wayland python3 -I "$TARGET" shelf-motion-source "$H/incoming.txt" > "$OUT/source.log" 2>&1 &
   wait_for "GTK background app did not map" item
   tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
@@ -113,17 +140,25 @@ with_noctalia '
   wait_for "compact Downloads not ready" state_is compact 1
   stable_grim "$OUT/01-compact.png"
   actual_layer > "$OUT/01-compact-layer.json"
+  mode_layers=$(layer_churn)
+  mode_since=$(($(wc -l < "$log") + 1))
+  compact_card=$(card_stamp)
   track expand click_control expand
   wait_for "expanded Downloads not ready" state_is expanded 2
   shown_settled
   stable_grim "$OUT/02-expanded.png"
   actual_layer > "$OUT/02-expanded-layer.json"
+  if [[ $SHELF_TEST_REQUIRE_MORPH == 1 ]]; then verify_morph expand "$compact_card"; fi
   no_files
+  mode_layers=$(layer_churn)
+  mode_since=$(($(wc -l < "$log") + 1))
+  expanded_card=$(card_stamp)
   track collapse ptr tap 1
   wait_for "Escape did not collapse to current compact Downloads" state_is compact 1
   shown_settled
   stable_grim "$OUT/03-collapsed.png"
   actual_layer > "$OUT/03-collapsed-layer.json"
+  if [[ $SHELF_TEST_REQUIRE_MORPH == 1 ]]; then verify_morph collapse "$expanded_card"; fi
   [[ "$(jq -c .held "$STATE")" == "$(jq -cn --arg p "file://$H/held.txt" --argjson t "$(jq .held[0][1] "$STATE")" "[[\$p,\$t]]")" ]]
   track dismiss ptr tap 1
   wait_for "second Escape did not dismiss Shelf" closed

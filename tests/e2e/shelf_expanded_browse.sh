@@ -30,7 +30,7 @@ printf "index-only invoice phrase\n" > "$H/Documents/minutes.txt"
 printf "already parked\n" > "$H/held.txt"
 jq -n --arg held "file://$H/held.txt" --argjson parked "$(date +%s)" \
    '{version:1, output:"HEADLESS-1", right:true, position:0.5, held:[[$held,$parked]], owned:[]}' > "$STATE"
-export H STATE TARGET POINTER INDEX SCREEN_W SCREEN_H SHELF_TEST_NARROW SHELF_TEST_HEADER_ONLY DESK_SHELF_GEOMETRY=1
+export H STATE TARGET POINTER INDEX SCREEN_W SCREEN_H SHELF_TEST_NARROW SHELF_TEST_HEADER_ONLY SHELF_TEST_LOCAL_ONLY DESK_SHELF_GEOMETRY=1
 
 with_noctalia '
   WAIT_S=10
@@ -227,6 +227,7 @@ with_noctalia '
   wait_for "Expanded folder search did not find the older file" seen archive-105.txt
   wait_for "Expanded search did not filter to one file" loaded expanded 1
   drag_result archive-105.txt Downloads/archive-105.txt
+  if [[ ${SHELF_TEST_LOCAL_ONLY:-0} == 1 ]]; then exit 0; fi
 
   # Actual per-user Search service; names first, same paths as Files, then content-only result.
   XDG_STATE_HOME="$H/.local/state" "$INDEX" serve > "$OUT/index.log" 2>&1 &

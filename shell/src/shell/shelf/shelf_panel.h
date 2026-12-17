@@ -37,6 +37,7 @@ namespace shelf {
     void onClose() override;
     float preferredWidth() const override;
     float preferredHeight() const override;
+    [[nodiscard]] std::optional<CardSlotSize> modeCardSlotSize() const override;
     bool panelOpenNearClick() const override { return true; }
     InputArea* initialFocusArea() const override;
     bool isContextActive(std::string_view) const override;

@@ -173,6 +173,10 @@ public:
   [[nodiscard]] Panel* activePanel() const noexcept { return m_activePanel; }
   // The open panel card in output coordinates, when it is placed detached.
   [[nodiscard]] std::optional<InputRect> activePanelRect() const noexcept { return m_panelOutputInputRect; }
+  // Retain the active host/keyboard seat and animate the card within its opt-in slot. The callback
+  // replaces the panel's root model for the requested mode before we lay it out at the new size.
+  bool morphModeCard(std::string_view panelId, float width, float height, const std::function<void()>& rebuild);
+
   // Screen y of the top of the island a vertical-bar sheet opened from.
   [[nodiscard]] std::int32_t activePanelIslandTop() const noexcept { return m_contentFit.desiredTopY; }
   // True when a panel is open and it reports the given context as active (e.g. control-center tab).
@@ -288,6 +292,10 @@ private:
   void restSheetClip();
   // Grows or shrinks a detached card as one compositor clip on the open spring; false = no dsk surface.
   bool morphCardHeight(std::uint32_t target);
+  [[nodiscard]] InputRect modeCardRect(std::int32_t width, std::int32_t height) const;
+  void configureModeCardSlot(std::uint32_t backingWidth, std::uint32_t backingHeight);
+  void applyModeCardRect(InputRect rect);
+
   // Set while the surface opened with the compositor scale motion: the transform its close returns to.
   struct ScaleFrom {
     double scale;
@@ -505,6 +513,23 @@ private:
     AnimationManager::Id animation = 0;
   };
   ContentFit m_contentFit;
+  struct ModeCardSlot {
+    std::int32_t maxWidth = 0;
+    std::int32_t maxHeight = 0;
+    std::int32_t bleedLeft = 0;
+    std::int32_t bleedTop = 0;
+    float anchorX = 0.5F;
+    float anchorY = 0.0F;
+    InputRect slot{};
+    InputRect current{};
+    std::int32_t preferredWidth = 0;
+    std::int32_t preferredHeight = 0;
+    std::int32_t targetWidth = 0;
+    std::int32_t targetHeight = 0;
+    AnimationManager::Id animation = 0;
+  };
+  std::optional<ModeCardSlot> m_modeCard;
+
   // Fill axes derive their visual size from the compositor-configured surface
   // size in buildScene; that math also needs the trailing shadow bleed.
   bool m_panelFillWidth = false;

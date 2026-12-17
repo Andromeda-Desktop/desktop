@@ -311,6 +311,11 @@ namespace shelf {
     return scaled(pendingOpenContext() == kExpandedContext ? expandedHeight() : Tokens::componentShelfPanelHeight);
   }
 
+  std::optional<Panel::CardSlotSize> ShelfPanel::modeCardSlotSize() const {
+    if (pendingOpenContext() == kExpandedContext) return std::nullopt;
+    return CardSlotSize{scaled(2.0F * Tokens::componentShelfPanelWidth), scaled(expandedHeight())};
+  }
+
   void ShelfPanel::create() {
     m_expanded = pendingOpenContext() == kExpandedContext;
     m_browseRail = false;
@@ -995,8 +1000,20 @@ namespace shelf {
         }
         m_transition = Transition{m_tab, m_query};
       }
+      const auto context = expanded ? kExpandedContext : kCompactContext;
+      setPendingOpenContext(context);
+      const float targetWidth = preferredWidth();
+      const float targetHeight = preferredHeight();
+      setPendingOpenContext({});
+      if (manager.morphModeCard("shelf", targetWidth, targetHeight, [this, context] {
+            onClose();
+            setPendingOpenContext(context);
+            create();
+            onOpen(context);
+            setPendingOpenContext({});
+          })) return;
       const std::string sourceBar(manager.attachedSourceBarName());
-      PanelOpenRequest request{.output = output, .context = expanded ? kExpandedContext : kCompactContext,
+      PanelOpenRequest request{.output = output, .context = context,
                                .sourceBarName = sourceBar};
       if (anchor) {
         request.anchorX = static_cast<float>(anchor->x + anchor->width / 2);
