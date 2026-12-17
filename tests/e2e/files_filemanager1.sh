@@ -28,14 +28,15 @@ BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config" LC_ALL=C.UTF-8 \
-  ANDROMEDA_LOG_LEVEL=debug "$FILES" --service > "$OUT/files.log" 2>&1 &
+  WAYLAND_DEBUG=client ANDROMEDA_LOG_LEVEL=debug "$FILES" --service > "$OUT/files.log" 2>&1 &
 
 LOG=$OUT/files.log
 mark() { wc -l < "$OUT/files.log"; }
-call() {
+request() {
   DBUS_SESSION_BUS_ADDRESS="$BUS" gdbus call --session --dest org.freedesktop.FileManager1 \
-    --object-path /org/freedesktop/FileManager1 --method "org.freedesktop.FileManager1.$1" "['$2']" "" > /dev/null
+    --object-path /org/freedesktop/FileManager1 --method "org.freedesktop.FileManager1.$1" "$2" "$3" > /dev/null
 }
+call() { request "$1" "['$2']" ""; }
 windows() { run "$ANDROMEDA" windows --json | jq "[.. | objects | select(.app_id? == \"$APP\")] | length"; }
 
 poll_for 5 env DBUS_SESSION_BUS_ADDRESS="$BUS" gdbus introspect --session --dest org.freedesktop.FileManager1 \
@@ -74,4 +75,71 @@ wait_log "$m" "get info 1 items" || fail "ShowItemProperties did not open Get In
 wait_log "$m" "previous versions 1" || fail "Get Info did not find the snapshot version of report.txt"
 run "$ANDROMEDA" settle > /dev/null
 run grim "$OUT/properties.png"
+
+# One reveal request uses one activation and one fresh browser per parent, even for an already open folder.
+echo x > "$SRC/second item"
+echo x > "$SRC/Inner/third"
+before=$(windows)
+request ShowItems '[]' 'unused-startup'
+request ShowItems "['', 'relative', 'file://elsewhere/a', 'file://$SRC/a%2Fb', 'file://$SRC/a%00b', 'file://$SRC/%zz']" 'unused-startup'
+m=$(mark)
+request ShowItems "['file://$SRC/report.txt', 'file://$SRC/Inner/third', 'file://$SRC/second%20item', 'file://localhost$SRC/./report.txt']" 'batch-startup'
+wait_log "$m" "selected 2 of 2 in $SRC\$" || fail "ShowItems did not select the two distinct siblings together"
+wait_log "$m" "selected 1 of 1 in $SRC/Inner\$" || fail "ShowItems lost the other parent"
+run "$ANDROMEDA" settle > /dev/null
+[[ $(windows) -eq $((before + 2)) ]] || fail "ShowItems opened extra or missing windows"
+[[ $(grep -cE 'xdg_activation_v1.*\.activate\(' "$LOG") -eq 1 ]] || fail "expected one activation request"
+grep -qE 'xdg_activation_v1.*\.activate\("batch-startup"' "$LOG" || fail "wrong startup id"
+
+m=$(mark)
+request ShowItems "['file://$SRC/gone']" ""
+wait_log "$m" "selected 0 of 1 in $SRC\$" || fail "a missing item should still show its parent"
+run "$ANDROMEDA" settle > /dev/null
+[[ $(windows) -eq $((before + 3)) ]] || fail "a missing item lost its parent window"
+[[ $(grep -cE 'xdg_activation_v1.*\.activate\(' "$LOG") -eq 1 ]] || fail "a tokenless request tried to activate"
+
+# A link followed by .. resolves through its target; an unresolved parent must not reveal a local lookalike.
+mkdir -p "$HOME_DIR/Other/sub"
+ln -s "$HOME_DIR/Other/sub" "$SRC/link"
+echo other > "$HOME_DIR/Other/report.txt"
+m=$(mark)
+request ShowItems "['file://$SRC/link/../report.txt', 'file://$SRC/link/../gone', 'file://$SRC/absent/../report.txt']" ""
+wait_log "$m" "selected 1 of 2 in $HOME_DIR/Other\$" || fail "ShowItems collapsed .. across a symlink"
+run "$ANDROMEDA" settle > /dev/null
+[[ $(windows) -eq $((before + 4)) ]] || fail "an unresolved parent revealed a different item"
+
+# Invalid bytes and the valid replacement character can have identical UTF-8 labels.
+mkdir -p "$HOME_DIR/Labels"
+touch "$HOME_DIR/Labels/"$'\xff' "$HOME_DIR/Labels/"$'\xef\xbf\xbd'
+m=$(mark)
+request ShowItems "['file://$HOME_DIR/Labels/%EF%BF%BD']" ""
+wait_log "$m" "selected 1 of 1 in $HOME_DIR/Labels\$" || fail "ShowItems used a display label instead of the file name"
+# A mixed reveal shows only the requested dotfiles, not their display-label twins or unrelated siblings.
+mixed=$HOME_DIR/Mixed
+mkdir -p "$mixed"
+touch "$mixed/plain" "$mixed/.unrelated" "$mixed/."$'\xff' "$mixed/."$'\xef\xbf\xbd'
+ln -s "$SRC/report.txt" "$mixed/.link"
+m=$(mark)
+request ShowItems "['file://$mixed/plain', 'file://$mixed/.link', 'file://$mixed/.%EF%BF%BD']" ""
+wait_log "$m" "selected 3 of 3 in $mixed\$" || fail "mixed reveal omitted or confused hidden siblings"
+run "$ANDROMEDA" settle > /dev/null
+run grim "$OUT/mixed.png"
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 0 of 3$' || fail "reveal exposed unrelated hidden rows"
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 1 of 1$' || fail "hidden rows survived clearing selection"
+m=$(mark); call ShowItems "file://$mixed/plain"
+wait_log "$m" "selected 1 of 1 in $mixed\$" || fail "a new request did not select the ordinary entry"
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 0 of 1$' || fail "reveal changed the shared model or saved visibility"
+act view.hidden
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 5 of 5$' || fail "manual Show Hidden was suppressed"
+act view.hidden
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); act edit.invert-selection
+wait_log "$m" 'selected 0 of 1$' || fail "hidden exceptions survived a manual toggle"
 echo "pass files_filemanager1"

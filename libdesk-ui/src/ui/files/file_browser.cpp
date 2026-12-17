@@ -2407,7 +2407,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
   m_selected.clear();
   m_anchor.reset();
   m_cursor.reset();
-  m_pendingSelect = std::move(select);
+  m_pendingSelect = {std::move(select)};
   m_typeAhead.reset();
   m_pendingMotion = motion;
   m_skeletonTimer.stop();
@@ -2891,9 +2891,9 @@ void FileBrowser::refreshRows() {
       startRename(*index, false);
     }
   }
-  if (!m_pendingSelect.empty() && st != FileModel::Status::Loading) {
-    const auto names = std::exchange(m_pendingSelect, {});
-    selectNames(names);
+  if (!m_pendingSelect.names.empty() && st != FileModel::Status::Loading) {
+    const auto pending = std::exchange(m_pendingSelect, {});
+    selectMatching(pending.names, pending.exact);
     if (const auto photo = std::exchange(m_pendingGallery, {}); !photo.empty()) {
       (void)openInGallery(m_location / photo);
     }
@@ -3724,6 +3724,22 @@ void FileBrowser::reload() {
 }
 
 void FileBrowser::notifyChanged() {
+  // Changing the row set during a gesture invalidates the indices still used by the caller.
+  // Navigation replaces the view; explicit Show Hidden changes also reset its exceptions.
+  if (!m_pruneRevealPosted && m_modelView && !m_modelView->revealedHidden().empty() &&
+      !std::ranges::includes(m_selected, m_modelView->revealedHidden())) {
+    m_pruneRevealPosted = true;
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      m_pruneRevealPosted = false;
+      if (!m_modelView || m_waiting || m_pendingSelect.exact || m_options.showHidden) {
+        return;
+      }
+      auto keep = m_modelView->revealedHidden();
+      if (std::erase_if(keep, [this](const auto& name) { return !m_selected.contains(name); })) {
+        m_modelView->setRevealedHidden(std::move(keep));
+      }
+    });
+  }
   if (m_host.changed) {
     m_host.changed();
   }
@@ -3775,16 +3791,38 @@ void FileBrowser::setCursor(std::size_t index, bool scroll) {
   rebindPages();
 }
 
-void FileBrowser::selectNames(const std::vector<std::string>& names) {
+void FileBrowser::revealNames(const std::vector<std::string>& names) {
+  if (m_modelView && !m_options.showHidden) {
+    std::set<std::string> hidden;
+    for (const auto& name : names) {
+      if (name.starts_with('.') && name != "." && name != ".." && !name.contains('/')) {
+        hidden.insert(name);
+      }
+    }
+    m_modelView->setRevealedHidden(std::move(hidden));
+  }
+  // A fresh download can reach ShowItems before the shared folder's next watch batch.
+  if (m_model != nullptr && m_model->status() != FileModel::Status::Loading &&
+      (m_model->status() != FileModel::Status::Ready ||
+       std::ranges::any_of(names, [this](const auto& name) { return m_model->find(name) == nullptr; }))) {
+    m_waiting = true;
+    m_model->reload();
+  }
+  selectMatching(names, true);
+}
+
+void FileBrowser::selectNames(const std::vector<std::string>& names) { selectMatching(names, false); }
+
+void FileBrowser::selectMatching(const std::vector<std::string>& names, bool exact) {
   if (status() == FileModel::Status::Loading || m_waiting) {
-    m_pendingSelect = names;
+    m_pendingSelect = {names, exact};
     return;
   }
   m_selected.clear();
   std::optional<std::size_t> first;
   for (std::size_t i = 0; i < m_rows.size(); ++i) {
     const auto& row = m_rows[i];
-    if (rowEnabled(*row) && (std::ranges::contains(names, row->name) || std::ranges::contains(names, row->displayName()))) {
+    if (rowEnabled(*row) && (std::ranges::contains(names, row->name) || (!exact && std::ranges::contains(names, row->displayName())))) {
       m_selected.insert(row->name);
       m_anchor = row->name;
       first = first.value_or(i);
@@ -5018,14 +5056,14 @@ void FileBrowser::commitRename(bool next) {
   m_rename->busy = true;
   if (!next) {
     // The renamed item stays selected once the listing has it; listing rows are named by their path.
-    m_pendingSelect = {m_listing.has_value() ? renamed.string() : value};
+    m_pendingSelect = {{m_listing.has_value() ? renamed.string() : value}};
   }
   m_host.rename(pathOf(info), value, [this, alive = std::weak_ptr<bool>(m_alive), advance, showError](const std::string& error) {
     if (alive.expired()) {
       return;
     }
     if (!error.empty()) {
-      m_pendingSelect.clear();
+      m_pendingSelect = {};
       showError(error);
       return;
     }
