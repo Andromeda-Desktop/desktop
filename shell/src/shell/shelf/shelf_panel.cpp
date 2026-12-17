@@ -3,6 +3,7 @@
 #include "config/config_service.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
+#include "core/files/file_model.h"
 #include "core/input/input_codes.h"
 #include "core/input/key_symbols.h"
 #include "dbus/preview/quick_look_client.h"
@@ -30,12 +31,17 @@
 #include <cstdlib>
 #include <cmath>
 #include <utility>
+#include <glib.h>
 
 namespace shelf {
   namespace fs = std::filesystem;
   namespace {
     constexpr auto kMaxPreviews = 16U;
     constexpr int kPixels = 128;
+    // Reserve the larger slot at open so expanding never replaces the actual
+    // layer surface or loses its input/drag binding.
+    constexpr float kExpandedHeight =
+        Tokens::componentShelfPanelHeight + 2.0F * (Tokens::componentShelfCellHeight + Tokens::spaceP4);
     struct Tile final : Node {
       fs::path binding;
       Box* highlight = nullptr;
@@ -67,7 +73,7 @@ namespace shelf {
     void bindTile(Node& tile, std::size_t i, bool selected, bool hover) override {
       auto& cell = static_cast<Tile&>(tile);
       const auto& path = paths()[i];
-      const auto name = path.filename().string();
+      const auto name = tray ? path.filename().string() : owner.m_listing.name(i);
       const float s = owner.contentScale();
       const float w = tile.width(), h = tile.height();
       const float side = std::min(Tokens::componentShelfThumb * s, w - Tokens::spaceP8 * s);
@@ -81,6 +87,7 @@ namespace shelf {
         face->setSize(side, side);
         face->setPosition(x, Tokens::spaceP8 * s);
       }
+      cell.file->setGlyph(!tray && owner.m_listing.isDirectory(i) ? "folder" : "file");
       if (cell.binding != path) {
         cell.binding = path;
         cell.photo->setVisible(false);
@@ -129,7 +136,10 @@ namespace shelf {
       return tray && x >= w - owner.scaled(Tokens::sizeControlS) && y < owner.scaled(Tokens::sizeControlS);
     }
     std::string overlayTooltip(std::size_t) const override { return "Remove from Shelf"; }
-    std::string itemTooltip(std::size_t i) const override { return i < paths().size() ? paths()[i].filename().string() : ""; }
+    std::string itemTooltip(std::size_t i) const override {
+      if (i >= paths().size()) return {};
+      return tray ? paths()[i].filename().string() : owner.m_listing.name(i);
+    }
     bool onPointerPress(std::size_t i, float x, float y, float w, float h) override {
       remove = overlayHitTest(i, x, y, w, h);
       if (remove) owner.m_press.reset();
@@ -152,7 +162,11 @@ namespace shelf {
       DeferredCall::callLaterIfAlive(owner.m_alive, [this, id = parked] { owner.m_store.remove({id}); });
       return {};
     }
-    void onActivate(std::size_t i) override { if (i < paths().size()) owner.open(paths()[i]); }
+    void onActivate(std::size_t i) override {
+      if (i >= paths().size()) return;
+      if (!tray && owner.m_listing.isDirectory(i)) owner.goBrowse(paths()[i]);
+      else owner.open(paths()[i]);
+    }
   private:
     ShelfPanel& owner;
     bool tray, remove = false;
@@ -177,6 +191,7 @@ namespace shelf {
   }
 
   void ShelfPanel::start(DirectoryWatcher& dirs) {
+    m_dirs = &dirs;
     m_wayland.setShelfDragCallback([this](const auto& event) { onDrag(event); });
     m_dock.setShelf(&m_store, [this, alive = std::weak_ptr(m_alive)] {
       if (!alive.expired()) DeferredCall::callLaterIfAlive(m_alive, [this] { m_edge.sync(); });
@@ -191,6 +206,8 @@ namespace shelf {
       m_undoReceipt = 0;
       if (m_transfer) m_transfer->ids.clear();
       m_last = {};
+      m_browseLocations = {};
+      m_compactView.reset();
       if (m_open) PanelManager::instance().closePanelById("shelf");
     } else {
       m_store.validate();
@@ -208,7 +225,11 @@ namespace shelf {
   }
 
   float ShelfPanel::preferredWidth() const { return scaled(Tokens::componentShelfPanelWidth); }
-  float ShelfPanel::preferredHeight() const { return scaled(Tokens::componentShelfPanelHeight); }
+  float ShelfPanel::preferredHeight() const { return scaled(kExpandedHeight); }
+  float ShelfPanel::measureContentHeight(Renderer&, float) {
+    const float height = m_expanded ? kExpandedHeight : Tokens::componentShelfPanelHeight;
+    return scaled(height - 2.0F * contentPadding());
+  }
 
   void ShelfPanel::create() {
     const float s = contentScale();
@@ -237,6 +258,18 @@ namespace shelf {
         .fontSize = Tokens::typeBody.size * s, .scale = s, .equalSegmentWidths = true,
         .onChange = [this](std::size_t index) { if (index != std::size_t(m_tab)) select(static_cast<Tab>(index)); },
     }));
+    auto path = ui::row({.out = &m_pathRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .fillWidth = true});
+    path->addChild(ui::button({.glyph = "home", .controlHeight = Tokens::componentButtonHeightM * s,
+                              .variant = ButtonVariant::Ghost, .tooltip = "Browse Home",
+                              .onClick = [this] { goBrowse(fs::path(g_get_home_dir())); }}));
+    path->addChild(ui::button({.out = &m_parent, .glyph = "arrow-up", .controlHeight = Tokens::componentButtonHeightM * s,
+                              .variant = ButtonVariant::Ghost, .tooltip = "Parent folder (Alt+Up)",
+                              .onClick = [this] { goBrowse(m_browseDirectory.parent_path()); }}));
+    path->addChild(ui::label({.out = &m_location, .fontSize = Tokens::typeBody.size * s,
+                             .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1,
+                             .ellipsize = TextEllipsize::Middle, .flexGrow = 1.0F}));
+    m_pathRow->setVisible(false);
+    body->addChild(std::move(path));
     body->addChild(ui::input({
         .out = &m_input, .placeholder = "Search files", .fontSize = Tokens::typeBody.size * s,
         .controlHeight = Tokens::componentFieldHeight * s,
@@ -249,9 +282,15 @@ namespace shelf {
     }));
     body->addChild(ui::label({.out = &m_status, .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label2)}));
     body->addChild(grid(false));
-    body->addChild(ui::button({.out = &m_more, .text = "Show all in Files", .glyph = "folder",
-                               .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
-                               .variant = ButtonVariant::Ghost, .onClick = [this] { showAll(); }}));
+    auto footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .fillWidth = true});
+    footer->addChild(ui::button({.out = &m_expand, .text = "Browse in Shelf", .glyph = "arrows-maximize",
+                                .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
+                                .variant = ButtonVariant::Tonal, .onClick = [this] { setExpanded(!m_expanded); }}));
+    footer->addChild(ui::spacer());
+    footer->addChild(ui::button({.out = &m_more, .text = "Open in Files", .glyph = "external-link",
+                                .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
+                                .variant = ButtonVariant::Ghost, .onClick = [this] { showAll(); }}));
+    body->addChild(std::move(footer));
     setRoot(std::move(body));
   }
 
@@ -261,6 +300,8 @@ namespace shelf {
       return;
     }
     m_open = true;
+    m_expanded = false;
+    syncBrowseChrome();
     m_press.reset();
     m_store.validate();
     m_inTray = !m_store.files().entries().empty();
@@ -289,6 +330,10 @@ namespace shelf {
 
   void ShelfPanel::onClose() {
     m_open = false;
+    m_expanded = false;
+    m_browseView.reset();
+    m_browseDirectory.clear();
+    m_compactView.reset();
     ++m_sequence;
     m_search.stop();
     m_hover.reset();
@@ -341,6 +386,12 @@ namespace shelf {
     m_query.clear();
     m_input->setValue("");
     m_search.stop();
+    clearPress();
+    if (m_expanded) {
+      goBrowse(m_browseLocations[static_cast<std::size_t>(tab)].value_or(
+          folder(tab, m_config.config().shell.screenshot.directory)), false);
+      return;
+    }
     display(m_last[static_cast<std::size_t>(tab)]);
     if (m_listing.paths.empty()) m_status->setText("Loading…");
     requestList();
@@ -348,12 +399,16 @@ namespace shelf {
 
   void ShelfPanel::requestList() {
     if (!m_open) return;
+    if (m_expanded && m_browseView) {
+      m_browseView->setFilter(m_query);
+      return;
+    }
     BlockingPool::instance().run<Listing>(
-        m_alive, [tab = m_tab, screenshots = m_config.config().shell.screenshot.directory, query = m_query] {
-          return list(tab, screenshots, query);
+        m_alive, [tab = m_tab, screenshots = m_config.config().shell.screenshot.directory, query = m_query, expanded = m_expanded] {
+          return list(tab, screenshots, query, expanded);
         }, [this, request = ++m_sequence](Listing result) {
           if (!m_open || request != m_sequence) return;
-          if (m_query.empty()) m_last[static_cast<std::size_t>(m_tab)] = result;
+          if (!m_expanded && m_query.empty()) m_last[static_cast<std::size_t>(m_tab)] = result;
           display(std::move(result), m_query.empty());
           PanelManager::instance().requestLayout();
         });
@@ -368,7 +423,8 @@ namespace shelf {
     }
     m_listing = std::move(result);
     m_status->setVisible(m_listing.paths.empty());
-    m_status->setText(m_query.empty() ? "No files yet" : "No matching files");
+    m_status->setText(m_query.empty() ? (m_expanded && !m_browseDirectory.empty() ? "This folder is empty" : "No files yet")
+                                     : "No matching files");
     m_grid->setSections(m_listing.starts, scaled(Tokens::spaceP24));
     m_grid->notifyDataChanged();
     if (!selected) m_grid->scrollView().setScrollOffset(0);
@@ -400,6 +456,11 @@ namespace shelf {
       for (const auto i : view->indicesInRect(0, offset, view->width(), offset + view->height())) {
         auto* tile = static_cast<Tile*>(view->nodeForIndex(i));
         if (!tile || i >= paths.size()) continue;
+        if (view == m_grid && m_listing.isDirectory(i)) {
+          tile->file->setVisible(true);
+          tile->photo->setVisible(false);
+          continue;
+        }
         auto path = paths[i].string();
         if (!std::ranges::contains(next, path)) {
           if (next.size() == kMaxPreviews) {
@@ -422,18 +483,33 @@ namespace shelf {
 
   void ShelfPanel::doLayout(Renderer& renderer, float width, float height) {
     m_layout->setSize(width, height);
+    m_location->setMaxWidth(std::max(1.0F, width - scaled(Tokens::spaceP24 + 2.0F * Tokens::sizeControlXl)));
     m_layout->layout(renderer);
     m_reflow = false;
     m_previous.clear();
     syncImages(renderer);
     static const bool geometry = std::getenv("DESK_SHELF_GEOMETRY") != nullptr;
-    if (geometry && m_open && !m_ids.empty()) {
-      float x = 0, y = 0, left = 0, top = 0;
-      auto rect = PanelManager::instance().activePanelRect();
-      Node::absolutePosition(m_layout, left, top);
-      if (rect && m_tray->absoluteAnchorForIndex(0, x, y)) {
-        std::fprintf(stderr, "shelf geometry %zu %d %d\n", m_ids.size(), rect->x + int(x - left), rect->y + int(y - top));
-      }
+    if (!geometry || !m_open) return;
+    float x = 0, y = 0, left = 0, top = 0;
+    auto rect = PanelManager::instance().activePanelRect();
+    if (!rect) return;
+    Node::absolutePosition(m_layout, left, top);
+    if (!m_ids.empty() && m_tray->absoluteAnchorForIndex(0, x, y)) {
+      std::fprintf(stderr, "shelf geometry %zu %d %d\n", m_ids.size(), rect->x + int(x - left), rect->y + int(y - top));
+    }
+    const auto control = [&](const char* name, const Node* node) {
+      Node::absolutePosition(node, x, y);
+      std::fprintf(stderr, "shelf control %s %d %d\n", name,
+                   rect->x + int(x - left + node->width() / 2), rect->y + int(y - top + node->height() / 2));
+    };
+    control("expand", m_expand);
+    control("downloads", m_tabs);  // equal-width middle segment
+    const char* mode = m_expanded ? "expanded" : "compact";
+    std::fprintf(stderr, "shelf results %s %zu %d %d\n", mode, m_listing.paths.size(), rect->height, int(height));
+    const float offset = m_grid->scrollView().scrollOffset();
+    for (std::size_t i : m_grid->indicesInRect(0, offset, m_grid->width(), offset + m_grid->height())) {
+      if (i >= m_listing.paths.size() || !m_grid->absoluteAnchorForIndex(i, x, y)) continue;
+      std::fprintf(stderr, "shelf result %s %d %d\n", m_listing.name(i).c_str(), rect->x + int(x - left), rect->y + int(y - top));
     }
   }
 
@@ -450,7 +526,8 @@ namespace shelf {
   }
 
   void ShelfPanel::showAll() {
-    const auto url = m_tab == Tab::Recent ? "recent:///" : uri::fileUri(folder(m_tab, m_config.config().shell.screenshot.directory).string());
+    const auto path = m_expanded ? m_browseDirectory : folder(m_tab, m_config.config().shell.screenshot.directory);
+    const auto url = path.empty() ? "recent:///" : uri::fileUri(path.string());
     auto& manager = PanelManager::instance();
     manager.requestActivationToken("shelf", [this, url, alive = std::weak_ptr(m_alive)](const auto& token) {
       if (!alive.expired() && m_store.enabled()) m_manager.showFolder(url, token);
@@ -458,12 +535,136 @@ namespace shelf {
     manager.closePanelById("shelf");
   }
 
+  void ShelfPanel::clearPress() {
+    m_press.reset();
+    m_dragData.clear();
+    m_dragIds.clear();
+    m_hover.reset();
+    m_parked->onPointerCancel();
+    m_results->onPointerCancel();
+  }
+
+  void ShelfPanel::syncBrowseChrome() {
+    m_expand->setText(m_expanded ? "Collapse" : "Browse in Shelf");
+    m_expand->setGlyph(m_expanded ? "arrows-minimize" : "arrows-maximize");
+    m_pathRow->setVisible(m_expanded);
+    m_parent->setEnabled(!m_browseDirectory.empty() && m_browseDirectory.has_relative_path());
+    if (m_browseDirectory.empty()) {
+      m_location->setText("Recent files");
+    } else {
+      const fs::path home(g_get_home_dir());
+      const auto relative = m_browseDirectory.lexically_relative(home);
+      auto caption = m_browseDirectory;
+      if (!relative.empty() && *relative.begin() != "..") {
+        caption = relative == "." ? fs::path("~") : fs::path("~") / relative;
+      }
+      auto* label = g_filename_display_name(caption.c_str());
+      m_location->setText(label);
+      g_free(label);
+    }
+  }
+
+  void ShelfPanel::setExpanded(bool expanded) {
+    if (!m_open || !m_store.enabled() || m_transfer || m_expanded == expanded) return;
+    m_expanded = expanded;
+    clearPress();
+    m_search.stop();
+    if (expanded) {
+      m_compactView = CompactView{m_tab, m_query, m_listing, m_index, m_grid->scrollView().scrollOffset()};
+      goBrowse(m_browseLocations[static_cast<std::size_t>(m_tab)].value_or(
+          folder(m_tab, m_config.config().shell.screenshot.directory)), false);
+    } else {
+      ++m_sequence;
+      m_browseView.reset();
+      m_browseDirectory.clear();
+      syncBrowseChrome();
+      if (m_compactView.has_value() && m_compactView->tab == m_tab) {
+        auto previous = std::move(*m_compactView);
+        m_query = std::move(previous.query);
+        m_input->setValue(m_query);
+        display(std::move(previous.listing));
+        if (!m_inTray) m_index = previous.index;
+        m_grid->scrollView().setScrollOffset(previous.offset);
+      } else {
+        m_query.clear();
+        m_input->setValue("");
+        display(m_last[static_cast<std::size_t>(m_tab)]);
+      }
+      m_compactView.reset();
+      requestList();
+    }
+    choose(m_inTray && !m_held.empty(), m_index, true);
+    PanelManager::instance().requestLayout();
+  }
+
+  void ShelfPanel::goBrowse(fs::path dir, bool resetSearch) {
+    if (!m_open || !m_expanded || m_transfer) return;
+    if (!dir.empty() && !validPath(dir)) return;
+    ++m_sequence;
+    clearPress();
+    m_search.stop();
+    m_browseView.reset();
+    m_browseDirectory = dir.lexically_normal();
+    m_browseLocations[static_cast<std::size_t>(m_tab)] = m_browseDirectory;
+    if (resetSearch) {
+      m_query.clear();
+      m_input->setValue("");
+    }
+    syncBrowseChrome();
+    // Do not allow opening or dragging an old row while another folder loads.
+    display({});
+    m_status->setText("Loading…");
+    if (m_browseDirectory.empty()) {
+      requestList();
+    } else if (m_dirs != nullptr) {
+      m_browseView = std::make_unique<FileModelView>(FileModel::open(m_browseDirectory, *m_dirs));
+      m_browseView->setFilter(m_query);
+      m_browseView->setChangedCallback([this] { presentFolder(true); });
+      // Name sort can patch metadata in place without changing displayed rows.
+      m_browseView->setRowsPatchedCallback([](auto) {});
+      presentFolder(false);
+    }
+    if (resetSearch) choose(false, 0, true);
+    PanelManager::instance().requestLayout();
+  }
+
+  void ShelfPanel::presentFolder(bool preserveSelection) {
+    if (!m_open || !m_expanded || !m_browseView) return;
+    Listing listing;
+    const auto status = m_browseView->model().status();
+    if (status == FileModel::Status::Ready) {
+      const auto& rows = m_browseView->rows();
+      listing.paths.reserve(rows.size());
+      listing.names.reserve(rows.size());
+      listing.directories.reserve(rows.size());
+      for (const auto& row : rows) {
+        listing.paths.push_back(m_browseDirectory / row->name);
+        listing.names.push_back(row->displayName());
+        listing.directories.push_back(row->isDir);
+      }
+    }
+    display(std::move(listing), preserveSelection);
+    switch (status) {
+      case FileModel::Status::Loading: m_status->setText("Loading…"); break;
+      case FileModel::Status::Missing: m_status->setText("Folder not found"); break;
+      case FileModel::Status::Denied: m_status->setText("Permission denied"); break;
+      case FileModel::Status::Error: m_status->setText("Couldn’t read this folder"); break;
+      case FileModel::Status::Ready: break;
+    }
+    PanelManager::instance().requestLayout();
+  }
+
   bool ShelfPanel::handleGlobalKey(std::uint32_t key, std::uint32_t mods, bool pressed, bool preedit) {
     if (!pressed || preedit || !m_open || !m_store.enabled() || m_transfer) return false;
     auto& manager = PanelManager::instance();
     auto* focused = manager.inputDispatcher().focusedArea();
     if (KeySymbol::isEscape(key)) {
-      manager.closePanelById("shelf");
+      if (m_expanded) setExpanded(false);
+      else manager.closePanelById("shelf");
+      return true;
+    }
+    if (m_expanded && mods == KeyMod::Alt && KeySymbol::isUp(key) && m_browseDirectory.has_relative_path()) {
+      goBrowse(m_browseDirectory.parent_path());
       return true;
     }
     if (mods == KeyMod::Ctrl && key == XKB_KEY_f) {
@@ -490,7 +691,8 @@ namespace shelf {
     if (focused && focused != m_tray->focusArea() && focused != m_grid->focusArea()) return false;
     const auto& paths = m_inTray ? m_held : m_listing.paths;
     if (m_index >= paths.size()) return false;
-    if (mods == KeyMod::Ctrl && key == XKB_KEY_c && dnd) {
+    const bool directory = !m_inTray && m_listing.isDirectory(m_index);
+    if (mods == KeyMod::Ctrl && key == XKB_KEY_c && dnd && !directory) {
       const auto data = uri::joinUriList({uri::fileUri(paths[m_index].string())});
       if (!dnd->setSelection(m_wayland.lastInputSerial(), {
           .mimeTypes = {uri::kUriListMime}, .data = [data](const auto&) { return data; },
@@ -498,8 +700,10 @@ namespace shelf {
       return true;
     }
     if (mods) return false;
-    if (KeySymbol::isEnter(key)) open(paths[m_index]);
-    else if (KeySymbol::isSpace(key)) {
+    if (KeySymbol::isEnter(key)) {
+      if (directory) goBrowse(paths[m_index]);
+      else open(paths[m_index]);
+    } else if (KeySymbol::isSpace(key) && !directory) {
       if (!m_preview || !m_preview->show(uri::fileUri(paths[m_index].string()), "", true)) {
         m_toast.show("Quick Look unavailable");
       }
@@ -541,7 +745,8 @@ namespace shelf {
         m_dragIds = m_ids;
       } else if (auto i = m_tray->indexAtScene(sx, sy); m_tray->visible() && i && *i < m_ids.size()) {
         m_dragIds = {m_ids[*i]};
-      } else if (auto row = m_grid->indexAtScene(sx, sy); row && *row < m_listing.paths.size()) {
+      } else if (auto row = m_grid->indexAtScene(sx, sy); row && *row < m_listing.paths.size() &&
+                 !m_listing.isDirectory(*row)) {
         m_dragData = uri::joinUriList({uri::fileUri(m_listing.paths[*row].string())});
       } else return false;
       if (!m_dragIds.empty()) m_dragData = m_store.files().uris(m_dragIds);
