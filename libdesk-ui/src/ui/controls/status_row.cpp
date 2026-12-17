@@ -1,5 +1,6 @@
 #include "ui/controls/status_row.h"
 
+#include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -191,6 +192,15 @@ void StatusRow::setActions(std::vector<Action> actions) {
   applyState();
 }
 
+bool StatusRow::inHoverTracker() const {
+  for (const Node* node = parent(); node != nullptr; node = node->parent()) {
+    if (dynamic_cast<const HoverTracker*>(node) != nullptr) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool StatusRow::hot() const {
   return (m_area != nullptr && m_area->hovered()) || std::ranges::any_of(m_actionButtons, &Button::hovered);
 }
@@ -232,7 +242,7 @@ void StatusRow::applyState() {
   const bool strong = m_data.unseen || m_data.selected;
   if (m_data.chip) {
     setFill(*m_data.chip);
-  } else if (!m_data.selected && hot()) {
+  } else if (!m_data.selected && hot() && !inHoverTracker()) {
     setFill(colorSpecFromRole(ColorRole::Fill1));
   } else {
     setFill(clearColorSpec());

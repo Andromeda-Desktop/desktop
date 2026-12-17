@@ -8,8 +8,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/input/cursor_shape.h"
+#include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
 
 class InputArea;
@@ -108,6 +111,8 @@ private:
   [[nodiscard]] bool isAttachedToScene(const InputArea* area) const;
   void pruneDetachedAreas();
   void updateHover(float x, float y, std::uint32_t serial);
+  // Every hover change ends here: the trackers above `next` (and those it left), then the change callback.
+  void hoverChanged(InputArea* old, InputArea* next);
   void updateCursor(std::uint32_t serial);
   void trackArea(InputArea* area);
   void clearTextInputFocus(InputArea* area);
@@ -134,6 +139,8 @@ private:
   bool m_textInputKeyboardFocusActivation = false;
   Surface* m_textInputKeyboardFocusParentSurface = nullptr;
   InputArea* m_hoveredArea = nullptr;
+  // The trackers above the hovered area, told on the next change that the pointer left them.
+  std::vector<std::pair<HoverTracker*, std::weak_ptr<bool>>> m_hoverTrackers;
   InputArea* m_focusedArea = nullptr;
   InputArea* m_capturedArea = nullptr; // held while any button is pressed
   TouchScrollGesture m_touchGesture;

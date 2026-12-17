@@ -1,6 +1,7 @@
 #include "ui/controls/selection_list.h"
 
 #include "ui/controls/box.h"
+#include "ui/controls/status_row.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -37,14 +38,82 @@ void SelectionList::setSelected(Node* child, bool animate, std::function<void()>
   markLayoutDirty();
 }
 
+void SelectionList::hoverMoved(InputArea* area) {
+  Node* row = nullptr;
+  Node* top = area;
+  for (; top != nullptr && top->parent() != this; top = top->parent()) {
+    if (row == nullptr && dynamic_cast<StatusRow*>(top) != nullptr) {
+      row = top;
+    }
+  }
+  if (top != nullptr && top != m_tint && top->participatesInLayout()) {
+    m_hovered = row != nullptr ? row : top;
+    placeHover(true);
+    return;
+  }
+  m_hovered = nullptr;
+  m_hover.fadeOut();
+}
+
+std::unique_ptr<Node> SelectionList::removeChild(Node* child) {
+  if (child == m_selected) {
+    m_selected = nullptr;
+    markLayoutDirty();
+  }
+  for (const Node* node = m_hovered; node != nullptr && node != this; node = node->parent()) {
+    if (node == child) {
+      m_hovered = nullptr;
+      m_hover.fadeOut();
+      break;
+    }
+  }
+  if (child == m_inserting) {
+    m_inserting = nullptr;
+  }
+  return Flex::removeChild(child);
+}
+
+void SelectionList::placeHover(bool animate) {
+  if (m_hovered == nullptr) {
+    return;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  const Node* node = m_hovered;
+  for (; node != nullptr && node != this; node = node->parent()) {
+    if (!node->visible()) {
+      break;
+    }
+    x += node->x();
+    y += node->y();
+  }
+  // The selected row already wears the tint: the pane leaves it rather than stack on it.
+  if (node != this || m_hovered == m_selected) {
+    m_hover.fadeOut();
+    return;
+  }
+  if (!m_hoverAttached) {
+    m_hoverAttached = true;
+    m_hover.setFlat(colorSpecFromRole(ColorRole::Fill1));
+    m_hover.attach(*this, animationManager(), true, m_scale);
+    m_hover.setZIndex(-1);
+  }
+  const auto* row = dynamic_cast<const Flex*>(m_hovered);
+  const float radius = row != nullptr && row->radius() > 0.0F ? row->radius() : Style::scaledRadius(Tokens::radiusR8, m_scale);
+  const bool nested = m_hovered->parent() != this;
+  m_hover.moveTo(y, y + m_hovered->height(), nested ? x : 0.0F, nested ? m_hovered->width() : width(), radius, animate);
+}
+
 void SelectionList::doLayout(Renderer& renderer) {
   Flex::doLayout(renderer);
   place();
+  placeHover(true);
 }
 
 void SelectionList::doArrange(Renderer& renderer, const LayoutRect& rect) {
   Flex::doArrange(renderer, rect);
   place();
+  placeHover(true);
 }
 
 float SelectionList::selectionTintAlpha() { return isResolvedLightTheme() ? 0.32F : 0.24F; }
@@ -158,12 +227,6 @@ void SelectionList::insertAnimated(std::unique_ptr<Flex> row, std::size_t index,
 
 void SelectionList::removeAnimated(Flex* row, std::function<void()> beforeFree) {
   auto free = [this, row, beforeFree = std::move(beforeFree)] {
-    if (row == m_selected) {
-      m_selected = nullptr;
-    }
-    if (row == m_inserting) {
-      m_inserting = nullptr;
-    }
     std::unique_ptr<Node> owned = removeChild(row);
     if (beforeFree) {
       beforeFree();

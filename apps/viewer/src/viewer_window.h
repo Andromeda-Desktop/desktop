@@ -32,6 +32,7 @@ class Node;
 class Renderer;
 class LinkShare;
 class ScrollView;
+class SelectionList;
 class StateStore;
 struct KeyboardEvent;
 
@@ -309,12 +310,13 @@ namespace viewer {
       Label* snippet = nullptr;
     };
     std::vector<ResultRow> m_resultRows;
-    Node* m_resultList = nullptr;
+    SelectionList* m_resultList = nullptr;
     float m_resultWidth = 0.0F;
     Label* m_resultCount = nullptr;
     std::optional<std::pair<std::size_t, std::size_t>> m_shownHit;
     std::unordered_map<std::uint64_t, std::string> m_snippets; // by page << 32 | index, for m_search
     bool m_snippetPending = false;
+    SelectionList* m_outlineList = nullptr;
     std::vector<Flex*> m_outlineRows;
     std::optional<std::size_t> m_shownEntry;
     void requestLinks(std::size_t page);

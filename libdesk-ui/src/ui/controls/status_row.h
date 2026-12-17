@@ -78,6 +78,8 @@ protected:
 private:
   void applyState();
   [[nodiscard]] bool hot() const;
+  // A list above slides one hover pane over its rows: the row draws no hover fill of its own.
+  [[nodiscard]] bool inHoverTracker() const;
   void placeArea();
   void updateTooltip();
   void endRename(std::optional<std::string> name);

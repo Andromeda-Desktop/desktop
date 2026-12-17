@@ -26,6 +26,7 @@
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/image.h"
+#include "ui/controls/selection_list.h"
 #include "ui/controls/label.h"
 #include "ui/controls/input.h"
 #include "ui/controls/scroll_view.h"
@@ -1014,11 +1015,8 @@ namespace viewer {
       m_shownPage = page;
     }
     if (const auto entry = currentEntry(); entry != m_shownEntry) {
-      for (const auto i : {m_shownEntry, entry}) {
-        if (i && *i < m_outlineRows.size() && m_outlineRows[*i] != nullptr) {
-          m_outlineRows[*i]->setFill(i == entry ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                                                : clearColorSpec());
-        }
+      if (m_outlineList != nullptr) {
+        m_outlineList->setSelected(entry && *entry < m_outlineRows.size() ? m_outlineRows[*entry] : nullptr, true);
       }
       m_shownEntry = entry;
     }
@@ -1606,6 +1604,7 @@ namespace viewer {
   void ViewerWindow::forgetSidebar() {
     m_searchInput = nullptr;
     m_thumbScroll = nullptr;
+    m_outlineList = nullptr;
     m_outlineRows.clear();
     m_thumbImages.assign(m_thumbs.size(), nullptr);
     m_thumbFrames.assign(m_thumbs.size(), nullptr);
@@ -2239,7 +2238,12 @@ namespace viewer {
     head->setPadding(0.0F, Tokens::spaceP8 * s);
     head->addChild(std::move(count));
     scroll->content()->addChild(std::move(head));
-    m_resultList = scroll->content();
+    // The current hit draws its own lens row; the list only slides the hover pane and keeps it off that row.
+    auto list = std::make_unique<SelectionList>(s);
+    list->setGap(Tokens::spaceP4 * s);
+    list->setTint(clearColorSpec());
+    m_resultList = list.get();
+    scroll->content()->addChild(std::move(list));
     m_resultWidth = width;
     refreshResults();
     return scroll;
@@ -2299,8 +2303,12 @@ namespace viewer {
     const auto hit = m_model.currentHit();
     const auto now = hit ? std::optional<std::pair<std::size_t, std::size_t>>({hit->page, hit->index}) : std::nullopt;
     if (now != m_shownHit) {
+      Node* current = nullptr;
       for (ResultRow& r : m_resultRows) {
         const bool on = now && r.page == now->first && r.index == now->second;
+        if (on) {
+          current = r.row;
+        }
         r.row->setFill(on ? colorSpecFromRole(ColorRole::Lens) : clearColorSpec());
         r.row->setBorder(on ? colorSpecFromRole(ColorRole::LensEdge) : clearColorSpec(), on ? 0.5F * s : 0.0F);
         const auto snippet = m_snippets.find(static_cast<std::uint64_t>(r.page) << 32 | r.index);
@@ -2308,6 +2316,7 @@ namespace viewer {
           (void)r.snippet->setText(hitMarkup(snippet->second, m_searchText, on));
         }
       }
+      m_resultList->setSelected(current, false);
       m_shownHit = now;
     }
     requestSnippet();
@@ -2381,20 +2390,23 @@ namespace viewer {
     const auto current = currentEntry();
     m_shownEntry = current;
     m_outlineRows.assign(m_outline.size(), nullptr);
+    auto list = std::make_unique<SelectionList>(s);
+    m_outlineList = list.get();
     for (std::size_t i = 0; i < m_outline.size(); ++i) {
       const OutlineEntry& entry = m_outline[i];
-      auto area = ui::inputArea({.cursorShape = ::CursorShape::Pointer, .width = width, .height = height,
-                                 .onClick = [this, i](const InputArea::PointerData&) {
-                                   if (i < m_outline.size() && m_outline[i].page) {
-                                     goToPage(*m_outline[i].page);
-                                   }
-                                 }});
+      std::function<void()> open;
+      if (entry.page) {
+        open = [this, i] {
+          if (i < m_outline.size() && m_outline[i].page) {
+            goToPage(*m_outline[i].page);
+          }
+        };
+      }
       auto row = ui::row({.align = FlexAlign::Center,
-                          .fill = i == current ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                                               : clearColorSpec(),
                           .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s),
                           .width = width,
-                          .height = height});
+                          .height = height,
+                          .onClick = std::move(open)});
       // Deeper levels indent up to four steps; past that the title would have no room in the narrow sidebar.
       const float indent = static_cast<float>(std::min<std::uint32_t>(entry.depth, 4)) * Tokens::spaceP12 * s;
       row->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP8 * s + indent);
@@ -2402,9 +2414,12 @@ namespace viewer {
                                .color = colorSpecFromRole(entry.page ? ColorRole::Label1 : ColorRole::Label2),
                                .maxLines = 1, .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
       m_outlineRows[i] = row.get();
-      area->addChild(std::move(row));
-      scroll->content()->addChild(std::move(area));
+      list->addChild(std::move(row));
     }
+    if (current && *current < m_outlineRows.size()) {
+      list->setSelected(m_outlineRows[*current], false);
+    }
+    scroll->content()->addChild(std::move(list));
     return scroll;
   }
 

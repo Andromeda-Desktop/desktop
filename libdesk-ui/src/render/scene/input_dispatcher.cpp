@@ -156,9 +156,7 @@ void InputDispatcher::pointerLeave() {
     auto* old = m_hoveredArea;
     old->dispatchLeave();
     m_hoveredArea = nullptr;
-    if (m_hoverChangeCallback) {
-      m_hoverChangeCallback(old, nullptr);
-    }
+    hoverChanged(old, nullptr);
   }
   // Restore the default cursor while the enter serial is still valid.
   // Some compositors such as Hyprland keep the last wp_cursor_shape until the client clears it.
@@ -347,11 +345,9 @@ void InputDispatcher::forgetHover(InputArea* area) {
   }
   m_hoveredArea = nullptr;
   area->dispatchLeave();
-  if (m_hoverChangeCallback) {
-    s_hoverForgotten = true;
-    m_hoverChangeCallback(area, nullptr);
-    s_hoverForgotten = false;
-  }
+  s_hoverForgotten = true;
+  hoverChanged(area, nullptr);
+  s_hoverForgotten = false;
   updateCursor(m_lastSerial);
 }
 
@@ -709,9 +705,7 @@ void InputDispatcher::updateHover(float x, float y, std::uint32_t serial) {
       old->dispatchLeave();
     }
     m_hoveredArea = area;
-    if (m_hoverChangeCallback) {
-      m_hoverChangeCallback(old, m_hoveredArea);
-    }
+    hoverChanged(old, m_hoveredArea);
     if (m_hoveredArea != nullptr) {
       trackArea(m_hoveredArea);
       float localX = 0.0F;
@@ -727,6 +721,31 @@ void InputDispatcher::updateHover(float x, float y, std::uint32_t serial) {
   }
 
   updateCursor(serial);
+}
+
+void InputDispatcher::hoverChanged(InputArea* old, InputArea* next) {
+  // Only the new area's ancestors are walked: the old area may be inside a subtree that is being freed.
+  std::vector<std::pair<HoverTracker*, std::weak_ptr<bool>>> trackers;
+  for (Node* node = next; node != nullptr; node = node->parent()) {
+    if (auto* tracker = dynamic_cast<HoverTracker*>(node)) {
+      trackers.emplace_back(tracker, tracker->hoverToken());
+    }
+  }
+  auto left = std::exchange(m_hoverTrackers, trackers);
+  for (const auto& [tracker, token] : left) {
+    const bool stays = std::ranges::any_of(trackers, [tracker](const auto& entry) { return entry.first == tracker; });
+    if (!stays && !token.expired()) {
+      tracker->hoverMoved(nullptr);
+    }
+  }
+  for (const auto& [tracker, token] : trackers) {
+    if (!token.expired()) {
+      tracker->hoverMoved(next);
+    }
+  }
+  if (m_hoverChangeCallback) {
+    m_hoverChangeCallback(old, next);
+  }
 }
 
 bool InputDispatcher::isAttachedToScene(const InputArea* area) const { return nodeAttachedToRoot(area, m_sceneRoot); }
@@ -745,9 +764,7 @@ void InputDispatcher::pruneDetachedAreas() {
     auto* old = m_hoveredArea;
     old->dispatchLeave();
     m_hoveredArea = nullptr;
-    if (m_hoverChangeCallback) {
-      m_hoverChangeCallback(old, nullptr);
-    }
+    hoverChanged(old, nullptr);
     updateCursor(m_lastSerial);
   }
 
@@ -774,9 +791,7 @@ void InputDispatcher::trackArea(InputArea* area) {
     }
     if (m_hoveredArea == a) {
       m_hoveredArea = nullptr;
-      if (m_hoverChangeCallback) {
-        m_hoverChangeCallback(a, nullptr);
-      }
+      hoverChanged(a, nullptr);
     }
     if (m_focusedArea == a) {
       clearTextInputFocus(a);

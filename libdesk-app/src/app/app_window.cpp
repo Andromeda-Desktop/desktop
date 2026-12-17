@@ -77,6 +77,15 @@ namespace {
   constexpr float kResizeBand = 8.0F;
   constexpr float kResizeCorner = 16.0F;
 
+  // The sidebar fills the panel height, so a list in it that grows into the rest scrolls instead of running past it.
+  void addSidebarContent(Flex& list, std::unique_ptr<Node> content) {
+    if (content == nullptr) {
+      return;
+    }
+    content->setFlexGrow(1.0F);
+    list.addChild(std::move(content));
+  }
+
   CursorShape cursorForEdges(std::uint32_t edges) {
     switch (edges) {
     case ResizeEdge::Top:
@@ -483,7 +492,7 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
   const auto x = static_cast<std::int32_t>(sceneX - margin);
   const auto y = static_cast<std::int32_t>(sceneY - margin);
-  const bool pointer = origin == ContextMenuOrigin::Pointer;
+  const bool pointer = origin != ContextMenuOrigin::Button;
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
       .minMenuWidth = kContextMenuMinWidth * m_uiScale,
@@ -1581,7 +1590,7 @@ void AppWindow::swapSidebar(Renderer& renderer, float height) {
   }
   Flex* old = m_sidebarList;
   auto list = ui::column({.out = &m_sidebarList, .align = FlexAlign::Stretch, .clipChildren = true, .width = full - edgeW});
-  list->addChild(m_sidebarBuilder(renderer, full - edgeW, panelHeight));
+  addSidebarContent(*list, m_sidebarBuilder(renderer, full - edgeW, panelHeight));
   m_sidebarNode->removeChild(old);
   m_sidebarNode->addChild(std::move(list));
   m_sidebarNode->markLayoutDirty();
@@ -2098,7 +2107,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     sidebar->setFill(m_sidebarFloating ? colorSpecFromRole(ColorRole::SolidRegular) : sidebarFill);
     auto list = ui::column({.out = &m_sidebarList, .align = FlexAlign::Stretch, .clipChildren = true, .width = sidebarWidth});
     partStart = std::chrono::steady_clock::now();
-    list->addChild(m_sidebarBuilder(renderer, sidebarWidth, panelHeight));
+    addSidebarContent(*list, m_sidebarBuilder(renderer, sidebarWidth, panelHeight));
     sidebarMs = since(partStart);
     sidebar->addChild(std::move(list));
     if (m_sidebarFloating) {
