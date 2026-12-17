@@ -14,6 +14,8 @@ public:
   MediaSessionMacos(const MediaSessionMacos&) = delete;
   MediaSessionMacos& operator=(const MediaSessionMacos&) = delete;
 
+  // Media keys and Now Playing follow this player from now on.
+  void select(MpvPlayer& player);
   // After a player change: publishes Now Playing when the track, status, rate or seek state changed.
   void update(bool seeked);
   void setKeepDisplayAwake(bool awake);

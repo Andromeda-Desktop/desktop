@@ -70,6 +70,12 @@ private:
   PlayerWindow* owner(AppWindow* window) const;
   PlayerWindow& focused() const;
   void select(PlayerWindow& target);
+  // The window that starts playing becomes the selected one and pauses every other window without Keep playing.
+  void playbackStarted(PlayerWindow& started);
+#if defined(__APPLE__)
+  // The display activity is process-wide: it stays while any window shows playing video.
+  void syncDisplayAwake();
+#endif
   using Hosts = std::vector<AppWindow*>;
   [[nodiscard]] Hosts committedHosts() const;
   void cancelOpen();
@@ -183,6 +189,10 @@ private:
   PlayerApp& m_app;
   PlayerSession m_session;
   bool m_pendingOpen = false;
+  bool m_keepPlaying = false;
+#if defined(__APPLE__)
+  bool m_keepAwake = false;
+#endif
   std::string m_looseArtPath;
   std::filesystem::path m_looseArt;
   AppWindow* m_window = nullptr;

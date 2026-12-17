@@ -160,11 +160,37 @@ void PlayerApp::select(PlayerWindow& target) {
     cancelOpen();
   }
   m_selected = &target;
-#if !defined(__APPLE__)
+#if defined(__APPLE__)
+  if (m_media != nullptr) {
+    m_media->select(target.mpv());
+  }
+#else
   if (m_mpris != nullptr) {
     m_mpris->select(target.mpv());
   }
 #endif
+}
+
+#if defined(__APPLE__)
+void PlayerApp::syncDisplayAwake() {
+  if (m_media != nullptr) {
+    m_media->setKeepDisplayAwake(std::ranges::any_of(m_sessions, [](const auto& session) { return session->m_keepAwake; }));
+  }
+}
+#endif
+
+void PlayerApp::playbackStarted(PlayerWindow& started) {
+  if (&started != m_selected) {
+    select(started);
+  }
+  for (const auto& session : m_sessions) {
+    if (session.get() == &started || session->m_pendingOpen || session->m_keepPlaying) {
+      continue;
+    }
+    if (const auto& s = session->mpv().state(); !s.paused && !s.idle && !s.eof) {
+      session->mpv().setPaused(true);
+    }
+  }
 }
 
 void PlayerApp::shutdown() {
@@ -194,9 +220,16 @@ void PlayerApp::windowClosed(AppWindow& window) {
     return;
   }
   if (m_selected == view) {
-    auto it = std::ranges::find_if(m_sessions, [view](const auto& session) {
+    const auto candidate = [view](const auto& session) {
       return session.get() != view && !session->m_pendingOpen && session->videoHost() != nullptr;
+    };
+    auto it = std::ranges::find_if(m_sessions, [&candidate](const auto& session) {
+      const auto& s = session->mpv().state();
+      return candidate(session) && !s.paused && !s.idle && !s.eof;
     });
+    if (it == m_sessions.end()) {
+      it = std::ranges::find_if(m_sessions, candidate);
+    }
     // If every host is closing, keep the selected engine alive until MPRIS is torn down.
     if (it == m_sessions.end()) {
       return;
@@ -836,9 +869,8 @@ AppWindow* PlayerWindow::videoHost() const { return m_pip != nullptr ? m_pip : m
 
 void PlayerWindow::releaseInhibitor() {
 #if defined(__APPLE__)
-  if (m_app.m_media != nullptr) {
-    m_app.m_media->setKeepDisplayAwake(false);
-  }
+  m_keepAwake = false;
+  m_app.syncDisplayAwake();
 #else
   if (m_inhibitor != nullptr) {
     zwp_idle_inhibitor_v1_destroy(m_inhibitor);
@@ -1143,7 +1175,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     }
   }
 #if defined(__APPLE__)
-  if (m_app.m_media != nullptr) {
+  if (m_app.m_selected == this && m_app.m_media != nullptr) {
     m_app.m_media->update(seeked);
   }
 #else
@@ -1183,6 +1215,8 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     m_lastEof = s.eof;
     if (s.paused) {
       saveResume();
+    } else if (!s.eof && !s.idle) {
+      m_app.playbackStarted(*this);
     }
     showControls();
     const auto* glyph = s.paused || s.eof ? "player-play" : "player-pause";
@@ -1239,10 +1273,8 @@ void PlayerWindow::updateInhibit() {
   const bool want = host != nullptr && s.hasVideo && !s.paused && !s.idle && !s.eof;
 #if defined(__APPLE__)
   // The activity is process-wide, so a minimized or hidden video window gives it up here.
-  const bool seen = want && host->surface() != nullptr && !host->surface()->state().suspended;
-  if (m_app.m_media != nullptr) {
-    m_app.m_media->setKeepDisplayAwake(seen);
-  }
+  m_keepAwake = want && host->surface() != nullptr && !host->surface()->state().suspended;
+  m_app.syncDisplayAwake();
 #else
   if (const int inputs = (host != nullptr) | s.hasVideo << 1 | s.paused << 2 | s.idle << 3 | s.eof << 4;
       inputs != m_inhibitInputs) {
@@ -1352,6 +1384,7 @@ void PlayerWindow::openPlayback() {
   static constexpr std::array rates{MpvPlayer::kMinRate, 0.75, 1.0, 1.25, 1.5, 1.75, MpvPlayer::kMaxRate};
   constexpr std::int32_t repeatOff = -1;
   constexpr std::int32_t repeatOne = -2;
+  constexpr std::int32_t keepPlaying = -3;
   const auto off = i18n::tr("player.subtitles-off");
   const auto one = i18n::tr("player.transport.one");
   std::vector<ContextMenuControlEntry> entries{{.label = i18n::tr("player.menu.playback"), .header = true}};
@@ -1366,6 +1399,8 @@ void PlayerWindow::openPlayback() {
                      .children = {{.id = repeatOff, .label = off, .checkmark = true, .toggleState = st.repeat ? 0 : 1},
                                   {.id = repeatOne, .label = one, .checkmark = true, .toggleState = st.repeat ? 1 : 0}},
                      .glyph = "repeat"});
+  entries.push_back({.id = keepPlaying, .label = i18n::tr("player.transport.keep-playing"), .checkmark = true,
+                     .toggleState = m_keepPlaying ? 1 : 0, .glyph = "player-play"});
   std::vector<std::string> outputs;
   if (!st.outputs.empty()) {
     entries.push_back({.separator = true});
@@ -1381,6 +1416,8 @@ void PlayerWindow::openPlayback() {
   showMenu(*m_moreButton, std::move(entries), [this, outputs = std::move(outputs)](std::int32_t id) {
     if (id == repeatOff || id == repeatOne) {
       mpv().setRepeat(id == repeatOne);
+    } else if (id == keepPlaying) {
+      m_keepPlaying = !m_keepPlaying;
     } else if (id >= 0) {
       const auto index = static_cast<std::size_t>(id);
       if (index < rates.size()) {
