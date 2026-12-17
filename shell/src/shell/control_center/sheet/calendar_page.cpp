@@ -135,20 +135,17 @@ std::unique_ptr<Flex> CalendarPage::create() {
     tab->addChild(std::move(dateHeader));
   }
 
-  auto calendarArea = ui::inputArea({});
-  calendarArea->setParticipatesInLayout(false);
-  calendarArea->setPropagateEvents(true);
-  calendarArea->setOnAxis([this](const InputArea::PointerData& data) {
-    if (data.axis != PointerAxis::Vertical) {
-      return;
+  const auto browseMonth = [this](const InputArea::PointerData& data) {
+    if (data.axis == PointerAxis::Vertical && data.scrollSteps() != 0.0F) {
+      changeMonthBy(data.scrollSteps() > 0.0F ? 1 : -1);
     }
-    const float steps = data.scrollSteps();
-    if (steps == 0.0F) {
-      return;
-    }
-    changeMonthBy(steps > 0.0F ? 1 : -1);
+  };
+  auto calendarArea = ui::inputArea({
+      .out = &m_calendarArea,
+      .propagateEvents = true,
+      .participatesInLayout = false,
+      .onAxis = browseMonth,
   });
-  m_calendarArea = calendarArea.get();
 
   auto calendarCard = ui::column({
       .out = &m_card,
@@ -212,15 +209,19 @@ std::unique_ptr<Flex> CalendarPage::create() {
   header->addChild(navButton(&m_nextButton, Style::rtl() ? "chevron-left" : "chevron-right", [this] { changeMonthBy(1); }));
   calendarCard->addChild(std::move(header));
 
-  auto gridViewport = ui::column({
+  // Wheel events bubble from day buttons to ancestors, not to the card's background sibling.
+  // Keep the sliding grids outside Flex layout: doLayout lays out the current month explicitly.
+  auto gridSlot = ui::column({.height = gridHeight(scale)});
+  auto gridViewport = ui::inputArea({
       .out = &m_gridViewport,
-      .align = FlexAlign::Stretch,
-      .gap = 0.0F,
-      .height = gridHeight(scale),
-      .configure = [](Flex& viewport) { viewport.setClipChildren(true); },
+      .acceptedButtons = 0,
+      .propagateEvents = true,
+      .clipChildren = true,
+      .onAxis = browseMonth,
   });
   gridViewport->addChild(makeGrid(scale));
-  calendarCard->addChild(std::move(gridViewport));
+  gridSlot->setCover(std::move(gridViewport));
+  calendarCard->addChild(std::move(gridSlot));
   tab->addChild(std::move(calendarCard));
 
   // Events of the selected day: caption header (its date) over a grouped card; in pieces the caption is inside the card
