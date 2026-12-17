@@ -33,10 +33,6 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("files");
 
-  // A chooser browses and picks; it never changes files.
-  // The compact Save sheet (mockup §6 dialog 456 wide): header, three field rows, buttons.
-  constexpr std::uint32_t kSaveWidth = 456;
-  constexpr std::uint32_t kSaveHeight = 272;
   // Print (mockup system-dialogs §3): preview left, 420 wide choices column right.
   constexpr std::uint32_t kPrintWidth = 960;
   constexpr std::uint32_t kPrintHeight = 560;
@@ -305,29 +301,24 @@ void FilesApp::openPicker(std::uint64_t id, const PickerPortal::Request& request
   const std::string title = !request.title.empty() ? request.title
       : request.kind == Kind::Open                    ? (request.directory ? i18n::tr("files.picker.select-folder") : i18n::tr("files.picker.open-file"))
                                                       : i18n::tr("files.picker.save-file");
-  // Save opens as the compact sheet (mockup §6); its chevron grows the window to the full browser.
-  const bool save = request.kind == Kind::Save;
   AppWindow& window = addWindow({
       .appId = info().id,
       .title = title,
-      .stateKey = save ? "picker-save" : "picker",
-      .width = save ? kSaveWidth : static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenWidth),
-      .height = save ? kSaveHeight : static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenHeight),
-      .minWidth = save ? kSaveWidth : 480,
-      .minHeight = save ? kSaveHeight : 320,
+      .stateKey = "picker",
+      .width = static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenWidth),
+      .height = static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenHeight),
+      .minWidth = 480,
+      .minHeight = 320,
       .navigation = true,
       .sidebarWidth = 200.0F,
       .parentWindow = request.parentWindow,
       .contentFollowsSize = true,
   });
   std::error_code ec;
-  const fs::path folder = !request.currentFolder.empty() && fs::is_directory(request.currentFolder, ec)
+  const fs::path folder = request.currentFolder.is_absolute() && fs::is_directory(request.currentFolder, ec)
       ? request.currentFolder
       : fs::path(g_get_home_dir());
-  if (save) {
-    window.setSidebarVisible(false);
-  }
-  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, folder);
+  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, folder, FilesWindow::Mode::Picker);
   files->setPicker(id, request);
   if (!window.open()) {
     pickerAnswered(id, {.response = 2, .uris = {}, .filter = {}});
@@ -626,7 +617,8 @@ AppWindow& FilesApp::createWindow() {
   m_nextLocation.clear();
   // Read before the window exists: its first navigation saves its single tab over the saved ones.
   const nlohmann::json savedTabs = plainLaunch ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
-  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, std::move(location), photos);
+  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(
+      *this, window, std::move(location), photos ? FilesWindow::Mode::Photos : FilesWindow::Mode::Files);
   if (!lastFolder && !last.empty()) {
     files->reopenPlace(last);
   }
