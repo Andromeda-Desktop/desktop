@@ -43,7 +43,7 @@ jobs:
   packages:
     if: github.event_name != 'push' || inputs.pipeline
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - name: Tools
         run: pacman -Syu --noconfirm --needed git ccache zstd github-cli

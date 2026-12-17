@@ -111,7 +111,7 @@ jobs:
     needs: [version]
     if: needs.version.outputs.linux == 'true'
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     env:
       ANDROMEDA_APP: ${{ needs.version.outputs.app }}
       ANDROMEDA_VERSION: ${{ needs.version.outputs.version }}

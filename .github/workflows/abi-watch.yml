@@ -19,7 +19,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     defaults:
       run:
         shell: bash

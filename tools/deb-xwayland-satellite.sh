@@ -5,6 +5,8 @@
 set -euo pipefail
 VERSION=${1:-26.04}
 [[ $VERSION == [0-9]* ]] && BASE=ubuntu:$VERSION || BASE=debian:$VERSION
+# CI pulls the copy that mirror-images.yml keeps, so a Docker Hub outage cannot fail it.
+[[ -z ${CI:-} ]] || BASE=ghcr.io/andromeda-desktop/desktop-ci/$BASE
 TAG=v0.8.3
 OUT=${XDG_CACHE_HOME:-$HOME/.cache}/andromeda-ubuntu/xwayland-satellite-$VERSION
 mkdir -p "$OUT"

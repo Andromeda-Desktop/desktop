@@ -41,7 +41,7 @@ jobs:
     needs: [check]
     if: needs.check.outputs.due == 'true'
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - name: Tools
         run: pacman -Syu --noconfirm --needed git github-cli

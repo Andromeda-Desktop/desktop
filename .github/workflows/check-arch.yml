@@ -20,7 +20,7 @@ concurrency:
 jobs:
   desktop:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     timeout-minutes: 120
     steps:
       - name: Dependencies

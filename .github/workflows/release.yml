@@ -110,7 +110,7 @@ jobs:
   gate-arch:
     needs: [plan, apps, core-arch, core-ubuntu, core-debian]
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - run: pacman -Syu --noconfirm --needed git github-cli python zstd
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,7 +183,7 @@ jobs:
   index-arch:
     needs: [plan, tags]
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - run: pacman -Syu --noconfirm --needed git github-cli python zstd
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -34,7 +34,7 @@ jobs:
   arch:
     needs: [version]
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     env:
       ANDROMEDA_ONLY: ${{ inputs.unit }}
       ANDROMEDA_VERSION: ${{ needs.version.outputs.version }}
