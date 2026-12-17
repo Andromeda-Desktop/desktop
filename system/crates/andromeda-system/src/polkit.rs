@@ -127,12 +127,7 @@ mod tests {
 
     #[test]
     fn firmware_dismissal_keeps_its_wire_name_without_hiding_denial() {
-        let call = Message::method_call("/org/andromeda/System1/Login", "Power")
-            .unwrap()
-            .sender(":1.1")
-            .unwrap()
-            .build(&())
-            .unwrap();
+        let call = Message::method_call("/org/andromeda/System1/Login", "Power").sender(":1.1").build(&()).unwrap();
         let wire_name = |error: Error| {
             let reply = PowerReplyError::from(error).create_reply(&call.header()).unwrap();
             reply.header().error_name().unwrap().as_str().to_owned()
