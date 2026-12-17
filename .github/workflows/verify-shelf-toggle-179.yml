@@ -1,0 +1,241 @@
+# Disposable verification carrier; remove this file and its test-only probe after evidence is recorded.
+name: Shelf Dock toggle compact Downloads A/B, mapped hitbox
+on:
+  push:
+    branches: [ci/shelf-toggle-179-native-ab-v2]
+    paths: [.github/workflows/verify-shelf-toggle-179.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check exact source scope
+        run: |
+          set -euo pipefail
+          baseline=f05f3b84776e07e82e467f47e5cdec8f443f0fef
+          product=38ab8919183314a181aa66d02740b0436405157c
+          source=shell/src/shell/dock/dock_items.cpp
+          test "$(git rev-parse HEAD^)" = "$product"
+          test "$(git rev-parse HEAD^^)" = "$baseline"
+          test "$(git rev-parse "$baseline^{tree}")" = cc09cc34be748ac5f1129ad1d5045d2ac7673ce9
+          test "$(git rev-parse "$product^{tree}")" = 3cc39e365fdecebb81db8ec08762c028e3173ecc
+          test "$(git diff --name-only "$baseline" "$product")" = "$source"
+          test "$(git diff --name-only "$product" HEAD)" = .github/workflows/verify-shelf-toggle-179.yml
+          test "$(git rev-parse "$product:$source")" = f6528bacc1a66181488398139fc1eab2cf1664e3
+          git diff --check "$baseline" "$product"
+          cat > tests/e2e/shelf_dock_native_probe.sh <<'SHELF_FIXTURE'
+          #!/usr/bin/env bash
+          # Temporary native smoke: real dock shows one Shelf; click it and use its Downloads tab.
+          set -euo pipefail
+          OUT=$(realpath -m "${OUT:-$PWD/artifacts/dock-shelf}")
+          source "$(dirname "$0")/lib.sh"
+          boot_headless 1
+          POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+          H=$RUNTIME/home
+          mkdir -p "$H/.local/share/applications" "$H/Downloads"
+          printf '%s\n' 'native Shelf proof' > "$H/Downloads/PRISM.txt"
+          cat > "$H/.local/share/applications/custom-downloads.desktop" <<'DESKTOP'
+          [Desktop Entry]
+          Type=Application
+          Name=My pinned Files shortcut
+          Exec=/usr/bin/true
+          Icon=folder
+          DESKTOP
+          config=$H/.config/andromeda/shell/config.toml
+          cat >> "$config" <<'CONFIG'
+          
+          [dock]
+          enabled = true
+          auto_hide = false
+          smart_auto_hide = false
+          pinned = ["custom-downloads"]
+          show_running = false
+          show_stacks = true
+          icon_size = 54
+          inactive_scale = 1.0
+          inactive_opacity = 1.0
+          magnification = false
+          CONFIG
+          
+          export ANDROMEDA_LOG_LEVEL=debug DESK_DOCK_GEOMETRY=1 DESK_SHELF_GEOMETRY=1
+          export ANDROMEDA_ASSETS_DIR=$ROOT/libdesk-ui/assets
+          export POINTER
+          shelf_geometry() {
+            local layer cx cy cw ch lx ly lw lh
+            layer=$("$ANDROMEDA" layers --json | jq -ce '[.[] | select(.namespace == "noctalia-dock" and .mapped)][0] // empty') || return 1
+            read -r lx ly lw lh <<< "$(jq -re '[.x,.y,.w,.h] | @tsv' <<< "$layer")" || return 1
+            read -r cx cy cw ch <<< "$(awk '/dock item shelf:\/held / { print $(NF-3), $(NF-2), $(NF-1), $NF }' "$OUT/noctalia.log" | tail -1)" || return 1
+            [[ $cx =~ ^[0-9]+$ && $cy =~ ^[0-9]+$ && $cw =~ ^[0-9]+$ && $ch =~ ^[0-9]+$ ]] || return 1
+            (( cw >= 16 && ch >= 16 && cx + cw <= lw && cy + ch <= lh )) || return 1
+            printf "%d %d %d %d\n" "$((lx+cx))" "$((ly+cy))" "$cw" "$ch"
+          }
+          shelf_crop() {
+            local png=$1 cx cy cw ch
+            read -r cx cy cw ch <<< "$(shelf_geometry)"
+            [[ -n "${cx:-}" && $cw == "$ch" && $cw -ge 24 ]] || return 1
+            stable_grim -g "$cx,$cy ${cw}x${ch}" "$png"
+          }
+          check_tile() {
+            python3 -c 'from PIL import Image; import sys; from statistics import mean
+          screen=Image.open(sys.argv[1]).convert("RGB")
+          ref=Image.open(sys.argv[2]).convert("RGBA")
+          assert screen.size==ref.size
+          distance=mean(sum(abs(a-b) for a,b in zip(p, q[:3]))/3 for p,q in zip(screen.getdata(), ref.getdata()) if q[3]>250)
+          print(f"SVG likeness error: {distance:.2f}")
+          assert distance < 30 if sys.argv[3]=="empty" else distance > 30' "$@"
+          }
+          export -f shelf_geometry shelf_crop check_tile
+          with_noctalia '
+            fail() { echo "FAIL: $*"; exit 1; }
+            WAIT_S=10
+            have_dock_item() { grep -Fq "dock item $1 " "$OUT/noctalia.log"; }
+            wait_for "Shelf tile missing with empty parked tray" have_dock_item shelf:/held
+            wait_for "user-pinned custom entry missing" have_dock_item custom-downloads
+            settle_shell
+            ! have_dock_item shelf:/downloads || fail "redundant Downloads tile emitted"
+            click_shelf() {
+              local x y w h
+              wait_for "native Shelf hitbox missing or outside the Dock layer" shelf_geometry
+              read -r x y w h <<< "$(shelf_geometry)"
+              "$POINTER" 1280 720 move "$((x+w/2))" "$((y+h/2))" click 272
+            }
+            wait_for "native Shelf hitbox missing or outside the Dock layer" shelf_geometry
+            read -r x y w h <<< "$(shelf_geometry)"
+            printf "audit-179-hitbox %dx%d\n" "$w" "$h"
+            # Capture standalone icon evidence, but do not block the toggle A/B on its artwork.
+            if ( shelf_crop "$OUT/empty-actual.png" &&
+                rsvg-convert -w "$w" -h "$h" "$ANDROMEDA_ASSETS_DIR/dock/shelf.svg" -o "$OUT/reference-actual.png" &&
+                check_tile "$OUT/empty-actual.png" "$OUT/reference-actual.png" empty ); then
+              echo "audit-179-icon-matches-actual-size"
+            else
+              echo "audit-179-icon-visual-unconfirmed"
+            fi
+            click_shelf
+            opened() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
+            wait_for "the Shelf did not open from the dock tile" opened
+            settle_shell
+            stable_grim "$OUT/shelf-open.png"
+            python3 -c "from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.resize((im.width*2,im.height*2), Image.Resampling.LANCZOS).save(sys.argv[2])" "$OUT/shelf-open.png" "$OUT/shelf-open-ocr.png"
+            tesseract "$OUT/shelf-open-ocr.png" stdout --psm 11 tsv > "$OUT/shelf-open.tsv" 2> "$OUT/ocr.log"
+            read -r dx dy <<< "$(awk -F "\t" "tolower(\$12)==\"downloads\"{print int((\$7+\$9/2)/2),int((\$8+\$10/2)/2);exit}" "$OUT/shelf-open.tsv")"
+            [[ -n "${dx:-}" && -n "${dy:-}" ]] || fail "Downloads tab was not found in the open Shelf image"
+            "$POINTER" 1280 720 move "$dx" "$dy" click 272
+            have_prism() {
+              grim "$OUT/shelf-downloads.png"
+              python3 -c "from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.resize((im.width*2,im.height*2), Image.Resampling.LANCZOS).save(sys.argv[2])" "$OUT/shelf-downloads.png" "$OUT/shelf-downloads-ocr.png"
+              tesseract "$OUT/shelf-downloads-ocr.png" stdout --psm 11 > "$OUT/shelf-downloads.txt" 2>> "$OUT/ocr.log"
+              grep -iq "prism" "$OUT/shelf-downloads.txt"
+            }
+            wait_for "the Downloads tab did not show the native file" have_prism
+            echo "PASS single empty Shelf tile, custom pinned entry retained, Downloads opens inside Shelf"
+            closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
+            echo "audit-179-downloads-witness"
+            click_shelf
+            if [[ $AUDIT_SHELF_VARIANT == baseline ]]; then
+              settle_shell
+              stable_grim "$OUT/after-downloads-dock-click.png"
+              opened || fail "baseline did not reproduce the extra click"
+              if have_prism; then fail "baseline did not switch away from Downloads"; fi
+              echo "audit-179-baseline-remained-open"
+              click_shelf
+              wait_for "baseline needed more than two clicks to close" closed
+              echo "audit-179-baseline-second-click-closed"
+            else
+              wait_for "corrected Dock tile did not close from Downloads" closed
+              echo "audit-179-candidate-first-click-closed"
+              click_shelf
+              wait_for "corrected Dock tile did not reopen Shelf" opened
+              settle_shell
+              stable_grim "$OUT/reopened.png"
+              if have_prism; then fail "corrected Dock tile reopened the old Downloads page"; fi
+              echo "audit-179-candidate-reopened-default"
+              click_shelf
+              wait_for "corrected Dock tile did not close from Recent" closed
+              echo "audit-179-candidate-recent-closed"
+            fi
+          '
+          SHELF_FIXTURE
+          bash -n tests/e2e/shelf_dock_native_probe.sh
+      - name: Prepare renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.shelf-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-shelf-dock-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil python3-dbus python3-gi xkb-data systemd procps tesseract-ocr tesseract-ocr-eng librsvg2-bin
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" shelf-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M shelf-test
+          DOCKER
+      - name: Compile baseline, reproduce two clicks, rebuild one source file and verify one click
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-dock-verify \
+            bash -eu -o pipefail <<'REPLAY'
+          git config --global --add safe.directory /src
+          source=shell/src/shell/dock/dock_items.cpp
+          baseline=f05f3b84776e07e82e467f47e5cdec8f443f0fef
+          product=38ab8919183314a181aa66d02740b0436405157c
+          git show "$baseline:$source" > "$source"
+          test "$(git hash-object "$source")" = a0caea25dd1f71320c20ddd760bee1e61d449dbd
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+          reason=0
+          check_native() {
+            local variant=$1 log="/tmp/shelf-toggle-179-$1.log"
+            if AUDIT_SHELF_VARIANT="$variant" OUT="/tmp/shelf-toggle-179-$variant" \
+              timeout --kill-after=6s 175s bash tests/e2e/shelf_dock_native_probe.sh > "$log" 2>&1; then
+              echo "PASS $variant"
+            else
+              echo "FAIL $variant"; reason=1
+            fi
+            grep -E '^audit-179-hitbox [0-9]+x[0-9]+$' "$log" | sed "s/^/checkpoint ($variant): /" || true
+            for label in audit-179-icon-matches-actual-size audit-179-icon-visual-unconfirmed audit-179-downloads-witness audit-179-baseline-remained-open audit-179-baseline-second-click-closed \
+              audit-179-candidate-first-click-closed audit-179-candidate-reopened-default audit-179-candidate-recent-closed; do
+              if grep -Fxq "$label" "$log"; then echo "checkpoint ($variant): $label"; fi
+            done
+            for label in 'custom entry missing' 'native Shelf hitbox missing or outside the Dock layer' \
+              'did not open from the dock tile' 'Downloads tab was not found' 'Downloads tab did not show the native file' \
+              'baseline did not reproduce the extra click' 'baseline did not switch away from Downloads' \
+              'baseline needed more than two clicks' 'corrected Dock tile did not close from Downloads' \
+              'did not reopen Shelf' 'reopened the old Downloads page' 'did not close from Recent'; do
+              if grep -Fq "$label" "$log"; then echo "failed ($variant): $label"; fi
+            done
+          }
+          check_native baseline
+          git show "$product:$source" > "$source"
+          test "$(git hash-object "$source")" = f6528bacc1a66181488398139fc1eab2cf1664e3
+          # Reuse the compositor, Shell object files and linking environment; only this source changed.
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+          check_native candidate
+          exit "$reason"
+          REPLAY
