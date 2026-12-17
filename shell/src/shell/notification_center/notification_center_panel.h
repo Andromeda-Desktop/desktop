@@ -52,11 +52,21 @@ protected:
   void doUpdate(Renderer& renderer) override;
 
 private:
+  // Shared by a card's hover handlers and the layout that finds out whether its text was cut.
+  struct CardHover {
+    bool hovered = false;
+    bool expandable = false;
+  };
   struct Card {
     Flex* node = nullptr;
     InputArea* area = nullptr;
     Flex* clear = nullptr;
+    Flex* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
     Label* age = nullptr;
+    Label* title = nullptr;
+    Label* body = nullptr;
+    bool expanded = false;
+    std::shared_ptr<CardHover> hover;
   };
   // A back card of a collapsed stack: `node` clips `card` to the strip it shows under the card in front.
   struct Peek {
@@ -78,6 +88,7 @@ private:
   void rebuild();
   void captureReflow();
   void collapseGroup(const std::string& key);
+  void toggleExpanded(std::uint32_t id);
   void playReflow();
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
@@ -113,6 +124,8 @@ private:
   std::unordered_map<std::string, float> m_reflowFrom;
   std::vector<IconSlot> m_icons;
   std::set<std::string> m_openGroups;
+  // Cards showing their whole title and body; the rest keep one title line and two body lines.
+  std::set<std::uint32_t> m_expanded;
   std::string m_key;
   std::uint32_t m_replyId = 0;
   Input* m_reply = nullptr;
