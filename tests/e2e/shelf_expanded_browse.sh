@@ -7,6 +7,7 @@ source "$(dirname "$0")/lib.sh"
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 TARGET=$ROOT/tests/e2e/dnd_app.py
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
+INDEX_TIMEOUT_FIXTURE=$ROOT/tests/e2e/shelf_index_timeout.py
 boot_headless 1
 SCREEN_W=1280 SCREEN_H=720
 if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
@@ -30,7 +31,7 @@ printf "index-only invoice phrase\n" > "$H/Documents/minutes.txt"
 printf "already parked\n" > "$H/held.txt"
 jq -n --arg held "file://$H/held.txt" --argjson parked "$(date +%s)" \
    '{version:1, output:"HEADLESS-1", right:true, position:0.5, held:[[$held,$parked]], owned:[]}' > "$STATE"
-export H STATE TARGET POINTER INDEX SCREEN_W SCREEN_H SHELF_TEST_NARROW SHELF_TEST_HEADER_ONLY SHELF_TEST_LOCAL_ONLY DESK_SHELF_GEOMETRY=1
+export H STATE TARGET POINTER INDEX INDEX_TIMEOUT_FIXTURE SCREEN_W SCREEN_H SHELF_TEST_NARROW SHELF_TEST_HEADER_ONLY SHELF_TEST_LOCAL_ONLY DESK_SHELF_GEOMETRY=1
 
 with_noctalia '
   WAIT_S=10
@@ -347,7 +348,7 @@ PY
   # An ordinary request stays pending on a live socket. Retry must make a new
   # connection; a disconnect test alone cannot catch this queueing failure.
   rm -f "$RUNTIME/andromeda-index.sock"
-  timeout 20s python3 "$ROOT/tests/e2e/shelf_index_timeout.py" "$RUNTIME/andromeda-index.sock" "$H/Documents/invoice.txt" &
+  timeout 20s python3 "$INDEX_TIMEOUT_FIXTURE" "$RUNTIME/andromeda-index.sock" "$H/Documents/invoice.txt" &
   stalled_index_pid=$!
   wait_for "stalled index fixture did not listen" test -S "$RUNTIME/andromeda-index.sock"
   reset_log
