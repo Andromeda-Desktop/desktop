@@ -35,10 +35,13 @@ namespace glass {
   const float kAdaptDeadband = 0.04F;
 
   Tone compactTone(Tone current, float luminance) noexcept {
-    if (luminance >= 0.0F && luminance <= 0.35F) {
+    if (current == Tone::Scheme && luminance >= 0.0F && luminance <= 1.0F) {
+      return luminance < 0.45F ? Tone::Dark : Tone::Light;
+    }
+    if (luminance >= 0.0F && luminance <= 0.42F) {
       return Tone::Dark;
     }
-    if (luminance >= 0.55F && luminance <= 1.0F) {
+    if (luminance >= 0.48F && luminance <= 1.0F) {
       return Tone::Light;
     }
     return current;

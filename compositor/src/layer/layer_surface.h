@@ -6,11 +6,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "config/config.h"
 #include "core/animation.h"
+#include "layer/adapt_hold.h"
 #include "scene/node.h"
 #include "scene/dsk_glass.h"
 #include "scene/glass_mask.h"
@@ -77,9 +79,10 @@ namespace andromeda {
     // Sends the density target to the client and draws the tint at the current density; `glides` asks for a frame.
     void densityChanged(bool glides);
     // dsk_surface_v1.backdrop_luminance (v21) and shape_luminance (v28) when the probe is on and a value moved a visible
-    // step; a tone flip waits out a workspace slide and glass::kAdaptFlipHoldMs. Returns the ms until a held change
-    // needs another look, or 0.
-    int sendLuminance();
+    // step; a tone flip holds glass::kAdaptFlipHoldMs, and a workspace slide sends at its start what the glass last
+    // showed over the workspace it lands on, then nothing until it ends. Returns the ms until a held change needs
+    // another look, or 0.
+    int sendLuminance(bool sampled);
     // Sends the density to the blur nodes as a backdrop pre-mix toward the tint.
     void applyDensity();
     [[nodiscard]] SurfaceBlurOptions popupBlurOptions() const;
@@ -145,9 +148,7 @@ namespace andromeda {
     // The surface's dsk_surface_v1 glass; shapes without their own material take it.
     DskGlass m_glass;
     float m_backdropLuminance = 0.5F; // the last probe sample, 0 to 1
-    std::optional<float> m_sentLuminance; // the last backdrop_luminance sent; nullopt = none since the probe turned on
-    std::optional<float> m_pendingLuminance; // moved from m_sentLuminance, held (settled() in the .cpp)
-    std::chrono::steady_clock::time_point m_pendingLuminanceSince;
+    adapt::Stream<float> m_luminance; // backdrop_luminance; reset when the probe turns off
     // Per blur node (m_blur, then m_shapeBlurs): the last backdrop sample and the node's area in px; m_backdropLuminance
     // is their area-weighted mean for the surface shadow and legacy probe.
     std::vector<std::optional<fx_backdrop_luminance>> m_nodeLuminance;
@@ -163,11 +164,18 @@ namespace andromeda {
     struct ShapeProbe {
       uint64_t identity = 0;
       std::size_t node = 0;
-      std::optional<fx_backdrop_luminance> sent;
-      std::optional<fx_backdrop_luminance> pending; // moved from `sent`, held (settled() in the .cpp)
-      std::chrono::steady_clock::time_point pendingSince;
+      adapt::Stream<fx_backdrop_luminance> stream; // shape_luminance; the client's ink follows `median`
     };
     std::vector<ShapeProbe> m_shapeProbes;
+    // The values last sent while each workspace (by id) showed settled behind the glass: a slide toward it sends them
+    // at its start, so the glass turns with the slide instead of after it.
+    struct Remembered {
+      std::optional<float> luminance;
+      std::vector<std::pair<uint64_t, fx_backdrop_luminance>> shapes; // ShapeProbe identity, sent sample
+    };
+    std::unordered_map<std::string, Remembered> m_remembered;
+    std::string m_landingSent; // the workspace whose remembered values the running slide already sent
+    std::string m_sampledOn; // the workspace active at the last probe sample, cleared at a slide's first frame
     // Per m_shapeBlurs entry: its shape's opacity, multiplied into the fade alpha.
     std::vector<float> m_shapeBlurOpacity;
     // m_blur's shape opacity when it draws shapes[0], else 1.
