@@ -24,6 +24,7 @@
 #include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
+#include "view/first_map_launch_receipt.h"
 #include "view/presence.h"
 #include "view/registry.h"
 
@@ -399,6 +400,8 @@ namespace andromeda {
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
     [[nodiscard]] SessionActivity activity() const { return m_activity; }
+    // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
+    [[nodiscard]] uint64_t sessionActivityGeneration() const { return m_sessionActivityGeneration; }
     [[nodiscard]] const std::string& activeSubmap() const {
       static const std::string empty;
       return m_activeSubmaps.empty() ? empty : m_activeSubmaps.back();
@@ -812,6 +815,23 @@ namespace andromeda {
     void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued);
     void assignLaunchOriginFromEnvironment(View& view);
     bool claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token);
+    // Document broker only. Map ownership comes from server resources; app
+    // IDs and opaque token strings alone cannot attest receiver identity.
+    enum class DocumentOffer : uint32_t { Rejected = 0, GuardedFresh = 2 };
+    DocumentOffer markDocumentOpen(
+        std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
+    );
+    [[nodiscard]] std::vector<Ref<View>> committedDocumentRoots(const View& receiver) const;
+    bool bindDocumentOpenPlacement(
+        std::string_view tokenName, View& candidate,
+        const std::shared_ptr<FirstMapPlacementReply>& reply
+    );
+    [[nodiscard]] static bool documentOpenTargetCurrent(
+        const View* target, const wlr_surface* activationSurface, const wlr_xdg_activation_token_v1& token
+    );
+    static void observeDocumentOpenPlacement(
+        View& target, wlr_surface& activationSurface, wlr_xdg_activation_token_v1& token
+    );
 
     void addOutput(wlr_output* output);
     void addKeyboard(wlr_input_device* device);
@@ -1000,6 +1020,17 @@ namespace andromeda {
       std::string openTarget;
       pid_t launchPid = 0;
       std::shared_ptr<WorkspaceLaunchAnchor> launchWorkspace;
+      using DocumentOrigin = FirstMapLaunchReceipt<View, Workspace, Output>::Origin;
+      std::optional<DocumentOrigin> documentOrigin;
+      bool documentOpenMarked = false;
+      bool documentOpenBound = false;
+      Ref<View> documentReceiver;
+      std::vector<Ref<View>> documentRoots;
+      Ref<Workspace> documentReceiverWorkspace;
+      Ref<Output> documentReceiverOutput;
+      Ref<View> documentTarget;
+      std::weak_ptr<FirstMapPlacementReply> documentReply;
+
       std::string launchScratchpad;
       std::string tokenName;
       std::string launchOutputName;
@@ -1095,6 +1126,7 @@ namespace andromeda {
     };
     std::optional<AppliedBackdrop> m_appliedBackdrop;
     SessionActivity m_activity = SessionActivity::Active;
+    uint64_t m_sessionActivityGeneration = 0;
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
     bool applyActivity(SessionEvent event);
     void leaveLock();

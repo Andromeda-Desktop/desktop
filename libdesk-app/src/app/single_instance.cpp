@@ -148,4 +148,8 @@ void SingleInstance::serve() {
               })
       )
       .forInterface(kInterface);
+  if (m_appId == document_open_bus::kPlayer && m_handlers.documentOpen.registration
+      && m_handlers.documentOpen.guardedOpen) {
+    document_open_bus::serve(*m_object, *m_bus, m_handlers.documentOpen);
+  }
 }

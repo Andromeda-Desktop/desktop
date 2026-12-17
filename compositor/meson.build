@@ -1081,6 +1081,7 @@ core_sources = files(
   'src/server/background_effect.cpp',
   'src/server/surface_motion.cpp',
   'src/server/dsk_surface.cpp',
+  'src/server/document_peer_registration.cpp',
   'src/server/dsk_tracker.cpp',
   'src/server/greeter_mode.cpp',
   'src/server/agent_session.cpp',

@@ -32,6 +32,7 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
+#include "server/dsk_surface.h"
 #include "server/ipc.h"
 #include "overview/app_icons.h"
 #include "server/server.h"
@@ -70,6 +71,19 @@ namespace andromeda {
       }
       wlr_surface* root = wlr_surface_get_root_surface(surface);
       return viewForToplevel(server, wlr_xdg_toplevel_try_from_wlr_surface(root));
+    }
+
+    bool documentOriginCurrent(
+        const FirstMapLaunchReceipt<View, Workspace, Output>::Origin& origin, const Server& server
+    ) {
+      return !server.sessionLocked()
+          && origin.sessionGeneration == server.sessionActivityGeneration()
+          && origin.deadline > std::chrono::steady_clock::now()
+          && origin.source && origin.source->mapped() && origin.source->activated()
+          && origin.workspace && origin.workspace->active()
+          && origin.workspace->activationGeneration() == origin.workspaceActivation
+          && origin.output && origin.source->workspace() == origin.workspace.get()
+          && origin.source->currentOutput() == origin.output.get();
     }
 
     bool sameWaylandClient(const wlr_surface* first, const wlr_surface* second) {
@@ -381,6 +395,15 @@ namespace andromeda {
         targetWorkspace != nullptr && targetWorkspace->active(),
         targetWorkspace != nullptr && !targetWorkspace->active(), self->sessionLocked()
     );
+    // A purpose-marked token is no longer an ordinary activation. If the
+    // exact receiver is no longer ready, do not let legacy policy choose a
+    // different target. Non-guarded activations never enter this check.
+    if (watch != nullptr && watch->documentOpenMarked && !documentOpenTargetCurrent(target, event->surface, *token)) {
+      if (const auto reply = watch->documentReply.lock()) {
+        reply->publish(false, self->sessionActivityGeneration());
+      }
+      return;
+    }
     if (target != nullptr && target->mapped() && tokenName != nullptr) {
       self->endLaunchBusy(std::string(tokenName)); // the launch raised a running app
     }
@@ -392,6 +415,9 @@ namespace andromeda {
       const bool assigned = self->claimLaunchOrigin(*target, token);
       const bool associated = tokenName != nullptr && target->consumeLaunchActivation(tokenName);
       launchStartup = assigned || associated;
+      if (assigned && associated && event->surface != nullptr && !self->sessionLocked()) {
+        observeDocumentOpenPlacement(*target, *event->surface, *token);
+      }
     }
     if (launchStartup && target != nullptr && !target->mapped()) {
       target->deferActivation(trusted);
@@ -662,6 +688,25 @@ namespace andromeda {
         watch->launchOutputName = output->wlr()->name;
       }
     }
+    // Only regular input-backed roots may later mark this same token as an
+    // Open. Store compositor facts at issuance, not when Player finishes loading.
+    if (watch->inputBacked && !sessionLocked() && launchWorkspace != nullptr && launchWorkspace->active()
+        && launchWorkspace->group() != nullptr && watch->launchScratchpad.empty() && token->surface != nullptr
+        && token->activation != nullptr && token->activation->token_timeout_msec > 0) {
+      if (View* source = viewForSurface(*this, token->surface);
+          source != nullptr && source->toplevel() != nullptr && source->rootSurface() == token->surface
+          && source->mapped() && !source->pinned() && !source->attached() && source->workspace() == launchWorkspace
+          && source->currentOutput() == launchWorkspace->group()->output()) {
+        watch->documentOrigin.emplace(ActivationTokenWatch::DocumentOrigin{
+            .source = source,
+            .workspace = launchWorkspace,
+            .output = launchWorkspace->group()->output(),
+            .workspaceActivation = launchWorkspace->activationGeneration(),
+            .sessionGeneration = sessionActivityGeneration(),
+            .deadline = watch->createdAt + std::chrono::milliseconds(token->activation->token_timeout_msec),
+        });
+      }
+    }
     // A launch shows the busy cursor: the shell's dock and launcher set the app id hint. Compositor spawns do not:
     // most spawn keybinds run commands without a window (volume, brightness).
     if (!watch->tokenName.empty()) {
@@ -762,6 +807,105 @@ namespace andromeda {
     return assigned;
   }
 
+  std::vector<Ref<View>> Server::committedDocumentRoots(const View& receiver) const {
+    std::vector<Ref<View>> roots;
+    if (!receiver.mapped() || receiver.toplevel() == nullptr) return roots;
+    const auto* root = receiver.rootSurface();
+    for (const auto& view : m_registry.all()) {
+      if (view->mapped() && sameWaylandClient(root, view->rootSurface())) roots.emplace_back(view.get());
+    }
+    return roots;
+  }
+
+  Server::DocumentOffer Server::markDocumentOpen(
+      std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
+  ) {
+    if (m_xdgActivation == nullptr || m_dskSurfaces == nullptr || tokenName.empty() || sessionLocked()) {
+      return DocumentOffer::Rejected;
+    }
+    const std::string name(tokenName);
+    auto* token = wlr_xdg_activation_v1_find_token(m_xdgActivation, name.c_str());
+    auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
+    const auto* root = source.rootSurface();
+    if (watch == nullptr || watch->launchClaimed || watch->documentOpenMarked || !watch->documentOrigin
+        || watch->documentOrigin->source != &source || root == nullptr || root != token->surface
+        || root->resource == nullptr || wl_resource_get_client(root->resource) != &issuer
+        || !documentOriginCurrent(*watch->documentOrigin, *this)) {
+      return DocumentOffer::Rejected;
+    }
+    auto* receiver = viewForSurface(*this, m_dskSurfaces->registeredDocumentReceiver(receiverRegistration));
+    if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface())
+        || receiver->workspace() == nullptr || receiver->currentOutput() == nullptr) {
+      return DocumentOffer::Rejected;
+    }
+    auto roots = committedDocumentRoots(*receiver);
+    if (roots.empty()) return DocumentOffer::Rejected;
+    watch->documentReceiver = receiver;
+    watch->documentRoots = std::move(roots);
+    watch->documentReceiverWorkspace = receiver->workspace();
+    watch->documentReceiverOutput = receiver->currentOutput();
+    watch->documentOpenMarked = true;
+    return DocumentOffer::GuardedFresh;
+  }
+
+  bool Server::bindDocumentOpenPlacement(
+      std::string_view tokenName, View& candidate,
+      const std::shared_ptr<FirstMapPlacementReply>& reply
+  ) {
+    if (m_xdgActivation == nullptr || tokenName.empty() || sessionLocked()) {
+      return false;
+    }
+    const std::string name(tokenName);
+    auto* token = wlr_xdg_activation_v1_find_token(m_xdgActivation, name.c_str());
+    auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
+    // The receiver was resolved from its registration at mark time, never
+    // from the candidate's app id or a client-supplied PID.
+    if (watch == nullptr || watch->launchClaimed || !watch->documentOpenMarked || !watch->documentOrigin
+        || watch->documentOpenBound || !documentOriginCurrent(*watch->documentOrigin, *this)
+        || !watch->documentReceiver || committedDocumentRoots(*watch->documentReceiver) != watch->documentRoots
+        || !watch->documentReceiverWorkspace || !watch->documentReceiverOutput
+        || watch->documentReceiver->workspace() != watch->documentReceiverWorkspace.get()
+        || watch->documentReceiver->currentOutput() != watch->documentReceiverOutput.get()
+        || candidate.toplevel() == nullptr
+        || watch->documentReceiver == &candidate || candidate.mapped() || candidate.m_hasEverMapped
+        || !sameWaylandClient(watch->documentReceiver->rootSurface(), candidate.rootSurface())
+        || !reply || !reply->arm()) {
+      return false;
+    }
+    watch->documentOpenBound = true;
+    watch->documentTarget = &candidate;
+    candidate.m_guardedOpening = true;
+    watch->documentReply = reply;
+    return true;
+  }
+
+  bool Server::documentOpenTargetCurrent(
+      const View* target, const wlr_surface* activationSurface, const wlr_xdg_activation_token_v1& token
+  ) {
+    const auto* watch = static_cast<const ActivationTokenWatch*>(token.data);
+    return watch != nullptr
+        && watch->documentOpenBound && !watch->documentReply.expired() && watch->documentOrigin && watch->server != nullptr
+        && documentOriginCurrent(*watch->documentOrigin, *watch->server)
+        && target != nullptr && watch->documentTarget == target && target->rootSurface() == activationSurface
+        && watch->documentReceiver && watch->server->committedDocumentRoots(*watch->documentReceiver) == watch->documentRoots
+        && watch->documentReceiverWorkspace && watch->documentReceiverOutput
+        && watch->documentReceiver->workspace() == watch->documentReceiverWorkspace.get()
+        && watch->documentReceiver->currentOutput() == watch->documentReceiverOutput.get()
+        && sameWaylandClient(watch->documentReceiver->rootSurface(), activationSurface);
+  }
+
+  void Server::observeDocumentOpenPlacement(
+      View& target, wlr_surface& activationSurface, wlr_xdg_activation_token_v1& token
+  ) {
+    if (!documentOpenTargetCurrent(&target, &activationSurface, token)) return;
+    auto* watch = static_cast<ActivationTokenWatch*>(token.data);
+    if (const auto reply = watch->documentReply.lock()) {
+      if (target.watchVerifiedLaunchPlacement(*watch->documentOrigin, reply)) {
+        watch->documentReply.reset(); // Ownership of the result transfers to the View, not the activation grant.
+      }
+    }
+  }
+
   void Server::assignLaunchOriginFromEnvironment(View& view) {
     if (m_xdgActivation == nullptr || view.pid() <= 0) {
       return;
@@ -810,6 +954,9 @@ namespace andromeda {
     Server* server = watch->server;
     const std::string tokenName = watch->tokenName;
     const bool opened = !watch->openTarget.empty();
+    if (const auto reply = watch->documentReply.lock(); reply && server != nullptr) {
+      reply->publish(false, server->sessionActivityGeneration());
+    }
     watch->launchWorkspace.reset();
     wl_list_remove(&watch->destroy.link);
     delete watch;

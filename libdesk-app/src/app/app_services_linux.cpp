@@ -38,7 +38,8 @@ namespace {
     bool claim(const std::vector<std::string>& uris, const std::string& action) override {
       return m_instance->claim(
                  uris,
-                 {.activate = m_callbacks.activate, .open = m_callbacks.open, .action = m_callbacks.action}, action
+                 {.activate = m_callbacks.activate, .open = m_callbacks.open, .action = m_callbacks.action,
+                  .documentOpen = m_callbacks.documentOpen}, action
              ) != SingleInstance::Role::Forwarded;
     }
 

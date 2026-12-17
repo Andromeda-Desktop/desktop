@@ -56,6 +56,18 @@ public:
   DskSurfaceClient& operator=(const DskSurfaceClient&) = delete;
 
   void watchFrame(bool contentCard, std::function<void(int)> changed);
+  // Only on a mapped root of an installed Player with compositor support.
+  [[nodiscard]] bool registerDocumentReceiver(std::function<void(std::string)> reply);
+  enum class DocumentOffer : uint32_t { Rejected = 0, GuardedFresh = 2 };
+  [[nodiscard]] bool supportsDocumentOpen() const noexcept;
+  [[nodiscard]] bool offerDocumentOpen(
+      const std::string& token, const std::string& registration, std::function<void(DocumentOffer)> reply
+  );
+  [[nodiscard]] bool observeDocumentOpen(
+      const std::string& token, std::function<void(bool)> armed, std::function<void(bool)> reply
+  );
+
+
   void setElevation(Elevation level);
   // Protocol version 14: captures show the surface and its subsurfaces as black. False on an older compositor.
   bool setSecure(bool secure);
@@ -138,6 +150,16 @@ public:
 
 private:
   static const dsk_surface_v1_listener kListener;
+  static void handleDocumentReceiver(void*, dsk_surface_v1*, const char*);
+  static void handleDocumentOffer(void*, dsk_surface_v1*, uint32_t);
+  static void handleDocumentObserver(void*, dsk_surface_v1*, uint32_t);
+  static void handleDocumentPlacement(void*, dsk_surface_v1*, uint32_t);
+  std::function<void(std::string)> m_documentRegistration;
+  std::function<void(DocumentOffer)> m_documentOffer;
+  std::function<void(bool)> m_documentArmed;
+  std::function<void(bool)> m_documentPlacement;
+
+
   static void handleFrameRadius(void* data, dsk_surface_v1*, uint32_t radius);
   static void handleStarted(void* data, dsk_surface_v1* surface, uint32_t serial, uint32_t time);
   static void handleDone(void* data, dsk_surface_v1* surface, uint32_t serial, uint32_t reason);
