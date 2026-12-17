@@ -1,0 +1,212 @@
+name: Verify Taskbar bus-only activation at the launch boundary
+on:
+  push:
+    branches: [verify/taskbar-bus-135-api]
+permissions:
+  contents: read
+jobs:
+  boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require the exact #135 head and read only the exact #141 transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 8677c8a2148c3c50a3813e424630806aeb0e6a23
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-taskbar-bus-135.yml
+          git fetch --no-tags --depth=1 https://github.com/Andromeda-Desktop/desktop.git c4316e4f9104bd117f383793da958ad247663752
+          test "$(git rev-parse FETCH_HEAD)" = c4316e4f9104bd117f383793da958ad247663752
+      - name: Prepare the Ubuntu 26.04 compiler and private bus
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -t taskbar-135-test - <<EOF
+          FROM ubuntu:26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y -qq --no-install-recommends g++ pkgconf libsdbus-c++-dev libglib2.0-dev libsystemd-dev dbus-daemon git
+          RUN groupadd -o -g $(id -g) suite && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M suite
+          EOF
+      - name: Require baseline failure and cold and warm private-bus success
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d)
+          cat >"$fixture/pre.h" <<'TASKBAR_PRE_H'
+          #include "system/desktop_entry.h"
+          #include "system/desktop_entry_launch.h"
+          #include "core/deferred_call.h"
+          #include <algorithm>
+          #include <atomic>
+          #include <chrono>
+          #include <fstream>
+          #include <functional>
+          #include <iostream>
+          #include <iterator>
+          #include <map>
+          #include <optional>
+          #include <string>
+          #include <thread>
+          #include <sdbus-c++/sdbus-c++.h>
+          struct wl_surface {};
+          struct wl_output {};
+          struct TaskModel { std::optional<DesktopEntry> entry; };
+          namespace compositors { bool isAndromeda() { return true; } }
+          struct Platform {
+            wl_surface* lastPointerSurface() { return nullptr; }
+            wl_surface* layerSurfaceFor(wl_surface*) { return nullptr; }
+            wl_output* outputForSurface(wl_surface*) { return nullptr; }
+            void prepareAppLaunchOnOutput(wl_output*) {}
+            bool hasXdgActivation() { return true; }
+            void requestActivationTokenAsync(wl_surface*, const std::string&, std::function<void(std::string)> fn) { fn("fixture-token"); }
+          };
+          struct ConfigServiceFixture {
+            struct Config { struct Shell { bool launchAppsAsSystemdServices = false; std::string launchAppsCustomCommand; } shell; };
+            Config config() const { return {}; }
+          };
+          struct TaskbarWidget {
+            Platform m_platform;
+            ConfigServiceFixture m_configService;
+            wl_output* m_output = nullptr;
+            static auto desktopEntryForTask(const TaskModel& task) { return task.entry; }
+            void launchDesktopEntry(const TaskModel& task, bool preferNewWindow, wl_surface* origin);
+          };
+          TASKBAR_PRE_H
+          cat >"$fixture/post.h" <<'TASKBAR_POST_H'
+          namespace {
+          const std::string kAppId = "dev.andromeda.Taskbar-BusOnly";
+          const std::string kObjectPath = "/dev/andromeda/Taskbar_BusOnly";
+          std::atomic<int> execs{0};
+          const auto finish = [] { for (auto& f : DeferredCall::takePending()) if (f) f(); };
+          std::string records() {
+            std::ifstream in(std::getenv("TASKBAR_TEST_LOG"));
+            return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+          }
+          bool waitFor(const std::string& expected) {
+            for (int i = 0; i < 250; ++i) {
+              finish();
+              if (records() == expected) return true;
+              std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            std::cerr << "expected exactly:\n" << expected << "observed:\n" << records() << '\n';
+            return false;
+          }
+          }
+          namespace process {
+          bool runningUnderSystemdUserManager() { return false; }
+          bool runAsync(const std::vector<std::string>& argv, const std::string&, const std::string&) {
+            ++execs; return argv == std::vector<std::string>{"/bin/true"};
+          }
+          bool runAsyncAsSystemdService(const std::vector<std::string>&, const std::string&, const std::string&, const std::string&) {
+            ++execs; return false;
+          }
+          std::vector<std::string> shellArgv(std::string command, std::vector<std::string> args) {
+            args.insert(args.begin(), {"/bin/sh", "-c", std::move(command)});
+            return args;
+          }
+          }
+          int main(int argc, char**) {
+            using Data = std::map<std::string, sdbus::Variant>;
+            if (argc == 2) {
+              auto bus = sdbus::createSessionBusConnection(sdbus::ServiceName{kAppId});
+              auto object = sdbus::createObject(*bus, sdbus::ObjectPath{kObjectPath});
+              const auto log = [](std::string action, const Data& data) {
+                std::ofstream out(std::getenv("TASKBAR_TEST_LOG"), std::ios::app);
+                out << action << ':' << data.at("activation-token").get<std::string>() << ':'
+                    << data.at("desktop-startup-id").get<std::string>() << '\n';
+              };
+              object->addVTable(
+                sdbus::registerMethod("Activate").implementedAs([&](const Data& data) { log("default", data); }),
+                sdbus::registerMethod("ActivateAction").implementedAs([&](const std::string& action,
+                  const std::vector<sdbus::Variant>& args, const Data& data) {
+                  if (!args.empty()) std::abort();
+                  log(action, data);
+                })
+              ).forInterface("org.freedesktop.Application");
+              bus->enterEventLoop();
+              return 0;
+            }
+            TaskbarWidget taskbar;
+            const TaskModel pinned{DesktopEntry{.id=kAppId, .dbusActivatable=true,
+                                              .actions={{.id="new-window", .name="New Window"}}}};
+            taskbar.launchDesktopEntry(pinned, true, nullptr);
+            const std::string action = "new-window:fixture-token:fixture-token\n";
+            const std::string ordinary = "default:fixture-token:fixture-token\n";
+            if (!waitFor(action)) return 1;
+            taskbar.launchDesktopEntry(pinned, false, nullptr);
+            if (!waitFor(action + ordinary)) return 1;
+            taskbar.launchDesktopEntry(pinned, true, nullptr);
+            if (!waitFor(action + ordinary + action)) return 1;
+            taskbar.launchDesktopEntry({DesktopEntry{.id="dev.andromeda.InvalidFixture"}}, true, nullptr);
+            const TaskModel execOnly{DesktopEntry{.id="dev.andromeda.ExecFixture", .exec="/bin/true"}};
+            taskbar.launchDesktopEntry(execOnly, true, nullptr);
+            for (int i=0; i<100; ++i) { finish(); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+            if (execs != 1 || records() != action + ordinary + action) return 1;
+            std::cout << "#135: exact taskbar launch path; one cold and one warm ActivateAction, one warm Activate, one existing Exec, no duplicate\n";
+          }
+          TASKBAR_POST_H
+          cat >"$fixture/log_sink.cpp" <<'TASKBAR_LOG_SINK_CPP'
+          #include "core/log.h"
+          #include <iostream>
+          void detail::logMessage(LogLevel, const char* section, std::string_view msg) {
+            std::cerr << section << ": " << msg << '\n';
+          }
+          TASKBAR_LOG_SINK_CPP
+          cat >"$fixture/test.sh" <<'TASKBAR_TEST_SH'
+          #!/usr/bin/env bash
+          # Boundary test: real TaskbarWidget launch method + exact shared bus transport. Not a visual click.
+          set -euo pipefail
+          root=$PWD
+          p=/probe
+          w=$(mktemp -d)
+          test ! -S /run/dbus/system_bus_socket
+          test "$(id -u)" != 0
+          export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$w/absent-system-bus"
+          export TASKBAR_TEST_LOG=$w/calls
+          : > "$TASKBAR_TEST_LOG"
+          c=(g++ -std=c++23 -pthread -ffunction-sections -fdata-sections -Werror -Ishell/src -Ishell -Ilibdesk-ui/src -Ilibdesk-ui -Ilibdesk-system/src -Ilibdesk-system -I.)
+          read -ra ccflags <<<"$(pkg-config --cflags gio-2.0 sdbus-c++)"
+          read -ra libs <<<"$(pkg-config --libs gio-2.0 sdbus-c++)"
+          git -c safe.directory="$root" show c4316e4f9104bd117f383793da958ad247663752:shell/src/system/desktop_entry_launch.cpp >"$w/desktop_entry_launch.cpp"
+          test "$(sha256sum "$w/desktop_entry_launch.cpp" | cut -d' ' -f1)" = 26708d43b39a71b7423042be3e29b5548d895d3546dabd5e6862498badc545c5
+          for f in "$w/desktop_entry_launch.cpp" shell/src/system/terminal_launch.cpp shell/src/core/shared_worker.cpp libdesk-ui/src/core/deferred_call.cpp libdesk-system/src/dbus/name_owner_watch.cpp libdesk-ui/src/core/sys/sys_linux.cpp libdesk-ui/src/core/sys/sys_posix.cpp protocol/async_file_writer.cpp "$p/log_sink.cpp"; do
+            "${c[@]}" "${ccflags[@]}" -c "$f" -o "$w/$(basename "$f" .cpp).o"
+          done
+          mkdir -p "$w/services"
+          printf '[D-BUS Service]\nName=dev.andromeda.Taskbar-BusOnly\nExec=%s/fixture --service\n' "$w" >"$w/services/dev.andromeda.Taskbar-BusOnly.service"
+          cat >"$w/private.conf" <<BUS
+          <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+          <busconfig><type>session</type><listen>unix:tmpdir=$w</listen><servicedir>$w/services</servicedir><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>
+          BUS
+          f=shell/src/shell/bar/widgets/taskbar_widget.cpp
+          git -c safe.directory="$root" show "HEAD^:$f" >"$w/baseline.cpp"
+          test "$(git hash-object "$w/baseline.cpp")" = 5167fa69e93efe94ac4a2f1e5ec49bd8faab1135
+          test "$(grep -Fxc '  if (!entry.has_value() || entry->exec.empty()) {' "$w/baseline.cpp")" = 1
+          sed 's/  if (!entry.has_value() || entry->exec.empty()) {/  if (!entry.has_value() || (entry->exec.empty() \&\& !entry->dbusActivatable)) {/' "$w/baseline.cpp" >"$w/candidate.cpp"
+          test "$(git hash-object "$w/candidate.cpp")" = 21f75c030b054dde272ec84fa735615da6e6c727
+          for id in baseline candidate; do
+            sed -n '/^void TaskbarWidget::launchDesktopEntry(/,/^}/p' "$w/$id.cpp" >"$w/launch.cpp"
+            test -s "$w/launch.cpp"
+            cat "$p/pre.h" "$w/launch.cpp" "$p/post.h" >"$w/fixture.cpp"
+            "${c[@]}" "${ccflags[@]}" "$w/fixture.cpp" "$w"/*.o -Wl,--gc-sections "${libs[@]}" -o "$w/fixture"
+            if [ "$id" = baseline ]; then
+              : >"$TASKBAR_TEST_LOG"
+              if dbus-run-session --config-file="$w/private.conf" -- "$w/fixture" >"$w/old.log" 2>&1; then echo 'baseline unexpectedly passed'; exit 1; else test "$?" -eq 1; fi
+              cat "$w/old.log"
+              grep -Fx 'new-window:fixture-token:fixture-token' "$w/old.log"
+              grep -Fx 'observed:' "$w/old.log"
+              test ! -s "$TASKBAR_TEST_LOG"
+            else
+              for round in 1 2 3; do
+                : >"$TASKBAR_TEST_LOG"
+                dbus-run-session --config-file="$w/private.conf" -- "$w/fixture"
+                echo "round $round passed"
+                cat "$TASKBAR_TEST_LOG"
+              done
+            fi
+          done
+          TASKBAR_TEST_SH
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src:ro" -v "$fixture:/probe:ro" -w /src taskbar-135-test bash /probe/test.sh
