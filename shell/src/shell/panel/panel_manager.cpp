@@ -42,6 +42,7 @@
 #include <limits>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cmath>
 #include <format>
@@ -534,6 +535,15 @@ void PanelManager::setAttachedPanelGeometryCallback(
 
 void PanelManager::dropClickShield() { m_clickShield.deactivate(); }
 
+void PanelManager::suspendInputForOutgoingDrag(wl_surface* origin) {
+  if (origin == nullptr || origin != m_wlSurface || m_layerSurface == nullptr || m_lifecycle.closing()) return;
+  dropClickShield();
+  m_outgoingDragInputSuspended = true;
+  m_layerSurface->setInputRegion({});
+  // Apply the region without unmapping (which would cancel the drag), or waiting on a repaint.
+  m_layerSurface->noteUncommittedCommand();
+}
+
 void PanelManager::setClickShieldExcludeRectsProvider(std::function<std::vector<InputRect>(wl_output*)> provider) {
   m_clickShieldExcludeRectsProvider = std::move(provider);
 }
@@ -759,6 +769,21 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   auto panelWidth = static_cast<std::uint32_t>(m_activePanel->preferredWidth());
   auto panelHeight = static_cast<std::uint32_t>(m_activePanel->preferredHeight());
+  // Only a native, detached panel that explicitly asks for a mode slot gets a larger backing surface.
+  m_modeCard.reset();
+  if (m_activePanel->panelPlacement() == PanelPlacement::Floating && m_platform != nullptr &&
+      DskSurfaceClient::managerHasTint(m_platform->wayland().dskSurfaceManager())) {
+    if (const auto slot = m_activePanel->modeCardSlotSize()) {
+      m_modeCard = ModeCardSlot{
+          .maxWidth = static_cast<std::int32_t>(slot->width), .maxHeight = static_cast<std::int32_t>(slot->height),
+          .preferredWidth = static_cast<std::int32_t>(panelWidth), .preferredHeight = static_cast<std::int32_t>(panelHeight),
+          .targetWidth = static_cast<std::int32_t>(panelWidth), .targetHeight = static_cast<std::int32_t>(panelHeight),
+      };
+      panelWidth = std::max(panelWidth, static_cast<std::uint32_t>(slot->width));
+      panelHeight = std::max(panelHeight, static_cast<std::uint32_t>(slot->height));
+    }
+  }
+
   m_sourceBarName = barConfig.name;
   m_morphSource = request.sourceSurface;
   m_gestureTracker = request.tracker;
@@ -815,7 +840,11 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   // surface from the panel's preferred extent.
   const bool floatingPlacement = activePlacement == PanelPlacement::Floating;
   const bool fillWidth = m_activePanel->fillsWidth() && floatingPlacement;
-  const bool fillHeight = m_activePanel->fillsHeight() && floatingPlacement;
+  // On a short output, a reserved card slot requests compositor work-area height instead of
+  // sizing through the bar/dock. A tall output keeps the fixed maximum backing size, not a screen-height buffer.
+  const bool fitModeSlot = m_modeCard && outputHeight < m_modeCard->maxHeight +
+      static_cast<std::int32_t>(3.0F * Tokens::sizeControlXl * m_activePanel->contentScale());
+  const bool fillHeight = (m_activePanel->fillsHeight() || fitModeSlot) && floatingPlacement;
   if (!floatingPlacement && (m_activePanel->fillsWidth() || m_activePanel->fillsHeight())) {
     kLog.warn(
         "panel manager: \"{}\" uses fill sizing, which only applies to floating placement; opening at its preferred "
@@ -1526,6 +1555,12 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
                           static_cast<float>(detachedPanelInputRect.y) - static_cast<float>(m_panelInsetY)};
   m_panelVisualWidth = panelWidth;
   m_panelVisualHeight = panelHeight;
+  if (m_modeCard) {
+    m_modeCard->bleedLeft = m_panelInsetX;
+    m_modeCard->bleedTop = m_panelInsetY;
+    m_modeCard->anchorX = panelPosition.ends_with("_left") ? 0.0F : panelPosition.ends_with("_right") ? 1.0F : 0.5F;
+    m_modeCard->anchorY = detachedCardAlign == CardAlign::End ? 1.0F : detachedCardAlign == CardAlign::Center ? 0.5F : 0.0F;
+  }
   m_contentFit.align = detachedCardAlign;
   m_contentFit.slotInsetY = m_panelInsetY;
   m_contentFit.slotHeight = panelHeight;
@@ -1563,9 +1598,13 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   m_output = request.output;
   m_wlSurface = m_surface->wlSurface();
-  m_surface->setInputRegion(
-      {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)}}
-  );
+  if (m_modeCard) {
+    configureModeCardSlot(m_surface->width(), m_surface->height());
+  } else {
+    m_surface->setInputRegion(
+        {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)}}
+    );
+  }
   setBodyGlass(BodyGlass::None);
   // Activate outside-click dismissal (focus grab or click shield).
   if (hasFocusGrab && wantsOutsideDismiss) {
@@ -1938,6 +1977,8 @@ void PanelManager::destroyPanel() {
   m_panelOutputInputRect.reset();
   m_panelFillWidth = false;
   m_panelFillHeight = false;
+  m_outgoingDragInputSuspended = false;
+  m_modeCard.reset();
   m_detachedBleedRight = 0;
   m_detachedBleedBottom = 0;
   m_attachedBackgroundOpacity = 1.0F;
@@ -2771,7 +2812,8 @@ void PanelManager::restSheetClip() {
   if (m_dsk == nullptr) {
     return;
   }
-  const bool sheet = sheetShadowOn() && !piecesActive();
+  const bool shadow = sheetShadowOn() && !piecesActive();
+  const bool sheet = shadow || m_modeCard.has_value();
   m_restClip = sheet ? detachedSheetRect() : DskSurfaceClient::Value{};
   m_dsk->set(Property::Clip, m_restClip);
   m_dsk->set(Property::Radius, {sheet ? static_cast<double>(panelRadius()) : 0.0, 0.0, 0.0, 0.0});
@@ -2779,7 +2821,7 @@ void PanelManager::restSheetClip() {
   if (sheet && m_dsk->hasStrokeProperty()) {
     m_dsk->set(Property::Stroke, {0.0, 0.0, 0.0, 0.0});
   }
-  setSheetElevation(sheet);
+  setSheetElevation(shadow);
 }
 
 // Sheets get the compositor's specular rim instead of a hairline; in light mode the rim adds white light, which shows
@@ -4198,11 +4240,13 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
   const auto w = static_cast<float>(width);
   const auto h = static_cast<float>(height);
   bool pourAfterLayout = false;
+  if (m_modeCard) configureModeCardSlot(width, height);
 
   if (m_sceneRoot == nullptr) {
     m_sceneRoot = ui::node({});
     applyIslandTone(*m_sceneRoot);
     m_sceneRoot->setAnimationManager(&m_animations);
+    if (m_modeCard && ensureDsk()) restSheetClip();
     if (m_layerSurface != nullptr && m_renderContext != nullptr) {
       m_selectPopup = std::make_unique<SelectDropdownPopup>(m_platform->wayland(), *m_renderContext);
       if (m_config != nullptr) {
@@ -4340,7 +4384,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
   // visual size from the configure (surface minus shadow bleed), and a fixed
   // axis the compositor configured smaller than requested lays out at the
   // configured size instead of overflowing the buffer.
-  if (!m_attachedToBar) {
+  if (!m_attachedToBar && !m_modeCard) {
     const std::int32_t availW = static_cast<std::int32_t>(width) - m_panelInsetX - m_detachedBleedRight;
     const std::int32_t availH = static_cast<std::int32_t>(height) - m_panelInsetY - m_detachedBleedBottom;
     if (availW > 0 && (m_panelFillWidth || m_panelVisualWidth > static_cast<std::uint32_t>(availW))) {
@@ -4356,7 +4400,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     } else if (availH > 0 && (m_panelFillHeight || m_panelVisualHeight > static_cast<std::uint32_t>(availH))) {
       m_panelVisualHeight = static_cast<std::uint32_t>(availH);
     }
-    if (m_surface != nullptr) {
+    if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
       m_surface->setInputRegion({InputRect{
           m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(m_panelVisualHeight)
       }});
@@ -4484,12 +4528,116 @@ void PanelManager::placePanelChrome() {
   // A content-fitted panel lays its content out at the target height once; while the card
   // animates toward it, the content node clips to the card instead of relaying out.
   const bool fitted = m_contentFit.enabled && m_contentFit.targetHeight > 0;
-  m_contentHeight = std::max(0.0F, (fitted ? static_cast<float>(m_contentFit.targetHeight) : panelH) - kPadding * 2.0F);
+  if (m_modeCard) m_contentWidth = std::max(0.0F, static_cast<float>(m_modeCard->targetWidth) - kPadding * 2.0F);
+  const float layoutHeight = m_modeCard ? static_cast<float>(m_modeCard->targetHeight)
+                                      : fitted ? static_cast<float>(m_contentFit.targetHeight) : panelH;
+  m_contentHeight = std::max(0.0F, layoutHeight - kPadding * 2.0F);
   if (m_contentNode != nullptr) {
-    m_contentNode->setClipChildren(m_contentFit.enabled);
+    m_contentNode->setClipChildren(m_contentFit.enabled || m_modeCard.has_value());
     m_contentNode->setPosition(panelX + kPadding, panelY + kPadding);
-    m_contentNode->setSize(m_contentWidth, std::max(0.0F, panelH - kPadding * 2.0F));
+    const float clipWidth = m_modeCard ? std::max(0.0F, panelW - kPadding * 2.0F) : m_contentWidth;
+    m_contentNode->setSize(clipWidth, std::max(0.0F, panelH - kPadding * 2.0F));
   }
+}
+
+InputRect PanelManager::modeCardRect(std::int32_t width, std::int32_t height) const {
+  const auto& mode = *m_modeCard;
+  const auto w = std::clamp(width, 1, std::max(1, mode.slot.width));
+  const auto h = std::clamp(height, 1, std::max(1, mode.slot.height));
+  return {mode.slot.x + static_cast<int>(std::lround((mode.slot.width - w) * mode.anchorX)),
+          mode.slot.y + static_cast<int>(std::lround((mode.slot.height - h) * mode.anchorY)), w, h};
+}
+
+void PanelManager::applyModeCardRect(InputRect rect) {
+  m_modeCard->current = rect;
+  m_panelInsetX = rect.x;
+  m_panelInsetY = rect.y;
+  m_panelVisualWidth = static_cast<std::uint32_t>(rect.width);
+  m_panelVisualHeight = static_cast<std::uint32_t>(rect.height);
+  if (m_surface != nullptr && !m_outgoingDragInputSuspended) m_surface->setInputRegion({rect});
+  if (m_panelOutputInputRect) {
+    *m_panelOutputInputRect = {static_cast<int>(m_panelSurfaceOrigin[0]) + rect.x,
+                              static_cast<int>(m_panelSurfaceOrigin[1]) + rect.y, rect.width, rect.height};
+    if (m_output != nullptr) m_clickShield.setPanelInputRect(m_output, *m_panelOutputInputRect);
+  }
+  placePanelChrome();
+  if (m_dsk != nullptr && !m_morphClipRunning && !m_lifecycle.closing()) restSheetClip();
+  applyDetachedReveal(m_detachedRevealProgress);
+  static const bool trace = std::getenv("DESK_SHELF_GEOMETRY") != nullptr;
+  if (trace && m_wlSurface != nullptr && m_activePanelId == "shelf") {
+    std::fprintf(stderr, "shelf card-frame %u %d %d %d %d\n",
+                 wl_proxy_get_id(reinterpret_cast<wl_proxy*>(m_wlSurface)), rect.x, rect.y, rect.width, rect.height);
+  }
+}
+
+void PanelManager::configureModeCardSlot(std::uint32_t backingWidth, std::uint32_t backingHeight) {
+  auto& mode = *m_modeCard;
+  const auto availableWidth = std::max(1, static_cast<int>(backingWidth) - mode.bleedLeft - m_detachedBleedRight);
+  const auto availableHeight = std::max(1, static_cast<int>(backingHeight) - mode.bleedTop - m_detachedBleedBottom);
+  const auto slotWidth = std::min(availableWidth, mode.maxWidth);
+  const auto slotHeight = std::min(availableHeight, mode.maxHeight);
+  const InputRect slot{mode.bleedLeft + static_cast<int>(std::lround((availableWidth - slotWidth) * mode.anchorX)),
+                       mode.bleedTop + static_cast<int>(std::lround((availableHeight - slotHeight) * mode.anchorY)),
+                       slotWidth, slotHeight};
+  if (mode.slot.x == slot.x && mode.slot.y == slot.y && mode.slot.width == slot.width && mode.slot.height == slot.height) return;
+  if (mode.animation != 0) m_animations.cancel(std::exchange(mode.animation, 0));
+  mode.slot = slot;
+  mode.targetWidth = std::min(mode.preferredWidth, slotWidth);
+  mode.targetHeight = std::min(mode.preferredHeight, slotHeight);
+  applyModeCardRect(modeCardRect(mode.targetWidth, mode.targetHeight));
+}
+
+bool PanelManager::morphModeCard(std::string_view panelId, float width, float height, const std::function<void()>& rebuild) {
+  if (!m_modeCard || !isOpenPanel(panelId) || m_lifecycle.closing() ||
+      m_dsk == nullptr || m_contentNode == nullptr || m_sceneRoot == nullptr || !rebuild) return false;
+  // A quick Expand can land before the dock-to-sheet opening spring settles. End that effect on its
+  // existing host rather than letting two springs compete for DSK Clip or falling back to a new layer.
+  if (m_morphClipRunning) settleDetachedMorph();
+  auto& mode = *m_modeCard;
+  const auto from = mode.current;
+  mode.preferredWidth = static_cast<int>(width);
+  mode.preferredHeight = static_cast<int>(height);
+  const auto to = modeCardRect(mode.preferredWidth, mode.preferredHeight);
+  if (mode.animation != 0) m_animations.cancel(std::exchange(mode.animation, 0));
+
+  // Keep the Wayland layer, keyboard grab, glass and current visible rectangle alive. Only swap page contents.
+  m_inputDispatcher.cancelPointerCapture();
+  m_inputDispatcher.setFocus(nullptr);
+  TooltipManager::instance().forceDestroy();
+  auto retired = m_activePanel->root() != nullptr ? m_contentNode->removeChild(m_activePanel->root()) : nullptr;
+  rebuild();
+  retired.reset();
+  if (m_activePanel->root() != nullptr) m_contentNode->addChild(m_activePanel->releaseRoot());
+  mode.targetWidth = to.width;
+  mode.targetHeight = to.height;
+  if (auto* focus = m_activePanel->initialFocusArea()) m_inputDispatcher.setFocus(focus);
+
+  if (!MotionService::instance().enabled()) {
+    applyModeCardRect(to);
+    requestLayout();
+    return true;
+  }
+  // Lay the new page out once at its final size. The sheet's clip and input advance in the same presented ticks,
+  // without new layer-shell configure round trips or a layout at every spring sample.
+  applyModeCardRect(from);
+  const auto lerp = [](int a, int b, float t) { return static_cast<int>(std::lround(std::lerp(float(a), float(b), t))); };
+  mode.animation = m_animations.animateSpatial(0.0F, 1.0F, Style::spring(Tokens::springMove),
+      [this, from, to, lerp](float t) {
+        if (!m_modeCard || m_lifecycle.closing()) return;
+        t = std::clamp(t, 0.0F, 1.0F);
+        applyModeCardRect({lerp(from.x, to.x, t), lerp(from.y, to.y, t),
+                           lerp(from.width, to.width, t), lerp(from.height, to.height, t)});
+        requestRedraw();
+      },
+      [this, to] {
+        if (!m_modeCard || m_lifecycle.closing()) return;
+        m_modeCard->animation = 0;
+        applyModeCardRect(to);
+        requestLayout();
+      }, m_sceneRoot.get(), 0.0F, Unit::Progress);
+  requestLayout();
+  requestFrameTick();
+  return true;
 }
 
 void PanelManager::layoutActivePanel(Renderer& renderer) {
@@ -4549,7 +4697,7 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
   m_panelInsetY = m_contentFit.slotInsetY + offset;
 
   // Everything outside the scene that describes the panel's body follows the card.
-  if (m_surface != nullptr) {
+  if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
     m_surface->setInputRegion(
         {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(height)}}
     );

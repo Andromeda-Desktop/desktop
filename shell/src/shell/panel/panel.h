@@ -60,6 +60,11 @@ public:
 
   [[nodiscard]] virtual float preferredWidth() const = 0;
   [[nodiscard]] virtual float preferredHeight() const = 0;
+  // Opt-in backing surface for a panel with two card sizes. The preferred extent still describes
+  // the first visible card. Ordinary panels and platforms without native sheet clipping are unchanged.
+  struct CardSlotSize { float width; float height; };
+  [[nodiscard]] virtual std::optional<CardSlotSize> modeCardSlotSize() const { return std::nullopt; }
+
   // Span the output's available extent on this axis (floating panels only). The
   // surface is dual-anchored with a requested size of 0 so the compositor
   // assigns the size, subtracting every exclusive zone on the output; the
