@@ -138,14 +138,16 @@ fn apply(mut args: impl Iterator<Item = String>) -> Result<()> {
     // and the hardware stays at 100 %. On a profile switch the chain already holds it.
     let vol = sink_volume(chain::SINK_NAME).or_else(|| sink_volume(&target)).unwrap_or_else(|| "50%".to_owned());
     // Move the default only when the speakers play: never take it from headphones or HDMI.
-    let speakers_play = matches!(default_sink(), Some(d) if d == target || d == chain::SINK_NAME);
+    let before = default_sink();
     fs::write(&path, conf)?;
     let _ = fs::remove_file(path.with_extension("conf.off"));
     systemctl(&["enable", "filter-chain.service"])?;
     systemctl(&["restart", "filter-chain.service"])?;
     wait_sink(chain::SINK_NAME)?;
     pactl(&["set-sink-volume", chain::SINK_NAME, &vol])?;
-    if speakers_play {
+    // Loading the filter can overlap an explicit output selection or Bluetooth hotplug.
+    // Recheck the effective default after the wait rather than reclaiming it from that output.
+    if may_select_speaker_filter(before.as_deref(), default_sink().as_deref(), &target) {
         pactl(&["set-default-sink", chain::SINK_NAME])?;
     }
     // `off` restores this when the chain sink is gone and cannot report the volume.
@@ -153,6 +155,30 @@ fn apply(mut args: impl Iterator<Item = String>) -> Result<()> {
     pactl(&["set-sink-volume", &target, "100%"])?;
     println!("{}", path.display());
     Ok(())
+}
+
+fn may_select_speaker_filter(before: Option<&str>, after: Option<&str>, target: &str) -> bool {
+    let is_speaker = |name: &str| name == target || name == chain::SINK_NAME;
+    before.is_some_and(is_speaker) && after.is_some_and(is_speaker)
+}
+
+#[cfg(test)]
+mod speaker_filter_selection_tests {
+    use super::{chain, may_select_speaker_filter};
+
+    #[test]
+    fn refresh_stays_in_the_speaker_family() {
+        let speaker = "alsa_output.speaker";
+        let filter = chain::SINK_NAME;
+        let headset = "bluez_output.test";
+        let hdmi = "alsa_output.hdmi";
+        for before in [Some(speaker), Some(filter), Some(headset), Some(hdmi), None] {
+            for after in [Some(speaker), Some(filter), Some(headset), Some(hdmi), None] {
+                let may_select = |node| node == Some(speaker) || node == Some(filter);
+                assert_eq!(may_select_speaker_filter(before, after, speaker), may_select(before) && may_select(after));
+            }
+        }
+    }
 }
 
 struct Last {
