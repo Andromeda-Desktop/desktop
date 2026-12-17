@@ -378,10 +378,13 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
                     let start = *args.start();
                     if start {
                         sleep::note_replaced_kernel();
+                        delay.apply(conn, Event::Prepare).await;
                     }
-                    delay.apply(conn, if start { Event::Prepare } else { Event::Resume }).await;
+                    // On resume, relay first: taking logind's delay again is a round trip the holders need not wait
+                    // for, and a daemon that dies during it would otherwise never relay the end of the sleep.
                     let sent = Login::prepare_for_sleep(emitter, start).await;
                     if !start {
+                        delay.apply(conn, Event::Resume).await;
                         tokio::spawn(record_sleep(conn.clone()));
                     }
                     sent
