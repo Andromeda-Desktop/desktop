@@ -209,4 +209,26 @@ int main() {
   press(false);
   TEST_CHECK(ordinaryRestarts == 1 && firmwareClicks == 2 && sessions == 0);
   page.onClose();
+  // Keep Restart's displayed and actual action stable until *both* Alt keys are released.
+  // All callbacks below are fixture counters, never the real power backend.
+  for (const auto first : {XKB_KEY_Alt_L, XKB_KEY_Alt_R}) {
+    const auto second = first == XKB_KEY_Alt_L ? XKB_KEY_Alt_R : XKB_KEY_Alt_L;
+    auto view = page.create();
+    InputArea* target = restartInput(*view);
+    TEST_CHECK(target != nullptr);
+    target->setSize(40.0F, 40.0F);
+    const int initialFirmware = firmwareClicks;
+    const int initialOrdinary = ordinaryRestarts;
+    page.handleKey(first, 0, true, false);
+    page.handleKey(second, 0, true, false);
+    target->dispatchPress(10, 10, BTN_LEFT, true);
+    page.handleKey(first, 0, false, false);
+    target->dispatchPress(10, 10, BTN_LEFT, false);
+    TEST_CHECK(firmwareClicks == initialFirmware + 1 && ordinaryRestarts == initialOrdinary);
+    page.handleKey(second, 0, false, false);
+    target->dispatchPress(10, 10, BTN_LEFT, true);
+    target->dispatchPress(10, 10, BTN_LEFT, false);
+    TEST_CHECK(firmwareClicks == initialFirmware + 1 && ordinaryRestarts == initialOrdinary + 1);
+    page.onClose();
+  }
 }
