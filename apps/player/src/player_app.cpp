@@ -70,6 +70,29 @@ namespace {
     }
     return uri;
   }
+
+  // The content: fills what the window gives it and places its children on every layout pass, so the video pane and
+  // the controls follow an interactive resize, which only relayouts the scene.
+  class Stage final : public Node {
+  public:
+    using Place = std::function<void(float width, float height)>;
+    void setPlace(Place place) { m_place = std::move(place); }
+
+  protected:
+    LayoutSize doMeasure(Renderer& /*renderer*/, const LayoutConstraints& constraints) override {
+      return constraints.constrain(LayoutSize{.width = constraints.hasMaxWidth ? constraints.maxWidth : width(),
+                                              .height = constraints.hasMaxHeight ? constraints.maxHeight : height()});
+    }
+    void doLayout(Renderer& renderer) override {
+      if (m_place) {
+        m_place(width(), height());
+      }
+      Node::doLayout(renderer);
+    }
+
+  private:
+    Place m_place;
+  };
 } // namespace
 
 PlayerApp::PlayerApp() : DeskApp({.id = kAppId, .name = "Player"}) {
@@ -1827,7 +1850,9 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
       showControls();
     }
   }
-  auto content = ui::node({.width = width, .height = height});
+  auto content = std::make_unique<Stage>();
+  content->setSize(width, height);
+  content->setFlexGrow(1.0F);
   const float barHeight = Tokens::sizeRowTwo * s;
   m_paneReservesBar = paneReservesBar();
   const float paneHeight = m_paneReservesBar ? std::max(0.0F, height - barHeight) : height;
@@ -1881,15 +1906,34 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
                                .color = colorSpecFromRole(ColorRole::Label2)}));
     pane->addChild(std::move(empty));
   }
+  const auto place = [&content, area = area.get(), pane = pane.get(), reservesBar = m_paneReservesBar, barHeight,
+                      edge = Tokens::spaceP24 * s](Node* controls, bool capsule) {
+    content->setPlace([=](float w, float h) {
+      const float paneH = reservesBar ? std::max(0.0F, h - barHeight) : h;
+      area->setSize(w, paneH);
+      pane->setSize(w, paneH);
+      if (controls == nullptr) {
+        return;
+      }
+      if (capsule) {
+        controls->setPosition((w - controls->width()) / 2.0F, h - edge - controls->height());
+      } else {
+        controls->setPosition(0.0F, h - barHeight);
+        controls->setSize(w, barHeight);
+      }
+    });
+  };
   area->addChild(std::move(pane));
   content->addChild(std::move(area));
   m_controlsBar = nullptr;
   if (st.idle) {
+    place(nullptr, false);
     return content;
   }
 
   if (m_immersive) {
     content->addChild(buildCapsule(s, width, height));
+    place(m_controlsBar, true);
     return content;
   }
   auto bar = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s, .paddingH = Style::spaceMd * s,
@@ -1951,6 +1995,7 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
       .variant = ButtonVariant::Ghost,
       .onClick = [this] { m_window->toggleFullscreen(); },
   }));
+  place(bar.get(), false);
   content->addChild(std::move(bar));
   return content;
 }
