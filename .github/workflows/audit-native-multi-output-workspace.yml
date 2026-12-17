@@ -1,0 +1,197 @@
+name: Native two-output workspace routing audit
+on:
+  push:
+    branches: [ci/audit-native-multi-output-workspace]
+    paths: [.github/workflows/audit-native-multi-output-workspace.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    name: native / ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: main control
+            ref: 22a430f410bb1134862ca185fdfcbd86be755948
+          - label: PR 170 candidate
+            ref: 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.ref }}
+          path: source
+          persist-credentials: false
+      - name: Stage native checks without changing product source
+        env:
+          EXACT_PRODUCT: ${{ matrix.ref }}
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$EXACT_PRODUCT"
+          mkdir -p fixture/session fixture/protocol fixture/workspace fixture/output evidence
+          git -C source show -s --format='commit=%H tree=%T%n%s' HEAD | tee evidence/product-ref.txt
+          for check in \
+            session/spawn_activation_outputs \
+            protocol/session_lock_focus \
+            protocol/session_lock_output_focus \
+            workspace/selectors \
+            workspace/window_move_silent \
+            output/evacuated_arrivals \
+            output/remove_restore; do
+            cp "source/compositor/tests/harness/checks/$check.sh" "fixture/$check.sh"
+          done
+          cat >fixture/output/audit_inflight_removal.sh <<'AUDIT_FIXTURE'
+          #!/usr/bin/env bash
+          # harness: outputs=2
+          # A real compositor-issued app launch is pending when its origin monitor is detached.
+          # A surviving window is explicitly selected before the late client is allowed to map.
+          set -euo pipefail
+          source "$ANDROMEDA_HARNESS_LIB"
+
+          cat >>"$ANDROMEDA_CONFIG" <<'CONF'
+
+          [output.HEADLESS-1]
+          position = [0, 0]
+          workspaces = ["LOCAL", "LOCAL2"]
+
+          [output.HEADLESS-2]
+          position = [1280, 0]
+          workspaces = ["REMOTE", "REMOTE2"]
+          CONF
+          "$ANDROMEDA" msg config-reload >/dev/null
+
+          active_seat() {
+            "$ANDROMEDA" windows --json |
+              jq -er --arg title "$1" '[.[] | select(.active) | .title] == [$title]' >/dev/null
+          }
+          active_ws() {
+            "$ANDROMEDA" workspaces --json |
+              jq -er --arg output "$1" --arg name "$2" 'any(.[]; .output == $output and .name == $name and .active)' >/dev/null
+          }
+          contains_output() { "$ANDROMEDA" outputs | grep -F "$1" >/dev/null; }
+          removed_output() {
+            local widgets
+            widgets=$("$ANDROMEDA" outputs) || return 1
+            ! grep -F "$1" <<<"$widgets" >/dev/null
+          }
+          state() {
+            echo "windows=$("$ANDROMEDA" windows --json)"
+            echo "workspaces=$("$ANDROMEDA" workspaces --json)"
+          }
+
+          "$ANDROMEDA" msg workspace-switch:LOCAL/HEADLESS-1 >/dev/null
+          await_until 100 .05 active_ws HEADLESS-1 LOCAL
+          "$ANDROMEDA_UNMAP_CLIENT" audit-seat-stays >"$ANDROMEDA_RUNTIME_DIR/seat-stays.log" 2>&1 &
+          await_window audit-seat-stays
+          survivor=$(window_by_title audit-seat-stays | jq -r .id)
+          case "$(window_by_title audit-seat-stays | jq -r .workspace)" in
+            HEADLESS-1:*) ;;
+            *) state; exit 1 ;;
+          esac
+
+          "$ANDROMEDA" msg workspace-switch:REMOTE/HEADLESS-2 >/dev/null
+          await_until 100 .05 contains_output HEADLESS-2
+          await_until 100 .05 active_ws HEADLESS-2 REMOTE
+          "$ANDROMEDA_UNMAP_CLIENT" audit-origin >"$ANDROMEDA_RUNTIME_DIR/origin.log" 2>&1 &
+          await_window audit-origin
+          origin=$(window_by_title audit-origin | jq -r .id)
+          case "$(window_by_title audit-origin | jq -r .workspace)" in
+            HEADLESS-2:*) ;;
+            *) state; exit 1 ;;
+          esac
+
+          "$ANDROMEDA" msg workspace-switch:LOCAL/HEADLESS-1 >/dev/null
+          "$ANDROMEDA" msg "window-focus:$origin" >/dev/null
+          await_until 100 .05 active_seat audit-origin || { state; exit 1; }
+          pointer_output=$("$ANDROMEDA" workspaces --json | jq -r '.[] | select(.focused) | .output')
+          [[ $pointer_output == HEADLESS-1 ]] || { state; exit 1; }
+          echo "PASS explicit remote window ID receives the seat without pointer warp"
+
+          "$ANDROMEDA" msg workspace-switch:REMOTE/HEADLESS-2 >/dev/null
+          await_until 100 .05 active_ws HEADLESS-2 REMOTE
+          control="$ANDROMEDA_RUNTIME_DIR/late-open.fifo"
+          late_log="$ANDROMEDA_RUNTIME_DIR/late-open.log"
+          mkfifo "$control"
+          exec {map_fd}<>"$control"
+          "$ANDROMEDA" msg \
+            "spawn:exec env APP_ID=native-late-arrival MAP_ON_STDIN=1 ACTIVATE_ON_START=1 '$ANDROMEDA_UNMAP_CLIENT' audit-late-arrival < '$control' > '$late_log' 2>&1" >/dev/null
+          await_lines "$late_log" '^activation-sent$' 1 .05
+          await_lines "$late_log" '^map-pending$' 1 .05
+          if window_by_title audit-late-arrival >/dev/null; then
+            echo "late app mapped before the output was removed"
+            state
+            exit 1
+          fi
+          "$ANDROMEDA" output-destroy HEADLESS-2 >/dev/null
+          await_until 100 .05 removed_output HEADLESS-2
+          "$ANDROMEDA" msg workspace-switch:LOCAL/HEADLESS-1 >/dev/null
+          "$ANDROMEDA" msg "window-focus:$survivor" >/dev/null
+          await_until 100 .05 active_seat audit-seat-stays || { state; exit 1; }
+
+          printf m >&"$map_fd"
+          await_lines "$late_log" '^mapped$' 1 .05
+          await_window audit-late-arrival
+          "$ANDROMEDA" settle >/dev/null
+          active_ws HEADLESS-1 LOCAL || { state; exit 1; }
+          active_seat audit-seat-stays || { state; exit 1; }
+          case "$(window_by_title audit-late-arrival | jq -r .workspace)" in
+            HEADLESS-1:*) ;;
+            *) state; exit 1 ;;
+          esac
+          if grep -q '^keyboard-enter$' "$late_log"; then
+            echo 'late app received the keyboard after its origin output was removed'
+            state
+            exit 1
+          fi
+          echo "PASS ordinary in-flight arrival rehomes on surviving output without moving workspace or seat"
+          AUDIT_FIXTURE
+          find fixture -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          find fixture -name '*.sh' -print0 | xargs -0 awk -f source/compositor/tests/harness/sleep-lint.awk | tee evidence/sleep-lint.txt
+          test ! -s evidence/sleep-lint.txt
+          git -C source diff --exit-code
+      - name: Prepare Ubuntu 26.04 and software renderer
+        working-directory: source
+        run: |
+          set -euo pipefail
+          builder=$(mktemp tools/ubuntu-ci-replay.XXXXXXXX)
+          trap 'rm -f "$builder"' EXIT
+          sed 's|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:26.04@sha256:b9cc851925f944293bc482b65ac026c8aac7cb8deec319604f62bf1d4728a43f|' tools/ubuntu-build.sh > "$builder"
+          grep -Fq 'FROM public.ecr.aws/lts/ubuntu:26.04@sha256:' "$builder"
+          UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          docker build --progress=plain -f - -t audited-workspace . <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin jq foot libgl1-mesa-dri fonts-noto-core xkb-data
+          RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+          EOF
+          test -c /dev/udmabuf || sudo modprobe udmabuf || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" && sudo modprobe udmabuf; }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+      - name: Build compositor and real Wayland harness clients only
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
+            -v "$PWD/source:/src" -w /src audited-workspace bash -euxc '
+              meson setup --buildtype=debug -Dtests=enabled -Dtest_ipc=enabled --force-fallback-for=wlroots-0.20,libliftoff \
+                -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+              ninja -j4 -C compositor/build-debug andromeda tests/unmap-client tests/workspace-client tests/lock-client
+            ' |& tee evidence/build.log
+      - name: Run independent compositor instances for each routing check
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            --device /dev/udmabuf -v "$PWD/source:/src" -v "$PWD/fixture:/checks:ro" -w /src audited-workspace \
+            bash -euc '
+              export CHECK_DIR=/checks
+              bash compositor/tests/harness/check.sh compositor/build-debug/andromeda -l | sort > /tmp/list
+              cat /tmp/list
+              test "$(wc -l </tmp/list)" -eq 8
+              bash compositor/tests/harness/check.sh compositor/build-debug/andromeda -j2 -v
+            ' |& tee evidence/replay.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: two-output-${{ matrix.ref }}
+          path: evidence/
+          if-no-files-found: ignore
