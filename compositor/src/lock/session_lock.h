@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lock/presentation_deadline.h"
 #include "scene/node.h"
 #include "scene/glass_mask.h"
 #include "scene/surface_blur.h"
@@ -134,6 +135,7 @@ namespace andromeda {
     wlr_session_lock_v1* m_lock = nullptr;
     wlr_scene_tree* m_sceneTree = nullptr;
     wl_event_source* m_deadline = nullptr; // the surface deadline, then the present deadline
+    PresentationDeadline m_presentationDeadline;
     Phase m_phase = Phase::WaitingForSurfaces;
 
     wl_listener m_newSurface{};

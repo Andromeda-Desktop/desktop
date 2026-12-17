@@ -18,6 +18,13 @@ unit_tests = [
   ['presence', ['unit/presence.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
   ['session-activity', ['unit/session_activity.cpp'], []],
+  [
+    'lock-presentation-deadline',
+    ['unit/lock_presentation_deadline.cpp'],
+    [wayland_server_dep],
+    [],
+    ['-Wl,--wrap=wl_event_source_timer_update', '-Wl,--wrap=wl_event_loop_add_fd'],
+  ],
   ['screencast-consent', ['unit/screencast_consent.cpp'], []],
   ['configure-state', ['unit/configure_state.cpp'], []],
   ['placement-state', ['unit/placement_state.cpp'], []],
