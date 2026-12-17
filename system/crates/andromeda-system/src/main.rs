@@ -55,11 +55,7 @@ fn main() -> Result<()> {
             let mode = std::fs::read_to_string("/sys/power/mem_sleep").ok().and_then(|s| sleep_stats::selected(&s));
             sleep_cooldown::pre(&action, mode.as_deref().unwrap_or_default());
         }
-        let stats = sleep_stats::hook(&phase, &action);
-        if phase == "post" {
-            sleep_cooldown::post();
-        }
-        return stats;
+        return sleep_stats::hook(&phase, &action);
     }
     let session = std::env::args().nth(1).as_deref() == Some("--session");
     crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });

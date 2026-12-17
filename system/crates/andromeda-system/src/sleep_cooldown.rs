@@ -1,7 +1,7 @@
 //! Holds suspend-to-idle until the CPU package cools. In s2idle the firmware stops the fans and the CPU stays
 //! powered, so a laptop that sleeps right after heavy work can heat-soak until its firmware cuts power. The systemd
-//! sleep hook runs after user.slice is frozen, so the CPU idles with the fans still on while it waits. The panel
-//! would show the frozen session meanwhile; the wait darkens the backlights and the post hook restores them.
+//! sleep hook runs after user.slice is frozen, so the CPU idles with the fans still on while it waits. The
+//! compositor has powered its outputs off by then.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -11,9 +11,6 @@ const TARGET_C: f64 = 60.0;
 /// systemd-sleep kills hooks after `DEFAULT_TIMEOUT_USEC` (90 s); suspend goes ahead after this either way.
 const MAX_WAIT: Duration = Duration::from_secs(75);
 const POLL: Duration = Duration::from_secs(1);
-/// Backlights this wait darkened and their levels, for the post hook. Outside the daemon's `RuntimeDirectory=`,
-/// which a restart clears.
-const DARKENED: &str = "/run/andromeda-sleep-darkened";
 
 /// Pre hook: waits while the CPU is hot, when `action` suspends to idle and user sessions are frozen.
 pub fn pre(action: &str, mode: &str) {
@@ -28,27 +25,12 @@ pub fn pre(action: &str, mode: &str) {
         eprintln!("sleep cooldown: CPU {start:.0} °C but user sessions are not frozen; not waiting");
         return;
     }
-    let darkened = darken(&sys.join("class/backlight"));
-    if !darkened.is_empty()
-        && let Err(e) = std::fs::write(DARKENED, &darkened)
-    {
-        eprintln!("sleep cooldown: {DARKENED}: {e}");
-    }
     let (end, waited) = wait_cool(read, TARGET_C, MAX_WAIT, || std::thread::sleep(POLL));
     eprintln!(
         "sleep cooldown: CPU {start:.0} °C -> {} after {:.0} s (target {TARGET_C:.0} °C)",
         end.map_or_else(|| "unreadable".to_owned(), |c| format!("{c:.0} °C")),
         waited.as_secs_f64()
     );
-}
-
-/// Post hook: restores the backlights the pre hook darkened.
-pub fn post() {
-    let Ok(list) = std::fs::read_to_string(DARKENED) else { return };
-    restore(&list);
-    if let Err(e) = std::fs::remove_file(DARKENED) {
-        eprintln!("sleep cooldown: {DARKENED}: {e}");
-    }
 }
 
 /// The cgroup's `cgroup.events` reports it frozen.
@@ -71,28 +53,6 @@ fn wait_cool(
             return (c, start.elapsed());
         }
         pause();
-    }
-}
-
-/// Sets every lit backlight under `root` to brightness 0, which every driver honours; not every driver honours `bl_power`.
-/// Returns `path\tlevel` lines of the ones it changed.
-fn darken(root: &Path) -> String {
-    let Ok(entries) = std::fs::read_dir(root) else { return String::new() };
-    entries
-        .flatten()
-        .map(|e| e.path().join("brightness"))
-        .filter_map(|p| {
-            let level = std::fs::read_to_string(&p).ok()?.trim().to_owned();
-            (level != "0" && std::fs::write(&p, "0").is_ok()).then(|| format!("{}\t{level}\n", p.display()))
-        })
-        .collect()
-}
-
-fn restore(list: &str) {
-    for (path, level) in list.lines().filter_map(|l| l.split_once('\t')) {
-        if let Err(e) = std::fs::write(path, level) {
-            eprintln!("sleep cooldown: {path}: {e}");
-        }
     }
 }
 
@@ -122,23 +82,6 @@ mod tests {
         assert!(waited >= Duration::from_millis(30));
         let mut temps = [90.0].into_iter();
         assert_eq!(wait_cool(|| temps.next(), 60.0, Duration::from_secs(60), || {}).0, None);
-    }
-
-    #[test]
-    fn darkens_lit_backlights_and_restores_their_levels() {
-        let root = std::env::temp_dir().join(format!("sleep-cooldown-{}", std::process::id()));
-        let put = |dev: &str, v: &str| {
-            std::fs::create_dir_all(root.join(dev)).unwrap();
-            std::fs::write(root.join(dev).join("brightness"), v).unwrap();
-        };
-        let get = |dev: &str| std::fs::read_to_string(root.join(dev).join("brightness")).unwrap();
-        put("amdgpu_bl1", "320\n");
-        put("already_dark", "0\n");
-        let darkened = darken(&root);
-        assert_eq!((get("amdgpu_bl1").as_str(), get("already_dark").as_str()), ("0", "0\n"));
-        restore(&darkened);
-        assert_eq!((get("amdgpu_bl1").as_str(), get("already_dark").as_str()), ("320", "0\n"));
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
