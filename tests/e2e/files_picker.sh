@@ -142,6 +142,34 @@ action picker.accept
 wait_for "the picker window stayed open after Replace" unmapped
 echo "PASS existing file activation and Replace limited to one destination"
 
+# A pending click on Replace remains confirmation, not a shortcut to browse a newly substituted folder.
+printf original > "$DOCS/retyped.txt"
+before=$(wc -l < "$LOG")
+client retyped save "$DOCS" retyped.txt
+wait_log "$before" 'geometry item retyped.txt ' || fail "Save did not show the replacement fixture"
+action picker.accept
+wait_log "$before" 'picker primary .Replace.' || fail "Save did not ask before replacing retyped.txt"
+mv "$DOCS/retyped.txt" "$DOCS/retyped-original.txt"
+mkdir "$DOCS/retyped.txt"
+printf keep > "$DOCS/retyped.txt/sentinel"
+before=$(wc -l < "$LOG")
+action picker.accept
+wait_log "$before" 'picker primary .Save.' || fail "the changed target did not clear Replace"
+run "$ANDROMEDA" settle > /dev/null
+! log_since "$LOG" "$before" "location $DOCS/retyped.txt$" || fail "stale Replace navigated into the new directory"
+mapped || fail "stale Replace accepted the new target"
+! grep -q '^RESULT' "$OUT/client-retyped.log" || fail "stale Replace returned a result"
+before=$(wc -l < "$LOG")
+action picker.accept
+wait_log "$before" "location $DOCS/retyped.txt$" || fail "fresh Save did not allow deliberate folder navigation"
+mapped || fail "browsing submitted Save"
+action picker.cancel
+[[ $(result retyped) == CANCELLED* ]] || fail "retyped Save did not cancel"
+[[ $(cat "$DOCS/retyped-original.txt") == original && $(cat "$DOCS/retyped.txt/sentinel") == keep ]] \
+  || fail "Save altered the existing files"
+wait_for "the changed-target picker stayed open after Cancel" unmapped
+echo "PASS stale Replace rejects a new folder without writing or navigating; fresh Save can browse"
+
 client escape save "$DOCS" draft.txt
 keys tap 1
 [[ $(result escape) == CANCELLED* ]] || fail "Escape did not cancel Save from the name input"

@@ -298,7 +298,12 @@ void FilesWindow::pickerAccept() {
       }
       const fs::path target = folder / name;
       if (isDir(target)) {
-        go(target);
+        // A stale Replace must report a changed target, not turn into navigation.
+        if (m_picker->confirmReplace) {
+          reject(i18n::tr("files.picker.target-changed"));
+        } else {
+          go(target);
+        }
         return;
       }
       struct stat info{};
