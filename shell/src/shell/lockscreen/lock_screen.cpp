@@ -496,7 +496,10 @@ void LockScreen::onOutputChange() {
     }
     return;
   }
-  if (!isActive()) {
+  // While the lock process holds the lock, this instance has no ext_session_lock_v1 object and so no lock surfaces to
+  // sync: every output event would build a LockSurface that fails on the missing lock (incident 2026-12-17: dozens of
+  // "failed to create lock surface" warnings as outputs came back after resume).
+  if (remote() || !isActive()) {
     return;
   }
   syncInstances();
@@ -1639,6 +1642,10 @@ void LockScreen::applyWallpaperStyleToSurfaces() {
 }
 
 void LockScreen::createInstance(const WaylandOutput& output) {
+  if (m_lock == nullptr) {
+    // No lock object to attach a surface to; building one anyway would also use up this output's desktop capture.
+    return;
+  }
   auto surface = std::make_unique<LockSurface>(*m_wayland, m_configService);
   surface->setRenderContext(m_renderContext);
   surface->setTextureCache(m_textureCache);
