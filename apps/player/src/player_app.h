@@ -2,6 +2,7 @@
 
 #include "app/desk_app.h"
 #include "core/timer_manager.h"
+#include "guarded_map_order.h"
 #include "player_session.h"
 #include "transport_progress.h"
 #include "render/core/async_texture_cache.h"
@@ -35,13 +36,16 @@ class PlayerWindow;
 class PlayerApp final : public DeskApp {
 public:
   static constexpr const char* kAppId = "dev.andromeda.Player";
-  enum class Decision { Legacy, Local, AllRemote, Cancel };
+  enum class Decision { Legacy, Local, AllRemote, GuardedRemote, Cancel };
   // Revalidate the original decision after preflight or candidate preparation.
   using Confirm = std::function<void(std::function<void(bool)>)>;
+  // Observe the exact pending root at first map without creating or using a grant.
+  using ObserveMap = std::function<bool(AppWindow&, const std::string&, std::function<void(bool)>)>;
   struct Resolution {
     Decision decision = Decision::Cancel;
     std::optional<std::size_t> localSlot;
     Confirm confirm; // required for Local and AllRemote; may answer asynchronously
+    ObserveMap observeMap; // required by the future installed guarded transport
   };
   // Invoked on the UI loop. Legacy means no trusted Files intent. A failed or stale
   // locality check must cancel, never reinterpret the request as an ordinary open.
@@ -70,10 +74,12 @@ private:
   [[nodiscard]] Hosts committedHosts() const;
   void cancelOpen();
   struct OpenRequest {
-    enum class Stage { Resolving, Checking, Preparing, Confirming };
+    enum class Stage { Resolving, Checking, Preparing, Confirming, AwaitingMap };
     Hosts hosts;
     Stage stage = Stage::Resolving;
     Confirm confirm;
+    ObserveMap observeMap;
+    GuardedMapOrder mapOrder;
     PlayerWindow* predecessor = nullptr;
     LatestRequest::Ticket predecessorMedia;
     std::string activationToken;
@@ -82,6 +88,9 @@ private:
   void confirmLocal(std::size_t slot, const std::vector<std::string>& paths, const std::string& token);
   void prepare(std::span<const std::string> paths, const std::string& token);
   void finishPrepared(bool valid);
+  [[nodiscard]] bool currentPrepared(const OpenRequest& request, const PlayerWindow& target) const;
+  void mappedPrepared(bool accepted, AppWindow* mapped, Surface* surface);
+  void commitPrepared(PlayerWindow& target, AppWindow& window);
   void onPrepared(PlayerWindow& target);
   std::unique_ptr<MusicLibrary> m_library;
   AsyncTextureCache m_artCache;

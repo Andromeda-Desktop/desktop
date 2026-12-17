@@ -306,6 +306,7 @@ PlayerApp::Hosts PlayerApp::committedHosts() const {
 }
 
 void PlayerApp::cancelOpen() {
+  if (m_request) m_request->mapOrder.cancel();
   m_request.reset();
   m_deadline.stop();
   if (auto* pending = std::exchange(m_preparing, nullptr)) {
@@ -363,7 +364,10 @@ void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris
     openSelection(uris, token);
     return;
   }
-  if (!result.confirm || (result.decision != Decision::Local && result.decision != Decision::AllRemote)
+  const bool guarded = result.decision == Decision::GuardedRemote;
+  if (!result.confirm || (!guarded && result.decision != Decision::Local && result.decision != Decision::AllRemote)
+      || guarded != static_cast<bool>(result.observeMap)
+      || (guarded && token.empty())
       || (result.localSlot && *result.localSlot >= m_request->hosts.size())) {
     cancelOpen();
     return;
@@ -373,6 +377,7 @@ void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris
   // thread: a stalled FIFO can block libmpv. Not a guarantee against later changes.
   m_request->stage = OpenRequest::Stage::Checking;
   m_request->confirm = std::move(result.confirm);
+  m_request->observeMap = std::move(result.observeMap);
   auto paths = decodeDocuments(uris);
   BlockingPool::instance().run<bool>(
       m_request,
@@ -474,44 +479,96 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
   }
 }
 
+bool PlayerApp::currentPrepared(const OpenRequest& request, const PlayerWindow& target) const {
+  return m_request.get() == &request && m_preparing == &target && !quitting()
+      && m_selected != nullptr && request.predecessor == m_selected && m_selected->videoHost() && m_selected->videoHost()->isOpen()
+      && m_selected->mpv().state().media.current(request.predecessorMedia)
+      && request.hosts == committedHosts() && target.mpv().handoff() == MpvPlayer::Handoff::Ready;
+}
+
 void PlayerApp::finishPrepared(bool valid) {
 #if defined(__APPLE__)
   (void)valid;
-  cancelOpen(); // The native Finder path does not use the resolver.
+  cancelOpen();
 #else
   const auto request = m_request;
   auto& target = *m_preparing;
-  auto& engine = target.mpv();
-  const auto current = [&] {
-    return request == m_request && m_preparing == &target && !quitting()
-        && request->predecessor == m_selected && m_selected->videoHost() && m_selected->videoHost()->isOpen()
-        && m_selected->mpv().state().media.current(request->predecessorMedia)
-        && request->hosts == committedHosts() && engine.handoff() == MpvPlayer::Handoff::Ready;
-  };
-  // Fixture confirmation is not production placement authority. Production
-  // must also prove placement at first-map consumption before allowing handoff.
-  if (!valid || !current() || target.m_session.video() == nullptr) {
+  if (!valid || !currentPrepared(*request, target) || target.m_session.video() == nullptr) {
     cancelOpen();
     return;
   }
   auto& window = target.createWindow();
   if (!window.open()) {
-    if (request == m_request) {
-      cancelOpen();
-    }
+    if (request == m_request) cancelOpen();
     return;
   }
-  // open() does its configure roundtrip without committing a root buffer.
-  // Keep it that way on any reparent, readiness or unpause failure.
-  Surface* surface = window.surface();
+  auto* surface = window.surface();
   surface->holdRender(true);
-  if (!current() || !target.m_session.video()->reparent(window.wlSurface()) || !current()
-      || !engine.finishHandoffFrom(m_selected->mpv())) {
-    if (request == m_request) {
-      cancelOpen();
-    }
+  if (!currentPrepared(*request, target)) {
+    if (request == m_request) cancelOpen();
     return;
   }
+  if (request->observeMap) {
+    request->stage = OpenRequest::Stage::AwaitingMap;
+    auto observe = std::move(request->observeMap);
+    // Register first. Map a neutral holding root, without attaching the
+    // prepared video or touching the original playback. No second activation.
+    if (!request->mapOrder.submit() || !observe(
+            window, request->activationToken,
+            [this, lifetime = std::weak_ptr(m_openLifetime), request = std::weak_ptr(m_request),
+             candidate = &window, surface](bool accepted) {
+              DeferredCall::callLaterIfAlive(lifetime, [this, request, candidate, surface, accepted] {
+                const auto current = request.lock();
+                if (current && current == m_request && current->stage == OpenRequest::Stage::AwaitingMap) {
+                  mappedPrepared(accepted, candidate, surface);
+                }
+              });
+            }
+        )
+        || !currentPrepared(*request, target)) {
+      if (request == m_request) cancelOpen();
+      return;
+    }
+    window.activate(request->activationToken);
+    surface->holdRender(false);
+    return;
+  }
+
+  // The existing non-installed hidden-preparation fixture does not exercise
+  // compositor authorization. Installed guarded delivery must not use it.
+  if (!target.m_session.video()->reparent(window.wlSurface()) || !currentPrepared(*request, target)
+      || !target.mpv().finishHandoffFrom(m_selected->mpv())) {
+    if (request == m_request) cancelOpen();
+    return;
+  }
+  commitPrepared(target, window);
+  window.activate(request->activationToken);
+  surface->holdRender(false);
+#endif
+}
+
+void PlayerApp::mappedPrepared(bool accepted, AppWindow* mapped, Surface* surface) {
+#if defined(__APPLE__)
+  (void)accepted;
+  (void)mapped;
+  (void)surface;
+  cancelOpen();
+#else
+  const auto request = m_request;
+  auto& target = *m_preparing;
+  const bool current = currentPrepared(*request, target) && target.m_window == mapped
+      && mapped != nullptr && mapped->isOpen() && mapped->surface() == surface && target.m_session.video() != nullptr;
+  if (!request->mapOrder.accept(accepted, current) || !target.m_session.video()->reparent(mapped->wlSurface())
+      || !currentPrepared(*request, target) || mapped->surface() != surface
+      || !target.mpv().finishHandoffFrom(m_selected->mpv())) {
+    if (request == m_request) cancelOpen();
+    return;
+  }
+  commitPrepared(target, *mapped);
+#endif
+}
+
+void PlayerApp::commitPrepared(PlayerWindow& target, AppWindow& window) {
   m_deadline.stop();
   m_preparing = nullptr;
   m_request.reset();
@@ -519,9 +576,6 @@ void PlayerApp::finishPrepared(bool valid) {
   select(target);
   target.updateSidebar();
   window.requestRebuild();
-  window.activate(request->activationToken);
-  surface->holdRender(false);
-#endif
 }
 
 bool PlayerApp::openSelection(const std::vector<std::string>& uris, const std::string& activationToken) {
