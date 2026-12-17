@@ -9,6 +9,7 @@
 #include <sdbus-c++/sdbus-c++.h>
 
 #include <algorithm>
+#include <atomic>
 #include <format>
 #include <map>
 #include <vector>
@@ -88,7 +89,10 @@ namespace desk {
       picked({});
       return;
     }
-    const std::string token = std::format("desk_choose{}", seq);
+    // The portal path is scoped to the sender, not this chooser. Independent
+    // windows share a connection, but only m_seq decides which reply is stale.
+    static std::atomic<std::uint64_t> nextToken{1};
+    const std::string token = std::format("desk_choose{}", nextToken.fetch_add(1, std::memory_order_relaxed));
     try {
       if (m_portal == nullptr) {
         m_portal = sdbus::createProxy(m_bus->connection(), kPortal, kPath);
