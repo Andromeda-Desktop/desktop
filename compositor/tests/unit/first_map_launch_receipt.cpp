@@ -133,9 +133,12 @@ ANDROMEDA_TEST(unlockDoesNotRevivePriorMapProof) {
 ANDROMEDA_TEST(cancellationIsTerminalAndMailboxCannotFollowAnotherRoot) {
   FirstMapPlacementReply reply;
   CHECK(!reply.take(7));
+  CHECK(!reply.awaitingResult());
   CHECK(reply.arm());
+  CHECK(reply.awaitingResult());
   CHECK(!reply.arm());
   reply.publish(false, 7);
+  CHECK(!reply.awaitingResult());
   reply.publish(true, 7);
   CHECK(reply.take(7) == false);
   CHECK(!reply.take(7));

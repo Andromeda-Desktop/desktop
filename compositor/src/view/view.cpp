@@ -632,7 +632,7 @@ namespace andromeda {
         || m_server->sessionLocked()
         || origin.sessionGeneration != m_server->sessionActivityGeneration()
         || !reply
-        || !reply->arm()) {
+        || !reply->awaitingResult()) {
       return false;
     }
     m_launchReceipt.emplace(LaunchReceiptWatch{FirstMapReceipt(std::move(origin)), reply});

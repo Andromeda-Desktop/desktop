@@ -82,6 +82,7 @@ namespace andromeda {
       m_state = State::Watching;
       return true;
     }
+    [[nodiscard]] bool awaitingResult() const { return m_state == State::Watching; }
     void publish(bool accepted, uint64_t sessionGeneration) {
       if (m_state == State::Watching) {
         m_state = State::Ready;

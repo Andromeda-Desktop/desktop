@@ -24,6 +24,7 @@
 #include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
+#include "view/first_map_launch_receipt.h"
 #include "view/presence.h"
 #include "view/registry.h"
 
@@ -814,6 +815,16 @@ namespace andromeda {
     void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued);
     void assignLaunchOriginFromEnvironment(View& view);
     bool claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token);
+    // Document broker only. Map ownership comes from server resources; app
+    // IDs and opaque token strings alone cannot attest receiver identity.
+    bool markDocumentOpen(std::string_view tokenName, wl_client& issuer, View& source);
+    bool bindDocumentOpenPlacement(
+        std::string_view tokenName, View& verifiedReceiver, View& candidate,
+        const std::shared_ptr<FirstMapPlacementReply>& reply
+    );
+    static void observeDocumentOpenPlacement(
+        View& target, wlr_surface& activationSurface, wlr_xdg_activation_token_v1& token
+    );
 
     void addOutput(wlr_output* output);
     void addKeyboard(wlr_input_device* device);
@@ -1002,6 +1013,14 @@ namespace andromeda {
       std::string openTarget;
       pid_t launchPid = 0;
       std::shared_ptr<WorkspaceLaunchAnchor> launchWorkspace;
+      using DocumentOrigin = FirstMapLaunchReceipt<View, Workspace, Output>::Origin;
+      std::optional<DocumentOrigin> documentOrigin;
+      bool documentOpenMarked = false;
+      bool documentOpenBound = false;
+      Ref<View> documentReceiver;
+      Ref<View> documentTarget;
+      std::weak_ptr<FirstMapPlacementReply> documentReply;
+
       std::string launchScratchpad;
       std::string tokenName;
       std::string launchOutputName;
