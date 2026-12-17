@@ -645,6 +645,16 @@ bool NotificationManager::invokeAction(uint32_t id, const std::string& actionKey
   return invokeAction(id, actionKey, {}, closeAfterInvoke);
 }
 
+const Notification* NotificationManager::findNotification(uint32_t id) const {
+  if (const auto it = m_idToIndex.find(id); it != m_idToIndex.end()) {
+    return &m_notifications[it->second];
+  }
+  if (const auto histIt = m_historyIndex.find(id); histIt != m_historyIndex.end()) {
+    return &m_history[histIt->second].notification;
+  }
+  return nullptr;
+}
+
 const Notification* NotificationManager::findInvokable(uint32_t id) const {
   if (const auto it = m_idToIndex.find(id); it != m_idToIndex.end()) {
     return &m_notifications[it->second];
