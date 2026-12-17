@@ -131,7 +131,19 @@ private:
   bool m_compositorDismissed = false;
   RequestEpoch m_openEpoch;
 
+  // The item picked on the root menu, run when its fade ends or the owner closes the menu first.
+  struct PendingActivation {
+    ContextMenuPopup* source = nullptr;
+    std::weak_ptr<bool> sourceAlive;
+    LatestRequest::Ticket sourceEpoch;
+    std::function<void(const ContextMenuControlEntry&)> onActivate;
+    ContextMenuControlEntry entry;
+    [[nodiscard]] bool accepted() const;
+  };
+  std::optional<PendingActivation> m_pendingActivation;
+
   [[nodiscard]] ContextMenuPopup* rootMenu() noexcept;
+  void closeChain();
 
   void restoreParentKeyboardInteractivity();
   // Opens the children of row `index` in a nested grab popup beside the row; closes any other submenu first.
