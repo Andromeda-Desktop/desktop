@@ -110,6 +110,7 @@ namespace shell::dock {
     // 0 at rest, 1 fully zoomed: eases the zoom in on the first enter and out on the last leave.
     float hoverAmount = 0.0F;
     InputArea* launcherArea = nullptr;
+    InputArea* shelfToggleArea = nullptr;
     Node* launcherIconNode = nullptr;
     float launcherRestMainPos = 0.0F;
     float launcherHoverMainOffset = 0.0F;

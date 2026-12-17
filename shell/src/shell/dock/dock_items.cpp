@@ -686,6 +686,7 @@ namespace shell::dock {
     }
 
     // Clear previous items by recreating the row.
+    instance.shelfToggleArea = nullptr;
     if (instance.row != nullptr && instance.row->parent() != nullptr) {
       instance.row->parent()->removeChild(instance.row);
       instance.row = nullptr;
@@ -1003,6 +1004,7 @@ namespace shell::dock {
       });
 
       item.area = static_cast<InputArea*>(instance.row->addChild(std::move(areaNode)));
+      if (isShelf) instance.shelfToggleArea = item.area;
       if (model.stack == Stack::Held && instance.shelf && item.iconFallback &&
           instance.fanRevision != instance.shelf->fanRevision()) {
         instance.fanRevision = instance.shelf->fanRevision();
