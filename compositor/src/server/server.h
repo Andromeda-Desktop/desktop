@@ -1558,6 +1558,7 @@ namespace andromeda {
     void unlinkTabletDevices();
     void unlinkSwitchDevices();
     void dropMirrorSources();
+    void denyDataControl();
 
     TeardownStep m_stepDisplay{this, &Server::destroyDisplay};
     std::unique_ptr<BackendManager> m_backendManager;
@@ -1589,6 +1590,7 @@ namespace andromeda {
     std::unique_ptr<Cursor> m_cursor;
     std::unique_ptr<Gestures> m_gestures;
     std::unique_ptr<Seat> m_seat;
+    TeardownStep m_stepDataControl{this, &Server::denyDataControl};
     std::unique_ptr<InputMethodRelay> m_inputMethodRelay;
     TeardownStep m_stepOutputs{this, &Server::clearOutputs};
     TeardownStep m_stepSwitchDevices{this, &Server::unlinkSwitchDevices};
