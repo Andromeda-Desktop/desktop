@@ -471,9 +471,18 @@ namespace andromeda {
                  "&& command -v dbus-update-activation-environment >/dev/null 2>&1; then "
                  "dbus-update-activation-environment $variables || { "
                  "echo 'andromeda: failed to update the D-Bus activation environment' >&2; exit 1; }; fi; ";
-      // The shell and lock start here, before READY: they need only this environment, not the session target.
+      // Enqueue the shell before READY, but never wait for it: its Wayland round trip needs our event loop.
+      // A repeated StartUnit for the same unit coalesces in the user manager. Retry a failed submission
+      // once; after that, an explicit managed startup failure enters the compositor's normal supervisor.
       command += "if $systemd_ready; then "
-                 "systemctl --user start --no-block andromeda-shell.service andromeda-lock.service; fi; ";
+                 "if ! systemctl --user start --no-block andromeda-shell.service; then "
+                 "echo 'andromeda: shell start submission failed; retrying once' >&2; "
+                 "if ! systemctl --user start --no-block andromeda-shell.service; then "
+                 "echo 'andromeda: failed to queue andromeda-shell.service' >&2; ";
+      command += managedReadiness ? "exit 1; " : "";
+      command += "fi; fi; "
+                 "systemctl --user start --no-block andromeda-lock.service || "
+                 "echo 'andromeda: failed to queue andromeda-lock.service' >&2; fi; ";
       if (managedReadiness) {
         command += "$systemd_ready";
       } else {
@@ -2543,7 +2552,7 @@ namespace andromeda {
 
   bool Server::reportReady() {
     if (m_environmentImportFd >= 0 && !shellCommandSucceeded(std::exchange(m_environmentImportFd, -1))) {
-      kLog.error("session environment synchronization failed: {}", std::strerror(errno));
+      kLog.error("managed session setup failed before reporting readiness: {}", std::strerror(errno));
       return false;
     }
     if (!notifyServiceReady(m_notifySocket)) {

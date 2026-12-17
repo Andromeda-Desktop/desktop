@@ -20,12 +20,13 @@ public:
         action;
     std::function<void()> appearanceChanged;
     std::function<void()> sessionLost; // the session ended under the app: quit and flush
+    std::function<bool()> quitting;
   };
 
   virtual ~AppServices() = default;
 
-  // Claims the app id for this process; false when a running instance took this launch.
-  [[nodiscard]] virtual bool claim(const std::vector<std::string>& uris, const std::string& action) = 0;
+  // False when a running instance took the launch or already serves the requested name.
+  [[nodiscard]] virtual bool claim(const std::vector<std::string>& uris, const std::string& action, bool serviceStart) = 0;
   // Adds the services' poll sources to the loop; detach() removes them.
   virtual void attach(AppLoop& loop) = 0;
   virtual void detach(AppLoop& loop) = 0;

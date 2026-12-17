@@ -623,7 +623,7 @@ namespace {
     const NSPoint local = [self convertPoint:info.draggingLocation fromView:nil];
     const std::uint32_t action = dropAction([self dropMotion:info]);
     DeferredCall::callLater([target = drop.target.drop, x = static_cast<float>(local.x), y = static_cast<float>(local.y),
-                             action, mime, bytes = std::move(*data)]() mutable { target(x, y, action, mime, std::move(bytes)); });
+                             action, mime, bytes = std::move(*data)]() mutable { target(x, y, action, mime, std::move(bytes), {}); });
     _dropAccepted = NO;
     return YES;
   }

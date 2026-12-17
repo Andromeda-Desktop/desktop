@@ -237,15 +237,16 @@ namespace {
     }
     auto* md = static_cast<MetadataData*>(data);
 
-    if (std::strcmp(key, "default.audio.sink") == 0 || std::strcmp(key, "default.audio.source") == 0) {
-      if (value == nullptr) {
-        return 0;
-      }
-      const std::string name = extractDefaultMetadataNodeName(std::string_view(value));
-      if (!name.empty()) {
-        spa_dict_item items[] = {{.key = key, .value = name.c_str()}};
-        spa_dict dict{.flags = 0, .n_items = 1, .items = items};
-        md->service->parseDefaultNodes(&dict);
+    if (subject == PW_ID_CORE && std::strcmp(key, "default.configured.audio.sink") == 0) {
+      md->service->onConfiguredOutputMetadata();
+      return 0;
+    }
+
+    const bool output = std::strcmp(key, "default.audio.sink") == 0;
+    if (subject == PW_ID_CORE && (output || std::strcmp(key, "default.audio.source") == 0)) {
+      auto name = value != nullptr ? extractDefaultMetadataNodeName(value) : std::string{};
+      if (value == nullptr || !name.empty()) {
+        md->service->onEffectiveDefaultMetadata(output, std::move(name));
       }
       return 0;
     }
@@ -795,6 +796,7 @@ PipeWireService::PipeWireService() {
 }
 
 PipeWireService::~PipeWireService() {
+  m_defaultRequestOwner.reset();
   disconnectRemote(false);
   if (m_context != nullptr) {
     pw_context_destroy(m_context);
@@ -858,6 +860,8 @@ bool PipeWireService::connectRemote() {
 }
 
 void PipeWireService::disconnectRemote(bool notifyState) {
+  m_graphGeneration.advance();
+  m_outputSelectionRevision.advance();
   m_pendingDefaultAudioDevicePropsEnum = false;
   setConnection(Disconnected{});
 
@@ -1729,21 +1733,10 @@ void PipeWireService::onDeviceParam(
   }
 }
 
-void PipeWireService::parseDefaultNodes(const spa_dict* props) {
-  std::string sinkName = dictGet(props, "default.audio.sink");
-  std::string sourceName = dictGet(props, "default.audio.source");
-
-  bool changed = false;
-  if (!sinkName.empty() && sinkName != m_defaultSinkName) {
-    m_defaultSinkName = sinkName;
-    changed = true;
-  }
-  if (!sourceName.empty() && sourceName != m_defaultSourceName) {
-    m_defaultSourceName = sourceName;
-    changed = true;
-  }
-
-  if (changed) {
+void PipeWireService::onEffectiveDefaultMetadata(bool output, std::string name) {
+  auto& current = output ? m_defaultSinkName : m_defaultSourceName;
+  if (current != name) {
+    current = std::move(name);
     m_pendingDefaultAudioDevicePropsEnum = true;
     rebuildState();
   }
@@ -1892,6 +1885,7 @@ void PipeWireService::rebuildState() {
   for (const auto& [id, nd] : m_nodes) {
     AudioNode node;
     node.id = id;
+    node.serial = nd->serial;
     node.name = nd->name;
     node.description = nd->description;
     node.applicationName = nd->applicationName;
@@ -2314,7 +2308,13 @@ void PipeWireService::setSinkVolume(std::uint32_t id, float volume) {
   }
 }
 void PipeWireService::setSinkMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
-void PipeWireService::setDefaultSink(std::uint32_t id) { setDefaultNode(id, "default.audio.sink"); }
+void PipeWireService::requestAutomaticSink(std::uint32_t id, std::uint64_t selectionRevision,
+                                           std::chrono::steady_clock::time_point expires,
+                                           std::function<bool(const AudioState&)> stillApplies) {
+  (void)queueDefaultNode(id, expires, [this, selectionRevision, applies = std::move(stillApplies)](const auto& state) {
+    return m_outputSelectionRevision.current({selectionRevision}) && applies(state);
+  });
+}
 void PipeWireService::setSourceVolume(std::uint32_t id, float volume) {
   setNodeVolume(id, volume);
   if (id == m_state.defaultSourceId && m_state.defaultSourceId != 0) {
@@ -2322,7 +2322,7 @@ void PipeWireService::setSourceVolume(std::uint32_t id, float volume) {
   }
 }
 void PipeWireService::setSourceMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
-void PipeWireService::setDefaultSource(std::uint32_t id) { setDefaultNode(id, "default.audio.source"); }
+void PipeWireService::setDefaultSource(std::uint32_t id) { (void)requestDefaultDevice(id); }
 
 void PipeWireService::setProgramOutputVolume(std::uint32_t id, float volume) { setNodeVolume(id, volume); }
 void PipeWireService::setProgramOutputMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
@@ -2380,7 +2380,7 @@ void PipeWireService::finishProfileSwitch(const AudioState& next) {
     }
   }
   m_profileSwitch.reset();
-  m_wpMixer->setDefaultNode(pick);
+  (void)queueDefaultNode(pick, std::chrono::steady_clock::now() + std::chrono::seconds(3));
 }
 
 bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
@@ -2400,6 +2400,10 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
     if (!pod || pw_device_set_param(card->second.proxy, SPA_PARAM_Profile, 0, pod) < 0) {
       return false;
     }
+    if (output) {
+      m_outputSelectionRevision.advance();
+      m_wpMixer->cancelDefaultNode("Audio/Sink");
+    }
     m_profileSwitch = ProfileSwitch{.port = port, .direction = output ? SPA_DIRECTION_OUTPUT : SPA_DIRECTION_INPUT,
                                     .until = std::chrono::steady_clock::now() + kProfileSwitchTimeout};
     return true;
@@ -2412,6 +2416,12 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
   if (m_wpMixer == nullptr) {
     kLog.warn("unable to set the default audio device - WirePlumber unavailable");
     return false;
+  }
+  const bool output = it->second->mediaClass == "Audio/Sink";
+  if (output) {
+    m_outputSelectionRevision.advance();
+    // Even reselecting the same output is user intent and supersedes a queued automatic route.
+    m_wpMixer->cancelDefaultNode("Audio/Sink");
   }
   if (port.index >= 0) {
     const auto choices = sinkChoices(m_state);
@@ -2435,35 +2445,33 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
       return true;
     }
   }
-  m_wpMixer->setDefaultNode(id);
-  return true;
+  return queueDefaultNode(id, std::chrono::steady_clock::now() + std::chrono::seconds(3));
 }
 
-void PipeWireService::setDefaultNode(std::uint32_t id, const char* key) {
+bool PipeWireService::queueDefaultNode(std::uint32_t id, std::chrono::steady_clock::time_point expires,
+                                       std::function<bool(const AudioState&)> stillApplies) {
   const auto it = m_nodes.find(id);
-  if (it == m_nodes.end() || key == nullptr) {
-    return;
+  if (it == m_nodes.end() || it->second->serial == 0 || m_wpMixer == nullptr) {
+    return false;
   }
-
-  if (m_wpMixer == nullptr) {
-    kLog.warn("unable to set {} - WirePlumber unavailable", key);
-    return;
-  }
-  m_profileSwitch.reset();
-
-  // Selects the configured default through default-nodes-api (what `wpctl set-default` does): applied
-  // live and persisted across reboots, with no subprocess. The mixer resolves media.class/node.name.
-  if (std::strcmp(key, "default.audio.sink") == 0) {
-    m_defaultSinkName = it->second->name;
-  } else if (std::strcmp(key, "default.audio.source") == 0) {
-    m_defaultSourceName = it->second->name;
-  } else {
-    kLog.warn("unable to set unknown default key {}", key);
-    return;
-  }
-
-  m_wpMixer->setDefaultNode(id);
-  rebuildState();
+  const auto& node = *it->second;
+  const bool automatic = static_cast<bool>(stillApplies);
+  m_wpMixer->setDefaultNode({
+      .id = id,
+      .serial = node.serial,
+      .name = node.name,
+      .mediaClass = node.mediaClass,
+      .expires = expires,
+      .automatic = automatic,
+      .stillValid = [this, alive = std::weak_ptr(m_defaultRequestOwner), id, serial = node.serial,
+                     generation = m_graphGeneration.ticket(), applies = std::move(stillApplies)] {
+        if (alive.expired() || !m_graphGeneration.current(generation)) return false;
+        const auto target = m_nodes.find(id);
+        return target != m_nodes.end() && target->second->serial == serial
+            && (!applies || (registryReady() && applies(m_state)));
+      },
+  });
+  return true;
 }
 
 void PipeWireService::setVolume(float volume) {

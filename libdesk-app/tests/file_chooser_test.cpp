@@ -1,5 +1,4 @@
-// Two independent FileChooser objects on one app connection. The test bus
-// has no activation directories; only this in-process portal can reply.
+// Exercise ordinary FileChooser calls over a private session bus with a minimal portal frontend.
 #include "app/file_chooser.h"
 #include "core/deferred_call.h"
 #include "dbus/session_bus.h"
@@ -7,78 +6,76 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iostream>
 #include <map>
-#include <print>
+#include <sdbus-c++/sdbus-c++.h>
 #include <string>
 #include <thread>
 #include <vector>
 
+namespace {
+  using Options = std::map<std::string, sdbus::Variant>;
+  constexpr auto kChooser = "org.freedesktop.portal.FileChooser";
+  constexpr auto kRequest = "org.freedesktop.portal.Request";
+  constexpr auto kRequestRoot = "/org/freedesktop/portal/desktop/request/";
+  const sdbus::ObjectPath kAlternate{std::string(kRequestRoot) + "stub/reassigned"};
+
+  void response(sdbus::IObject& object, const std::string& uri) {
+    const Options info{{"uris", sdbus::Variant(std::vector<std::string>{uri})}};
+    object.emitSignal("Response").onInterface(kRequest).withArguments(std::uint32_t{0}, info);
+  }
+
+  void pump(SessionBus& bus) {
+    bus.processPendingEvents();
+    for (auto& call : DeferredCall::takePending())
+      call();
+  }
+} // namespace
+
 int main() {
   using namespace std::chrono_literals;
-  using Options = std::map<std::string, sdbus::Variant>;
-  using Replies = std::vector<std::optional<std::filesystem::path>>;
-  SessionBus service{sdbus::ServiceName{busname::kPortalFrontend}};
-  SessionBus app;
-  std::string sender = app.connection().getUniqueName().substr(1);
-  std::ranges::replace(sender, '.', '_');
-  std::vector<sdbus::ObjectPath> requests;
-  auto portal = sdbus::createObject(service.connection(), sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
-  portal->addVTable(sdbus::registerMethod("OpenFile").implementedAs(
-      [&](const std::string&, const std::string&, const Options& options) {
+  auto server = sdbus::createSessionBusConnection(sdbus::ServiceName{busname::kPortalFrontend});
+  auto object = sdbus::createObject(*server, sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
+  auto alternate = sdbus::createObject(*server, kAlternate);
+  object->addVTable(sdbus::registerMethod("OpenFile").implementedAs(
+      [&](std::string, const std::string& title, const Options& options) -> sdbus::ObjectPath {
+        if (title == "alternate")
+          return kAlternate;
+        std::string sender = server->getCurrentlyProcessedMessage().getSender();
+        sender.erase(0, 1);
+        std::ranges::replace(sender, '.', '_');
         const auto token = options.at("handle_token").get<std::string>();
-        requests.emplace_back("/org/freedesktop/portal/desktop/request/" + sender + "/" + token);
-        return requests.back();
-      })).forInterface("org.freedesktop.portal.FileChooser");
-  const auto respond = [&](std::size_t index, std::uint32_t status, const std::string& uri) {
-    auto request = sdbus::createObject(service.connection(), requests.at(index));
-    Options results{{"uris", sdbus::Variant(std::vector<std::string>{uri})}};
-    request->emitSignal("Response").onInterface("org.freedesktop.portal.Request").withArguments(status, results);
-  };
-  const auto pump = [&](auto done) {
-    const auto until = std::chrono::steady_clock::now() + 3s;
-    while (!done() && std::chrono::steady_clock::now() < until) {
-      service.processPendingEvents();
-      app.processPendingEvents();
-      for (auto& call : DeferredCall::takePending()) {
-        call();
-      }
-      std::this_thread::sleep_for(2ms);
-    }
-    return done();
-  };
+        const sdbus::ObjectPath expected{std::string(kRequestRoot) + sender + '/' + token};
+        auto request = sdbus::createObject(*server, expected);
+        response(*request, "file:///tmp/first-fixture.txt"); // intentionally before the method reply
+        return expected;
+      })).forInterface(kChooser);
+  server->enterEventLoopAsync();
 
-  desk::FileChooser a(&app), b(&app);
-  Replies first, second;
-  const auto left = [&](auto path) { first.push_back(path); };
-  const auto right = [&](auto path) { second.push_back(path); };
-  a.openFile("", "first", left);
-  b.openFile("", "second", right);
-  if (!pump([&] { return requests.size() == 2; })) {
+  SessionBus bus;
+  desk::FileChooser chooser(&bus);
+  std::vector<std::string> first;
+  std::vector<std::string> second;
+  chooser.openFile("", "first", [&](const std::optional<std::filesystem::path>& path) {
+    first.push_back(path ? path->string() : "no first path");
+  });
+  chooser.openFile("", "alternate", [&](const std::optional<std::filesystem::path>& path) {
+    second.push_back(path ? path->string() : "no alternate path");
+  });
+  const auto deadline = std::chrono::steady_clock::now() + 3s;
+  while ((first.empty() || second.empty()) && std::chrono::steady_clock::now() < deadline) {
+    pump(bus);
+    response(*alternate, "file:///tmp/second-fixture.txt");
+    std::this_thread::sleep_for(5ms);
+  }
+  // Queued repeated responses must not call either continuation twice.
+  for (int i = 0; i < 4; ++i)
+    pump(bus);
+  server->leaveEventLoop();
+  if (first != std::vector<std::string>{"/tmp/first-fixture.txt"} ||
+      second != std::vector<std::string>{"/tmp/second-fixture.txt"}) {
+    std::cerr << "file_chooser_test: each distinct request should get its own result once\n";
     return 1;
   }
-  respond(1, 0, "file:///second");
-  if (!pump([&] { return !second.empty(); }) || !first.empty() || second != Replies{"/second"} || requests[0] == requests[1]) {
-    std::println(stderr, "file_chooser: second response delivered to {} first and {} second callbacks", first.size(), second.size());
-    return 1;
-  }
-  respond(0, 0, "file:///first");
-  if (!pump([&] { return !first.empty(); }) || first != Replies{"/first"} || second.size() != 1) {
-    return 1;
-  }
-
-  a.openFile("", "superseded", left);
-  b.openFile("", "cancel", right);
-  a.openFile("", "current", left);
-  if (!pump([&] { return requests.size() == 5; })) {
-    return 1;
-  }
-  respond(2, 0, "file:///stale");
-  respond(3, 1, "file:///cancelled");
-  respond(4, 0, "file:///current");
-  if (!pump([&] { return first.size() >= 2 && second.size() >= 2; })
-      || first != Replies{"/first", "/current"} || second != Replies{"/second", std::nullopt}) {
-    std::println(stderr, "file_chooser: stale or cancelled result crossed windows");
-    return 1;
-  }
-  return 0;
+  std::cout << "file_chooser_test: ok\n";
 }

@@ -122,6 +122,7 @@
 #include <charconv>
 #include <ctime>
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -435,7 +436,20 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   }
   m_handoffTimer.start(std::chrono::milliseconds(0), [this] { restoreShellHandoff(); });
   // The first frame reports READY (startup_metrics); this covers a shell with no output to draw on.
-  m_serviceReadyFallbackTimer.start(std::chrono::seconds(3), [] { sys::notifyServiceReady(); });
+  m_serviceReadyFallbackTimer.start(std::chrono::seconds(3), [] {
+    if (s_shutdownRequested) return;
+    switch (sys::notifyServiceReady()) {
+    case sys::ServiceReadyResult::Failed: {
+      const int error = errno;
+      throw std::runtime_error(std::format("failed to report shell service readiness: {}", std::strerror(error)));
+    }
+    case sys::ServiceReadyResult::Sent:
+      kLog.info("shell service readiness reported by startup fallback");
+      break;
+    case sys::ServiceReadyResult::NotPending:
+      break;
+    }
+  });
   m_mainLoop->run();
   if (s_displayLost) {
     writeShellHandoff();

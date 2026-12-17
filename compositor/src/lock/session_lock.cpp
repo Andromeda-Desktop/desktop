@@ -286,6 +286,7 @@ namespace andromeda {
   }
 
   SessionLock::~SessionLock() {
+    m_presentationDeadline.cancelBackup();
     if (m_deadline != nullptr) {
       wl_event_source_remove(m_deadline);
       m_deadline = nullptr;
@@ -503,8 +504,16 @@ namespace andromeda {
     if (m_phase != Phase::WaitingForSurfaces || m_lock == nullptr) {
       return;
     }
-    if (m_deadline == nullptr || wl_event_source_timer_update(m_deadline, kPresentDeadlineMs) < 0) {
-      kLog.error("failed to arm session lock present deadline");
+    switch (m_presentationDeadline.arm(wl_display_get_event_loop(m_server->display()), m_deadline,
+                                       kPresentDeadlineMs, onDeadline, this)) {
+    case PresentationDeadline::ArmResult::Primary:
+      break;
+    case PresentationDeadline::ArmResult::Backup:
+      kLog.warn("failed to arm session lock present timer; using backup deadline");
+      break;
+    case PresentationDeadline::ArmResult::Unavailable:
+      kLog.error("session lock present deadline unavailable; keeping the secure lock and waiting for presentation");
+      break;
     }
     if (deadlineExpired) {
       kLog.warn("lock surfaces were not ready after {} ms; using the secure blank", kSurfaceDeadlineMs);
@@ -568,6 +577,7 @@ namespace andromeda {
     if (m_deadline != nullptr) {
       wl_event_source_timer_update(m_deadline, 0);
     }
+    m_presentationDeadline.cancelBackup();
     wlr_session_lock_v1_send_locked(m_lock);
     m_phase = Phase::Locked;
     kLog.info("session is locked");

@@ -17,6 +17,7 @@
 namespace {
   constexpr Logger kLog("dnd");
   constexpr std::uint32_t kUnset = 0xffffffffU;
+  constexpr auto kDropDeadline = std::chrono::seconds(30);
   // set_actions and finish are wl_data_device_manager v3.
   bool v3(void* proxy) { return wl_proxy_get_version(static_cast<wl_proxy*>(proxy)) >= 3; }
 
@@ -148,7 +149,9 @@ void DragAndDrop::onSourceDone(bool dropped) {
   if (receipt) receipt(performed, dropped, action);
 }
 
-void DragAndDrop::setTarget(wl_surface* surface, Target target) { m_targets[surface] = std::move(target); }
+void DragAndDrop::setTarget(wl_surface* surface, Target target) {
+  m_targets[surface] = std::make_shared<Target>(std::move(target));
+}
 
 void DragAndDrop::clearTarget(wl_surface* surface) {
   m_targets.erase(surface);
@@ -280,7 +283,7 @@ void DragAndDrop::onEnter(std::uint32_t serial, wl_surface* surface, float x, fl
     }
   }
   auto it = m_targets.find(surface);
-  if (it == m_targets.end() || m_mime.empty() || (it->second.enter && !it->second.enter(mimes))) {
+  if (it == m_targets.end() || m_mime.empty() || (it->second->enter && !it->second->enter(mimes))) {
     wl_data_offer_accept(offer, serial, nullptr);
     if (v3(offer)) {
       wl_data_offer_set_actions(offer, None, None);
@@ -298,7 +301,7 @@ void DragAndDrop::updateAction(float x, float y) {
   if (m_offer == nullptr || m_mime.empty() || it == m_targets.end()) {
     return;
   }
-  std::uint32_t action = it->second.motion ? it->second.motion(x, y) : static_cast<std::uint32_t>(Copy);
+  std::uint32_t action = it->second->motion ? it->second->motion(x, y) : static_cast<std::uint32_t>(Copy);
   const auto receiver = m_receivers.find(m_over);
   const bool receiving = receiver != m_receivers.end() && receiver->second.contains(x, y);
   if (receiving && action != None) action = Copy;
@@ -317,8 +320,8 @@ void DragAndDrop::updateAction(float x, float y) {
 void DragAndDrop::onMotion(float x, float y) { updateAction(x, y); }
 
 void DragAndDrop::onLeave() {
-  if (auto it = m_targets.find(m_over); it != m_targets.end() && it->second.leave) {
-    it->second.leave();
+  if (auto it = m_targets.find(m_over); it != m_targets.end() && it->second->leave) {
+    it->second->leave();
   }
   releaseOffer(m_offer);
   m_offer = nullptr;
@@ -352,45 +355,71 @@ void DragAndDrop::onDrop() {
   const std::uint32_t action = negotiated != None ? negotiated : preferred;
   wl_surface* surface = std::exchange(m_over, nullptr);
   const std::string mime = m_mime;
+  const auto alive = std::weak_ptr(m_alive);
+  const auto id = m_nextDrop++;
+  auto& pendingDrop = m_pendingDrops.try_emplace(offer, PendingDrop{.id = id, .deadline = {}, .receipt = {}}).first->second;
+  const auto active = [this, alive, offer, id] {
+    if (alive.expired()) return false;
+    const auto pending = m_pendingDrops.find(offer);
+    return pending != m_pendingDrops.end() && pending->second.id == id;
+  };
+  const auto custom = m_receiving ? m_receivers.find(surface) : m_receivers.end();
+  const auto commit = [this, offer, action, active,
+                       settled = custom == m_receivers.end() ? std::function<void(bool)>{} : custom->second.settled](
+                          bool accepted) {
+    if (!active() || !m_pendingDrops.at(offer).receipt.finish(accepted)) return;
+    m_pendingDrops.erase(offer);
+    if (accepted && v3(offer)) {
+      // Finish under Ask is a protocol error. Copy leaves the source's files alone.
+      if (action == Ask) wl_data_offer_set_actions(offer, Copy, Copy);
+      wl_data_offer_finish(offer);
+    }
+    releaseOffer(offer);
+    if (settled) settled(accepted);
+  };
+  const auto adopt = [this, offer, active] {
+    if (!active()) return false;
+    auto& pending = m_pendingDrops.at(offer);
+    if (!pending.receipt.take()) return false;
+    pending.deadline.stop();
+    return true;
+  };
+  pendingDrop.deadline.start(kDropDeadline, [this, offer, active, commit] {
+    if (active() && m_pendingDrops.at(offer).receipt.canExpire()) commit(false);
+  });
   if (m_receiving) {
     const auto receiver = m_receivers.find(surface);
     if (receiver == m_receivers.end()) {
       ::close(fds[0]);
-      releaseOffer(offer);
+      commit(false);
       return;
     }
     const auto& target = receiver->second;
-    const auto alive = std::weak_ptr(m_alive);
-    auto complete = [this, alive, offer, settled = target.settled, once = std::make_shared<bool>(false)](bool ok) {
-      if (alive.expired() || std::exchange(*once, true)) return;
-      if (ok && v3(offer)) wl_data_offer_finish(offer);
-      releaseOffer(offer);
-      if (settled) settled(ok);
-    };
     const auto released = target.released;
     if (v3(offer) && negotiated != Copy) {
       ::close(fds[0]);
       if (released) released();
-      return complete(false);
+      return commit(false);
     }
     // A receiver may disappear while its source writes the pipe.
     const auto limit = target.limit(mime);
-    auto commit = target.begin();
+    auto receive = target.begin();
     std::function<void()> fallback;
     if (mime == uri::kUriListMime) {
       const auto& types = m_offers[offer];
       for (const auto& candidate : target.accepted) {
         if (candidate == mime || !std::ranges::contains(types, candidate)) continue;
-        fallback = [this, alive, offer, candidate, cap = target.limit(candidate), commit, complete] {
-          if (alive.expired() || !m_offers.contains(offer)) return;
+        fallback = [this, alive, offer, candidate, cap = target.limit(candidate), receive, active, commit] {
+          if (!active()) return;
           int other[2];
-          if (::pipe2(other, O_CLOEXEC) != 0) return complete(false);
+          if (::pipe2(other, O_CLOEXEC) != 0) return commit(false);
           wl_data_offer_receive(offer, candidate.c_str(), other[1]);
           ::close(other[1]);
           wl_display_flush(m_connection.display());
-          pipe_io::readPipeAsync(other[0], cap, alive, [candidate, commit, complete](pipe_io::ReadResult read) {
-            if (!read.ok()) return complete(false);
-            commit(candidate, std::move(read.bytes), complete, {});
+          pipe_io::readPipeAsync(other[0], cap, alive, [candidate, receive, active, commit](pipe_io::ReadResult read) {
+            if (!active()) return;
+            if (!read.ok()) return commit(false);
+            receive(candidate, std::move(read.bytes), commit, {});
           });
         };
         break;
@@ -398,24 +427,28 @@ void DragAndDrop::onDrop() {
     }
     if (released) released();
     pipe_io::readPipeAsync(fds[0], limit, alive,
-      [commit = std::move(commit), mime, complete, fallback = std::move(fallback)](pipe_io::ReadResult read) {
-        if (!read.ok()) return complete(false);
-        commit(mime, std::move(read.bytes), complete, fallback);
+      [receive = std::move(receive), mime, active, adopt, commit, fallback = std::move(fallback)](pipe_io::ReadResult read) {
+        if (!active()) return;
+        if (!read.ok()) return commit(false);
+        if (!adopt()) return;
+        receive(mime, std::move(read.bytes), commit, fallback);
       });
     return;
   }
-  // The source writes into the pipe from its own event loop: read off the main thread, deliver on it.
-  pipe_io::readPipeAsync(fds[0], static_cast<std::size_t>(-1), std::weak_ptr<bool>(m_alive), [this, offer, x, y, action, surface, mime](pipe_io::ReadResult read) {
-      if (v3(offer)) {
-        if (action == Ask) {
-          // finish under Ask is a protocol error; Copy keeps the source's files (the target links or asks).
-          wl_data_offer_set_actions(offer, Copy, Copy);
-        }
-        wl_data_offer_finish(offer);
-      }
-      releaseOffer(offer);
-      if (auto t = m_targets.find(surface); read.ok() && t != m_targets.end() && t->second.drop) {
-        t->second.drop(x, y, action, mime, std::move(read.bytes));
-      }
-  });
+  const auto target = std::weak_ptr(it->second);
+  // A drop belongs to a particular registration, not to a recycled wl_surface address.
+  const auto registered = [this, active, surface, target] {
+    if (!active()) return false;
+    const auto it = m_targets.find(surface);
+    const auto receiver = target.lock();
+    return receiver && it != m_targets.end() && it->second == receiver;
+  };
+  pipe_io::readPipeAsync(fds[0], static_cast<std::size_t>(-1), alive,
+      [active, registered, adopt, x, y, action, mime, target, commit](pipe_io::ReadResult read) {
+        if (!active()) return;
+        const auto receiver = target.lock();
+        if (!read.ok() || !registered() || !receiver->drop) return commit(false);
+        receiver->drop(x, y, action, mime, std::move(read.bytes),
+                       DropReceipt{.acquire = [registered, adopt] { return registered() && adopt(); }, .finish = commit});
+      });
 }

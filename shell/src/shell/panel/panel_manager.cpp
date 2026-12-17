@@ -1786,6 +1786,11 @@ void PanelManager::closePanel(bool animateClose) {
   // Disable input during close animation; the window below gets keyboard focus back now, not when the spring settles.
   m_inputDispatcher.setSceneRoot(nullptr);
   if (m_layerSurface != nullptr) {
+    if (m_activePanelId == "shelf") {
+      // The fading layer remains mapped. Commit an empty region now so the next real press hits
+      // the Dock (or other surface below it), even when keyboard interactivity is already None.
+      m_layerSurface->setClickThrough(true);
+    }
     m_layerSurface->setKeyboardInteractivity(LayerShellKeyboard::None);
   }
   m_attachedOpenAnimationPending = false;
@@ -4400,7 +4405,8 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     } else if (availH > 0 && (m_panelFillHeight || m_panelVisualHeight > static_cast<std::uint32_t>(availH))) {
       m_panelVisualHeight = static_cast<std::uint32_t>(availH);
     }
-    if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
+    // A late configure must not restore a closing Shelf's pointer region.
+    if (m_surface != nullptr && !m_outgoingDragInputSuspended && !(m_activePanelId == "shelf" && m_lifecycle.closing())) {
       m_surface->setInputRegion({InputRect{
           m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(m_panelVisualHeight)
       }});

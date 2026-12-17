@@ -468,9 +468,7 @@ namespace andromeda {
 
     updateForeignIdentity();
     updateForeignState();
-    const std::optional<bool> deferredActivation = std::exchange(m_deferredActivationTrusted, std::nullopt);
-    const bool activateOnMap = deferredActivation.has_value()
-        && rule.focusOnActivate.value_or(*deferredActivation || config().general.focusOnActivate);
+    const auto deferredActivation = m_deferredActivation.take(m_server->activationContext());
     // An independent float must not cover fullscreen merely by opening. Explicit focus rules and activation can
     // reveal it, while dialogs retain their normal parent-aware opening behavior.
     const View* previousFocus = m_workspace != nullptr ? m_workspace->focusedView() : nullptr;
@@ -483,12 +481,15 @@ namespace andromeda {
         && !rule.defaultFullscreen.value_or(false)
         && m_workspace != nullptr
         && ((previousFocus != nullptr && previousFocus->scheduledFullscreen()) || m_workspace->floatingLayerRaised());
-    const bool focusOnMap =
-        activateOnMap || (!deferredActivation.value_or(false) && rule.defaultFocused.value_or(!protectsFullscreen));
+    const bool trusted = deferredActivation == DeferredActivationKind::Trusted;
+    const auto focusOnMap = mapFocus(
+        deferredActivation, rule.focusOnActivate.value_or(trusted || config().general.focusOnActivate),
+        rule.defaultFocused.value_or(!protectsFullscreen)
+    );
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
-    if (!m_server->sessionLocked() && focusOnMap && !hiddenScratchpad && !launchPlacementSilent) {
-      m_server->focusView(this, activateOnMap ? FocusReason::XdgActivation : FocusReason::Startup);
-    } else if (deferredActivation.has_value()) {
+    if (!m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad && !launchPlacementSilent) {
+      m_server->focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
+    } else if (trusted || deferredActivation == DeferredActivationKind::Untrusted) {
       setUrgent(true);
     }
 

@@ -13,13 +13,13 @@ public:
   [[nodiscard]] int pollTimeoutMs() const override { return m_clipboard.hasPendingOrphanAdopt() ? 0 : -1; }
 
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override {
-    m_clipboard.dispatchPollEvents(fds, startIdx, m_pollFdCount);
+    m_clipboard.dispatchPollEvents(fds, startIdx, m_pollTickets);
   }
 
 protected:
-  void doAddPollFds(std::vector<pollfd>& fds) override { m_pollFdCount = m_clipboard.addPollFds(fds); }
+  void doAddPollFds(std::vector<pollfd>& fds) override { m_clipboard.addPollFds(fds, m_pollTickets); }
 
 private:
   ClipboardService& m_clipboard;
-  std::size_t m_pollFdCount = 0;
+  std::vector<ClipboardService::PollTicket> m_pollTickets;
 };

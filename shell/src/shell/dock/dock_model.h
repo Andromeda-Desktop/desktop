@@ -63,6 +63,8 @@ namespace shell::dock {
   [[nodiscard]] DockSnapshot buildDockSnapshot(DockModelDependencies deps);
   void appendShelf(DockSnapshot&, bool enabled, std::size_t heldCount);
   [[nodiscard]] bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b);
+  // True requires rebuilding the row. Preserve a captured app's area across Shelf-only updates.
+  [[nodiscard]] bool applyDockSnapshot(DockSnapshot& current, DockSnapshot next, bool& shelfDirty, bool appPressed);
   // Keeps unpinned running items in their previous order and appends new ones; pinned items stay in config order.
   void keepRunningItemOrder(const DockSnapshot& previous, DockSnapshot& next);
   [[nodiscard]] std::vector<ToplevelInfo>

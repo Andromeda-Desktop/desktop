@@ -147,6 +147,36 @@ int main() {
   expect(closed.size() == 1 && closed.front() == requests.back().first, "window told which request closed");
   expect(portal.idle(), "closed call leaves no pending request");
 
+  // Different handles may finish in either order. Reusing a live handle must not create a second window.
+  constexpr const char* firstHandle = "/org/freedesktop/portal/desktop/request/1_1/first";
+  constexpr const char* secondHandle = "/org/freedesktop/portal/desktop/request/1_1/second";
+  Reply first;
+  Reply second;
+  Reply duplicate;
+  call("OpenFile", firstHandle, {}, first);
+  call("SaveFile", secondHandle, {}, second);
+  expect(pumpUntil(bus, [&] { return requests.size() == 5; }), "two independent requests reached the picker");
+  call("OpenFile", firstHandle, {}, duplicate);
+  expect(pumpUntil(bus, [&] { return duplicate.done.load(); }), "duplicated live handle answered");
+  expect(duplicate.response == 2 && requests.size() == 5 && !first.done && !second.done, "only duplicate rejected");
+  if (requests.size() == 5) {
+    const auto secondId = requests.back().first;
+    const auto firstId = requests[3].first;
+    expect(portal.answer(secondId, {.response = 1}), "answer second first");
+    expect(!portal.answer(secondId, {.response = 0}), "second cannot answer twice");
+    expect(portal.answer(firstId, {.response = 0, .uris = {"file:///tmp/portal-fixture.txt"}}), "first keeps its result");
+  }
+  expect(pumpUntil(bus, [&] { return first.done.load() && second.done.load(); }), "independent replies delivered");
+  expect(first.response == 0 && second.response == 1, "out-of-order replies kept separate");
+
+  Reply abandoned;
+  call("SaveFile", firstHandle, {}, abandoned);
+  expect(pumpUntil(bus, [&] { return requests.size() == 6; }), "old frontend owns a live request");
+  client->releaseName(sdbus::ServiceName{busname::kPortalFrontend});
+  expect(pumpUntil(bus, [&] { return abandoned.done.load() && closed.size() == 2; }), "frontend loss retired its request");
+  expect(abandoned.response == 2 && !abandoned.results.contains("uris") && portal.idle(), "abandoned request returned no paths");
+  if (requests.size() == 6)
+    expect(!portal.answer(requests.back().first, {.response = 0}), "late acceptance cannot complete a retired request");
   client->leaveEventLoop();
   if (g_failures == 0) {
     std::println("picker_portal_dbus_test: ok");

@@ -43,3 +43,5 @@ void requireNameOwner(sdbus::IConnection& bus, std::string_view name);
 // except: high-rate session methods (Notify*, Clipboard) check the session owner, which only the frontend can be;
 // Settings Read/ReadAll serve public values to apps that run without a frontend.
 void requirePortalFrontend(sdbus::IConnection& bus);
+// Same check as requirePortalFrontend; returns the verified request sender generation.
+[[nodiscard]] std::string requirePortalFrontendOwner(sdbus::IConnection& bus);

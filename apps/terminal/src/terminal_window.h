@@ -269,7 +269,7 @@ namespace term {
     void askClose(std::vector<std::uint64_t> ids, bool window = false); // window: ids are all the window's sessions
     // A command runs: OSC 133 says so, or a shell without its marks has a job in the foreground.
     [[nodiscard]] bool runsCommand(const SessionInfo& session) const;
-    void askPaste(const std::string& text, std::function<void()> paste);
+    void askPaste(const std::string& text, std::function<void(bool)> answer);
     // The window title: the session's own name, else the agent's title or the cwd.
     void syncTitle();
     ContentView* shownView();
@@ -412,7 +412,8 @@ namespace term {
     // A sidebar row dragged onto a pane: the half under the pointer previews where it joins.
     [[nodiscard]] std::optional<ui::SplitDrop> dropTarget(std::uint64_t dragged, float sceneX, float sceneY) const;
     [[nodiscard]] bool splitFull(std::uint64_t dragged, std::uint64_t target) const;
-    void rowDrag(std::uint64_t id, StatusRow::DragPhase phase, float sceneX, float sceneY);
+    std::optional<bool> rowDrag(std::uint64_t id, StatusRow::DragPhase phase, float sceneX, float sceneY,
+                                std::function<void(bool)> deferredResult = {});
     [[nodiscard]] bool leavesGroup(std::uint64_t id, float sceneX, float sceneY) const;
     // The session a row dropped at sceneY lands before in sidebar order (0: the end); nullopt off the list.
     [[nodiscard]] std::optional<std::uint64_t> dropBefore(std::uint64_t dragged, float sceneX, float sceneY) const;

@@ -37,8 +37,13 @@ if name == "systemctl":
         record("systemd-imported")
     elif args[1:] == ["set-environment", "ANDROMEDA_READINESS_TEST=configured"]:
         record("configured-imported")
-    elif args[1:] == ["start", "--no-block", "andromeda-shell.service", "andromeda-lock.service"]:
-        record("units")
+    elif args[1:] == ["start", "--no-block", "andromeda-shell.service"]:
+        attempts = (root / "events").read_text().splitlines().count("shell")
+        record("shell")
+        if attempts < int(os.environ["READINESS_SHELL_FAILURES"]):
+            sys.exit(1)
+    elif args[1:] == ["start", "--no-block", "andromeda-lock.service"]:
+        record("lock")
     elif args[1:] == ["start", "--no-block", "andromeda-session.target"] and os.environ["READINESS_MANAGED"] == "false":
         record("target")
     else:
@@ -85,7 +90,7 @@ def expect_no_readiness(notify, message):
     raise AssertionError(f"{message}: {packet!r}")
 
 
-def check(binary, abstract=False, fail_import=False, managed=True):
+def check(binary, abstract=False, fail_import=False, managed=True, shell_failures=0):
     with tempfile.TemporaryDirectory(prefix="um-ready.") as directory:
         root = Path(directory)
         (root / "bin").mkdir()
@@ -129,6 +134,7 @@ def check(binary, abstract=False, fail_import=False, managed=True):
                 NOTIFY_SOCKET=notify_name,
                 READINESS_ROOT=str(root),
                 READINESS_MANAGED="true" if managed else "false",
+                READINESS_SHELL_FAILURES=str(shell_failures),
                 WLR_BACKENDS="headless",
                 ANDROMEDA_TEST_SESSION_UNIT=own_unit(),
                 WLR_HEADLESS_OUTPUTS="1",
@@ -145,6 +151,7 @@ def check(binary, abstract=False, fail_import=False, managed=True):
                     command,
                     env=environment, stdout=log, stderr=log, start_new_session=True,
                 )
+                expect_failure = fail_import or (managed and shell_failures >= 2)
                 try:
                     connection, _ = gate.accept()
                     with connection:
@@ -154,10 +161,14 @@ def check(binary, abstract=False, fail_import=False, managed=True):
                         expect_no_readiness(notify, "readiness preceded environment import")
                         assert "startup" not in events(root) and "autostart" not in events(root)
                         connection.sendall(b"fail" if fail_import else b"release")
-                    if fail_import:
-                        assert process.wait(timeout=10) != 0, "failed environment import accepted"
-                        expect_no_readiness(notify, "readiness reported after failed environment import")
-                        assert "autostart" not in events(root) and "units" not in events(root)
+                    if expect_failure:
+                        assert process.wait(timeout=10) != 0, "failed managed setup accepted"
+                        expect_no_readiness(notify, "readiness reported after failed managed setup")
+                        assert "autostart" not in events(root) and "lock" not in events(root)
+                        assert events(root).count("shell") == (0 if fail_import else 2)
+                        if shell_failures:
+                            log.seek(0)
+                            assert "failed to queue andromeda-shell.service" in log.read()
                     elif managed:
                         notify.settimeout(10)
                         packet, credentials, _, _ = notify.recvmsg(128, socket.CMSG_SPACE(12))
@@ -165,14 +176,15 @@ def check(binary, abstract=False, fail_import=False, managed=True):
                         sender = next(struct.unpack("3i", data)[0] for level, kind, data in credentials
                                       if level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS)
                         assert sender == process.pid, "readiness must come from the compositor"
-                        assert events(root)[-2:] == ["dbus-imported", "units"]
+                        queued = ["dbus-imported"] + ["shell"] * (shell_failures + 1) + ["lock"]
+                        assert events(root)[-len(queued):] == queued
                     else:
                         deadline = time.monotonic() + 5
                         while not {"startup", "autostart"}.issubset(events(root)):
                             assert process.poll() is None, "compositor exited before autostart"
                             assert time.monotonic() < deadline, "autostart did not run after readiness"
                             time.sleep(0.01)
-                        assert events(root)[-4:-2] == ["units", "target"]
+                        assert events(root)[-5:-2] == ["shell", "lock", "target"]
                         assert sorted(events(root)[-2:]) == ["autostart", "startup"]
                         expect_no_readiness(notify, "unmanaged compositor used an inherited notification socket")
                 except BaseException:
@@ -187,7 +199,7 @@ def check(binary, abstract=False, fail_import=False, managed=True):
                         except subprocess.TimeoutExpired:
                             os.killpg(process.pid, signal.SIGKILL)
                             process.wait(timeout=5)
-                        if not fail_import:
+                        if not expect_failure:
                             assert process.returncode == 0, "private compositor did not shut down cleanly"
 
 
@@ -196,5 +208,7 @@ if __name__ == "__main__":
     check(binary)
     check(binary, abstract=True)
     check(binary, fail_import=True)
+    check(binary, shell_failures=1)
+    check(binary, shell_failures=2)
     check(binary, managed=False)
-    print("environment import gates readiness and autostart; failed imports never report ready")
+    print("environment import and managed Shell submission gate readiness; a transient refusal is retried once")

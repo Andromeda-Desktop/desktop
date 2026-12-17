@@ -54,7 +54,8 @@ std::string SingleInstance::objectPathFor(std::string_view appId) {
   return path;
 }
 
-SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris, Handlers handlers, const std::string& action) {
+SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris, Handlers handlers,
+                                           const std::string& action, bool serviceStart) {
   if (m_bus == nullptr) {
     return Role::Alone;
   }
@@ -62,6 +63,11 @@ SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris,
   try {
     m_bus->connection().requestName(sdbus::ServiceName{m_appId});
   } catch (const sdbus::Error& e) {
+    // An activation service startup carries no user intent. Only the bus itself has the pending request.
+    if (serviceStart && uris.empty() && action.empty()) {
+      if (hasOwner()) return Role::AlreadyRunning;
+      throw; // name acquisition failed for another reason; don't claim a successful launch
+    }
     if (forward(uris, action)) {
       return Role::Forwarded;
     }
@@ -74,12 +80,16 @@ SingleInstance::Role SingleInstance::claim(const std::vector<std::string>& uris,
 }
 
 bool SingleInstance::forwardIfRunning(const std::vector<std::string>& uris, const std::string& action) {
+  return hasOwner() && forward(uris, action);
+}
+
+bool SingleInstance::hasOwner() const {
   bool owned = false;
   auto dbus = sdbus::createProxy(
       m_bus->connection(), sdbus::ServiceName{busname::kDaemon}, sdbus::ObjectPath{busname::kDaemonPath}
   );
   dbus->callMethod("NameHasOwner").onInterface(busname::kDaemon).withArguments(m_appId).storeResultsTo(owned);
-  return owned && forward(uris, action);
+  return owned;
 }
 
 bool SingleInstance::forward(const std::vector<std::string>& uris, const std::string& action) {
@@ -107,6 +117,14 @@ bool SingleInstance::forward(const std::vector<std::string>& uris, const std::st
   }
 }
 
+void SingleInstance::requireLiveOwner(bool quitting) {
+  if (quitting) {
+    throw sdbus::Error(sdbus::Error::Name{"dev.andromeda.Application.Quitting"}, "Application is quitting");
+  }
+}
+
+void SingleInstance::checkOwner() const { requireLiveOwner(m_handlers.quitting && m_handlers.quitting()); }
+
 void SingleInstance::serve() {
   m_object = sdbus::createObject(m_bus->connection(), sdbus::ObjectPath{objectPathFor(m_appId)});
   m_object
@@ -114,6 +132,7 @@ void SingleInstance::serve() {
           sdbus::registerMethod("Activate")
               .withInputParamNames("platform_data")
               .implementedAs([this](const PlatformData& data) {
+                checkOwner();
                 if (m_handlers.activate) {
                   m_handlers.activate(tokenFrom(data));
                 }
@@ -121,6 +140,7 @@ void SingleInstance::serve() {
           sdbus::registerMethod("Open")
               .withInputParamNames("uris", "platform_data")
               .implementedAs([this](const std::vector<std::string>& uris, const PlatformData& data) {
+                checkOwner();
                 if (m_handlers.open) {
                   m_handlers.open(uris, tokenFrom(data));
                 } else if (m_handlers.activate) {
@@ -133,6 +153,7 @@ void SingleInstance::serve() {
                                  const std::string& action, const std::vector<sdbus::Variant>& parameter,
                                  const PlatformData& data
                              ) {
+                checkOwner();
                 std::vector<std::string> values;
                 for (const sdbus::Variant& v : parameter) {
                   if (v.containsValueOfType<std::string>()) {

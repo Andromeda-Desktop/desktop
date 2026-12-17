@@ -1467,6 +1467,8 @@
       "close-all": "Close All"
     },
     "launcher": "Launcher",
+    "launch-unconfirmed": "Couldn’t confirm that the window opened",
+    "launch-unfocused": "The window opened but didn’t come to the front",
     "trash": "Trash",
     "trash-menu": {
       "hide": "Hide Trash",

@@ -54,7 +54,7 @@ namespace {
 
   void flushDeferredAdopt(ClipboardService& clipboard) {
     std::vector<pollfd> fds;
-    clipboard.dispatchPollEvents(fds, 0, 0);
+    clipboard.dispatchPollEvents(fds, 0, {});
   }
 
 
@@ -198,6 +198,38 @@ int main() {
           std::string(history.front().data.begin(), history.front().data.end()) == "new",
           "handoff history kept the previous selection"
       );
+    }
+  }
+
+  {
+    // A readiness snapshot is specific to one transfer, even if its descriptor matches the next selection.
+    Harness harness;
+    const auto startRead = [&](void* offer, std::string_view text) {
+      fake.payload = bytesOf(text);
+      harness.clipboard.handleDataOffer(offer);
+      harness.clipboard.handleOfferMimeType(offer, "text/plain;charset=utf-8");
+      harness.clipboard.handleSelection(offer);
+    };
+    std::vector<pollfd> oldFds;
+    std::vector<ClipboardService::PollTicket> oldTickets;
+    startRead(&offerIds[0], "first");
+    harness.clipboard.addPollFds(oldFds, oldTickets);
+
+    std::vector<pollfd> newFds;
+    std::vector<ClipboardService::PollTicket> newTickets;
+    startRead(&offerIds[1], "replacement");
+    harness.clipboard.addPollFds(newFds, newTickets);
+    if (expect(oldTickets.size() == 1 && newTickets.size() == 1, "missing selection poll tickets")) {
+      expect(oldTickets.front().generation != newTickets.front().generation, "replacement reused a poll ticket");
+      newFds.front().revents = POLLHUP;
+      harness.clipboard.dispatchPollEvents(newFds, 0, oldTickets);
+      expect(harness.clipboard.history().empty(), "old readiness settled a newer selection");
+    }
+    drainReads(harness.clipboard);
+    const auto& history = harness.clipboard.history();
+    if (expect(!history.empty(), "replacement selection was lost")) {
+      expect(std::string(history.front().data.begin(), history.front().data.end()) == "replacement",
+             "replacement selection did not finish on its own readiness");
     }
   }
 

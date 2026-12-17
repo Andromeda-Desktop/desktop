@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "printing/cups_printers.h"
 #include "dbus/session_bus.h"
+#include "protocols/bus_names.h"
 #include "state_file.h"
 
 #include <glib.h>
@@ -140,9 +141,11 @@ struct PrintPortal::Pending {
   sdbus::Result<std::uint32_t, Options> result;
   std::unique_ptr<sdbus::IObject> requestObject;
   PrintStage stage = PrintStage::SheetOpen;
+  std::string owner;
   std::string appId;
   std::string title;
   int fd = -1;
+  std::shared_ptr<pdfSave::CommitGate> saveCommit;
 
   explicit Pending(sdbus::Result<std::uint32_t, Options>&& r) : result(std::move(r)) {}
   Pending(const Pending&) = delete;
@@ -156,6 +159,16 @@ struct PrintPortal::Pending {
 PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handlers, std::filesystem::path stateFile)
     : m_bus(bus), m_handlers(std::move(handlers)), m_stateFile(std::move(stateFile)), m_jobs(notifier) {
   m_object = sdbus::createObject(m_bus.connection(), kObjectPath);
+  m_frontendOwner = NameOwnerWatch::changes(
+      m_bus.connection(), busname::kPortalFrontend,
+      [this](const std::string&, const std::string& previous, const std::string&) {
+        if (!previous.empty()) {
+          for (const auto& [id, pending] : m_pending) {
+            if (pending->owner == previous)
+              closeFromCaller(id);
+          }
+        }
+      });
   m_object
       ->addVTable(
           sdbus::registerMethod("PreparePrint")
@@ -179,19 +192,19 @@ PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handle
               .implementedAs([this](sdbus::Result<std::uint32_t, Options>&& result, sdbus::ObjectPath handle,
                                     std::string appId, std::string parent, std::string title, sdbus::UnixFd fd,
                                     Options /*options*/) {
-                requirePortalFrontend(m_bus.connection());
+                std::string owner = requirePortalFrontendOwner(m_bus.connection());
                 const std::uint64_t id = m_nextId++;
                 auto pending = std::make_unique<Pending>(std::move(result));
+                pending->owner = std::move(owner);
                 pending->appId = appId;
                 pending->title = title;
                 pending->fd = ::dup(fd.get());
                 pending->requestObject = sdbus::createObject(m_bus.connection(), handle);
                 pending->requestObject
                     ->addVTable(sdbus::registerMethod("Close").implementedAs([this, id] {
-                      requirePortalFrontend(m_bus.connection());
-                      const bool sheetOpen = stageOf(id) == PrintStage::SheetOpen;
-                      if (apply(id, PrintEvent::CallerClose) && sheetOpen && m_handlers.closed)
-                        m_handlers.closed(id);
+                      const std::string closer = requirePortalFrontendOwner(m_bus.connection());
+                      if (const auto it = m_pending.find(id); it != m_pending.end() && it->second->owner == closer)
+                        closeFromCaller(id);
                     }))
                     .forInterface(kRequestInterface);
                 const PrintRequest request{.appId = appId, .parentWindow = std::move(parent),
@@ -205,7 +218,34 @@ PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handle
       .forInterface(kInterface);
 }
 
-PrintPortal::~PrintPortal() { *m_alive = false; }
+PrintPortal::~PrintPortal() {
+  *m_alive = false;
+  for (const auto& [id, pending] : m_pending) {
+    if (pending->saveCommit)
+      pending->saveCommit->cancel();
+    if (pending->stage == PrintStage::SheetOpen || pending->stage == PrintStage::Submitting) {
+      try {
+        pending->result.returnResults(std::uint32_t{2}, Options{});
+      } catch (const sdbus::Error& e) {
+        kLog.debug("Print request {} not answered at exit: {}", id, e.getMessage());
+      }
+    }
+  }
+}
+
+void PrintPortal::closeFromCaller(std::uint64_t id) {
+  const auto it = m_pending.find(id);
+  if (it == m_pending.end())
+    return;
+  if (it->second->saveCommit) {
+    // If the worker has not crossed its commit gate, stop it. Either way the caller
+    // is gone and its PDF sheet must retire now rather than wait for a UI completion.
+    it->second->saveCommit->cancel();
+    (void)apply(id, PrintEvent::PdfCallerClose);
+  } else {
+    (void)apply(id, PrintEvent::CallerClose);
+  }
+}
 
 std::optional<PrintStage> PrintPortal::stageOf(std::uint64_t id) const {
   const auto it = m_pending.find(id);
@@ -220,8 +260,13 @@ bool PrintPortal::apply(std::uint64_t id, PrintEvent event) {
   if (!t)
     return false;
   it->second->stage = t->next;
-  if (t->reply)
-    it->second->result.returnResults(*t->reply, Options{});
+  if (t->reply) {
+    try {
+      it->second->result.returnResults(*t->reply, Options{});
+    } catch (const sdbus::Error& e) {
+      kLog.debug("Print request {} could not reply: {}", id, e.getMessage());
+    }
+  }
   if (t->next == PrintStage::Ended) {
     // A Close callback belongs to the Request object: drop the request after the callback returns.
     DeferredCall::callLater([this, id, alive = std::weak_ptr<bool>(m_alive)] {
@@ -229,10 +274,19 @@ bool PrintPortal::apply(std::uint64_t id, PrintEvent event) {
         m_pending.erase(id);
     });
   }
+  if (t->closeSheet && m_handlers.closed)
+    m_handlers.closed(id);
   return true;
 }
 
-void PrintPortal::cancel(std::uint64_t id) { apply(id, PrintEvent::UserCancel); }
+void PrintPortal::cancel(std::uint64_t id) {
+  if (const auto it = m_pending.find(id); it != m_pending.end() && it->second->saveCommit) {
+    if (it->second->saveCommit->cancel())
+      (void)apply(id, PrintEvent::PdfCancelled);
+    return;
+  }
+  (void)apply(id, PrintEvent::UserCancel);
+}
 
 void PrintPortal::print(std::uint64_t id, const PrintOptions& options, const std::string& printerLabel, int pages) {
   if (!apply(id, PrintEvent::UserPrint))
@@ -259,46 +313,41 @@ void PrintPortal::print(std::uint64_t id, const PrintOptions& options, const std
   });
 }
 
-void PrintPortal::savePdf(std::uint64_t id, const std::filesystem::path& path) {
+bool PrintPortal::savePdf(std::uint64_t id, pdfSave::Target target, std::function<void(pdfSave::Result)> done) {
   if (!apply(id, PrintEvent::UserPrint))
-    return;
-  const Pending& p = *m_pending.at(id);
-  BlockingPool::instance().run([this, id, fd = ::dup(p.fd), path, title = p.title, alive = std::weak_ptr<bool>(m_alive)] {
-    std::error_code ec;
-    const std::filesystem::path tmp = path.string() + ".part";
-    bool ok = false;
-    if (const int out = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); out >= 0) {
-      char buf[65536];
-      ok = true;
-      for (off_t offset = 0;;) {
-        const ssize_t n = ::pread(fd, buf, sizeof buf, offset);
-        if (n <= 0) {
-          ok = n == 0;
-          break;
+    return false;
+  Pending& p = *m_pending.at(id);
+  const auto gate = p.saveCommit = std::make_shared<pdfSave::CommitGate>();
+  const std::filesystem::path path = target.path;
+  BlockingPool::instance().run<pdfSave::Result>(
+      m_alive,
+      [fd = ::fcntl(p.fd, F_DUPFD_CLOEXEC, 0), target = std::move(target), gate] {
+        const auto outcome = pdfSave::write(fd, target, *gate);
+        if (fd >= 0)
+          (void)::close(fd);
+        return outcome;
+      },
+      [this, id, path, title = p.title, done = std::move(done)](pdfSave::Result outcome) {
+        const auto stage = stageOf(id);
+        if (!stage || *stage == PrintStage::Ended)
+          return;
+        if (outcome == pdfSave::Result::Changed && apply(id, PrintEvent::PdfRetry)) {
+          m_pending.at(id)->saveCommit.reset();
+          if (done)
+            done(outcome);
+          return;
         }
-        if (::write(out, buf, static_cast<std::size_t>(n)) != n) {
-          ok = false;
-          break;
+        const bool saved = outcome == pdfSave::Result::Saved;
+        if (!saved && outcome != pdfSave::Result::Cancelled && stageOf(id) != PrintStage::CallerGone) {
+          kLog.warn("save as PDF failed: {}", path.string());
+          m_jobs.failed(i18n::tr("files.printing.save-failed", "title", title),
+                        i18n::tr(outcome == pdfSave::Result::Changed ? "files.printing.save-conflict-detail"
+                                                                   : "files.printing.save-failed-detail",
+                                 "name", path.filename().string()));
         }
-        offset += n;
-      }
-      ok = ::close(out) == 0 && ok;
-    }
-    ::close(fd);
-    if (ok)
-      std::filesystem::rename(tmp, path, ec);
-    if (!ok || ec)
-      std::filesystem::remove(tmp, ec);
-    const bool saved = ok && !ec;
-    DeferredCall::callLater([this, id, saved, path, title, alive] {
-      if (alive.expired())
-        return;
-      if (!saved) {
-        kLog.warn("save as PDF failed: {}", path.string());
-        m_jobs.failed(i18n::tr("files.printing.save-failed", "title", title),
-                      i18n::tr("files.printing.save-failed-detail", "name", path.filename().string()));
-      }
-      apply(id, saved ? PrintEvent::JobSent : PrintEvent::JobFailed);
-    });
-  });
+        apply(id, saved ? PrintEvent::JobSent : PrintEvent::JobFailed);
+        if (stage != PrintStage::CallerGone && done)
+          done(outcome);
+      });
+  return true;
 }

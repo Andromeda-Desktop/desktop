@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/deferred_close.h"
 #include "platform/toplevel.h"
 #include "wayland/surface.h"
 
@@ -31,6 +32,7 @@ public:
   void requestAttention();
   [[nodiscard]] bool hasRootKeyboardFocus() const noexcept;
   void setClosedCallback(std::function<void()> callback) override;
+  [[nodiscard]] bool closePending() const noexcept override { return m_deferredClose.pending(); }
   void setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) override;
   void setTitle(const std::string& title) override;
   void beginMove(std::uint32_t serial) override;
@@ -75,12 +77,15 @@ private:
   zxdg_toplevel_decoration_v1* m_decoration = nullptr;
   zxdg_exported_v2* m_exported = nullptr;
   std::string m_exportHandle; // "" until the compositor answers
-  std::function<void(const std::string&)> m_exportReady;
+  std::vector<std::function<void(const std::string&)>> m_exportReady;
   zxdg_imported_v2* m_imported = nullptr;
+  std::function<void()> m_parentLost;
+  std::function<void()> m_closeRequested;
   zwp_keyboard_shortcuts_inhibitor_v1* m_shortcutsInhibitor = nullptr;
   dsk_app_menu_v1* m_menuBar = nullptr; // made on the first non-empty setMenuBar
   std::function<void(std::uint32_t)> m_menuActivated;
   std::function<void()> m_closedCallback;
+  DeferredClose m_deferredClose;
   // The closed callback runs deferred, out of the Wayland event, and only while this surface lives: an owner that
   // replaced the surface in between never gets the old surface's close.
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
