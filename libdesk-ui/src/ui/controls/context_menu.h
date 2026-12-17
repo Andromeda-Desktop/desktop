@@ -51,6 +51,9 @@ struct ContextMenuControlEntry {
     ColorSpec color;
   };
   std::vector<Dot> dots;
+  // A leading 16 app icon (an icon file, as AppIconNode takes it) in the symbol column; it counts as a symbol for the
+  // column and replaces glyph and check marks on its row.
+  std::string iconFile;
 };
 
 class ContextMenuControl : public Node {

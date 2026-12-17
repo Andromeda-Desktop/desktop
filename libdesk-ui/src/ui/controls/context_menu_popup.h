@@ -34,6 +34,8 @@ struct ContextMenuPopupPlacement {
       .horizontal = popup_chrome::HorizontalAttachment::Center,
       .vertical = popup_chrome::VerticalAttachment::Top,
   };
+  std::uint32_t constraintAdjustment =
+      PopupConstraint::SlideX | PopupConstraint::SlideY | PopupConstraint::FlipX | PopupConstraint::FlipY;
 };
 
 struct ContextMenuPopupRequest {
@@ -71,6 +73,13 @@ public:
             .gravity = PopupGravity::BottomRight,
             .chromeAttachment = {.horizontal = popup_chrome::HorizontalAttachment::Left,
                                  .vertical = popup_chrome::VerticalAttachment::Top}};
+  }
+
+  // A pop-up button's menu hangs from the button's leading edge; short of room it slides, never flips across.
+  [[nodiscard]] static constexpr ContextMenuPopupPlacement popupButtonPlacement() noexcept {
+    ContextMenuPopupPlacement placement = pointerPlacement();
+    placement.constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::SlideY | PopupConstraint::FlipY;
+    return placement;
   }
 
   [[nodiscard]] static constexpr PopupAnchorRect pointerAnchor(std::int32_t x, std::int32_t y) noexcept {

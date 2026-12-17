@@ -326,6 +326,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/time/time_format.cpp',
   'src/time/time_locale.cpp',
   'src/ui/app_icon_colorization.cpp',
+  'src/ui/app_icon_node.cpp',
   'src/ui/builders.cpp',
   'src/ui/controls/alert.cpp',
   'src/ui/controls/box.cpp',

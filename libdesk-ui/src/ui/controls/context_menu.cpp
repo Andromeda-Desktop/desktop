@@ -2,6 +2,7 @@
 
 #include "core/ui_phase.h"
 #include "render/scene/input_area.h"
+#include "ui/app_icon.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
@@ -18,6 +19,8 @@ namespace {
   TOKENS_LIVE(kItemHeight, Tokens::componentMenuItem);
   TOKENS_LIVE(kSeparatorHeight, Tokens::componentMenuSeparator); // rulebook 9.9: an 8 high block
   TOKENS_LIVE(kTwoLineItemHeight, Tokens::componentMenuItemTwoLine);
+  TOKENS_LIVE(kHeaderHeight, Tokens::componentMenuHeader);
+  TOKENS_LIVE(kHeaderFontSize, Tokens::typeCaption.size);
   constexpr float kItemGap = 0.0F;
   // Rulebook 9.9: items in body type, shortcuts one step down in footnote.
   TOKENS_LIVE(kMenuFontSize, Style::fontSizeBody);
@@ -42,9 +45,22 @@ namespace {
   constexpr float kDotCell = 24.0F; // .qtags .tagd: 24 cells, 12 dots
   constexpr float kDot = 12.0F;
   bool hasSymbolColumn(const std::vector<ContextMenuControlEntry>& entries) {
-    return std::ranges::any_of(entries, [](const ContextMenuControlEntry& e) { return !e.glyph.empty(); });
+    return std::ranges::any_of(entries, [](const ContextMenuControlEntry& e) {
+      return !e.glyph.empty() || !e.iconFile.empty();
+    });
   }
   float symbolSlot(float scale) { return (Tokens::sizeSymbol + kSymbolGap) * scale; }
+  bool hasAppIcons(const std::vector<ContextMenuControlEntry>& entries) {
+    return std::ranges::any_of(entries, [](const ContextMenuControlEntry& e) { return !e.iconFile.empty(); });
+  }
+  // Space before the label. A check mark shares a symbol's column, but an app icon keeps its own: a menu of
+  // checkable apps reads check, icon, name.
+  float leadingColumns(bool symbols, bool toggles, bool appIcons, float scale) {
+    if (symbols) {
+      return toggles && appIcons ? kToggleSlot * scale + symbolSlot(scale) : symbolSlot(scale);
+    }
+    return toggles ? kToggleSlot * scale : 0.0F;
+  }
   ColorSpec itemColor(const ContextMenuControlEntry& entry, bool interactive) {
     if (entry.danger) {
       return colorSpecFromRole(ColorRole::Danger, interactive ? 1.0F : 0.55F);
@@ -54,9 +70,19 @@ namespace {
     }
     return interactive ? enabledItemColor() : disabledItemColor();
   }
+  // Rulebook 9.9: check symbol accent_text; header caption 600 label_3.
+  ColorSpec checkColor(bool interactive) { return colorSpecFromRole(ColorRole::AccentText, interactive ? 1.0F : 0.55F); }
+  ColorSpec headerColor() { return colorSpecFromRole(ColorRole::Label3); }
+  float labelSize(const ContextMenuControlEntry& entry) { return entry.header ? kHeaderFontSize : kMenuFontSize; }
+  FontWeight labelWeight(const ContextMenuControlEntry& entry) {
+    return entry.header ? FontWeight::SemiBold : FontWeight::Normal;
+  }
   float entryHeight(const ContextMenuControlEntry& entry) {
     if (entry.separator) {
       return kSeparatorHeight;
+    }
+    if (entry.header) {
+      return kHeaderHeight;
     }
     return entry.subtitle.empty() ? kItemHeight : kTwoLineItemHeight;
   }
@@ -261,6 +287,7 @@ float ContextMenuControl::preferredWidth(
   const bool symbols = hasSymbolColumn(entries);
   const bool dots = hasDotColumn(entries);
   reserveToggleSpace = reserveToggleSpace || std::ranges::any_of(entries, hasToggle);
+  const float toggleSlot = leadingColumns(symbols, reserveToggleSpace, hasAppIcons(entries), scale);
   for (const ContextMenuControlEntry& entry : entries) {
     if (!entry.dots.empty()) {
       maxRowWidth = std::max(maxRowWidth, static_cast<float>(entry.dots.size()) * kDotCell * scale);
@@ -269,12 +296,8 @@ float ContextMenuControl::preferredWidth(
     if (entry.separator || entry.label.empty()) {
       continue;
     }
-    const float toggleSlot = symbols ? symbolSlot(scale)
-                             : reserveToggleSpace ? kToggleSlot * scale
-                                                                        : 0.0F;
-    const FontWeight weight = entry.header ? FontWeight::Bold : FontWeight::Normal;
     const float textWidth = std::ceil(std::max(
-        labelWidth(renderer, entry.label, kMenuFontSize * scale, weight),
+        labelWidth(renderer, entry.label, labelSize(entry) * scale, labelWeight(entry)),
         entry.subtitle.empty() ? 0.0F
                                : renderer.measureText(entry.subtitle, Style::fontSizeCaption * scale, {FontWeight::Normal})
                                      .width));
@@ -353,6 +376,9 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
   const bool dots = hasDotColumn(m_entries);
   // One toggle in the menu gives every row its slot, so the labels share one edge.
   const bool toggles = m_reserveToggleSpace || std::ranges::any_of(m_entries, hasToggle);
+  const bool appIcons = hasAppIcons(m_entries);
+  // A check mark gets its own column before the app icons (see leadingColumns).
+  const float checkColumn = symbols && toggles && appIcons ? kToggleSlot * scale : 0.0F;
 
   for (std::size_t i = 0; i < visibleItems; ++i) {
     const ContextMenuControlEntry& entry = m_entries[i];
@@ -432,20 +458,35 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
           })
       );
 
-      const float toggleSlot = symbols                                    ? symbolSlot(scale)
-                               : toggles ? kToggleSlot * scale
-                                                                            : 0.0F;
+      const float toggleSlot = leadingColumns(symbols, toggles, appIcons, scale);
       const float indent = entryIndent(entry, scale);
       const std::string_view toggleGlyph = toggleGlyphName(entry);
-      const std::string leadingGlyph = !entry.glyph.empty() ? entry.glyph : std::string(toggleGlyph);
-      if (!leadingGlyph.empty()) {
+      if (checkColumn > 0.0F && !toggleGlyph.empty()) {
+        auto check = ui::glyph({
+            .glyph = std::string(toggleGlyph),
+            .glyphSize = kMenuGlyphSize * scale,
+            .color = checkColor(entry.enabled),
+        });
+        check->measure(renderer);
+        check->setPosition(std::round(8.0F * scale + indent), (rowHeight - check->height()) * 0.5F);
+        row->addChild(std::move(check));
+      }
+      const std::string leadingGlyph =
+          !entry.glyph.empty() ? entry.glyph : checkColumn > 0.0F ? std::string() : std::string(toggleGlyph);
+      if (!entry.iconFile.empty()) {
+        const float size = Tokens::sizeSymbol * scale;
+        auto icon = std::make_unique<AppIconNode>(entry.iconFile, size);
+        icon->setPosition(std::round(8.0F * scale + indent + checkColumn), std::round((rowHeight - size) * 0.5F));
+        row->addChild(std::move(icon));
+      } else if (!leadingGlyph.empty()) {
         // In the symbol column a check mark centres on the 16 cell.
         const float size = !entry.glyph.empty() ? Tokens::sizeSymbol * scale : kMenuGlyphSize * scale;
+        // A symbol follows the row's ink when highlighted; a check stays accent.
         auto glyph = ui::glyph({
-            .out = &togglePtr,
+            .out = entry.glyph.empty() ? nullptr : &togglePtr,
             .glyph = leadingGlyph,
             .glyphSize = size,
-            .color = itemColor(entry, entry.enabled),
+            .color = entry.glyph.empty() ? checkColor(entry.enabled) : itemColor(entry, entry.enabled),
         });
         glyph->measure(renderer);
         const float x = symbols ? 8.0F * scale + indent + (Tokens::sizeSymbol * scale - glyph->width()) * 0.5F
@@ -494,9 +535,9 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
       auto label = ui::label({
           .out = &labelPtr,
           .text = entry.label,
-          .fontSize = kMenuFontSize * scale,
-          .fontWeight = entry.header ? FontWeight::Bold : FontWeight::Normal,
-          .color = entry.header ? colorSpecFromRole(ColorRole::Label2) : itemColor(entry, entry.enabled),
+          .fontSize = labelSize(entry) * scale,
+          .fontWeight = labelWeight(entry),
+          .color = entry.header ? headerColor() : itemColor(entry, entry.enabled),
           .maxWidth = entry.hasSubmenu ? (rowWidth - 30.0F * scale - indent - toggleSlot - leadingSlot - shortcutSlot)
                                        : (rowWidth - 16.0F * scale - indent - toggleSlot - leadingSlot - shortcutSlot),
           .maxLines = 1,
@@ -582,7 +623,9 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
                               : highlighted ? colorSpecFromRole(ColorRole::Label1)
                               : interactive ? enabledItemColor()
                                             : disabledItemColor();
-        if (separator || header) {
+        if (header) {
+          labelPtr->setColor(headerColor());
+        } else if (separator) {
           labelPtr->setColor(colorSpecFromRole(ColorRole::Label2));
         } else {
           labelPtr->setColor(ink);

@@ -500,7 +500,9 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
       .maxVisible = 24,
       .anchor = pointer ? ContextMenuPopup::pointerAnchor(x, y) : PopupAnchorRect{.x = x, .y = y},
       .parent = PopupParent{.surface = m_surface.get()},
-      .placement = pointer ? std::optional{ContextMenuPopup::pointerPlacement()} : std::nullopt,
+      .placement = origin == ContextMenuOrigin::PopupButton ? std::optional{ContextMenuPopup::popupButtonPlacement()}
+          : pointer                                          ? std::optional{ContextMenuPopup::pointerPlacement()}
+                                                             : std::nullopt,
   });
 }
 

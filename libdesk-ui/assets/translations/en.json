@@ -8207,6 +8207,18 @@
     "cut": "Cut",
     "copy": "Copy",
     "open-with": "Open With",
+    "default": "Default",
+    "always-open-with": "Always Open With",
+    "always-scope-web-browser": "All web pages",
+    "always-scope-mail": "All email links",
+    "always-scope-file-manager": "All folders",
+    "always-scope-terminal": "All terminal links",
+    "always-scope-text-editor": "All text files",
+    "always-scope-image-viewer": "All images",
+    "always-scope-video-player": "All videos",
+    "always-scope-music-player": "All audio files",
+    "always-scope-pdf-viewer": "All PDF documents",
+    "always-scope-type": "All “{type}” files",
     "properties": "Properties"
   },
   "desk": {

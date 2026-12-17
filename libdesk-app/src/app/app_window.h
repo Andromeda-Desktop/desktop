@@ -284,7 +284,9 @@ public:
   void moveDragGhost(float sceneX, float sceneY);
   void clearDragGhost();
   // A context menu at a point in window (scene) coordinates; `activated` gets the entry id, after the menu closed.
-  enum class ContextMenuOrigin : std::uint8_t { Pointer, Button };
+  // Pointer and PopupButton: the menu's top-left at the point (a pop-up button passes its bottom-left).
+  // Button: the menu centred below the point.
+  enum class ContextMenuOrigin : std::uint8_t { Pointer, Button, PopupButton };
   void openContextMenu(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t id)> activated, ContextMenuOrigin origin = ContextMenuOrigin::Pointer);
   [[nodiscard]] bool contextMenuOpen() const noexcept;
