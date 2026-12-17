@@ -120,7 +120,15 @@ void WallpaperWindow::open(wl_output* output) {
     m_surface.reset();
     return;
   }
+  m_wayland->registerWallpaper(m_surface->wlSurface());
   m_pointerInside = false;
+}
+
+wl_surface* WallpaperWindow::shortcutSurface() const noexcept {
+  if (!isOpen() || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen())) {
+    return nullptr;
+  }
+  return m_surface->wlSurface();
 }
 
 void WallpaperWindow::close() { destroyWindow(); }

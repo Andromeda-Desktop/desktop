@@ -5,7 +5,7 @@
 
 namespace andromeda {
 
-  enum class UtilityShortcutRole : uint8_t { Settings, Activity };
+  enum class UtilityShortcutRole : uint8_t { Settings, Activity, Wallpaper };
 
   // A presentation reply is not a launch grant. Only the last offer to this exact shell binding
   // survives, and even a declined or stale matching reply spends it. No window or output IDs on the wire.

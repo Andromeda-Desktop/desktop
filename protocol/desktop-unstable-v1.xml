@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="11">
+  <interface name="dsk_shell_v1" version="12">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -557,6 +557,31 @@
         Reply with the registered Activity Monitor surface, or null while
         a confirmation is open. Same validity rules as present_settings;
         a Settings offer cannot authorize an Activity Monitor request.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+    </request>
+    <request name="register_wallpaper" since="12">
+      <description summary="identify the session shell's Wallpaper picker root">
+        Register the shell's own Wallpaper xdg toplevel. The exact root
+        is valid until unmap or shell binding destruction and cannot be
+        registered as another utility. Registration does not present it.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <event name="wallpaper_shortcut" since="12">
+      <description summary="offer the Wallpaper picker presentation">
+        Replaces user_action for a physical panel-open wallpaper shortcut
+        while the picker is open. A program or pointer request does not
+        create an offer. This serial cannot be used as another utility
+        offer or a launch grant.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+    <request name="present_wallpaper" since="12">
+      <description summary="accept or decline a pending wallpaper_shortcut">
+        Reply with the registered Wallpaper surface, or null during a
+        selector popup. Same validity rules as present_settings.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>

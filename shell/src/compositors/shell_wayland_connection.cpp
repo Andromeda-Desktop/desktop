@@ -29,7 +29,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 11;
+  constexpr std::uint32_t kDesktopShellVersion = 12;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -102,6 +102,9 @@ namespace {
       },
       .activity_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
         static_cast<ShellWaylandConnection*>(data)->onActivityShortcut(serial);
+      },
+      .wallpaper_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
+        static_cast<ShellWaylandConnection*>(data)->onWallpaperShortcut(serial);
       },
   };
 
@@ -427,6 +430,18 @@ void ShellWaylandConnection::registerActivity(wl_surface* surface) {
 void ShellWaylandConnection::onActivityShortcut(std::uint32_t serial) {
   if (m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_PRESENT_ACTIVITY_SINCE_VERSION) {
     dsk_shell_v1_present_activity(m_desktopShell, serial, m_activityShortcut ? m_activityShortcut() : nullptr);
+  }
+}
+
+void ShellWaylandConnection::registerWallpaper(wl_surface* surface) {
+  if (surface && m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_REGISTER_WALLPAPER_SINCE_VERSION) {
+    dsk_shell_v1_register_wallpaper(m_desktopShell, surface);
+  }
+}
+
+void ShellWaylandConnection::onWallpaperShortcut(std::uint32_t serial) {
+  if (m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_PRESENT_WALLPAPER_SINCE_VERSION) {
+    dsk_shell_v1_present_wallpaper(m_desktopShell, serial, m_wallpaperShortcut ? m_wallpaperShortcut() : nullptr);
   }
 }
 

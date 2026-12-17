@@ -86,6 +86,8 @@ namespace andromeda {
     static void handlePresentSettings(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handleRegisterActivity(wl_client* client, wl_resource* resource, wl_resource* surface);
     static void handlePresentActivity(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
+    static void handleRegisterWallpaper(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handlePresentWallpaper(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -132,6 +134,7 @@ namespace andromeda {
     ActionGrants m_grants;
     UtilityRegistration m_settings;
     UtilityRegistration m_activity;
+    UtilityRegistration m_wallpaper;
     UtilityShortcutOffer m_shortcut;
     struct Presentation {
       Seat* seat = nullptr;

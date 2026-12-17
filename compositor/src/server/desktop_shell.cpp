@@ -26,8 +26,16 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 11;
+    constexpr uint32_t kVersion = 12;
     constexpr size_t kMaxAppActivity = 256;
+
+    bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
+      if (role != UtilityShortcutRole::Wallpaper) {
+        return true;
+      }
+      const char* appId = view.appId();
+      return appId != nullptr && std::string_view(appId) == "dev.andromeda.Wallpaper";
+    }
 
     DesktopShell* shellFrom(wl_resource* resource) {
       return static_cast<DesktopShell*>(wl_resource_get_user_data(resource));
@@ -83,7 +91,7 @@ namespace andromeda {
     if (DesktopShell* self = shellFrom(resource)) {
       std::erase(self->m_resources, resource);
       self->m_grants.drop(resource);
-      for (auto* registration : {&self->m_settings, &self->m_activity}) {
+      for (auto* registration : {&self->m_settings, &self->m_activity, &self->m_wallpaper}) {
         if (registration->owner == resource) {
           *registration = {};
           self->cancelUtilityShortcut();
@@ -129,6 +137,10 @@ namespace andromeda {
       }
       if (command == "activity-open" && m_activity.view) {
         offerUtilityShortcut(UtilityShortcutRole::Activity);
+        return true;
+      }
+      if (command == "panel-open wallpaper" && m_wallpaper.view) {
+        offerUtilityShortcut(UtilityShortcutRole::Wallpaper);
         return true;
       }
     }
@@ -378,6 +390,8 @@ namespace andromeda {
       .present_settings = DesktopShell::handlePresentSettings,
       .register_activity = DesktopShell::handleRegisterActivity,
       .present_activity = DesktopShell::handlePresentActivity,
+      .register_wallpaper = DesktopShell::handleRegisterWallpaper,
+      .present_wallpaper = DesktopShell::handlePresentWallpaper,
   };
 
   void DesktopShell::handleFreezeFrame(wl_client* /*client*/, wl_resource* resource, uint32_t serial) {
@@ -414,7 +428,15 @@ namespace andromeda {
   }
 
   DesktopShell::UtilityRegistration& DesktopShell::registration(UtilityShortcutRole role) {
-    return role == UtilityShortcutRole::Settings ? m_settings : m_activity;
+    switch (role) {
+      case UtilityShortcutRole::Settings:
+        return m_settings;
+      case UtilityShortcutRole::Activity:
+        return m_activity;
+      case UtilityShortcutRole::Wallpaper:
+        return m_wallpaper;
+    }
+    std::unreachable();
   }
 
   void DesktopShell::handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface) {
@@ -423,6 +445,10 @@ namespace andromeda {
 
   void DesktopShell::handleRegisterActivity(wl_client* client, wl_resource* resource, wl_resource* surface) {
     registerUtility(UtilityShortcutRole::Activity, client, resource, surface);
+  }
+
+  void DesktopShell::handleRegisterWallpaper(wl_client* client, wl_resource* resource, wl_resource* surface) {
+    registerUtility(UtilityShortcutRole::Wallpaper, client, resource, surface);
   }
 
   void DesktopShell::registerUtility(
@@ -439,7 +465,8 @@ namespace andromeda {
     wlr_surface* root = wlr_surface_from_resource(surface);
     View* view = View::fromSurface(root);
     if (!view || !view->toplevel() || view->rootSurface() != root || view->placementRoot() != view
-        || self->m_settings.view.get() == view || self->m_activity.view.get() == view) {
+        || !matchesUtilityRole(*view, role) || self->m_settings.view.get() == view
+        || self->m_activity.view.get() == view || self->m_wallpaper.view.get() == view) {
       return;
     }
     self->cancelUtilityShortcut();
@@ -470,10 +497,16 @@ namespace andromeda {
         .config = configStore().generation(),
     };
     const auto serial = m_shortcut.offer(slot.owner, role, monotonicMs());
-    if (role == UtilityShortcutRole::Settings) {
-      dsk_shell_v1_send_settings_shortcut(slot.owner, serial);
-    } else {
-      dsk_shell_v1_send_activity_shortcut(slot.owner, serial);
+    switch (role) {
+      case UtilityShortcutRole::Settings:
+        dsk_shell_v1_send_settings_shortcut(slot.owner, serial);
+        break;
+      case UtilityShortcutRole::Activity:
+        dsk_shell_v1_send_activity_shortcut(slot.owner, serial);
+        break;
+      case UtilityShortcutRole::Wallpaper:
+        dsk_shell_v1_send_wallpaper_shortcut(slot.owner, serial);
+        break;
     }
   }
 
@@ -489,6 +522,12 @@ namespace andromeda {
     presentUtility(UtilityShortcutRole::Activity, client, resource, serial, surface);
   }
 
+  void DesktopShell::handlePresentWallpaper(
+      wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
+  ) {
+    presentUtility(UtilityShortcutRole::Wallpaper, client, resource, serial, surface);
+  }
+
   void DesktopShell::presentUtility(
       UtilityShortcutRole role, wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
   ) {
@@ -500,7 +539,7 @@ namespace andromeda {
     Server& server = self->m_server;
     const UtilityRegistration& slot = self->registration(role);
     View* view = slot.view.get();
-    if (!surface || !view || slot.owner != resource || !server.isSessionShell(client)
+    if (!surface || !view || !matchesUtilityRole(*view, role) || slot.owner != resource || !server.isSessionShell(client)
         || wl_resource_get_client(surface) != client || view->rootSurface() != wlr_surface_from_resource(surface)
         || !offer.source || !offer.target || !offer.output || offer.seat != server.seat()
         || offer.config != configStore().generation() || offer.source.get() != view->workspace()

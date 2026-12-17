@@ -42,8 +42,10 @@ ANDROMEDA_TEST(utilityRolesCannotSpendEachOthersOffers) {
   int owner{};
   constexpr auto settings = UtilityShortcutRole::Settings;
   constexpr auto activity = UtilityShortcutRole::Activity;
+  constexpr auto wallpaper = UtilityShortcutRole::Wallpaper;
   const auto first = grant.offer(&owner, settings, 100);
   CHECK(!grant.take(&owner, activity, first, 101));
+  CHECK(!grant.take(&owner, wallpaper, first, 101));
   CHECK(grant.take(&owner, settings, first, 102));
   CHECK(!grant.take(&owner, settings, first, 103));
   const auto replaced = grant.offer(&owner, settings, 104);
@@ -52,6 +54,11 @@ ANDROMEDA_TEST(utilityRolesCannotSpendEachOthersOffers) {
   CHECK(!grant.take(&owner, settings, latest, 107));
   CHECK(grant.take(&owner, activity, latest, 108));
   CHECK(!grant.take(&owner, activity, latest, 109));
+  const auto picker = grant.offer(&owner, wallpaper, 110);
+  CHECK(!grant.take(&owner, settings, picker, 111));
+  CHECK(!grant.take(&owner, activity, picker, 111));
+  CHECK(grant.take(&owner, wallpaper, picker, 112));
+  CHECK(!grant.take(&owner, wallpaper, picker, 113));
 }
 
 int main() { return RUN_TESTS(); }
