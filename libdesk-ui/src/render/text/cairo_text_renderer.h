@@ -27,6 +27,25 @@ class TextureManager;
 struct Color;
 struct Mat3;
 
+// CairoTextRenderer's shaped text: one layout, or (TextFont::hangWraps) blocks of whole paragraphs, one per run that
+// shares a hanging indent, stacked top to bottom. Owns its layouts.
+struct ShapedText {
+  struct Block {
+    PangoLayout* layout = nullptr;
+    int start = 0; // byte offset of the block's first paragraph in the text
+    int y = 0;     // Pango units from the top of the text
+  };
+  std::vector<Block> blocks;
+
+  ShapedText() = default;
+  explicit ShapedText(PangoLayout* layout);
+  ShapedText(ShapedText&& other) noexcept;
+  ShapedText& operator=(ShapedText&& other) noexcept;
+  ShapedText(const ShapedText&) = delete;
+  ShapedText& operator=(const ShapedText&) = delete;
+  ~ShapedText();
+};
+
 // Pango/Cairo-backed text renderer.
 //
 // Rasterizes a shaped PangoLayout into an ARGB32 Cairo surface, uploads it as
@@ -213,8 +232,9 @@ private:
     std::uint64_t atlasGeneration = 0; // atlasOf(entry).generation() the quads were built against
   };
 
+  using Shaped = ShapedText;
   using MetricsMap = std::unordered_map<MetricsKey, TextMetrics, MetricsKeyHash>;
-  using ShapedMap = std::unordered_map<MetricsKey, PangoLayout*, MetricsKeyHash>;
+  using ShapedMap = std::unordered_map<MetricsKey, Shaped, MetricsKeyHash>;
   using FontMetricsMap = std::unordered_map<FontMetricsKey, TextMetrics, FontMetricsKeyHash>;
 
   // Font description for `font` at a raster pixel size; an empty family resolves to
@@ -225,22 +245,28 @@ private:
       float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
       int maxLines, TextAlign align, TextEllipsize ellipsize = TextEllipsize::End, bool useMarkup = false
   ) const;
+  // buildLayout for measure, draw and wrapped carets; with font.hangWraps, a wrapping paragraph's continuation rows
+  // hang under its leading whitespace.
+  Shaped shape(
+      float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
+      int maxLines, TextAlign align, TextEllipsize ellipsize = TextEllipsize::End, bool useMarkup = false
+  ) const;
   // Render a layout into a new GL texture; fills out fields of `entry`.
   // When `tinted` is true, rasterizes as CAIRO_FORMAT_A8 and uploads alpha
   // coverage so the color is applied via u_tint at draw time. When false,
   // rasterizes as CAIRO_FORMAT_ARGB32 with `color` baked in (for COLR emoji
   // content). `blurPx` > 0 pads the surface by the blur reach and blurs the coverage (tinted only).
   void rasterizeLayout(
-      float contentScale, PangoLayout* layout, const Color& color, bool tinted, float strokePx, const TextFont& font,
+      float contentScale, const Shaped& shaped, const Color& color, bool tinted, float strokePx, const TextFont& font,
       CacheEntry& entry, bool atlas = false, int blurPx = 0
   );
   // Fills entry with quads into `atlas`; false when a glyph cannot come from it (no Cairo font, unknown glyph).
-  bool buildAtlasQuads(TextGlyphAtlas& atlas, PangoLayout* layout, int originXPx, int extraTopPx, CacheEntry& entry);
+  bool buildAtlasQuads(TextGlyphAtlas& atlas, const Shaped& shaped, int originXPx, int extraTopPx, CacheEntry& entry);
   [[nodiscard]] const TextGlyphAtlas& atlasOf(const CacheEntry& entry) const noexcept {
     return entry.ink == CacheEntry::Ink::ColorAtlas ? m_colorAtlas : m_atlas;
   }
   // Extract logical metrics from a laid-out PangoLayout, dividing by PANGO_SCALE and by scale.
-  TextMetrics metricsFromLayout(float contentScale, PangoLayout* layout) const;
+  TextMetrics metricsFromLayout(float contentScale, const Shaped& shaped) const;
 
   CacheEntry* lookupOrRasterize(
       float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidth, int maxLines,
@@ -248,8 +274,8 @@ private:
       float blur = 0.0F
   );
   void releaseEntry(CacheKey& key, CacheEntry& entry, bool unload) noexcept;
-  // The layout measure() shaped for `key`, now owned by the caller; nullptr when none is kept.
-  PangoLayout* takeShaped(const MetricsKey& key);
+  // The text measure() shaped for `key`, now owned by the caller; empty when none is kept.
+  Shaped takeShaped(const MetricsKey& key);
   void dropShaped(ShapedMap& map);
   void clearCaches();
   // Re-read fontconfig when a font has been registered (by any surface) since the
@@ -284,6 +310,7 @@ private:
   // releaseTransient() (frame start) drops m_shapedOld and moves m_shaped there: a layout lives about one frame.
   ShapedMap m_shaped;
   ShapedMap m_shapedOld;
+  std::size_t m_shapedLayouts = 0; // layouts held by m_shaped: kMaxShapedLayouts, or one larger text alone
   std::uint64_t m_textEpoch = 0; // the s_textEpoch this renderer's caches were last cleared for
   inline static std::atomic<std::uint64_t> s_textEpoch{0};
 

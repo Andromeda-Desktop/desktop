@@ -632,6 +632,14 @@ void Input::setFontFamily(std::string family) {
   markTextContentChanged();
 }
 
+void Input::setHangWraps(bool hang) {
+  if (m_label == nullptr || m_label->font().hangWraps == hang) {
+    return;
+  }
+  m_label->setHangWraps(hang);
+  markTextContentChanged();
+}
+
 void Input::setMinLayoutWidth(float width) {
   const float next = std::max(0.0F, width);
   if (m_minLayoutWidth == next) {

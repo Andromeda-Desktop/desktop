@@ -49,6 +49,8 @@ struct TextFont {
   // Diagonal ink gradient, top left to bottom right, packed 0xRRGGBBAA; both 0 = the draw color.
   std::uint32_t gradientFrom = 0;
   std::uint32_t gradientTo = 0;
+  // Wrapped text: a paragraph's continuation rows start under its leading whitespace (code views).
+  bool hangWraps = false;
 
   bool operator==(const TextFont&) const = default;
 };

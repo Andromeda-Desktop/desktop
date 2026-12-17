@@ -79,6 +79,14 @@ public:
     markContentDirty();
   }
 
+  void setHangWraps(bool hang) {
+    if (m_font.hangWraps == hang) {
+      return;
+    }
+    m_font.hangWraps = hang;
+    markContentDirty();
+  }
+
   // Extra font axes ("wdth=75"); empty = the font's defaults.
   void setVariations(std::string variations) {
     if (m_font.variations == variations) {

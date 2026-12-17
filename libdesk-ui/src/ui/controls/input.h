@@ -67,6 +67,8 @@ public:
   void setEmbeddedOnSolidPrimary(bool embedded);
   void setFontWeight(FontWeight fontWeight);
   void setFontFamily(std::string family);
+  // Wrapped rows start under their line's leading whitespace (code).
+  void setHangWraps(bool hang);
   void setMinLayoutWidth(float width);
   void setTextAlign(TextAlign align);
   void setOnChange(std::function<void(const std::string&)> callback);
