@@ -156,6 +156,7 @@ PlayerWindow& PlayerApp::focused() const {
 }
 
 void PlayerApp::select(PlayerWindow& target) {
+  m_deferredSelect = nullptr;
   if (m_request) {
     cancelOpen();
   }
@@ -181,7 +182,11 @@ void PlayerApp::syncDisplayAwake() {
 
 void PlayerApp::playbackStarted(PlayerWindow& started) {
   if (&started != m_selected) {
-    select(started);
+    if (m_request) {
+      m_deferredSelect = &started;
+    } else {
+      select(started);
+    }
   }
   for (const auto& session : m_sessions) {
     if (session.get() == &started || session->m_pendingOpen || session->m_keepPlaying) {
@@ -235,6 +240,9 @@ void PlayerApp::windowClosed(AppWindow& window) {
       return;
     }
     select(**it);
+  }
+  if (m_deferredSelect == view) {
+    m_deferredSelect = nullptr;
   }
   std::erase_if(m_sessions, [view](const auto& session) { return session.get() == view; });
 }
@@ -398,6 +406,9 @@ void PlayerApp::cancelOpen() {
         });
       });
     }
+  }
+  if (auto* deferred = std::exchange(m_deferredSelect, nullptr)) {
+    select(*deferred);
   }
 }
 
@@ -1210,13 +1221,17 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     m_nextButton->setEnabled(hasNext);
     m_window->invalidate();
   }
+  if (const bool playing = !s.paused && !s.idle && !s.eof; playing != m_lastPlaying) {
+    m_lastPlaying = playing;
+    if (playing) {
+      m_app.playbackStarted(*this);
+    }
+  }
   if (s.paused != m_lastPaused || s.eof != m_lastEof) {
     m_lastPaused = s.paused;
     m_lastEof = s.eof;
     if (s.paused) {
       saveResume();
-    } else if (!s.eof && !s.idle) {
-      m_app.playbackStarted(*this);
     }
     showControls();
     const auto* glyph = s.paused || s.eof ? "player-play" : "player-pause";

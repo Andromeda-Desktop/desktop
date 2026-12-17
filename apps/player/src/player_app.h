@@ -103,6 +103,8 @@ private:
   std::unique_ptr<MusicLibrary> m_library;
   std::vector<std::unique_ptr<PlayerWindow>> m_sessions;
   PlayerWindow* m_selected = nullptr;
+  // A window that started playing while an open was pending; it becomes selected if that open fails.
+  PlayerWindow* m_deferredSelect = nullptr;
 #if defined(__APPLE__)
   std::unique_ptr<MediaSessionMacos> m_media;
 #else
@@ -254,6 +256,7 @@ private:
   std::optional<TransportProgress::Key> m_shownProgress;
   bool m_shownSeekable = false;
   bool m_lastPaused = true;
+  bool m_lastPlaying = false;
   bool m_lastEof = false;
   bool m_lastQueued = false;
   bool m_lastIdle = true;
