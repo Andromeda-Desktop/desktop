@@ -74,7 +74,7 @@ private:
   zxdg_toplevel_decoration_v1* m_decoration = nullptr;
   zxdg_exported_v2* m_exported = nullptr;
   std::string m_exportHandle; // "" until the compositor answers
-  std::function<void(const std::string&)> m_exportReady;
+  std::vector<std::function<void(const std::string&)>> m_exportReady;
   zxdg_imported_v2* m_imported = nullptr;
   zwp_keyboard_shortcuts_inhibitor_v1* m_shortcutsInhibitor = nullptr;
   dsk_app_menu_v1* m_menuBar = nullptr; // made on the first non-empty setMenuBar

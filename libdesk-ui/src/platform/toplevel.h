@@ -92,7 +92,7 @@ public:
   // over it. An empty or foreign-form handle leaves the window unparented.
   virtual void setParentWindow(std::string_view handle) = 0;
   // ready gets this window's handle in the portal form, at once when known, else from the event loop; "" when the
-  // window system cannot export windows. Only the last pending ready runs.
+  // window system cannot export windows. Each pending callback gets the exported handle while the surface lives.
   virtual void exportHandle(std::function<void(const std::string& handle)> ready) = 0;
   // Secure: screen capture shows the window blank. False when the window system cannot do it.
   virtual bool setCaptureSecure(bool secure) = 0;

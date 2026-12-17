@@ -195,6 +195,11 @@ test('single_instance', _dbus_run_session,
     cpp_args: _warnings)],
   timeout: 30,
 )
+test('file_chooser', _dbus_run_session,
+  args: ['--', executable('file_chooser_test', 'tests/file_chooser_test.cpp', dependencies: desk_app_dep,
+    cpp_args: _warnings)],
+  timeout: 30,
+)
 test('i18n_domains', executable('i18n_domains_test', 'tests/i18n_domains_test.cpp', dependencies: desk_app_dep,
   cpp_args: _warnings))
 test('appearance_portal', _dbus_run_session,

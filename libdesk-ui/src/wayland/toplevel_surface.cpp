@@ -382,7 +382,7 @@ void ToplevelSurface::destroyRoleObjects() {
     m_exported = nullptr;
   }
   m_exportHandle.clear();
-  m_exportReady = {};
+  m_exportReady.clear();
   setShortcutsInhibited(false);
   if (m_menuBar != nullptr) {
     dsk_app_menu_v1_destroy(m_menuBar);
@@ -442,7 +442,7 @@ void ToplevelSurface::exportHandle(std::function<void(const std::string& handle)
     ready(m_exportHandle);
     return;
   }
-  m_exportReady = std::move(ready);
+  m_exportReady.push_back(std::move(ready));
   if (m_exported == nullptr) {
     static constexpr zxdg_exported_v2_listener kListener{.handle = &ToplevelSurface::handleExportedHandle};
     m_exported = zxdg_exporter_v2_export_toplevel(exporter, m_surface);
@@ -450,11 +450,15 @@ void ToplevelSurface::exportHandle(std::function<void(const std::string& handle)
   }
 }
 
-void ToplevelSurface::handleExportedHandle(void* data, zxdg_exported_v2* /*exported*/, const char* handle) {
+void ToplevelSurface::handleExportedHandle(void* data, zxdg_exported_v2* object, const char* handle) {
   auto* self = static_cast<ToplevelSurface*>(data);
   self->m_exportHandle = std::string(kPortalPrefix) + handle;
-  if (auto ready = std::exchange(self->m_exportReady, {})) {
-    ready(self->m_exportHandle);
+  const std::string exported = self->m_exportHandle;
+  const std::weak_ptr<bool> alive = self->m_alive;
+  for (const auto& ready : std::exchange(self->m_exportReady, {})) {
+    if (alive.expired() || self->m_exported != object)
+      return;
+    ready(exported);
   }
 }
 
