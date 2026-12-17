@@ -1,0 +1,94 @@
+name: Probe disposable Linux VM capability
+on:
+  push:
+    branches: [ci/audit-vm-capabilities]
+    paths: [.github/workflows/verify-vm-capabilities.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capability:
+    # Standard x64 VM, NOT ubuntu-slim or a job container.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Probe KVM and virgl without booting or downloading a guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          # No checkout, network, installations, new services, permissions/group changes, or artifacts.
+          probe="$RUNNER_TEMP/andromeda-vm-capability.py"
+          trap 'rm -f "$probe"' EXIT
+          cat >"$probe" <<'CAPABILITY'
+          import errno, fcntl, json, os, pathlib, shutil, subprocess, sys, tempfile
+          sums = []
+          def note(s):
+              print(s, flush=True); sums.append(s)
+          def done(rc):
+              summary = os.environ.get('GITHUB_STEP_SUMMARY')
+              if summary:
+                  with open(summary, 'a') as f: f.write('\n'.join(sums) + '\n')
+              sys.exit(rc)
+          if os.geteuid() == 0 or os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_OS') != 'Linux':
+              note('refusing: GitHub-hosted Linux non-root runtime required'); done(2)
+          fmt=lambda b:'yes' if b else 'no'
+          note('Synthetic runner capability only: no guest login or product test.')
+          note('KVM character device present: '+fmt(pathlib.Path('/dev/kvm').is_char_device()))
+          if not pathlib.Path('/dev/kvm').is_char_device(): done(1)
+          try:
+              kd=os.open('/dev/kvm',os.O_RDWR)
+              try:
+                  version=fcntl.ioctl(kd, 0xAE00, 0)
+                  if version != 12: note('KVM API incompatible'); done(1)
+                  # Create an empty VM fd; no vCPU, guest code, RAM, disk or network. Closing releases it.
+                  fd=fcntl.ioctl(kd, 0xAE01, 0); os.close(fd)
+              finally: os.close(kd)
+              note('KVM API and empty VM creation: PASS')
+          except OSError as e:
+              note('KVM open/create: '+('permission denied' if e.errno in (errno.EACCES,errno.EPERM) else 'unavailable')); done(1)
+          render=False
+          for n in pathlib.Path('/dev/dri').glob('renderD*'):
+              try: fd=os.open(n,os.O_RDWR); os.close(fd); render=True; break
+              except OSError: pass
+          note('DRM render node open by this identity: '+fmt(render))
+          q=shutil.which('qemu-system-x86_64')
+          note('system QEMU present: '+fmt(q is not None))
+          if not q: note('EGL/virgl initialization UNTESTED: system QEMU absent (install only inside disposable image for next stage).'); done(1)
+          def trial(name, display, wrap=(), exact=False):
+              cmd=[*wrap, q, '-S', '-no-user-config','-nodefaults','-machine','q35,accel=kvm','-cpu','host','-m','128M','-smp','1',
+                  '-nic','none','-monitor','none','-serial','none','-qmp','stdio']
+              if exact:
+                  cmd += ['-device','pcie-root-port,id=gpu-port,chassis=1','-device',
+                          'virtio-vga-gl,id=proofgpu,bus=gpu-port,x-pcie-pm-no-soft-reset=on']
+              else: cmd += ['-device','virtio-vga-gl,id=proofgpu']
+              cmd += ['-display',display]
+              reqs=['qmp_capabilities','query-kvm','query-status','query-pci','quit']
+              wire=''.join(json.dumps({'execute':x,'id':x})+'\n' for x in reqs)
+              with tempfile.TemporaryDirectory(prefix='andromeda-runner-gl-') as t:
+                  env={**os.environ,'HOME':t,'XDG_RUNTIME_DIR':t}
+                  if wrap: env['LIBGL_ALWAYS_SOFTWARE']='1'
+                  try:
+                      p=subprocess.run(cmd,input=wire,text=True,capture_output=True,timeout=14,cwd=t,env=env)
+                      results={j['id']:j.get('return') for line in p.stdout.splitlines()
+                              if (j:=json.loads(line)).get('id')}
+                      ok=p.returncode==0 and results.get('query-kvm',{}).get('enabled') is True and results.get('query-status',{}).get('running') is False and '"proofgpu"' in json.dumps(results.get('query-pci',[]))
+                      if ok: note(name+': PASS (KVM active; paused, diskless VM with virgl GPU realized)'); return True
+                      err=p.stderr.lower()
+                      tag=('unsupported repo GPU option' if 'property' in err and 'not found' in err else 'EGL/render unavailable' if any(k in err for k in ('egl','opengl','render node','rendernode','virgl')) else 'unavailable or QMP checks incomplete')
+                      note(name+': FAIL ('+tag+')')
+                  except (OSError,ValueError,subprocess.TimeoutExpired): note(name+': FAIL (launch or bounded QMP check)')
+              return False
+          if trial('repo EGL + exact PCI option','egl-headless',exact=True): done(0)
+          # These distinguish an old-QEMU property or absent DRI render node from lack of virtualization.
+          if trial('generic EGL virgl','egl-headless'): note('Alternate harness required: exact repo path did NOT pass.'); done(0)
+          if shutil.which('xvfb-run') and shutil.which('xauth'):
+              if trial('private Xvfb + Mesa software GL','gtk,gl=on',['xvfb-run','-a','-s','-screen 0 640x480x24 -nolisten tcp']): note('Alternate guest-display harness required; no hardware GPU claim.'); done(0)
+          note('No working installed virtio GL backend demonstrated; not an Andromeda failure.'); done(1)
+          CAPABILITY
+          if [[ -c /dev/kvm && ! -w /dev/kvm ]] && getent group kvm >/dev/null; then
+            # Scope an existing group to this one child as the same non-root UID; change no device or memberships.
+            if sudo -n -u "$(id -un)" -g kvm -- true 2>/dev/null; then
+              echo 'KVM group scoped to this one non-root process' >>"$GITHUB_STEP_SUMMARY"
+              exec_cmd=(sudo -n -u "$(id -un)" -g kvm -- env GITHUB_ACTIONS=true RUNNER_OS=Linux "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" python3)
+            else exec_cmd=(python3); fi
+          else exec_cmd=(python3); fi
+          "${exec_cmd[@]}" "$probe"
