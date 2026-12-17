@@ -1,7 +1,7 @@
 //! Holds suspend-to-idle until the CPU package cools. In s2idle the firmware stops the fans and the CPU stays
 //! powered, so a laptop that sleeps right after heavy work can heat-soak until its firmware cuts power. The systemd
 //! sleep hook runs after user.slice is frozen, so the CPU idles with the fans still on while it waits. The panel
-//! would show the frozen session meanwhile; the wait blanks the backlights and the post hook lights them again.
+//! would show the frozen session meanwhile; the wait darkens the backlights and the post hook restores them.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -11,13 +11,11 @@ const TARGET_C: f64 = 60.0;
 /// systemd-sleep kills hooks after `DEFAULT_TIMEOUT_USEC` (90 s); suspend goes ahead after this either way.
 const MAX_WAIT: Duration = Duration::from_secs(75);
 const POLL: Duration = Duration::from_secs(1);
-/// Backlights this wait blanked, for the post hook. Outside the daemon's `RuntimeDirectory=`, which a restart clears.
-const BLANKED: &str = "/run/andromeda-sleep-blanked";
-/// `FB_BLANK_POWERDOWN` and `FB_BLANK_UNBLANK` in a backlight's `bl_power`.
-const BL_OFF: &str = "4";
-const BL_ON: &str = "0";
+/// Backlights this wait darkened and their levels, for the post hook. Outside the daemon's `RuntimeDirectory=`,
+/// which a restart clears.
+const DARKENED: &str = "/run/andromeda-sleep-darkened";
 
-/// Pre hook: waits while the CPU is hot, when `action` suspends to idle.
+/// Pre hook: waits while the CPU is hot, when `action` suspends to idle and user sessions are frozen.
 pub fn pre(action: &str, mode: &str) {
     if !matches!(action, "suspend" | "hybrid-sleep" | "suspend-after-failed-hibernate") || mode != "s2idle" {
         return;
@@ -25,11 +23,16 @@ pub fn pre(action: &str, mode: &str) {
     let sys = Path::new("/sys");
     let read = || crate::thermal::cpu_package_c(sys);
     let Some(start) = read().filter(|c| *c > TARGET_C) else { return };
-    let blanked = blank(&sys.join("class/backlight"));
-    if !blanked.is_empty()
-        && let Err(e) = std::fs::write(BLANKED, blanked.join("\n"))
+    // SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=false (NVIDIA drop-ins) leaves the workload running: waiting cannot cool it.
+    if !frozen(&sys.join("fs/cgroup/user.slice/cgroup.events")) {
+        eprintln!("sleep cooldown: CPU {start:.0} °C but user sessions are not frozen; not waiting");
+        return;
+    }
+    let darkened = darken(&sys.join("class/backlight"));
+    if !darkened.is_empty()
+        && let Err(e) = std::fs::write(DARKENED, &darkened)
     {
-        eprintln!("sleep cooldown: {BLANKED}: {e}");
+        eprintln!("sleep cooldown: {DARKENED}: {e}");
     }
     let (end, waited) = wait_cool(read, TARGET_C, MAX_WAIT, || std::thread::sleep(POLL));
     eprintln!(
@@ -39,13 +42,18 @@ pub fn pre(action: &str, mode: &str) {
     );
 }
 
-/// Post hook: lights the backlights the pre hook blanked.
+/// Post hook: restores the backlights the pre hook darkened.
 pub fn post() {
-    let Ok(list) = std::fs::read_to_string(BLANKED) else { return };
-    unblank(&list);
-    if let Err(e) = std::fs::remove_file(BLANKED) {
-        eprintln!("sleep cooldown: {BLANKED}: {e}");
+    let Ok(list) = std::fs::read_to_string(DARKENED) else { return };
+    restore(&list);
+    if let Err(e) = std::fs::remove_file(DARKENED) {
+        eprintln!("sleep cooldown: {DARKENED}: {e}");
     }
+}
+
+/// The cgroup's `cgroup.events` reports it frozen.
+fn frozen(events: &Path) -> bool {
+    std::fs::read_to_string(events).is_ok_and(|s| s.lines().any(|l| l.trim() == "frozen 1"))
 }
 
 /// Polls `read` until it reports `target` or below, the sensor goes away, or `max` passes. Returns the last reading
@@ -66,21 +74,23 @@ fn wait_cool(
     }
 }
 
-/// Powers down every lit backlight under `root`; returns the `bl_power` paths it changed.
-fn blank(root: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+/// Sets every lit backlight under `root` to brightness 0, which every driver honours; not every driver honours `bl_power`.
+/// Returns `path\tlevel` lines of the ones it changed.
+fn darken(root: &Path) -> String {
+    let Ok(entries) = std::fs::read_dir(root) else { return String::new() };
     entries
         .flatten()
-        .map(|e| e.path().join("bl_power"))
-        .filter(|p| std::fs::read_to_string(p).is_ok_and(|s| s.trim() == BL_ON))
-        .filter(|p| std::fs::write(p, BL_OFF).is_ok())
-        .map(|p| p.to_string_lossy().into_owned())
+        .map(|e| e.path().join("brightness"))
+        .filter_map(|p| {
+            let level = std::fs::read_to_string(&p).ok()?.trim().to_owned();
+            (level != "0" && std::fs::write(&p, "0").is_ok()).then(|| format!("{}\t{level}\n", p.display()))
+        })
         .collect()
 }
 
-fn unblank(list: &str) {
-    for path in list.lines().filter(|l| !l.is_empty()) {
-        if let Err(e) = std::fs::write(path, BL_ON) {
+fn restore(list: &str) {
+    for (path, level) in list.lines().filter_map(|l| l.split_once('\t')) {
+        if let Err(e) = std::fs::write(path, level) {
             eprintln!("sleep cooldown: {path}: {e}");
         }
     }
@@ -115,19 +125,32 @@ mod tests {
     }
 
     #[test]
-    fn blanks_lit_backlights_and_lights_only_those() {
+    fn darkens_lit_backlights_and_restores_their_levels() {
         let root = std::env::temp_dir().join(format!("sleep-cooldown-{}", std::process::id()));
         let put = |dev: &str, v: &str| {
             std::fs::create_dir_all(root.join(dev)).unwrap();
-            std::fs::write(root.join(dev).join("bl_power"), v).unwrap();
+            std::fs::write(root.join(dev).join("brightness"), v).unwrap();
         };
-        let get = |dev: &str| std::fs::read_to_string(root.join(dev).join("bl_power")).unwrap();
-        put("intel_backlight", "0\n");
-        put("already_off", "4\n");
-        let blanked = blank(&root);
-        assert_eq!((get("intel_backlight").as_str(), get("already_off").as_str()), ("4", "4\n"));
-        unblank(&blanked.join("\n"));
-        assert_eq!((get("intel_backlight").as_str(), get("already_off").as_str()), ("0", "4\n"));
+        let get = |dev: &str| std::fs::read_to_string(root.join(dev).join("brightness")).unwrap();
+        put("amdgpu_bl1", "320\n");
+        put("already_dark", "0\n");
+        let darkened = darken(&root);
+        assert_eq!((get("amdgpu_bl1").as_str(), get("already_dark").as_str()), ("0", "0\n"));
+        restore(&darkened);
+        assert_eq!((get("amdgpu_bl1").as_str(), get("already_dark").as_str()), ("320", "0\n"));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn waits_only_when_user_sessions_are_frozen() {
+        let dir = std::env::temp_dir().join(format!("sleep-cooldown-events-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let events = dir.join("cgroup.events");
+        std::fs::write(&events, "populated 1\nfrozen 0\n").unwrap();
+        assert!(!frozen(&events));
+        std::fs::write(&events, "populated 1\nfrozen 1\n").unwrap();
+        assert!(frozen(&events));
+        assert!(!frozen(&dir.join("missing")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
