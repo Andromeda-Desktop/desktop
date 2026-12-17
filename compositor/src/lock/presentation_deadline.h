@@ -2,7 +2,7 @@
 
 #include <cerrno>
 #include <cstdint>
-#include <sys/timerfd.h>
+#include "protocols/monotonic_deadline_fd.h"
 #include <unistd.h>
 #include <utility>
 #include <wayland-server-core.h>
@@ -30,16 +30,11 @@ namespace andromeda {
       if (primary != nullptr) {
         wl_event_source_remove(std::exchange(primary, nullptr));
       }
-      m_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
+      m_fd = openMonotonicDeadlineFd(delayMs);
       if (m_fd < 0) {
         return ArmResult::Unavailable;
       }
-      itimerspec spec{};
-      spec.it_value.tv_sec = delayMs / 1000;
-      spec.it_value.tv_nsec = (delayMs % 1000) * 1000000L;
-      if (timerfd_settime(m_fd, 0, &spec, nullptr) == 0) {
-        m_source = wl_event_loop_add_fd(loop, m_fd, WL_EVENT_READABLE, onReadable, this);
-      }
+      m_source = wl_event_loop_add_fd(loop, m_fd, WL_EVENT_READABLE, onReadable, this);
       if (m_source == nullptr) {
         cancelBackup();
         return ArmResult::Unavailable;
