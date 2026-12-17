@@ -158,7 +158,7 @@ void TrackPanel::buildAppearance() {
   }
   page->addChild(options(&m_edge, static_cast<std::size_t>(m_style.edge), std::move(edges),
       [this](std::size_t index) { auto next = m_style; next.edge = static_cast<Caption::Edge>(index); edit(next); }));
-  page->addChild(step("player.appearance.lift", &m_lift, 0, 40, 5, m_style.lift,
+  page->addChild(step("player.appearance.lift", &m_lift, Caption::kLowest, Caption::kHighest, 5, m_style.lift,
       [this](int lift) { auto next = m_style; next.lift = lift; edit(next); }));
   page->addChild(ui::label({.out = &m_hint, .text = i18n::tr("player.appearance.hint"), .fontSize = small,
                             .color = colorSpecFromRole(ColorRole::Label2), .height = Tokens::sizeControlS * s, .maxLines = 1}));
@@ -196,5 +196,8 @@ void TrackPanel::sync() {
   } else {
     m_sample->clearFill();
   }
-  m_sample->setTranslation(0.0F, Tokens::spaceP8 * m_scale * (1.0F - static_cast<float>(m_style.lift) / 20.0F));
+  // The lift range spans the preview: lowest at the bottom edge, highest at the top.
+  const float middle = static_cast<float>(Caption::kLowest + Caption::kHighest) / 2.0F;
+  const float half = static_cast<float>(Caption::kHighest - Caption::kLowest) / 2.0F;
+  m_sample->setTranslation(0.0F, Tokens::spaceP12 * m_scale * (middle - static_cast<float>(m_style.lift)) / half);
 }

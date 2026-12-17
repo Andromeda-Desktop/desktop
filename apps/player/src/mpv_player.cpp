@@ -400,6 +400,18 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
             outputs.push_back({.id = std::move(name), .description = text("description")});
           }
         });
+    // mpv lists the devices of every audio driver, highest priority first: the first driver that names a device is
+    // the sound server, and its sinks are the choices. Its bare default and the other drivers repeat a sink or bypass
+    // the server. Without a server ALSA comes first: its sound cards' outputs are the choices, not its software
+    // plugins, the card default that repeats the system one, or the USB stream pseudo-device.
+    const auto device = std::ranges::find_if(m_state.outputs, [](const Output& o) { return o.id.contains('/'); });
+    const std::string driver = device != m_state.outputs.end() ? device->id.substr(0, device->id.find('/') + 1) : "";
+    const auto alsaExtra = [](std::string_view id) {
+      return !id.contains("CARD=") || id.starts_with("alsa/sysdefault:") || id.starts_with("alsa/usbstream:");
+    };
+    std::erase_if(m_state.outputs, [&driver, &alsaExtra](const Output& o) {
+      return o.id != "auto" && (driver.empty() || !o.id.starts_with(driver) || (driver == "alsa/" && alsaExtra(o.id)));
+    });
     // Fall back only when a previously listed device disappears, not for a custom output from the environment.
     if (hadOutput && !std::ranges::contains(m_state.outputs, m_state.output, &Output::id)) {
       setOutput("auto");
@@ -545,7 +557,7 @@ bool MpvPlayer::setSubtitleStyle(SubtitleStyle style) {
     return false;
   }
   style.size = std::clamp(style.size, 70, 160);
-  style.lift = std::clamp(style.lift, 0, 40);
+  style.lift = std::clamp(style.lift, SubtitleStyle::kLowest, SubtitleStyle::kHighest);
   const auto set = [this](const char* name, const std::string& value) {
     if (const int err = m_lib->setPropertyString(m_mpv, name, value.c_str()); err < 0) {
       kLog.warn("subtitle option {}: {}", name, m_lib->errorString(err));
@@ -590,7 +602,8 @@ void MpvPlayer::setSubtitleCeiling(int percent) {
   if (m_mpv == nullptr || m_captionBase < 0.0) {
     return;
   }
-  const double preferred = std::max(0.0, m_captionBase - m_style.lift);
+  // mpv places subtitles from 0 (top) to 150 (below the track's own bottom position of 100).
+  const double preferred = std::clamp(m_captionBase - m_style.lift, 0.0, 150.0);
   const double target = m_hasCaptions ? std::min(preferred, static_cast<double>(m_subtitleCeiling)) : m_captionBase;
   if (target != m_captionRequested) {
     const std::string value = std::format("{}", target);
