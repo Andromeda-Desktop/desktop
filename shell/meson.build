@@ -1246,6 +1246,7 @@ if build_tests
     'screen_on_time',
     'app_identity',
     'app_provider_typo',
+    'default_apps',
     'audio_glyphs',
     'audio_media_class',
     'audio_route_selection',

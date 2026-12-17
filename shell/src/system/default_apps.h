@@ -32,6 +32,9 @@ namespace default_apps {
     Category category;
     std::string_view mimeType;     // the [Default Applications] key this category is stored under
     std::string_view mainCategory; // Categories= fallback when no app declares this MimeType
+    // The types a pick also takes when the app declares them; "image/*" covers a whole media type. A type named
+    // exactly by another category stays with it (text/html is the browser's, not the editor's).
+    std::string_view family;
   };
 
   [[nodiscard]] std::span<const CategorySpec> categories();
@@ -43,9 +46,14 @@ namespace default_apps {
   // The default the desktop uses: the first entry over every mimeapps.list in XDG order (user, desktop-specific
   // such as /usr/share/applications/andromeda-mimeapps.list, system), as xdg-mime and GIO resolve it.
   [[nodiscard]] std::string effectiveDefault(Category category);
-  // The user's pick: written to ~/.config/mimeapps.list and to each ~/.config/<desktop>-mimeapps.list that sets the
-  // type, since those are read first; so the pick is what effectiveDefault() returns. `done` gets one result for all
-  // files on the main loop, with the first failed path.
+  // effectiveDefault() of every category, without empties or repeats.
+  [[nodiscard]] std::vector<std::string> effectiveDefaults();
+  // The types a pick of an app declaring `declaredMimeTypes` (MimeType=, semicolon-separated) sets: the category's
+  // key first, then each declared type in its family.
+  [[nodiscard]] std::vector<std::string> pickedTypes(Category category, std::string_view declaredMimeTypes);
+  // The user's pick for pickedTypes(): written to ~/.config/mimeapps.list and to each ~/.config/<desktop>-mimeapps.list
+  // that sets one of them, since those are read first; so the pick is what effectiveDefault() returns. `done` gets one
+  // result for all files on the main loop, with the first failed path.
   using SetDefaultDone = std::function<void(bool ok, const std::filesystem::path& failedPath)>;
   void setUserDefault(Category category, const std::string& desktopId, SetDefaultDone done = {});
 
@@ -54,10 +62,11 @@ namespace default_apps {
   [[nodiscard]] std::vector<const DesktopEntry*>
   candidatesForCategory(std::span<const DesktopEntry> entries, Category category);
 
-  // Preserves every other line and section in the file; inserts [Default Applications] if missing. False when the
-  // category is unknown: nothing is written and `done` is not called.
+  // Sets each of mimeTypes to desktopId. Preserves every other line and section in the file; inserts
+  // [Default Applications] if missing. False when mimeTypes is empty: nothing is written and `done` is not called.
   [[nodiscard]] bool setDefault(
-      const std::filesystem::path& path, Category category, const std::string& desktopId, andromeda::WriteDone done = {}
+      const std::filesystem::path& path, std::span<const std::string> mimeTypes, const std::string& desktopId,
+      andromeda::WriteDone done = {}
   );
 
 } // namespace default_apps

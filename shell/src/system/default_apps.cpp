@@ -5,6 +5,8 @@
 #include "protocols/xdg_dirs.h"
 #include "system/desktop_entry.h"
 
+#include <gio/gio.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -19,20 +21,28 @@ namespace default_apps {
 
 
     constexpr std::array<CategorySpec, 9> kCategories{{
-        {Category::WebBrowser, "x-scheme-handler/http", "WebBrowser"},
-        {Category::Mail, "x-scheme-handler/mailto", "Email"},
-        {Category::FileManager, "inode/directory", "FileManager"},
-        {Category::Terminal, "x-scheme-handler/terminal", "TerminalEmulator"},
-        {Category::TextEditor, "text/plain", "TextEditor"},
-        {Category::ImageViewer, "image/png", "Viewer"},
-        {Category::VideoPlayer, "video/mp4", "Player"},
-        {Category::MusicPlayer, "audio/mpeg", "Player"},
-        {Category::PdfViewer, "application/pdf", "Viewer"},
+        {Category::WebBrowser, "x-scheme-handler/http", "WebBrowser",
+         "x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml"},
+        {Category::Mail, "x-scheme-handler/mailto", "Email", "x-scheme-handler/mailto"},
+        {Category::FileManager, "inode/directory", "FileManager", "inode/directory"},
+        {Category::Terminal, "x-scheme-handler/terminal", "TerminalEmulator", "x-scheme-handler/terminal"},
+        {Category::TextEditor, "text/plain", "TextEditor",
+         "text/*;application/json;application/xml;application/x-shellscript;application/toml;application/x-yaml"},
+        {Category::ImageViewer, "image/png", "Viewer", "image/*"},
+        {Category::VideoPlayer, "video/mp4", "Player", "video/*"},
+        {Category::MusicPlayer, "audio/mpeg", "Player", "audio/*"},
+        {Category::PdfViewer, "application/pdf", "Viewer", "application/pdf"},
     }};
 
     std::filesystem::path configHome() {
       const std::string config = xdg::configHome();
       return config.empty() ? std::filesystem::path("/tmp") : std::filesystem::path(config);
+    }
+
+    // Equal, or one an alias of the other in the shared MIME database, as GIO reads mimeapps.list.
+    bool sameType(const std::string& a, std::string_view b) {
+      const std::string other(b);
+      return a == other || g_content_type_equals(a.c_str(), other.c_str()) == TRUE;
     }
 
     std::vector<std::string> splitMimeList(std::string_view value) {
@@ -55,9 +65,38 @@ namespace default_apps {
 
   std::span<const CategorySpec> categories() { return kCategories; }
 
+  std::vector<std::string> pickedTypes(Category category, std::string_view declaredMimeTypes) {
+    const auto it = std::ranges::find(kCategories, category, &CategorySpec::category);
+    if (it == kCategories.end()) {
+      return {};
+    }
+    const auto named = [](const CategorySpec& spec, std::string_view type) {
+      return std::ranges::contains(splitMimeList(spec.family), type);
+    };
+    const auto inFamily = [&](std::string_view type) {
+      for (const std::string& member : splitMimeList(it->family)) {
+        if (member == type || (member.ends_with("/*") && type.starts_with(std::string_view(member).substr(0, member.size() - 1)))) {
+          return true;
+        }
+      }
+      return false;
+    };
+    std::vector<std::string> types{std::string(it->mimeType)};
+    for (std::string& type : splitMimeList(declaredMimeTypes)) {
+      const bool otherOwns = std::ranges::any_of(kCategories, [&](const CategorySpec& spec) {
+        return spec.category != category && named(spec, type);
+      });
+      if (inFamily(type) && !otherOwns && !std::ranges::contains(types, type)) {
+        types.push_back(std::move(type));
+      }
+    }
+    return types;
+  }
+
   std::filesystem::path mimeAppsListPath() { return configHome() / "mimeapps.list"; }
 
   std::vector<std::string> defaultIds(const std::filesystem::path& path, Category category);
+  std::vector<std::string> defaultIdsForType(const std::filesystem::path& path, std::string_view mimeType);
 
   namespace {
     std::vector<std::string> currentDesktopPrefixes() {
@@ -78,10 +117,18 @@ namespace default_apps {
   } // namespace
 
   void setUserDefault(Category category, const std::string& desktopId, SetDefaultDone done) {
+    std::string declared;
+    if (const auto entries = desktopEntriesSnapshot()) {
+      const auto entry = std::ranges::find_if(*entries, [&](const DesktopEntry& e) { return e.id + ".desktop" == desktopId; });
+      if (entry != entries->end()) {
+        declared = entry->mimeTypes;
+      }
+    }
+    const std::vector<std::string> types = pickedTypes(category, declared);
     std::vector<std::filesystem::path> lists{mimeAppsListPath()};
     for (const std::string& prefix : currentDesktopPrefixes()) {
       std::filesystem::path list = configHome() / (prefix + "mimeapps.list");
-      if (!currentDefault(list, category).empty()) {
+      if (std::ranges::any_of(types, [&](const std::string& type) { return !defaultIdsForType(list, type).empty(); })) {
         lists.push_back(std::move(list));
       }
     }
@@ -92,7 +139,7 @@ namespace default_apps {
     };
     auto pending = std::make_shared<Pending>(Pending{lists.size(), {}, std::move(done)});
     for (const auto& list : lists) {
-      const bool queued = setDefault(list, category, desktopId, [pending, list](bool ok) {
+      const bool queued = setDefault(list, types, desktopId, [pending, list](bool ok) {
         if (!ok && pending->failedPath.empty()) {
           pending->failedPath = list;
         }
@@ -135,6 +182,17 @@ namespace default_apps {
     return {};
   }
 
+  std::vector<std::string> effectiveDefaults() {
+    std::vector<std::string> ids;
+    for (const CategorySpec& spec : kCategories) {
+      std::string id = effectiveDefault(spec.category);
+      if (!id.empty() && !std::ranges::contains(ids, id)) {
+        ids.push_back(std::move(id));
+      }
+    }
+    return ids;
+  }
+
   // The file as the next read must see it: a queued write wins over the disk.
   std::istringstream readList(const std::filesystem::path& path) {
     if (std::optional<std::string> pending = andromeda::pendingFileText(path)) {
@@ -148,9 +206,10 @@ namespace default_apps {
 
   std::vector<std::string> defaultIds(const std::filesystem::path& path, Category category) {
     const auto it = std::ranges::find(kCategories, category, &CategorySpec::category);
-    if (it == kCategories.end()) {
-      return {};
-    }
+    return it == kCategories.end() ? std::vector<std::string>{} : defaultIdsForType(path, it->mimeType);
+  }
+
+  std::vector<std::string> defaultIdsForType(const std::filesystem::path& path, std::string_view mimeType) {
     std::istringstream in = readList(path);
     std::string line;
     bool inSection = false;
@@ -163,7 +222,7 @@ namespace default_apps {
         continue;
       }
       const std::size_t eq = line.find('=');
-      if (eq == std::string::npos || line.compare(0, eq, it->mimeType) != 0) {
+      if (eq == std::string::npos || !sameType(line.substr(0, eq), mimeType)) {
         continue;
       }
       return splitMimeList(std::string_view(line).substr(eq + 1));
@@ -202,10 +261,10 @@ namespace default_apps {
   }
 
   bool setDefault(
-      const std::filesystem::path& path, Category category, const std::string& desktopId, andromeda::WriteDone done
+      const std::filesystem::path& path, std::span<const std::string> mimeTypes, const std::string& desktopId,
+      andromeda::WriteDone done
   ) {
-    const auto it = std::ranges::find(kCategories, category, &CategorySpec::category);
-    if (it == kCategories.end()) {
+    if (mimeTypes.empty()) {
       return false;
     }
     std::vector<std::string> lines;
@@ -219,7 +278,7 @@ namespace default_apps {
 
     std::optional<std::size_t> sectionStart;
     std::optional<std::size_t> sectionEnd; // exclusive
-    std::optional<std::size_t> keyLine;
+    std::vector<std::string> missing(mimeTypes.begin(), mimeTypes.end());
     for (std::size_t i = 0; i < lines.size(); ++i) {
       if (!lines[i].empty() && lines[i].front() == '[') {
         if (sectionStart.has_value() && !sectionEnd.has_value()) {
@@ -232,8 +291,15 @@ namespace default_apps {
       }
       if (sectionStart.has_value() && !sectionEnd.has_value()) {
         const std::size_t eq = lines[i].find('=');
-        if (eq != std::string::npos && lines[i].compare(0, eq, it->mimeType) == 0) {
-          keyLine = i;
+        if (eq == std::string::npos) {
+          continue;
+        }
+        // Every line of the type is rewritten, under an alias too (video/matroska for video/x-matroska): GIO takes
+        // the first one, so a line left behind would keep the old app.
+        const std::string key = lines[i].substr(0, eq);
+        if (std::ranges::any_of(mimeTypes, [&](const std::string& type) { return sameType(key, type); })) {
+          lines[i] = key + "=" + desktopId + ";";
+          std::erase_if(missing, [&](const std::string& type) { return sameType(key, type); });
         }
       }
     }
@@ -241,17 +307,18 @@ namespace default_apps {
       sectionEnd = lines.size();
     }
 
-    const std::string newLine = std::string(it->mimeType) + "=" + desktopId + ";";
-    if (keyLine.has_value()) {
-      lines[*keyLine] = newLine;
-    } else if (sectionStart.has_value()) {
-      lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(*sectionEnd), newLine);
-    } else {
+    std::vector<std::string> added;
+    for (const std::string& type : missing) {
+      added.push_back(type + "=" + desktopId + ";");
+    }
+    if (sectionStart.has_value()) {
+      lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(*sectionEnd), added.begin(), added.end());
+    } else if (!added.empty()) {
       if (!lines.empty()) {
         lines.emplace_back();
       }
       lines.emplace_back("[Default Applications]");
-      lines.push_back(newLine);
+      lines.insert(lines.end(), added.begin(), added.end());
     }
 
     std::string text;

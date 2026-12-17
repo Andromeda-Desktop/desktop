@@ -7,6 +7,7 @@
 #include "launcher/launcher_provider.h"
 #include "shell/panel/panel_manager.h"
 #include "system/app_identity.h"
+#include "system/default_apps.h"
 #include "system/desktop_entry_launch.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
@@ -17,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 
 namespace {
@@ -28,6 +30,8 @@ namespace {
   constexpr double kLocalizedNameMatchPriority = 1'500.0;
   // Below any fuzzy score: those stay within a few points of zero even with their field weights.
   constexpr double kTypoMatchScore = -1'000.0;
+  // A default app wins a tie on the match, ahead of the usage boost a typed query caps at 0.5 (search_ranker).
+  constexpr double kDefaultAppScore = 0.75;
 
   bool isWordStart(std::string_view text, std::size_t i) {
     const auto alnum = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
@@ -259,6 +263,8 @@ std::string AppProvider::actionResultId(std::string_view desktopEntryPath, std::
 
 void AppProvider::initialize() { refreshEntriesIfNeeded(); }
 
+void AppProvider::onLauncherOpened() { m_defaultAppsStale = true; }
+
 std::string AppProvider::displayName() const { return i18n::tr("launcher.providers.applications.title"); }
 
 std::vector<LauncherCategory> AppProvider::categories() const {
@@ -333,9 +339,16 @@ std::vector<LauncherResult> AppProvider::query(std::string_view text) const {
     return results;
   }
 
+  if (m_defaultAppsStale) {
+    m_defaultApps = default_apps::effectiveDefaults();
+    m_defaultAppsStale = false;
+  }
   for (const auto& entry : m_entries) {
-    const double s = scoreEntry(pattern, entry);
+    double s = scoreEntry(pattern, entry);
     if (FuzzyMatch::isMatch(s)) {
+      if (std::ranges::contains(m_defaultApps, entry.id + ".desktop")) {
+        s += kDefaultAppScore;
+      }
       scored.emplace_back(s, std::make_pair(&entry, nullptr));
     }
 
@@ -350,7 +363,18 @@ std::vector<LauncherResult> AppProvider::query(std::string_view text) const {
     }
   }
 
-  const auto cmp = [](const auto& a, const auto& b) { return a.first > b.first; };
+  // Equal scores keep one order across queries: by name, then by file.
+  const auto cmp = [](const auto& a, const auto& b) {
+    if (a.first != b.first) {
+      return a.first > b.first;
+    }
+    const auto key = [](const auto& item) {
+      const auto& [entry, action] = item.second;
+      return std::tuple(action != nullptr ? std::string_view(action->nameLower) : std::string_view(entry->nameLower),
+                        std::string_view(entry->path), action != nullptr);
+    };
+    return key(a) < key(b);
+  };
   const std::size_t limit = std::min(scored.size(), kMaxSearchResults);
   std::partial_sort(scored.begin(), scored.begin() + static_cast<std::ptrdiff_t>(limit), scored.end(), cmp);
 
