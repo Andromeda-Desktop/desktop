@@ -25,9 +25,9 @@ namespace {
   // Rulebook 9.9: items in body type, shortcuts one step down in footnote.
   TOKENS_LIVE(kMenuFontSize, Style::fontSizeBody);
   TOKENS_LIVE(kShortcutFontSize, Style::fontSizeCaption);
-  TOKENS_LIVE(kMenuGlyphSize, Style::fontSizeCaption - 1.0F);
-  // Leading check/radio column: the glyph plus a small gap before the label (or leading visual).
-  TOKENS_LIVE(kToggleSlot, kMenuGlyphSize + Style::spaceXs);
+  // Rulebook 9.9: check mark and submenu chevron 12; the check sits in a 16 column, 8 before the label.
+  TOKENS_LIVE(kMenuGlyphSize, Tokens::sizeSymbolInline);
+  TOKENS_LIVE(kToggleSlot, Tokens::sizeSymbol + Tokens::spaceP8);
 
   float safeScale(float scale) noexcept { return std::max(0.1F, scale); }
 
@@ -73,6 +73,10 @@ namespace {
   // Rulebook 9.9: check symbol accent_text; header caption 600 label_3.
   ColorSpec checkColor(bool interactive) { return colorSpecFromRole(ColorRole::AccentText, interactive ? 1.0F : 0.55F); }
   ColorSpec headerColor() { return colorSpecFromRole(ColorRole::Label3); }
+  // Only a set check or a filled radio is accent; an empty radio and the mixed minus keep the row's ink.
+  ColorSpec toggleColor(const ContextMenuControlEntry& entry) {
+    return entry.toggleState == 1 ? checkColor(entry.enabled) : itemColor(entry, entry.enabled);
+  }
   float labelSize(const ContextMenuControlEntry& entry) { return entry.header ? kHeaderFontSize : kMenuFontSize; }
   FontWeight labelWeight(const ContextMenuControlEntry& entry) {
     return entry.header ? FontWeight::SemiBold : FontWeight::Normal;
@@ -465,10 +469,11 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
         auto check = ui::glyph({
             .glyph = std::string(toggleGlyph),
             .glyphSize = kMenuGlyphSize * scale,
-            .color = checkColor(entry.enabled),
+            .color = toggleColor(entry),
         });
         check->measure(renderer);
-        check->setPosition(std::round(8.0F * scale + indent), (rowHeight - check->height()) * 0.5F);
+        check->setPosition(std::round(8.0F * scale + indent + (Tokens::sizeSymbol * scale - check->width()) * 0.5F),
+                           (rowHeight - check->height()) * 0.5F);
         row->addChild(std::move(check));
       }
       const std::string leadingGlyph =
@@ -486,11 +491,10 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
             .out = entry.glyph.empty() ? nullptr : &togglePtr,
             .glyph = leadingGlyph,
             .glyphSize = size,
-            .color = entry.glyph.empty() ? checkColor(entry.enabled) : itemColor(entry, entry.enabled),
+            .color = entry.glyph.empty() ? toggleColor(entry) : itemColor(entry, entry.enabled),
         });
         glyph->measure(renderer);
-        const float x = symbols ? 8.0F * scale + indent + (Tokens::sizeSymbol * scale - glyph->width()) * 0.5F
-                                : 8.0F * scale + indent;
+        const float x = 8.0F * scale + indent + (Tokens::sizeSymbol * scale - glyph->width()) * 0.5F;
         glyph->setPosition(std::round(x), (rowHeight - glyph->height()) * 0.5F);
         row->addChild(std::move(glyph));
       }
@@ -501,7 +505,9 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
             .text = entry.shortcut,
             .fontSize = kShortcutFontSize * scale,
             .color = colorSpecFromRole(ColorRole::Label3),
+            .maxWidth = std::round(rowWidth * 0.5F),
             .maxLines = 1,
+            .ellipsize = TextEllipsize::End,
         });
         shortcut->measure(renderer);
         const float trailing = (entry.hasSubmenu ? 30.0F : 8.0F) * scale;
@@ -569,7 +575,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
             .out = &chevronPtr,
             .glyph = m_submenuDirection == ContextSubmenuDirection::Right ? "chevron-right" : "chevron-left",
             .glyphSize = kMenuGlyphSize * scale,
-            .color = entry.enabled ? enabledItemColor() : disabledItemColor(),
+            .color = colorSpecFromRole(ColorRole::Label3, entry.enabled ? 1.0F : 0.55F),
         });
         chevron->measure(renderer);
         chevron->setPosition(rowWidth - 8.0F * scale - chevron->width(), (rowHeight - chevron->height()) * 0.5F);
@@ -634,10 +640,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
           togglePtr->setColor(ink);
         }
         if (chevronPtr != nullptr) {
-          chevronPtr->setColor(
-              highlighted ? colorSpecFromRole(ColorRole::Label1)
-                          : (interactive ? enabledItemColor() : disabledItemColor())
-          );
+          chevronPtr->setColor(colorSpecFromRole(ColorRole::Label3, interactive ? 1.0F : 0.55F));
         }
       };
 
