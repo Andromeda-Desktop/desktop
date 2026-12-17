@@ -1279,6 +1279,7 @@ if build_tests
     'gpu_cache_release',
     'plugin_update_timer',
     'surface_presence',
+    'service_readiness',
     'surface_state_commit',
     'chrome_transition',
     'clipboard_persistence_model',

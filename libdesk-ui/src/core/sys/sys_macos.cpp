@@ -57,7 +57,7 @@ namespace sys {
   double bootTimeMs() { return static_cast<double>(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1.0e6; }
 
   void takeServiceNotifySocket() {}
-  void notifyServiceReady() {}
+  ServiceReadyResult notifyServiceReady() { return ServiceReadyResult::NotPending; }
 
   double processStartBootMs() {
     kinfo_proc info{};
