@@ -17,6 +17,8 @@ namespace shelf {
     using Entries = std::vector<FilesProvider::RecentEntry>;
     constexpr int kResults = 100;
     constexpr int kScan = 20000;
+    // Match Files' upper bound for the shared recent-files history.
+    constexpr std::size_t kExpandedRecents = 200;
 
     bool indexed(const fs::path& dir, Entries& entries) {
       IndexClient client;
@@ -70,9 +72,10 @@ namespace shelf {
     return {};
   }
 
-  Listing list(Tab tab, const std::string& screenshots, const std::string& needle) {
+  Listing list(Tab tab, const std::string& screenshots, const std::string& needle, bool expanded) {
     Listing out;
     Entries rows;
+    const std::size_t cap = expanded && tab == Tab::Recent ? kExpandedRecents : kResults;
     const auto search = StringUtils::toLower(needle);
     const auto matches = [&](const fs::path& path) {
       return search.empty() || StringUtils::toLower(path.filename().string()).contains(search);
@@ -82,7 +85,7 @@ namespace shelf {
       const auto recent = FilesProvider::recentEntries();
       for (const auto& entry : *recent) {
         if (validPath(entry.second) && matches(entry.second) && fs::is_regular_file(entry.second, ec)) rows.push_back(entry);
-        if (rows.size() == kResults) break;
+        if (rows.size() == cap) break;
       }
     } else {
       const auto dir = folder(tab, screenshots);
@@ -99,9 +102,9 @@ namespace shelf {
         std::ranges::partial_sort(rows, rows.begin() + std::min<std::size_t>(rows.size(), kResults), std::greater<>{});
       }
     }
-    out.limited |= rows.size() >= kResults;
+    out.limited |= rows.size() >= cap;
     for (const auto& [time, path] : rows) {
-      if (out.paths.size() >= kResults) break;
+      if (out.paths.size() >= cap) break;
       const auto label = day(time);
       if (out.groups.empty() || out.groups.back() != label) {
         out.groups.push_back(label);

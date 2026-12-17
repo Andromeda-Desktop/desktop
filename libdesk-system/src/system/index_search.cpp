@@ -1,4 +1,4 @@
-#include "index_search.h"
+#include "system/index_search.h"
 
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -32,22 +32,35 @@ void IndexSearch::disconnect() {
 }
 
 void IndexSearch::query(const std::string& text, std::string_view kind, Answer done) {
-  send(text, kind, std::move(done), 0);
+  send(text, kind, [done = std::move(done)](const std::string& resultText, Status, Rows rows) {
+    done(resultText, std::move(rows));
+  }, 0);
 }
 
 void IndexSearch::search(const std::string& text, std::string_view kind, Answer done) {
+  searchWithStatus(text, kind, [done = std::move(done)](const std::string& resultText, Status, Rows rows) {
+    done(resultText, std::move(rows));
+  });
+}
+
+void IndexSearch::searchWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done) {
   m_debounce.start(kSearchDebounce, [this, text, kind = std::string(kind), done = std::move(done)]() mutable {
     send(text, kind, std::move(done), ++m_searches);
   });
 }
 
-void IndexSearch::send(const std::string& text, std::string_view kind, Answer done, std::uint64_t search) {
+void IndexSearch::cancelSearch() {
+  m_debounce.stop();
+  ++m_searches;
+}
+
+void IndexSearch::send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search) {
   if (!m_client.query(kLimit, text, kind)) {
     kLog.debug("andromeda-index not reachable");
     for (Asked& asked : std::exchange(m_asked, {})) {
-      answered(std::move(asked), {});
+      answered(std::move(asked), {}, Status::Unavailable);
     }
-    done(text, {});
+    done(text, Status::Unavailable, {});
     return;
   }
   m_asked.push_back({.text = text, .done = std::move(done), .search = search});
@@ -81,12 +94,13 @@ void IndexSearch::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx)
   });
   if (!open) {
     for (Asked& asked : std::exchange(m_asked, {})) {
-      answered(std::move(asked), {});
+      answered(std::move(asked), {}, Status::Unavailable);
     }
   }
 }
 
-void IndexSearch::answered(Asked asked, std::vector<std::string> paths) {
+void IndexSearch::answered(Asked asked, std::vector<std::string> paths, Status status) {
+  asked.status = status;
   const std::uint64_t answer = m_answers++;
   const bool stat = !superseded(asked) && !paths.empty();
   m_statting.emplace(answer, std::move(asked));
@@ -118,7 +132,7 @@ void IndexSearch::deliver(std::uint64_t answer, Rows rows) {
     auto node = m_statting.extract(m_delivered);
     ++m_delivered;
     if (!superseded(node.mapped())) {
-      node.mapped().done(node.mapped().text, std::move(ready));
+      node.mapped().done(node.mapped().text, node.mapped().status, std::move(ready));
     }
   }
 }

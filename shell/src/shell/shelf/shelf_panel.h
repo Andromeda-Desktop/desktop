@@ -6,6 +6,7 @@
 #include "shell/shelf/listing.h"
 #include "shell/shelf/shelf_edge.h"
 #include "shell/shelf/shelf_store.h"
+#include "system/index_search.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
 #include "platform/input_events.h"
@@ -14,6 +15,7 @@
 
 class Button;
 class DragIconSurface;
+class FileModelView;
 class Input;
 class QuickLookClient;
 class Segmented;
@@ -26,6 +28,7 @@ namespace shelf {
     ~ShelfPanel() override;
     void start(DirectoryWatcher&);
     void lock(bool);
+    [[nodiscard]] PollSource& indexPollSource() noexcept { return m_index; }
     bool pointer(const PointerEvent& event) { return m_edge.pointer(event); }
 
     void create() override;
@@ -50,6 +53,21 @@ namespace shelf {
     void choose(bool tray, std::size_t index, bool focus);
     void open(std::filesystem::path);
     void showAll();
+    void setExpanded(bool);
+    void syncBrowseChrome();
+    void refreshBreadcrumbs();
+    void syncResultsHeading();
+    void choosePlace(std::size_t);
+    void openPlacesMenu();
+    void browseBack();
+    void goBrowse(std::filesystem::path, bool resetSearch = true, bool rememberBack = true);
+    void showBrowseLocation();
+    void presentFolder(bool preserveSelection);
+    void setSearchScope(bool indexed);
+    void invalidateSearch();
+    void requestIndexed();
+    void showIndexUnavailable();
+    void clearPress();
     void releaseImages();
     void syncImages(Renderer&);
     void onDrag(const ShellWaylandConnection::ShelfDrag&);
@@ -67,12 +85,41 @@ namespace shelf {
     Store m_store;
     Edge m_edge;
     Timer m_search;
+    Timer m_indexDeadline;
+    IndexSearch m_index;
     Tab m_tab = Tab::Recent;
-    bool m_open = false, m_inTray = false, m_queued = false;
-    std::size_t m_index = 0;
+    bool m_open = false, m_inTray = false, m_queued = false, m_expanded = false;
+    bool m_searchIndexed = false, m_browseRail = false, m_transitionPending = false;
+    DirectoryWatcher* m_dirs = nullptr;
+    std::unique_ptr<FileModelView> m_browseView;
+    std::filesystem::path m_browseDirectory;
+    std::array<std::optional<std::filesystem::path>, 3> m_browseLocations;
+    std::vector<std::filesystem::path> m_backHistory;
+    struct Transition {
+      Tab tab;
+      std::string query;
+      bool indexed = false;
+    };
+    struct BrowseResume {
+      Tab compactTab;
+      std::string compactQuery;
+      Transition browse;
+    };
+    std::optional<BrowseResume> m_browseResume;
+    std::optional<Transition> m_transition;
+    std::optional<InputRect> m_compactAnchor;
+    std::size_t m_selectedIndex = 0;
     std::uint64_t m_sequence = 0;
     std::string m_query;
     Listing m_listing;
+    struct CompactView {
+      Tab tab;
+      std::string query;
+      Listing listing;
+      std::size_t index;
+      float offset;
+    };
+    std::optional<CompactView> m_compactView;
     std::array<Listing, 3> m_last;
     Paths m_held;
     // Only visible positions survive until the next layout, never the entire listing.
@@ -84,7 +131,23 @@ namespace shelf {
     Flex* m_header = nullptr;
     Button* m_bundle = nullptr;
     Button* m_more = nullptr;
+    Button* m_expand = nullptr;
+    Flex* m_pathRow = nullptr;
+    Flex* m_crumbs = nullptr;
+    Flex* m_placesRail = nullptr;
+    Flex* m_scopeRow = nullptr;
+    Button* m_placesMenu = nullptr;
+    Button* m_back = nullptr;
+    Button* m_parent = nullptr;
+    Button* m_retryIndex = nullptr;
+    Segmented* m_scopeControl = nullptr;
+    Label* m_scopeNote = nullptr;
+    std::array<Button*, 4> m_placeButtons{};
+    std::optional<bool> m_recentScopeLabel;
+    float m_browseWidth = 0.0F;
     Label* m_status = nullptr;
+    Label* m_resultsTitle = nullptr;
+    Label* m_resultsCount = nullptr;
     VirtualGridView* m_tray = nullptr;
     VirtualGridView* m_grid = nullptr;
     Segmented* m_tabs = nullptr;

@@ -21,7 +21,10 @@ struct FileInfo;
 // each reaches the callback of its request (an empty answer when the daemon is gone).
 class IndexSearch final : public PollSource {
 public:
-  using Answer = std::function<void(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows)>;
+  using Rows = std::vector<std::shared_ptr<const FileInfo>>;
+  enum class Status : std::uint8_t { Answered, Unavailable };
+  using Answer = std::function<void(const std::string& text, Rows rows)>;
+  using DetailedAnswer = std::function<void(const std::string& text, Status status, Rows rows)>;
 
   IndexSearch() = default;
   ~IndexSearch() override;
@@ -34,6 +37,11 @@ public:
   // A typed search: sent kSearchDebounce after the last call, and it supersedes every earlier search, whose
   // answers are then read without a stat and reach no callback.
   void search(const std::string& text, std::string_view kind, Answer done);
+  // Same search, retaining the distinction between zero hits and connection failure.
+  void searchWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done);
+  // Stop the debounce and immediately ignore already-sent typed searches.
+  // Plain query() callers still receive their answers.
+  void cancelSearch();
 
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
 
@@ -45,14 +53,14 @@ private:
 
   struct Asked {
     std::string text;
-    Answer done;
+    DetailedAnswer done;
+    Status status = Status::Answered;
     std::uint64_t search; // 0 for query(); else this search's number, superseded once a later search is sent
   };
-  using Rows = std::vector<std::shared_ptr<const FileInfo>>;
-  void send(const std::string& text, std::string_view kind, Answer done, std::uint64_t search);
+  void send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search);
   [[nodiscard]] bool superseded(const Asked& asked) const { return asked.search != 0 && asked.search != m_searches; }
   // Answers are statted on a thread (a cold answer took 15-84 ms) and reach their callbacks in request order.
-  void answered(Asked asked, std::vector<std::string> paths);
+  void answered(Asked asked, std::vector<std::string> paths, Status status = Status::Answered);
   void deliver(std::uint64_t answer, Rows rows);
 
   IndexClient m_client;
