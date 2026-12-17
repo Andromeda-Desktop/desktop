@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """andromeda-fileops over a private session bus: a copy conflict answered with ResolveConflict, Undo, Trash and
-Restore. Run: dbus-run-session -- system/tests/fileops_bus.py [andromeda-fileops binary]."""
+Restore, and typed worker errors for permission changes. Run: dbus-run-session -- system/tests/fileops_bus.py [andromeda-fileops binary]."""
 import os
 import subprocess
 import sys
@@ -80,9 +80,36 @@ def main():
         until_state(restore, "done")
         if (tmp / "dst/a").read_text() != "old":
             fail("restore did not put the file back", log)
+        props = "org.freedesktop.DBus.Properties"
+
+        def fields(job):
+            return call(job, props, "GetAll", "(s)", (f"{NAME}.Job",))[0]
+
+        fixture = tmp / "src/a"
+        fixture.chmod(0o600)
+        mode = start("SetPermissions", "(aayuub)", ([b(fixture)], 0o644, 0o777, False))
+        until_state(mode, "done")
+        if fixture.stat().st_mode & 0o777 != 0o644 or fields(mode)["ErrorCode"]:
+            fail("successful permission change did not settle cleanly", log)
+
+        # First file changes, second one vanished. Report the partial change, not an admin retry.
+        partial = start("SetPermissions", "(aayuub)", ([b(fixture), b(tmp / "gone")], 0o600, 0o777, False))
+        until_state(partial, "failed")
+        if fixture.stat().st_mode & 0o777 != 0o600 or fields(partial)["ErrorCode"] or not fields(partial)["Undoable"]:
+            fail("partial non-permission failure was misclassified", log)
+
+        if os.geteuid() != 0:
+            original_owner = fixture.stat().st_uid
+            denied = start("SetOwner", "(aayuub)", ([b(fixture)], 0, 0xFFFFFFFF, False))
+            until_state(denied, "failed")
+            if fields(denied)["ErrorCode"] != "permission-denied" or fixture.stat().st_uid != original_owner:
+                fail("the accepted ownership job did not report its final permission failure", log)
+        else:
+            print("SKIP owner denial: run unprivileged")
         print("PASS")
     finally:
         daemon.terminate()
+        daemon.wait()
 
 
 main()

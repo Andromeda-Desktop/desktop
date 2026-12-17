@@ -275,13 +275,35 @@ std::unique_ptr<Node> GetInfoSheet::build(float scale) {
       body->addChild(buildVersions(s));
     }
   }
-  if (!m_error.empty()) {
-    body->addChild(ui::label({.text = m_error, .fontSize = Style::fontSizeCaption * s,
-                              .color = colorSpecFromRole(ColorRole::DangerText), .maxLines = 3}));
+  const auto status = [&](std::string message, ColorRole role) {
+    body->addChild(ui::label({.text = std::move(message), .fontSize = Style::fontSizeCaption * s,
+                              .color = colorSpecFromRole(role), .maxLines = 3}));
+  };
+  if (m_permissionFeedback.applying()) {
+    status(i18n::tr("files.getinfo.applying-access"), ColorRole::Label2);
+  } else {
+    const auto& groups = m_permissionFeedback.groups();
+    if (m_permissionFeedback.changed() && std::ranges::any_of(groups, [](const auto& group) { return !group.error.empty(); })) {
+      status(i18n::tr("files.getinfo.partial-access"), ColorRole::DangerText);
+    }
+    for (const auto& group : groups) {
+      if (!group.error.empty()) {
+        status(group.error, ColorRole::DangerText);
+      }
+    }
+    if (m_permissionFeedback.authorizing()) {
+      status(i18n::tr("files.admin.waiting-password"), ColorRole::Label2);
+    } else if (m_permissionFeedback.retryInvalidated()) {
+      status(i18n::tr("files.getinfo.scope-changed"), ColorRole::Label2);
+    } else if (!m_permissionFeedback.retryMessage().empty()) {
+      status(m_permissionFeedback.retryMessage(), ColorRole::Label2);
+    }
   }
-  if (m_admin.has_value()) {
+  if (const auto group = m_permissionFeedback.retry()) {
     body->addChild(ui::button({.text = i18n::tr("files.getinfo.change-admin"), .variant = ButtonVariant::Default,
-                               .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { changeAsAdmin(); }); }}));
+                               .onClick = [this, group = *group] {
+                                 DeferredCall::callLaterIfAlive(m_alive, [this, group] { changeAsAdmin(group); });
+                               }}));
   }
   sheet->addChild(std::move(body));
 
@@ -363,33 +385,30 @@ std::unique_ptr<Node> GetInfoSheet::buildVersions(float s) {
   return box;
 }
 
-void GetInfoSheet::failed(const std::string& error, AdminChange change) {
-  m_error = error;
-  // EPERM: the items belong to another user; root can make the change after polkit asks.
-  if (error.find("Operation not permitted") != std::string::npos || error.find("os error 1)") != std::string::npos) {
-    m_admin = std::move(change);
-    m_error = i18n::tr("files.getinfo.other-user");
+void GetInfoSheet::changeFinished(std::size_t group, std::string error, bool denied, bool changed) {
+  if (m_permissionFeedback.finish(group, std::move(error), denied, changed)) {
+    load();
+    later(m_rebuild);
   }
-  load();
-  later(m_rebuild);
 }
 
-void GetInfoSheet::changeAsAdmin() {
-  if (!m_admin.has_value()) {
+void GetInfoSheet::changeAsAdmin(std::size_t group) {
+  if (!m_permissionFeedback.beginRetry(group)) {
     return;
   }
+  const AdminChange& change = m_changes[group];
   const char* override = std::getenv("ANDROMEDA_FILEOPS_ADMIN"); // tests point this at a stand-in
   const std::string helper = override != nullptr && *override != '\0' ? override : "/usr/lib/andromeda/andromeda-fileops-admin";
   const auto id = [](std::optional<std::uint32_t> v) { return v.has_value() ? std::to_string(*v) : std::string("-"); };
   std::vector<std::string> args{"pkexec", helper};
-  if (const auto* mode = std::get_if<ModeChange>(&m_admin->what)) {
+  if (const auto* mode = std::get_if<ModeChange>(&change.what)) {
     args.insert(args.end(), {"chmod", std::format("{:o}", mode->mode), std::format("{:o}", mode->mask)});
   } else {
-    const auto& owner = std::get<OwnerChange>(m_admin->what);
+    const auto& owner = std::get<OwnerChange>(change.what);
     args.insert(args.end(), {"chown", id(owner.uid), id(owner.gid)});
   }
-  args.emplace_back(m_admin->recursive ? "1" : "0");
-  for (const auto& p : m_admin->paths) {
+  args.emplace_back(change.recursive ? "1" : "0");
+  for (const auto& p : change.paths) {
     args.push_back(p.string());
   }
   std::vector<const char*> argv;
@@ -400,12 +419,11 @@ void GetInfoSheet::changeAsAdmin() {
   GError* error = nullptr;
   GSubprocess* proc = g_subprocess_newv(argv.data(), static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE), &error);
   if (proc == nullptr) {
-    m_error = i18n::tr("files.getinfo.ask-failed", "error", error->message);
+    m_permissionFeedback.finishRetry(false, i18n::tr("files.getinfo.ask-failed", "error", error->message));
     g_error_free(error);
     later(m_rebuild);
     return;
   }
-  m_error = i18n::tr("files.admin.waiting-password");
   later(m_rebuild);
   struct Ctx {
     GetInfoSheet* self;
@@ -424,11 +442,11 @@ void GetInfoSheet::changeAsAdmin() {
           GetInfoSheet* self = ctx->self;
           // pkexec exits 126 when the user dismissed the password dialog.
           const bool dismissed = ran && g_subprocess_get_if_exited(p) && g_subprocess_get_exit_status(p) == 126;
-          self->m_error = ok ? std::string() : dismissed ? i18n::tr("files.getinfo.no-change")
-                                                         : err != nullptr && *err != '\0' ? std::string(err) : i18n::tr("files.admin.change-failed");
-          if (ok) {
-            self->m_admin.reset();
-          }
+          const std::string message = ok ? std::string()
+                                          : dismissed ? i18n::tr("files.getinfo.approval-cancelled")
+                                          : err != nullptr && *err != '\0' ? std::string(err)
+                                                                           : i18n::tr("files.admin.change-failed");
+          self->m_permissionFeedback.finishRetry(ok, message);
           self->load();
           self->later(self->m_rebuild);
         }
@@ -528,7 +546,7 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
     auto row = field(label, s);
     row->addChild(ui::select({.options = std::move(options), .selectedIndex = selected,
                               .placeholder = i18n::tr("files.getinfo.mixed"), .fontSize = Style::fontSizeBody * s,
-                              .controlHeight = Style::controlHeight * s,
+                              .controlHeight = Style::controlHeight * s, .enabled = !m_permissionFeedback.busy(),
                               .onSelectionChanged = [ids, pick = std::move(pick)](std::size_t i, std::string_view) {
                                 if (i < ids.size()) {
                                   pick(ids[i].first);
@@ -554,7 +572,7 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
     }
     auto row = field(names[static_cast<std::size_t>(cls)], s);
     row->addChild(ui::segmented({.options = std::move(options), .selectedIndex = selected, .scale = s, .compact = true,
-                                 .onChange = [this, cls](std::size_t index) {
+                                 .enabled = !m_permissionFeedback.busy(), .onChange = [this, cls](std::size_t index) {
                                    if (index < 3) {
                                      setAccess(cls, static_cast<int>(index));
                                    }
@@ -563,7 +581,8 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
   }
   const auto check = [&](const std::string& label, bool checked, std::function<void(bool)> set) {
     auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-    row->addChild(ui::checkbox({.checked = checked, .scale = s, .onChange = std::move(set)}));
+    row->addChild(ui::checkbox({.checked = checked, .enabled = !m_permissionFeedback.busy(), .scale = s,
+                                .onChange = std::move(set)}));
     row->addChild(ui::label({.text = std::string(label), .fontSize = Style::fontSizeBody * s,
                              .color = colorSpecFromRole(ColorRole::Label1)}));
     box->addChild(std::move(row));
@@ -572,7 +591,10 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
     const bool runs = std::ranges::all_of(m_items, [](const Item& i) { return (i.mode & 0111) != 0; });
     check(i18n::tr("files.getinfo.allow-run"), runs, [this](bool on) { setRun(on); });
   } else {
-    check(i18n::tr("files.getinfo.apply-enclosed"), m_recursive, [this](bool on) { m_recursive = on; });
+    check(i18n::tr("files.getinfo.apply-enclosed"), m_permissionFeedback.recursive(), [this](bool on) {
+      m_permissionFeedback.setRecursive(on);
+      later(m_rebuild);
+    });
   }
   if (m_items.size() > 1) {
     box->addChild(ui::label({.text = i18n::tr("files.getinfo.applies-all", "count", m_items.size()),
@@ -581,84 +603,73 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
   return box;
 }
 
-void GetInfoSheet::apply(AdminChange change, const std::vector<Item>& before) {
-  if (m_adminSink) {
-    // The sheet shows the change at once; a helper error puts the old values back (the toast says why).
-    m_adminSink(change, [this, alive = std::weak_ptr<bool>(m_alive), paths = change.paths, before](const std::string& error) {
-      if (alive.expired() || error.empty()) {
-        return;
-      }
-      for (Item& item : m_items) {
-        const auto was = std::ranges::find(before, item.path, &Item::path);
-        if (was != before.end() && std::ranges::contains(paths, item.path)) {
-          item.mode = was->mode;
-          item.uid = was->uid;
-          item.gid = was->gid;
-        }
-      }
-      later(m_rebuild);
-    });
+void GetInfoSheet::apply(std::vector<AdminChange> changes) {
+  if (changes.empty() || m_permissionFeedback.busy() || (m_ops == nullptr && !m_adminSink)) {
     return;
   }
-  auto done = [this, change](const std::string&, const std::string& error) {
-    if (!error.empty()) {
-      failed(error, change);
+  m_changes = std::move(changes);
+  m_permissionFeedback.begin(m_changes.size());
+  for (std::size_t group = 0; group < m_changes.size(); ++group) {
+    const AdminChange& change = m_changes[group];
+    auto finish = [this, alive = std::weak_ptr<bool>(m_alive), group](std::string error, bool denied, bool changed) {
+      if (!alive.expired()) {
+        changeFinished(group, std::move(error), denied, changed);
+      }
+    };
+    if (m_adminSink) {
+      m_adminSink(change, [finish](const std::string& error) { finish(error, false, error.empty()); });
+      continue;
     }
-  };
-  if (const auto* mode = std::get_if<ModeChange>(&change.what)) {
-    m_ops->setPermissions(change.paths, mode->mode, mode->mask, change.recursive, std::move(done));
-  } else {
-    const auto& owner = std::get<OwnerChange>(change.what);
-    m_ops->setOwner(change.paths, owner.uid, owner.gid, change.recursive, std::move(done));
+    auto started = [ops = m_ops, finish](const std::string& job, const std::string& error) {
+      if (job.empty()) {
+        finish(error.empty() ? i18n::tr("files.admin.change-failed") : error, false, false);
+        return;
+      }
+      ops->waitForFinished(job, [finish](const FileOpsClient::Job& result) {
+        const bool ok = result.state == "done";
+        const bool denied = !ok && result.errorCode == "permission-denied";
+        finish(ok ? std::string() : result.error.empty() ? result.state : result.error, denied, result.undoable);
+      });
+    };
+    if (const auto* mode = std::get_if<ModeChange>(&change.what)) {
+      m_ops->setPermissions(change.paths, mode->mode, mode->mask, change.recursive, std::move(started));
+    } else {
+      const auto& owner = std::get<OwnerChange>(change.what);
+      m_ops->setOwner(change.paths, owner.uid, owner.gid, change.recursive, std::move(started));
+    }
   }
+  later(m_rebuild);
 }
 
 void GetInfoSheet::setOwner(OwnerChange change) {
-  if (m_ops == nullptr && !m_adminSink) {
-    return;
-  }
-  const std::vector<Item> before = m_items;
   std::vector<fs::path> paths;
-  for (Item& item : m_items) {
+  for (const Item& item : m_items) {
     paths.push_back(item.path);
-    item.uid = change.uid.value_or(item.uid);
-    item.gid = change.gid.value_or(item.gid);
   }
-  apply({.paths = std::move(paths), .what = change, .recursive = m_recursive}, before);
-  later(m_rebuild);
+  apply({{.paths = std::move(paths), .what = change, .recursive = m_permissionFeedback.recursive()}});
 }
 
 void GetInfoSheet::setAccess(int cls, int access) {
   const auto [mode, mask] = accessBits(static_cast<PermClass>(cls), static_cast<Access>(access));
-  if (m_ops == nullptr && !m_adminSink) {
-    return;
-  }
-  const std::vector<Item> before = m_items;
   std::vector<fs::path> paths;
-  for (Item& item : m_items) {
+  for (const Item& item : m_items) {
     paths.push_back(item.path);
-    item.mode = (item.mode & ~mask) | (mode & mask);
   }
-  apply({.paths = std::move(paths), .what = ModeChange{.mode = mode, .mask = mask}, .recursive = m_recursive}, before);
-  later(m_rebuild);
+  apply({{.paths = std::move(paths), .what = ModeChange{.mode = mode, .mask = mask}, .recursive = m_permissionFeedback.recursive()}});
 }
 
 void GetInfoSheet::setRun(bool allow) {
-  if (m_ops == nullptr && !m_adminSink) {
-    return;
-  }
   // Each file gets x where it reads: one job per distinct mode keeps the rule exact.
-  const std::vector<Item> before = m_items;
   std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<fs::path>> jobs;
-  for (Item& item : m_items) {
+  for (const Item& item : m_items) {
     const auto [mode, mask] = runBits(item.mode, allow);
-    item.mode = (item.mode & ~mask) | (mode & mask);
     jobs[{mode, mask}].push_back(item.path);
   }
+  std::vector<AdminChange> changes;
   for (auto& [bits, paths] : jobs) {
-    apply({.paths = std::move(paths), .what = ModeChange{.mode = bits.first, .mask = bits.second}}, before);
+    changes.push_back({.paths = std::move(paths), .what = ModeChange{.mode = bits.first, .mask = bits.second}});
   }
-  later(m_rebuild);
+  apply(std::move(changes));
 }
 
 std::unique_ptr<Node> GetInfoSheet::buildChecksums(float s) {

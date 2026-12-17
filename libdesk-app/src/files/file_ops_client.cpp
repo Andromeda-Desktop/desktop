@@ -297,16 +297,21 @@ void FileOpsClient::startWithResult(const char* method, std::function<void(sdbus
           }
           return;
         }
-        m_finishWaiters[job] = [finished](const Job& j) {
-          if (finished) {
+        if (finished) {
+          waitForFinished(job, [finished](const Job& j) {
             finished(j.state == "done" ? j.result : std::string(), j.state == "done" ? std::string() : j.error.empty() ? j.state : j.error);
-          }
-        };
-        // The job may have settled before this reply came back.
-        if (const Job* j = this->job(job); j != nullptr && j->finished() && !m_settling.contains(job)) {
-          notify(*j);
+          });
         }
       });
+}
+
+void FileOpsClient::waitForFinished(const std::string& path, JobChanged done) {
+  // Don't replay the global notification when a job settled before the method reply.
+  if (const Job* j = job(path); j != nullptr && j->finished() && !m_settling.contains(path)) {
+    done(*j);
+    return;
+  }
+  m_finishWaiters[path] = std::move(done);
 }
 
 void FileOpsClient::trash(const std::vector<std::filesystem::path>& sources, Started done) {
@@ -497,6 +502,7 @@ void FileOpsClient::apply(Job& job, const std::map<std::string, sdbus::Variant>&
   read("TotalBytes", job.totalBytes);
   read("DoneBytes", job.doneBytes);
   read("Error", job.error);
+  read("ErrorCode", job.errorCode);
   read("Undoable", job.undoable);
   read("Result", job.result);
   if (const auto it = props.find("Moves"); it != props.end()) {

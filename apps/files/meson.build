@@ -105,6 +105,8 @@ executable('andromeda-files', 'src/main.cpp',
 
 test('permission_access', executable('permission_access_test', 'tests/permission_access_test.cpp',
   link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
 test('archive_listing', executable('archive_listing_test', 'tests/archive_listing_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('server_url', executable('server_url_test', 'tests/server_url_test.cpp', link_with: _files_lib,

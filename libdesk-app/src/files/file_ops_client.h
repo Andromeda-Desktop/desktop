@@ -32,6 +32,7 @@ public:
     std::filesystem::path current;
     std::filesystem::path destination; // copy, move, link, extract; empty for other jobs
     std::string error;
+    std::string errorCode; // machine-readable worker error; empty on older daemons
     std::optional<std::pair<std::filesystem::path, std::filesystem::path>> conflict; // source, existing target
     // Conflict k of m: the question asked now (1-based, 0 before the first); m = 0 when unknown.
     std::uint64_t conflictIndex = 0;
@@ -54,6 +55,8 @@ public:
   // jobPath empty on error.
   using Started = std::function<void(const std::string& jobPath, const std::string& error)>;
   using JobChanged = std::function<void(const Job& job)>;
+  // Register from Started, after the service has returned a nonempty job path.
+  void waitForFinished(const std::string& path, JobChanged done);
   using StartFailed = std::function<void(const std::string& reason, std::function<void()> retry)>;
   // Every call `issue` makes reports a refused start to `onFailed` (retry is empty unless the daemon was not running;
   // it replays that call with the same reporting). A call made outside it reports only through its own `done`.
