@@ -1,15 +1,26 @@
 // Runs under dbus-run-session (meson.build): a private session bus.
 #include "app/single_instance.h"
 #include "dbus/session_bus.h"
+#include "protocols/bus_names.h"
 
 #include <atomic>
+#include <map>
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
 #include <print>
+#include <string_view>
 #include <thread>
+#include <tuple>
 
 namespace {
+  constexpr auto kOpenService = "dev.andromeda.DocumentOpenTest";
+  constexpr auto kOpenPath = "/dev/andromeda/DocumentOpenTest";
+  constexpr auto kAppInterface = "org.freedesktop.Application";
+  constexpr auto kProbeInterface = "dev.andromeda.DocumentOpenTest.Probe";
+  using PlatformData = std::map<std::string, sdbus::Variant>;
+  using Snapshot = std::tuple<std::vector<std::string>, std::string, unsigned, unsigned>;
+
   int g_failures = 0;
 
   void expect(bool ok, const char* what) {
@@ -29,9 +40,90 @@ namespace {
     }
     return true;
   }
+  int serveDocumentOpen() {
+    SessionBus bus;
+    SingleInstance instance(&bus, kOpenService);
+    std::mutex lock;
+    Snapshot snapshot;
+    std::atomic<bool> done = false;
+    if (instance.claim({}, {
+                            .activate = [&](const std::string&) {
+                              const std::scoped_lock guard(lock);
+                              ++std::get<3>(snapshot);
+                            },
+                            .open = [&](const std::vector<std::string>& uris, const std::string& token) {
+                              const std::scoped_lock guard(lock);
+                              std::get<0>(snapshot) = uris;
+                              std::get<1>(snapshot) = token;
+                              ++std::get<2>(snapshot);
+                            },
+                        }) != SingleInstance::Role::Primary) {
+      return 1;
+    }
+    auto probe = sdbus::createObject(bus.connection(), sdbus::ObjectPath{kOpenPath});
+    probe->addVTable(
+             sdbus::registerMethod("Snapshot").implementedAs([&] {
+               const std::scoped_lock guard(lock);
+               return snapshot;
+             }),
+             sdbus::registerMethod("Finish").implementedAs([&] { done = true; })
+    ).forInterface(kProbeInterface);
+    bus.connection().enterEventLoopAsync();
+    const bool finished = waitFor([&] { return done.load(); });
+    bus.connection().leaveEventLoop();
+    return finished ? 0 : 1;
+  }
+
+  int exerciseDocumentOpen() {
+    SessionBus bus;
+    auto daemon = sdbus::createProxy(
+        bus.connection(), sdbus::ServiceName{busname::kDaemon}, sdbus::ObjectPath{busname::kDaemonPath}
+    );
+    bool owned = true;
+    daemon->callMethod("NameHasOwner").onInterface(busname::kDaemon).withArguments(kOpenService)
+        .storeResultsTo(owned);
+    expect(!owned, "the selected service is not running before the first Open");
+    auto selected = sdbus::createProxy(
+        bus.connection(), sdbus::ServiceName{kOpenService}, sdbus::ObjectPath{kOpenPath}
+    );
+    const auto open = [&](const std::vector<std::string>& uris, const PlatformData& data) {
+      selected->callMethod("Open").onInterface(kAppInterface).withTimeout(std::chrono::seconds(5))
+          .withArguments(uris, data);
+      Snapshot observed;
+      selected->callMethod("Snapshot").onInterface(kProbeInterface)
+          .storeResultsTo(std::get<0>(observed), std::get<1>(observed), std::get<2>(observed), std::get<3>(observed));
+      return observed;
+    };
+
+    const std::vector<std::string> cold{"file:///tmp/a%20name.mp4", "file:///tmp/%E2%82%AC.pdf", "https://example.invalid/a?x=%26"};
+    expect(open(cold, {{"activation-token", sdbus::Variant{std::string("startup-only")}},
+                       {"desktop-startup-id", sdbus::Variant{std::string("legacy")}}})
+               == Snapshot{cold, "startup-only", 1, 0},
+           "cold standard Open starts the exact service and sends one ordered batch, not Activate");
+    const std::vector<std::string> warm{"file:///tmp/warm%3Bname.mp4"};
+    expect(open(warm, {}) == Snapshot{warm, "", 2, 0},
+           "warm Open does not inherit a previous request's token");
+    expect(open(warm, {{"activation-token", sdbus::Variant{42U}},
+                       {"desktop-startup-id", sdbus::Variant{std::string("legacy")}}})
+               == Snapshot{warm, "legacy", 3, 0},
+           "malformed token falls back to a valid startup-id without dropping the file");
+    expect(open(warm, {{"activation-token", sdbus::Variant{42U}}}) == Snapshot{warm, "", 4, 0},
+           "malformed token alone confers nothing and Open still delivers once");
+    selected->callMethod("Finish").onInterface(kProbeInterface);
+    if (g_failures == 0) {
+      std::println("PASS standard document Open: cold activation, warm batches and malformed/absent platform data");
+    }
+    return g_failures == 0 ? 0 : 1;
+  }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--document-open-service") {
+    return serveDocumentOpen();
+  }
+  if (argc == 2 && std::string_view(argv[1]) == "--document-open-client") {
+    return exerciseDocumentOpen();
+  }
   constexpr const char* kId = "dev.andromeda.SingleInstanceTest";
   expect(SingleInstance::objectPathFor("dev.andromeda.My-App") == "/dev/andromeda/My_App", "app id maps to a path");
 
