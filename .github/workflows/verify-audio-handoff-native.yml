@@ -1,0 +1,173 @@
+# Isolated exact-tree runner; synthetic policy/stream test only, no hardware or installed login.
+name: Verify Andromeda live audio handoff
+on:
+  push:
+    branches: [ci/audit-audio-handoff-native]
+    paths: [.github/workflows/verify-audio-handoff-native.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  route:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Gate carrier identity and restore exact product tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
+          tree=30c34a9295a1ad035088ba6a658400f43fe7e5fb
+          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/verify-audio-handoff-native.yml
+          git checkout --detach "$base"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+          git diff --exit-code --quiet HEAD --
+          mkdir -p "$RUNNER_TEMP/audio-handoff" "$RUNNER_TEMP/audio-proof"
+          cat >"$RUNNER_TEMP/audio-handoff/probe.sh" <<'AUDIO_HANDOFF_PROBE'
+          #!/usr/bin/env bash
+          # Disposable CI runner ONLY. Run twice, never against a logged-in person's machine.
+          # Usage ANDROMEDA_TEST_ROOT=/path/to/tree bash audio_handoff_native.sh on|off
+          # Dependencies: exact built shell/compositor, pactl/pacat, PipeWire+Pulse bridge, WirePlumber, jq.
+          set -euo pipefail
+          mode=${1:?choose on or off}; [[ $mode == on || $mode == off ]] || exit 2
+          [[ ${ANDROMEDA_DISPOSABLE_CI:-} == 1 && $EUID != 0 && ( -e /.dockerenv || -e /run/.containerenv ) && ! -e /dev/snd && ! -e /dev/rfkill ]] || { echo 'refusing: disposable nonroot container required'; exit 2; }
+          if [[ ${2:-} == --probe ]]; then
+            : "${RUNTIME:?}" "${OUT:?}" "${PULSE_SERVER:?}" "${PIPEWIRE_RUNTIME_DIR:?}"
+            [[ $RUNTIME == /tmp/dsk.???? && -f $RUNTIME/andromeda-audio-probe && $PULSE_SERVER == "unix:$RUNTIME/pulse/native" && $PIPEWIRE_RUNTIME_DIR == "$RUNTIME" && $XDG_RUNTIME_DIR == "$RUNTIME" ]] || exit 2
+            spk=alsa_output.andromeda_e2e.HiFi__Speaker__sink; bud=bluez_output.andromeda_e2e.1
+            snap(){ { printf 'default=%s\n' "$(pactl get-default-sink)"; pactl list short sinks; pactl list short sink-inputs; } >>"$OUT/observations.txt"; }
+            new_sink(){ pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=$1 node.description=$2 media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] priority.session=$3 ${4-} }" >/dev/null; }
+            id(){ pactl -f json list sinks | jq -er --arg name "$1" '.[]|select(.name==$name)|.index'; }
+            pair(){ pactl -f json list sink-inputs | jq -er '[.[]|select(.properties["application.name"]=="andromeda-e2e-unpinned")]|select(length==1)|.[0]|[.index,.properties["object.serial"],.sink]|map(tostring)|join(" ")'; }
+            wait_for_it(){ local n; for n in $(seq 1 80); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep .1; done; snap; echo "FAIL/TIMEOUT $*" >&2; return 1; }
+            on_route(){ [[ $(pactl get-default-sink) == "$1" && $(pair) == "$stream $serial $2" ]]; }
+            # Populated before Buds arrive. Use nonzero synthetic device.id + UCM name (same classification as the reported speaker when port.type is absent).
+            new_sink "$spk" Fixture_Speakers 1000 device.id=424242
+            wait_for_it id "$spk"; s=$(id "$spk")
+            pw-dump | jq -e --arg n "$spk" 'any(.[]; .info.props["node.name"]==$n and (.info.props["device.id"]|tostring)=="424242")' >/dev/null || { echo 'FIXTURE INVALID: missing UCM speaker node/card metadata'; exit 1; }
+            pactl set-default-sink "$spk"; [[ $(pactl get-default-sink) == "$spk" ]]
+            pacat --playback --raw --format=s16le --rate=48000 --channels=2 --client-name=andromeda-e2e-unpinned --stream-name=ongoing </dev/zero &
+            play=$!; trap 'kill "$play" 2>/dev/null || true; wait "$play" 2>/dev/null || true' EXIT
+            wait_for_it pair; read -r stream serial where <<<"$(pair)"; [[ $where == "$s" && $serial =~ ^[0-9]+$ ]]
+            # Give the shell and WirePlumber a stable speaker-only baseline before generating a fresh arrival.
+            for _ in $(seq 1 10); do on_route "$spk" "$s"; sleep .1; done
+            snap; new_sink "$bud" Fixture_Buds 50; wait_for_it id "$bud"; b=$(id "$bud")
+            if [[ $mode == on ]]; then
+              wait_for_it on_route "$bud" "$b"; snap
+              grep -F "moving the default output off" "$OUT/noctalia.log" | grep -F Fixture_Buds >/dev/null || { echo 'FAIL: stream moved but no evidence Andromeda requested it'; exit 1; }
+              # External session-manager selection: not a substitute for clicking the Shell mixer.
+              pactl set-default-sink "$spk"; wait_for_it on_route "$spk" "$s"
+              for _ in $(seq 1 60); do on_route "$spk" "$s" || { echo 'FAIL manual speaker route reverted'; exit 1; }; sleep .1; done
+            else
+              # Negative control: configured speaker must win even after the identical low-priority Buds arrival.
+              for _ in $(seq 1 60); do on_route "$spk" "$s" || { echo 'FAIL uncontrolled route changed with Andromeda auto switch off'; exit 1; }; sleep .1; done
+              ! grep -F "moving the default output off" "$OUT/noctalia.log" >/dev/null || { echo 'FAIL unexpected auto-route request'; exit 1; }
+            fi
+            snap; echo "PASS synthetic handoff mode=$mode, persistent stream=$stream serial=$serial"; exit 0
+          fi
+          # Require isolated, non-root container without host audio/radio devices. Never open the host's Pulse socket.
+          root=${ANDROMEDA_TEST_ROOT:?set to exact checked-out repo}; root=$(cd "$root" && pwd -P)
+          EXPECT_TREE=30c34a9295a1ad035088ba6a658400f43fe7e5fb
+          [[ $(git -C "$root" rev-parse 'HEAD^{tree}') == "$EXPECT_TREE" ]] || { echo "refusing: requires exact #170 tree $EXPECT_TREE (keep fixture external)"; exit 2; }
+          git -C "$root" diff --quiet HEAD -- || { echo 'refusing dirty source'; exit 2; }
+          for dep in pipewire pipewire-pulse wireplumber pw-cli pw-dump pactl pacat jq; do command -v "$dep" >/dev/null || { echo "MISSING $dep"; exit 2; }; done
+          unset PIPEWIRE_REMOTE PULSE_SERVER PIPEWIRE_RUNTIME_DIR PULSE_RUNTIME_PATH PULSE_SINK PULSE_CLIENTCONFIG PIPEWIRE_CONFIG_DIR DBUS_SYSTEM_BUS_ADDRESS NESTED_PARENT BEFORE_NOCTALIA AUTOSTART
+          probe=$(realpath "$0"); OUT=${OUT:-$PWD/handoff-$mode}; mkdir -p "$OUT"; OUT=$(realpath "$OUT")
+          source "$root/tests/e2e/lib.sh"
+          boot_headless 1
+          touch "$RUNTIME/andromeda-audio-probe"
+          printf '\n[audio]\nauto_switch_hdmi = %s\n' "$(if [[ $mode == on ]]; then echo true; else echo false; fi)" >>"$RUNTIME/home/.config/andromeda/shell/config.toml"
+          export PIPEWIRE_RUNTIME_DIR="$RUNTIME" PULSE_RUNTIME_PATH="$RUNTIME/pulse" PULSE_SERVER="unix:$RUNTIME/pulse/native" PROBE_PATH="$probe" PROBE_MODE="$mode" ANDROMEDA_LOG_LEVEL=info
+          for daemon in pipewire wireplumber pipewire-pulse; do
+            spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" "$daemon" >"$OUT/$daemon.log" 2>&1
+            if [[ $daemon == pipewire ]]; then poll_for 10 test -S "$RUNTIME/pipewire-0"; fi
+          done
+          poll_for 10 run pactl info >/dev/null
+          with_noctalia 'bash "$PROBE_PATH" "$PROBE_MODE" --probe'
+          AUDIO_HANDOFF_PROBE
+          bash -n "$RUNNER_TEMP/audio-handoff/probe.sh"
+          test "$(sha256sum "$RUNNER_TEMP/audio-handoff/probe.sh" | cut -d' ' -f1)" = 495fb0b2d25ac2a7afbbb50af039fc8756faf071558d46ac6b70e832e326204e
+      - name: Prepare headless renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          # Use the same public AWS mirror as the verified Shelf jobs.
+          builder=$(mktemp "$PWD/tools/.files-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-audio-handoff-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard \
+            pipewire pipewire-bin pipewire-pulse pulseaudio-utils wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
+            python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+      - name: Build exact compositor and shell
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -i --user "$(id -u):$(id -g)" --security-opt no-new-privileges --cap-drop ALL \
+            -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-audio-handoff-verify \
+            bash -euo pipefail >"$RUNNER_TEMP/audio-proof/build.log" 2>&1 <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data \
+            --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled \
+            -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so hdmi_audio_switch_test audio_default_requests_test audio_route_selection_test
+          meson test -C shell/build-debug --no-rebuild --print-errorlogs hdmi_audio_switch audio_default_requests audio_route_selection
+          BUILD
+      - name: Run actual graph with negative and positive controls
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          for mode in off on; do
+            # No network, display server, system bus, audio hardware, bluetooth, host /run, or Docker socket.
+            # /dev/udmabuf is the software Wayland compositor's buffer allocator; not audio hardware.
+            if timeout -k 8s 120s docker run --rm --init --network none --read-only --tmpfs /tmp:rw,exec,mode=1777 \
+               --cap-drop ALL --security-opt no-new-privileges --device /dev/udmabuf --user "$(id -u):$(id -g)" \
+               -e CI=1 -e HOME=/tmp -e ANDROMEDA_LOG_LEVEL=info -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+               -e ANDROMEDA_DISPOSABLE_CI=1 -e ANDROMEDA_TEST_ROOT=/src -e "OUT=/proof/$mode" \
+               -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+               -v "$PWD:/src:ro" -v "$RUNNER_TEMP/audio-handoff:/fixture:ro" \
+               -v "$RUNNER_TEMP/audio-proof:/proof" -w /src andromeda-audio-handoff-verify \
+               bash /fixture/probe.sh "$mode" >"$RUNNER_TEMP/audio-proof/$mode-stage.log" 2>&1; then
+              echo "PASS synthetic audio graph: Andromeda auto-route=$mode" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              failed=1
+              echo "FAIL synthetic audio graph: Andromeda auto-route=$mode" | tee -a "$GITHUB_STEP_SUMMARY"
+              # Report only fixed reason labels; no device identifiers, graph dumps, logs or raw uploads.
+              for marker in 'FIXTURE INVALID' 'uncontrolled route changed' 'no evidence Andromeda' 'manual speaker route reverted' 'FAIL/TIMEOUT' 'did not start' 'MISSING ' 'refusing:'; do
+                if grep -Fq "$marker" "$RUNNER_TEMP/audio-proof/$mode-stage.log"; then echo "category: $marker" >>"$GITHUB_STEP_SUMMARY"; fi
+              done
+            fi
+          done
+          test "$failed" = 0
