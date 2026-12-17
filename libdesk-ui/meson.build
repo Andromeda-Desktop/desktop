@@ -426,7 +426,7 @@ if host_machine.system() == 'darwin'
 elif host_machine.system() == 'linux'
   _sys_sources = files('src/core/sys/sys_linux.cpp', 'src/core/files/directory_watcher.cpp',
       'src/core/freedesktop_thumbnails.cpp', 'src/a11y/atspi_bridge.cpp', 'src/ui/app_icon.cpp',
-      'src/system/icon_resolver.cpp', 'src/system/dconf_read.cpp')
+      'src/system/icon_resolver.cpp', 'src/system/dconf_read.cpp', 'src/system/icon_theme_poll_source.cpp')
 else
   error('no OS layer for ' + host_machine.system())
 endif

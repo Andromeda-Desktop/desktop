@@ -609,14 +609,26 @@ IconThemeWatchPaths IconResolver::themeWatchPaths() {
   for (const auto& dir : state.plan.searchDirs) {
     pushUnique(paths.iconDirs, dir.path);
   }
+  paths.settingsFiles = themeSettingsFiles();
+  return paths;
+}
+
+std::vector<std::string> IconResolver::themeSettingsFiles() {
+  std::vector<std::string> files;
   if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
-    paths.settingsFiles.emplace_back(std::string(home) + "/.config/gtk-3.0/settings.ini");
-    paths.settingsFiles.emplace_back(std::string(home) + "/.config/gtk-4.0/settings.ini");
+    files.emplace_back(std::string(home) + "/.config/gtk-3.0/settings.ini");
+    files.emplace_back(std::string(home) + "/.config/gtk-4.0/settings.ini");
   }
   if (auto dconfUser = dconf::userDatabasePath(); dconfUser.has_value()) {
-    paths.settingsFiles.emplace_back(dconfUser->string());
+    files.emplace_back(dconfUser->string());
   }
-  return paths;
+  return files;
+}
+
+bool IconResolver::themeLoaded() {
+  auto& state = iconThemeState();
+  std::scoped_lock lock(state.mutex);
+  return state.initialized;
 }
 
 std::uint64_t IconResolver::themeGeneration() {
