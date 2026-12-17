@@ -364,7 +364,7 @@ enum Request {
     Delete(Vec<PathBuf>),
     Rename(PathBuf, String),
     RenameMany(Vec<(PathBuf, String)>),
-    NewFolder(PathBuf, String),
+    NewFolder(PathBuf, String, Option<(u64, u64)>),
     Link(Vec<PathBuf>, PathBuf),
     /// Steps, and the job they came from: steps an undo did not finish go back to it for a retry.
     Undo(Vec<UndoStep>, Option<Arc<Shared>>),
@@ -418,7 +418,15 @@ fn run(request: Request, shared: &Shared) {
         Request::Delete(sources) => (Vec::new(), ops::delete(&sources, shared)),
         Request::Rename(path, name) => ops::rename(&path, &name, shared),
         Request::RenameMany(items) => ops::rename_many(&items, shared),
-        Request::NewFolder(dir, name) => ops::new_folder(&dir, &name, shared),
+        Request::NewFolder(dir, name, exact) => {
+            let (undo, result) = ops::new_folder(&dir, &name, exact, shared);
+            let result = result.map(|observed| {
+                if let Some((device, inode)) = observed {
+                    lock(&shared.status).result = format!("{device}:{inode}");
+                }
+            });
+            (undo, result)
+        }
         Request::Link(sources, dir) => ops::link(&sources, &dir, shared),
         Request::Extract(path, inner, dir, password) => {
             let (files, bytes) = archive::totals(&path);
@@ -739,7 +747,27 @@ impl Manager {
             return Err(zbus::fdo::Error::InvalidArgs(format!("bad name '{name}'")));
         }
         let dir = paths(vec![destination])?.remove(0);
-        let job = self.start(conn, "new_folder", Request::NewFolder(dir, name)).await?;
+        let job = self.start(conn, "new_folder", Request::NewFolder(dir, name, None)).await?;
+        self.jobs_changed(&emitter).await?;
+        Ok(job)
+    }
+
+    /// Creates the exact name inside the directory the caller saw, never a numbered alternative.
+    async fn new_folder_exact(
+        &mut self,
+        destination: Vec<u8>,
+        name: String,
+        device: u64,
+        inode: u64,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        if !ops::valid_name(&name) {
+            return Err(zbus::fdo::Error::InvalidArgs(format!("bad name '{name}'")));
+        }
+        let dir = paths(vec![destination])?.remove(0);
+        let request = Request::NewFolder(dir, name, Some((device, inode)));
+        let job = self.start(conn, "new_folder", request).await?;
         self.jobs_changed(&emitter).await?;
         Ok(job)
     }

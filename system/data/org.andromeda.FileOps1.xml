@@ -34,6 +34,15 @@
       <arg name="name" type="s" direction="in" />
       <arg name="job" type="o" direction="out" />
     </method>
+    <!-- Fail on collision or if the displayed directory was replaced.
+         On success Job.Result contains the observed child identity as decimal device:inode. -->
+    <method name="NewFolderExact">
+      <arg name="destination" type="ay" direction="in" />
+      <arg name="name" type="s" direction="in" />
+      <arg name="device" type="t" direction="in" />
+      <arg name="inode" type="t" direction="in" />
+      <arg name="job" type="o" direction="out" />
+    </method>
     <method name="Link">
       <arg name="sources" type="aay" direction="in" />
       <arg name="destination" type="ay" direction="in" />

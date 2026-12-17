@@ -11,6 +11,7 @@ OUT=${OUT:-$(pwd)/artifacts/files-picker}
 source "$(dirname "$0")/lib.sh"
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 PORTAL=${PORTAL:-/usr/lib/xdg-desktop-portal}
+# Set FILEOPS to the built daemon to include the separate New Folder replay. Stock picker smoke needs no daemon.
 CLIENT=$ROOT/tests/e2e/gtk_file_dialog.py
 PICKER=dev.andromeda.Files.Picker
 HOME_DIR=$RUNTIME/home
@@ -28,9 +29,24 @@ printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.FileChooser=andro
 bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
 BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
-trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
+cleanup_picker() {
+  if [[ -n ${paused_daemon:-} ]]; then
+    kill -CONT "$paused_daemon" 2>/dev/null || true
+  fi
+  kill "$BUS_PID" 2>/dev/null || true
+  kill $(jobs -p) 2>/dev/null || true
+  wait 2>/dev/null
+  rm_runtime
+}
+trap cleanup_picker EXIT
 env_all=(env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config"
   XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CURRENT_DESKTOP=andromeda)
+
+if [[ -n ${FILEOPS:-} ]]; then
+  [[ -x $FILEOPS ]] || fail "missing FileOps executable: $FILEOPS"
+  spawn "${env_all[@]}" "$FILEOPS" > "$OUT/fileops.log" 2>&1
+  FILEOPS_PID=$!
+fi
 
 # A windowless previewer: Space in the picker reaches Quick Look, and focus stays in the picker.
 DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
@@ -43,6 +59,9 @@ PORTAL_PID=$!
 
 WAIT_S=5
 on_bus() { DBUS_SESSION_BUS_ADDRESS=$BUS gdbus introspect --session -d "$1" -o "$2" > /dev/null 2>&1; }
+if [[ -n ${FILEOPS:-} ]]; then
+  wait_for "the daemon is not on the bus" on_bus org.andromeda.FileOps1 /org/andromeda/FileOps1
+fi
 wait_for "the picker is not on the bus" on_bus org.freedesktop.impl.portal.desktop.andromeda.Files /org/freedesktop/portal/desktop
 wait_for "xdg-desktop-portal is not on the bus" on_bus org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop
 
@@ -74,6 +93,10 @@ result() { # name
   wait_for "the client got no answer ($1)" grep -qE "^(RESULT|CANCELLED)" "$OUT/client-$1.log"
   grep -E "^(RESULT|CANCELLED)" "$OUT/client-$1.log"
 }
+
+if [[ -n ${FILEOPS:-} ]]; then
+  source "$ROOT/tests/e2e/files_picker_folders.inc"
+fi
 
 client open open "$DOCS"
 wait_for "the primary button does not read Open" grep -Fq "picker primary [Open]" "$OUT/picker.log"

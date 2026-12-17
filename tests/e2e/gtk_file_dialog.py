@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GTK 4 client for files_picker.sh: opens Gtk.FileDialog through the portal and prints the result.
 
-Usage: gtk_file_dialog.py open|save <initial folder> [initial name]
+Usage: gtk_file_dialog.py open|save|select_folder <initial folder> [initial name]
 Prints "RESULT <path>" or "CANCELLED <message>", then exits.
 """
 import sys
@@ -18,7 +18,7 @@ app = Gtk.Application(application_id="dev.andromeda.TestFileDialog", flags=Gio.A
 
 def done(dialog, result, window):
     try:
-        file = dialog.open_finish(result) if mode == "open" else dialog.save_finish(result)
+        file = getattr(dialog, mode + "_finish")(result)
         print("RESULT", file.get_path(), flush=True)
     except GLib.Error as e:
         print("CANCELLED", e.message, flush=True)
@@ -29,7 +29,7 @@ def activate(application):
     window = Gtk.ApplicationWindow(application=application, title="file dialog test")
     window.present()
     dialog = Gtk.FileDialog(initial_folder=Gio.File.new_for_path(folder))
-    dialog.set_accept_label("_Open" if mode == "open" else "_Save")
+    dialog.set_accept_label({"open": "_Open", "save": "_Save", "select_folder": "_Select"}[mode])
     text = Gtk.FileFilter(name="Text")
     text.add_pattern("*.txt")
     everything = Gtk.FileFilter(name="All files")

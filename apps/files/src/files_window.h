@@ -62,6 +62,9 @@ public:
   void goTrash();
   void goThisPc();
   void refreshPlaces() {
+    if (isPicker()) {
+      syncPickerDirectory(true);
+    }
     buildPlaces();
     loadTrash();
   }
@@ -182,6 +185,7 @@ public:
   void redo();
   [[nodiscard]] bool canRedo() const noexcept;
   void newFolder();
+  [[nodiscard]] bool canCreatePickerFolder() const;
   // One item: the inline field; 2 or more: the Batch Rename sheet.
   void renameSelection();
   void focusSearch();
@@ -472,6 +476,17 @@ private:
   void sampleRate(const FileOpsClient::Job& job);
   std::string m_popoverKey; // job_pill::layoutKey of the open popover's rows
   std::vector<job_pill::RowNodes> m_popoverRows;
+  struct PickerDirectory;
+  struct FolderSheet;
+  std::shared_ptr<PickerDirectory> m_pickerDirectory;
+  std::shared_ptr<FolderSheet> m_folderSheet;
+  std::weak_ptr<class Button*> m_folderButton; // retained only by the current scene's button
+  void syncPickerDirectory(bool recheck = false);
+  void updateFolderButton();
+  void askPickerFolder(const std::filesystem::path& destination, std::uint64_t rowInode = 0);
+  void submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet);
+  void cancelPickerFolder();
+  [[nodiscard]] std::unique_ptr<Node> buildPickerFolderSheet(const std::shared_ptr<FolderSheet>& sheet, float scale);
   struct Picker {
     std::uint64_t id = 0;
     PickerPortal::Request request;

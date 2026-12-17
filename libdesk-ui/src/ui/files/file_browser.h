@@ -168,6 +168,7 @@ public:
   [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width);
   // The host shows another browser's sidebar and header accessory (split view): forget the nodes this one built.
   void releaseChrome();
+  [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(bool keepFirstAction);
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(); // view switch + sort (rulebook 9.12 header)
   void setPathBarAbove(bool above); // keep navigation visible above the listing, even during selection
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
@@ -236,6 +237,8 @@ public:
   void setRowMarks(std::map<std::string, ColorSpec> marks);
   [[nodiscard]] bool showHidden() const noexcept { return m_options.showHidden; }
   void setExtraPlaces(std::vector<Place> places);
+  // Before first build, hosts that do not accept drops or Paste can omit the empty folder hint.
+  void setEmptyDropHintVisible(bool visible);
   // The current Gallery photo changed outside (starred, rotated): draw its state again.
   void refreshGallery();
   // From the host's Gallery video player.

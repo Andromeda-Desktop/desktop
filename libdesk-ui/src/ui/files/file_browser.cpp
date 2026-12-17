@@ -453,6 +453,7 @@ struct FileBrowser::Ui {
   Flex* pathRow = nullptr;
   Node* pathBar = nullptr;  // the rule and the bar: hidden in the immersive Gallery (mockup section 15)
   Node* pathRule = nullptr;
+  bool showEmptyDropHint = true;
   bool pathBarWanted = false;
   bool pathBarAbove = false;
   Flex* crumbRow = nullptr; // split pane only
@@ -651,6 +652,7 @@ namespace {
     float iconWidth = 0.0F;
     std::size_t hostBegin = 1; // tools children [hostBegin, hostEnd) are the host's; the last child is sort
     std::size_t hostEnd = 1;
+    bool keepFirstAction = false;
 
     void setCollapsed(bool collapsed) {
       if (search == nullptr || *search == nullptr || collapsed == m_collapsed) {
@@ -703,6 +705,14 @@ namespace {
         return;
       }
       show(t, true);
+      // A picker action can shed its label before it yields the entire button.
+      // Use the button's full measured width on every pass so resizing back restores
+      // the translated label. The button keeps its accessible name and tooltip.
+      Button* action = keepFirstAction && hostEnd > hostBegin ? dynamic_cast<Button*>(kids[hostBegin].get()) : nullptr;
+      Label* caption = action && action->glyph() ? action->label() : nullptr;
+      if (caption) {
+        show(caption, true);
+      }
       std::vector<float> widths(kids.size(), 0.0F);
       std::vector<bool> shown(kids.size(), true);
       for (std::size_t i = 0; i < kids.size(); ++i) {
@@ -731,16 +741,24 @@ namespace {
         order.push_back(kids.size() - 1); // sort
       }
       order.push_back(kSearch);
-      if (hostEnd > hostBegin) {
+      if (hostEnd > hostBegin && !keepFirstAction) {
         order.push_back(hostBegin);
       }
       order.push_back(0); // the view switch
+      if (hostEnd > hostBegin && keepFirstAction) {
+        order.push_back(hostBegin);
+      }
       for (const std::size_t step : order) {
         if (total() <= width) {
           break;
         }
         if (step == kSearch) {
           collapsed = true;
+        } else if (step == hostBegin && caption) {
+          show(caption, false);
+          widths[step] = action->measure(renderer, {}).width;
+          // Below two buttons, the search can still be opened with Ctrl+F.
+          shown[step] = widths[step] <= width;
         } else if (step < kids.size()) {
           shown[step] = false;
         }
@@ -759,7 +777,9 @@ namespace {
   };
 } // namespace
 
-std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
+std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() { return buildHeaderAccessory(false); }
+
+std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   const float s = m_ui->scale;
   // Right-aligned in the header; its minimum keeps the search at search_width_min (the header ellipsizes the title
   // only past that). The tools fold away first (HeaderAccessory).
@@ -839,6 +859,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
   }
   tools->addChild(std::move(views));
   refreshViewButtons();
+  row->keepFirstAction = keepFirstAction;
   row->hostBegin = tools->children().size();
   if (m_host.headerButtons) {
     m_host.headerButtons(*tools, s);
@@ -2872,7 +2893,7 @@ void FileBrowser::refreshRows() {
       page.emptyAction->setVisible(m_host.search && !searchingEverywhere());
     } else if (page.status == "empty") {
       setEmpty(m_listingId == "trash" ? "trash" : "folder", m_listingId == "trash" ? "Trash is empty" : "Folder is empty",
-               m_listing.has_value() ? std::string() : std::string("Drop files here or press Ctrl+V."));
+               m_listing.has_value() || !m_ui->showEmptyDropHint ? std::string() : std::string("Drop files here or press Ctrl+V."));
     } else if (page.status == "denied") {
       setEmpty("lock", "No permission", "You can’t see the contents of this folder.");
     } else if (page.status == "missing") {
@@ -3703,6 +3724,10 @@ void FileBrowser::setShowHidden(bool show) {
 void FileBrowser::setRowMarks(std::map<std::string, ColorSpec> marks) {
   m_rowMarks = std::move(marks);
   rebindPages();
+}
+
+void FileBrowser::setEmptyDropHintVisible(bool visible) {
+  m_ui->showEmptyDropHint = visible;
 }
 
 void FileBrowser::setExtraPlaces(std::vector<Place> places) {
