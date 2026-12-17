@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -97,4 +98,6 @@ private:
   Signal<>::ScopedConnection m_inputBordersConn;
 
   std::function<void(std::size_t, std::string_view)> m_onSelectionChanged;
+  // The dropdown answers after its fade, which may outlive this select (a rebuild while it fades).
+  std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

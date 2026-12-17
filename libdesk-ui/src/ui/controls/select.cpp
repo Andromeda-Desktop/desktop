@@ -96,6 +96,7 @@ Select::Select() {
 }
 
 Select::~Select() {
+  m_alive.reset(); // the close below may answer at once, or after the fade
   if (m_caretAnimId != 0 && animationManager() != nullptr) {
     animationManager()->cancel(m_caretAnimId);
   }
@@ -476,13 +477,19 @@ void Select::openPopupDropdown() {
 
   SelectPopupContext::DropdownCallbacks callbacks{
       .onSelect =
-          [this](std::size_t index) {
+          [this, alive = std::weak_ptr<bool>(m_alive)](std::size_t index) {
+            if (alive.expired()) {
+              return;
+            }
             m_open = false;
             animateCaret(false);
             setSelectedIndex(index);
           },
       .onAction =
-          [this](std::size_t action) {
+          [this, alive = std::weak_ptr<bool>(m_alive)](std::size_t action) {
+            if (alive.expired()) {
+              return;
+            }
             m_open = false;
             animateCaret(false);
             if (m_onAction) {
@@ -490,7 +497,10 @@ void Select::openPopupDropdown() {
             }
           },
       .onDismiss =
-          [this] {
+          [this, alive = std::weak_ptr<bool>(m_alive)] {
+            if (alive.expired()) {
+              return;
+            }
             m_open = false;
             animateCaret(false);
           },
