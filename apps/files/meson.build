@@ -111,7 +111,7 @@ test('server_url', executable('server_url_test', 'tests/server_url_test.cpp', li
 test('exif_date', executable('exif_date_test', 'tests/exif_date_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_with: _files_lib,
-  dependencies: dependency('threads'), include_directories: include_directories('src'), cpp_args: _warnings))
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('print_settings', executable('print_settings_test', 'tests/print_settings_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('safe_regex', executable('safe_regex_test', 'tests/safe_regex_test.cpp', dependencies: _desk_app_dep,
