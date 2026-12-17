@@ -14,6 +14,7 @@
 
 class Button;
 class DragIconSurface;
+class FileModelView;
 class Input;
 class QuickLookClient;
 class Segmented;
@@ -33,6 +34,8 @@ namespace shelf {
     void onClose() override;
     float preferredWidth() const override;
     float preferredHeight() const override;
+    bool fitsContentHeight() const noexcept override { return true; }
+    float measureContentHeight(Renderer&, float) override;
     bool panelOpenNearClick() const override { return true; }
     InputArea* initialFocusArea() const override;
     bool isContextActive(std::string_view) const override;
@@ -50,6 +53,11 @@ namespace shelf {
     void choose(bool tray, std::size_t index, bool focus);
     void open(std::filesystem::path);
     void showAll();
+    void setExpanded(bool);
+    void syncBrowseChrome();
+    void goBrowse(std::filesystem::path, bool resetSearch = true);
+    void presentFolder(bool preserveSelection);
+    void clearPress();
     void releaseImages();
     void syncImages(Renderer&);
     void onDrag(const ShellWaylandConnection::ShelfDrag&);
@@ -68,11 +76,23 @@ namespace shelf {
     Edge m_edge;
     Timer m_search;
     Tab m_tab = Tab::Recent;
-    bool m_open = false, m_inTray = false, m_queued = false;
+    bool m_open = false, m_inTray = false, m_queued = false, m_expanded = false;
+    DirectoryWatcher* m_dirs = nullptr;
+    std::unique_ptr<FileModelView> m_browseView;
+    std::filesystem::path m_browseDirectory;
+    std::array<std::optional<std::filesystem::path>, 3> m_browseLocations;
     std::size_t m_index = 0;
     std::uint64_t m_sequence = 0;
     std::string m_query;
     Listing m_listing;
+    struct CompactView {
+      Tab tab;
+      std::string query;
+      Listing listing;
+      std::size_t index;
+      float offset;
+    };
+    std::optional<CompactView> m_compactView;
     std::array<Listing, 3> m_last;
     Paths m_held;
     // Only visible positions survive until the next layout, never the entire listing.
@@ -84,6 +104,10 @@ namespace shelf {
     Flex* m_header = nullptr;
     Button* m_bundle = nullptr;
     Button* m_more = nullptr;
+    Button* m_expand = nullptr;
+    Flex* m_pathRow = nullptr;
+    Button* m_parent = nullptr;
+    Label* m_location = nullptr;
     Label* m_status = nullptr;
     VirtualGridView* m_tray = nullptr;
     VirtualGridView* m_grid = nullptr;
