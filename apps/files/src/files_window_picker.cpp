@@ -23,7 +23,6 @@
 #include "design_tokens.h"
 #include "protocols/uri.h"
 
-#include <array>
 #include <format>
 #include <fstream>
 #include <gio/gdesktopappinfo.h>
@@ -274,12 +273,14 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       return;
     }
     const fs::path target = location() / name;
-    if (isDir(target)) {
+    const bool confirmingCopy = request.printCopyOnly && m_picker->proposedCopy &&
+        m_picker->proposedCopy->target == target;
+    if (!confirmingCopy && isDir(target)) {
       go(target);
       return;
     }
     auto snapshot = pdfSave::inspectTarget(target);
-    if (!snapshot) {
+    if (!snapshot && !confirmingCopy) {
       m_picker->destinationUnavailable = true;
       m_picker->confirmReplace.clear();
       m_picker->replaceQuestion.reset();
@@ -288,34 +289,23 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
     }
     m_picker->destinationUnavailable = false;
     if (request.printCopyOnly) {
-      if (m_picker->proposedCopy == target) {
-        if (snapshot->replace) {
-          m_picker->printConflict = true;
-          rebuild();
-          return;
-        }
-        // A second Enter in the name field must not approve a generated name.
-        // The changed primary button can still be activated by keyboard or accessibility.
-        if (!confirmCopy)
-          return;
-      } else if (snapshot->replace) {
+      if (!snapshot || snapshot->replace) {
+        // Regenerate from the original basename if the offered sibling is now
+        // occupied. There is still no write until the newly visible offer is accepted.
+        const auto originalName = confirmingCopy ? m_picker->proposedCopy->originalName : target.filename();
         m_picker->batchPlanning = true;
         m_picker->printConflict = false;
         rebuild();
-        using Plan = std::optional<std::vector<fs::path>>;
-        BlockingPool::instance().run<Plan>(
-            m_alive, [target] {
-              const std::array names{target.filename()};
-              return pickerTargets::forBatch(target.parent_path(), names);
-            },
-            [this, id = *id, target](Plan plan) {
+        BlockingPool::instance().run<std::optional<fs::path>>(
+            m_alive, [target, originalName] { return pickerTargets::forCopy(target.parent_path(), originalName); },
+            [this, id = *id, target, originalName](std::optional<fs::path> plan) {
               if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
                 return;
               m_picker->batchPlanning = false;
               if (location() / m_picker->name == target) {
-                if (plan && !plan->empty()) {
-                  m_picker->proposedCopy = plan->front();
-                  m_picker->name = plan->front().filename().string();
+                if (plan) {
+                  m_picker->proposedCopy = Picker::CopyOffer{*plan, originalName};
+                  m_picker->name = plan->filename().string();
                 } else {
                   m_picker->destinationUnavailable = true;
                 }
@@ -324,6 +314,10 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
             });
         return;
       }
+      // Enter in the name field does not approve a generated name. The changed
+      // primary control is still reachable by keyboard or accessibility.
+      if (confirmingCopy && !confirmCopy)
+        return;
       m_picker->printConflict = false;
     } else if (snapshot->replace && m_picker->replaceQuestion != snapshot) {
       m_picker->replaceQuestion = snapshot;
@@ -393,8 +387,7 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
                             .paddingH = Tokens::spaceP12 * s});
   // Save: the name row with its inline error (mockup §25), or the in-place replace question.
   if (request.kind == Kind::Save) {
-    const std::string error = m_picker->printConflict
-        ? i18n::tr(m_picker->request.printRetry ? "files.picker.print-retry" : "files.picker.print-name-taken")
+    const std::string error = m_picker->printConflict ? i18n::tr("files.picker.print-retry")
         : m_picker->destinationUnavailable ? i18n::tr("files.picker.destination-unavailable")
         : m_picker->name == request.currentName && m_picker->name.empty() ? std::string() : nameError(m_picker->name);
     const bool replacing = !m_picker->confirmReplace.empty() && m_picker->confirmReplace == m_picker->name;

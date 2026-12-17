@@ -35,6 +35,15 @@ int main() {
   expect(!pickerTargets::forBatch(dir, std::vector<fs::path>{std::string("a\0b", 3)}), "reject interior NUL");
   expect(!pickerTargets::forBatch(dir / "vanished", names), "missing destination is not an empty folder");
   expect(!pickerTargets::forBatch(dir / "report.txt", names), "regular file is not a folder");
+  expect(pickerTargets::forCopy(dir, "report.txt") == dir / "report (2).txt", "offer unused numbered sibling");
+  fs::create_directory(dir / "report (2).txt");
+  expect(pickerTargets::forCopy(dir, "report.txt") == dir / "report (3).txt",
+         "re-offer from the original basename when a simulated later collision occupies the first offer");
+  fs::remove(dir / "report.txt");
+  fs::create_symlink("unrelated-target", dir / "report (3).txt");
+  expect(pickerTargets::forCopy(dir, "report.txt") == dir / "report (4).txt" &&
+             !fs::exists(dir / "report.txt") && fs::is_symlink(dir / "report (3).txt"),
+         "never re-offer the first basename and preserve occupied directory entries");
   fs::remove_all(dir);
   std::cout << "picker_targets_test: ok\n";
 }

@@ -1,6 +1,7 @@
 #include "picker_targets.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <fcntl.h>
 #include <format>
@@ -8,6 +9,7 @@
 #include <set>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace pickerTargets {
   namespace {
@@ -64,8 +66,8 @@ namespace pickerTargets {
     }
   } // namespace
 
-  std::optional<std::vector<std::filesystem::path>>
-  forBatch(const std::filesystem::path& folder, std::span<const std::filesystem::path> names) {
+  static std::optional<std::vector<std::filesystem::path>>
+  plan(const std::filesystem::path& folder, std::span<const std::filesystem::path> names, bool copyOnly) {
     if (!folder.is_absolute() || names.empty())
       return {};
     const Directory opened(folder);
@@ -86,8 +88,10 @@ namespace pickerTargets {
     std::vector<std::filesystem::path> paths;
     paths.reserve(names.size());
     for (const auto& name : names) {
-      std::string candidate = name.native();
-      int number = 1;
+      int number = copyOnly ? 2 : 1;
+      std::string candidate = copyOnly ? suffixed(name, number, limit) : name.native();
+      if (candidate.empty())
+        return {};
       for (;;) {
         const std::string key = caseKey(candidate);
         const bool reserved = chosen.contains(key) || (number > 1 && originals.contains(key));
@@ -111,5 +115,15 @@ namespace pickerTargets {
     if (::stat(folder.c_str(), &current) != 0 || directory.st_dev != current.st_dev || directory.st_ino != current.st_ino)
       return {};
     return paths;
+  }
+  std::optional<std::vector<std::filesystem::path>>
+  forBatch(const std::filesystem::path& folder, std::span<const std::filesystem::path> names) {
+    return plan(folder, names, false);
+  }
+
+  std::optional<std::filesystem::path>
+  forCopy(const std::filesystem::path& folder, const std::filesystem::path& originalName) {
+    auto options = plan(folder, std::array{originalName}, true);
+    return options ? std::optional{std::move(options->front())} : std::nullopt;
   }
 } // namespace pickerTargets

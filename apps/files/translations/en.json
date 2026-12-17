@@ -559,7 +559,6 @@
     "home": "Home",
     "import-to": "Import To",
     "name": "Name",
-    "print-name-taken": "That name is already in use. Choose a different name or try saving a copy.",
     "print-retry": "The destination changed before the PDF was saved. Check the folder and name, then try again.",
     "print-copy-note": "The original stays unchanged. Save a copy as “{name}”?",
     "save-copy": "Save a Copy",

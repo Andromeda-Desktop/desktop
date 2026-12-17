@@ -479,7 +479,11 @@ private:
     bool destinationUnavailable = false;
     bool batchPlanning = false;
     bool printConflict = false;
-    std::optional<std::filesystem::path> proposedCopy;
+    struct CopyOffer {
+      std::filesystem::path target;
+      std::filesystem::path originalName;
+    };
+    std::optional<CopyOffer> proposedCopy;
     bool retiring = false; // the wire request ended before native window teardown
     std::vector<PickerPortal::Choice> choices;
     bool nameFocused = false; // the stem is selected and focused once, on the first build
