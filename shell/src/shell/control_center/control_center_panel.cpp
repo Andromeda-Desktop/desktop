@@ -492,6 +492,22 @@ void ControlCenterPanel::onOpen(std::string_view context) {
     m_openedOnDetail = isDetailTab(tab);
   }
   selectTab(tab, animateTabSwitch, /*preserveDetailBack=*/continuing);
+  const auto navigation = std::exchange(m_calendarNavigationAtRetarget, std::nullopt);
+  if (continuing && navigation.has_value() && m_activeTab == TabId::Calendar) {
+    if (auto* calendar = dynamic_cast<CalendarPage*>(m_tabs[tabIndex(TabId::Calendar)].get()); calendar != nullptr) {
+      calendar->restoreNavigation(*navigation);
+    }
+  }
+}
+
+void ControlCenterPanel::beforeOutputRetarget() {
+  m_calendarNavigationAtRetarget.reset();
+  if (m_activeTab != TabId::Calendar) {
+    return;
+  }
+  if (auto* calendar = dynamic_cast<CalendarPage*>(m_tabs[tabIndex(TabId::Calendar)].get()); calendar != nullptr) {
+    m_calendarNavigationAtRetarget = calendar->navigation();
+  }
 }
 
 bool ControlCenterPanel::isContextActive(std::string_view context) const {
