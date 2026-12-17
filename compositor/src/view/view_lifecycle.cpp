@@ -321,6 +321,26 @@ namespace andromeda {
     m_ruleColumnDisplay = rule.defaultColumnDisplay;
     const bool launchRuleOverride = m_launchPlacementPending
         && (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value() || rule.defaultScratchpad.has_value());
+    if (guardedOpening) {
+      const auto generation = m_server->sessionActivityGeneration();
+      const auto* destination = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      const auto* focused = destination != nullptr ? destination->focusedView() : nullptr;
+      if (!receipt || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), generation)
+          || !m_launchPlacementPending || destination == nullptr || launchRuleOverride
+          || openingParented() || requestedFullscreen() || scheduledFullscreen()
+          || rule.defaultPinned.value_or(false) || rule.defaultFullscreen.value_or(false)
+          || destination->floatingLayerRaised() || (focused != nullptr && focused->scheduledFullscreen())) {
+        // A rejected holding root must not run opening-rule side effects
+        // (scratchpad summon, fullscreen changes or normal startup focus).
+        // The client closes this suppressed root after the terminal refusal.
+        clearLaunchPlacement(true, true);
+        setOnActiveWorkspace(false);
+        if (receipt) {
+          if (const auto reply = receipt->reply.lock()) reply->publish(false, generation);
+        }
+        return;
+      }
+    }
     if (rule.defaultFloating) {
       transitionPlacement({.event = PlacementEvent::Map, .flag = !*rule.defaultFloating});
     }
