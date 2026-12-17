@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/document_open_bus.h"
+
 #include <functional>
 #include <map>
 #include <memory>
@@ -30,6 +32,7 @@ public:
     std::function<void(const std::string& action, const std::vector<std::string>& parameter, const std::string& activationToken)>
         action;
     std::function<bool()> quitting;
+    document_open_bus::Callbacks documentOpen;
   };
 
   SingleInstance(SessionBus* bus, std::string appId);

@@ -121,6 +121,7 @@ public:
   enum class Handoff { None, Loading, Loaded, Ready, Failed };
   [[nodiscard]] Handoff handoff() const noexcept { return m_handoff; }
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
+  [[nodiscard]] bool parkedForHandoff() const;
   bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
   bool append(const std::string& path);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.

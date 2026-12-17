@@ -81,6 +81,8 @@ namespace andromeda {
     [[nodiscard]] bool named() const { return m_named; }
     [[nodiscard]] size_t index() const { return m_index; }
     [[nodiscard]] bool active() const { return m_active; }
+    // A switch away and back is not uninterrupted ownership of an Open gesture.
+    [[nodiscard]] uint64_t activationGeneration() const { return m_activationGeneration; }
     [[nodiscard]] const std::shared_ptr<const DisplacedWorkspace>& displacedWorkspace() const {
       return m_displacedWorkspace;
     }
@@ -347,6 +349,7 @@ namespace andromeda {
     size_t m_index = 0;
     bool m_named = false;
     bool m_active = false;
+    uint64_t m_activationGeneration = 0;
     std::shared_ptr<const DisplacedWorkspace> m_displacedWorkspace;
     std::shared_ptr<WorkspaceLaunchAnchor> m_launchAnchor = std::make_shared<WorkspaceLaunchAnchor>();
     std::vector<View*> m_views;

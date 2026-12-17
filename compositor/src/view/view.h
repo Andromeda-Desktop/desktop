@@ -7,6 +7,7 @@
 #include "util/tracked.h"
 #include "view/chrome_attachment.h"
 #include "view/configure_state.h"
+#include "view/first_map_launch_receipt.h"
 #include "view/placement_state.h"
 #include "view/decoration.h"
 #include "view/deferred_activation.h"
@@ -967,6 +968,12 @@ namespace andromeda {
         std::string_view scratchpad
     );
     bool consumeLaunchActivation(std::string_view token);
+    using FirstMapReceipt = FirstMapLaunchReceipt<View, Workspace, Output>;
+    // Server-only observer, installed after claiming the exact root's Open
+    // grant; the broker owns the one-shot reply mailbox.
+    bool watchVerifiedLaunchPlacement(
+        FirstMapReceipt::Origin origin, const std::shared_ptr<FirstMapPlacementReply>& reply
+    );
     // The first launch token a never-mapped view names (activation or environment) is the launch it ends on map.
     void noteLaunchToken(std::string_view token) {
       if (!m_hasEverMapped && !m_launchBusyToken) {
@@ -975,6 +982,7 @@ namespace andromeda {
     }
     bool cancelLaunchOrigin(std::string_view token);
     void clearLaunchPlacement(bool reconcile, bool clearToken);
+    void applyOpeningRestore(ResolvedWindowRule& rule, OpeningRestorePhase phase);
     void applyWindowRules();
     bool attachToAvailableWorkspace(const ResolvedWindowRule& rule, LayoutAttachOrigin origin);
     // `resolved` lets a caller that already resolved the rules pass them in, avoiding a second regex pass.
@@ -1170,6 +1178,13 @@ namespace andromeda {
     std::optional<std::string> m_launchBusyToken;
     std::string m_launchWorkspaceId;
     wl_event_source* m_launchPlacementTimer = nullptr;
+    struct LaunchReceiptWatch {
+      FirstMapReceipt receipt;
+      std::weak_ptr<FirstMapPlacementReply> reply;
+    };
+    std::optional<LaunchReceiptWatch> m_launchReceipt;
+    // Sticky for the exact fresh document root: it is not a crash/session recovery on later remaps either.
+    bool m_guardedOpening = false;
     // The raw pre-map set_parent request. wlroots discards an unmapped target,
     // but its presence still determines the window's opening layout policy.
     bool m_openingParentRequested = false;

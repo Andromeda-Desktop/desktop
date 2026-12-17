@@ -41,7 +41,7 @@ namespace {
       const auto role = m_instance->claim(
           uris,
           {.activate = m_callbacks.activate, .open = m_callbacks.open, .action = m_callbacks.action,
-           .quitting = m_callbacks.quitting},
+           .quitting = m_callbacks.quitting, .documentOpen = m_callbacks.documentOpen},
           action, serviceStart
       );
       return role == SingleInstance::Role::Primary || role == SingleInstance::Role::Alone;

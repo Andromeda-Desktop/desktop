@@ -42,6 +42,9 @@ test('track_names', executable('track_names_test', 'tests/track_names_test.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings,
   dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), _language_names]))
 
+test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
+  include_directories: include_directories('src')))
+
 test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
 

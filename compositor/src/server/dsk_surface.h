@@ -3,7 +3,9 @@
 #include "server/surface_motion.h"
 #include "server/tracker_motion.h"
 #include "view/presence.h"
+#include "view/first_map_launch_receipt.h"
 
+#include <string>
 #include <string_view>
 #include <pixman.h>
 
@@ -87,6 +89,21 @@ namespace andromeda {
     // Called when a surface's committed secure flag changes, and with false when its dsk_surface_v1 goes while the
     // surface lives.
     void setSecureHandler(std::function<void(wlr_surface*, bool)> handler) { m_secureHandler = std::move(handler); }
+    void setDocumentReceiverPolicy(std::function<bool(wlr_surface*)> policy) {
+      m_documentReceiverPolicy = std::move(policy);
+    }
+    [[nodiscard]] wlr_surface* registeredDocumentReceiver(std::string_view registration) const;
+    void setDocumentOpenProvider(
+        std::function<uint32_t(wl_client&, wlr_surface*, std::string_view, std::string_view)> offer,
+        std::function<bool(wlr_surface*, std::string_view, const std::shared_ptr<FirstMapPlacementReply>&)> watch,
+        std::function<uint64_t()> sessionGeneration
+    ) {
+      m_documentOffer = std::move(offer);
+      m_watchDocument = std::move(watch);
+      m_documentSessionGeneration = std::move(sessionGeneration);
+    }
+
+
     // True while any surface is secure or a secure copy lives; a cheap gate for per-frame capture redaction.
     [[nodiscard]] bool anySecure() const { return m_secureCount > 0 || m_fixedCopies > 0; }
     // True when `surface` itself is secure, or its dsk_surface_v1 went while secure and no later commit has applied.
@@ -232,6 +249,11 @@ namespace andromeda {
       wl_listener commit{};
       std::deque<Committed> committed{};
       State current{};
+      std::string documentRegistration{};
+      std::shared_ptr<FirstMapPlacementReply> documentReply{};
+      wl_event_source* documentTimer = nullptr;
+      std::chrono::steady_clock::time_point documentTimeout{};
+      bool documentWatchSubmitted = false;
       std::vector<Shape*> shapes{}; // every live dsk_shape_v1, in creation order
     };
 
@@ -262,6 +284,11 @@ namespace andromeda {
     );
     static void handleSetSecure(wl_client* client, wl_resource* resource, uint32_t secure);
     static void handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard);
+    static void handleRegisterDocumentReceiver(wl_client*, wl_resource* resource);
+    static void handleOfferDocumentOpen(wl_client*, wl_resource*, const char*, const char*);
+    static void handleObserveDocumentOpen(wl_client*, wl_resource*, const char*);
+    static int pollDocumentPlacement(void*);
+
     static void handleSetBackdropProbe(wl_client* client, wl_resource* resource, uint32_t enabled);
     static void handleSetBackdropProbeRect(
         wl_client* client, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height);
@@ -334,6 +361,12 @@ namespace andromeda {
     std::function<void(wl_client*, wlr_surface*, const wlr_box&)> m_launchFromHandler;
     std::function<void(wlr_surface*, std::string_view, const wlr_box&)> m_windowIconHandler;
     std::function<void(wlr_surface*, bool)> m_secureHandler;
+    std::function<bool(wlr_surface*)> m_documentReceiverPolicy;
+    std::unordered_map<std::string, Surface*> m_documentRegistrations;
+    std::function<uint32_t(wl_client&, wlr_surface*, std::string_view, std::string_view)> m_documentOffer;
+    std::function<bool(wlr_surface*, std::string_view, const std::shared_ptr<FirstMapPlacementReply>&)> m_watchDocument;
+    std::function<uint64_t()> m_documentSessionGeneration;
+
     size_t m_secureCount = 0;
     struct SecureCopy {
       enum class Kind : uint8_t { Fixed, Mirror };

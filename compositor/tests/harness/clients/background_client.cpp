@@ -211,6 +211,10 @@ namespace {
       .backdrop_luminance = [](void*, dsk_surface_v1*, wl_fixed_t) {},
       .shape_luminance = [](void*, dsk_surface_v1*, dsk_shape_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
       .frame_radius = [](void*, dsk_surface_v1*, uint32_t) {},
+      .document_receiver = [](void*, dsk_surface_v1*, const char*) {},
+      .document_offer = [](void*, dsk_surface_v1*, uint32_t) {},
+      .document_observer = [](void*, dsk_surface_v1*, uint32_t) {},
+      .document_placement = [](void*, dsk_surface_v1*, uint32_t) {},
   };
   void addDskListener(State& state, wl_surface* surface, const char* label) {
     if (state.dskManager != nullptr) {

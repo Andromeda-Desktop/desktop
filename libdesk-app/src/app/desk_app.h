@@ -117,6 +117,7 @@ protected:
   // A launch with no files (first start or a forwarded launch). Default: raise the active window, else open one.
   virtual void activate(const std::string& activationToken);
   virtual void open(const std::vector<std::string>& uris, const std::string& activationToken);
+  virtual document_open_bus::Callbacks documentOpenCallbacks() { return {}; }
   // Opt in before run() for file opens from the host (for example, Finder).
   void acceptDocumentOpens(std::function<bool(const std::vector<std::string>&)> handler);
   [[nodiscard]] bool quitting() const { return m_lifecycle == Lifecycle::Quitting; }
