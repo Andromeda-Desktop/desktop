@@ -616,6 +616,24 @@ namespace andromeda {
     return true;
   }
 
+  bool View::watchVerifiedLaunchPlacement(FirstMapReceipt::Origin origin, std::function<void(bool)> reply) {
+    if (m_toplevel == nullptr
+        || mapped()
+        || m_hasEverMapped
+        || !m_launchPlacementPending
+        || m_launchToken
+        || m_launchReceipt
+        || m_launchWorkspace == nullptr
+        || !origin.workspace
+        || origin.workspace != m_launchWorkspace->workspace
+        || !m_launchScratchpad.empty()
+        || !reply) {
+      return false;
+    }
+    m_launchReceipt.emplace(LaunchReceiptWatch{FirstMapReceipt(std::move(origin)), std::move(reply)});
+    return true;
+  }
+
   bool View::consumeLaunchActivation(std::string_view token) {
     if (!m_launchToken || *m_launchToken != token) {
       return false;
@@ -647,6 +665,7 @@ namespace andromeda {
     m_launchScratchpad.clear();
     m_launchPlacementPending = false;
     m_launchWorkspaceId.clear();
+    m_launchReceipt.reset();
     if (clearToken) {
       m_launchToken.reset();
     }

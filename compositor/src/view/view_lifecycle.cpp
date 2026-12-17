@@ -255,7 +255,9 @@ namespace andromeda {
   }
 
   void View::handleMap() {
-    if (!m_hasEverMapped) {
+    const bool firstMap = !m_hasEverMapped;
+    auto receipt = std::exchange(m_launchReceipt, std::nullopt);
+    if (firstMap) {
       m_launchIconBox = m_server->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
       m_launchBusyToken.reset();
     }
@@ -596,6 +598,25 @@ namespace andromeda {
     syncMinimizeEligibility();
     if (draggedToplevel) {
       m_server->seat()->toplevelDrags().mapped(this, restoreTiled && !assignedScratchpad);
+    }
+    if (receipt) {
+      // Report the actual final role and destination, not the configure or
+      // activation request. The existing placement/focus decisions stay in
+      // charge, and rule overrides, attachments and hidden opens are not ACKs.
+      const auto* focused = m_server->seat()->wlr()->keyboard_state.focused_surface;
+      const auto* output = currentOutput();
+      receipt->reply(receipt->receipt.consume(
+          {
+              .firstMap = firstMap,
+              .usedOrdinaryLaunchOrigin = launchPlacementUsed && placed && !assignedScratchpad && !pinned(),
+              .visibleAndFocused = onActiveWorkspace() && focused == rootSurface()
+                  && output != nullptr && output->wlr()->enabled,
+              .sessionUnlocked = !m_server->sessionLocked(),
+              .workspace = workspace(),
+              .output = output,
+          },
+          FirstMapReceipt::Clock::now()
+      ));
     }
   }
 

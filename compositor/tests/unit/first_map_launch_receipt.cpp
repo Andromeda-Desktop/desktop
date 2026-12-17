@@ -1,0 +1,120 @@
+#include "check.h"
+#include "view/first_map_launch_receipt.h"
+
+#include <chrono>
+
+using namespace andromeda;
+using namespace std::chrono_literals;
+
+namespace {
+  struct Display : Trackable {};
+  struct Space : Trackable {
+    bool selected = true;
+    uint64_t generation = 2;
+    bool active() const { return selected; }
+    uint64_t activationGeneration() const { return generation; }
+  };
+  struct FileWindow : Trackable {
+    bool onScreen = true;
+    Space* space = nullptr;
+    Display* display = nullptr;
+    bool mapped() const { return onScreen; }
+    Space* workspace() const { return space; }
+    Display* currentOutput() const { return display; }
+  };
+  using Receipt = FirstMapLaunchReceipt<FileWindow, Space, Display>;
+
+  struct Fixture {
+    Display output;
+    Space workspace;
+    FileWindow source;
+    Receipt::Clock::time_point minted{};
+    Fixture() {
+      source.space = &workspace;
+      source.display = &output;
+    }
+
+    Receipt::Origin origin() {
+      return {&source, &workspace, &output, workspace.activationGeneration(), minted + 2s};
+    }
+    Receipt::Map landed() {
+      return {
+        .firstMap = true, .usedOrdinaryLaunchOrigin = true, .visibleAndFocused = true, .sessionUnlocked = true,
+        .workspace = &workspace, .output = &output,
+      };
+    }
+  };
+} // namespace
+
+ANDROMEDA_TEST(resolvesOnlyOnceOnMatchingFirstMap) {
+  Fixture f;
+  Receipt receipt(f.origin());
+  CHECK(receipt.consume(f.landed(), f.minted + 1s));
+  CHECK(!receipt.consume(f.landed(), f.minted + 1s));
+  Receipt original(f.origin());
+  Receipt moved(std::move(original));
+  CHECK(!original.consume(f.landed(), f.minted));
+  CHECK(moved.consume(f.landed(), f.minted));
+}
+
+ANDROMEDA_TEST(rejectsRemapRuleOverrideHiddenFocusAndLock) {
+  Fixture f;
+  bool Receipt::Map::* cases[] = {
+      &Receipt::Map::firstMap, &Receipt::Map::usedOrdinaryLaunchOrigin,
+      &Receipt::Map::visibleAndFocused, &Receipt::Map::sessionUnlocked,
+  };
+  for (auto field : cases) {
+    Receipt receipt(f.origin());
+    auto invalid = f.landed();
+    invalid.*field = false;
+    CHECK(!receipt.consume(invalid, f.minted));
+    CHECK(!receipt.consume(f.landed(), f.minted));
+  }
+}
+
+ANDROMEDA_TEST(expiryAndWorkspaceChangesFailClosed) {
+  Fixture f;
+  CHECK(!Receipt(f.origin()).consume(f.landed(), f.minted + 2s));
+  Space otherWorkspace;
+  Display otherOutput;
+  auto mapped = f.landed();
+  mapped.workspace = &otherWorkspace;
+  CHECK(!Receipt(f.origin()).consume(mapped, f.minted));
+  mapped = f.landed();
+  mapped.output = &otherOutput;
+  CHECK(!Receipt(f.origin()).consume(mapped, f.minted));
+
+  Receipt interrupted(f.origin());
+  f.workspace.selected = false;
+  ++f.workspace.generation;
+  CHECK(!Receipt(f.origin()).consume(f.landed(), f.minted));
+  f.workspace.selected = true;
+  ++f.workspace.generation;
+  CHECK(!interrupted.consume(f.landed(), f.minted));
+}
+
+ANDROMEDA_TEST(sourceAndDestinationLifetimesStayBound) {
+  Fixture f;
+  Receipt moved(f.origin());
+  Space otherWorkspace;
+  f.source.space = &otherWorkspace;
+  CHECK(!moved.consume(f.landed(), f.minted));
+
+  f.source.space = &f.workspace;
+  Receipt closed(f.origin());
+  f.source.onScreen = false;
+  CHECK(!closed.consume(f.landed(), f.minted));
+  f.source.onScreen = true;
+  Receipt remapped(f.origin());
+  f.source.invalidateRefs();
+  CHECK(!remapped.consume(f.landed(), f.minted));
+
+  Receipt lostDisplay(f.origin());
+  f.output.invalidateRefs();
+  CHECK(!lostDisplay.consume(f.landed(), f.minted));
+  Receipt lostWorkspace(f.origin());
+  f.workspace.invalidateRefs();
+  CHECK(!lostWorkspace.consume(f.landed(), f.minted));
+}
+
+int main() { return RUN_TESTS(); }
