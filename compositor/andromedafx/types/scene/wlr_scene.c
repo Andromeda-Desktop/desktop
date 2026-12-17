@@ -3026,6 +3026,25 @@ void wlr_scene_blur_set_liquid_shape(struct wlr_scene_blur* blur, const struct w
   scene_node_update(&blur->node, NULL);
 }
 
+struct wlr_box wlr_scene_exact_shape_bounds(const struct wlr_fbox* box, double rotation) {
+  // 1/256 logical px: below a hundredth of a device pixel at scale 2, above the error of a scaled sum.
+  const double slack = 1.0 / 256.0;
+  const double c = fabs(cos(rotation));
+  const double s = fabs(sin(rotation));
+  const double cx = box->x + box->width * 0.5;
+  const double cy = box->y + box->height * 0.5;
+  const double hw = (c * box->width + s * box->height) * 0.5;
+  const double hh = (s * box->width + c * box->height) * 0.5;
+  const int x1 = (int)floor(cx - hw + slack);
+  const int y1 = (int)floor(cy - hh + slack);
+  return (struct wlr_box){
+      .x = x1,
+      .y = y1,
+      .width = (int)ceil(cx + hw - slack) - x1,
+      .height = (int)ceil(cy + hh - slack) - y1,
+  };
+}
+
 void wlr_scene_blur_set_liquid_shape_exact(
     struct wlr_scene_blur* blur, const struct wlr_fbox* box, float radius, float rotation
 ) {
@@ -3037,20 +3056,7 @@ void wlr_scene_blur_set_liquid_shape_exact(
     return;
   }
   // The whole pixels that hold the (rotated) shape bound its damage and its draw.
-  const double c = fabs(cos(rotation));
-  const double s = fabs(sin(rotation));
-  const double cx = box->x + box->width * 0.5;
-  const double cy = box->y + box->height * 0.5;
-  const double hw = (c * box->width + s * box->height) * 0.5;
-  const double hh = (s * box->width + c * box->height) * 0.5;
-  const int x1 = (int)floor(cx - hw);
-  const int y1 = (int)floor(cy - hh);
-  blur->liquid_box = (struct wlr_box){
-      .x = x1,
-      .y = y1,
-      .width = (int)ceil(cx + hw) - x1,
-      .height = (int)ceil(cy + hh) - y1,
-  };
+  blur->liquid_box = wlr_scene_exact_shape_bounds(box, rotation);
   blur->liquid_exact = *box;
   blur->liquid_radius = radius;
   blur->liquid_rotation = rotation;
@@ -4943,9 +4949,10 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .liquid_scale = data->scale * blur->content_scale,
     };
     if (blur->liquid_exact.width > 0.0 && !wlr_box_empty(&blur_options.liquid_box)) {
-      // Without corners of its own, the quad is clipped only by the exact outline.
-      blur_options.liquid_exact_clip = blur_options.liquid_rotation == 0.0f
-          && blur->liquid_radius > 0.0f && fx_corner_radii_is_empty(&blur->corners);
+      // Without corners of its own, or filling the quad, the quad is clipped only by the exact outline: a shape that
+      // lands on whole pixels keeps its radius instead of the quad's corners.
+      blur_options.liquid_exact_clip = blur_options.liquid_rotation == 0.0f && blur->liquid_radius > 0.0f
+          && (fx_corner_radii_is_empty(&blur->corners) || wlr_box_equal(&blur_options.liquid_box, &dst_box));
       const struct wlr_box* box = &blur_options.liquid_box;
       const struct wlr_fbox exact = node_fbox_to_render(x, y, blur->liquid_exact, data);
       blur_options.liquid_frac[0] = (float)(exact.x - box->x);
