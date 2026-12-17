@@ -22,6 +22,9 @@ int main() {
     assert(request && request->targetId == buds.id && request->appliesTo(graph));
     graph.playing = true;
     assert(!policy.observe(graph, true, true, start + 2s));
+    graph.sinks.back().serial = 9002;
+    assert(!request->appliesTo(graph)); // Same ID and name, different node incarnation.
+    graph.sinks.back().serial = buds.serial;
     graph.sinks.pop_back();
     assert(!request->appliesTo(graph));
     assert(!policy.observe(graph, true, true, start + 3s));

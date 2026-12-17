@@ -68,6 +68,7 @@ struct AudioNode {
   std::string enhances;       // node.name of the sink this virtual sink processes (prop andromeda.enhances), else empty
 
   std::vector<AudioOutputPort> ports;
+  std::uint64_t serial = 0;
   bool operator==(const AudioNode&) const = default;
 };
 
@@ -149,7 +150,10 @@ public:
   // Control
   void setSinkVolume(std::uint32_t id, float volume);
   void setSinkMuted(std::uint32_t id, bool muted);
-  void setDefaultSink(std::uint32_t id);
+  [[nodiscard]] std::uint64_t outputSelectionRevision() const { return m_outputSelectionRevision; }
+  void requestAutomaticSink(std::uint32_t id, std::uint64_t selectionRevision,
+                            std::chrono::steady_clock::time_point expires,
+                            std::function<bool(const AudioState&)> stillApplies);
   void setSourceVolume(std::uint32_t id, float volume);
   void setSourceMuted(std::uint32_t id, bool muted);
   void setDefaultSource(std::uint32_t id);
@@ -287,7 +291,11 @@ public:
   void onNodeParam(
       std::uint32_t id, std::uint32_t paramId, std::uint32_t index, std::uint32_t next, const struct spa_pod* param
   );
-  void parseDefaultNodes(const struct spa_dict* props);
+  void onEffectiveDefaultMetadata(bool output, std::string name);
+  void onConfiguredOutputMetadata() {
+    // Initial metadata is a snapshot, not a selection made after a hotplug.
+    if (registryReady()) ++m_outputSelectionRevision;
+  }
 
   // Authoritative device volume/mute from WirePlumber's mixer-api (see setWirePlumberMixer).
   void onMixerVolumeChanged(std::uint32_t id, float volume, bool muted);
@@ -324,7 +332,8 @@ private:
     int gesture = 0;
   };
   RelativeAdjust m_relativeAdjust;
-  void setDefaultNode(std::uint32_t id, const char* key);
+  bool queueDefaultNode(std::uint32_t id, std::chrono::steady_clock::time_point expires,
+                        std::function<bool(const AudioState&)> stillApplies = {});
 
   // Writes a node's volume directly (device nodes via mixer-api, program streams via SPA props) and
   // optimistically updates local state. Returns true if the local volume changed.
@@ -384,6 +393,9 @@ private:
   VolumePreviewCallback m_volumePreviewCallback;
   ChangeCallback m_headphonesUnplugged;
   WirePlumberMixer* m_wpMixer = nullptr;
+  std::uint64_t m_graphGeneration = 0;
+  std::uint64_t m_outputSelectionRevision = 0;
+  std::shared_ptr<void> m_defaultRequestOwner = std::make_shared<int>(0);
   std::uint64_t m_changeVersion = 0;
 
   void emitChanged();

@@ -45,11 +45,9 @@ struct WirePlumberMixer::Impl {
     std::optional<bool> mute;
   };
   std::unordered_map<std::uint32_t, PendingWrite> pendingBeforeReady;
-  // Default-device change requested before default-nodes-api activated, by node id.
-  std::vector<std::uint32_t> pendingDefaultIds;
-  // Default-device changes whose node our WpCore has not seen yet (it lags the PipeWire service's own view).
-  std::vector<std::uint32_t> awaitingNodeIds;
-  GSource* awaitingNodeTimer = nullptr;
+  // Only the latest valid output and input intents can reach default-nodes-api.
+  AudioDefaultRequests defaultRequests;
+  GSource* defaultRequestTimer = nullptr;
 
   // Pushes device volume/mute changes back to the owner (source of truth for device nodes).
   std::function<void(std::uint32_t, float, bool)> changeCb;
@@ -146,8 +144,8 @@ struct WirePlumberMixer::Impl {
 
   void resetSession(bool discardPendingWrites) {
     clearSource(readyWatchdog);
-    clearSource(awaitingNodeTimer);
-    awaitingNodeIds.clear();
+    clearSource(defaultRequestTimer);
+    defaultRequests = {};
     ready = false;
     defaultNodesReady = false;
 
@@ -186,7 +184,6 @@ struct WirePlumberMixer::Impl {
 
     if (discardPendingWrites) {
       pendingBeforeReady.clear();
-      pendingDefaultIds.clear();
     }
     disconnectPending = false;
   }
@@ -233,24 +230,17 @@ struct WirePlumberMixer::Impl {
   }
 
   static void onNodesChanged(WpObjectManager*, gpointer data) noexcept {
-    auto* self = static_cast<Impl*>(data);
-    std::erase_if(self->awaitingNodeIds, [self](std::uint32_t id) { return self->tryApplyDefault(id); });
-    if (self->awaitingNodeIds.empty()) {
-      clearSource(self->awaitingNodeTimer);
-    }
+    static_cast<Impl*>(data)->drainDefaultRequests();
   }
 
-  static gboolean onAwaitingNodeTimeout(gpointer data) noexcept {
+  static gboolean onDefaultRequestTimeout(gpointer data) noexcept {
     auto* self = static_cast<Impl*>(data);
-    for (const std::uint32_t id : self->awaitingNodeIds) {
-      kLog.warn("set-default: node {} not found", id);
-    }
-    self->awaitingNodeIds.clear();
-    GSource* const source = self->awaitingNodeTimer;
-    self->awaitingNodeTimer = nullptr;
+    GSource* const source = self->defaultRequestTimer;
+    self->defaultRequestTimer = nullptr;
     if (source != nullptr) {
       g_source_unref(source);
     }
+    self->drainDefaultRequests();
     return G_SOURCE_REMOVE;
   }
 
@@ -446,10 +436,7 @@ struct WirePlumberMixer::Impl {
     self->defaultNodesReady = true;
     kLog.info("default-nodes-api ready");
 
-    for (const std::uint32_t id : self->pendingDefaultIds) {
-      self->applyDefault(id);
-    }
-    self->pendingDefaultIds.clear();
+    self->drainDefaultRequests();
   }
 
   void requestVolume(std::uint32_t id, float volume) {
@@ -471,65 +458,60 @@ struct WirePlumberMixer::Impl {
   void applyVolume(std::uint32_t id, float volume) { emit(id, "volume", g_variant_new_double(volume)); }
   void applyMute(std::uint32_t id, bool muted) { emit(id, "mute", g_variant_new_boolean(muted ? TRUE : FALSE)); }
 
-  void requestDefault(std::uint32_t id) {
-    if (defaultNodesReady) {
-      applyDefault(id);
-    } else {
-      pendingDefaultIds.push_back(id);
+  void cancelDefault(std::string_view mediaClass) {
+    defaultRequests.cancel(mediaClass);
+    drainDefaultRequests();
+  }
+
+  void requestDefault(DefaultRequest request) {
+    defaultRequests.submit(std::move(request), AudioDefaultRequests::Clock::now());
+    drainDefaultRequests();
+  }
+
+  void drainDefaultRequests() {
+    using Clock = AudioDefaultRequests::Clock;
+    clearSource(defaultRequestTimer);
+    const auto next = defaultRequests.drain(Clock::now(),
+        [this](const DefaultRequest& request) { return defaultNodesReady && tryApplyDefault(request); },
+        [](const DefaultRequest& request) { kLog.warn("set-default: timed out waiting for {}", request.name); });
+    if (next != Clock::time_point::max()) {
+      const auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - Clock::now()).count();
+      defaultRequestTimer = g_timeout_source_new(static_cast<guint>(std::max<std::int64_t>(1, delay)));
+      g_source_set_callback(defaultRequestTimer, &Impl::onDefaultRequestTimeout, this, nullptr);
+      g_source_attach(defaultRequestTimer, context);
     }
   }
 
-  // Mirrors wpctl set-default: resolve the node in our own WpCore, read its media.class + node.name,
-  // and drive default-nodes-api, then sync so the write reaches the daemon.
-  void applyDefault(std::uint32_t id) {
-    if (tryApplyDefault(id)) {
-      return;
-    }
-    awaitingNodeIds.push_back(id);
-    if (awaitingNodeTimer == nullptr) {
-      awaitingNodeTimer = g_timeout_source_new_seconds(3);
-      g_source_set_callback(awaitingNodeTimer, &Impl::onAwaitingNodeTimeout, this, nullptr);
-      g_source_attach(awaitingNodeTimer, context);
-    }
-  }
-
-  // False only when our WpCore does not know the node yet; every other outcome is final and logged here.
-  bool tryApplyDefault(std::uint32_t id) {
+  // Retry only while our WpCore is behind. A matching numeric ID alone cannot authorize the write.
+  bool tryApplyDefault(const DefaultRequest& request) {
     if (defaultNodes == nullptr || nodesOm == nullptr) {
-      kLog.warn("set-default: WirePlumber not ready");
-      return true;
+      return false;
     }
-
     auto* node = static_cast<WpPipewireObject*>(wp_object_manager_lookup(
-        nodesOm, WP_TYPE_NODE, WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "object.id", "=u", static_cast<guint32>(id),
-        nullptr
+        nodesOm, WP_TYPE_NODE, WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "object.id", "=u",
+        static_cast<guint32>(request.id), nullptr
     ));
     if (node == nullptr) {
       return false;
     }
-
     const gchar* mediaClass = wp_pipewire_object_get_property(node, PW_KEY_MEDIA_CLASS);
     const gchar* name = wp_pipewire_object_get_property(node, PW_KEY_NODE_NAME);
-    if (mediaClass != nullptr && name != nullptr) {
-      for (const char* cls : {"Audio/Sink", "Audio/Source", "Video/Source"}) {
-        if (g_str_has_prefix(mediaClass, cls) && !g_str_has_suffix(mediaClass, "/Internal")) {
-          gboolean res = FALSE;
-          g_signal_emit_by_name(defaultNodes, "set-default-configured-node-name", cls, name, &res);
-          if (res == FALSE) {
-            kLog.warn("set-default rejected for node {} ({})", id, name);
-          }
-          break;
-        }
-      }
-    } else {
-      kLog.warn("set-default: node {} missing media.class/node.name", id);
+    const gchar* serial = wp_pipewire_object_get_property(node, PW_KEY_OBJECT_SERIAL);
+    if (mediaClass == nullptr || name == nullptr || serial == nullptr) {
+      g_object_unref(node);
+      return false; // Properties may not be available yet; the deadline still applies.
     }
-
+    const bool matches = request.matches(mediaClass, name, serial);
+    if (matches) {
+      gboolean accepted = FALSE;
+      g_signal_emit_by_name(defaultNodes, "set-default-configured-node-name", mediaClass, name, &accepted);
+      if (accepted == FALSE) {
+        kLog.warn("set-default rejected for node {} ({})", request.id, name);
+      }
+      g_main_context_wakeup(context);
+    } // A different identity is never accepted. Await a fresh object-manager view until expiry.
     g_object_unref(node);
-    // wpctl calls wp_core_sync here only to flush before it exits; our persistent loop flushes the
-    // write on the next dispatch after the wakeup, so no sync is needed.
-    g_main_context_wakeup(context);
-    return true;
+    return matches;
   }
 
   void emit(std::uint32_t id, const char* key, GVariant* value) {
@@ -613,7 +595,9 @@ void WirePlumberMixer::setVolume(std::uint32_t id, float volume) { m_impl->reque
 
 void WirePlumberMixer::setMuted(std::uint32_t id, bool muted) { m_impl->requestMute(id, muted); }
 
-void WirePlumberMixer::setDefaultNode(std::uint32_t id) { m_impl->requestDefault(id); }
+void WirePlumberMixer::setDefaultNode(DefaultRequest request) { m_impl->requestDefault(std::move(request)); }
+
+void WirePlumberMixer::cancelDefaultNode(std::string_view mediaClass) { m_impl->cancelDefault(mediaClass); }
 
 void WirePlumberMixer::setChangeCallback(ChangeCallback callback) { m_impl->changeCb = std::move(callback); }
 
