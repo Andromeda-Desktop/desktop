@@ -1,0 +1,48 @@
+name: Verify firmware launcher feedback on a private bus
+on:
+  push:
+    branches: [verify/firmware-preflight-131-e728e877-retry]
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Pin the exact implementation under test
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse 'HEAD^^{tree}')" = 02f388e1806f1555b4d96b5d600ab67fc5cfdf22
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-firmware-preflight-131.yml
+      - name: Prepare Ubuntu 26.04 with isolated bus tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          builder=$(mktemp "$PWD/tools/.firmware-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed 's|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:$VERSION|' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'FROM public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          docker build -t firmware-fixture - <<EOF
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y -qq --no-install-recommends dbus-daemon
+          RUN groupadd -o -g $(id -g) suite && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M suite
+          EOF
+      - name: Run the configured Launcher entry and mocked firmware scenarios three times
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold -v "$PWD:/src" -w /src firmware-fixture bash -euo pipefail -c '
+            test "$(id -u)" != 0
+            test ! -S /run/dbus/system_bus_socket
+            command -v dbus-run-session
+            python3 -m json.tool libdesk-ui/assets/translations/en.json >/dev/null
+            tools/build.sh meson setup --buildtype=debug -Dtests=enabled shell/build-debug shell
+            tools/build.sh ninja -C shell/build-debug -j4 firmware_reboot_integration_test
+            tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs --repeat=3 firmware_reboot_integration
+          '
