@@ -1,5 +1,6 @@
 #include "shell/shelf/shelf_panel.h"
 
+#include "compositors/andromeda/andromeda_runtime.h"
 #include "config/config_service.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -507,7 +508,7 @@ namespace shelf {
       m_query = std::move(previous.query);
       m_input->setValue(m_query);
       display(std::move(previous.listing));
-      if (!m_inTray) choose(false, previous.index, false);
+      choose(previous.inTray && !m_ids.empty(), previous.index, false);
       m_grid->scrollView().setScrollOffset(previous.offset);
       syncBrowseChrome();
       requestList();
@@ -539,6 +540,7 @@ namespace shelf {
     m_open = false;
     m_expanded = false;
     m_transitionPending = false;
+    m_expandRequest.cancel();
     m_searchIndexed = false;
     m_browseView.reset();
     m_browseDirectory.clear();
@@ -547,6 +549,7 @@ namespace shelf {
       m_compactAnchor.reset();
       m_backHistory.clear();
       m_browseResume.reset();
+      m_browseBounds.reset();
     }
     invalidateSearch();
     m_hover.reset();
@@ -752,6 +755,9 @@ namespace shelf {
     auto rect = PanelManager::instance().activePanelRect();
     if (!rect) return;
     Node::absolutePosition(m_layout, left, top);
+    // Controls below are projected through the manager's nominal card bounds. Tests can recover actual output
+    // coordinates from the surface-local content origin and the compositor's mapped layer location.
+    std::fprintf(stderr, "shelf origin %d %d %d %d\n", rect->x, rect->y, int(left), int(top));
     if (!m_ids.empty() && m_tray->absoluteAnchorForIndex(0, x, y)) {
       std::fprintf(stderr, "shelf geometry %zu %d %d\n", m_ids.size(), rect->x + int(x - left), rect->y + int(y - top));
     }
@@ -762,6 +768,7 @@ namespace shelf {
     };
     control("expand", m_expand);
     if (m_expanded) {
+      control("open-files", m_more);
       control("search", m_input);
       float pillX = 0, pillY = 0, collapseX = 0, collapseY = 0;
       Node::absolutePosition(m_searchPill, pillX, pillY);
@@ -959,23 +966,26 @@ namespace shelf {
 
   void ShelfPanel::setExpanded(bool expanded) {
     if (!m_open || !m_store.enabled() || m_transfer || m_transitionPending || m_expanded == expanded) return;
+    auto* output = PanelManager::instance().attachedPanelOutput();
+    const auto* info = output != nullptr ? m_wayland.findOutputByWl(output) : nullptr;
+    if (info == nullptr) return;
     m_transitionPending = true;
     invalidateSearch();
     clearPress();
     const auto* active = m_target;
-    DeferredCall::callLaterIfAlive(m_alive, [this, active, expanded] {
+    const auto ticket = m_expandRequest.begin();
+    const auto finish = [this, active, output, ticket, expanded](std::optional<std::pair<int, int>> bounds) {
+      if (!m_expandRequest.current(ticket)) return;
       m_transitionPending = false;
       auto& manager = PanelManager::instance();
-      if (!m_open || !m_store.enabled() || m_transfer || manager.wlSurface() != active || !manager.isOpenPanel("shelf")) return;
-      auto* output = manager.attachedPanelOutput();
-      if (output == nullptr) {
-        PanelManager::instance().requestUpdateOnly();
-        return;
-      }
+      if (!m_open || !m_store.enabled() || m_transfer || manager.wlSurface() != active ||
+          manager.attachedPanelOutput() != output || m_wayland.findOutputByWl(output) == nullptr ||
+          !manager.isOpenPanel("shelf")) return;
       auto anchor = manager.activePanelRect();
       if (expanded) {
+        m_browseBounds = bounds;
         m_compactAnchor = anchor;
-        m_compactView = CompactView{m_tab, m_query, m_listing, m_selectedIndex, m_grid->scrollView().scrollOffset()};
+        m_compactView = CompactView{m_tab, m_query, m_listing, m_inTray, m_selectedIndex, m_grid->scrollView().scrollOffset()};
         m_transition = m_browseResume && m_browseResume->compactTab == m_tab && m_browseResume->compactQuery == m_query
                          ? m_browseResume->browse : Transition{m_tab, m_query};
       } else {
@@ -994,7 +1004,36 @@ namespace shelf {
         request.hasAnchorPosition = true;
       }
       manager.openPanel("shelf", request);
-    });
+    };
+    if (!expanded || info->connectorName.empty()) {
+      DeferredCall::callLaterIfAlive(m_alive, [finish] { finish(std::nullopt); });
+      return;
+    }
+    // Read the real per-output work area without a socket wait on the render thread. The native top bar
+    // and dock both reserve space; wl_output's logical size describes the full screen, not that usable area.
+    BlockingPool::instance().run<std::optional<std::pair<int, int>>>(
+        m_alive, [name = info->connectorName]() -> std::optional<std::pair<int, int>> {
+          compositors::andromeda::AndromedaRuntime compositor;
+          const auto reply = compositor.commandResult("outputs");
+          if (!reply || !reply->is_array()) return std::nullopt;
+          for (const auto& item : *reply) {
+            if (!item.is_object()) continue;
+            const auto connector = item.find("name");
+            const auto area = item.find("usable_area");
+            if (connector == item.end() || !connector->is_string() || *connector != name ||
+                area == item.end() || !area->is_object()) continue;
+            const auto w = area->find("width");
+            const auto h = area->find("height");
+            if (w == area->end() || h == area->end() || !w->is_number_integer() || !h->is_number_integer()) break;
+            const auto width = w->get<std::int64_t>();
+            const auto height = h->get<std::int64_t>();
+            if (width > 0 && height > 0 && width <= 32768 && height <= 32768) {
+              return std::pair{static_cast<int>(width), static_cast<int>(height)};
+            }
+            break;
+          }
+          return std::nullopt;
+        }, finish);
   }
 
   void ShelfPanel::goBrowse(fs::path dir, bool resetSearch, bool rememberBack) {

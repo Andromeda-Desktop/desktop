@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "dbus/file_manager1.h"
 #include "render/core/thumbnail_service.h"
 #include "shell/panel/panel.h"
@@ -108,6 +109,8 @@ namespace shelf {
     std::optional<BrowseResume> m_browseResume;
     std::optional<Transition> m_transition;
     std::optional<InputRect> m_compactAnchor;
+    std::optional<std::pair<int, int>> m_browseBounds;
+    LatestRequest m_expandRequest;
     std::size_t m_selectedIndex = 0;
     std::uint64_t m_sequence = 0;
     std::string m_query;
@@ -116,6 +119,7 @@ namespace shelf {
       Tab tab;
       std::string query;
       Listing listing;
+      bool inTray;
       std::size_t index;
       float offset;
     };

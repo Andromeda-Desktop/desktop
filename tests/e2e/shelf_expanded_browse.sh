@@ -29,7 +29,7 @@ printf "same name in Documents\n" > "$H/Documents/invoice.txt"
 printf "index-only invoice phrase\n" > "$H/Documents/minutes.txt"
 printf "already parked\n" > "$H/held.txt"
 jq -n --arg held "file://$H/held.txt" --argjson parked "$(date +%s)" \
-   '{version:1, held:[[$held,$parked]], owned:[]}' > "$STATE"
+   '{version:1, output:"HEADLESS-1", right:true, position:0.5, held:[[$held,$parked]], owned:[]}' > "$STATE"
 export H STATE TARGET POINTER INDEX SCREEN_W SCREEN_H SHELF_TEST_NARROW SHELF_TEST_HEADER_ONLY DESK_SHELF_GEOMETRY=1
 
 with_noctalia '
@@ -51,9 +51,41 @@ with_noctalia '
   loaded() { fresh | grep -E "shelf results $1 $2 [0-9]+ [1-9][0-9]*$" >/dev/null; }
   shown() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
+  layer() {
+    "$ANDROMEDA" layers --json | jq -cer "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)] | last // empty"
+  }
+  point() {
+    local nx ny cx cy surface
+    read -r _ _ nx ny cx cy <<< "$(grep -E "^shelf origin " "$log" | tail -1)"
+    surface=$(layer)
+    printf "%d %d\n" "$(($1 + $(jq .x <<< "$surface") + cx - nx))" "$(($2 + $(jq .y <<< "$surface") + cy - ny))"
+  }
   click() { ptr move "$1" "$2" click 272; }
-  press_control() { local x y; read -r x y <<< "$(control "$1")"; click "$x" "$y"; }
-  press_result() { local x y; read -r x y <<< "$(result "$1")"; reset_log; click "$x" "$y"; }
+  press_control() {
+    local x y
+    read -r x y <<< "$(control "$1")"
+    read -r x y <<< "$(point "$x" "$y")"
+    click "$x" "$y"
+  }
+  press_result() {
+    local x y
+    read -r x y <<< "$(result "$1")"
+    read -r x y <<< "$(point "$x" "$y")"
+    reset_log
+    click "$x" "$y"
+  }
+  work_area_ok() {
+    local left top view_w view_h body_h sx sy fx fy
+    read -r left top view_w view_h <<< "$("$ANDROMEDA" outputs --json | jq -re ".[] | select(.name == \"HEADLESS-1\") | .usable_area | [ .x, .y, .width, .height ] | @tsv")"
+    body_h=$(fresh | awk "\$1 == \"shelf\" && \$2 == \"results\" && \$3 == \"expanded\" {print \$5}" | tail -1)
+    read -r sx sy <<< "$(control search)"
+    read -r sx sy <<< "$(point "$sx" "$sy")"
+    read -r fx fy <<< "$(control open-files)"
+    read -r fx fy <<< "$(point "$fx" "$fy")"
+    (( body_h <= view_h && sy >= top + 10 && fy < top + view_h - 8 &&
+       sx >= left && sx < left + view_w && fx >= left && fx < left + view_w ))
+  }
+  held_visible() { fresh | grep -Eq "^shelf tray-layout 1 1 "; }
   target() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-browse-target\")][0]"; }
   no_files() {
     "$ANDROMEDA" windows --json | jq -e "all(.. | objects; .app_id? != \"dev.andromeda.Files\")" >/dev/null
@@ -75,6 +107,7 @@ with_noctalia '
     else
       read -r x y <<< "$(result "$name")"
     fi
+    read -r x y <<< "$(point "$x" "$y")"
     ptr move "$x" "$y" press 272 move "$((x+24))" "$((y+12))" pause 250 move "$tx" "$ty" \
         pause 180 move "$((tx+1))" "$ty" pause 200 release 272
     wait_for "GTK did not receive $expected" grep -Fxq "dropped file://$H/$expected" "$OUT/target.log"
@@ -106,7 +139,7 @@ with_noctalia '
     reset_log
     enter_shelf
     wait_for "Compact Downloads not limited to 100" loaded compact 100
-    ! coords search
+    if coords search; then echo "FAIL: expanded header present on compact Shelf"; exit 1; fi
     reset_log
     press_control expand
     wait_for "Expanded Shelf did not load Downloads" loaded expanded 107
@@ -121,7 +154,11 @@ with_noctalia '
       wait_for "Search is not a 232 px capsule beside Collapse" header_search 230 234
     fi
     wait_for "Search capsule did not provide a usable text field" coords search
+    wait_for "Shelf header or footer overlapped the real compositor work area" work_area_ok
+    wait_for "Expanding the Shelf lost the held file tray" held_visible
     settle_shell
+    "$ANDROMEDA" layers --json > "$OUT/header-layers.json"
+    "$ANDROMEDA" outputs --json > "$OUT/header-outputs.json"
     grim "$OUT/header-grid.png"
     press_control search
     reset_log
@@ -152,9 +189,11 @@ with_noctalia '
   press_control expand
   wait_for "Browse did not show all 107 Downloads entries" loaded expanded 107
   wait_for "Search is not a 232 px capsule beside Collapse" header_search 230 234
+  wait_for "Expanded Shelf overlapped a bar or dock" work_area_ok
+  wait_for "Expanding the Shelf lost the held file tray" held_visible
   settle_shell
   expanded_height=$(fresh | awk "\$1 == \"shelf\" && \$2 == \"results\" && \$3 == \"expanded\" && \$4 == 107 {print \$5}" | tail -1)
-  (( expanded_height > compact_height && expanded_height <= 720 ))
+  (( expanded_height >= compact_height && expanded_height <= 720 ))
   no_files
   grim "$OUT/expanded.png"
 

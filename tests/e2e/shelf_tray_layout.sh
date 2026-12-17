@@ -4,6 +4,7 @@ set -euo pipefail
 OUT=$(realpath -m "${OUT:-$PWD/artifacts/shelf-tray-layout}")
 source "$(dirname "$0")/lib.sh"
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+TARGET=$ROOT/tests/e2e/dnd_app.py
 boot_headless 1
 H=$RUNTIME/home
 STATE=$H/.local/state/andromeda/shell/shelf.json
@@ -14,7 +15,7 @@ printf "file in Downloads\n" > "$H/Downloads/probe.txt"
 printf "file to park\n" > "$H/held.txt"
 printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$H/.config/user-dirs.dirs"
 printf '\n[accessibility]\nui_scale = %s\n' "$SHELF_TEST_SCALE" >> "$H/.config/andromeda/shell/config.toml"
-export H STATE POINTER SHELF_TEST_SCALE DESK_SHELF_GEOMETRY=1
+export H STATE POINTER TARGET SHELF_TEST_SCALE DESK_SHELF_GEOMETRY=1
 
 with_noctalia '
   WAIT_S=8
@@ -36,7 +37,9 @@ with_noctalia '
   fail() { echo "$1"; geometry; "$NOCTALIA" msg panel-state || true; test ! -f "$STATE" || cat "$STATE"; }
   held() { jq -e --arg p "file://$H/held.txt" "(.held | length) == 1 and .held[0][0] == \$p" "$STATE" >/dev/null 2>&1; }
   cleared() { jq -e ".held | length == 0" "$STATE" >/dev/null 2>&1; }
-  clipboard_ready() { wl-paste --list-types 2>/dev/null | grep -Fxq text/uri-list; }
+  source_window() {
+    "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-tray-clipboard\")][0] // empty"
+  }
   open_shelf() {
     ptr mod logo tap 52 mod none
     wait_for "Super+. did not open compact Shelf" shown
@@ -50,9 +53,16 @@ with_noctalia '
     ptr move "$((x+$1*w/3))" "$y" click 272
   }
   tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
-  # The clipboard owns only a local file URI. Shelf parks the path without copying its bytes.
-  printf "file://%s/held.txt\r\n" "$H" | wl-copy --type text/uri-list --foreground &
-  wait_for "did not establish file clipboard" clipboard_ready
+  # A real focused app supplies the clipboard from a genuine click. wl-paste can wait forever for a keyboard
+  # serial when invoked before any app has focus, which makes the old replay hang before ever opening Shelf.
+  GDK_BACKEND=wayland python3 -I "$TARGET" shelf-tray-clipboard "$H/held.txt" --clipboard-source > "$OUT/clipboard.log" 2>&1 &
+  wait_for "Clipboard source did not map" source_window
+  settle_shell
+  win=$(source_window)
+  cx=$(( $(jq .x <<< "$win") + $(jq .w <<< "$win") / 4 ))
+  cy=$(( $(jq .y <<< "$win") + $(jq .h <<< "$win") / 2 ))
+  ptr move "$cx" "$cy" pause 180 click 272
+  wait_for "App did not establish file clipboard" grep -Fxq "clipboard ready" "$OUT/clipboard.log"
 
   reset_log
   open_shelf
