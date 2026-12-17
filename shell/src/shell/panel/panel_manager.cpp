@@ -2892,11 +2892,9 @@ void PanelManager::bindBackdrop() {
     return;
   }
   m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
-  if (m_activePanelId == "launcher" || m_activePanelId == "control-center") {
-    // One sheet is one glass group: its tone and tint follow the backdrop behind all of it (the surface's area-weighted
-    // luminance), on every tab, so the pieces turn together and a tab switch keeps the measurement.
-    m_dsk->setOnLuminance([this](float value) { onCompactBackdrop({value, value, value}); });
-  }
+  // One sheet is one glass group: an adaptive panel's tone and tint follow the backdrop behind all of it (the surface's
+  // area-weighted luminance), on every tab, so the pieces turn together and a tab switch keeps the measurement.
+  m_dsk->setOnLuminance([this](float value) { onCompactBackdrop({value, value, value}); });
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
