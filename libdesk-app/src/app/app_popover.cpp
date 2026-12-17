@@ -53,6 +53,23 @@ PopupSurfaceConfig AppPopover::popupConfig() const {
         .grab = true,
     };
   }
+  if (m_request.side == Side::Above) {
+    return PopupSurfaceConfig{
+        .anchorX = m_request.anchorX,
+        .anchorY = m_request.anchorY,
+        .anchorWidth = std::max(1, m_request.anchorWidth),
+        .anchorHeight = std::max(1, m_request.anchorHeight),
+        .width = width,
+        .height = height,
+        .anchor = PopupAnchor::TopRight,
+        .gravity = PopupGravity::TopLeft,
+        .constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::FlipY,
+        .offsetX = 0,
+        .offsetY = -static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
+        .serial = m_request.serial,
+        .grab = true,
+    };
+  }
   // Under the control, its right edges lined up; slides back on screen near the edges.
   return PopupSurfaceConfig{
       .anchorX = m_request.anchorX,
@@ -76,13 +93,19 @@ void AppPopover::resize(std::int32_t anchorX, std::int32_t anchorY, std::int32_t
   if (!isOpen()) {
     return;
   }
+  const PopupSurfaceConfig before = popupConfig();
   m_request.anchorX = anchorX;
   m_request.anchorY = anchorY;
   m_request.anchorWidth = anchorWidth;
   m_request.anchorHeight = anchorHeight;
   m_request.width = width;
   m_request.height = height;
-  resizePopup(popupConfig());
+  const PopupSurfaceConfig after = popupConfig();
+  resizePopup(after);
+  // A new size makes the host build its scene, and so the body, again on the next frame.
+  if (after.width == before.width && after.height == before.height) {
+    refresh();
+  }
 }
 
 void AppPopover::refresh() {

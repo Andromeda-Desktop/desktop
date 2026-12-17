@@ -509,42 +509,68 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
 bool AppWindow::contextMenuOpen() const noexcept { return m_menu != nullptr && m_menu->isOpen(); }
 
 void AppWindow::openPopover(const Node* anchor, float width, float height,
-                            std::function<std::unique_ptr<Node>(float scale)> content, AppPopover::Side side) {
-  if (m_surface == nullptr || anchor == nullptr) {
+                            std::function<std::unique_ptr<Node>(float scale)> content, AppPopover::Side side,
+                            SourceOpen sourceOpen) {
+  if (anchor == nullptr) {
+    return;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(anchor, x, y);
+  openPopover(LayoutRect{.x = x, .y = y, .width = anchor->width(), .height = anchor->height()}, width, height,
+              std::move(content), side, std::move(sourceOpen));
+}
+
+void AppWindow::openPopover(LayoutRect anchor, float width, float height,
+                            std::function<std::unique_ptr<Node>(float scale)> content, AppPopover::Side side,
+                            SourceOpen sourceOpen) {
+  if (m_surface == nullptr) {
     return;
   }
   if (m_popover == nullptr) {
     m_popover = std::make_unique<AppPopover>(m_loop.display(), m_loop.renderContext());
     // The popover reports its close while its surface still exists: look again once it is gone.
     m_popover->setOnClosed([this, alive = std::weak_ptr<bool>(m_alive)] {
+      if (const SourceOpen source = std::exchange(m_popoverSource, {})) {
+        source(false);
+      }
       DeferredCall::callLaterIfAlive(alive, [this] { updateFloatingSidebar(); });
     });
   }
-  float x = 0.0F;
-  float y = 0.0F;
-  Node::absolutePosition(anchor, x, y);
   const auto margin = static_cast<float>(m_surface->margin());
   TooltipManager::instance().forceDestroy();
   m_popover->open({.parent = m_surface.get(),
                    .serial = m_loop.display().lastInputSerial(),
-                   .anchorX = static_cast<std::int32_t>(x - margin), .anchorY = static_cast<std::int32_t>(y - margin),
-                   .anchorWidth = static_cast<std::int32_t>(anchor->width()),
-                   .anchorHeight = static_cast<std::int32_t>(anchor->height()), .width = width * m_uiScale,
+                   .anchorX = static_cast<std::int32_t>(anchor.x - margin),
+                   .anchorY = static_cast<std::int32_t>(anchor.y - margin),
+                   .anchorWidth = static_cast<std::int32_t>(anchor.width),
+                   .anchorHeight = static_cast<std::int32_t>(anchor.height), .width = width * m_uiScale,
                    .height = height * m_uiScale, .scale = m_uiScale, .content = std::move(content), .side = side});
+  // A popover it replaced has closed by now and cleared its own source.
+  if (sourceOpen && m_popover->isOpen()) {
+    m_popoverSource = std::move(sourceOpen);
+    m_popoverSource(true);
+  }
 }
 
 void AppWindow::resizePopover(const Node* anchor, float width, float height) {
-  if (m_popover == nullptr || !m_popover->isOpen() || anchor == nullptr || m_surface == nullptr) {
+  if (anchor == nullptr) {
     return;
   }
   float x = 0.0F;
   float y = 0.0F;
   Node::absolutePosition(anchor, x, y);
+  resizePopover(LayoutRect{.x = x, .y = y, .width = anchor->width(), .height = anchor->height()}, width, height);
+}
+
+void AppWindow::resizePopover(LayoutRect anchor, float width, float height) {
+  if (m_popover == nullptr || !m_popover->isOpen() || m_surface == nullptr) {
+    return;
+  }
   const auto margin = static_cast<float>(m_surface->margin());
-  m_popover->resize(static_cast<std::int32_t>(x - margin), static_cast<std::int32_t>(y - margin),
-                    static_cast<std::int32_t>(anchor->width()), static_cast<std::int32_t>(anchor->height()),
+  m_popover->resize(static_cast<std::int32_t>(anchor.x - margin), static_cast<std::int32_t>(anchor.y - margin),
+                    static_cast<std::int32_t>(anchor.width), static_cast<std::int32_t>(anchor.height),
                     width * m_uiScale, height * m_uiScale);
-  m_popover->refresh();
 }
 
 void AppWindow::refreshPopover() {
@@ -756,6 +782,7 @@ void AppWindow::close() {
   m_surface->setSceneRoot(nullptr);
   m_menu.reset();
   m_select.reset();
+  m_popoverSource = {}; // its control goes with the scene
   m_popover.reset();
   // Sheet and sidebar animations write through raw node pointers and have no node owner; a reopen starts at
   // their end state.
