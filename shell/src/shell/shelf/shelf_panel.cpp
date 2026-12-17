@@ -799,6 +799,7 @@ namespace shelf {
     if (m_expanded) {
       control("open-files", m_more);
       control("search", m_input);
+      if (m_retryIndex->visible()) control("retry-index", m_retryIndex);
       float pillX = 0, pillY = 0, collapseX = 0, collapseY = 0;
       Node::absolutePosition(m_searchPill, pillX, pillY);
       Node::absolutePosition(m_expand, collapseX, collapseY);
@@ -1161,6 +1162,7 @@ namespace shelf {
     m_indexDeadline.start(std::chrono::seconds(3), [this, request] {
       if (!m_open || !m_expanded || !m_searchIndexed || request != m_sequence) return;
       invalidateSearch();
+      m_index.resetAfterSearchTimeout();
       showIndexUnavailable();
     });
     m_index.searchWithStatus(m_query, {}, [this, alive = std::weak_ptr(m_alive), request](

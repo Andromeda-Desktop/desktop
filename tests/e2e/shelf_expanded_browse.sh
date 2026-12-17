@@ -344,6 +344,23 @@ PY
   press_control scope-local
   wait_for "Index offline disabled local folder search" loaded expanded 1
   wait_for "Local search lost its Downloads match" seen invoice.txt
+  # An ordinary request stays pending on a live socket. Retry must make a new
+  # connection; a disconnect test alone cannot catch this queueing failure.
+  rm -f "$RUNTIME/andromeda-index.sock"
+  timeout 20s python3 "$ROOT/tests/e2e/shelf_index_timeout.py" "$RUNTIME/andromeda-index.sock" "$H/Documents/invoice.txt" &
+  stalled_index_pid=$!
+  wait_for "stalled index fixture did not listen" test -S "$RUNTIME/andromeda-index.sock"
+  reset_log
+  press_control scope-pc
+  wait_for "stalled search never reached its deadline" shelf_status "Indexed search unavailable"
+  wait_for "stalled search did not show Retry" coords retry-index
+  reset_log
+  press_control retry-index
+  wait_for "Retry did not return a result over a fresh socket" indexed Documents/invoice.txt
+  ! indexed Documents/minutes.txt
+  kill "$stalled_index_pid" || true
+  wait "$stalled_index_pid" || true
+  echo "PASS Shelf index timeout recovers from a live but incomplete reply"
   no_files
   held_unchanged
 '

@@ -42,6 +42,10 @@ public:
   // Stop the debounce and immediately ignore already-sent typed searches.
   // Plain query() callers still receive their answers.
   void cancelSearch();
+  // A dedicated typed-search consumer hit its deadline. Retire this connection and
+  // outstanding results so an old read or stat cannot block a fresh request.
+  // Do not use on a client also serving plain query() requests.
+  void resetAfterSearchTimeout();
 
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
 

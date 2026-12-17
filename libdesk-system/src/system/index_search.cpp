@@ -54,6 +54,14 @@ void IndexSearch::cancelSearch() {
   ++m_searches;
 }
 
+void IndexSearch::resetAfterSearchTimeout() {
+  cancelSearch();
+  disconnect();
+  m_statting.clear();
+  m_statted.clear();
+  m_delivered = m_answers;
+}
+
 void IndexSearch::send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search) {
   if (!m_client.query(kLimit, text, kind)) {
     kLog.debug("andromeda-index not reachable");
@@ -125,6 +133,7 @@ void IndexSearch::answered(Asked asked, std::vector<std::string> paths, Status s
 }
 
 void IndexSearch::deliver(std::uint64_t answer, Rows rows) {
+  if (answer < m_delivered) return; // a retired stat may finish after a retry
   m_statted.emplace(answer, std::move(rows));
   for (auto it = m_statted.find(m_delivered); it != m_statted.end(); it = m_statted.find(m_delivered)) {
     Rows ready = std::move(it->second);
