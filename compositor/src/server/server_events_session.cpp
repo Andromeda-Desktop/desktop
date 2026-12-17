@@ -217,6 +217,7 @@ namespace andromeda {
     if (next == from) {
       return true;
     }
+    invalidateUtilityShortcut();
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
       m_restartLockEscape = nullptr;
@@ -427,6 +428,7 @@ namespace andromeda {
   void Server::onLayerKeyboardFocusChange(wl_listener* listener, void* /*data*/) {
     Server* self;
     self = wl_container_of(listener, self, m_layerKeyboardFocusChange);
+    self->invalidateUtilityShortcut();
     self->scheduleIpcLayersEvent();
   }
 

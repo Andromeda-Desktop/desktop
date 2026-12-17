@@ -155,6 +155,25 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   return true;
 }
 
+void ToplevelSurface::requestAttention() {
+  if (!isRunning() || m_surface == nullptr || hasRootKeyboardFocus()) {
+    return;
+  }
+  // The token reply can arrive after the window closes. Never use it for a replacement surface.
+  m_connection.requestAttentionTokenAsync(
+      m_surface, [this, alive = std::weak_ptr(m_alive), surface = m_surface](std::string token) {
+        if (!alive.expired() && isRunning() && m_surface == surface) {
+          m_connection.activateSurface(surface, token);
+        }
+      }
+  );
+}
+
+bool ToplevelSurface::hasRootKeyboardFocus() const noexcept {
+  return isRunning() && m_surface != nullptr && m_state.activated
+      && m_connection.lastKeyboardSurface() == m_surface;
+}
+
 void ToplevelSurface::setClosedCallback(std::function<void()> callback) { m_closedCallback = std::move(callback); }
 
 void ToplevelSurface::setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) {

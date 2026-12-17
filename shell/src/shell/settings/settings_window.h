@@ -122,6 +122,7 @@ public:
   );
 
   void open(std::string context = "");
+  void toggle(std::string context, wl_output* output);
   // Another caller changed the speaker sound: read the status again on the Sound page.
   void reloadSpeakerStatus();
   void openToBarWidget(std::string barName, std::string widgetName);
@@ -136,6 +137,10 @@ public:
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && m_surface->isRunning(); }
   [[nodiscard]] wl_surface* wlSurface() const noexcept {
     return m_surface != nullptr ? m_surface->wlSurface() : nullptr;
+  }
+  // A shortcut may only present the live window. It must never deep-link, close, or discard an edit.
+  [[nodiscard]] wl_surface* shortcutSurface() const {
+    return isOpen() && !hasPendingInteraction() ? wlSurface() : nullptr;
   }
   [[nodiscard]] bool ownsKeyboardSurface(wl_surface* surface) const noexcept;
   [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
@@ -260,6 +265,7 @@ private:
   void destroyWindow();
   void openBrowserUrl(std::string url);
   [[nodiscard]] bool shouldUseModalDialogs() const noexcept;
+  [[nodiscard]] bool hasPendingInteraction() const;
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void buildScene(std::uint32_t width, std::uint32_t height);
   void rebuildSettingsContent();
@@ -308,6 +314,7 @@ private:
   void markPluginListDirty();
   void refreshPluginListIfNeeded();
   void addDisplaysContent(float scale);
+  [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
   void addInputContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addShortcutsContent(float scale);

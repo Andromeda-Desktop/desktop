@@ -101,7 +101,7 @@ public:
   // Returns false when the plugin is unknown, disabled, or exposes no settings.
   void setOpenPluginSettingsCallback(std::function<bool(std::string pluginId)> callback);
   void setCloseSettingsWindowCallback(std::function<void()> callback);
-  void setToggleSettingsWindowCallback(std::function<void(std::string)> callback);
+  void setToggleSettingsWindowCallback(std::function<void(std::string, wl_output*)> callback);
   void setCloseDesktopWidgetsEditorCallback(std::function<void()> callback);
   void openSettingsWindow(std::string context = "");
   // Closes any open panel, then opens the settings window at the plugin's settings.
@@ -109,7 +109,7 @@ public:
   // exposes no settings.
   [[nodiscard]] bool openPluginSettings(const std::string& pluginId);
   void closeSettingsWindow();
-  void toggleSettingsWindow(std::string context = "");
+  void toggleSettingsWindow(std::string context = "", wl_output* output = nullptr);
   void setAttachedPanelGeometryCallback(
       std::function<void(wl_output*, std::string_view, std::optional<AttachedPanelGeometry>)> callback
   );
@@ -388,7 +388,7 @@ private:
   std::function<void(std::string, std::string)> m_openWidgetSettings;
   std::function<bool(std::string)> m_openPluginSettings;
   std::function<void()> m_closeSettingsWindow;
-  std::function<void(std::string)> m_toggleSettingsWindow;
+  std::function<void(std::string, wl_output*)> m_toggleSettingsWindow;
   std::function<void()> m_closeDesktopWidgetsEditor;
   std::function<void(wl_output*, std::string_view, std::optional<AttachedPanelGeometry>)>
       m_attachedPanelGeometryCallback;

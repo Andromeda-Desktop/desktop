@@ -164,7 +164,8 @@ namespace andromeda {
   enum class WheelDirection;
   struct Keybind;
   // Input: the user's own key, wheel, tap or hot corner ran the action. Program: IPC or the compositor itself.
-  enum class KeybindSource : uint8_t { Input, Program };
+  // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
+  enum class KeybindSource : uint8_t { Input, Program, SeatPress };
 
   class Cursor;
   class EisInput;
@@ -550,7 +551,9 @@ namespace andromeda {
     [[nodiscard]] std::optional<SsdFrameHit> ssdFrameAt(double lx, double ly) const {
       return m_focus.ssdFrameAt(lx, ly);
     }
-    std::optional<Keybind> handleKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers);
+    std::optional<Keybind> handleKeybind(
+        uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard
+    );
     // The bind this press would fire, without running it. Null when nothing
     // matches (locked sessions match nothing, matching handleKeybind).
     [[nodiscard]] const Keybind* matchKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers) const;
@@ -733,6 +736,10 @@ namespace andromeda {
     std::optional<wlr_box> endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {});
 
   private:
+    friend class DesktopShell;
+    void invalidateUtilityShortcut();
+    [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
+    void presentUtility(View& view, Workspace& target);
     friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);

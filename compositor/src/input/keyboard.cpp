@@ -683,7 +683,7 @@ namespace andromeda {
           // this press is consumed, or the incoming surface is handed a held key
           // whose release never comes.
           m_consumedKeycodes.insert(event->keycode);
-          std::optional<Keybind> result = m_server->handleKeybind(syms[i], rawSym, modifiers);
+          std::optional<Keybind> result = m_server->handleKeybind(syms[i], rawSym, modifiers, *this);
           if (result.has_value()) {
             matched = std::move(result);
             handled = true;

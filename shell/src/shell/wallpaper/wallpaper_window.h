@@ -39,6 +39,7 @@ public:
   // Closes the window and drops the panel while the services it uses still live.
   void shutdown();
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && m_surface->isRunning(); }
+  [[nodiscard]] wl_surface* shortcutSurface() const noexcept;
 
   // Panel-side requests: a full layout, an update only, or keyboard focus.
   void refresh();

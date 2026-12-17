@@ -20,6 +20,11 @@ for modal in export alert; do
       "$NOCTALIA" msg settings-open about > /dev/null; shot "$ANDROMEDA_SETTINGS_TEST_MODAL-$mode"
       cmp -s "$OUT/before-$ANDROMEDA_SETTINGS_TEST_MODAL-$mode.png" "$OUT/$ANDROMEDA_SETTINGS_TEST_MODAL-$mode.png" \
         && { echo "FAIL: no $ANDROMEDA_SETTINGS_TEST_MODAL modal in $mode" >&2; exit 1; }
+      settings_id() { "$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.noctalia.Noctalia\") | .id"; }
+      held=$(settings_id)
+      "$NOCTALIA" msg settings-toggle > /dev/null
+      settle_shell
+      [[ -n $held && $(settings_id) == "$held" ]] || { echo "FAIL: Settings toggle closed a pending modal" >&2; exit 1; }
       wtype -k Escape; shot "closed-$ANDROMEDA_SETTINGS_TEST_MODAL-$mode"
       cmp -s "$OUT/$ANDROMEDA_SETTINGS_TEST_MODAL-$mode.png" "$OUT/closed-$ANDROMEDA_SETTINGS_TEST_MODAL-$mode.png" \
         && { echo "FAIL: Escape kept the $ANDROMEDA_SETTINGS_TEST_MODAL modal in $mode" >&2; exit 1; }

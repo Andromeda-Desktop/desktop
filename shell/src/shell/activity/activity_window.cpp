@@ -183,6 +183,10 @@ void ActivityWindow::refreshRowStates(bool force) {
 }
 
 void ActivityWindow::open(const std::string& rowKey) {
+  if (isOpen() && (rowKey.empty() || m_confirm != Confirm::None)) {
+    // Opening without a seat shortcut must not focus or move the existing window.
+    return;
+  }
   if (rowKey == "containers" || rowKey.starts_with("ctr:")) {
     m_pane = Pane::Containers;
     setSelectedKey(rowKey == "containers" ? "" : rowKey);
@@ -243,6 +247,7 @@ void ActivityWindow::open(const std::string& rowKey) {
     m_surface.reset();
     return;
   }
+  m_wayland->registerActivity(m_surface->wlSurface());
   m_pointerInside = false;
   clearActionError();
   m_rowStatesAt = {};
@@ -981,6 +986,10 @@ void ActivityWindow::stopSelected() {
     });
   }
   requestRebuild();
+}
+
+wl_surface* ActivityWindow::shortcutSurface() const noexcept {
+  return isOpen() && m_confirm == Confirm::None ? m_surface->wlSurface() : nullptr;
 }
 
 bool ActivityWindow::ownsKeyboardSurface(wl_surface* surface) const noexcept {
