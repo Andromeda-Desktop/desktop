@@ -592,6 +592,9 @@ int runLockMode(int /*argc*/, char* /*argv*/[]) {
   // dynamic threshold would move them into arena heaps that stay dirty while the process waits unlocked.
   mallopt(M_MMAP_THRESHOLD, 4 << 20);
 #endif
+  // Its own file beside the shell's: with only the journal, a journal that rotated early (incident 2026-12-17) lost
+  // every line of the process that held the lock.
+  initLogFile("shell/lock.log");
   try {
     LockApp app;
     return app.run();
