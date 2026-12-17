@@ -1,11 +1,13 @@
 #include "core/log.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <print>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 
 namespace {
@@ -152,6 +154,42 @@ namespace {
     return ok;
   }
 
+  // Waits up to 2 s for the log file to hold `text`, without flushLogs(): only the writer's own flush can put it there.
+  bool appearsWithoutWaitingFlush(const std::filesystem::path& path, std::string_view text) {
+    for (int i = 0; i < 200; ++i) {
+      if (readFile(path).contains(text)) {
+        return true;
+      }
+      usleep(10'000);
+    }
+    return false;
+  }
+
+  // Inside the startup window an info line reaches the file at once; a request flushes the lines queued before it.
+  bool flushesWithoutWaiting() {
+    const auto cacheRoot = makeTempRoot("noctalia-log-flush");
+    if (!expect(useCacheHome(cacheRoot), "failed to set XDG_CACHE_HOME")) {
+      return false;
+    }
+    const auto logPath = cacheRoot / "andromeda" / "shell" / "noctalia.log";
+
+    // Each part opens the file again: a line within 500 ms of the open is one the writer keeps buffered.
+    initLogFile("shell/noctalia.log");
+    logInfo("line before sleep");
+    requestLogFlush();
+    bool ok = expect(appearsWithoutWaitingFlush(logPath, "line before sleep"), "requestLogFlush left a line buffered");
+
+    initLogFile("shell/noctalia.log");
+    flushLogFileEachLineFor(std::chrono::hours(1));
+    logInfo("startup line");
+    ok = expect(appearsWithoutWaitingFlush(logPath, "startup line"), "a startup-window line stayed buffered") && ok;
+    flushLogFileEachLineFor(std::chrono::seconds(0));
+
+    flushLogs();
+    std::filesystem::remove_all(cacheRoot);
+    return ok;
+  }
+
 } // namespace
 
 int main() {
@@ -163,5 +201,6 @@ int main() {
   ok = writesCappedLogLines() && ok;
   ok = rotatesWhileRunning() && ok;
   ok = collapsesRepeats() && ok;
+  ok = flushesWithoutWaiting() && ok;
   return ok ? 0 : 1;
 }

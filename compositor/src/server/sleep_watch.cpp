@@ -80,6 +80,9 @@ namespace andromeda {
     m_hold = Hold::Released;
     wl_event_source_timer_update(m_lateTimer, 0);
     kLog.info("ready for sleep");
+    // A sleep that never resumes leaves the stdio buffer unwritten: this line and the ones before it must reach the
+    // file now, so the log shows how far the session got.
+    requestLogFlush();
     if (m_relay == Relay::System1) {
       sd_bus_message* message = nullptr;
       if (sd_bus_message_new_method_call(m_bus.get(), &message, kSystem1, kLoginPath, kLogin, "SleepReady") < 0
@@ -222,9 +225,13 @@ namespace andromeda {
       m_sleeping(true);
       return;
     }
+    // The first line after a sleep: without it in the log, a hang shows no difference between a system that never
+    // resumed and a session that froze after it did.
+    kLog.info("sleep ended");
     m_hold = Hold::Awake;
     wl_event_source_timer_update(m_lateTimer, 0);
     m_sleeping(false);
+    requestLogFlush();
     if (m_relay == Relay::Logind) {
       inhibit();
     }

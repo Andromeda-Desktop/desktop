@@ -19,9 +19,12 @@ elif [[ ${1:-} == --trim-cache ]]; then
 fi
 VERSION=${1:-26.04}
 [[ $VERSION == [0-9]* ]] && BASE=ubuntu:$VERSION || BASE=debian:$VERSION
+# CI pulls the copy that mirror-images.yml keeps, so a Docker Hub outage cannot fail it.
+[[ -z ${CI:-} ]] || BASE=ghcr.io/andromeda-desktop/desktop-ci/$BASE
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${XDG_CACHE_HOME:-$HOME/.cache}/andromeda-ubuntu/deb-$VERSION
-IMAGE=andromeda-deb:${BASE/:/-}
+NAME=${BASE##*/}
+IMAGE=andromeda-deb:${NAME/:/-}
 # ccache lives beside OUT, so --clean keeps it.
 CCACHE=$(dirname "$OUT")/ccache-deb-$VERSION
 # In CI the repo's caches share 10 GiB: no limit while building (a trim mid-build would drop entries this build has

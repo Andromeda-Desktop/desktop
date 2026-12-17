@@ -172,6 +172,12 @@ namespace xdpu {
     std::unique_ptr<CaptureSession> createToplevelCapture(
         const std::string& identifier, CaptureCursorMode cursorMode, ConstraintsCallback constraintsCb
     );
+    // A window capture whose buffers fit maxWidth x maxHeight (both positive) when the compositor offers
+    // andromeda_toplevel_thumbnail_manager_v1; otherwise the full-size capture of createToplevelCapture.
+    std::unique_ptr<CaptureSession> createToplevelThumbnailCapture(
+        const std::string& identifier, CaptureCursorMode cursorMode, uint32_t maxWidth, uint32_t maxHeight,
+        ConstraintsCallback constraintsCb
+    );
     struct CaptureFrame {
       ext_image_copy_capture_frame_v1* frame = nullptr;
       CaptureBuffer buffer;

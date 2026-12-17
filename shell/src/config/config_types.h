@@ -752,6 +752,7 @@ struct DockMonitorOverride {
   std::optional<bool> runningBar;
   std::optional<bool> showInstanceCount;
   std::optional<bool> showTrash;
+  std::optional<bool> showStacks;
   std::optional<DockLauncherPosition> launcherPosition;
   std::optional<std::string> launcherIcon;
   std::optional<std::string> launcherCustomImage;
@@ -800,6 +801,7 @@ struct DockConfig {
   bool runningBar = true;           // short bar under running apps; hidden while show_dots is on
   bool showInstanceCount = true;    // show a badge with count when app has >1 window
   bool showTrash = true;            // Trash cell after the last item
+  bool showStacks = true;           // Downloads and Shelf stacks after the apps
   DockLauncherPosition launcherPosition = DockLauncherPosition::Start;
   std::string launcherIcon = "grain";         // Tabler glyph name
   std::string launcherCustomImage;          // image path; overrides launcherIcon glyph when set
@@ -1268,13 +1270,6 @@ struct ShellConfig {
     bool operator==(const KeyboardLayoutConfig&) const = default;
   };
 
-  struct ScreenCornersConfig {
-    bool enabled = false;
-    std::int32_t size = 32;
-
-    bool operator==(const ScreenCornersConfig&) const = default;
-  };
-
   struct MprisConfig {
     std::vector<std::string> blacklist;
 
@@ -1390,7 +1385,6 @@ struct ShellConfig {
   LauncherConfig launcher;
   WindowSwitcherConfig windowSwitcher;
   KeyboardLayoutConfig keyboardLayout;
-  ScreenCornersConfig screenCorners;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
   PrivacyConfig privacy;
@@ -1814,6 +1808,7 @@ struct ControlCenterConfig {
   struct CalendarTabConfig {
     bool showEventsCard = true;
     bool showWeekNumbers = false;
+    bool nepaliCalendar = false; // month grid in Bikram Sambat; toggled from the month heading
     bool hidePastEvents = false; // false keeps every finished event in today's list
     // With hidePastEvents, hide today's events that ended more than this many minutes ago. 0 = as soon as they end.
     std::int32_t pastEventsThresholdMinutes = 30;

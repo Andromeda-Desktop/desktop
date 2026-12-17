@@ -809,6 +809,7 @@ void Application::initPanelManagerAndPanels() {
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
       .softwareUpdates = [this] { return softwareUpdateService(); },
+      .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
   };
   auto controlCenterPanel = std::make_unique<ControlCenterPanel>(controlCenterServices);
   ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();
@@ -1328,7 +1329,6 @@ void Application::initBarDockAndLayout() {
       reloadDmenuProviders();
     }
   });
-  m_configService.addReloadCallback([this] { m_screenCorners.onConfigReload(); });
   m_configService.addReloadCallback([this] { m_hotCorners.onConfigReload(); });
 
   m_layerPopupHosts.registerHost(
@@ -1602,17 +1602,16 @@ void Application::initWidgetControllersAndCallbacks() {
   }
 
   // Wire the corner surface owners here alongside the dock. Surface creation and
-  // stacking order live entirely in reconcileOutputSurfaces(): screen corners and
-  // the hot-corner trigger zones are built after the bar and dock so they are
-  // never occluded by shell chrome on their shared layer.
-  m_screenCorners.initialize(m_wayland, &m_configService, &m_renderContext);
+  // stacking order live entirely in reconcileOutputSurfaces(): the hot-corner
+  // trigger zones are built after the bar and dock so they are never occluded by
+  // shell chrome on their shared layer.
   m_hotCorners.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {
     m_configService.setThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
   });
   m_liveAppearance.setOnBatch([this](const SettingsControl& compositor) {
     m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });
-    m_configService.moveLegacyAnimationSettings(
+    m_configService.moveLegacyCompositorSettings(
         [&compositor](std::string_view key) { return compositor.value(key); }, compositor.lastFailure(),
         [this](const std::string& key, const std::string& value) { m_liveAppearance.set(key, value); }
     );

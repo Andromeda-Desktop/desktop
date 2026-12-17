@@ -536,6 +536,13 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
       });
     }
   }
+  // A card that moves to another shape (a z reorder) keeps the tone sampled under it, not that shape's last card's.
+  std::vector<std::pair<const Node*, LiquidAppearance>> sampled;
+  for (const CardShape& shape : m_cardShapes) {
+    if (shape.adaptiveRoot != nullptr) {
+      sampled.emplace_back(shape.adaptiveRoot, shape.appearance);
+    }
+  }
   std::function<void(float)> onDensity;
   for (std::size_t i = 0; i < m_cardShapes.size(); ++i) {
     CardShape& shape = m_cardShapes[i];
@@ -546,7 +553,16 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
       continue;
     }
     const GlassCard& card = cards[i];
-    shape.adaptiveRoot = m_cardProbe ? card.adaptiveRoot : nullptr;
+    Node* root = m_cardProbe ? card.adaptiveRoot : nullptr;
+    if (root != nullptr && root != shape.adaptiveRoot) {
+      const auto it = std::ranges::find(sampled, root, &std::pair<const Node*, LiquidAppearance>::first);
+      if (it != sampled.end()) {
+        shape.appearance = it->second;
+      } else {
+        shape.appearance.reset();
+      }
+    }
+    shape.adaptiveRoot = root;
     if (shape.adaptiveRoot == nullptr) {
       shape.appearance.reset();
       if (card.adaptiveRoot != nullptr) {

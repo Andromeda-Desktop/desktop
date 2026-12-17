@@ -707,7 +707,8 @@ pixel_probe = executable(
 
 # Harness helper that captures one output through ext-image-copy-capture and reports every delivered frame;
 # --cursor also asks for cursor metadata, which is what the compositor gates capture pacing on. --window ID captures
-# a window instead, the way a portal window cast does.
+# a window instead, the way a portal window cast does; --thumbnail WxH captures it through
+# andromeda_toplevel_thumbnail_manager_v1, and --save writes each frame as a PNG.
 capture_client = executable(
   'capture-client',
   [
@@ -720,8 +721,10 @@ capture_client = executable(
     ext_foreign_toplevel_list_client_c,
     linux_dmabuf_client_h,
     linux_dmabuf_client_c,
+    toplevel_thumbnail_client_h,
+    toplevel_thumbnail_protocol_c,
   ],
-  dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm')],
+  dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm'), cairo_dep],
 )
 
 # Uses real backend devices in an isolated compositor to verify physical consent.

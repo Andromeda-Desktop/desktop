@@ -1,6 +1,10 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "dbus/network/inetwork_service.h"
+#include "dbus/network/network_qr.h"
+#include "dbus/network/network_types.h"
+#include "dbus/network/nm_hotspot.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/detail/detail_page.h"
 
@@ -14,6 +18,7 @@
 class BluetoothService;
 class BluetoothAgent;
 class BrightnessService;
+class ClipboardService;
 class SystemMonitorService;
 class ScreenTimeService;
 class MprisService;
@@ -39,7 +44,12 @@ namespace control_center {
 
   class WifiDetailPage final : public DetailPage {
   public:
-    WifiDetailPage(INetworkService* network, NmHotspot* hotspot) : m_network(network), m_hotspot(hotspot) {}
+    WifiDetailPage(INetworkService* network, NmHotspot* hotspot, std::function<void()> openNetworkDetails,
+                   std::function<void()> openShare, std::function<void()> openHotspot,
+                   std::function<void()> openOtherNetwork)
+        : m_network(network), m_hotspot(hotspot), m_openNetworkDetails(std::move(openNetworkDetails)),
+          m_openShare(std::move(openShare)), m_openHotspot(std::move(openHotspot)),
+          m_openOtherNetwork(std::move(openOtherNetwork)) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
 
@@ -57,6 +67,10 @@ namespace control_center {
 
     INetworkService* m_network = nullptr;
     NmHotspot* m_hotspot = nullptr;
+    std::function<void()> m_openNetworkDetails;
+    std::function<void()> m_openShare;
+    std::function<void()> m_openHotspot;
+    std::function<void()> m_openOtherNetwork;
     Toggle* m_toggle = nullptr;
     Input* m_password = nullptr;
     bool m_active = false;
@@ -65,6 +79,159 @@ namespace control_center {
     std::string m_error;
     std::optional<bool> m_pendingEnabled;
     std::chrono::steady_clock::time_point m_pendingSince;
+  };
+
+  // Joins a network that does not broadcast its name: name, how it locks, passphrase.
+  class WifiOtherDetailPage final : public DetailPage {
+  public:
+    WifiOtherDetailPage(INetworkService* network, std::function<void()> back)
+        : m_network(network), m_back(std::move(back)) {}
+    ~WifiOtherDetailPage() override;
+    void setActive(bool active) override;
+    [[nodiscard]] std::string headerSubtitle() const override;
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override { return {}; }
+    void sync() override;
+    void releaseControls() override;
+    [[nodiscard]] bool available() const;
+    [[nodiscard]] bool canJoin() const;
+    void join();
+    void resetForm();
+
+    INetworkService* m_network = nullptr;
+    std::function<void()> m_back;
+    Input* m_nameInput = nullptr;
+    Input* m_passwordInput = nullptr;
+    Button* m_joinButton = nullptr;
+    std::string m_ssid;
+    std::string m_psk;
+    std::string m_error;
+    INetworkService::HiddenSecurity m_security = INetworkService::HiddenSecurity::Password;
+    bool m_active = false;
+    bool m_focusPending = false;
+  };
+
+  // The connected Wi-Fi network: address, router, DNS, band, security and the autoconnect switch.
+  class WifiNetworkDetailPage final : public DetailPage {
+  public:
+    WifiNetworkDetailPage(INetworkService* network, ClipboardService* clipboard,
+                          std::function<void(std::string)> showToast, std::function<void()> back,
+                          std::function<void()> openShare)
+        : m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)), m_back(std::move(back)),
+          m_openShare(std::move(openShare)) {}
+    [[nodiscard]] std::string headerTitle() const override;
+    [[nodiscard]] std::string headerSubtitle() const override;
+    std::unique_ptr<Flex> createHeaderActions() override;
+    void setActive(bool active) override;
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override { return {}; }
+    void sync() override;
+    void releaseControls() override { m_share = nullptr; }
+    [[nodiscard]] bool available() const;
+    [[nodiscard]] std::string stateSignature() const;
+    void requestDetails();
+    void addValueRow(Flex& card, std::string title, std::string value, bool wide = false);
+    void copy(const std::string& value);
+
+    INetworkService* m_network = nullptr;
+    ClipboardService* m_clipboard = nullptr;
+    std::function<void(std::string)> m_showToast;
+    std::function<void()> m_back;
+    std::function<void()> m_openShare;
+    Button* m_share = nullptr;
+    std::optional<ConnectionDetails> m_details;
+    std::string m_detailsSsid;
+    std::string m_requestedSignature;
+    std::uint64_t m_generation = 0;
+    bool m_active = false;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0); // guards async detail replies
+  };
+
+  // Share network: the join code of the connected Wi-Fi network and its password. When the saved password cannot be
+  // read, a field takes it and the code follows the typed text.
+  class WifiSharePage final : public DetailPage {
+  public:
+    WifiSharePage(INetworkService* network, ClipboardService* clipboard, std::function<void(std::string)> showToast)
+        : m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)) {}
+    [[nodiscard]] std::string headerTitle() const override;
+    [[nodiscard]] std::string headerSubtitle() const override;
+    void setActive(bool active) override;
+
+  private:
+    struct View;
+
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override { return {}; }
+    void sync() override;
+    std::unique_ptr<Node> createTop() override;
+    void releaseControls() override {
+      m_typedRow = nullptr;
+      m_typedInput = nullptr;
+      m_eye = nullptr;
+    }
+    [[nodiscard]] View view() const;
+    void requestSecret(const std::string& ssid);
+    void resetTyped();
+
+    INetworkService* m_network = nullptr;
+    ClipboardService* m_clipboard = nullptr;
+    std::function<void(std::string)> m_showToast;
+    Flex* m_typedRow = nullptr;
+    Input* m_typedInput = nullptr;
+    Button* m_eye = nullptr;
+    bool m_active = false;
+    bool m_revealed = false;
+    std::string m_typed;
+    // The saved password of `m_secretSsid`, once NetworkManager (or the backend) has answered.
+    std::string m_secretSsid;
+    bool m_secretReady = false;
+    std::optional<std::string> m_psk;
+    network_qr::Security m_security = network_qr::Security::Wpa;
+    bool m_hidden = false;
+    std::uint64_t m_generation = 0;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0); // guards the async secret reply
+  };
+
+  // The hotspot: its switch, the join code, the password and the devices on it.
+  class HotspotDetailPage final : public DetailPage {
+  public:
+    HotspotDetailPage(NmHotspot* hotspot, INetworkService* network, ClipboardService* clipboard,
+                      std::function<void(std::string)> showToast)
+        : m_hotspot(hotspot), m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)) {}
+    [[nodiscard]] std::string headerSubtitle() const override;
+    std::unique_ptr<Flex> createHeaderActions() override;
+    void setActive(bool active) override;
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override { return {}; }
+    void sync() override;
+    void releaseControls() override { m_toggle = nullptr; }
+    void addCode(const NmHotspot::Credentials& credentials);
+    void addPassword(const NmHotspot::Credentials& credentials);
+    void addClients();
+    void regenerate();
+
+    NmHotspot* m_hotspot = nullptr;
+    INetworkService* m_network = nullptr;
+    ClipboardService* m_clipboard = nullptr;
+    std::function<void(std::string)> m_showToast;
+    Toggle* m_toggle = nullptr;
+    Timer m_tick;
+    bool m_active = false;
+    bool m_detailsAsked = false;
+    HotspotState m_seenState = HotspotState::Off;
+    bool m_regenerating = false;
+    std::string m_regenError;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0); // guards the async password reply
   };
 
   class BluetoothDetailPage final : public DetailPage {

@@ -184,6 +184,9 @@ struct tex_shader {
     GLint soft_rim;
     GLint lens;
     GLint lens_tex;
+    GLint lens_grade;
+    GLint lens_grade_tf;
+    GLint bend_inside;
     GLint liquid_texel;
     GLint liquid_size;
     GLint liquid_position;

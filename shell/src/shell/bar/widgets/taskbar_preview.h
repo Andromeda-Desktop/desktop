@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,13 @@ private:
   [[nodiscard]] float slotX(std::size_t slot) const;
   void build();
   void captureNext();
+  [[nodiscard]] bool handleLive(const ext_foreign_toplevel_handle_v1* handle) const;
+  [[nodiscard]] bool capturable(const ToplevelInfo& window) const;
+  // A switch to another button keeps the shown cards until every new card has its snapshot or kSwapWait passes, then
+  // moves, resizes and rebuilds in one frame.
+  void finishSwapWhenReady();
+  void finishSwap();
+  [[nodiscard]] bool canBuild() const;
   [[nodiscard]] int cardW() const;
   [[nodiscard]] int cardH() const;
   // Rebuilds the scene on the next frame; never inside an input callback, which runs on a node of the scene.
@@ -115,6 +123,14 @@ private:
   InputDispatcher m_input;
   Request m_request;
   std::vector<Card> m_cards;
+  // The last snapshot of each window by toplevel identifier, so a revisited button shows its windows at once.
+  struct CachedSnapshot {
+    ext_foreign_toplevel_handle_v1* handle = nullptr;
+    std::shared_ptr<const ScreencopyImage> image;
+  };
+  std::unordered_map<std::string, CachedSnapshot> m_snapshots;
+  bool m_swapPending = false;
+  Timer m_swapTimer;
   std::size_t m_nextCapture = 0;
   std::size_t m_hovered = 0;
   int m_thumbW = 0;

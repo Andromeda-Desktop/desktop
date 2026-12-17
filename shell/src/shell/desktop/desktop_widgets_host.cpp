@@ -577,14 +577,22 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   }
 
   if (instance.widget->hasVisibleBackground()) {
-    instance.surface->setGlassCard(GlassCard{
+    const std::optional<float> themedTint = instance.widget->themedGlassTint();
+    glass::Material material = Style::islandGlassUntinted();
+    if (themedTint) {
+      material.tint = *themedTint;
+    }
+    const bool compositorTint = instance.surface->setGlassCard(GlassCard{
         .rect = {geometry.contentOffsetX - instance.intrinsicWidth * 0.5F,
                  geometry.contentOffsetY - instance.intrinsicHeight * 0.5F, instance.intrinsicWidth,
                  instance.intrinsicHeight},
         .radius = instance.widget->backgroundRadius(),
         .rotation = instance.state.rotationRad,
-        .material = Style::islandGlassUntinted(),
+        .material = material,
+        .node = themedTint ? instance.sceneRoot.get() : nullptr,
+        .adaptiveRoot = themedTint ? instance.sceneRoot.get() : nullptr,
     });
+    instance.widget->setGlassDrawn(themedTint && compositorTint);
     instance.glass.apply(*instance.surface, GlassSurface::Kind::Shape);
   } else {
     instance.surface->clearGlassCard();

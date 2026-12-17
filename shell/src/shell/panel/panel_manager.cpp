@@ -19,7 +19,6 @@
 #include "scripting/plugin_id.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
-#include "shell/panel/glass_piece.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
@@ -2758,8 +2757,8 @@ bool PanelManager::piecesActive() const {
 
 void PanelManager::syncGlassPieces(bool material) {
   const bool active = piecesActive() && m_sceneRoot != nullptr;
-  const bool probe = active && !m_lifecycle.closing() && m_activePanel->usesAdaptiveGlass()
-      && adaptiveLiquid(compositorTint());
+  const bool probe = m_sceneRoot != nullptr && m_activePanel != nullptr && !m_lifecycle.closing()
+      && m_activePanel->usesAdaptiveGlass() && adaptiveLiquid(compositorTint());
   if (probe != m_compactProbe && m_dsk != nullptr) {
     m_compactProbe = m_dsk->setBackdropProbe(probe) && probe;
     material = true;
@@ -2859,7 +2858,7 @@ void PanelManager::syncGlassPieces(bool material) {
   }
   while (m_pieceShapes.size() < pieces.size()) {
     auto shape = std::make_unique<DskShapeClient>(*m_dsk);
-    if (m_pieceShapes.empty() && m_activePanelId == "launcher") {
+    if (m_pieceShapes.empty() && (m_activePanelId == "launcher" || m_activePanelId == "control-center")) {
       shape->setOnLuminance([this](glass::BackdropSample sample) { onCompactBackdrop(sample); });
     }
     m_pieceShapes.push_back(std::move(shape));
@@ -2868,12 +2867,6 @@ void PanelManager::syncGlassPieces(bool material) {
   m_pieceShapes.resize(pieces.size());
   m_pieceClips.resize(pieces.size());
   m_pieceOpacity.resize(pieces.size(), -1.0F);
-  glass::Material selected;
-  if (material) {
-    const bool fixedPanel = m_activePanelId == "control-center"
-        || (m_activePanelId == "launcher" && !m_activePanel->usesAdaptiveGlass());
-    selected = fixedPanel ? fixedPanelGlass() : m_compactAppearance.material();
-  }
   for (std::size_t i = 0; i < pieces.size(); ++i) {
     DskShapeClient& shape = *m_pieceShapes[i];
     if (pieces[i].clip != m_pieceClips[i]) {
@@ -2892,9 +2885,7 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      m_compactAppearance.send(
-          shape, *m_dsk, selected, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get()
-      );
+      m_compactAppearance.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
     }
   }
 }
@@ -2904,8 +2895,13 @@ void PanelManager::bindBackdrop() {
     return;
   }
   m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
-  if (m_activePanelId == "launcher" && !m_dsk->hasShapeLuminance()) {
-    m_dsk->setOnLuminance([this](float value) { onCompactBackdrop({value, value, value}); });
+  if (m_activePanelId == "launcher" || m_activePanelId == "control-center") {
+    // Pieces report their own backdrop when the compositor measures shapes; a sheet without pieces uses the surface's.
+    m_dsk->setOnLuminance([this](float value) {
+      if (!m_dsk->hasShapeLuminance() || !piecesActive()) {
+        onCompactBackdrop({value, value, value});
+      }
+    });
   }
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
@@ -2918,7 +2914,11 @@ void PanelManager::bindBackdrop() {
 void PanelManager::onCompactBackdrop(glass::BackdropSample sample) {
   if (m_compactProbe && m_activePanel != nullptr && m_activePanel->usesAdaptiveGlass()
       && adaptiveLiquid(compositorTint()) && !m_lifecycle.closing() && m_compactAppearance.sample(sample)) {
-    syncGlassPieces(true);
+    if (piecesActive()) {
+      syncGlassPieces(true);
+    } else {
+      sendSheetTint();
+    }
     m_surface->requestRedraw();
   }
 }

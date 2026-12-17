@@ -8,6 +8,9 @@
 //   pixel-probe <png> max [region]                 "r g b" per-channel maximum
 //   pixel-probe <png> pixel <x> <y>                "r g b"
 //   pixel-probe <png> diff <other-png> [region]    "d n": largest channel difference, pixels that differ at all
+//   pixel-probe <png> shrink-diff <small-png>      "mean largest": channel differences (0..255) between <small-png> and
+//                                                  this image shrunk to its size by bilinear sampling, the way the
+//                                                  shell shrinks a full-size window capture into a thumbnail
 //   pixel-probe <png> size                         "WxH"
 //
 // A predicate compares r, g, b and numbers with < <= > >= == !=, combined with && || ! and parentheses, for example
@@ -302,6 +305,7 @@ namespace {
     std::println(stderr, "       pixel-probe <png> mean|max [WxH+X+Y]");
     std::println(stderr, "       pixel-probe <png> pixel <x> <y>");
     std::println(stderr, "       pixel-probe <png> diff <other-png> [WxH+X+Y]");
+    std::println(stderr, "       pixel-probe <png> shrink-diff <small-png>");
     std::println(stderr, "       pixel-probe <png> size");
     return 2;
   }
@@ -405,6 +409,48 @@ int main(int argc, char** argv) {
       }
     }
     std::println("{} {}", largest, differing);
+    return 0;
+  }
+  if (op == "shrink-diff" && args.size() == 1) {
+    const std::string other(args[0]);
+    const std::optional<Image> small = load(other.c_str());
+    if (!small || small->width == 0 || small->height == 0) {
+      std::println(stderr, "pixel-probe: cannot read PNG '{}'", other);
+      return 1;
+    }
+    const float xScale = static_cast<float>(image->width) / static_cast<float>(small->width);
+    const float yScale = static_cast<float>(image->height) / static_cast<float>(small->height);
+    const auto sample = [&](int x, int y) -> const Rgb& {
+      return image->at(std::clamp(x, 0, image->width - 1), std::clamp(y, 0, image->height - 1));
+    };
+    double total = 0.0;
+    int largest = 0;
+    for (int y = 0; y < small->height; ++y) {
+      const float sourceY = (static_cast<float>(y) + 0.5F) * yScale - 0.5F;
+      const int y0 = static_cast<int>(std::floor(sourceY));
+      const float fy = sourceY - static_cast<float>(y0);
+      for (int x = 0; x < small->width; ++x) {
+        const float sourceX = (static_cast<float>(x) + 0.5F) * xScale - 0.5F;
+        const int x0 = static_cast<int>(std::floor(sourceX));
+        const float fx = sourceX - static_cast<float>(x0);
+        const Rgb& p00 = sample(x0, y0);
+        const Rgb& p10 = sample(x0 + 1, y0);
+        const Rgb& p01 = sample(x0, y0 + 1);
+        const Rgb& p11 = sample(x0 + 1, y0 + 1);
+        const auto lerp = [&](float Rgb::* channel) {
+          const float top = p00.*channel + (p10.*channel - p00.*channel) * fx;
+          const float bottom = p01.*channel + (p11.*channel - p01.*channel) * fx;
+          return top + (bottom - top) * fy;
+        };
+        const Rgb& actual = small->at(x, y);
+        for (float Rgb::* channel : {&Rgb::r, &Rgb::g, &Rgb::b}) {
+          const int difference = std::abs(channel255(lerp(channel)) - channel255(actual.*channel));
+          total += difference;
+          largest = std::max(largest, difference);
+        }
+      }
+    }
+    std::println("{:.2f} {}", total / (3.0 * small->width * small->height), largest);
     return 0;
   }
   if (op == "count" || op == "bbox" || op == "blob") {

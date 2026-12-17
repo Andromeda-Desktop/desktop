@@ -162,6 +162,7 @@ namespace ui {
     Input** out = nullptr;
     std::optional<std::string> value = std::nullopt;
     std::optional<std::string> placeholder = std::nullopt;
+    std::optional<std::string> caption = std::nullopt;
     std::optional<float> fontSize = std::nullopt;
     std::optional<float> controlHeight = std::nullopt;
     std::optional<float> horizontalPadding = std::nullopt;

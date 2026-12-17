@@ -170,6 +170,11 @@ struct fx_render_texture_options {
   float tint_mix[4];
   // Sharp backdrop for the liquid lens, same size and orientation as texture; NULL = no lens.
   struct wlr_texture* lens_texture;
+  // The blur's colour grade, given to the sharp lens layer too so bezel and body meet without a step; NULL = none.
+  const struct blur_data* lens_grade;
+  // The texture holds only what lies behind the shape: the bezel's bend reflects at the shape's edge instead of
+  // reading outside it, where neighbouring glass may already be drawn.
+  bool bend_inside;
   // A blur's sharp source, same size and orientation as texture, mixed under it by source_mix (0 to 1).
   struct wlr_texture* source_texture;
   float source_mix;
@@ -346,6 +351,11 @@ void fx_render_pass_add_rounded_rect_grad(
 void fx_render_pass_add_box_shadow(
     struct fx_gles_render_pass* pass, const struct fx_render_box_shadow_options* options
 );
+
+/**
+ * How far, in render px, liquid glass with this short side reads its backdrop outside its shape.
+ */
+int fx_lens_reach(float short_side, float liquid, float lens, float scale);
 
 /**
  * Render blur.

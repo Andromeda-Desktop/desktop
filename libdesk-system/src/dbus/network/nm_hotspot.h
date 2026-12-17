@@ -1,11 +1,14 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "dbus/network/hotspot_clients.h"
 #include "dbus/network/hotspot_state.h"
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 class SystemBus;
 
@@ -33,7 +36,8 @@ public:
   }
   // Also true until the first plan reply, so no request takes the wrong path.
   [[nodiscard]] bool pending() const noexcept {
-    return state() == HotspotState::Activating || state() == HotspotState::Deactivating || !m_machine.planKnown();
+    return state() == HotspotState::Activating || state() == HotspotState::Deactivating || !m_machine.planKnown()
+           || m_passwordBusy;
   }
   // The last failed request's message; cleared by the next request or an observed change.
   [[nodiscard]] const std::string& lastError() const noexcept { return m_machine.error(); }
@@ -43,8 +47,28 @@ public:
   [[nodiscard]] bool turnsOffWifi() const noexcept { return m_plan.kind == ClientPlan::Kind::TurnsOffClient; }
   // Returns false while a request is in flight or the hotspot is already in that state.
   bool setEnabled(bool enabled);
-  // Runs after every state or error change.
+  // Runs after every state, error or details change.
   void setChangeCallback(std::function<void()> callback) { m_onChange = std::move(callback); }
+
+  // The network name and key of the running hotspot as of the last refreshDetails(); empty `psk`: NetworkManager did
+  // not give the key. Unset unless the hotspot is On.
+  struct Credentials {
+    std::string ssid;
+    std::string psk;
+
+    bool operator==(const Credentials&) const = default;
+  };
+  [[nodiscard]] const std::optional<Credentials>& credentials() const noexcept { return m_credentials; }
+  // The devices on the running hotspot as of the last refreshDetails(); empty unless the hotspot is On.
+  [[nodiscard]] const std::vector<hotspot_clients::Client>& clients() const noexcept { return m_clients; }
+  // Reads the credentials (async) and the connected devices (now) of the running hotspot and runs the change callback
+  // when either changed. The owner calls it while a page shows them: nothing polls. Does nothing unless the hotspot
+  // is On; after a restart (state changes) it must be called again.
+  void refreshDetails();
+  // Gives the hotspot's saved profile a new random key and, while the hotspot is On, restarts it with the new key.
+  // `done` runs once the key is saved (the restart then still runs) with the failure message, if any. Returns false
+  // while a request is in flight or a key change is running.
+  bool regeneratePassword(std::function<void(std::optional<std::string> error)> done = {});
 
 private:
   // How a hotspot starts now. TurnsOffClient: the connected Wi-Fi client drops (no second interface on its card,
@@ -65,9 +89,14 @@ private:
     std::string device;
   };
 
+  // Drops the details of a hotspot that is not On, then runs the change callback.
   void notify(bool changed);
   // Notifies, then starts the work the machine's last transition asks for.
   void advance(bool changed);
+  // Turns the hotspot on again once a restart for a new key has switched it off.
+  void resumeRestart();
+  void clearDetails();
+  void refreshClients();
   void run(HotspotWork work);
   void startQuery();
   void startPlan();
@@ -99,6 +128,16 @@ private:
   std::unique_ptr<sdbus::IProxy> m_clientApWatch;
   // The hotspot's active connection from the last query; empty when none.
   std::string m_activePath;
+  // The network interface the active hotspot runs on; empty unless it is activated.
+  std::string m_activeInterface;
+  std::optional<Credentials> m_credentials;
+  std::vector<hotspot_clients::Client> m_clients;
+  // Drops credential replies that a newer refresh or a stop of the hotspot replaced.
+  std::uint64_t m_detailsToken = 0;
+  // A new key is being saved: the hotspot takes no other request.
+  bool m_passwordBusy = false;
+  // The hotspot is switching off to come back with the new key.
+  bool m_restartPending = false;
   std::unique_ptr<sdbus::IProxy> m_apDeviceWatch;
   Timer m_deviceTimeout;
   Timer m_queryRetry;

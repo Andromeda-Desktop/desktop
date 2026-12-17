@@ -18,6 +18,17 @@ namespace capture {
       std::span<const std::uint8_t> pixels, int width, int height, std::uint32_t format, int maxWidth, int maxHeight,
       std::int32_t transform
   );
+
+  enum class ToplevelCaptureSource : std::uint8_t {
+    // andromeda_toplevel_thumbnail_manager_v1: the compositor renders and reads back at most the bounds.
+    Bounded,
+    // ext_foreign_toplevel_image_capture_source_manager_v1: the window's full pixel size.
+    FullSize,
+  };
+  // Bounded captures use the compositor's bounded source when it offers one; native-size captures (zero bounds) and
+  // compositors without it use the full-size source.
+  [[nodiscard]] ToplevelCaptureSource
+  toplevelCaptureSource(bool boundedSourceOffered, int maxWidth, int maxHeight) noexcept;
 }
 
 // One-shot snapshots from an ext-foreign-toplevel handle: positive bounds downscale; zero bounds keep native size.

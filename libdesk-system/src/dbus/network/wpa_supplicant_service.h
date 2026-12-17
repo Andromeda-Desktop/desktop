@@ -41,12 +41,21 @@ public:
 
   bool activateAccessPoint(const AccessPointInfo& ap) override;
   bool activateAccessPoint(const AccessPointInfo& ap, const std::string& psk) override;
+  // AddNetwork with scan_ssid=1, then SelectNetwork.
+  [[nodiscard]] bool supportsHiddenJoin() const noexcept override { return true; }
+  bool joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) override;
   bool activateVpnConnection(const VpnConnectionInfo& /*vpn*/) override { return false; }
   bool deactivateVpnConnection(const VpnConnectionInfo& /*vpn*/) override { return false; }
   void setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete = {}) override;
   void disconnect() override;
   void forgetSsid(const std::string& ssid) override;
   [[nodiscard]] bool hasSavedConnection(const std::string& ssid) const override;
+
+  // Reads the active BSS (frequency, security) and the interface's own address. wpa_supplicant keeps no IP
+  // configuration, link speed or autoconnect flag: those stay empty.
+  void requestConnectionDetails(ConnectionDetailsCallback callback) override;
+  [[nodiscard]] bool supportsAutoconnect() const noexcept override { return false; }
+  bool setAutoconnect(const std::string& ssid, bool enabled, AutoconnectCompletion onComplete = {}) override;
 
 private:
   using VariantMap = std::map<std::string, sdbus::Variant>;
@@ -83,4 +92,6 @@ private:
   std::optional<bool> m_wirelessEnabledOverride;
   ChangeCallback m_changeCallback;
   NameOwnerWatch m_wpaOwner;
+  // Expires with the service so a reply to a details call never reaches a dead object.
+  std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
 };

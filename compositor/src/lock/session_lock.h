@@ -6,6 +6,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 #include <wayland-server-core.h>
 
@@ -32,6 +34,9 @@ namespace andromeda {
     [[nodiscard]] wlr_surface* surface() const;
     [[nodiscard]] wlr_output* output() const;
     [[nodiscard]] bool mapped() const { return m_mapped; }
+    // Why the client's frame callbacks are unanswered staleNs after its last commit; nullopt while none waits so long.
+    [[nodiscard]] std::optional<std::string> staleFrameCallback(int64_t nowNs, int64_t staleNs) const;
+    void setHiddenForTest(bool hidden);
     void focus();
     void configure();
 
@@ -55,6 +60,7 @@ namespace andromeda {
     bool m_mapped = false;
     int m_configuredWidth = -1;
     int m_configuredHeight = -1;
+    int64_t m_lastCommitNs = 0;
 
     wl_listener m_map{};
     wl_listener m_unmap{};
@@ -77,6 +83,7 @@ namespace andromeda {
     [[nodiscard]] bool unlocked() const { return m_phase == Phase::Unlocked; }
     [[nodiscard]] bool presenting() const;
     [[nodiscard]] bool locked() const;
+    [[nodiscard]] const std::vector<std::unique_ptr<LockSurface>>& surfaces() const { return m_surfaces; }
 
     void start();
     void removeSurface(LockSurface* surface);

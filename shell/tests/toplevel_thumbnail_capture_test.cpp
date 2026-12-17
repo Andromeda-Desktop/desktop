@@ -139,6 +139,27 @@ namespace {
         && ok;
     return ok;
   }
+
+  bool picksTheBoundedSourceOnlyForBoundedCaptures() {
+    using capture::ToplevelCaptureSource;
+    bool ok = true;
+    ok = expect(
+             capture::toplevelCaptureSource(true, 192, 124) == ToplevelCaptureSource::Bounded,
+             "a bounded capture should use the compositor's bounded source"
+         )
+        && ok;
+    ok = expect(
+             capture::toplevelCaptureSource(false, 192, 124) == ToplevelCaptureSource::FullSize,
+             "a compositor without the bounded source should get the full-size source"
+         )
+        && ok;
+    ok = expect(
+             capture::toplevelCaptureSource(true, 0, 0) == ToplevelCaptureSource::FullSize,
+             "a native-size capture should use the full-size source"
+         )
+        && ok;
+    return ok;
+  }
 } // namespace
 
 int main() {
@@ -147,5 +168,6 @@ int main() {
   ok = boundsAndOrientsThumbnail() && ok;
   ok = rejectsInvalidBuffers() && ok;
   ok = keepsPixelsExactAtIdentityScale() && ok;
+  ok = picksTheBoundedSourceOnlyForBoundedCaptures() && ok;
   return ok ? 0 : 1;
 }

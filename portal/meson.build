@@ -38,6 +38,7 @@ protocols = {
   'xdg-output-unstable-v1':       wp_dir / 'unstable/xdg-output/xdg-output-unstable-v1.xml',
   'ext-data-control-v1':          wp_dir / 'staging/ext-data-control/ext-data-control-v1.xml',
   'andromeda-remote-input-v1':    files('protocols/andromeda-remote-input-v1.xml'),
+  'andromeda-toplevel-thumbnail-v1': files('protocols/andromeda-toplevel-thumbnail-v1.xml'),
 }
 
 protocol_sources = []
