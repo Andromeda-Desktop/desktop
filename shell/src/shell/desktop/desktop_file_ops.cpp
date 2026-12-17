@@ -61,7 +61,7 @@ DesktopFileOps::DesktopFileOps(SessionBus* bus) : m_bus(bus) {
 DesktopFileOps::~DesktopFileOps() = default;
 
 void DesktopFileOps::ownerLost() {
-  ++m_ownerGeneration;
+  m_ownerEpoch.advance();
   auto starts = std::exchange(m_pendingReceipts, {});
   auto jobs = std::exchange(m_jobs, {});
   m_undo.clear();
@@ -97,8 +97,8 @@ bool DesktopFileOps::start(Kind kind, const std::vector<std::filesystem::path>& 
   const auto startId = ++m_nextStart;
   if (done) m_pendingReceipts.emplace(startId, std::move(done));
   const auto reply = [this, alive = std::weak_ptr<bool>(m_alive), kind,
-                      count = sources.size(), startId, generation = m_ownerGeneration](std::optional<sdbus::Error> error, sdbus::ObjectPath job) {
-    if (alive.expired() || generation != m_ownerGeneration) {
+                      count = sources.size(), startId, generation = m_ownerEpoch.ticket()](std::optional<sdbus::Error> error, sdbus::ObjectPath job) {
+    if (alive.expired() || !m_ownerEpoch.current(generation)) {
       return;
     }
     auto pending = m_pendingReceipts.extract(startId);
@@ -130,12 +130,12 @@ bool DesktopFileOps::start(Kind kind, const std::vector<std::filesystem::path>& 
 }
 
 void DesktopFileOps::track(const std::string& path, Kind kind, std::size_t items, Done done) {
-  const auto generation = m_ownerGeneration;
+  const auto generation = m_ownerEpoch.ticket();
   auto proxy = sdbus::createProxy(m_bus->connection(), kName, sdbus::ObjectPath{path});
   proxy->uponSignal("PropertiesChanged")
       .onInterface(kProperties)
       .call([this, path, generation](const std::string& iface, const Properties& changed, const std::vector<std::string>&) {
-        if (generation == m_ownerGeneration && iface == kJobInterface) {
+        if (m_ownerEpoch.current(generation) && iface == kJobInterface) {
           apply(path, changed);
         }
       });
@@ -153,7 +153,7 @@ void DesktopFileOps::track(const std::string& path, Kind kind, std::size_t items
       .withArguments(std::string(kJobInterface))
       .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), path, generation](std::optional<sdbus::Error> error,
                                                                            Properties all) {
-        if (alive.expired() || generation != m_ownerGeneration || !m_jobs.contains(path)) {
+        if (alive.expired() || !m_ownerEpoch.current(generation) || !m_jobs.contains(path)) {
           return;
         }
         if (error.has_value()) {
@@ -220,8 +220,8 @@ void DesktopFileOps::finish(const std::string& path, const std::string& state, b
   }
   const bool remember = state == "done" && job.kind != Kind::Delete && job.kind != Kind::Undo;
   // The daemon signals State before Undoable: read Undoable once more when it was not in the same signal.
-  const auto settle = [this, path, generation = m_ownerGeneration](bool canUndo) {
-    if (generation != m_ownerGeneration) return;
+  const auto settle = [this, path, generation = m_ownerEpoch.ticket()](bool canUndo) {
+    if (!m_ownerEpoch.current(generation)) return;
     kLog.debug("desktop job {} finished, undoable {}", path, canUndo);
     if (canUndo) {
       m_undo.push_back(path);
@@ -231,7 +231,7 @@ void DesktopFileOps::finish(const std::string& path, const std::string& state, b
     }
     // Not from inside this proxy's own callback.
     DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive), path, generation] {
-      if (!alive.expired() && generation == m_ownerGeneration) {
+      if (!alive.expired() && m_ownerEpoch.current(generation)) {
         m_jobs.erase(path);
       }
     });
@@ -290,9 +290,9 @@ bool DesktopFileOps::undo() {
     m_manager->callMethodAsync("Undo")
         .onInterface(kInterface)
         .withArguments(sdbus::ObjectPath{job})
-        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), job, generation = m_ownerGeneration](std::optional<sdbus::Error> error,
+        .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), job, generation = m_ownerEpoch.ticket()](std::optional<sdbus::Error> error,
                                                                              sdbus::ObjectPath undoJob) {
-          if (alive.expired() || generation != m_ownerGeneration) {
+          if (alive.expired() || !m_ownerEpoch.current(generation)) {
             return;
           }
           if (error.has_value()) {

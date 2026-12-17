@@ -2,6 +2,7 @@
 
 #include "dbus/name_owner_watch.h"
 
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 
 #include <chrono>
@@ -88,7 +89,7 @@ private:
   SessionBus* m_bus = nullptr;
   std::unique_ptr<sdbus::IProxy> m_manager;
   NameOwnerWatch m_ownerWatch;
-  std::uint64_t m_ownerGeneration = 0;
+  RequestEpoch m_ownerEpoch;
   std::uint64_t m_nextStart = 0;
   std::map<std::uint64_t, Done> m_pendingReceipts;
   std::map<std::string, Job> m_jobs; // by object path
