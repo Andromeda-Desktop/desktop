@@ -79,6 +79,9 @@ namespace shelf {
     m_root.reset();
     m_card = m_slot = nullptr;
     m_caption = nullptr;
+    m_dismiss = nullptr;
+    m_dismissGlyph = nullptr;
+    m_dismissPressed = false;
     m_face = nullptr;
     m_previews.clear();
     m_glass.reset();
@@ -99,7 +102,9 @@ namespace shelf {
       else retreat();
       return;
     }
-    if (!m_pill && m_surface && m_id != event.id) reset();
+    if (m_surface && ((!m_pill && m_id != event.id) || (m_pill && m_closing))) reset();
+    // Only an incoming drag can reveal a dismissed pill with still-held files.
+    m_pillDismissed = false;
     m_location = event;
     sync();
   }
@@ -120,7 +125,11 @@ namespace shelf {
     }
     if (m_surface && !m_pill) return;
     const auto& files = m_store.files();
-    if (files.entries().empty()) return reset();
+    if (files.entries().empty()) {
+      m_pillDismissed = false;
+      return reset();
+    }
+    if (m_pillDismissed) return reset();
     const WaylandOutput* selected = nullptr;
     for (const auto& out : m_wayland.outputs()) {
       if (!out.output || !out.done || !out.hasUsableGeometry()) continue;
@@ -231,15 +240,31 @@ namespace shelf {
     wl_surface_commit(m_surface->wlSurface());
   }
 
+  void Edge::dismissPill() {
+    if (!m_pill || !m_surface || m_closing) return;
+    m_pillDismissed = true;
+    retreat();
+  }
+
   bool Edge::pointer(const PointerEvent& event) {
     if (!m_pill || !m_surface || event.nativeSurface != m_surface->wlSurface()) return false;
+    if (m_closing) return true;
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
+      const bool onDismiss = m_dismiss != nullptr
+          && m_dismiss->containsScenePoint(static_cast<float>(event.sx), static_cast<float>(event.sy));
       if (event.pressed) {
+        m_dismissPressed = onDismiss;
+        if (onDismiss) {
+          m_pressed = false;
+          return true;
+        }
         m_pressed = true;
         m_moved = false;
         m_pressY = event.sy;
         if (m_moveSync == nullptr) m_shownTop = m_top;
         m_wantTop = m_top;
+      } else if (std::exchange(m_dismissPressed, false)) {
+        if (onDismiss) m_dismiss->activate();
       } else if (std::exchange(m_pressed, false)) {
         if (m_moved) {
           m_store.remember(m_connector, m_right, m_range ? static_cast<double>(m_wantTop - m_inset) / m_range : 0.5);
@@ -252,6 +277,8 @@ namespace shelf {
           });
         }
       }
+    } else if (event.type == PointerEvent::Type::Leave) {
+      m_dismissPressed = false;
     } else if (m_pressed && event.type == PointerEvent::Type::Motion &&
                (m_moved || std::abs(event.sy - m_pressY) >= Style::dragStartThreshold * m_scale)) {
       m_moved = true;
@@ -278,6 +305,17 @@ namespace shelf {
       m_card->addChild(ui::box({.out = &m_slot, .radius = Style::scaledRadius(Tokens::radiusR16, s)}));
       m_card->addChild(ui::label({.out = &m_caption, .fontSize = Tokens::typeBody.size * s,
                                   .color = colorSpecFromRole(ColorRole::Label1)}));
+      if (m_pill) {
+        auto dismiss = ui::inputArea({
+            .out = &m_dismiss, .focusable = false,
+            .onClick = [this](const InputArea::PointerData&) { dismissPill(); },
+        });
+        dismiss->setAccessible({.role = AccessibleRole::Button, .name = "Hide Shelf edge indicator",
+                                .description = "Held files remain available in Shelf", .actionName = "Hide"});
+        dismiss->addChild(ui::glyph({.out = &m_dismissGlyph, .glyph = "x", .glyphSize = Tokens::sizeSymbol * s,
+                                    .color = colorSpecFromRole(ColorRole::Label2)}));
+        m_card->addChild(std::move(dismiss));
+      }
       m_surface->setSceneRoot(m_root.get());
     }
     const float body = m_pill ? h : std::lerp(Tokens::componentShelfSlotRest * s, h, m_growth);
@@ -309,9 +347,21 @@ namespace shelf {
     m_face->setPosition((w - m_face->width()) / 2, body / 2 - m_face->height() / 2 - pad);
     const auto count = std::to_string(m_store.files().entries().size());
     m_caption->setText(m_pill ? count : (filled ? count + " held" : "Drop to hold"));
-    m_caption->setMaxWidth(std::max(1.0F, w - pad));
-    m_caption->layout(renderer);
-    m_caption->setPosition((w - m_caption->width()) / 2, body / 2 + m_face->height() / 2 - pad / 2);
+    if (m_dismiss != nullptr) {
+      const float side = Tokens::spaceP24 * s;
+      const float left = std::max(0.0F, w - pad - side);
+      const float top = std::max(0.0F, body - pad - side);
+      m_dismiss->setPosition(left, top);
+      m_dismiss->setSize(side, side);
+      m_dismissGlyph->arrange(renderer, LayoutRect{.width = side, .height = side});
+      m_caption->setMaxWidth(std::max(1.0F, left - Tokens::spaceP4 * s));
+      m_caption->layout(renderer);
+      m_caption->setPosition((left - m_caption->width()) / 2, top + (side - m_caption->height()) / 2);
+    } else {
+      m_caption->setMaxWidth(std::max(1.0F, w - pad));
+      m_caption->layout(renderer);
+      m_caption->setPosition((w - m_caption->width()) / 2, body / 2 + m_face->height() / 2 - pad / 2);
+    }
     const InputRect bounds{0, int(y), int(w), int(std::ceil(body))};
     if (!m_closing && !m_receipt && !m_pending) m_surface->setInputRegion({bounds});
     const auto material = Style::islandGlass();
