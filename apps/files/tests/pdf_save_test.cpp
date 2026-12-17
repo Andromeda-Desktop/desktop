@@ -121,8 +121,13 @@ int main() {
   expect(cancelled.has_value(), "valid destination for cancellation");
   {
     pdfSave::CommitGate gate;
-    gate.cancel();
-    expect(pdfSave::write(fd, *cancelled, gate) == Cancelled && !fs::exists(cancelled->path), "pre-commit Close prevents publication");
+    expect(gate.cancel(), "caller Close wins while PDF is still staging");
+    expect(pdfSave::write(fd, *cancelled, gate) == Cancelled && !fs::exists(cancelled->path),
+           "caller Close during staging prevents publication");
+  }
+  {
+    pdfSave::CommitGate gate;
+    expect(gate.beginCommit() && !gate.cancel(), "caller Close cannot reverse publication already admitted");
   }
   // Exercise real cross-thread arbitration: whichever side wins, the other cannot reverse the decision.
   for (int iter = 0; iter < 48; ++iter) {

@@ -71,6 +71,20 @@ int main() {
              !printTransition(PrintStage::CallerGone, PrintEvent::PdfCancelled) &&
              !printTransition(PrintStage::Ended, PrintEvent::PdfRetry),
          "a conflict or cancellation cannot reopen a retired request");
+  const auto preSubmitClose = printTransition(PrintStage::SheetOpen, PrintEvent::CallerClose);
+  expect(preSubmitClose && preSubmitClose->closeSheet && preSubmitClose->reply == 2U,
+         "caller close abandons an unsubmitted sheet");
+  const auto pdfCallerClose = printTransition(PrintStage::Submitting, PrintEvent::PdfCallerClose);
+  expect(pdfCallerClose && pdfCallerClose->next == PrintStage::CallerGone &&
+             pdfCallerClose->closeSheet && pdfCallerClose->reply == 2U,
+         "caller close during PDF staging retires the saving sheet immediately");
+  const auto cupsCallerClose = printTransition(PrintStage::Submitting, PrintEvent::CallerClose);
+  expect(cupsCallerClose && cupsCallerClose->next == PrintStage::CallerGone && !cupsCallerClose->closeSheet &&
+             cupsCallerClose->reply == 2U,
+         "already accepted CUPS jobs keep their existing caller-close behavior");
+  const auto settled = printTransition(PrintStage::CallerGone, PrintEvent::JobSent);
+  expect(settled && settled->next == PrintStage::Ended && !settled->reply && !settled->closeSheet,
+         "an already published file settles internally without reopening or replying");
   // Random event sequences: one reply per request, nothing after Ended, a sent job never answers "cancelled".
   std::mt19937 rng(7);
   for (int run = 0; run < 2000; ++run) {

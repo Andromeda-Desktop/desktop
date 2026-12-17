@@ -237,11 +237,14 @@ void PrintPortal::closeFromCaller(std::uint64_t id) {
   const auto it = m_pending.find(id);
   if (it == m_pending.end())
     return;
-  const bool sheetOpen = it->second->stage == PrintStage::SheetOpen;
-  if (it->second->saveCommit)
+  if (it->second->saveCommit) {
+    // If the worker has not crossed its commit gate, stop it. Either way the caller
+    // is gone and its PDF sheet must retire now rather than wait for a UI completion.
     it->second->saveCommit->cancel();
-  if (apply(id, PrintEvent::CallerClose) && sheetOpen && m_handlers.closed)
-    m_handlers.closed(id);
+    (void)apply(id, PrintEvent::PdfCallerClose);
+  } else {
+    (void)apply(id, PrintEvent::CallerClose);
+  }
 }
 
 std::optional<PrintStage> PrintPortal::stageOf(std::uint64_t id) const {
@@ -271,6 +274,8 @@ bool PrintPortal::apply(std::uint64_t id, PrintEvent event) {
         m_pending.erase(id);
     });
   }
+  if (t->closeSheet && m_handlers.closed)
+    m_handlers.closed(id);
   return true;
 }
 

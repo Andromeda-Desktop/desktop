@@ -162,7 +162,7 @@ std::optional<PrintTransition> printTransition(PrintStage stage, PrintEvent even
     case PrintEvent::UserCancel:
       return PrintTransition{PrintStage::Ended, 1U};
     case PrintEvent::CallerClose:
-      return PrintTransition{PrintStage::Ended, 2U};
+      return PrintTransition{PrintStage::Ended, 2U, true};
     default:
       return std::nullopt;
     }
@@ -178,6 +178,8 @@ std::optional<PrintTransition> printTransition(PrintStage stage, PrintEvent even
       return PrintTransition{PrintStage::Ended, 1U};
     case PrintEvent::CallerClose:
       return PrintTransition{PrintStage::CallerGone, 2U};
+    case PrintEvent::PdfCallerClose:
+      return PrintTransition{PrintStage::CallerGone, 2U, true};
     default:
       return std::nullopt;
     }
