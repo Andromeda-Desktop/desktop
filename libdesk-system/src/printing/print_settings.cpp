@@ -172,6 +172,10 @@ std::optional<PrintTransition> printTransition(PrintStage stage, PrintEvent even
       return PrintTransition{PrintStage::Ended, 0U};
     case PrintEvent::JobFailed:
       return PrintTransition{PrintStage::Ended, 2U};
+    case PrintEvent::PdfRetry:
+      return PrintTransition{PrintStage::SheetOpen, std::nullopt};
+    case PrintEvent::PdfCancelled:
+      return PrintTransition{PrintStage::Ended, 1U};
     case PrintEvent::CallerClose:
       return PrintTransition{PrintStage::CallerGone, 2U};
     default:

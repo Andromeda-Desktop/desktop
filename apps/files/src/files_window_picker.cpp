@@ -23,6 +23,7 @@
 #include "design_tokens.h"
 #include "protocols/uri.h"
 
+#include <array>
 #include <format>
 #include <fstream>
 #include <gio/gdesktopappinfo.h>
@@ -120,6 +121,7 @@ namespace {
 void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   Picker picker{.id = id, .request = std::move(request), .name = {}, .filter = {}, .confirmReplace = {}};
   picker.name = picker.request.currentName;
+  picker.printConflict = picker.request.printRetry;
   picker.choices = picker.request.choices;
   if (!picker.request.filters.empty()) {
     picker.filter = picker.request.currentFilter.value_or(0);
@@ -168,6 +170,8 @@ void FilesWindow::rememberPickerFolder() const {
 std::string FilesWindow::pickerPrimaryLabel() const {
   const auto& request = m_picker->request;
   using Kind = PickerPortal::Request::Kind;
+  if (m_picker->proposedCopy)
+    return i18n::tr("files.picker.save-copy");
   if (!request.acceptLabel.empty()) {
     return request.acceptLabel;
   }
@@ -208,6 +212,8 @@ void FilesWindow::setPickerName(std::string name) {
     m_picker->confirmReplace.clear();
     m_picker->replaceQuestion.reset();
     m_picker->destinationUnavailable = false;
+    m_picker->printConflict = false;
+    m_picker->proposedCopy.reset();
     rebuild();
   }
 }
@@ -226,9 +232,10 @@ void FilesWindow::retirePicker() {
     m_picker->retiring = true;
 }
 
-void FilesWindow::pickerAccept() {
+void FilesWindow::pickerAccept(bool confirmCopy) {
   const auto id = pickerId();
-  if (!id || m_picker->batchPlanning || inTrash()) {
+  if (!id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen() ||
+      m_picker->batchPlanning || inTrash()) {
     return;
   }
   const auto& request = m_picker->request;
@@ -280,7 +287,45 @@ void FilesWindow::pickerAccept() {
       return;
     }
     m_picker->destinationUnavailable = false;
-    if (snapshot->replace && m_picker->replaceQuestion != snapshot) {
+    if (request.printCopyOnly) {
+      if (m_picker->proposedCopy == target) {
+        if (snapshot->replace) {
+          m_picker->printConflict = true;
+          rebuild();
+          return;
+        }
+        // A second Enter in the name field must not approve a generated name.
+        // The changed primary button can still be activated by keyboard or accessibility.
+        if (!confirmCopy)
+          return;
+      } else if (snapshot->replace) {
+        m_picker->batchPlanning = true;
+        m_picker->printConflict = false;
+        rebuild();
+        using Plan = std::optional<std::vector<fs::path>>;
+        BlockingPool::instance().run<Plan>(
+            m_alive, [target] {
+              const std::array names{target.filename()};
+              return pickerTargets::forBatch(target.parent_path(), names);
+            },
+            [this, id = *id, target](Plan plan) {
+              if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
+                return;
+              m_picker->batchPlanning = false;
+              if (location() / m_picker->name == target) {
+                if (plan && !plan->empty()) {
+                  m_picker->proposedCopy = plan->front();
+                  m_picker->name = plan->front().filename().string();
+                } else {
+                  m_picker->destinationUnavailable = true;
+                }
+              }
+              rebuild();
+            });
+        return;
+      }
+      m_picker->printConflict = false;
+    } else if (snapshot->replace && m_picker->replaceQuestion != snapshot) {
       m_picker->replaceQuestion = snapshot;
       m_picker->confirmReplace = name;
       rebuild();
@@ -301,7 +346,7 @@ void FilesWindow::pickerAccept() {
     BlockingPool::instance().run<Plan>(
         m_alive, [folder, names = request.files] { return pickerTargets::forBatch(folder, names); },
         [this, id = *id, folder, batchFolder](Plan plan) {
-          if (pickerId() != id)
+          if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
             return;
           m_picker->batchPlanning = false;
           if (batchFolder() != folder) {
@@ -334,7 +379,7 @@ void FilesWindow::pickerAnswer(PickerPortal::Answer answer) {
   retirePicker();
   kLog.debug("answer {} with {} uris", answer.response, answer.uris.size());
   if (m_app.pickerAnswered(*id, answer) && answer.response == 0) {
-    if (answer.saveTarget && !m_picker->tags.empty())
+    if (answer.saveTarget && !m_picker->request.printCopyOnly && !m_picker->tags.empty())
       m_app.tagWhenWritten(answer.saveTarget->path, m_picker->tags);
     rememberPickerFolder();
   }
@@ -348,7 +393,9 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
                             .paddingH = Tokens::spaceP12 * s});
   // Save: the name row with its inline error (mockup §25), or the in-place replace question.
   if (request.kind == Kind::Save) {
-    const std::string error = m_picker->destinationUnavailable ? i18n::tr("files.picker.destination-unavailable")
+    const std::string error = m_picker->printConflict
+        ? i18n::tr(m_picker->request.printRetry ? "files.picker.print-retry" : "files.picker.print-name-taken")
+        : m_picker->destinationUnavailable ? i18n::tr("files.picker.destination-unavailable")
         : m_picker->name == request.currentName && m_picker->name.empty() ? std::string() : nameError(m_picker->name);
     const bool replacing = !m_picker->confirmReplace.empty() && m_picker->confirmReplace == m_picker->name;
     auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
@@ -370,10 +417,12 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
                 const bool hadError = !nameError(m_picker->name).empty();
                 m_picker->name = text;
                 if (hadError != !nameError(text).empty() || !m_picker->confirmReplace.empty() ||
-                    m_picker->destinationUnavailable) {
+                    m_picker->destinationUnavailable || m_picker->printConflict || m_picker->proposedCopy) {
                   m_picker->confirmReplace.clear();
                   m_picker->replaceQuestion.reset();
                   m_picker->destinationUnavailable = false;
+                  m_picker->printConflict = false;
+                  m_picker->proposedCopy.reset();
                   rebuild();
                 }
               }
@@ -388,13 +437,14 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
             },
     }));
     column->addChild(std::move(row));
-    if (!error.empty() || replacing) {
+    if (!error.empty() || replacing || m_picker->proposedCopy) {
       auto note = ui::row({});
       note->addChild(ui::node({.width = Tokens::componentFilesFieldLabel * s + Tokens::spaceP12 * s}));
       note->addChild(ui::label({
-          .text = replacing ? i18n::tr("files.picker.replace-confirm", "name", m_picker->name) : error,
+          .text = replacing ? i18n::tr("files.picker.replace-confirm", "name", m_picker->name)
+                            : !error.empty() ? error : i18n::tr("files.picker.print-copy-note", "name", m_picker->name),
           .fontSize = Style::fontSizeCaption * s,
-          .color = colorSpecFromRole(replacing ? ColorRole::Label2 : ColorRole::DangerText),
+          .color = colorSpecFromRole(error.empty() ? ColorRole::Label2 : ColorRole::DangerText),
           .maxLines = 2,
       }));
       column->addChild(std::move(note));
@@ -466,7 +516,7 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(float s) {
       .fontSize = Style::fontSizeBody * s,
       .enabled = !blocked,
       .variant = replacing ? ButtonVariant::Destructive : ButtonVariant::Primary,
-      .onClick = [this] { pickerAccept(); },
+      .onClick = [this] { pickerAccept(true); },
       .configure = [this](Button& button) {
         m_pickerPrimary = &button;
         if (button.label() != nullptr) {
@@ -503,8 +553,8 @@ std::unique_ptr<Node> FilesWindow::buildSaveCompact(float s) {
   };
   // Name row and its error / replace note come from the shared footer builder; only its buttons are dropped here.
   auto footer = buildPickerFooter(s);
-  // Tags: one dot per sidebar tag; a click toggles it (applied after the app writes the file).
-  {
+  // Only the external Save portal watches the asking app's output for tags.
+  if (!m_picker->request.printCopyOnly) {
     auto row = labelled(i18n::tr("files.picker.tags"));
     for (const TagDef& tag : loadTagConfig()) {
       if (!tag.sidebar) {

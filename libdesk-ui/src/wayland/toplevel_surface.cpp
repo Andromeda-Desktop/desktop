@@ -140,6 +140,7 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
     xdg_toplevel_set_maximized(m_toplevel);
   }
 
+  m_closeRequested = config.closeRequested;
   m_parentLost = config.parentLost;
   setParentWindow(config.parentWindow);
   commitNative();
@@ -348,6 +349,8 @@ void ToplevelSurface::handleToplevelConfigure(
 
 void ToplevelSurface::handleToplevelClose(void* data, xdg_toplevel* /*toplevel*/) {
   auto* self = static_cast<ToplevelSurface*>(data);
+  if (self->m_closeRequested)
+    self->m_closeRequested();
   // A close request, not a close: an owner may refuse it (a confirm sheet) and keep drawing and taking input.
   if (!self->m_closedCallback) {
     self->setRunning(false);
@@ -377,6 +380,7 @@ void ToplevelSurface::
     handleToplevelWmCapabilities(void* /*data*/, xdg_toplevel* /*toplevel*/, wl_array* /*capabilities*/) {}
 
 void ToplevelSurface::destroyRoleObjects() {
+  m_closeRequested = {};
   m_parentLost = {};
   setParentWindow({});
   if (m_exported != nullptr) {

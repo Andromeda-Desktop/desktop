@@ -393,6 +393,7 @@ void DeskApp::showUpdate(AppWindow& window) {
 }
 
 void DeskApp::closeWindow(AppWindow& window) {
+  window.noteCloseRequested();
   window.deferClose([this, w = &window] {
     if (w->closeAllowed()) {
       w->close();

@@ -248,6 +248,7 @@ void FilesApp::openPicker(std::uint64_t id, const PickerPortal::Request& request
   }
   auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, folder);
   files->setPicker(id, request);
+  window.setCloseRequestedCallback([] {});
   window.setParentLostCallback([this, &window] {
     if (const auto found = m_windows.find(&window); found != m_windows.end())
       found->second->pickerCancel();
@@ -269,7 +270,7 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
   dialog.id = id;
   const auto answered = [this, &window] {
     const auto it = m_dialogs.find(&window);
-    if (it == m_dialogs.end() || it->second.answered)
+    if (it == m_dialogs.end() || it->second.answered || it->second.savingPdf)
       return false;
     it->second.answered = true;
     closePrintSavePicker(it->second);
@@ -294,12 +295,7 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
                 openPrintSavePicker(window, std::move(name));
               },
           .cancel =
-              [this, &window, answered, id] {
-                if (!answered())
-                  return;
-                m_printPortal->cancel(id);
-                closeWindow(window);
-              },
+              [this, &window] { closeWindow(window); },
           .rebuild = [&window] { window.requestRebuild(); },
       });
   window.setContentBuilder([sheet = dialog.print.get(), &window](Renderer& renderer, float width, float height) {
@@ -309,12 +305,14 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
     return sheet->firstKey(e, window.input().focusedArea());
   });
   window.setKeyHandler([sheet = dialog.print.get()](const KeyboardEvent& e) { return sheet->key(e); });
-  window.setParentLostCallback([this, &window, answered, id] {
-    if (answered()) {
+  window.setCloseRequestedCallback([this, &window, id] {
+    if (auto it = m_dialogs.find(&window); it != m_dialogs.end() && !it->second.answered) {
+      it->second.answered = true;
+      closePrintSavePicker(it->second);
       m_printPortal->cancel(id);
-      closeWindow(window);
     }
   });
+  window.setParentLostCallback([this, &window] { closeWindow(window); });
   if (!window.open()) {
     m_printPortal->cancel(id);
     m_dialogs.erase(&window);
@@ -430,7 +428,8 @@ void FilesApp::pickFiles(std::string title, std::string acceptLabel,
 
 void FilesApp::openPrintSavePicker(AppWindow& parent, std::string currentName) {
   const auto found = m_dialogs.find(&parent);
-  if (found == m_dialogs.end() || found->second.answered || found->second.savePicker)
+  if (quitting() || parent.closeRequested() || found == m_dialogs.end() || found->second.answered ||
+      found->second.savingPdf || found->second.savePicker)
     return;
   const std::uint64_t id = m_nextLocalPick++;
   const std::uint64_t printId = found->second.id;
@@ -440,17 +439,35 @@ void FilesApp::openPrintSavePicker(AppWindow& parent, std::string currentName) {
     if (current == m_dialogs.end() || current->second.id != printId || current->second.savePicker != id)
       return;
     current->second.savePicker.reset();
-    if (!target || current->second.answered)
+    if (!target || quitting() || parent->closeRequested() || current->second.answered)
       return;
-    current->second.answered = true;
-    m_printPortal->savePdf(printId, std::move(*target));
-    closeWindow(*parent);
+    const auto chosen = target->path;
+    current->second.savingPdf = m_printPortal->savePdf(printId, std::move(*target),
+        [this, parent, printId, chosen](pdfSave::Result result) {
+          const auto dialog = m_dialogs.find(parent);
+          if (dialog == m_dialogs.end() || dialog->second.id != printId)
+            return;
+          dialog->second.savingPdf = false;
+          if (quitting() || parent->closeRequested() || dialog->second.answered)
+            return;
+          if (result == pdfSave::Result::Changed) {
+            dialog->second.retrySave = chosen;
+            openPrintSavePicker(*parent, chosen.filename().string());
+            return;
+          }
+          dialog->second.answered = true;
+          closeWindow(*parent);
+        });
   });
   PickerPortal::Request request;
   request.kind = PickerPortal::Request::Kind::Save;
   request.title = i18n::tr("files.picker.save-pdf");
   request.acceptLabel = i18n::tr("files.picker.save");
-  request.currentName = std::move(currentName);
+  request.printCopyOnly = true;
+  request.printRetry = !found->second.retrySave.empty();
+  request.currentName = request.printRetry ? found->second.retrySave.filename().string() : std::move(currentName);
+  if (request.printRetry)
+    request.currentFolder = found->second.retrySave.parent_path();
   openPicker(id, request);
 }
 

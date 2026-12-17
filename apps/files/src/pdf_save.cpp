@@ -1,5 +1,7 @@
 #include "pdf_save.h"
 
+#include "protocols/async_file_writer.h"
+
 #include <array>
 #include <cerrno>
 #include <fcntl.h>
@@ -128,9 +130,9 @@ namespace pdfSave {
     }
   } // namespace
 
-  void CommitGate::cancel() noexcept {
+  bool CommitGate::cancel() noexcept {
     Stage expected = Stage::Staging;
-    (void)m_stage.compare_exchange_strong(expected, Stage::Cancelled);
+    return m_stage.compare_exchange_strong(expected, Stage::Cancelled);
   }
 
   bool CommitGate::cancelled() const noexcept { return m_stage.load() == Stage::Cancelled; }
@@ -150,21 +152,22 @@ namespace pdfSave {
       return Result::Cancelled;
     if (input < 0)
       return Result::Failed;
+    if (target.replace)
+      return Result::Changed;
+    andromeda::noteBlockingWrite(target.path);
+    const auto name = target.path.filename();
     const Fd dir(openDirectory(target.path));
     if (inspect(dir.get(), target.path) != target)
       return Result::Changed;
     const Temporary staged(dir.get());
     if (staged.fd() < 0 || !copy(input, staged.fd(), gate))
       return gate.cancelled() ? Result::Cancelled : Result::Failed;
-    // Recheck directory reachability, the exact entry, and our staging ownership. Linux has no
-    // inode-conditional replacement rename; the final identity check and authorized rename are separate syscalls.
+    // Check directory reachability and our staging ownership. The no-replace operation also
+    // covers files appearing after this check, without displacing any other writer's data.
     if (!staged.stillOwned() || inspectTarget(target.path) != target || inspect(dir.get(), target.path) != target)
       return Result::Changed;
     if (!gate.beginCommit())
       return Result::Cancelled;
-    const auto name = target.path.filename();
-    if (!target.replace)
-      return publishNew(dir.get(), staged.name(), name.c_str());
-    return ::renameat(dir.get(), staged.name(), dir.get(), name.c_str()) == 0 ? Result::Saved : Result::Failed;
+    return publishNew(dir.get(), staged.name(), name.c_str());
   }
 } // namespace pdfSave

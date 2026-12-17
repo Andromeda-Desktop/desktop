@@ -265,7 +265,7 @@ public:
   [[nodiscard]] bool isPicker() const noexcept { return m_picker.has_value(); }
   [[nodiscard]] bool isPhotos() const noexcept { return m_photos; }
   [[nodiscard]] std::optional<std::uint64_t> pickerId() const noexcept;
-  void pickerAccept();
+  void pickerAccept(bool confirmCopy = false);
   void pickerCancel();
   void retirePicker();
   void setPickerName(std::string name);
@@ -478,6 +478,8 @@ private:
     std::optional<pdfSave::Target> replaceQuestion;
     bool destinationUnavailable = false;
     bool batchPlanning = false;
+    bool printConflict = false;
+    std::optional<std::filesystem::path> proposedCopy;
     bool retiring = false; // the wire request ended before native window teardown
     std::vector<PickerPortal::Choice> choices;
     bool nameFocused = false; // the stem is selected and focused once, on the first build

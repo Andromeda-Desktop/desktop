@@ -22,7 +22,7 @@ namespace pdfSave {
     bool operator==(const Revision&) const = default;
   };
 
-  // Captured by the picker. A missing revision means "create", not permission to replace.
+  // Captured by the picker. Print only writes create-only targets; regular Save can prompt for an existing revision.
   struct Target {
     std::filesystem::path path;
     Identity directory;
@@ -35,7 +35,7 @@ namespace pdfSave {
   // An explicit Close or shutdown can cancel up to the moment that the worker claims publication.
   class CommitGate {
   public:
-    void cancel() noexcept;
+    bool cancel() noexcept;
     [[nodiscard]] bool cancelled() const noexcept;
     [[nodiscard]] bool beginCommit() noexcept;
 

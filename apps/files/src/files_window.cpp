@@ -1341,6 +1341,11 @@ void FilesWindow::onBrowserChanged() {
       }
     });
   }
+  if (m_picker && m_picker->proposedCopy && m_picker->proposedCopy->parent_path() != location()) {
+    m_picker->proposedCopy.reset();
+    m_picker->printConflict = false;
+    m_window.requestRebuild();
+  }
   if (m_picker && m_picker->replaceQuestion && m_picker->replaceQuestion->path.parent_path() != location()) {
     m_picker->replaceQuestion.reset();
     m_picker->confirmReplace.clear();

@@ -55,7 +55,7 @@ struct RangeError {
 
 // A Print request: the sheet is open, the job is being sent (with or without the caller still waiting), or it ended.
 enum class PrintStage { SheetOpen, Submitting, CallerGone, Ended };
-enum class PrintEvent { UserPrint, UserCancel, CallerClose, JobSent, JobFailed };
+enum class PrintEvent { UserPrint, UserCancel, CallerClose, JobSent, JobFailed, PdfRetry, PdfCancelled };
 
 struct PrintTransition {
   PrintStage next;

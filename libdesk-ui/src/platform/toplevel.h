@@ -24,6 +24,7 @@ struct ToplevelSurfaceConfig {
   // Only while the window is free: maximized and fullscreen windows have none.
   std::uint32_t resizeMargin = 0;
   std::string parentWindow;
+  std::function<void()> closeRequested; // before platform close dispatch is deferred
   std::function<void()> parentLost; // only for an imported parent lost by the compositor
   // A compositor that owns the frame reports its effective client radius, already in logical pixels.
   // On other platforms no callback fires and the window keeps its own clip.

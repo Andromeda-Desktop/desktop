@@ -77,6 +77,7 @@ private:
   std::vector<std::function<void(const std::string&)>> m_exportReady;
   zxdg_imported_v2* m_imported = nullptr;
   std::function<void()> m_parentLost;
+  std::function<void()> m_closeRequested;
   zwp_keyboard_shortcuts_inhibitor_v1* m_shortcutsInhibitor = nullptr;
   dsk_app_menu_v1* m_menuBar = nullptr; // made on the first non-empty setMenuBar
   std::function<void(std::uint32_t)> m_menuActivated;

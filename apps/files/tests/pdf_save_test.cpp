@@ -80,8 +80,16 @@ int main() {
   expect(refreshed && refreshed != approved, "new approval captures latest content");
   {
     pdfSave::CommitGate gate;
-    expect(pdfSave::write(fd, *refreshed, gate) == Saved, "can replace the explicitly approved target");
-    expect(contents(dest) == document && contents(sibling) == "unrelated sibling", "replacement bytes and sibling");
+    expect(pdfSave::write(fd, *refreshed, gate) == Changed, "Print never replaces even an exact occupied target");
+    expect(contents(dest) == "other content changed in place", "existing bytes preserved");
+  }
+  const auto copyTarget = pdfSave::inspectTarget(base / "report (2).pdf");
+  expect(copyTarget && !copyTarget->replace, "copy target selected under a different name");
+  {
+    pdfSave::CommitGate gate;
+    expect(pdfSave::write(fd, *copyTarget, gate) == Saved, "save under explicitly chosen copy name");
+    expect(contents(copyTarget->path) == document && contents(dest) == "other content changed in place" &&
+               contents(sibling) == "unrelated sibling", "copy, original and sibling are independent");
   }
   const auto old = pdfSave::inspectTarget(dest);
   expect(old.has_value(), "capture replacement target");

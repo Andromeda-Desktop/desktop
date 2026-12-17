@@ -76,6 +76,7 @@ public:
   // Search This PC: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
+  [[nodiscard]] bool pickerQuitting() const { return quitting(); }
   bool pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
@@ -139,6 +140,8 @@ private:
     std::unique_ptr<PortalSheet> portal;
     std::unique_ptr<PrintSheet> print;
     std::optional<std::uint64_t> savePicker;
+    bool savingPdf = false;
+    std::filesystem::path retrySave;
     bool answered = false;
   };
   void closePrintSavePicker(Dialog& dialog);

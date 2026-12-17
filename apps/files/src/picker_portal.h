@@ -46,6 +46,8 @@ public:
     std::string acceptLabel;
     bool multiple = false;
     bool directory = false;
+    bool printCopyOnly = false; // local Print picker; not a D-Bus option
+    bool printRetry = false;
     std::vector<Filter> filters;
     std::optional<std::size_t> currentFilter;
     std::string currentName;

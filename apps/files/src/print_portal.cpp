@@ -274,7 +274,14 @@ bool PrintPortal::apply(std::uint64_t id, PrintEvent event) {
   return true;
 }
 
-void PrintPortal::cancel(std::uint64_t id) { apply(id, PrintEvent::UserCancel); }
+void PrintPortal::cancel(std::uint64_t id) {
+  if (const auto it = m_pending.find(id); it != m_pending.end() && it->second->saveCommit) {
+    if (it->second->saveCommit->cancel())
+      (void)apply(id, PrintEvent::PdfCancelled);
+    return;
+  }
+  (void)apply(id, PrintEvent::UserCancel);
+}
 
 void PrintPortal::print(std::uint64_t id, const PrintOptions& options, const std::string& printerLabel, int pages) {
   if (!apply(id, PrintEvent::UserPrint))
@@ -301,9 +308,9 @@ void PrintPortal::print(std::uint64_t id, const PrintOptions& options, const std
   });
 }
 
-void PrintPortal::savePdf(std::uint64_t id, pdfSave::Target target) {
+bool PrintPortal::savePdf(std::uint64_t id, pdfSave::Target target, std::function<void(pdfSave::Result)> done) {
   if (!apply(id, PrintEvent::UserPrint))
-    return;
+    return false;
   Pending& p = *m_pending.at(id);
   const auto gate = p.saveCommit = std::make_shared<pdfSave::CommitGate>();
   const std::filesystem::path path = target.path;
@@ -315,7 +322,16 @@ void PrintPortal::savePdf(std::uint64_t id, pdfSave::Target target) {
           (void)::close(fd);
         return outcome;
       },
-      [this, id, path, title = p.title](pdfSave::Result outcome) {
+      [this, id, path, title = p.title, done = std::move(done)](pdfSave::Result outcome) {
+        const auto stage = stageOf(id);
+        if (!stage || *stage == PrintStage::Ended)
+          return;
+        if (outcome == pdfSave::Result::Changed && apply(id, PrintEvent::PdfRetry)) {
+          m_pending.at(id)->saveCommit.reset();
+          if (done)
+            done(outcome);
+          return;
+        }
         const bool saved = outcome == pdfSave::Result::Saved;
         if (!saved && outcome != pdfSave::Result::Cancelled && stageOf(id) != PrintStage::CallerGone) {
           kLog.warn("save as PDF failed: {}", path.string());
@@ -325,5 +341,8 @@ void PrintPortal::savePdf(std::uint64_t id, pdfSave::Target target) {
                                  "name", path.filename().string()));
         }
         apply(id, saved ? PrintEvent::JobSent : PrintEvent::JobFailed);
+        if (stage != PrintStage::CallerGone && done)
+          done(outcome);
       });
+  return true;
 }

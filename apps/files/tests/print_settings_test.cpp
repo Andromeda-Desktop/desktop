@@ -61,6 +61,16 @@ int main() {
   expect(option(o, "number-up") == "2", "number-up");
   expect(option(o, "orientation-requested") == "4", "landscape");
 
+  const auto retry = printTransition(PrintStage::Submitting, PrintEvent::PdfRetry);
+  expect(retry && retry->next == PrintStage::SheetOpen && !retry->reply,
+         "a destination conflict restores the sheet without answering the portal");
+  const auto cancelPdf = printTransition(PrintStage::Submitting, PrintEvent::PdfCancelled);
+  expect(cancelPdf && cancelPdf->next == PrintStage::Ended && cancelPdf->reply == 1U,
+         "a cancelled PDF worker can acknowledge user cancellation before commit");
+  expect(!printTransition(PrintStage::CallerGone, PrintEvent::PdfRetry) &&
+             !printTransition(PrintStage::CallerGone, PrintEvent::PdfCancelled) &&
+             !printTransition(PrintStage::Ended, PrintEvent::PdfRetry),
+         "a conflict or cancellation cannot reopen a retired request");
   // Random event sequences: one reply per request, nothing after Ended, a sent job never answers "cancelled".
   std::mt19937 rng(7);
   for (int run = 0; run < 2000; ++run) {
