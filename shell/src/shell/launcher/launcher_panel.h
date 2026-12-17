@@ -77,6 +77,7 @@ public:
   void setCopiedActivationCallback(std::function<void(bool isImage)> callback) { m_onCopiedActivation = std::move(callback); }
 
   void setOnAppLaunchCallback(std::function<void()> callback) { m_onAppLaunch = std::move(callback); }
+  void setOpenDefaultFilesCallback(std::function<bool()> callback) { m_openDefaultFiles = std::move(callback); }
   // Open windows of the app behind a desktop entry path, for the top hit's subtitle.
   void setWindowCounter(std::function<std::size_t(const std::string&)> counter) { m_windowCounter = std::move(counter); }
   // "Add to Desktop" in the app menu (shown while desktop icons are on) and app drags dropped on the desktop.
@@ -398,6 +399,7 @@ private:
   Signal<>::ScopedConnection m_togglePaletteConn;
   std::function<void(bool isImage)> m_onCopiedActivation;
   std::function<void()> m_onAppLaunch;
+  std::function<bool()> m_openDefaultFiles;
   std::function<std::size_t(const std::string&)> m_windowCounter;
   std::function<void(const std::filesystem::path&)> m_addToDesktop;
   // An app row pressed and dragged out of the launcher becomes a system drag of its .desktop file (text/uri-list),

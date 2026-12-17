@@ -7,7 +7,6 @@
 #include "dbus/accounts/accounts_service.h"
 #include "i18n/i18n.h"
 #include "shell/dock/pinned_apps.h"
-#include "system/default_apps.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/virtual_grid_view.h"
@@ -306,15 +305,12 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
     });
   };
   row->addChild(iconButton("folder", i18n::tr("launcher.start.files"), [this] {
-    const std::string id = default_apps::effectiveDefault(default_apps::Category::FileManager);
-    const auto it = std::ranges::find_if(m_allResults, [&id](const LauncherResult& r) {
-      return !id.empty() && r.desktopActionId.empty() && r.desktopEntryPath.ends_with("/" + id);
-    });
-    if (it != m_allResults.end()) {
-      const auto index = std::ranges::find(m_results, it->id, &LauncherResult::id);
-      if (index != m_results.end()) {
-        activateAt(static_cast<std::size_t>(index - m_results.begin()));
-      }
+    if (!m_openDefaultFiles || !m_openDefaultFiles()) {
+      return;
+    }
+    PanelManager::instance().closePanel(false);
+    if (m_onAppLaunch) {
+      m_onAppLaunch();
     }
   }));
   row->addChild(iconButton("settings", i18n::tr("launcher.start.settings"), [] {

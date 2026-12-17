@@ -427,7 +427,7 @@ bool AppProvider::activate(const LauncherResult& result) {
           break;
         }
       }
-      if (chosen == nullptr || chosen->exec.empty()) {
+      if (chosen == nullptr || (chosen->exec.empty() && !entry.dbusActivatable)) {
         kLog.warn(
             "launcher activate: missing desktop action '{}' for '{}'", result.desktopActionId,
             entry.id.empty() ? entry.path : entry.id

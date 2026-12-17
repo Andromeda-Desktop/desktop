@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <gio/gio.h>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -335,6 +336,7 @@ namespace {
       return;
     }
 
+     entry.dbusActivatable = entry.dbusActivatable && g_application_id_is_valid(entry.id.c_str());
     const std::string defaultName = entry.name;
     entry.name = localizedValue(language, localizedNames, entry.name);
     entry.genericName = localizedValue(language, localizedGenericNames, entry.genericName);
@@ -367,7 +369,7 @@ namespace {
         && (hasAppImageVersion || executableIsAppImage(entry.exec, isUserDesktopEntry(filepath)));
     entry.origin = detectOrigin(filepath, appImage);
 
-    // Actions in the declared order; one without a name or command is left out.
+    // D-Bus-activatable actions may omit Exec.
     for (const auto& id : actionOrder) {
       const freedesktop::KeyFile::Section* action = parsed->file.section("Desktop Action " + id);
       if (action == nullptr) {
@@ -386,7 +388,7 @@ namespace {
         }
       }
       name = localizedValue(language, localizedActionNames, name);
-      if (name.empty() || exec.empty()) {
+      if (name.empty() || (exec.empty() && !entry.dbusActivatable)) {
         continue;
       }
       entry.actions.push_back(
