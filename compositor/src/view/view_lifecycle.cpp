@@ -254,9 +254,17 @@ namespace andromeda {
     self->roleDestroyed();
   }
 
+  void View::applyOpeningRestore(ResolvedWindowRule& rule, OpeningRestorePhase phase) {
+    const auto consume = openingRestoreConsumption(m_guardedOpening, phase);
+    if (consume.has_value()) {
+      m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, *consume);
+      m_server->applyXdgSessionPlacement(m_toplevel, rule, *consume);
+    }
+  }
+
   void View::handleMap() {
     const bool firstMap = !m_hasEverMapped;
-    const bool guardedOpening = std::exchange(m_guardedOpening, false);
+    const bool guardedOpening = firstMap && m_guardedOpening;
     auto receipt = std::exchange(m_launchReceipt, std::nullopt);
     if (firstMap) {
       m_launchIconBox = m_server->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
@@ -307,8 +315,7 @@ namespace andromeda {
         config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, m_initialRuleState,
         m_server->uptimeMs()
     );
-    m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, true);
-    m_server->applyXdgSessionPlacement(m_toplevel, rule, true);
+    applyOpeningRestore(rule, OpeningRestorePhase::Map);
     m_initialRules = rule;
     m_initialRuleHistory.clear();
     m_initialRuleHistory.push_back(rule);
@@ -964,8 +971,7 @@ namespace andromeda {
       ResolvedWindowRule rule = resolveWindowRules(
           config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState, m_server->uptimeMs()
       );
-      m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, false);
-      m_server->applyXdgSessionPlacement(m_toplevel, rule, false);
+      applyOpeningRestore(rule, OpeningRestorePhase::Configure);
       ScratchpadManager* scratchpadManager = m_server->scratchpadManager();
       const bool launchRuleOverride = m_launchPlacementPending
           && (rule.defaultOutput.has_value()

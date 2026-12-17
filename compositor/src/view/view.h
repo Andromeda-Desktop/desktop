@@ -968,6 +968,7 @@ namespace andromeda {
     }
     bool cancelLaunchOrigin(std::string_view token);
     void clearLaunchPlacement(bool reconcile, bool clearToken);
+    void applyOpeningRestore(ResolvedWindowRule& rule, OpeningRestorePhase phase);
     void applyWindowRules();
     bool attachToAvailableWorkspace(const ResolvedWindowRule& rule, LayoutAttachOrigin origin);
     // `resolved` lets a caller that already resolved the rules pass them in, avoiding a second regex pass.
@@ -1167,7 +1168,8 @@ namespace andromeda {
       std::weak_ptr<FirstMapPlacementReply> reply;
     };
     std::optional<LaunchReceiptWatch> m_launchReceipt;
-    bool m_guardedOpening = false; // exact root armed, even before the XDG grant is consumed
+    // Sticky for the exact fresh document root: it is not a crash/session recovery on later remaps either.
+    bool m_guardedOpening = false;
     // The raw pre-map set_parent request. wlroots discards an unmapped target,
     // but its presence still determines the window's opening layout policy.
     bool m_openingParentRequested = false;
