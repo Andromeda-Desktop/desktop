@@ -4,6 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/shared_worker.h"
+#include "dbus/bus_thread.h"
 #include "dbus/name_owner_watch.h"
 #include "core/process/process.h"
 #include "system/desktop_entry.h"
@@ -327,7 +328,7 @@ namespace {
             }
           }
       );
-      m_connection->enterEventLoopAsync();
+      m_loop = std::make_unique<BusThread>(*m_connection);
       std::vector<std::string> names;
       m_dbus->callMethod("ListNames").onInterface(busname::kDaemon).storeResultsTo(names);
       const std::lock_guard lock(m_mutex);
@@ -339,6 +340,7 @@ namespace {
     }
 
     std::unique_ptr<sdbus::IConnection> m_connection;
+    std::unique_ptr<BusThread> m_loop;
     std::unique_ptr<sdbus::IProxy> m_dbus;
     std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_apps;
     std::mutex m_mutex;
@@ -366,7 +368,12 @@ namespace {
         execLater();
         return;
       }
-      bus->activate(options, execLater);
+      try {
+        bus->activate(options, execLater);
+      } catch (const sdbus::Error& error) {
+        kLog.warn("dbus activation of '{}' not sent ({}); falling back to Exec", options.dbusAppId, error.getMessage());
+        execLater();
+      }
     });
     return true;
   }
