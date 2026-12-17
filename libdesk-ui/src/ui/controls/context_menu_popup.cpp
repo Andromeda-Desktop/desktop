@@ -266,7 +266,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
     }
   });
 
-  m_surface->setDismissedCallback([self] { self->deferClose(); });
+  m_surface->setDismissedCallback([self] { self->deferClose(true); });
 
   // The grabbing popup needs keyboard focus before it maps, or ESC cannot reach it.
   if (request.parent.surface != nullptr) {
@@ -326,6 +326,7 @@ void ContextMenuPopup::close() {
   }
   m_closing = false;
   m_dismissRequested = false;
+  m_compositorDismissed = false;
   m_animations.cancelAll();
   m_scaleAnim = m_opacityAnim = 0;
   // xdg_popup: the topmost popup goes first.
@@ -401,9 +402,12 @@ void ContextMenuPopup::deferActivation(ContextMenuControlEntry entry) {
   });
 }
 
-void ContextMenuPopup::deferClose() {
+void ContextMenuPopup::deferClose(bool compositorDismissal) {
   // A compositor dismissal of a submenu during an activation cancels the whole fading chain.
   auto* target = m_closing ? rootMenu() : this;
+  // popup_done takes effect immediately, even if the close is already queued
+  // behind keyboard navigation. Escape keeps its original queue ordering.
+  target->m_compositorDismissed |= compositorDismissal;
   if (target->m_dismissRequested) {
     return;
   }
@@ -576,7 +580,7 @@ void ContextMenuPopup::onKeyboardEvent(const KeyboardEvent& event) {
     const auto epoch = m_openEpoch.ticket();
     DeferredCall::callLater([this, alive, epoch, onNavigate = m_onNavigate, delta = left ? -1 : 1] {
       const auto token = alive.lock();
-      if (token != nullptr && *token && m_openEpoch.current(epoch)) {
+      if (token != nullptr && *token && m_openEpoch.current(epoch) && !m_compositorDismissed) {
         onNavigate(delta);
       }
     });

@@ -1,0 +1,81 @@
+name: Verify popup dismissal PR 166
+
+on:
+  push:
+    branches: [verify/pr-166-dismiss-order]
+
+permissions:
+  contents: read
+
+jobs:
+  context-menu:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/andromeda-ubuntu/build-26.04/ccache
+          key: ubuntu-26.04-build-pr166-dismiss-order
+          restore-keys: ubuntu-26.04-build-
+      - name: Verify exact candidate files and stage old production control
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=e47e9ba13703e377f0ac60cb4269a49e597ce52a
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --name-only "$base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-files"
+          printf '%s\n' .github/workflows/verify-popup-dismissal-pr166.yml \
+            libdesk-ui/src/ui/controls/context_menu_popup.cpp libdesk-ui/src/ui/controls/context_menu_popup.h \
+            shell/tests/context_menu_popup_test.cpp | LC_ALL=C sort > "$RUNNER_TEMP/expected-files"
+          diff -u "$RUNNER_TEMP/expected-files" "$RUNNER_TEMP/actual-files"
+          sha256sum -c <<'SHA'
+          87c04bad8db63c3f6876d434a521535e001b94a1899cce07840f0411ca30f78b  libdesk-ui/src/ui/controls/context_menu_popup.cpp
+          a6b2fd63ee8424cb03c1ed4752f74fac4566b012838aadfaae047f37a2384fea  libdesk-ui/src/ui/controls/context_menu_popup.h
+          0f50d6fd4aa8139bca64e82313bc86ed21d34a6bfae863da6f324d416cf135bb  shell/tests/context_menu_popup_test.cpp
+          SHA
+          mkdir -p .menu-before
+          git archive "$base" libdesk-ui/src/ui/controls/context_menu_popup.cpp \
+            libdesk-ui/src/ui/controls/context_menu_popup.h shell/tests/context_menu_popup_test.cpp | tar -x -C .menu-before
+          UBUNTU_IMAGE_ONLY=1 bash -c "$(sed 's|^FROM ubuntu:\$VERSION$|FROM public.ecr.aws/lts/ubuntu:26.04_stable@sha256:b9cc851925f944293bc482b65ac026c8aac7cb8deec319604f62bf1d4728a43f|' tools/ubuntu-build.sh)" tools/ubuntu-build.sh 26.04
+      - name: Repeat corrected tests, then isolate same-batch dismissal A/B
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e CI=1 -e HOME=/tmp -e CCACHE_DIR=/ccache \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CXX_LD=mold -e CC_LD=mold \
+            -e ANDROMEDA_ASSETS_DIR=/src/libdesk-ui/assets \
+            -v "$HOME/.cache/andromeda-ubuntu/build-26.04/ccache:/ccache" -v "$PWD:/src" -w /src \
+            andromeda-build:ubuntu-26.04 bash -euo pipefail -c '
+              build=shell/build-debug
+              mkdir -p .menu-logs
+              meson setup --buildtype=debug -Dtests=enabled "$build" shell
+              ninja -C "$build" -j4 context_menu_popup_test popup_glass_motion_test
+              meson test -C "$build" --no-rebuild --print-errorlogs --repeat=3 context_menu_popup popup_glass_motion
+              cp "$build/meson-logs/testlog.txt" .menu-logs/candidate.log
+
+              # Change only the implementation. The new assertion must fail at its exact line.
+              cp .menu-before/libdesk-ui/src/ui/controls/context_menu_popup.{cpp,h} libdesk-ui/src/ui/controls/
+              ninja -C "$build" -j4 context_menu_popup_test
+              if meson test -C "$build" --no-rebuild --print-errorlogs context_menu_popup; then
+                echo "ERROR: new dismissal regression did not fail before the fix"
+                exit 1
+              fi
+              cp "$build/meson-logs/testlog.txt" .menu-logs/old-production-new-test.log
+              grep -F "context_menu_popup_test.cpp:174: check failed: !popup.isOpen() && display.createdPopups == before" .menu-logs/old-production-new-test.log
+
+              cp .menu-before/shell/tests/context_menu_popup_test.cpp shell/tests/
+              ninja -C "$build" -j4 context_menu_popup_test
+              meson test -C "$build" --no-rebuild --print-errorlogs --repeat=2 context_menu_popup
+              cp "$build/meson-logs/testlog.txt" .menu-logs/old-production-old-test.log
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22954d81975da76410c181273ba90b1
+        if: always()
+        with:
+          name: popup-dismissal-ab
+          path: |
+            .menu-logs/*.log
+            shell/build-debug/meson-logs/*.txt

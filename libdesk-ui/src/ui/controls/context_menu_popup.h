@@ -119,6 +119,7 @@ private:
   bool m_pointerInside = false;
   bool m_closing = false; // fading out after an activation: input is ignored
   bool m_dismissRequested = false;
+  bool m_compositorDismissed = false;
   RequestEpoch m_openEpoch;
 
   [[nodiscard]] ContextMenuPopup* rootMenu() noexcept;
@@ -135,7 +136,7 @@ private:
   void deferActivation(ContextMenuControlEntry entry);
   void fadeOut(std::function<void()> then);
   // Grab popups close at once: during a fade the grab would keep the keys and block a second grabbing popup.
-  void deferClose();
+  void deferClose(bool compositorDismissal = false);
   void applyTransform();
 
   AnimationManager m_animations;
