@@ -974,7 +974,9 @@ namespace shell::dock {
         if (stack != Stack::None) {
           if (d.button == BTN_LEFT && instPtr->shelf && instPtr->shelf->enabled() && clickContext->callbacks.togglePanel) {
             dismissDockTooltipImpl();
-            clickContext->callbacks.togglePanel(*instPtr, item, "recent");
+            // This is the one Shelf tile: toggle the panel, not a page inside it.
+            // An empty context opens the default page and closes from any page or mode.
+            clickContext->callbacks.togglePanel(*instPtr, item, {});
           }
           return;
         }
