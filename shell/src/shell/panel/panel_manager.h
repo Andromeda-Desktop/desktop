@@ -192,6 +192,7 @@ public:
   popupParentContextForPanel(std::string_view panelId) const noexcept;
   // An activation token for a launch from the panel, so the launched app's window comes forward; empty without one.
   void requestActivationToken(std::string_view panelId, std::function<void(const std::string& token)> done) const;
+  // A pressSerial of 0 is a keyboard or assistive activation: the panel's latest input serial backs the token.
   void requestActivationTokenForPress(
       std::string_view panelId, std::uint32_t pressSerial, std::function<void(std::string token)> done
   ) const;

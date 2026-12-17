@@ -2490,6 +2490,10 @@ void PanelManager::requestActivationTokenForPress(
     done({});
     return;
   }
+  if (pressSerial == 0) {
+    m_platform->wayland().requestActivationTokenAsync(m_wlSurface, {}, std::move(done));
+    return;
+  }
   m_platform->wayland().requestActivationTokenFromPress(m_wlSurface, pressSerial, std::move(done));
 }
 
