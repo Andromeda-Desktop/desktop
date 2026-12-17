@@ -45,6 +45,23 @@ jobs:
             output/remove_restore; do
             cp "source/compositor/tests/harness/checks/$check.sh" "fixture/$check.sh"
           done
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path("source/compositor/tests/session_restart.py").read_text()
+          before = 'command = ["/bin/sh", "-c",'
+          after = 'command = ["/bin/bash", "-c",'
+          assert src.count(before) == 1, "restart fixture changed upstream"
+          helper = 'E2E = Path(__file__).resolve().parents[2] / "tests" / "e2e"'
+          assert src.count(helper) == 1, "restart helper location changed upstream"
+          src = src.replace(before, after).replace(helper, 'E2E = Path("/src/tests/e2e")')
+          Path("fixture/session_restart_bash.py").write_text(src)
+          PY
+          cat >fixture/session/restart_lock.sh <<'LOCK_FIXTURE'
+          #!/usr/bin/env bash
+          # Only the test launcher changes shell; exact compositor binary remains under test.
+          set -euo pipefail
+          python3 /checks/session_restart_bash.py "$ANDROMEDA" lock
+          LOCK_FIXTURE
           cat >fixture/output/audit_inflight_removal.sh <<'AUDIT_FIXTURE'
           #!/usr/bin/env bash
           # harness: outputs=2
@@ -194,7 +211,7 @@ jobs:
               bash compositor/tests/harness/check.sh compositor/build-debug/andromeda -l | sort > /tmp/list
               cat /tmp/list
               test "$(wc -l </tmp/list)" -eq 11
-              bash compositor/tests/harness/check.sh compositor/build-debug/andromeda -j2 -v
+              bash compositor/tests/harness/check.sh compositor/build-debug/andromeda output/audit_inflight_removal session/restart_lock -j2 -v
             ' |& tee evidence/replay.log
       - name: "Replug an output on the actual #170 lock screen"
         if: ${{ always() && matrix.label == 'PR 170 candidate' && steps.compositor_build.outcome == 'success' }}
