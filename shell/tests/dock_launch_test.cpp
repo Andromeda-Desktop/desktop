@@ -67,9 +67,15 @@ int main() {
       .exact = true,
   };
   TEST_CHECK(launch.originCurrent(5, "screen:1", "other"));
-  TEST_CHECK(!launch.originCurrent(6, "screen:1", "other"));
-  TEST_CHECK(!launch.originCurrent(5, "screen:2", "other"));
-  TEST_CHECK(!launch.originCurrent(5, "screen:1", "different"));
+  auto departed = launch;
+  departed.attempt = std::make_shared<Attempt>(3, deadline);
+  TEST_CHECK(!departed.originCurrent(5, "screen:2", "other"));
+  TEST_CHECK(!departed.originCurrent(5, "screen:1", "other")); // A -> B -> A does not restore permission.
+  TEST_CHECK(!departed.attempt->begin(Attempt::Stage::Process, now));
+  departed.attempt = std::make_shared<Attempt>(4, deadline);
+  TEST_CHECK(!departed.originCurrent(6, "screen:1", "other"));
+  departed.attempt = std::make_shared<Attempt>(5, deadline);
+  TEST_CHECK(!departed.originCurrent(5, "screen:1", "different"));
   const ToplevelInfo mapped{.identifier = "new", .order = 2, .exactIdentity = true};
   const ToplevelInfo original{.identifier = "other", .order = 1, .exactIdentity = true};
   const ToplevelInfo stale{.identifier = "gone", .order = 3, .exactIdentity = true};

@@ -647,6 +647,7 @@ void Dock::onOutputChange() {
     return;
   }
   syncInstances();
+  tryFulfillPendingLaunchFocus();
 }
 
 void Dock::setShelf(shelf::Store* store, std::function<void()> changed) {
@@ -957,6 +958,9 @@ void Dock::onWorkspaceChanged() {
   if (m_platform == nullptr || m_overlayDisplaySuppressed) {
     return;
   }
+  // Workspace/focus events can occur without a toplevel change. Retire at the
+  // first mismatch: coming back to the same workspace must not revive a token.
+  tryFulfillPendingLaunchFocus();
   scheduleSmartAutoHideReevaluation();
 }
 

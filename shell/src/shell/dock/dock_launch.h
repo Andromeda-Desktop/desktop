@@ -54,7 +54,10 @@ namespace shell::dock {
 
     [[nodiscard]] bool originCurrent(std::uint32_t currentSerial, const std::string& activeWorkspace,
                                      const std::optional<std::string>& focused) const {
-      return serial != 0 && serial == currentSerial && workspace == activeWorkspace && initialFocus == focused;
+      if (serial == 0 || serial != currentSerial || workspace != activeWorkspace || initialFocus != focused) {
+        attempt->retired = true;
+      }
+      return !attempt->retired;
     }
 
     // Claims live for this update and are added to every surviving intent's exclusion
