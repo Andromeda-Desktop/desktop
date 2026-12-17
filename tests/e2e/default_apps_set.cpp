@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 int main(int argc, char** argv) {
   // --effective <category>: prints the default the Default Apps page shows (every mimeapps.list in XDG order).
@@ -51,7 +52,8 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  const bool wrote = default_apps::setDefault(path, category, desktopId);
+  const std::vector<std::string> types{categoryName};
+  const bool wrote = default_apps::setDefault(path, types, desktopId);
   std::printf("%s setDefault(%s, %s)\n", wrote ? "PASS" : "FAIL", categoryName.c_str(), desktopId.c_str());
 
   const std::string readBack = default_apps::currentDefault(path, category);

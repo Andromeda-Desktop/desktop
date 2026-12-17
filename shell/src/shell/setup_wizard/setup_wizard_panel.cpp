@@ -20,7 +20,7 @@
 #include "render/scene/countdown_ring_node.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/panel/panel_manager.h"
-#include "system/default_apps.h"
+#include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/display_manager.h"
 #include "system/index_client.h"

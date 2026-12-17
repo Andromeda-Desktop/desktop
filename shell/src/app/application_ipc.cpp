@@ -13,7 +13,7 @@
 #include "application_internal.h"
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
-#include "system/default_apps.h"
+#include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "compositors/compositor_detect.h"

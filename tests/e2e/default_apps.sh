@@ -9,10 +9,12 @@ OUT=${OUT:-$(pwd)/artifacts/default-apps}
 source "$(dirname "$0")/lib.sh"
 boot_headless 1
 
-SRC=$ROOT/shell
-g++ -std=c++23 -I"$SRC/src" -I"$ROOT/libdesk-ui/src" -I"$ROOT/libdesk-ui" -o "$RUNTIME/default-apps-set" \
-  "$(dirname "$0")/default_apps_set.cpp" "$SRC/src/system/default_apps.cpp" "$SRC/src/config/atomic_file.cpp" \
-  "$SRC/build-debug/subprojects/libdesk-ui/libdesk_ui.a"
+BUILD=$ROOT/shell/build-f7
+[[ -f $BUILD/subprojects/libdesk-system/libdesk_system.a ]] || BUILD=$ROOT/shell/build-debug
+# shellcheck disable=SC2046 # pkg-config prints separate flags
+g++ -std=c++23 -I"$ROOT/libdesk-system/src" -I"$ROOT/libdesk-system" -I"$ROOT/libdesk-ui" -o "$RUNTIME/default-apps-set" \
+  "$(dirname "$0")/default_apps_set.cpp" "$BUILD/subprojects/libdesk-system/libdesk_system.a" \
+  "$BUILD/subprojects/libdesk-ui/libdesk_ui.a" $(pkg-config --cflags --libs gio-unix-2.0)
 
 MIMEAPPS="$RUNTIME/home/.config/mimeapps.list"
 mkdir -p "$(dirname "$MIMEAPPS")"
