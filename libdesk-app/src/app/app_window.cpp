@@ -759,6 +759,7 @@ void AppWindow::close() {
   m_sidebarMix = (m_sidebarFloating ? m_floatingSidebarPinned : m_sidebarVisible) ? 1.0F : 0.0F;
   // Nodes unload their textures through the surface's renderer: they go first.
   m_root.reset();
+  m_sheetsLeaving.clear();
   m_overlay = nullptr;
   m_ghost = nullptr;
   m_titleLabel = nullptr;
@@ -1999,6 +2000,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_root.reset();
   m_overlay = nullptr;
   m_ghost = nullptr;
+  m_sheetsLeaving.clear();
   const double teardownMs = since(teardownStart);
   m_root = ui::node({});
   m_root->setSize(width, height);
@@ -2683,6 +2685,7 @@ void AppWindow::detachSheet() {
   }
   m_input.forgetDetached(); // hover or focus inside the sheet goes while its nodes still live
   removed.reset();
+  m_sheetsLeaving.clear();
   m_input.syncPointerHover();
   m_surface->requestRedraw();
 }
@@ -2707,6 +2710,9 @@ void AppWindow::presentSheetOf(SheetKind kind, std::function<std::unique_ptr<Nod
     replaced();
   }
   const bool replacing = static_cast<bool>(m_sheetBuilder);
+  if (replacing) {
+    m_sheetsLeaving.push_back(std::move(m_sheetBuilder));
+  }
   m_sheetKind = kind;
   m_sheetBuilder = std::move(builder);
   m_sheetCancel = std::move(onCancel);
@@ -2754,7 +2760,7 @@ void AppWindow::dismissSheet() {
     m_animations.cancel(m_sheetAnim);
     m_sheetAnim = 0;
   }
-  m_sheetBuilder = {};
+  m_sheetsLeaving.push_back(std::exchange(m_sheetBuilder, {}));
   m_sheetCancel = {};
   m_sheetHandoff = true;
   // The next sheet may come in the same turn (a hand-off): only when none does, the card leaves on spring.close and

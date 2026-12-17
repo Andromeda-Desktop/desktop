@@ -934,7 +934,7 @@ void FilesWindow::renameSelection() {
   for (const auto& row : m_browser->rows()) {
     existing.insert(row->displayName());
   }
-  m_batchRename = std::make_unique<BatchRenameSheet>(
+  auto sheet = std::make_shared<BatchRenameSheet>(
       std::move(sources), std::move(items), std::move(existing),
       [this](std::vector<std::pair<fs::path, std::string>> pairs) {
         const std::size_t count = pairs.size();
@@ -943,8 +943,8 @@ void FilesWindow::renameSelection() {
       [this] { m_window.dismissSheet(); },
       [this] { m_window.requestRebuild(); });
   kLog.debug("batch rename {} items", rows.size());
-  m_window.presentSheet([this](float scale) { return m_batchRename->build(scale); },
-                        [this] { m_window.dismissSheet(); });
+  m_batchRename = sheet;
+  m_window.presentSheet([sheet](float scale) { return sheet->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
 void FilesWindow::dropData(const fs::path& folder, const std::string& mime, const std::string& data) {
@@ -2755,11 +2755,13 @@ void FilesWindow::runSyncQueue() {
       });
 }
 
-CompressSheet* FilesWindow::compressSheet() const { return m_window.hasSheet() ? m_compress.get() : nullptr; }
+CompressSheet* FilesWindow::compressSheet() const { return m_window.hasSheet() ? m_compress.lock().get() : nullptr; }
 
-ExtractSheet* FilesWindow::extractSheet() const { return m_window.hasSheet() ? m_extract.get() : nullptr; }
+ExtractSheet* FilesWindow::extractSheet() const { return m_window.hasSheet() ? m_extract.lock().get() : nullptr; }
 
-BatchRenameSheet* FilesWindow::batchRenameSheet() const { return m_window.hasSheet() ? m_batchRename.get() : nullptr; }
+BatchRenameSheet* FilesWindow::batchRenameSheet() const {
+  return m_window.hasSheet() ? m_batchRename.lock().get() : nullptr;
+}
 
 SmartFolderSheet* FilesWindow::smartSheet() const { return m_window.hasSheet() ? m_smartSheet.get() : nullptr; }
 
@@ -3023,21 +3025,22 @@ void FilesWindow::openExtractSheet(const fs::path& archive, ExtractSheet::State 
   if (m_archive != nullptr && m_archive->archive() == archive) {
     top = m_archive->topNames();
   }
-  m_extract = std::make_unique<ExtractSheet>(
+  auto sheet = std::make_shared<ExtractSheet>(
       archive, std::move(top),
       [this, archive](const ExtractSheet::Request& request) {
         m_window.dismissSheet();
         startExtract(archive, request);
       },
       ExtractSheet::ChooseFolder{}, [this] { m_window.dismissSheet(); }, [this] { m_window.requestRebuild(); });
-  m_extract->setState(state);
+  sheet->setState(state);
   kLog.debug("extract sheet {}", state == ExtractSheet::State::Normal ? "normal" : "password");
   for (const auto& [job, pending] : m_extracts) {
     if (pending.archive == archive) {
-      m_extract->setDestination(pending.request.destination);
+      sheet->setDestination(pending.request.destination);
     }
   }
-  m_window.presentSheet([this](float scale) { return m_extract->build(scale); }, [this] { m_window.dismissSheet(); });
+  m_extract = sheet;
+  m_window.presentSheet([sheet](float scale) { return sheet->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
 void FilesWindow::startExtract(const fs::path& archive, ExtractSheet::Request request) {
@@ -3087,12 +3090,12 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
     return;
   }
   kLog.debug("get info {} items", paths.size());
-  m_info = std::make_unique<GetInfoSheet>(
+  auto info = std::make_shared<GetInfoSheet>(
       paths, m_app.fileOps(), [this] { m_window.dismissSheet(); }, [this] { m_window.requestRebuild(); },
       [this] { m_window.invalidate(); });
   if (adminHere() != nullptr) {
     // The sheet is modal, so this tab and its helper stay until the sheet closes.
-    m_info->setAdmin([this](const GetInfoSheet::AdminChange& change, std::function<void(const std::string&)> done) {
+    info->setAdmin([this](const GetInfoSheet::AdminChange& change, std::function<void(const std::string&)> done) {
       if (const auto* mode = std::get_if<GetInfoSheet::ModeChange>(&change.what)) {
         m_admin->chmod(change.paths, mode->mode, mode->mask, change.recursive, std::move(done));
       } else {
@@ -3101,7 +3104,7 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
       }
     });
   }
-  m_info->setRestore([this](const fs::path& version, const fs::path& folder) {
+  info->setRestore([this](const fs::path& version, const fs::path& folder) {
     // After the click returns: dismissing the sheet destroys the button that called this.
     DeferredCall::callLater([this, version, folder, alive = std::weak_ptr<bool>(m_alive)] {
       if (alive.expired()) {
@@ -3112,7 +3115,7 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
       startJob("restore", 1, [&](FileOpsClient& ops, auto done) { ops.copy({version}, folder, done); });
     });
   });
-  m_info->setOpen([this](const fs::path& version) {
+  info->setOpen([this](const fs::path& version) {
     GError* error = nullptr;
     if (!app_launch::openUri(uriFor(version), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
       showToast(i18n::tr("files.window.cant-open", "name", version.filename().string()), false);
@@ -3120,7 +3123,7 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
       g_clear_error(&error);
     }
   });
-  m_window.presentSheet([this](float scale) { return m_info->build(scale); }, [this] { m_window.dismissSheet(); });
+  m_window.presentSheet([info](float scale) { return info->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
 void FilesWindow::showStorage() {
@@ -3797,7 +3800,7 @@ void FilesWindow::compressSelection() {
   if (paths.empty()) {
     return;
   }
-  m_compress = std::make_unique<CompressSheet>(
+  auto sheet = std::make_shared<CompressSheet>(
       paths,
       [this, paths](const fs::path& destination, const std::string& format, const std::string& password,
                     std::uint64_t volumeSize) {
@@ -3807,7 +3810,8 @@ void FilesWindow::compressSelection() {
         });
       },
       [this] { m_window.dismissSheet(); }, [this] { m_window.requestRebuild(); });
-  m_window.presentSheet([this](float scale) { return m_compress->build(scale); }, [this] { m_window.dismissSheet(); });
+  m_compress = sheet;
+  m_window.presentSheet([sheet](float scale) { return sheet->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
 void FilesWindow::goThisPc() {
