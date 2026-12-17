@@ -10,7 +10,7 @@ INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 boot_headless 1
 SCREEN_W=1280 SCREEN_H=720
 if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
-  SCREEN_W=490 SCREEN_H=650
+  SCREEN_W=350 SCREEN_H=650
   printf '\n[output.HEADLESS-1]\nmode = "%dx%d@60"\n' "$SCREEN_W" "$SCREEN_H" >> "$RUNTIME/andromeda.toml"
   run "$ANDROMEDA" msg config-reload > /dev/null
 fi
@@ -30,7 +30,7 @@ printf "index-only invoice phrase\n" > "$H/Documents/minutes.txt"
 printf "already parked\n" > "$H/held.txt"
 jq -n --arg held "file://$H/held.txt" --argjson parked "$(date +%s)" \
    '{version:1, held:[[$held,$parked]], owned:[]}' > "$STATE"
-export H STATE TARGET POINTER INDEX SCREEN_W SCREEN_H SHELF_TEST_NARROW DESK_SHELF_GEOMETRY=1
+export H STATE TARGET POINTER INDEX SCREEN_W SCREEN_H SHELF_TEST_NARROW SHELF_TEST_HEADER_ONLY DESK_SHELF_GEOMETRY=1
 
 with_noctalia '
   WAIT_S=10
@@ -90,21 +90,55 @@ with_noctalia '
     press_control downloads
     settle_shell
   }
-  if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
+  header_search() {
+    fresh | awk -v lo="$1" -v hi="$2" "
+      \$1 == \"shelf\" && \$2 == \"search-pill\" {
+        if (\$3 >= lo && \$3 <= hi && \$4 > 0 &&
+            2 * \$5 >= \$4 - 1 && 2 * \$5 <= \$4 + 1 &&
+            \$6 + \$3 <= \$8 && \$8 - \$6 - \$3 <= 20 &&
+            \$7 >= \$9 - 1 && \$7 <= \$9 + 1) ok=1
+      }
+      END { exit !ok }
+    "
+  }
+  tail -f /dev/null | "$POINTER" "$SCREEN_W" "$SCREEN_H" keyboard-only mod none hold > /dev/null &
+  if [[ ${SHELF_TEST_NARROW:-0} == 1 || ${SHELF_TEST_HEADER_ONLY:-0} == 1 ]]; then
     reset_log
     enter_shelf
+    wait_for "Compact Downloads not limited to 100" loaded compact 100
+    ! coords search
+    reset_log
     press_control expand
-    wait_for "Narrow Shelf did not load Downloads" loaded expanded 107
-    wait_for "Narrow Shelf did not hide the Places rail and reduce columns" \
-      grep -E "shelf browser 4[0-9]{2} 0 0 [23]$" "$log"
-    wait_for "Narrow fallback has no Places control" coords places
+    wait_for "Expanded Shelf did not load Downloads" loaded expanded 107
+    if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
+      wait_for "Narrow Shelf did not hide the Places rail and reduce columns" \
+        grep -E "shelf browser 3[0-9]{2} 0 0 2$" "$log"
+      wait_for "Narrow fallback has no Places control" coords places
+      wait_for "Narrow Search capsule did not shrink beside Collapse" header_search 124 231
+    else
+      wait_for "Normal Shelf did not show its Places rail and four columns" \
+        grep -E "shelf browser 7[0-9]{2} 1 0 4$" "$log"
+      wait_for "Search is not a 232 px capsule beside Collapse" header_search 230 234
+    fi
+    wait_for "Search capsule did not provide a usable text field" coords search
     settle_shell
-    grim "$OUT/narrow-grid.png"
+    grim "$OUT/header-grid.png"
+    press_control search
+    reset_log
+    ptr tap 2 tap 11 tap 6
+    wait_for "Search capsule did not accept pointer-initiated typing" seen archive-105.txt
+    settle_shell
+    grim "$OUT/header-search.png"
+    reset_log
+    query tap 14
+    wait_for "Ctrl+F could not refocus and clear Search" loaded expanded 107
+    reset_log
+    ptr tap 1
+    wait_for "Escape did not restore compact Shelf" loaded compact 100
     no_files
     held_unchanged
     exit 0
   fi
-  tail -f /dev/null | "$POINTER" "$SCREEN_W" "$SCREEN_H" keyboard-only mod none hold > /dev/null &
   GDK_BACKEND=wayland python3 -I "$TARGET" shelf-browse-target "$H/held.txt" > "$OUT/target.log" 2>&1 &
   wait_for "GTK target not mapped" target
   settle_shell
@@ -117,6 +151,7 @@ with_noctalia '
   reset_log
   press_control expand
   wait_for "Browse did not show all 107 Downloads entries" loaded expanded 107
+  wait_for "Search is not a 232 px capsule beside Collapse" header_search 230 234
   settle_shell
   expanded_height=$(fresh | awk "\$1 == \"shelf\" && \$2 == \"results\" && \$3 == \"expanded\" && \$4 == 107 {print \$5}" | tail -1)
   (( expanded_height > compact_height && expanded_height <= 720 ))
@@ -187,7 +222,8 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
   wait_for "Expanded results are not a four-column grid beside Places"     grep -E "shelf browser 7[0-9]{2} 1 0 4$" "$log"
   wait_for "Expanded tiles did not use the compact 104 px height" grep -E "shelf tile [0-9.]+ 104\.0$" "$log"
   wait_for "Scope buttons did not lay out" coords scope-pc
-  query "${INVOICE[@]}"
+  press_control search
+  ptr "${INVOICE[@]}"
   wait_for "Local search did not limit to the one Downloads match" loaded expanded 1
   seen invoice.txt
   ! seen minutes.txt

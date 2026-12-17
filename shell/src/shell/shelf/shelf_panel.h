@@ -129,6 +129,8 @@ namespace shelf {
     std::unique_ptr<Adapter> m_parked, m_results;
     Flex* m_layout = nullptr;
     Flex* m_header = nullptr;
+    Label* m_browseTitle = nullptr;
+    Flex* m_searchPill = nullptr;
     Button* m_bundle = nullptr;
     Button* m_more = nullptr;
     Button* m_expand = nullptr;
@@ -145,6 +147,8 @@ namespace shelf {
     std::array<Button*, 4> m_placeButtons{};
     std::optional<bool> m_recentScopeLabel;
     float m_browseWidth = 0.0F;
+    float m_searchHeaderModeWidth = 0.0F;
+    float m_searchHeaderTextScale = 0.0F;
     Label* m_status = nullptr;
     Label* m_resultsTitle = nullptr;
     Label* m_resultsCount = nullptr;

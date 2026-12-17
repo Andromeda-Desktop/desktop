@@ -48,6 +48,7 @@ namespace shelf {
     constexpr float kBrowseTileWidth = 126.0F;
     constexpr float kBrowseIconSize = 36.0F;
     constexpr float kBrowseTileHeight = 104.0F;
+    constexpr float kBrowseSearchMaxWidth = 232.0F;
     constexpr auto kPlaceNames = std::array{"Home", "Downloads", "Recent", "Screenshots"};
     constexpr auto kPlaceGlyphs = std::array{"home", "download", "clock", "photo"};
     float expandedHeight() {
@@ -314,20 +315,39 @@ namespace shelf {
     m_browseRail = false;
     m_recentScopeLabel.reset();
     m_browseWidth = 0.0F;
+    m_searchHeaderModeWidth = 0.0F;
     const float s = contentScale();
     auto body = ui::column({.out = &m_layout, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s,
                             .padding = Tokens::spaceP12 * s, .fillWidth = true, .fillHeight = true});
+    const auto onSearchChange = [this](const std::string& query) {
+      m_query = query;
+      invalidateSearch();
+      if (m_expanded && m_searchIndexed) {
+        requestIndexed();
+      } else {
+        m_search.start(std::chrono::milliseconds(120), [this] { requestList(); });
+      }
+    };
+    m_browseTitle = nullptr;
+    m_searchPill = nullptr;
     auto makeExpand = [&] {
       return ui::button({.out = &m_expand, .text = m_expanded ? "Collapse" : "Browse in Shelf",
                          .glyph = m_expanded ? "arrows-minimize" : "arrows-maximize",
                          .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
-                         .variant = ButtonVariant::Tonal, .onClick = [this] { setExpanded(!m_expanded); }});
+                         .variant = ButtonVariant::Tonal,
+                         .tooltip = m_expanded ? std::optional<std::string>("Collapse Shelf (Esc)") : std::nullopt,
+                         .onClick = [this] { setExpanded(!m_expanded); }});
     };
     if (m_expanded) {
       auto heading = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
-      heading->addChild(ui::label({.text = "Shelf", .fontSize = Tokens::typeBody.size * s,
-                                   .color = colorSpecFromRole(ColorRole::Label1)}));
+      heading->addChild(ui::label({.out = &m_browseTitle, .text = "Shelf", .fontSize = Tokens::typeBody.size * s,
+                                   .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
       heading->addChild(ui::spacer());
+      auto pill = ui::searchCapsule({.out = &m_input, .placeholder = "Search Shelf", .scale = s,
+                                     .clearButton = true, .onChange = onSearchChange});
+      m_input->accessibleState().name = "Search Shelf files";
+      m_searchPill = pill.get();
+      heading->addChild(std::move(pill));
       heading->addChild(makeExpand());
       body->addChild(std::move(heading));
     }
@@ -379,20 +399,13 @@ namespace shelf {
                             .clipChildren = true, .flexGrow = 1}));
     m_pathRow->setVisible(m_expanded);
     if (!m_expanded) body->addChild(std::move(path));
-    body->addChild(ui::input({
-        .out = &m_input, .placeholder = m_expanded ? "Search this location" : "Search files",
-        .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentFieldHeight * s,
-        .clearButtonEnabled = true,
-        .onChange = [this](const auto& text) {
-          m_query = text;
-          invalidateSearch();
-          if (m_expanded && m_searchIndexed) {
-            requestIndexed();
-          } else {
-            m_search.start(std::chrono::milliseconds(120), [this] { requestList(); });
-          }
-        },
-    }));
+    if (!m_expanded) {
+      body->addChild(ui::input({
+          .out = &m_input, .placeholder = "Search files", .fontSize = Tokens::typeBody.size * s,
+          .controlHeight = Tokens::componentFieldHeight * s, .clearButtonEnabled = true,
+          .onChange = onSearchChange,
+      }));
+    }
     auto scope = ui::row({.out = &m_scopeRow, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
     scope->addChild(ui::segmented({.out = &m_scopeControl,
                                   .options = std::vector<ui::SegmentedOption>{{"This location"}, {"This PC"}},
@@ -702,6 +715,26 @@ namespace shelf {
 
   void ShelfPanel::doLayout(Renderer& renderer, float width, float height) {
     m_layout->setSize(width, height);
+    if (m_expanded && (m_searchHeaderModeWidth != width || m_searchHeaderTextScale != renderer.textScale())) {
+      // Start with regular chrome each time. With little room, preserve the field before the adjacent text labels.
+      m_searchHeaderModeWidth = width;
+      m_searchHeaderTextScale = renderer.textScale();
+      const auto room = [&](bool title, bool collapseLabel) {
+        m_browseTitle->setVisible(title);
+        m_expand->setText(collapseLabel ? "Collapse" : "");
+        m_expand->accessibleState().name = "Collapse Shelf";
+        const auto caption = title ? static_cast<Node*>(m_browseTitle)->measure(renderer, {}).width : 0.0F;
+        const auto control = m_expand->measure(renderer, {}).width;
+        return width - scaled(2.0F * Tokens::spaceP12 + (title ? 3.0F : 2.0F) * Tokens::spaceP8) - caption - control;
+      };
+      constexpr float keepSearch = 124.0F;
+      float budget = room(true, true);
+      if (budget < scaled(keepSearch)) budget = room(true, false);
+      if (budget < scaled(keepSearch)) budget = room(false, false);
+      const auto pillWidth = std::clamp(budget, 1.0F, scaled(kBrowseSearchMaxWidth));
+      m_searchPill->setMinWidth(pillWidth);
+      m_searchPill->setMaxWidth(pillWidth);
+    }
     if (m_expanded && m_browseWidth != width) {
       m_browseWidth = width;
       m_browseRail = width >= scaled(kWideLayoutWidth);
@@ -729,6 +762,13 @@ namespace shelf {
     };
     control("expand", m_expand);
     if (m_expanded) {
+      control("search", m_input);
+      float pillX = 0, pillY = 0, collapseX = 0, collapseY = 0;
+      Node::absolutePosition(m_searchPill, pillX, pillY);
+      Node::absolutePosition(m_expand, collapseX, collapseY);
+      std::fprintf(stderr, "shelf search-pill %.1f %.1f %.1f %.1f %.1f %.1f %.1f\n",
+                   m_searchPill->width(), m_searchPill->height(), m_searchPill->radius(),
+                   pillX, pillY + m_searchPill->height() / 2.0F, collapseX, collapseY + m_expand->height() / 2.0F);
       if (m_browseRail) {
         control("place-home", m_placeButtons[0]);
         control("place-downloads", m_placeButtons[1]);
@@ -804,13 +844,11 @@ namespace shelf {
   }
 
   void ShelfPanel::syncBrowseChrome() {
-    m_expand->setText(m_expanded ? "Collapse" : "Browse in Shelf");
-    m_expand->setGlyph(m_expanded ? "arrows-minimize" : "arrows-maximize");
     m_tabs->setVisible(!m_expanded);
     m_pathRow->setVisible(m_expanded);
     m_scopeRow->setVisible(m_expanded);
     if (!m_expanded) return;
-    m_input->setPlaceholder(m_searchIndexed ? "Search this PC" : "Search this location");
+    m_input->setPlaceholder(m_searchIndexed ? "Search this PC" : m_browseDirectory.empty() ? "Search recent files" : "Search this folder");
     m_scopeNote->setVisible(m_searchIndexed);
     const bool recent = m_browseDirectory.empty();
     if (m_recentScopeLabel != recent) {
