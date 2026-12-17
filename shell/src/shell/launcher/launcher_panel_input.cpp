@@ -270,6 +270,30 @@ void LauncherPanel::activateNewWindow(std::size_t index) {
   }
 }
 
+void LauncherPanel::openDefaultFiles(const Node& source) {
+  if (!m_defaultFiles) {
+    return;
+  }
+  const auto target = m_defaultFiles();
+  const auto provider = std::ranges::find(m_providers, kApplicationsProviderId, [](const auto& p) { return p->id(); });
+  if (!target.has_value() || provider == m_providers.end()) {
+    return;
+  }
+  PanelManager::instance().launchFrom(source);
+  static_cast<AppProvider&>(**provider).launchEntry(target->entry, target->action ? &*target->action : nullptr);
+  const auto result = std::ranges::find_if(m_allResults, [&](const LauncherResult& r) {
+    return r.providerId == kApplicationsProviderId && r.desktopActionId.empty() && r.desktopEntryPath == target->entry.path;
+  });
+  if (result != m_allResults.end()) {
+    finishActivation(**provider, result->id, false, true);
+    return;
+  }
+  PanelManager::instance().closePanel(false);
+  if (m_onAppLaunch) {
+    m_onAppLaunch();
+  }
+}
+
 void LauncherPanel::activateSelected() {
   if (m_selectedIndex >= m_results.size()) {
     return;

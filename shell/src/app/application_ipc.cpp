@@ -2,6 +2,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <ctime>
+#include <expected>
 #include <format>
 #include <vector>
 #include <system_error>
@@ -929,8 +930,11 @@ void Application::initIpc() {
     return "ok\n";
   });
 
-  const auto openDefaultApp = [launchApp](const std::string& name, wl_surface* source,
-                                         std::uint32_t grant) -> std::string {
+  struct DefaultAppChoice {
+    DesktopEntry entry;
+    std::optional<DesktopAction> action;
+  };
+  const auto resolveDefaultApp = [](const std::string& name) -> std::expected<DefaultAppChoice, std::string> {
     using default_apps::Category;
     static constexpr std::array<std::pair<std::string_view, Category>, 5> kCategories{{
         {"terminal", Category::Terminal},
@@ -941,7 +945,7 @@ void Application::initIpc() {
     }};
     const auto* match = std::ranges::find(kCategories, std::string_view(name), &std::pair<std::string_view, Category>::first);
     if (match == kCategories.end()) {
-      return "error: unknown category '" + name + "'\n";
+      return std::unexpected("error: unknown category '" + name + "'\n");
     }
     const auto& entries = desktopEntries();
     const std::string current = default_apps::effectiveDefault(match->second);
@@ -960,20 +964,34 @@ void Application::initIpc() {
       entry = picked != candidates.end() ? *picked : (candidates.empty() ? nullptr : candidates.front());
     }
     if (entry == nullptr) {
-      return "error: no " + name + " app installed\n";
+      return std::unexpected("error: no " + name + " app installed\n");
     }
     // A new window each time, as Win+E does, when the app offers one; otherwise the app decides (most focus).
     const auto newWindow = std::ranges::find(entry->actions, std::string_view("new-window"), &DesktopAction::id);
-    launchApp(*entry, newWindow != entry->actions.end() ? &*newWindow : nullptr, source, grant);
+    return DefaultAppChoice{
+        .entry = *entry,
+        .action = newWindow != entry->actions.end() ? std::optional<DesktopAction>(*newWindow) : std::nullopt,
+    };
+  };
+  const auto openDefaultApp = [launchApp, resolveDefaultApp](const std::string& name, wl_surface* source,
+                                                           std::uint32_t grant) -> std::string {
+    const auto choice = resolveDefaultApp(name);
+    if (!choice.has_value()) {
+      return choice.error();
+    }
+    launchApp(choice->entry, choice->action ? &*choice->action : nullptr, source, grant);
     return "ok\n";
   };
   m_ipcService.bind(noctalia::cli::msg::defaultAppOpen, [openDefaultApp, ipcLaunchGrant](const std::string& args) {
     return openDefaultApp(StringUtils::trim(args), nullptr, ipcLaunchGrant());
   });
   if (m_launcherPanel != nullptr) {
-    m_launcherPanel->setOpenDefaultFilesCallback([this, openDefaultApp] {
-      const auto parent = m_panelManager.popupParentContextForPanel("launcher");
-      return openDefaultApp("files", parent ? WaylandSurface::wlOf(parent->surface) : nullptr, 0) == "ok\n";
+    m_launcherPanel->setDefaultFilesResolver([resolveDefaultApp]() -> std::optional<LauncherPanel::DefaultApp> {
+      auto choice = resolveDefaultApp("files");
+      if (!choice.has_value()) {
+        return std::nullopt;
+      }
+      return LauncherPanel::DefaultApp{.entry = std::move(choice->entry), .action = std::move(choice->action)};
     });
   }
 
