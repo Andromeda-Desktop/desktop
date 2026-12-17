@@ -2546,6 +2546,9 @@ void FileBrowser::onModelChanged() {
   if (m_model == nullptr || m_model->status() == FileModel::Status::Loading) {
     return;
   }
+  if (m_waiting && m_model->relisting()) {
+    return; // the pending reveal waits for the new listing, not for a change to the old one
+  }
   logLoadTimes();
   if (m_waiting) {
     present(m_pendingMotion);
@@ -3835,6 +3838,7 @@ void FileBrowser::revealNames(const std::vector<std::string>& names) {
       (m_model->status() != FileModel::Status::Ready ||
        std::ranges::any_of(names, [this](const auto& name) { return m_model->find(name) == nullptr; }))) {
     m_waiting = true;
+    m_pendingMotion = Motion::None;
     m_model->reload();
   }
   selectMatching(names, true);
