@@ -131,16 +131,13 @@ namespace andromeda {
 
   bool DesktopShell::sendAction(std::string_view command, KeybindSource source) {
     if (source == KeybindSource::SeatPress) {
-      if (command == "settings-open" && m_settings.view) {
-        offerUtilityShortcut(UtilityShortcutRole::Settings);
+      if (command == "settings-open" && offerUtilityShortcut(UtilityShortcutRole::Settings)) {
         return true;
       }
-      if (command == "activity-open" && m_activity.view) {
-        offerUtilityShortcut(UtilityShortcutRole::Activity);
+      if (command == "activity-open" && offerUtilityShortcut(UtilityShortcutRole::Activity)) {
         return true;
       }
-      if (command == "panel-open wallpaper" && m_wallpaper.view) {
-        offerUtilityShortcut(UtilityShortcutRole::Wallpaper);
+      if (command == "panel-open wallpaper" && offerUtilityShortcut(UtilityShortcutRole::Wallpaper)) {
         return true;
       }
     }
@@ -479,15 +476,15 @@ namespace andromeda {
     m_presentation = {};
   }
 
-  void DesktopShell::offerUtilityShortcut(UtilityShortcutRole role) {
+  bool DesktopShell::offerUtilityShortcut(UtilityShortcutRole role) {
     cancelUtilityShortcut();
     const UtilityRegistration& slot = registration(role);
     if (!slot.view || !slot.owner || !m_server.isSessionShell(wl_resource_get_client(slot.owner))) {
-      return;
+      return false;
     }
     Workspace* target = m_server.utilityShortcutTarget(*slot.view);
     if (!target) {
-      return;
+      return false;
     }
     m_presentation = {
         .seat = m_server.seat(),
@@ -508,6 +505,7 @@ namespace andromeda {
         dsk_shell_v1_send_wallpaper_shortcut(slot.owner, serial);
         break;
     }
+    return true;
   }
 
   void DesktopShell::handlePresentSettings(

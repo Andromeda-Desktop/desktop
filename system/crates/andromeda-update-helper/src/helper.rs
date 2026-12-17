@@ -114,13 +114,76 @@ async fn all_sessions_locked(conn: &Connection) -> bool {
     true
 }
 
-async fn authorize(conn: &Connection, header: &Header<'_>, action: &str) -> zbus::fdo::Result<()> {
+/// A call's failure: a dismissed polkit prompt is `org.freedesktop.PolicyKit1.Error.Cancelled`, which callers tell
+/// apart from a refusal (`AccessDenied`).
+#[derive(Debug)]
+pub enum CallError {
+    Fdo(zbus::fdo::Error),
+    Cancelled,
+}
+
+const CANCELLED: &str = "org.freedesktop.PolicyKit1.Error.Cancelled";
+const CANCELLED_TEXT: &str = "The authorization prompt was dismissed.";
+
+impl From<zbus::fdo::Error> for CallError {
+    fn from(error: zbus::fdo::Error) -> Self {
+        Self::Fdo(error)
+    }
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fdo(error) => error.fmt(f),
+            Self::Cancelled => f.write_str(CANCELLED_TEXT),
+        }
+    }
+}
+
+impl std::error::Error for CallError {}
+
+impl zbus::DBusError for CallError {
+    fn create_reply(&self, call: &Header<'_>) -> zbus::Result<zbus::Message> {
+        match self {
+            Self::Fdo(error) => error.create_reply(call),
+            Self::Cancelled => zbus::Message::error(call, self.name()).build(&CANCELLED_TEXT),
+        }
+    }
+
+    fn name(&self) -> zbus::names::ErrorName<'_> {
+        match self {
+            Self::Fdo(error) => error.name(),
+            Self::Cancelled => zbus::names::ErrorName::from_static_str_unchecked(CANCELLED),
+        }
+    }
+
+    fn description(&self) -> Option<&str> {
+        match self {
+            Self::Fdo(error) => error.description(),
+            Self::Cancelled => Some(CANCELLED_TEXT),
+        }
+    }
+}
+
+async fn authorize(conn: &Connection, header: &Header<'_>, action: &str) -> Result<(), CallError> {
     let subject = Subject::new_for_message_header(header).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
-    let authority = AuthorityProxy::new(conn).await?;
+    let authority = AuthorityProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
     let result = authority
         .check_authorization(&subject, action, &HashMap::new(), CheckAuthorizationFlags::ALLOW_USER_INTERACTION, "")
-        .await?;
-    if result.is_authorized { Ok(()) } else { Err(zbus::fdo::Error::AccessDenied(format!("not authorized: {action}"))) }
+        .await
+        .map_err(zbus::fdo::Error::from)?;
+    verdict(result.is_authorized, &result.details, action)
+}
+
+/// Polkit marks a dismissed prompt in the details; a bare refusal is not a cancellation.
+fn verdict(authorized: bool, details: &HashMap<String, String>, action: &str) -> Result<(), CallError> {
+    if authorized {
+        Ok(())
+    } else if details.get("polkit.dismissed").is_some_and(|value| !value.is_empty()) {
+        Err(CallError::Cancelled)
+    } else {
+        Err(zbus::fdo::Error::AccessDenied(format!("not authorized: {action}")).into())
+    }
 }
 
 impl Helper {
@@ -300,12 +363,12 @@ impl Helper {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) -> zbus::fdo::Result<()> {
+    ) -> Result<(), CallError> {
         self.touch();
         self.refuse_if_running()?;
         authorize(conn, &header, if dry_run { "org.andromeda.update.preview" } else { "org.andromeda.update.upgrade" })
             .await?;
-        self.start(Scope::All, dry_run, Vec::new(), conn, emitter).await
+        Ok(self.start(Scope::All, dry_run, Vec::new(), conn, emitter).await?)
     }
 
     /// Starts an update of the Andromeda repository packages only. Not gated by the Arch news. Fails with a message
@@ -315,11 +378,11 @@ impl Helper {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) -> zbus::fdo::Result<()> {
+    ) -> Result<(), CallError> {
         self.touch();
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
-        self.start(Scope::Andromeda, false, Vec::new(), conn, emitter).await
+        Ok(self.start(Scope::Andromeda, false, Vec::new(), conn, emitter).await?)
     }
 
     /// The user's "yes" to the `questions` a `Finished` listed: runs that update again (`andromeda`: the
@@ -333,15 +396,15 @@ impl Helper {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) -> zbus::fdo::Result<()> {
+    ) -> Result<(), CallError> {
         self.touch();
         if questions.is_empty() || questions.len() > MAX_QUESTIONS || questions.iter().any(|q| q.len() > MAX_QUESTION) {
-            return Err(zbus::fdo::Error::InvalidArgs("questions: 1 to 256, each at most 4096 bytes".into()));
+            return Err(zbus::fdo::Error::InvalidArgs("questions: 1 to 256, each at most 4096 bytes".into()).into());
         }
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
         let scope = if andromeda { Scope::Andromeda } else { Scope::All };
-        self.start(scope, false, questions, conn, emitter).await
+        Ok(self.start(scope, false, questions, conn, emitter).await?)
     }
 
     /// The user authenticates now for tonight's 02:00 run (`andromeda-update-tonight.timer`); `false` cancels.
@@ -351,7 +414,7 @@ impl Helper {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) -> zbus::fdo::Result<()> {
+    ) -> Result<(), CallError> {
         self.touch();
         // Cancelling someone's scheduled update needs the same right as scheduling it.
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
@@ -419,7 +482,7 @@ impl Helper {
         until: i64,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
-    ) -> zbus::fdo::Result<()> {
+    ) -> Result<(), CallError> {
         self.touch();
         authorize(conn, &header, "org.andromeda.update.news").await?;
         let items = tokio::task::spawn_blocking(news::fetch)
@@ -428,7 +491,7 @@ impl Helper {
             .map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
         let newest = items.iter().map(|i| i.published).max().unwrap_or(0);
         let token = until.min(newest).max(self.read_token().await);
-        self.write_token(token).await.map_err(|e| zbus::fdo::Error::IOError(e.to_string()))
+        Ok(self.write_token(token).await.map_err(|e| zbus::fdo::Error::IOError(e.to_string()))?)
     }
 
     #[zbus(signal)]
@@ -458,7 +521,28 @@ async fn read_number(file: &Path) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{accepts, consented};
+    use std::collections::HashMap;
+
+    use zbus::{DBusError, Message};
+
+    use super::{accepts, consented, verdict};
+
+    #[test]
+    fn a_dismissed_prompt_is_a_cancellation_and_a_refusal_is_not() {
+        let action = "org.andromeda.update.upgrade";
+        let mut details = HashMap::new();
+        assert!(verdict(true, &details, action).is_ok());
+        let call = Message::method_call("/org/andromeda/UpdateHelper1", "Upgrade").sender(":1.1").build(&()).unwrap();
+        let name = |details: &HashMap<String, String>| {
+            let reply = verdict(false, details, action).unwrap_err().create_reply(&call.header()).unwrap();
+            reply.header().error_name().unwrap().as_str().to_owned()
+        };
+        assert_eq!(name(&details), "org.freedesktop.DBus.Error.AccessDenied");
+        details.insert("polkit.dismissed".into(), String::new());
+        assert_eq!(name(&details), "org.freedesktop.DBus.Error.AccessDenied");
+        details.insert("polkit.dismissed".into(), "true".into());
+        assert_eq!(name(&details), "org.freedesktop.PolicyKit1.Error.Cancelled");
+    }
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()

@@ -996,6 +996,10 @@ namespace andromeda {
 
   void Server::notifyInputActivity() {
     invalidateUtilityShortcut();
+    notifyMotionActivity();
+  }
+
+  void Server::notifyMotionActivity() {
     wakeDpmsOutputs();
     notifyIdleActivity();
   }

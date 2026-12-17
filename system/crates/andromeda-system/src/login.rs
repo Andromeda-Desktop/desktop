@@ -428,18 +428,23 @@ async fn no_shutdown_pending(conn: &Connection, owner: &str) -> Result<bool> {
     Ok(preparing == Some(false) && scheduled.is_some_and(|(action, _)| action.is_empty()))
 }
 
-async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive: bool) -> Result<()> {
-    // Authorize reboot (including current inhibitors and other sessions) and editing the firmware flag
-    // before changing anything. The same scoped authorization covers restoring a flag this call set.
-    let bus = zbus::fdo::DBusProxy::new(conn).await?;
-    let name = zbus::names::BusName::from_static_str(LOGIN1).map_err(|e| failed("firmware setup", e))?;
-    let owner = bus.get_name_owner(name.clone()).await?;
+/// Authorizes reboot (including current inhibitors and other sessions) and editing the firmware flag.
+async fn authorize_firmware(conn: &Connection, header: &Header<'_>, interactive: bool) -> Result<(u32, Vec<String>)> {
     let available: String = manager(conn, "CanRebootToFirmwareSetup", &()).await?;
     if available != "yes" {
         return Err(Error::Failed("Firmware setup is not available on this system.".into()));
     }
     polkit::check_with_dismissal(conn, header, FIRMWARE_ACTION, interactive).await?;
     let (uid, _, approved) = authorize_power_plan(conn, header, PowerAction::Reboot, interactive, false, true).await?;
+    Ok((uid, approved))
+}
+
+async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive: bool) -> Result<()> {
+    // Authorize before changing anything. The same scoped authorization covers restoring a flag this call set.
+    let bus = zbus::fdo::DBusProxy::new(conn).await?;
+    let name = zbus::names::BusName::from_static_str(LOGIN1).map_err(|e| failed("firmware setup", e))?;
+    let owner = bus.get_name_owner(name.clone()).await?;
+    let (uid, approved) = authorize_firmware(conn, header, interactive).await?;
     // Never hold this lock during a human prompt or queue an already-authorized flag change behind one.
     let _serial = FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
     if !bus.get_name_owner(name.clone()).await.is_ok_and(|active| active == owner) {
@@ -697,7 +702,16 @@ impl Login {
             if root != "yes" {
                 return Ok(root);
             }
-            return Ok(can_answer(&[polkit::test(conn, &header, FIRMWARE_ACTION).await?]).into());
+            // Power(FIRMWARE) also authorizes the whole reboot and honors block inhibitors.
+            let uid = caller(conn, &header).await?.uid;
+            let Ok((checks, _)) = power_plan_for(conn, uid, PowerAction::Reboot, false).await? else {
+                return Ok("no".into());
+            };
+            let mut answers = vec![polkit::test(conn, &header, FIRMWARE_ACTION).await?];
+            for check in &checks {
+                answers.push(polkit::test(conn, &header, check).await?);
+            }
+            return Ok(can_answer(&answers).into());
         }
         let action = PowerAction::parse(&action)?;
         let root: String = manager(conn, action.can_method(), &()).await?;
@@ -738,6 +752,25 @@ impl Login {
         let (uid, flags) = authorize_power(conn, &header, action, interactive, skip_inhibitors).await?;
         call(conn, LOGIN1_PATH, MANAGER, action.method(), &(flags,)).await?;
         log::info!("login: {} for uid {uid}", action.method());
+        Ok(())
+    }
+
+    /// Makes the polkit checks that `Power` makes for `action` (without skipping inhibitors) and starts nothing, so a
+    /// caller can ask for the password before it runs its own work ahead of `Power`. A dismissed prompt answers
+    /// `org.andromeda.System1.Error.AuthorizationCancelled`. Polkit may retain the approval for the later `Power`.
+    #[zbus(name = "AuthorizePower")]
+    async fn authorize_ahead(
+        &self,
+        action: String,
+        interactive: bool,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> std::result::Result<(), PowerReplyError> {
+        if action == FIRMWARE {
+            authorize_firmware(conn, &header, interactive).await?;
+        } else {
+            authorize_power_plan(conn, &header, PowerAction::parse(&action)?, interactive, false, true).await?;
+        }
         Ok(())
     }
 

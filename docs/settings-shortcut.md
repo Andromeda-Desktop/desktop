@@ -37,8 +37,9 @@ Cold open, explicit toggle, deep links, gestures, unregistered utilities,
 legacy shells and third-party applications keep their existing paths. Decline
 unsettled placements, unsupported window groups and ambiguous destinations
 rather than moving a different window. During a workspace transition or a
-conflicting fullscreen or pending interaction, the shortcut is a no-op;
-retry after it settles. Refuse moves between different layouts rather than
+conflicting fullscreen or pending interaction, or when the registered root
+is not eligible, the compositor makes no offer and sends the plain
+`user_action`, so the press is never lost. Refuse moves between different layouts rather than
 silently floating a tile or tiling a float. This is not a generic move API.
 
 Verify with the compositor unit tests and `tests/e2e/settings_shortcut.sh`

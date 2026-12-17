@@ -98,7 +98,7 @@ namespace andromeda {
     static void presentUtility(
         UtilityShortcutRole role, wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
     );
-    void offerUtilityShortcut(UtilityShortcutRole role);
+    [[nodiscard]] bool offerUtilityShortcut(UtilityShortcutRole role);
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;

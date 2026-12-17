@@ -155,7 +155,7 @@ namespace andromeda {
 
   void Cursor::handleTouchMotion(void* data) {
     auto* event = static_cast<wlr_touch_motion_event*>(data);
-    m_server->notifyInputActivity();
+    m_server->notifyMotionActivity();
 
     wlr_seat* seat = m_server->seat()->wlr();
     if (m_overviewTouch && m_overviewTouch->touchId == event->touch_id) {
