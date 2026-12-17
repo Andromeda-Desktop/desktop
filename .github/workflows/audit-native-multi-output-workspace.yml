@@ -179,7 +179,10 @@ jobs:
             -v "$PWD/source:/src" -w /src audited-workspace bash -euxc '
               meson setup --buildtype=debug -Dtests=enabled -Dtest_ipc=enabled --force-fallback-for=wlroots-0.20,libliftoff \
                 -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
-              ninja -j4 -C compositor/build-debug andromeda tests/unmap-client tests/workspace-client tests/lock-client tests/layer-client tests/pixel-probe tests/desktop-client
+              ninja -j4 -C compositor/build-debug andromeda harness-clients
+              test -x compositor/build-debug/tests/pointer-client
+              test -x compositor/build-debug/tests/unmap-client
+              test -x compositor/build-debug/tests/lock-client
             ' |& tee evidence/build.log
       - name: Run independent compositor instances for each routing check
         run: |
@@ -200,7 +203,8 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
             -v "$PWD/source:/src" -w /src audited-workspace bash -euxc '
               meson setup --buildtype=debug shell/build-debug shell
-              ninja -j4 -C shell/build-debug andromeda-shell
+              ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+              test -r shell/build-debug/andromeda-shell.so
             ' |& tee evidence/shell-build.log
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
             --device /dev/udmabuf -v "$PWD/source:/src" -v "$PWD/evidence:/evidence" -w /src audited-workspace \
