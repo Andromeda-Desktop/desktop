@@ -7894,6 +7894,7 @@
     "no-wallpaper-selected": "No wallpaper selected",
     "on": "On",
     "phone-body": "Share files, notifications and calls with Andromeda Link.",
+    "phone-expired": "the code expired",
     "phone-failed": "Pairing failed: {reason}",
     "phone-headline": "Scan with Andromeda Link",
     "phone-instructions": "On your phone, open Link and tap Pair with Desktop.",
