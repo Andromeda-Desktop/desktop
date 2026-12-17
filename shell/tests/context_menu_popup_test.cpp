@@ -158,6 +158,22 @@ int main() {
     TEST_CHECK(popup.isOpen() && picked.empty());
   }
 
+  for (const bool dismissAfterEscape : {false, true}) {
+    ContextMenuPopup popup(display, context);
+    popup.setOnNavigate([&](int) { openMenu(popup, context, replacement); });
+    openMenu(popup, context, first);
+    const int before = display.createdPopups;
+    press(XKB_KEY_Left);
+    if (dismissAfterEscape) {
+      press(XKB_KEY_Escape);
+    }
+    auto* surface = dynamic_cast<MenuTestSurface*>(popup.surface());
+    TEST_CHECK(surface != nullptr);
+    surface->compositorDismiss();
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen() && display.createdPopups == before);
+  }
+
   for (const bool dismiss : {false, true}) {
     ContextMenuPopup popup(display, context);
     popup.setOnActivate([&](const auto& entry) {
