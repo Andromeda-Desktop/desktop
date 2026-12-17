@@ -878,7 +878,7 @@ std::vector<ToplevelInfo> TaskbarWidget::windowsForTask(const TaskModel& task, b
 
 void TaskbarWidget::launchDesktopEntry(const TaskModel& task, bool preferNewWindow, wl_surface* origin) {
   auto entry = desktopEntryForTask(task);
-  if (!entry.has_value() || entry->exec.empty()) {
+  if (!entry.has_value() || (entry->exec.empty() && !entry->dbusActivatable)) {
     return;
   }
   std::optional<DesktopAction> action;
