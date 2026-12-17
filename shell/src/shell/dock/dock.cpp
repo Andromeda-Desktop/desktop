@@ -806,7 +806,8 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
     break;
   }
   case PointerEvent::Type::Button: {
-    auto it = m_surfaceMap.find(WaylandSurface::wlOf(event.surface));
+    auto* const nativeSurface = WaylandSurface::wlOf(event.surface);
+    auto it = m_surfaceMap.find(nativeSurface);
     if (it != m_surfaceMap.end()) {
       shell::dock::DockInstance* targetInstance = it->second;
       if (m_hoveredInstance != targetInstance) {
@@ -835,11 +836,17 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
     if (m_hoveredInstance == nullptr)
       break;
     const bool pressed = event.pressed;
-    // Dock surfaces sit in the panel focus-grab whitelist, so the dock closes an open panel itself; the launcher
-    // button toggles it on its click.
-    if (pressed && PanelManager::instance().isOpen() &&
+    auto& panels = PanelManager::instance();
+    // The Dock is in the panel focus-grab whitelist. Ordinary presses dismiss a panel here, but
+    // Shelf must toggle its own panel on release. Closing it on press would make release reopen it.
+    const bool togglesOpenShelf = pressed && event.button == BTN_LEFT && panels.activePanelId() == "shelf" &&
+        m_hoveredInstance->surface != nullptr && m_hoveredInstance->surface->wlSurface() == nativeSurface &&
+        m_hoveredInstance->shelf != nullptr && m_hoveredInstance->shelf->enabled() &&
+        m_hoveredInstance->shelfToggleArea != nullptr &&
+        m_hoveredInstance->inputDispatcher.hoveredArea() == m_hoveredInstance->shelfToggleArea;
+    if (pressed && panels.isOpen() && !togglesOpenShelf &&
         (m_hoveredInstance->launcherArea == nullptr || !m_hoveredInstance->launcherArea->hovered())) {
-      PanelManager::instance().closePanel();
+      panels.closePanel();
     }
     m_hoveredInstance->inputDispatcher.pointerButton(
         static_cast<float>(event.sx), static_cast<float>(event.sy), event.button, pressed, event.serial, event.time,
@@ -1333,7 +1340,9 @@ bool Dock::syncInstanceModel(shell::dock::DockInstance& instance) {
       .notifications = m_notifications,
   });
   shell::dock::keepRunningItemOrder(instance.snapshot, next);
-  if (m_shelf && instance.config.showStacks) shell::dock::appendStacks(next, *m_shelf);
+  if (m_shelf && instance.config.showStacks) {
+    shell::dock::appendShelf(next, m_shelf->enabled(), m_shelf->files().entries().size());
+  }
 
   const bool needRebuild = instance.snapshot.sourceSerial != next.sourceSerial
       || instance.snapshot.filterOutput != next.filterOutput

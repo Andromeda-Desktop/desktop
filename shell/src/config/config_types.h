@@ -801,7 +801,7 @@ struct DockConfig {
   bool runningBar = true;           // short bar under running apps; hidden while show_dots is on
   bool showInstanceCount = true;    // show a badge with count when app has >1 window
   bool showTrash = true;            // Trash cell after the last item
-  bool showStacks = true;           // Downloads and Shelf stacks after the apps
+  bool showStacks = true;           // Shelf after the apps
   DockLauncherPosition launcherPosition = DockLauncherPosition::Start;
   std::string launcherIcon = "grain";         // Tabler glyph name
   std::string launcherCustomImage;          // image path; overrides launcherIcon glyph when set
