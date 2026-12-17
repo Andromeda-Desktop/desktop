@@ -1,0 +1,113 @@
+name: Pinned current-main Files and portal stack verification
+on:
+  push:
+    branches: [ci/fileops-portal-current-stack-dec17]
+    paths: [.github/workflows/verify-fileops-portal-stacks.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        lane: [auth, picker]
+    timeout-minutes: 100
+    env:
+      LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Materialize independently verified product tree in disposable checkout
+        run: |
+          set -euo pipefail
+          base=22a430f410bb1134862ca185fdfcbd86be755948
+          test "$(git rev-parse HEAD^)" = "$base"
+          export GIT_AUTHOR_NAME="Local integration check" GIT_COMMITTER_NAME="Local integration check" GIT_AUTHOR_EMAIL=fixture@localhost GIT_COMMITTER_EMAIL=fixture@localhost
+          if [[ "$LANE" == auth ]]; then
+            refs=(dd27e78b5412b14b59553788327ad4c76019862d 788dc4c5d0459d8f59de0657122f6c5d326c2202 c54c6d3a5be1ba0a048504225c0e1b66ceb3733d 627115a17380eafeac5fc5999bc707455ba1d6ce)
+            expected=d0875b29f6e2f91441ddb2dbcbb3cc1634149038
+          else
+            refs=(e47e2c6db0f98dd8bc55889aeec8b3e88138c7d6 f6a8511d17b09569687134938e05826c5d481abf)
+            expected=a872184491d37797ca5f2454975ddd261d171404
+          fi
+          for ref in "${refs[@]}"; do
+            tree=$(git merge-tree --write-tree "$base" "$ref")
+            base=$(git commit-tree "$tree" -p "$base" -p "$ref" -m 'Disposable composite for integration check')
+          done
+          test "$tree" = "$expected"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD^{tree})" = "$expected"
+          echo "Exact integrated product $tree"
+      - name: Prepare headless renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          # Use the same public AWS mirror as the verified Shelf jobs.
+          builder=$(mktemp "$PWD/tools/.files-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-files-launch-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard \
+            pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
+            python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 tesseract-ocr xdg-desktop-portal xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+      - name: Build production Files, compositor and matching FileOps daemon
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e LANE -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -e CARGO_BUILD_JOBS=3 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client
+          tools/build-libghostty.sh
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
+          targets=(andromeda-files)
+          if [[ "$LANE" == auth ]]; then
+            targets+=(permission_access_test permission_change_feedback_test)
+            meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+            ninja -j4 -C shell/build-debug polkit_owner_integration_test
+          fi
+          ninja -j4 -C apps/files/build "${targets[@]}"
+          cd system
+          cargo build --locked -p andromeda-fileops
+          BUILD
+      - name: Replay actual unprivileged daemon and mapped Files controls
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --network none --device /dev/udmabuf -e HOME=/tmp -e CI=1 -e LANE -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'TEST'
+          test "$(id -u)" -ne 0
+          export FILEOPS=/src/system/target/debug/andromeda-fileops
+          if [[ "$LANE" == auth ]]; then
+            meson test -C apps/files/build --no-rebuild --print-errorlogs permission_access permission_change_feedback
+            meson test -C shell/build-debug --no-rebuild --print-errorlogs polkit_owner_integration
+            dbus-run-session -- python3 system/tests/fileops_bus.py "$FILEOPS"
+            STORAGE_UI_TEST=1 OUT=/tmp/storage-proof timeout -k 5s 240s bash tests/e2e/files_storage.sh
+            grep -n 'pkexec' debian/control
+            echo 'PASS integrated Files Storage, permission feedback and private daemon contracts. No installed prompt or admin operation.'
+          else
+            OUT=/tmp/picker-proof timeout -k 5s 280s bash tests/e2e/files_picker.sh
+            echo 'PASS integrated Save browser / New Folder native entry point with matching FileOps.'
+          fi
+          TEST
