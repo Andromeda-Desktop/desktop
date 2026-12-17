@@ -118,5 +118,43 @@ with_noctalia '
       move 1198 360 pause 300 move 1200 360 pause 180 release 272
   wait_for "browser fallback did not persist a text file" jq -e "(.held|length)==1 and (.held[0][0]|endswith(\".txt\")) and (.owned|length)==1" "$STATE"
   grep -Fx "selected browser text" "$H/.local/share/andromeda/shelf/$(jq -r .owned[0][0] "$STATE")"
+
+  # The parked edge indicator must be dismissible without consuming its file
+  # or taking focus from the foreground app. A later drag brings it back.
+  wait_for "pill missing after text drop" pill
+  settle_shell
+  edge=$("$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"andromeda-shelf\" and .mapped and .w == 64)][0]")
+  edge_x=$(jq .x <<< "$edge")
+  edge_y=$(jq .y <<< "$edge")
+  hide_x=$((edge_x + 44))
+  hide_y=$((edge_y + 68))
+  body_x=$((edge_x + 32))
+  body_y=$((edge_y + 38))
+  held_before=$(jq -c .held "$STATE")
+  foreground() { "$ANDROMEDA" windows --json | jq -ce "[.[] | select(.active and .title == \"shelf-target\")][0].id | select(length > 0)"; }
+  foreground_before=$(foreground)
+  grim "$OUT/edge-before-dismiss.png"
+  # Releasing off the hide control must neither dismiss nor toggle the panel.
+  ptr move "$hide_x" "$hide_y" press 272 move "$body_x" "$body_y" release 272
+  pill
+  closed
+  ptr move "$hide_x" "$hide_y" click 272
+  hidden() { "$ANDROMEDA" layers --json | jq -e "all(.[]; (.namespace != \"andromeda-shelf\" or (.mapped | not)))" > /dev/null; }
+  wait_for "edge hide control left the pill visible" hidden
+  closed
+  [[ "$(foreground)" == "$foreground_before" ]]
+  [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+  grim "$OUT/edge-dismissed.png"
+  open 1
+  ptr tap 1
+  wait_for "Escape did not dismiss the reopened Shelf panel" closed
+  hidden
+
+  # Approach and leave the edge during a different drag, but do not park it.
+  ptr move "$wx" "$ty" pause 200 press 272 move "$((wx+20))" "$ty" pause 250 move 920 360 pause 450 \
+      move 1198 360 pause 300 move 1200 360 pause 180 move 920 360 pause 450 release 272
+  wait_for "a subsequent incoming drag did not restore the access pill" pill
+  [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+  grim "$OUT/edge-restored.png"
 '
 echo "PASS Files Shelf"

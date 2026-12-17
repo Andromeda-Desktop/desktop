@@ -37,13 +37,20 @@ std::unique_ptr<Node> DragIconSurface::fileFan(Renderer& renderer, const std::ve
     const float spread = i == 0 ? 0.0F : (i == 1 ? -1.0F : 1.0F);
     tile->setRotation(spread * 0.20F);
     tile->setPosition((side - width) * 0.5F + spread * side * 0.12F, side * (i == 0 ? 0.17F : 0.09F));
-    tile->addChild(ui::glyph({.glyph = "file", .glyphSize = side * 0.42F,
-                              .color = colorSpecFromRole(ColorRole::OnAccent), .width = width, .height = height}));
+    auto fallback = ui::glyph({.glyph = "file", .glyphSize = side * 0.42F,
+                               .color = colorSpecFromRole(ColorRole::OnAccent)});
+    auto* glyph = fallback.get();
+    tile->addChild(std::move(fallback));
+    // The drag/pill scene is manually positioned. Arrange in the whole card
+    // so the font baseline cannot put the glyph above the colored tile.
+    glyph->arrange(renderer, LayoutRect{.width = width, .height = height});
     if (!previews[i].empty()) {
-      tile->addChild(ui::image({.fit = ImageFit::Cover, .radius = radius, .width = width, .height = height,
-                                .configure = [&](Image& pic) {
-                                  pic.load(renderer, previews[i], {.targetSize = static_cast<int>(side), .mipmap = true});
-                                }}));
+      auto image = ui::image({.fit = ImageFit::Cover, .radius = radius, .width = width, .height = height});
+      auto* photo = image.get();
+      tile->addChild(std::move(image));
+      photo->setAsyncReadyCallback([photo, glyph] { glyph->setVisible(photo->loadState() != ImageLoad::Ready); });
+      glyph->setVisible(photo->load(renderer, previews[i], {.targetSize = static_cast<int>(side), .mipmap = true})
+                        != ImageLoad::Ready);
     }
     root->addChild(std::move(tile));
   }

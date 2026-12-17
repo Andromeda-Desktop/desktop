@@ -10,6 +10,8 @@ class Dock;
 class Box;
 class ConfigService;
 class Label;
+class InputArea;
+class Glyph;
 
 namespace shelf {
   class Store;
@@ -28,6 +30,7 @@ namespace shelf {
     void arm(bool);
     void landed();
     void retreat();
+    void dismissPill();
     float scale() const;
     void moveTo(int top);
     static void moveSynced(void* data, wl_callback* callback, std::uint32_t);
@@ -46,6 +49,8 @@ namespace shelf {
     Box* m_card = nullptr;
     Box* m_slot = nullptr;
     Label* m_caption = nullptr;
+    InputArea* m_dismiss = nullptr;
+    Glyph* m_dismissGlyph = nullptr;
     Node* m_face = nullptr;
     std::vector<std::string> m_previews;
     ShellWaylandConnection::ShelfDrag m_location;
@@ -58,6 +63,7 @@ namespace shelf {
     int m_shownTop = 0, m_wantTop = 0;
     wl_callback* m_moveSync = nullptr;
     bool m_pill = false, m_right = false, m_pressed = false, m_moved = false;
+    bool m_pillDismissed = false, m_dismissPressed = false;
     bool m_armed = false, m_pending = false, m_receipt = false, m_closing = false;
     std::uint32_t m_id = 0;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
