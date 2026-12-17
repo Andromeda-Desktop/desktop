@@ -1069,6 +1069,15 @@ TaskbarWidget::VisibleTaskWindows TaskbarWidget::visibleTaskWindows(const std::v
   return visible;
 }
 
+bool TaskbarWidget::windowScopeChanged(std::uintptr_t key, const VisibleTaskWindows& next) const {
+  const auto before = m_visibleTaskWindows.find(key);
+  const auto after = next.find(key);
+  if (before == m_visibleTaskWindows.end() || after == next.end()) {
+    return (before == m_visibleTaskWindows.end()) != (after == next.end());
+  }
+  return before->second != after->second;
+}
+
 void TaskbarWidget::filterTaskWindows(
     std::vector<ToplevelInfo>& windows, const VisibleTaskWindows& visible, std::string_view workspaceKey
 ) {
@@ -3276,11 +3285,20 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
 
   auto visible = scopeWindowActions() ? visibleTaskWindows(nextTasks) : VisibleTaskWindows{};
   if (m_visibleTaskWindows != visible) {
-    // A popup opened before a workspace change must not keep offering old targets.
-    if (m_preview != nullptr && m_preview->isOpen()) {
+    // A popup opened before a workspace change must not keep offering old targets; other windows changing leave it open.
+    if (m_preview != nullptr && m_preview->isOpen()
+        && std::ranges::any_of(m_preview->windows(), [&](const ToplevelInfo& window) {
+             return windowScopeChanged(taskHandleKey(window), visible);
+           })) {
       m_preview->closeNow();
     }
-    if (m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen()) {
+    if (m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen()
+        && (std::ranges::any_of(m_contextMenuHandles, [&](zwlr_foreign_toplevel_handle_v1* handle) {
+              return windowScopeChanged(reinterpret_cast<std::uintptr_t>(handle), visible);
+            })
+            || std::ranges::any_of(m_contextMenuInfoWindows, [&](const ToplevelInfo& window) {
+                 return windowScopeChanged(taskHandleKey(window), visible);
+               }))) {
       m_contextMenuPopup->close();
     }
     m_visibleTaskWindows = std::move(visible);
@@ -3805,6 +3823,8 @@ void TaskbarWidget::openOverflowMenu(InputArea& area, std::vector<TaskRef> hidde
   if (entries.empty()) {
     return;
   }
+  m_contextMenuHandles.clear();
+  m_contextMenuInfoWindows.clear();
   wl_surface* const origin = m_platform.lastPointerSurface();
   m_contextMenuPopup->setOnActivate([this, hidden = std::move(hidden), origin](const ContextMenuControlEntry& entry) {
     if (entry.id < 0 || static_cast<std::size_t>(entry.id) >= hidden.size()) {
