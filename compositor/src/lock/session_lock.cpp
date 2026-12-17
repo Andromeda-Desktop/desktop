@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <utility>
 
 namespace andromeda {
 
@@ -19,6 +20,10 @@ namespace andromeda {
     constexpr int kSurfaceDeadlineMs = 3000;
     // An output whose commits keep failing never presents; past this the lock stops waiting for it.
     constexpr int kPresentDeadlineMs = 3000;
+    // An animating lock client commits at every vblank of every output (344 lines/s on a 144 Hz and a 200 Hz output in
+    // incident 2026-12-17), and two outputs taking turns defeat the logger's repeat folding. One line per surface per
+    // interval, with the commit count; a redraw after a quiet spell is still logged at once, which the tests rely on.
+    constexpr int64_t kFrameLogIntervalNs = 250'000'000;
   } // namespace
 
   LockSurface::LockSurface(Server& server, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent)
@@ -182,7 +187,15 @@ namespace andromeda {
     self->updateBlur();
     // A capture is black while locked, so tests see the lock draw through this line.
     if (const wlr_surface* surface = self->surface(); surface != nullptr && surface->buffer != nullptr) {
-      kLog.debug("lock frame output={}", self->m_lockSurface->output != nullptr ? self->m_lockSurface->output->name : "(none)");
+      ++self->m_unloggedFrames;
+      if (self->m_lastFrameLogNs == 0 || self->m_lastCommitNs - self->m_lastFrameLogNs >= kFrameLogIntervalNs) {
+        kLog.debug(
+            "lock frame output={} commits={}",
+            self->m_lockSurface->output != nullptr ? self->m_lockSurface->output->name : "(none)",
+            std::exchange(self->m_unloggedFrames, 0U)
+        );
+        self->m_lastFrameLogNs = self->m_lastCommitNs;
+      }
     }
   }
 

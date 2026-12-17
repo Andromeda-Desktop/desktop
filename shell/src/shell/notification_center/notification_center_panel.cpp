@@ -1,11 +1,13 @@
 #include "shell/notification_center/notification_center_panel.h"
 
+#include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
+#include "notification/verification_code.h"
 #include "render/scene/input_area.h"
 #include "shell/notification_center/notification_icon.h"
 #include "shell/notification_center/notification_reply_field.h"
@@ -88,6 +90,7 @@ void NotificationCenterPanel::onClose() {
   }
   m_eventToken.reset();
   m_openGroups.clear();
+  m_expanded.clear();
   m_clearAll = nullptr;
   m_column = nullptr;
   m_scroll = nullptr;
@@ -96,6 +99,7 @@ void NotificationCenterPanel::onClose() {
   m_replyId = 0;
   m_replyDraft.clear();
   m_focusReply = false;
+  m_copiedId = 0;
   m_cards.clear();
   m_peeks.clear();
   m_moving.clear();
@@ -164,6 +168,9 @@ std::string NotificationCenterPanel::contentKey() const {
   }
   for (const std::string& group : m_openGroups) {
     key += "+" + group;
+  }
+  for (const std::uint32_t id : m_expanded) {
+    key += std::format("~{}", id);
   }
   return key;
 }
@@ -277,11 +284,24 @@ void NotificationCenterPanel::collapseGroup(const std::string& key) {
   }
 }
 
+void NotificationCenterPanel::toggleExpanded(std::uint32_t id) {
+  captureReflow();
+  if (!m_expanded.erase(id)) {
+    m_expanded.insert(id);
+  }
+  requestRebuild();
+}
+
 void NotificationCenterPanel::rebuild() {
   if (m_list == nullptr) {
     return;
   }
   m_dirty = false;
+  if (m_notifications != nullptr) {
+    std::erase_if(m_expanded, [this](std::uint32_t id) {
+      return std::ranges::none_of(m_notifications->history(), [id](const NotificationHistoryEntry& e) { return e.notification.id == id; });
+    });
+  }
   // The reply field comes back with its draft and focus; it closes when its notification left the list.
   m_focusReply = m_focusReply
                  || (m_reply != nullptr && PanelManager::instance().inputDispatcher().focusedArea() == m_reply->inputArea());
@@ -420,6 +440,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   card->addChild(std::move(frame));
 
   Card entry;
+  entry.expanded = m_expanded.contains(n.id);
+  entry.hover = std::make_shared<CardHover>();
   const float small = Tokens::typeFootnote.size * scale;
   const bool showAppName = m_config == nullptr || m_config->config().notification.showAppName;
   auto top = ui::row(
@@ -430,30 +452,41 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   );
   auto text = ui::column({.align = FlexAlign::Stretch, .fillWidth = true}, std::move(top));
   text->setFlexGrow(1.0F);
+  // An expanded card shows every line (maxLines 0); otherwise one title line and two body lines, as a banner.
   text->addChild(ui::label({
+      .out = &entry.title,
       .text = n.summary.empty() ? notificationDisplayAppName(n) : n.summary,
       .fontSize = Tokens::typeHeadline.size * scale,
       .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
       .color = colorSpecFromRole(ColorRole::Label1),
-      .maxLines = 1,
+      .maxLines = entry.expanded ? 0 : 1,
       .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeHeadline.line * scale); },
   }));
   if (!n.body.empty()) {
     text->addChild(ui::label({
+        .out = &entry.body,
         .text = n.body,
         .fontSize = small,
         .color = colorSpecFromRole(ColorRole::Label2),
-        .maxLines = 2,
+        .maxLines = entry.expanded ? 0 : 2,
         .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeFootnote.line * scale); },
     }));
   }
-  // Up to three named actions as pills under the text; "default" is the card click. An open reply field
-  // replaces the pills.
+  // Up to three named actions as pills under the text; "default" is the card click. A one-time code in the text adds
+  // a Copy pill in front, which works after the app has gone too. An open reply field replaces the pills.
   std::vector<std::pair<Node*, std::string>> actions;
   bool replying = false;
-  if (m_notifications != nullptr && m_notifications->canInvokeActions(n.id)
-      && (m_config == nullptr || m_config->config().notification.showActions)) {
-    auto named = namedActions(n, 3);
+  const bool actionsShown = m_config == nullptr || m_config->config().notification.showActions;
+  const std::optional<VerificationCode> code =
+      actionsShown && m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
+  const bool appActions = actionsShown && m_notifications != nullptr && m_notifications->canInvokeActions(n.id);
+  if (appActions || code.has_value()) {
+    auto named = appActions ? namedActions(n, code.has_value() ? 2 : 3) : std::vector<std::pair<std::string, std::string>>{};
+    if (code.has_value()) {
+      named.insert(named.begin(), {std::string(kCopyCodeAction),
+                                   m_copiedId == n.id ? i18n::tr("notifications.copy-code.copied")
+                                                      : i18n::tr("notifications.copy-code.button", "code", code->code)});
+    }
     replying = m_replyId == n.id && std::ranges::any_of(named, [](const auto& a) { return a.first == "inline-reply"; });
     if (replying) {
       text->addChild(ui::column(
@@ -492,20 +525,30 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
                         .visible = false, .participatesInLayout = false},
                        ui::glyph({.glyph = "x", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
   card->addChild(std::move(clear));
+  // The chevron mark beside it shows while the text is cut or the card is expanded (doLayout knows which).
+  auto expand = ui::row({.out = &entry.expand, .align = FlexAlign::Center, .justify = FlexJustify::Center,
+                         .fill = colorSpecFromRole(ColorRole::Fill1), .radius = mark * 0.5F, .width = mark, .height = mark,
+                         .visible = false, .participatesInLayout = false},
+                        ui::glyph({.glyph = entry.expanded ? "chevron-up" : "chevron-down", .glyphSize = Tokens::sizeSymbol * scale,
+                                   .color = colorSpecFromRole(ColorRole::Label1)}));
+  card->addChild(std::move(expand));
   auto area = std::make_unique<InputArea>();
   area->setParticipatesInLayout(false);
   area->setCursorShape(CursorShape::Pointer);
   entry.area = area.get();
   Flex* clearPtr = entry.clear;
+  Flex* expandPtr = entry.expand;
   Label* agePtr = entry.age;
-  const auto show = [clearPtr, agePtr](bool hover) {
+  const auto show = [clearPtr, expandPtr, agePtr, state = entry.hover](bool hover) {
+    state->hovered = hover;
     clearPtr->setVisible(hover);
+    expandPtr->setVisible(hover && state->expandable);
     agePtr->setOpacity(hover ? 0.0F : 1.0F);
     PanelManager::instance().requestRedraw();
   };
   area->setOnEnter([show](const InputArea::PointerData&) { show(true); });
   area->setOnLeave([show] { show(false); });
-  area->setOnClick([this, areaPtr = entry.area, clearPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
+  area->setOnClick([this, areaPtr = entry.area, clearPtr, expandPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
     const auto on = [&p, areaPtr](const Node* node) {
       if (node == nullptr || !node->visible()) {
         return false;
@@ -523,11 +566,15 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
     if (on(clearPtr)) {
       m_notifications->removeHistoryEntry(id);
       requestRebuild();
+    } else if (on(expandPtr)) {
+      toggleExpanded(id);
     } else {
       for (const auto& [button, key] : actions) {
         if (on(button)) {
           if (key == "inline-reply") {
             openReply(id);
+          } else if (key == kCopyCodeAction) {
+            copyCode(id);
           } else {
             activate(id, key);
           }
@@ -567,6 +614,21 @@ void NotificationCenterPanel::sendReply(std::uint32_t id, const std::string& tex
     return;
   }
   closeReply();
+}
+
+void NotificationCenterPanel::copyCode(std::uint32_t id) {
+  if (m_notifications == nullptr || m_clipboard == nullptr) {
+    return;
+  }
+  const Notification* notification = m_notifications->findNotification(id);
+  if (notification == nullptr) {
+    return;
+  }
+  if (auto code = notificationVerificationCode(*notification);
+      code.has_value() && m_clipboard->copySecretText(std::move(code->code))) {
+    m_copiedId = id;
+    requestRebuild();
+  }
 }
 
 void NotificationCenterPanel::activate(std::uint32_t id, const std::string& action) {
@@ -633,6 +695,10 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
     card.area->setSize(card.node->width(), card.node->height());
     const float inset = Tokens::spaceP8 * scale;
     card.clear->setPosition(card.node->width() - inset - card.clear->width(), inset);
+    card.expand->setPosition(card.clear->x() - Tokens::spaceP4 * scale - card.expand->width(), inset);
+    // Whether the text was cut is known only after this layout.
+    card.hover->expandable = card.expanded || card.title->ellipsized() || (card.body != nullptr && card.body->ellipsized());
+    card.expand->setVisible(card.hover->hovered && card.hover->expandable);
   }
   for (const Peek& peek : m_peeks) {
     // A back card `depth` steps deep: scaled about its bottom centre, its bottom edge `depth` steps under the front card's.

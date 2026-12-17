@@ -1929,6 +1929,10 @@
       "open": "Open",
       "show-in-folder": "Show in folder"
     },
+    "copy-code": {
+      "button": "Copy {code}",
+      "copied": "Copied"
+    },
     "inline-reply": {
       "button": "Reply",
       "failed": "Couldn't send",

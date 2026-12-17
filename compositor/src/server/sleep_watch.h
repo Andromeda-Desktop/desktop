@@ -18,7 +18,10 @@ namespace andromeda {
   // logind delay), or without System1 through an own logind delay lock. `sleeping(true)` runs before the system
   // sleeps; ready() ends the hold, running `released()` first. When the hold budget has 1 s left, `late()` runs and
   // the hold ends.
-  // Without a system bus it does nothing.
+  // A sleep starts only through the relay that holds it, but ends through either: System1 can leave the bus across a
+  // resume before it relays logind's end, and a missed end keeps the session in its sleep phase, refusing every
+  // unlock. When System1 leaves or comes back, or the bus reopens, during a sleep, logind's PreparingForSleep says
+  // whether the sleep is already over. Without a system bus it does nothing.
   class SleepWatch {
   public:
     SleepWatch(
@@ -46,7 +49,11 @@ namespace andromeda {
     static int onHoldReply(sd_bus_message* reply, void* data, sd_bus_error* error);
     static int onInhibitReply(sd_bus_message* reply, void* data, sd_bus_error* error);
     static int onBudgetReply(sd_bus_message* reply, void* data, sd_bus_error* error);
+    static int onPreparingReply(sd_bus_message* reply, void* data, sd_bus_error* error);
     void prepare(Relay from, sd_bus_message* message);
+    void endSleep(const char* source);
+    // During a sleep: reads logind's PreparingForSleep and ends the sleep when it is false.
+    void checkSleepEnded();
     void holdThroughSystem1();
     void holdThroughLogind();
     void inhibit();
@@ -60,6 +67,7 @@ namespace andromeda {
     sd_bus_slot* m_holdSlot = nullptr;
     sd_bus_slot* m_inhibitSlot = nullptr;
     sd_bus_slot* m_budgetSlot = nullptr;
+    sd_bus_slot* m_preparingSlot = nullptr;
     wl_event_source* m_lateTimer = nullptr;
     Relay m_relay = Relay::None;
     Hold m_hold = Hold::Awake;

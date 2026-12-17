@@ -144,6 +144,8 @@ public:
   [[nodiscard]] bool isOwnedBy(uint32_t id, const NotificationOwner& owner) const;
   // True while the app can still receive an action: the notification is active, or expired with its app waiting.
   [[nodiscard]] bool canInvokeActions(uint32_t id) const { return findInvokable(id) != nullptr; }
+  // The live notification, else its history entry; nullptr when neither has it.
+  [[nodiscard]] const Notification* findNotification(uint32_t id) const;
   [[nodiscard]] bool invokeAction(uint32_t id, const std::string& actionKey, bool closeAfterInvoke = true);
   [[nodiscard]] bool invokeAction(
       uint32_t id, const std::string& actionKey, const std::string& activationToken, bool closeAfterInvoke = true

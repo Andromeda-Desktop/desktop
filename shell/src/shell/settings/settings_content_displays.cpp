@@ -1117,7 +1117,7 @@ namespace settings {
       }
       ctx.footer->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .height = 1.0F}));
       ctx.footer->addChild(ui::row(
-          {.align = FlexAlign::Center, .justify = FlexJustify::Start, .minHeight = 56.0F * scale, .fillWidth = true,
+          {.align = FlexAlign::Center, .justify = FlexJustify::Center, .minHeight = 56.0F * scale, .fillWidth = true,
            .configure = [scale](Flex& flex) {
              flex.setPadding(Style::spaceMd * scale, metrics::kPagePadding * scale, Style::spaceMd * scale,
                              metrics::kPagePadding * scale);
