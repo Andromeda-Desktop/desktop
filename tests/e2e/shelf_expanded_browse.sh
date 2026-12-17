@@ -95,8 +95,8 @@ with_noctalia '
     enter_shelf
     press_control expand
     wait_for "Narrow Shelf did not load Downloads" loaded expanded 107
-    wait_for "Narrow Shelf did not hide Places rail and show two grid columns" \
-      grep -E "shelf browser 4[0-9]{2} 0 0 2$" "$log"
+    wait_for "Narrow Shelf did not hide the Places rail and reduce columns" \
+      grep -E "shelf browser 4[0-9]{2} 0 0 [23]$" "$log"
     wait_for "Narrow fallback has no Places control" coords places
     settle_shell
     grim "$OUT/narrow-grid.png"
@@ -184,7 +184,8 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
   enter_shelf
   press_control expand
   wait_for "Expanded shelf did not reopen" loaded expanded 107
-  wait_for "Expanded results are not a three-column grid beside Places"     grep -E "shelf browser 7[0-9]{2} 1 0 3$" "$log"
+  wait_for "Expanded results are not a four-column grid beside Places"     grep -E "shelf browser 7[0-9]{2} 1 0 4$" "$log"
+  wait_for "Expanded tiles did not use the compact 104 px height" grep -E "shelf tile [0-9.]+ 104\.0$" "$log"
   wait_for "Scope buttons did not lay out" coords scope-pc
   query "${INVOICE[@]}"
   wait_for "Local search did not limit to the one Downloads match" loaded expanded 1

@@ -45,9 +45,9 @@ namespace shelf {
     constexpr std::string_view kCompactContext = "compact";
     constexpr float kRailWidth = 144.0F;
     constexpr float kWideLayoutWidth = 600.0F;
-    constexpr float kBrowseTileWidth = 164.0F;
+    constexpr float kBrowseTileWidth = 126.0F;
     constexpr float kBrowseIconSize = 36.0F;
-    constexpr float kBrowseTileHeight = 126.0F;
+    constexpr float kBrowseTileHeight = 104.0F;
     constexpr auto kPlaceNames = std::array{"Home", "Downloads", "Recent", "Screenshots"};
     constexpr auto kPlaceGlyphs = std::array{"home", "download", "clock", "photo"};
     float expandedHeight() {
@@ -128,7 +128,8 @@ namespace shelf {
       const float x = (w - side) * 0.5F;
       const float cardInset = Tokens::spaceP8 * s;
       const float previewWidth = std::max(1.0F, w - 2.0F * cardInset);
-      const float previewHeight = std::max(1.0F, h - scaledTextHeight(s));
+      const float previewHeight = std::max(1.0F, std::min(Tokens::componentShelfThumb * s, h - scaledTextHeight(s)));
+      const float previewContentSize = std::min(previewWidth, previewHeight);
       if (expandedTile) {
         cell.previewWell->setSize(previewWidth, previewHeight);
         cell.previewWell->setPosition(cardInset, cardInset);
@@ -142,8 +143,9 @@ namespace shelf {
           selected ? Tokens::componentShelfCellSelectedBorder : (expandedTile ? 1.0F : 0.0F)), s);
       cell.file->setSize(side, side);
       cell.file->setPosition(x, expandedTile ? cardInset + (previewHeight - side) * 0.5F : Tokens::spaceP8 * s);
-      cell.photo->setSize(expandedTile ? previewWidth : side, expandedTile ? previewHeight : side);
-      cell.photo->setPosition(expandedTile ? cardInset : x, expandedTile ? cardInset : Tokens::spaceP8 * s);
+      cell.photo->setSize(expandedTile ? previewContentSize : side, expandedTile ? previewContentSize : side);
+      cell.photo->setPosition(expandedTile ? (w - previewContentSize) * 0.5F : x,
+                             expandedTile ? cardInset + (previewHeight - previewContentSize) * 0.5F : Tokens::spaceP8 * s);
       cell.file->setGlyph(!tray && owner.m_listing.isDirectory(i) ? "folder" : "file");
       if (cell.binding != path) {
         cell.binding = path;
@@ -758,6 +760,11 @@ namespace shelf {
     for (std::size_t i : m_grid->indicesInRect(0, offset, m_grid->width(), offset + m_grid->height())) {
       if (i >= m_listing.paths.size() || !m_grid->absoluteAnchorForIndex(i, x, y)) continue;
       std::fprintf(stderr, "shelf result %s %d %d\n", m_listing.name(i).c_str(), rect->x + int(x - left), rect->y + int(y - top));
+      if (m_expanded && i == 0) {
+        if (const auto* tile = m_grid->nodeForIndex(i)) {
+          std::fprintf(stderr, "shelf tile %.1f %.1f\n", tile->width(), tile->height());
+        }
+      }
       if (m_expanded && m_searchIndexed) {
         const auto uri = uri::fileUri(m_listing.paths[i].string());
         std::fprintf(stderr, "shelf indexed %s %zu %d %d\n", uri.c_str(), i, rect->x + int(x - left), rect->y + int(y - top));
