@@ -1,0 +1,166 @@
+# Temporary non-releasing workflow. Put this commit on the verification branch only.
+name: Combined audit remediation native verification
+on:
+  push:
+    branches: [ci/audit-remediation-native]
+    paths: [.github/workflows/verify-audit-remediation-native.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Record exact source and validate fixtures
+        run: |
+          set -euo pipefail
+          # Update only this expected Git tree ID on the carrier, after final product integration.
+          expected_tree=c1186556634fdcfc00f5a02ca8254b561261535d
+          base=07eefa28fc2de8d55c93031c5310b64add506613
+          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/verify-audit-remediation-native.yml"$'\n'"tests/e2e/audit-remediation-candidate.patch"$'\n'"tests/e2e/files_dock_open_native_probe.sh"
+          candidate_index=$(mktemp)
+          rm -f "$candidate_index"
+          trap 'rm -f "$candidate_index"' EXIT
+          export GIT_INDEX_FILE="$candidate_index"
+          git read-tree "$base"
+          git apply --cached --check tests/e2e/audit-remediation-candidate.patch
+          git apply --cached tests/e2e/audit-remediation-candidate.patch
+          test "$(git write-tree)" = "$expected_tree"
+          git diff --cached --check "$base"
+          unset GIT_INDEX_FILE
+          git apply --check tests/e2e/audit-remediation-candidate.patch
+          git apply tests/e2e/audit-remediation-candidate.patch
+          mkdir -p files-launch-proof
+          printf 'base=%s\ntree=%s\ncarrier=%s\n' "$base" "$expected_tree" "$(git rev-parse HEAD)" \
+            | tee files-launch-proof/result.txt
+          git diff --check "$base" HEAD -- .github/workflows/verify-audit-remediation-native.yml tests/e2e/files_dock_open_native_probe.sh
+          python3 tools/core-check.py | tee files-launch-proof/core-check.log
+          for test in files_dock_open_native_probe files_service_activation files_filemanager1 files_exit files_shelf; do
+            bash -n "tests/e2e/$test.sh"
+          done
+      - name: Prepare headless renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          # Use the same public AWS mirror as the verified Shelf jobs.
+          builder=$(mktemp "$PWD/tools/.files-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-files-launch-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard \
+            pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
+            python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+      - name: Build the actual Shell, compositor and Files plus selected unit fixtures
+        id: build
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-files-launch-verify \
+            bash -eux -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data \
+            --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled \
+            -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor \
+            2>&1 | tee files-launch-proof/compositor-configure.log
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client \
+            tests/lock-presentation-deadline-test tests/deferred-activation-test tests/session-activity-test \
+            2>&1 | tee files-launch-proof/compositor-build.log
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell \
+            2>&1 | tee files-launch-proof/shell-configure.log
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so \
+            dock_launch_bus_test dock_launch_test dock_shelf_press_test desktop_entry_launch_test \
+            hdmi_audio_switch_test audio_default_requests_test audio_route_selection_test service_readiness_test \
+            shelf_test clipboard_service_test pipe_io_test \
+            2>&1 | tee files-launch-proof/shell-build.log
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 libdesk-app/build-native libdesk-app \
+            2>&1 | tee files-launch-proof/libdesk-app-configure.log
+          tools/build.sh ninja -j4 -C libdesk-app/build-native single_instance_test app_lifecycle_test app_zygote_test file_chooser_test \
+            2>&1 | tee files-launch-proof/libdesk-app-build.log
+          tools/build-libghostty.sh 2>&1 | tee files-launch-proof/libghostty-build.log
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files \
+            2>&1 | tee files-launch-proof/files-configure.log
+          tools/build.sh ninja -j4 -C apps/files/build andromeda-files pdf_save_test print_settings_test picker_targets_test 2>&1 | tee files-launch-proof/files-build.log
+          cd system
+          CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
+            cargo test --locked -p andromeda-sound
+          cd ..
+          echo 'PASS build and andromeda-sound crate' >> files-launch-proof/result.txt
+          BUILD
+      - name: Check session transport, lifecycle and press state
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --security-opt seccomp=unconfined \
+            -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eux -o pipefail <<'TEST'
+          meson test -C shell/build-debug --no-rebuild --print-errorlogs \
+            dock_launch_bus dock_launch dock_shelf_press desktop_entry_launch \
+            hdmi_audio_switch audio_default_requests audio_route_selection service_readiness shelf clipboard_service pipe_io 2>&1 | tee files-launch-proof/shell-unit.log
+          meson test -C libdesk-app/build-native --no-rebuild --print-errorlogs \
+            single_instance app_lifecycle app_zygote file_chooser 2>&1 | tee files-launch-proof/libdesk-app-unit.log
+          awk '$1 == "Ok:" { ok = $2 } END { exit ok != 11 }' files-launch-proof/shell-unit.log
+          awk '$1 == "Ok:" { ok = $2 } END { exit ok != 4 }' files-launch-proof/libdesk-app-unit.log
+          meson test -C compositor/build-debug --no-rebuild --print-errorlogs \
+            lock-presentation-deadline deferred-activation session-activity 2>&1 | tee files-launch-proof/compositor-unit.log
+          awk '$1 == "Ok:" { ok = $2 } END { exit ok != 3 }' files-launch-proof/compositor-unit.log
+          meson test -C apps/files/build --no-rebuild --print-errorlogs pdf_save print_settings picker_targets 2>&1 | tee files-launch-proof/files-unit.log
+          awk '$1 == "Ok:" { ok = $2 } END { exit ok != 3 }' files-launch-proof/files-unit.log
+          echo 'PASS Shell 11/11, libdesk-app 4/4, compositor 3/3, Files 3/3 units'  >> files-launch-proof/result.txt
+          TEST
+      - name: Replay native Files, Dock, FileManager1 and Shelf interactions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eux -o pipefail <<'TEST'
+          failed=0
+          if timeout -k 5s 150s python3 compositor/tests/session_readiness.py compositor/build-debug/andromeda \
+               >files-launch-proof/session-readiness.log 2>&1; then
+            echo 'PASS compositor session readiness' | tee -a files-launch-proof/result.txt
+          else
+            echo 'FAIL compositor session readiness' | tee -a files-launch-proof/result.txt
+            failed=1
+          fi
+          for test in files_service_activation files_dock_open_native_probe files_filemanager1 files_exit files_shelf; do
+            if OUT="$PWD/files-launch-proof/$test" timeout -k 5s 180s bash "tests/e2e/$test.sh" \
+                 >"files-launch-proof/$test.log" 2>&1; then
+              echo "PASS $test" | tee -a files-launch-proof/result.txt
+            else
+              echo "FAIL $test" | tee -a files-launch-proof/result.txt
+              failed=1
+            fi
+          done
+          test "$failed" = 0
+          TEST
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: audit-remediation-test-summary
+          path: files-launch-proof/result.txt
+          retention-days: 7
