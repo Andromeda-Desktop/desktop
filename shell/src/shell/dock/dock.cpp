@@ -196,14 +196,8 @@ namespace {
               }
               // Through desktop_entry_launch, so the systemd-service and custom-command options apply as on a click.
               launchWithDockToken(platform, config, entry, [entry, lines](auto options) {
-                options.dbusActivatable = false;
-                for (const std::string& line : lines) {
-                  DesktopEntry withFiles = entry;
-                  withFiles.exec = line;
-                  withFiles.dbusActivatable = false;
-                  (void)desktop_entry_launch::launchEntry(withFiles, options);
-                }
-                kLog.debug("dock opened {} launches with {}", lines.size(), entry.id);
+                const auto accepted = shell::dock::launchDropExecs(entry, lines, std::move(options));
+                kLog.debug("dock queued {} of {} launches with {}", accepted, lines.size(), entry.id);
               });
             },
     });
