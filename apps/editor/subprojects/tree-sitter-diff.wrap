@@ -1,0 +1,6 @@
+[wrap-file]
+directory = tree-sitter-diff-0.2.0
+source_url = https://github.com/tree-sitter-grammars/tree-sitter-diff/archive/refs/tags/v0.2.0.tar.gz
+source_filename = tree-sitter-diff-0.2.0.tar.gz
+source_hash = 6092f7fd11e186d96d3c130fdbe8d03cfc426ee9cc62cf4a2112571b1b0372e6
+patch_directory = tree-sitter-diff

@@ -1,0 +1,6 @@
+[wrap-file]
+directory = tree-sitter-toml-0.7.0
+source_url = https://github.com/tree-sitter-grammars/tree-sitter-toml/archive/refs/tags/v0.7.0.tar.gz
+source_filename = tree-sitter-toml-0.7.0.tar.gz
+source_hash = 7d52a7d4884f307aabc872867c69084d94456d8afcdc63b0a73031a8b29036dc
+patch_directory = tree-sitter-toml

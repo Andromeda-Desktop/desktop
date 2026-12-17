@@ -1,0 +1,6 @@
+[wrap-file]
+directory = tree-sitter-make-1.1.1
+source_url = https://github.com/tree-sitter-grammars/tree-sitter-make/archive/refs/tags/v1.1.1.tar.gz
+source_filename = tree-sitter-make-1.1.1.tar.gz
+source_hash = 31affca06041623cfa5f6a728cb3f0f2a8eb7fd01607e1a2681ea1f318367211
+patch_directory = tree-sitter-make

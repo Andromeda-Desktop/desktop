@@ -1,0 +1,6 @@
+[wrap-file]
+directory = tree-sitter-ini-1.4.0
+source_url = https://github.com/justinmk/tree-sitter-ini/archive/refs/tags/v1.4.0.tar.gz
+source_filename = tree-sitter-ini-1.4.0.tar.gz
+source_hash = 300adc8b5db7604dff2b156a3962c1fbc955d89dc8be6da90e6dfe2adc950d9b
+patch_directory = tree-sitter-ini

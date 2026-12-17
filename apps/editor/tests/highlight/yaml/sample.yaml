@@ -1,0 +1,69 @@
+%YAML 1.2
+# <- @attribute
+---
+# <- @punctuation.special
+# A comment
+# <- @comment
+name: andromeda
+# <- @property
+# <- !@string
+#   ^ @punctuation.delimiter
+#     ^ @string
+#     ^ !@property
+count: 42
+# <- @property
+#      ^ @number
+ratio: -1.5e3
+#      ^ @number
+enabled: true
+#        ^ @boolean
+#        ^ !@string
+nothing: null
+#        ^ @constant.builtin
+quoted: "a\tb"
+#       ^ @string
+#         ^ @string.escape
+single: 'it''s'
+#       ^ @string
+"quoted key": 1
+# <- @property
+#           ^ @punctuation.delimiter
+true: yes
+# <- @property
+# <- !@boolean
+when: 2001-12-14t21:59:43.10-05:00
+#     ^ @string
+list:
+# <- @property
+  - one
+# ^ @punctuation.delimiter
+#   ^ @string
+  - 2
+#   ^ @number
+  - {key: value, other: [1, 2]}
+#   ^ @punctuation.bracket
+#    ^ @property
+#         ^ @string
+#                ^ @property
+#                       ^ @punctuation.bracket
+#                        ^ @number
+base: &anchor
+# <- @property
+#     ^ @punctuation.special
+#      ^ @label
+  x: 1
+# ^ @property
+copy: *anchor
+#     ^ @punctuation.special
+#      ^ @label
+tagged: !!str 123
+#       ^ @type
+block: |
+#      ^ @punctuation.delimiter
+  literal text
+# ^ @string
+folded: >
+  folded text
+# ^ @string
+last: end # trailing
+#          ^ @comment

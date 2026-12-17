@@ -1,0 +1,47 @@
+diff --git a/src/main.c b/src/main.c
+# <- @function
+#    ^ @variable.parameter
+#           ^ @string
+index 1234567..89abcde 100644
+# <- @keyword
+#     ^ @constant
+#                      ^ @number
+--- a/src/main.c
+# <- @diff.minus
+#   ^ @diff.minus
++++ b/src/main.c
+# <- @diff.plus
+#   ^ @diff.plus
+@@ -1,5 +1,6 @@ int main(void)
+# <- @diff.delta
+#  ^ @diff.delta
+#                   ^ @diff.delta
+ #include <stdio.h>
+-int x = 1;
+# <- @diff.minus
+# ^ @diff.minus
++int x = 2;
+# <- @diff.plus
+# ^ @diff.plus
++int y = 3;
+# <- @diff.plus
+ return 0;
+# <- !@diff.plus
+# <- !@diff.minus
+\ No newline at end of file
+# <- @string.special
+diff --git a/old.txt b/new.txt
+similarity index 90%
+# <- @label
+#                ^ @number
+#                  ^ @number
+rename from old.txt
+# <- @label
+#           ^ @string
+rename to new.txt
+new mode 100755
+# <- @label
+#         ^ @number
+Binary files a/img.png and b/img.png differ
+# <- @label
+#              ^ @string

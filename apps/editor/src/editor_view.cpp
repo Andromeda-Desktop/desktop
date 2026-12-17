@@ -455,7 +455,7 @@ namespace editor {
     auto group=ui::row({.align=FlexAlign::Stretch,.clipChildren=true,.width=width,.flexGrow=1.0F});
     field->setSize(width-gutterWidth,height);
     field->setFlexGrow(1.0F);
-    field->setMarkup(syntax(t->language,[this,input]{
+    field->setMarkup(syntax(t->language,!prose,[this,input]{
       if (!m_window) return;
       input->refreshMarkup();
       m_window->invalidate();
@@ -629,7 +629,7 @@ namespace editor {
       auto disk=std::make_unique<desk::text::DocumentInput>(t->comparison,t->view,true);
       disk->setFontFamily(std::string(Tokens::fontMono));
       disk->setFontSize(Tokens::typeMono.size*s);
-      disk->setMarkup(syntax(t->language,[this,view=disk.get()]{
+      disk->setMarkup(syntax(t->language,true,[this,view=disk.get()]{
         if (!m_window) return;
         view->refreshMarkup();
         m_window->invalidate();

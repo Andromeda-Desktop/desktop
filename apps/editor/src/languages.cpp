@@ -107,4 +107,17 @@ namespace editor {
         if (has(language.interpreters, run)) return language.name;
     return table.front().name;
   }
+
+  std::string_view languageForTag(std::string_view tag) {
+    std::string lower(tag);
+    std::ranges::transform(lower, lower.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (lower.empty()) return {};
+    for (const auto& language : table) {
+      std::string name(language.name);
+      std::ranges::transform(name, name.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+      if (name == lower || has(language.extensions, "." + lower) || has(language.interpreters, lower))
+        return language.name;
+    }
+    return {};
+  }
 }

@@ -1,0 +1,7 @@
+project('tree-sitter-javascript', 'c', version: '0.25.0', license: 'MIT')
+grammar = static_library('tree-sitter-javascript', 'src/parser.c', 'src/scanner.c', pic: true)
+grammar_dep = declare_dependency(link_with: grammar)
+highlights = files('queries/highlights.scm', 'queries/highlights-jsx.scm', 'queries/highlights-params.scm')
+highlights_js = files('queries/highlights.scm')
+highlights_jsx = files('queries/highlights-jsx.scm')
+highlights_params = files('queries/highlights-params.scm')
