@@ -57,6 +57,17 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
     meson test -C shell/build-debug --no-rebuild --print-errorlogs
   } > /src/unit.log 2>&1 || unit=1
+  # Only the per-window integration scenario needs the private Player fixture.
+  # Its target is deliberately excluded from normal app/package builds.
+  for t in $SCRIPTS; do
+    if [ "${t##*/}" = player_windows.sh ]; then
+      { [ -f apps/player/build/build.ninja ] || {
+          meson setup --buildtype=debug apps/player/build apps/player; }
+        meson compile -C apps/player/build player_window_fixture
+      } >> /src/build.log 2>&1 || exit 10
+      break
+    fi
+  done
   d=/tmp/andromeda-e2e; mkdir -p "$d"; : > /src/e2e-failed.txt
   for t in $SCRIPTS; do
     n=$(basename "$t" .sh); ! grep -qx "$n" tests/e2e/helpers.txt || continue

@@ -4,7 +4,11 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-windows}
 source "$(dirname "$0")/lib.sh"
-PLAYER=$ROOT/apps/player/build/player_window_fixture
+PLAYER=${PLAYER_WINDOW_FIXTURE:-$ROOT/apps/player/build/player_window_fixture}
+if [[ ! -x $PLAYER ]]; then
+  printf 'Player fixture missing at %s; build player_window_fixture or run tools/ubuntu-e2e.sh 26.04 player_windows\n' "$PLAYER" >&2
+  exit 1
+fi
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home
 CLIP=$HOME_DIR/clip.mkv
@@ -24,7 +28,8 @@ start_bus() {
 start_bus "$ROOT/tests/e2e/private-bus.conf"
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 env_app=(env HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state"
-  XDG_CONFIG_HOME="$HOME_DIR/.config" ANDROMEDA_LOG_LEVEL=debug)
+  XDG_CONFIG_HOME="$HOME_DIR/.config" ANDROMEDA_LOG_LEVEL=debug
+  ANDROMEDA_PLAYER_MPV_OPTIONS="${ANDROMEDA_PLAYER_MPV_OPTIONS:-ao=null}")
 
 WAIT_S=5
 win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"$APP\")][0] // empty"; }
