@@ -137,16 +137,25 @@ namespace {
     }
   }
 
-  [[nodiscard]] bool setRebootToFirmwareSetup() {
+  [[nodiscard]] bool callFirmwareReboot(bool interactive) {
     try {
       const auto connection = sdbus::createSystemBusConnection();
       loginProxy(*connection)
-          ->callMethod("SetRebootToFirmwareSetup")
+          ->callMethod("Power")
           .onInterface(kLoginInterface)
-          .withArguments(true, false);
+          .withTimeout(std::chrono::minutes(5))
+          .withArguments(std::string{"reboot-to-firmware-setup"}, interactive, false);
       return true;
     } catch (const sdbus::Error& e) {
-      kLog.warn("reboot_uefi: logind SetRebootToFirmwareSetup failed: {}", e.what());
+      if (e.getName() == "org.andromeda.System1.Error.AuthorizationCancelled" ||
+          e.getName() == "org.freedesktop.PolicyKit1.Error.Cancelled") {
+        kLog.debug("reboot_uefi: authorization dismissed");
+        return false;
+      }
+      kLog.warn("reboot_uefi: {}", e.what());
+      DeferredCall::callLater([error = e.getMessage()] {
+        service_notice::error("Andromeda", i18n::tr("session.actions.reboot-uefi"), error);
+      });
       return false;
     }
   }
@@ -187,8 +196,6 @@ namespace {
     // Keep the interaction policy of non-hibernate actions unchanged.
     return callPower(action, power, false, checkAvailable ? interaction : PowerInteraction::Manual);
   }
-
-  [[nodiscard]] bool rebootUefiSupported() { return canPower("reboot_uefi", "reboot-to-firmware-setup"); }
 
   [[nodiscard]] bool requestLock(LockScreen& lockScreen) {
     logActionContext("lock");
@@ -294,21 +301,7 @@ void SessionActionRunner::invoke(
     return;
   }
   if (cfg.action == "reboot_uefi") {
-    // Check before the rebooting hook runs so an unsupported system doesn't fire it for nothing.
-    BlockingPool::instance().run([this, guard = std::weak_ptr<void>(m_aliveGuard), failed = std::move(failed)] {
-      nameThisThread("dsk-action");
-      const bool supported = rebootUefiSupported();
-      DeferredCall::callLaterIfAlive(guard, [this, supported, failed] {
-        if (supported) {
-          runQueued(m_hooks.onReboot, powerCall("reboot_uefi"), "reboot_uefi", failed);
-          return;
-        }
-        kLog.error("reboot_uefi: requires systemd and a UEFI boot");
-        if (failed) {
-          failed();
-        }
-      });
-    });
+    requestFirmwareReboot(false, std::move(failed));
     return;
   }
   if (cfg.action == "shutdown") {
@@ -361,12 +354,6 @@ SessionActionRunner::PowerCall SessionActionRunner::powerCall(
   }
   if (action == "reboot") {
     return {resolved(m_rebootCommandOverride, "reboot")};
-  }
-  if (action == "reboot_uefi") {
-    return {[] {
-      logActionContext("reboot_uefi");
-      return setRebootToFirmwareSetup() && callPower("reboot_uefi", "reboot");
-    }};
   }
   if (action == "shutdown") {
     return {resolved(m_shutdownCommandOverride, "power-off")};
@@ -448,6 +435,32 @@ void SessionActionRunner::requestShutdown(std::function<void()> failed) const {
 
 void SessionActionRunner::requestHibernate(std::function<void()> failed) const {
   runQueued({}, powerCall("hibernate"), "hibernate", std::move(failed));
+}
+
+void SessionActionRunner::requestFirmwareReboot(bool interactive, std::function<void()> failed) const {
+  // Check before the configured reboot hook (e.g. dismissing an app).
+  BlockingPool::instance().run([this, guard = std::weak_ptr<void>(m_aliveGuard), interactive, failed = std::move(failed)] {
+    nameThisThread("dsk-action");
+    const bool supported = canPower(
+        "reboot_uefi", "reboot-to-firmware-setup",
+        interactive ? PowerInteraction::Manual : PowerInteraction::Unattended
+    );
+    DeferredCall::callLaterIfAlive(guard, [this, interactive, supported, failed] {
+      if (supported) {
+        runQueued(m_hooks.onReboot, {[interactive] { return callFirmwareReboot(interactive); }}, "reboot_uefi", failed);
+      } else {
+        kLog.warn("reboot_uefi: firmware reboot unavailable or not authorized");
+        // Preflight has not asked for authorization, so this is never a dismissed prompt.
+        if (interactive) {
+          service_notice::info("Andromeda", i18n::tr("session.actions.reboot-uefi"),
+                               i18n::tr("session.errors.firmware-reboot-unavailable"));
+        }
+        if (failed) {
+          failed();
+        }
+      }
+    });
+  });
 }
 
 void SessionActionRunner::requestPowerSkippingInhibitors(std::string_view action, std::function<void()> failed) const {

@@ -1609,6 +1609,19 @@ if build_tests
       ],
       depends: manual_hibernate_exe,
     )
+    firmware_runner_exe = executable('firmware_reboot_integration_test',
+      sources: files('tests/firmware_reboot_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('firmware_reboot_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', firmware_runner_exe.full_path(),
+      ],
+      depends: firmware_runner_exe,
+    )
     test('secret_collection_probe_integration',
       dbus_run_session,
       args: ['--', secret_collection_probe_integration_exe.full_path()],

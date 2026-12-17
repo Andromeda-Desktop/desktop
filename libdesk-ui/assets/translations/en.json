@@ -2214,6 +2214,7 @@
       "suspend-then-hibernate": "Sleep then Hibernate"
     },
     "errors": {
+      "firmware-reboot-unavailable": "Restart to UEFI is unavailable or not allowed.",
       "hibernate-authorization-incomplete": "Authorization wasn't completed. The system did not start hibernation.",
       "hibernate-result-unknown": "Couldn't confirm that the system accepted this sleep request.",
       "hibernate-unavailable": "This sleep mode isn't available right now.",

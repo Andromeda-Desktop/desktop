@@ -203,7 +203,12 @@ bool SessionProvider::activate(const LauncherResult& result) {
 
   return std::ranges::any_of(collectActions(m_config), [&](const auto& entry) {
     if (entry.index == index && entry.config.action == action) {
-      m_actionRunner->invoke(entry.config, {}, SessionActionRunner::PowerInteraction::Manual);
+      if (entry.config.action == "reboot_uefi"
+          && (!entry.config.command.has_value() || StringUtils::trim(*entry.config.command).empty())) {
+        m_actionRunner->requestFirmwareReboot(true);
+      } else {
+        m_actionRunner->invoke(entry.config, {}, SessionActionRunner::PowerInteraction::Manual);
+      }
       return true;
     }
     return false;
