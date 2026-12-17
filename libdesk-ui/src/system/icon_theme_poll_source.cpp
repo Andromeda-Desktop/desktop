@@ -54,6 +54,7 @@ namespace {
 
 struct IconThemePollSource::Impl {
   DirectoryWatcher& dirs;
+  Scope scope;
   std::function<void()> changeCallback;
   std::unordered_map<std::string, ActiveWatch> watches; // by directory
   Clock::time_point nextCheck = Clock::now() + kCheckInterval;
@@ -63,7 +64,7 @@ struct IconThemePollSource::Impl {
   // The 60 s re-check stats every icon dir; it runs only when inotify could not watch them all.
   bool watchesComplete = false;
 
-  explicit Impl(DirectoryWatcher& watcher) : dirs(watcher) { resetWatches(); }
+  Impl(DirectoryWatcher& watcher, Scope watchScope) : dirs(watcher), scope(watchScope) { resetWatches(); }
   ~Impl() { clearWatches(); }
 
   Impl(const Impl&) = delete;
@@ -81,7 +82,9 @@ struct IconThemePollSource::Impl {
     watchesComplete = true;
 
     std::unordered_map<std::string, DesiredWatch> desired;
-    const auto paths = IconResolver::themeWatchPaths();
+    const auto paths = scope == Scope::Content
+        ? IconResolver::themeWatchPaths()
+        : IconThemeWatchPaths{.settingsFiles = IconResolver::themeSettingsFiles()};
     for (const auto& path : paths.baseDirs) {
       desired[path].roles |= WATCH_BASE_DIR;
     }
@@ -191,7 +194,9 @@ struct IconThemePollSource::Impl {
     const bool hadContent = std::exchange(contentPending, false);
     const bool hadMetadata = std::exchange(metadataPending, false);
     bool changed = false;
-    if (hadContent) {
+    if (scope == Scope::Choice) {
+      changed = IconResolver::themeLoaded() && IconResolver::checkThemePlanChanged();
+    } else if (hadContent) {
       IconResolver::invalidateThemeContent();
       changed = true;
     } else if (hadMetadata) {
@@ -204,7 +209,8 @@ struct IconThemePollSource::Impl {
   }
 };
 
-IconThemePollSource::IconThemePollSource(DirectoryWatcher& dirs) : m_impl(std::make_unique<Impl>(dirs)) {}
+IconThemePollSource::IconThemePollSource(DirectoryWatcher& dirs, Scope scope)
+    : m_impl(std::make_unique<Impl>(dirs, scope)) {}
 
 IconThemePollSource::~IconThemePollSource() = default;
 
@@ -230,7 +236,9 @@ void IconThemePollSource::dispatch(const std::vector<pollfd>& /*fds*/, std::size
   }
   if (!m_impl->watchesComplete && now >= m_impl->nextCheck) {
     m_impl->nextCheck = now + kCheckInterval;
-    const bool changed = IconResolver::checkThemeChanged();
+    const bool changed = m_impl->scope == Scope::Content
+        ? IconResolver::checkThemeChanged()
+        : IconResolver::themeLoaded() && IconResolver::checkThemePlanChanged();
     if (changed) {
       m_impl->resetWatches();
       if (m_impl->changeCallback) {

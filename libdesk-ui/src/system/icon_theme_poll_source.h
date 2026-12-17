@@ -2,6 +2,7 @@
 
 #include "core/poll_source.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -11,7 +12,12 @@ class DirectoryWatcher;
 
 class IconThemePollSource final : public PollSource {
 public:
-  explicit IconThemePollSource(DirectoryWatcher& dirs);
+  enum class Scope : std::uint8_t {
+    Content, // the theme choice, installed themes and every icon in them
+    Choice,  // only which theme the user picks; nothing is read until a lookup has loaded the theme
+  };
+
+  explicit IconThemePollSource(DirectoryWatcher& dirs, Scope scope = Scope::Content);
   ~IconThemePollSource() override;
 
   IconThemePollSource(const IconThemePollSource&) = delete;

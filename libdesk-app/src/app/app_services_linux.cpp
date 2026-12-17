@@ -6,9 +6,11 @@
 #include "app/appearance.h"
 #include "app/single_instance.h"
 #include "core/log.h"
+#include "core/files/directory_watcher.h"
 #include "core/process/app_zygote.h"
 #include "dbus/session_bus.h"
 #include "dbus/session_bus_poll_source.h"
+#include "system/icon_theme_poll_source.h"
 
 #include <cctype>
 #include <dlfcn.h>
@@ -43,6 +45,11 @@ namespace {
     }
 
     void attach(AppLoop& loop) override {
+      // A new icon theme rebuilds the windows, as a new appearance does.
+      m_iconTheme = std::make_unique<IconThemePollSource>(m_dirs, IconThemePollSource::Scope::Choice);
+      m_iconTheme->setChangeCallback(m_callbacks.appearanceChanged);
+      loop.addSource(&m_dirs);
+      loop.addSource(m_iconTheme.get());
       if (m_bus == nullptr) {
         return;
       }
@@ -56,6 +63,11 @@ namespace {
     }
 
     void detach(AppLoop& loop) override {
+      if (m_iconTheme != nullptr) {
+        loop.removeSource(m_iconTheme.get());
+        loop.removeSource(&m_dirs);
+        m_iconTheme.reset();
+      }
       loop.removeSource(m_busSource.get());
       if (m_atspi != nullptr) {
         loop.removeSource(m_atspi.get());
@@ -110,6 +122,8 @@ namespace {
     std::unique_ptr<sdbus::IProxy> m_fileManager;
     std::unique_ptr<Appearance> m_appearance; // after the bus: it uses it
     std::unique_ptr<AtspiPollSource> m_atspi;
+    DirectoryWatcher m_dirs;
+    std::unique_ptr<IconThemePollSource> m_iconTheme; // after m_dirs: it unwatches on destruction
     std::unique_ptr<SingleInstance> m_instance;
   };
 } // namespace

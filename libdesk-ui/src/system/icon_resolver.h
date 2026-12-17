@@ -62,6 +62,10 @@ public:
   static bool checkThemePlanChanged();
   static void invalidateThemeContent();
   static IconThemeWatchPaths themeWatchPaths();
+  // The files that name the theme; reads no theme.
+  static std::vector<std::string> themeSettingsFiles();
+  // Whether a lookup or a check has read the theme yet.
+  static bool themeLoaded();
   static std::uint64_t themeGeneration();
   static std::string activeThemeName();
   // Roots of the active theme and its parents when it sets FollowsColorScheme; empty otherwise.
