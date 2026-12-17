@@ -2052,6 +2052,7 @@
       "suspend-then-hibernate": "Sleep then Hibernate"
     },
     "errors": {
+      "firmware-reboot-unavailable": "Restart to UEFI is unavailable or not allowed.",
       "lock-body": "The session lock protocol is not available.",
       "lock-title": "Lock unavailable"
     }

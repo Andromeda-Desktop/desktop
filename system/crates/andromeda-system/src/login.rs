@@ -15,7 +15,7 @@ use zbus::message::Header;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{DynamicType, Type};
-use zbus::{Connection, OwnedFd, OwnedObjectPath, OwnedVariant, interface};
+use zbus::{Connection, DBusError, OwnedFd, OwnedObjectPath, OwnedVariant, interface};
 
 use tokio::sync::{Mutex, mpsc};
 
@@ -308,7 +308,7 @@ async fn authorize_power(
     interactive: bool,
     skip_inhibitors: bool,
 ) -> Result<(u32, u64)> {
-    authorize_power_plan(conn, header, action, interactive, skip_inhibitors).await.map(|(uid, flags, _)| (uid, flags))
+    authorize_power_plan(conn, header, action, interactive, skip_inhibitors, false).await.map(|(uid, flags, _)| (uid, flags))
 }
 
 async fn authorize_power_plan(
@@ -317,6 +317,7 @@ async fn authorize_power_plan(
     action: PowerAction,
     interactive: bool,
     skip_inhibitors: bool,
+    distinguish_dismissal: bool,
 ) -> Result<(u32, u64, Vec<String>)> {
     let uid = caller(conn, header).await?.uid;
     let mut passed: Vec<String> = Vec::new();
@@ -328,7 +329,11 @@ async fn authorize_power_plan(
             return Ok((uid, flags, passed));
         }
         for check in due {
-            polkit::check_with(conn, header, &check, interactive).await?;
+            if distinguish_dismissal {
+                polkit::check_with_dismissal(conn, header, &check, interactive).await?;
+            } else {
+                polkit::check_with(conn, header, &check, interactive).await?;
+            }
             passed.push(check);
         }
     }
@@ -433,8 +438,8 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
     if available != "yes" {
         return Err(Error::Failed("Firmware setup is not available on this system.".into()));
     }
-    polkit::check_with(conn, header, FIRMWARE_ACTION, interactive).await?;
-    let (uid, _, approved) = authorize_power_plan(conn, header, PowerAction::Reboot, interactive, false).await?;
+    polkit::check_with_dismissal(conn, header, FIRMWARE_ACTION, interactive).await?;
+    let (uid, _, approved) = authorize_power_plan(conn, header, PowerAction::Reboot, interactive, false, true).await?;
     // Never hold this lock during a human prompt or queue an already-authorized flag change behind one.
     let _serial = FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
     if !bus.get_name_owner(name.clone()).await.is_ok_and(|active| active == owner) {
@@ -490,6 +495,48 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
         FirmwareReply::Uncertain(e) => Err(Error::Failed(format!(
             "Could not confirm whether reboot was accepted. Firmware setup may still be enabled for the next restart. {e}"
         ))),
+    }
+}
+
+// zbus 6.2.1's standard error wrapper uses a generic wire name for wrapped custom errors.
+// Keep cancellation typed on Power, while forwarding every ordinary FDO error unchanged.
+#[derive(Debug)]
+pub(super) struct PowerReplyError(Error);
+
+impl PowerReplyError {
+    fn reply_error(&self) -> &dyn DBusError {
+        match &self.0 {
+            Error::ZBus(zbus::Error::DBus(error)) => error.as_ref(),
+            error => error,
+        }
+    }
+}
+
+impl From<Error> for PowerReplyError {
+    fn from(error: Error) -> Self {
+        Self(error)
+    }
+}
+
+impl std::fmt::Display for PowerReplyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for PowerReplyError {}
+
+impl DBusError for PowerReplyError {
+    fn create_reply(&self, call: &Header<'_>) -> zbus::Result<zbus::Message> {
+        self.reply_error().create_reply(call)
+    }
+
+    fn name(&self) -> zbus::names::ErrorName<'_> {
+        self.reply_error().name()
+    }
+
+    fn description(&self) -> Option<&str> {
+        self.reply_error().description()
     }
 }
 
@@ -670,12 +717,12 @@ impl Login {
         skip_inhibitors: bool,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), PowerReplyError> {
         if action == FIRMWARE {
             if skip_inhibitors {
-                return Err(Error::InvalidArgs("firmware reboot must honor inhibitors".into()));
+                return Err(Error::InvalidArgs("firmware reboot must honor inhibitors".into()).into());
             }
-            return reboot_to_firmware(conn, &header, interactive).await;
+            return reboot_to_firmware(conn, &header, interactive).await.map_err(Into::into);
         }
         let action = PowerAction::parse(&action)?;
         let (uid, flags) = authorize_power(conn, &header, action, interactive, skip_inhibitors).await?;

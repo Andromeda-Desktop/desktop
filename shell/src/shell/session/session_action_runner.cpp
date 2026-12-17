@@ -8,6 +8,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dbus/service_notice.h"
 #include "i18n/i18n.h"
 #include "notification/notifications.h"
 #include "shell/lockscreen/lock_screen.h"
@@ -113,9 +114,14 @@ namespace {
           .withArguments(std::string{"reboot-to-firmware-setup"}, interactive, false);
       return true;
     } catch (const sdbus::Error& e) {
+      if (e.getName() == "org.andromeda.System1.Error.AuthorizationCancelled" ||
+          e.getName() == "org.freedesktop.PolicyKit1.Error.Cancelled") {
+        kLog.debug("reboot_uefi: authorization dismissed");
+        return false;
+      }
       kLog.warn("reboot_uefi: {}", e.what());
       DeferredCall::callLater([error = e.getMessage()] {
-        notify::error("Andromeda", i18n::tr("session.actions.reboot-uefi"), error);
+        service_notice::error("Andromeda", i18n::tr("session.actions.reboot-uefi"), error);
       });
       return false;
     }
@@ -398,6 +404,11 @@ void SessionActionRunner::requestFirmwareReboot(bool interactive, std::function<
         runQueued(m_hooks.onReboot, {[interactive] { return callFirmwareReboot(interactive); }}, "reboot_uefi", failed);
       } else {
         kLog.warn("reboot_uefi: firmware reboot unavailable or not authorized");
+        // Preflight has not asked for authorization, so this is never a dismissed prompt.
+        if (interactive) {
+          service_notice::info("Andromeda", i18n::tr("session.actions.reboot-uefi"),
+                               i18n::tr("session.errors.firmware-reboot-unavailable"));
+        }
         if (failed) {
           failed();
         }
