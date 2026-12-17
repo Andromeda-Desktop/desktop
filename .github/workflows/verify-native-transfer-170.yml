@@ -1,0 +1,213 @@
+name: Native transfer lifecycle, Shelf retention, and clipboard adoption
+on:
+  push:
+    branches: [ci/native-transfer-170]
+    paths: [.github/workflows/verify-native-transfer-170.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact source, prepare only disposable native probes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf
+          test "$(git rev-parse 'HEAD^^{tree}')" = 30c34a9295a1ad035088ba6a658400f43fe7e5fb
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-native-transfer-170.yml
+          mkdir -p files-launch-proof
+          python3 - <<'SYNTH'
+          from pathlib import Path
+          d=Path("tests/e2e")
+          def replace(s,a,b):
+              assert s.count(a)==1,a
+              return s.replace(a,b)
+          # Real GTK target declines the offered file; accepted right-hand target remains unchanged.
+          g=(d/"dnd_app.py").read_text()
+          g=replace(g,"    source.add_controller(drag)","""    source.add_controller(drag)
+              refuse = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+              def decline(_target, _offer):
+                  GObject.signal_stop_emission_by_name(_target, "accept")
+                  print("refused-file-offer", flush=True)
+                  return False
+              refuse.connect("accept", decline)
+              source.add_controller(refuse)""")
+          (d/"audit_transfer_gtk.py").write_text(g)
+          s=(d/"files_shelf.sh").read_text()
+          s=replace(s,"tests/e2e/dnd_app.py","tests/e2e/audit_transfer_gtk.py")
+          s=replace(s,"for mode in no-target alt none;", "for mode in no-target reject alt none;")
+          s=replace(s,'    else\n      ptr move "$sx"', '''    elif [[ $mode == reject ]]; then
+                rx=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") / 4 ))
+                ptr move "$sx" "$sy" press 272 move "$((sx+24))" "$((sy+12))" pause 250 move "$rx" "$ty" pause 180 move "$((rx+1))" "$ty" pause 220 release 272
+              else
+                ptr move "$sx"''')
+          s=replace(s,'      no-target) delivered 0 ;;', '''      reject)
+                  grep -q "^refused-file-offer$" "$OUT/target.log"
+                  delivered 0
+                  jq -e "(.held|length)==1 and (.held[0][0]|endswith(\\"/one.txt\\"))" "$STATE" >/dev/null ;;
+                no-target) delivered 0 ;;''')
+          (d/"audit_transfer_reject.sh").write_text(s)
+          SYNTH
+          cat > tests/e2e/audit_transfer_expiry.sh <<'EXPIRY'
+          #!/usr/bin/env bash
+          # Scratch-only. Exercise a real headless Shell with disposable content and test-owned HOME.
+          set -euo pipefail
+          OUT=$(realpath -m "${OUT:?}")
+          source "$(dirname "$0")/lib.sh"
+          boot_headless 1
+          printf '\n[dock]\nenabled = false\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+          export ANDROMEDA_LOG_LEVEL=debug
+          export SHELF_SEED="$RUNTIME/home/.local/share/andromeda/shelf" SHELF_MANIFEST="$RUNTIME/home/.local/state/andromeda/shell/shelf.json"
+          python3 - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          root, manifest=Path(os.environ['SHELF_SEED']), Path(os.environ['SHELF_MANIFEST'])
+          root.mkdir(parents=True, mode=0o700); manifest.parent.mkdir(parents=True, exist_ok=True)
+          now=int(time.time())
+          files=[]
+          for suffix, expiry in [('held',0),('expired',now-5),('scheduled',now+18)]:
+              p=root/('Shelf-test-'+suffix+'.txt')
+              p.write_bytes(('fixture-'+suffix).encode())
+              st=p.stat()
+              files.append([p.name,st.st_dev,st.st_ino,expiry])
+          (root/'unrelated.txt').write_bytes(b'unchanged')
+          manifest.write_text(json.dumps(dict(version=1,output='',right=True,position=.5,held=[[(root/files[0][0]).as_uri(),now]], owned=files)))
+          PY
+          with_noctalia '
+            set -euo pipefail
+            nested_shell=$!
+            test "$(readlink -f "/proc/$nested_shell/exe")" = "$(readlink -f "$NOCTALIA")"
+            WAIT_S=10
+            wait_for "already expired capture did not clear on Shell startup" test ! -e "$SHELF_SEED/Shelf-test-expired.txt"
+            test -e "$SHELF_SEED/Shelf-test-scheduled.txt"
+            WAIT_S=35
+            wait_for "scheduled capture did not clear during this Shell session" test ! -e "$SHELF_SEED/Shelf-test-scheduled.txt"
+            retained() { jq -e "(.held|length)==1 and (.owned|length)==1 and .owned[0][0]==\"Shelf-test-held.txt\"" "$SHELF_MANIFEST" >/dev/null; }
+            wait_for "manifest did not preserve the held capture alone" retained
+            test "$(cat "$SHELF_SEED/unrelated.txt")" = unchanged
+            test "$(cat "$SHELF_SEED/Shelf-test-held.txt")" = fixture-held
+            kill -KILL "$nested_shell"; wait "$nested_shell" || true
+          '
+          with_noctalia '
+            set -euo pipefail
+            test "$(cat "$SHELF_SEED/Shelf-test-held.txt")" = fixture-held
+            test "$(cat "$SHELF_SEED/unrelated.txt")" = unchanged
+            restored() { "$ANDROMEDA" layers --json | jq -e "any(.. | objects; .namespace? == \"andromeda-shelf\" and .mapped)" >/dev/null; }
+            wait_for "retained item not exposed after restart" restored
+          '
+          echo "PASS expiry and restart"
+          EXPIRY
+          cat > tests/e2e/audit_transfer_clipboard.sh <<'CLIP'
+          #!/usr/bin/env bash
+          # Private session only; no live clipboard is observed or changed.
+          set -euo pipefail
+          OUT=$(realpath -m "${OUT:?}")
+          source "$(dirname "$0")/lib.sh"
+          boot_headless 1
+          export ANDROMEDA_LOG_LEVEL=debug
+          with_noctalia '
+            set -euo pipefail
+            WAIT_S=8
+            printf %s "fixture-A-first" > "$RUNTIME/a"
+            printf %s "fixture-B-replacement" > "$RUNTIME/b"
+            same() { timeout 1s wl-paste --no-newline --type text/plain > "$RUNTIME/pasted" 2>/dev/null && cmp -s "$RUNTIME/pasted" "$1"; }
+            n=$(wc -l < "$OUT/noctalia.log")
+            wl-copy --foreground --type text/plain < "$RUNTIME/a" & owner_a=$!
+            wait_for "initial selection not copied" same "$RUNTIME/a"
+            wait_for "Shell did not capture A" log_since "$OUT/noctalia.log" "$n" "clipboard history size="
+            n=$(wc -l < "$OUT/noctalia.log")
+            wl-copy --foreground --type text/plain < "$RUNTIME/b" & owner_b=$!
+            wait_for "replacement selection not copied" same "$RUNTIME/b"
+            wait_for "Shell did not capture B" log_since "$OUT/noctalia.log" "$n" "clipboard history size="
+            gone_a() { ! kill -0 "$owner_a" 2>/dev/null; }
+            wait_for "superseded owner still running" gone_a
+            n=$(wc -l < "$OUT/noctalia.log")
+            kill -TERM "$owner_b"; wait "$owner_b" || true
+            wait_for "Shell did not adopt newest after owner exit" log_since "$OUT/noctalia.log" "$n" "adopted orphaned selection"
+            wait_for "pasted result stale after newest owner exit" same "$RUNTIME/b"
+          '
+          echo "PASS clipboard owner replacement, exit and real paste"
+          CLIP
+          for f in tests/e2e/audit_transfer_*.sh; do bash -n "$f"; done
+          python3 -m py_compile tests/e2e/audit_transfer_gtk.py
+      - name: Prepare headless renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          # Use the same public AWS mirror as the verified Shelf jobs.
+          builder=$(mktemp "$PWD/tools/.files-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-files-launch-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard \
+            pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
+            python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+      - name: Build the actual Shell, compositor and Files plus selected unit fixtures
+        id: build
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-files-launch-verify \
+            bash -eux -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data \
+            --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled \
+            -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor \
+            2>&1 | tee files-launch-proof/compositor-configure.log
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so shelf_test clipboard_service_test pipe_io_test
+          tools/build-libghostty.sh
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
+          tools/build.sh ninja -j4 -C apps/files/build andromeda-files drop_job_handoff_test
+          BUILD
+      - name: Exercise ordinary clipboard, accepted and declined GTK drops, and retained Shelf items
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'MATRIX'
+          set -u
+          fail=0
+          meson test -C shell/build-debug --no-rebuild shelf clipboard_service pipe_io || fail=1
+          meson test -C apps/files/build --no-rebuild drop_job_handoff || fail=1
+          for test in reject expiry clipboard; do
+            log="/tmp/native-transfer-$test.log"
+            if OUT="/tmp/native-transfer-$test" timeout --kill-after=6s 195s bash "tests/e2e/audit_transfer_$test.sh" >"$log" 2>&1; then
+              echo "PASS $test"
+            else
+              echo "FAIL $test"; fail=1
+              # Print fixed checkpoints only. No fixture content, clipboard data or screenshots leave the runner.
+              for category in "did not start" "initial selection not copied" "Shell did not capture A" "replacement selection not copied" "Shell did not capture B" "superseded owner still running" "Shell did not adopt newest" "pasted result stale" "already expired capture" "scheduled capture did not clear" "manifest did not preserve" "retained item not exposed" "could not close before GTK" "GTK target missing" "drag did not finish" "successful drop left" "did not remove" "did not deliver"; do
+                if grep -Fq "$category" "$log"; then echo "checkpoint: $category"; fi
+              done
+            fi
+          done
+          exit "$fail"
+          MATRIX
