@@ -93,6 +93,15 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
   wifiSignIn->setOnBack(backToWifi);
   control_center::WifiSignInDetailPage* signInPage = wifiSignIn.get();
   m_tabs[tabIndex(TabId::DetailWifiSignIn)] = std::move(wifiSignIn);
+  auto wifiScan = std::make_unique<control_center::WifiScanDetailPage>(
+      services.network, backToWifi,
+      [this, signInPage](const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill) {
+        signInPage->open(ap, prefill);
+        selectTab(TabId::DetailWifiSignIn, /*animated=*/true);
+        PanelManager::instance().refresh();
+      });
+  wifiScan->setOnBack(backToWifi);
+  m_tabs[tabIndex(TabId::DetailWifiScan)] = std::move(wifiScan);
   addDetail(TabId::DetailWifi,
             std::make_unique<control_center::WifiDetailPage>(
                 services.network, services.hotspot, openFromWifi(TabId::DetailWifiNetwork),
@@ -101,7 +110,8 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
                   signInPage->open(ap);
                   selectTab(TabId::DetailWifiSignIn, /*animated=*/true);
                   PanelManager::instance().refresh();
-                }));
+                },
+                openFromWifi(TabId::DetailWifiScan)));
   auto wifiOther = std::make_unique<control_center::WifiOtherDetailPage>(services.network, backToWifi);
   wifiOther->setOnBack(backToWifi);
   m_tabs[tabIndex(TabId::DetailWifiOther)] = std::move(wifiOther);
@@ -522,8 +532,8 @@ std::vector<ControlCenterPanel::LauncherTabEntry> ControlCenterPanel::visibleTab
   out.reserve(kTabCount - 1);
   for (const auto& meta : kTabs) {
     if (meta.id == TabId::Quick || meta.id == TabId::DetailSearch || meta.id == TabId::DetailWifiNetwork
-        || meta.id == TabId::DetailWifiOther || meta.id == TabId::DetailWifiSignIn || meta.id == TabId::DetailWifiShare
-        || !isTabFeatureAvailable(meta.id)) {
+        || meta.id == TabId::DetailWifiOther || meta.id == TabId::DetailWifiSignIn || meta.id == TabId::DetailWifiScan
+        || meta.id == TabId::DetailWifiShare || !isTabFeatureAvailable(meta.id)) {
       continue;
     }
     out.push_back({.key = meta.key, .titleKey = meta.titleKey, .glyph = meta.glyph});
@@ -582,6 +592,7 @@ ControlCenterPanel::TabId ControlCenterPanel::backTarget(TabId tab) const noexce
   case TabId::DetailWifiNetwork:
   case TabId::DetailWifiOther:
   case TabId::DetailWifiSignIn:
+  case TabId::DetailWifiScan:
     return TabId::DetailWifi;
   default:
     return TabId::Quick;

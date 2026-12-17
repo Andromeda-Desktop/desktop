@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace process {
@@ -23,6 +24,8 @@ namespace process {
     bool timedOut = false;
     bool outTruncated = false;
     bool errTruncated = false;
+    // {fd, bytes the child wrote to it until exit} for each RunOptions::extraOutputs entry, in that order.
+    std::vector<std::pair<int, std::string>> extraOutputs;
 
     operator bool() const { return exitCode == 0 && !timedOut; }
   };
@@ -61,6 +64,10 @@ namespace process {
     // AsyncProcessManager only: each entry is fed to the child on its fd like stdinData, then EOF, and wiped once
     // sent. The start fails when an fd is below 3 or listed twice.
     std::vector<InputFd> extraInputs;
+    // AsyncProcessManager only: fds the child writes to (a result line beside binary stdout); the bytes land in
+    // RunResult::extraOutputs, capped by maxOutputBytes each. The start fails when an fd is below 3, listed twice, or
+    // also in extraInputs.
+    std::vector<int> extraOutputs;
   };
 
   [[nodiscard]] bool commandExists(const char* name);

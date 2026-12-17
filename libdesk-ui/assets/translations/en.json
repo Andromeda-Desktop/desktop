@@ -818,6 +818,7 @@
         "sign-in": "Sign in",
         "status": "Status",
         "status-connected": "Connected",
+        "join-with-qr": "Join with QR",
         "other-network": "Other network…",
         "other-networks": "Other networks",
         "other-subtitle": "For a network that does not show its name",
@@ -963,6 +964,33 @@
       "time-to-empty": "{time} remaining",
       "time-to-full": "{time} until full",
       "unknown-device": "Unknown device"
+    },
+    "scan": {
+      "choose-picture": "Choose a picture…",
+      "failed": "The scan stopped before it finished",
+      "found-subtitle": "Found a network",
+      "join": "Join {ssid}",
+      "join-failed": "Could not join {ssid}",
+      "no-camera": "No camera found",
+      "no-camera-body": "Choose a picture of the code.",
+      "no-code": "No code found in this picture",
+      "not-wifi": "This code is not a Wi-Fi network",
+      "picture-title": "Choose a picture of the code",
+      "picture-too-large": "This picture is too large",
+      "picture-unreadable": "This picture could not be read",
+      "scan-again": "Scan again",
+      "sub": {
+        "eap": "Work or school account",
+        "hidden": "Hidden network",
+        "open": "Open network",
+        "password-included": "password included",
+        "password-missing": "no password in the code",
+        "wep": "WEP",
+        "wpa": "WPA2",
+        "wpa3": "WPA3"
+      },
+      "subtitle": "Hold the code up to the camera",
+      "title": "Join with QR"
     },
     "screen-time": {
       "back": "Back",

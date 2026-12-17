@@ -47,10 +47,12 @@ namespace control_center {
   public:
     WifiDetailPage(INetworkService* network, NmHotspot* hotspot, std::function<void()> openNetworkDetails,
                    std::function<void()> openShare, std::function<void()> openHotspot,
-                   std::function<void()> openOtherNetwork, std::function<void(const AccessPointInfo&)> openSignIn)
+                   std::function<void()> openOtherNetwork, std::function<void(const AccessPointInfo&)> openSignIn,
+                   std::function<void()> openScan)
         : m_network(network), m_hotspot(hotspot), m_openNetworkDetails(std::move(openNetworkDetails)),
           m_openShare(std::move(openShare)), m_openHotspot(std::move(openHotspot)),
-          m_openOtherNetwork(std::move(openOtherNetwork)), m_openSignIn(std::move(openSignIn)) {}
+          m_openOtherNetwork(std::move(openOtherNetwork)), m_openSignIn(std::move(openSignIn)),
+          m_openScan(std::move(openScan)) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
 
@@ -73,6 +75,7 @@ namespace control_center {
     std::function<void()> m_openHotspot;
     std::function<void()> m_openOtherNetwork;
     std::function<void(const AccessPointInfo&)> m_openSignIn;
+    std::function<void()> m_openScan;
     Toggle* m_toggle = nullptr;
     Input* m_password = nullptr;
     bool m_active = false;
@@ -122,6 +125,8 @@ namespace control_center {
     WifiSignInDetailPage(INetworkService* network, std::function<void()> back);
     // Shows the sheet for `ap`; the caller then selects this page.
     void open(const AccessPointInfo& ap);
+    // The same with the account details a scanned code carried.
+    void open(const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill);
     void setActive(bool active) override;
     [[nodiscard]] std::string headerTitle() const override;
     [[nodiscard]] std::string headerSubtitle() const override;

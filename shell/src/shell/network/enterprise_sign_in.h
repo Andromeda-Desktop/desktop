@@ -51,8 +51,17 @@ namespace network_sign_in {
     // profile, or whose saved profile was just refused.
     [[nodiscard]] static bool needsSheet(const INetworkService& network, const AccessPointInfo& ap);
 
+    // What a scanned code already says about the sign-in; each field is optional.
+    struct Prefill {
+      std::string identity;
+      std::string anonymousIdentity;
+      std::string method; // PEAP, TTLS or TLS in any case; another name is ignored
+    };
+
     // Opens the sheet for `ap` with an empty form; an earlier form is wiped first.
     void open(const AccessPointInfo& ap);
+    // Like open(ap), with the fields of `prefill` filled in. A method the network cannot use is ignored.
+    void open(const AccessPointInfo& ap, const Prefill& prefill);
     // Wipes the typed secrets and closes the sheet.
     void close();
     [[nodiscard]] bool isOpen() const noexcept { return !m_ap.ssid.empty(); }

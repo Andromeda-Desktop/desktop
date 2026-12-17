@@ -446,6 +446,23 @@ size_small = 96.0    # Hotspot: the code beside the network name
 padding_small = 12.0
 gap_small = 16.0     # code to text
 
+[component.scan]  # Join with QR (Control Center detail page): the camera view and the card over it; fixed colours, like a viewfinder
+camera_height = 256.0
+camera_top = "#3a4350ff"    # the view before the first frame, top
+camera_bottom = "#1d232bff" # ... and bottom
+mark = 36.0                 # one corner mark of the viewfinder
+mark_stroke = 4.0
+mark_radius = 12.0          # the mark's outer corner
+mark_inset_v = 48.0         # mark to the view's top and bottom edge
+mark_inset_h = 82.0         # mark to the view's left and right edge
+mark_color = "#ffffffe6"
+hit_height = 64.0           # the found-network card over the view
+hit_padding = 16.0
+hit_gap = 12.0              # symbol to text
+hit_fill = "#ffffffe6"
+hit_ink = "#16161cff"
+hit_sub = "#55555cff"
+
 [component.tile]
 height = 56.0
 radius = "= component.sheet.radius - component.sheet.padding"

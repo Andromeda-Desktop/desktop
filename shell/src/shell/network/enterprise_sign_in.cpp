@@ -17,7 +17,9 @@
 #include "ui/style.h"
 #include "util/secure_wipe.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -175,6 +177,27 @@ namespace network_sign_in {
     m_mode = passwordAllowed() ? Mode::Password : Mode::Certificate;
     m_focusRequest = m_mode == Mode::Password ? FocusRequest::Identity : FocusRequest::None;
     m_builtKey.clear();
+  }
+
+  void EnterpriseSignIn::open(const AccessPointInfo& ap, const Prefill& prefill) {
+    open(ap);
+    m_identity = prefill.identity;
+    m_anonymous = prefill.anonymousIdentity;
+    std::string method = prefill.method;
+    std::ranges::transform(method, method.begin(), [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+    if (method == "TLS") {
+      if (certificateAllowed()) {
+        m_mode = Mode::Certificate;
+        m_focusRequest = FocusRequest::None;
+      }
+    } else if (passwordAllowed() && m_mode == Mode::Password) {
+      if (method == "PEAP") {
+        m_eap = EapMethod::Peap;
+      } else if (method == "TTLS") {
+        m_eap = EapMethod::Ttls;
+      }
+    }
+    m_optionsOpen = m_mode == Mode::Password && (!m_anonymous.empty() || m_eap != EapMethod::Peap);
   }
 
   void EnterpriseSignIn::close() {

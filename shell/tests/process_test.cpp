@@ -245,6 +245,84 @@ namespace {
     return ok;
   }
 
+  bool asyncCapturesExtraOutputFds() {
+    process::RunOptions options;
+    options.extraOutputs = {5, 3};
+    options.extraInputs.push_back({.fd = 4, .data = "four"});
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool done = false;
+    process::RunResult result;
+    process::RunCallbacks callbacks{.onExit = [&](process::RunResult r) {
+      std::scoped_lock lock(mutex);
+      result = std::move(r);
+      done = true;
+      cv.notify_all();
+    }};
+    bool ok = expect(
+        process::runAsync(
+            {"/bin/sh", "-c", "printf three >&3; printf five >&5; cat <&4 >&5; printf stdout"}, std::move(callbacks),
+            options
+        ),
+        "extra output command did not launch"
+    );
+    std::unique_lock lock(mutex);
+    ok = expect(waitPumping(lock, std::chrono::seconds(5), [&] { return done; }), "extra output command timed out") && ok;
+    lock.unlock();
+    ok = expect(result.out == "stdout", "stdout was mixed with the extra outputs") && ok;
+    ok = expect(result.extraOutputs.size() == 2, "RunResult did not list both extra outputs") && ok;
+    if (result.extraOutputs.size() == 2) {
+      ok = expect(
+               result.extraOutputs[0].first == 5 && result.extraOutputs[0].second == "fivefour",
+               "fd 5 bytes did not reach RunResult"
+           )
+           && ok;
+      ok = expect(
+               result.extraOutputs[1].first == 3 && result.extraOutputs[1].second == "three",
+               "fd 3 bytes did not reach RunResult"
+           )
+           && ok;
+    }
+
+    process::RunOptions capped;
+    capped.extraOutputs = {3};
+    capped.maxOutputBytes = 4;
+    done = false;
+    process::RunResult cappedResult;
+    process::RunCallbacks cappedCallbacks{.onExit = [&](process::RunResult r) {
+      std::scoped_lock guard(mutex);
+      cappedResult = std::move(r);
+      done = true;
+      cv.notify_all();
+    }};
+    ok = expect(
+             process::runAsync({"/bin/sh", "-c", "printf 0123456789 >&3"}, std::move(cappedCallbacks), capped),
+             "capped extra output command did not launch"
+         )
+         && ok;
+    lock.lock();
+    ok = expect(waitPumping(lock, std::chrono::seconds(5), [&] { return done; }), "capped extra output timed out")
+         && ok;
+    lock.unlock();
+    ok = expect(
+             cappedResult.extraOutputs.size() == 1 && cappedResult.extraOutputs[0].second == "0123",
+             "an extra output was not capped by maxOutputBytes"
+         )
+         && ok;
+
+    const auto refuses = [](std::vector<int> outputs, std::vector<process::InputFd> inputs) {
+      process::RunOptions bad;
+      bad.extraOutputs = std::move(outputs);
+      bad.extraInputs = std::move(inputs);
+      return !process::runAsync({"/bin/true"}, process::RunCallbacks{.onExit = [](process::RunResult) {}}, bad);
+    };
+    ok = expect(refuses({2}, {}), "an extra output below fd 3 should not launch") && ok;
+    ok = expect(refuses({4, 4}, {}), "two extra outputs on one fd should not launch") && ok;
+    ok = expect(refuses({4}, {{.fd = 4, .data = "x"}}), "an fd listed as input and output should not launch") && ok;
+    return ok;
+  }
+
   bool stringCommandsSupportShellComposition() {
     const auto result = process::runShellSync("printf first && printf second");
     bool ok = expect(result.exitCode == 0, "composed shell command failed");
@@ -392,6 +470,7 @@ int main() {
   ok = syncAppliesEnvOverrides() && ok;
   ok = asyncFeedsStdinAndEnv() && ok;
   ok = asyncFeedsExtraInputFds() && ok;
+  ok = asyncCapturesExtraOutputFds() && ok;
   ok = stringCommandsSupportShellComposition() && ok;
   ok = detachedAsyncInheritsLaunchEnvironment() && ok;
   ok = detachedMissingBinaryReturnsFalse() && ok;

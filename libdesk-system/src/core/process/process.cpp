@@ -1021,6 +1021,12 @@ namespace process {
       std::size_t offset = 0;
     };
     std::vector<ExtraInput> extraIn;
+    struct ExtraOutput {
+      int target = -1; // the fd number in the child
+      int fd = -1;     // read end here
+      std::string data;
+    };
+    std::vector<ExtraOutput> extraOut;
     std::string out;
     std::string err;
     bool outTruncated = false;
@@ -1092,6 +1098,19 @@ namespace process {
       }
       parkFrom = std::max(parkFrom, fd + 1);
     }
+    for (std::size_t i = 0; i < options.extraOutputs.size(); ++i) {
+      const int fd = options.extraOutputs[i];
+      const bool repeated = std::ranges::any_of(
+          options.extraOutputs.begin(), options.extraOutputs.begin() + static_cast<std::ptrdiff_t>(i),
+          [fd](int other) { return other == fd; }
+      );
+      const bool alsoInput =
+          std::ranges::any_of(options.extraInputs, [fd](const InputFd& input) { return input.fd == fd; });
+      if (fd < 3 || repeated || alsoInput) {
+        return false;
+      }
+      parkFrom = std::max(parkFrom, fd + 1);
+    }
 
     int outPipe[2] = {-1, -1};
     int errPipe[2] = {-1, -1};
@@ -1105,9 +1124,14 @@ namespace process {
 
     int inSock[2] = {-1, -1};
     std::vector<std::array<int, 2>> extraSock(options.extraInputs.size(), std::array<int, 2>{-1, -1});
+    std::vector<std::array<int, 2>> extraPipe(options.extraOutputs.size(), std::array<int, 2>{-1, -1});
     const auto closeInputs = [&] {
       closePipe(inSock);
       for (auto& pair : extraSock) {
+        closeFd(pair[0]);
+        closeFd(pair[1]);
+      }
+      for (auto& pair : extraPipe) {
         closeFd(pair[0]);
         closeFd(pair[1]);
       }
@@ -1125,7 +1149,15 @@ namespace process {
         return false;
       }
     }
-    std::vector<int> parked(options.extraInputs.size(), -1);
+    for (auto& pair : extraPipe) {
+      if (::pipe2(pair.data(), O_CLOEXEC) != 0) {
+        closePipe(outPipe);
+        closePipe(errPipe);
+        closeInputs();
+        return false;
+      }
+    }
+    std::vector<int> parked(options.extraInputs.size() + options.extraOutputs.size(), -1);
 
     const pid_t pid = ::fork();
     if (pid < 0) {
@@ -1155,8 +1187,19 @@ namespace process {
           ::_exit(127);
         }
       }
-      for (std::size_t i = 0; i < parked.size(); ++i) {
+      for (std::size_t i = 0; i < extraPipe.size(); ++i) {
+        parked[extraSock.size() + i] = ::fcntl(extraPipe[i][1], F_DUPFD_CLOEXEC, parkFrom);
+        if (parked[extraSock.size() + i] < 0) {
+          ::_exit(127);
+        }
+      }
+      for (std::size_t i = 0; i < extraSock.size(); ++i) {
         if (::dup2(parked[i], options.extraInputs[i].fd) < 0) {
+          ::_exit(127);
+        }
+      }
+      for (std::size_t i = 0; i < extraPipe.size(); ++i) {
+        if (::dup2(parked[extraSock.size() + i], options.extraOutputs[i]) < 0) {
           ::_exit(127);
         }
       }
@@ -1184,6 +1227,11 @@ namespace process {
     for (std::size_t i = 0; i < extraSock.size(); ++i) {
       closeFd(extraSock[i][0]);
       child->extraIn.push_back({.fd = extraSock[i][1], .data = std::move(options.extraInputs[i].data)});
+    }
+    for (std::size_t i = 0; i < extraPipe.size(); ++i) {
+      closeFd(extraPipe[i][1]);
+      (void)setNonBlocking(extraPipe[i][0]);
+      child->extraOut.push_back({.target = options.extraOutputs[i], .fd = extraPipe[i][0]});
     }
     // A failed pidfd_open (old kernel, pid already reaped) just falls back to the bounded poll
     // interval pollTimeoutMs() advertises whenever a child has no pidfd.
@@ -1272,6 +1320,11 @@ namespace process {
           fds.push_back(pollfd{.fd = input.fd, .events = POLLOUT, .revents = 0});
         }
       }
+      for (const auto& output : child->extraOut) {
+        if (output.fd >= 0) {
+          fds.push_back(pollfd{.fd = output.fd, .events = POLLIN, .revents = 0});
+        }
+      }
     }
   }
 
@@ -1300,6 +1353,9 @@ namespace process {
         // Safe to call even when nothing is ready: a non-blocking read just returns EAGAIN.
         drainAvailable(child.outFd, child.out, child.maxOutputBytes, &child.outTruncated, stdOutCallback);
         drainAvailable(child.errFd, child.err, child.maxOutputBytes, &child.errTruncated, stdErrCallback);
+        for (auto& output : child.extraOut) {
+          drainAvailable(output.fd, output.data, child.maxOutputBytes);
+        }
 
         if (!child.exited) {
           child.exited = waitNoHang(child.pid, child.exitCode);
@@ -1337,6 +1393,12 @@ namespace process {
         // Final drain: the last bytes may have arrived exactly at exit.
         drainAvailable(child.outFd, child.out, child.maxOutputBytes, &child.outTruncated, stdOutCallback);
         drainAvailable(child.errFd, child.err, child.maxOutputBytes, &child.errTruncated, stdErrCallback);
+        std::vector<std::pair<int, std::string>> extraOutputs;
+        for (auto& output : child.extraOut) {
+          drainAvailable(output.fd, output.data, child.maxOutputBytes);
+          closeFd(output.fd);
+          extraOutputs.emplace_back(output.target, std::move(output.data));
+        }
         closeFd(child.outFd);
         closeFd(child.errFd);
         closeFd(child.inFd);
@@ -1354,7 +1416,7 @@ namespace process {
                   std::move(child.callbacks),
                   RunResult{
                       child.exitCode, std::move(child.out), std::move(child.err), timedOut, child.outTruncated,
-                      child.errTruncated
+                      child.errTruncated, std::move(extraOutputs)
                   }
               }
           );

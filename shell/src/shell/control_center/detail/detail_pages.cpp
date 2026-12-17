@@ -502,6 +502,7 @@ namespace control_center {
 
   std::vector<DetailPage::FooterButton> WifiDetailPage::footerButtons() {
     std::vector<FooterButton> buttons;
+    buttons.push_back({tr("control-center.detail.wifi.join-with-qr"), m_openScan, "scan"});
     if (m_network != nullptr && m_network->supportsHiddenJoin()) {
       buttons.push_back({tr("control-center.detail.wifi.other-network"), m_openOtherNetwork});
     }
@@ -684,6 +685,11 @@ namespace control_center {
 
   void WifiSignInDetailPage::open(const AccessPointInfo& ap) {
     m_signIn.open(ap);
+    requestRebuild();
+  }
+
+  void WifiSignInDetailPage::open(const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill) {
+    m_signIn.open(ap, prefill);
     requestRebuild();
   }
 
