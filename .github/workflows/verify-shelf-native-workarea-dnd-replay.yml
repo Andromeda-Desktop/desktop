@@ -1,0 +1,664 @@
+# Disposable branch-only build; remove the workflow after recording the result.
+name: Native integration of Shelf and reliability PRs
+on:
+  push:
+    branches: [ci/shelf-four-pr-main-6d2a51a8-20261217]
+    paths: [.github/workflows/verify-shelf-native-workarea-dnd-replay.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Construct the pinned local-only integration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-shelf-native-workarea-dnd-replay.yml
+          cat > "$RUNNER_TEMP/shelf-integration.patch" <<'INTEGRATION_PATCH'
+          diff --git a/shell/src/shell/panel/panel_manager.cpp b/shell/src/shell/panel/panel_manager.cpp
+          --- a/shell/src/shell/panel/panel_manager.cpp
+          +++ b/shell/src/shell/panel/panel_manager.cpp
+          @@ -1757,6 +1757,11 @@
+             // Disable input during close animation; the window below gets keyboard focus back now, not when the spring settles.
+             m_inputDispatcher.setSceneRoot(nullptr);
+             if (m_layerSurface != nullptr) {
+          +    if (m_activePanelId == "shelf") {
+          +      // The fading layer remains mapped. Commit an empty region now so the next real press hits
+          +      // the Dock (or other surface below it), even when keyboard interactivity is already None.
+          +      m_layerSurface->setClickThrough(true);
+          +    }
+               m_layerSurface->setKeyboardInteractivity(LayerShellKeyboard::None);
+             }
+             m_attachedOpenAnimationPending = false;
+          @@ -4357,7 +4362,7 @@
+               } else if (availH > 0 && (m_panelFillHeight || m_panelVisualHeight > static_cast<std::uint32_t>(availH))) {
+                 m_panelVisualHeight = static_cast<std::uint32_t>(availH);
+               }
+          -    if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
+          +    if (mayRestorePanelInputRegion()) {
+                 m_surface->setInputRegion({InputRect{
+                     m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(m_panelVisualHeight)
+                 }});
+          @@ -4505,13 +4510,18 @@
+                     mode.slot.y + static_cast<int>(std::lround((mode.slot.height - h) * mode.anchorY)), w, h};
+           }
+           
+          +bool PanelManager::mayRestorePanelInputRegion() const {
+          +  return m_surface != nullptr && !m_outgoingDragInputSuspended
+          +      && !(m_activePanelId == "shelf" && m_lifecycle.closing());
+          +}
+          +
+           void PanelManager::applyModeCardRect(InputRect rect) {
+             m_modeCard->current = rect;
+             m_panelInsetX = rect.x;
+             m_panelInsetY = rect.y;
+             m_panelVisualWidth = static_cast<std::uint32_t>(rect.width);
+             m_panelVisualHeight = static_cast<std::uint32_t>(rect.height);
+          -  if (m_surface != nullptr && !m_outgoingDragInputSuspended) m_surface->setInputRegion({rect});
+          +  if (mayRestorePanelInputRegion()) m_surface->setInputRegion({rect});
+             if (m_panelOutputInputRect) {
+               *m_panelOutputInputRect = {static_cast<int>(m_panelSurfaceOrigin[0]) + rect.x,
+                                         static_cast<int>(m_panelSurfaceOrigin[1]) + rect.y, rect.width, rect.height};
+          @@ -4654,7 +4664,7 @@
+             m_panelInsetY = m_contentFit.slotInsetY + offset;
+           
+             // Everything outside the scene that describes the panel's body follows the card.
+          -  if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
+          +  if (mayRestorePanelInputRegion()) {
+               m_surface->setInputRegion(
+                   {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(height)}}
+               );
+          diff --git a/shell/src/shell/panel/panel_manager.h b/shell/src/shell/panel/panel_manager.h
+          --- a/shell/src/shell/panel/panel_manager.h
+          +++ b/shell/src/shell/panel/panel_manager.h
+          @@ -296,6 +296,7 @@
+             bool morphCardHeight(std::uint32_t target);
+             [[nodiscard]] InputRect modeCardRect(std::int32_t width, std::int32_t height) const;
+             void configureModeCardSlot(std::uint32_t backingWidth, std::uint32_t backingHeight);
+          +  [[nodiscard]] bool mayRestorePanelInputRegion() const;
+             void applyModeCardRect(InputRect rect);
+           
+             // Set while the surface opened with the compositor scale motion: the transform its close returns to.
+          diff --git a/shell/meson.build b/shell/meson.build
+          --- a/shell/meson.build
+          +++ b/shell/meson.build
+          @@ -495,6 +495,7 @@
+             'src/notification/focus_triggers.cpp',
+             'src/notification/notification_display_name.cpp',
+             'src/notification/notification_history_store.cpp',
+          +  'src/notification/verification_code.cpp',
+             'src/pipewire/pipewire_service.cpp',
+             'src/pipewire/pipewire_error.cpp',
+             'src/pipewire/audio_glyphs.cpp',
+          @@ -1314,6 +1315,7 @@
+               'dock_launch',
+               'dock_pinned_apps',
+               'dock_preview',
+          +    'dock_shelf',
+               'dock_shelf_press',
+               'dock_slide',
+               'dock_state',
+          @@ -1495,6 +1497,7 @@
+               'launcher_settings',
+               'menu_provider',
+               'notification_center_model',
+          +    'verification_code',
+               'link_commands',
+             ]
+           
+          diff --git a/shell/src/system/desktop_entry_launch.cpp b/shell/src/system/desktop_entry_launch.cpp
+          --- a/shell/src/system/desktop_entry_launch.cpp
+          +++ b/shell/src/system/desktop_entry_launch.cpp
+          @@ -4,6 +4,7 @@
+           #include "core/deferred_call.h"
+           #include "core/log.h"
+           #include "core/shared_worker.h"
+          +#include "dbus/bus_thread.h"
+           #include "dbus/name_owner_watch.h"
+           #include "core/process/process.h"
+           #include "system/desktop_entry.h"
+          @@ -19,6 +20,7 @@
+           #include <map>
+           #include <memory>
+           #include <mutex>
+          +#include <optional>
+           #include <sdbus-c++/sdbus-c++.h>
+           #include <set>
+           #include <string>
+          @@ -253,13 +255,30 @@
+                 constexpr auto kIface = "org.freedesktop.Application";
+                 // As the forward in libdesk-app: under load a running app can take seconds to open its window.
+                 constexpr auto kActivateTimeout = std::chrono::seconds(5);
+          -      auto& proxy = m_apps[options.dbusAppId];
+          -      if (proxy == nullptr) {
+          -        proxy = sdbus::createProxy(
+          -            *m_connection, sdbus::ServiceName{options.dbusAppId},
+          -            sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
+          -        );
+          +      std::optional<sdbus::AsyncMethodInvoker> call;
+          +      try {
+          +        auto& proxy = m_apps[options.dbusAppId];
+          +        if (proxy == nullptr) {
+          +          proxy = sdbus::createProxy(
+          +              *m_connection, sdbus::ServiceName{options.dbusAppId},
+          +              sdbus::ObjectPath{dbusObjectPathForAppId(options.dbusAppId)}
+          +          );
+          +        }
+          +        call.emplace(proxy->callMethodAsync(options.desktopActionId.empty() ? "Activate" : "ActivateAction"));
+          +        call->onInterface(kIface).withTimeout(kActivateTimeout);
+          +        const auto platformData = dbusPlatformData(options.activationToken);
+          +        if (options.desktopActionId.empty()) {
+          +          call->withArguments(platformData);
+          +        } else {
+          +          call->withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData);
+          +        }
+          +      } catch (const sdbus::Error& error) {
+          +        kLog.warn("dbus activation of '{}' could not be prepared ({}); falling back to Exec",
+          +                  options.dbusAppId, error.getMessage());
+          +        missing();
+          +        return;
+                 }
+          +
+                 auto onReply = [appId = options.dbusAppId, attempt = options.attempt,
+                                 missing = std::move(missing)](std::optional<sdbus::Error> error) {
+                   if (!error) {
+          @@ -267,27 +286,21 @@
+                     return;
+                   }
+                   if (desktop_entry_launch::mayFallbackToExec(error->getName())) {
+          -          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec", appId, std::string_view(error->getName()));
+          +          kLog.debug("dbus activation of '{}' found no app ({}); falling back to Exec",
+          +                     appId, std::string_view(error->getName()));
+                     missing();
+                   } else {
+          -          if (attempt) attempt->stage = Stage::Unconfirmed;
+          +          if (attempt) attempt->accepted(Stage::Bus, Stage::Unconfirmed);
+                     kLog.warn("dbus activation of '{}' did not finish: {}", appId, error->what());
+                   }
+                 };
+                 if (options.attempt && !options.attempt->begin(Stage::Bus)) return;
+          -      const auto platformData = dbusPlatformData(options.activationToken);
+          -      if (options.desktopActionId.empty()) {
+          -        proxy->callMethodAsync("Activate")
+          -            .onInterface(kIface)
+          -            .withTimeout(kActivateTimeout)
+          -            .withArguments(platformData)
+          -            .uponReplyInvoke(std::move(onReply));
+          -      } else {
+          -        proxy->callMethodAsync("ActivateAction")
+          -            .onInterface(kIface)
+          -            .withTimeout(kActivateTimeout)
+          -            .withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData)
+          -            .uponReplyInvoke(std::move(onReply));
+          +      try {
+          +        (void)call->uponReplyInvoke(std::move(onReply));
+          +      } catch (const sdbus::Error& error) {
+          +        // The transport may throw after submission. Never issue a second launch.
+          +        if (options.attempt) options.attempt->accepted(Stage::Bus, Stage::Unconfirmed);
+          +        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
+                 }
+               }
+           
+          @@ -324,7 +337,7 @@
+                       }
+                     }
+                 );
+          -      m_connection->enterEventLoopAsync();
+          +      m_loop = std::make_unique<BusThread>(*m_connection);
+                 std::vector<std::string> names;
+                 m_dbus->callMethod("ListNames").onInterface(busname::kDaemon).storeResultsTo(names);
+                 const std::lock_guard lock(m_mutex);
+          @@ -336,6 +349,7 @@
+               }
+           
+               std::unique_ptr<sdbus::IConnection> m_connection;
+          +    std::unique_ptr<BusThread> m_loop;
+               std::unique_ptr<sdbus::IProxy> m_dbus;
+               std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_apps;
+               std::mutex m_mutex;
+          @@ -363,13 +377,7 @@
+                   execLater();
+                   return;
+                 }
+          -      try {
+          -        bus->activate(options, execLater);
+          -      } catch (const sdbus::Error& error) {
+          -        // Do not let proxy construction or a transport exception terminate the shared worker.
+          -        if (options.attempt) options.attempt->stage = Stage::Unconfirmed;
+          -        kLog.warn("could not confirm activation of '{}': {}", options.dbusAppId, error.what());
+          -      }
+          +      bus->activate(options, execLater);
+               });
+               return true;
+             }
+          INTEGRATION_PATCH
+          git fetch --no-tags origin 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf 70e82fe24ea7f65cf0328102381f347011033dc1 21a15a44a6b78996cca14fef651052a7f42bd4c2 38ab8919183314a181aa66d02740b0436405157c
+          git config user.name "Andromeda integration CI"
+          git config user.email "ci@invalid.example"
+          git checkout --detach 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
+          mkdir -p shelf-proof
+
+          merge_local() {
+            local ref="$1" expected="$2"
+            shift 2
+            local verdict=0
+            git merge --no-commit --no-ff "$ref" || verdict=$?
+            local conflicts
+            conflicts="$(git diff --name-only --diff-filter=U)"
+            if [[ -n "$conflicts" && "$conflicts" != "$expected" ]]; then
+              printf 'Unexpected conflicts for %s\n%s\n' "$ref" "$conflicts"
+              exit 1
+            fi
+            test "$verdict" -eq 0 || test -n "$conflicts"
+            local f
+            for f in "$@"; do
+              case "$f" in
+                shell/src/shell/panel/*) git restore --source=70e82fe24ea7f65cf0328102381f347011033dc1 --staged --worktree -- "$f" ;;
+                *) git restore --source=37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf --staged --worktree -- "$f" ;;
+              esac
+              git apply --include="$f" --check "$RUNNER_TEMP/shelf-integration.patch"
+              git apply --include="$f" "$RUNNER_TEMP/shelf-integration.patch"
+              git add -- "$f"
+            done
+            test -z "$(git diff --name-only --diff-filter=U)"
+            git diff --cached --check
+            git commit -m "Local native integration: ${ref:0:8}"
+          }
+
+          merge_local 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf shell/src/system/desktop_entry_launch.cpp shell/src/system/desktop_entry_launch.cpp
+          merge_local 70e82fe24ea7f65cf0328102381f347011033dc1 shell/src/shell/panel/panel_manager.cpp shell/src/shell/panel/panel_manager.cpp shell/src/shell/panel/panel_manager.h
+          merge_local 21a15a44a6b78996cca14fef651052a7f42bd4c2 ''
+          merge_local 38ab8919183314a181aa66d02740b0436405157c shell/meson.build shell/meson.build
+          for ref in 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 70e82fe24ea7f65cf0328102381f347011033dc1 21a15a44a6b78996cca14fef651052a7f42bd4c2 38ab8919183314a181aa66d02740b0436405157c 37c81cc6a23c7ee0a92983cc2b7336b5a4f4cecf; do git merge-base --is-ancestor "$ref" HEAD; done
+          git log -1 --format="source=%H tree=%T" | tee shelf-proof/source.txt
+          cat > tests/e2e/.dock-shelf-integration.sh <<'DOCK_PROBE'
+          #!/usr/bin/env bash
+          # Temporary native smoke: real dock shows one Shelf; click it and use its Downloads tab.
+          set -euo pipefail
+          OUT=$(realpath -m "${OUT:-$PWD/artifacts/dock-shelf}")
+          source "$(dirname "$0")/lib.sh"
+          boot_headless 1
+          POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+          H=$RUNTIME/home
+          mkdir -p "$H/.local/share/applications" "$H/Downloads"
+          printf '%s\n' 'native Shelf proof' > "$H/Downloads/PRISM.txt"
+          cat > "$H/.local/share/applications/custom-downloads.desktop" <<'DESKTOP'
+          [Desktop Entry]
+          Type=Application
+          Name=My pinned Files shortcut
+          Exec=/usr/bin/true
+          Icon=folder
+          DESKTOP
+          config=$H/.config/andromeda/shell/config.toml
+          cat >> "$config" <<'CONFIG'
+          
+          [dock]
+          enabled = true
+          auto_hide = false
+          smart_auto_hide = false
+          pinned = ["custom-downloads"]
+          show_running = false
+          show_stacks = true
+          icon_size = 54
+          inactive_scale = 1.0
+          inactive_opacity = 1.0
+          magnification = false
+          CONFIG
+          
+          export ANDROMEDA_LOG_LEVEL=debug DESK_DOCK_GEOMETRY=1 DESK_SHELF_GEOMETRY=1
+          export ANDROMEDA_ASSETS_DIR=$ROOT/libdesk-ui/assets
+          export POINTER
+          shelf_geometry() {
+            local layer cx cy cw ch
+            layer=$("$ANDROMEDA" layers --json | jq -c '[.[] | select(.namespace == "noctalia-dock" and .mapped)][0]')
+            [[ "$layer" != null ]] || return 1
+            read -r cx cy cw ch <<< "$(grep -F 'dock item shelf:/held ' "$OUT/noctalia.log" | tail -1 | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}')"
+            [[ -n "${cx:-}" ]] || return 1
+            echo "$(( $(jq .x <<< "$layer") + cx )) $(( $(jq .y <<< "$layer") + cy )) $cw $ch"
+          }
+          shelf_crop() {
+            local png=$1 cx cy cw ch
+            read -r cx cy cw ch <<< "$(shelf_geometry)"
+            [[ -n "${cx:-}" && $cw == "$ch" && $cw -ge 24 ]] || return 1
+            stable_grim -g "$cx,$cy ${cw}x${ch}" "$png"
+          }
+          check_tile() {
+            python3 -c 'from PIL import Image; import sys; from statistics import mean
+          screen=Image.open(sys.argv[1]).convert("RGB")
+          ref=Image.open(sys.argv[2]).convert("RGBA")
+          assert screen.size==ref.size
+          distance=mean(sum(abs(a-b) for a,b in zip(p, q[:3]))/3 for p,q in zip(screen.getdata(), ref.getdata()) if q[3]>250)
+          print(f"SVG likeness error: {distance:.2f}")
+          assert distance < 30 if sys.argv[3]=="empty" else distance > 30' "$@"
+          }
+          export -f shelf_geometry shelf_crop check_tile
+          with_noctalia '
+            fail() { echo "FAIL: $*"; exit 1; }
+            WAIT_S=10
+            have_dock_item() { grep -Fq "dock item $1 " "$OUT/noctalia.log"; }
+            wait_for "Shelf tile missing with empty parked tray" have_dock_item shelf:/held
+            wait_for "user-pinned custom entry missing" have_dock_item custom-downloads
+            settle_shell
+            ! have_dock_item shelf:/downloads || fail "redundant Downloads tile emitted"
+            stable_grim "$OUT/dock-only.png"
+            read -r x y w h <<< "$(shelf_geometry)"
+            [[ $w == 54 && $h == 54 ]] || fail "unexpected native Shelf tile size"
+            shelf_crop "$OUT/empty-54.png"
+            rsvg-convert -w 54 -h 54 "$ANDROMEDA_ASSETS_DIR/dock/shelf.svg" -o "$OUT/reference-54.png"
+            check_tile "$OUT/empty-54.png" "$OUT/reference-54.png" empty
+            sx=$(( x + w / 2 ))
+            sy=$(( y + h / 2 ))
+            "$POINTER" 1280 720 move "$sx" "$sy" click 272
+            opened() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
+            wait_for "the Shelf did not open from the dock tile" opened
+            settle_shell
+            stable_grim "$OUT/shelf-open.png"
+            python3 -c "from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.resize((im.width*2,im.height*2), Image.Resampling.LANCZOS).save(sys.argv[2])" "$OUT/shelf-open.png" "$OUT/shelf-open-ocr.png"
+            tesseract "$OUT/shelf-open-ocr.png" stdout --psm 11 tsv > "$OUT/shelf-open.tsv" 2> "$OUT/ocr.log"
+            read -r dx dy <<< "$(awk -F "\t" "tolower(\$12)==\"downloads\"{print int((\$7+\$9/2)/2),int((\$8+\$10/2)/2);exit}" "$OUT/shelf-open.tsv")"
+            [[ -n "${dx:-}" && -n "${dy:-}" ]] || fail "Downloads tab was not found in the open Shelf image"
+            "$POINTER" 1280 720 move "$dx" "$dy" click 272
+            have_prism() {
+              grim "$OUT/shelf-downloads.png"
+              python3 -c "from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.resize((im.width*2,im.height*2), Image.Resampling.LANCZOS).save(sys.argv[2])" "$OUT/shelf-downloads.png" "$OUT/shelf-downloads-ocr.png"
+              tesseract "$OUT/shelf-downloads-ocr.png" stdout --psm 11 > "$OUT/shelf-downloads.txt" 2>> "$OUT/ocr.log"
+              grep -iq "prism" "$OUT/shelf-downloads.txt"
+            }
+            wait_for "the Downloads tab did not show the native file" have_prism
+            echo "PASS single empty Shelf tile, custom pinned entry retained, Downloads opens inside Shelf"
+            cp "$OUT/noctalia.log" "$OUT/noctalia-enabled.log"
+          '
+          
+          sed -i 's/^icon_size = 54$/icon_size = 40/' "$config"
+          with_noctalia '
+            WAIT_S=10
+            wait_for "40px Shelf tile missing" grep -Fq "dock item shelf:/held " "$OUT/noctalia.log"
+            settle_shell
+            read -r x y w h <<< "$(shelf_geometry)"
+            [[ $w == 40 && $h == 40 ]]
+            shelf_crop "$OUT/empty-40.png"
+            rsvg-convert -w 40 -h 40 "$ANDROMEDA_ASSETS_DIR/dock/shelf.svg" -o "$OUT/reference-40.png"
+            check_tile "$OUT/empty-40.png" "$OUT/reference-40.png" empty
+            echo "PASS empty Shelf art renders at a second native dock size"
+          '
+          
+          mkdir -p "$H/.local/state/andromeda/shell" "$H/Held"
+          python3 - "$H" <<'PY_STATE'
+          from pathlib import Path
+          from PIL import Image
+          import json, sys, time
+          home=Path(sys.argv[1])
+          held=[]
+          for i, color in enumerate(('#ff3344','#ffdd11','#7222ff')):
+              png=home/'Held'/f'sample-{i}.png'
+              Image.new('RGB',(96,96),color).save(png)
+              held.append((png.as_uri(), int(time.time())))
+          (home/'.local/state/andromeda/shell/shelf.json').write_text(json.dumps(dict(version=1,output='',right=True,position=.5,held=held,owned=[])))
+          PY_STATE
+          sed -i 's/^icon_size = 40$/icon_size = 54/' "$config"
+          with_noctalia '
+            WAIT_S=10
+            wait_for "Shelf tile missing after loading three held items" grep -Fq "dock item shelf:/held " "$OUT/noctalia.log"
+            settle_shell
+            shelf_crop "$OUT/held-54.png"
+            check_tile "$OUT/held-54.png" "$OUT/reference-54.png" held
+            read -r x y w h <<< "$(shelf_geometry)"
+            "$POINTER" 1280 720 move "$((x+w/2))" "$((y+h/2))" click 272
+            wait_for "parked drawer lost three files" grep -Eq "shelf geometry 3 [0-9]+ [0-9]+" "$OUT/noctalia.log"
+            stable_grim "$OUT/shelf-held.png"
+            echo "PASS held previews replace empty Shelf logo and three files remain accessible"
+          '
+          
+          sed -i 's/^show_stacks = true$/show_stacks = false/' "$config"
+          with_noctalia '
+            fail() { echo "FAIL: $*"; exit 1; }
+            WAIT_S=10
+            wait_for "custom pinned entry missing when built-in tile disabled" grep -Fq "dock item custom-downloads " "$OUT/noctalia.log"
+            settle_shell
+            stable_grim "$OUT/dock-disabled.png"
+            ! grep -Eq "dock item shelf:/(downloads|held) " "$OUT/noctalia.log" || fail "disabled built-in tile emitted"
+            echo "PASS disabled Shelf tile stays hidden; custom pinned entry remains"
+          '
+          DOCK_PROBE
+          cat > tests/e2e/.edge-shelf-integration.sh <<'EDGE_PROBE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          OUT=$(realpath -m "${OUT:-$PWD/shelf-edge-proof/native}")
+          source tests/e2e/lib.sh
+          POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+          TARGET=$ROOT/tests/e2e/dnd_app.py
+          boot_headless 1
+          H=$RUNTIME/home
+          mkdir -p "$H/Docs"
+          echo "held original" > "$H/Docs/held.txt"
+          printf '\n[dock]\nenabled = false\n' >> "$H/.config/andromeda/shell/config.toml"
+          export H POINTER TARGET STATE=$H/.local/state/andromeda/shell/shelf.json DESK_SHELF_GEOMETRY=1
+          
+          with_noctalia '
+            set -euo pipefail
+            WAIT_S=12
+            fail() { echo "FAIL: $1"; "$ANDROMEDA" layers --json; "$ANDROMEDA" windows --json; cat "$STATE" 2>/dev/null || true; }
+            ptr() { "$POINTER" 1280 720 "$@" > /dev/null; }
+            opened() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
+            closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
+            pill() {
+              "$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"andromeda-shelf\" and .mapped and .w == 64)][0] // empty"
+            }
+            hidden() { "$ANDROMEDA" layers --json | jq -e "all(.[]; .namespace != \"andromeda-shelf\" or (.mapped | not))" > /dev/null; }
+            GDK_BACKEND=wayland python3 -I "$TARGET" shelf-edge-source "$H/Docs/held.txt" > "$OUT/source.log" 2>&1 &
+            item() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-edge-source\")][0] // empty"; }
+            foreground() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.active? == true and .title? == \"shelf-edge-source\")][0].id | select(length > 0)"; }
+            wait_for "GTK source not mapped" item
+            tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
+            settle_shell
+            w=$(item)
+            x=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") / 4 ))
+            y=$(( $(jq .y <<< "$w") + $(jq .h <<< "$w") / 2 ))
+            approach() {
+              ptr move "$x" "$y" pause 200 press 272 move "$((x+20))" "$y" pause 250 move 920 360 pause 450 \
+                  move 1198 360 pause 300 move 1200 360 pause 180 "$@"
+            }
+            approach release 272
+            wait_for "GTK source did not park the original file" jq -e "(.held | length)==1 and (.held[0][0] | endswith(\"/Docs/held.txt\"))" "$STATE"
+            wait_for "dock-off pill not mapped" pill
+            stable_grim "$OUT/pill.png"
+            edge=$(pill)
+            edge_x=$(jq .x <<< "$edge"); edge_y=$(jq .y <<< "$edge")
+            hide_x=$((edge_x + 44)); hide_y=$((edge_y + 68))
+            body_x=$((edge_x + 32)); body_y=$((edge_y + 38))
+            held_before=$(jq -c .held "$STATE")
+            before=$(foreground)
+            ptr move "$hide_x" "$hide_y" press 272 move "$body_x" "$body_y" release 272
+            pill
+            closed
+            [[ "$(foreground)" == "$before" ]]
+            ptr move "$hide_x" "$hide_y" click 272
+            wait_for "pill did not hide on explicit click" hidden
+            closed
+            [[ "$(foreground)" == "$before" ]]
+            [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+            "$ANDROMEDA" layers --json > "$OUT/hidden-layers.json"
+            stable_grim "$OUT/dismissed.png"
+            ptr mod logo tap 52 mod none
+            wait_for "Super+. did not show Shelf after pill was hidden" opened
+            wait_for "Shelf lost its held item" grep -F "shelf geometry 1 " "$OUT/noctalia.log"
+            stable_grim "$OUT/reopened.png"
+            ptr tap 1
+            wait_for "Escape did not close Shelf" closed
+            hidden
+            approach move 920 360 pause 450 release 272
+            wait_for "next incoming drag did not restore dock-off pill" pill
+            [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
+            test -f "$H/Docs/held.txt"
+            stable_grim "$OUT/returned.png"
+          '
+          echo "PASS native edge dismiss, exact held file, keyboard reopen, and incoming drag restore"
+          EDGE_PROBE
+          bash -n tests/e2e/.dock-shelf-integration.sh tests/e2e/.edge-shelf-integration.sh
+          python3 tools/core-check.py
+          bash -n tests/e2e/shelf_expanded_browse.sh
+          bash -n tests/e2e/shelf_tray_layout.sh
+          bash -n tests/e2e/files_shelf.sh
+          bash -n tests/e2e/lib.sh
+          bash -n tests/e2e/shelf_native_motion_probe.sh
+      - name: Build Ubuntu 26.04 toolchain
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.shelf-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-shelf-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev libsqlite3-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" shelf-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M shelf-test
+          DOCKER
+      - name: Build Andromeda and Shell
+        id: build
+        run: |
+          mkdir -p shelf-proof
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-verify \
+            bash -eux -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/pointer-client 2>&1 | tee shelf-proof/compositor-build.log
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so shelf_test dock_launch_test dock_launch_bus_test dock_shelf_test dock_shelf_press_test 2>&1 | tee shelf-proof/shell-build.log
+          tools/build.sh meson test -C shell/build-debug --no-rebuild --print-errorlogs shelf dock_launch dock_launch_bus dock_shelf dock_shelf_press | tee shelf-proof/unit.log
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 indexer/build indexer
+          tools/build.sh ninja -j4 -C indexer/build andromeda-index andromeda-index-extract index_core_test live_index_test 2>&1 | tee shelf-proof/index-build.log
+          tools/build.sh meson test -C indexer/build --no-rebuild --print-errorlogs index_core live_index serve | tee shelf-proof/index-tests.log
+          BUILD
+      - name: Park, reopen and clear at two scales
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eux -o pipefail <<'REPLAY'
+          failed=0
+          for scale in 1.0 1.25; do
+            OUT="$PWD/shelf-proof/tray-$scale" SHELF_TEST_SCALE="$scale" \
+              timeout -k 12s 110s bash tests/e2e/shelf_tray_layout.sh 2>&1 | tee "shelf-proof/tray-$scale.log" || failed=1
+          done
+          exit "$failed"
+          REPLAY
+      - name: Replay one host, stable anchor, real motion and foreground restore
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eux -o pipefail <<'REPLAY'
+          failed=0
+          OUT="$PWD/shelf-proof/morph-normal" SHELF_TEST_REQUIRE_MORPH=1 \
+            timeout -k 12s 180s bash tests/e2e/shelf_native_motion_probe.sh 2>&1 | tee shelf-proof/morph-normal.log || failed=1
+          OUT="$PWD/shelf-proof/morph-reduced" SHELF_TEST_REQUIRE_MORPH=1 SHELF_TEST_REDUCE=1 SHELF_TEST_BG=light \
+            timeout -k 12s 180s bash tests/e2e/shelf_native_motion_probe.sh 2>&1 | tee shelf-proof/morph-reduced.log || failed=1
+          exit "$failed"
+          REPLAY
+      - name: Replay work area, real indexed search and overlapping GTK drag
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eux -o pipefail <<'REPLAY'
+          failed=0
+          OUT="$PWD/shelf-proof/gtk-index-browse" \
+            timeout -k 12s 180s bash tests/e2e/shelf_expanded_browse.sh 2>&1 | tee shelf-proof/gtk-index-browse.log || failed=1
+          OUT="$PWD/shelf-proof/narrow-header" SHELF_TEST_HEADER_ONLY=1 SHELF_TEST_NARROW=1 \
+            timeout -k 12s 95s bash tests/e2e/shelf_expanded_browse.sh 2>&1 | tee shelf-proof/narrow-header.log || failed=1
+          exit "$failed"
+          REPLAY
+      - name: Replay unchanged full Files Shelf regression
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-verify \
+            bash -eux -o pipefail <<'REPLAY'
+          git config --global --add safe.directory /src
+          tools/build-libghostty.sh
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
+          tools/build.sh ninja -j4 -C apps/files/build andromeda-files 2>&1 | tee shelf-proof/files-build.log
+          OUT="$PWD/shelf-proof/parked" timeout -k 12s 180s bash tests/e2e/files_shelf.sh 2>&1 | tee shelf-proof/parked.log
+          OUT="$PWD/shelf-proof/files-search" timeout -k 12s 120s bash tests/e2e/files_search.sh 2>&1 | tee shelf-proof/files-search.log
+          REPLAY
+      - name: Replay edge dismissal and unified Dock icon
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eux -o pipefail <<'REPLAY'
+          failed=0
+          OUT="$PWD/shelf-proof/dock-combined" timeout -k 12s 240s bash tests/e2e/.dock-shelf-integration.sh \
+            2>&1 | tee shelf-proof/dock-combined.log || failed=1
+          OUT="$PWD/shelf-proof/edge-combined" timeout -k 12s 180s bash tests/e2e/.edge-shelf-integration.sh \
+            2>&1 | tee shelf-proof/edge-combined.log || failed=1
+          exit "$failed"
+          REPLAY
+      - name: Replay when the shell does not bind native glass capability
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eux -o pipefail <<'REPLAY'
+          git config --global --add safe.directory /src
+          file=libdesk-ui/src/wayland/wayland_connection.cpp
+          trap 'git restore -- "$file"' EXIT
+          test "$(grep -Fc 'if (interfaceName == dsk_surface_manager_v1_interface.name) {' "$file")" -eq 1
+          sed -i '/if (interfaceName == dsk_surface_manager_v1_interface.name) {/a\    return; // verification only: emulate compositor without this capability' "$file"
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so 2>&1 | tee shelf-proof/no-glass-build.log
+          failed=0
+          OUT="$PWD/shelf-proof/no-glass-wide" SHELF_TEST_HEADER_ONLY=1 \
+            timeout -k 12s 95s bash tests/e2e/shelf_expanded_browse.sh 2>&1 | tee shelf-proof/no-glass-wide.log || failed=1
+          OUT="$PWD/shelf-proof/no-glass-narrow" SHELF_TEST_HEADER_ONLY=1 SHELF_TEST_NARROW=1 \
+            timeout -k 12s 95s bash tests/e2e/shelf_expanded_browse.sh 2>&1 | tee shelf-proof/no-glass-narrow.log || failed=1
+          OUT="$PWD/shelf-proof/no-glass-gtk" SHELF_TEST_LOCAL_ONLY=1 \
+            timeout -k 12s 140s bash tests/e2e/shelf_expanded_browse.sh 2>&1 | tee shelf-proof/no-glass-gtk.log || failed=1
+          if grep -q '^shelf card-frame ' shelf-proof/no-glass-{wide,narrow,gtk}/noctalia.log; then
+            echo 'FAIL: mode-card animation ran without the native sheet capability'; failed=1
+          fi
+          exit "$failed"
+          REPLAY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shelf-morph-controls
+          path: |
+            shelf-proof/
+            !shelf-proof/morph-normal/**
+            !shelf-proof/morph-reduced/**
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shelf-morph-normal
+          path: shelf-proof/morph-normal/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shelf-morph-reduced
+          path: shelf-proof/morph-reduced/
