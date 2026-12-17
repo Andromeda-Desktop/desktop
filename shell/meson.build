@@ -1596,6 +1596,19 @@ if build_tests
   )
   dbus_run_session = find_program('dbus-run-session', required: false)
   if dbus_run_session.found()
+    manual_hibernate_exe = executable('manual_hibernate_integration_test',
+      sources: files('tests/manual_hibernate_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('manual_hibernate_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', manual_hibernate_exe.full_path(),
+      ],
+      depends: manual_hibernate_exe,
+    )
     test('secret_collection_probe_integration',
       dbus_run_session,
       args: ['--', secret_collection_probe_integration_exe.full_path()],

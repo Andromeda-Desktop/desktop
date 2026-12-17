@@ -2214,6 +2214,9 @@
       "suspend-then-hibernate": "Sleep then Hibernate"
     },
     "errors": {
+      "hibernate-authorization-incomplete": "Authorization wasn't completed. The system did not start hibernation.",
+      "hibernate-result-unknown": "Couldn't confirm that the system accepted this sleep request.",
+      "hibernate-unavailable": "This sleep mode isn't available right now.",
       "lock-body": "The session lock protocol is not available.",
       "lock-title": "Lock unavailable"
     }
