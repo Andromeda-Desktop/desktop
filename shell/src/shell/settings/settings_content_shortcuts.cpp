@@ -102,6 +102,7 @@ namespace settings {
         static const std::map<std::string, std::string, std::less<>> kPanels{
             {"launcher", "Launcher"},         {"clipboard", "Clipboard"},
             {"control-center", "Control Center"}, {"notifications", "Notifications"},
+            {"notification-center", "Notifications"},
             {"session", "Power Menu"},        {"wallpaper", "Wallpaper"},
             {"shelf", "Files Shelf"},
             {"display-mode", "Display Mode"},
@@ -358,7 +359,7 @@ namespace settings {
     std::vector<Choice> actionChoices(const SettingsShortcutsContext& ctx, std::string_view category) {
       static constexpr std::array<std::string_view, 26> kShell{
           "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
-          "panel-toggle control-center", "panel-toggle notifications",  "panel-toggle session",
+          "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
           "panel-open wallpaper",        "settings-open",               "activity-open",
           "window-switcher",             "session lock",                "screenshot-region",
           "screenshot-fullscreen",       "screenshot-window",           "screenshot-annotate",
