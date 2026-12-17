@@ -126,7 +126,12 @@ public:
   [[nodiscard]] std::uint64_t changeSerial() const noexcept;
   [[nodiscard]] ClipboardPersistenceState persistenceState() const noexcept;
   [[nodiscard]] bool persistenceMigrationPending() const noexcept;
-  [[nodiscard]] std::size_t addPollFds(std::vector<pollfd>& fds) const;
+  struct PollTicket {
+    enum class Kind { Read, Write };
+    Kind kind;
+    std::uint64_t generation;
+  };
+  void addPollFds(std::vector<pollfd>& fds, std::vector<PollTicket>& tickets) const;
   // The poll source has to advertise an immediate timeout while this is set:
   // adoption is only flushed from dispatchPollEvents, and a NULL selection
   // leaves the service with no fd to wake on.
@@ -196,7 +201,7 @@ public:
   void setChangeCallback(ChangeCallback callback);
   void setPersistenceChangeCallback(ChangeCallback callback);
   void dispatchReadEvents(short revents);
-  void dispatchPollEvents(const std::vector<pollfd>& fds, std::size_t startIdx, std::size_t count);
+  void dispatchPollEvents(const std::vector<pollfd>& fds, std::size_t startIdx, std::span<const PollTicket> tickets);
 
   // Protocol callback entrypoints used by the generated listeners.
   void handleDataOffer(void* offer);
@@ -216,6 +221,7 @@ private:
 
   struct ActiveRead {
     int fd = -1;
+    std::uint64_t generation = 0;
     void* offer = nullptr;
     std::string mimeType;
     std::vector<std::uint8_t> buffer;
@@ -242,6 +248,7 @@ private:
 
   struct ActiveWrite {
     int fd = -1;
+    std::uint64_t generation = 0;
     void* source = nullptr;
     std::shared_ptr<const std::vector<std::uint8_t>> data;
     std::size_t offset = 0;
@@ -338,7 +345,7 @@ private:
   bool copyData(std::vector<std::string> mimeTypes, std::vector<std::uint8_t> data);
   bool copyData(std::vector<std::string> mimeTypes, std::shared_ptr<const std::vector<std::uint8_t>> data);
   bool queueOutgoingWrite(void* source, int fd, std::shared_ptr<const std::vector<std::uint8_t>> data);
-  void dispatchWriteEvents(int fd, short revents);
+  void dispatchWriteEvents(int fd, std::uint64_t generation, short revents);
   void drainOutgoingWrite(std::size_t index);
   void closeActiveWrite(std::size_t index);
   void notifyChanged() const;
@@ -350,6 +357,7 @@ private:
 
   std::vector<OfferState> m_offers;
   void* m_selectionOffer = nullptr;
+  std::uint64_t m_nextPollGeneration = 1;
   ActiveRead m_activeRead;
   std::vector<OutgoingSource> m_outgoingSources;
   std::vector<ActiveWrite> m_activeWrites;
