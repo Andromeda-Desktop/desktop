@@ -1,6 +1,7 @@
 #include "files_app.h"
 
 #include "app/app_notifier.h"
+#include "app/single_instance.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "dbus/session_bus.h"
@@ -64,9 +65,8 @@ namespace {
   }
 } // namespace
 
-FilesApp::FilesApp(bool picker, bool service)
-    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker),
-      m_service(service) {
+FilesApp::FilesApp(bool picker)
+    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker) {
   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
   i18n::Service::instance().addDomain("terminal", ANDROMEDA_TERMINAL_TRANSLATIONS_DIR); // the terminal pane (libdesk-term)
 }
@@ -199,11 +199,9 @@ void FilesApp::startup() {
     m_linkShare->setChanged([this] { refreshPlaces(); });
     m_fileManager = std::make_unique<FileManager1>(
         *bus(), [this](FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId) {
+          SingleInstance::requireLiveOwner(quitting());
           showFromFileManager(show, uris, startupId);
         });
-  }
-  if (m_service) {
-    m_idleQuit.start(std::chrono::minutes(2), [this] { quitWhenIdle(); });
   }
 }
 
@@ -598,7 +596,6 @@ void FilesApp::windowClosed(AppWindow& window) {
 
 FilesWindow& FilesApp::openWindow(const fs::path& location) {
   m_nextLocation = location;
-  m_hadWindow = true;
   // GVolumeMonitor starts the gvfs monitors over D-Bus: after the first frame, never in the picker.
   if (!m_picker && m_drives == nullptr) {
     m_drivesStart.start(std::chrono::milliseconds(300), [this] {
@@ -609,7 +606,10 @@ FilesWindow& FilesApp::openWindow(const fs::path& location) {
     });
   }
   AppWindow& window = createWindow();
-  window.open();
+  if (!window.open()) {
+    // Keep the reference valid for this dispatch, but never retain a failed toplevel as a usable window.
+    closeWindow(window);
+  }
   return *m_windows.at(&window);
 }
 
@@ -623,9 +623,6 @@ FilesWindow* FilesApp::activeFilesWindow() const {
 }
 
 void FilesApp::activate(const std::string& activationToken) {
-  if (m_service && !m_hadWindow) { // the activation start itself; the request that started us opens the window
-    return;
-  }
   if (m_picker) {
     return;
   }
@@ -673,7 +670,10 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
     const bool folder = fs::is_directory(path, ec);
     const fs::path dir = folder ? path : path.parent_path();
     // A window that already shows the folder comes to the front instead of a second one.
-    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) { return entry.second->location() == dir; });
+    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
+      return entry.first->isOpen() && !entry.second->isPicker() && !entry.second->isPhotos()
+          && entry.second->location() == dir;
+    });
     AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;
     FilesWindow& w = window != nullptr ? *shown->second : openWindow(dir);
     if (window == nullptr) {

@@ -46,8 +46,7 @@ public:
   };
 
   // picker: `andromeda-files --picker`, the FileChooser portal service (app id dev.andromeda.Files.Picker).
-  // service: started by D-Bus activation of org.freedesktop.FileManager1; it opens no window of its own.
-  FilesApp(bool picker, bool service = false);
+  explicit FilesApp(bool picker);
   ~FilesApp() override;
 
   [[nodiscard]] DirectoryWatcher& watcher() noexcept { return m_watcher; }
@@ -94,8 +93,7 @@ protected:
   AppWindow& createWindow() override;
   void windowClosed(AppWindow& window) override;
   void gpuLost() override;
-  // A service start quits with its last window once it opened one (idle quit covers a start with no request).
-  [[nodiscard]] bool quitWithLastWindow() const override { return !m_picker && (!m_service || m_hadWindow); }
+  [[nodiscard]] bool quitWithLastWindow() const override { return !m_picker; }
   [[nodiscard]] bool hideWhenClosed() const override { return true; }
 
 private:
@@ -131,8 +129,6 @@ private:
   IndexSearch m_index;
   std::unique_ptr<FileManager1> m_fileManager;
   std::unique_ptr<LinkShare> m_linkShare;
-  bool m_service = false;
-  bool m_hadWindow = false;
   // pickFiles requests by id; ids start high so they never meet a portal request id.
   std::map<std::uint64_t, std::function<void(std::vector<std::filesystem::path>)>> m_localPicks;
   std::uint64_t m_nextLocalPick = std::uint64_t{1} << 62;

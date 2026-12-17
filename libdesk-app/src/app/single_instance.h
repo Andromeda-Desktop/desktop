@@ -19,6 +19,7 @@ public:
     Primary,   // this process owns the name and serves the interface
     Forwarded, // another process owns it and took the request; exit now
     Alone,     // no session bus: run without single-instance
+    AlreadyRunning, // service bootstrap only: the owner receives the actual request from D-Bus
   };
 
   struct Handlers {
@@ -28,6 +29,7 @@ public:
     // parameter: the string values of the action's parameter (s or as), else empty.
     std::function<void(const std::string& action, const std::vector<std::string>& parameter, const std::string& activationToken)>
         action;
+    std::function<bool()> quitting;
   };
 
   SingleInstance(SessionBus* bus, std::string appId);
@@ -38,7 +40,10 @@ public:
 
   // uris empty = Activate; a non-empty `action` forwards ActivateAction(action, uris) instead. The launch's
   // XDG_ACTIVATION_TOKEN goes along as platform data.
-  Role claim(const std::vector<std::string>& uris, Handlers handlers, const std::string& action = {});
+  Role claim(const std::vector<std::string>& uris, Handlers handlers, const std::string& action = {},
+             bool serviceStart = false);
+  // Reject before adopting a request. A sender can distinguish this from an ambiguous transport failure.
+  static void requireLiveOwner(bool quitting);
   // Before the app is built: true when the name has an owner and it took the request. Claims nothing.
   bool forwardIfRunning(const std::vector<std::string>& uris, const std::string& action);
 
@@ -46,8 +51,10 @@ public:
   [[nodiscard]] static std::string objectPathFor(std::string_view appId);
 
 private:
+  bool hasOwner() const;
   bool forward(const std::vector<std::string>& uris, const std::string& action);
   void serve();
+  void checkOwner() const;
 
   SessionBus* m_bus = nullptr;
   std::string m_appId;

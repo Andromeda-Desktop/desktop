@@ -7,7 +7,9 @@ namespace {
   // No session services: every launch runs alone, with the default appearance.
   class NoServices final : public AppServices {
   public:
-    bool claim(const std::vector<std::string>& /*uris*/, const std::string& /*action*/) override { return true; }
+    bool claim(const std::vector<std::string>& /*uris*/, const std::string& /*action*/, bool /*serviceStart*/) override {
+      return true;
+    }
     void attach(AppLoop& /*loop*/) override {}
     void detach(AppLoop& /*loop*/) override {}
     void processPendingEvents() override {}

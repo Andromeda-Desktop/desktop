@@ -170,10 +170,12 @@ void DeskApp::acceptDocumentOpens(std::function<bool(const std::vector<std::stri
   }
 }
 
-int DeskApp::run(int argc, char* argv[]) {
+int DeskApp::run(int argc, char* argv[]) { return run(argc, argv, {}); }
+
+int DeskApp::run(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
   std::optional<int> exit;
   try {
-    exit = start(argc, argv);
+    exit = start(argc, argv, serviceTimeout);
   } catch (const std::exception& e) {
     // GL setup failed, or the bus died while the start registered objects; a later bus loss quits through the loop.
     kLog.error("{} start: {}", m_info.id, e.what());
@@ -209,9 +211,11 @@ std::filesystem::path DeskApp::fontWarmupDir() {
   return cache.empty() ? cache : cache / "andromeda" / "font-warmup";
 }
 
-std::optional<int> DeskApp::start(int argc, char* argv[]) {
+std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
   initLogLevelOnce();
-  auto [uris, serviceStart, startAction, launchDocument] = parseLaunchArgs(argc, argv);
+  auto [uris, applicationService, startAction, launchDocument] = parseLaunchArgs(argc, argv);
+  if (applicationService) serviceTimeout = std::chrono::seconds(30);
+  const bool serviceStart = serviceTimeout.count() > 0 && uris.empty() && startAction.empty();
   i18n::Service::instance().setLanguage({});
 
   m_services = createAppServices(
@@ -234,9 +238,10 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
                 }
               },
           .sessionLost = [this] { quit(0); },
+          .quitting = [this] { return quitting(); },
       }
   );
-  if (!m_services->claim(uris, startAction)) {
+  if (!m_services->claim(uris, startAction, serviceStart)) {
     return 0;
   }
 
@@ -317,12 +322,11 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
     return m_exitCode;
   }
   auto* documents = m_loop.display().documentOpen();
-  if (serviceStart && uris.empty()) {
-    m_serviceQuit.start(std::chrono::seconds(30), [this] {
-      if (quitWithLastWindow()) {
-        quitWhenIdle();
-      }
-    });
+  if (serviceStart) {
+    // Never arm the idle-start timer over a window already opened during startup.
+    if (m_windows.empty() && quitWithLastWindow()) {
+      m_serviceQuit.start(serviceTimeout, [this] { quitWhenIdle(); });
+    }
   } else if (!startAction.empty()) {
     action(startAction, uris, launchToken);
   } else if (uris.empty() || (documents != nullptr && documents->bindLaunchSelection(uris, launchDocument))) {
@@ -332,8 +336,10 @@ std::optional<int> DeskApp::start(int argc, char* argv[]) {
   }
   m_phase = Phase::Started;
   for (auto& request : std::exchange(m_earlyRequests, {})) {
+    if (quitting()) return m_exitCode;
     request();
   }
+  if (quitting()) return m_exitCode;
   if (!serviceStart && m_windows.empty() && quitWithLastWindow()) {
     kLog.error("{} opened no window", m_info.id);
     return 1;
