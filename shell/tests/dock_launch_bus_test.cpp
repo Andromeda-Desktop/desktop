@@ -44,7 +44,7 @@ int main() {
   };
   wait(dispatch("late", Attempt::Clock::now()), Stage::NotSent);
   TEST_CHECK(calls == 0);
-  wait(dispatch("quit", Attempt::Clock::now() + 8s), Stage::Process);
+  wait(dispatch("quit", Attempt::Clock::now() + 8s), Stage::ProcessAccepted);
   TEST_CHECK(calls == 1);
   wait(dispatch("uncertain", Attempt::Clock::now() + 8s), Stage::Unconfirmed);
   TEST_CHECK(calls == 2);
@@ -53,7 +53,9 @@ int main() {
   TEST_CHECK(calls == 3);
   // A following request must still work after the delayed response. The previous
   // attempt remains unconfirmed, with no Exec on an ambiguous result.
-  wait(dispatch("quit", Attempt::Clock::now() + 8s), Stage::Process);
+  wait(dispatch("quit", Attempt::Clock::now() + 8s), Stage::ProcessAccepted);
   TEST_CHECK(calls == 4 && slow->stage == Stage::Unconfirmed);
+  wait(dispatch("accepted", Attempt::Clock::now() + 8s), Stage::BusAccepted);
+  TEST_CHECK(calls == 5);
   bus->leaveEventLoop();
 }

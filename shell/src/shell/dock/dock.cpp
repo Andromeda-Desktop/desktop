@@ -23,6 +23,7 @@
 #include "shell/dock/pinned_apps.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "system/app_identity.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "ui/app_icon_colorization.h"
@@ -382,7 +383,14 @@ namespace {
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 Dock::Dock() : m_transition(transitionHooks()) {}
-Dock::~Dock() = default;
+Dock::~Dock() { cancelLaunches(); }
+
+void Dock::cancelLaunches() {
+  m_launchFocus.cancel();
+  for (const auto& launch : m_launches) launch.attempt->retired = true;
+  m_launches.clear();
+  m_launchTimer.stop();
+}
 
 bool Dock::initialize(
     CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext,
@@ -576,6 +584,7 @@ void Dock::suppressDisplay() {
     return;
   }
   m_overlayDisplaySuppressed = true;
+  cancelLaunches();
   m_hadInstancesBeforeOverlaySuppress = !m_instances.empty();
   closeAllInstances();
 }
@@ -1684,20 +1693,31 @@ void Dock::tryFulfillPendingLaunchFocus() {
   const auto now = std::chrono::steady_clock::now();
   const auto focused = m_platform->focusedCompositorWindowId();
   std::vector<std::pair<std::string, Result>> notices;
-  std::optional<ToplevelInfo> raise;
-  std::erase_if(m_launches, [&](const auto& launch) {
+  std::vector<std::uint64_t> claims;
+  std::optional<std::pair<std::shared_ptr<desktop_entry_launch::Attempt>, ToplevelInfo>> joined;
+  std::erase_if(m_launches, [&](auto& launch) {
+    const bool current = launchOriginCurrent(launch);
+    if (!current) launch.attempt->retired = true;
     const auto windows = shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower, nullptr);
-    const auto result = launch.observe(windows, focused, !launch.exact && launchOriginCurrent(launch), now);
+    if (launch.attempt->stage == Stage::Join && current && now < launch.attempt->deadline) {
+      const auto& outputs = m_platform->outputs();
+      const auto output = std::ranges::find(outputs, launch.output, &WaylandOutput::name);
+      if (output != outputs.end()) {
+        const auto candidates = shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower,
+                                                               launch.localOnly ? output->output : nullptr);
+        if (candidates.size() == 1 && launch.canResolveJoin(candidates.front(), current, now)) {
+          launch.exactTarget = candidates.front().identifier;
+          launch.attempt->stage = Stage::Focus;
+          if (focused != launch.exactTarget) joined.emplace(launch.attempt, candidates.front());
+        }
+      }
+    }
+    const auto result = launch.observe(windows, focused, claims, now);
     if (result == Result::Waiting) return false;
-    if (result == Result::RaiseLegacy) {
-      const auto target = std::ranges::find_if(windows.rbegin(), windows.rend(), [&](const auto& window) {
-        return !window.exactIdentity && canActivateWindow(window) && !std::ranges::contains(launch.previous, window.order);
-      });
-      if (target != windows.rend()) raise = *target;
-    } else if (result != Result::Focused) {
+    if (result != Result::Focused && result != Result::Presented) {
       const auto stage = launch.attempt->stage.load();
       // Background/tray entries need not open a window. Files always does.
-      if (launch.expectWindow || stage == Stage::NotSent || stage == Stage::Unconfirmed) {
+      if ((launch.exact && launch.expectWindow) || stage == Stage::NotSent || stage == Stage::Unconfirmed) {
         kLog.warn("dock launch {} for '{}' did not confirm focus (stage {})", launch.attempt->id,
                   launch.idLower, static_cast<int>(stage));
         notices.emplace_back(launch.app, result);
@@ -1705,8 +1725,14 @@ void Dock::tryFulfillPendingLaunchFocus() {
     }
     return true;
   });
+  for (auto& launch : m_launches) {
+    launch.previous.insert(launch.previous.end(), claims.begin(), claims.end());
+  }
   scheduleLaunchDeadline();
-  if (raise) m_platform->activateToplevelInfo(*raise);
+  if (joined && !joined->first->retired
+      && m_platform->activateToplevelInfo(joined->second) != compositors::WindowActionResult::Submitted) {
+    joined->first->stage = Stage::Unconfirmed;
+  }
   for (const auto& [app, result] : notices) {
     notify::info("Andromeda", app, i18n::tr(result == Result::Unfocused ? "dock.launch-unfocused" : "dock.launch-unconfirmed"));
   }
@@ -1717,6 +1743,7 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
   pruneCachedToplevelHandles();
   using enum compositors::WindowActionResult;
   using Attempt = desktop_entry_launch::Attempt;
+  for (const auto& outstanding : m_launches) outstanding.attempt->retired = true;
   const auto ticket = m_launchFocus.begin();
   const auto* origin = m_platform->findOutputByWl(instance.output);
   shell::dock::LaunchObservation launch{
@@ -1730,6 +1757,7 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
       .initialFocus = m_platform->focusedCompositorWindowId(),
       .expectWindow = desktopEntryAppId(action.entry.id) == "dev.andromeda.Files",
       .exact = m_platform->hasExactWindowIdentity(),
+      .localOnly = shell::dock::dockFilterOutput(instance.config, instance.output) != nullptr,
   };
   const auto startObservation = [&] {
     m_launches.push_back(launch);
@@ -1781,6 +1809,23 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
     if (!windows.empty() && missing.size() == 2) return unconfirmed();
   }
 
+  if (launch.exact) {
+    std::vector<std::string> ext, ipc;
+    for (const auto& w : m_platform->wayland().extWindowsForApp(launch.idLower, launch.wmClassLower)) {
+      ext.push_back(w.identifier);
+    }
+    for (const auto& w : m_platform->workspaceWindowAssignments()) {
+      if (app_identity::matchesLower(StringUtils::toLower(w.appId), launch.idLower, launch.wmClassLower, {}))
+        ipc.push_back(w.windowId);
+    }
+    launch.recordPartial(ext, ipc);
+    if (!launch.partial.empty()) {
+      // Recheck on compositor publication; never Exec or focus by app-id on a partial join.
+      launch.attempt->stage = Attempt::Stage::Join;
+      startObservation();
+      return;
+    }
+  }
   // Existing windows on another output must not count as a new map.
   for (const auto& window : shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower, nullptr)) {
     launch.previous.push_back(window.order);
@@ -1800,7 +1845,10 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
   launchWithDockToken(*m_platform, *m_config, action.entry,
       [this, alive = std::weak_ptr(m_alive), launch, entry = action.entry](auto options) {
         if (alive.expired()) return;
-        if (!launchOriginCurrent(launch)) options.activationToken.clear();
+        if (launch.attempt->retired || !launchOriginCurrent(launch)) {
+          launch.attempt->stage = Attempt::Stage::NotSent;
+          return;
+        }
         options.attempt = launch.attempt;
         if (!desktop_entry_launch::launchEntry(entry, options)) {
           launch.attempt->stage = Attempt::Stage::NotSent;

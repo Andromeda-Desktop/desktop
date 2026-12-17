@@ -125,6 +125,7 @@ private:
   LatestRequest m_launchFocus;
   std::vector<shell::dock::LaunchObservation> m_launches;
   Timer m_launchTimer;
+  void cancelLaunches();
   void scheduleLaunchDeadline();
   [[nodiscard]] bool launchOriginCurrent(const shell::dock::LaunchObservation& launch) const;
 

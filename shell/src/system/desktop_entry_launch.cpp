@@ -263,6 +263,7 @@ namespace {
       auto onReply = [appId = options.dbusAppId, attempt = options.attempt,
                       missing = std::move(missing)](std::optional<sdbus::Error> error) {
         if (!error) {
+          if (attempt) attempt->accepted(Stage::Bus, Stage::BusAccepted);
           return;
         }
         if (desktop_entry_launch::mayFallbackToExec(error->getName())) {
@@ -389,7 +390,9 @@ namespace {
           const bool submitted = runAsSystemdService
               ? process::runAsyncAsSystemdService(args, name, token, workingDir, unconfirmed)
               : process::runAsync(args, token, workingDir);
-          if (!submitted) {
+          if (submitted) {
+            if (attempt) attempt->accepted(Stage::Process, Stage::ProcessAccepted);
+          } else {
             // May include an unknown appd outcome. Never retry a possible fork.
             unconfirmed();
             kLog.warn("could not confirm launch of '{}'", args.front());

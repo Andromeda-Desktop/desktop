@@ -18,19 +18,26 @@ namespace desktop_entry_launch {
   // or transient-unit submission is NOT proof of a window: only the compositor can confirm that.
   struct Attempt {
     using Clock = std::chrono::steady_clock;
-    enum class Stage { Waiting, Focus, Bus, Process, Unconfirmed, NotSent };
+    enum class Stage { Waiting, Join, Focus, Bus, BusAccepted, Process, ProcessAccepted, Unconfirmed, NotSent };
     const std::uint64_t id;
     const Clock::time_point deadline;
     std::atomic<Stage> stage{Stage::Waiting};
+    // Invalidate work still queued on the worker or waiting for a definite negative reply.
+    // An already submitted call is not revocable, and remains independently observable.
+    std::atomic<bool> retired{false};
 
-    Attempt(std::uint64_t id, Clock::time_point deadline) : id(id), deadline(deadline) {}
+    Attempt(std::uint64_t requestId, Clock::time_point expires) : id(requestId), deadline(expires) {}
     [[nodiscard]] bool begin(Stage next, Clock::time_point now = Clock::now()) {
-      if (now >= deadline) {
+      if (retired.load() || now >= deadline) {
         stage = Stage::NotSent;
         return false;
       }
       stage = next;
       return true;
+    }
+    void accepted(Stage pending, Stage ack) {
+      // An async service failure may race the synchronous submission return.
+      (void)stage.compare_exchange_strong(pending, ack);
     }
   };
 
