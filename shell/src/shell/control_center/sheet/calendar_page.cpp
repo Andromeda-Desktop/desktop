@@ -32,6 +32,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <wayland-client-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -480,6 +481,10 @@ void CalendarPage::doLayout(Renderer& renderer, float contentWidth, float bodyHe
   if (m_monthSlide == MonthSlide::Pending) {
     beginSlideIn();
   }
+  // Restore only after the first event list exists and its viewport has been sized.
+  if (m_eventsScroll != nullptr && m_restoreEventScrollOffset.has_value()) {
+    m_eventsScroll->requestScrollToOffset(*std::exchange(m_restoreEventScrollOffset, std::nullopt));
+  }
   m_rootLayout->layout(renderer);
   calendar_view::layoutEventLinkOverlays(m_eventListState);
 }
@@ -519,9 +524,11 @@ float CalendarPage::measureHeight(Renderer& renderer, float width) {
 
 void CalendarPage::setActive(bool active) {
   if (!active) {
+    m_activeScene.reset();
     m_eventFadeTimer.stop();
     return;
   }
+  m_activeScene = std::make_shared<int>(0);
   focusToday();
   if (!m_eventFadeTimer.active()) {
     m_eventFadeTimer.startRepeating(std::chrono::minutes{1}, [this] {
@@ -617,7 +624,23 @@ void CalendarPage::focusToday() {
   m_eventsDirty = true;
 }
 
+CalendarPage::Navigation CalendarPage::navigation() const {
+  return {{m_selectedYear, m_selectedMonth, m_selectedDay}, m_monthOffset,
+          m_eventsScroll != nullptr ? m_eventsScroll->scrollOffset() : 0.0F};
+}
+
+void CalendarPage::restoreNavigation(const Navigation& navigation) {
+  m_selectedYear = navigation.selected.year;
+  m_selectedMonth = navigation.selected.month;
+  m_selectedDay = navigation.selected.day;
+  m_monthOffset = navigation.monthOffset;
+  m_eventsDirty = true;
+  m_restoreEventScrollOffset = navigation.eventScrollOffset;
+}
+
 void CalendarPage::onClose() {
+  m_activeScene.reset();
+  m_restoreEventScrollOffset.reset();
   m_eventFadeTimer.stop();
   cancelMonthSlide();
   m_rootLayout = nullptr;
@@ -826,14 +849,16 @@ void CalendarPage::rebuild() {
             }
           },
       .onDateRightClicked =
-          [platform = m_platform](calendar_view::Date) {
-            // The panel closes once the calendar app started, if it is still the one that was clicked.
-            auto launch = [panelId = PanelManager::instance().activePanelId()](const std::string& token) {
-              if (desktop_entry_launch::launchDefaultForMimeType("text/calendar", token)
-                  && PanelManager::instance().isOpenPanel(panelId)) {
-                PanelManager::instance().closePanel();
+          [this](calendar_view::Date) {
+            // A late reply for an old scene may launch the app, but must not dismiss the replacement.
+            auto launch = [scene = std::weak_ptr(m_activeScene)](const std::string& token) {
+              if (desktop_entry_launch::launchDefaultForMimeType("text/calendar", token) && !scene.expired()) {
+                if (auto* manager = PanelManager::current(); manager != nullptr) {
+                  manager->closePanel();
+                }
               }
             };
+            auto* platform = m_platform;
             if (platform == nullptr) {
               launch({});
               return;

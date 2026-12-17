@@ -47,6 +47,7 @@ namespace control_center {
 
   class WifiDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return !m_passwordSsid.empty() || deferRebuild(); }
     WifiDetailPage(INetworkService* network, NmHotspot* hotspot, std::function<void()> openNetworkDetails,
                    std::function<void()> openShare, std::function<void()> openHotspot,
                    std::function<void()> openOtherNetwork, std::function<void(const AccessPointInfo&)> openSignIn,
@@ -96,6 +97,11 @@ namespace control_center {
     WifiOtherDetailPage(INetworkService* network, std::function<void()> back)
         : m_network(network), m_back(std::move(back)) {}
     ~WifiOtherDetailPage() override;
+    [[nodiscard]] bool holdsOutput() const override {
+      // Retarget recreates the page and setActive() resets its unsent form.
+      return !m_ssid.empty() || !m_psk.empty() || !m_error.empty()
+          || m_security != INetworkService::HiddenSecurity::Password;
+    }
     void setActive(bool active) override;
     [[nodiscard]] std::string headerSubtitle() const override;
 
@@ -190,6 +196,7 @@ namespace control_center {
   // read, a field takes it and the code follows the typed text.
   class WifiSharePage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return !m_typed.empty() || m_revealed; }
     WifiSharePage(INetworkService* network, ClipboardService* clipboard, std::function<void(std::string)> showToast)
         : m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)) {}
     [[nodiscard]] std::string headerTitle() const override;
@@ -235,6 +242,7 @@ namespace control_center {
   // The hotspot: its switch, the join code, the password and the devices on it.
   class HotspotDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return m_regenerating || !m_regenError.empty(); }
     HotspotDetailPage(NmHotspot* hotspot, INetworkService* network, ClipboardService* clipboard,
                       std::function<void(std::string)> showToast)
         : m_hotspot(hotspot), m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)) {}
@@ -269,6 +277,7 @@ namespace control_center {
 
   class BluetoothDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override;
     BluetoothDetailPage(BluetoothService* bluetooth, BluetoothAgent* agent) : m_bluetooth(bluetooth), m_agent(agent) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
@@ -377,6 +386,7 @@ namespace control_center {
   // `/` on the quick sheet: modules with a detail page and Wi-Fi networks that match the typed text.
   class SearchDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return !m_query.empty(); }
     SearchDetailPage(INetworkService* network, std::function<void(std::string_view)> openTab)
         : m_network(network), m_openTab(std::move(openTab)) {}
     void setActive(bool active) override;
@@ -418,6 +428,7 @@ namespace control_center {
   // page shows the state and cannot change it.
   class PhoneDetailPage final : public DetailPage {
   public:
+    [[nodiscard]] bool holdsOutput() const override { return m_reply != nullptr || m_focusReply; }
     PhoneDetailPage(LinkService* link, NotificationManager* notifications)
         : m_link(link), m_notifications(notifications) {}
     [[nodiscard]] std::string headerTitle() const override;

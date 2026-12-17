@@ -1506,6 +1506,10 @@ namespace control_center {
     return key;
   }
 
+  bool BluetoothDetailPage::holdsOutput() const {
+    return (m_agent != nullptr && m_agent->hasPendingRequest()) || deferRebuild();
+  }
+
   bool BluetoothDetailPage::deferRebuild() const {
     return m_code != nullptr
         && (!m_code->value().empty() || PanelManager::instance().inputDispatcher().focusedArea() == m_code->inputArea());

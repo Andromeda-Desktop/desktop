@@ -1145,6 +1145,10 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     if (instance->output != request.output || instance->surface == nullptr) {
       continue;
     }
+    if (panelId == "control-center" && !request.sourceBarName.empty()
+        && instance->barConfig.name != request.sourceBarName) {
+      continue;
+    }
     std::array<float, 4> r{};
     const Box* statusIsland = instance->islands[2];
     const bool vertical = instance->barConfig.position == "left" || instance->barConfig.position == "right";

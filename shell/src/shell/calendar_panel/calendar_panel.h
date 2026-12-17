@@ -3,6 +3,8 @@
 #include "shell/control_center/sheet/calendar_page.h"
 #include "shell/panel/panel.h"
 
+#include <optional>
+
 // Concept C calendar (proto overlays.js renderCal): the month card and today's events as two glass pieces in a 320
 // column under the island; the clock and the island's date open it.
 class CalendarPanel final : public Panel {
@@ -11,6 +13,8 @@ public:
       : m_page(config, calendar, nullptr, platform, CalendarPage::Layout::Pieces) {}
 
   void create() override;
+  [[nodiscard]] OutputPolicy outputPolicy() const override { return OutputPolicy::FollowTrigger; }
+  void beforeOutputRetarget() override;
   void onOpen(std::string_view context) override;
   void onClose() override;
   [[nodiscard]] bool handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override {
@@ -36,4 +40,5 @@ protected:
 
 private:
   CalendarPage m_page;
+  std::optional<CalendarPage::Navigation> m_navigationAtRetarget;
 };

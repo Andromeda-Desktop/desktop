@@ -30,8 +30,13 @@ public:
     doUpdate(renderer);
   }
   virtual void onFrameTick(float deltaMs) { (void)deltaMs; }
+  // Only an explicit trigger on another output can move an opted-in layer. A held interaction stays put.
+  enum class OutputPolicy { Shared, FollowTrigger, Hold };
+  [[nodiscard]] virtual OutputPolicy outputPolicy() const { return OutputPolicy::Shared; }
   virtual void onOpen(std::string_view context) { (void)context; }
   virtual void onClose() {}
+  // Snapshot interaction state before a same-panel output continuation tears down its scene.
+  virtual void beforeOutputRetarget() {}
   virtual void onIconThemeChanged() {}
   virtual void scrollFocusedInputIntoView(InputArea* area) { (void)area; }
   [[nodiscard]] virtual bool isContextActive(std::string_view context) const {
@@ -151,8 +156,12 @@ public:
   [[nodiscard]] float panelCardOpacity() const noexcept { return m_panelCardOpacity; }
 
   void setContentScale(float scale) noexcept { m_contentScale = scale; }
-  void setPendingOpenContext(std::string_view context) { m_pendingOpenContext = std::string(context); }
+  void setPendingOpenContext(std::string_view context, bool continuingPage = false) {
+    m_pendingOpenContext = std::string(context);
+    m_continuingPage = continuingPage;
+  }
   [[nodiscard]] std::string_view pendingOpenContext() const noexcept { return m_pendingOpenContext; }
+  [[nodiscard]] bool continuingPage() const noexcept { return m_continuingPage; }
   void setPanelCardOpacity(float opacity) noexcept {
     const float clamped = std::clamp(opacity, 0.0F, 1.0F);
     if (m_panelCardOpacity == clamped) {
@@ -180,6 +189,7 @@ protected:
   float m_contentScale = 1.0F;
   float m_panelCardOpacity = 1.0F;
   std::string m_pendingOpenContext;
+  bool m_continuingPage = false;
   AnimationManager* m_animations = nullptr;
 
 private:

@@ -73,6 +73,7 @@ public:
 
   void create() override;
   void onFrameTick(float deltaMs) override;
+  [[nodiscard]] OutputPolicy outputPolicy() const override;
   void onOpen(std::string_view context) override;
   void onClose() override;
   // The quick page draws each card as its own glass; other pages sit on the sheet.
@@ -157,7 +158,7 @@ private:
 
   // Sheet detail pages (rulebook 9.16): reached from the quick sheet, opened by context.
   [[nodiscard]] static constexpr bool isDetailTab(TabId tab) noexcept { return tab >= TabId::DetailWifi; }
-  void selectTab(TabId tab, bool animated = false);
+  void selectTab(TabId tab, bool animated = false, bool preserveDetailBack = false);
   // The page the header back button returns to from `tab`.
   [[nodiscard]] TabId backTarget(TabId tab) const noexcept;
   void updateHeaderSubtitle(TabId tab);

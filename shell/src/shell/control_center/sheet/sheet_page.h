@@ -54,6 +54,8 @@ public:
   // Called when the tab becomes visible or hidden.
   virtual void setActive(bool active) { (void)active; }
 
+  [[nodiscard]] virtual bool holdsOutput() const { return false; }
+
   // Called when the panel closes. Null out all raw pointers to freed nodes.
   virtual void onClose() {}
 
