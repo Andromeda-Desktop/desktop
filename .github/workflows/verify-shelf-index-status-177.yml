@@ -18,9 +18,12 @@ jobs:
       - name: Check exact source scope
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = b4d3aa5342d295d1156f617d07d7c01bf4a58134
-          test "$(git show -s --format=%P HEAD^)" = "6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 2ff136af3ef6b0e4d51499aa18dece89ec9e71ea"
-          printf 'Exact current-main test tree: %s\n' "$(git rev-parse 'HEAD^^{tree}')"
+          product=b4d3aa5342d295d1156f617d07d7c01bf4a58134
+          test "$(git rev-parse HEAD^)" = 13c65e4776b94a7eae74c2e328a7007674c63e4b
+          test "$(git rev-parse HEAD^^)" = "$product"
+          test "$(git show -s --format=%P "$product")" = "6d2a51a8f4136dbb9aa28eda44ea5c3668a29848 2ff136af3ef6b0e4d51499aa18dece89ec9e71ea"
+          printf 'Exact current-main test tree: %s\n' "$(git rev-parse "$product^{tree}")"
+          test "$(git diff --name-only "$product" HEAD)" = .github/workflows/verify-shelf-index-status-177.yml
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-shelf-index-status-177.yml
           bash -n tests/e2e/shelf_expanded_browse.sh
           python3 -m py_compile tests/e2e/shelf_index_timeout.py
@@ -72,6 +75,9 @@ jobs:
             ranked() { fresh | awk -v key="file://$H/$1" "\$1 == \"shelf\" && \$2 == \"indexed\" && \$3 == key { print \$4, \$5, \$6 }" | tail -1; }
             indexed() { test -n "$(ranked "$1")"; }
             shelf_status() { fresh | grep -Fxq "shelf status $*"; }
+            latest_shelf_status() { [[ $(fresh | sed -n "s/^shelf status //p" | tail -1) == "$*" ]]; }
+            begin_status_phase() { reset_log; printf "%s\n" "$since" > "$OUT/status-$1.start"; }
+            end_status_phase() { wc -l < "$log" > "$OUT/status-$1.end"; }
             coords() { [[ -n $(control "$1") ]]; }
             query() { ptr mod control tap 33 tap 30 mod none "$@"; }
             INVOICE=(tap 23 tap 49 tap 47 tap 24 tap 23 tap 46 tap 18)
@@ -238,11 +244,23 @@ jobs:
             wait_for "This PC click did not select the indexed scope" indexed_scope
             echo "audit-177-this-pc-confirmed"
             settle_shell
-            reset_log
+            begin_status_phase online
             query "${NO_MATCH[@]}"
-            wait_for "Online zero-hit query did not report No matches" shelf_status "No matches in indexed locations"
+            wait_for "Online zero-hit query did not report No matches" latest_shelf_status "No matches in indexed locations"
             if shelf_status "Indexed search unavailable"; then echo "audit-177-wrong-online-status"; exit 1; fi
+            end_status_phase online
             echo "audit-177-online-empty-confirmed"
+          
+            # Clearing the old query and observing its neutral layout closes the
+            # previous phase. Without this barrier, a harmless repaint of the
+            # online zero-hit frame can be mistaken for an offline answer.
+            begin_status_phase neutral
+            query tap 14
+            wait_for "Clear did not settle on neutral indexed status" latest_shelf_status "Search names and contents in indexed locations"
+            settle_shell
+            latest_shelf_status "Search names and contents in indexed locations"
+            end_status_phase neutral
+            echo "audit-177-neutral-between-queries-confirmed"
           
             # Stop only the disposable indexer this test launched. Confirm no bound listener remains.
             test "$(readlink -f "/proc/$index_pid/exe")" = "$(readlink -f "$INDEX")"
@@ -261,11 +279,14 @@ jobs:
                   raise RuntimeError("unexpected test indexer listener after exit")
           PY_OFFLINE
             echo "audit-177-real-indexer-exit-confirmed"
-            reset_log
+            begin_status_phase offline
             query "${INVOICE[@]}"
-            wait_for "Offline query did not report Indexed search unavailable" shelf_status "Indexed search unavailable"
+            wait_for "Offline query did not report Indexed search unavailable" latest_shelf_status "Indexed search unavailable"
+            settle_shell
+            latest_shelf_status "Indexed search unavailable"
             if shelf_status "No matches in indexed locations"; then echo "audit-177-wrong-offline-status"; exit 1; fi
             if indexed Documents/invoice.txt; then echo "audit-177-stale-offline-result"; exit 1; fi
+            end_status_phase offline
             echo "audit-177-offline-unavailable-confirmed"
           
             reset_log
@@ -279,14 +300,15 @@ jobs:
             timeout 25s python3 "$INDEX_TIMEOUT_FIXTURE" "$RUNTIME/andromeda-index.sock" "$H/Documents/invoice.txt" &
             stalled_index_pid=$!
             wait_for "Stalled index fixture did not listen" test -S "$RUNTIME/andromeda-index.sock"
-            reset_log
+            begin_status_phase incomplete
             press_control scope-pc
             wait_for "Incomplete reply query did not enter This PC" indexed_scope
-            wait_for "Incomplete query did not reach its deadline" shelf_status "Indexed search unavailable"
+            wait_for "Incomplete query did not reach its deadline" latest_shelf_status "Indexed search unavailable"
             fresh_retry_control() { fresh | grep -Eq "^shelf control retry-index [0-9]+ [0-9]+$"; }
             wait_for "Incomplete query did not show Retry" fresh_retry_control
+            end_status_phase incomplete
             echo "audit-177-live-incomplete-deadline"
-            reset_log
+            begin_status_phase retry
             press_control retry-index
             wait_for "Retry did not return a result over a fresh socket" indexed Documents/invoice.txt
             if indexed Documents/minutes.txt; then echo "audit-177-stale-retry-result"; exit 1; fi
@@ -294,6 +316,7 @@ jobs:
             wait "$stalled_index_pid" || true
             no_files
             held_unchanged
+            end_status_phase retry
             echo "audit-177-live-incomplete-retry-confirmed"
           '
           FIXTURE
@@ -346,15 +369,39 @@ jobs:
           result=0
           OUT=/tmp/shelf-177-retry timeout --kill-after=6s 130s bash tests/e2e/shelf_retry_177_focus.sh >"$log" 2>&1 || result=$?
           for checkpoint in audit-177-real-indexer-confirmed audit-177-this-pc-confirmed audit-177-online-empty-confirmed \
+            audit-177-neutral-between-queries-confirmed \
             audit-177-real-indexer-exit-confirmed audit-177-offline-unavailable-confirmed audit-177-local-fallback-confirmed \
             audit-177-live-incomplete-deadline audit-177-live-incomplete-retry-confirmed \
             audit-177-wrong-online-status audit-177-wrong-offline-status audit-177-stale-offline-result audit-177-stale-retry-result; do
             if grep -Fxq "$checkpoint" "$log"; then echo "$checkpoint"; fi
           done
+          # Allowlisted transitions only: never print paths, search queries or the raw session log.
+          out=/tmp/shelf-177-retry
+          if [[ -r "$out/noctalia.log" ]]; then
+            for phase in online neutral offline incomplete retry; do
+              [[ -r "$out/status-$phase.start" ]] || continue
+              first=$(<"$out/status-$phase.start")
+              last=$(wc -l < "$out/noctalia.log")
+              if [[ -r "$out/status-$phase.end" ]]; then last=$(<"$out/status-$phase.end"); fi
+              awk -v phase="$phase" -v first="$first" -v last="$last" '
+                NR >= first && NR <= last {
+                  status = ""
+                  if ($0 == "shelf status Search names and contents in indexed locations") status = "neutral"
+                  if ($0 == "shelf status Searching indexed locations…") status = "searching"
+                  if ($0 == "shelf status No matches in indexed locations") status = "no-matches"
+                  if ($0 == "shelf status Indexed search unavailable") status = "unavailable"
+                  if (status != "" && status != previous && count < 12) {
+                    printf "audit-177-status %s %s\n", phase, status
+                    previous = status
+                    count++
+                  }
+                }' "$out/noctalia.log"
+            done
+          fi
           if [[ $result -ne 0 ]]; then
             for checkpoint in "did not open Shelf" "Downloads did not load" "Scope buttons did not lay out" "Search did not lay out" \
               "Real test indexer did not listen" "real indexer did not return the fixture path" "did not select the indexed scope" \
-              "Online zero-hit query did not report" "unexpected test indexer listener after exit" "Offline query did not report" \
+              "Online zero-hit query did not report" "Clear did not settle on neutral" "unexpected test indexer listener after exit" "Offline query did not report" \
               "Local fallback did not" "Stalled index fixture did not listen" "Incomplete reply query did not enter" \
               "Incomplete query did not reach" "Incomplete query did not show Retry" "Retry did not return a result"; do
               if grep -Fq "$checkpoint" "$log"; then echo "checkpoint failure: $checkpoint"; fi
