@@ -739,6 +739,12 @@ namespace editor {
     });
   }
 
+  void Session::saveChosen(const Tab& tab, Path path, Done done) {
+    const bool deleted=tab->conflictPath==path && !tab->external;
+    if (tab->path==path && !deleted) write(tab,std::move(path),tab->original,false,std::move(done));
+    else write(tab,std::move(path),std::nullopt,true,std::move(done));
+  }
+
   void Session::compare(const Tab& tab) {
     if (!contains(tab) || tab->conflictPath.empty() || !tab->external) return;
     const Path path=tab->conflictPath;

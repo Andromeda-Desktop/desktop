@@ -538,9 +538,10 @@ int main(int argc, char** argv) {
     session->write(t,file,t->original);
     until([&]{return !t->saving;});
     check(!t->external && t->conflictPath==file && !std::filesystem::exists(file),"deleted files stay deleted");
-    session->write(t,file,std::nullopt);
+    session->saveChosen(t,file);
     until([&]{return !t->saving;});
-    check(!t->modified && t->conflictPath.empty() && load(file)->text=="proposed!","explicit recreation only");
+    check(!t->modified && t->conflictPath.empty() && load(file)->text=="proposed!",
+          "Save as with the deleted file's own name recreates it");
     bool closed=false;
     session->finish=[&]{closed=true;};
     if (!session->allowExit()) until([&]{return closed;});

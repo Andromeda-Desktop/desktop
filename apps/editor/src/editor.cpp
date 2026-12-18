@@ -324,10 +324,7 @@ namespace editor {
           if (done) done(false);
           return;
         }
-        if (save) {
-          if (t->path == *path) session->write(t, *path, t->original, false, done);
-          else session->write(t, *path, std::nullopt, true, done);
-        }
+        if (save) session->saveChosen(t, *path, done);
         else session->open(*path);
       };
       if (save) m_chooser->saveFile(parent, "Save as", t->path.empty() ? "Untitled.txt" : t->title(), picked);

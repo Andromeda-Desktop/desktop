@@ -120,6 +120,9 @@ namespace editor {
     // typed keeps its trailing space.
     void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {},
                bool transform = true);
+    // A path the user picked in the save sheet: its own file keeps the changed-on-disk check, unless that file was
+    // deleted; any other path, or the deleted file, is created or replaced.
+    void saveChosen(const Tab& tab, Path path, Done done = {});
     void close(const Tab& tab);
     // A save sheet or confirmation opens (true) or closes (false) for the tab; autosave waits while one is open.
     void prompting(const Tab& tab, bool open);
