@@ -292,6 +292,7 @@ private:
   static void filterTaskWindows(
       std::vector<ToplevelInfo>& windows, const VisibleTaskWindows& visible, std::string_view workspaceKey
   );
+  [[nodiscard]] bool windowScopeChanged(std::uintptr_t key, const VisibleTaskWindows& next) const;
   [[nodiscard]] const std::vector<std::string>& pinnedConfigIds() const noexcept;
   [[nodiscard]] bool reorderEnabled() const;
   [[nodiscard]] float pointerMainOnStrip(const InputArea& area, float localX, float localY) const;

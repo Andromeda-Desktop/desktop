@@ -224,7 +224,7 @@ namespace andromeda {
       // Resolved on first use, then fixed for the connection: a restarted client connects again.
       std::optional<Grant> grant;
       // Resolved on first use, then fixed for the connection: the app id of the client's systemd unit, empty when
-      // unknown (rule CB1 in client_trust.h).
+      // unknown (rule CB1 in client_trust.h). A walk that raced a process exit leaves it unset for the next ask.
       std::optional<std::string> appGroup;
     };
 
@@ -271,11 +271,11 @@ namespace andromeda {
     // app, the unit of the first ancestor outside it decides, and no unit further up: kitty starts each tab in a scope
     // of its own (kitty-<pid>-<n>.scope) under its own process, so a program in the tab belongs to the terminal's app,
     // while a scope or service started by anything else (the user manager for a service) stays without one.
-    // Empty when unknown, or when a process of the walk exits during it.
-    std::string clientAppGroup(const wl_client* client) {
+    // Empty when unknown; no value when a process of the walk exits during it, so the caller asks again.
+    std::optional<std::string> clientAppGroup(const wl_client* client) {
       std::optional<ipc::Peer> peer = clientPeer(client);
       if (!peer) {
-        return {};
+        return std::string{};
       }
       pid_t pid = peer->pid;
       ipc::Fd pidfd = std::move(peer->pidfd);
@@ -284,7 +284,7 @@ namespace andromeda {
         const std::string cgroup = readProcFile(pid, "cgroup");
         const std::string status = readProcFile(pid, "status");
         if (!processRunning(pidfd)) {
-          return {};
+          return std::nullopt;
         }
         std::string unit = systemdUnitFromCgroup(cgroup);
         if (depth == 0) {
@@ -297,18 +297,18 @@ namespace andromeda {
         }
         const pid_t parent = parentPidFromStatus(status);
         if (parent <= 1) {
-          return {};
+          return std::string{};
         }
         ipc::Fd parentPidfd(static_cast<int>(syscall(SYS_pidfd_open, parent, 0)));
         // The pidfd names the parent only if the process still has that parent after the open: a parent that exited
         // first leaves it to a subreaper, and its pid may already name a new process.
         if (!parentPidfd || parentPidFromStatus(readProcFile(pid, "status")) != parent || !processRunning(pidfd)) {
-          return {};
+          return std::nullopt;
         }
         pid = parent;
         pidfd = std::move(parentPidfd);
       }
-      return {};
+      return std::string{};
     }
 
     Grant clientGrant(Server& server, const wl_client* client, ClientGlobalPolicy& policy) {
@@ -351,23 +351,21 @@ namespace andromeda {
       return policy;
     }
 
-    const std::string& appGroupOf(wl_client* client) {
+    std::string appGroupOf(wl_client* client) {
       ClientGlobalPolicy* policy = clientGlobalPolicy(client);
       if (!policy->appGroup) {
         policy->appGroup = clientAppGroup(client);
       }
-      return *policy->appGroup;
+      return policy->appGroup.value_or(std::string{});
     }
 
     // The data-control filter of both managers: rule CB1 in client_trust.h, asked on every selection, receive and set.
     bool dataControlFilter(wl_client* client, void* data) {
       auto* server = static_cast<Server*>(data);
       const wlr_seat_client* focused = server->seat()->wlr()->keyboard_state.focused_client;
-      const std::string noGroup;
-      return dataControlAllowed(
-          clientGrant(*server, client, *clientGlobalPolicy(client)), appGroupOf(client),
-          focused != nullptr ? appGroupOf(focused->client) : noGroup
-      );
+      const std::string group = appGroupOf(client);
+      const std::string focusedGroup = focused != nullptr ? appGroupOf(focused->client) : std::string{};
+      return dataControlAllowed(clientGrant(*server, client, *clientGlobalPolicy(client)), group, focusedGroup);
     }
 
     bool denyAllDataControl(wl_client* /*client*/, void* /*data*/) { return false; }

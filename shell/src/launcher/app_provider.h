@@ -32,6 +32,8 @@ public:
 
   bool activate(const LauncherResult& result) override;
   [[nodiscard]] bool opensWindow(const LauncherResult& result) const override;
+  // Launches on the output the launcher sits on, with the launcher's input surface for the activation token.
+  void launchEntry(const DesktopEntry& entry, const DesktopAction* action);
 
 private:
   void refreshEntriesIfNeeded() const;

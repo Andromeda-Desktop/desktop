@@ -158,6 +158,22 @@ int main() {
     TEST_CHECK(popup.isOpen() && picked.empty());
   }
 
+  for (const bool compositorDismissal : {false, true}) {
+    ContextMenuPopup popup(display, context);
+    popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
+    openMenu(popup, context, first);
+    press(XKB_KEY_Return);
+    if (compositorDismissal) {
+      dynamic_cast<MenuTestSurface*>(popup.surface())->compositorDismiss();
+    } else {
+      popup.close();
+    }
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen());
+    TEST_CHECK(compositorDismissal ? picked.empty() : picked == std::vector<int>{1});
+    picked.clear();
+  }
+
   for (const bool dismissAfterEscape : {false, true}) {
     ContextMenuPopup popup(display, context);
     popup.setOnNavigate([&](int) { openMenu(popup, context, replacement); });

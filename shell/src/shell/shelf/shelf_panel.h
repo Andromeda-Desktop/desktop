@@ -57,7 +57,8 @@ namespace shelf {
     void choose(bool tray, std::size_t index, bool focus);
     void open(std::filesystem::path);
     void showAll();
-    void setExpanded(bool);
+    // False when no switch started (one is running, or the output is gone).
+    bool setExpanded(bool);
     void syncBrowseChrome();
     void refreshBreadcrumbs();
     void syncResultsHeading();

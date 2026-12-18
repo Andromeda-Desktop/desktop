@@ -321,6 +321,25 @@ void ContextMenuPopup::fadeOut(std::function<void()> then) {
 }
 
 void ContextMenuPopup::close() {
+  // An item already picked still runs when the owner closes the menu during the fade; a dismissal cancels it.
+  auto pending = std::exchange(m_pendingActivation, std::nullopt);
+  const bool keep = pending.has_value() && m_closing && !m_dismissRequested && !m_compositorDismissed
+      && pending->accepted() && pending->onActivate;
+  const std::weak_ptr<bool> alive = m_alive;
+  const LatestRequest::Ticket epoch{m_openEpoch.ticket().id + 1};
+  closeChain();
+  if (!keep) {
+    return;
+  }
+  DeferredCall::callLater([this, alive, epoch, pending = std::move(*pending)] {
+    const auto token = alive.lock();
+    if (token != nullptr && *token && m_openEpoch.current(epoch)) {
+      pending.onActivate(pending.entry);
+    }
+  });
+}
+
+void ContextMenuPopup::closeChain() {
   const bool wasOpen = m_surface != nullptr;
   if (wasOpen) {
     m_openEpoch.advance();
@@ -386,21 +405,32 @@ void ContextMenuPopup::deferActivation(ContextMenuControlEntry entry) {
       menu->fadeOut({});
     }
   }
-  root->fadeOut([this, root, alive, epoch, sourceAlive, sourceEpoch,
-                 onActivate = std::move(onActivate), entry = std::move(entry)] {
+  root->m_pendingActivation = PendingActivation{
+      .source = this,
+      .sourceAlive = sourceAlive,
+      .sourceEpoch = sourceEpoch,
+      .onActivate = std::move(onActivate),
+      .entry = std::move(entry),
+  };
+  root->fadeOut([root, alive, epoch] {
     const auto token = alive.lock();
     if (token == nullptr || !*token || !root->m_openEpoch.current(epoch) || root->m_dismissRequested) {
       return;
     }
-    const auto source = sourceAlive.lock();
-    const bool accepted = source != nullptr && *source && m_openEpoch.current(sourceEpoch);
+    const auto pending = std::exchange(root->m_pendingActivation, std::nullopt);
+    const bool accepted = pending.has_value() && pending->accepted();
     // Run only after closing the grabbed chain. The action may open another popup.
     const LatestRequest::Ticket justClosed{epoch.id + 1};
-    root->close();
-    if (*token && root->m_openEpoch.current(justClosed) && accepted && onActivate) {
-      onActivate(entry);
+    root->closeChain();
+    if (*token && root->m_openEpoch.current(justClosed) && accepted && pending->onActivate) {
+      pending->onActivate(pending->entry);
     }
   });
+}
+
+bool ContextMenuPopup::PendingActivation::accepted() const {
+  const auto alive = sourceAlive.lock();
+  return alive != nullptr && *alive && source->m_openEpoch.current(sourceEpoch);
 }
 
 void ContextMenuPopup::deferClose(bool compositorDismissal) {
