@@ -138,6 +138,10 @@ namespace glass {
   // show through their text; the lens bends that blurred backdrop at the bezel.
   [[nodiscard]] Material popover(const Settings& settings, bool light) noexcept;
 
+  // Thick glass under content sheets (rulebook 5.1, 5.2): the sheet's frosted blur, no lens, tint at least tint_thick
+  // (referenceOpacity of a sheet) whatever the style. Liquid stays on the control layer (bar, island, dock, menus).
+  [[nodiscard]] Material content(const Settings& settings, bool light) noexcept;
+
   // `t` of the way from a to b (a sheet that morphs from a shape).
   [[nodiscard]] inline Material mix(const Material& a, const Material& b, float t) noexcept {
     t = std::clamp(t, 0.0F, 1.0F);

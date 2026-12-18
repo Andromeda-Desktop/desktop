@@ -442,7 +442,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
     if (isOpen()) {
       updateGlassDensity();
       if (m_dsk != nullptr && m_dsk->hasLiquidProperty()) {
-        sendIslandGlass(*m_dsk, *m_dsk, true);
+        sendSheetGlass();
       }
       sendSheetTint();
     }
@@ -2864,7 +2864,7 @@ float PanelManager::panelRadius() const {
 }
 
 float PanelManager::detachedBackgroundOpacity() const {
-  return m_islandBackgroundOpacity.value_or(shell::panel_surface::backgroundOpacity());
+  return m_islandBackgroundOpacity.value_or(sheetMaterial().tint);
 }
 
 void PanelManager::sendSheetStroke() {
@@ -3075,7 +3075,7 @@ void PanelManager::bindBackdrop() {
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
-    sendIslandGlass(*m_dsk, *m_dsk, true);
+    sendSheetGlass();
   }
   sendSheetTint();
 }
@@ -3110,7 +3110,16 @@ float PanelManager::sheetTintAlpha() const {
   if (Style::reduceTransparency()) {
     return glass::thickOpacity(m_attachedToBar ? m_attachedBackgroundOpacity : detachedBackgroundOpacity());
   }
-  return Style::islandGlass().tint;
+  return sheetMaterial().tint;
+}
+
+glass::Material PanelManager::sheetMaterial() const {
+  return m_activePanel != nullptr && m_activePanel->usesContentGlass() ? Style::contentGlass() : Style::islandGlass();
+}
+
+void PanelManager::sendSheetGlass() {
+  const glass::Material material = sheetMaterial();
+  setGlassMaterial(*m_dsk, *m_dsk, Style::reduceTransparency() ? nullptr : &material);
 }
 
 void PanelManager::sendSheetTint(bool animate) {
@@ -4135,7 +4144,7 @@ void PanelManager::sendBodyCard() {
   }
   // The sheet's material and tint, as bindBackdrop and sendSheetTint send them to a surface glass.
   GlassCard card = m_bodyCard;
-  card.material = Style::islandGlass();
+  card.material = sheetMaterial();
   card.material.tint = compositorTint() ? sheetTintAlpha() : 0.0F;
   card.node = m_sceneRoot.get();
   card.onDensity = [this](float density) { onGlassDensity(density); };

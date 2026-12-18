@@ -37,6 +37,7 @@ namespace shelf {
     void onClose() override;
     float preferredWidth() const override;
     float preferredHeight() const override;
+    [[nodiscard]] bool usesContentGlass() const override { return true; }
     [[nodiscard]] bool fillsWidth() const noexcept override;
     [[nodiscard]] bool fillsHeight() const noexcept override;
     [[nodiscard]] std::optional<CardSlotSize> modeCardSlotSize() const override;
