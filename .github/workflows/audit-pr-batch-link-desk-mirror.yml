@@ -1,0 +1,143 @@
+# This CI-only ref tests one synthetic mirror. It never publishes product binaries.
+name: Audit integration pr-batch Link desk mirror
+on:
+  push:
+    branches: [ci/audit-pr-batch-link-desk-mirror]
+    paths: [.github/workflows/audit-pr-batch-link-desk-mirror.yml]
+permissions:
+  contents: read
+jobs:
+  mirror:
+    name: Exact integration tree / synthetic loopback mirror only
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          fetch-depth: 1
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Andromeda-Desktop/link
+          ref: ef2ef2f3706f460b039dbc69f0b901cdab351033
+          fetch-depth: 1
+          path: link-source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Andromeda-Desktop/desktop
+          ref: 7f0b32023fc70b9948cc1b4ba7d2119ecf1e84c0
+          fetch-depth: 1
+          path: libdesk-sdk
+          persist-credentials: false
+      - name: Verify exact sources and stage first-failure diagnostics
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git -C source rev-parse HEAD^{tree})" = f8dda1d69b46a8de04230e844c73aa5bf33c9959
+          test "$(git -C source ls-tree HEAD link | awk '{print $3}')" = ef2ef2f3706f460b039dbc69f0b901cdab351033
+          test "$(git -C link-source rev-parse HEAD)" = ef2ef2f3706f460b039dbc69f0b901cdab351033
+          test "$(cat link-source/dist/window/libdesk-commit)" = 7f0b32023fc70b9948cc1b4ba7d2119ecf1e84c0
+          test "$(git -C libdesk-sdk rev-parse HEAD)" = 7f0b32023fc70b9948cc1b4ba7d2119ecf1e84c0
+          mkdir -p evidence
+          printf 'desktop=%s\nlink=%s\nwindow-sdk=%s\n' "$(git -C source rev-parse HEAD)" "$(git -C link-source rev-parse HEAD)" "$(git -C libdesk-sdk rev-parse HEAD)" | tee evidence/product-refs.txt
+          python3 - <<'FIXTURE'
+          from pathlib import Path
+          original = Path("source/tests/e2e/link_desk_mirror.sh")
+          s = original.read_text()
+          old = '  XDG_STATE_HOME=$RUNTIME/linkd "$BIN/andromeda-linkd" > "$OUT/linkd.log" 2>&1 &\n  poll_for 5 link CancelPairing > /dev/null 2>&1 || true'
+          new = '\n'.join((
+              '  unset STATE_DIRECTORY ANDROMEDA_LINK_SOCKET',
+              '  mkdir -p "$RUNTIME/downloads"',
+              '  XDG_STATE_HOME=$RUNTIME/linkd XDG_DOWNLOAD_DIR=$RUNTIME/downloads RUST_LOG=info "$BIN/andromeda-linkd" > "$OUT/linkd.log" 2>&1 &',
+              '  daemon=$!',
+              '  link_ready() { kill -0 "$daemon" 2>/dev/null && test -s "$RUNTIME/linkd/andromeda-link/devices.json" && link CancelPairing >/dev/null 2>&1; }',
+              '  poll_for 12 link_ready || { echo "FAIL: isolated daemon did not publish its state and session API" >&2; exit 1; }',
+              '  echo "audit-link-isolated-daemon-ready"',
+          ))
+          assert s.count(old) == 1
+          s = s.replace(old, new).replace("gdbus call --session", "gdbus call --timeout 2 --session")
+          encoding = '! video/x-h264,stream-format=byte-stream,profile=baseline ! filesink location="$RUNTIME/bars.h264"'
+          assert s.count(encoding) == 1
+          s = s.replace(encoding, encoding + '\ntest -s "$RUNTIME/bars.h264"\necho "audit-link-original-h264-fixture-generated"')
+          phrase = '  CODE=$(link StartPairing'
+          assert s.count(phrase) == 1
+          s = s.replace(phrase, '  [[ $PORT =~ ^[0-9]+$ ]] && (( PORT > 0 && PORT < 65536 )) || fail "invalid isolated daemon port"\n' + phrase)
+          original.with_name(".audit-link-desk-mirror.sh").write_text(s)
+          FIXTURE
+          bash -n source/tests/e2e/.audit-link-desk-mirror.sh
+          git -C source diff --exit-code
+          git -C link-source diff --exit-code
+      - name: Provision Ubuntu and validate original versus provisioned encoder
+        run: |
+          set -euo pipefail
+          (
+            cd source
+            builder=$(mktemp tools/ubuntu-link-ci.XXXXXXXX)
+            trap 'rm -f "$builder"' EXIT
+            sed 's|^FROM \$BASE$|FROM public.ecr.aws/lts/ubuntu:26.04@sha256:b9cc851925f944293bc482b65ac026c8aac7cb8deec319604f62bf1d4728a43f|' tools/ubuntu-build.sh > "$builder"
+            grep -Fq 'FROM public.ecr.aws/lts/ubuntu:26.04@sha256:' "$builder"
+            UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          )
+          docker build --progress=plain --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -f - -t andromeda-link-mirror-audit . <<'IMAGE' 2>&1 | tee evidence/provision.log
+          FROM andromeda-build:ubuntu-26.04
+          COPY link-source/dist/window/deps.sh /link-window-deps.sh
+          RUN bash /link-window-deps.sh ubuntu
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y --no-install-recommends libei-dev libxcb-xtest0-dev libdbus-1-dev protobuf-compiler libfuse3-dev dbus dbus-bin jq grim wtype imagemagick libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data systemd procps iproute2 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          RUN if gst-inspect-1.0 x264enc >/dev/null 2>&1; then echo audit-link-encoder-present-before-explicit-install; else echo audit-link-original-encoder-missing-reproduced; fi
+          RUN apt-get install -y --no-install-recommends gstreamer1.0-plugins-ugly && gst-inspect-1.0 x264enc >/dev/null && echo audit-link-provisioned-encoder-visible
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" e2e && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M e2e
+          IMAGE
+          test -c /dev/udmabuf || sudo modprobe udmabuf || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" && sudo modprobe udmabuf; }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+      - name: Build exact desktop, Link daemon, synthetic phone and pinned GUI
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CC_LD=mold -e CXX_LD=mold \
+            -v "$PWD/source:/src" -v "$PWD/link-source:/link" -v "$PWD/libdesk-sdk:/sdk" -w /src andromeda-link-mirror-audit bash -euxc '
+              git config --global --add safe.directory /sdk
+              rustc --version
+              install -D compositor/examples/config.toml /src/audit-installed-data/andromeda/config.toml
+              meson setup --buildtype=debug -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+                -Dbindir=/src/shell/build-debug -Ddatadir=/src/audit-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+                -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+              meson setup --buildtype=debug -Ddebug=false -Doptimization=0 shell/build-debug shell
+              ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client
+              ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+              cd /link
+              cargo build --locked -j4 -p link-daemon -p link-phone
+              bash dist/window/build.sh /sdk /link/stage
+              for p in target/debug/andromeda-linkd target/debug/andromeda-link-phone stage/usr/lib/andromeda-link/andromeda-link-app; do
+                test -x "$p"
+                ldd "$p" >/tmp/linked
+                if grep -F "not found" /tmp/linked; then exit 1; fi
+              done
+              test -d stage/usr/lib/andromeda-link/assets
+              echo audit-link-all-exact-product-executables-resolve
+            ' 2>&1 | tee evidence/build.log
+      - name: Run only Link desk mirror with loopback and private bus
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -e LINK_BIN=/link/target/debug \
+            -e LINK_APP=/link/stage/usr/lib/andromeda-link/andromeda-link-app \
+            -v "$PWD/source:/src:ro" -v "$PWD/link-source:/link:ro" -v "$PWD/evidence:/evidence" -w /src andromeda-link-mirror-audit bash -euc '
+              test "$(ls -1 /sys/class/net)" = lo
+              gst-inspect-1.0 x264enc >/dev/null
+              command -v magick
+              OUT=/evidence/mirror timeout --kill-after=5s 180s bash tests/e2e/.audit-link-desk-mirror.sh
+              grep -F "live: the bars show inside the page" /evidence/mirror/steps.txt
+              grep -F "input: a tap, a drag, a wheel notch, and typed text reach the phone" /evidence/mirror/steps.txt
+              grep -Fx "stopped: Stop ended the phone stream" /evidence/mirror/steps.txt
+            ' 2>&1 | tee evidence/replay.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: exact-integration-loopback-link-mirror
+          path: evidence/
+          if-no-files-found: ignore
