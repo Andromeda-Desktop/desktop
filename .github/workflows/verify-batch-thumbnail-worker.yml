@@ -1,4 +1,4 @@
-name: Isolated production Thumbnailer1 sandbox and MP4 cache check
+name: Isolated Ubuntu thumbnail loader candidate and MP4 cache check
 on:
   push:
     branches: [ci/batch-thumbnail-worker-ed8c1ecf]
@@ -13,14 +13,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
-      - name: Verify exact integration source and install worker dependencies
+      - name: Verify only reviewed loader change and install worker dependencies
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-batch-thumbnail-worker.yml
-          echo "Exact batch product tree $(git rev-parse HEAD^^{tree})"
+          base=ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git rev-parse HEAD^^)" = "$base"
+          expected_files=$'.github/workflows/verify-batch-thumbnail-worker.yml\nandromeda-preview/thumbnailer/src/runner.rs'
+          test "$(git diff --name-only "$base" HEAD)" = "$expected_files"
+          git diff --check "$base" HEAD
+          echo '88e95bc33b26db6399634b9252daed284302cbf0089cf0868920b9366552360b  andromeda-preview/thumbnailer/src/runner.rs' | sha256sum -c
+          echo "Exact product base $base, candidate $(git rev-parse HEAD), carrier tree $(git rev-parse HEAD^{tree})"
           sudo apt-get -o Acquire::Retries=5 update -qq
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             build-essential rustc cargo pkgconf dbus dbus-bin libglib2.0-bin bubblewrap ffmpeg ffmpegthumbnailer python3-gi python3-pil
@@ -34,19 +38,26 @@ jobs:
           echo "XDG_RUNTIME_DIR=$xdg" >> "$GITHUB_ENV"
           export XDG_RUNTIME_DIR="$xdg" DBUS_SESSION_BUS_ADDRESS="unix:path=$xdg/bus"
           systemd-run --user --scope --collect --quiet --slice=background.slice -p MemoryMax=512M -p MemorySwapMax=0 -p TasksMax=32 -- /usr/bin/true
-          # Prove the standard runner admits the real sandbox before spending time on a build.
-          # Any denial here is runner capability, and the test stops without changing policy.
+          # No stock-sandbox policy is changed. Confirm the guest's real ABI and run only the corrected alias.
+          x86_loader=/lib64/ld-linux-x86-64.so.2
+          readelf -l /usr/bin/true | grep -F "Requesting program interpreter: $x86_loader"
+          test -f "/usr$x86_loader"
+          test ! -f "/usr/lib/${x86_loader##*/}"
+          readlink -e "/usr$x86_loader"
+          "/usr$x86_loader" --verify /usr/bin/true
           timeout 10s systemd-run --user --scope --collect --quiet --slice=background.slice -p MemoryMax=512M -p MemorySwapMax=0 -p TasksMax=32 -- \
             bwrap --unshare-all --die-with-parent --new-session --clearenv \
-            --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
+            --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
             --proc /proc --dev /dev --tmpfs /tmp -- /usr/bin/true
+          echo "PASS scoped stock bubblewrap with corrected loader alias"
           dpkg-query -W ffmpegthumbnailer bubblewrap systemd
           grep -F 'video/mp4' /usr/share/thumbnailers/ffmpegthumbnailer.thumbnailer
-      - name: Build the exact production worker
+      - name: Build the exact production worker and test both loader selections
         run: |
           set -euo pipefail
           export PATH=/usr/bin:/bin CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
           /usr/bin/cargo build --locked --manifest-path andromeda-preview/thumbnailer/Cargo.toml --target-dir "$RUNNER_TEMP/thumbnail-target"
+          /usr/bin/cargo test --locked --manifest-path andromeda-preview/thumbnailer/Cargo.toml --target-dir "$RUNNER_TEMP/thumbnail-target" sandbox_lib64_target_follows_the_loader_not_just_the_directory
           sha256sum "$RUNNER_TEMP/thumbnail-target/debug/andromeda-thumbnailer"
       - name: Decode only a benign generated MP4 through production D-Bus and sandbox
         run: |
