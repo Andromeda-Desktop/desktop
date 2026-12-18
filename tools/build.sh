@@ -12,6 +12,10 @@
 set -uo pipefail
 # CI has no user systemd bus for the scopes, and no other sessions to share slots with.
 if [ -n "${DESKTOP_BUILD_LOCKED:-}" ] || [ -n "${CI:-}" ]; then
+  # A nested ninja (just test -> f7.sh) runs the slot's job count, not ninja's nproc+2 inside the slot's memory cap.
+  if [ "${1:-}" = ninja ] && [ -n "${DESKTOP_BUILD_JOBS:-}" ] && [[ " $* " != *" -j"* ]]; then
+    exec ninja "-j$DESKTOP_BUILD_JOBS" "${@:2}"
+  fi
   exec "$@"
 fi
 # One cc1plus per core (user, 2026-11-19: 12 cores, 32 GB RAM; cores 12-15 stay free for the UI).
@@ -65,7 +69,7 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
       ((add_jobs)) && cmd=(ninja "-j$jobs" "${@:2}")
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
         systemd-run --user --scope --quiet --collect --unit="desktop-build-$s-$$-$started" --description="build: ${*:1:3}" -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
-        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$jobs}" \
+        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=DESKTOP_BUILD_JOBS="$jobs" --setenv=CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$jobs}" \
         taskset -c "${cores[$s]}" "${cmd[@]}"
       rc=$?
       if [ "$rc" -ne 75 ]; then
