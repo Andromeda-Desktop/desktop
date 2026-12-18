@@ -31,11 +31,11 @@ namespace editor {
       return outliner(language,text.read(0,count));
     }
 
-    // On a worker; `page->language` is set.
-    void indexDocument(Session::Outliner outliner,const Tab& page, std::string raw) {
+    // On the file-op thread, which also writes drafts and saves: no parsing here; queueOutline outlines the tab once
+    // it is in the session.
+    void indexDocument(const Tab& page, std::string raw) {
       page->buffer=std::make_shared<desk::text::Document>(std::move(raw));
-      page->symbols=outline(outliner,page->language,page->buffer->text()).value_or(Page::Symbols{});
-      page->symbolVersion=page->buffer->revision();
+      page->symbolVersion=Page::kNoOutline;
     }
 
     // Worker thread: the file-derived inputs of the indentation chain. `.editorconfig` is read only when it is on.
@@ -320,7 +320,7 @@ namespace editor {
     const auto views=m_store.get("/editor/views",Json::array());
     auto restored=std::make_shared<std::vector<Tab>>();
     auto active=std::make_shared<Tab>();
-    andromeda::runFileOpAsync([folder=m_folder,views,restored,active,reopen=m_settings.reopen,outliner=m_outliner] {
+    andromeda::runFileOpAsync([folder=m_folder,views,restored,active,reopen=m_settings.reopen] {
       bool ok=views.is_array();
       std::vector<Tab> recovered;
       for (const auto& journal : drafts(folder)) {
@@ -340,8 +340,7 @@ namespace editor {
         t->other=draft->other;
         t->sequence=t->persisted=draft->sequence;
         t->buffer=std::make_shared<desk::text::Document>(std::move(draft->text));
-        t->symbols=outline(outliner,t->language,t->buffer->text()).value_or(Page::Symbols{});
-        t->symbolVersion=t->buffer->revision();
+        t->symbolVersion=Page::kNoOutline;
         if (!t->path.empty()) gatherIndent(*t,t->path);
         t->modified=true;
         t->notice="Draft recovered. The original file is unchanged.";
@@ -387,7 +386,7 @@ namespace editor {
             tab->bom=raw->bom;
             tab->encoding=raw->encoding;
             tab->language=language(path,raw->text);
-            indexDocument(outliner,tab,std::move(raw->text));
+            indexDocument(tab,std::move(raw->text));
             gatherIndent(*tab,path);
             restored->push_back(tab);
             if (entry.value("active",false)) *active=tab;
@@ -401,10 +400,7 @@ namespace editor {
           tab->secondary=tab->split && entry.value("secondary",false);
           tab->preview=!tab->split && entry.value("preview",false);
           if (entry.contains("prose")) tab->proseFont=entry.at("prose").get<bool>();
-          if (auto picked=entry.value("language",tab->language); picked!=tab->language) {
-            tab->language=std::move(picked);
-            tab->symbols=outline(outliner,tab->language,tab->buffer->text()).value_or(Page::Symbols{});
-          }
+          tab->language=entry.value("language",tab->language);
           tab->indentPick=indentPickOf(entry);
           restorePosition(entry.at("primary"),tab->buffer->text(),tab->view,tab->viewport);
           restorePosition(entry.at("other"),tab->buffer->text(),tab->other,tab->otherViewport);
@@ -418,6 +414,7 @@ namespace editor {
         // A file opened while the session loaded keeps one tab: a recovered draft replaces its clean copy.
         for (auto& tab:*restored) {
           s->refreshIndent(*tab);
+          s->queueOutline(tab);
           const auto same=tab->path.empty() ? s->m_tabs.end()
                                             : std::ranges::find_if(s->m_tabs,[&](const auto& t){return t->path==tab->path;});
           if (same==s->m_tabs.end()) s->m_tabs.push_back(std::move(tab));
@@ -483,9 +480,9 @@ namespace editor {
           if (!doc->outlineTimer.active()) owner->queueOutline(doc);
           return;
         }
-        if (!symbols) return; // out of time: the next edit tries again
+        // Out of time: an empty outline rather than one of another language or revision; the next edit tries again.
         doc->symbolVersion=revision;
-        doc->symbols=std::move(*symbols);
+        doc->symbols=symbols ? std::move(*symbols) : Page::Symbols{};
         if (owner->m_active==doc && owner->outlineChanged) owner->outlineChanged();
       });
     });
@@ -499,7 +496,7 @@ namespace editor {
     }
     auto result = std::make_shared<Result<Loaded>>();
     auto data = std::make_shared<Page>();
-    andromeda::runFileOpAsync([path, chunk, result, data,projectRoot,byte,waiting=m_wait!=nullptr,outliner=m_outliner] {
+    andromeda::runFileOpAsync([path, chunk, result, data,projectRoot,byte,waiting=m_wait!=nullptr] {
       if (projectRoot && (!projectPath(*projectRoot,path) || !resolved(path))) {
         *result=std::unexpected(Failure::Denied);
         return false;
@@ -510,7 +507,7 @@ namespace editor {
       if (!*result) return false;
       auto& raw = (**result).text;
       data->language=language(path,std::string_view(raw).substr(0,256));
-      indexDocument(outliner,data,std::move(raw));
+      indexDocument(data,std::move(raw));
       gatherIndent(*data,path);
       return true;
     }, [self = weak_from_this(), path, into, result, data,projectRoot](bool ok) {
@@ -564,6 +561,7 @@ namespace editor {
       tab->otherViewport.reset();
       tab->chunk = loaded.offset/kChunkBytes;
       if (!into) s->m_tabs.push_back(tab);
+      s->queueOutline(tab);
       s->focus(tab);
     });
   }

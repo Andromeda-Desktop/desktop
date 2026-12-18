@@ -5,6 +5,7 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -18,6 +19,14 @@ using namespace std::chrono_literals;
 namespace {
   void check(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
+  }
+
+  // An outliner the test holds: it waits until released, then answers, or times out like a parse past its deadline.
+  std::atomic<bool> outlinerHeld{true}, outlinerTimesOut{false};
+  std::optional<Page::Symbols> heldOutline(std::string_view, std::string_view) {
+    while (outlinerHeld) std::this_thread::sleep_for(1ms);
+    if (outlinerTimesOut) return std::nullopt;
+    return Page::Symbols{{"held",0}};
   }
 
   // These scenarios compare saved text with typed text; the save transforms have their own checks.
@@ -91,6 +100,29 @@ int main(int argc, char** argv) {
   if (argc!=3) return 2;
   StateStore state(Path(argv[2])/"state.json");
   state.load();
+  if (std::string_view(argv[1])=="outline-busy") {
+    auto held=std::make_shared<Session>(Path(argv[2])/"drafts",state,&heldOutline);
+    const auto doc=Path(argv[2])/"doc.py";
+    std::ofstream(doc)<<"class A:\n    pass\n";
+    held->open(doc);
+    until([&]{return !!held->active();});
+    const auto t=held->active();
+    bool written=false;
+    held->write(t,Path(argv[2])/"copy.py",std::nullopt,true,[&](bool ok){written=ok;});
+    until([&]{return written;});
+    check(t->symbolVersion!=t->buffer->revision(),"a file opens and saves while its outline is still parsing");
+    outlinerHeld=false;
+    until([&]{return t->symbolVersion==t->buffer->revision();});
+    check(t->symbols.size()==1,"the outline arrives after the tab");
+    outlinerTimesOut=true;
+    held->setLanguage(t,"Plain text");
+    until([&]{return t->symbolVersion==t->buffer->revision();});
+    check(t->symbols.empty(),"an outline out of time is empty, not the previous language's");
+    bool done=false;
+    held->finish=[&]{done=true;};
+    if (!held->allowExit()) until([&]{return done;});
+    return 0;
+  }
   auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state,&editor::outline);
   session->setSettings(plainText());
   const auto file=Path(argv[2])/"original.txt";
@@ -358,8 +390,9 @@ int main(int argc, char** argv) {
     check(first->split && first->secondary && first->other==Selection{7,8} &&
           first->viewport==desk::text::Viewport{0,94} && first->otherViewport==desk::text::Viewport{1,32},
           "independent split focus, selections and viewports");
-    check(first->language=="Python" && first->symbols.size()==1 && first->symbols[0].first=="class A:" &&
-          first->symbolVersion==first->buffer->revision(),"restored language outlines the restored tab");
+    until([&]{return first->symbolVersion==first->buffer->revision();});
+    check(first->language=="Python" && first->symbols.size()==1 && first->symbols[0].first=="class A:",
+          "restored language outlines the restored tab");
     const auto second=session->tabs()[1];
     check(second->view==Selection{} && !second->modified && second->buffer->text().read()=="new" &&
           !second->notice.empty(),"load latest disk bytes instead of stale selection for changed file");

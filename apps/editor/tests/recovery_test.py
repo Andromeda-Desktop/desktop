@@ -33,7 +33,7 @@ with TemporaryDirectory() as folder:
     run([sys.argv[1], "restore-views", folder], check=True, timeout=12)
     run([sys.argv[1], "restore-open", folder], check=True, timeout=12)
 
-for check in ("project","outline","closes","unreadable"):
+for check in ("project","outline","outline-busy","closes","unreadable"):
     with TemporaryDirectory() as folder:
         run([sys.argv[1],check,folder],check=True,timeout=12)
 
