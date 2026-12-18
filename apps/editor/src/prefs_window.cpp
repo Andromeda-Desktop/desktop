@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <format>
 #include <set>
 
 namespace editor {
@@ -103,6 +104,26 @@ namespace editor {
                      .previewKey = [this] { return m_host.settings().scheme; },
                      .firstKey = [this](const KeyboardEvent& event) { return captureKey(event); },
                      .paneChanged = [this] { m_capture = Idle{}; }}) {}
+
+  std::string PrefsWindow::documentKey() const {
+    const auto page = m_host.active();
+    if (!page) return {};
+    return std::format("{}\n{}\n{}\n{}\n{}", static_cast<const void*>(page.get()), page->title(), page->language,
+                       indentSummary(*page), sourceWords(*page));
+  }
+
+  void PrefsWindow::documentChanged() {
+    if (documentKey() != m_documentKey) {
+      m_inspector.scheduleRefill();
+      return;
+    }
+    const auto page = m_host.active();
+    if (!page || !m_previewInput || page->buffer->revision() == m_previewRevision) return;
+    m_previewRevision = page->buffer->revision();
+    if (page->viewport) m_previewInput->reveal(page->view, page->viewport);
+    else m_previewInput->reveal(page->view);
+    m_window.invalidate();
+  }
 
   void PrefsWindow::setCapture(Capture next) {
     m_capture = std::move(next);
@@ -566,9 +587,14 @@ namespace editor {
     const auto layout = fieldLayout(style, settings, advance, width, gutterWidth);
     field->setSize(std::max(0.0F, width - layout.spacer), bodyHeight);
     field->setFlexGrow(1.0F);
-    styleField(*field, style, settings, *page, [alive, self] {
-      if (!alive.expired()) self->m_inspector.scheduleRefill();
+    styleField(*field, style, settings, *page, [alive, self, input] {
+      if (alive.expired()) return;
+      input->refreshMarkup();
+      self->m_window.invalidate();
     });
+    self->m_previewInput = input;
+    self->m_previewRevision = page->buffer->revision();
+    self->m_documentKey = documentKey();
     field->setHorizontalPadding(layout.padding);
     auto numbers = fieldChrome(style, settings, layout, advance, gutterWidth, bodyHeight);
     field->onViewport([alive, self, input, document = page->buffer, update = std::move(numbers.update)] {

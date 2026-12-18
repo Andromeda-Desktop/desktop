@@ -1,0 +1,6 @@
+typedef struct {
+struct node { struct node *next; };
+int add(int a, int b);
+char *name(void);
+static int add(int a, int b) { return a + b; }
+main(void)

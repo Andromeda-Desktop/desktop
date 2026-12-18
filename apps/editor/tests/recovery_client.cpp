@@ -1,5 +1,6 @@
 #include "core/deferred_call.h"
 #include "session.h"
+#include "syntax.h"
 #include "ui/text/document_input.h"
 
 #include <unistd.h>
@@ -90,34 +91,35 @@ int main(int argc, char** argv) {
   if (argc!=3) return 2;
   StateStore state(Path(argv[2])/"state.json");
   state.load();
-  auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state);
+  auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state,&editor::outline);
   session->setSettings(plainText());
   const auto file=Path(argv[2])/"original.txt";
   if (std::string_view(argv[1])=="outline") {
     session->create();
     const auto doc=session->active();
-    const std::string source="# Old\n    def old():\n";
+    session->setLanguage(doc,"Python");
+    const std::string source="class Old:\n    def old():\n";
     check(doc->buffer->replace({},source,doc->view),"populate outline");
     session->edit(doc);
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
-    check(doc->symbols.size()==2 && doc->symbols[1].second==10,"indented symbol offsets");
+    check(doc->symbols.size()==2 && doc->symbols[1].second==15,"indented symbol offsets");
     const auto stale=doc->symbolVersion;
-    const std::string renamed="## Renamed\n   async def new():\n";
+    const std::string renamed="class Renamed:\n   async def new():\n";
     check(doc->buffer->replace({0,source.size()},renamed,doc->view),"rename symbols");
     session->edit(doc);
     doc->split=doc->secondary=true;
     doc->view={6,3};
     doc->other={1,2};
-    session->gotoSymbol(doc,stale,10);
+    session->gotoSymbol(doc,stale,15);
     check(doc->other==Selection{1,2},"reject stale outline callbacks");
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
-    check(doc->symbols.size()==2 && doc->symbols.front().first=="## Renamed" &&
-          doc->symbols.back().first=="async def new():" && doc->symbols.back().second==14,
+    check(doc->symbols.size()==2 && doc->symbols.front().first=="class Renamed:" &&
+          doc->symbols.back().first=="async def new():" && doc->symbols.back().second==18,
           "edited symbols replace the old offset map");
     check(doc->other==Selection{1,2} && doc->view==Selection{6,3},"indexing preserves both selections");
-    session->gotoSymbol(doc,doc->symbolVersion,14);
-    check(doc->other==Selection{14,14} && doc->view==Selection{6,3},"symbol opens in focused split");
-    const auto bulk=std::string(1'000'000,'a')+"\n# outside budget\n";
+    session->gotoSymbol(doc,doc->symbolVersion,18);
+    check(doc->other==Selection{18,18} && doc->view==Selection{6,3},"symbol opens in focused split");
+    const auto bulk=std::string(1'000'000,'a')+"\nclass Outside:\n    pass\n";
     check(doc->buffer->replace({0,renamed.size()},bulk,doc->other),"large edit");
     session->edit(doc);
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
@@ -340,6 +342,7 @@ int main(int argc, char** argv) {
     first->split=first->secondary=true;
     first->other={7,8};
     first->otherViewport=desk::text::Viewport{1,32};
+    session->setLanguage(first,"Python");
     session->open(file.parent_path()/"next.md");
     until([&]{return session->tabs().size()==2;});
     session->active()->view={6,6};
@@ -355,10 +358,29 @@ int main(int argc, char** argv) {
     check(first->split && first->secondary && first->other==Selection{7,8} &&
           first->viewport==desk::text::Viewport{0,94} && first->otherViewport==desk::text::Viewport{1,32},
           "independent split focus, selections and viewports");
+    check(first->language=="Python" && first->symbols.size()==1 && first->symbols[0].first=="class A:" &&
+          first->symbolVersion==first->buffer->revision(),"restored language outlines the restored tab");
     const auto second=session->tabs()[1];
     check(second->view==Selection{} && !second->modified && second->buffer->text().read()=="new" &&
           !second->notice.empty(),"load latest disk bytes instead of stale selection for changed file");
     check(drafts(file.parent_path()/"drafts").empty(),"clean session metadata is not a text autosave");
+    return 0;
+  }
+  if (std::string_view(argv[1])=="restore-open") {
+    session->open(file);
+    until([&]{return !!session->active();});
+    const auto opened=session->active();
+    session->restore();
+    until([&]{return session->tabs().size()>=2;});
+    check(session->tabs().size()==2 && std::ranges::count(session->tabs(),opened)==1 && session->active()==opened,
+          "a file opened while the session restores keeps one tab");
+    session->setLanguage(opened,"Python");
+    check(opened->buffer->replace({0,0},"\n",opened->view),"edit before save");
+    session->edit(opened);
+    bool saved=false;
+    session->write(opened,file,opened->original,false,[&](bool ok){ saved=ok; });
+    until([&]{return saved && opened->symbolVersion==opened->buffer->revision();});
+    check(opened->language=="Python" && opened->symbols.size()==1,"a save keeps the picked language");
     return 0;
   }
   if (std::string_view(argv[1])=="edit") {
@@ -402,12 +424,14 @@ int main(int argc, char** argv) {
     check(t->autosave==Autosave::Armed && t->autosaveTimer.active(),"an edit arms the timer");
     check(onDisk()=="original","nothing is written before the timer runs");
     until(settled);
-    check(onDisk()=="edited\n" && t->buffer->text().read()=="edited\n","autosave writes the transformed buffer");
+    check(onDisk()=="edited  " && t->buffer->text().read()=="edited  ","autosave leaves the typed text untransformed");
 
     retype("second");
     std::ofstream(doc)<<"external";
     until([&]{return t->autosave==Autosave::Conflict && !t->saving;});
     check(onDisk()=="external" && !t->conflictPath.empty() && t->modified,"a changed file is never overwritten by autosave");
+    t->notice.clear();
+    check(t->status()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
     retype("third");
     check(t->autosave==Autosave::Conflict && !t->autosaveTimer.active(),"an edit in conflict does not arm");
     session->write(t,doc,t->external);
@@ -426,18 +450,18 @@ int main(int argc, char** argv) {
     retype("fourth, then more");
     check(t->autosave==Autosave::Writing && t->writing && !t->autosaveTimer.active(),"an edit while writing waits for the write");
     until(settled);
-    check(onDisk()=="fourth, then more\n","the edit made while writing is written too");
+    check(onDisk()=="fourth, then more","the edit made while writing is written too");
 
     if (geteuid()!=0) {
       std::filesystem::permissions(work,std::filesystem::perms::owner_read|std::filesystem::perms::owner_exec);
       retype("unwritable");
       until([&]{return t->autosave==Autosave::Failed && !t->saving;});
-      check(t->modified && !t->notice.empty() && onDisk()=="fourth, then more\n","a failed write keeps the draft and says so");
+      check(t->modified && !t->notice.empty() && onDisk()=="fourth, then more","a failed write keeps the draft and says so");
       std::filesystem::permissions(work,std::filesystem::perms::owner_all);
       retype("writable again");
       check(t->autosave==Autosave::Armed,"the next edit re-arms after a failure");
       until(settled);
-      check(onDisk()=="writable again\n","autosave retries on the next edit");
+      check(onDisk()=="writable again","autosave retries on the next edit");
     }
 
     retype("off soon");

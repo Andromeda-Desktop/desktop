@@ -8,7 +8,10 @@
 #include "settings.h"
 #include "storage.h"
 
+#include <cstdint>
 #include <map>
+#include <optional>
+#include <string_view>
 
 namespace editor {
   using Done=std::function<void(bool saved)>;
@@ -41,8 +44,9 @@ namespace editor {
     Symbols symbols;
     Timer outlineTimer;
     bool indexing=false;
+    static constexpr std::uint64_t kNoOutline=UINT64_MAX; // a symbolVersion no revision has: outline it again
     std::uint64_t symbolVersion=0;
-    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; };
+    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; bool transform=true; };
     std::optional<Save> pending;
     Timer debounce;
     Autosave autosave=Autosave::Idle;
@@ -68,7 +72,10 @@ namespace editor {
   class Session : public std::enable_shared_from_this<Session> {
   public:
     using Tab = std::shared_ptr<Page>;
-    Session(Path directory,StateStore& state) : m_folder(std::move(directory)),m_store(state) {}
+    // A document's outline for its language, on a worker; nullopt: out of time, keep the last one. Null: no outline.
+    using Outliner=std::optional<Page::Symbols>(*)(std::string_view language,std::string_view text);
+    Session(Path directory,StateStore& state,Outliner outliner=nullptr)
+        : m_folder(std::move(directory)),m_store(state),m_outliner(outliner) {}
     void viewChanged();
     void setSettings(EditorSettings settings);
     [[nodiscard]] const EditorSettings& settings() const { return m_settings; }
@@ -109,7 +116,10 @@ namespace editor {
     void create();
     void focus(Tab tab);
     void edit(const Tab& tab);
-    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {});
+    // `transform`: apply the save transforms first; autosave leaves them to the user's own save, so the line being
+    // typed keeps its trailing space.
+    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {},
+               bool transform = true);
     void close(const Tab& tab);
     // A save sheet or confirmation opens (true) or closes (false) for the tab; autosave waits while one is open.
     void prompting(const Tab& tab, bool open);
@@ -146,6 +156,7 @@ namespace editor {
     EditorSettings m_settings;
     Path m_folder;
     StateStore& m_store;
+    Outliner m_outliner;
     Timer m_viewTimer;
     bool m_restoring=false;
     WaitRequest* m_wait=nullptr;

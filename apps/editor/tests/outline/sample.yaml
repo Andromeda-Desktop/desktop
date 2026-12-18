@@ -1,0 +1,5 @@
+name: app
+services:
+  web:
+    image: nginx
+volumes: {}

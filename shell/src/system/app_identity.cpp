@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdint>
 #include <unordered_set>
+#include <utility>
 
 namespace app_identity {
 
@@ -80,15 +81,21 @@ namespace app_identity {
       MatchStrength bestStrength = MatchStrength::None;
       bool ambiguous = false;
 
+      // A shown entry beats a NoDisplay one of the same strength: a helper such as code-url-handler.desktop shares
+      // the WM class of the app it belongs to.
+      const auto rank = [](MatchStrength strength, const DesktopEntry& entry) {
+        return std::pair{strength, !entry.noDisplay};
+      };
       for (const auto& entry : entries) {
         const MatchStrength strength = matchStrength(entry, appLower);
-        if (strength > bestStrength) {
+        if (strength == MatchStrength::None) {
+          continue;
+        }
+        if (best == nullptr || rank(strength, entry) > rank(bestStrength, *best)) {
           best = &entry;
           bestStrength = strength;
           ambiguous = false;
-        } else if (
-            strength != MatchStrength::None && strength == bestStrength && best != nullptr && entry.id != best->id
-        ) {
+        } else if (rank(strength, entry) == rank(bestStrength, *best) && entry.id != best->id) {
           ambiguous = true;
         }
       }

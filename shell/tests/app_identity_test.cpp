@@ -255,8 +255,23 @@ void testHiddenEntryMatchesOnlyExactly() {
   TEST_CHECK(!app_identity::findDesktopEntry("dev.andromeda.Gallery", entries).has_value());
 }
 
+void testShownEntryBeatsHiddenHelper() {
+  DesktopEntry code = duplicateTailEntry("code", "Code");
+  code.name = "Visual Studio Code";
+  code.nameLower = "visual studio code";
+  DesktopEntry handler = duplicateTailEntry("code-url-handler", "Code");
+  handler.noDisplay = true;
+  const std::vector<DesktopEntry> entries{handler, code};
+
+  const auto exact = app_identity::findDesktopEntryExact("Code", entries);
+  TEST_CHECK(exact.has_value() && exact->id == "code");
+  const auto found = app_identity::findDesktopEntry("Code", entries);
+  TEST_CHECK(found.has_value() && found->id == "code");
+}
+
 int main() {
   testHiddenEntryMatchesOnlyExactly();
+  testShownEntryBeatsHiddenHelper();
   const DesktopEntry chat = sampleChatEntry();
 
   expectMatch(chat, "sample-chat-desktop");
@@ -287,8 +302,7 @@ int main() {
   TEST_CHECK(fallback.exec.empty());
   TEST_CHECK(fallback.icon.empty());
 
-  // Hidden/NoDisplay entries are excluded at parse time, so the resolver never receives one in
-  // production and does not re-filter them. If one is present it resolves like any other entry.
+  // A Hidden or NoDisplay entry with no shown rival resolves like any other entry.
   DesktopEntry hidden = sampleChatEntry();
   hidden.hidden = true;
   TEST_CHECK(

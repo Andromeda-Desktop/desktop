@@ -5,8 +5,10 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace editor {
@@ -25,4 +27,10 @@ namespace editor {
   // that does not compile. Synchronous: compiles the language's queries on first use.
   [[nodiscard]] std::expected<std::vector<Highlight>, std::string> highlights(std::string_view language,
                                                                              std::string_view text);
+
+  // The definitions of `text` its language's outline.scm names (functions, types, headings, sections), in text order,
+  // at most 512: each its line from the first non-blank (at most 256 bytes) and that byte. Empty for a language
+  // without one; nullopt when the parse ran out of time. Synchronous and thread-safe: call it on a worker.
+  using Outline = std::vector<std::pair<std::string, std::size_t>>;
+  [[nodiscard]] std::optional<Outline> outline(std::string_view language, std::string_view text);
 }

@@ -141,7 +141,7 @@ namespace {
   // thread share it, each with its own cursor.
   class Query {
   public:
-    enum class Kind : std::uint8_t { Highlights, Injections };
+    enum class Kind : std::uint8_t { Highlights, Injections, Outline };
 
     Query(const TSLanguage* language, std::string_view source, Kind kind) {
       std::uint32_t offset = 0;
@@ -160,7 +160,8 @@ namespace {
         m_slots.push_back(slot == kVocabulary.end() ? kNoSlot
                                                     : static_cast<std::uint16_t>(slot - kVocabulary.begin()));
         const bool known = kind == Kind::Highlights ? slot != kVocabulary.end()
-                                                    : name == "injection.content" || name == "injection.language";
+                           : kind == Kind::Injections ? name == "injection.content" || name == "injection.language"
+                                                      : name == "item" || name == "name";
         if (!known && !name.starts_with('_') && m_error.empty())
           m_error = std::format("@{} is not in the vocabulary", name);
       }
@@ -305,8 +306,28 @@ namespace {
     std::once_flag once;
     std::atomic<bool> ready{false};
     Queries queries;
+    std::once_flag outlineOnce; // apart from the highlights: neither waits on the other's compile
+    std::unique_ptr<Query> outline;
   };
   std::array<Compiled, grammars.size()> compiled;
+
+  // Null when the language has no outline.scm or it does not compile (logged once).
+  const Query* outlineQuery(std::size_t index) {
+    auto& entry = compiled[index];
+    std::call_once(entry.outlineOnce, [&] {
+      const auto& grammar = grammars[index];
+      const auto* source = std::ranges::find(editor::queries::queries, grammar.language,
+                                             &editor::queries::Queries::language);
+      if (source == std::end(editor::queries::queries) || source->outline.empty()) return;
+      auto query = std::make_unique<Query>(grammar.parser(), source->outline, Query::Kind::Outline);
+      if (!query->error().empty()) {
+        kLog.warn("{} has no outline: outline.scm: {}", grammar.language, query->error());
+        return;
+      }
+      entry.outline = std::move(query);
+    });
+    return entry.outline.get();
+  }
 
   const Queries& queriesFor(std::size_t index) {
     auto& entry = compiled[index];
@@ -405,6 +426,22 @@ namespace {
     if (next.end_byte > next.start_byte) out.push_back(next);
   }
 
+  // The one edit that turns `before` into `after`: the bytes between their common prefix and suffix.
+  TSInputEdit textEdit(std::string_view before, std::string_view after) {
+    const auto n = std::min(before.size(), after.size());
+    std::size_t start = 0, tail = 0;
+    while (start < n && after[start] == before[start]) ++start;
+    while (start && start < after.size() && (after[start] & 0xc0) == 0x80) --start;
+    while (tail < n - start && after[after.size() - tail - 1] == before[before.size() - tail - 1]) ++tail;
+    while (tail && (after[after.size() - tail] & 0xc0) == 0x80) --tail;
+    return {.start_byte = static_cast<std::uint32_t>(start),
+            .old_end_byte = static_cast<std::uint32_t>(before.size() - tail),
+            .new_end_byte = static_cast<std::uint32_t>(after.size() - tail),
+            .start_point = point(after.substr(0, start)),
+            .old_end_point = point(before.substr(0, before.size() - tail)),
+            .new_end_point = point(after.substr(0, after.size() - tail))};
+  }
+
   // Parses `bytes` in one host grammar plus the layers its injections name, and paints them in one order.
   class Highlighter {
   public:
@@ -458,19 +495,7 @@ namespace {
     }
 
     void edit(std::string_view bytes) {
-      const auto n = std::min(m_previous.size(), bytes.size());
-      std::size_t start = 0, tail = 0;
-      while (start < n && bytes[start] == m_previous[start]) ++start;
-      while (start && start < bytes.size() && (bytes[start] & 0xc0) == 0x80) --start;
-      while (tail < n - start && bytes[bytes.size() - tail - 1] == m_previous[m_previous.size() - tail - 1]) ++tail;
-      while (tail && (bytes[bytes.size() - tail] & 0xc0) == 0x80) --tail;
-      const TSInputEdit change{
-          .start_byte = static_cast<std::uint32_t>(start),
-          .old_end_byte = static_cast<std::uint32_t>(m_previous.size() - tail),
-          .new_end_byte = static_cast<std::uint32_t>(bytes.size() - tail),
-          .start_point = point(bytes.substr(0, start)),
-          .old_end_point = point(std::string_view(m_previous).substr(0, m_previous.size() - tail)),
-          .new_end_point = point(bytes.substr(0, bytes.size() - tail))};
+      const auto change = textEdit(m_previous, bytes);
       ts_tree_edit(m_tree.get(), &change);
     }
 
@@ -803,6 +828,76 @@ namespace editor {
     if (!hits) return std::unexpected("parse did not finish");
     std::vector<Highlight> out;
     for (const auto& hit : *hits) out.push_back({hit.start, hit.end, kVocabulary[hit.slot].name});
+    return out;
+  }
+
+  std::optional<Outline> outline(std::string_view language, std::string_view text) {
+    constexpr std::size_t maxSymbols = 512, maxLabel = 256;
+    const auto index = grammarIndex(language);
+    if (index == kNone) return Outline{};
+    const auto* query = outlineQuery(index);
+    if (query == nullptr) return Outline{};
+    // The last document outlined keeps its tree: the next outline of it after an edit reparses only the change
+    // (1 MB of C++: ~7 ms, against ~400 ms from scratch). One tree, whichever document was last.
+    struct Last {
+      std::mutex lock;
+      Parser parser{ts_parser_new()};
+      std::size_t index = kNone;
+      std::string text;
+      Tree tree{nullptr, ts_tree_delete};
+    };
+    static Last last;
+    const std::scoped_lock hold(last.lock);
+    if (last.index != index) {
+      last.tree.reset();
+      if (!ts_parser_set_language(last.parser.get(), grammars[index].parser())) {
+        last.index = kNone;
+        return Outline{};
+      }
+      last.index = index;
+    }
+    if (last.tree) {
+      const auto change = textEdit(last.text, text);
+      ts_tree_edit(last.tree.get(), &change);
+    }
+    Tree parsed(parse(last.parser.get(), last.tree.get(), text, Clock::now() + std::chrono::seconds(5), false),
+                ts_tree_delete);
+    last.tree = std::move(parsed);
+    if (!last.tree) return std::nullopt;
+    last.text = text;
+    const auto& tree = last.tree;
+    std::uint32_t nameCapture = UINT32_MAX;
+    for (std::uint32_t i = 0; i < ts_query_capture_count(query->get()); ++i)
+      if (query->captureName(i) == "name") nameCapture = i;
+    const std::unique_ptr<TSQueryCursor, decltype(&ts_query_cursor_delete)> cursor(ts_query_cursor_new(),
+                                                                                   ts_query_cursor_delete);
+    ts_query_cursor_exec(cursor.get(), query->get(), ts_tree_root_node(tree.get()));
+    std::map<std::size_t, std::string> lines; // by the line's first non-blank: one row per line, in text order
+    TSQueryMatch match;
+    while (ts_query_cursor_next_match(cursor.get(), &match)) {
+      if (!query->accepts(match, text)) continue;
+      const auto* name = std::ranges::find(match.captures, match.captures + match.capture_count, nameCapture,
+                                           &TSQueryCapture::index);
+      if (name == match.captures + match.capture_count) continue;
+      const std::size_t at = std::min<std::size_t>(ts_node_start_byte(name->node), text.size());
+      const auto before = text.substr(0, at).rfind('\n');
+      auto first = before == std::string_view::npos ? 0 : before + 1;
+      while (first < at && (text[first] == ' ' || text[first] == '\t')) ++first;
+      if (lines.contains(first)) continue;
+      auto line = text.substr(first, text.find('\n', first) - first);
+      if (line.ends_with('\r')) line.remove_suffix(1);
+      if (line.size() > maxLabel) {
+        auto cut = maxLabel;
+        while (cut > 0 && (static_cast<unsigned char>(line[cut]) & 0xc0) == 0x80) --cut;
+        line = line.substr(0, cut);
+      }
+      lines.emplace(first, line);
+    }
+    Outline out;
+    for (auto& [offset, label] : lines) {
+      if (out.size() == maxSymbols) break;
+      out.emplace_back(std::move(label), offset);
+    }
     return out;
   }
 }
