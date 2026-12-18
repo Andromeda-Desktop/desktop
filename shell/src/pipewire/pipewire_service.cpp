@@ -901,7 +901,7 @@ void PipeWireService::disconnectRemote(bool notifyState) {
     }
   }
   m_devices.clear();
-  m_profileSwitch.reset();
+  m_profileIntents.reset();
   m_links.clear();
   m_metadataTargetObjects.clear();
 
@@ -1365,6 +1365,7 @@ void PipeWireService::onRegistryGlobalRemove(std::uint32_t id) {
     if (it->second.proxy != nullptr) {
       pw_proxy_destroy(reinterpret_cast<pw_proxy*>(it->second.proxy));
     }
+    m_profileIntents.removeCard(id);
     m_devices.erase(it);
     for (auto& [nid, node] : m_nodes) {
       if (node != nullptr && node->deviceId == id) {
@@ -1989,7 +1990,8 @@ void PipeWireService::rebuildState() {
   const auto byPort = [](const AudioPort& p) { return std::tie(p.id.card, p.id.index); };
   std::ranges::sort(next.otherProfileOutputs, {}, byPort);
   std::ranges::sort(next.otherProfileInputs, {}, byPort);
-  finishProfileSwitch(next);
+  finishProfileSwitch(AudioProfileIntents::Direction::Output, next);
+  finishProfileSwitch(AudioProfileIntents::Direction::Input, next);
 
   // Sort by id for stable ordering
   std::ranges::sort(next.sinks, {}, &AudioNode::id);
@@ -2311,8 +2313,12 @@ void PipeWireService::setSinkMuted(std::uint32_t id, bool muted) { setNodeMuted(
 void PipeWireService::requestAutomaticSink(std::uint32_t id, std::uint64_t selectionRevision,
                                            std::chrono::steady_clock::time_point expires,
                                            std::function<bool(const AudioState&)> stillApplies) {
+  if (m_profileIntents.blocksAutomaticOutput(AudioProfileIntents::Clock::now())) {
+    return;
+  }
   (void)queueDefaultNode(id, expires, [this, selectionRevision, applies = std::move(stillApplies)](const auto& state) {
-    return m_outputSelectionRevision.current({selectionRevision}) && applies(state);
+    return !m_profileIntents.blocksAutomaticOutput(AudioProfileIntents::Clock::now())
+        && m_outputSelectionRevision.current({selectionRevision}) && applies(state);
   });
 }
 void PipeWireService::setSourceVolume(std::uint32_t id, float volume) {
@@ -2327,30 +2333,42 @@ void PipeWireService::setDefaultSource(std::uint32_t id) { (void)requestDefaultD
 void PipeWireService::setProgramOutputVolume(std::uint32_t id, float volume) { setNodeVolume(id, volume); }
 void PipeWireService::setProgramOutputMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
 
-void PipeWireService::finishProfileSwitch(const AudioState& next) {
-  if (!m_profileSwitch) {
+void PipeWireService::noteManualDefault(AudioProfileIntents::Direction direction) {
+  const bool output = direction == AudioProfileIntents::Direction::Output;
+  m_wpMixer->cancelDefaultNode(output ? "Audio/Sink" : "Audio/Source");
+  if (output) {
+    // A manual choice wins before the new node exists, and even when reselecting the same output.
+    m_outputSelectionRevision.advance();
+  }
+}
+
+void PipeWireService::finishProfileSwitch(AudioProfileIntents::Direction direction, const AudioState& next) {
+  auto* intent = m_profileIntents.pending(direction, AudioProfileIntents::Clock::now());
+  if (!intent) {
     return;
   }
-  auto& pending = *m_profileSwitch;
+  auto& pending = *intent;
   const auto card = m_devices.find(pending.port.card);
-  if (card == m_devices.end() || card->second.proxy == nullptr || m_wpMixer == nullptr
-      || std::chrono::steady_clock::now() > pending.until) {
-    m_profileSwitch.reset();
+  if (card == m_devices.end() || card->second.proxy == nullptr || m_wpMixer == nullptr) {
+    m_profileIntents.cancel(direction);
     return;
   }
+  const bool output = direction == AudioProfileIntents::Direction::Output;
+  const std::uint32_t spaDirection = output ? SPA_DIRECTION_OUTPUT : SPA_DIRECTION_INPUT;
   const auto& device = card->second;
-  const auto* route = otherProfilePortRoute(pending.port, pending.direction, device.routes);
+  const auto* route = otherProfilePortRoute(pending.port, spaDirection, device.routes);
   if (route == nullptr) {
+    m_profileIntents.clearTarget(direction);
     // A profile with several ports on one PCM (ACP analog) may land on another port of the same device.
     const bool landed = std::ranges::any_of(device.routes, [&](const auto& r) { return r.profile == pending.port.profile; });
     const auto entry = std::ranges::find_if(device.ports, [&](const auto& p) {
-      return p.index == pending.port.index && p.direction == pending.direction;
+      return p.index == pending.port.index && p.direction == spaDirection;
     });
     if (!landed || pending.routeSent || entry == device.ports.end()) {
       return;
     }
     for (const std::int32_t d : entry->devices) {
-      if (std::ranges::any_of(device.routes, [&](const auto& r) { return r.device == d && r.direction == pending.direction; })) {
+      if (std::ranges::any_of(device.routes, [&](const auto& r) { return r.device == d && r.direction == spaDirection; })) {
         alignas(8) std::uint8_t buffer[256];
         spa_pod_builder builder;
         spa_pod_builder_init(&builder, buffer, sizeof(buffer));
@@ -2361,13 +2379,13 @@ void PipeWireService::finishProfileSwitch(const AudioState& next) {
     }
     return;
   }
-  const bool output = pending.direction == SPA_DIRECTION_OUTPUT;
   const auto node = std::ranges::find_if(m_nodes, [&](const auto& entry) {
     const auto& nd = entry.second;
     return nd != nullptr && nd->deviceId == pending.port.card && nd->profileDevice == route->device
         && nd->mediaClass == (output ? "Audio/Sink" : "Audio/Source");
   });
   if (node == m_nodes.end()) {
+    m_profileIntents.clearTarget(direction);
     return;
   }
   std::uint32_t pick = node->first;
@@ -2379,8 +2397,25 @@ void PipeWireService::finishProfileSwitch(const AudioState& next) {
       }
     }
   }
-  m_profileSwitch.reset();
-  (void)queueDefaultNode(pick, std::chrono::steady_clock::now() + std::chrono::seconds(3));
+  const auto selected = m_nodes.find(pick);
+  if (selected == m_nodes.end() || selected->second->serial == 0 || selected->second->name.empty()) {
+    m_profileIntents.clearTarget(direction);
+    return;
+  }
+  const AudioProfileIntents::Target identity{pick, selected->second->serial, selected->second->name};
+  const auto ticket = m_profileIntents.ticket(direction);
+  if (m_profileIntents.ownsTarget(ticket, identity)) {
+    if ((output ? next.defaultSinkId : next.defaultSourceId) == pick) {
+      m_profileIntents.confirm(direction);
+    }
+    return;
+  }
+  // If the route appeared on a replacement node, retarget under the original
+  // deadline. The old node's queued callback no longer owns this intent.
+  m_profileIntents.selectTarget(direction, identity);
+  if (!queueDefaultNode(pick, pending.deadline, {}, ticket)) {
+    m_profileIntents.clearTarget(direction);
+  }
 }
 
 bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
@@ -2400,15 +2435,11 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
     if (!pod || pw_device_set_param(card->second.proxy, SPA_PARAM_Profile, 0, pod) < 0) {
       return false;
     }
-    if (output) {
-      m_outputSelectionRevision.advance();
-      m_wpMixer->cancelDefaultNode("Audio/Sink");
-    }
-    m_profileSwitch = ProfileSwitch{.port = port, .direction = output ? SPA_DIRECTION_OUTPUT : SPA_DIRECTION_INPUT,
-                                    .until = std::chrono::steady_clock::now() + kProfileSwitchTimeout};
+    const auto direction = output ? AudioProfileIntents::Direction::Output : AudioProfileIntents::Direction::Input;
+    m_profileIntents.begin(direction, port, AudioProfileIntents::Clock::now() + kProfileSwitchTimeout);
+    noteManualDefault(direction);
     return true;
   }
-  m_profileSwitch.reset();
   const auto it = m_nodes.find(id);
   if (it == m_nodes.end() || (it->second->mediaClass != "Audio/Sink" && it->second->mediaClass != "Audio/Source")) {
     return false;
@@ -2417,12 +2448,12 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
     kLog.warn("unable to set the default audio device - WirePlumber unavailable");
     return false;
   }
-  const bool output = it->second->mediaClass == "Audio/Sink";
-  if (output) {
-    m_outputSelectionRevision.advance();
-    // Even reselecting the same output is user intent and supersedes a queued automatic route.
-    m_wpMixer->cancelDefaultNode("Audio/Sink");
+  if (it->second->serial == 0) {
+    return false;
   }
+  const auto direction = it->second->mediaClass == "Audio/Sink"
+      ? AudioProfileIntents::Direction::Output : AudioProfileIntents::Direction::Input;
+  bool alreadyDefault = false;
   if (port.index >= 0) {
     const auto choices = sinkChoices(m_state);
     const auto row = std::ranges::find_if(choices, [&](const SinkChoice& c) {
@@ -2441,15 +2472,16 @@ bool PipeWireService::requestDefaultDevice(std::uint32_t id, AudioPortId port) {
         return false;
       }
     }
-    if (m_state.defaultSinkId == id || m_state.defaultSinkId == row->node->id) {
-      return true;
-    }
+    alreadyDefault = m_state.defaultSinkId == id || m_state.defaultSinkId == row->node->id;
   }
-  return queueDefaultNode(id, std::chrono::steady_clock::now() + std::chrono::seconds(3));
+  m_profileIntents.cancel(direction);
+  noteManualDefault(direction);
+  return alreadyDefault || queueDefaultNode(id, AudioProfileIntents::Clock::now() + std::chrono::seconds(3));
 }
 
 bool PipeWireService::queueDefaultNode(std::uint32_t id, std::chrono::steady_clock::time_point expires,
-                                       std::function<bool(const AudioState&)> stillApplies) {
+                                       std::function<bool(const AudioState&)> stillApplies,
+                                       std::optional<AudioProfileIntents::Ticket> profileTicket) {
   const auto it = m_nodes.find(id);
   if (it == m_nodes.end() || it->second->serial == 0 || m_wpMixer == nullptr) {
     return false;
@@ -2463,12 +2495,14 @@ bool PipeWireService::queueDefaultNode(std::uint32_t id, std::chrono::steady_clo
       .mediaClass = node.mediaClass,
       .expires = expires,
       .automatic = automatic,
-      .stillValid = [this, alive = std::weak_ptr(m_defaultRequestOwner), id, serial = node.serial,
-                     generation = m_graphGeneration.ticket(), applies = std::move(stillApplies)] {
-        if (alive.expired() || !m_graphGeneration.current(generation)) return false;
-        const auto target = m_nodes.find(id);
-        return target != m_nodes.end() && target->second->serial == serial
-            && (!applies || (registryReady() && applies(m_state)));
+      .stillValid = [this, alive = std::weak_ptr(m_defaultRequestOwner),
+                     identity = AudioProfileIntents::Target{id, node.serial, node.name},
+                     generation = m_graphGeneration.ticket(), profileTicket, applies = std::move(stillApplies)] {
+        if (alive.expired() || !m_graphGeneration.current(generation)
+            || (profileTicket && !m_profileIntents.ownsTarget(*profileTicket, identity))) return false;
+        const auto target = m_nodes.find(identity.id);
+        return target != m_nodes.end() && target->second->serial == identity.serial
+            && target->second->name == identity.name && (!applies || (registryReady() && applies(m_state)));
       },
   });
   return true;

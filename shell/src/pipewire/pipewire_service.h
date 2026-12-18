@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pipewire/audio_glyphs.h"
+#include "pipewire/audio_profile_intents.h"
 #include "core/latest_request.h"
 
 #include <chrono>
@@ -24,15 +25,6 @@ struct spa_dict;
 class ConfigService;
 class IpcService;
 class WirePlumberMixer;
-
-struct AudioPortId {
-  std::uint32_t card = 0;
-  std::int32_t device = -1;
-  std::int32_t profile = -1;
-  std::int32_t index = -1;
-
-  bool operator==(const AudioPortId&) const = default;
-};
 
 struct AudioPort {
   AudioPortId id;
@@ -328,16 +320,9 @@ private:
   void enumDefaultAudioDeviceParams();
 
   void rebuildState();
-  // A port of another card profile the user picked: the profile switch is sent; once the card's routes show the
-  // port active, its node becomes the default. A newer pick, the card's removal, a disconnect or `until` drops it.
-  struct ProfileSwitch {
-    AudioPortId port;
-    std::uint32_t direction = 0;
-    bool routeSent = false;
-    std::chrono::steady_clock::time_point until;
-  };
-  std::optional<ProfileSwitch> m_profileSwitch;
-  void finishProfileSwitch(const AudioState& next);
+  AudioProfileIntents m_profileIntents;
+  void noteManualDefault(AudioProfileIntents::Direction direction);
+  void finishProfileSwitch(AudioProfileIntents::Direction direction, const AudioState& next);
   // Resolves a metadata "target.object" value to a sink node id, or 0 when no sink matches.
   [[nodiscard]] std::uint32_t resolveTargetObjectSink(const std::string& target) const;
   void refreshNodeIdentity(NodeData& nd);
@@ -359,7 +344,8 @@ private:
   };
   RelativeAdjust m_relativeAdjust;
   bool queueDefaultNode(std::uint32_t id, std::chrono::steady_clock::time_point expires,
-                        std::function<bool(const AudioState&)> stillApplies = {});
+                        std::function<bool(const AudioState&)> stillApplies = {},
+                        std::optional<AudioProfileIntents::Ticket> profileTicket = {});
 
   // Writes a node's volume directly (device nodes via mixer-api, program streams via SPA props) and
   // optimistically updates local state. Returns true if the local volume changed.
