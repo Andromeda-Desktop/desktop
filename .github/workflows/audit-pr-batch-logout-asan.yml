@@ -1,0 +1,107 @@
+# Disposable exact-source replay for one fixture. Never included in product branches.
+name: Audit integration pr-batch logout with ASan
+on:
+  push:
+    branches: [ci/audit-pr-batch-logout-asan]
+    paths: [.github/workflows/audit-pr-batch-logout-asan.yml]
+permissions:
+  contents: read
+jobs:
+  logout:
+    name: Exact integration tree / sanitizer logout only
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          fetch-depth: 1
+          path: source
+          persist-credentials: false
+      - name: Verify pinned product and stage mandatory readiness assertion
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git -C source rev-parse HEAD^{tree})" = f8dda1d69b46a8de04230e844c73aa5bf33c9959
+          mkdir -p evidence
+          git -C source show -s --format='commit=%H tree=%T' | tee evidence/product-ref.txt
+          src=source/tests/e2e/logout.sh
+          fixture=source/tests/e2e/.audit-logout-asan.sh
+          # Keep the original logout race; fail (rather than continue) if the preconditions are missing.
+          python3 - "$src" "$fixture" <<'FIXTURE'
+          import sys
+          from pathlib import Path
+          a, b = map(Path, sys.argv[1:])
+          s = a.read_text()
+          checks = {
+              '  poll_for 5 windows_three || true': '\n'.join((
+                  '  poll_for 8 bar_mapped || { echo "FAIL: disposable Shell bar did not map" >&2; exit 1; }',
+                  '  poll_for 10 windows_three || { echo "FAIL: disposable three-window precondition absent" >&2; exit 1; }',
+                  '  echo "audit-logout-shell-and-three-windows-ready"',
+              )),
+              '  poll_for 10 compositor_gone || true': '  poll_for 15 compositor_gone || { echo "FAIL: compositor did not exit" >&2; exit 1; }',
+          }
+          for old, new in checks.items():
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          b.write_text(s)
+          FIXTURE
+          bash -n "$fixture"
+          git -C source diff --exit-code
+      - name: Provision ephemeral Ubuntu toolchain and software renderer
+        working-directory: source
+        run: |
+          set -euo pipefail
+          builder=$(mktemp tools/ubuntu-asan-ci.XXXXXXXX)
+          trap 'rm -f "$builder"' EXIT
+          sed 's|^FROM \$BASE$|FROM public.ecr.aws/lts/ubuntu:26.04@sha256:b9cc851925f944293bc482b65ac026c8aac7cb8deec319604f62bf1d4728a43f|' tools/ubuntu-build.sh > "$builder"
+          grep -Fq 'FROM public.ecr.aws/lts/ubuntu:26.04@sha256:' "$builder"
+          UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          docker build --progress=plain --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -f - -t andromeda-logout-audit . <<'IMAGE'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update -qq && apt-get install -y --no-install-recommends libei-dev libxcb-xtest0-dev dbus dbus-bin jq foot libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" e2e && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M e2e
+          IMAGE
+          test -c /dev/udmabuf || sudo modprobe udmabuf || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" && sudo modprobe udmabuf; }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+      - name: Build an actual ASan compositor and original Shell
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CC_LD=mold -e CXX_LD=mold \
+            -v "$PWD/source:/src" -w /src andromeda-logout-audit bash -euxc '
+              install -D compositor/examples/config.toml /src/audit-installed-data/andromeda/config.toml
+              meson setup --buildtype=debugoptimized -Db_sanitize=address -Ddebug=true -Doptimization=1 \
+                -Dtests=enabled -Dtest_ipc=enabled -Dbindir=/src/shell/build-debug -Ddatadir=/src/audit-installed-data \
+                --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled \
+                -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-asan compositor
+              meson setup --buildtype=debug -Ddebug=false -Doptimization=0 shell/build-debug shell
+              ninja -j4 -C compositor/build-asan andromeda tests/desktop-client
+              ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+              test -x compositor/build-asan/andromeda
+              test -x shell/build-debug/andromeda-shell
+              meson configure compositor/build-asan | grep "b_sanitize.*address"
+              readelf -d compositor/build-asan/andromeda | grep -E "NEEDED.*libasan"
+              readelf --dyn-syms --wide compositor/build-asan/andromeda | awk "/UND.*__asan_init/ {seen=1} END {exit !seen}"
+              echo audit-logout-asan-build-and-link-confirmed
+            ' 2>&1 | tee evidence/build.log
+      - name: Run only logout on a private software-rendered session
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -e DESKTOP_CLIENT=/src/compositor/build-asan/tests/desktop-client \
+            -e ANDROMEDA_ASAN=/src/compositor/build-asan/andromeda -e NOCTALIA=/src/shell/build-debug/andromeda-shell \
+            -v "$PWD/source:/src:ro" -v "$PWD/evidence:/evidence" -w /src andromeda-logout-audit bash -euc '
+              OUT=/evidence timeout --kill-after=5s 120s bash tests/e2e/.audit-logout-asan.sh
+              grep -Fx "PASS exit=0, no ASan report" /evidence/result.txt
+              if grep -Eq "ERROR: AddressSanitizer|AddressSanitizer:DEADLYSIGNAL" /evidence/andromeda.log; then exit 1; fi
+            ' 2>&1 | tee evidence/replay.log
+          grep -Fx "audit-logout-shell-and-three-windows-ready" evidence/replay.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: exact-integration-asan-logout
+          path: evidence/
+          if-no-files-found: ignore
