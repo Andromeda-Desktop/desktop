@@ -131,6 +131,8 @@ with_noctalia '
   test_call Quit
   wait "$mock" 2> /dev/null || true
   wait_for "L8: the exit was not noticed" logged "gazed left the bus"
+  # The calls of the first run must not satisfy the waits for the re-claim and the second verify.
+  : > "$OUT/calls.txt"
   start_mock
   wtype -k Escape
   wait_for "L8: no re-claim after gazed returned" grep -q "^Claim" "$OUT/calls.txt"
