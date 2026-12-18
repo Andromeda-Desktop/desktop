@@ -141,9 +141,9 @@ namespace editor {
       auto list = std::make_unique<SelectionList>(s);
       Node* selected = nullptr;
       for (const auto& tab : m_session->tabs()) {
-        auto row = listRow(s, {.symbol=tab->language=="Markdown" ? "markdown" :
+        auto row = listRow(s, {.symbol=!tab->conflictPath.empty() ? "alert-circle" : tab->language=="Markdown" ? "markdown" :
             (tab->language=="Plain text" || tab->language=="Log") ? "file-text" : "file-code",
-            .symbolDanger=tab->failed, .name=tab->title(), .status=tab->status(m_settings.autosave), .selected=tab==t},
+            .symbolDanger=tab->failed || !tab->conflictPath.empty(), .name=tab->title(), .status=tab->status(m_settings.autosave), .selected=tab==t},
             [this,tab]{ remember(); m_session->focus(tab); });
         row->setActions({{.glyph="x", .tooltip="Close document",
                           .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}});

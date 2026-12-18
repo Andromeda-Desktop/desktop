@@ -17,7 +17,7 @@ namespace editor {
     std::vector<TextEdit> edits;
     if (options.trimTrailing) {
       for (std::size_t line = 0; line <= text.size();) {
-        auto end = text.find('\n', line);
+        auto end = text.find_first_of("\r\n", line);
         if (end == std::string_view::npos) end = text.size();
         auto start = end;
         while (start > line && (text[start - 1] == ' ' || text[start - 1] == '\t')) --start;
@@ -29,8 +29,8 @@ namespace editor {
     const bool trimsEnd = !edits.empty() && edits.back().end == base + text.size();
     if (trimsEnd) {
       const auto start = edits.back().start - base;
-      if (start > 0 && text[start - 1] != '\n') edits.back().text = "\n";
-    } else if (text.back() != '\n') {
+      if (start > 0 && text[start - 1] != '\n' && text[start - 1] != '\r') edits.back().text = "\n";
+    } else if (text.back() != '\n' && text.back() != '\r') {
       edits.push_back({base + text.size(), base + text.size(), "\n"});
     }
     return edits;

@@ -60,6 +60,9 @@ namespace editor {
     [[nodiscard]] std::string status(bool autosaving) const;
   };
 
+  // The banner of a tab whose file another program changed or deleted.
+  [[nodiscard]] std::string conflictNotice(bool deleted);
+
   class WaitRequest {
   public:
     static std::optional<WaitRequest> parse(int argc, char* argv[]);
@@ -136,6 +139,8 @@ namespace editor {
     std::function<void(Tab, std::function<void(Answer)>)> confirm;
     std::function<void(Tab, Done)> chooseSave;
     std::function<void()> redraw, update, finish;
+    // A write to the focused tab found the file changed (nullopt: deleted); a background tab gets conflictNotice and
+    // keeps its place until the user opens it.
     std::function<void(Tab, Path, std::optional<Version>)> conflict;
     std::string warning;
     [[nodiscard]] const std::vector<Tab>& tabs() const { return m_tabs; }

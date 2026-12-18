@@ -443,6 +443,19 @@ int main(int argc, char** argv) {
     settings.autosave=true;
     settings.trimTrailing=true;
     session->setSettings(settings);
+    const auto mixed=work/"mixed.txt";
+    std::ofstream(mixed,std::ios::binary)<<"a \r\nb\t\nc";
+    session->open(mixed);
+    until([&]{return !!session->active();});
+    const auto m=session->active();
+    check(m->ending=="Mixed" && m->buffer->replace({0,0},"x",m->view),"edit a file of mixed endings");
+    session->edit(m);
+    session->write(m,mixed,m->original);
+    until([&]{return !m->saving;});
+    std::ifstream saved(mixed,std::ios::binary);
+    check(std::string(std::istreambuf_iterator<char>(saved),{})=="xa\r\nb\nc\n","a save trims a file of mixed endings and keeps each ending");
+    session->close(m);
+    until([&]{return session->tabs().empty();});
     session->open(doc);
     until([&]{return !!session->active();});
     const auto t=session->active();
@@ -459,10 +472,19 @@ int main(int argc, char** argv) {
     until(settled);
     check(onDisk()=="edited  " && t->buffer->text().read()=="edited  ","autosave leaves the typed text untransformed");
 
+    int prompted=0;
+    session->conflict=[&](Session::Tab, Path, std::optional<Version>) { ++prompted; };
+    session->create();
+    const auto front=session->active();
     retype("second");
     std::ofstream(doc)<<"external";
     until([&]{return t->autosave==Autosave::Conflict && !t->saving;});
     check(onDisk()=="external" && !t->conflictPath.empty() && t->modified,"a changed file is never overwritten by autosave");
+    check(session->active()==front && prompted==0 && t->notice==conflictNotice(false),
+          "a conflict in a background tab keeps the focused tab and waits in its banner");
+    session->close(front);
+    until([&]{return session->tabs().size()==1;});
+    session->focus(t);
     t->notice.clear();
     const auto caption=[&]{ return t->status(session->settings().autosave); };
     check(caption()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");

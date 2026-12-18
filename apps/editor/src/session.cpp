@@ -185,6 +185,11 @@ namespace editor {
     for (const auto& item:wait.m_targets) open(item.first);
   }
 
+  std::string conflictNotice(bool deleted) {
+    return deleted ? "File deleted on disk. Your edits are still here."
+                   : "File changed on disk. Compare both copies before replacing it.";
+  }
+
   std::string Page::status(bool autosaving) const {
     if (!requested.empty()) {
       if (saving) return "Saving…";
@@ -588,7 +593,7 @@ namespace editor {
   // The save transforms edit the buffer as one undo step before the text is captured, so the file equals the buffer.
   bool Session::trimForSave(const Tab& tab) {
     const SaveOptions wanted=saveOptions(m_settings,tab->editorconfig);
-    if ((!wanted.trimTrailing && !wanted.finalNewline) || tab->readOnly || tab->chunk || tab->ending=="Mixed") return false;
+    if ((!wanted.trimTrailing && !wanted.finalNewline) || tab->readOnly || tab->chunk) return false;
     const auto& text=tab->buffer->text();
     if (!text.size()) return false;
     const auto edits=wanted.trimTrailing ? saveEdits(text.read(),wanted)
@@ -715,7 +720,8 @@ namespace editor {
           if (tab->conflictPath!=path || tab->external!=*current) tab->comparison.reset();
           tab->conflictPath=path;
           tab->external=error==Failure::Changed ? *current : std::nullopt;
-          if (s->conflict) s->conflict(tab, path, error == Failure::Changed ? *current : std::nullopt);
+          if (s->conflict && tab==s->m_active) s->conflict(tab, path, tab->external);
+          else tab->notice=conflictNotice(!tab->external);
         } else if (error==Failure::Retained) {
           tab->notice="Concurrent save. Check both the document and the retained copy: "+retained->string();
         } else if (error==Failure::Invalid) tab->notice="Cannot encode the document within the supported file size and format.";

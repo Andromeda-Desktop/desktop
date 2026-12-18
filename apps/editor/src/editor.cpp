@@ -360,14 +360,8 @@ namespace editor {
   }
 
   void Editor::conflict(Tab page, Path path, std::optional<Version> latest) {
-    m_session->focus(page);
-    if (!latest) {
-      page->notice = "File deleted on disk. Your edits are still here.";
-      redraw();
-      return;
-    }
-    if (!page->comparison) {
-      page->notice="File changed on disk. Compare both copies before replacing it.";
+    if (!latest || !page->comparison) {
+      page->notice=conflictNotice(!latest);
       redraw();
       return;
     }

@@ -33,6 +33,7 @@ namespace {
     check(run("你好 \n", kTrim) == "你好\n", "multibyte text");
     check(run("", kTrim) == "", "empty text");
     check(run("   ", kTrim) == "", "only whitespace");
+    check(run("a \r\nb\t\rc \n", kTrim) == "a\r\nb\rc\n", "a kept CR ends a line in a file of mixed endings");
   }
 
   void newline() {
@@ -41,6 +42,7 @@ namespace {
     check(run("a\n\n", kNewline) == "a\n\n", "blank lines at the end are not collapsed");
     check(run("", kNewline) == "" && saveEdits("", kNewline).empty(), "empty text stays empty");
     check(run("a  ", kNewline) == "a  \n", "without trimming the whitespace stays");
+    check(run("a\r", kNewline) == "a\r" && run("a \r", kBoth) == "a\r", "a final CR is a final newline");
     const auto tail = saveEdits("\n", kNewline, 10);
     check(tail.empty(), "a window ending in a newline needs nothing");
     const auto added = saveEdits("a", kNewline, 10);
