@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "languages.h"
 #include "lines.h"
 #include "prefs_window.h"
 #include "search.h"
@@ -487,7 +488,8 @@ namespace editor {
     remember();
     auto t = m_session->active();
     if (!t || t->readOnly) return;
-    if (editLine(*t->buffer,t->activeView(),direction,t->language == "Python" ? "# " : "// ")) {
+    const auto& language=languageNamed(t->language);
+    if (editLine(*t->buffer,t->activeView(),direction,language.commentOpen,language.commentClose)) {
       t->activeViewport().reset();
       t->rebasePeer();
       m_session->edit(t);
