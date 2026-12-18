@@ -12,12 +12,13 @@ NM_MOCK="$(cd "$(dirname "$0")" && pwd)/mock_nm.py"
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   get() { busctl --user get-property org.andromeda.Shell1 /org/andromeda/Shell1 org.andromeda.Shell1 LockNotices; }
-  tag=e2e-ln-$$-$RANDOM
+  # No separators: the card shows an app name with - or _ humanized, and a plain word as sent.
+  tag=Lockcheck$$x$RANDOM
   poll_for 10 get > /dev/null || fail "Shell1 has no LockNotices"
-  notify-send -a "$tag-a" "One $tag" "secret-body-$tag"
-  notify-send -a "$tag-a" "Two $tag" "secret-body-$tag"
-  notify-send -a "$tag-b" "Three $tag" "secret-body-$tag"
-  grouped() { get | grep -q "\"$tag-b\" \"\" 1 [0-9]* \"$tag-a\" \"\" 2 "; }
+  notify-send -a "${tag}a" "One $tag" "secret-body-$tag"
+  notify-send -a "${tag}a" "Two $tag" "secret-body-$tag"
+  notify-send -a "${tag}b" "Three $tag" "secret-body-$tag"
+  grouped() { get | grep -q "\"${tag}b\" \"\" 1 [0-9]* \"${tag}a\" \"\" 2 "; }
   poll_for 5 grouped || fail "groups missing: $(get)"
   get | grep -q "secret-body" && fail "body text leaked: $(get)"
   echo "LockNotices: $(get)"
