@@ -59,7 +59,12 @@ pub async fn check_with(conn: &Connection, header: &Header<'_>, action: &str, in
 }
 
 /// Opt in only where the caller can distinguish a dismissed prompt from refused authorization.
-pub async fn check_with_dismissal(conn: &Connection, header: &Header<'_>, action: &str, interactive: bool) -> Result<()> {
+pub async fn check_with_dismissal(
+    conn: &Connection,
+    header: &Header<'_>,
+    action: &str,
+    interactive: bool,
+) -> Result<()> {
     check_outcome(conn, header, action, interactive, true).await
 }
 
@@ -87,7 +92,11 @@ fn check_result(result: &AuthorizationResult, action: &str, distinguish_dismissa
 }
 
 async fn check_outcome(
-    conn: &Connection, header: &Header<'_>, action: &str, interactive: bool, distinguish_dismissal: bool,
+    conn: &Connection,
+    header: &Header<'_>,
+    action: &str,
+    interactive: bool,
+    distinguish_dismissal: bool,
 ) -> Result<()> {
     if skip(conn).await {
         return Ok(());
@@ -132,15 +141,11 @@ mod tests {
             let reply = PowerReplyError::from(error).create_reply(&call.header()).unwrap();
             reply.header().error_name().unwrap().as_str().to_owned()
         };
-        let mut result = AuthorizationResult {
-            is_authorized: false,
-            is_challenge: false,
-            details: HashMap::new(),
-        };
+        let mut result = AuthorizationResult { is_authorized: false, is_challenge: false, details: HashMap::new() };
         let action = "org.freedesktop.login1.set-reboot-to-firmware-setup";
         let denied = "org.freedesktop.DBus.Error.AccessDenied";
         assert_eq!(wire_name(check_result(&result, action, true).unwrap_err()), denied);
-        result.details.insert("polkit.dismissed".into(), "".into());
+        result.details.insert("polkit.dismissed".into(), String::new());
         assert_eq!(wire_name(check_result(&result, action, true).unwrap_err()), denied);
         result.details.insert("polkit.dismissed".into(), "true".into());
         assert_eq!(wire_name(check_result(&result, action, false).unwrap_err()), denied);

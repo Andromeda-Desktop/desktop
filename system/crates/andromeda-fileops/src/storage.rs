@@ -3,14 +3,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::{fs, io};
-use std::os::unix::fs::MetadataExt;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{fs, io};
 
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, ResolveFlags, mkdirat, openat, openat2, statat, unlinkat};
 use rustix::io::Errno;
@@ -196,24 +196,31 @@ fn trash_old_downloads_rooted(
         if ctl.cancelled() {
             return (undo, Err(OpError::Cancelled));
         }
-        if !item.path.starts_with(&downloads) || item.path == downloads || scoped(home, &item.path).is_none()
+        if !item.path.starts_with(&downloads)
+            || item.path == downloads
+            || scoped(home, &item.path).is_none()
             || !seen.insert(&item.path)
         {
             report.skipped += 1;
             continue;
         }
         let result = trash::trash_candidate(&item.path, &trash, || {
-            let rel = item.path.strip_prefix(home).expect("scoped candidate");
-            let relative_parent = rel.parent().expect("candidate is in Downloads");
-            let name = rel.file_name().expect("candidate has a file name");
+            let Ok(rel) = item.path.strip_prefix(home) else { return Ok(None) };
+            let (Some(relative_parent), Some(name)) = (rel.parent(), rel.file_name()) else { return Ok(None) };
             let parent = clean_open(&home_fd, relative_parent)?;
             // O_PATH | O_NOFOLLOW obtains metadata for the name itself without
             // attempting to read it or following a symlink at the final component.
             let source = openat2(
-                &parent, name, OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty(), CLEAN_RESOLVE,
+                &parent,
+                name,
+                OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+                CLEAN_RESOLVE,
             )?;
             let meta = fs::File::from(source).metadata()?;
-            Ok((!ctl.cancelled() && old_download(&meta, SystemTime::now()) && FileIdentity::from(&meta) == item.identity)
+            Ok((!ctl.cancelled()
+                && old_download(&meta, SystemTime::now())
+                && FileIdentity::from(&meta) == item.identity)
                 .then(|| (parent, name.to_os_string())))
         });
         if let Ok(Some(entry)) = result {
@@ -369,13 +376,7 @@ fn clean_names(dir: &OwnedFd) -> rustix::io::Result<Vec<OsString>> {
         .collect()
 }
 
-fn clean_entry(
-    dir: &OwnedFd,
-    name: &OsStr,
-    depth: usize,
-    ctl: &dyn Control,
-    report: &mut CleanupReport,
-) -> bool {
+fn clean_entry(dir: &OwnedFd, name: &OsStr, depth: usize, ctl: &dyn Control, report: &mut CleanupReport) -> bool {
     if ctl.cancelled() {
         return false;
     }
@@ -458,7 +459,8 @@ fn cleanup_rooted(home: &Path, scope: &CleanupScope, kind: CleanupKind, ctl: &dy
 }
 
 fn cleanup_path(home: &Path, base: &Path, kind: CleanupKind, ctl: &dyn Control) -> OpResult<CleanupReport> {
-    let rel = scoped(home, base).ok_or_else(|| OpError::Io(base.to_path_buf(), io::Error::other("invalid cleanup location")))?;
+    let rel = scoped(home, base)
+        .ok_or_else(|| OpError::Io(base.to_path_buf(), io::Error::other("invalid cleanup location")))?;
     let map = |e: Errno| OpError::Io(base.to_path_buf(), e.into());
     let home_fd = openat(CWD, home, CLEAN_DIR, Mode::empty()).map_err(map)?;
     let mut report = CleanupReport::default();
@@ -638,7 +640,10 @@ impl Walk<'_> {
                         part.trash += bytes;
                     } else if in_cache {
                         part.caches += bytes;
-                    } else if path.starts_with(&self.downloads) && path.to_str().is_some() && old_download(&meta, self.now) {
+                    } else if path.starts_with(&self.downloads)
+                        && path.to_str().is_some()
+                        && old_download(&meta, self.now)
+                    {
                         part.old_items.push(OldDownload { path, bytes, identity: FileIdentity::from(&meta) });
                     }
                 }
@@ -906,8 +911,10 @@ mod tests {
 
     fn age_file(path: &Path) {
         let then = SystemTime::now() - Duration::from_secs(120 * 24 * 3600);
-        fs::File::open(path).expect("open fixture")
-            .set_times(fs::FileTimes::new().set_modified(then)).expect("date fixture");
+        fs::File::open(path)
+            .expect("open fixture")
+            .set_times(fs::FileTimes::new().set_modified(then))
+            .expect("date fixture");
     }
 
     #[test]
@@ -928,12 +935,15 @@ mod tests {
         let fresh = downloads.join("fresh");
         for p in [&edited, &replaced, &moved, &linked, &fresh] {
             fs::write(p, b"before").unwrap();
-            if p != &fresh { age_file(p); }
+            if p != &fresh {
+                age_file(p);
+            }
         }
         let scope = CleanupScope::new(&home, home.join(".cache"), &data);
         let scan = scan_rooted(&home, &home, &scope, &Quietly).unwrap();
         assert_eq!(scan.old_download_candidates.len(), 4);
-        let expected = parse_old_download_candidates(&serde_json::to_string(&scan.old_download_candidates).unwrap()).unwrap();
+        let expected =
+            parse_old_download_candidates(&serde_json::to_string(&scan.old_download_candidates).unwrap()).unwrap();
 
         fs::write(&edited, b"edited").unwrap();
         fs::write(downloads.join("replacement"), b"same bytes").unwrap();
@@ -1007,7 +1017,8 @@ mod tests {
         assert_eq!(scan.old_download_candidates.len(), MAX_OLD_ITEMS);
         assert_eq!(scan.old_downloads, scan.old_download_candidates.iter().map(|item| item.bytes).sum::<u64>());
         assert_eq!(scan.old_download_items.len(), MAX_OLD_ITEMS);
-        let all: u64 = fs::read_dir(&downloads).unwrap().map(|entry| on_disk(&entry.unwrap().metadata().unwrap())).sum();
+        let all: u64 =
+            fs::read_dir(&downloads).unwrap().map(|entry| on_disk(&entry.unwrap().metadata().unwrap())).sum();
         assert!(scan.old_downloads < all);
     }
 

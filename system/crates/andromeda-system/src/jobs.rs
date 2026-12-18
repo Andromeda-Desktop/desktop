@@ -360,10 +360,7 @@ mod tests {
     /// but not its session's lead: it is pausable, not a shell.
     #[test]
     fn a_scoped_job_from_a_tab_is_not_a_shell() {
-        let procs = [
-            tty(p(50, 10, 50, 10, "andromeda", 6000), 50),
-            tty(p(51, 50, 50, 10, "Xwayland", 80), 50),
-        ];
+        let procs = [tty(p(50, 10, 50, 10, "andromeda", 6000), 50), tty(p(51, 50, 50, 10, "Xwayland", 80), 50)];
         assert_eq!(
             kinds(&group("dev-headless-1a2b.scope", &procs, Some(&Windows::default()))),
             vec![(50, Kind::Foreground, 6000, 1), (51, Kind::Foreground, 80, 1)]

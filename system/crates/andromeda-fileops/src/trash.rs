@@ -152,8 +152,10 @@ pub fn trash(path: &Path) -> io::Result<Trashed> {
     let path = absolute(path)?;
     let (trash_dir, stored) = trash_for(&path)?;
     let reserve = |entry: &Trashed| OpenOptions::new().write(true).create_new(true).mode(0o600).open(entry.info());
-    let remove = |entry: &Trashed| { let _ = fs::remove_file(entry.info()); };
-    trash_into(path.clone(), trash_dir, stored, reserve, remove, |entry| {
+    let remove = |entry: &Trashed| {
+        let _ = fs::remove_file(entry.info());
+    };
+    trash_into(&path, &trash_dir, &stored, reserve, remove, |entry| {
         renameat_with(CWD, &path, CWD, entry.file(), RenameFlags::NOREPLACE)?;
         Ok(true)
     })?
@@ -178,14 +180,17 @@ pub(crate) fn trash_candidate(
     let info_name = |entry: &Trashed| format!("{}.trashinfo", entry.name);
     let reserve = |entry: &Trashed| {
         let fd = openat(
-            destination.info, info_name(entry),
+            destination.info,
+            info_name(entry),
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW,
             Mode::RUSR | Mode::WUSR,
         )?;
         Ok(fs::File::from(fd))
     };
-    let remove = |entry: &Trashed| { let _ = unlinkat(destination.info, info_name(entry), AtFlags::empty()); };
-    trash_into(path.to_path_buf(), destination.path.to_path_buf(), path.to_path_buf(), reserve, remove, |entry| {
+    let remove = |entry: &Trashed| {
+        let _ = unlinkat(destination.info, info_name(entry), AtFlags::empty());
+    };
+    trash_into(path, destination.path, path, reserve, remove, |entry| {
         let Some((parent, name)) = check()? else { return Ok(false) };
         // Linux rename is conditional on the destination, not the source inode.
         // Keep the final source check adjacent: a same-name substitution in that
@@ -196,9 +201,9 @@ pub(crate) fn trash_candidate(
 }
 
 fn trash_into(
-    path: PathBuf,
-    trash_dir: PathBuf,
-    stored: PathBuf,
+    path: &Path,
+    trash_dir: &Path,
+    stored: &Path,
     reserve: impl Fn(&Trashed) -> io::Result<fs::File>,
     remove: impl FnOnce(&Trashed),
     move_item: impl FnOnce(&Trashed) -> io::Result<bool>,
@@ -209,7 +214,7 @@ fn trash_into(
     let encoded = percent_encode(stored.as_os_str().as_bytes(), PATH_SET).to_string();
     for n in 1u32.. {
         let name = if n == 1 { base.to_string() } else { format!("{base}.{n}") };
-        let entry = Trashed { trash_dir: trash_dir.clone(), name, original: path.clone() };
+        let entry = Trashed { trash_dir: trash_dir.to_path_buf(), name, original: path.to_path_buf() };
         let mut info = match reserve(&entry) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,

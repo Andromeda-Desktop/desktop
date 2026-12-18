@@ -414,7 +414,7 @@ fn run(request: Request, shared: &Shared) {
             let result = ops::trash_all(&sources, shared);
             storage::invalidate_trash(&sources);
             result
-        },
+        }
         Request::Delete(sources) => (Vec::new(), ops::delete(&sources, shared)),
         Request::Rename(path, name) => ops::rename(&path, &name, shared),
         Request::RenameMany(items) => ops::rename_many(&items, shared),
@@ -466,10 +466,13 @@ fn run(request: Request, shared: &Shared) {
         },
         Request::TrashOldDownloads(items) => {
             let (undo, result) = storage::trash_old_downloads(&items, shared);
-            (undo, result.map(|report| {
-                lock(&shared.status).result = serde_json::to_string(&report).unwrap_or_default();
-            }))
-        },
+            (
+                undo,
+                result.map(|report| {
+                    lock(&shared.status).result = serde_json::to_string(&report).unwrap_or_default();
+                }),
+            )
+        }
         Request::Undo(steps, origin) => {
             let (redo, result, left) = ops::undo(&steps, shared);
             if let Some(origin) = origin.filter(|_| !left.is_empty()) {
@@ -898,7 +901,7 @@ impl Manager {
     }
 
     /// Scans `root` (one file system) as a job: its Result is JSON {root, total, categories [[name, bytes]],
-    /// largest [[path, bytes]], trash, caches, `old_downloads`, `old_download_items` [[path, bytes]], `old_download_candidates` (pass to TrashOldDownloads), `scanned_at`,
+    /// largest [[path, bytes]], trash, caches, `old_downloads`, `old_download_items` [[path, bytes]], `old_download_candidates` (pass to `TrashOldDownloads`), `scanned_at`,
     /// cached (read from disk after a daemon restart)}. A scan
     /// younger than 10 min is reused unless `fresh`.
     async fn storage_scan(

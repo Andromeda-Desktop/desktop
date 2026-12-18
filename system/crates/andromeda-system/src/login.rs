@@ -308,7 +308,9 @@ async fn authorize_power(
     interactive: bool,
     skip_inhibitors: bool,
 ) -> Result<(u32, u64)> {
-    authorize_power_plan(conn, header, action, interactive, skip_inhibitors, false).await.map(|(uid, flags, _)| (uid, flags))
+    authorize_power_plan(conn, header, action, interactive, skip_inhibitors, false)
+        .await
+        .map(|(uid, flags, _)| (uid, flags))
 }
 
 async fn authorize_power_plan(
@@ -341,13 +343,7 @@ async fn authorize_power_plan(
 
 async fn logind_bool(conn: &Connection, owner: &str, property: &str) -> Result<bool> {
     let reply = conn
-        .call_method(
-            Some(owner),
-            LOGIN1_PATH,
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &(MANAGER, property),
-        )
+        .call_method(Some(owner), LOGIN1_PATH, Some("org.freedesktop.DBus.Properties"), "Get", &(MANAGER, property))
         .await
         .map_err(|e| failed(property, e))?;
     let value: OwnedVariant = reply.body().deserialize().map_err(|e| failed(property, e))?;
@@ -381,11 +377,11 @@ async fn firmware_reboot_reply(conn: &Connection, owner: &str, flags: u64) -> Re
             let msg = msg?;
             let header = msg.header();
             if header.reply_serial() != Some(serial)
-                || !header.destination().is_some_and(|destination| destination.as_str() == this.as_str())
+                || header.destination().is_none_or(|destination| destination.as_str() != this.as_str())
             {
                 continue;
             }
-            let sender = header.sender().map(|name| name.as_str());
+            let sender = header.sender().map(zbus::names::UniqueName::as_str);
             if sender != Some(owner) {
                 if sender == Some("org.freedesktop.DBus") && header.message_type() == zbus::message::Type::Error {
                     return Ok(FirmwareReply::Uncertain("No reply from the authorized power service.".into()));
@@ -402,7 +398,9 @@ async fn firmware_reboot_reply(conn: &Connection, owner: &str, flags: u64) -> Re
                     return Ok(match name {
                         "org.freedesktop.DBus.Error.AccessDenied"
                         | "org.freedesktop.DBus.Error.InvalidArgs"
-                        | "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired" => FirmwareReply::Refused(reason),
+                        | "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired" => {
+                            FirmwareReply::Refused(reason)
+                        }
                         _ => FirmwareReply::Uncertain(reason),
                     });
                 }
@@ -446,7 +444,8 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
     let owner = bus.get_name_owner(name.clone()).await?;
     let (uid, approved) = authorize_firmware(conn, header, interactive).await?;
     // Never hold this lock during a human prompt or queue an already-authorized flag change behind one.
-    let _serial = FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
+    let _serial =
+        FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
     if !bus.get_name_owner(name.clone()).await.is_ok_and(|active| active == owner) {
         return Err(Error::Failed("The system power service changed. Try again.".into()));
     }
@@ -457,8 +456,7 @@ async fn reboot_to_firmware(conn: &Connection, header: &Header<'_>, interactive:
     }
     // Inhibitors or other sessions may have changed since the last interactive check.
     // Fail closed rather than ask for another right while holding the owner's flag lock.
-    let (checks, flags) =
-        power_plan_for(conn, uid, PowerAction::Reboot, false).await?.map_err(Error::AccessDenied)?;
+    let (checks, flags) = power_plan_for(conn, uid, PowerAction::Reboot, false).await?.map_err(Error::AccessDenied)?;
     if checks.iter().any(|check| !approved.contains(check)) {
         return Err(Error::AccessDenied("Reboot conditions changed after authorization.".into()));
     }
@@ -839,7 +837,8 @@ impl Login {
         #[zbus(connection)] conn: &Connection,
     ) -> Result<()> {
         polkit::check_with(conn, &header, FIRMWARE_ACTION, interactive).await?;
-        let _serial = FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
+        let _serial =
+            FIRMWARE_CHANGE.try_lock().map_err(|_| Error::Failed("A firmware boot request is in progress.".into()))?;
         call(conn, LOGIN1_PATH, MANAGER, "SetRebootToFirmwareSetup", &(enable,)).await?;
         Ok(())
     }
