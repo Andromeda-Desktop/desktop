@@ -70,6 +70,8 @@ public:
   void setBorder(const ColorSpec& color, float width);
   // Explicit fixed color.
   void setBorder(const Color& color, float width);
+  // Dash and gap lengths along the border; 0 dash draws it solid.
+  void setBorderDash(float dash, float gap);
   void clearBorder();
   void setSoftness(float softness);
   // Draws the level's key and contact shadows under the background, with its radius; nullptr removes them.

@@ -91,6 +91,8 @@ with_noctalia '
        sx >= left && sx < left + view_w && fx >= left && fx < left + view_w ))
   }
   held_visible() { fresh | grep -Eq "^shelf tray-layout 1 1 "; }
+  # Browse lists held items under the On Shelf place: a rail button, or the Places menu when narrow.
+  on_shelf_reachable() { coords on-shelf || coords places; }
   target() { "$ANDROMEDA" windows --json | jq -ce "[.. | objects | select(.title? == \"shelf-browse-target\")][0]"; }
   tile104() { fresh | grep -Eq "^shelf tile [0-9.]+ 104\.0$"; }
   no_files() {
@@ -182,7 +184,7 @@ with_noctalia '
     fi
     wait_for "Search capsule did not provide a usable text field" coords search
     wait_for "Shelf header or footer overlapped the real compositor work area" work_area_ok
-    wait_for "Expanding the Shelf lost the held file tray" held_visible
+    wait_for "Browse offers no way to the held files" on_shelf_reachable
     wait_for "Expanded tiles did not have the intended 104 px height" tile104
     settle_shell
     "$ANDROMEDA" layers --json > "$OUT/header-layers.json"
@@ -218,13 +220,18 @@ with_noctalia '
   wait_for "Browse did not show all 107 Downloads entries" loaded expanded 107
   wait_for "Search is not a 232 px capsule beside Collapse" header_search 230 234
   wait_for "Expanded Shelf overlapped a bar or dock" work_area_ok
-  wait_for "Expanding the Shelf lost the held file tray" held_visible
+  wait_for "Browse has no On Shelf place" coords on-shelf
   wait_for "Expanded tiles did not have the intended 104 px height" tile104
   settle_shell
   expanded_height=$(fresh | awk "\$1 == \"shelf\" && \$2 == \"results\" && \$3 == \"expanded\" && \$4 == 107 {print \$5}" | tail -1)
   (( expanded_height >= compact_height && expanded_height <= 720 ))
   no_files
   grim "$OUT/expanded.png"
+  reset_log
+  press_control on-shelf
+  wait_for "On Shelf did not show the held file" held_visible
+  settle_shell
+  grim "$OUT/on-shelf.png"
 
   # The first Escape returns to compact without closing; the second dismisses the panel.
   reset_log
@@ -333,6 +340,7 @@ PY
   enter_shelf
   press_control expand
   wait_for "New session did not reopen Browse" loaded expanded 107
+  settle_shell
   reset_log
   press_control scope-pc
   kill "$index_pid"

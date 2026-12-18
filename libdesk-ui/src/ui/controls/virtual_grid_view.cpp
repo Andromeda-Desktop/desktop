@@ -975,7 +975,7 @@ LayoutSize VirtualGridView::doMeasure(Renderer& /*renderer*/, const LayoutConstr
     const float availableW = std::max(0.0F, w - m_scroll->viewportPaddingLeft() - m_scroll->viewportPaddingRight());
     const float bar = m_scroll->scrollbarVisible() && stripW > availableW + 0.5F ? m_scroll->scrollbarGutter() : 0.0F;
     return LayoutSize{
-        .width = w, .height = std::max(cellH + 2.0F * m_scroll->viewportPaddingV() + bar, minHeight())};
+        .width = w, .height = std::max(cellH + m_scroll->viewportPaddingV() * 2.0F + bar, minHeight())};
   }
   float h = constraints.hasExactHeight() ? constraints.maxHeight
       : constraints.hasMaxHeight         ? constraints.maxHeight

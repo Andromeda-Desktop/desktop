@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shelf redesign</title>
+<link rel="stylesheet" href="../../design/tokens.css">
+<style>
+@font-face { font-family: tabler; src: url("../../../libdesk-ui/assets/fonts/noctalia-tabler.ttf"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: var(--type-body); letter-spacing: var(--type-body-tracking); background: #0b0f1e; color: var(--label-1); }
+.g { font-family: tabler; font-size: 16px; line-height: 1; font-style: normal; display: inline-block; width: 16px; text-align: center; }
+.stage { position: relative; width: 1440px; height: 900px; overflow: hidden; color: var(--label-1);
+  background:
+    radial-gradient(ellipse 60% 40% at 78% 30%, rgba(60, 120, 220, .55), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 20% 80%, rgba(120, 60, 200, .35), transparent 70%),
+    radial-gradient(1px 1px at 10% 20%, #fff, transparent), radial-gradient(1px 1px at 30% 60%, #fff, transparent),
+    radial-gradient(1px 1px at 70% 15%, #fff, transparent), radial-gradient(1px 1px at 85% 70%, #fff, transparent),
+    linear-gradient(180deg, #05070f, #0d1430 60%, #101a3c); }
+.stage h2 { position: absolute; left: 24px; top: 16px; font: var(--type-headline); color: rgba(255,255,255,.8); }
+.win { position: absolute; background: #f7f7f8; border-radius: 12px; box-shadow: var(--shadow-e3); color: #222; padding: 48px 24px; font-size: 28px; font-weight: 600; }
+.win small { display: block; font-size: 13px; font-weight: 400; color: #555; margin-top: 12px; }
+.dock { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); height: 64px; padding: 8px; display: flex; gap: 8px;
+  border-radius: 24px; background: rgba(255,255,255,.18); backdrop-filter: blur(12px); }
+.dock .app { width: 48px; height: 48px; border-radius: 16px; background: rgba(255,255,255,.25); position: relative; }
+.dock .app.shelf { background: rgba(255,255,255,.9); display: grid; place-items: center; }
+.dock .app.shelf .g { font-size: 28px; width: 28px; color: var(--accent); }
+.dock .app.shelf b { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font: var(--type-caption); display: grid; place-items: center; padding: 0 6px; }
+
+/* The sheet: thick glass (rulebook 5.1, 5.2), E3, r 28, p 12. */
+.sheet-s { position: absolute; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--tint-thick); backdrop-filter: blur(24px) saturate(1.8) brightness(1.05);
+  box-shadow: var(--shadow-e3), inset 0 0 0 .5px var(--stroke); }
+.dark .sheet-s { backdrop-filter: blur(24px) saturate(1.25) brightness(1.04) contrast(.95); }
+.compact { width: 376px; height: 540px; }
+.expanded { width: 752px; height: 724px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.title { font: var(--type-title3); letter-spacing: var(--type-title3-tracking); }
+.count { font: var(--type-footnote); color: var(--label-2); font-variant-numeric: tabular-nums; }
+.btn { height: 32px; border-radius: 16px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font: var(--type-body); color: var(--label-1); white-space: nowrap; }
+.btn.tonal { background: var(--fill-2); }
+.btn.ghost { background: transparent; }
+.btn.icon { width: 32px; padding: 0; justify-content: center; }
+.btn.ghost.icon { color: var(--label-2); }
+.seg { height: 32px; border-radius: 16px; background: var(--fill-1); padding: 2px; display: flex; }
+.seg span { flex: 1; height: 28px; border-radius: 14px; display: grid; place-items: center; padding: 0 12px; font: var(--type-body); color: var(--label-2); white-space: nowrap; }
+.seg span.on { background: var(--lens); box-shadow: var(--shadow-e1); color: var(--label-1); font-weight: 600; }
+.dark .seg span.on { background: rgba(255,255,255,.14); }
+.search { height: 32px; border-radius: 8px; background: var(--fill-1); display: flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--label-3); font: var(--type-body); }
+.search.cap { border-radius: 16px; width: 232px; }
+.search .g { color: var(--label-2); }
+
+/* Shelf cards: r 16 in the r 28 sheet (R7: 28 - 12), well r 8 at inset 8 (R7: 16 - 8). */
+.strip { display: flex; gap: 8px; overflow: hidden; height: 128px; flex: none; padding: 4px; margin: -4px; }
+.card { position: relative; flex: none; width: 104px; height: 120px; border-radius: 16px; background: var(--fill-1); padding: 8px; }
+.card .well { height: 64px; border-radius: 8px; background: var(--fill-2); display: grid; place-items: center; overflow: hidden; position: relative; }
+.card .well .g { font-size: 32px; width: 32px; color: var(--label-2); }
+.card .name { margin-top: 8px; font: var(--type-footnote); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .sub { font: var(--type-caption); font-weight: 400; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .well.photo { background: linear-gradient(135deg, #f6b26b, #e06666 50%, #674ea7); }
+.card .well.photo2 { background: linear-gradient(160deg, #6fa8dc, #93c47d 60%, #38761d); }
+.card .well.text { place-items: start; padding: 6px 8px; background: var(--card); box-shadow: inset 0 0 0 .5px var(--stroke); }
+.card .well.text p { font: 400 10px/13px var(--font-family); color: var(--label-1); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.card .fav { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; font: 700 15px/1 var(--font-family); color: #fff; }
+.card .kind { position: absolute; left: 4px; bottom: 4px; height: 16px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.55); color: #fff; font: 600 9px/16px var(--font-family); letter-spacing: .02em; }
+.card .x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 10px; background: var(--label-1); color: var(--window); display: grid; place-items: center; box-shadow: var(--shadow-e1); }
+.card .x .g { font-size: 12px; width: 12px; }
+.card .act { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 12px; background: var(--lens); box-shadow: var(--shadow-e1); display: grid; place-items: center; color: var(--label-1); }
+.card .act .g { font-size: 14px; width: 14px; color: var(--label-1); }
+.card.hover { background: var(--fill-2); }
+/* Thumbnail grid selection (rulebook 9.7): 2 px label_1 ring at 2 px gap + check badge 20 accent. */
+.card.sel { outline: 2px solid var(--label-1); outline-offset: 2px; }
+.card.sel::after { content: "\ea5e"; font-family: tabler; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; display: grid; place-items: center; }
+.peek { width: 16px; overflow: hidden; flex: none; }
+.peek .card { width: 104px; }
+
+.drop { flex: none; height: 120px; border-radius: 16px; border: 1.5px dashed var(--label-3); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; }
+.drop .g { font-size: 24px; width: 24px; color: var(--label-2); margin-bottom: 4px; }
+.drop .hint { font: var(--type-footnote); color: var(--label-2); }
+.drop.armed { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.drop.armed .g { color: var(--accent-text); }
+.kc { display: inline-grid; place-items: center; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--fill-2); font: var(--type-caption); color: var(--label-2); }
+
+.files { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 88px; gap: 4px; overflow: hidden; align-content: start; min-height: 0; }
+.file { height: 88px; border-radius: 12px; padding: 8px 4px 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.file .th { width: 52px; height: 52px; border-radius: 8px; display: grid; place-items: center; }
+.file .th .g { font-size: 40px; width: 40px; color: var(--accent-text); }
+.file .th.img { background: linear-gradient(135deg, #b4a7d6, #6fa8dc); }
+.file .th.img2 { background: linear-gradient(135deg, #ffd966, #f6b26b); }
+.file .nm { font: var(--type-caption); font-weight: 400; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file.hover { background: var(--fill-1); }
+.sect { font: var(--type-footnote); font-weight: 600; color: var(--label-2); padding: 0 4px; }
+
+/* Expanded: rail (sidebar rows h 32, r 8, p 0 / 8, symbol 16 g 8) and the result grid. */
+.body { display: flex; gap: 12px; flex: 1; min-height: 0; }
+.rail { width: 160px; flex: none; display: flex; flex-direction: column; gap: 2px; }
+.rail .cap { font: var(--type-footnote); font-weight: 600; color: var(--label-2); padding: 12px 8px 4px; }
+.rail .it { height: 32px; border-radius: 8px; padding: 0 8px; display: flex; align-items: center; gap: 8px; font: var(--type-body); }
+.rail .it .g { color: var(--accent-text); }
+.rail .it.on { background: var(--lens); box-shadow: var(--shadow-e1); font-weight: 600; }
+.dark .rail .it.on { background: rgba(255,255,255,.14); }
+.rail .it b { margin-left: auto; font: var(--type-caption); color: var(--label-2); font-variant-numeric: tabular-nums; }
+.rail .it.target { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.rail .sep { height: 1px; background: var(--separator); margin: 6px 8px; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.crumbs { display: flex; align-items: center; gap: 2px; font: var(--type-body); color: var(--label-2); }
+.crumbs .on { color: var(--label-1); font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); grid-auto-rows: 120px; gap: 8px; overflow: hidden; align-content: start; flex: 1; min-height: 0; padding: 4px; margin: -4px; }
+.grid .card { width: auto; }
+.mtitle { font: var(--type-title3); }
+.note { font: var(--type-footnote); color: var(--label-2); }
+.label { position: absolute; font: var(--type-footnote); color: rgba(255,255,255,.75); }
+.cursor { position: absolute; width: 112px; height: 72px; border-radius: 12px; background: rgba(255,255,255,.95); box-shadow: var(--shadow-e3); padding: 8px; font: var(--type-footnote); color: #222; transform: rotate(-4deg); }
+.cursor .g { color: #4466cc; }
+
+/* Edge pill (component.shelf pill 64 x 88, slot 128 x 152): control layer, island glass. */
+.edge { position: absolute; right: 8px; border-radius: 24px; background: rgba(255,255,255,.16); backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow: var(--shadow-e2), inset 0 0 0 .5px rgba(255,255,255,.35); display: grid; place-items: center; color: #fff; }
+.edge.rest { width: 64px; height: 88px; }
+.edge.slot { width: 128px; height: 152px; padding: 8px; }
+.edge.slot .in { width: 100%; height: 100%; border-radius: 16px; border: 1.5px solid rgba(140,133,255,.85); background: rgba(97,89,245,.24);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font: var(--type-body); }
+.edge.slot .in .g { font-size: 32px; width: 32px; color: #c9c5ff; }
+.fan { position: relative; width: 44px; height: 44px; }
+.fan > div { position: absolute; inset: 0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.fan > div.f3 { inset: 4px; }
+.fan .f1 { transform: rotate(-16deg) translate(-8px, 3px); background: #fff; display: grid; place-items: start; padding: 5px; }
+.fan .f1 i { display: block; height: 3px; width: 26px; margin: 2px 0; background: #c4c4cc; border-radius: 2px; }
+.fan .f2 { transform: rotate(14deg) translate(8px, 2px); background: #24292f; color: #fff; display: grid; place-items: center; font: 700 15px/1 var(--font-family); }
+.fan .f3 { background: linear-gradient(135deg, #f6b26b, #e06666 50%, #674ea7); }
+.badge { position: absolute; top: -8px; right: -10px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font: 600 11px/20px var(--font-family); text-align: center; box-shadow: 0 0 0 2px rgba(0,0,0,.15); }
+.hide { position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 10px; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+.hide .g { font-size: 12px; width: 12px; color: #fff; }
+.tip { position: absolute; height: 24px; padding: 0 8px; border-radius: 8px; background: var(--tint-thick); color: var(--label-1); font: var(--type-footnote); line-height: 24px; box-shadow: var(--shadow-e2); white-space: nowrap; }
+.ghost { position: absolute; width: 56px; height: 56px; }
+.ghost .fan { width: 44px; height: 44px; }
+.strip-s { position: absolute; top: 56px; width: 324px; height: 820px; overflow: hidden; border-right: 2px solid rgba(255,255,255,.35); }
+.strip-s > b { position: absolute; left: 0; top: 0; font: var(--type-headline); color: rgba(255,255,255,.85); }
+.strip-s > p { position: absolute; left: 0; bottom: 0; width: 280px; font: var(--type-footnote); color: rgba(255,255,255,.75); }
+.strip-s .edge { right: 8px; }
+.peek-tab { position: absolute; right: 0; width: 16px; height: 64px; border-radius: 8px 0 0 8px; background: rgba(255,255,255,.22); backdrop-filter: blur(16px);
+  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.4); display: grid; place-items: center; }
+.peek-tab span { font: 600 11px/1 var(--font-family); color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- A: compact Shelf, light, five held items (files, a link, a text snippet). -->
+<section class="stage" id="compact">
+  <h2>A · Compact Shelf, opened from the dock (light, over a white window and a dark wallpaper)</h2>
+  <div class="win" style="left:460px;top:120px;width:420px;height:560px">Quarterly report<small>A white window under half of the Shelf: thick glass keeps every label at 4.5:1.</small></div>
+  <div class="sheet-s compact" style="left:640px;top:270px">
+    <div class="row">
+      <span class="title">Shelf</span><span class="count">5 items</span>
+      <span class="grow"></span>
+      <span class="btn tonal"><i class="g">&#xeef7;</i>Drag all</span>
+      <span class="btn ghost">Clear</span>
+    </div>
+    <div class="strip">
+      <div class="card sel"><div class="well photo"><span class="kind">PNG</span></div><div class="name">sunset-beach.png</div><div class="sub">2.4 MB</div></div>
+      <div class="card hover"><div class="well"><div class="fav" style="background:#24292f">G</div></div><div class="name">Pull request #182</div><div class="sub">github.com</div><span class="x"><i class="g">&#xeb55;</i></span></div>
+      <div class="card"><div class="well text"><p>Meet at 6 near the north gate. Bring the printed tickets and the spare charger for the camera.</p></div><div class="name">Text</div><div class="sub">96 characters</div></div>
+      <div class="peek"><div class="card"><div class="well"><i class="g">&#xfb10;</i></div><div class="name">invoice.pdf</div></div></div>
+    </div>
+    <div style="height:16px"></div>
+    <div class="row">
+      <div class="seg grow"><span class="on">Recent</span><span>Downloads</span><span>Screens</span></div>
+      <div class="search" style="width:104px"><i class="g">&#xeb1c;</i>Search</div>
+    </div>
+    <div class="files grow">
+      <div class="file"><div class="th img"></div><div class="nm">Screenshot 1.png</div></div>
+      <div class="file hover"><div class="th"><i class="g">&#xfb10;</i></div><div class="nm">invoice-2026.pdf</div></div>
+      <div class="file"><div class="th"><i class="g">&#xed4e;</i></div><div class="nm">photos.zip</div></div>
+      <div class="file"><div class="th img2"></div><div class="nm">poster.jpg</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaa2;</i></div><div class="nm">notes.txt</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeafa;</i></div><div class="nm">clip.mp4</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeafc;</i></div><div class="nm">track-01.flac</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaad;</i></div><div class="nm">Projects</div></div>
+      <div class="file"><div class="th img"></div><div class="nm">Screenshot 2.png</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaa2;</i></div><div class="nm">todo.md</div></div>
+      <div class="file"><div class="th img2"></div><div class="nm">banner.webp</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaa4;</i></div><div class="nm">build.log</div></div>
+    </div>
+    <div class="row">
+      <span class="btn ghost"><i class="g">&#xea28;</i>Browse</span>
+      <span class="grow"></span>
+      <span class="btn ghost"><i class="g">&#xea99;</i>Open in Files</span>
+    </div>
+  </div>
+  <div class="dock"><div class="app"></div><div class="app"></div><div class="app"></div><div class="app shelf"><i class="g">&#xeef7;</i><b>5</b></div><div class="app"></div></div>
+  <span class="label" style="left:1032px;top:300px;width:300px">Held items lead, one row, side-scrolling (the next card peeks). Every card: preview well, name, one fact.</span>
+  <span class="label" style="left:1032px;top:380px;width:300px">Selected: label_1 ring + check badge (rulebook 9.7), never an accent wash. Hover: remove badge outside the well.</span>
+  <span class="label" style="left:1032px;top:460px;width:300px">Link: site icon, page title, domain; click opens it, drag gives the URL. Text: first lines on paper, click copies, drag gives the text.</span>
+</section>
+
+<!-- B: compact Shelf, empty, a drag hovering. -->
+<section class="stage" id="empty">
+  <h2>B · Empty Shelf while a drag hovers it (light)</h2>
+  <div class="sheet-s compact" style="left:640px;top:270px">
+    <div class="row"><span class="title">Shelf</span><span class="grow"></span></div>
+    <div class="drop armed"><i class="g">&#xeb89;</i><div>Drop files, links or text</div><div class="hint">or paste with <span class="kc">Ctrl</span> <span class="kc">V</span></div></div>
+    <div style="height:16px"></div>
+    <div class="row">
+      <div class="seg grow"><span class="on">Recent</span><span>Downloads</span><span>Screens</span></div>
+      <div class="search" style="width:104px"><i class="g">&#xeb1c;</i>Search</div>
+    </div>
+    <div class="files grow">
+      <div class="file"><div class="th img"></div><div class="nm">Screenshot 1.png</div></div>
+      <div class="file"><div class="th"><i class="g">&#xfb10;</i></div><div class="nm">invoice-2026.pdf</div></div>
+      <div class="file"><div class="th"><i class="g">&#xed4e;</i></div><div class="nm">photos.zip</div></div>
+      <div class="file"><div class="th img2"></div><div class="nm">poster.jpg</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaa2;</i></div><div class="nm">notes.txt</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeafa;</i></div><div class="nm">clip.mp4</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeafc;</i></div><div class="nm">track-01.flac</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaad;</i></div><div class="nm">Projects</div></div>
+      <div class="file"><div class="th img"></div><div class="nm">Screenshot 2.png</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaa2;</i></div><div class="nm">todo.md</div></div>
+      <div class="file"><div class="th img2"></div><div class="nm">banner.webp</div></div>
+      <div class="file"><div class="th"><i class="g">&#xeaa4;</i></div><div class="nm">build.log</div></div>
+    </div>
+    <div class="row"><span class="btn ghost"><i class="g">&#xea28;</i>Browse</span><span class="grow"></span><span class="btn ghost"><i class="g">&#xea99;</i>Open in Files</span></div>
+  </div>
+  <div class="cursor" style="left:900px;top:350px"><i class="g">&#xeade;</i> example.org/a…</div>
+  <div class="dock"><div class="app"></div><div class="app"></div><div class="app"></div><div class="app shelf"><i class="g">&#xeef7;</i></div><div class="app"></div></div>
+  <span class="label" style="left:1032px;top:300px;width:300px">Empty: the strip becomes the drop zone and says what it takes. It lights up while a drag is over the sheet. No "Held files" row, no empty grid.</span>
+</section>
+
+<!-- C: expanded browse, dark, a folder place; the Shelf is a place in the rail and a drop target. -->
+<section class="stage dark" id="browse">
+  <h2>C · Browse (dark): the Shelf is the first place in the rail and takes drops; no strip under the grid</h2>
+  <div class="win" style="left:300px;top:80px;width:360px;height:700px">Article<small>White window under the left part of the sheet.</small></div>
+  <div class="sheet-s expanded" style="left:344px;top:72px">
+    <div class="row">
+      <span class="title">Shelf</span><span class="grow"></span>
+      <div class="search cap"><i class="g">&#xeb1c;</i>Search Downloads</div>
+      <span class="btn tonal"><i class="g">&#xea29;</i>Collapse</span>
+    </div>
+    <div class="body">
+      <div class="rail">
+        <div class="it target"><i class="g">&#xeef7;</i>On Shelf<b>5</b></div>
+        <div class="cap">Places</div>
+        <div class="it"><i class="g">&#xeac1;</i>Home</div>
+        <div class="it on"><i class="g">&#xea96;</i>Downloads</div>
+        <div class="it"><i class="g">&#xea70;</i>Recent</div>
+        <div class="it"><i class="g">&#xeb0a;</i>Screenshots</div>
+      </div>
+      <div class="main">
+        <div class="row">
+          <span class="btn ghost icon"><i class="g">&#xea19;</i></span>
+          <span class="btn ghost icon"><i class="g">&#xea25;</i></span>
+          <div class="crumbs grow"><span>Home</span><i class="g">&#xea61;</i><span class="on">Downloads</span></div>
+          <span class="btn ghost icon"><i class="g">&#xea99;</i></span>
+        </div>
+        <div class="row"><span class="mtitle grow">Downloads</span><span class="note">48 items</span></div>
+        <div class="grid">
+          <div class="card"><div class="well"><i class="g" style="color:var(--accent-text)">&#xeaad;</i></div><div class="name">00-nested</div><div class="sub">Folder</div></div>
+          <div class="card sel"><div class="well photo2"><span class="kind">JPG</span></div><div class="name">mountains.jpg</div><div class="sub">3.1 MB</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-001.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-002.txt</div><div class="sub">Plain text</div></div>
+          <div class="card hover"><div class="well"><i class="g">&#xfb10;</i></div><div class="name">invoice-2026.pdf</div><div class="sub">PDF document</div></div>
+          <div class="card"><div class="well"><i class="g">&#xed4e;</i></div><div class="name">photos.zip</div><div class="sub">ZIP archive</div></div>
+          <div class="card"><div class="well photo"></div><div class="name">sunset-beach.png</div><div class="sub">2.4 MB</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeafa;</i></div><div class="name">clip.mp4</div><div class="sub">Video</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-003.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-004.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeafc;</i></div><div class="name">track-01.flac</div><div class="sub">Audio</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-005.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-006.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-007.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-008.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-009.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-010.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-011.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-012.txt</div><div class="sub">Plain text</div></div>
+          <div class="card"><div class="well"><i class="g">&#xeaa2;</i></div><div class="name">archive-013.txt</div><div class="sub">Plain text</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <span class="label" style="left:1112px;top:120px;width:300px">Dragging a file onto "On Shelf" holds it (accent ring while over it). Open in Files moves to the path row, so there is no footer.</span>
+</section>
+
+<!-- D: expanded, the Shelf place selected. -->
+<section class="stage" id="held">
+  <h2>D · Browse (light), "On Shelf" selected: held items at full size, with their actions</h2>
+  <div class="sheet-s expanded" style="left:344px;top:72px">
+    <div class="row">
+      <span class="title">Shelf</span><span class="grow"></span>
+      <div class="search cap"><i class="g">&#xeb1c;</i>Search Shelf</div>
+      <span class="btn tonal"><i class="g">&#xea29;</i>Collapse</span>
+    </div>
+    <div class="body">
+      <div class="rail">
+        <div class="it on"><i class="g">&#xeef7;</i>On Shelf<b>5</b></div>
+        <div class="cap">Places</div>
+        <div class="it"><i class="g">&#xeac1;</i>Home</div>
+        <div class="it"><i class="g">&#xea96;</i>Downloads</div>
+        <div class="it"><i class="g">&#xea70;</i>Recent</div>
+        <div class="it"><i class="g">&#xeb0a;</i>Screenshots</div>
+      </div>
+      <div class="main">
+        <div class="row" style="height:32px">
+          <span class="mtitle grow">On Shelf</span>
+          <span class="btn tonal"><i class="g">&#xeef7;</i>Drag all</span>
+          <span class="btn ghost">Clear</span>
+        </div>
+        <div class="note">Items stay for 7 days. Drag one out to use it; Alt-drag keeps a copy here.</div>
+        <div class="grid">
+          <div class="card"><div class="well photo"><span class="kind">PNG</span></div><div class="name">sunset-beach.png</div><div class="sub">2.4 MB</div></div>
+          <div class="card hover"><div class="well"><div class="fav" style="background:#24292f">G</div></div><div class="name">Pull request #182</div><div class="sub">github.com</div><span class="x"><i class="g">&#xeb55;</i></span></div>
+          <div class="card"><div class="well text"><p>Meet at 6 near the north gate. Bring the printed tickets and the spare charger for the camera.</p></div><div class="name">Text</div><div class="sub">96 characters</div></div>
+          <div class="card"><div class="well"><i class="g">&#xfb10;</i></div><div class="name">invoice.pdf</div><div class="sub">184 KB</div></div>
+          <div class="card"><div class="well"><div class="fav" style="background:#d93025">Y</div></div><div class="name">Talk: glass materials</div><div class="sub">youtube.com</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- E: the edge peek, the mini holder at the screen edge when the dock is hidden. Each strip is the right edge of a screen. -->
+<section class="stage" id="edge">
+  <h2>E · Edge peek (dock hidden): each strip is the right edge of the screen</h2>
+  <div class="strip-s" style="left:24px"><b>1 · Rest: peek</b>
+    <div class="win" style="left:-40px;top:60px;width:300px;height:560px;padding:24px;font-size:20px">Editor<small>Scrollbar zone stays free: only the tab's own height reacts.</small></div>
+    <div class="peek-tab" style="top:300px"><span>5</span></div>
+    <p>A 16 px tab with the count. Nothing moves until the pointer rests on it for 150 ms.</p></div>
+  <div class="strip-s" style="left:372px"><b>2 · Hover: slides out</b>
+    <div class="edge rest" style="top:288px"><span class="hide"><i class="g">&#xeb55;</i></span><div class="fan"><div class="f1"><i></i><i></i><i></i></div><div class="f2">G</div><div class="f3"></div><span class="badge">5</span></div></div>
+    <div class="tip" style="right:84px;top:320px">5 items · click to open, drag to use</div>
+    <p>The real top three items fan out. Leaving waits 600 ms, then it tucks back. Up and down drag moves it.</p></div>
+  <div class="strip-s" style="left:720px"><b>3 · A drag arrives: grows to the slot</b>
+    <div class="edge slot" style="top:256px"><div class="in"><i class="g">&#xeac4;</i>Drop to hold</div></div>
+    <div class="cursor" style="left:120px;top:380px"><i class="g">&#xeade;</i> example.org/a…</div>
+    <p>Grows from the peek as the drag nears the edge; shrinks back if the drag turns away.</p></div>
+  <div class="strip-s" style="left:1068px"><b>4 · Drag out: sideways</b>
+    <div class="edge rest" style="top:288px;opacity:.55"><div class="fan" style="opacity:.3"><div class="f3"></div></div></div>
+    <div class="ghost" style="right:110px;top:300px"><div class="fan"><div class="f1"><i></i><i></i><i></i></div><div class="f2">G</div><div class="f3"></div><span class="badge">5</span></div></div>
+    <p>Sideways from the tab carries every item to an app (Alt keeps them). After a drop it shows the count, then tucks back to the peek.</p></div>
+</section>
+
+</body>
+</html>

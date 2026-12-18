@@ -42,8 +42,8 @@ with_noctalia '
   park one 1
   park two 2
   park three 3
-  parked() { "$ANDROMEDA" layers --json | jq -e "any(.. | objects; .namespace? == \"andromeda-shelf\" and .mapped and (.w // .width) == 64)" >/dev/null; }
-  wait_for "dock-off pill did not appear" parked
+  parked() { "$ANDROMEDA" layers --json | jq -e "any(.. | objects; .namespace? == \"andromeda-shelf\" and .mapped and (.w // .width) == 16)" >/dev/null; }
+  wait_for "dock-off edge tab did not appear" parked
   grim "$OUT/pill.png"
   cp "$OUT/noctalia.log" "$OUT/first-shell.log"
 '
@@ -56,6 +56,7 @@ with_noctalia '
   opened() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
   pill() { "$ANDROMEDA" layers --json | jq -e "any(.. | objects; .namespace? == \"andromeda-shelf\" and .mapped and (.w // .width) == 64)" > /dev/null; }
+  tab() { "$ANDROMEDA" layers --json | jq -e "any(.. | objects; .namespace? == \"andromeda-shelf\" and .mapped and (.w // .width) == 16)" > /dev/null; }
   open() {
     local n=$1 line count
     line=$(wc -l < "$OUT/noctalia.log")
@@ -69,7 +70,7 @@ with_noctalia '
     read -r sx sy <<< "$(shelf_mapped_point "$OUT/noctalia.log" "$sx" "$sy")"
   }
   tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
-  wait_for "pill missing after restart" pill
+  wait_for "edge tab missing after restart" tab
   open 3
   grim "$OUT/restored.png"
   ptr tap 1
@@ -108,27 +109,33 @@ with_noctalia '
       alt) wait_for "Alt did not deliver the URI" delivered 1 ;;
       none) wait_for "plain drop did not deliver the URI" delivered 2 ;;
     esac
-    if [[ $mode != none ]]; then wait_for "the $mode drag removed the file" pill; fi
+    if [[ $mode != none ]]; then wait_for "the $mode drag removed the file" tab; fi
     test -f "$H/Docs/one.txt"
   done
   wait_for "successful drop left the file parked" jq -e "(.held|length)==0" "$STATE"
   grim "$OUT/completed.png"
-  # The same target offers a remote URI plus actual text from its left half. Only the bytes should be stored.
+  # The same target offers a web page URI plus text from its left half, like a browser link drag: it is held as a Link.
   wx=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") / 4 ))
   ptr move "$wx" "$ty" pause 200 press 272 move "$((wx+20))" "$ty" pause 250 move 920 360 pause 450 \
       move 1198 360 pause 300 move 1200 360 pause 180 release 272
-  wait_for "browser fallback did not persist a text file" jq -e "(.held|length)==1 and (.held[0][0]|endswith(\".txt\")) and (.owned|length)==1" "$STATE"
-  grep -Fx "selected browser text" "$H/.local/share/andromeda/shelf/$(jq -r .owned[0][0] "$STATE")"
+  wait_for "web link drop did not persist a link" jq -e "(.held|length)==1 and (.held[0][0]|endswith(\".desktop\")) and (.owned|length)==1" "$STATE"
+  grep -Fx "URL=https://example.com/" "$H/.local/share/andromeda/shelf/$(jq -r .owned[0][0] "$STATE")"
 
   # The parked edge indicator must be dismissible without consuming its file
   # or taking focus from the foreground app. A later drag brings it back.
-  wait_for "pill missing after text drop" pill
+  wait_for "edge tab missing after text drop" tab
+  settle_shell
+  # Dwell on the tab, then follow the pill as it slides out beside it (same centre as the tab, 8 px off the edge).
+  peek=$("$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"andromeda-shelf\" and .mapped and .w == 16)][0]")
+  peek_y=$(( $(jq .y <<< "$peek") + $(jq .h <<< "$peek") / 2 ))
+  ptr move "$(( $(jq .x <<< "$peek") + 8 ))" "$peek_y" pause 400 move "$(( $(jq .x <<< "$peek") - 40 ))" "$peek_y"
+  wait_for "hovering the edge tab did not slide the pill out" pill
   settle_shell
   edge=$("$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"andromeda-shelf\" and .mapped and .w == 64)][0]")
   edge_x=$(jq .x <<< "$edge")
   edge_y=$(jq .y <<< "$edge")
-  hide_x=$((edge_x + 44))
-  hide_y=$((edge_y + 68))
+  hide_x=$((edge_x + 14))
+  hide_y=$((edge_y + 14))
   body_x=$((edge_x + 32))
   body_y=$((edge_y + 38))
   held_before=$(jq -c .held "$STATE")
@@ -154,7 +161,7 @@ with_noctalia '
   # Approach and leave the edge during a different drag, but do not park it.
   ptr move "$wx" "$ty" pause 200 press 272 move "$((wx+20))" "$ty" pause 250 move 920 360 pause 450 \
       move 1198 360 pause 300 move 1200 360 pause 180 move 920 360 pause 450 release 272
-  wait_for "a subsequent incoming drag did not restore the access pill" pill
+  wait_for "a subsequent incoming drag did not restore the edge tab" tab
   [[ "$(jq -c .held "$STATE")" == "$held_before" ]]
   grim "$OUT/edge-restored.png"
 '

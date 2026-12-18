@@ -50,8 +50,15 @@ namespace shelf {
     void doUpdate(Renderer&) override;
   private:
     class Adapter;
+    class Held;
     void changed();
     void syncHeld(bool animate = false);
+    void syncDropZone(bool armed);
+    void armDrop(bool armed);
+    // Browse: the grid shows the held items instead of a folder.
+    void showOnShelf(bool show);
+    void activateHeld(std::size_t index);
+    void copySelection();
     void select(Tab);
     void requestList();
     void display(Listing, bool refresh = false);
@@ -78,7 +85,6 @@ namespace shelf {
     void syncImages(Renderer&);
     void onDrag(const ShellWaylandConnection::ShelfDrag&);
     void beginDrag();
-    void prepareIcon(RenderContext&);
     ShellWaylandConnection& m_wayland;
     ConfigService& m_config;
     Dock& m_dock;
@@ -135,9 +141,15 @@ namespace shelf {
     std::map<std::filesystem::path, std::pair<float, float>> m_previous;
     bool m_reflow = false;
     std::vector<Id> m_ids;
-    std::unique_ptr<Adapter> m_parked, m_results;
+    std::unique_ptr<Held> m_parked;
+    std::unique_ptr<Adapter> m_results;
+    bool m_onShelf = false, m_dropArmed = false;
     Flex* m_layout = nullptr;
     Flex* m_header = nullptr;
+    Label* m_count = nullptr;
+    Button* m_clear = nullptr;
+    Flex* m_dropZone = nullptr;
+    Button* m_onShelfButton = nullptr;
     Label* m_browseTitle = nullptr;
     Flex* m_searchPill = nullptr;
     Button* m_bundle = nullptr;
@@ -169,11 +181,9 @@ namespace shelf {
     ScrollView::DragHover m_hover;
     std::vector<std::string> m_visible;
     std::optional<PointerEvent> m_press;
-    std::string m_dragData;
+    Payload m_dragPayload;
     std::vector<Id> m_dragIds;
-    std::shared_ptr<Transfer> m_transfer;
     std::unique_ptr<DragIconSurface> m_icon;
-    std::unique_ptr<Node> m_face;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };
 }
