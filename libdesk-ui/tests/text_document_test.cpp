@@ -96,6 +96,14 @@ namespace {
     check(doc->text().read()=="你好! 你好! first","extra carets persist");
     check(field.history(false) && doc->text().read()=="你好 你好 first","undo both carets");
     check(field.history(false) && doc->text().read()=="first first first","undo both replacements");
+    auto again=std::make_shared<Document>("first first first");
+    DocumentInput carets(again,{1,1});
+    check(carets.selectNext() && carets.selectNext() && carets.selection()==Selection{6,11},"select two matches");
+    const auto typedAt=again->revision();
+    carets.textInputApplyEdit({.commitText="first",.hasCommitText=true});
+    check(again->revision()==typedAt && carets.selection()==Selection{11,11},"the same text over the matches is no edit");
+    carets.textInputApplyEdit({.commitText="!",.hasCommitText=true});
+    check(again->text().read()=="first! first! first","both carets stay after the same text");
     std::vector<Selection> invalid{{0,5},{4,8}};
     Selection cursor{};
     check(!doc->replaceMany(invalid,"bad",cursor) && doc->text().read()=="first first first","atomic refusal");
