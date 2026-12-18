@@ -64,6 +64,8 @@ namespace andromeda {
       return;
     }
     holdThroughSystem1();
+    // A reopened bus may have missed the end of a sleep that was running when it closed.
+    checkSleepEnded();
     m_bus.sent();
   }
 
@@ -72,6 +74,7 @@ namespace andromeda {
     m_holdSlot = sd_bus_slot_unref(m_holdSlot);
     m_inhibitSlot = sd_bus_slot_unref(m_inhibitSlot);
     m_budgetSlot = sd_bus_slot_unref(m_budgetSlot);
+    m_preparingSlot = sd_bus_slot_unref(m_preparingSlot);
     if (m_lateTimer != nullptr) {
       wl_event_source_remove(m_lateTimer);
     }
@@ -205,6 +208,9 @@ namespace andromeda {
     } else if (self->m_relay == Relay::System1) {
       self->holdThroughLogind();
     }
+    // A System1 that left during a sleep may never relay its end, and a new one knows nothing of it.
+    self->checkSleepEnded();
+    self->m_bus.sent();
     return 0;
   }
 
@@ -220,19 +226,58 @@ namespace andromeda {
 
   void SleepWatch::prepare(Relay from, sd_bus_message* message) {
     int start = 0;
-    if (from != m_relay || sd_bus_message_read(message, "b", &start) < 0) {
+    if (sd_bus_message_read(message, "b", &start) < 0) {
       return;
     }
     if (start != 0) {
+      // Only the relay that holds the sleep starts one: System1 relays logind's start once its delay is set up.
+      if (from != m_relay) {
+        return;
+      }
       m_hold = Hold::Waiting;
       const std::uint64_t lateMs = (m_budgetUs > kLateLeadUs ? m_budgetUs - kLateLeadUs : 0) / 1000;
       wl_event_source_timer_update(m_lateTimer, static_cast<int>(std::max<std::uint64_t>(lateMs, 1)));
       m_sleeping(true);
       return;
     }
+    // The end counts from whichever source says it first; the other one's copy then finds the watch awake.
+    if (m_hold == Hold::Awake) {
+      return;
+    }
+    endSleep(from == Relay::Logind ? "logind" : "System1");
+  }
+
+  void SleepWatch::checkSleepEnded() {
+    if (m_hold == Hold::Awake || m_bus.get() == nullptr) {
+      return;
+    }
+    m_preparingSlot = sd_bus_slot_unref(m_preparingSlot);
+    if (sd_bus_call_method_async(
+            m_bus.get(), &m_preparingSlot, kLogind, kLogindPath, "org.freedesktop.DBus.Properties", "Get",
+            onPreparingReply, this, "ss", kLogindManager, "PreparingForSleep"
+        )
+        < 0) {
+      kLog.warn("cannot read logind's PreparingForSleep");
+    }
+  }
+
+  int SleepWatch::onPreparingReply(sd_bus_message* reply, void* data, sd_bus_error* /*error*/) {
+    auto* self = static_cast<SleepWatch*>(data);
+    self->m_preparingSlot = sd_bus_slot_unref(self->m_preparingSlot);
+    int preparing = 1;
+    if (sd_bus_message_is_method_error(reply, nullptr) || sd_bus_message_read(reply, "v", "b", &preparing) < 0) {
+      return 0;
+    }
+    if (preparing == 0 && self->m_hold != Hold::Awake) {
+      self->endSleep("logind's PreparingForSleep");
+    }
+    return 0;
+  }
+
+  void SleepWatch::endSleep(const char* source) {
     // The first line after a sleep: without it in the log, a hang shows no difference between a system that never
     // resumed and a session that froze after it did.
-    kLog.info("sleep ended");
+    kLog.info("sleep ended (from {})", source);
     m_hold = Hold::Awake;
     wl_event_source_timer_update(m_lateTimer, 0);
     m_sleeping(false);

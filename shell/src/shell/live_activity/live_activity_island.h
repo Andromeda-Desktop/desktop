@@ -30,6 +30,7 @@
 class Box;
 class Button;
 class CalendarService;
+class ClipboardService;
 class HttpClient;
 class Image;
 struct Notification;
@@ -130,6 +131,8 @@ public:
   [[nodiscard]] bool showOsd(const OsdContent& content);
   [[nodiscard]] bool osdVisible() const;
   [[nodiscard]] bool showBanner(const Notification& notification, NotificationEvent event);
+  // Where a banner's Copy code action puts a one-time code it found in the notification; none: no Copy action.
+  void setClipboard(ClipboardService* clipboard) { m_clipboard = clipboard; }
   // Do Not Disturb turned on: drops the banners that respect it.
   void hideDndSuppressed();
   // Drops the banner and the queued banners; they stay in the notification history.
@@ -366,6 +369,8 @@ private:
   // The banner's §9.2 action buttons (hidden until a banner has actions); the first is the primary capsule.
   std::unique_ptr<Node> bannerActionRow(Instance& inst);
   void bannerAction(Instance& inst, std::size_t index);
+  // The banner's Copy code action: the code to the clipboard, kept out of clipboard history; the banner stays.
+  void copyBannerCode();
   // A banner's inline reply (rulebook §9.2): Typing shows the field on one island, Sent and Failed the note that
   // replaces it for component.notification.sent_ms. Only setReplyPhase changes the phase.
   enum class ReplyPhase : std::uint8_t { Off, Typing, Sent, Failed };
@@ -502,6 +507,9 @@ private:
   std::function<MprisService*()> m_mpris;
   std::string m_date;
   NotificationManager* m_notifications = nullptr;
+  ClipboardService* m_clipboard = nullptr;
+  // The banner whose Copy code action was taken: its button reads "Copied" while the banner shows.
+  std::uint32_t m_copiedBanner = 0;
   OpenCallback m_open;
   std::function<void(const std::string&, const std::string&)> m_openPlayer;
   std::function<bool()> m_hoverGate;

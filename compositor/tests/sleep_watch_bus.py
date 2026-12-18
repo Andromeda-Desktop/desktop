@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # SleepWatch (tests/unit/sleep_watch_child.cpp, argv[1]) against a mock logind and a mock System1 Login on a private
 # bus (run under dbus-run-session). Without System1 it holds its own logind delay lock until ready() or the late
-# callback; with System1 it calls HoldSleep, drops the own lock, follows only System1's PrepareForSleep and answers
-# SleepReady; when System1 goes, the own lock comes back.
+# callback; with System1 it calls HoldSleep, drops the own lock, follows only System1's PrepareForSleep(true) and
+# answers SleepReady; when System1 goes, the own lock comes back. A sleep's end counts from either relay, and a System1
+# that leaves or comes back during a sleep makes the watch read logind's PreparingForSleep: System1 restarting at
+# resume once left the session in its sleep phase, refusing every unlock (incident 2026-12-17).
 import os
 import subprocess
 import sys
@@ -22,7 +24,9 @@ LOGIND_DELAY_MAX_US = 1_700_000
 SYSTEM1_BUDGET_US = 1_200_000
 LATE_S = 0.2
 
-seen = {"inhibit": 0, "released": 0, "get": 0, "ready": 0}
+seen = {"inhibit": 0, "released": 0, "get": 0, "ready": 0, "preparing": 0}
+# logind's PreparingForSleep property.
+preparing = [False]
 holds = []
 lines = []
 
@@ -52,6 +56,9 @@ class Logind(dbus.service.Object):
 
     @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ss", out_signature="v")
     def Get(self, interface, name):
+        if name == "PreparingForSleep":
+            seen["preparing"] += 1
+            return dbus.Boolean(preparing[0], variant_level=1)
         seen["get"] += 1
         return dbus.UInt64(LOGIND_DELAY_MAX_US, variant_level=1)
 
@@ -165,6 +172,45 @@ try:
     # System1 goes: the own lock comes back.
     bus.release_name(SYSTEM1)
     wait(lambda: seen["inhibit"] == 4, "no own lock after System1 left")
+    if seen["preparing"] != 0:
+        fail("PreparingForSleep read while awake")
+
+    # The 2026-12-17 resume: logind's end arrives while System1 relays, and System1 restarts before relaying its own.
+    bus.request_name(SYSTEM1)
+    wait(lambda: len(holds) == 2 and seen["released"] == 4, "System1 did not come back")
+    wakes = said("sleeping 0")
+    preparing[0] = True
+    logind.PrepareForSleep(True)
+    login.PrepareForSleep(True)
+    wait(lambda: said("sleeping 1") == sleeps + 3, "System1's PrepareForSleep not followed after it came back")
+    tell_ready()
+    wait(lambda: seen["ready"] == 3, "ready() sent no SleepReady")
+    preparing[0] = False
+    logind.PrepareForSleep(False)
+    wait(lambda: said("sleeping 0") == wakes + 1, "logind's resume dropped while System1 relays")
+    bus.release_name(SYSTEM1)
+    bus.request_name(SYSTEM1)
+    wait(lambda: len(holds) == 3, "System1 did not come back after its restart")
+    login.PrepareForSleep(False)
+    settle(LATE_S)
+    if said("sleeping 0") != wakes + 1:
+        fail("one sleep ended twice")
+
+    # The end is missed altogether (both signals gone): System1 coming back makes the watch read PreparingForSleep.
+    preparing[0] = True
+    login.PrepareForSleep(True)
+    wait(lambda: said("sleeping 1") == sleeps + 4, "System1's PrepareForSleep not followed")
+    tell_ready()
+    wait(lambda: seen["ready"] == 4, "ready() sent no SleepReady")
+    reads = seen["preparing"]
+    bus.release_name(SYSTEM1)
+    wait(lambda: seen["preparing"] > reads, "System1 left during a sleep and PreparingForSleep was not read")
+    settle(LATE_S)
+    if said("sleeping 0") != wakes + 1:
+        fail("a sleep ended while logind still prepares for it")
+    preparing[0] = False
+    bus.request_name(SYSTEM1)
+    wait(lambda: said("sleeping 0") == wakes + 2, "a missed resume was not recovered from PreparingForSleep")
 finally:
     child.stdin.close()
     child.wait(timeout=5)

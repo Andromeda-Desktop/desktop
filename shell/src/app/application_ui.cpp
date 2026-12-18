@@ -883,7 +883,9 @@ void Application::initPanelManagerAndPanels() {
     m_panelManager.registerPanel("launcher", std::move(launcherPanel));
   }
   m_panelManager.registerPanel(
-      "notification-center", std::make_unique<NotificationCenterPanel>(&m_notificationManager, &m_compositorPlatform, &m_configService)
+      "notification-center", std::make_unique<NotificationCenterPanel>(
+          &m_notificationManager, &m_compositorPlatform, &m_configService, &m_clipboardService
+      )
   );
   m_panelManager.registerPanel(
       "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform)
@@ -1070,6 +1072,7 @@ void Application::initNotificationAndOsd() {
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
+  m_liveActivity.setClipboard(&m_clipboardService);
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });

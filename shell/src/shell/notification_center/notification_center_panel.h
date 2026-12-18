@@ -13,6 +13,7 @@
 #include <vector>
 
 class Button;
+class ClipboardService;
 class CompositorPlatform;
 class Flex;
 class Glyph;
@@ -30,8 +31,11 @@ class ConfigService;
 
 class NotificationCenterPanel final : public Panel {
 public:
-  NotificationCenterPanel(NotificationManager* notifications, CompositorPlatform* platform, const ConfigService* config)
-      : m_notifications(notifications), m_platform(platform), m_config(config) {}
+  NotificationCenterPanel(
+      NotificationManager* notifications, CompositorPlatform* platform, const ConfigService* config,
+      ClipboardService* clipboard
+  )
+      : m_notifications(notifications), m_platform(platform), m_config(config), m_clipboard(clipboard) {}
 
   void create() override;
   void onOpen(std::string_view context) override;
@@ -52,11 +56,21 @@ protected:
   void doUpdate(Renderer& renderer) override;
 
 private:
+  // Shared by a card's hover handlers and the layout that finds out whether its text was cut.
+  struct CardHover {
+    bool hovered = false;
+    bool expandable = false;
+  };
   struct Card {
     Flex* node = nullptr;
     InputArea* area = nullptr;
     Flex* clear = nullptr;
+    Flex* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
     Label* age = nullptr;
+    Label* title = nullptr;
+    Label* body = nullptr;
+    bool expanded = false;
+    std::shared_ptr<CardHover> hover;
   };
   // A back card of a collapsed stack: `node` clips `card` to the strip it shows under the card in front.
   struct Peek {
@@ -78,6 +92,7 @@ private:
   void rebuild();
   void captureReflow();
   void collapseGroup(const std::string& key);
+  void toggleExpanded(std::uint32_t id);
   void playReflow();
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
@@ -87,11 +102,14 @@ private:
   void openReply(std::uint32_t id);
   void closeReply();
   void sendReply(std::uint32_t id, const std::string& text);
+  // The card's Copy action: its one-time code to the clipboard, kept out of clipboard history.
+  void copyCode(std::uint32_t id);
   void loadIcons(Renderer& renderer);
 
   NotificationManager* m_notifications = nullptr;
   CompositorPlatform* m_platform = nullptr;
   const ConfigService* m_config = nullptr;
+  ClipboardService* m_clipboard = nullptr;
   IconResolver m_iconResolver{true};
   std::optional<int> m_eventToken;
 
@@ -113,8 +131,11 @@ private:
   std::unordered_map<std::string, float> m_reflowFrom;
   std::vector<IconSlot> m_icons;
   std::set<std::string> m_openGroups;
+  // Cards showing their whole title and body; the rest keep one title line and two body lines.
+  std::set<std::uint32_t> m_expanded;
   std::string m_key;
   std::uint32_t m_replyId = 0;
+  std::uint32_t m_copiedId = 0; // its Copy pill reads "Copied" until the center closes
   Input* m_reply = nullptr;
   std::string m_replyDraft;
   bool m_focusReply = false;
