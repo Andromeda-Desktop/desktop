@@ -1,0 +1,166 @@
+### 9.14 Launcher
+
+A Spotlight-style capsule (user 2026-11-03; direction A in `.agent/DESIGN.md`). Super+Space opens the field
+only; typing Grows it down into results.
+The launcher is separate glass pieces: the field capsule, round mode buttons beside it and the results panel under
+it; never merge them into one surface (user, 2026-11-19). The pill and grow rows below predate this rule
+(deviations.md).
+
+| Part | Spec |
+|---|---|
+| pill | w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; thick glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3 |
+| grow | typing Grows the shape down, top edge fixed (P19); content fades in at the 35 % gate (7.4); an empty field shrinks it back |
+| results | hairline stroke under the field; section header footnote label_3 at inset 20, h 28; rows h 40: icon 24 at inset 20, g 12, title body label_1, kind footnote label_2 after g 8; current row = lens r 12 at inset 8 with "Open ↩" footnote label_2 at inset 20; 8 rows visible, then the list scrolls; height follows content (R2) |
+| footer | h 36, hairline above; result count footnote label_3; key hints footnote label_2 with key caps fill_1 r 4: "Open ↩", "Actions Ctrl K", "Close Esc" |
+| apps | the query "apps" or the dock launcher button shows the grid under the field: 6 columns x 3 rows of 96 x 112 cells, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3) |
+
+### 9.15 Lock screen
+
+Mockup: `.agent/mockups/lockscreen.html` (approved 2026-11-03). Plan and security rules: `.agent/TASK-lockscreen.md`.
+Two themes: Andromeda (this section, the default) and Ryoku (the old look, kept as a theme outside the rulebook;
+listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fractions are of the output height.
+
+**Backdrop and text**
+
+| Part | Spec |
+|---|---|
+| backdrop | the lock wallpaper, blurred (same recipe; Blur 0-100, 0 = sharp) and dimmed (Dim 0-60 %, default 20 % black) |
+| legibility clamp | sample the backdrop under the clock, date and name; raise the dim until white text is 4.5:1, whatever the user's Blur, Dim or colour choice |
+| text | the lock screen is always the dark scheme (also in light mode): white with a 0 / 1 / 2 black 30 % shadow (the shell's label shadow has no blur yet: 0 / 1 / 0); label_1 / label_2 / label_3 = white 96 / 70 / 46 % |
+| fonts | the one exception to §3: the clock uses its clock style's font; "Text font" (bundled OFL, Inter default) sets the date, name, cards and widgets at the §3 sizes, weights <= 600; the password field always stays Inter |
+| clock | hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
+| date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2) |
+| materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick |
+
+**Auth area** (one component; every layout places it, no layout covers it)
+
+| Part | Spec |
+|---|---|
+| column | avatar 64 (circle), g 12, name title-3, g 16, password capsule, g 12, hint, g 24, owner message |
+| capsule | w 240, h 40, r 20, thick glass; text inset 16 (R5), trailing inset 8; placeholder "Password" body label_3; typed dots 15 px, tracking 3 |
+| trailing | idle: face symbol 16 label_2 (face enrolled) or fingerprint symbol 16 label_2 (reader present); typing: go button 24 circle, accent, white arrow 12 |
+| hint | footnote (12 / 16) label_2, one line, ellipsis; error hints danger_text |
+| owner message | footnote label_2, two lines max, max width 320 |
+| reason card | lock from phone: thick glass, w 360, r 24, p 16; symbol 24, g 12, title-3 "Locked from <device>" + footnote label_2 "<time> · Face unlock off until you type your password"; 32 above the account column |
+
+**Auth states** (the capsule and hint change; the column never moves)
+
+| State | Capsule | Hint |
+|---|---|---|
+| idle, face enrolled | placeholder, face symbol | "Looking for you…" while the camera scans |
+| idle, no face enrolled | placeholder, fingerprint symbol or none | none |
+| fingerprint ready | placeholder, fingerprint symbol | "Touch the sensor" |
+| typing | dots, go button | none |
+| caps lock | as typing | "⇪ Caps Lock is on" |
+| wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present) |
+| fail delay | 60 % opacity, input off; placeholder "Try again in m:ss" (tabular) | "N failed attempts" |
+| PAM error | input off until the error clears | danger_text with the PAM message, prefixed "Can't check your password: " |
+| locked from phone | placeholder; face and fingerprint off | "Password required" |
+| checking | input off; go button at 50 % | none |
+
+**Layouts** (starting points; the editor can move any widget, never the auth area)
+
+| Layout | Spec |
+|---|---|
+| Centered (default) | clock top at 1/4, date 8 above it, centred; media card w 360 20 below the clock; chips row 8 below the card; auth column centred with the capsule centre at 3/4; status island and session button |
+| Glance | glance layer: clock block at left 96, top 120; card column left 96, top 252, w 400, g 8; footnote label_2 "Press any key or look at the camera to unlock" centred, 72 from the bottom. A key press, click or pointer move Grows the auth sheet (P5 shape, from the centre): thick glass, w 360, r 28, p 32 / 24 / 24, g 12, E3, centred; the capsule inside uses fill_1 instead of glass; the glance layer recedes to 40 %. The first key press goes into the field. Face works on the glance layer |
+| Split | clock block (size L) left 96, vertically centred; widget row 24 below the clock; auth column right edge 160 from the output edge, vertically centred |
+| Minimal | clock (size L) centred, top at 2/5; date below it; capsule only (no avatar, no name), centred, 96 from the bottom; island and session button hide until the pointer moves |
+
+**Chrome**
+
+| Part | Spec |
+|---|---|
+| status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt |
+| session button | icon button 40 (circle), regular glass, symbol 16; right 24, bottom 24; opens the power menu |
+| power menu | thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out |
+| inhibitor alert | §9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule |
+
+**Cards and widgets** (regular glass, r 16, p 12, g 12 unless stated)
+
+| Part | Spec |
+|---|---|
+| media card | art 40 r 8; title body 600 + footnote label_2 "artist · app", one line each; controls 32 circles, g 4, playing control on fill_2 |
+| notification group | app icon 24 r 6; body "**App** · N notifications"; footnote label_2 "Unlock to read"; trailing time footnote label_2. Content shown only when `lockscreen.notification_content = shown` |
+| chip | h 24, r 12, p 0 / 8, fill_1, footnote label_2; phone battery, notification count, charging time; g 8 |
+| timer / alarm | w 196; symbol 20, value body 600 tabular, footnote label_2 label |
+| call card | thick glass, w 400, r 24, p 16; avatar 48 on fill_2, g 12, title-3 "Incoming call", footnote label_2 device (caller only when content = shown); 16 below: two h 40 capsules, g 8, equal width: "Decline" on danger with a lock symbol (asks for auth), "Answer on phone" on success |
+| small widget | 112 x 56, p 12; value title-3, label footnote label_2 |
+
+**Editor** (only while unlocked: Settings › Lock Screen › Customize opens a full-screen preview on a normal layer surface)
+
+| Part | Spec |
+|---|---|
+| editor bar | thick glass capsule h 40, p 4, g 4, centred, top 16; segments h 32, r 16, p 0 / 16, body label_2; current segment white 92 % with dark text 600; "Done" small primary capsule, accent, 8 before it |
+| modes | Slots / Free (+ "Snap to zones" toggle segment) / Wallpaper / Layout ▾ / Theme ▾ |
+| slot | dashed 1.5 px white 55 %, r 16; selected: 2 px accent_text + 4 px accent_text 25 % ring; empty slot "+" 112 x 56 |
+| zones | inset 48 left and right, dashed 1.5 px white 40 %, r 20; label chip h 20 at top -10, inset 16; Auth zone solid white 20 % over black 10 %, "Auth · fixed" |
+| free grid | 32 px dot grid, moves snap to 4; selection 2 px accent_text + handles 10; dragging lifts (rotate -1°, E3); the auth area shows danger 10 % with "Auth area — widgets cannot be dropped here" |
+| gallery | thick glass, r 28, p 16, w 720 (wallpaper 880), bottom 24, centred; title-3 header, g 12; items fill_1 r 16 (72 high, 5 columns, g 8); current fill_2 + 1.5 px accent_text inset |
+| keyboard | Tab selects, arrows move 4 px (Shift 32), Ctrl+arrows resize, Delete removes, Enter or Done saves, Escape discards |
+
+Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
+countdown ticks without motion. Reduce motion: the sheet and the shake become fades.
+
+### 9.16 Control center
+
+One thick-glass sheet that Grows out of the right island (P5). The layout of 9.3 stays; this section adds pages,
+detail pages, editing and every state. Mockup: `.agent/mockups/cc-v2-final.html`.
+No dim or blur layer over the desktop: it stays sharp, as on macOS; each piece keeps text >= 4.5:1 with its own
+density layer. Wi-Fi and Bluetooth share one row. Round toggles get no status sentence: the fill shows on or off,
+the name shows on hover. A detail page Grows from its tile at the tile radius; no circle-to-card morph (user,
+2026-11-18).
+
+| Part | Spec |
+|---|---|
+| order | control grid (pages) / page dots / brightness / volume + output button / media / phone / footer; a part whose device is absent hides, the sheet height follows (R2) |
+| control grid | 2 x 2 tiles per page (§9.3 tile); pages Slide (P12) with drag, touchpad swipe, Page Up / Page Down, Left / Right at a row end; dots (§9.3) only when there are 2 or more pages; no peek |
+| tile | tap toggles; the chevron (12, label_3, at inset 12) or a right-click opens the detail page; a tile with nothing to toggle (Cast Screen) opens its detail on tap and shows no chevron |
+| volume row | pill (flex) + 48 output button (r 16, fill_2, symbol 16 of the current output); the pill shows only the percentage |
+| footer | h 32: battery symbol + "99% · Charging" footnote label_2; power profile small secondary button; edit and Settings icon buttons 32 |
+| detail page | Slides in inside the sheet (P12); page inset 8; header h 48 (padding 0 4 4, gap 12): back icon button 40 r 20 on the island glass tint with the rim, title-3 (15/20 600), the module's toggle at the end; content = grouped rows (§9.7) on glass_card cards r 12 with a glass_card_edge hairline (rows r 8 at p 4); footer: plain small buttons, the last opens the Settings page; Escape or back returns |
+| current item | the connected network, the current output or profile: leading symbol in a 24 accent circle (white symbol 12), no row fill and no lens; hover of any row = fill_1 (one step) |
+| inline form | (Wi-Fi password) field h 32 r 8 fill_2 + small primary button h 32 r 8: one height, one radius; never a white field on glass |
+| edit mode | from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, white minus) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves |
+
+Modules and their detail pages:
+
+| Module | Tile (title / status) | Detail page |
+|---|---|---|
+| Wi-Fi | network name or "Off" | toggle; Connected group (accent signal circle, lock); Other networks (sorted by signal, 5 then "Show all"); "Other Network..." (hidden SSID join), "Wi-Fi Settings..." |
+| Bluetooth | "2 devices" / device name / "Off" | toggle; Connected devices with battery; Paired; "Pair New Device..." (scans while open), "Bluetooth Settings..." |
+| Focus | mode name or "Off" | modes as rows (Do Not Disturb, Work, Sleep + user modes) with "Until" choices (1 hour, until tomorrow, until I turn it off) |
+| Dark Mode | "On" / "Off" | none (toggle only); right-click offers Auto / Light / Dark |
+| Night Light | "Until 7:00" / "Off" | toggle; warmth range slider (window slider §9.6); schedule (sunset to sunrise, custom) |
+| Airplane | "On" / "Off" | none |
+| Caffeine | "Until 14:00" / "Off" | durations: 30 min, 1 hour, until turned off |
+| Cast Screen | "" / receiver name | receivers list; "Stop casting" when active |
+| Phone (Link) | name / "Linked · 26%" | battery, ring, find, files, clipboard; actions as rows |
+| Sound output | (volume row button) | outputs (lens = current) with the per-device volume; per-app volume rows (app icon 24, name, window slider); input device + level meter |
+| Display | (brightness row, right-click) | per-display brightness; Night Light link; scale and resolution open Settings |
+| Media | (media card tap) | players list (MPRIS) when 2 or more; seek bar with times |
+| Power | (footer profile button) | profiles as rows (Power Saver, Balanced, Performance) with the lens; battery health line; "Battery Settings..." |
+
+States:
+
+| State | Look |
+|---|---|
+| off | round icon fill_2 label_1, status "Off" |
+| connecting / loading | status text ("Connecting..."); a 16 spinner replaces the chevron; nothing else moves |
+| unavailable (no adapter, no backlight, no player, no phone) | the tile or row hides; a hidden tile frees its slot (the grid reflows on move) |
+| error | status in danger_text ("Wrong password", "Not reachable"); detail page shows the inline error (§9.13) |
+| longest text | title and status one line each with ellipsis; full text in the detail header and a tooltip |
+| many devices | detail lists show 5 rows and "Show all"; the sheet never grows past the output height minus 2 x 48 (bar and dock rows) - then the detail page scrolls (overlay scrollbar) |
+
+Keyboard: Super+S opens (the right island is the source). Focus starts on the first tile. Arrows move tile to tile
+(roving), Left / Right past a page edge changes page, Down from the grid goes to the sliders (Left / Right change the
+value by 5 %, Shift by 1 %), then media and phone controls. Space toggles, Enter or Right-click-key opens detail,
+Escape: detail -> sheet -> closed (focus returns to the island). `/` searches modules and Wi-Fi networks.
+
+Motion: open P5 (tiles stagger, max 6); page change P12; detail page P12 deeper-level (the sheet's height morphs on
+`move` at the same time; the tile's header text moves to the detail title: keep relative placement, §7.4); edit
+mode: tiles get badges on `fade`, a dragged tile lifts to E3 at scale 1.04 on `snap` and others reflow on `move`.
+
+Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
+with the island's top, clamped to the output; same content.
+

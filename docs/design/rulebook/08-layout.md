@@ -1,0 +1,24 @@
+## 8. Layout and composition
+
+- **Bar:** islands 32 high at the chrome gap (8) from the screen edge. Windows start at 8 + 32 + 8 = 48 from that edge.
+- **Islands:** left (app + workspaces), center (rest pill, morphs), right (status + clock). Each island is its own
+  glass capsule; no full-width bar.
+- **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
+- **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
+- **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
+  radius; fullscreen removes both.
+- **Window content:** page padding 24; content column max 640 for forms and Settings pages; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
+- **Document apps** (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
+  in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
+  document name (user, 2026-11-16).
+- **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
+  task (Ctrl+F opens the Viewer sidebar with focus in search).
+- **Content that appears on input** (search results, filters) takes an existing slot and never pushes siblings: in a
+  sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.
+- **Pane commands:** a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of
+  that pane: a 40 line (r 8, inset 8), results card above it (r 12, p 4, rows 32 r 8, lens on the current row), list
+  read upward; only that pane dims. A pane narrower than 400 docks the line to the window bottom at full width.
+- **Settings More options:** rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
+  scroll tracking). Opening More shows only that view. At window width >= 1400: main sidebar + More; below it the
+  main sidebar hides and the More index takes its place, with a back link on top.
+

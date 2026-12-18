@@ -1830,7 +1830,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>center rest</td>
-<td>up to 280 x 32 capsule, p 8, g 8, width hugs content; date state: at least 160 wide, date (footnote 500) centred; media state: no minimum width, art 20 circle at the leading edge inset 6 (R5: (32 - 20) / 2), song title (footnote, label_1, one line, ellipsis; it shrinks first when the pill reaches 280), waveform, then the time alone (the date's style, the user's 12/24 h format; a vertical bar's lane shows no time); then divider 1 x 12 separator, privacy dots 6 (camera success, mic warning), unread count caption after a bell symbol (label_2, gap 4: a bare number reads as a workspace); a change between states runs P7a (7.6)</td>
+<td>up to 280 x 32 capsule, p 8, g 8, width hugs content; date state: at least 160 wide, date (footnote 500) centred; media state: no minimum width, art 20 circle at the leading edge inset 6 (R5: (32 - 20) / 2), song title (footnote, label_1, one line, ellipsis; it shrinks first when the pill reaches 280), waveform, then the time alone (the date's style, the user's 12/24 h format; a vertical bar's lane shows no time); then divider 1 x 12 separator, privacy dots 6 (camera success, mic warning), unread count caption after a bell symbol (label_2, gap 4: a bare number reads as a workspace); a change between states runs P7a (7.6); tap: the privacy dots open the privacy card (9.2), a resting status's glyph (warning) opens its sender's page, anywhere else opens the calendar</td>
 </tr>
 </tbody>
 </table>
@@ -1854,6 +1854,10 @@ row says so.</p>
 <tr>
 <td>banner</td>
 <td>w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, thick glass, E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
+</tr>
+<tr>
+<td>privacy</td>
+<td>opened by a tap on the rest pill's privacy dots (target: the pill's full height over the dots, at least <code>size_control_s</code> wide; while the pointer rests there the hover face waits; the rest of the pill keeps its tap); w 360, h = 12 + rows + 12 on the 4 grid, r 24 (a 56 card is a capsule), p 12, g 8; up to 3 rows, one per app (Link: one per phone in remote control), screen before camera before microphone, the rest folded into "N more apps"; row h 32: round icon 32 in the dot's colour (screen danger, else accent) with symbol <code>island_icon</code> on_accent, g 12, name headline + what it uses footnote label_2 ("Link · Screen · Microphone"), one line each, ellipsis; Stop h 32 capsule, destructive, trailing, only where the desktop can end the capture (Link remote control, the shell recorder); closes on pointer leave, a tap on the card, or when nothing captures</td>
 </tr>
 <tr>
 <td>media</td>
@@ -3065,6 +3069,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <code>design_lint_baseline.txt</code> (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.</p>
 <ul>
 <li>2026-11-27 launcher (§9.14): the pill and grow rows describe one growing surface; the live launcher and the 11-19 rule use separate pieces (field capsule, mode buttons, results panel). Update the table from the live launcher.</li>
+<li>Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.</li>
 </ul>
 <h3 id="ch-D-files-v2-2026-11-07">Files v2 (2026-11-07)</h3>
 <ul>

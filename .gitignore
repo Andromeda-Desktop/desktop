@@ -1,6 +1,9 @@
 artifacts/
 *.md
 !README.md
+!docs/design/rulebook.md
+!docs/design/deviations.md
+!docs/design/rulebook/*.md
 __pycache__/
 .wraplock
 libdesk-term/libghostty-vt/
