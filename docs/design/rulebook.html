@@ -816,13 +816,13 @@ Inter docs, WCAG), checked 2026-11-02.</p>
 <tr>
 <td>glass_card</td>
 <td>white 28 %</td>
-<td>white 6 %</td>
-<td>cards and slider tracks on glass sheets (control center tiles, detail groups)</td>
+<td>white 12 %</td>
+<td>cards and slider tracks on glass sheets (control center tiles, detail groups, notification cards)</td>
 </tr>
 <tr>
 <td>glass_card_edge</td>
 <td>black 8 %</td>
-<td>none</td>
+<td>white 8 %</td>
 <td>0.5 px hairline of a glass_card</td>
 </tr>
 <tr>
@@ -3141,7 +3141,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-11-19 notification center (user): it hangs under the bell, its trailing edge on the status island's end (as the tray drawer), not centred under the clock island as in proto flow.html #surface=nc.</li>
 <li>2026-11-19 bar (concept-c.html:147-150): the default lanes now follow the mockup: date and time in the centre island, status island tray, Wi-Fi, Bluetooth, battery, bell | Control Center; no volume, clock or app name in the side islands.</li>
 <li>2026-11-19 window switcher (proto surfaces.js setSurf('switcher'), .s-switch): the product carousel switcher stays (TASK-shell-build "Keep: product carousel window switcher (no change)", user plan 11-18); the proto strip of window shots is not built.</li>
-<li>Glass density (2026-11-28, user; replaces the 2026-11-19 legibility floor): over a backdrop of the content's tone every style adds only its light overlay (protocol/glass_material.cpp kDenseOverlay), so Frosted, Tinted, Liquid and Clear keep their slider's look; text may fall below 4.5:1 there (rulebook 4.2). Clear (white ink on dark glass) has a 3:1 floor (2026-11-28, user): its full step keeps white ink at 3:1 over a white backdrop. The density reads the second brightest or darkest of the 4x2 backdrop samples, so one small spot does not set it.</li>
+<li>Glass density (2026-11-28, user; replaces the 2026-11-19 legibility floor): over a backdrop of the content's tone every style adds only its light overlay (protocol/glass_material.cpp kDenseOverlay), so Frosted, Tinted, Liquid and Clear keep their slider's look; text may fall below 4.5:1 there (rulebook 4.2). Clear (white ink on dark glass) has a 3:1 floor (2026-11-28, user): its full step keeps white ink at 3:1 over a white backdrop. The density reads the second brightest or darkest of the 4x2 backdrop samples, so one small spot does not set it. Amended 2026-12-18 (user): Frosted, Liquid and Tinted glass over a backdrop of the content's tone thicken to a 0.6 step in both modes, so label_1 stays near 7:1 (light glass over black, dark glass over white); Clear keeps its 3:1 floor.</li>
 <li>2026-11-19 launcher tab row (user): Emoji and Clipboard modes keep the Clipboard | Emoji | GIFs | Stickers | Symbols tab row under the search field; the proto has none. The user keeps it.</li>
 <li>2026-11-19 stepper (rulebook 9.6 "two icon buttons small (24) in one capsule track, divider 1 x 12"): Settings steppers keep an editable value field between the two buttons, because their values (ms, px, %) need typed input; both dividers are 1 x 12 (component.stepper.divider).</li>
 <li>2026-11-19 overview current-workspace ring (handoff.yaml:13 says 3 px accent; overview.css .ov-ws.cur renders 2 px ink, .hot 3 px accent): the render wins; the shown workspace's card has a 2 px text-primary ring, the accent ring is for a drag target.</li>
