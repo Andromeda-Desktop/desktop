@@ -28,7 +28,7 @@ namespace {
     if (key.empty()) {
       return std::nullopt;
     }
-    const auto entry = app_identity::findDesktopEntry(normalizeDesktopKey(key), desktopEntries());
+    const auto entry = app_identity::findDesktopEntry(normalizeDesktopKey(key), windowDesktopEntries());
     if (!entry.has_value()) {
       return std::nullopt;
     }

@@ -90,7 +90,7 @@ namespace {
       return internal->iconPath;
     }
 
-    const DesktopEntry desktopEntry = app_identity::resolveRunningDesktopEntry(appId, desktopEntries());
+    const DesktopEntry desktopEntry = app_identity::resolveRunningDesktopEntry(appId, windowDesktopEntries());
     if (!desktopEntry.icon.empty()) {
       if (const std::string resolved = iconResolver.resolve(desktopEntry.icon, iconSize); !resolved.empty()) {
         return resolved;
@@ -108,7 +108,7 @@ namespace {
     if (appId.empty()) {
       return {};
     }
-    const DesktopEntry desktopEntry = app_identity::resolveRunningDesktopEntry(appId, desktopEntries());
+    const DesktopEntry desktopEntry = app_identity::resolveRunningDesktopEntry(appId, windowDesktopEntries());
     if (!desktopEntry.name.empty()) {
       return desktopEntry.name;
     }

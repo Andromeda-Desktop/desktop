@@ -8,7 +8,7 @@
 
 RowIdentity identityFor(const ActivityRow& row) {
   if (!row.appId.empty()) {
-    if (auto entry = app_identity::findDesktopEntry(row.appId, desktopEntries()); entry.has_value()) {
+    if (auto entry = app_identity::findDesktopEntry(row.appId, windowDesktopEntries()); entry.has_value()) {
       return {.name = entry->name.empty() ? row.appId : entry->name, .icon = entry->icon};
     }
     // Launchers name the unit after the entry's icon when it differs from the file name (zen-browser -> zen.desktop).

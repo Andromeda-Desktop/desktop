@@ -393,7 +393,7 @@ std::optional<std::string> AppProvider::openAppId(const LauncherResult& result) 
   if (m_platform == nullptr || result.desktopEntryPath.empty() || !result.desktopActionId.empty()) {
     return std::nullopt;
   }
-  for (const auto& run : app_identity::resolveRunningApps(m_platform->runningAppIds(), desktopEntries())) {
+  for (const auto& run : app_identity::resolveRunningApps(m_platform->runningAppIds(), windowDesktopEntries())) {
     if (run.entry.path == result.desktopEntryPath) {
       return run.runningLower;
     }

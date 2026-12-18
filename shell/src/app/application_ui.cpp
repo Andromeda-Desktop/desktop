@@ -587,7 +587,7 @@ void Application::initInputDispatch() {
           if (std::ranges::find(running, appId) != running.end()) {
             continue;
           }
-          if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries()); entry.has_value()) {
+          if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries()); entry.has_value()) {
             (void)desktop_entry_launch::launchEntry(*entry, {.activationToken = token});
           }
         }
@@ -866,7 +866,7 @@ void Application::initPanelManagerAndPanels() {
     });
     launcherPanel->setWindowCounter([this](const std::string& entryPath) {
       std::size_t windows = 0;
-      for (const auto& run : app_identity::resolveRunningApps(m_compositorPlatform.runningAppIds(), desktopEntries())) {
+      for (const auto& run : app_identity::resolveRunningApps(m_compositorPlatform.runningAppIds(), windowDesktopEntries())) {
         if (run.entry.path == entryPath) {
           windows += m_compositorPlatform.windowsForApp(run.runningLower, run.runningLower).size();
         }
@@ -1123,7 +1123,7 @@ void Application::initNotificationAndOsd() {
       if (std::ranges::contains(running, appId)) {
         continue;
       }
-      if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries()); entry.has_value()) {
+      if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries()); entry.has_value()) {
         (void)desktop_entry_launch::launchEntry(*entry);
       }
     }

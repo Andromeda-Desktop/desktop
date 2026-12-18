@@ -75,7 +75,11 @@ std::vector<DesktopEntry> scanDesktopEntries(std::string_view language = {});
 // One .desktop file (an app shortcut on the desktop); empty when it does not parse as an application.
 std::optional<DesktopEntry> loadDesktopFile(const std::filesystem::path& path, std::string_view language = {});
 
+// The entries a menu lists (NoDisplay left out).
 const std::vector<DesktopEntry>& desktopEntries();
+
+// Every entry, NoDisplay included: for naming a window or notification by its app. Never list it.
+const std::vector<DesktopEntry>& windowDesktopEntries();
 
 // Shared snapshot of the current entry list, safe to call from non-main
 // threads (e.g. plugin script workers). Does not trigger a refresh —

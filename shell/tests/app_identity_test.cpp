@@ -209,8 +209,8 @@ namespace {
     TEST_CHECK(findOrigin("appimage-opt-out") == DesktopEntryOrigin::System);
     TEST_CHECK(findOrigin("path") == DesktopEntryOrigin::AppImage);
     TEST_CHECK(findOrigin("shadowed-native") == DesktopEntryOrigin::System);
-    TEST_CHECK(std::ranges::none_of(entries, [](const DesktopEntry& entry) {
-      return entry.id == "userapp-Firefox-ABCD";
+    TEST_CHECK(std::ranges::all_of(entries, [](const DesktopEntry& entry) {
+      return entry.id != "userapp-Firefox-ABCD" || entry.noDisplay;
     }));
     const DesktopEntry firefox = app_identity::resolveRunningDesktopEntry("firefox", entries);
     TEST_CHECK(firefox.id == "firefox");
@@ -239,7 +239,24 @@ namespace {
 
 } // namespace
 
+void testHiddenEntryMatchesOnlyExactly() {
+  DesktopEntry wallpaper;
+  wallpaper.id = "dev.andromeda.Wallpaper";
+  wallpaper.name = "Wallpaper";
+  wallpaper.nameLower = "wallpaper";
+  wallpaper.startupWmClass = "dev.andromeda.Wallpaper";
+  wallpaper.startupWmClassLower = "dev.andromeda.wallpaper";
+  wallpaper.noDisplay = true;
+  const std::vector<DesktopEntry> entries{wallpaper};
+
+  const auto own = app_identity::findDesktopEntry("dev.andromeda.Wallpaper", entries);
+  TEST_CHECK(own.has_value() && own->id == "dev.andromeda.Wallpaper");
+  TEST_CHECK(!app_identity::findDesktopEntry("org.example.Wallpaper", entries).has_value());
+  TEST_CHECK(!app_identity::findDesktopEntry("dev.andromeda.Gallery", entries).has_value());
+}
+
 int main() {
+  testHiddenEntryMatchesOnlyExactly();
   const DesktopEntry chat = sampleChatEntry();
 
   expectMatch(chat, "sample-chat-desktop");

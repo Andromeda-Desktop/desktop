@@ -175,6 +175,9 @@ namespace app_identity {
       std::size_t bestScore = 0;
       bool ambiguous = false;
       for (const auto& entry : allEntries) {
+        if (entry.noDisplay) {
+          continue;
+        }
         const std::size_t score = sharedIdentityTokenScore(appTokens, entry);
         if (score > bestScore) {
           best = &entry;
@@ -202,7 +205,7 @@ namespace app_identity {
       std::vector<const DesktopEntry*> candidates;
       candidates.reserve(2);
       for (const auto& entry : allEntries) {
-        if (StringUtils::toLower(appIdTail(entry.id)) == tailLower) {
+        if (!entry.noDisplay && StringUtils::toLower(appIdTail(entry.id)) == tailLower) {
           candidates.push_back(&entry);
         }
       }

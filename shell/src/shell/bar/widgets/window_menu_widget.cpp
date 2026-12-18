@@ -324,7 +324,7 @@ void WindowMenuWidget::doUpdate(Renderer& renderer) {
   }
   if (appChanged) {
     m_appId = std::move(appId);
-    const auto entry = app_identity::findDesktopEntry(m_appId, desktopEntries());
+    const auto entry = app_identity::findDesktopEntry(m_appId, windowDesktopEntries());
     m_appName = entry.has_value() && !entry->name.empty() ? entry->name : m_appId;
     m_itemsDirty = true;
   }

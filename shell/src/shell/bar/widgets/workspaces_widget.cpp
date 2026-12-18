@@ -1526,14 +1526,14 @@ void WorkspacesWidget::buildDesktopIconIndex() {
     m_appIcons.try_emplace(StringUtils::toLower(key), icon);
   };
 
-  const auto& entries = desktopEntries();
+  const auto& entries = windowDesktopEntries();
   for (const auto& entry : entries) {
     if (entry.id.empty() || entry.icon.empty()) {
       continue;
     }
 
     addIndexKey(entry.id, entry.icon);
-    if (const auto dot = entry.id.rfind('.'); dot != std::string::npos && dot + 1 < entry.id.size()) {
+    if (const auto dot = entry.id.rfind('.'); !entry.noDisplay && dot != std::string::npos && dot + 1 < entry.id.size()) {
       addIndexKey(entry.id.substr(dot + 1), entry.icon);
     }
     if (const auto dash = entry.id.rfind('-'); dash != std::string::npos && dash + 1 < entry.id.size()) {
@@ -1558,7 +1558,7 @@ std::string WorkspacesWidget::resolveIconPath(const std::string& appId) {
     return internal->iconPath;
   }
 
-  if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries());
+  if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries());
       entry.has_value() && !entry->icon.empty()) {
     const int iconTargetSize = static_cast<int>(std::round(focusedPillIconSize() * 2.0F));
     const std::string& resolved = m_iconResolver.resolve(entry->icon, iconTargetSize);
