@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # dsk_surface_v1.request_attention marks a window urgent and nothing else. A window on another workspace asks while the
 # user works elsewhere: focus and the active workspace stay put whether focus_on_activate is on globally, off, or on for
-# that window alone. A focused window's request is ignored, and focusing the window clears the mark.
+# that window alone, and while the screen is locked. A focused window's request is ignored, and focusing the window clears the mark.
 set -euo pipefail
 
 source "$ANDROMEDA_HARNESS_LIB"
 
 readonly CLIENT="${ANDROMEDA_UNMAP_CLIENT:-./build-debug/tests/unmap-client}"
+readonly LOCK_CLIENT="${ANDROMEDA_LOCK_CLIENT:-./build-debug/tests/lock-client}"
 
 field() { "$ANDROMEDA" windows --json | jq -r --arg t "$1" --arg f "$2" '.[] | select(.title == $t) | .[$f]'; }
 active_workspace() { "$ANDROMEDA" workspaces --json | jq -r '.[] | select(.active) | .name'; }
@@ -81,4 +82,23 @@ EOF
 "$ANDROMEDA" msg config-reload > /dev/null
 round window-rule
 
-echo "request_attention marks a window urgent without moving focus or workspace, with focus_on_activate on or off"
+"$ANDROMEDA" msg workspace-switch:1 > /dev/null
+spawn attention-target-locked
+locked_fd=$SPAWNED_FD locked_pid=$SPAWNED_PID
+"$ANDROMEDA" msg workspace-switch:2 > /dev/null
+spawn attention-focus-locked
+focus_fd=$SPAWNED_FD focus_pid=$SPAWNED_PID
+await_active attention-focus-locked
+lock_fifo="$ANDROMEDA_RUNTIME_DIR/lock.fifo"
+mkfifo "$lock_fifo"
+exec {lock_fd}<> "$lock_fifo"
+"$LOCK_CLIENT" <&"$lock_fd" > "$ANDROMEDA_RUNTIME_DIR/lock.log" 2>&1 &
+await_events "$ANDROMEDA_RUNTIME_DIR/lock.log" locked 1 lock
+ask attention-target-locked "$locked_fd"
+echo unlock >&"$lock_fd"
+await_events "$ANDROMEDA_RUNTIME_DIR/lock.log" unlocked 1 unlock
+await_field attention-target-locked urgent true
+kill "$locked_pid" "$focus_pid"
+wait "$locked_pid" "$focus_pid" 2> /dev/null || true
+
+echo "request_attention marks a window urgent without moving focus or workspace, with focus_on_activate on or off and while locked"
