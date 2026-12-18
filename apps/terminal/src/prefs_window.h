@@ -139,7 +139,7 @@ namespace term {
     ThemeActions m_actions;
     struct ImportError {
       std::string folder;
-      SettingsError error;
+      themes::ThemeError error;
     };
     std::optional<ImportError> m_importError; // the last import, when it failed
     Pane m_pane = Pane::Main;

@@ -1,6 +1,5 @@
 #include "terminal_app.h"
 #include "theme_cli.h"
-#include "theme_store.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
 #include "app_launch.h"
@@ -35,6 +34,7 @@ namespace term {
                  .sharedGl = false,
                  .updateManifest = "https://github.com/Andromeda-Desktop/desktop/releases/latest/download/"
                                    "Andromeda-Terminal-macos-arm64.json"}),
+        m_settings(m_dirs),
         m_workspaces([this] { workspacesChanged(); }),
         m_windowWorkspaces({.put = [this](const std::string& name, const std::string& root) {
                               return m_workspaces.put({.name = name, .root = root}, [this](std::uint32_t req, std::optional<std::uint64_t> id) {
@@ -64,7 +64,10 @@ namespace term {
     return *host;
   }
 
-  TerminalApp::~TerminalApp() { loop().removeSource(&m_workspaces); }
+  TerminalApp::~TerminalApp() {
+    loop().removeSource(&m_workspaces);
+    loop().removeSource(&m_dirs);
+  }
 
   void TerminalApp::startup() {
     // The header's sidebar button; the keyboard path is Action::ToggleSidebar, which the user can rebind.
@@ -76,6 +79,7 @@ namespace term {
                       }
                     }});
     loop().addSource(&m_thumbnails);
+    loop().addSource(&m_dirs);
     loop().addSource(&m_workspaces);
     m_workspaces.connect();
     exportControl();
@@ -274,9 +278,9 @@ namespace term {
                     // message: what theme to make. The agent starts once they are on disk; the app outlives the loop
                     // that runs the done.
                     andromeda::writeFileAsync(
-                        themesDir() / "CLAUDE.md", themeAgentPrompt(), {},
+                        m_settings.themes().dir() / "CLAUDE.md", themeAgentPrompt(), {},
                         [this, token = m_prefsWindow->activationToken()](bool) {
-                          m_nextOrigins = {NewAgent{.kind = agent::Kind::Claude, .cwd = themesDir().string()}};
+                          m_nextOrigins = {NewAgent{.kind = agent::Kind::Claude, .cwd = m_settings.themes().dir().string()}};
                           openWindow(token);
                         }
                     );
@@ -284,8 +288,8 @@ namespace term {
               .openFolder =
                   [this] {
                     std::error_code ec;
-                    std::filesystem::create_directories(themesDir(), ec);
-                    openPath(themesDir());
+                    std::filesystem::create_directories(m_settings.themes().dir(), ec);
+                    openPath(m_settings.themes().dir());
                   },
               .importPackage =
                   [this] {

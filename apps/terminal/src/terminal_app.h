@@ -2,6 +2,7 @@
 
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
+#include "core/files/directory_watcher.h"
 #include "render/core/thumbnail_service.h"
 #include "prefs_window.h"
 #include "file_actions.h"
@@ -55,6 +56,7 @@ namespace term {
     std::array<std::unique_ptr<agent::Host>, agent::kKindCount> m_agents; // made on first use
     agent::Host& agentHost(agent::Kind kind);
     ThumbnailService m_thumbnails; // outlives the windows: their views release thumbnails
+    DirectoryWatcher m_dirs;       // the theme packages' folders; before m_settings, which unwatches on destruction
     SettingsStore m_settings;
     AppWindow* m_prefsWindow = nullptr;
     std::unique_ptr<PrefsWindow> m_prefs;

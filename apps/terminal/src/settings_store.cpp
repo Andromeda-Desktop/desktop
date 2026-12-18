@@ -36,7 +36,7 @@ namespace term {
     return "/bin/sh";
   }
 
-  SettingsStore::SettingsStore() : m_path(configPath()) {
+  SettingsStore::SettingsStore(DirectoryWatcher& watcher) : m_path(configPath()), m_themes(watcher) {
     std::error_code ec;
     std::filesystem::create_directories(m_path.parent_path(), ec);
     load();

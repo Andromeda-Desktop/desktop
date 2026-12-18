@@ -166,6 +166,9 @@ executable('andromeda-appd', 'src/appd/appd_main.cpp',
   install_rpath: _apps_dir,
   install_tag: 'libdesk',
 )
+# The colour-scheme packages every app lists (libdesk-ui ui/themes): <datadir>/andromeda/themes.
+install_subdir(_ui_sp.get_variable('desk_ui_themes_dir'), install_dir: get_option('datadir') / 'andromeda',
+  install_tag: 'libdesk')
 configure_file(
   input: 'data/andromeda-appd.service.in',
   output: 'andromeda-appd.service',

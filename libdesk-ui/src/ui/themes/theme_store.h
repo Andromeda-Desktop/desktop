@@ -1,7 +1,8 @@
 #pragma once
 
-#include "settings.h"
+#include "core/files/directory_watcher.h"
 #include "ui/signal.h"
+#include "ui/themes/theme_package.h"
 
 #include <filesystem>
 #include <optional>
@@ -10,9 +11,7 @@
 #include <variant>
 #include <vector>
 
-typedef struct _GFileMonitor GFileMonitor;
-
-namespace term {
+namespace desk::themes {
 
   // One folder under the themes folder. A bad edit keeps the last good package in use and reports the error.
   struct ThemeEntry {
@@ -21,7 +20,7 @@ namespace term {
       bool operator==(const Valid&) const = default;
     };
     struct Invalid {
-      SettingsError error;
+      ThemeError error;
       std::optional<ThemePackage> lastGood;
       bool operator==(const Invalid&) const = default;
     };
@@ -36,17 +35,18 @@ namespace term {
   [[nodiscard]] ThemeEntry readThemeFolder(const std::filesystem::path& folder);
   // Copies the package files of `source` (any folder name) into a new <dir>/<id>, only when they form a valid package.
   // The id comes from the folder name, made unique; it appears in `dir` in one rename, so a watcher sees it complete.
-  [[nodiscard]] std::variant<std::string, SettingsError> importThemeFolder(const std::filesystem::path& source,
-                                                                         const std::filesystem::path& dir);
+  [[nodiscard]] std::variant<std::string, ThemeError> importThemeFolder(const std::filesystem::path& source,
+                                                                        const std::filesystem::path& dir);
 
   // Reads every <dir>/<id>/theme.toml, sorted by id; previous supplies the last good package of each id.
   [[nodiscard]] std::vector<ThemeEntry> scanThemes(const std::filesystem::path& dir,
                                                    const std::vector<ThemeEntry>& previous);
 
-  // The installed theme packages, kept current while the folder or a theme.toml changes.
+  // The installed theme packages, kept current while the folder or a theme.toml changes. The watcher must outlive the
+  // store and run on the app loop for changes to arrive.
   class ThemeStore {
   public:
-    ThemeStore();
+    explicit ThemeStore(DirectoryWatcher& watcher);
     ~ThemeStore();
     ThemeStore(const ThemeStore&) = delete;
     ThemeStore& operator=(const ThemeStore&) = delete;
@@ -64,13 +64,14 @@ namespace term {
 
     struct Watch {
       std::filesystem::path folder;
-      GFileMonitor* monitor;
+      DirectoryWatcher::WatchId id;
     };
 
+    DirectoryWatcher& m_watcher;
     std::filesystem::path m_dir;
     std::vector<ThemeEntry> m_entries;
-    std::vector<Watch> m_monitors;
+    std::vector<Watch> m_watches;
     Signal<> m_changed;
   };
 
-} // namespace term
+} // namespace desk::themes

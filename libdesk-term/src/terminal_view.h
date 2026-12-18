@@ -9,7 +9,7 @@
 #include "pty_session.h"
 #include "session_list.h"
 #include "settings.h"
-#include "theme_store.h"
+#include "ui/themes/theme_store.h"
 #include "terminal_find.h"
 #include "render/core/color.h"
 #include "ui/palette.h"
@@ -61,31 +61,13 @@ namespace term {
   [[nodiscard]] std::vector<std::string> terminalEnv();
   // file://host/path (percent-escaped) to a local path; a bare path comes back as is.
   [[nodiscard]] std::string pathFromFileUri(std::string_view uri);
-  // A colour role under a terminal theme: System follows the desktop scheme, AMOLED is Dark on pure black.
-  [[nodiscard]] Color themeColor(Theme theme, ColorRole role);
-  // A built-in theme or an installed package; a package follows the desktop's light or dark scheme.
-  using ThemeSpec = std::variant<Theme, ThemePackage>;
-  // The grid colours of a terminal theme, derived from its view, label and accent anchors.
-  [[nodiscard]] ThemePalette themePalette(const ThemeSpec& theme);
-  // The theme an id names; an unknown id falls back to System.
-  [[nodiscard]] ThemeSpec resolveTheme(std::string_view id, const ThemeStore& themes);
-  struct ThemeChoice {
-    std::string id;
-    std::string name;
-    ThemeSpec spec;
-  };
-  // The built-in themes, then the valid packages, in tile order.
-  [[nodiscard]] std::vector<ThemeChoice> themeChoices(const ThemeStore& store);
-  [[nodiscard]] inline bool hasScene(const ThemeSpec& theme) {
-    const auto* package = std::get_if<ThemePackage>(&theme);
-    return package != nullptr && !std::holds_alternative<std::monostate>(package->backdrop);
-  }
+  namespace themes = desk::themes;
   // The alpha of the grid background: 0 over a theme scene, the Sheet glass tint on glass content, else 1.
-  [[nodiscard]] float backgroundAlpha(const Settings& settings, const ThemeSpec& theme);
+  [[nodiscard]] float backgroundAlpha(const Settings& settings, const themes::ThemeSpec& theme);
   // The plane a session's content lies on: the theme's view colour at backgroundAlpha.
-  [[nodiscard]] ColorSpec contentSurface(const Settings& settings, const ThemeSpec& theme);
+  [[nodiscard]] ColorSpec contentSurface(const Settings& settings, const themes::ThemeSpec& theme);
   // The grid font family list: the user's font, else the theme's, then the mono token.
-  [[nodiscard]] std::string gridFont(const Settings& settings, const ThemeSpec& theme);
+  [[nodiscard]] std::string gridFont(const Settings& settings, const themes::ThemeSpec& theme);
 
   // One terminal session drawn as a libdesk-ui cell grid. The app window and the Files pane both host it.
   // All methods run on the UI thread; the session's IO thread only wakes it.
@@ -142,7 +124,7 @@ namespace term {
       // The window's shown gate (AppWindow::shownTimers): the 1 Hz context tick waits while nobody sees the window.
       ShownTimers* shownTimers = nullptr;
       Settings settings;
-      ThemeSpec theme = Theme::System;
+      themes::ThemeSpec theme = themes::Theme::System;
     };
 
     explicit TerminalView(Host host);
@@ -161,7 +143,7 @@ namespace term {
     // Pulls the terminal state into the grid. Call with the GL context current, once per frame tick.
     void frame() override;
     // Preferences changed: font, theme, cursor, scrolling and notifications apply at once.
-    void applySettings(const Settings& settings, const ThemeSpec& theme);
+    void applySettings(const Settings& settings, const themes::ThemeSpec& theme);
     // The background as the grid draws it, with its alpha.
     [[nodiscard]] ColorSpec surface() const override;
     [[nodiscard]] float backgroundAlpha() const;
@@ -411,7 +393,7 @@ namespace term {
     };
     std::optional<LinkScan> m_linkScan; // linkAt's last findLink input and answer
     Settings m_settings = m_host.settings;
-    ThemeSpec m_theme = m_host.theme;
+    themes::ThemeSpec m_theme = m_host.theme;
     void applyTerminalSettings();
     [[nodiscard]] Color themed(ColorRole role) const;
     void setGridFont();

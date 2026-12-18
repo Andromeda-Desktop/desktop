@@ -585,8 +585,8 @@ namespace term {
   }
 
   void PrefsWindow::importTheme(const std::filesystem::path& folder) {
-    auto result = importThemeFolder(folder, m_store.themes().dir());
-    if (auto* error = std::get_if<SettingsError>(&result)) {
+    auto result = themes::importThemeFolder(folder, m_store.themes().dir());
+    if (auto* error = std::get_if<themes::ThemeError>(&result)) {
       m_importError = ImportError{folder.filename().string(), std::move(*error)};
       refill();
       return;
@@ -1135,8 +1135,8 @@ namespace term {
                   lineOf(m_importError->error.line) + m_importError->error.message + ".", i18n::tr("terminal.prefs.try-again"),
                   m_actions.importPackage);
       }
-      for (const ThemeEntry& entry : m_store.themes().entries()) {
-        if (const auto* invalid = std::get_if<ThemeEntry::Invalid>(&entry.state)) {
+      for (const themes::ThemeEntry& entry : m_store.themes().entries()) {
+        if (const auto* invalid = std::get_if<themes::ThemeEntry::Invalid>(&entry.state)) {
           errorCard(i18n::tr("terminal.prefs.theme-error", "name", entry.id),
                     lineOf(invalid->error.line) + invalid->error.message
                         + (invalid->lastGood ? i18n::tr("terminal.prefs.last-good-theme") : "."),
@@ -1241,11 +1241,11 @@ namespace term {
 
   std::unique_ptr<Node> PrefsWindow::preview(Renderer& renderer, float s, float width, float height) const {
     const Settings& now = m_store.settings();
-    const ThemeSpec theme = resolveTheme(now.theme, m_store.themes());
+    const themes::ThemeSpec theme = themes::resolveTheme(now.theme, m_store.themes());
     const std::string family = gridFont(now, theme);
     const float size = static_cast<float>(now.fontSize) * s;
-    const ThemePalette colors = themePalette(theme);
-    const bool scene = hasScene(theme);
+    const ThemePalette colors = themes::themePalette(theme);
+    const bool scene = themes::hasScene(theme);
     const float radius = Style::scaledRadius(Tokens::componentWindowCardRadius, s);
     // The card stands for the main pane: the theme's scene under its tint, or the grid's glass alpha.
     auto box = ui::column({.align = FlexAlign::Stretch,
@@ -1261,8 +1261,8 @@ namespace term {
       box->setClipRadii(Radii{radius, radius, radius, radius});
       // One still frame: the preview runs no scene clock.
       std::unique_ptr<Node> backdrop;
-      const auto& source = std::get<ThemePackage>(theme).backdrop;
-      if (const auto* picture = std::get_if<ThemePackage::Picture>(&source)) {
+      const auto& source = std::get<themes::ThemePackage>(theme).backdrop;
+      if (const auto* picture = std::get_if<themes::ThemePackage::Picture>(&source)) {
         auto image = std::make_unique<Image>();
         image->setFit(ImageFit::Cover);
         (void)image->setSourceFile(renderer, picture->path, static_cast<int>(std::ceil(std::max(width, height))));
@@ -1270,7 +1270,7 @@ namespace term {
         backdrop = std::move(image);
       } else {
         auto shader = std::make_unique<ShaderSceneNode>();
-        shader->setSource(std::get<ThemePackage::Shader>(source).source);
+        shader->setSource(std::get<themes::ThemePackage::Shader>(source).source);
         shader->setColors(colors.view, colors.label1, colors.accent, !isResolvedLightTheme());
         shader->setFrameSize(width, height);
         backdrop = std::move(shader);
@@ -1349,7 +1349,7 @@ namespace term {
 
     box->addChild(ui::column({.flexGrow = 1.0F}));
     std::string name = now.theme;
-    for (const ThemeChoice& choice : themeChoices(m_store.themes())) {
+    for (const themes::ThemeChoice& choice : themes::themeChoices(m_store.themes())) {
       if (choice.id == now.theme) {
         name = choice.name;
       }
@@ -1483,7 +1483,7 @@ namespace term {
   }
 
   std::unique_ptr<Node> PrefsWindow::themeTiles(float s, float width) {
-    const std::vector<ThemeChoice> choices = themeChoices(m_store.themes());
+    const std::vector<themes::ThemeChoice> choices = themes::themeChoices(m_store.themes());
     const std::size_t kPerRow = width / s >= Tokens::componentTerminalPrefsColumnWide - Tokens::spaceP32 ? 4 : 3;
     const float gap = Tokens::spaceP8 * s;
     const float tileW = std::floor((width - gap * static_cast<float>(kPerRow - 1)) / static_cast<float>(kPerRow));
@@ -1498,8 +1498,8 @@ namespace term {
         }
         row = ui::row({.gap = gap, .width = width});
       }
-      const ThemeChoice& choice = choices[i];
-      const ThemePalette colors = themePalette(choice.spec);
+      const themes::ThemeChoice& choice = choices[i];
+      const ThemePalette colors = themes::themePalette(choice.spec);
       auto swatch = ui::column({.align = FlexAlign::Start,
                                 .gap = Tokens::spaceP2 * s,
                                 .padding = Tokens::spaceP8 * s,
@@ -1558,7 +1558,7 @@ namespace term {
     grid->addChild(std::move(row));
 
     // The selection ring is one node over the grid, so a new pick moves it from the old tile (P1 lens travel).
-    const auto at = std::ranges::find(choices, current, &ThemeChoice::id);
+    const auto at = std::ranges::find(choices, current, &themes::ThemeChoice::id);
     if (at == choices.end()) {
       m_ringAt.reset();
       return grid;

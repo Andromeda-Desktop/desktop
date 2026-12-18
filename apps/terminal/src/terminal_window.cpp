@@ -74,11 +74,11 @@ namespace term {
     constexpr std::string_view kSessionMime = "application/x-andromeda-terminal-session";
 
     std::optional<AppWindow::Scene> windowScene(const SettingsStore& settings) {
-      const ThemeSpec theme = resolveTheme(settings.settings().theme, settings.themes());
-      if (!hasScene(theme)) {
+      const themes::ThemeSpec theme = themes::resolveTheme(settings.settings().theme, settings.themes());
+      if (!themes::hasScene(theme)) {
         return std::nullopt;
       }
-      const ThemePalette colors = themePalette(theme);
+      const ThemePalette colors = themes::themePalette(theme);
       // The grid and the prompt band draw ANSI colours too; one that is weak even on the plain view is left out.
       std::vector<Color> inks{colors.label2};
       for (std::size_t i = 1; i < colors.ansi.size(); ++i) {
@@ -86,11 +86,11 @@ namespace term {
           inks.push_back(colors.ansi[i]);
         }
       }
-      const auto& backdrop = std::get<ThemePackage>(theme).backdrop;
-      const auto* picture = std::get_if<ThemePackage::Picture>(&backdrop);
+      const auto& backdrop = std::get<themes::ThemePackage>(theme).backdrop;
+      const auto* picture = std::get_if<themes::ThemePackage::Picture>(&backdrop);
       return AppWindow::Scene{.backdrop = picture != nullptr
                                               ? AppWindow::Scene::Backdrop{AppWindow::Scene::Picture{picture->path, picture->stamp}}
-                                              : AppWindow::Scene::Backdrop{AppWindow::Scene::Shader{std::get<ThemePackage::Shader>(backdrop).source}},
+                                              : AppWindow::Scene::Backdrop{AppWindow::Scene::Shader{std::get<themes::ThemePackage::Shader>(backdrop).source}},
                               .surface = colors.view, .text = colors.label1,
                               .accent = colors.accent, .inks = std::move(inks), .dark = !isResolvedLightTheme(),
                               .tint = Tokens::componentTerminalSceneTint};
@@ -238,9 +238,9 @@ namespace term {
       m_newButton->setOnRightClick([this] { openNewMenu(); });
       side->addChild(std::move(top));
       auto list = std::make_unique<SelectionList>(s);
-      const ThemeSpec theme = resolveTheme(m_settings.settings().theme, m_settings.themes());
-      const ThemePalette colors = themePalette(theme);
-      list->setTint(fixedColorSpec(withAlpha(hasScene(theme) ? colors.label1 : colors.accent, SelectionList::selectionTintAlpha())));
+      const themes::ThemeSpec theme = themes::resolveTheme(m_settings.settings().theme, m_settings.themes());
+      const ThemePalette colors = themes::themePalette(theme);
+      list->setTint(fixedColorSpec(withAlpha(themes::hasScene(theme) ? colors.label1 : colors.accent, SelectionList::selectionTintAlpha())));
       list->setGap(Tokens::spaceP4 * s);
       m_rows.clear();
       m_groups.clear();
@@ -642,7 +642,7 @@ namespace term {
         .textBacking = [this] { return m_window.sceneTextBacking(); },
         .shownTimers = &m_window.shownTimers(),
         .settings = viewSettings(),
-        .theme = resolveTheme(m_settings.settings().theme, m_settings.themes())};
+        .theme = themes::resolveTheme(m_settings.settings().theme, m_settings.themes())};
   }
 
   void TerminalWindow::adoptSession(std::uint64_t id, MovedSession moved) {
@@ -650,11 +650,11 @@ namespace term {
       terminal->setHost(terminalHost(id));
       terminal->setSecureInput(m_keysSecure, m_window.input());
       const Settings settings = viewSettings();
-      terminal->applySettings(settings, resolveTheme(settings.theme, m_settings.themes()));
+      terminal->applySettings(settings, themes::resolveTheme(settings.theme, m_settings.themes()));
     } else if (AgentView* agent = moved.view->agent(); agent != nullptr) {
       agent->setOpenUri([this](const std::string& uri) { openUri(uri); });
       const Settings settings = viewSettings();
-      agent->setSurface(contentSurface(settings, resolveTheme(settings.theme, m_settings.themes())));
+      agent->setSurface(contentSurface(settings, themes::resolveTheme(settings.theme, m_settings.themes())));
     }
     if (moved.secret) {
       m_secretSessions.insert(id);
@@ -746,7 +746,7 @@ namespace term {
       auto agentView = std::make_unique<AgentView>(host, key);
       agentView->setOpenUri([this](const std::string& uri) { openUri(uri); });
       const Settings settings = viewSettings();
-      agentView->setSurface(contentSurface(settings, resolveTheme(settings.theme, m_settings.themes())));
+      agentView->setSurface(contentSurface(settings, themes::resolveTheme(settings.theme, m_settings.themes())));
       m_views.push_back({id, std::move(agentView)});
       apply(session_event::Open{id, SessionKind::Agent, std::string(agent::info(fresh->kind).name), shownPath(cwd)});
       return id;
@@ -1178,7 +1178,7 @@ namespace term {
 
   void TerminalWindow::applyViewSettings() {
     const Settings settings = viewSettings();
-    const ThemeSpec theme = resolveTheme(settings.theme, m_settings.themes());
+    const themes::ThemeSpec theme = themes::resolveTheme(settings.theme, m_settings.themes());
     for (Session& session : m_views) {
       if (auto* terminal = dynamic_cast<TerminalView*>(session.view.get())) {
         terminal->applySettings(settings, theme);
@@ -2374,8 +2374,8 @@ fi)", {path, prompt})});
       return (byte(c.r) << 24U) | (byte(c.g) << 16U) | (byte(c.b) << 8U) | byte(c.a);
     };
     const std::string current = m_settings.settings().theme;
-    for (const ThemeChoice& choice : themeChoices(m_settings.themes())) {
-      const ThemePalette colours = themePalette(choice.spec);
+    for (const themes::ThemeChoice& choice : themes::themeChoices(m_settings.themes())) {
+      const ThemePalette colours = themes::themePalette(choice.spec);
       std::string id = "theme:" + choice.id;
       items.push_back({.kind = palette::Kind::Theme, .id = id, .label = choice.name,
                        .trailing = choice.id == current ? "current" : "",

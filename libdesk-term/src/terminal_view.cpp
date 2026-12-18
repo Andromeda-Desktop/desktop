@@ -86,16 +86,8 @@ namespace term {
       return {static_cast<std::uint8_t>(rgb >> 16), static_cast<std::uint8_t>(rgb >> 8), static_cast<std::uint8_t>(rgb)};
     }
 
-    // a * (1 - t) + b * t per channel.
-    std::uint32_t mix(std::uint32_t a, std::uint32_t b, float t) {
-      std::uint32_t out = 0;
-      for (int shift = 0; shift <= 16; shift += 8) {
-        const float ca = static_cast<float>((a >> shift) & 0xFF);
-        const float cb = static_cast<float>((b >> shift) & 0xFF);
-        out |= static_cast<std::uint32_t>(std::lround(ca + (cb - ca) * t)) << shift;
-      }
-      return out;
-    }
+    using themes::mix;
+    using themes::over;
 
     std::vector<char32_t> decodeUtf8(std::string_view s) {
       std::vector<char32_t> out;
@@ -118,12 +110,6 @@ namespace term {
       out |= (mods & KeyMod::Ctrl) != 0 ? GHOSTTY_MODS_CTRL : 0;
       out |= (mods & KeyMod::Alt) != 0 ? GHOSTTY_MODS_ALT : 0;
       return out;
-    }
-
-    // A translucent label token composited over the view plane.
-    std::uint32_t over(const Color& c, std::uint32_t background) {
-      auto byte = [](float v) { return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-      return mix(background, (byte(c.r) << 16) | (byte(c.g) << 8) | byte(c.b), c.a);
     }
 
     // Block elements and powerline shapes (with the Nerd Font extras) join the colours of the cells beside them, so
@@ -342,15 +328,15 @@ namespace term {
     return true;
   }
 
-  std::string gridFont(const Settings& settings, const ThemeSpec& theme) {
-    const auto* package = std::get_if<ThemePackage>(&theme);
+  std::string gridFont(const Settings& settings, const themes::ThemeSpec& theme) {
+    const auto* package = std::get_if<themes::ThemePackage>(&theme);
     const std::string& font = !settings.font.empty() || package == nullptr ? settings.font : package->font;
     return font.empty() ? std::string(Tokens::fontMono) : font + ", " + std::string(Tokens::fontMono);
   }
 
-  float backgroundAlpha(const Settings& settings, const ThemeSpec& theme) {
+  float backgroundAlpha(const Settings& settings, const themes::ThemeSpec& theme) {
     // A theme scene: the window's tinted main pane is the grid background.
-    if (hasScene(theme)) {
+    if (themes::hasScene(theme)) {
       return 0.0F;
     }
     if (!glassContent(settings.material) || Style::reduceTransparency()) {
@@ -359,8 +345,8 @@ namespace term {
     return Style::glassTint(glass::Kind::Sheet, Tokens::componentTerminalGlassAlpha);
   }
 
-  ColorSpec contentSurface(const Settings& settings, const ThemeSpec& theme) {
-    Color color = themePalette(theme).view;
+  ColorSpec contentSurface(const Settings& settings, const themes::ThemeSpec& theme) {
+    Color color = themes::themePalette(theme).view;
     color.a = backgroundAlpha(settings, theme);
     return fixedColorSpec(color);
   }
@@ -411,7 +397,7 @@ namespace term {
     });
   }
 
-  void TerminalView::applySettings(const Settings& settings, const ThemeSpec& theme) {
+  void TerminalView::applySettings(const Settings& settings, const themes::ThemeSpec& theme) {
     if (settings == m_settings && theme == m_theme) {
       return;
     }
@@ -449,64 +435,14 @@ namespace term {
   }
 
   Color TerminalView::themed(ColorRole role) const {
-    if (const auto* builtin = std::get_if<Theme>(&m_theme)) {
-      return themeColor(*builtin, role);
+    if (const auto* builtin = std::get_if<themes::Theme>(&m_theme)) {
+      return themes::themeColor(*builtin, role);
     }
     return colorForRole(role, tokenPalette(isResolvedLightTheme()));
   }
 
-  std::vector<ThemeChoice> themeChoices(const ThemeStore& store) {
-    std::vector<ThemeChoice> out{{"system", "Andromeda", Theme::System},
-                                 {"light", "Light", Theme::Light},
-                                 {"dark", "Dark", Theme::Dark},
-                                 {"amoled", "AMOLED", Theme::Amoled}};
-    for (const ThemeEntry& entry : store.entries()) {
-      if (const ThemePackage* package = store.find(entry.id)) {
-        out.push_back({entry.id, package->name, *package});
-      }
-    }
-    return out;
-  }
-
-  ThemeSpec resolveTheme(std::string_view id, const ThemeStore& themes) {
-    if (const auto builtin = builtinTheme(id)) {
-      return *builtin;
-    }
-    if (const ThemePackage* package = themes.find(id)) {
-      return *package;
-    }
-    return Theme::System;
-  }
-
-  Color themeColor(Theme theme, ColorRole role) {
-    switch (theme) {
-    case Theme::System: return colorForRole(role);
-    case Theme::Light: return colorForRole(role, tokenPalette(true));
-    case Theme::Dark: return colorForRole(role, tokenPalette(false));
-    case Theme::Amoled:
-      return role == ColorRole::View ? Color{0.0F, 0.0F, 0.0F, 1.0F} : colorForRole(role, tokenPalette(false));
-    }
-    return colorForRole(role);
-  }
-
-  ThemePalette themePalette(const ThemeSpec& spec) {
-    if (const auto* package = std::get_if<ThemePackage>(&spec)) {
-      const ThemeAnchorSet& a = isResolvedLightTheme() ? package->light : package->dark;
-      std::optional<std::array<Color, 16>> ansi;
-      if (a.palette) {
-        ansi.emplace();
-        std::ranges::transform(*a.palette, ansi->begin(), [](std::uint32_t c) { return rgbHex(c); });
-      }
-      return deriveThemePalette({.surface = rgbHex(a.surface), .text = rgbHex(a.text), .accent = rgbHex(a.accent), .ansi = ansi});
-    }
-    const Theme theme = std::get<Theme>(spec);
-    const std::uint32_t view = over(themeColor(theme, ColorRole::View), 0);
-    auto opaque = [&](ColorRole role) { return rgbHex(over(themeColor(theme, role), view)); };
-    return deriveThemePalette({.surface = rgbHex(view), .text = opaque(ColorRole::Label1), .accent = opaque(ColorRole::Accent)});
-  }
-
   void TerminalView::applyPalette() {
-    const ThemePalette derived = themePalette(m_theme);
+    const ThemePalette derived = themes::themePalette(m_theme);
     m_background = over(derived.view, 0);
     m_foreground = over(derived.label1, 0);
     m_faint = over(derived.label2, 0);
@@ -770,7 +706,7 @@ namespace term {
     if (m_grid != nullptr) {
       commitAtlas();
       // The window measures the scene when it builds, after the settings reached this view.
-      m_grid->setTextBacking(hasScene(m_theme) && m_host.textBacking ? m_host.textBacking() : 0.0F);
+      m_grid->setTextBacking(themes::hasScene(m_theme) && m_host.textBacking ? m_host.textBacking() : 0.0F);
     }
     // Output or a scroll can move the text under a shown link.
     if (m_link) {

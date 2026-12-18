@@ -1,8 +1,8 @@
 #pragma once
 
 #include "settings.h"
-#include "theme_store.h"
 #include "ui/signal.h"
+#include "ui/themes/theme_store.h"
 
 #include <filesystem>
 #include <memory>
@@ -12,6 +12,8 @@
 typedef struct _GFileMonitor GFileMonitor;
 
 namespace term {
+
+  namespace themes = desk::themes;
 
   // The shell when Settings::shell is empty: $SHELL, else the passwd entry, else /bin/sh.
   [[nodiscard]] std::string defaultShell();
@@ -27,7 +29,8 @@ namespace term {
     };
     using FileState = std::variant<Missing, Loaded, Invalid>;
 
-    SettingsStore();
+    // The watcher serves the theme packages; it must outlive the store.
+    explicit SettingsStore(DirectoryWatcher& watcher);
     ~SettingsStore();
     SettingsStore(const SettingsStore&) = delete;
     SettingsStore& operator=(const SettingsStore&) = delete;
@@ -39,7 +42,7 @@ namespace term {
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
     // Writes the file at once; listeners run before it returns.
     void update(const Settings& settings);
-    [[nodiscard]] const ThemeStore& themes() const noexcept { return m_themes; }
+    [[nodiscard]] const desk::themes::ThemeStore& themes() const noexcept { return m_themes; }
     // Settings, the file state or an installed theme changed.
     [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
 
@@ -55,7 +58,7 @@ namespace term {
     int m_pendingWrites = 0; // writes not yet on disk; file events wait for the last one
     std::shared_ptr<char> m_alive = std::make_shared<char>();
     Signal<> m_changed;
-    ThemeStore m_themes;
+    desk::themes::ThemeStore m_themes;
     Signal<>::ScopedConnection m_themesChanged = m_themes.changed().connect([this] { m_changed.emit(); });
   };
 

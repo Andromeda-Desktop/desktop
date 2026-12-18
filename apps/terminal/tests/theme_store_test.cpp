@@ -1,4 +1,5 @@
-#include "theme_store.h"
+#include "core/files/directory_watcher.h"
+#include "ui/themes/theme_store.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -11,7 +12,7 @@
 #include <tuple>
 #include <unistd.h>
 
-using namespace term;
+using namespace desk::themes;
 
 namespace {
 
@@ -175,7 +176,7 @@ int main() {
     // Shipped packages show beside the user's; a user package with the same id replaces the shipped one.
     const auto root = std::filesystem::temp_directory_path() / std::format("theme-store-shipped-{}", getpid());
     const auto user = root / "home" / "andromeda" / "themes";
-    const auto shipped = root / "sys" / "andromeda" / "terminal" / "themes";
+    const auto shipped = root / "sys" / "andromeda" / "themes";
     const ThemePackage mine{.name = "Mine", .light = {0xffffff, 0x101010, 0x2060c0}, .dark = {0x101010, 0xf0f0f0, 0x60a0ff}};
     const ThemePackage theirs{.name = "Shipped", .light = {0xfafafa, 0x202020, 0xc02060}, .dark = {0x202020, 0xe0e0e0, 0xff60a0}};
     for (const auto& [dir, id, package] : {std::tuple{user, "aurora", mine}, std::tuple{shipped, "aurora", theirs},
@@ -185,10 +186,29 @@ int main() {
     }
     setenv("XDG_DATA_HOME", (root / "home").c_str(), 1);
     setenv("XDG_DATA_DIRS", (root / "sys").c_str(), 1);
-    const ThemeStore store;
+    DirectoryWatcher watcher;
+    ThemeStore store(watcher);
     CHECK(store.find("tidepool") != nullptr && store.find("tidepool")->name == "Shipped");
     CHECK(store.find("aurora") != nullptr && store.find("aurora")->name == "Mine");
     CHECK(store.entries().size() == 2);
+
+    // A package added or edited under the user's folder reaches the store through the watcher.
+    int changes = 0;
+    const auto connection = store.changed().connect([&] { ++changes; });
+    const ThemePackage fresh{.name = "Fresh", .light = {0xffffff, 0x101010, 0x2060c0}, .dark = {0x101010, 0xf0f0f0, 0x60a0ff}};
+    std::filesystem::create_directories(user / "fresh");
+    std::ofstream(user / "fresh" / "theme.toml") << toml(fresh);
+    watcher.processEvents();
+    CHECK(store.find("fresh") != nullptr && store.find("fresh")->name == "Fresh");
+    CHECK(changes > 0);
+    const int before = changes;
+    std::ofstream(user / "fresh" / "theme.toml") << toml(ThemePackage{.name = "Renamed", .light = fresh.light, .dark = fresh.dark});
+    watcher.processEvents();
+    CHECK(store.find("fresh") != nullptr && store.find("fresh")->name == "Renamed");
+    CHECK(changes > before);
+    std::filesystem::remove_all(user / "fresh");
+    watcher.processEvents();
+    CHECK(store.find("fresh") == nullptr);
     std::filesystem::remove_all(root);
   }
   if (failures != 0) {
