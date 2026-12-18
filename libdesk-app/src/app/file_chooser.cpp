@@ -59,7 +59,9 @@ namespace desk {
       Picked picked;
       std::string predictedHandle;
       std::unique_ptr<sdbus::IProxy> responseProxy;
-      std::optional<Paths> earlyResponse;
+      std::string returnedHandle;
+      std::string frontendOwner;
+      std::optional<std::pair<std::string, Paths>> earlyResponse;
       bool methodReplied = false;
       bool terminal = false;
     };
@@ -68,11 +70,14 @@ namespace desk {
     void request(const char* method, const std::string& parentWindow, const std::string& title, Options options, Picked picked);
     void listen(std::uint64_t id, Pending& pending, const std::string& handle);
     void finish(std::uint64_t id, Paths paths);
+    void closeRequest(std::uint64_t id, const Pending& pending);
 
     SessionBus* m_bus = nullptr;
     std::unique_ptr<sdbus::IProxy> m_portal;
     std::map<std::uint64_t, Pending> m_requests;
+    std::uint64_t m_latestRequest = 0;
     NameOwnerWatch m_frontend;
+    std::optional<std::string> m_observedFrontend;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
 
@@ -107,10 +112,31 @@ namespace desk {
     // Destroy the response proxy only after releasing its signal handler. The callback may open another request.
     DeferredCall::callLaterIfAlive(m_alive, [this, id, paths = std::move(paths)]() mutable {
       const auto entry = m_requests.find(id);
+      if (entry == m_requests.end())
+        return;
       auto picked = std::move(entry->second.picked);
       m_requests.erase(entry);
-      picked(std::move(paths));
+      // A newer request may have arrived after this result was already queued.
+      if (id == m_latestRequest && picked)
+        picked(std::move(paths));
     });
+  }
+
+  void FileChooser::Impl::closeRequest(std::uint64_t id, const Pending& pending) {
+    if (pending.terminal || !pending.methodReplied)
+      return;
+    // Close belongs to the frontend that returned this handle, not a replacement owner of the bus name.
+    // A closed Request emits no Response, so retire it locally regardless of the best-effort send.
+    if (!pending.returnedHandle.empty() && !pending.frontendOwner.empty()) {
+      try {
+        auto proxy = sdbus::createProxy(m_bus->connection(), sdbus::ServiceName{pending.frontendOwner},
+                                       sdbus::ObjectPath{pending.returnedHandle});
+        proxy->callMethod("Close").onInterface(kRequest).dontExpectReply();
+      } catch (const sdbus::Error& e) {
+        kLog.debug("closing retired file chooser: {}", e.getMessage());
+      }
+    }
+    finish(id, {});
   }
 
   void FileChooser::Impl::listen(std::uint64_t id, Pending& pending, const std::string& handle) {
@@ -118,35 +144,53 @@ namespace desk {
     pending.responseProxy->uponSignal("Response").onInterface(kRequest).call(
         [this, id](std::uint32_t response, const Options& results) {
           const auto it = m_requests.find(id);
-          if (it == m_requests.end() || it->second.terminal)
+          if (it == m_requests.end() || it->second.terminal || id != m_latestRequest)
             return;
-          auto paths = pickedPaths(response, results);
-          if (!it->second.methodReplied) {
-            if (!it->second.earlyResponse)
-              it->second.earlyResponse = std::move(paths);
+          const char* sender = m_bus->connection().getCurrentlyProcessedMessage().getSender();
+          if (sender == nullptr)
+            return;
+          auto& live = it->second;
+          if (!live.methodReplied) {
+            if (m_observedFrontend && *m_observedFrontend != sender)
+              return;
+            if (!live.earlyResponse || live.earlyResponse->first != sender)
+              live.earlyResponse.emplace(sender, pickedPaths(response, results));
             return;
           }
-          finish(id, std::move(paths));
+          if (live.frontendOwner == sender)
+            finish(id, pickedPaths(response, results));
         });
   }
 
   void FileChooser::Impl::request(const char* method, const std::string& parentWindow, const std::string& title,
                                   Options options, Picked picked) {
+    const auto id = ++nextRequestId;
+    const auto previousId = std::exchange(m_latestRequest, id);
+    if (const auto it = m_requests.find(previousId); it != m_requests.end()) {
+      // Do not hold captures from a superseded continuation while waiting for its method reply.
+      it->second.picked = {};
+      it->second.earlyResponse.reset();
+      closeRequest(previousId, it->second);
+    }
     if (m_bus == nullptr) {
       kLog.warn("file chooser portal: no session bus");
       picked({});
       return;
     }
-    const auto id = ++nextRequestId;
     auto& pending = m_requests.emplace(id, Pending{.picked = std::move(picked)}).first->second;
     try {
       if (!m_frontend) {
         m_frontend = NameOwnerWatch::changes(
             m_bus->connection(), busname::kPortalFrontend,
-            [this](const std::string&, const std::string& previous, const std::string&) {
-              if (!previous.empty()) {
-                for (const auto& [pendingId, request] : m_requests)
-                  finish(pendingId, {});
+            [this](const std::string&, const std::string& previous, const std::string& owner) {
+              m_observedFrontend = owner;
+              if (previous.empty())
+                return;
+              // A call made before this notification was dispatched might already be at the new owner.
+              // Only its method reply identifies the actual recipient; let D-Bus error/reply settle unbound calls.
+              for (const auto& [pendingId, request] : m_requests) {
+                if (request.frontendOwner == previous)
+                  closeRequest(pendingId, request);
               }
             });
       }
@@ -154,9 +198,9 @@ namespace desk {
         m_portal = sdbus::createProxy(m_bus->connection(), kPortal, kPath);
       std::random_device random;
       const std::string token = std::format("desk_choose{:016x}_{:08x}{:08x}", id, random(), random());
-      std::string sender = m_bus->connection().getUniqueName().substr(1);
-      std::ranges::replace(sender, '.', '_');
-      pending.predictedHandle = std::format("{}{}/{}", kRequestPrefix, sender, token);
+      std::string sessionSender = m_bus->connection().getUniqueName().substr(1);
+      std::ranges::replace(sessionSender, '.', '_');
+      pending.predictedHandle = std::format("{}{}/{}", kRequestPrefix, sessionSender, token);
       // Subscribe before the call; a Response can precede the method's reply.
       listen(id, pending, pending.predictedHandle);
       options.emplace("handle_token", sdbus::Variant{token});
@@ -173,8 +217,20 @@ namespace desk {
               finish(id, {});
               return;
             }
+            const char* sender = m_bus->connection().getCurrentlyProcessedMessage().getSender();
+            if (sender == nullptr || *sender != ':') {
+              finish(id, {});
+              return;
+            }
             auto& live = it->second;
             live.methodReplied = true;
+            live.returnedHandle = handle;
+            live.frontendOwner = sender;
+            if (id != m_latestRequest || (m_observedFrontend && *m_observedFrontend != sender)) {
+              // Retired before the method replied; close the actual handle, including legacy paths.
+              closeRequest(id, live);
+              return;
+            }
             if (handle != live.predictedHandle) {
               // Some frontends return a different path. An early signal on the predicted one is not its answer.
               live.earlyResponse.reset();
@@ -184,8 +240,8 @@ namespace desk {
                 kLog.warn("{}: {}", method, e.getMessage());
                 finish(id, {});
               }
-            } else if (live.earlyResponse) {
-              finish(id, std::move(*live.earlyResponse));
+            } else if (live.earlyResponse && live.earlyResponse->first == live.frontendOwner) {
+              finish(id, std::move(live.earlyResponse->second));
             }
           }); // NOLINT(performance-unnecessary-value-param)
     } catch (const std::exception& e) {
