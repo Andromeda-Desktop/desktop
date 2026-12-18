@@ -601,19 +601,13 @@ namespace shelf {
           .strip = held && !m_expanded,
           .adapter = held ? static_cast<VirtualGridAdapter*>(m_parked.get()) : m_results.get(),
           .flexGrow = held && !m_expanded ? 0 : 1,
-          .configure = [held, expanded = m_expanded, s](VirtualGridView& view) {
+          .configure = [s](VirtualGridView& view) {
             view.setFillWidth(true);
             view.focusArea()->setFocusable(true);
-            // The selection ring sits outside a cell; keep it inside the clip at the first and last column.
+            // The selection ring and remove badge sit outside a cell; keep them inside the clip at every edge.
             const float ring = (2.0F + Tokens::spaceP2) * s;
             view.scrollView().setViewportPaddingH(ring);
             view.scrollView().setViewportPaddingV(ring);
-            if (held && !expanded) {
-              // Room for the selection ring and remove badge that sit outside a card.
-              const float row = (Tokens::componentShelfCardHeight + Tokens::spaceP8) * s;
-              view.setMinHeight(row);
-              view.setMaxHeight(row);
-            }
           },
       });
     };
@@ -752,7 +746,8 @@ namespace shelf {
     auto transition = std::exchange(m_transition, std::nullopt);
     m_press.reset();
     m_store.validate();
-    m_inTray = !m_store.files().entries().empty();
+    // Browse hides the held row until On Shelf is chosen, so the keyboard starts on the folder grid there.
+    m_inTray = !m_expanded && !m_store.files().entries().empty();
     m_selectedIndex = 0;
     syncHeld();
     if (transition && m_expanded && context == kExpandedContext) {
@@ -913,7 +908,8 @@ namespace shelf {
     const auto kind = m_inTray ? m_store.detail(paths[m_selectedIndex]).kind : Kind::File;
     auto payload = m_inTray ? m_store.payload({m_ids[m_selectedIndex]}) : filePayload(paths[m_selectedIndex]);
     if (payload.mimes.empty() ||
-        !dnd->setSelection(m_wayland.lastInputSerial(), {.mimeTypes = std::move(payload.mimes), .data = std::move(payload.data)})) {
+        !dnd->setSelection(m_wayland.lastInputSerial(), {.mimeTypes = std::move(payload.mimes), .data = std::move(payload.data),
+                                                         .dataLater = std::move(payload.later)})) {
       m_toast.show(kind == Kind::Text ? "Couldn't copy the text" : kind == Kind::Link ? "Couldn't copy the link" : "Couldn't copy file");
       return;
     }
@@ -1602,12 +1598,9 @@ namespace shelf {
     if (mods == KeyMod::Ctrl && key == XKB_KEY_v && dnd) {
       const auto& types = Store::acceptedTypes();
       if (dnd->ownsSelection()) {
-        for (const auto& mime : types) {
-          if (auto bytes = dnd->ownedSelectionData(mime); !bytes.empty()) {
-            m_store.paste(mime, std::move(bytes));
-            break;
-          }
-        }
+        dnd->readOwnedSelection(types, [this, alive = std::weak_ptr(m_alive)](const std::string& mime, std::string bytes) {
+          if (!alive.expired() && !mime.empty() && !bytes.empty()) m_store.paste(mime, std::move(bytes));
+        });
       } else {
         std::size_t limit = 0;
         for (const auto& mime : types) limit = std::max(limit, byteLimit(mime));

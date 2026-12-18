@@ -113,8 +113,11 @@ bool DragAndDrop::startDrag(wl_surface* origin, std::uint32_t serial, Drag drag)
   return true;
 }
 
-void DragAndDrop::onSourceSend(const char* mime, int fd) {
-  if (m_drag.dataLater) {
+namespace {
+  using Later = std::function<void(const std::string& mime, std::function<void(const std::string&)> reply)>;
+
+  // Answers a source's send through `later`; the pipe closes empty if the reply never comes.
+  void sendLater(const Later& later, const std::string& mime, int fd) {
     struct Pipe {
       int fd;
       ~Pipe() {
@@ -122,12 +125,15 @@ void DragAndDrop::onSourceSend(const char* mime, int fd) {
       }
     };
     auto pipe = std::make_shared<Pipe>(fd);
-    m_drag.dataLater(mime, [pipe](const std::string& bytes) {
+    later(mime, [pipe](const std::string& bytes) {
       if (pipe->fd < 0) return;
       pipe_io::sendBytes(std::exchange(pipe->fd, -1), bytes);
     });
-    return;
   }
+}
+
+void DragAndDrop::onSourceSend(const char* mime, int fd) {
+  if (m_drag.dataLater) return sendLater(m_drag.dataLater, mime, fd);
   pipe_io::sendBytes(fd, m_drag.data ? m_drag.data(mime) : std::string());
 }
 
@@ -207,12 +213,21 @@ bool DragAndDrop::setSelection(std::uint32_t serial, Selection selection) {
 }
 
 void DragAndDrop::onSelectionSend(const char* mime, int fd) {
-  pipe_io::sendBytes(fd, ownedSelectionData(mime));
+  if (!std::ranges::contains(m_selection.mimeTypes, std::string_view(mime))) return pipe_io::sendBytes(fd, {});
+  if (m_selection.dataLater) return sendLater(m_selection.dataLater, mime, fd);
+  pipe_io::sendBytes(fd, m_selection.data ? m_selection.data(mime) : std::string());
 }
 
-std::string DragAndDrop::ownedSelectionData(const std::string& mime) const {
-  return ownsSelection() && m_selection.data && std::ranges::contains(m_selection.mimeTypes, mime)
-      ? m_selection.data(mime) : std::string{};
+void DragAndDrop::readOwnedSelection(const std::vector<std::string>& accepted,
+                                     std::function<void(const std::string& mime, std::string bytes)> done) const {
+  const auto mime = std::ranges::find_if(accepted, [&](const std::string& m) {
+    return ownsSelection() && std::ranges::contains(m_selection.mimeTypes, m);
+  });
+  if (mime == accepted.end()) return done({}, {});
+  if (m_selection.dataLater) {
+    return m_selection.dataLater(*mime, [type = *mime, done = std::move(done)](const std::string& bytes) { done(type, bytes); });
+  }
+  done(*mime, m_selection.data ? m_selection.data(*mime) : std::string());
 }
 
 void DragAndDrop::onSelectionCancelled() {
@@ -404,21 +419,25 @@ void DragAndDrop::onDrop() {
     // A receiver may disappear while its source writes the pipe.
     const auto limit = target.limit(mime);
     auto receive = target.begin();
+    const auto failed = [tooLarge = target.tooLarge, commit](const std::string& type, const pipe_io::ReadResult& read) {
+      if (read.error == pipe_io::ReadError::TooLarge && tooLarge) tooLarge(type);
+      commit(false);
+    };
     std::function<void()> fallback;
     if (mime == uri::kUriListMime) {
       const auto& types = m_offers[offer];
       for (const auto& candidate : target.accepted) {
         if (candidate == mime || !std::ranges::contains(types, candidate)) continue;
-        fallback = [this, alive, offer, candidate, cap = target.limit(candidate), receive, active, commit] {
+        fallback = [this, alive, offer, candidate, cap = target.limit(candidate), receive, active, commit, failed] {
           if (!active()) return;
           int other[2];
           if (::pipe2(other, O_CLOEXEC) != 0) return commit(false);
           wl_data_offer_receive(offer, candidate.c_str(), other[1]);
           ::close(other[1]);
           wl_display_flush(m_connection.display());
-          pipe_io::readPipeAsync(other[0], cap, alive, [candidate, receive, active, commit](pipe_io::ReadResult read) {
+          pipe_io::readPipeAsync(other[0], cap, alive, [candidate, receive, active, commit, failed](pipe_io::ReadResult read) {
             if (!active()) return;
-            if (!read.ok()) return commit(false);
+            if (!read.ok()) return failed(candidate, read);
             receive(candidate, std::move(read.bytes), commit, {});
           });
         };
@@ -427,9 +446,9 @@ void DragAndDrop::onDrop() {
     }
     if (released) released();
     pipe_io::readPipeAsync(fds[0], limit, alive,
-      [receive = std::move(receive), mime, active, adopt, commit, fallback = std::move(fallback)](pipe_io::ReadResult read) {
+      [receive = std::move(receive), mime, active, adopt, commit, failed, fallback = std::move(fallback)](pipe_io::ReadResult read) {
         if (!active()) return;
-        if (!read.ok()) return commit(false);
+        if (!read.ok()) return failed(mime, read);
         if (!adopt()) return;
         receive(mime, std::move(read.bytes), commit, fallback);
       });

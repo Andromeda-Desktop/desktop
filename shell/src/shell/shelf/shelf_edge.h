@@ -37,6 +37,8 @@ namespace shelf {
     void dragOut();
     // Parked: the pill slides out of the edge tab (true) or tucks back into it (false).
     void peek(bool);
+    // Shows the hover hint of `area` on the pill, or hides it (nullptr).
+    void hint(InputArea* area);
     float scale() const;
     void moveTo(int top);
     static void moveSynced(void* data, wl_callback* callback, std::uint32_t);
@@ -75,11 +77,11 @@ namespace shelf {
     int m_shownTop = 0, m_wantTop = 0;
     wl_callback* m_moveSync = nullptr;
     // m_pill: the parked surface; m_tab: it is the collapsed edge tab; m_peek: the pill is wanted out.
-    void hint(InputArea* area);
     bool m_pill = false, m_tab = false, m_peek = false, m_right = false, m_pressed = false, m_moved = false;
     bool m_pillDismissed = false, m_dismissPressed = false;
     bool m_armed = false, m_pending = false, m_receipt = false, m_closing = false;
     std::uint32_t m_id = 0;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+    std::shared_ptr<int> m_life = std::make_shared<int>(0);
   };
 }

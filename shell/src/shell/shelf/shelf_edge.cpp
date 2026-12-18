@@ -47,6 +47,8 @@ namespace shelf {
 
   void Edge::peek(bool out) {
     m_hover.stop();
+    // A reset can take the pill while it is out; the next parked surface must come back as the tab.
+    if (!out && !m_pill) m_peek = false;
     if (!m_pill || m_closing || out == m_peek || m_store.draggingOut()) return;
     m_peek = out;
     if (out) {
@@ -171,6 +173,8 @@ namespace shelf {
       if (!selected || out.connectorName == files.output) selected = &out;
     }
     if (!selected || m_dock.visibleOn(selected->output) || m_wayland.hasFullscreenToplevel(selected->output)) {
+      m_peek = false;
+      m_hover.stop();
       return reset();
     }
     show(*selected, files.right, true, 0);
@@ -375,7 +379,7 @@ namespace shelf {
     auto payload = m_store.payload(ids);
     m_hover.stop();
     const bool started = m_store.dragOut(*dnd, m_surface->wlSurface(), m_pressSerial, std::move(ids), std::move(payload),
-                                         m_icon ? m_icon->wlSurface() : nullptr, [this, alive = std::weak_ptr(m_alive)] {
+                                         m_icon ? m_icon->wlSurface() : nullptr, [this, alive = std::weak_ptr(m_life)] {
                                            if (alive.expired()) return;
                                            m_icon.reset();
                                            m_peek = false;

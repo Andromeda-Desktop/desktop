@@ -214,6 +214,11 @@ namespace shelf {
           }
           if (settled) settled(ok);
         },
+        .tooLarge = [this, alive = std::weak_ptr(m_alive)](std::string_view mime) {
+          if (alive.expired() || !enabled()) return;
+          if (m_drop) *m_drop = true;
+          m_notice(overLimit(mime), {});
+        },
     };
   }
 
