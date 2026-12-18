@@ -697,7 +697,7 @@ bool NotificationManager::invokeAction(
     return false;
   }
   if (actionKey == "default" && notification->settingsPage.has_value() && m_settingsPageCallback) {
-    m_settingsPageCallback(*notification->settingsPage);
+    m_settingsPageCallback(*notification->settingsPage, activationToken);
   }
 
   // Internal notifications have no D-Bus owner, so their actions are dispatched in-process instead.

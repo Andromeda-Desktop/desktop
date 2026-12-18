@@ -571,7 +571,7 @@ namespace {
     std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.wallpaper"); }
     std::string_view iconOn() const override { return "wallpaper-selector"; }
     std::string_view iconOff() const override { return "wallpaper-selector"; }
-    void onClick() override { PanelManager::instance().togglePanel("wallpaper"); }
+    void onClick() override { PanelManager::instance().togglePanel("wallpaper", PanelOpenRequest{.userInput = true}); }
   };
 
   class SessionShortcut final : public Shortcut {

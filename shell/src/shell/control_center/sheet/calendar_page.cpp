@@ -949,7 +949,7 @@ void CalendarPage::addEventsEmptyState(float scale) {
             .minHeight = Tokens::sizeControlS * scale,
             .paddingH = Tokens::spaceP8 * scale,
             .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-            .onClick = [] { PanelManager::instance().openSettingsWindow("date-time"); },
+            .onClick = [] { PanelManager::instance().openSettingsWindow("date-time", true); },
         })
     ));
     return;

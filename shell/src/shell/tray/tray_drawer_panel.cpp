@@ -76,12 +76,14 @@ void TrayDrawerPanel::create() {
   m_drawerWidget->setRedrawCallback([] { PanelManager::instance().requestRedraw(); });
   m_drawerWidget->setFrameTickRequestCallback([] { PanelManager::instance().requestFrameTick(); });
   m_drawerWidget->setPanelToggleCallback([](std::string_view id, std::string_view context, std::optional<float> ax,
-                                            std::optional<float> ay, Widget::PanelActivation activation) {
+                                            std::optional<float> ay, Widget::PanelActivation activation,
+                                            bool userInput) {
     PanelOpenRequest request{
         .anchorX = ax.has_value() ? std::round(*ax) : 0.0F,
         .anchorY = ay.has_value() ? std::round(*ay) : 0.0F,
         .hasAnchorPosition = ax.has_value() && ay.has_value(),
         .context = context,
+        .userInput = userInput,
     };
     if (activation == Widget::PanelActivation::Open) {
       PanelManager::instance().openPanel(std::string(id), request);

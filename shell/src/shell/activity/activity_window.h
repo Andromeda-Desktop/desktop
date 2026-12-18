@@ -79,7 +79,9 @@ public:
   void setClipboard(ClipboardService* clipboard) { m_clipboard = clipboard; }
 
   // rowKey selects that row when it exists; "containers" or "ctr:<id>" opens the Containers pane.
-  void open(const std::string& rowKey = {});
+  // A token from the user's own click or key press brings an open window forward (un-minimized, on its workspace).
+  // Without one an open window only follows rowKey and stays where it is.
+  void open(const std::string& rowKey = {}, const std::string& activationToken = {});
   void close();
 
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && m_surface->isRunning(); }

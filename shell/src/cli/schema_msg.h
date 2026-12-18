@@ -869,7 +869,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command settingsOpen{
         "settings-open",
-        "Open Settings or request attention for its existing window; optionally open a section",
+        "Open Settings; an existing window moves only for a user click, not for this command; optionally open a section",
         {},
         {},
         {},

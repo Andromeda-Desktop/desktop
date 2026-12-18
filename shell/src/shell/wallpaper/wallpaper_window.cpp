@@ -55,22 +55,24 @@ float WallpaperWindow::uiScale() const {
   return m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
 }
 
-void WallpaperWindow::toggle(wl_output* output) {
+void WallpaperWindow::toggle(wl_output* output, const std::string& activationToken) {
   if (isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
       && output != nullptr && m_wayland->outputForSurface(m_surface->wlSurface()) == output
       && (m_selectPopup == nullptr || !m_selectPopup->isSelectDropdownOpen())) {
     close();
     return;
   }
-  open(output);
+  open(output, activationToken);
 }
 
-void WallpaperWindow::open(wl_output* output) {
+void WallpaperWindow::open(wl_output* output, const std::string& activationToken) {
   if (m_wayland == nullptr || m_renderContext == nullptr || m_panel == nullptr || !m_wayland->hasXdgShell()) {
     return;
   }
   if (isOpen()) {
-    // A repeat request has no focus grant. Leave the existing picker where it is.
+    if (!activationToken.empty()) {
+      m_wayland->activateSurface(m_surface->wlSurface(), activationToken);
+    }
     return;
   }
   if (m_surface != nullptr) {

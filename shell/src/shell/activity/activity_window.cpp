@@ -182,9 +182,11 @@ void ActivityWindow::refreshRowStates(bool force) {
   });
 }
 
-void ActivityWindow::open(const std::string& rowKey) {
+void ActivityWindow::open(const std::string& rowKey, const std::string& activationToken) {
+  if (isOpen() && !activationToken.empty()) {
+    m_wayland->activateSurface(m_surface->wlSurface(), activationToken);
+  }
   if (isOpen() && (rowKey.empty() || m_confirm != Confirm::None)) {
-    // Opening without a seat shortcut must not focus or move the existing window.
     return;
   }
   if (rowKey == "containers" || rowKey.starts_with("ctr:")) {

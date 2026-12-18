@@ -465,7 +465,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
   m_persistentHost.initialize(platform, config, renderContext);
 }
 
-void PanelManager::setOpenSettingsWindowCallback(std::function<void(std::string)> callback) {
+void PanelManager::setOpenSettingsWindowCallback(std::function<void(std::string, std::string)> callback) {
   m_openSettingsWindow = std::move(callback);
 }
 
@@ -481,7 +481,7 @@ void PanelManager::setCloseSettingsWindowCallback(std::function<void()> callback
   m_closeSettingsWindow = std::move(callback);
 }
 
-void PanelManager::setToggleSettingsWindowCallback(std::function<void(std::string, wl_output*)> callback) {
+void PanelManager::setToggleSettingsWindowCallback(std::function<void(std::string, wl_output*, std::string)> callback) {
   m_toggleSettingsWindow = std::move(callback);
 }
 
@@ -489,13 +489,31 @@ void PanelManager::setCloseDesktopWidgetsEditorCallback(std::function<void()> ca
   m_closeDesktopWidgetsEditor = std::move(callback);
 }
 
-void PanelManager::openSettingsWindow(std::string context) {
+void PanelManager::openSettingsWindow(std::string context, bool userInput, std::string activationToken) {
+  const auto open = [this, context = std::move(context)](std::string token) {
+    if (m_openSettingsWindow) {
+      m_openSettingsWindow(context, std::move(token));
+    }
+  };
+  // The token request names the panel's surface, so it goes out before the panel closes.
+  const bool request = activationToken.empty() && userInput && settingsWindowOpen();
+  if (request) {
+    requestUserActivationToken(open);
+  }
   if (isOpen() && !m_lifecycle.closing()) {
     closePanel();
   }
-  if (m_openSettingsWindow) {
-    m_openSettingsWindow(std::move(context));
+  if (!request) {
+    open(std::move(activationToken));
   }
+}
+
+bool PanelManager::windowPanelOpen(const std::string& panelId) const {
+  auto window = m_windowPanels.find(panelId);
+  if (const auto alias = m_panelAliases.find(panelId); alias != m_panelAliases.end()) {
+    window = m_windowPanels.find(alias->second.first);
+  }
+  return window != m_windowPanels.end() && window->second.isOpen && window->second.isOpen();
 }
 
 bool PanelManager::openPluginSettings(const std::string& pluginId) {
@@ -514,16 +532,23 @@ void PanelManager::closeSettingsWindow() {
   }
 }
 
-void PanelManager::toggleSettingsWindow(std::string context, wl_output* output) {
+void PanelManager::toggleSettingsWindow(std::string context, wl_output* output, bool userInput) {
+  const auto toggle = [this, context = std::move(context), output](std::string token) {
+    if (m_toggleSettingsWindow) {
+      m_toggleSettingsWindow(context, output, std::move(token));
+    } else if (m_openSettingsWindow) {
+      m_openSettingsWindow(context, std::move(token));
+    }
+  };
+  const bool bringForward = userInput && m_settingsWindowOpen && m_settingsWindowOpen();
+  if (bringForward) {
+    requestUserActivationToken(toggle);
+  }
   if (isOpen() && !m_lifecycle.closing()) {
     closePanel();
   }
-  if (m_toggleSettingsWindow) {
-    m_toggleSettingsWindow(std::move(context), output);
-    return;
-  }
-  if (m_openSettingsWindow) {
-    m_openSettingsWindow(std::move(context));
+  if (!bringForward) {
+    toggle({});
   }
 }
 
@@ -650,7 +675,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     return;
   }
   if (const auto window = m_windowPanels.find(panelId); window != m_windowPanels.end()) {
-    window->second.open(false, request.output);
+    openWindowPanel(window->second, false, request);
     return;
   }
   if (m_lifecycle.initializing()) {
@@ -2019,7 +2044,7 @@ void PanelManager::togglePanel(const std::string& panelId, PanelOpenRequest requ
     return;
   }
   if (const auto window = m_windowPanels.find(panelId); window != m_windowPanels.end()) {
-    window->second.open(true, request.output);
+    openWindowPanel(window->second, true, request);
     return;
   }
   if (m_persistentHost.hasPanel(panelId)) {
@@ -2055,7 +2080,7 @@ void PanelManager::togglePanel(const std::string& panelId) {
     return;
   }
   if (const auto window = m_windowPanels.find(panelId); window != m_windowPanels.end()) {
-    window->second.open(true, nullptr);
+    openWindowPanel(window->second, true, {});
     return;
   }
   if (m_persistentHost.hasPanel(panelId)) {
@@ -2485,6 +2510,40 @@ void PanelManager::requestActivationToken(
     surface = WaylandSurface::wlOf(context->surface);
   }
   m_platform->requestActivationTokenAsync(surface, {}, std::move(done));
+}
+
+void PanelManager::requestUserActivationToken(std::function<void(std::string token)> done) const {
+  if (m_platform == nullptr) {
+    done({});
+    return;
+  }
+  wl_surface* const surface = m_platform->wayland().lastInputSource() == InputSource::Keyboard
+      ? m_platform->lastKeyboardSurface()
+      : m_platform->lastPointerSurface();
+  m_platform->requestActivationTokenAsync(surface, {}, std::move(done));
+}
+
+void PanelManager::openWindowFromInput(
+    bool userInput, bool windowOpen, std::function<void(std::string token)> open
+) const {
+  if (userInput && windowOpen) {
+    requestUserActivationToken(std::move(open));
+    return;
+  }
+  open({});
+}
+
+void PanelManager::openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const {
+  if (!request.activationToken.empty()) {
+    window.open(toggle, request.output, request.activationToken);
+    return;
+  }
+  openWindowFromInput(
+      request.userInput, window.isOpen && window.isOpen(),
+      [open = window.open, toggle, output = request.output](std::string token) {
+        open(toggle, output, std::move(token));
+      }
+  );
 }
 
 void PanelManager::requestActivationTokenForPress(
@@ -4807,6 +4866,11 @@ std::vector<std::string> PanelManager::availablePanelIds() const {
   for (const auto& entry : m_panels) {
     ids.push_back(entry.first);
   }
+  for (const auto& entry : m_windowPanels) {
+    if (!m_panels.contains(entry.first)) {
+      ids.push_back(entry.first);
+    }
+  }
   m_persistentHost.appendPanelIds(ids);
   return ids;
 }
@@ -4933,8 +4997,9 @@ void PanelManager::registerIpc(IpcService& ipc) {
     return std::format("error: {} accepts no arguments\n", command);
   };
 
-  ipc.bind(noctalia::cli::msg::settingsOpen, [this](const std::string& args) -> std::string {
-    openSettingsWindow(std::string(StringUtils::trimLeftView(args)));
+  ipc.bind(noctalia::cli::msg::settingsOpen, [this, &ipc](const std::string& args) -> std::string {
+    const auto& origin = ipc.invocationContext();
+    openSettingsWindow(std::string(StringUtils::trimLeftView(args)), origin && origin->userInput);
     return "ok\n";
   });
 
@@ -4996,7 +5061,9 @@ void PanelManager::registerIpc(IpcService& ipc) {
 
   ipc.bind(noctalia::cli::msg::settingsToggle, [this, &ipc](const std::string& args) -> std::string {
     const auto& origin = ipc.invocationContext();
-    toggleSettingsWindow(std::string(StringUtils::trimLeftView(args)), origin ? origin->output : nullptr);
+    toggleSettingsWindow(
+        std::string(StringUtils::trimLeftView(args)), origin ? origin->output : nullptr, origin && origin->userInput
+    );
     return "ok\n";
   });
 }

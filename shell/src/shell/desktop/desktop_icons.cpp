@@ -1751,7 +1751,7 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       sortBy(FileSortKey::Modified);
       break;
     case ChangeWallpaper:
-      PanelManager::instance().openPanel("wallpaper");
+      PanelManager::instance().openPanel("wallpaper", PanelOpenRequest{.userInput = true});
       break;
     case IconSmall:
     case IconMedium:
