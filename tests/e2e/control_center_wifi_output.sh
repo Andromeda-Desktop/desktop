@@ -6,7 +6,9 @@ OUT=${OUT:-$(pwd)/artifacts/control-center-wifi-output}
 source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 export MOCK_NM="$ROOT/tests/e2e/mock_nm.py"
-command -v tesseract >/dev/null || { echo 'SKIP: requires tesseract'; exit 77; }
+for tool in magick tesseract; do
+  command -v "$tool" >/dev/null || { echo "SKIP: requires $tool"; exit 77; }
+done
 boot_headless 2
 
 cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'TOML'
@@ -64,7 +66,9 @@ BEFORE_NOCTALIA='
     local x y w h
     read -r x y w h < <(sheets | jq -r ".[0] | [.x, .y, .w, .h] | @tsv")
     grim -g "$x,$y ${w}x${h}" "$OUT/$1.png"
-    tesseract "$OUT/$1.png" stdout --psm 11 > "$OUT/$1.txt" 2>/dev/null
+    # The sheet is glass over the wallpaper: flatten its tone and enlarge the small field text before OCR.
+    magick "$OUT/$1.png" -colorspace gray -normalize -resize 200% -bordercolor white -border 12 "$OUT/$1-ocr.png"
+    tesseract "$OUT/$1-ocr.png" stdout --psm 11 > "$OUT/$1.txt" 2>/dev/null
   }
   click_bar 0 272
   wait_for "open Other network on A" shown "$(output 0)"
