@@ -99,6 +99,10 @@ namespace {
     std::vector<Selection> invalid{{0,5},{4,8}};
     Selection cursor{};
     check(!doc->replaceMany(invalid,"bad",cursor) && doc->text().read()=="first first first","atomic refusal");
+    std::vector<Selection> unchanged{{0,5},{12,17}};
+    const auto revision=doc->revision();
+    check(!doc->replaceMany(unchanged,"first",cursor) && doc->revision()==revision,
+          "replacing every match with itself is no edit");
   }
 
   void splitPositions() {

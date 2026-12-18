@@ -224,10 +224,13 @@ namespace desk::text {
   bool Document::replaceMany(std::vector<Selection>& ranges, std::string_view utf8, Selection& view) {
     if (ranges.empty() || !valid(utf8)) return false;
     std::size_t last=0;
+    bool same=true;
     for (const auto& range : ranges) {
       if (range.start()<last || !m_text.boundary(range.start()) || !m_text.boundary(range.end())) return false;
       last=range.end();
+      same=same && range.end()-range.start()==utf8.size() && m_text.read(range.start(),utf8.size())==utf8;
     }
+    if (same) return false;
     auto next=m_text.m_root;
     const auto replacement=build(std::string(utf8));
     for (auto i=ranges.rbegin();i!=ranges.rend();++i) {
