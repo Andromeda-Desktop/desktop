@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # A real click or key press on an entry for an open utility window brings it forward from another workspace:
-# the Control Center settings button (pointer) and a launcher pick of Wallpaper (keyboard). A plain IPC
-# open leaves the window where it is (utility_window_intent.sh).
+# the Control Center settings button (pointer), a launcher pick of Wallpaper and the desktop menu's Change Wallpaper
+# (keyboard). A plain IPC open leaves the window where it is (utility_window_intent.sh).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/utility-window-click}
 source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client ANDROMEDA_LOG_LEVEL=debug
 boot_headless 1
+printf '\n[desktop_icons]\nenabled = true\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 run "$ANDROMEDA" log-level debug > /dev/null
 
 with_noctalia '
@@ -69,5 +70,17 @@ with_noctalia '
   grim "$OUT/launcher.png"
   wtype -k Return
   raised "the launcher pick"
+
+  # A desktop menu pick by keyboard: the menu closes, and the desktop layer gives up the keyboard, before the action runs.
+  hide "panel-open wallpaper"
+  area=$("$ANDROMEDA" outputs --json | jq -c ".[0].usable_area")
+  "$POINTER" 1280 720 move "$(( $(jq -r ".x + .width" <<< "$area") - 400 ))" "$(( $(jq -r .y <<< "$area") + 300 ))" \
+    click 273 > /dev/null
+  settle_shell
+  sleep 0.4
+  grim "$OUT/desktop-menu.png"
+  wtype -k End
+  wtype -k Return
+  raised "the desktop menu pick"
 '
 echo PASS
