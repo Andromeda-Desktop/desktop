@@ -48,6 +48,7 @@ public:
   using DragHover = std::shared_ptr<const ScrollView*>;
   void dragHover(DragHover& token, float sceneX, float sceneY);
   void setScrollbarVisible(bool visible);
+  [[nodiscard]] bool scrollbarVisible() const noexcept { return m_showScrollbar; }
   void setScrollbarAutoHide(bool autoHide) {
     if (m_scrollbar != nullptr) {
       m_scrollbar->setAutoHide(autoHide);

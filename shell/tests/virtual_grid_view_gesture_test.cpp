@@ -4,6 +4,7 @@
 // reorderable item into a zero-distance drag the adapter can never tell apart
 // from a real one.
 
+#include "core/input/pointer_axis.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -13,6 +14,7 @@
 #include "ui/style.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <linux/input-event-codes.h>
 #include <memory>
@@ -244,6 +246,103 @@ int main() {
     hover.reset();
     advance();
     expect(scroll.scrollOffset() == atLeave, "leaving the target must stop drag scrolling");
+  }
+
+  {
+    class StripAdapter final : public VirtualGridAdapter {
+    public:
+      [[nodiscard]] std::size_t itemCount() const override { return 1000; }
+      [[nodiscard]] std::unique_ptr<Node> createTile() override {
+        ++tiles;
+        return std::make_unique<Node>();
+      }
+      void bindTile(Node&, std::size_t, bool, bool) override { ++binds; }
+      void onActivate(std::size_t index) override { activated.push_back(index); }
+      std::size_t tiles = 0;
+      std::size_t binds = 0;
+      std::vector<std::size_t> activated;
+    };
+
+    StripAdapter strip;
+    VirtualGridView row;
+    row.setAdapter(&strip);
+    row.setStrip(true);
+    row.setSquareCells(false);
+    row.setMinCellWidth(40.0F);
+    row.setCellHeight(30.0F);
+    row.setColumnGap(4.0F);
+    row.setOverscanRows(1);
+    row.setSize(200.0F, 30.0F);
+    row.layout(renderer);
+    auto& scroll = row.scrollView();
+
+    expect(row.strip() && row.layoutColumns() == 1, "strip mode must report one column");
+    expect(strip.tiles <= 12, "the pool must follow the viewport, not the item count");
+    expect(row.indexAtScene(10.0F, 10.0F) == 0, "first cell hit");
+    expect(!row.indexAtScene(42.0F, 10.0F).has_value(), "the gap between cells holds no item");
+    expect(row.indexAtScene(50.0F, 10.0F) == 1, "second cell hit");
+    expect(row.indicesInRect(0.0F, 0.0F, 100.0F, 30.0F) == (std::vector<std::size_t>{0, 1, 2}), "rect selection");
+    expect(row.indicesInRect(440.0F, 0.0F, 450.0F, 5.0F) == (std::vector<std::size_t>{10}), "rect past the viewport");
+    expect(row.nodeForIndex(0) != nullptr && row.nodeForIndex(500) == nullptr, "only visible cells are bound");
+    expect(!row.indexInNextRow(3, 1).has_value(), "a strip has no next row");
+    expect(scroll.scrollable(), "a strip wider than the view must scroll");
+
+    scroll.setScrollOffset(440.0F);
+    row.layout(renderer);
+    expect(row.nodeForIndex(10) != nullptr && row.nodeForIndex(0) == nullptr, "scrolling must move the window");
+    expect(row.indexAtScene(10.0F, 10.0F) == 10, "hit testing includes the scroll offset");
+    float anchorX = 0.0F;
+    float anchorY = 0.0F;
+    expect(row.absoluteAnchorForIndex(10, anchorX, anchorY) && std::abs(anchorX - 20.0F) < 0.5F, "anchor of a visible cell");
+
+    Node* before = row.nodeForIndex(11);
+    const std::size_t bindsBefore = strip.binds;
+    scroll.setScrollOffset(484.0F);
+    row.layout(renderer);
+    expect(row.nodeForIndex(11) == before, "a visible cell keeps its tile while scrolling");
+    expect(strip.binds - bindsBefore == 1, "scrolling by one cell must bind only the entering cell");
+
+    auto* viewport = static_cast<InputArea*>(scroll.content()->parent());
+    const float wheelStart = scroll.scrollOffset();
+    (void)viewport->dispatchAxis(10.0F, 10.0F, PointerAxis::Vertical, AxisSource::Wheel, 0.0, 1, 120, 1.0F, 1);
+    expect(scroll.scrollOffset() > wheelStart, "a vertical wheel must scroll the strip forward");
+    const float wheelAfter = scroll.scrollOffset();
+    (void)viewport->dispatchAxis(10.0F, 10.0F, PointerAxis::Horizontal, AxisSource::Wheel, 0.0, -1, -120, -1.0F, 2);
+    expect(scroll.scrollOffset() < wheelAfter, "a horizontal wheel must scroll the strip back");
+
+    row.setSelectedIndex(900, true);
+    row.layout(renderer);
+    expect(row.nodeForIndex(900) != nullptr, "selecting an index must reveal its cell");
+    expect(std::abs(scroll.scrollOffset() - (900.0F * 44.0F + 40.0F - 200.0F)) < 0.5F, "reveal scrolls just enough");
+    row.scrollToIndex(0);
+    row.layout(renderer);
+    expect(scroll.scrollOffset() < 0.5F, "scrollToIndex brings an earlier cell to the leading edge");
+
+    strip.activated.clear();
+    InputArea* stripArea = row.focusArea();
+    stripArea->dispatchPress(50.0F, 10.0F, BTN_LEFT, true);
+    stripArea->dispatchPress(50.0F, 10.0F, BTN_LEFT, false);
+    expect(strip.activated == std::vector<std::size_t>{1}, "a click activates the cell under the pointer");
+
+    row.setPaged(2, 8.0F);
+    expect(!row.strip(), "paged mode replaces strip mode");
+    row.setStrip(true);
+    expect(row.strip(), "strip mode replaces paged mode");
+
+    Style::setRtl(true);
+    VirtualGridView rtl;
+    rtl.setAdapter(&strip);
+    rtl.setStrip(true);
+    rtl.setSquareCells(false);
+    rtl.setMinCellWidth(40.0F);
+    rtl.setCellHeight(30.0F);
+    rtl.setColumnGap(4.0F);
+    rtl.setSize(200.0F, 30.0F);
+    rtl.layout(renderer);
+    rtl.layout(renderer);
+    expect(rtl.nodeForIndex(0) != nullptr, "an RTL strip starts at its leading edge");
+    expect(rtl.indexAtScene(195.0F, 10.0F) == 0, "an RTL strip puts the first cell at the right edge");
+    Style::setRtl(false);
   }
 
   if (gFailures != 0) {

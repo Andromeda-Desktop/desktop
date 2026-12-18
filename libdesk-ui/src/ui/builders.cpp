@@ -840,6 +840,9 @@ namespace ui {
     if (props.overscanRows.has_value()) {
       control->setOverscanRows(*props.overscanRows);
     }
+    if (props.strip.has_value()) {
+      control->setStrip(*props.strip);
+    }
     if (props.itemCursorShape.has_value()) {
       control->setItemCursorShape(*props.itemCursorShape);
     }
