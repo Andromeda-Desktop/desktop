@@ -128,6 +128,9 @@ public:
   [[nodiscard]] virtual std::string requestActivationToken(const Surface& surface, const std::string& appId) const = 0;
   // Raises and focuses surface with a token from another client; no-op with an empty token.
   virtual void activateSurface(const Surface& surface, const std::string& token) const = 0;
+  // Marks surface's window as needing attention (a dock or taskbar highlights it). Never focuses, raises or changes
+  // workspace, whatever the user's focus settings; does nothing when the window system cannot.
+  virtual void requestAttention(const Surface& surface) const = 0;
   // A token that marks the window as needing attention instead of focusing it. done runs from the event loop.
   virtual void requestAttentionTokenAsync(const Surface& surface, std::function<void(std::string token)> done) const = 0;
 
