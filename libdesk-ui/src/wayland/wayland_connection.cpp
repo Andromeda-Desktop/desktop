@@ -1516,10 +1516,21 @@ void WaylandConnection::activateSurface(const Surface& surface, const std::strin
 }
 
 void WaylandConnection::requestAttention(const Surface& surface) const {
-  WaylandSurface* owner = WaylandSurface::fromWl(wlSurfaceOf(surface));
-  if (DskSurfaceClient* dsk = owner != nullptr ? owner->dsk() : nullptr; dsk != nullptr) {
-    dsk->requestAttention();
+  wl_surface* const wl = wlSurfaceOf(surface);
+  if (m_dskSurfaceManager != nullptr) {
+    // An Andromeda compositor without request_attention would focus on a serial-less token; it gets nothing.
+    WaylandSurface* owner = WaylandSurface::fromWl(wl);
+    if (DskSurfaceClient* dsk = owner != nullptr ? owner->dsk() : nullptr; dsk != nullptr) {
+      dsk->requestAttention();
+    }
+    return;
   }
+  // Other compositors mark a window that activates with a token no input backs.
+  requestTokenAsync(wl, {}, std::nullopt, [this, target = &surface, wl](std::string token) {
+    if (isLive(target) && wlSurfaceOf(*target) == wl) {
+      activateSurface(wl, token);
+    }
+  });
 }
 
 wl_output* WaylandConnection::wlOutput(OutputId id) const noexcept {
