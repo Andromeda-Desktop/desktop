@@ -512,6 +512,9 @@ namespace term {
               if (std::ranges::contains(m_sessions.visible(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Bell);
               }
+              if (const Toplevel* top = m_window.surface(); top != nullptr && !top->state().activated) {
+                m_loop.display().requestAttention(*top);
+              }
             },
         .secretInput =
             [this, id](bool secret) {
