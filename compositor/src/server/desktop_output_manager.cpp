@@ -209,7 +209,8 @@ namespace andromeda {
       reason = "unknown output";
     } else if (sourceOutput == targetOutput) {
       reason = "an output cannot mirror itself";
-    } else if (sourceOutput != nullptr && (sourceOutput->mirrorSource() != nullptr || !sourceOutput->onDesktop())) {
+    } else if (sourceOutput != nullptr && (sourceOutput->mirrorSource() != nullptr || !sourceOutput->desktopEnabled())) {
+      // desktopEnabled, not onDesktop: an output's first enable commit is still in flight right after it appears.
       reason = "the source is not on the desktop";
     } else if (sourceOutput != nullptr && std::ranges::any_of(m_server.outputs(), [&](const auto& output) {
                  return output->mirrorSource() == targetOutput;
