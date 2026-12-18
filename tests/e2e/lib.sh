@@ -7,6 +7,8 @@ if [[ -z ${NOCTALIA:-} ]]; then
   [[ -x $NOCTALIA ]] || NOCTALIA=$ROOT/shell/build-debug/andromeda-shell
 fi
 DESKTOP_CLIENT=${DESKTOP_CLIENT:-$ROOT/compositor/build-debug/tests/desktop-client}
+# Files' own preview helper, never the installed one, so a test runs the helper its Files build speaks to.
+export ANDROMEDA_PREVIEW_HELPER=${ANDROMEDA_PREVIEW_HELPER:-$ROOT/apps/files/build/subprojects/andromeda-preview/andromeda-preview-helper}
 RUNTIME=$(mktemp -d /tmp/dsk.XXXX)
 source "$ROOT/tests/headless.sh"
 trap rm_runtime EXIT

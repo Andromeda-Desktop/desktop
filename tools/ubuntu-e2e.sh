@@ -26,7 +26,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  xkb-data gdb systemd procps iproute2 tesseract-ocr tesseract-ocr-eng attr libnotify-bin libjpeg-turbo-progs python3-cairo bc xdg-desktop-portal
+  xkb-data gdb systemd procps iproute2 tesseract-ocr tesseract-ocr-eng attr libnotify-bin libjpeg-turbo-progs python3-cairo bc xdg-desktop-portal xdg-utils gstreamer1.0-plugins-ugly at-spi2-core
 # The container runs as the caller's uid; dbus-daemon and id need it in the passwd database.
 RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
 EOF
@@ -66,6 +66,16 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
     meson test -C shell/build-debug --no-rebuild --print-errorlogs
   } > /src/unit.log 2>&1 || unit=1
+  for t in $SCRIPTS; do
+    if [ "${t##*/}" = logout.sh ]; then
+      { [ -f compositor/build-asan/build.ninja ] || { rm -rf compositor/build-asan &&
+          meson setup --buildtype=debug -Db_sanitize=address -Djemalloc=disabled --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-asan compositor; }
+        meson compile -C compositor/build-asan andromeda
+      } >> /src/build.log 2>&1 || exit 10
+      break
+    fi
+  done
   # Only the per-window integration scenario needs the private Player fixture.
   # Its target is deliberately excluded from normal app/package builds.
   for t in $SCRIPTS; do
