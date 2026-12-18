@@ -1,4 +1,4 @@
-name: Verify Viewer and Shell product PRs independently on current main
+name: Reverify Viewer and Shell on independently corrected main trees
 on:
   push:
     branches: [ci/first-product-smoke-74d55906]
@@ -14,22 +14,65 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Verify pinned main and compute isolated PR 123 merge
+      - name: Reproduce isolated PR 123 merge, then apply two inherited main fixes
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 74d55906c30d5505fbde4f33e6c9c7937f289efa
+          test "$(git rev-parse HEAD^)" = 2219bc2227a14b5eed6caa551b946af251849968
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-first-product-smoke.yml
-          git fetch --no-tags --depth=1 origin a0193e848a60315a37fbfdfa188b31c1130d860c f57a0c081fb0f2aa9473a1e570ca3039dbc26165
-          tree=$(git merge-tree --write-tree --merge-base=a0193e848a60315a37fbfdfa188b31c1130d860c 74d55906c30d5505fbde4f33e6c9c7937f289efa f57a0c081fb0f2aa9473a1e570ca3039dbc26165)
-          test "$tree" = 19a402668fb00abb551e7de95008a43e69dddfcf
-          printf 'Exact independent PR 123 product tree: %s\n' "$tree" | tee -a "$GITHUB_STEP_SUMMARY"
-          commit=$(git -c user.name="CI scratch" -c user.email=ci@invalid -c commit.gpgsign=false commit-tree "$tree" -p 74d55906c30d5505fbde4f33e6c9c7937f289efa -p f57a0c081fb0f2aa9473a1e570ca3039dbc26165 -m "Disposable PR 123 smoke checkout")
-          git -c advice.detachedHead=false checkout --detach "$commit"
+          git fetch --no-tags --depth=1 origin 74d55906c30d5505fbde4f33e6c9c7937f289efa a0193e848a60315a37fbfdfa188b31c1130d860c f57a0c081fb0f2aa9473a1e570ca3039dbc26165
+          original=$(git merge-tree --write-tree --merge-base=a0193e848a60315a37fbfdfa188b31c1130d860c 74d55906c30d5505fbde4f33e6c9c7937f289efa f57a0c081fb0f2aa9473a1e570ca3039dbc26165)
+          test "$original" = 19a402668fb00abb551e7de95008a43e69dddfcf
+          git -c advice.detachedHead=false checkout --detach 74d55906c30d5505fbde4f33e6c9c7937f289efa
+          git apply --index - <<'HYGIENE_PATCH'
+          diff --git a/shell/src/shell/control_center/detail/wifi_scan_page.cpp b/shell/src/shell/control_center/detail/wifi_scan_page.cpp
+          index c6d5c6009ba14d0a8a9a93d454717bb31da79ccd..70b8272048a1f09d3c94276a83e3054f0449286f 100644
+          --- a/shell/src/shell/control_center/detail/wifi_scan_page.cpp
+          +++ b/shell/src/shell/control_center/detail/wifi_scan_page.cpp
+          @@ -68,12 +68,13 @@ namespace control_center {
+               // One corner of the viewfinder: the quadrant of a bordered square that holds its outer rounded corner.
+               std::unique_ptr<Flex> cornerMark(bool right, bool bottom, float scale) {
+                 const float side = Tokens::componentScanMark * scale;
+          +      const float ringSide = side + side;
+                 auto ring = ui::column({
+                     .radius = Style::scaledRadius(Tokens::componentScanMarkRadius, scale),
+                     .border = fixedColorSpec(rgbaHex(Tokens::componentScanMarkColor)),
+                     .borderWidth = Tokens::componentScanMarkStroke * scale,
+          -          .width = 2.0F * side,
+          -          .height = 2.0F * side,
+          +          .width = ringSide,
+          +          .height = ringSide,
+                     .participatesInLayout = false,
+                 });
+                 ring->setPosition(right ? -side : 0.0F, bottom ? -side : 0.0F);
+          diff --git a/system/crates/andromeda-system/src/login.rs b/system/crates/andromeda-system/src/login.rs
+          index 2cab3f697f4d9c8ed458181b9f96de64a43fa2ad..f3fa7d0e11434a3f5029616268b55f6b804d2d43 100644
+          --- a/system/crates/andromeda-system/src/login.rs
+          +++ b/system/crates/andromeda-system/src/login.rs
+          @@ -508,7 +508,7 @@ impl Login {
+               ) -> Result<()> {
+                   let action = PowerAction::parse(&action)?;
+                   if let Ok(who) = caller(conn, &header).await {
+          -            let comm = std::fs::read_to_string(format!("/proc/{}/comm", who.pid)).unwrap_or_default();
+          +            let comm = tokio::fs::read_to_string(format!("/proc/{}/comm", who.pid)).await.unwrap_or_default();
+                       log::info!("login: {action:?} requested by pid {} ({}) uid {}", who.pid, comm.trim(), who.uid);
+                   }
+                   let (uid, flags) = authorize_power(conn, &header, action, interactive, skip_inhibitors).await?;
+          HYGIENE_PATCH
+          git diff --cached --check
+          test "$(git write-tree)" = 8a21455bd77d0ffe7ebf2dc637111a5aca78a1f2
+          test "$(git rev-parse :system/crates/andromeda-system/src/login.rs)" = f3fa7d0e11434a3f5029616268b55f6b804d2d43
+          test "$(git rev-parse :shell/src/shell/control_center/detail/wifi_scan_page.cpp)" = 70b8272048a1f09d3c94276a83e3054f0449286f
+          tree=$(git merge-tree --write-tree --merge-base=a0193e848a60315a37fbfdfa188b31c1130d860c 8a21455bd77d0ffe7ebf2dc637111a5aca78a1f2 f57a0c081fb0f2aa9473a1e570ca3039dbc26165)
+          test "$tree" = c2aa2e3329db06fdc43188337a7d7784f417845b
+          printf 'Exact independent PR 123 product tree on corrected main: %s\n' "$tree" | tee -a "$GITHUB_STEP_SUMMARY"
+          corrected=$(git -c user.name="CI scratch" -c user.email=ci@invalid -c commit.gpgsign=false commit-tree "$tree" -p 74d55906c30d5505fbde4f33e6c9c7937f289efa -p f57a0c081fb0f2aa9473a1e570ca3039dbc26165 -m "Disposable PR 123 smoke checkout with two inherited hygiene fixes")
+          git -c advice.detachedHead=false checkout --detach "$corrected"
           test -z "$(git status --porcelain)"
           git diff --check 74d55906c30d5505fbde4f33e6c9c7937f289efa HEAD
       - name: Prepare Ubuntu and check ownership
         run: |
           python3 tools/core-check.py
+          python3 docs/design/design_lint.py
           for attempt in 1 2 3; do
             if UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04; then break; fi
             test "$attempt" -lt 3 || exit 1
@@ -433,17 +476,59 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Verify pinned main and compute isolated PR 126 merge
+      - name: Reproduce isolated PR 126 merge, then apply two inherited main fixes
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 74d55906c30d5505fbde4f33e6c9c7937f289efa
+          test "$(git rev-parse HEAD^)" = 2219bc2227a14b5eed6caa551b946af251849968
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-first-product-smoke.yml
-          git fetch --no-tags --depth=1 origin a0193e848a60315a37fbfdfa188b31c1130d860c 07c08f81f33d91bc11a7da2ec1a7463d371f0467
-          tree=$(git merge-tree --write-tree --merge-base=a0193e848a60315a37fbfdfa188b31c1130d860c 74d55906c30d5505fbde4f33e6c9c7937f289efa 07c08f81f33d91bc11a7da2ec1a7463d371f0467)
-          test "$tree" = 5f5ea2b140e2162a46b6103491288909a4b41c51
-          printf 'Exact independent PR 126 product tree: %s\n' "$tree" | tee -a "$GITHUB_STEP_SUMMARY"
-          commit=$(git -c user.name="CI scratch" -c user.email=ci@invalid -c commit.gpgsign=false commit-tree "$tree" -p 74d55906c30d5505fbde4f33e6c9c7937f289efa -p 07c08f81f33d91bc11a7da2ec1a7463d371f0467 -m "Disposable PR 126 smoke checkout")
-          git -c advice.detachedHead=false checkout --detach "$commit"
+          git fetch --no-tags --depth=1 origin 74d55906c30d5505fbde4f33e6c9c7937f289efa a0193e848a60315a37fbfdfa188b31c1130d860c 07c08f81f33d91bc11a7da2ec1a7463d371f0467
+          original=$(git merge-tree --write-tree --merge-base=a0193e848a60315a37fbfdfa188b31c1130d860c 74d55906c30d5505fbde4f33e6c9c7937f289efa 07c08f81f33d91bc11a7da2ec1a7463d371f0467)
+          test "$original" = 5f5ea2b140e2162a46b6103491288909a4b41c51
+          git -c advice.detachedHead=false checkout --detach 74d55906c30d5505fbde4f33e6c9c7937f289efa
+          git apply --index - <<'HYGIENE_PATCH'
+          diff --git a/shell/src/shell/control_center/detail/wifi_scan_page.cpp b/shell/src/shell/control_center/detail/wifi_scan_page.cpp
+          index c6d5c6009ba14d0a8a9a93d454717bb31da79ccd..70b8272048a1f09d3c94276a83e3054f0449286f 100644
+          --- a/shell/src/shell/control_center/detail/wifi_scan_page.cpp
+          +++ b/shell/src/shell/control_center/detail/wifi_scan_page.cpp
+          @@ -68,12 +68,13 @@ namespace control_center {
+               // One corner of the viewfinder: the quadrant of a bordered square that holds its outer rounded corner.
+               std::unique_ptr<Flex> cornerMark(bool right, bool bottom, float scale) {
+                 const float side = Tokens::componentScanMark * scale;
+          +      const float ringSide = side + side;
+                 auto ring = ui::column({
+                     .radius = Style::scaledRadius(Tokens::componentScanMarkRadius, scale),
+                     .border = fixedColorSpec(rgbaHex(Tokens::componentScanMarkColor)),
+                     .borderWidth = Tokens::componentScanMarkStroke * scale,
+          -          .width = 2.0F * side,
+          -          .height = 2.0F * side,
+          +          .width = ringSide,
+          +          .height = ringSide,
+                     .participatesInLayout = false,
+                 });
+                 ring->setPosition(right ? -side : 0.0F, bottom ? -side : 0.0F);
+          diff --git a/system/crates/andromeda-system/src/login.rs b/system/crates/andromeda-system/src/login.rs
+          index 2cab3f697f4d9c8ed458181b9f96de64a43fa2ad..f3fa7d0e11434a3f5029616268b55f6b804d2d43 100644
+          --- a/system/crates/andromeda-system/src/login.rs
+          +++ b/system/crates/andromeda-system/src/login.rs
+          @@ -508,7 +508,7 @@ impl Login {
+               ) -> Result<()> {
+                   let action = PowerAction::parse(&action)?;
+                   if let Ok(who) = caller(conn, &header).await {
+          -            let comm = std::fs::read_to_string(format!("/proc/{}/comm", who.pid)).unwrap_or_default();
+          +            let comm = tokio::fs::read_to_string(format!("/proc/{}/comm", who.pid)).await.unwrap_or_default();
+                       log::info!("login: {action:?} requested by pid {} ({}) uid {}", who.pid, comm.trim(), who.uid);
+                   }
+                   let (uid, flags) = authorize_power(conn, &header, action, interactive, skip_inhibitors).await?;
+          HYGIENE_PATCH
+          git diff --cached --check
+          test "$(git write-tree)" = 8a21455bd77d0ffe7ebf2dc637111a5aca78a1f2
+          test "$(git rev-parse :system/crates/andromeda-system/src/login.rs)" = f3fa7d0e11434a3f5029616268b55f6b804d2d43
+          test "$(git rev-parse :shell/src/shell/control_center/detail/wifi_scan_page.cpp)" = 70b8272048a1f09d3c94276a83e3054f0449286f
+          tree=$(git merge-tree --write-tree --merge-base=a0193e848a60315a37fbfdfa188b31c1130d860c 8a21455bd77d0ffe7ebf2dc637111a5aca78a1f2 07c08f81f33d91bc11a7da2ec1a7463d371f0467)
+          test "$tree" = 1b05d8bde552182cb09c153b997ce9908868d745
+          printf 'Exact independent PR 126 product tree on corrected main: %s\n' "$tree" | tee -a "$GITHUB_STEP_SUMMARY"
+          corrected=$(git -c user.name="CI scratch" -c user.email=ci@invalid -c commit.gpgsign=false commit-tree "$tree" -p 74d55906c30d5505fbde4f33e6c9c7937f289efa -p 07c08f81f33d91bc11a7da2ec1a7463d371f0467 -m "Disposable PR 126 smoke checkout with two inherited hygiene fixes")
+          git -c advice.detachedHead=false checkout --detach "$corrected"
           test -z "$(git status --porcelain)"
           git diff --check 74d55906c30d5505fbde4f33e6c9c7937f289efa HEAD
       - name: Build isolated Ubuntu toolchain
