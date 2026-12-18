@@ -73,12 +73,13 @@ namespace {
     return name.empty() ? kNone : grammarIndex(name);
   }
 
-  // What a vocabulary name paints. Keep leaves the colour under it; a style adds to the styles under it. Slice C's
-  // schemes replace this table.
-  enum class Ink : std::uint8_t { Text, Comment, String, Number, Accent, Inserted, Deleted, Keep };
+  // What a vocabulary name paints. Keep leaves the colour under it; a style adds to the styles under it.
+  enum class Ink : std::uint8_t { Text, Comment, String, Number, Accent, Type, Inserted, Deleted, Keep };
   enum Style : std::uint8_t { Bold = 1, Italic = 2, Strike = 4 };
+  // The built-in themes' colour of each ink (Text paints nothing), and the ANSI slot a package gives it.
   constexpr std::array inkRoles{ColorRole::Label2, ColorRole::Success, ColorRole::Warning, ColorRole::AccentText,
-                                ColorRole::Success, ColorRole::DangerText};
+                                ColorRole::AccentText, ColorRole::Success, ColorRole::DangerText};
+  constexpr std::array<std::size_t, inkRoles.size()> inkAnsi{8, 2, 3, 4, 6, 2, 1};
   struct Slot {
     std::string_view name;
     Ink ink;
@@ -90,8 +91,8 @@ namespace {
       Slot{"boolean", Ink::Number}, Slot{"constant", Ink::Number}, Slot{"constant.builtin", Ink::Number},
       Slot{"keyword", Ink::Accent}, Slot{"operator", Ink::Text}, Slot{"punctuation", Ink::Text},
       Slot{"punctuation.bracket", Ink::Text}, Slot{"punctuation.delimiter", Ink::Text},
-      Slot{"punctuation.special", Ink::Text}, Slot{"type", Ink::Accent}, Slot{"type.builtin", Ink::Accent},
-      Slot{"constructor", Ink::Accent}, Slot{"module", Ink::Accent}, Slot{"function", Ink::Accent},
+      Slot{"punctuation.special", Ink::Text}, Slot{"type", Ink::Type}, Slot{"type.builtin", Ink::Type},
+      Slot{"constructor", Ink::Type}, Slot{"module", Ink::Accent}, Slot{"function", Ink::Accent},
       Slot{"function.builtin", Ink::Accent}, Slot{"function.method", Ink::Accent},
       Slot{"function.macro", Ink::Accent}, Slot{"variable", Ink::Text}, Slot{"variable.builtin", Ink::Accent},
       Slot{"variable.parameter", Ink::Text}, Slot{"property", Ink::Accent}, Slot{"label", Ink::Accent},
@@ -103,8 +104,7 @@ namespace {
       Slot{"diff.delta", Ink::Accent}};
   constexpr std::uint16_t kNoSlot = 0xffff;
 
-  std::string colorTag(ColorRole which) {
-    const auto c = colorForRole(which);
+  std::string colorTag(const Color& c) {
     auto channel = [](float value) { return std::clamp(std::lround(value * 255), 0L, 255L); };
     return std::format(" foreground=\"#{:02x}{:02x}{:02x}{:02x}\"", channel(c.r), channel(c.g), channel(c.b),
                        channel(c.a));
@@ -122,11 +122,18 @@ namespace {
             static_cast<std::uint32_t>(text.size() - (text.rfind('\n') + 1))};
   }
 
-  // Resolve ink roles on the UI thread; the worker never consults mutable theme state.
+  // Resolve inks on the UI thread; the worker never consults mutable theme state.
   using Tags = std::array<std::string, inkRoles.size()>;
-  Tags tags() {
+  Tags tags(const desk::themes::ThemeSpec& scheme) {
     Tags colors;
-    std::ranges::transform(inkRoles, colors.begin(), colorTag);
+    if (std::holds_alternative<desk::themes::ThemePackage>(scheme)) {
+      const auto palette = desk::themes::themePalette(scheme);
+      std::ranges::transform(inkAnsi, colors.begin(), [&](std::size_t slot) { return colorTag(palette.ansi[slot]); });
+      return colors;
+    }
+    const auto theme = std::get<desk::themes::Theme>(scheme);
+    std::ranges::transform(inkRoles, colors.begin(),
+                           [theme](ColorRole role) { return colorTag(desk::themes::themeColor(theme, role)); });
     return colors;
   }
 
@@ -688,6 +695,19 @@ namespace {
     std::vector<Hit> hits;
     std::string staleText, staleMarkup, failed;
     Tags colors, staleColors;
+    desk::themes::ThemeSpec scheme = desk::themes::Theme::System;
+    // A package's colours derive from its anchors: kept until the desktop switches between light and dark.
+    std::optional<Tags> packageTags;
+    bool packageLight = false;
+
+    Tags palette() {
+      if (!std::holds_alternative<desk::themes::ThemePackage>(scheme)) return tags(scheme);
+      if (!packageTags || packageLight != isResolvedLightTheme()) {
+        packageLight = isResolvedLightTheme();
+        packageTags = tags(scheme);
+      }
+      return *packageTags;
+    }
     std::uint8_t styles = Bold | Italic | Strike;
     bool busy = false;
 
@@ -718,7 +738,7 @@ namespace {
 
     std::string draw(std::string_view text) {
       if (text.empty() || text.size() > 16384) return {};
-      const auto paletteTags = tags();
+      const auto paletteTags = palette();
       if (text == cached && paletteTags == colors) return markup;
       if (busy || text == failed) return stale(text, paletteTags);
       // Queries compile on the worker: the first page of a language never waits for them here.
@@ -760,12 +780,14 @@ namespace {
 }
 
 namespace editor {
-  desk::text::DocumentInput::Markup syntax(std::string_view language, bool fixedPitch, std::function<void()> ready) {
+  desk::text::DocumentInput::Markup syntax(std::string_view language, bool fixedPitch, std::function<void()> ready,
+                                           desk::themes::ThemeSpec scheme) {
     const auto index = grammarIndex(language);
     if (index == kNone) return {};
     if (::ready(index) && !queriesFor(index).highlights) return {};
     auto state = std::make_shared<Decoration>();
     state->index = index;
+    state->scheme = std::move(scheme);
     if (!fixedPitch) state->styles = Strike;
     state->parser = std::make_shared<Highlighter>(index);
     state->ready = std::move(ready);

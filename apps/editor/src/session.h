@@ -31,7 +31,8 @@ namespace editor {
     std::uint64_t sequence = 0, persisted = 0;
     std::uintmax_t chunk = 0;
     bool modified = false, readOnly = false, bom = false, saving = false, failed = false;
-    bool preview = false, split = false, proseFont = false;
+    bool preview = false, split = false;
+    std::optional<bool> proseFont; // a Markdown tab's own pick of the interface font; empty: the setting decides
     std::optional<IndentRule> indentPick, detected;
     EditorConfig editorconfig;
     ResolvedIndent indent;

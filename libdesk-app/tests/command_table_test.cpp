@@ -105,5 +105,41 @@ int main() {
   keys.add({.id = "file.later", .label = "Later", .shortcut = ctrlS, .run = [] {}});
   expect(keys.find("file.later")->shortcut == KeyChord{XKB_KEY_l, KeyMod::Ctrl}, "an override applies to a command added later");
 
+  keys.resetShortcut("file.save");
+  expect(keys.find("file.save")->shortcut == ctrlG && keys.handleKey(XKB_KEY_g, KeyMod::Ctrl) && save == 1,
+         "reset restores the shortcut add() gave, over an unbinding");
+  keys.add({.id = "file.save", .label = "Save", .shortcut = ctrlG, .run = [&] { ++save; }});
+  expect(keys.find("file.save")->shortcut == ctrlG, "a reset command takes no override on the next add()");
+  keys.resetShortcut("edit.find");
+  expect(!keys.find("edit.find")->shortcut.has_value() && keys.find("file.open")->shortcut == ctrlF,
+         "reset leaves a default unbound when another command holds the chord");
+  keys.resetShortcut("missing");
+
+  const KeyChord ctrlPlus{XKB_KEY_plus, KeyMod::Ctrl};
+  const KeyChord ctrlEqual{XKB_KEY_equal, KeyMod::Ctrl};
+  expect(keys.setShortcut("view.zoom-in", std::nullopt), "a command with an alternate can be unbound");
+  expect(!keys.find("view.zoom-in")->alternate.has_value() && keys.holder(ctrlEqual) == nullptr &&
+             !keys.handleKey(XKB_KEY_equal, KeyMod::Ctrl),
+         "unbinding drops the alternate chord too");
+  expect(keys.setShortcut("file.later", ctrlEqual), "a chord freed by dropping an alternate can be taken");
+  expect(keys.setShortcut("file.later", std::nullopt), "file.later is unbound again");
+  keys.add({.id = "view.zoom-in", .label = "Zoom In", .shortcut = ctrlPlus, .run = [] {}, .alternate = ctrlEqual});
+  expect(!keys.find("view.zoom-in")->shortcut.has_value() && !keys.find("view.zoom-in")->alternate.has_value(),
+         "an override still owns both slots after add()");
+  keys.resetShortcut("view.zoom-in");
+  expect(keys.find("view.zoom-in")->shortcut == ctrlPlus && keys.find("view.zoom-in")->alternate == ctrlEqual,
+         "reset restores the shortcut and the alternate");
+  expect(keys.setShortcut("view.zoom-in", ctrlEqual) && !keys.find("view.zoom-in")->alternate.has_value() &&
+             keys.find("view.zoom-in")->shortcut == ctrlEqual,
+         "a user's chord replaces the alternate");
+
+  int previous = 0;
+  table.add({.id = "view.previous", .label = "Previous", .shortcut = KeyChord{XKB_KEY_Tab, KeyMod::Ctrl | KeyMod::Shift},
+             .run = [&] { ++previous; }});
+  expect(table.handleKey(XKB_KEY_ISO_Left_Tab, KeyMod::Ctrl | KeyMod::Shift) && previous == 1,
+         "Shift+Tab arrives as ISO_Left_Tab and matches a Tab chord");
+  expect(table.holder(KeyChord{XKB_KEY_ISO_Left_Tab, KeyMod::Ctrl | KeyMod::Shift}) == table.find("view.previous"),
+         "holder() treats ISO_Left_Tab as Tab");
+
   return g_failures == 0 ? 0 : 1;
 }

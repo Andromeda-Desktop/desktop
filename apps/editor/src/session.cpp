@@ -252,6 +252,7 @@ namespace editor {
     if (m_wait) return;
     auto tab = std::make_shared<Page>();
     tab->journal = draftPath(m_folder);
+    tab->ending = m_settings.newLineEnding==LineEnding::Crlf ? "CRLF" : "LF";
     refreshIndent(*tab);
     m_tabs.push_back(tab);
     focus(tab);
@@ -273,9 +274,10 @@ namespace editor {
       Json view={{"path",t->path.string()},{"active",t==m_active},{"chunk",t->chunk},
                  {"tag",t->original.tag},{"identity",t->original.identity},{"digest",t->original.digest},
                  {"split",t->split},{"secondary",t->secondary},{"preview",t->preview},
-                 {"prose",t->proseFont},{"language",t->language},
+                 {"language",t->language},
                  {"dirty",t->modified},{"sequence",t->sequence},{"journal",t->journal.filename().string()},
                  {"primary",position(t->view,t->viewport)},{"other",position(t->other,t->otherViewport)}};
+      if (t->proseFont) view["prose"]=*t->proseFont;
       if (t->indentPick)
         view["indentPick"]={{"style",t->indentPick->style==IndentStyle::Tabs ? "tabs" : "spaces"},
                             {"width",t->indentPick->width}};
@@ -291,7 +293,7 @@ namespace editor {
     const auto views=m_store.get("/editor/views",Json::array());
     auto restored=std::make_shared<std::vector<Tab>>();
     auto active=std::make_shared<Tab>();
-    andromeda::runFileOpAsync([folder=m_folder,views,restored,active] {
+    andromeda::runFileOpAsync([folder=m_folder,views,restored,active,reopen=m_settings.reopen] {
       bool ok=views.is_array();
       std::vector<Tab> recovered;
       for (const auto& journal : drafts(folder)) {
@@ -322,6 +324,7 @@ namespace editor {
       if (views.is_array()) for (const auto& entry : views) {
         if (restored->size()>=64) {ok=false;break;}
         try {
+          if (!reopen && !entry.value("dirty",false)) continue;
           const Path path=entry.at("path").get<std::string>();
           if (!path.empty() && (!path.is_absolute() || path.string().find('\0')!=std::string::npos)) {
             ok=false;
@@ -370,7 +373,7 @@ namespace editor {
           tab->split=entry.value("split",false);
           tab->secondary=tab->split && entry.value("secondary",false);
           tab->preview=!tab->split && entry.value("preview",false);
-          tab->proseFont=entry.value("prose",false);
+          if (entry.contains("prose")) tab->proseFont=entry.at("prose").get<bool>();
           tab->language=entry.value("language",tab->language);
           tab->indentPick=indentPickOf(entry);
           restorePosition(entry.at("primary"),tab->buffer->text(),tab->view,tab->viewport);
@@ -594,11 +597,13 @@ namespace editor {
     auto result = std::make_shared<Result<Version>>();
     auto current = std::make_shared<std::optional<Version>>();
     auto retained=std::make_shared<Path>();
-    andromeda::runFileOpAsync([path, prior, overwrite, draft = tab->capture(), result, current,retained] {
+    auto config=std::make_shared<EditorConfig>();
+    andromeda::runFileOpAsync([path, prior, overwrite, draft = tab->capture(), result, current,retained,config] {
       *result = overwrite ? saveAs(path, draft, retained.get()) : save(path, draft, prior, retained.get());
       if (!*result) *current = version(path).value_or(Version{});
+      else *config = editorConfigFor(path);
       return result->has_value();
-    }, [self = weak_from_this(), tab, path, rev, result, current,retained](bool ok) {
+    }, [self = weak_from_this(), tab, path, rev, result, current,retained,config](bool ok) {
       auto s = self.lock();
       if (!s) return;
       tab->saving = false;
@@ -608,6 +613,8 @@ namespace editor {
         tab->path = path;
         tab->explicitlySaved=true;
         tab->language = language(path, tab->buffer->text().read(0, 256));
+        tab->editorconfig = std::move(*config);
+        s->refreshIndent(*tab);
         tab->original = **result;
         tab->readOnly = false;
         tab->modified = rev != tab->sequence;

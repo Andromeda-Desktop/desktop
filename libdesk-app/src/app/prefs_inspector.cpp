@@ -14,10 +14,14 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <fontconfig/fontconfig.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <map>
+#include <set>
 
 // A clipped slot whose children sit at their layout place plus a slide offset; a child out of the layout keeps the
 // place it had in it. An outgoing page stays in the slot out of the layout until its spring ends.
@@ -84,6 +88,26 @@ namespace {
   }
 
 } // namespace
+
+std::vector<std::string> PrefsInspector::monoFamilies() {
+  std::set<std::string> seen;
+  FcPattern* pattern = FcPatternBuild(nullptr, FC_SPACING, FcTypeInteger, FC_MONO, nullptr);
+  FcObjectSet* objects = FcObjectSetBuild(FC_FAMILY, nullptr);
+  if (FcFontSet* fonts = FcFontList(nullptr, pattern, objects); fonts != nullptr) {
+    for (int i = 0; i < fonts->nfont; ++i) {
+      FcChar8* family = nullptr;
+      if (FcPatternGetString(fonts->fonts[i], FC_FAMILY, 0, &family) == FcResultMatch) {
+        seen.insert(reinterpret_cast<const char*>(family));
+      }
+    }
+    FcFontSetDestroy(fonts);
+  }
+  FcObjectSetDestroy(objects);
+  FcPatternDestroy(pattern);
+  std::vector<std::string> out(seen.begin(), seen.end());
+  std::ranges::sort(out, [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+  return out;
+}
 
 PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(window), m_config(std::move(config)) {
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
@@ -475,6 +499,7 @@ std::unique_ptr<Node> PrefsInspector::buildColumn(float width, float height) {
   if (!m_query.empty()) {
     const std::string q = lower(m_query);
     bool any = false;
+    std::vector<Group> found;
     for (const Group& group : all) {
       const bool titleHit = !group.title.empty() && lower(group.title).contains(q);
       Group hits{.pane = group.pane,
@@ -484,17 +509,23 @@ std::unique_ptr<Node> PrefsInspector::buildColumn(float width, float height) {
                  .notices = {},
                  .footer = titleHit ? group.footer : std::string()};
       for (const Row& row : group.rows) {
-        if (titleHit || lower(row.label).contains(q) || lower(row.detail).contains(q)) {
+        if (titleHit || lower(row.label).contains(q) || lower(row.detail).contains(q) || lower(row.keywords).contains(q)) {
           hits.rows.push_back(row);
         }
       }
       if (const Page* own = pageOf(group.pane); own != nullptr && !hits.rows.empty()) {
         hits.title = own->title;
+        // One heading per sub-page: its groups' hits share a card.
+        if (!found.empty() && found.back().pane == group.pane) {
+          std::ranges::move(hits.rows, std::back_inserter(found.back().rows));
+          continue;
+        }
       }
-      if (!hits.rows.empty()) {
-        addGroup(hits, !any);
-        any = true;
-      }
+      if (!hits.rows.empty()) found.push_back(std::move(hits));
+    }
+    for (const Group& hits : found) {
+      addGroup(hits, !any);
+      any = true;
     }
     if (!any) {
       auto empty = ui::column({.align = FlexAlign::Center, .paddingV = Tokens::spaceP48 * s, .width = cardWidth});
@@ -533,9 +564,7 @@ std::unique_ptr<Node> PrefsInspector::buildColumn(float width, float height) {
       content->addChild(std::move(hint));
     }
     for (const Group& group : all) {
-      if (group.pane == m_pane) {
-        content->addChild(card(group, s, cardWidth));
-      }
+      if (group.pane == m_pane) addGroup(group, false);
     }
   } else {
     bool first = true;

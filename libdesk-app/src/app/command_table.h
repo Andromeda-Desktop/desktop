@@ -28,10 +28,14 @@ public:
   void add(AppCommand command);
   void remove(std::string_view id);
 
-  // A user's choice of shortcut for a command: nullopt unbinds it. It survives add() of the same id, and holds
-  // for an id added later. False, and nothing changes, when another command already holds the chord: the caller
-  // asks the user, then unbinds that command first.
+  // A user's choice of shortcut for a command: nullopt unbinds it. The choice owns both slots: the command's
+  // alternate chord is cleared. It survives add() of the same id, and holds for an id added later. False, and
+  // nothing changes, when another command already holds the chord: the caller asks the user, then unbinds that
+  // command first.
   bool setShortcut(std::string_view id, std::optional<KeyChord> chord);
+  // Drops the user's choice for a command: its shortcut and alternate are the ones add() was given (each left
+  // unbound when another command holds that chord now).
+  void resetShortcut(std::string_view id);
   // The first command whose shortcut or alternate is exactly this chord, or nullptr.
   [[nodiscard]] const AppCommand* holder(const KeyChord& chord) const;
 
@@ -55,5 +59,7 @@ public:
 private:
   std::vector<AppCommand> m_commands;
   std::map<std::string, std::optional<KeyChord>, std::less<>> m_overrides; // by command id
+  using Chords = std::pair<std::optional<KeyChord>, std::optional<KeyChord>>; // shortcut, alternate
+  std::map<std::string, Chords, std::less<>> m_defaults; // the chords add() was given, by id
   std::vector<std::pair<std::string, std::string>> m_groupTitles;
 };

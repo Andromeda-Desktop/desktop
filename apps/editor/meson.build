@@ -61,7 +61,7 @@ test('editor_highlight', executable('highlight_test', 'tests/highlight_test.cpp'
   include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings),
   args: meson.current_source_dir() / 'tests' / 'highlight')
 module = shared_library('andromeda-editor',
-  'src/app_main.cpp', 'src/editor.cpp', 'src/editor_view.cpp',
+  'src/app_main.cpp', 'src/editor.cpp', 'src/editor_view.cpp', 'src/prefs_window.cpp', 'src/text_style.cpp',
   link_with: [model,syntax], dependencies: syntax_deps, cpp_args: warnings,
   install: true, install_dir: app_dir, install_rpath: app_dir)
 executable('andromeda-editor', 'src/main.cpp', link_with: module,

@@ -24,7 +24,6 @@
 #include "render/scene/shader_scene_node.h"
 #include "ui/style.h"
 
-#include <fontconfig/fontconfig.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <algorithm>
@@ -54,32 +53,6 @@ namespace term {
 
     std::string errorLine(int line) {
       return line > 0 ? i18n::tr("terminal.prefs.error-line", "line", line) : std::string();
-    }
-
-    std::string lower(std::string_view text) {
-      std::string out(text);
-      std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-      return out;
-    }
-
-    std::vector<std::string> monoFamilies() {
-      std::set<std::string> seen;
-      FcPattern* pattern = FcPatternBuild(nullptr, FC_SPACING, FcTypeInteger, FC_MONO, nullptr);
-      FcObjectSet* objects = FcObjectSetBuild(FC_FAMILY, nullptr);
-      if (FcFontSet* fonts = FcFontList(nullptr, pattern, objects); fonts != nullptr) {
-        for (int i = 0; i < fonts->nfont; ++i) {
-          FcChar8* family = nullptr;
-          if (FcPatternGetString(fonts->fonts[i], FC_FAMILY, 0, &family) == FcResultMatch) {
-            seen.insert(reinterpret_cast<const char*>(family));
-          }
-        }
-        FcFontSetDestroy(fonts);
-      }
-      FcObjectSetDestroy(objects);
-      FcPatternDestroy(pattern);
-      std::vector<std::string> out(seen.begin(), seen.end());
-      std::ranges::sort(out, [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
-      return out;
     }
 
     // /etc/shells without duplicates through symlinks (/bin/zsh and /usr/bin/zsh).
@@ -118,7 +91,7 @@ namespace term {
   } // namespace
 
   PrefsWindow::PrefsWindow(AppWindow& window, SettingsStore& store, ThemeActions actions)
-      : m_window(window), m_store(store), m_actions(std::move(actions)), m_monoFonts(monoFamilies()), m_shells(installedShells()),
+      : m_window(window), m_store(store), m_actions(std::move(actions)), m_monoFonts(PrefsInspector::monoFamilies()), m_shells(installedShells()),
         m_inspector(window,
                     {.title = i18n::tr("terminal.prefs.title"),
                      .searchPlaceholder = i18n::tr("terminal.prefs.search"),

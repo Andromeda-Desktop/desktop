@@ -1,17 +1,23 @@
 #include "editor.h"
 #include "lines.h"
+#include "prefs_window.h"
 #include "search.h"
+#include "text_style.h"
 #include <utility>
 
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
+#include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
 #include "platform/input_events.h"
+#include "system/launch_context.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/markdown_view.h"
+#include "ui/palette.h"
 #include "ui/style.h"
 #include "util/safe_regex.h"
 
@@ -20,6 +26,8 @@
 
 namespace editor {
   namespace {
+    constexpr Logger kLog("editor");
+
     std::string isolatedId() {
       const std::unique_ptr<gchar,decltype(&g_free)> uuid(g_uuid_string_random(),g_free);
       return std::string(Editor::id)+".Wait_"+uuid.get();
@@ -30,9 +38,134 @@ namespace editor {
       : DeskApp({.id=wait ? isolatedId() : id,
                  .name="Text Editor",.singleInstance=wait==nullptr}),m_wait(wait) {}
 
+  Editor::~Editor() { loop().removeSource(&m_dirs); }
+
   void Editor::startup() {
+    loop().addSource(&m_dirs);
     m_chooser = std::make_unique<desk::FileChooser>(bus());
+    loadSettings();
+    m_configChanged = m_config.changed().connect([this] { loadSettings(); apply(); });
+    m_themesChanged = m_themes.changed().connect([this] { applyLook(); });
+    m_paletteChanged = paletteChanged().connect([this] { applyLook(); });
     setupCommands();
+    apply();
+  }
+
+  void Editor::loadSettings() {
+    if (!m_config.exists()) {
+      m_settings = EditorSettings{};
+      m_settingsError.reset();
+      return;
+    }
+    auto parsed = parseSettings(m_config.text());
+    if (auto* error = std::get_if<SettingsError>(&parsed)) {
+      kLog.warn("{}:{}: {}", m_config.path().string(), error->line, error->message);
+      m_settingsError = std::move(*error);
+      return;
+    }
+    m_settings = std::get<EditorSettings>(std::move(parsed));
+    m_settingsError.reset();
+  }
+
+  void Editor::change(const std::function<void(EditorSettings&)>& edit) {
+    EditorSettings next = m_settings;
+    edit(next);
+    if (next == m_settings) return;
+    m_settings = std::move(next);
+    // A file with an error is the user's unfinished edit: the change holds until they fix it, never over it.
+    if (!m_settingsError) m_config.write(writeSettings(m_settings, m_config.text()));
+    apply();
+  }
+
+  void Editor::apply() {
+    applyKeys();
+    if (m_session) m_session->setSettings(m_settings);
+    applyLook();
+  }
+
+  void Editor::applyKeys() {
+    auto& table = commands();
+    for (const auto& [command, chord] : m_settings.keys) table.setShortcut(command, std::nullopt);
+    for (const auto& command : m_keyed) {
+      if (!m_settings.keys.contains(command)) table.resetShortcut(command);
+    }
+    for (const auto& [command, chord] : m_settings.keys) {
+      if (chord && !table.setShortcut(command, chord))
+        kLog.warn("{}: {} is taken by another command", command, keyChordDisplayLabel(*chord));
+    }
+    m_keyed.clear();
+    for (const auto& entry : m_settings.keys) m_keyed.insert(entry.first);
+  }
+
+  void Editor::applyLook() {
+    m_scheme = desk::themes::resolveTheme(m_settings.scheme, m_themes);
+    if (m_window) {
+      m_window->setMainFill(mainFill());
+      redraw();
+    }
+  }
+
+  ColorSpec Editor::mainFill() const {
+    return isThemed(m_scheme) ? fixedColorSpec(desk::themes::themePalette(m_scheme).view) : colorSpecFromRole(ColorRole::View);
+  }
+
+  void Editor::zoom(int step) {
+    change([step](EditorSettings& x) {
+      x.size = step == 0 ? EditorSettings{}.size
+                         : std::clamp(x.size + step, SettingsLimits::kFontSizeMin, SettingsLimits::kFontSizeMax);
+    });
+  }
+
+  bool Editor::inPreferences() const { return m_prefsWindow != nullptr && activeWindow() == m_prefsWindow; }
+
+  void Editor::openThemesFolder() {
+    std::error_code ec;
+    std::filesystem::create_directories(m_themes.dir(), ec);
+    GError* error = nullptr;
+    const std::string uri = uri::fileUri(m_themes.dir().string());
+    const auto mint = [this](const std::string& appId) {
+      return m_prefsWindow != nullptr ? m_prefsWindow->activationToken(appId) : std::string{};
+    };
+    if (!app_launch::openUri(uri, mint, &error)) {
+      kLog.warn("open {}: {}", uri, error != nullptr ? error->message : "?");
+      g_clear_error(&error);
+    }
+  }
+
+  void Editor::openSettingsFile() {
+    if (!m_session || !m_window) return;
+    const Path path = m_config.path();
+    m_window->activate(m_prefsWindow != nullptr ? m_prefsWindow->activationToken() : std::string{});
+    if (m_config.exists()) {
+      m_session->open(path);
+      return;
+    }
+    andromeda::writeFileAsync(path, writeSettings(m_settings, ""), {},
+                              [weak = std::weak_ptr<Session>(m_session), path](bool ok) {
+                                if (const auto session = weak.lock(); session && ok) session->open(path);
+                              });
+  }
+
+  void Editor::openPreferences(const std::string& token) {
+    if (m_prefsWindow == nullptr) {
+      m_prefsWindow = &addWindow({.appId = id, .title = "Preferences", .stateKey = "preferences", .width = 1120, .height = 660,
+                                  .minWidth = 560, .minHeight = 400});
+      m_prefs = std::make_unique<PrefsWindow>(
+          *m_prefsWindow,
+          PrefsWindow::Host{.settings = [this]() -> const EditorSettings& { return m_settings; },
+                            .change = [this](const auto& edit) { change(edit); },
+                            .error = [this]() -> const std::optional<SettingsError>& { return m_settingsError; },
+                            .active = [this] { return m_session ? m_session->active() : Tab{}; },
+                            .scheme = [this] { return m_scheme; },
+                            .context = [this]() -> RenderContext& { return loop().renderContext(); },
+                            .themes = &m_themes,
+                            .commands = &commands(),
+                            .file = m_config.path(),
+                            .openThemes = [this] { openThemesFolder(); },
+                            .openFile = [this] { openSettingsFile(); }});
+      if (!m_prefsWindow->open()) return;
+    }
+    m_prefsWindow->activate(token);
   }
 
   AppWindow& Editor::createWindow() {
@@ -41,8 +174,9 @@ namespace editor {
                          .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
                          .contentCard=true, .moreMenu=true, .sidebarToggle=true, .contentFollowsSize=true});
     m_window = &w;
-    w.setMainFill(colorSpecFromRole(ColorRole::View));
+    w.setMainFill(mainFill());
     m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state());
+    m_session->setSettings(m_settings);
     m_session->redraw = [this] { redraw(); };
     m_session->update = [this] { update(); };
     m_session->outlineChanged=[this] {
@@ -89,7 +223,12 @@ namespace editor {
     return w;
   }
 
-  void Editor::windowClosed(AppWindow&) {
+  void Editor::windowClosed(AppWindow& window) {
+    if (&window == m_prefsWindow) {
+      m_prefs.reset();
+      m_prefsWindow = nullptr;
+      return;
+    }
     m_previewDelay.stop(); m_chipDelay.stop(); m_position=nullptr; m_lastStatus.clear();
     m_built.reset();
     m_search.reset();
@@ -99,6 +238,7 @@ namespace editor {
     m_prompt = nullptr;
     m_chip = nullptr;
     m_preview = nullptr;
+    if (m_prefsWindow != nullptr) closeWindow(*m_prefsWindow);
   }
 
   void Editor::rememberPane(const Tab& page,desk::text::DocumentInput* input,bool second) {
@@ -147,6 +287,7 @@ namespace editor {
     if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
                                  .state=t->status(), .danger=t->failed});
     else m_window->setCaption({});
+    if (m_prefs) m_prefs->refresh();
     const auto status=t ? t->status() : std::string{};
     if (m_lastStatus != status) {
       m_lastStatus=status;
@@ -240,10 +381,24 @@ namespace editor {
                              std::uint32_t modifiers, std::function<void()> run, bool document = true) {
       commands().add({.id=name, .label=label, .group=group,
         .shortcut=sym ? std::optional<KeyChord>{{sym,modifiers}} : std::nullopt,
-        .enabled=[this, document] { return m_session && (!document || m_session->active()); }, .run=std::move(run)});
+        .enabled=[this, document] { return m_session && !inPreferences() && (!document || m_session->active()); }, .run=std::move(run)});
     };
     constexpr auto ctrl = KeyMod::Ctrl, shift = KeyMod::Shift;
-    add("window.close","Close window","Window",0,0,[this]{ closeWindow(*m_window); },false);
+    const auto always = [this](const char* name, const char* label, const char* group, std::optional<KeyChord> shortcut,
+                               std::optional<KeyChord> alternate, std::function<void()> run) {
+      commands().add({.id=name, .label=label, .group=group, .shortcut=shortcut,
+        .enabled=[this] { return m_session != nullptr; }, .run=std::move(run), .alternate=alternate});
+    };
+    always("window.close","Close window","Window",std::nullopt,std::nullopt,[this]{
+      if (auto* window=activeWindow()) closeWindow(*window);
+    });
+    always("app.preferences","Preferences…","File",KeyChord{XKB_KEY_comma,ctrl},std::nullopt,[this]{
+      auto* window=activeWindow();
+      openPreferences(window ? window->activationToken() : std::string{});
+    });
+    always("view.zoom-in","Increase text size","View",KeyChord{XKB_KEY_plus,ctrl},KeyChord{XKB_KEY_equal,ctrl},[this]{ zoom(1); });
+    always("view.zoom-out","Decrease text size","View",KeyChord{XKB_KEY_minus,ctrl},std::nullopt,[this]{ zoom(-1); });
+    always("view.zoom-reset","Reset text size","View",KeyChord{'0',ctrl},std::nullopt,[this]{ zoom(0); });
     if (!m_wait) add("file.new","New draft","File",'n',ctrl,[this]{ remember(); m_session->create(); },false);
     if (!m_wait) add("file.open","Open…","File",'o',ctrl,[this]{ choose(false); },false);
     if (!m_wait) add("file.project","Choose project folder…","File",0,0,[this] {
@@ -265,6 +420,13 @@ namespace editor {
       auto next = std::ranges::find(tabs, m_session->active());
       if (next != tabs.end() && ++next != tabs.end()) m_session->focus(*next);
       else m_session->focus(tabs.front());
+    });
+    add("view.previous","Previous document","View",XKB_KEY_Tab,ctrl|shift,[this] {
+      remember();
+      const auto& tabs = m_session->tabs();
+      const auto current = std::ranges::find(tabs, m_session->active());
+      if (current != tabs.end() && current != tabs.begin()) m_session->focus(*std::prev(current));
+      else m_session->focus(tabs.back());
     });
     add("view.split","Split view","View",0,0,[this] {
       remember();

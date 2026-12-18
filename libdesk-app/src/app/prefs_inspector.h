@@ -40,6 +40,7 @@ public:
     std::function<void()> onClick; // the whole row is the hit area, one control row high
     enum class Tone : std::uint8_t { Plain, Warning, Danger };
     Tone detailTone = Tone::Plain; // Warning and Danger put an alert glyph before the detail
+    std::string keywords;          // searched like the label, never shown: what the control says (a chord, a choice)
   };
   // An error card: the alert symbol, the title and the detail, and the way out at the end.
   struct Notice {
@@ -99,6 +100,12 @@ public:
   [[nodiscard]] static Control select(std::vector<std::string> options, std::size_t selected,
                                       std::function<void(std::size_t)> onChange);
 
+  // The group's rows as the column draws them: one card, `width` wide. For a popover with the same rows.
+  [[nodiscard]] static std::unique_ptr<Flex> card(const Group& group, float scale, float width);
+
+  // The installed font families with fixed-width faces, sorted without regard to case.
+  [[nodiscard]] static std::vector<std::string> monoFamilies();
+
   // The selected tile's swatch with the accent check badge at its bottom-right corner.
   [[nodiscard]] static std::unique_ptr<Node> checked(std::unique_ptr<Node> swatch, bool on, float scale);
   // A clickable choice tile: the swatch (tileW x tileH, ringed and checked when on) over its name.
@@ -129,7 +136,6 @@ private:
   enum class Transition : std::uint8_t { None, Fade, Forward, Back };
 
   [[nodiscard]] std::unique_ptr<Node> buildColumn(float width, float height);
-  [[nodiscard]] static std::unique_ptr<Flex> card(const Group& group, float scale, float width);
   void setQuery(std::string query);
   void refill(Transition transition);
 

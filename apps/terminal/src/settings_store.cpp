@@ -43,6 +43,11 @@ namespace term {
   }
 
   void SettingsStore::update(const Settings& settings) {
+    // A file with an error is the user's unfinished edit: the change holds until they fix it, never over it.
+    if (std::holds_alternative<Invalid>(m_state)) {
+      set(settings, std::move(m_state));
+      return;
+    }
     m_file.write(writeSettings(settings, m_file.text()));
     set(settings, Loaded{});
   }
