@@ -3,6 +3,7 @@
 #include "core/input/key_chord.h"
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +28,13 @@ public:
   void add(AppCommand command);
   void remove(std::string_view id);
 
+  // A user's choice of shortcut for a command: nullopt unbinds it. It survives add() of the same id, and holds
+  // for an id added later. False, and nothing changes, when another command already holds the chord: the caller
+  // asks the user, then unbinds that command first.
+  bool setShortcut(std::string_view id, std::optional<KeyChord> chord);
+  // The first command whose shortcut or alternate is exactly this chord, or nullptr.
+  [[nodiscard]] const AppCommand* holder(const KeyChord& chord) const;
+
   [[nodiscard]] const AppCommand* find(std::string_view id) const;
   [[nodiscard]] bool isEnabled(std::string_view id) const;
   // Runs an enabled command. False when the id is unknown or the command is disabled.
@@ -46,5 +54,6 @@ public:
 
 private:
   std::vector<AppCommand> m_commands;
+  std::map<std::string, std::optional<KeyChord>, std::less<>> m_overrides; // by command id
   std::vector<std::pair<std::string, std::string>> m_groupTitles;
 };

@@ -29,6 +29,9 @@ namespace {
 
 void CommandTable::add(AppCommand command) {
   remove(command.id);
+  if (const auto chosen = m_overrides.find(command.id); chosen != m_overrides.end()) {
+    command.shortcut = chosen->second;
+  }
   for (std::optional<KeyChord>* slot : {&command.shortcut, &command.alternate}) {
     if (!slot->has_value()) {
       continue;
@@ -48,6 +51,26 @@ void CommandTable::add(AppCommand command) {
 
 void CommandTable::remove(std::string_view id) {
   std::erase_if(m_commands, [&](const AppCommand& c) { return c.id == id; });
+}
+
+const AppCommand* CommandTable::holder(const KeyChord& chord) const {
+  const auto it = std::ranges::find_if(m_commands, [&](const AppCommand& c) { return holds(c, chord.sym, chord.modifiers); });
+  return it == m_commands.end() ? nullptr : &*it;
+}
+
+bool CommandTable::setShortcut(std::string_view id, std::optional<KeyChord> chord) {
+  if (chord.has_value()) {
+    const AppCommand* other = holder(*chord);
+    if (other != nullptr && other->id != id) {
+      return false;
+    }
+  }
+  m_overrides.insert_or_assign(std::string(id), chord);
+  const auto it = std::ranges::find_if(m_commands, [&](const AppCommand& c) { return c.id == id; });
+  if (it != m_commands.end()) {
+    it->shortcut = chord;
+  }
+  return true;
 }
 
 const AppCommand* CommandTable::find(std::string_view id) const {

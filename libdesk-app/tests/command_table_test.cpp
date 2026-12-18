@@ -59,5 +59,51 @@ int main() {
   canRedo = false;
   expect(!table.run("edit.redo") && !table.isEnabled("edit.redo"), "run() honours enabled");
 
+  CommandTable keys;
+  int find = 0;
+  int save = 0;
+  const KeyChord ctrlF{XKB_KEY_f, KeyMod::Ctrl};
+  const KeyChord ctrlS{XKB_KEY_s, KeyMod::Ctrl};
+  const KeyChord ctrlG{XKB_KEY_g, KeyMod::Ctrl};
+  const auto addFind = [&] {
+    keys.add({.id = "edit.find", .label = "Find", .shortcut = ctrlF, .run = [&] { ++find; }});
+  };
+  addFind();
+  keys.add({.id = "file.save", .label = "Save", .shortcut = ctrlS, .run = [&] { ++save; }});
+  keys.add({.id = "view.zoom-in", .label = "Zoom In", .shortcut = KeyChord{XKB_KEY_plus, KeyMod::Ctrl}, .run = [] {},
+            .alternate = KeyChord{XKB_KEY_equal, KeyMod::Ctrl}});
+
+  expect(keys.holder(ctrlF) == keys.find("edit.find"), "holder() names the command holding a chord");
+  expect(keys.holder(KeyChord{XKB_KEY_F, KeyMod::Ctrl}) == keys.find("edit.find"), "holder() ignores the case of a letter");
+  expect(keys.holder(KeyChord{XKB_KEY_f, KeyMod::Ctrl | KeyMod::Shift}) == nullptr, "holder() needs the same modifiers");
+  expect(keys.holder(ctrlG) == nullptr, "holder() of a free chord is null");
+  expect(keys.holder(KeyChord{XKB_KEY_equal, KeyMod::Ctrl}) == keys.find("view.zoom-in"), "holder() sees an alternate chord");
+
+  expect(keys.setShortcut("edit.find", ctrlG), "a free chord can be taken");
+  expect(!keys.handleKey(XKB_KEY_f, KeyMod::Ctrl), "the old chord no longer runs the command");
+  expect(keys.handleKey(XKB_KEY_g, KeyMod::Ctrl) && find == 1, "the new chord runs the command");
+  expect(keys.find("edit.find")->shortcut == ctrlG, "the table shows the new shortcut");
+
+  expect(!keys.setShortcut("edit.find", ctrlS), "a chord another command holds is refused");
+  expect(keys.find("edit.find")->shortcut == ctrlG && keys.find("file.save")->shortcut == ctrlS,
+         "a refused rebind changes nothing");
+  expect(keys.setShortcut("edit.find", ctrlG), "setting the chord a command already holds succeeds");
+
+  expect(keys.setShortcut("file.save", std::nullopt), "a command can be unbound");
+  expect(!keys.find("file.save")->shortcut.has_value() && !keys.handleKey(XKB_KEY_s, KeyMod::Ctrl) && save == 0,
+         "an unbound command takes no key");
+  expect(keys.setShortcut("edit.find", ctrlS), "a chord freed by unbinding can be taken");
+  expect(keys.handleKey(XKB_KEY_s, KeyMod::Ctrl) && find == 2 && save == 0, "the freed chord runs the new owner");
+
+  addFind();
+  expect(keys.find("edit.find")->shortcut == ctrlS, "a user's shortcut survives add() of the same id");
+  keys.add({.id = "file.save", .label = "Save", .shortcut = ctrlG, .run = [&] { ++save; }});
+  expect(!keys.find("file.save")->shortcut.has_value(), "an unbound command's default is not restored by add()");
+  keys.add({.id = "file.open", .label = "Open", .shortcut = ctrlF, .run = [] {}});
+  expect(keys.setShortcut("file.later", ctrlF) == false, "a chord held by a command is refused for an id not added yet");
+  expect(keys.setShortcut("file.later", KeyChord{XKB_KEY_l, KeyMod::Ctrl}), "an override can be set before the command exists");
+  keys.add({.id = "file.later", .label = "Later", .shortcut = ctrlS, .run = [] {}});
+  expect(keys.find("file.later")->shortcut == KeyChord{XKB_KEY_l, KeyMod::Ctrl}, "an override applies to a command added later");
+
   return g_failures == 0 ? 0 : 1;
 }
