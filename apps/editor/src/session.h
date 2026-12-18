@@ -2,6 +2,9 @@
 
 #include "core/timer_manager.h"
 #include "app/state_store.h"
+#include "editorconfig.h"
+#include "indentation.h"
+#include "settings.h"
 #include "storage.h"
 
 #include <map>
@@ -29,7 +32,9 @@ namespace editor {
     std::uintmax_t chunk = 0;
     bool modified = false, readOnly = false, bom = false, saving = false, failed = false;
     bool preview = false, split = false, proseFont = false;
-    int indent = 2;
+    std::optional<IndentRule> indentPick, detected;
+    EditorConfig editorconfig;
+    ResolvedIndent indent;
     using Symbols=std::vector<std::pair<std::string,std::size_t>>;
     Symbols symbols;
     Timer outlineTimer;
@@ -60,6 +65,11 @@ namespace editor {
     using Tab = std::shared_ptr<Page>;
     Session(Path directory,StateStore& state) : m_folder(std::move(directory)),m_store(state) {}
     void viewChanged();
+    void setSettings(EditorSettings settings);
+    [[nodiscard]] const EditorSettings& settings() const { return m_settings; }
+    // The tab's language, or its indentation rule (nullopt drops the pick); both re-resolve the indentation.
+    void setLanguage(const Tab& tab, std::string language);
+    void pickIndent(const Tab& tab, std::optional<IndentRule> rule);
     void restore();
     void startWait(WaitRequest& wait);
     struct Project {
@@ -120,6 +130,8 @@ namespace editor {
     void continueExit();
     bool contains(const Tab& tab) const;
     void saveView();
+    void refreshIndent(Page& page) const;
+    EditorSettings m_settings;
     Path m_folder;
     StateStore& m_store;
     Timer m_viewTimer;

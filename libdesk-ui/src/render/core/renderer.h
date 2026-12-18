@@ -51,6 +51,8 @@ struct TextFont {
   std::uint32_t gradientTo = 0;
   // Wrapped text: a paragraph's continuation rows start under its leading whitespace (code views).
   bool hangWraps = false;
+  // Columns a tab character spans, in advances of a space of this font; 0 = Pango's default of 8.
+  int tabWidth = 0;
 
   bool operator==(const TextFont&) const = default;
 };

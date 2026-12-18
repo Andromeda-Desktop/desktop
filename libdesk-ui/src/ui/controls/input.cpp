@@ -640,6 +640,15 @@ void Input::setHangWraps(bool hang) {
   markTextContentChanged();
 }
 
+void Input::setTabWidth(int columns) {
+  columns = std::max(0, columns);
+  if (m_label == nullptr || m_label->font().tabWidth == columns) {
+    return;
+  }
+  m_label->setTabWidth(columns);
+  markTextContentChanged();
+}
+
 void Input::setMinLayoutWidth(float width) {
   const float next = std::max(0.0F, width);
   if (m_minLayoutWidth == next) {

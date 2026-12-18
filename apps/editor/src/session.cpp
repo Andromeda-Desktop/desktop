@@ -53,6 +53,29 @@ namespace editor {
       page->symbolVersion=page->buffer->revision();
     }
 
+    // Worker thread: the file-derived inputs of the indentation chain. `.editorconfig` is read only when it is on.
+    void gatherIndent(Page& page,const Path& path) {
+      constexpr std::size_t headBytes=64*1024;
+      const auto text=page.buffer->text();
+      auto count=std::min(text.size(),headBytes);
+      while (!text.boundary(count)) --count;
+      page.detected=detectIndent(text.read(0,count));
+      page.editorconfig=path.empty() ? EditorConfig{} : editorConfigFor(path);
+    }
+
+    std::optional<IndentRule> indentPickOf(const Json& entry) {
+      const auto it=entry.find("indentPick");
+      if (it==entry.end() || !it->is_object()) return std::nullopt;
+      const auto style=it->find("style");
+      const auto width=it->find("width");
+      if (style==it->end() || width==it->end() || !style->is_string() || !width->is_number_integer()) return std::nullopt;
+      const auto name=style->get<std::string>();
+      const auto columns=width->get<long long>();
+      if ((name!="tabs" && name!="spaces") || columns<SettingsLimits::kIndentWidthMin ||
+          columns>SettingsLimits::kIndentWidthMax) return std::nullopt;
+      return IndentRule{name=="tabs" ? IndentStyle::Tabs : IndentStyle::Spaces,static_cast<int>(columns)};
+    }
+
     bool projectPath(const Path& root,const Path& path) {
       if (!root.is_absolute() || root==root.root_path() || root!=root.lexically_normal() || path!=path.lexically_normal()) return false;
       const auto rel=path.lexically_relative(root);
@@ -200,10 +223,36 @@ namespace editor {
     if (redraw) redraw();
   }
 
+  void Session::refreshIndent(Page& page) const {
+    page.indent=resolveIndent(m_settings,page.language,page.indentPick,page.editorconfig,page.detected);
+  }
+
+  void Session::setSettings(EditorSettings settings) {
+    if (settings==m_settings) return;
+    m_settings=std::move(settings);
+    for (const auto& t : m_tabs) refreshIndent(*t);
+    if (redraw) redraw();
+  }
+
+  void Session::setLanguage(const Tab& tab,std::string language) {
+    tab->language=std::move(language);
+    refreshIndent(*tab);
+    viewChanged();
+    if (redraw) redraw();
+  }
+
+  void Session::pickIndent(const Tab& tab,std::optional<IndentRule> rule) {
+    tab->indentPick=rule;
+    refreshIndent(*tab);
+    viewChanged();
+    if (redraw) redraw();
+  }
+
   void Session::create() {
     if (m_wait) return;
     auto tab = std::make_shared<Page>();
     tab->journal = draftPath(m_folder);
+    refreshIndent(*tab);
     m_tabs.push_back(tab);
     focus(tab);
   }
@@ -221,12 +270,16 @@ namespace editor {
     Json views=Json::array();
     for (const auto& t : m_tabs) {
       if (t->path.empty() && !t->modified) continue;
-      views.push_back({{"path",t->path.string()},{"active",t==m_active},{"chunk",t->chunk},
-                       {"tag",t->original.tag},{"identity",t->original.identity},{"digest",t->original.digest},
-                       {"split",t->split},{"secondary",t->secondary},{"preview",t->preview},
-                       {"indent",t->indent},{"prose",t->proseFont},{"language",t->language},
-                       {"dirty",t->modified},{"sequence",t->sequence},{"journal",t->journal.filename().string()},
-                       {"primary",position(t->view,t->viewport)},{"other",position(t->other,t->otherViewport)}});
+      Json view={{"path",t->path.string()},{"active",t==m_active},{"chunk",t->chunk},
+                 {"tag",t->original.tag},{"identity",t->original.identity},{"digest",t->original.digest},
+                 {"split",t->split},{"secondary",t->secondary},{"preview",t->preview},
+                 {"prose",t->proseFont},{"language",t->language},
+                 {"dirty",t->modified},{"sequence",t->sequence},{"journal",t->journal.filename().string()},
+                 {"primary",position(t->view,t->viewport)},{"other",position(t->other,t->otherViewport)}};
+      if (t->indentPick)
+        view["indentPick"]={{"style",t->indentPick->style==IndentStyle::Tabs ? "tabs" : "spaces"},
+                            {"width",t->indentPick->width}};
+      views.push_back(std::move(view));
     }
     // The existing app state store owns durability and retries for the index. Never persist text here.
     m_store.set("/editor/views",std::move(views));
@@ -260,6 +313,7 @@ namespace editor {
         t->buffer=std::make_shared<desk::text::Document>(std::move(draft->text));
         t->symbols=outline(t->buffer->text());
         t->symbolVersion=t->buffer->revision();
+        if (!t->path.empty()) gatherIndent(*t,t->path);
         t->modified=true;
         t->notice="Draft recovered. The original file is unchanged.";
         recovered.push_back(t);
@@ -304,6 +358,7 @@ namespace editor {
             tab->encoding=raw->encoding;
             tab->language=language(path,raw->text);
             indexDocument(tab,std::move(raw->text));
+            gatherIndent(*tab,path);
             restored->push_back(tab);
             if (entry.value("active",false)) *active=tab;
             if (tab->original.identity!=entry.value("identity","") || tab->original.digest!=entry.value("digest","") ||
@@ -317,7 +372,7 @@ namespace editor {
           tab->preview=!tab->split && entry.value("preview",false);
           tab->proseFont=entry.value("prose",false);
           tab->language=entry.value("language",tab->language);
-          tab->indent=std::clamp(entry.value("indent",2),0,8);
+          tab->indentPick=indentPickOf(entry);
           restorePosition(entry.at("primary"),tab->buffer->text(),tab->view,tab->viewport);
           restorePosition(entry.at("other"),tab->buffer->text(),tab->other,tab->otherViewport);
         } catch (const Json::exception&) {ok=false;}
@@ -327,7 +382,10 @@ namespace editor {
     },[self=weak_from_this(),restored,active](bool ok){
       if (auto s=self.lock()) {
         s->m_restoring=false;
-        for (auto& tab:*restored) s->m_tabs.push_back(std::move(tab));
+        for (auto& tab:*restored) {
+          s->refreshIndent(*tab);
+          s->m_tabs.push_back(std::move(tab));
+        }
         if (!s->m_active && !s->m_tabs.empty()) s->m_active=*active ? *active : s->m_tabs.front();
         if (!ok) s->warning="Some session files could not be restored. Drafts were not removed.";
         if (s->redraw) s->redraw();
@@ -410,6 +468,7 @@ namespace editor {
       if (!*result) return false;
       auto& raw = (**result).text;
       indexDocument(data,std::move(raw));
+      gatherIndent(*data,path);
       return true;
     }, [self = weak_from_this(), path, into, result, data,projectRoot](bool ok) {
       auto s = self.lock();
@@ -448,11 +507,14 @@ namespace editor {
         tab->symbolVersion=data->symbolVersion;
         tab->other={};
       }
+      tab->detected=data->detected;
+      tab->editorconfig=data->editorconfig;
       tab->readOnly = loaded.readOnly;
       tab->bom = loaded.bom;
       tab->encoding = loaded.encoding;
       tab->ending = loaded.ending;
       tab->language = language(path, tab->buffer->text().read(0, 256));
+      s->refreshIndent(*tab);
       tab->view = {};
       tab->activeView()={loaded.cursor,loaded.cursor};
       tab->viewport.reset();
@@ -689,6 +751,7 @@ namespace editor {
         tab->encoding=loaded->encoding;
         tab->language=language(path,loaded->text);
         indexDocument(tab,std::move(loaded->text));
+        gatherIndent(*tab,path);
         scan({tab,path,tab->buffer->text(),{},false});
       }
       return resolved(dir);
@@ -710,6 +773,7 @@ namespace editor {
     if (!entry.opened) {
       if (std::ranges::any_of(m_tabs,[&](const auto& t){return t->path==entry.path;})) return;
       entry.tab->journal=draftPath(m_folder);
+      refreshIndent(*entry.tab);
       m_tabs.push_back(entry.tab);
       entry.opened=true;
     }
@@ -737,6 +801,7 @@ namespace editor {
       auto& tab=entry.tab;
       if (!entry.opened) {
         tab->journal=draftPath(m_folder);
+        refreshIndent(*tab);
         m_tabs.push_back(tab);
       }
       if (tab->buffer->replaceMany(entry.hits,plan->replacement,tab->activeView())) {

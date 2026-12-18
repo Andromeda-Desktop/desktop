@@ -339,9 +339,11 @@ namespace editor {
       const auto& pick=labels[static_cast<std::size_t>(selected-1)];
       if (slot==1) {
         t->proseFont=pick=="Markdown · UI font";
-        t->language=t->proseFont ? "Markdown" : pick;
+        m_session->setLanguage(t,t->proseFont ? "Markdown" : pick);
       }
-      if (slot==2) t->indent=pick=="Tabs" ? 0 : pick.front()-'0';
+      if (slot==2)
+        m_session->pickIndent(t,pick=="Tabs" ? IndentRule{IndentStyle::Tabs,t->indent.width}
+                                             : IndentRule{IndentStyle::Spaces,pick.front()-'0'});
       if (slot==3) {
         const auto encoding=selected==3 ? Encoding::Utf16LE : selected==4 ? Encoding::Utf16BE : Encoding::Utf8;
         const bool mark=selected!=1;
@@ -414,7 +416,7 @@ namespace editor {
     const auto language=m_terseChip && t->language=="Markdown" ? "MD" :
                         m_terseChip && t->language=="Plain text" ? "Text" : t->language;
     const std::string labels[]{position(t->buffer->text(),t->activeView(),m_terseChip),language,
-        t->indent==0 ? "Tabs" : std::to_string(t->indent)+(m_terseChip ? "sp" : " spaces"),
+        t->indent.style==IndentStyle::Tabs ? "Tabs" : std::to_string(t->indent.width)+(m_terseChip ? "sp" : " spaces"),
         t->encoding==Encoding::Utf16LE ? "UTF-16 LE" : t->encoding==Encoding::Utf16BE ? "UTF-16 BE" :
         t->bom ? "UTF-8 BOM" : "UTF-8",t->ending};
     constexpr const char* titles[]{"Go to line","Language","Indentation","Encoding","Line ending"};
@@ -451,6 +453,7 @@ namespace editor {
     const auto family=prose ? std::string{} : std::string(Tokens::fontMono);
     field->setFontFamily(family);
     field->setHangWraps(true);
+    field->setTabWidth(t->indent.tabWidth);
     field->setFontSize(fontSize);
     const auto gutterWidth=std::min(width/5,Tokens::sizeControlM*s);
     auto group=ui::row({.align=FlexAlign::Stretch,.clipChildren=true,.width=width,.flexGrow=1.0F});
@@ -504,7 +507,8 @@ namespace editor {
     group->addChild(ui::node({.width=gutterWidth}));
     field->onCommand([this,t,input](auto k,auto mods){
       if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
-        const auto indent=t->indent==0 ? std::string("\t") : std::string(static_cast<std::size_t>(t->indent),' ');
+        const auto indent=t->indent.style==IndentStyle::Tabs ? std::string("\t")
+                                                             : std::string(static_cast<std::size_t>(t->indent.width),' ');
         input->textInputApplyEdit({.commitText=indent,.hasCommitText=true});
         return true;
       }
@@ -630,6 +634,7 @@ namespace editor {
       auto disk=std::make_unique<desk::text::DocumentInput>(t->comparison,t->view,true);
       disk->setFontFamily(std::string(Tokens::fontMono));
       disk->setHangWraps(true);
+      disk->setTabWidth(t->indent.tabWidth);
       disk->setFontSize(Tokens::typeMono.size*s);
       disk->setMarkup(syntax(t->language,true,[this,view=disk.get()]{
         if (!m_window) return;

@@ -125,6 +125,15 @@ void Label::setHangWraps(bool hang) {
   dropMeasureCache();
 }
 
+void Label::setTabWidth(int columns) {
+  columns = std::max(0, columns);
+  if (m_textNode->font().tabWidth == columns) {
+    return;
+  }
+  m_textNode->setTabWidth(columns);
+  dropMeasureCache();
+}
+
 void Label::setTracking(std::optional<float> em) {
   m_textNode->setTracking(em);
   dropMeasureCache();

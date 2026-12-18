@@ -6,6 +6,7 @@
 #include "render/scene/node.h"
 #include "util/secure_wipe.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -84,6 +85,15 @@ public:
       return;
     }
     m_font.hangWraps = hang;
+    markContentDirty();
+  }
+
+  void setTabWidth(int columns) {
+    columns = std::max(0, columns);
+    if (m_font.tabWidth == columns) {
+      return;
+    }
+    m_font.tabWidth = columns;
     markContentDirty();
   }
 

@@ -285,6 +285,34 @@ namespace {
     }
     return 0;
   }
+
+  // A tab character spans TextFont::tabWidth space advances, and the caret stops follow the drawn tab.
+  int tabWidthCase(CairoTextRenderer& renderer) {
+    TextFont font{FontWeight::Normal};
+    font.family = "monospace";
+    constexpr float width = 1000.0F;
+    const float advance = stopsOf(renderer, "  ", width, font)[2].x / 2.0F;
+    if (advance < 1.0F) {
+      std::println(stderr, "cairo_text_renderer_test: FAIL: space advance {}", advance);
+      return 1;
+    }
+    for (const auto [columns, expected] : {std::pair{0, 8}, std::pair{2, 2}, std::pair{4, 4}, std::pair{8, 8}}) {
+      font.tabWidth = columns;
+      for (const bool hang : {false, true}) {
+        font.hangWraps = hang;
+        const auto stops = stopsOf(renderer, "\tx", width, font);
+        const auto twice = stopsOf(renderer, "\t\tx", width, font);
+        if (std::abs(stops[1].x - expected * advance) > 0.5F || std::abs(twice[2].x - 2 * expected * advance) > 0.5F) {
+          std::println(
+              stderr, "cairo_text_renderer_test: FAIL: tabWidth {} hang {} puts x at {} and {}, want {} and {}", columns,
+              hang, stops[1].x, twice[2].x, expected * advance, 2 * expected * advance
+          );
+          return 1;
+        }
+      }
+    }
+    return 0;
+  }
 }  // namespace
 
 int main() {
@@ -304,6 +332,9 @@ int main() {
     return rc;
   }
   if (const int rc = hangWrapsCase(renderer); rc != 0) {
+    return rc;
+  }
+  if (const int rc = tabWidthCase(renderer); rc != 0) {
     return rc;
   }
   return wrappingBoundaryCase(renderer);

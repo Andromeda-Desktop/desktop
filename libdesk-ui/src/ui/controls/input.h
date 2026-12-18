@@ -69,6 +69,8 @@ public:
   void setFontFamily(std::string family);
   // Wrapped rows start under their line's leading whitespace (code).
   void setHangWraps(bool hang);
+  // A tab character spans this many space advances; 0 = the default of 8.
+  void setTabWidth(int columns);
   void setMinLayoutWidth(float width);
   void setTextAlign(TextAlign align);
   void setOnChange(std::function<void(const std::string&)> callback);

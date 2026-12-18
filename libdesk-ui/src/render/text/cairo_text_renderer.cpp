@@ -93,6 +93,7 @@ void setGrayscaleFontOptions(PangoContext* context) {
     hashCombine(seed, std::hash<std::string>{}(font.variations));
     hashCombine(seed, std::hash<std::uint64_t>{}((std::uint64_t{font.gradientFrom} << 32U) | font.gradientTo));
     hashCombine(seed, std::hash<bool>{}(font.hangWraps));
+    hashCombine(seed, std::hash<int>{}(font.tabWidth));
     return seed;
   }
 
@@ -485,6 +486,7 @@ void CairoTextRenderer::clearCaches() {
   m_cache.clear();
   wipeAndClear(m_metricsCache);
   m_fontMetricsCache.clear();
+  m_spaceAdvanceCache.clear();
   dropShaped(m_shaped);
   dropShaped(m_shapedOld);
   m_shapedLayouts = 0;
@@ -628,6 +630,30 @@ PangoFontDescription* CairoTextRenderer::newFontDescription(const TextFont& font
   return desc;
 }
 
+int CairoTextRenderer::spaceAdvance(float contentScale, float fontSize, const TextFont& font) const {
+  FontMetricsKey key;
+  key.font = font;
+  key.font.tabWidth = 0;
+  key.sizeBits = sizeKey(fontSize);
+  key.scaleBits = scaleKey(contentScale);
+  if (auto it = m_spaceAdvanceCache.find(key); it != m_spaceAdvanceCache.end()) {
+    return it->second;
+  }
+  PangoLayout* layout = pango_layout_new(m_pangoContext);
+  PangoFontDescription* desc = newFontDescription(font, std::max(1.0F, fontSize * contentScale), fontSize);
+  pango_layout_set_font_description(layout, desc);
+  pango_font_description_free(desc);
+  pango_layout_set_text(layout, " ", 1);
+  PangoRectangle logical;
+  pango_layout_get_extents(layout, nullptr, &logical);
+  g_object_unref(layout);
+  if (m_spaceAdvanceCache.size() >= kMaxFontMetricsEntries) {
+    m_spaceAdvanceCache.clear();
+  }
+  m_spaceAdvanceCache.emplace(std::move(key), logical.width);
+  return logical.width;
+}
+
 PangoLayout* CairoTextRenderer::buildLayout(
     float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
     int maxLines, TextAlign align, TextEllipsize ellipsize, bool useMarkup
@@ -700,6 +726,16 @@ PangoLayout* CairoTextRenderer::buildLayout(
       const int lineBudget = std::min(maxLines, kHardMaxLines);
       pango_layout_set_height(layout, -lineBudget);
       pango_layout_set_ellipsize(layout, pangoEllipsize);
+    }
+  }
+
+  if (font.tabWidth > 0) {
+    const int advance = spaceAdvance(contentScale, fontSize, font);
+    if (advance > 0) {
+      PangoTabArray* tabs = pango_tab_array_new(1, FALSE);
+      pango_tab_array_set_tab(tabs, 0, PANGO_TAB_LEFT, advance * font.tabWidth);
+      pango_layout_set_tabs(layout, tabs);
+      pango_tab_array_free(tabs);
     }
   }
 

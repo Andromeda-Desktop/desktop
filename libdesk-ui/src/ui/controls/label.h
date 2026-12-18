@@ -48,6 +48,8 @@ public:
   void setFontFeatures(std::string features);
   // Wrapped rows start under their paragraph's leading whitespace (code).
   void setHangWraps(bool hang);
+  // A tab character spans this many space advances; 0 = the default of 8.
+  void setTabWidth(int columns);
   // Letter spacing in em; nullopt = the Inter dynamic tracking.
   void setTracking(std::optional<float> em);
   // Glyph outlines only, `em` wide; 0 = filled glyphs.
