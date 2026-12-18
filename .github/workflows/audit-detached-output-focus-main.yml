@@ -1,4 +1,4 @@
-name: Native detached-output focus candidate
+name: Exact combined #170 and #180 routing verification
 on:
   push:
     branches: [ci/audit-detached-output-focus-main]
@@ -7,26 +7,43 @@ permissions:
   contents: read
 jobs:
   native:
-    name: "exact main plus one focus fix"
+    name: "combined tree: output focus and deferred-activation ownership"
     runs-on: ubuntu-latest
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f238f65136311658265c0a2512d999a582fe1322
+          ref: aa46aa2f40d342628376cd0782465978e872c8b6
           path: source
-          fetch-depth: 2
+          fetch-depth: 1
           persist-credentials: false
-      - name: Stage native checks without changing product source
-        env:
-          EXACT_PRODUCT: f238f65136311658265c0a2512d999a582fe1322
+      - name: Construct and verify immutable combined source without pushing product refs
         run: |
           set -euo pipefail
-          test "$(git -C source rev-parse HEAD)" = "$EXACT_PRODUCT"
-          test "$(git -C source rev-parse HEAD^)" = 6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
-          test "$(git -C source show --pretty=format: --name-only HEAD | sed '/^$/d')" = compositor/src/view/view_lifecycle.cpp
+          a=aa46aa2f40d342628376cd0782465978e872c8b6
+          b=f238f65136311658265c0a2512d999a582fe1322
+          main=74d55906c30d5505fbde4f33e6c9c7937f289efa
+          base=6d2a51a8f4136dbb9aa28eda44ea5c3668a29848
+          expected=9a84d32c24c2fc8e4fd648db240b3dd4f4a730a2
+          test "$(git -C source rev-parse HEAD)" = "$a"
+          git -C source cat-file -p "$a" | grep -Fx "parent $main"
+          git -C source -c protocol.version=2 fetch --no-tags --depth=1 --no-recurse-submodules origin "$b" "$base"
+          git -C source cat-file -p "$b" | grep -Fx "parent $base"
+          test "$(git -C source rev-parse "$a^{tree}")" = 8a6915072a825017c4dc0d8cfa32cb560ab0b0f2
+          test "$(git -C source rev-parse "$b^{tree}")" = e40fe6581b4ec948b227948289bcc7906807c84d
+          result=$(git -C source merge-tree --write-tree --merge-base="$base" "$a" "$b")
+          test "$result" = "$expected"
+          test "$(git -C source diff --name-only "$a" "$result")" = compositor/src/view/view_lifecycle.cpp
+          git -C source diff --check "$a" "$result"
+          local_commit=$(git -C source -c user.name='Andromeda CI fixture' -c user.email='ci-fixture@users.noreply.github.com' \
+            commit-tree "$result" -p "$a" -p "$b" -m 'Local verification tree only (never pushed)')
+          git -C source checkout --detach "$local_commit"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$expected"
           mkdir -p fixture/session fixture/protocol fixture/workspace fixture/output evidence
-          git -C source show -s --format='commit=%H tree=%T%n%s' HEAD | tee evidence/product-ref.txt
+          printf 'main=%s\n170=%s\n180=%s\ncommon-base=%s\ncombined-tree=%s\n' "$main" "$a" "$b" "$base" "$result" | tee evidence/product-ref.txt
+      - name: Stage established native fixtures unchanged
+        run: |
+          set -euo pipefail
           for check in \
             session/spawn_activation_outputs \
             protocol/session_lock_output_focus \
@@ -183,7 +200,9 @@ jobs:
             -v "$PWD/source:/src" -w /src audited-workspace bash -euxc '
               meson setup --buildtype=debug -Dtests=enabled -Dtest_ipc=enabled --force-fallback-for=wlroots-0.20,libliftoff \
                 -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
-              ninja -j4 -C compositor/build-debug andromeda harness-clients
+              ninja -j4 -C compositor/build-debug andromeda harness-clients tests/deferred-activation-test
+              test -x compositor/build-debug/tests/deferred-activation-test
+              compositor/build-debug/tests/deferred-activation-test
               test -x compositor/build-debug/tests/pointer-client
               test -x compositor/build-debug/tests/unmap-client
               test -x compositor/build-debug/tests/lock-client
@@ -203,6 +222,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: detached-output-focus-native-proof
+          name: audit-170-180-exact-combined-routing-proof
           path: evidence/
           if-no-files-found: ignore
