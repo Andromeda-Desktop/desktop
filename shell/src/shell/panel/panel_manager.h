@@ -209,7 +209,9 @@ public:
   // An activation token for a launch from the panel, so the launched app's window comes forward; empty without one.
   void requestActivationToken(std::string_view panelId, std::function<void(const std::string& token)> done) const;
   // A token for the click, touch or key press handled now, from the surface that took it, so the compositor lets an
-  // app window of this shell come forward. `done` gets "" without xdg-activation.
+  // app window of this shell come forward. A menu action runs after its popup is gone and the seat has forgotten
+  // it; the token then names a live surface of this shell, which the compositor needs to match the key's focus.
+  // `done` gets "" without xdg-activation.
   void requestUserActivationToken(std::function<void(std::string token)> done) const;
   // Runs `open` with the user's activation token when `userInput` asked for a window that is `windowOpen`, else at
   // once with "". The window itself decides what a token does: it only brings an existing window forward.
@@ -307,6 +309,7 @@ private:
   void applyKeyboardRelaxation(LayerShellKeyboard mode);
   void addFocusGrabWhitelistSurfaces(FocusGrab& grab, wl_surface* excludedSurface);
   [[nodiscard]] bool isFocusGrabWhitelistSurface(wl_surface* surface) const;
+  [[nodiscard]] wl_surface* liveShellSurface() const;
   void deactivateOutsideClickHandlers();
   void applyAttachedReveal(float progress);
   void applyDetachedReveal(float progress);
