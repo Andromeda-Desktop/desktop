@@ -26,7 +26,8 @@ public:
   struct Hooks {
     std::function<std::vector<int>()> trayPids;               // PIDs that own a StatusNotifierItem
     std::function<std::set<ShellFeature>()> enabledFeatures; // shell features that make helpers redundant
-    std::function<void(const std::string& rowKey)> showActivity;
+    // The token is the user's click on the notification; an open Activity window comes forward with it.
+    std::function<void(const std::string& rowKey, const std::string& activationToken)> showActivity;
     std::function<bool()> enabled; // system.background.warn
     std::function<BackgroundThresholds()> thresholds;
     std::function<void()> sampled; // after each check's sample, warning on or off (Activity history)
@@ -84,7 +85,7 @@ private:
   [[nodiscard]] std::vector<SystemdUnit> rowUnits(const std::string& rowKey) const;
   std::vector<Finding> evaluate() const;
   void notify(std::vector<Finding> findings);
-  void onAction(std::uint32_t id, const std::string& action);
+  void onAction(std::uint32_t id, const std::string& action, const std::string& activationToken);
 
   ActivityMonitor& m_activity;
   ActivityActions& m_actions;

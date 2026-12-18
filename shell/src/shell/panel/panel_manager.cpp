@@ -2517,10 +2517,27 @@ void PanelManager::requestUserActivationToken(std::function<void(std::string tok
     done({});
     return;
   }
-  wl_surface* const surface = m_platform->wayland().lastInputSource() == InputSource::Keyboard
+  wl_surface* surface = m_platform->wayland().lastInputSource() == InputSource::Keyboard
       ? m_platform->lastKeyboardSurface()
       : m_platform->lastPointerSurface();
+  if (surface == nullptr) {
+    surface = liveShellSurface();
+  }
   m_platform->requestActivationTokenAsync(surface, {}, std::move(done));
+}
+
+wl_surface* PanelManager::liveShellSurface() const {
+  if (m_wlSurface != nullptr) {
+    return m_wlSurface;
+  }
+  if (m_focusGrabBarSurfacesProvider) {
+    for (wl_surface* surface : m_focusGrabBarSurfacesProvider()) {
+      if (surface != nullptr) {
+        return surface;
+      }
+    }
+  }
+  return nullptr;
 }
 
 void PanelManager::openWindowFromInput(
