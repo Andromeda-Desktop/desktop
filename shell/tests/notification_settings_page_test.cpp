@@ -5,14 +5,21 @@
 #include <vector>
 
 // A notification with the x-andromeda-settings-page hint opens that page on its default action; others do not.
+// A click's own activation token goes to the notification's owner, never to Settings.
 int main() {
   NotificationManager manager;
   std::vector<std::string> opened;
-  std::vector<std::string> tokens;
-  manager.setSettingsPageCallback([&opened, &tokens](const std::string& page, const std::string& token) {
+  std::vector<bool> userInput;
+  std::vector<std::string> ownerTokens;
+  manager.setSettingsPageCallback([&opened, &userInput](const std::string& page, bool fromUser) {
     opened.push_back(page);
-    tokens.push_back(token);
+    userInput.push_back(fromUser);
   });
+  manager.setActionInvokeCallback(
+      [&ownerTokens](uint32_t, const std::string&, const std::string& token, const std::string&) {
+        ownerTokens.push_back(token);
+      }
+  );
 
   const uint32_t update = manager.addOrReplace(NotificationRequest{
       .appName = "Software Update",
@@ -34,9 +41,8 @@ int main() {
   TEST_CHECK(opened.empty());
   TEST_CHECK(manager.invokeAction(update, "default", true));
   TEST_CHECK(opened.size() == 1 && opened[0] == "software-update");
-  TEST_CHECK(tokens[0].empty());
+  TEST_CHECK(!userInput[0]);
 
-  // A click carries its activation token; a command without input carries none.
   const uint32_t clicked = manager.addOrReplace(NotificationRequest{
       .appName = "Software Update",
       .summary = "Software Update",
@@ -45,7 +51,9 @@ int main() {
       .actions = {"default", "Open"},
       .settingsPage = "software-update",
   });
+  ownerTokens.clear();
   TEST_CHECK(manager.invokeAction(clicked, "default", "click-token", true));
-  TEST_CHECK(tokens.size() == 2 && tokens[1] == "click-token");
+  TEST_CHECK(userInput.size() == 2 && userInput[1]);
+  TEST_CHECK(ownerTokens.size() == 1 && ownerTokens[0] == "click-token");
   return 0;
 }
