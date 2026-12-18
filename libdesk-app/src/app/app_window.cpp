@@ -2806,6 +2806,16 @@ void AppWindow::dismissSheet() {
   m_sheetsLeaving.push_back(std::exchange(m_sheetBuilder, {}));
   m_sheetCancel = {};
   m_sheetHandoff = true;
+  // Input already queued behind the dismiss (a click right after Escape) reaches the window, and the card's buttons
+  // cannot run twice; a hand-off's rebuild makes fresh parts.
+  if (m_sheetCard != nullptr && m_sheetShade != nullptr) {
+    for (Node* part : {static_cast<Node*>(m_sheetScrim), m_sheetShade, m_sheetCard}) {
+      if (part != nullptr) {
+        part->setHitTestVisible(false);
+      }
+    }
+    m_input.setFocus(nullptr); // keys must not reach the leaving sheet's field (Enter twice = submit twice)
+  }
   // The next sheet may come in the same turn (a hand-off): only when none does, the card leaves on spring.close and
   // the scene drops it after.
   DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
@@ -2822,13 +2832,6 @@ void AppWindow::dismissSheet() {
       requestRebuild();
       return;
     }
-    // The window under a leaving sheet takes clicks again, and the card's buttons cannot run twice.
-    for (Node* part : {static_cast<Node*>(m_sheetScrim), m_sheetShade, m_sheetCard}) {
-      if (part != nullptr) {
-        part->setHitTestVisible(false);
-      }
-    }
-    m_input.setFocus(nullptr); // keys must not reach the leaving sheet's field (Enter twice = submit twice)
     MotionTraceLabel trace("window.sheet.close");
     m_sheetAnim = m_animations.drive(
         m_sheetAnim, m_sheetMix, 0.0F, Style::spring(Tokens::springClose),
