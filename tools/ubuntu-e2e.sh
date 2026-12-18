@@ -26,7 +26,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  xkb-data gdb systemd procps iproute2 tesseract-ocr tesseract-ocr-eng
+  xkb-data gdb systemd procps iproute2 tesseract-ocr tesseract-ocr-eng attr libnotify-bin libjpeg-turbo-progs python3-cairo bc xdg-desktop-portal
 # The container runs as the caller's uid; dbus-daemon and id need it in the passwd database.
 RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
 EOF
@@ -42,7 +42,7 @@ gpu=(-e WLR_RENDERER_FORCE_SOFTWARE=1)
 [[ -e /dev/dri/renderD128 ]] && gpu=(--device /dev/dri --group-add "$(stat -c %g /dev/dri/renderD128)")
 # quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-  -e NOCTALIA -e SCRIPTS="$scripts" "$IMAGE" bash -c '
+  -e NOCTALIA -e SCRIPTS="$scripts" -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
   set -o pipefail
   # A setup that failed halfway leaves a dir without build.ninja; remove it and set up again.
   { [ -f compositor/build-debug/build.ninja ] || { rm -rf compositor/build-debug &&
@@ -50,9 +50,18 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
         -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor; }
     [ -f shell/build-debug/build.ninja ] || { rm -rf shell/build-debug && meson setup --buildtype=debug shell/build-debug shell; }
     [ -f indexer/build/build.ninja ] || { rm -rf indexer/build && meson setup indexer/build indexer; }
+    # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
+    tools/build-libghostty.sh &&
+    for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do
+      [ -f $dir/build/build.ninja ] || { rm -rf $dir/build && meson setup --buildtype=debug $dir/build $dir; } || exit 10
+    done
+    [ -f andromeda-preview/build-debug/build.ninja ] || { rm -rf andromeda-preview/build-debug &&
+      meson setup --buildtype=debug andromeda-preview/build-debug andromeda-preview; }
     # -k0: one run shows every compile error, not only the first.
     meson compile -C compositor/build-debug --ninja-args=-k0 && meson compile -C shell/build-debug --ninja-args=-k0 &&
-      meson compile -C indexer/build
+      meson compile -C indexer/build &&
+      for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
+      meson compile -C andromeda-preview/build-debug && (cd system && cargo build)
   } > /src/build.log 2>&1 || exit 10
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
     meson test -C shell/build-debug --no-rebuild --print-errorlogs
