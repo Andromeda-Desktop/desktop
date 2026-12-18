@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <future>
 #include <map>
 #include <mutex>
 #include <span>
@@ -308,23 +309,29 @@ namespace {
     Queries queries;
     std::once_flag outlineOnce; // apart from the highlights: neither waits on the other's compile
     std::unique_ptr<Query> outline;
+    std::atomic<bool> outlineReady{false};
   };
   std::array<Compiled, grammars.size()> compiled;
+
+  bool hasOutline(std::size_t index) {
+    const auto* source = std::ranges::find(editor::queries::queries, grammars[index].language,
+                                           &editor::queries::Queries::language);
+    return source != std::end(editor::queries::queries) && !source->outline.empty();
+  }
 
   // Null when the language has no outline.scm or it does not compile (logged once).
   const Query* outlineQuery(std::size_t index) {
     auto& entry = compiled[index];
     std::call_once(entry.outlineOnce, [&] {
       const auto& grammar = grammars[index];
-      const auto* source = std::ranges::find(editor::queries::queries, grammar.language,
-                                             &editor::queries::Queries::language);
-      if (source == std::end(editor::queries::queries) || source->outline.empty()) return;
-      auto query = std::make_unique<Query>(grammar.parser(), source->outline, Query::Kind::Outline);
-      if (!query->error().empty()) {
-        kLog.warn("{} has no outline: outline.scm: {}", grammar.language, query->error());
-        return;
+      if (hasOutline(index)) {
+        const auto* source = std::ranges::find(editor::queries::queries, grammar.language,
+                                               &editor::queries::Queries::language);
+        auto query = std::make_unique<Query>(grammar.parser(), source->outline, Query::Kind::Outline);
+        if (query->error().empty()) entry.outline = std::move(query);
+        else kLog.warn("{} has no outline: outline.scm: {}", grammar.language, query->error());
       }
-      entry.outline = std::move(query);
+      entry.outlineReady = true;
     });
     return entry.outline.get();
   }
@@ -835,8 +842,10 @@ namespace editor {
     constexpr std::size_t maxSymbols = 512, maxLabel = 256;
     const auto index = grammarIndex(language);
     if (index == kNone) return Outline{};
-    const auto* query = outlineQuery(index);
-    if (query == nullptr) return Outline{};
+    if (!hasOutline(index)) return Outline{};
+    // The first outline of a language compiles its query (C++: ~100 ms) while the text parses.
+    std::future<const Query*> compiling;
+    if (!compiled[index].outlineReady) compiling = std::async(std::launch::async, outlineQuery, index);
     // The last document outlined keeps its tree: the next outline of it after an edit reparses only the change
     // (1 MB of C++: ~7 ms, against ~400 ms from scratch). One tree, whichever document was last.
     struct Last {
@@ -865,6 +874,8 @@ namespace editor {
     last.tree = std::move(parsed);
     if (!last.tree) return std::nullopt;
     last.text = text;
+    const auto* query = compiling.valid() ? compiling.get() : outlineQuery(index);
+    if (query == nullptr) return Outline{};
     const auto& tree = last.tree;
     std::uint32_t nameCapture = UINT32_MAX;
     for (std::uint32_t i = 0; i < ts_query_capture_count(query->get()); ++i)
@@ -874,12 +885,12 @@ namespace editor {
     ts_query_cursor_exec(cursor.get(), query->get(), ts_tree_root_node(tree.get()));
     std::map<std::size_t, std::string> lines; // by the line's first non-blank: one row per line, in text order
     TSQueryMatch match;
-    while (ts_query_cursor_next_match(cursor.get(), &match)) {
-      if (!query->accepts(match, text)) continue;
-      const auto* name = std::ranges::find(match.captures, match.captures + match.capture_count, nameCapture,
-                                           &TSQueryCapture::index);
-      if (name == match.captures + match.capture_count) continue;
-      const std::size_t at = std::min<std::size_t>(ts_node_start_byte(name->node), text.size());
+    std::uint32_t captured;
+    // Captures come in text order, so the first maxSymbols lines found are the ones kept and the rest go unvisited.
+    while (lines.size() < maxSymbols && ts_query_cursor_next_capture(cursor.get(), &match, &captured)) {
+      const auto& name = match.captures[captured];
+      if (name.index != nameCapture || !query->accepts(match, text)) continue;
+      const std::size_t at = std::min<std::size_t>(ts_node_start_byte(name.node), text.size());
       const auto before = text.substr(0, at).rfind('\n');
       auto first = before == std::string_view::npos ? 0 : before + 1;
       while (first < at && (text[first] == ' ' || text[first] == '\t')) ++first;
@@ -894,10 +905,7 @@ namespace editor {
       lines.emplace(first, line);
     }
     Outline out;
-    for (auto& [offset, label] : lines) {
-      if (out.size() == maxSymbols) break;
-      out.emplace_back(std::move(label), offset);
-    }
+    for (auto& [offset, label] : lines) out.emplace_back(std::move(label), offset);
     return out;
   }
 }
