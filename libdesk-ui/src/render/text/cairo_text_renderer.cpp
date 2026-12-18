@@ -1038,6 +1038,12 @@ CairoTextRenderer::Shaped CairoTextRenderer::shape(
     pango_layout_set_attributes(layout, lists[i]);
     pango_attr_list_unref(lists[i]);
     pango_layout_set_indent(layout, -runs[i].hang);
+    // Pango spaces a layout's lines after the first, so a block's first line takes the factor's extra here.
+    if (i > 0 && font.lineSpacing > 0.0F && pango_layout_get_line_count(layout) > 0) {
+      int lineHeight = 0;
+      pango_layout_line_get_height(pango_layout_get_line_readonly(layout, 0), &lineHeight);
+      y += static_cast<int>(std::lround(static_cast<double>(font.lineSpacing - 1.0F) * lineHeight));
+    }
     shaped.blocks.push_back(Shaped::Block{layout, begin, y});
     PangoRectangle logical;
     pango_layout_get_extents(layout, nullptr, &logical);

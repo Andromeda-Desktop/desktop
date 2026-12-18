@@ -18,6 +18,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/rect_node.h"
 #include "render/text/glyph_registry.h"
+#include "ui/controls/box.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -656,6 +657,47 @@ void Input::setLineSpacing(float factor) {
   }
   m_label->setLineSpacing(factor);
   markTextContentChanged();
+}
+
+float Input::paddingForTextWidth(float fieldWidth, float textWidth) noexcept {
+  return std::max(0.0F, (fieldWidth - textWidth) * 0.5F - kTextInnerInset);
+}
+
+void Input::setUnderlays(std::vector<Underlay> rects) {
+  const float fieldWidth = width();
+  const float fieldHeight = height();
+  std::erase_if(rects, [&](Underlay& rect) {
+    const float left = std::max(rect.x, 0.0F);
+    const float top = std::max(rect.y, 0.0F);
+    const float right = std::min(rect.x + rect.width, fieldWidth);
+    const float bottom = std::min(rect.y + rect.height, fieldHeight);
+    rect.x = left;
+    rect.y = top;
+    rect.width = right - left;
+    rect.height = bottom - top;
+    return rect.width <= 0.0F || rect.height <= 0.0F;
+  });
+  if (rects.empty() && m_underlays.empty()) {
+    return;
+  }
+  while (m_underlays.size() > rects.size()) {
+    (void)removeChild(m_underlays.back());
+    m_underlays.pop_back();
+  }
+  while (m_underlays.size() < rects.size()) {
+    auto box = std::make_unique<Box>();
+    box->setHitTestVisible(false);
+    m_underlays.push_back(static_cast<Box*>(insertChildAt(1, std::move(box))));
+  }
+  for (std::size_t i = 0; i < rects.size(); ++i) {
+    const Underlay& rect = rects[i];
+    Box* box = m_underlays[i];
+    box->setPosition(rect.x, rect.y);
+    box->setFrameSize(rect.width, rect.height);
+    box->setRadius(rect.radius);
+    box->setFill(rect.fill);
+  }
+  markPaintDirty();
 }
 
 void Input::setShowWhitespace(ShowWhitespace mode) {

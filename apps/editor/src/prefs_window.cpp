@@ -569,24 +569,30 @@ namespace editor {
     auto* input = field.get();
     if (page->viewport) field->reveal(selection, page->viewport);
     else field->reveal(selection);
-    field->setSize(std::max(0.0F, width - gutterWidth), bodyHeight);
+    auto* surface = m_window.surface();
+    ScaledRenderer measure(m_host.context(), surface ? surface->renderTarget().contentScale() : 1.0F);
+    const float advance = characterAdvance(style, measure);
+    const auto layout = fieldLayout(style, settings, advance, width, gutterWidth);
+    field->setSize(std::max(0.0F, width - layout.spacer), bodyHeight);
     field->setFlexGrow(1.0F);
     styleField(*field, style, settings, *page, [alive, self] {
       if (!alive.expired()) self->m_inspector.scheduleRefill();
     });
-    auto numbers = lineNumbers(style, settings, gutterWidth, bodyHeight);
+    field->setHorizontalPadding(layout.padding);
+    auto numbers = fieldChrome(style, settings, layout, advance, gutterWidth, bodyHeight);
     field->onViewport([alive, self, input, document = page->buffer, update = std::move(numbers.update)] {
       if (alive.expired()) return;
-      auto* surface = self->m_window.surface();
-      ScaledRenderer measure(self->m_host.context(), surface ? surface->renderTarget().contentScale() : 1.0F);
-      update(*input, *document, measure);
+      auto* target = self->m_window.surface();
+      ScaledRenderer renderer(self->m_host.context(), target ? target->renderTarget().contentScale() : 1.0F);
+      update(*input, *document, renderer);
     });
     auto body = ui::row({.align = FlexAlign::Stretch, .clipChildren = true, .width = width, .height = bodyHeight});
-    body->addChild(ui::node({.width = gutterWidth}));
+    body->addChild(ui::node({.width = layout.spacer}));
     body->addChild(std::move(field));
     auto gutter = std::move(numbers.node);
     gutter->setParticipatesInLayout(false);
     gutter->setSize(gutterWidth, bodyHeight);
+    gutter->setPosition(layout.gutterX, 0.0F);
     body->addChild(std::move(gutter));
     card->addChild(std::move(body));
 

@@ -350,6 +350,27 @@ namespace {
         }
       }
     }
+    // Paragraphs with different indents shape as separate blocks; every row still takes the factor.
+    constexpr std::string_view indented = "one\n  two\n    three\n    four\n  five";
+    for (const float spacing : {0.9F, 1.25F}) {
+      TextFont flat = plain;
+      flat.hangWraps = false;
+      flat.lineSpacing = spacing;
+      TextFont blocks = flat;
+      blocks.hangWraps = true;
+      const auto whole = stopsOf(renderer, indented, 1000.0F, flat);
+      const auto split = stopsOf(renderer, indented, 1000.0F, blocks);
+      for (const std::string_view word : {"two", "three", "four", "five"}) {
+        const std::size_t at = indented.find(word);
+        if (std::abs(split[at].y - whole[at].y) > 1.0F) {
+          std::println(
+              stderr, "cairo_text_renderer_test: FAIL: lineSpacing {} blocks: row of '{}' at {} against {} in one layout",
+              spacing, word, split[at].y, whole[at].y
+          );
+          return 1;
+        }
+      }
+    }
     return 0;
   }
 

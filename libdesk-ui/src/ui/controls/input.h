@@ -22,6 +22,7 @@
 class TextClipboard;
 class GlyphNode;
 class InputArea;
+class Box;
 class Label;
 class RectNode;
 
@@ -77,6 +78,19 @@ public:
   void setShowWhitespace(ShowWhitespace mode);
   // Ink of the whitespace marks, packed 0xRRGGBBAA; 0 = the text color at 40% alpha.
   void setWhitespaceInk(std::uint32_t rgba);
+  // A rectangle drawn behind the text and the selection, in this field's own coordinates (the ones visibleStop reports).
+  struct Underlay {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+    ColorSpec fill;
+    float radius = 0.0F;
+  };
+  // Replaces the underlays; each is clipped to the field. A caller sets them again when the viewport changes.
+  void setUnderlays(std::vector<Underlay> rects);
+  // Horizontal padding that centres a text column `textWidth` wide in a field `fieldWidth` wide.
+  [[nodiscard]] static float paddingForTextWidth(float fieldWidth, float textWidth) noexcept;
   void setMinLayoutWidth(float width);
   void setTextAlign(TextAlign align);
   void setOnChange(std::function<void(const std::string&)> callback);
@@ -314,6 +328,7 @@ private:
   float m_multilineLabelX = 0.0F;
   std::vector<GlyphNode*> m_passwordGlyphs;
   std::vector<RectNode*> m_selectionLineRects;
+  std::vector<Box*> m_underlays;
   float m_scrollOffset = 0.0F;
   float m_scrollOffsetY = 0.0F;
   // Sticky caret column for Up/Down runs; negative = unset.

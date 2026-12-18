@@ -514,27 +514,32 @@ namespace editor {
     const auto style=textStyle(settings,m_scheme,*t,s);
     const auto gutterWidth=settings.lineNumbers ? std::min(width/5,Tokens::sizeControlM*s) : 0.0F;
     auto group=ui::row({.align=FlexAlign::Stretch,.clipChildren=true,.width=width,.flexGrow=1.0F});
-    field->setSize(width-gutterWidth,height);
+    auto* surface=m_window->surface();
+    ScaledRenderer measure(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
+    const auto advance=characterAdvance(style,measure);
+    const auto layout=fieldLayout(style,settings,advance,width,gutterWidth);
+    field->setSize(width-layout.spacer,height);
     field->setFlexGrow(1.0F);
     styleField(*field,style,settings,*t,[this,input]{
       if (!m_window) return;
       input->refreshMarkup();
       m_window->invalidate();
     });
-    auto numbers=lineNumbers(style,settings,gutterWidth,height);
+    field->setHorizontalPadding(layout.padding);
+    auto numbers=fieldChrome(style,settings,layout,advance,gutterWidth,height);
     field->onViewport([this,t,input,secondary,update=std::move(numbers.update)] {
       rememberPane(t,input,secondary);
       const auto& text=t->buffer->text();
       auto* surface=m_window->surface();
-      ScaledRenderer measure(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
-      update(*input,*t->buffer,measure);
+      ScaledRenderer renderer(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
+      update(*input,*t->buffer,renderer);
       const auto view=input->selection();
       if (m_position && m_built==t && secondary==m_secondary && !input->composing() && text.boundary(view.caret))
         m_position->setText(position(text,view,m_terseChip));
       if (m_built==t && secondary==m_secondary) refreshChip();
     });
     auto gutter=std::move(numbers.node);
-    group->addChild(ui::node({.width=gutterWidth}));
+    group->addChild(ui::node({.width=layout.spacer}));
     field->onCommand([this,t,input](auto k,auto mods){
       if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
         const auto indent=t->indent.style==IndentStyle::Tabs ? std::string("\t")
@@ -579,6 +584,7 @@ namespace editor {
     group->addChild(std::move(field));
     gutter->setParticipatesInLayout(false);
     gutter->setSize(gutterWidth,height);
+    gutter->setPosition(layout.gutterX,0.0F);
     group->addChild(std::move(gutter));
     return group;
   }
