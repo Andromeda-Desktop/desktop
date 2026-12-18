@@ -62,6 +62,13 @@ void sendIslandGlass(Target& target, const DskSurfaceClient& surface, bool on) {
   setGlassMaterial(target, surface, on && !Style::reduceTransparency() ? &material : nullptr);
 }
 
+// Sends the island glass, or the thick content glass when `content`, to `target`; none with reduce transparency.
+template <typename Target>
+void sendSheetGlass(Target& target, const DskSurfaceClient& surface, bool content) {
+  const glass::Material material = content ? Style::contentGlass() : Style::islandGlass();
+  setGlassMaterial(target, surface, Style::reduceTransparency() ? nullptr : &material);
+}
+
 // Refracting glass uses the same directional reflection on every surface and shape.
 template <typename Target> void setSoftRim(Target& target, const DskSurfaceClient& surface, bool soft) {
   if (surface.hasSoftRimProperty()) {

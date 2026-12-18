@@ -3085,14 +3085,15 @@ float PanelManager::sheetTintAlpha() const {
   return sheetMaterial().tint;
 }
 
-glass::Material PanelManager::sheetMaterial() const {
-  return m_activePanel != nullptr && m_activePanel->usesContentGlass() ? Style::contentGlass() : Style::islandGlass();
+bool PanelManager::contentGlass() const {
+  return m_activePanel != nullptr && m_activePanel->usesContentGlass();
 }
 
-void PanelManager::sendSheetGlass() {
-  const glass::Material material = sheetMaterial();
-  setGlassMaterial(*m_dsk, *m_dsk, Style::reduceTransparency() ? nullptr : &material);
+glass::Material PanelManager::sheetMaterial() const {
+  return contentGlass() ? Style::contentGlass() : Style::islandGlass();
 }
+
+void PanelManager::sendSheetGlass() { ::sendSheetGlass(*m_dsk, *m_dsk, contentGlass()); }
 
 void PanelManager::sendSheetTint(bool animate) {
   sendBodyCard();

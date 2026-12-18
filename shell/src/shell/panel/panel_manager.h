@@ -375,7 +375,8 @@ private:
   [[nodiscard]] bool compositorTint() const;
   // The sheet tint alpha: the island tint, or the solid fill's alpha under reduce transparency.
   [[nodiscard]] float sheetTintAlpha() const;
-  // The active panel's glass: glass::content for content panels, else the island glass.
+  // True when the active panel takes glass::content instead of the island glass.
+  [[nodiscard]] bool contentGlass() const;
   [[nodiscard]] glass::Material sheetMaterial() const;
   // Sends sheetMaterial's liquid and blur to the sheet surface.
   void sendSheetGlass();
