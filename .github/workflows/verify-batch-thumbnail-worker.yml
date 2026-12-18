@@ -1,0 +1,113 @@
+name: Isolated production Thumbnailer1 sandbox and MP4 cache check
+on:
+  push:
+    branches: [ci/batch-thumbnail-worker-ed8c1ecf]
+    paths: [.github/workflows/verify-batch-thumbnail-worker.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  thumbnail-worker:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact integration source and install worker dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-batch-thumbnail-worker.yml
+          echo "Exact batch product tree $(git rev-parse HEAD^^{tree})"
+          sudo apt-get -o Acquire::Retries=5 update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            build-essential rustc cargo pkgconf dbus dbus-bin libglib2.0-bin bubblewrap ffmpeg ffmpegthumbnailer python3-gi python3-pil
+          sudo loginctl enable-linger "$(id -un)"
+          xdg="/run/user/$(id -u)"
+          for _ in $(seq 1 20); do
+            [[ -S $xdg/systemd/private ]] && break
+            sleep 1
+          done
+          test -S "$xdg/systemd/private"
+          echo "XDG_RUNTIME_DIR=$xdg" >> "$GITHUB_ENV"
+          export XDG_RUNTIME_DIR="$xdg" DBUS_SESSION_BUS_ADDRESS="unix:path=$xdg/bus"
+          systemd-run --user --scope --collect --quiet --slice=background.slice -p MemoryMax=512M -p MemorySwapMax=0 -p TasksMax=32 -- /usr/bin/true
+          # Prove the standard runner admits the real sandbox before spending time on a build.
+          # Any denial here is runner capability, and the test stops without changing policy.
+          timeout 10s systemd-run --user --scope --collect --quiet --slice=background.slice -p MemoryMax=512M -p MemorySwapMax=0 -p TasksMax=32 -- \
+            bwrap --unshare-all --die-with-parent --new-session --clearenv \
+            --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
+            --proc /proc --dev /dev --tmpfs /tmp -- /usr/bin/true
+          dpkg-query -W ffmpegthumbnailer bubblewrap systemd
+          grep -F 'video/mp4' /usr/share/thumbnailers/ffmpegthumbnailer.thumbnailer
+      - name: Build the exact production worker
+        run: |
+          set -euo pipefail
+          export PATH=/usr/bin:/bin CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
+          /usr/bin/cargo build --locked --manifest-path andromeda-preview/thumbnailer/Cargo.toml --target-dir "$RUNNER_TEMP/thumbnail-target"
+          sha256sum "$RUNNER_TEMP/thumbnail-target/debug/andromeda-thumbnailer"
+      - name: Decode only a benign generated MP4 through production D-Bus and sandbox
+        run: |
+          set -euo pipefail
+          export PATH=/usr/bin:/bin
+          export THUMBNAILER="$RUNNER_TEMP/thumbnail-target/debug/andromeda-thumbnailer"
+          export PROOF="$RUNNER_TEMP/thumbnail-worker-proof"
+          export HOME="$PROOF/home" XDG_CACHE_HOME="$PROOF/home/.cache" XDG_DATA_HOME="$PROOF/home/.local/share"
+          unset ANDROMEDA_THUMBNAILER_NO_SANDBOX
+          mkdir -p "$HOME"
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=30 -t 2 -c:v libx264 -pix_fmt yuv420p "$PROOF/clip.mp4"
+          cat > "$PROOF/request.py" <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import time
+          from gi.repository import Gio, GLib
+          from PIL import Image
+
+          root = Path(os.environ["PROOF"])
+          path = root / "clip.mp4"
+          uri = path.as_uri()
+          cache = Path(os.environ["XDG_CACHE_HOME"]) / "thumbnails" / "large" / (hashlib.md5(uri.encode()).hexdigest() + ".png")
+          assert not cache.exists(), "fixture cache was not empty"
+          bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+          name = "org.freedesktop.thumbnails.Thumbnailer1"
+          obj = "/org/freedesktop/thumbnails/Thumbnailer1"
+          events = []
+          bus.signal_subscribe(name, name, None, obj, None, Gio.DBusSignalFlags.NONE, lambda *row: events.append((row[4], row[5].unpack())))
+          (handle,) = bus.call_sync(name, obj, name, "Queue", GLib.Variant("(asasssu)",([uri], ["video/mp4"], "large", "foreground", 0)), GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None).unpack()
+          deadline = time.monotonic() + 35
+          while time.monotonic() < deadline:
+              while GLib.MainContext.default().iteration(False):
+                  pass
+              if any(event == "Finished" and payload[0] == handle for event, payload in events):
+                  break
+              time.sleep(.05)
+          proof = [(event, payload) for event, payload in events if payload[0] == handle]
+          print("Thumbnailer1 returned", proof)
+          assert [e for e, _ in proof] == ["Started", "Ready", "Finished"], proof
+          assert proof[1][1][1] == [uri], proof
+          with Image.open(cache) as image:
+              image.load()
+              assert image.format == "PNG" and 0 < image.width <= 256 and 0 < image.height <= 256, image.size
+              assert image.info.get("Thumb::URI") == uri and image.info.get("Thumb::MTime") == str(int(path.stat().st_mtime)), image.info
+              print("PASS production sandboxed MP4 decoder and tagged shared PNG", image.size)
+          PY
+          rc=0
+          timeout -k 5s 55s dbus-run-session -- bash -eu -o pipefail -c '
+            "$THUMBNAILER" > "$PROOF/thumbnailer.log" 2>&1 &
+            worker=$!
+            trap "kill $worker 2>/dev/null || true; wait $worker 2>/dev/null || true" EXIT
+            for _ in $(seq 1 60); do
+              if gdbus introspect --session -d org.freedesktop.thumbnails.Thumbnailer1 -o /org/freedesktop/thumbnails/Thumbnailer1 >/dev/null 2>&1; then
+                exec_python=1
+                break
+              fi
+              sleep .1
+            done
+            test "${exec_python:-0}" = 1
+            python3 -I "$PROOF/request.py"
+          ' >"$PROOF/test.log" 2>&1 || rc=$?
+          cat "$PROOF/test.log" "$PROOF/thumbnailer.log"
+          exit "$rc"
