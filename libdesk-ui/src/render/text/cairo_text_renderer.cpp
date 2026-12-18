@@ -7,11 +7,13 @@
 #include "render/core/texture_manager.h"
 #include "render/text/font_registry.h"
 #include "render/text/font_weight_catalog.h"
+#include "render/text/pango_caret.h"
 #include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <bit>
 #include <cairo.h>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <fontconfig/fontconfig.h>
@@ -20,6 +22,7 @@
 #include <functional>
 #include <hb-ot.h>
 #include <limits>
+#include <numeric>
 #include <pango/pango-attributes.h>
 #include <pango/pangocairo.h>
 #include <pango/pangofc-fontmap.h>
@@ -91,6 +94,7 @@ void setGrayscaleFontOptions(PangoContext* context) {
     hashCombine(seed, std::hash<float>{}(font.stroke));
     hashCombine(seed, std::hash<std::string>{}(font.variations));
     hashCombine(seed, std::hash<std::uint64_t>{}((std::uint64_t{font.gradientFrom} << 32U) | font.gradientTo));
+    hashCombine(seed, std::hash<bool>{}(font.hangWraps));
     return seed;
   }
 
@@ -121,24 +125,26 @@ void setGrayscaleFontOptions(PangoContext* context) {
   // Mixed: colour glyphs with plain ones, or a markup foreground or background span; only an RGBA raster keeps them.
   enum class LayoutInk : std::uint8_t { Plain, ColorGlyphs, Mixed };
 
-  LayoutInk layoutInk(PangoLayout* layout) {
+  LayoutInk layoutInk(const ShapedText& shaped) {
     bool color = false;
     bool plain = false;
-    for (GSList* line = pango_layout_get_lines_readonly(layout); line != nullptr; line = line->next) {
-      for (GSList* run = static_cast<PangoLayoutLine*>(line->data)->runs; run != nullptr; run = run->next) {
-        const auto* item = static_cast<PangoGlyphItem*>(run->data);
-        for (GSList* attr = item->item->analysis.extra_attrs; attr != nullptr; attr = attr->next) {
-          const PangoAttrType type = static_cast<PangoAttribute*>(attr->data)->klass->type;
-          if (type == PANGO_ATTR_FOREGROUND || type == PANGO_ATTR_BACKGROUND) {
-            return LayoutInk::Mixed;
+    for (const auto& block : shaped.blocks) {
+      for (GSList* line = pango_layout_get_lines_readonly(block.layout); line != nullptr; line = line->next) {
+        for (GSList* run = static_cast<PangoLayoutLine*>(line->data)->runs; run != nullptr; run = run->next) {
+          const auto* item = static_cast<PangoGlyphItem*>(run->data);
+          for (GSList* attr = item->item->analysis.extra_attrs; attr != nullptr; attr = attr->next) {
+            const PangoAttrType type = static_cast<PangoAttribute*>(attr->data)->klass->type;
+            if (type == PANGO_ATTR_FOREGROUND || type == PANGO_ATTR_BACKGROUND) {
+              return LayoutInk::Mixed;
+            }
           }
-        }
-        const auto* glyphs = item->glyphs;
-        for (int i = 0; i < glyphs->num_glyphs; ++i) {
-          if (glyphs->glyphs[i].glyph == PANGO_GLYPH_EMPTY) {
-            continue;
+          const auto* glyphs = item->glyphs;
+          for (int i = 0; i < glyphs->num_glyphs; ++i) {
+            if (glyphs->glyphs[i].glyph == PANGO_GLYPH_EMPTY) {
+              continue;
+            }
+            (glyphs->glyphs[i].attr.is_color ? color : plain) = true;
           }
-          (glyphs->glyphs[i].attr.is_color ? color : plain) = true;
         }
       }
     }
@@ -212,7 +218,110 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return out;
   }
 
+  // The blocks' extents as one layout's: each block's rectangles moved down to its place.
+  void extentsOf(const ShapedText& shaped, PangoRectangle* ink, PangoRectangle* logical) {
+    const auto unite = [](PangoRectangle& into, PangoRectangle rect, bool first) {
+      if (first) {
+        into = rect;
+        return;
+      }
+      const int right = std::max(into.x + into.width, rect.x + rect.width);
+      const int bottom = std::max(into.y + into.height, rect.y + rect.height);
+      into.x = std::min(into.x, rect.x);
+      into.y = std::min(into.y, rect.y);
+      into.width = right - into.x;
+      into.height = bottom - into.y;
+    };
+    bool first = true;
+    for (const auto& block : shaped.blocks) {
+      PangoRectangle blockInk;
+      PangoRectangle blockLogical;
+      pango_layout_get_extents(block.layout, &blockInk, &blockLogical);
+      blockInk.y += block.y;
+      blockLogical.y += block.y;
+      // An empty block has no ink; its zero rectangle at x 0 would widen the union.
+      if (blockInk.width > 0 && blockInk.height > 0) {
+        unite(*ink, blockInk, first || ink->width <= 0 || ink->height <= 0);
+      } else if (first) {
+        *ink = blockInk;
+      }
+      unite(*logical, blockLogical, first);
+      first = false;
+    }
+  }
+
+  // Every line of the shaped text in order, with its logical rectangle and baseline in the text's Pango units.
+  template <typename Visit> bool forEachLine(const ShapedText& shaped, Visit&& visit) {
+    for (const auto& block : shaped.blocks) {
+      PangoLayoutIter* iter = pango_layout_get_iter(block.layout);
+      bool more = true;
+      do {
+        PangoRectangle logical;
+        pango_layout_iter_get_line_extents(iter, nullptr, &logical);
+        logical.y += block.y;
+        more = visit(pango_layout_iter_get_line_readonly(iter), logical, pango_layout_iter_get_baseline(iter) + block.y);
+      } while (more && pango_layout_iter_next_line(iter));
+      pango_layout_iter_free(iter);
+      if (!more) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // pango_layout_get_cursor_pos's strong caret for each byte offset, in the text's Pango units.
+  std::vector<PangoRectangle> strongCarets(const ShapedText& shaped, const std::vector<std::size_t>& offsets) {
+    std::vector<PangoRectangle> out(offsets.size());
+    std::vector<std::size_t> order(offsets.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    if (!std::ranges::is_sorted(offsets)) {
+      std::ranges::stable_sort(order, {}, [&offsets](std::size_t i) { return offsets[i]; });
+    }
+    std::vector<int> indices;
+    std::vector<PangoRectangle> carets;
+    std::size_t k = 0;
+    for (std::size_t b = 0; b < shaped.blocks.size(); ++b) {
+      const auto& block = shaped.blocks[b];
+      const std::size_t next = b + 1 < shaped.blocks.size() ? static_cast<std::size_t>(shaped.blocks[b + 1].start)
+                                                            : std::numeric_limits<std::size_t>::max();
+      const auto length = static_cast<std::size_t>(std::strlen(pango_layout_get_text(block.layout)));
+      const std::size_t first = k;
+      indices.clear();
+      for (; k < order.size() && offsets[order[k]] < next; ++k) {
+        const std::size_t local = offsets[order[k]] - std::min(offsets[order[k]], static_cast<std::size_t>(block.start));
+        indices.push_back(static_cast<int>(std::min(local, length)));
+      }
+      carets.resize(indices.size());
+      pangoStrongCarets(block.layout, indices, carets);
+      for (std::size_t i = 0; i < carets.size(); ++i) {
+        carets[i].y += block.y;
+        out[order[first + i]] = carets[i];
+      }
+    }
+    return out;
+  }
+
 } // namespace
+
+ShapedText::ShapedText(PangoLayout* layout) { blocks.push_back(Block{layout, 0, 0}); }
+
+ShapedText::ShapedText(ShapedText&& other) noexcept : blocks(std::exchange(other.blocks, {})) {}
+
+ShapedText& ShapedText::operator=(ShapedText&& other) noexcept {
+  if (this != &other) {
+    for (const auto& block : blocks) {
+      g_object_unref(block.layout);
+    }
+    blocks = std::exchange(other.blocks, {});
+  }
+  return *this;
+}
+
+ShapedText::~ShapedText() {
+  for (const auto& block : blocks) {
+    g_object_unref(block.layout);
+  }
+}
 
 // ── CacheKey equality/hash ──────────────────────────────────────────────────
 
@@ -380,6 +489,7 @@ void CairoTextRenderer::clearCaches() {
   m_fontMetricsCache.clear();
   dropShaped(m_shaped);
   dropShaped(m_shapedOld);
+  m_shapedLayouts = 0;
   if (m_backend != nullptr) {
     m_backend->flushBatches();
   }
@@ -419,24 +529,23 @@ void CairoTextRenderer::releaseTransient() {
   m_transient.clear();
   dropShaped(m_shapedOld);
   std::swap(m_shaped, m_shapedOld);
+  m_shapedLayouts = 0;
 }
 
-void CairoTextRenderer::dropShaped(ShapedMap& map) {
-  for (auto& [key, layout] : map) {
-    g_object_unref(layout);
-  }
-  map.clear();
-}
+void CairoTextRenderer::dropShaped(ShapedMap& map) { map.clear(); }
 
-PangoLayout* CairoTextRenderer::takeShaped(const MetricsKey& key) {
+CairoTextRenderer::Shaped CairoTextRenderer::takeShaped(const MetricsKey& key) {
   for (ShapedMap* map : {&m_shaped, &m_shapedOld}) {
     if (auto it = map->find(key); it != map->end()) {
-      PangoLayout* layout = it->second;
+      Shaped shaped = std::move(it->second);
       map->erase(it);
-      return layout;
+      if (map == &m_shaped) {
+        m_shapedLayouts -= shaped.blocks.size();
+      }
+      return shaped;
     }
   }
-  return nullptr;
+  return {};
 }
 
 void CairoTextRenderer::abandonGlyphTextures() noexcept {
@@ -621,10 +730,160 @@ PangoLayout* CairoTextRenderer::buildLayout(
   return layout;
 }
 
-CairoTextRenderer::TextMetrics CairoTextRenderer::metricsFromLayout(float contentScale, PangoLayout* layout) const {
+CairoTextRenderer::Shaped CairoTextRenderer::shape(
+    float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
+    int maxLines, TextAlign align, TextEllipsize ellipsize, bool useMarkup
+) const {
+  PangoLayout* whole =
+      buildLayout(contentScale, text, fontSize, font, maxWidthPxScaled, maxLines, align, ellipsize, useMarkup);
+  if (!font.hangWraps || maxWidthPxScaled <= 0.0F || maxLines != 0 || align != TextAlign::Start) {
+    return Shaped(whole);
+  }
+  // Hangs are planned before any shaping (an indent set after shaping drops the lines and shapes again): a
+  // paragraph's hang is the width of its leading blanks, measured once per distinct prefix on a probe layout that
+  // keeps only the text-wide attributes (font features, tracking).
+  const std::string_view plain = pango_layout_get_text(whole);
+  const int cap = static_cast<int>(maxWidthPxScaled * PANGO_SCALE / 2.0F);
+  // Layouts made here copy whole's settings from a copy without its text and attributes, made once.
+  PangoLayout* bare = nullptr;
+  const auto settingsCopy = [&] {
+    if (bare == nullptr) {
+      bare = pango_layout_copy(whole);
+      pango_layout_set_text(bare, "", 0);
+      pango_layout_set_attributes(bare, nullptr);
+    }
+    return pango_layout_copy(bare);
+  };
+  PangoLayout* probe = nullptr;
+  std::vector<std::pair<std::string_view, int>> widths;
+  const auto prefixWidth = [&](std::string_view prefix) {
+    for (const auto& [seen, width] : widths) {
+      if (seen == prefix) {
+        return width;
+      }
+    }
+    if (probe == nullptr) {
+      probe = settingsCopy();
+      pango_layout_set_width(probe, -1);
+      PangoAttrList* global = pango_attr_list_new();
+      if (PangoAttrList* attrs = pango_layout_get_attributes(whole); attrs != nullptr) {
+        GSList* spans = pango_attr_list_get_attributes(attrs);
+        for (GSList* link = spans; link != nullptr; link = link->next) {
+          auto* span = static_cast<PangoAttribute*>(link->data);
+          if (span->start_index == 0 && span->end_index == PANGO_ATTR_INDEX_TO_TEXT_END) {
+            pango_attr_list_insert(global, span);
+            link->data = nullptr;
+          }
+        }
+        g_slist_free_full(spans, [](gpointer span) {
+          if (span != nullptr) {
+            pango_attribute_destroy(static_cast<PangoAttribute*>(span));
+          }
+        });
+      }
+      pango_layout_set_attributes(probe, global);
+      pango_attr_list_unref(global);
+    }
+    pango_layout_set_text(probe, prefix.data(), static_cast<int>(prefix.size()));
+    PangoRectangle logical;
+    pango_layout_get_extents(probe, nullptr, &logical);
+    widths.emplace_back(prefix, logical.width);
+    return logical.width;
+  };
+  struct Run {
+    int start = 0; // first byte of the run's first paragraph
+    int cut = 0;   // end of the text before it, short of the paragraph separator
+    int hang = 0;
+  };
+  std::vector<Run> runs;
+  for (int start = 0, cut = 0;;) {
+    const auto rest = static_cast<int>(plain.size()) - start;
+    int delimiter = rest;
+    int next = rest;
+    pango_find_paragraph_boundary(plain.data() + start, rest, &delimiter, &next);
+    const auto end = static_cast<std::size_t>(start + delimiter);
+    const std::size_t body = std::min(plain.find_first_not_of(" \t", static_cast<std::size_t>(start)), end);
+    // A blank paragraph joins the run it sits in.
+    if (body < end) {
+      const auto from = static_cast<std::size_t>(start);
+      const int hang = body == from ? 0 : std::clamp(prefixWidth(plain.substr(from, body - from)), 0, cap);
+      if (runs.empty() || runs.back().hang != hang) {
+        runs.push_back(runs.empty() ? Run{0, 0, hang} : Run{start, cut, hang});
+      }
+    }
+    cut = static_cast<int>(end);
+    if (next >= rest) {
+      break;
+    }
+    start += next;
+  }
+  if (probe != nullptr) {
+    g_object_unref(probe);
+  }
+  if (runs.size() <= 1) {
+    if (bare != nullptr) {
+      g_object_unref(bare);
+    }
+    if (!runs.empty() && runs.front().hang != 0) {
+      pango_layout_set_indent(whole, -runs.front().hang);
+    }
+    return Shaped(whole);
+  }
+
+  // One layout per run: a layout hangs all of its paragraphs by one width (pango_layout_set_indent).
+  std::vector<int> begins(runs.size());
+  std::vector<int> ends(runs.size());
+  std::vector<PangoAttrList*> lists(runs.size());
+  for (std::size_t i = 0; i < runs.size(); ++i) {
+    begins[i] = runs[i].start;
+    ends[i] = i + 1 < runs.size() ? runs[i + 1].cut : static_cast<int>(plain.size());
+    lists[i] = pango_attr_list_new();
+  }
+  // Each span goes to the blocks it overlaps, in start order, so every list only appends.
+  PangoAttrList* attrs = pango_layout_get_attributes(whole);
+  GSList* spans = attrs != nullptr ? pango_attr_list_get_attributes(attrs) : nullptr;
+  for (const GSList* link = spans; link != nullptr; link = link->next) {
+    const auto* span = static_cast<const PangoAttribute*>(link->data);
+    const int spanFrom = static_cast<int>(std::min<guint>(span->start_index, INT_MAX));
+    const int spanTo = static_cast<int>(std::min<guint>(span->end_index, INT_MAX));
+    auto i = static_cast<std::size_t>(std::ranges::upper_bound(begins, spanFrom) - begins.begin());
+    for (i = i == 0 ? 0 : i - 1; i < runs.size() && begins[i] < spanTo; ++i) {
+      const int from = std::max(spanFrom, begins[i]);
+      const int to = std::min(spanTo, ends[i]);
+      if (from >= to) {
+        continue;
+      }
+      PangoAttribute* copy = pango_attribute_copy(span);
+      copy->start_index = static_cast<guint>(from - begins[i]);
+      copy->end_index = static_cast<guint>(to - begins[i]);
+      pango_attr_list_insert(lists[i], copy);
+    }
+  }
+  g_slist_free_full(spans, reinterpret_cast<GDestroyNotify>(pango_attribute_destroy));
+  Shaped shaped;
+  int y = 0;
+  for (std::size_t i = 0; i < runs.size(); ++i) {
+    const int begin = begins[i];
+    PangoLayout* layout = settingsCopy();
+    pango_layout_set_text(layout, plain.data() + begin, ends[i] - begin);
+    pango_layout_set_attributes(layout, lists[i]);
+    pango_attr_list_unref(lists[i]);
+    pango_layout_set_indent(layout, -runs[i].hang);
+    shaped.blocks.push_back(Shaped::Block{layout, begin, y});
+    PangoRectangle logical;
+    pango_layout_get_extents(layout, nullptr, &logical);
+    y += logical.height;
+  }
+  g_object_unref(bare);
+  g_object_unref(whole);
+  return shaped;
+}
+
+CairoTextRenderer::TextMetrics CairoTextRenderer::metricsFromLayout(float contentScale, const Shaped& shaped) const {
+  PangoLayout* layout = shaped.blocks.front().layout;
   PangoRectangle ink;
   PangoRectangle logical;
-  pango_layout_get_extents(layout, &ink, &logical);
+  extentsOf(shaped, &ink, &logical);
   const int baselinePango = pango_layout_get_baseline(layout);
 
   const float invScale = 1.0F / contentScale;
@@ -639,7 +898,8 @@ CairoTextRenderer::TextMetrics CairoTextRenderer::metricsFromLayout(float conten
   const float inkBottom = static_cast<float>(ink.y + ink.height - baselinePango) * pscale * invScale;
   const float inkLeft = static_cast<float>(ink.x) * pscale * invScale;
   const float inkRight = static_cast<float>(ink.x + ink.width) * pscale * invScale;
-  const auto stableExtents = clippingExtentsFromSingleLineRuns(layout, pscale * invScale);
+  const auto stableExtents = shaped.blocks.size() == 1 ? clippingExtentsFromSingleLineRuns(layout, pscale * invScale)
+                                                       : VerticalExtents{};
 
   TextMetrics m;
   m.width = width;
@@ -651,9 +911,13 @@ CairoTextRenderer::TextMetrics CairoTextRenderer::metricsFromLayout(float conten
   m.inkBottom = inkBottom;
   m.inkLeft = inkLeft;
   m.inkRight = inkRight;
-  m.lineCount = pango_layout_get_line_count(layout);
-  m.ellipsized =
-      pango_layout_is_ellipsized(layout) != FALSE || g_object_get_data(G_OBJECT(layout), kCutParagraphsKey) != nullptr;
+  m.lineCount = 0;
+  m.ellipsized = false;
+  for (const auto& block : shaped.blocks) {
+    m.lineCount += pango_layout_get_line_count(block.layout);
+    m.ellipsized = m.ellipsized || pango_layout_is_ellipsized(block.layout) != FALSE
+        || g_object_get_data(G_OBJECT(block.layout), kCutParagraphsKey) != nullptr;
+  }
   // Whole raster pixels, as rasterizeLayout's blockLeftPx.
   m.alignOffsetX = static_cast<float>(logical.x / PANGO_SCALE) * invScale;
   return m;
@@ -672,11 +936,10 @@ CairoTextRenderer::TextMetrics CairoTextRenderer::measure(
   }
 
   if (!m_caching) {
-    PangoLayout* layout =
-        buildLayout(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
-    const auto metrics = metricsFromLayout(contentScale, layout);
-    g_object_unref(layout);
-    return metrics;
+    return metricsFromLayout(
+        contentScale,
+        shape(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup)
+    );
   }
   MetricsKey key;
   key.text.assign(text);
@@ -694,14 +957,14 @@ CairoTextRenderer::TextMetrics CairoTextRenderer::measure(
     return it->second;
   }
 
-  PangoLayout* layout =
-      buildLayout(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
-  const auto metrics = metricsFromLayout(contentScale, layout);
-  if (m_shaped.size() < kMaxShapedLayouts && m_shaped.try_emplace(key, layout).second) {
-    layout = nullptr;
-  }
-  if (layout != nullptr) {
-    g_object_unref(layout);
+  Shaped shaped =
+      shape(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
+  const auto metrics = metricsFromLayout(contentScale, shaped);
+  if (const std::size_t layouts = shaped.blocks.size();
+      m_shaped.empty() || m_shapedLayouts + layouts <= kMaxShapedLayouts) {
+    if (m_shaped.try_emplace(key, std::move(shaped)).second) {
+      m_shapedLayouts += layouts;
+    }
   }
 
   if (m_metricsCache.size() >= kMaxMetricsEntries) {
@@ -792,21 +1055,11 @@ void CairoTextRenderer::measureCursorStops(
     return;
   }
 
-  PangoLayout* layout = buildLayout(contentScale, text, fontSize, font, 0.0F, 0, TextAlign::Start);
-  const float invScale = 1.0F / contentScale;
-  const float pscale = 1.0F / static_cast<float>(PANGO_SCALE);
-  for (const std::size_t offset : byteOffsets) {
-    const std::size_t clampedOffset = std::min(offset, text.size());
-    const int index = clampedOffset > static_cast<std::size_t>(std::numeric_limits<int>::max())
-        ? std::numeric_limits<int>::max()
-        : static_cast<int>(clampedOffset);
-    PangoRectangle strong{};
-    PangoRectangle weak{};
-    pango_layout_get_cursor_pos(layout, index, &strong, &weak);
-    outStops.push_back(static_cast<float>(strong.x) * pscale * invScale);
+  const Shaped shaped(buildLayout(contentScale, text, fontSize, font, 0.0F, 0, TextAlign::Start));
+  const float toLogical = 1.0F / (contentScale * static_cast<float>(PANGO_SCALE));
+  for (const PangoRectangle& caret : strongCarets(shaped, byteOffsets)) {
+    outStops.push_back(static_cast<float>(caret.x) * toLogical);
   }
-
-  g_object_unref(layout);
 }
 
 void CairoTextRenderer::measureCursorStopsWrapped(
@@ -829,27 +1082,17 @@ void CairoTextRenderer::measureCursorStopsWrapped(
 
   // Same layout parameters as the draw path for a wrapping maxLines=0 text
   // node, so caret geometry matches rendered pixels.
-  PangoLayout* layout = buildLayout(contentScale, text, fontSize, font, maxWidth * contentScale, 0, TextAlign::Start);
-  const float invScale = 1.0F / contentScale;
-  const float pscale = 1.0F / static_cast<float>(PANGO_SCALE);
-  for (const std::size_t offset : byteOffsets) {
-    const std::size_t clampedOffset = std::min(offset, text.size());
-    const int index = clampedOffset > static_cast<std::size_t>(std::numeric_limits<int>::max())
-        ? std::numeric_limits<int>::max()
-        : static_cast<int>(clampedOffset);
-    PangoRectangle strong{};
-    PangoRectangle weak{};
-    pango_layout_get_cursor_pos(layout, index, &strong, &weak);
+  const Shaped shaped = shape(contentScale, text, fontSize, font, maxWidth * contentScale, 0, TextAlign::Start);
+  const float toLogical = 1.0F / (contentScale * static_cast<float>(PANGO_SCALE));
+  for (const PangoRectangle& caret : strongCarets(shaped, byteOffsets)) {
     outStops.push_back(
         TextCursorStop{
-            static_cast<float>(strong.x) * pscale * invScale,
-            static_cast<float>(strong.y) * pscale * invScale,
-            static_cast<float>(strong.height) * pscale * invScale,
+            static_cast<float>(caret.x) * toLogical,
+            static_cast<float>(caret.y) * toLogical,
+            static_cast<float>(caret.height) * toLogical,
         }
     );
   }
-
-  g_object_unref(layout);
 }
 
 void CairoTextRenderer::measureCharSpans(
@@ -887,9 +1130,10 @@ void CairoTextRenderer::measureCharSpans(
 // ── Rasterization ───────────────────────────────────────────────────────────
 
 void CairoTextRenderer::rasterizeLayout(
-    float contentScale, PangoLayout* layout, const Color& color, bool tinted, float strokePx, const TextFont& font,
+    float contentScale, const Shaped& shaped, const Color& color, bool tinted, float strokePx, const TextFont& font,
     CacheEntry& entry, bool atlas, int blurPx
 ) {
+  PangoLayout* layout = shaped.blocks.front().layout;
   entry.ink = tinted ? CacheEntry::Ink::Coverage : CacheEntry::Ink::Rgba;
   // Pixel-sized surface: ceil the logical rect up.
   // For aligned multi-line text, Pango's logical rect is NOT anchored at x=0:
@@ -900,7 +1144,7 @@ void CairoTextRenderer::rasterizeLayout(
   // the widest line within the tight surface.
   PangoRectangle inkLayout;
   PangoRectangle logicalLayout;
-  pango_layout_get_extents(layout, &inkLayout, &logicalLayout);
+  extentsOf(shaped, &inkLayout, &logicalLayout);
   int pxWidth = (logicalLayout.width + PANGO_SCALE - 1) / PANGO_SCALE;
   int pxHeight = (logicalLayout.height + PANGO_SCALE - 1) / PANGO_SCALE;
   const int blockLeftPx = logicalLayout.x / PANGO_SCALE;
@@ -933,10 +1177,10 @@ void CairoTextRenderer::rasterizeLayout(
   // fractional baseline (hint metrics off).
   const int baselinePango = pango_layout_get_baseline(layout);
   entry.baselinePx = static_cast<float>(baselinePango / PANGO_SCALE + extraTopPx);
-  if (atlas && buildAtlasQuads(tinted ? m_atlas : m_colorAtlas, layout, extraLeftPx - blockLeftPx, extraTopPx, entry)) {
+  if (atlas && buildAtlasQuads(tinted ? m_atlas : m_colorAtlas, shaped, extraLeftPx - blockLeftPx, extraTopPx, entry)) {
     entry.pixelWidth = pxWidth;
     entry.pixelHeight = pxHeight;
-    entry.metrics = metricsFromLayout(contentScale, layout);
+    entry.metrics = metricsFromLayout(contentScale, shaped);
     return;
   }
 
@@ -985,13 +1229,10 @@ void CairoTextRenderer::rasterizeLayout(
     TilePlan current;
     current.yTopPx = 0;
 
-    PangoLayoutIter* iter = pango_layout_get_iter(layout);
-    do {
-      PangoRectangle logical;
-      pango_layout_iter_get_line_extents(iter, nullptr, &logical);
+    forEachLine(shaped, [&](PangoLayoutLine* line, const PangoRectangle& logical, int baseline) {
       const int lineTopPx = logical.y / PANGO_SCALE + extraTopPx;
       const int lineBottomPx = (logical.y + logical.height + PANGO_SCALE - 1) / PANGO_SCALE + extraTopPx;
-      const int lineBaselinePx = pango_layout_iter_get_baseline(iter) / PANGO_SCALE + extraTopPx;
+      const int lineBaselinePx = baseline / PANGO_SCALE + extraTopPx;
 
       // If adding this line would push the current tile past maxTex, close
       // the current tile and start a new one at this line's top.
@@ -1002,13 +1243,13 @@ void CairoTextRenderer::rasterizeLayout(
       }
 
       LineSlot slot;
-      slot.line = pango_layout_iter_get_line_readonly(iter);
+      slot.line = line;
       slot.xLeftPx = logical.x / PANGO_SCALE;
       slot.yTopPx = lineTopPx;
       slot.baselinePx = lineBaselinePx;
       current.lines.push_back(slot);
-    } while (pango_layout_iter_next_line(iter));
-    pango_layout_iter_free(iter);
+      return true;
+    });
 
     if (!current.lines.empty()) {
       plan.push_back(std::move(current));
@@ -1025,7 +1266,7 @@ void CairoTextRenderer::rasterizeLayout(
 
   if (plan.empty()) {
     // Nothing to render (empty layout). Leave entry.tiles empty.
-    entry.metrics = metricsFromLayout(contentScale, layout);
+    entry.metrics = metricsFromLayout(contentScale, shaped);
     return;
   }
 
@@ -1179,14 +1420,14 @@ void CairoTextRenderer::rasterizeLayout(
     }
   }
 
-  entry.metrics = metricsFromLayout(contentScale, layout);
+  entry.metrics = metricsFromLayout(contentScale, shaped);
 }
 
 // ── Cache management ────────────────────────────────────────────────────────
 
 
 bool CairoTextRenderer::buildAtlasQuads(
-    TextGlyphAtlas& atlas, PangoLayout* layout, int originXPx, int extraTopPx, CacheEntry& entry
+    TextGlyphAtlas& atlas, const Shaped& shaped, int originXPx, int extraTopPx, CacheEntry& entry
 ) {
   // Queued runs read the atlas page, which the walk below can add to or reset.
   m_backend->flushBatches();
@@ -1197,15 +1438,12 @@ bool CairoTextRenderer::buildAtlasQuads(
     entry.quadPositions.clear();
     entry.quadTexcoords.clear();
     bool ok = true;
-    PangoLayoutIter* iter = pango_layout_get_iter(layout);
-    do {
-      PangoRectangle logical;
-      pango_layout_iter_get_line_extents(iter, nullptr, &logical);
+    forEachLine(shaped, [&](PangoLayoutLine* line, const PangoRectangle& logical, int lineBaseline) {
       // Same integer line origin as the raster path's cairo_translate.
       const int lineX = logical.x / PANGO_SCALE + originXPx;
-      const int baseline = pango_layout_iter_get_baseline(iter) / PANGO_SCALE + extraTopPx;
+      const int baseline = lineBaseline / PANGO_SCALE + extraTopPx;
       int pen = 0;
-      for (GSList* l = pango_layout_iter_get_line_readonly(iter)->runs; l != nullptr && ok; l = l->next) {
+      for (GSList* l = line->runs; l != nullptr && ok; l = l->next) {
         const auto* run = static_cast<const PangoGlyphItem*>(l->data);
         PangoFont* font = run->item->analysis.font;
         cairo_scaled_font_t* scaled =
@@ -1250,8 +1488,8 @@ bool CairoTextRenderer::buildAtlasQuads(
           entry.quadTexcoords.insert(entry.quadTexcoords.end(), {u0, v0, u1, v0, u0, v1, u0, v1, u1, v0, u1, v1});
         }
       }
-    } while (ok && pango_layout_iter_next_line(iter));
-    pango_layout_iter_free(iter);
+      return ok;
+    });
     if (!ok || atlas.texture() == 0) {
       return false;
     }
@@ -1336,19 +1574,18 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
   // the key AND in the rasterized source so opacity animations on mixed
   // strings still reuse one entry.
   if (!m_caching) {
-    PangoLayout* layout =
-        buildLayout(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
+    const Shaped shaped =
+        shape(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
     const bool tinted =
-        blurPx > 0 || (font.gradientFrom == 0 && font.gradientTo == 0 && layoutInk(layout) == LayoutInk::Plain);
+        blurPx > 0 || (font.gradientFrom == 0 && font.gradientTo == 0 && layoutInk(shaped) == LayoutInk::Plain);
     Color rasterColor = color;
     if (!tinted) {
       rasterColor.a = 1.0F;
     }
     CacheEntry& entry = m_transient.emplace_back();
     rasterizeLayout(
-        contentScale, layout, rasterColor, tinted, font.stroke * fontSize * contentScale, font, entry, false, blurPx
+        contentScale, shaped, rasterColor, tinted, font.stroke * fontSize * contentScale, font, entry, false, blurPx
     );
-    g_object_unref(layout);
     return &entry;
   }
   CacheKey key;
@@ -1385,13 +1622,12 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
   mkey.align = key.align;
   mkey.ellipsize = key.ellipsize;
   mkey.useMarkup = key.useMarkup;
-  PangoLayout* layout = takeShaped(mkey);
-  if (layout == nullptr) {
-    layout =
-        buildLayout(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
+  Shaped shaped = takeShaped(mkey);
+  if (shaped.blocks.empty()) {
+    shaped = shape(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
   }
   const LayoutInk ink = blurPx > 0                                          ? LayoutInk::Plain
-                        : font.gradientFrom == 0 && font.gradientTo == 0 ? layoutInk(layout)
+                        : font.gradientFrom == 0 && font.gradientTo == 0 ? layoutInk(shaped)
                                                                          : LayoutInk::Mixed;
   const bool tinted = ink == LayoutInk::Plain;
   // Colour glyphs ignore the ink colour, so one entry serves every colour.
@@ -1407,9 +1643,8 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
   const bool atlas = ink != LayoutInk::Mixed && blurPx == 0 && font.stroke == 0.0F && !useMarkup
                      && m_textureManager != nullptr && fontSize * contentScale <= kAtlasMaxPx;
   rasterizeLayout(
-      contentScale, layout, rasterColor, tinted, font.stroke * fontSize * contentScale, font, entry, atlas, blurPx
+      contentScale, shaped, rasterColor, tinted, font.stroke * fontSize * contentScale, font, entry, atlas, blurPx
   );
-  g_object_unref(layout);
 
   if (m_metricsCache.size() >= kMaxMetricsEntries) {
     wipeAndClear(m_metricsCache);

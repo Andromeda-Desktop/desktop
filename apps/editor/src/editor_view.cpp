@@ -450,6 +450,7 @@ namespace editor {
     const auto fontSize=(prose ? Tokens::typeBody.size : Tokens::typeMono.size)*s;
     const auto family=prose ? std::string{} : std::string(Tokens::fontMono);
     field->setFontFamily(family);
+    field->setHangWraps(true);
     field->setFontSize(fontSize);
     const auto gutterWidth=std::min(width/5,Tokens::sizeControlM*s);
     auto group=ui::row({.align=FlexAlign::Stretch,.clipChildren=true,.width=width,.flexGrow=1.0F});
@@ -628,6 +629,7 @@ namespace editor {
     if (t->comparison) {
       auto disk=std::make_unique<desk::text::DocumentInput>(t->comparison,t->view,true);
       disk->setFontFamily(std::string(Tokens::fontMono));
+      disk->setHangWraps(true);
       disk->setFontSize(Tokens::typeMono.size*s);
       disk->setMarkup(syntax(t->language,true,[this,view=disk.get()]{
         if (!m_window) return;

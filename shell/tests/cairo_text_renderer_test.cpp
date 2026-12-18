@@ -1,9 +1,14 @@
 #include "render/text/cairo_text_renderer.h"
+#include "render/text/pango_caret.h"
+
+#include <pango/pangocairo.h>
 
 #include <array>
 #include <cmath>
 #include <print>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -132,6 +137,154 @@ namespace {
     }
     return 0;
   }
+
+  // The one-walk caret pass gives Pango's own strong caret at every character boundary.
+  int caretWalkCase() {
+    struct Sample {
+      const char* text;
+      bool markup;
+    };
+    constexpr std::array samples{
+        Sample{"plain ascii words that wrap across several rows of the layout", false},
+        Sample{"mixed \u05e9\u05dc\u05d5\u05dd 123 \u0645\u0631\u062d\u0628\u0627 text and \u05e2\u05d5\u05d3 more", false},
+        Sample{"\u05e9\u05dc\u05d5\u05dd world \u05e2\u05d5\u05dc\u05dd 42 \u05e1\u05d5\u05e3", false},
+        Sample{"line one\r\n\r\n\tindented\r\nlast", false},
+        Sample{"para\u2029next\rold mac\n\n", false},
+        Sample{"e\u0301 combining, \U0001F469\u200D\U0001F4BB zwj, fi ligature", false},
+        Sample{"<b>bold</b> and <span size=\"x-large\">big text</span> then <i>italic words</i>", true},
+        Sample{"", false},
+    };
+    PangoContext* context = pango_font_map_create_context(pango_cairo_font_map_get_default());
+    int failures = 0;
+    for (const Sample& sample : samples) {
+      for (const int width : {-1, 90, 160}) {
+        PangoLayout* layout = pango_layout_new(context);
+        if (sample.markup) {
+          pango_layout_set_markup(layout, sample.text, -1);
+        } else {
+          pango_layout_set_text(layout, sample.text, -1);
+        }
+        pango_layout_set_width(layout, width < 0 ? -1 : width * PANGO_SCALE);
+        pango_layout_set_indent(layout, width == 160 ? -20 * PANGO_SCALE : 0);
+        const std::string_view text = pango_layout_get_text(layout);
+        std::vector<int> indices;
+        for (const char* p = text.data(); p <= text.data() + text.size(); p = g_utf8_next_char(p)) {
+          indices.push_back(static_cast<int>(p - text.data()));
+          if (p == text.data() + text.size()) {
+            break;
+          }
+        }
+        std::vector<PangoRectangle> walked(indices.size());
+        pangoStrongCarets(layout, indices, walked);
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+          PangoRectangle strong;
+          pango_layout_get_cursor_pos(layout, indices[i], &strong, nullptr);
+          if (strong.x != walked[i].x || strong.y != walked[i].y || strong.height != walked[i].height) {
+            std::println(
+                stderr, "cairo_text_renderer_test: FAIL: caret walk at byte {} of \"{}\" (width {}): {},{},{} vs {},{},{}",
+                indices[i], sample.text, width, walked[i].x, walked[i].y, walked[i].height, strong.x, strong.y,
+                strong.height
+            );
+            ++failures;
+            break;
+          }
+        }
+        g_object_unref(layout);
+      }
+    }
+    g_object_unref(context);
+    return failures == 0 ? 0 : 1;
+  }
+
+  std::vector<TextCursorStop> stopsOf(
+      CairoTextRenderer& renderer, std::string_view text, float width, const TextFont& font
+  ) {
+    std::vector<std::size_t> offsets(text.size() + 1);
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+      offsets[i] = i;
+    }
+    std::vector<TextCursorStop> stops;
+    renderer.measureCursorStopsWrapped(1.0F, text, 13.0F, offsets, width, stops, font);
+    return stops;
+  }
+
+  // The first byte of the second row of the paragraph that starts at `from`.
+  std::size_t secondRow(const std::vector<TextCursorStop>& stops, std::size_t from) {
+    for (std::size_t i = from + 1; i < stops.size(); ++i) {
+      if (stops[i].y > stops[from].y + 0.5F) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  // Code views: a wrapped paragraph's next rows start under its first non-blank character.
+  int hangWrapsCase(CairoTextRenderer& renderer) {
+    TextFont flat{FontWeight::Normal};
+    flat.family = "monospace";
+    TextFont hang = flat;
+    hang.hangWraps = true;
+    constexpr float width = 220.0F;
+
+    constexpr std::string_view one = "    int total = alpha + beta + gamma + delta + epsilon + zeta + eta;";
+    const auto flatStops = stopsOf(renderer, one, width, flat);
+    const auto hangStops = stopsOf(renderer, one, width, hang);
+    const std::size_t flatRow = secondRow(flatStops, 0);
+    const std::size_t hangRow = secondRow(hangStops, 0);
+    if (flatRow == 0 || hangRow == 0 || flatStops[flatRow].x > 0.5F
+        || std::abs(hangStops[hangRow].x - hangStops[4].x) > 0.5F) {
+      std::println(stderr, "cairo_text_renderer_test: FAIL: one wrapped paragraph does not hang under its indent");
+      return 1;
+    }
+
+    // Paragraphs with different indents shape as separate blocks stacked in order.
+    constexpr std::string_view many = "  short\n  alpha beta gamma delta epsilon zeta eta theta\n\n"
+                                      "\tiota kappa lambda mu nu xi omicron pi rho sigma\r\nend";
+    const auto stops = stopsOf(renderer, many, width, hang);
+    const std::size_t second = many.find("  alpha");
+    const std::size_t third = many.find("\tiota");
+    const std::size_t end = many.find("end");
+    const std::size_t row2 = secondRow(stops, second);
+    const std::size_t row3 = secondRow(stops, third);
+    bool ordered = true;
+    for (std::size_t i = 1; i < stops.size(); ++i) {
+      ordered = ordered && stops[i].y + 0.5F >= stops[i - 1].y;
+    }
+    if (row2 == 0 || row3 == 0 || !ordered || std::abs(stops[row2].x - stops[second + 2].x) > 0.5F
+        || std::abs(stops[row3].x - stops[third + 1].x) > 0.5F || stops[end].x > 0.5F
+        || stops[end].y <= stops[row3].y) {
+      std::println(stderr, "cairo_text_renderer_test: FAIL: paragraphs with different indents lost their hang or order");
+      return 1;
+    }
+    const auto metrics = renderer.measure(1.0F, many, 13.0F, hang, width);
+    if (std::abs(metrics.bottom - metrics.top - (stops[end].y + stops[end].height - stops[0].y)) > 1.0F) {
+      std::println(stderr, "cairo_text_renderer_test: FAIL: split text height {} does not reach its last row", metrics.bottom - metrics.top);
+      return 1;
+    }
+
+    // Text that fits keeps the same rows with or without hanging.
+    constexpr std::string_view fits = "    short line\n\tanother";
+    const auto a = stopsOf(renderer, fits, width, flat);
+    const auto b = stopsOf(renderer, fits, width, hang);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      if (a[i].x != b[i].x || a[i].y != b[i].y || a[i].height != b[i].height) {
+        std::println(stderr, "cairo_text_renderer_test: FAIL: hanging moved a caret in text that fits, byte {}", i);
+        return 1;
+      }
+    }
+
+    // Markup spans land on their own text after the split.
+    const std::string body = "  aa bb cc dd ee ff gg hh ii jj kk ll\n\tmm nn oo pp qq rr ss tt uu vv ww\n    ";
+    const auto small = renderer.measure(1.0F, body + "xx yy", 13.0F, hang, width, 0, TextAlign::Start,
+                                        TextEllipsize::End, true);
+    const auto large = renderer.measure(1.0F, body + "<span size=\"xx-large\">xx</span> yy", 13.0F, hang, width,
+                                        0, TextAlign::Start, TextEllipsize::End, true);
+    if (large.bottom - large.top <= small.bottom - small.top + 4.0F) {
+      std::println(stderr, "cairo_text_renderer_test: FAIL: a markup span in a later block was lost");
+      return 1;
+    }
+    return 0;
+  }
 }  // namespace
 
 int main() {
@@ -145,6 +298,12 @@ int main() {
     return rc;
   }
   if (const int rc = sensitiveCase(renderer); rc != 0) {
+    return rc;
+  }
+  if (const int rc = caretWalkCase(); rc != 0) {
+    return rc;
+  }
+  if (const int rc = hangWrapsCase(renderer); rc != 0) {
     return rc;
   }
   return wrappingBoundaryCase(renderer);

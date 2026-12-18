@@ -117,6 +117,14 @@ void Label::setFontFeatures(std::string features) {
   dropMeasureCache();
 }
 
+void Label::setHangWraps(bool hang) {
+  if (m_textNode->font().hangWraps == hang) {
+    return;
+  }
+  m_textNode->setHangWraps(hang);
+  dropMeasureCache();
+}
+
 void Label::setTracking(std::optional<float> em) {
   m_textNode->setTracking(em);
   dropMeasureCache();
