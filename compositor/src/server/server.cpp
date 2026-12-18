@@ -224,7 +224,7 @@ namespace andromeda {
       // Resolved on first use, then fixed for the connection: a restarted client connects again.
       std::optional<Grant> grant;
       // Resolved on first use, then fixed for the connection: the app id of the client's systemd unit, empty when
-      // unknown (rule CB1 in client_trust.h).
+      // unknown (rule CB1 in client_trust.h). A walk that raced a process exit leaves it unset for the next ask.
       std::optional<std::string> appGroup;
     };
 
@@ -239,7 +239,10 @@ namespace andromeda {
 
     // A /proc read of the peer counts only while its pidfd still names a live process: a pid reused after the read
     // would name another process.
-    bool peerAlive(const ipc::Peer& peer) { return syscall(SYS_pidfd_send_signal, peer.pidfd.get(), 0, nullptr, 0) == 0; }
+    bool processRunning(const ipc::Fd& pidfd) {
+      return syscall(SYS_pidfd_send_signal, pidfd.get(), 0, nullptr, 0) == 0;
+    }
+    bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
     // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
     // process. No pidfd, no identity.
@@ -256,18 +259,56 @@ namespace andromeda {
       return std::string(stripDeleted(exe));
     }
 
-    // The app id of the client's systemd unit (/proc/<pid>/cgroup), read like clientBinary; empty when unknown.
-    std::string clientAppGroup(const wl_client* client) {
-      const std::optional<ipc::Peer> peer = clientPeer(client);
+    std::string readProcFile(pid_t pid, std::string_view name) {
+      std::ifstream stream(std::format("/proc/{}/{}", pid, name));
+      return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    }
+
+    // A program in a terminal tab sits a few processes under the terminal; the bound only stops a runaway walk.
+    constexpr int kAppGroupAncestors = 16;
+
+    // The app id of the client's systemd unit (/proc/<pid>/cgroup), read like clientBinary. When that unit names no
+    // app, the unit of the first ancestor outside it decides, and no unit further up: kitty starts each tab in a scope
+    // of its own (kitty-<pid>-<n>.scope) under its own process, so a program in the tab belongs to the terminal's app,
+    // while a scope or service started by anything else (the user manager for a service) stays without one.
+    // Empty when unknown; no value when a process of the walk exits during it, so the caller asks again.
+    std::optional<std::string> clientAppGroup(const wl_client* client) {
+      std::optional<ipc::Peer> peer = clientPeer(client);
       if (!peer) {
-        return {};
+        return std::string{};
       }
-      std::ifstream stream(std::format("/proc/{}/cgroup", peer->pid));
-      const std::string cgroup((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-      if (!peerAlive(*peer)) {
-        return {};
+      pid_t pid = peer->pid;
+      ipc::Fd pidfd = std::move(peer->pidfd);
+      std::string clientUnit;
+      for (int depth = 0; depth <= kAppGroupAncestors; ++depth) {
+        const std::string cgroup = readProcFile(pid, "cgroup");
+        const std::string status = readProcFile(pid, "status");
+        if (!processRunning(pidfd)) {
+          return std::nullopt;
+        }
+        std::string unit = systemdUnitFromCgroup(cgroup);
+        if (depth == 0) {
+          if (std::string appId = appIdFromSystemdUnit(unit); !appId.empty()) {
+            return appId;
+          }
+          clientUnit = std::move(unit);
+        } else if (unit != clientUnit) {
+          return appIdFromSystemdUnit(unit);
+        }
+        const pid_t parent = parentPidFromStatus(status);
+        if (parent <= 1) {
+          return std::string{};
+        }
+        ipc::Fd parentPidfd(static_cast<int>(syscall(SYS_pidfd_open, parent, 0)));
+        // The pidfd names the parent only if the process still has that parent after the open: a parent that exited
+        // first leaves it to a subreaper, and its pid may already name a new process.
+        if (!parentPidfd || parentPidFromStatus(readProcFile(pid, "status")) != parent || !processRunning(pidfd)) {
+          return std::nullopt;
+        }
+        pid = parent;
+        pidfd = std::move(parentPidfd);
       }
-      return appIdFromSystemdUnit(systemdUnitFromCgroup(cgroup));
+      return std::string{};
     }
 
     Grant clientGrant(Server& server, const wl_client* client, ClientGlobalPolicy& policy) {
@@ -310,23 +351,21 @@ namespace andromeda {
       return policy;
     }
 
-    const std::string& appGroupOf(wl_client* client) {
+    std::string appGroupOf(wl_client* client) {
       ClientGlobalPolicy* policy = clientGlobalPolicy(client);
       if (!policy->appGroup) {
         policy->appGroup = clientAppGroup(client);
       }
-      return *policy->appGroup;
+      return policy->appGroup.value_or(std::string{});
     }
 
     // The data-control filter of both managers: rule CB1 in client_trust.h, asked on every selection, receive and set.
     bool dataControlFilter(wl_client* client, void* data) {
       auto* server = static_cast<Server*>(data);
       const wlr_seat_client* focused = server->seat()->wlr()->keyboard_state.focused_client;
-      const std::string noGroup;
-      return dataControlAllowed(
-          clientGrant(*server, client, *clientGlobalPolicy(client)), appGroupOf(client),
-          focused != nullptr ? appGroupOf(focused->client) : noGroup
-      );
+      const std::string group = appGroupOf(client);
+      const std::string focusedGroup = focused != nullptr ? appGroupOf(focused->client) : std::string{};
+      return dataControlAllowed(clientGrant(*server, client, *clientGlobalPolicy(client)), group, focusedGroup);
     }
 
     bool denyAllDataControl(wl_client* /*client*/, void* /*data*/) { return false; }
@@ -430,9 +469,18 @@ namespace andromeda {
                  "&& command -v dbus-update-activation-environment >/dev/null 2>&1; then "
                  "dbus-update-activation-environment $variables || { "
                  "echo 'andromeda: failed to update the D-Bus activation environment' >&2; exit 1; }; fi; ";
-      // The shell and lock start here, before READY: they need only this environment, not the session target.
+      // Enqueue the shell before READY, but never wait for it: its Wayland round trip needs our event loop.
+      // A repeated StartUnit for the same unit coalesces in the user manager. Retry a failed submission
+      // once; after that, an explicit managed startup failure enters the compositor's normal supervisor.
       command += "if $systemd_ready; then "
-                 "systemctl --user start --no-block andromeda-shell.service andromeda-lock.service; fi; ";
+                 "if ! systemctl --user start --no-block andromeda-shell.service; then "
+                 "echo 'andromeda: shell start submission failed; retrying once' >&2; "
+                 "if ! systemctl --user start --no-block andromeda-shell.service; then "
+                 "echo 'andromeda: failed to queue andromeda-shell.service' >&2; ";
+      command += managedReadiness ? "exit 1; " : "";
+      command += "fi; fi; "
+                 "systemctl --user start --no-block andromeda-lock.service || "
+                 "echo 'andromeda: failed to queue andromeda-lock.service' >&2; fi; ";
       if (managedReadiness) {
         command += "$systemd_ready";
       } else {
@@ -1050,6 +1098,30 @@ namespace andromeda {
     m_backgroundEffects = std::make_unique<BackgroundEffectManager>(m_display);
     m_dskSurfaces = std::make_unique<DskSurfaceManager>(m_display);
     m_dskSurfaces->setPresenceLookup([this](wlr_surface* surface) { return surfacePresence(surface); });
+    m_dskSurfaces->setAttentionHandler([](wlr_surface* root) {
+      View* view = root != nullptr ? View::fromSurface(root) : nullptr;
+      if (view != nullptr && view->rootSurface() == root && view->toplevel() != nullptr
+          && view->mapped() && !view->activated()) {
+        view->setUrgent(true);
+      }
+    });
+    m_dskSurfaces->setDocumentReceiverPolicy([this](wlr_surface* root) {
+      const auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
+      return !sessionLocked() && view != nullptr && view->rootSurface() == root
+          && view->toplevel() != nullptr && view->mapped() && !view->attached() && !view->pinned();
+    });
+    m_dskSurfaces->setDocumentOpenProvider(
+        [this](wl_client& issuer, wlr_surface* root, std::string_view token, std::string_view receiver) {
+          auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
+          return static_cast<uint32_t>(view != nullptr && view->rootSurface() == root
+              ? markDocumentOpen(token, issuer, *view, receiver) : DocumentOffer::Rejected);
+        },
+        [this](wlr_surface* root, std::string_view token, const std::shared_ptr<FirstMapPlacementReply>& reply) {
+          auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
+          return view != nullptr && view->rootSurface() == root && bindDocumentOpenPlacement(token, *view, reply);
+        },
+        [this] { return sessionActivityTicket(); }
+    );
     m_dskSurfaces->setOriginLookup([](wlr_surface* surface) -> std::optional<std::pair<int, int>> {
       // A surface that maps with this commit is not mapped yet, but its layer node is already placed.
       const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;
@@ -2502,7 +2574,7 @@ namespace andromeda {
 
   bool Server::reportReady() {
     if (m_environmentImportFd >= 0 && !shellCommandSucceeded(std::exchange(m_environmentImportFd, -1))) {
-      kLog.error("session environment synchronization failed: {}", std::strerror(errno));
+      kLog.error("managed session setup failed before reporting readiness: {}", std::strerror(errno));
       return false;
     }
     if (!notifyServiceReady(m_notifySocket)) {

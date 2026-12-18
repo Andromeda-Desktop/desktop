@@ -3,6 +3,7 @@
 #include "platform/display.h"
 #include "platform/output_id.h"
 #include "ui/signal.h"
+#include "wayland/activation_requests.h"
 #include "wayland/output_scale.h"
 #include "wayland/wayland_seat.h"
 
@@ -277,14 +278,15 @@ public:
   [[nodiscard]] std::string requestActivationToken(wl_surface* surface, const std::string& appId = {}) const;
   // Raises and focuses surface with a token from another client (a second app launch); no-op without a token.
   void activateSurface(wl_surface* surface, const std::string& token) const;
-  // The same token without a blocking roundtrip: `done` runs from the event loop with it ("" without xdg-activation).
+  // Nonblocking. `done` receives "" without xdg-activation or after one second; disconnect cancels it.
   void requestActivationTokenAsync(
       wl_surface* surface, const std::string& appId, std::function<void(std::string token)> done
   ) const;
+  // Present an existing app from a real click. Never substitute the ambient seat serial.
+  void requestActivationTokenFromPress(
+      wl_surface* surface, std::uint32_t pressSerial, std::function<void(std::string token)> done
+  ) const;
   void activateSurface(wl_surface* surface);
-  // A token with no input serial: activating with it is untrusted, so the compositor marks the window as needing
-  // attention instead of focusing it (unless the user lets every activation focus). `done` as above.
-  void requestAttentionTokenAsync(wl_surface* surface, std::function<void(std::string token)> done) const;
 
   [[nodiscard]] wl_output* lastPointerOutput() const noexcept;
   [[nodiscard]] wl_surface* lastPointerSurface() const noexcept;
@@ -300,6 +302,7 @@ public:
   [[nodiscard]] std::vector<std::string> keyboardLayoutNames() const;
   [[nodiscard]] WaylandSeat::LockKeysState keyboardLockKeysState() const;
   [[nodiscard]] std::uint32_t lastInputSerial() const noexcept override;
+  [[nodiscard]] std::uint32_t activationSerial() const noexcept { return m_seatHandler.activationSerial(); }
   [[nodiscard]] double userIdleSeconds() const noexcept;
   [[nodiscard]] bool hasFreshPointerOutput(std::chrono::milliseconds maxAge) const noexcept;
   [[nodiscard]] wl_output* outputForSurface(wl_surface* surface) const noexcept;
@@ -317,7 +320,7 @@ public:
   void ringBell(const Surface& surface) const override;
   [[nodiscard]] std::string requestActivationToken(const Surface& surface, const std::string& appId) const override;
   void activateSurface(const Surface& surface, const std::string& token) const override;
-  void requestAttentionTokenAsync(const Surface& surface, std::function<void(std::string token)> done) const override;
+  void requestAttention(const Surface& surface) const override;
 
   void registerSurfaceOutput(wl_surface* surface, wl_output* output);
   void notifySurfaceOutputEnter(wl_surface* surface, wl_output* output);
@@ -371,7 +374,7 @@ protected:
 private:
   // Lost on a closed connection; logs and returns Error otherwise.
   [[nodiscard]] PumpResult pumpFailure(const char* what, int err) const;
-  void requestTokenAsync(wl_surface* surface, const std::string& appId, bool inputBacked,
+  void requestTokenAsync(wl_surface* surface, const std::string& appId, std::optional<std::uint32_t> serial,
                          std::function<void(std::string token)> done) const;
   void bindGlobal(wl_registry* registry, std::uint32_t name, const char* interface, std::uint32_t version);
   void bindTextInputService();
@@ -393,6 +396,7 @@ private:
   wp_cursor_shape_manager_v1* m_cursorShapeManager = nullptr;
   zwp_pointer_gestures_v1* m_pointerGestures = nullptr;
   xdg_activation_v1* m_xdgActivation = nullptr;
+  mutable wayland::ActivationRequests m_tokenRequests;
   xdg_system_bell_v1* m_systemBell = nullptr;
   zxdg_decoration_manager_v1* m_decorationManager = nullptr;
   ext_idle_notifier_v1* m_idleNotifier = nullptr;

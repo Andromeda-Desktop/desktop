@@ -66,7 +66,7 @@ ANDROMEDA_TEST(everyGrantSeesExactlyItsPrivilegedGlobals) {
 }
 
 // Every binary class in and out of greeter mode: the greeter session grants only the greeter set, to the shell binary
-// and test binaries; an unreadable identity or an unknown binary gets nothing.
+// and test binaries; a trusted build of the shell is the shell; an unreadable identity or an unknown binary gets nothing.
 ANDROMEDA_TEST(everyBinaryGetsItsGrant) {
   const std::string bin(kBinDir);
   const std::vector<std::string> user{"/usr/bin/grim"};
@@ -82,6 +82,7 @@ ANDROMEDA_TEST(everyBinaryGetsItsGrant) {
       {bin + "/andromeda-link-session", Grant::Link, Grant::None},
       {"/usr/bin/grim", Grant::User, Grant::None},
       {"/src/build/tests/global-client", Grant::Test, Grant::Greeter},
+      {"/src/build/tests/andromeda-shell", Grant::Shell, Grant::Greeter},
       {"/usr/bin/wtype", Grant::Test, Grant::Greeter},
       {"/src/build/testsX/global-client", Grant::None, Grant::None},
       {"/tmp/andromeda-shell", Grant::None, Grant::None},

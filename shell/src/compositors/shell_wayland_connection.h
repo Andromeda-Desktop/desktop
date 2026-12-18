@@ -21,6 +21,7 @@ struct ext_output_image_capture_source_manager_v1;
 struct ext_session_lock_manager_v1;
 struct ext_workspace_manager_v1;
 struct dsk_shell_v1;
+struct wl_surface;
 struct zwlr_foreign_toplevel_handle_v1;
 struct zwlr_gamma_control_manager_v1;
 struct zwlr_output_power_manager_v1;
@@ -47,6 +48,21 @@ public:
   // command made.
   void setShellActionCallback(std::function<void(const std::string& command, std::uint32_t grant)> callback);
   void nameActivationToken(std::uint32_t grant, const std::string& token);
+  void registerSettings(wl_surface* surface);
+  void setSettingsShortcutCallback(std::function<wl_surface*()> callback) {
+    m_settingsShortcut = std::move(callback);
+  }
+  void onSettingsShortcut(std::uint32_t serial);
+  void registerActivity(wl_surface* surface);
+  void setActivityShortcutCallback(std::function<wl_surface*()> callback) {
+    m_activityShortcut = std::move(callback);
+  }
+  void onActivityShortcut(std::uint32_t serial);
+  void registerWallpaper(wl_surface* surface);
+  void setWallpaperShortcutCallback(std::function<wl_surface*()> callback) {
+    m_wallpaperShortcut = std::move(callback);
+  }
+  void onWallpaperShortcut(std::uint32_t serial);
   void setShellBellCallback(std::function<void(const std::string& appId)> callback);
   // nullptr unless the compositor serves dsk_shell_v1 version 5.
   std::unique_ptr<GlobalShortcutsSession> open(const std::string& appId, GlobalShortcutsEvents events) override;
@@ -185,6 +201,9 @@ private:
   dsk_shell_v1* m_desktopShell = nullptr;
   std::vector<WaylandGlobalShortcutsSession*> m_globalShortcutsSessions;
   std::function<void(const std::string&, std::uint32_t)> m_shellActionCallback;
+  std::function<wl_surface*()> m_settingsShortcut;
+  std::function<wl_surface*()> m_activityShortcut;
+  std::function<wl_surface*()> m_wallpaperShortcut;
   std::function<void(const std::string&)> m_shellBellCallback;
   std::function<void(const TextInputState&)> m_textInputStateCallback;
   std::function<void()> m_relockCallback;

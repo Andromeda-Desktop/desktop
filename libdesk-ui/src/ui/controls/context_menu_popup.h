@@ -127,7 +127,23 @@ private:
   Surface* m_pointerParentSurface = nullptr;
   bool m_pointerInside = false;
   bool m_closing = false; // fading out after an activation: input is ignored
-  std::function<void()> m_pendingAction; // runs when the fade ends or the menu closes first
+  bool m_dismissRequested = false;
+  bool m_compositorDismissed = false;
+  RequestEpoch m_openEpoch;
+
+  // The item picked on the root menu, run when its fade ends or the owner closes the menu first.
+  struct PendingActivation {
+    ContextMenuPopup* source = nullptr;
+    std::weak_ptr<bool> sourceAlive;
+    LatestRequest::Ticket sourceEpoch;
+    std::function<void(const ContextMenuControlEntry&)> onActivate;
+    ContextMenuControlEntry entry;
+    [[nodiscard]] bool accepted() const;
+  };
+  std::optional<PendingActivation> m_pendingActivation;
+
+  [[nodiscard]] ContextMenuPopup* rootMenu() noexcept;
+  void closeChain();
 
   void restoreParentKeyboardInteractivity();
   // Opens the children of row `index` in a nested grab popup beside the row; closes any other submenu first.
@@ -141,7 +157,7 @@ private:
   void deferActivation(ContextMenuControlEntry entry);
   void fadeOut(std::function<void()> then);
   // Grab popups close at once: during a fade the grab would keep the keys and block a second grabbing popup.
-  void deferClose();
+  void deferClose(bool compositorDismissal = false);
   void applyTransform();
 
   AnimationManager m_animations;

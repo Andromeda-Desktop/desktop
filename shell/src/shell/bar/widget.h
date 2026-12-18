@@ -36,7 +36,7 @@ public:
   using FrameTickRequestCallback = std::function<void()>;
   using PanelToggleCallback = std::function<void(
       std::string_view panelId, std::string_view context, std::optional<float> anchorSurfaceX,
-      std::optional<float> anchorSurfaceY, PanelActivation activation
+      std::optional<float> anchorSurfaceY, PanelActivation activation, bool userInput
   )>;
 
   virtual ~Widget();
@@ -154,7 +154,8 @@ protected:
   void requestFrameTick();
   void requestPanelToggle(
       std::string_view panelId, std::string_view context = {}, std::optional<float> anchorSurfaceX = std::nullopt,
-      std::optional<float> anchorSurfaceY = std::nullopt, PanelActivation activation = PanelActivation::Toggle
+      std::optional<float> anchorSurfaceY = std::nullopt, PanelActivation activation = PanelActivation::Toggle,
+      bool userInput = false
   );
   void setRoot(std::unique_ptr<Node> root);
   void clearReleasedRoot() noexcept {

@@ -2,7 +2,9 @@
 #include "protocols/bus_names.h"
 
 #include "core/log.h"
+#include "dbus/service_notice.h"
 #include "dbus/system_bus.h"
+#include "i18n/i18n.h"
 
 #include <sdbus-c++/sdbus-c++.h>
 #include <string_view>
@@ -11,6 +13,15 @@
 namespace {
 
   constexpr Logger kLog("drives");
+
+  void ejectFailed(bool unmounted, const sdbus::Error& error) {
+    kLog.warn("eject failed: {}", error.what());
+    service_notice::actionFailed(i18n::tr("notifications.internal.drive"),
+                                 i18n::tr(unmounted ? "notifications.internal.drive-power-off-failed"
+                                                   : "notifications.internal.drive-unmount-failed"),
+                                 error.getName());
+  }
+
 
   const sdbus::ServiceName kBusName{"org.freedesktop.UDisks2"};
   const sdbus::ObjectPath kRootPath{"/org/freedesktop/UDisks2"};
@@ -106,39 +117,42 @@ void UDisksService::mount(const std::string& blockPath, const std::string& name,
 void UDisksService::eject(const std::string& blockPath) {
   const auto drive = m_driveOfBlock.find(blockPath);
   const std::string drivePath = drive != m_driveOfBlock.end() ? drive->second : std::string{};
-  auto& proxy = m_calls[blockPath];
-  if (proxy == nullptr) {
-    proxy = sdbus::createProxy(m_bus.connection(), kBusName, sdbus::ObjectPath{blockPath});
+  try {
+    auto& proxy = m_calls[blockPath];
+    if (proxy == nullptr) {
+      proxy = sdbus::createProxy(m_bus.connection(), kBusName, sdbus::ObjectPath{blockPath});
+    }
+    const std::weak_ptr<int> alive = m_lifetimeToken;
+    proxy->callMethodAsync("Unmount")
+        .onInterface(kFilesystem)
+        .withArguments(Properties{})
+        .uponReplyInvoke([this, alive, drivePath](std::optional<sdbus::Error> err) {
+          if (alive.expired()) {
+            return;
+          }
+          if (err) {
+            ejectFailed(false, *err);
+          } else if (!drivePath.empty() && drivePath != "/") {
+            powerOff(drivePath);
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    ejectFailed(false, e);
   }
-  const std::weak_ptr<int> alive = m_lifetimeToken;
-  proxy->callMethodAsync("Unmount")
-      .onInterface(kFilesystem)
-      .withArguments(Properties{})
-      .uponReplyInvoke([this, alive, blockPath, drivePath](std::optional<sdbus::Error> err) {
-        if (alive.expired()) {
-          return;
-        }
-        if (err.has_value()) {
-          kLog.warn("unmount {} failed: {}", blockPath, err->what());
-          return;
-        }
-        if (!drivePath.empty() && drivePath != "/") {
-          powerOff(drivePath);
-        }
-      });
 }
 
 void UDisksService::powerOff(const std::string& drivePath) {
   const std::weak_ptr<int> alive = m_lifetimeToken;
-  m_system1->callMethodAsync("PowerOff")
-      .onInterface(kSystem1DrivesInterface)
-      .withArguments(sdbus::ObjectPath{drivePath}, Properties{})
-      .uponReplyInvoke([alive, drivePath](std::optional<sdbus::Error> err) {
-        if (alive.expired()) {
-          return;
-        }
-        if (err.has_value()) {
-          kLog.warn("power off {} failed: {}", drivePath, err->what());
-        }
-      });
+  try {
+    m_system1->callMethodAsync("PowerOff")
+        .onInterface(kSystem1DrivesInterface)
+        .withArguments(sdbus::ObjectPath{drivePath}, Properties{})
+        .uponReplyInvoke([alive](std::optional<sdbus::Error> err) {
+          if (!alive.expired() && err) {
+            ejectFailed(true, *err);
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    ejectFailed(true, e);
+  }
 }

@@ -116,12 +116,6 @@ namespace {
     return {"bar", barName, std::string(lane)};
   }
 
-  void focusExistingSettingsWindow(CompositorPlatform& platform, ShellWaylandConnection& wayland, wl_surface* surface) {
-    static constexpr std::string_view kSettingsAppId = "dev.noctalia.Noctalia";
-    wayland.activateSurface(surface);
-    platform.activateToplevelForAppId(kSettingsAppId);
-  }
-
   [[nodiscard]] bool isSettingsSearchTypingKey(const KeyboardEvent& event) {
     if (!event.pressed || event.preedit) {
       return false;
@@ -450,7 +444,44 @@ std::optional<LayerPopupParentContext> SettingsWindow::popupParentContextForSurf
   return std::nullopt;
 }
 
-void SettingsWindow::open(std::string context) {
+bool SettingsWindow::hasPendingInteraction() const {
+  const bool creatingUser = m_detail.starts_with("users:")
+      && (!m_newUser.fullName.empty() || !m_newUser.login.empty() || !m_newUser.password.empty()
+          || !m_newUser.verify.empty() || m_newUser.admin);
+  return m_displayConfirmSecondsLeft > 0 || hasPendingDisplayEdits()
+      || (m_outputManagement != nullptr && m_outputManagement->busy())
+      || m_wifiJoin.isOpen() || m_modalHost.isOpen() || m_passwordDraft.busy
+      || !m_passwordDraft.current.empty() || !m_passwordDraft.next.empty() || !m_passwordDraft.verify.empty()
+      || creatingUser || m_newUser.busy || m_userDeleteBusy || (m_detail.starts_with("user:") && m_renaming)
+      || !m_renamingWidgetName.empty() || !m_creatingBarName.empty() || !m_renamingBarName.empty()
+      || !m_renamingMonitorOverrideBarName.empty() || !m_renamingDockMonitorOverride.empty() || !m_pendingGestureKey.empty()
+      || (settings::selectedPageShows(m_selectedSection, "shortcuts") && m_shortcutDraft.adding)
+      || !m_recordingShortcutRow.empty() || m_pendingEncryptedStorageReset
+      || (m_actionsMenuPopup != nullptr && m_actionsMenuPopup->isOpen())
+      || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen())
+      || (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen())
+      || (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen())
+      || (m_enrollSheet != nullptr && m_enrollSheet->isOpen());
+}
+
+void SettingsWindow::toggle(std::string context, wl_output* output, const std::string& activationToken) {
+  if (context.empty() && isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
+      && output != nullptr && m_wayland->outputForSurface(m_surface->wlSurface()) == output
+      && !hasPendingInteraction()) {
+    close();
+    return;
+  }
+  open(std::move(context), activationToken);
+}
+
+void SettingsWindow::open(std::string context, const std::string& activationToken) {
+  if (isOpen() && !activationToken.empty()) {
+    m_wayland->activateSurface(m_surface->wlSurface(), activationToken);
+  }
+  // A link to another Settings page must not replace a live confirmation or draft.
+  if (isOpen() && !context.empty() && hasPendingInteraction()) {
+    return;
+  }
   TooltipManager::instance().forceDestroy();
 
   // Context forms: "bar:<name>", "search:<query>", "<page or legacy section id>" with an optional "/expert" suffix.
@@ -515,16 +546,10 @@ void SettingsWindow::open(std::string context) {
   }
 
   if (isOpen()) {
+    // Route the page in place. An XDG activation can switch to this window's old workspace.
     if (navigate) {
       requestSceneRebuild();
     }
-    const auto refocus = [this] {
-      if (m_platform != nullptr && m_wayland != nullptr && m_surface != nullptr) {
-        focusExistingSettingsWindow(*m_platform, *m_wayland, m_surface->wlSurface());
-      }
-    };
-    refocus();
-    DeferredCall::callLater(refocus);
     // E2E hook: a second settings-open shows a modal, since headless tests have no pointer to reach the menus.
     if (const char* modal = (std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") ? std::getenv("ANDROMEDA_SETTINGS_TEST_MODAL") : std::getenv("NOCTALIA_SETTINGS_TEST_MODAL")); modal != nullptr && !m_modalHost.isOpen()) {
       DeferredCall::callLaterIfAlive(m_aliveGuard, [this, kind = std::string(modal)] {
@@ -628,6 +653,7 @@ void SettingsWindow::open(std::string context) {
     m_surface.reset();
     return;
   }
+  m_wayland->registerSettings(m_surface->wlSurface());
   // The maximize button shows restore while maximized.
   m_surface->setStateCallback([this, maximized = false](const ToplevelState& state) mutable {
     if (state.maximized != maximized) {
@@ -643,6 +669,9 @@ void SettingsWindow::open(std::string context) {
 }
 
 void SettingsWindow::openToBarWidget(std::string barName, std::string widgetName) {
+  if (isOpen() && hasPendingInteraction()) {
+    return;
+  }
   clearStatusMessage();
   navigateTo("bar", std::move(barName));
   m_pendingOpenWidgetInspectorName = std::move(widgetName);
@@ -662,6 +691,9 @@ bool SettingsWindow::openToPlugin(std::string pluginId) {
     return false;
   }
 
+  if (isOpen() && hasPendingInteraction()) {
+    return true;
+  }
   clearStatusMessage();
   navigateTo("plugins");
   m_pendingOpenPluginSettingsId = std::move(pluginId);

@@ -41,6 +41,11 @@ namespace {
 
 } // namespace
 
+bool SettingsWindow::hasPendingDisplayEdits() const {
+  return m_outputManagement != nullptr && m_outputManagement->ready()
+      && m_displayEdits != currentDisplayConfigs(*m_outputManagement);
+}
+
 void SettingsWindow::addDisplaysContent(float scale) {
   if (m_selectedSection != "displays") {
     if (m_displayConfirmSecondsLeft == 0) {
@@ -63,9 +68,7 @@ void SettingsWindow::addDisplaysContent(float scale) {
     }
   }
 
-  const bool dirty = m_outputManagement != nullptr
-      && m_outputManagement->ready()
-      && m_displayEdits != currentDisplayConfigs(*m_outputManagement);
+  const bool dirty = hasPendingDisplayEdits();
   const PowerConfigService* powerConfig = m_powerConfigProvider ? m_powerConfigProvider() : nullptr;
   settings::addSettingsDisplays(
       *m_contentContainer,

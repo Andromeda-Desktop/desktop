@@ -61,6 +61,8 @@ public:
   [[nodiscard]] std::shared_ptr<void> subscribe(Listener listener);
   // Lists the directory again (after a watch overflow, or on F5).
   void reload();
+  // True from reload() until its listing lands; the status and entries stay the previous listing's meanwhile.
+  [[nodiscard]] bool relisting() const noexcept { return m_listing; }
   // A big listing stats only the rows asked for here (the visible ones); replaces the previous request.
   void prioritizeStat(std::span<const std::shared_ptr<const FileInfo>> rows);
   // While a returned token lives, every entry gets its stat (a size or date sort or group, a gallery, the desktop).
@@ -107,6 +109,9 @@ public:
 
   void setSort(FileSort sort);
   void setShowHidden(bool show);
+  // Per-view exceptions are exact directory entry names, never display labels or saved preferences.
+  void setRevealedHidden(std::set<std::string> names);
+  [[nodiscard]] const std::set<std::string>& revealedHidden() const noexcept { return m_revealedHidden; }
   // Case-insensitive substring on the display name; empty shows all.
   void setFilter(std::string text);
   // Extra row test (picker file-type filters); null shows all.
@@ -134,6 +139,7 @@ private:
   std::shared_ptr<void> m_subscription;
   FileSort m_sort;
   bool m_showHidden = false;
+  std::set<std::string> m_revealedHidden;
   std::string m_filter;
   std::function<bool(const FileInfo&)> m_predicate;
   std::vector<std::shared_ptr<const FileInfo>> m_rows;

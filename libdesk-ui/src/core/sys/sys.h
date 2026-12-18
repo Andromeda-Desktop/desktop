@@ -36,8 +36,10 @@ namespace sys {
 
   // Takes NOTIFY_SOCKET out of the environment, so started children do not inherit it. Call before any fork.
   void takeServiceNotifySocket();
-  // Sends READY=1 to the socket takeServiceNotifySocket() took, once; later calls and no socket do nothing.
-  void notifyServiceReady();
+  // Sends READY=1 once. On failure the socket is retained for another attempt and errno is preserved.
+  // A process not supervised by a notification socket returns NotPending.
+  enum class ServiceReadyResult { NotPending, Sent, Failed };
+  [[nodiscard]] ServiceReadyResult notifyServiceReady();
 
   // The crash reporter: Linux writes its own report (protocols/crash_capture.h); macOS leaves it to ReportCrash.
   void installCrashThreadStack();

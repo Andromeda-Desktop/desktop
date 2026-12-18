@@ -587,9 +587,8 @@ void CocoaDisplay::activateSurface(const Surface& surface, const std::string& /*
   }
 }
 
-void CocoaDisplay::requestAttentionTokenAsync(const Surface& /*surface*/, std::function<void(std::string token)> done) const {
+void CocoaDisplay::requestAttention(const Surface& /*surface*/) const {
   [NSApp requestUserAttention:NSInformationalRequest];
-  done({});
 }
 
 bool CocoaDisplay::setDropTarget(const Surface& surface, std::vector<std::string> acceptedTypes, DropTarget target) {

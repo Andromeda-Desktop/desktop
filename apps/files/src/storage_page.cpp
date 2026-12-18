@@ -83,7 +83,11 @@ std::optional<StoragePage::Summary> StoragePage::parse(const std::string& json) 
   out.total = doc.value("total", std::uint64_t{0});
   out.trash = doc.value("trash", std::uint64_t{0});
   out.caches = doc.value("caches", std::uint64_t{0});
+  if (doc.contains("cache_location") && doc["cache_location"].is_string()) {
+    out.cacheLocation = doc["cache_location"].get<std::string>();
+  }
   out.oldDownloads = doc.value("old_downloads", std::uint64_t{0});
+  out.skipped = doc.value("skipped", std::uint64_t{0});
   out.scannedAt = doc.value("scanned_at", std::uint64_t{0});
   out.cached = doc.value("cached", false);
   for (const auto& c : doc.value("categories", nlohmann::json::array())) {
@@ -92,8 +96,9 @@ std::optional<StoragePage::Summary> StoragePage::parse(const std::string& json) 
   for (const auto& l : doc.value("largest", nlohmann::json::array())) {
     out.largest.emplace_back(l.at(0).get<std::string>(), l.at(1).get<std::uint64_t>());
   }
-  for (const auto& d : doc.value("old_download_items", nlohmann::json::array())) {
-    out.oldDownloadItems.emplace_back(d.at(0).get<std::string>());
+  if (auto candidates = doc.find("old_download_candidates"); candidates != doc.end() && candidates->is_array()) {
+    out.oldDownloadCount = candidates->size();
+    out.oldDownloadCandidates = candidates->dump();
   }
   return out;
 }
@@ -109,10 +114,27 @@ void StoragePage::later(std::function<void()> fn) {
   });
 }
 
-void StoragePage::scan(bool fresh) {
-  if (m_ops == nullptr || m_scanning) {
+void StoragePage::refreshAfterFileChange() {
+  m_refreshPending = true;
+  if (m_scanning || m_cleaning || m_refreshScheduled || !m_actions.shown()) {
     return;
   }
+  m_refreshScheduled = true;
+  later([this] {
+    m_refreshScheduled = false;
+    if (m_scanning || m_cleaning || !m_actions.shown()) {
+      return;
+    }
+    scan(true);
+  });
+}
+
+void StoragePage::scan(bool fresh) {
+  if (m_ops == nullptr || m_scanning || m_cleaning) {
+    return;
+  }
+  fresh = fresh || m_refreshPending;
+  m_refreshPending = false;
   m_scanning = true;
   m_error.clear();
   std::weak_ptr<StoragePage> weak = weak_from_this();
@@ -145,7 +167,7 @@ void StoragePage::scan(bool fresh) {
     const Summary empty;
     const Summary& sum = self->m_summary ? *self->m_summary : empty;
     kLog.debug("storage scan {} categories, trash {}, caches {}, old downloads {} in {} ms", sum.categories.size(),
-               sum.trash, sum.caches, sum.oldDownloadItems.size(),
+               sum.trash, sum.caches, sum.oldDownloadCount,
                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
     kLog.debug("storage total {}", sum.total);
     self->m_error = self->m_summary ? std::string() : error.empty() ? i18n::tr("files.storage.no-result") : error;
@@ -153,6 +175,10 @@ void StoragePage::scan(bool fresh) {
       self->drill(*self->m_drill);
     }
     self->m_actions.rebuild();
+    if (self->m_refreshPending) {
+      self->refreshAfterFileChange();
+      return;
+    }
     // The daemon answered with a scan kept from before (a restart): show it, then walk again for current numbers.
     constexpr std::uint64_t kStaleSeconds = 600;
     const auto now = static_cast<std::uint64_t>(
@@ -163,6 +189,62 @@ void StoragePage::scan(bool fresh) {
     }
   });
   m_actions.rebuild();
+}
+
+void StoragePage::cleanup(const char* kind) {
+  if (m_ops == nullptr || m_scanning || m_cleaning) {
+    return;
+  }
+  m_cleaning = true;
+  m_cleanupMessage.clear();
+  m_actions.rebuild();
+  m_ops->storageCleanup(kind, [weak = weak_from_this()](const std::string& json, const std::string& error) {
+    if (auto self = weak.lock()) {
+      self->cleanupFinished(json, error, false);
+    }
+  });
+}
+
+void StoragePage::trashDownloads(const std::string& candidates, std::size_t count) {
+  if (!m_actions.trash || m_scanning || m_cleaning || count == 0) {
+    return;
+  }
+  m_cleaning = true;
+  m_cleanupMessage.clear();
+  m_actions.rebuild();
+  m_actions.trash(candidates, count, [weak = weak_from_this()](const std::string& json, const std::string& error) {
+    if (auto self = weak.lock()) {
+      self->cleanupFinished(json, error, true);
+    }
+  });
+}
+
+void StoragePage::cleanupFinished(const std::string& json, const std::string& error, bool downloads) {
+  m_cleaning = false;
+  const auto doc = nlohmann::json::parse(json, nullptr, false);
+  if (!error.empty() || !doc.is_object() || !doc.contains("removed") || !doc["removed"].is_number_unsigned() ||
+      !doc.contains("skipped") || !doc["skipped"].is_number_unsigned()) {
+    m_cleanupPartial = true;
+    m_cleanupMessage = error.empty() ? i18n::tr("files.storage.cleanup-error") : error;
+  } else {
+    const auto removed = doc["removed"].get<std::uint64_t>();
+    const auto skipped = doc["skipped"].get<std::uint64_t>();
+    m_cleanupPartial = skipped != 0;
+    if (downloads) {
+      m_cleanupMessage = skipped == 0 ? i18n::tr("files.storage.downloads-moved", "removed", removed)
+                                      : i18n::tr("files.storage.downloads-moved-partial", "removed", removed, "skipped", skipped);
+      kLog.debug("old downloads trashed {}, skipped {}", removed, skipped);
+    } else {
+      m_cleanupMessage = skipped == 0 ? i18n::tr("files.storage.cleaned", "removed", removed)
+                                      : i18n::tr("files.storage.cleaned-partial", "removed", removed, "skipped", skipped);
+      kLog.debug("storage cleanup removed {}, skipped {}", removed, skipped);
+    }
+  }
+  // The host's finished-job signal asks for the rescan; one that came while cleaning waits here.
+  m_actions.rebuild();
+  if (m_refreshPending) {
+    refreshAfterFileChange();
+  }
 }
 
 void StoragePage::drill(const fs::path& folder) {
@@ -189,28 +271,44 @@ void StoragePage::drill(const fs::path& folder) {
 
 std::unique_ptr<Node> StoragePage::build(float scale) {
   const float s = scale;
+  if (m_refreshPending) {
+    refreshAfterFileChange(); // the page shows again after a file change it did not rescan for
+  }
+  auto scroll = ui::scrollView({.state = &m_scroll, .contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s, .padding = Tokens::spaceP24 * s});
 
   auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
   header->addChild(ui::label({.text = i18n::tr("files.storage.title"), .fontSize = Tokens::typeTitle3.size * s,
                               .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1)}));
   header->addChild(text(m_usage, Style::fontSizeBody * s, ColorRole::Label2, 1.0F));
-  header->addChild(ui::button({.text = m_scanning ? i18n::tr("files.storage.scanning") : i18n::tr("files.storage.scan-again"), .enabled = !m_scanning,
+  header->addChild(ui::button({.text = m_scanning ? i18n::tr("files.storage.scanning") : i18n::tr("files.storage.scan-again"), .enabled = !m_scanning && !m_cleaning,
                                .variant = ButtonVariant::Default, .onClick = [this] { later([this] { scan(true); }); }}));
   page->addChild(std::move(header));
+  if (m_cleaning || !m_cleanupMessage.empty()) {
+    page->addChild(ui::label({.text = m_cleaning ? i18n::tr("files.storage.cleaning") : m_cleanupMessage,
+                               .fontSize = Style::fontSizeCaption * s,
+                               .color = colorSpecFromRole(m_cleanupPartial && !m_cleaning ? ColorRole::DangerText : ColorRole::Label2),
+                               .maxLines = 3}));
+  }
 
   if (!m_summary) {
     page->addChild(text(m_scanning ? i18n::tr("files.storage.scanning-drive") : m_error, Style::fontSizeBody * s,
                         m_error.empty() ? ColorRole::Label2 : ColorRole::DangerText));
-    return page;
+    scroll->content()->addChild(std::move(page));
+    return scroll;
   }
   page->addChild(buildBar(s));
   page->addChild(buildFolders(s));
   page->addChild(buildRecommendations(s));
+  if (m_summary->skipped != 0) {
+    page->addChild(ui::label({.text = i18n::tr("files.storage.scan-partial"), .fontSize = Style::fontSizeCaption * s,
+                               .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 2}));
+  }
   if (!m_error.empty()) {
     page->addChild(text(m_error, Style::fontSizeCaption * s, ColorRole::DangerText));
   }
-  return page;
+  scroll->content()->addChild(std::move(page));
+  return scroll;
 }
 
 std::unique_ptr<Node> StoragePage::buildBar(float s) const {
@@ -298,21 +396,26 @@ std::unique_ptr<Node> StoragePage::buildRecommendations(float s) {
     auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP8 * s,
                         .minHeight = Tokens::sizeRowCompact * s});
     if (m_confirm == kind) {
-      row->addChild(text(std::move(question), Style::fontSizeBody * s, ColorRole::Label1, 1.0F));
+      row->addChild(ui::label({.text = std::move(question), .fontSize = Style::fontSizeBody * s,
+                                 .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 3,
+                                 .ellipsize = TextEllipsize::Middle, .flexGrow = 1.0F}));
       row->addChild(ui::button({.text = i18n::tr("common.actions.cancel"), .variant = ButtonVariant::Default, .onClick = [this] {
                                   later([this] {
                                     m_confirm = Confirm::None;
                                     m_actions.rebuild();
                                   });
                                 }}));
-      row->addChild(ui::button({.text = std::move(confirmLabel), .variant = ButtonVariant::Primary,
+      row->addChild(ui::button({.text = std::move(confirmLabel), .enabled = !m_cleaning && !m_scanning,
+                                .variant = ButtonVariant::Primary,
                                 .onClick = [this, act = std::move(act)] {
                                   later([this, act] {
+                                    if (m_cleaning || m_scanning) {
+                                      return;
+                                    }
                                     m_confirm = Confirm::None;
                                     if (act) {
                                       act();
                                     }
-                                    scan(true);
                                   });
                                 }}));
     } else {
@@ -322,7 +425,8 @@ std::unique_ptr<Node> StoragePage::buildRecommendations(float s) {
         row->addChild(ui::button({.text = i18n::tr("files.storage.review"), .variant = ButtonVariant::Default,
                                   .onClick = std::move(review)}));
       }
-      row->addChild(ui::button({.text = std::move(action), .variant = ButtonVariant::Default, .onClick = [this, kind] {
+      row->addChild(ui::button({.text = std::move(action), .enabled = !m_cleaning && !m_scanning,
+                                  .variant = ButtonVariant::Default, .onClick = [this, kind] {
                                   later([this, kind] {
                                     m_confirm = kind;
                                     m_actions.rebuild();
@@ -331,33 +435,20 @@ std::unique_ptr<Node> StoragePage::buildRecommendations(float s) {
     }
     box->addChild(std::move(row));
   };
-  recommend(Confirm::EmptyTrash, i18n::tr("files.storage.empty-trash"), sum.trash, i18n::tr("files.storage.empty-action"),
-            i18n::tr("files.storage.empty-confirm"), i18n::tr("files.storage.empty-trash"), m_actions.emptyTrash, {});
+  recommend(Confirm::EmptyTrash, i18n::tr("files.storage.home-trash"), sum.trash, i18n::tr("files.storage.empty-action"),
+            i18n::tr("files.storage.empty-home-confirm"), i18n::tr("files.storage.empty-trash"),
+            [this] { cleanup("home-trash"); }, {});
   const fs::path downloads = fs::path(g_get_home_dir()) / "Downloads";
-  recommend(Confirm::OldDownloads, i18n::tr("files.storage.old-downloads"), sum.oldDownloads,
+  recommend(Confirm::OldDownloads, i18n::tr("files.storage.old-downloads"), sum.oldDownloadCount == 0 ? 0 : sum.oldDownloads,
             i18n::tr("files.storage.trash-action"),
-            i18n::trp("files.storage.trash-confirm", static_cast<long>(sum.oldDownloadItems.size())),
+            i18n::trp("files.storage.trash-confirm", static_cast<long>(sum.oldDownloadCount)),
             i18n::tr("files.storage.trash-button"),
-            [this, items = sum.oldDownloadItems] {
-              if (m_actions.trash) {
-                m_actions.trash(items);
-              }
-            },
+            [this, candidates = sum.oldDownloadCandidates, count = sum.oldDownloadCount] { trashDownloads(candidates, count); },
             m_actions.open ? std::function<void()>([this, downloads] { m_actions.open(downloads); }) : nullptr);
-  const fs::path caches = fs::path(g_get_home_dir()) / ".cache";
-  recommend(Confirm::Caches, i18n::tr("files.storage.caches"), sum.caches, i18n::tr("files.storage.clear-action"),
-            i18n::tr("files.storage.caches-confirm"), i18n::tr("files.storage.caches-button"),
-            [this, caches] {
-              std::vector<fs::path> items;
-              std::error_code ec;
-              for (const auto& entry : fs::directory_iterator(caches, ec)) {
-                items.push_back(entry.path());
-              }
-              if (m_actions.remove && !items.empty()) {
-                m_actions.remove(std::move(items));
-              }
-            },
-            {});
+  recommend(Confirm::Caches, i18n::tr("files.storage.caches"), sum.cacheLocation.empty() ? 0 : sum.caches,
+            i18n::tr("files.storage.clear-action"),
+            i18n::tr("files.storage.caches-confirm", "folder", shortPath(sum.cacheLocation)), i18n::tr("files.storage.caches-button"),
+            [this] { cleanup("caches"); }, {});
   if (box->children().size() == 1) {
     box->addChild(text(i18n::tr("files.storage.nothing"), Style::fontSizeBody * s, ColorRole::Label2));
   }

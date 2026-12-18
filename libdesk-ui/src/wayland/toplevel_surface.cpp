@@ -1,6 +1,5 @@
 #include "wayland/toplevel_surface.h"
 
-#include "core/deferred_call.h"
 #include "core/log.h"
 #include "dsk-app-menu-v1-client-protocol.h"
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
@@ -141,6 +140,8 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
     xdg_toplevel_set_maximized(m_toplevel);
   }
 
+  m_closeRequested = config.closeRequested;
+  m_parentLost = config.parentLost;
   setParentWindow(config.parentWindow);
   commitNative();
   wl_display_flush(m_connection.display());
@@ -153,6 +154,11 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
 
   setRunning(true);
   return true;
+}
+
+bool ToplevelSurface::hasRootKeyboardFocus() const noexcept {
+  return isRunning() && m_surface != nullptr && m_state.activated
+      && m_connection.lastKeyboardSurface() == m_surface;
 }
 
 void ToplevelSurface::setClosedCallback(std::function<void()> callback) { m_closedCallback = std::move(callback); }
@@ -348,12 +354,14 @@ void ToplevelSurface::handleToplevelConfigure(
 
 void ToplevelSurface::handleToplevelClose(void* data, xdg_toplevel* /*toplevel*/) {
   auto* self = static_cast<ToplevelSurface*>(data);
+  if (self->m_closeRequested)
+    self->m_closeRequested();
   // A close request, not a close: an owner may refuse it (a confirm sheet) and keep drawing and taking input.
   if (!self->m_closedCallback) {
     self->setRunning(false);
     return;
   }
-  DeferredCall::callLaterIfAlive(self->m_alive, [self] {
+  self->m_deferredClose.post(self->m_alive, [self] {
     if (self->m_closedCallback) {
       self->m_closedCallback();
     }
@@ -377,13 +385,15 @@ void ToplevelSurface::
     handleToplevelWmCapabilities(void* /*data*/, xdg_toplevel* /*toplevel*/, wl_array* /*capabilities*/) {}
 
 void ToplevelSurface::destroyRoleObjects() {
+  m_closeRequested = {};
+  m_parentLost = {};
   setParentWindow({});
   if (m_exported != nullptr) {
     zxdg_exported_v2_destroy(m_exported);
     m_exported = nullptr;
   }
   m_exportHandle.clear();
-  m_exportReady = {};
+  m_exportReady.clear();
   setShortcutsInhibited(false);
   if (m_menuBar != nullptr) {
     dsk_app_menu_v1_destroy(m_menuBar);
@@ -427,10 +437,14 @@ void ToplevelSurface::setParentWindow(std::string_view handle) {
 
 void ToplevelSurface::handleImportedDestroyed(void* data, zxdg_imported_v2* imported) {
   auto* self = static_cast<ToplevelSurface*>(data);
-  if (self->m_imported == imported) {
+  const bool current = self->m_imported == imported;
+  if (current)
     self->m_imported = nullptr;
-  }
   zxdg_imported_v2_destroy(imported);
+  if (current && self->m_parentLost) {
+    auto lost = self->m_parentLost;
+    lost();
+  }
 }
 
 void ToplevelSurface::exportHandle(std::function<void(const std::string& handle)> ready) {
@@ -443,7 +457,7 @@ void ToplevelSurface::exportHandle(std::function<void(const std::string& handle)
     ready(m_exportHandle);
     return;
   }
-  m_exportReady = std::move(ready);
+  m_exportReady.push_back(std::move(ready));
   if (m_exported == nullptr) {
     static constexpr zxdg_exported_v2_listener kListener{.handle = &ToplevelSurface::handleExportedHandle};
     m_exported = zxdg_exporter_v2_export_toplevel(exporter, m_surface);
@@ -451,11 +465,15 @@ void ToplevelSurface::exportHandle(std::function<void(const std::string& handle)
   }
 }
 
-void ToplevelSurface::handleExportedHandle(void* data, zxdg_exported_v2* /*exported*/, const char* handle) {
+void ToplevelSurface::handleExportedHandle(void* data, zxdg_exported_v2* object, const char* handle) {
   auto* self = static_cast<ToplevelSurface*>(data);
   self->m_exportHandle = std::string(kPortalPrefix) + handle;
-  if (auto ready = std::exchange(self->m_exportReady, {})) {
-    ready(self->m_exportHandle);
+  const std::string exported = self->m_exportHandle;
+  const std::weak_ptr<bool> alive = self->m_alive;
+  for (const auto& ready : std::exchange(self->m_exportReady, {})) {
+    if (alive.expired() || self->m_exported != object)
+      return;
+    ready(exported);
   }
 }
 

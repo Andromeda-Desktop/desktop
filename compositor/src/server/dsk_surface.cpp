@@ -1,4 +1,5 @@
 #include "server/dsk_surface.h"
+#include "server/document_peer_registration.h"
 
 #include "config/config.h"
 #include "dsk-surface-v1-protocol.h"
@@ -10,7 +11,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 30;
+    constexpr int kVersion = 31;
     constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
@@ -70,6 +71,10 @@ namespace andromeda {
       .set_backdrop_probe = handleSetBackdropProbe,
       .set_backdrop_probe_rect = handleSetBackdropProbeRect,
       .watch_frame = handleWatchFrame,
+      .register_document_receiver = handleRegisterDocumentReceiver,
+      .offer_document_open = handleOfferDocumentOpen,
+      .observe_document_open = handleObserveDocumentOpen,
+      .request_attention = handleRequestAttention,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -101,6 +106,91 @@ namespace andromeda {
     }
     if (m_global != nullptr) {
       wl_global_destroy(m_global);
+    }
+  }
+
+  wlr_surface* DskSurfaceManager::registeredDocumentReceiver(std::string_view registration) const {
+    if (!document_peer::validRegistration(registration)) return nullptr;
+    const auto found = m_documentRegistrations.find(std::string(registration));
+    if (found == m_documentRegistrations.end() || !m_documentReceiverPolicy) return nullptr;
+    auto* root = found->second->surface;
+    return m_documentReceiverPolicy(root) ? root : nullptr;
+  }
+
+  void DskSurfaceManager::handleRegisterDocumentReceiver(wl_client*, wl_resource* resource) {
+    auto* surface = fromResource(resource);
+    if (surface == nullptr) return;
+    auto* manager = surface->manager;
+    if (!manager->m_documentReceiverPolicy || !manager->m_documentReceiverPolicy(surface->surface)) {
+      dsk_surface_v1_send_document_receiver(resource, "");
+      return;
+    }
+    if (surface->documentRegistration.empty()) {
+      auto id = document_peer::createRegistration();
+      if (!id.empty() && manager->m_documentRegistrations.emplace(id, surface).second) {
+        surface->documentRegistration = std::move(id);
+      }
+    }
+    dsk_surface_v1_send_document_receiver(resource, surface->documentRegistration.c_str());
+  }
+
+  void DskSurfaceManager::handleOfferDocumentOpen(
+      wl_client* client, wl_resource* resource, const char* token, const char* registration
+  ) {
+    auto* state = fromResource(resource);
+    if (state == nullptr) return;
+    auto& offer = state->manager->m_documentOffer;
+    dsk_surface_v1_send_document_offer(resource, offer && token != nullptr && registration != nullptr
+        && std::string_view(token).size() <= 256 && document_peer::validRegistration(registration)
+        ? offer(*client, state->surface, token, registration) : uint32_t{DSK_SURFACE_V1_DOCUMENT_OFFER_STATUS_REJECTED});
+  }
+
+  void DskSurfaceManager::handleObserveDocumentOpen(wl_client* client, wl_resource* resource, const char* token) {
+    auto* state = fromResource(resource);
+    if (state == nullptr || state->documentWatchSubmitted) return;
+    state->documentWatchSubmitted = true;
+    auto* manager = state->manager;
+    if (!manager->m_watchDocument || !manager->m_documentSessionGeneration
+        || token == nullptr || std::string_view(token).size() > 256) {
+      dsk_surface_v1_send_document_observer(resource, 0);
+      return;
+    }
+    auto reply = std::make_shared<FirstMapPlacementReply>();
+    if (!manager->m_watchDocument(state->surface, token, reply)) {
+      dsk_surface_v1_send_document_observer(resource, 0);
+      return;
+    }
+    state->documentReply = std::move(reply);
+    state->documentTimeout = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    state->documentTimer = wl_event_loop_add_timer(
+        wl_display_get_event_loop(wl_client_get_display(client)), pollDocumentPlacement, state
+    );
+    if (state->documentTimer == nullptr) {
+      state->documentReply.reset();
+      dsk_surface_v1_send_document_observer(resource, 0);
+      return;
+    }
+    dsk_surface_v1_send_document_observer(resource, 1);
+    pollDocumentPlacement(state);
+  }
+
+  int DskSurfaceManager::pollDocumentPlacement(void* data) {
+    auto* state = static_cast<Surface*>(data);
+    const auto answer = state->documentReply->take(state->manager->m_documentSessionGeneration());
+    if (answer || state->documentTimer == nullptr || std::chrono::steady_clock::now() >= state->documentTimeout
+        || wl_event_source_timer_update(state->documentTimer, 12) < 0) {
+      if (state->documentTimer != nullptr) wl_event_source_remove(state->documentTimer);
+      state->documentTimer = nullptr;
+      state->documentReply.reset();
+      dsk_surface_v1_send_document_placement(state->resource, answer.value_or(false) ? 1u : 0u);
+    }
+    return 0;
+  }
+
+  void DskSurfaceManager::handleRequestAttention(wl_client*, wl_resource* resource) {
+    auto* state = fromResource(resource);
+    if (state != nullptr && state->manager->m_attentionHandler) {
+      state->manager->m_attentionHandler(state->surface);
     }
   }
 
@@ -753,6 +843,10 @@ namespace andromeda {
   }
 
   void DskSurfaceManager::destroySurfaceState(Surface* state, bool surfaceAlive) {
+    if (state->documentTimer != nullptr) wl_event_source_remove(state->documentTimer);
+    if (!state->documentRegistration.empty()) {
+      state->manager->m_documentRegistrations.erase(state->documentRegistration);
+    }
     if (state->current.secure && surfaceAlive) {
       // The secret buffer stays on screen until the client commits another one.
       state->manager->addSecureTail(state->surface);

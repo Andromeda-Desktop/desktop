@@ -109,6 +109,8 @@ namespace Style {
     return material;
   }
 
+  glass::Material contentGlass() noexcept { return glass::content(g_glass, lightTone(glassTone(glass::Kind::Shape))); }
+
   glass::Material popoverMaterial() noexcept {
     return glass::popover(g_glass, lightTone(glassTone(glass::Kind::Shape)));
   }

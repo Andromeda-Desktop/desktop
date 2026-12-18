@@ -2,6 +2,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <ctime>
+#include <expected>
 #include <format>
 #include <vector>
 #include <system_error>
@@ -16,6 +17,7 @@
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
+#include "wayland/surface.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
 #include "core/build_info.h"
@@ -876,7 +878,8 @@ void Application::initIpc() {
         if (m_activityMonitor == nullptr) {
           return "error: no session bus\n";
         }
-        m_activityWindow.open(StringUtils::trim(args));
+        const auto& context = m_ipcService.invocationContext();
+        openActivityWindow(StringUtils::trim(args), context.has_value() && context->userInput);
         return "ok\n";
       },
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
@@ -884,15 +887,18 @@ void Application::initIpc() {
 
   // As the launcher and dock launch: the settings' launch options, and a token with the app id, so the compositor
   // shows launch feedback, boosts the launch and logs its time.
-  auto launchApp = [this](const DesktopEntry& entry, const DesktopAction* action) {
+  const auto ipcLaunchGrant = [this] {
+    const auto& context = m_ipcService.invocationContext();
+    return context.has_value() ? context->actionGrant : std::uint32_t{0};
+  };
+  const auto launchApp = [this](const DesktopEntry& entry, const DesktopAction* action, wl_surface* source,
+                               std::uint32_t grant) {
     desktop_entry_launch::LaunchOptions options{
         .runAsSystemdService = m_configService.config().shell.launchAppsAsSystemdServices,
         .customCommand = m_configService.config().shell.launchAppsCustomCommand,
         .dbusActivatable = entry.dbusActivatable,
         .dbusAppId = entry.id,
     };
-    const auto& context = m_ipcService.invocationContext();
-    const std::uint32_t grant = context.has_value() ? context->actionGrant : 0;
     auto launch = [this, entry, action = action != nullptr ? std::optional<DesktopAction>(*action) : std::nullopt,
                    options, grant](std::string token) mutable {
       m_wayland.nameActivationToken(grant, token);
@@ -905,13 +911,13 @@ void Application::initIpc() {
       }
     };
     if (m_compositorPlatform.hasXdgActivation()) {
-      m_compositorPlatform.requestActivationTokenAsync(nullptr, desktopEntryAppId(entry.id), std::move(launch));
+      m_compositorPlatform.requestActivationTokenAsync(source, desktopEntryAppId(entry.id), std::move(launch));
     } else {
       launch({});
     }
   };
 
-  m_ipcService.bind(noctalia::cli::msg::appLaunch, [launchApp](const std::string& args) -> std::string {
+  m_ipcService.bind(noctalia::cli::msg::appLaunch, [launchApp, ipcLaunchGrant](const std::string& args) -> std::string {
     std::string id = StringUtils::trim(args);
     if (id.ends_with(".desktop")) {
       id.resize(id.size() - std::string_view(".desktop").size());
@@ -921,11 +927,15 @@ void Application::initIpc() {
     if (entry == entries.end()) {
       return "error: no desktop entry '" + id + "'\n";
     }
-    launchApp(*entry, nullptr);
+    launchApp(*entry, nullptr, nullptr, ipcLaunchGrant());
     return "ok\n";
   });
 
-  m_ipcService.bind(noctalia::cli::msg::defaultAppOpen, [launchApp](const std::string& args) -> std::string {
+  struct DefaultAppChoice {
+    DesktopEntry entry;
+    std::optional<DesktopAction> action;
+  };
+  const auto resolveDefaultApp = [](const std::string& name) -> std::expected<DefaultAppChoice, std::string> {
     using default_apps::Category;
     static constexpr std::array<std::pair<std::string_view, Category>, 5> kCategories{{
         {"terminal", Category::Terminal},
@@ -934,25 +944,57 @@ void Application::initIpc() {
         {"mail", Category::Mail},
         {"editor", Category::TextEditor},
     }};
-    const std::string name = StringUtils::trim(args);
     const auto* match = std::ranges::find(kCategories, std::string_view(name), &std::pair<std::string_view, Category>::first);
     if (match == kCategories.end()) {
-      return "error: unknown category '" + name + "'\n";
+      return std::unexpected("error: unknown category '" + name + "'\n");
     }
-    const std::vector<const DesktopEntry*> candidates =
-        default_apps::candidatesForCategory(desktopEntries(), match->second);
+    const auto& entries = desktopEntries();
     const std::string current = default_apps::effectiveDefault(match->second);
-    // With no default set, or one that is not installed, the first candidate opens.
-    const auto picked = std::ranges::find(candidates, current, [](const DesktopEntry* e) { return e->id + ".desktop"; });
-    const DesktopEntry* entry = picked != candidates.end() ? *picked : (candidates.empty() ? nullptr : candidates.front());
+    const DesktopEntry* entry = nullptr;
+    if (match->second == Category::FileManager && !current.empty()) {
+      const auto chosen = std::ranges::find_if(entries, [&current](const DesktopEntry& installed) {
+        return (installed.dbusActivatable || !installed.exec.empty()) && installed.id + ".desktop" == current;
+      });
+      if (chosen != entries.end()) {
+        entry = &*chosen;
+      }
+    }
     if (entry == nullptr) {
-      return "error: no " + name + " app installed\n";
+      const auto candidates = default_apps::candidatesForCategory(entries, match->second);
+      const auto picked = std::ranges::find(candidates, current, [](const DesktopEntry* e) { return e->id + ".desktop"; });
+      entry = picked != candidates.end() ? *picked : (candidates.empty() ? nullptr : candidates.front());
+    }
+    if (entry == nullptr) {
+      return std::unexpected("error: no " + name + " app installed\n");
     }
     // A new window each time, as Win+E does, when the app offers one; otherwise the app decides (most focus).
     const auto newWindow = std::ranges::find(entry->actions, std::string_view("new-window"), &DesktopAction::id);
-    launchApp(*entry, newWindow != entry->actions.end() ? &*newWindow : nullptr);
+    return DefaultAppChoice{
+        .entry = *entry,
+        .action = newWindow != entry->actions.end() ? std::optional<DesktopAction>(*newWindow) : std::nullopt,
+    };
+  };
+  const auto openDefaultApp = [launchApp, resolveDefaultApp](const std::string& name, wl_surface* source,
+                                                           std::uint32_t grant) -> std::string {
+    const auto choice = resolveDefaultApp(name);
+    if (!choice.has_value()) {
+      return choice.error();
+    }
+    launchApp(choice->entry, choice->action ? &*choice->action : nullptr, source, grant);
     return "ok\n";
+  };
+  m_ipcService.bind(noctalia::cli::msg::defaultAppOpen, [openDefaultApp, ipcLaunchGrant](const std::string& args) {
+    return openDefaultApp(StringUtils::trim(args), nullptr, ipcLaunchGrant());
   });
+  if (m_launcherPanel != nullptr) {
+    m_launcherPanel->setDefaultFilesResolver([resolveDefaultApp]() -> std::optional<LauncherPanel::DefaultApp> {
+      auto choice = resolveDefaultApp("files");
+      if (!choice.has_value()) {
+        return std::nullopt;
+      }
+      return LauncherPanel::DefaultApp{.entry = std::move(choice->entry), .action = std::move(choice->action)};
+    });
+  }
 
   m_ipcService.bind(
       noctalia::cli::msg::activityCheck,

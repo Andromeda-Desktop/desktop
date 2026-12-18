@@ -281,8 +281,18 @@ private:
   void closeTaskModel(const TaskModel& task);
   void applyPinnedMerge(std::vector<TaskModel>& tasks);
   static void dropUnpinnedTasks(std::vector<TaskModel>& tasks, bool showRunning);
-  void activateOrLaunchPinned(const TaskModel& task, bool primaryClick = true);
-  void launchDesktopEntry(const TaskModel& task);
+  void activateOrLaunchPinned(const TaskModel& task, bool primaryClick = true, wl_surface* origin = nullptr);
+  void launchDesktopEntry(const TaskModel& task, bool preferNewWindow, wl_surface* origin);
+  [[nodiscard]] std::vector<ToplevelInfo> windowsForTask(const TaskModel& task, bool* excluded = nullptr) const;
+  [[nodiscard]] bool scopeWindowActions() const noexcept;
+  static void filterActiveWorkspaceTasks(std::vector<TaskModel>& tasks, const std::vector<WorkspaceModel>& workspaces);
+  static void combineAppTasks(std::vector<TaskModel>& tasks);
+  using VisibleTaskWindows = std::unordered_map<std::uintptr_t, std::string>;
+  [[nodiscard]] static VisibleTaskWindows visibleTaskWindows(const std::vector<TaskModel>& tasks);
+  static void filterTaskWindows(
+      std::vector<ToplevelInfo>& windows, const VisibleTaskWindows& visible, std::string_view workspaceKey
+  );
+  [[nodiscard]] bool windowScopeChanged(std::uintptr_t key, const VisibleTaskWindows& next) const;
   [[nodiscard]] const std::vector<std::string>& pinnedConfigIds() const noexcept;
   [[nodiscard]] bool reorderEnabled() const;
   [[nodiscard]] float pointerMainOnStrip(const InputArea& area, float localX, float localY) const;
@@ -364,6 +374,7 @@ private:
   Flex* m_taskStrip = nullptr;
 
   std::vector<TaskModel> m_tasks;
+  VisibleTaskWindows m_visibleTaskWindows;
   // Retained controls resolve task indices only while this model generation matches.
   std::uint64_t m_taskVersion = 0;
   // Non-owning; cleared before task-strip children are destroyed.

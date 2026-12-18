@@ -1,6 +1,8 @@
 #pragma once
 #include "config/change.h"
 #include "config/value_parse.h"
+#include "core/activation_context.h"
+#include "protocols/latest_request.h"
 #include "core/animation.h"
 #include "core/application_scope.h"
 #include "core/dirty.h"
@@ -25,6 +27,7 @@
 #include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
+#include "view/first_map_launch_receipt.h"
 #include "view/presence.h"
 #include "view/registry.h"
 
@@ -164,7 +167,8 @@ namespace andromeda {
   enum class WheelDirection;
   struct Keybind;
   // Input: the user's own key, wheel, tap or hot corner ran the action. Program: IPC or the compositor itself.
-  enum class KeybindSource : uint8_t { Input, Program };
+  // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
+  enum class KeybindSource : uint8_t { Input, Program, SeatPress };
 
   class Cursor;
   class EisInput;
@@ -407,7 +411,10 @@ namespace andromeda {
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
+    [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch.ticket().id, !sessionLocked()}; }
     [[nodiscard]] SessionActivity activity() const { return m_activity; }
+    // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
+    [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionActivityEpoch.ticket(); }
     [[nodiscard]] const std::string& activeSubmap() const {
       static const std::string empty;
       return m_activeSubmaps.empty() ? empty : m_activeSubmaps.back();
@@ -550,7 +557,9 @@ namespace andromeda {
     [[nodiscard]] std::optional<SsdFrameHit> ssdFrameAt(double lx, double ly) const {
       return m_focus.ssdFrameAt(lx, ly);
     }
-    std::optional<Keybind> handleKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers);
+    std::optional<Keybind> handleKeybind(
+        uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard
+    );
     // The bind this press would fire, without running it. Null when nothing
     // matches (locked sessions match nothing, matching handleKeybind).
     [[nodiscard]] const Keybind* matchKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers) const;
@@ -682,7 +691,10 @@ namespace andromeda {
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
     // outputs that were powered off through a DPMS action.
     void notifyIdleActivity();
+    // A deliberate press, touch or scroll also withdraws a pending utility shortcut offer.
     void notifyInputActivity();
+    // Pointer, touch and tablet movement wakes outputs but keeps an offer: its reply re-validates the placement.
+    void notifyMotionActivity();
     // Input wake applies only when every configured output is powered off. A named DPMS action therefore remains in
     // effect while another configured output is still awake.
     void wakeDpmsOutputs();
@@ -733,6 +745,10 @@ namespace andromeda {
     std::optional<wlr_box> endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {});
 
   private:
+    friend class DesktopShell;
+    void invalidateUtilityShortcut();
+    [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
+    void presentUtility(View& view, Workspace& target);
     friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);
@@ -828,6 +844,23 @@ namespace andromeda {
     void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued);
     void assignLaunchOriginFromEnvironment(View& view);
     bool claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token);
+    // Document broker only. Map ownership comes from server resources; app
+    // IDs and opaque token strings alone cannot attest receiver identity.
+    enum class DocumentOffer : uint32_t { Rejected = 0, GuardedFresh = 2 };
+    DocumentOffer markDocumentOpen(
+        std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
+    );
+    [[nodiscard]] std::vector<Ref<View>> committedDocumentRoots(const View& receiver) const;
+    bool bindDocumentOpenPlacement(
+        std::string_view tokenName, View& candidate,
+        const std::shared_ptr<FirstMapPlacementReply>& reply
+    );
+    [[nodiscard]] static bool documentOpenTargetCurrent(
+        const View* target, const wlr_surface* activationSurface, const wlr_xdg_activation_token_v1& token
+    );
+    static void observeDocumentOpenPlacement(
+        View& target, wlr_surface& activationSurface, wlr_xdg_activation_token_v1& token
+    );
 
     void addOutput(wlr_output* output);
     void addKeyboard(wlr_input_device* device);
@@ -1010,6 +1043,7 @@ namespace andromeda {
     struct ActivationTokenWatch {
       Server* server = nullptr;
       std::chrono::steady_clock::time_point createdAt;
+      ActivationContext context;
       bool compositorIssued = false;
       bool inputBacked = false;
       bool pointerBacked = false;
@@ -1018,6 +1052,17 @@ namespace andromeda {
       std::string openTarget;
       pid_t launchPid = 0;
       std::shared_ptr<WorkspaceLaunchAnchor> launchWorkspace;
+      using DocumentOrigin = FirstMapLaunchReceipt<View, Workspace, Output>::Origin;
+      std::optional<DocumentOrigin> documentOrigin;
+      bool documentOpenMarked = false;
+      bool documentOpenBound = false;
+      Ref<View> documentReceiver;
+      std::vector<Ref<View>> documentRoots;
+      Ref<Workspace> documentReceiverWorkspace;
+      Ref<Output> documentReceiverOutput;
+      Ref<View> documentTarget;
+      std::weak_ptr<FirstMapPlacementReply> documentReply;
+
       std::string launchScratchpad;
       std::string tokenName;
       std::string launchOutputName;
@@ -1114,6 +1159,8 @@ namespace andromeda {
     };
     std::optional<AppliedBackdrop> m_appliedBackdrop;
     SessionActivity m_activity = SessionActivity::Active;
+    RequestEpoch m_activationLockEpoch;
+    RequestEpoch m_sessionActivityEpoch;
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
     bool applyActivity(SessionEvent event);
     void leaveLock();

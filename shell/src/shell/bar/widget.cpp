@@ -180,10 +180,10 @@ void Widget::requestFrameTick() {
 
 void Widget::requestPanelToggle(
     std::string_view panelId, std::string_view context, std::optional<float> anchorSurfaceX,
-    std::optional<float> anchorSurfaceY, PanelActivation activation
+    std::optional<float> anchorSurfaceY, PanelActivation activation, bool userInput
 ) {
   if (m_panelToggleCallback) {
-    m_panelToggleCallback(panelId, context, anchorSurfaceX, anchorSurfaceY, activation);
+    m_panelToggleCallback(panelId, context, anchorSurfaceX, anchorSurfaceY, activation, userInput);
   }
 }
 
@@ -343,7 +343,7 @@ bool Widget::dispatchGesture(noctalia::bar::Gesture gesture) {
     }
     const auto activation =
         action->verb == "panel-open" ? Widget::PanelActivation::Open : Widget::PanelActivation::Toggle;
-    requestPanelToggle(args.panelId, args.panelContext, std::nullopt, std::nullopt, activation);
+    requestPanelToggle(args.panelId, args.panelContext, std::nullopt, std::nullopt, activation, true);
     return true;
   }
 

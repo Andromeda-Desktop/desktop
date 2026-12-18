@@ -672,7 +672,7 @@ namespace andromeda {
       return;
     }
     if (!mapped()) {
-      deferActivation(false);
+      deferActivation(false, m_server->activationContext());
       return;
     }
     if (resolvedRules().focusOnActivate.value_or(config().general.focusOnActivate)) {

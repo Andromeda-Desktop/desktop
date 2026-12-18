@@ -22,9 +22,20 @@ UID = os.getuid()
 SESSIONS = {"c1": UID, "c2": 4242}
 LOG = sys.argv[1]
 INHIBITORS = sys.argv[2]
+FIRMWARE_CASE = os.environ.get("MOCK_LOGIN1_FIRMWARE_CASE")
 KEEP = []
 SCHEDULED = ["", dbus.UInt64(2**64 - 1)]
 SLEEP_AT = [0.0]
+
+
+def firmware_fixture(key, default):
+    if FIRMWARE_CASE:
+        try:
+            with open(FIRMWARE_CASE + "." + key) as item:
+                return item.read().strip()
+        except FileNotFoundError:
+            pass
+    return default
 
 
 def record(line):
@@ -42,6 +53,7 @@ def released(fd, _condition):
 class Login1(dbus.service.FallbackObject):
     def __init__(self, bus):
         super().__init__(bus, ROOT)
+        self.fixture_bus = bus
 
     @dbus.service.method(MANAGER, out_signature="a(susso)")
     def ListSessions(self):
@@ -76,11 +88,20 @@ class Login1(dbus.service.FallbackObject):
 
     @dbus.service.method(MANAGER, out_signature="s")
     def CanRebootToFirmwareSetup(self):
-        return "na"
+        return firmware_fixture("capability", "yes") if FIRMWARE_CASE else "na"
 
     @dbus.service.method(MANAGER, in_signature="t")
     def RebootWithFlags(self, flags):
         record(f"RebootWithFlags {flags}")
+        mode = firmware_fixture("reply", "accept")
+        if FIRMWARE_CASE:
+            with open(FIRMWARE_CASE + ".attempted", "w") as item:
+                item.write("yes")
+        ambiguous = {"unknown": "NoReply", "generic": "Failed", "timed-out": "TimedOut"}
+        if mode in ambiguous:
+            raise dbus.exceptions.DBusException("unknown fixture outcome", name="org.freedesktop.DBus.Error." + ambiguous[mode])
+        if mode in ("reject", "restore-failed", "shutdown", "scheduled", "scheduled-unknown", "owner-at-rollback"):
+            raise dbus.exceptions.DBusException("fixture refused reboot", name="org.freedesktop.DBus.Error.AccessDenied")
 
     @dbus.service.method(MANAGER, in_signature="t")
     def SuspendWithFlags(self, flags):
@@ -117,6 +138,11 @@ class Login1(dbus.service.FallbackObject):
     @dbus.service.method(MANAGER, in_signature="b")
     def SetRebootToFirmwareSetup(self, enable):
         record(f"SetRebootToFirmwareSetup {bool(enable)}")
+        if FIRMWARE_CASE:
+            if not enable and firmware_fixture("reply", "accept") == "restore-failed":
+                raise dbus.exceptions.DBusException("fixture refused restoration", name="org.freedesktop.DBus.Error.AccessDenied")
+            with open(FIRMWARE_CASE + ".flag", "w") as flag:
+                flag.write("true" if enable else "false")
 
     @dbus.service.method(MANAGER, in_signature="ssss", out_signature="h")
     def Inhibit(self, what, who, why, mode):
@@ -135,13 +161,31 @@ class Login1(dbus.service.FallbackObject):
 
     @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}", rel_path_keyword="path")
     def GetAll(self, interface, path=None):
-        return {"ScheduledShutdown": dbus.Struct(SCHEDULED, signature="st"), "HandleLidSwitch": "suspend",
-                "BlockInhibited": "idle", "PreparingForSleep": False, "NAutoVTs": dbus.UInt32(6),
-                "InhibitDelayMaxUSec": dbus.UInt64(1_500_000)}
+        values = {"ScheduledShutdown": dbus.Struct(SCHEDULED, signature="st"), "HandleLidSwitch": "suspend",
+                  "BlockInhibited": "idle", "PreparingForSleep": False, "NAutoVTs": dbus.UInt32(6),
+                  "InhibitDelayMaxUSec": dbus.UInt64(1_500_000)}
+        if FIRMWARE_CASE:
+            attempted = firmware_fixture("attempted", "no") == "yes"
+            mode = firmware_fixture("reply", "accept")
+            values["PreparingForShutdown"] = dbus.Boolean(attempted and mode == "shutdown")
+            if attempted and mode == "scheduled":
+                values["ScheduledShutdown"] = dbus.Struct(("reboot", dbus.UInt64(10000000)), signature="st")
+            if attempted and mode == "scheduled-unknown":
+                del values["ScheduledShutdown"]
+            if attempted and mode == "owner-at-rollback":
+                self.fixture_bus.release_name("org.freedesktop.login1")
+        return values
 
     @dbus.service.method(PROPS, in_signature="ss", out_signature="v", rel_path_keyword="path")
     def Get(self, interface, name, path=None):
         if interface == MANAGER:
+            if FIRMWARE_CASE and name == "RebootToFirmwareSetup":
+                read_mode = firmware_fixture("read", "available")
+                if read_mode == "owner-before-arm":
+                    self.fixture_bus.release_name("org.freedesktop.login1")
+                elif read_mode != "available":
+                    raise dbus.exceptions.DBusException("fixture cannot read flag", name="org.freedesktop.DBus.Error.Failed")
+                return dbus.Boolean(firmware_fixture("flag", "false") == "true")
             return self.GetAll(interface)[name]
         if path.startswith("/user/"):
             return dbus.Struct(("c1", dbus.ObjectPath(f"{ROOT}/session/c1")))

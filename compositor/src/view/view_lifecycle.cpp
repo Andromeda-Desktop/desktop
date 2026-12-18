@@ -254,8 +254,19 @@ namespace andromeda {
     self->roleDestroyed();
   }
 
+  void View::applyOpeningRestore(ResolvedWindowRule& rule, OpeningRestorePhase phase) {
+    const auto consume = openingRestoreConsumption(m_guardedOpening, phase);
+    if (consume.has_value()) {
+      m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, *consume);
+      m_server->applyXdgSessionPlacement(m_toplevel, rule, *consume);
+    }
+  }
+
   void View::handleMap() {
-    if (!m_hasEverMapped) {
+    const bool firstMap = !m_hasEverMapped;
+    const bool guardedOpening = firstMap && m_guardedOpening;
+    auto receipt = std::exchange(m_launchReceipt, std::nullopt);
+    if (firstMap) {
       m_launchIconBox = m_server->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
       m_launchBusyToken.reset();
     }
@@ -304,8 +315,7 @@ namespace andromeda {
         config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, m_initialRuleState,
         m_server->uptimeMs()
     );
-    m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, true);
-    m_server->applyXdgSessionPlacement(m_toplevel, rule, true);
+    applyOpeningRestore(rule, OpeningRestorePhase::Map);
     m_initialRules = rule;
     m_initialRuleHistory.clear();
     m_initialRuleHistory.push_back(rule);
@@ -318,6 +328,29 @@ namespace andromeda {
     m_ruleColumnDisplay = rule.defaultColumnDisplay;
     const bool launchRuleOverride = m_launchPlacementPending
         && (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value() || rule.defaultScratchpad.has_value());
+    if (guardedOpening) {
+      const auto sessionTicket = m_server->sessionActivityTicket();
+      const auto* destination = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      const bool hasFullscreen = destination != nullptr
+          && std::ranges::any_of(destination->allViews(), [this](const View* other) {
+               return other != this && other->layoutFullscreen();
+             });
+      if (!receipt || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), sessionTicket)
+          || !m_launchPlacementPending || destination == nullptr || launchRuleOverride
+          || openingParented() || requestedFullscreen() || scheduledFullscreen()
+          || rule.defaultPinned.value_or(false) || rule.defaultFullscreen.value_or(false)
+          || destination->floatingLayerRaised() || hasFullscreen) {
+        // A rejected holding root must not run opening-rule side effects
+        // (scratchpad summon, fullscreen changes or normal startup focus).
+        // The client closes this suppressed root after the terminal refusal.
+        clearLaunchPlacement(true, true);
+        setOnActiveWorkspace(false);
+        if (receipt) {
+          if (const auto reply = receipt->reply.lock()) reply->publish(false, sessionTicket);
+        }
+        return;
+      }
+    }
     if (rule.defaultFloating) {
       transitionPlacement({.event = PlacementEvent::Map, .flag = !*rule.defaultFloating});
     }
@@ -447,19 +480,27 @@ namespace andromeda {
     Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
         ? preferredOutput->workspaceGroup()->active()
         : nullptr;
-    const bool launchPlacementSilent = launchPlacementUsed
-        && (assignedLaunchScratchpad ? m_server->scratchpadManager()->activeOn(preferredOutput)
-                    != m_server->scratchpadManager()->nameFor(this)
-                                     : m_workspace != preferredWorkspace);
+    // Removing an output invalidates its pending launch reservations. A late
+    // root still gets ordinary fallback placement, but it must not displace
+    // a visible window that already holds the seat on the surviving desktop.
+    const bool launchOriginLost = firstMap && m_launchPlacementPending && m_launchWorkspace != nullptr
+        && m_launchWorkspace->workspace == nullptr;
+    const View* incumbent = launchOriginLost && !assignedScratchpad && !openingParented()
+        ? View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface)
+        : nullptr;
+    const bool keepIncumbentFocus = incumbent != nullptr && incumbent != this && incumbent->shown();
+    const bool launchPlacementSilent = keepIncumbentFocus
+        || (launchPlacementUsed
+            && (assignedLaunchScratchpad ? m_server->scratchpadManager()->activeOn(preferredOutput)
+                            != m_server->scratchpadManager()->nameFor(this)
+                                         : m_workspace != preferredWorkspace));
     if (m_launchPlacementPending) {
       clearLaunchPlacement(!launchPlacementUsed, !launchPlacementUsed);
     }
 
     updateForeignIdentity();
     updateForeignState();
-    const std::optional<bool> deferredActivation = std::exchange(m_deferredActivationTrusted, std::nullopt);
-    const bool activateOnMap = deferredActivation.has_value()
-        && rule.focusOnActivate.value_or(*deferredActivation || config().general.focusOnActivate);
+    const auto deferredActivation = m_deferredActivation.take(m_server->activationContext());
     // An independent float must not cover fullscreen merely by opening. Explicit focus rules and activation can
     // reveal it, while dialogs retain their normal parent-aware opening behavior.
     const View* previousFocus = m_workspace != nullptr ? m_workspace->focusedView() : nullptr;
@@ -472,12 +513,19 @@ namespace andromeda {
         && !rule.defaultFullscreen.value_or(false)
         && m_workspace != nullptr
         && ((previousFocus != nullptr && previousFocus->scheduledFullscreen()) || m_workspace->floatingLayerRaised());
-    const bool focusOnMap =
-        activateOnMap || (!deferredActivation.value_or(false) && rule.defaultFocused.value_or(!protectsFullscreen));
+    const bool trusted = deferredActivation == DeferredActivationKind::Trusted;
+    const auto focusOnMap = mapFocus(
+        deferredActivation, rule.focusOnActivate.value_or(trusted || config().general.focusOnActivate),
+        rule.defaultFocused.value_or(!protectsFullscreen)
+    );
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
-    if (!m_server->sessionLocked() && focusOnMap && !hiddenScratchpad && !launchPlacementSilent) {
-      m_server->focusView(this, activateOnMap ? FocusReason::XdgActivation : FocusReason::Startup);
-    } else if (deferredActivation.has_value()) {
+    const bool guardedOriginCurrent = !guardedOpening
+        || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
+        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityTicket()));
+    if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
+        && !launchPlacementSilent) {
+      m_server->focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
+    } else if (trusted || deferredActivation == DeferredActivationKind::Untrusted) {
       setUrgent(true);
     }
 
@@ -596,6 +644,40 @@ namespace andromeda {
     syncMinimizeEligibility();
     if (draggedToplevel) {
       m_server->seat()->toplevelDrags().mapped(this, restoreTiled && !assignedScratchpad);
+    }
+    if (receipt) {
+      if (const auto reply = receipt->reply.lock()) {
+        // Report the actual final role and destination, not the configure
+        // or activation request. A lock or rule override is not an ACK.
+        const auto* focused = m_server->seat()->wlr()->keyboard_state.focused_surface;
+        const auto* output = currentOutput();
+        const auto sessionTicket = m_server->sessionActivityTicket();
+        const bool accepted = receipt->receipt.consume(
+            {
+                .firstMap = firstMap,
+                .usedOrdinaryLaunchOrigin = launchPlacementUsed && placed && !assignedScratchpad && !pinned(),
+                .visibleAndFocused = onActiveWorkspace() && focused == rootSurface()
+                    && output != nullptr && output->wlr()->enabled,
+                .sessionUnlocked = !m_server->sessionLocked(),
+                .sessionTicket = sessionTicket,
+                .workspace = workspace(),
+                .output = output,
+            },
+            FirstMapReceipt::Clock::now()
+        );
+        if (accepted && workspace() != nullptr) {
+          const auto activation = workspace()->activationTicket();
+          reply->publish(true, sessionTicket,
+              [target = Ref<View>(this), space = Ref<Workspace>(workspace()),
+               output = Ref<Output>(currentOutput()), activation] {
+                return target && space && output && target->mapped() && target->onActiveWorkspace()
+                    && target->activated() && target->workspace() == space.get() && target->currentOutput() == output.get()
+                    && space->active() && space->activationCurrent(activation) && output->wlr()->enabled;
+              });
+        } else {
+          reply->publish(false, sessionTicket);
+        }
+      }
     }
   }
 
@@ -902,8 +984,7 @@ namespace andromeda {
       ResolvedWindowRule rule = resolveWindowRules(
           config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState, m_server->uptimeMs()
       );
-      m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, false);
-      m_server->applyXdgSessionPlacement(m_toplevel, rule, false);
+      applyOpeningRestore(rule, OpeningRestorePhase::Configure);
       ScratchpadManager* scratchpadManager = m_server->scratchpadManager();
       const bool launchRuleOverride = m_launchPlacementPending
           && (rule.defaultOutput.has_value()

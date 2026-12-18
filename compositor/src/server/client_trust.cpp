@@ -119,7 +119,11 @@ namespace andromeda {
       return in.greeterMode ? Grant::Greeter : Grant::Shell;
     }
     if (listed(in.exe, in.testBinaries)) {
-      return in.greeterMode ? Grant::Greeter : Grant::Test;
+      if (in.greeterMode) {
+        return Grant::Greeter;
+      }
+      // A trusted build of the shell is the session shell, so dev and test sessions get its drag and window events.
+      return in.exe.ends_with("/andromeda-shell") ? Grant::Shell : Grant::Test;
     }
     if (in.greeterMode) {
       return Grant::None;

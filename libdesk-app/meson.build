@@ -52,6 +52,7 @@ if is_wayland
     'src/app/appearance.cpp',
     'src/app/file_chooser.cpp',
     'src/app/single_instance.cpp',
+    'src/app/document_open_bus.cpp',
     'src/app/wayland_accessors.cpp',
     'src/files/file_ops_client.cpp',
     'src/share/link_share.cpp',
@@ -189,15 +190,27 @@ executable('desk-app-sample', 'examples/sample_app.cpp',
 )
 
 _dbus_run_session = find_program('dbus-run-session')
+if is_wayland
+  test('document_open_bus', _dbus_run_session,
+    args: ['--', executable('document_open_bus_test', 'tests/document_open_bus_test.cpp', dependencies: desk_app_dep,
+      cpp_args: _warnings)],
+    timeout: 30,
+  )
+endif
+
 foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file']
   test(_t, executable(_t + '_test', 'tests/' + _t + '_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings))
 endforeach
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.
 test('app_zygote', executable('app_zygote_test', 'tests/app_zygote_test.cpp', dependencies: desk_app_dep,
   cpp_args: _warnings, link_args: '-Wl,--export-dynamic-symbol=g_thread_new'), timeout: 30)
+_single_instance_test = executable('single_instance_test', 'tests/single_instance_test.cpp',
+  dependencies: desk_app_dep, cpp_args: _warnings)
 test('single_instance', _dbus_run_session,
-  args: ['--', executable('single_instance_test', 'tests/single_instance_test.cpp', dependencies: desk_app_dep,
-    cpp_args: _warnings)],
+  args: ['--', _single_instance_test],
+  timeout: 30,
+)
+test('document_open_bus', find_program('bash'), args: [files('tests/document_open_bus.sh'), _single_instance_test],
   timeout: 30,
 )
 test('i18n_domains', executable('i18n_domains_test', 'tests/i18n_domains_test.cpp', dependencies: desk_app_dep,
@@ -205,6 +218,16 @@ test('i18n_domains', executable('i18n_domains_test', 'tests/i18n_domains_test.cp
 test('appearance_portal', _dbus_run_session,
   args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--', executable('appearance_portal_test', 'tests/appearance_portal_test.cpp', dependencies: desk_app_dep,
     cpp_args: _warnings)],
+  timeout: 30,
+)
+test('file_chooser', _dbus_run_session,
+  args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--',
+    executable('file_chooser_test', 'tests/file_chooser_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
+  timeout: 30,
+)
+test('file_chooser_concurrent', _dbus_run_session,
+  args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--',
+    executable('file_chooser_concurrent_test', 'tests/file_chooser_concurrent_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
   timeout: 30,
 )
 test('file_ops_client', _dbus_run_session,

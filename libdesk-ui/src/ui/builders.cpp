@@ -1173,7 +1173,7 @@ namespace ui {
         }
         const float out = Style::focusRingGap + Style::focusRingWidth;
         m_ring->setPosition(-out, -out);
-        m_ring->setSize(width() + 2.0F * out, height() + 2.0F * out);
+        m_ring->setSize(out + width() + out, out + height() + out);
         m_ring->setRadius(radius() + out);
       }
 

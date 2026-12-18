@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/backoff.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "dbus/name_owner_watch.h"
 
@@ -57,6 +58,9 @@ struct MprisPlayerInfo {
   bool canGoPrevious{false};
   bool canSeek{false};
   bool canRaise{false};
+  // Internal, not part of the exported MPRIS aggregate. Bound to the card snapshot, not its app id.
+  std::string nativePresentOwner;
+  std::uint64_t nativePresentEpoch = 0;
 
   bool operator==(const MprisPlayerInfo&) const = default;
 };
@@ -97,6 +101,7 @@ public:
   bool stop(const std::string& busName);
   // Asks the player to show its window (MediaPlayer2.Raise); false when it cannot.
   bool raise(const std::string& busName);
+  void presentNative(const MprisPlayerInfo& selected, std::string token);
   bool next(const std::string& busName);
   bool previous(const std::string& busName);
   bool playPauseActive();
@@ -140,6 +145,13 @@ private:
   void emitTrackChanged(const MprisPlayerInfo& player);
   void syncSignals(const std::optional<MprisPlayerInfo>& previousActive);
   void registerBusSignals();
+  struct NativePresent {
+    std::string owner;
+    LatestRequest::Ticket epoch;
+    std::string token;
+  };
+  [[nodiscard]] bool nativePresentCurrent(const NativePresent& request) const;
+  void checkNativePresentOwner(NativePresent request, bool mprisChecked);
   void discoverPlayers();
   void scheduleDiscoveryDrain();
   void scheduleStartupRediscovery();
@@ -226,6 +238,7 @@ private:
   std::unique_ptr<sdbus::IObject> m_controlObject;
   std::unique_ptr<sdbus::IProxy> m_dbusProxy;
   NameOwnerWatch m_ownerWatch;
+  RequestEpoch m_nativePresentEpoch;
   std::unordered_map<std::string, std::unique_ptr<sdbus::IProxy>> m_playerProxies;
   std::unordered_map<std::string, MprisPlayerInfo> m_players;
   std::unordered_map<std::string, std::string> m_logicalTrackSignatures;

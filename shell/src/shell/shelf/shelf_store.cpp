@@ -28,6 +28,7 @@ namespace shelf {
     }
     struct Import {
       Paths paths;
+      std::vector<Capture> captures;
       std::optional<Capture> capture;
       bool usePayload = false;
     };
@@ -46,7 +47,9 @@ namespace shelf {
     m_dirs = &dirs;
     BlockingPool::instance().run<std::pair<HeldFiles, bool>>(
       m_alive, [] {
-        auto files = HeldFiles::read(state(), payloads());
+        bool trusted = false;
+        auto files = HeldFiles::read(state(), payloads(), &trusted);
+        if (trusted) recoverImports(payloads(), files);
         auto removed = files.remove(missing(files.entries()), std::time(nullptr));
         const auto expired = purge(payloads(), files.captures(), std::time(nullptr));
         files.forget(expired);
@@ -144,7 +147,7 @@ namespace shelf {
     auto ready = [this, alive = std::weak_ptr(m_alive), result, epoch = m_epoch, done = std::move(done),
                   fallback = std::move(fallback)](bool success) {
       if (alive.expired()) return done(false);
-      if (result->capture) m_files.keep(std::move(*result->capture), std::time(nullptr));
+      if (result->capture) m_files.keep(*result->capture, std::time(nullptr));
       if (!enabled() || epoch != m_epoch) {
         if (result->capture) changed();
         return done(false);
@@ -154,14 +157,30 @@ namespace shelf {
         m_notice("Couldn't hold this drop", {});
         return done(false);
       }
+      if (std::ranges::any_of(result->captures, [](const auto& item) { return item.deleting(); })) {
+        m_notice("Some files could not be held", {});
+        return done(false);
+      }
       const auto evicted = m_files.park(result->paths, std::time(nullptr));
+      const bool held = !result->paths.empty() && std::ranges::all_of(result->paths, [this](const auto& path) { return m_files.has(path); });
       if (!evicted.empty()) m_notice("Shelf full. Unpinned " + evicted.front().filename().string(), {});
       changed();
-      done(true);
+      if (!held) m_notice("Some files could not be held", {});
+      if (!held || (!result->capture && result->captures.empty())) return done(held);
+
+      // Raw drops own bytes, not just a reference. Do not let the source finish before the manifest
+      // records the new capture. This bypasses the regular debounce without blocking the shell.
+      const auto capture = result->capture;
+      flush([this, alive, epoch, capture, paths = std::move(result->paths), done = std::move(done)](bool saved) {
+        if (alive.expired()) return done(false);
+        if (saved && capture) andromeda::runFileOpAsync([capture] { return settleImport(payloads(), *capture); }, {});
+        done(saved && enabled() && epoch == m_epoch &&
+             std::ranges::all_of(paths, [this](const auto& path) { return m_files.has(path); }));
+      });
     };
     if (mime == uri::kUriListMime) {
       BlockingPool::instance().run<bool>(
-        m_alive, [result, data = std::move(bytes)] {
+        m_alive, [result, data = std::move(bytes), captures = m_files.captures()]() mutable {
           auto paths = shell::dock::localPaths(data, true);
           if (paths.empty()) result->usePayload = needsPayload(data);
           if (paths.empty() || paths.size() > kLimit) return false;
@@ -169,6 +188,8 @@ namespace shelf {
             std::error_code ec;
             if (!validPath(path) || !fs::exists(fs::symlink_status(path, ec))) return false;
           }
+          std::erase_if(captures, [&](const auto& item) { return !std::ranges::contains(paths, item.path); });
+          result->captures = std::move(captures);
           result->paths = std::move(paths);
           return true;
         }, std::move(ready));
@@ -194,8 +215,8 @@ namespace shelf {
     changed();
     m_notice("Removed from Shelf", [this, alive = std::weak_ptr(m_alive), epoch = m_epoch, removed = std::move(removed)] {
       if (alive.expired() || !enabled() || epoch != m_epoch) return;
-      m_files.restore(removed);
-      changed();
+      if (m_files.restore(removed) > 0) changed();
+      else m_notice("Those files could not be restored to Shelf", {});
       validate();
     });
   }
@@ -255,15 +276,17 @@ namespace shelf {
     m_changed();
   }
 
-  void Store::flush() {
+  void Store::flush(std::function<void(bool)> done) {
+    m_save.stop();
     m_dirty = false;
     andromeda::writeFileAsync(state(), {}, [snapshot = m_files](const auto& path, const auto&) {
       return path.is_absolute() && andromeda::writeFileReplacing(path, snapshot.encode(), 0600, 0700);
-    }, [this, alive = std::weak_ptr(m_alive)](bool ok) {
+    }, [this, alive = std::weak_ptr(m_alive), done = std::move(done)](bool ok) {
       if (!alive.expired() && !ok) {
         m_dirty = true;
         if (!m_locked) m_notice("Couldn't save Shelf", {});
       }
+      if (done) done(ok);
     });
   }
 }

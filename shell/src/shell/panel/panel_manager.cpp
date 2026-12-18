@@ -42,6 +42,7 @@
 #include <limits>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cmath>
 #include <format>
@@ -441,7 +442,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
     if (isOpen()) {
       updateGlassDensity();
       if (m_dsk != nullptr && m_dsk->hasLiquidProperty()) {
-        sendIslandGlass(*m_dsk, *m_dsk, true);
+        sendSheetGlass();
       }
       sendSheetTint();
     }
@@ -464,7 +465,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
   m_persistentHost.initialize(platform, config, renderContext);
 }
 
-void PanelManager::setOpenSettingsWindowCallback(std::function<void(std::string)> callback) {
+void PanelManager::setOpenSettingsWindowCallback(std::function<void(std::string, std::string)> callback) {
   m_openSettingsWindow = std::move(callback);
 }
 
@@ -480,7 +481,7 @@ void PanelManager::setCloseSettingsWindowCallback(std::function<void()> callback
   m_closeSettingsWindow = std::move(callback);
 }
 
-void PanelManager::setToggleSettingsWindowCallback(std::function<void(std::string)> callback) {
+void PanelManager::setToggleSettingsWindowCallback(std::function<void(std::string, wl_output*, std::string)> callback) {
   m_toggleSettingsWindow = std::move(callback);
 }
 
@@ -488,13 +489,31 @@ void PanelManager::setCloseDesktopWidgetsEditorCallback(std::function<void()> ca
   m_closeDesktopWidgetsEditor = std::move(callback);
 }
 
-void PanelManager::openSettingsWindow(std::string context) {
+void PanelManager::openSettingsWindow(std::string context, bool userInput, std::string activationToken) {
+  const auto open = [this, context = std::move(context)](std::string token) {
+    if (m_openSettingsWindow) {
+      m_openSettingsWindow(context, std::move(token));
+    }
+  };
+  // The token request names the panel's surface, so it goes out before the panel closes.
+  const bool request = activationToken.empty() && userInput && settingsWindowOpen();
+  if (request) {
+    requestUserActivationToken(open);
+  }
   if (isOpen() && !m_lifecycle.closing()) {
     closePanel();
   }
-  if (m_openSettingsWindow) {
-    m_openSettingsWindow(std::move(context));
+  if (!request) {
+    open(std::move(activationToken));
   }
+}
+
+bool PanelManager::windowPanelOpen(const std::string& panelId) const {
+  auto window = m_windowPanels.find(panelId);
+  if (const auto alias = m_panelAliases.find(panelId); alias != m_panelAliases.end()) {
+    window = m_windowPanels.find(alias->second.first);
+  }
+  return window != m_windowPanels.end() && window->second.isOpen && window->second.isOpen();
 }
 
 bool PanelManager::openPluginSettings(const std::string& pluginId) {
@@ -513,16 +532,23 @@ void PanelManager::closeSettingsWindow() {
   }
 }
 
-void PanelManager::toggleSettingsWindow(std::string context) {
+void PanelManager::toggleSettingsWindow(std::string context, wl_output* output, bool userInput) {
+  const auto toggle = [this, context = std::move(context), output](std::string token) {
+    if (m_toggleSettingsWindow) {
+      m_toggleSettingsWindow(context, output, std::move(token));
+    } else if (m_openSettingsWindow) {
+      m_openSettingsWindow(context, std::move(token));
+    }
+  };
+  const bool bringForward = userInput && m_settingsWindowOpen && m_settingsWindowOpen();
+  if (bringForward) {
+    requestUserActivationToken(toggle);
+  }
   if (isOpen() && !m_lifecycle.closing()) {
     closePanel();
   }
-  if (m_toggleSettingsWindow) {
-    m_toggleSettingsWindow(std::move(context));
-    return;
-  }
-  if (m_openSettingsWindow) {
-    m_openSettingsWindow(std::move(context));
+  if (!bringForward) {
+    toggle({});
   }
 }
 
@@ -533,6 +559,15 @@ void PanelManager::setAttachedPanelGeometryCallback(
 }
 
 void PanelManager::dropClickShield() { m_clickShield.deactivate(); }
+
+void PanelManager::suspendInputForOutgoingDrag(wl_surface* origin) {
+  if (origin == nullptr || origin != m_wlSurface || m_layerSurface == nullptr || m_lifecycle.closing()) return;
+  dropClickShield();
+  m_outgoingDragInputSuspended = true;
+  m_layerSurface->setInputRegion({});
+  // Apply the region without unmapping (which would cancel the drag), or waiting on a repaint.
+  m_layerSurface->noteUncommittedCommand();
+}
 
 void PanelManager::setClickShieldExcludeRectsProvider(std::function<std::vector<InputRect>(wl_output*)> provider) {
   m_clickShieldExcludeRectsProvider = std::move(provider);
@@ -640,7 +675,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     return;
   }
   if (const auto window = m_windowPanels.find(panelId); window != m_windowPanels.end()) {
-    window->second.open(false, request.output);
+    openWindowPanel(window->second, false, request);
     return;
   }
   if (m_lifecycle.initializing()) {
@@ -660,8 +695,31 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     });
   };
 
+  const bool reanchor = !m_lifecycle.closing() && targetsAnotherOutput(panelId, request.output);
+  std::string carriedContext;
+  bool continuingPage = false;
+  if (reanchor) {
+    const auto* target = m_platform != nullptr ? m_platform->findOutputByWl(request.output) : nullptr;
+    if (target == nullptr || !target->hasUsableGeometry() || m_activePanel->outputPolicy() == Panel::OutputPolicy::Hold
+        || m_activePopup != nullptr || m_attachedPopupCount != 0 || m_dialogCount != 0 || !m_focusGrabPopupSurfaces.empty()
+        || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) || m_inputDispatcher.pointerCaptured()
+        || !m_gestureTracker.expired()) {
+      return;
+    }
+    if (request.context.empty()) {
+      carriedContext = m_sceneRoot != nullptr ? m_activePanel->activeContext() : m_pendingOpenContext;
+      request.context = carriedContext;
+      continuingPage = m_sceneRoot != nullptr || m_activePanel->continuingPage();
+    }
+  }
+
   if (request.output == nullptr && m_platform != nullptr) {
-    request.output = m_platform->focusedInteractiveOutput(std::chrono::milliseconds(1200));
+    if (request.probedOutput != nullptr && m_platform->findOutputByWl(request.probedOutput) == nullptr) {
+      return;
+    }
+    request.output = request.probedOutput != nullptr
+        ? request.probedOutput
+        : m_platform->focusedInteractiveOutput(std::chrono::milliseconds(1200));
     if (request.output == nullptr) {
       // No focus source resolved an output (e.g. a compositor with no focus
       // IPC/backend). Ask the compositor which output an unpinned surface lands
@@ -674,9 +732,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       m_platform->probeFocusedOutput(
           [this, panelId, request, context = std::string(request.context),
            sourceBarName = std::string(request.sourceBarName)](wl_output* probed) mutable {
-            request.output =
+            request.probedOutput =
                 probed != nullptr ? probed : m_platform->preferredInteractiveOutput(std::chrono::milliseconds(1200));
-            if (request.output == nullptr) {
+            if (request.probedOutput == nullptr) {
               return; // no usable output at all — nothing to open on.
             }
             request.context = context;
@@ -704,8 +762,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     m_closeDesktopWidgetsEditor();
   }
 
-  // If a panel is open or closing, destroy it immediately with no close animation.
-  if (isOpen()) {
+  // Keep the old sheet until its destination bar resolves.
+  if (isOpen() && !reanchor) {
     destroyPanelNow();
   }
 
@@ -721,15 +779,36 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     return;
   }
   auto barConfig = std::move(*barConfigOpt);
+  if (reanchor) {
+    if (continuingPage && m_sceneRoot != nullptr) {
+      m_activePanel->beforeOutputRetarget();
+    }
+    destroyPanelNow();
+  }
 
   m_activePanel = it->second.get();
   m_activePanelId = panelId;
   m_activePanel->setContentScale(shell::panel_surface::contentScale(m_config));
   m_pendingOpenContext = std::string(request.context);
-  m_activePanel->setPendingOpenContext(request.context);
+  m_activePanel->setPendingOpenContext(request.context, continuingPage);
 
   auto panelWidth = static_cast<std::uint32_t>(m_activePanel->preferredWidth());
   auto panelHeight = static_cast<std::uint32_t>(m_activePanel->preferredHeight());
+  // Only a native, detached panel that explicitly asks for a mode slot gets a larger backing surface.
+  m_modeCard.reset();
+  if (m_activePanel->panelPlacement() == PanelPlacement::Floating && m_platform != nullptr &&
+      DskSurfaceClient::managerHasTint(m_platform->wayland().dskSurfaceManager())) {
+    if (const auto slot = m_activePanel->modeCardSlotSize()) {
+      m_modeCard = ModeCardSlot{
+          .maxWidth = static_cast<std::int32_t>(slot->width), .maxHeight = static_cast<std::int32_t>(slot->height),
+          .preferredWidth = static_cast<std::int32_t>(panelWidth), .preferredHeight = static_cast<std::int32_t>(panelHeight),
+          .targetWidth = static_cast<std::int32_t>(panelWidth), .targetHeight = static_cast<std::int32_t>(panelHeight),
+      };
+      panelWidth = std::max(panelWidth, static_cast<std::uint32_t>(slot->width));
+      panelHeight = std::max(panelHeight, static_cast<std::uint32_t>(slot->height));
+    }
+  }
+
   m_sourceBarName = barConfig.name;
   m_morphSource = request.sourceSurface;
   m_gestureTracker = request.tracker;
@@ -786,7 +865,11 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   // surface from the panel's preferred extent.
   const bool floatingPlacement = activePlacement == PanelPlacement::Floating;
   const bool fillWidth = m_activePanel->fillsWidth() && floatingPlacement;
-  const bool fillHeight = m_activePanel->fillsHeight() && floatingPlacement;
+  // On a short output, a reserved card slot requests compositor work-area height instead of
+  // sizing through the bar/dock. A tall output keeps the fixed maximum backing size, not a screen-height buffer.
+  const bool fitModeSlot = m_modeCard && outputHeight < m_modeCard->maxHeight +
+      static_cast<std::int32_t>(3.0F * Tokens::sizeControlXl * m_activePanel->contentScale());
+  const bool fillHeight = (m_activePanel->fillsHeight() || fitModeSlot) && floatingPlacement;
   if (!floatingPlacement && (m_activePanel->fillsWidth() || m_activePanel->fillsHeight())) {
     kLog.warn(
         "panel manager: \"{}\" uses fill sizing, which only applies to floating placement; opening at its preferred "
@@ -1497,6 +1580,12 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
                           static_cast<float>(detachedPanelInputRect.y) - static_cast<float>(m_panelInsetY)};
   m_panelVisualWidth = panelWidth;
   m_panelVisualHeight = panelHeight;
+  if (m_modeCard) {
+    m_modeCard->bleedLeft = m_panelInsetX;
+    m_modeCard->bleedTop = m_panelInsetY;
+    m_modeCard->anchorX = panelPosition.ends_with("_left") ? 0.0F : panelPosition.ends_with("_right") ? 1.0F : 0.5F;
+    m_modeCard->anchorY = detachedCardAlign == CardAlign::End ? 1.0F : detachedCardAlign == CardAlign::Center ? 0.5F : 0.0F;
+  }
   m_contentFit.align = detachedCardAlign;
   m_contentFit.slotInsetY = m_panelInsetY;
   m_contentFit.slotHeight = panelHeight;
@@ -1534,9 +1623,13 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   m_output = request.output;
   m_wlSurface = m_surface->wlSurface();
-  m_surface->setInputRegion(
-      {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)}}
-  );
+  if (m_modeCard) {
+    configureModeCardSlot(m_surface->width(), m_surface->height());
+  } else {
+    m_surface->setInputRegion(
+        {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)}}
+    );
+  }
   setBodyGlass(BodyGlass::None);
   // Activate outside-click dismissal (focus grab or click shield).
   if (hasFocusGrab && wantsOutsideDismiss) {
@@ -1700,6 +1793,10 @@ void PanelManager::deactivateOutsideClickHandlers() {
   m_focusGrabPopupSurfaces.clear();
 }
 
+bool PanelManager::mayRestoreInputRegion() const {
+  return !m_outgoingDragInputSuspended && !(m_activePanelId == "shelf" && m_lifecycle.closing());
+}
+
 void PanelManager::closePanel(bool animateClose) {
   if (m_lifecycle.initializing()) {
     m_lifecycle.apply(panel_lifecycle::Requested<PendingOpen>{panel_lifecycle::CloseRequest{animateClose}});
@@ -1718,6 +1815,11 @@ void PanelManager::closePanel(bool animateClose) {
   // Disable input during close animation; the window below gets keyboard focus back now, not when the spring settles.
   m_inputDispatcher.setSceneRoot(nullptr);
   if (m_layerSurface != nullptr) {
+    if (m_activePanelId == "shelf") {
+      // The fading layer remains mapped. Commit an empty region now so the next real press hits
+      // the Dock (or other surface below it), even when keyboard interactivity is already None.
+      m_layerSurface->setClickThrough(true);
+    }
     m_layerSurface->setKeyboardInteractivity(LayerShellKeyboard::None);
   }
   m_attachedOpenAnimationPending = false;
@@ -1907,6 +2009,8 @@ void PanelManager::destroyPanel() {
   m_panelOutputInputRect.reset();
   m_panelFillWidth = false;
   m_panelFillHeight = false;
+  m_outgoingDragInputSuspended = false;
+  m_modeCard.reset();
   m_detachedBleedRight = 0;
   m_detachedBleedBottom = 0;
   m_attachedBackgroundOpacity = 1.0F;
@@ -1942,7 +2046,7 @@ void PanelManager::togglePanel(const std::string& panelId, PanelOpenRequest requ
     return;
   }
   if (const auto window = m_windowPanels.find(panelId); window != m_windowPanels.end()) {
-    window->second.open(true, request.output);
+    openWindowPanel(window->second, true, request);
     return;
   }
   if (m_persistentHost.hasPanel(panelId)) {
@@ -1954,7 +2058,8 @@ void PanelManager::togglePanel(const std::string& panelId, PanelOpenRequest requ
     return;
   }
   // Treat a closing panel as closed: re-clicking while it animates out reopens it immediately.
-  if (isOpen() && !m_lifecycle.closing() && m_activePanelId == panelId) {
+  if (isOpen() && !m_lifecycle.closing() && m_activePanelId == panelId
+      && !targetsAnotherOutput(panelId, request.output)) {
     if (!request.context.empty() && m_activePanel != nullptr) {
       if (m_activePanel->isContextActive(request.context)) {
         closePanel();
@@ -1977,7 +2082,7 @@ void PanelManager::togglePanel(const std::string& panelId) {
     return;
   }
   if (const auto window = m_windowPanels.find(panelId); window != m_windowPanels.end()) {
-    window->second.open(true, nullptr);
+    openWindowPanel(window->second, true, {});
     return;
   }
   if (m_persistentHost.hasPanel(panelId)) {
@@ -2143,6 +2248,11 @@ bool PanelManager::isOpenPanel(std::string_view panelId) const noexcept {
     return m_persistentHost.isOpen(panelId);
   }
   return isOpen() && m_activePanelId == panelId;
+}
+
+bool PanelManager::targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const {
+  return triggerOutput != nullptr && triggerOutput != m_output && isOpen() && m_activePanelId == panelId
+      && m_activePanel != nullptr && m_activePanel->outputPolicy() != Panel::OutputPolicy::Shared;
 }
 
 bool PanelManager::isPanelTransitionActive() const noexcept {
@@ -2402,6 +2512,72 @@ void PanelManager::requestActivationToken(
     surface = WaylandSurface::wlOf(context->surface);
   }
   m_platform->requestActivationTokenAsync(surface, {}, std::move(done));
+}
+
+void PanelManager::requestUserActivationToken(std::function<void(std::string token)> done) const {
+  if (m_platform == nullptr) {
+    done({});
+    return;
+  }
+  wl_surface* surface = m_platform->wayland().lastInputSource() == InputSource::Keyboard
+      ? m_platform->lastKeyboardSurface()
+      : m_platform->lastPointerSurface();
+  if (surface == nullptr) {
+    surface = liveShellSurface();
+  }
+  m_platform->requestActivationTokenAsync(surface, {}, std::move(done));
+}
+
+wl_surface* PanelManager::liveShellSurface() const {
+  if (m_wlSurface != nullptr) {
+    return m_wlSurface;
+  }
+  if (m_focusGrabBarSurfacesProvider) {
+    for (wl_surface* surface : m_focusGrabBarSurfacesProvider()) {
+      if (surface != nullptr) {
+        return surface;
+      }
+    }
+  }
+  return nullptr;
+}
+
+void PanelManager::openWindowFromInput(
+    bool userInput, bool windowOpen, std::function<void(std::string token)> open
+) const {
+  if (userInput && windowOpen) {
+    requestUserActivationToken(std::move(open));
+    return;
+  }
+  open({});
+}
+
+void PanelManager::openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const {
+  if (!request.activationToken.empty()) {
+    window.open(toggle, request.output, request.activationToken);
+    return;
+  }
+  openWindowFromInput(
+      request.userInput, window.isOpen && window.isOpen(),
+      [open = window.open, toggle, output = request.output](std::string token) {
+        open(toggle, output, std::move(token));
+      }
+  );
+}
+
+void PanelManager::requestActivationTokenForPress(
+    std::string_view panelId, std::uint32_t pressSerial, std::function<void(std::string token)> done
+) const {
+  if (m_platform == nullptr || m_activePanelId != panelId || m_lifecycle.phase() != panel_lifecycle::Phase::Open
+      || m_surface == nullptr || !m_surface->hasPresented()) {
+    done({});
+    return;
+  }
+  if (pressSerial == 0) {
+    m_platform->wayland().requestActivationTokenAsync(m_wlSurface, {}, std::move(done));
+    return;
+  }
+  m_platform->wayland().requestActivationTokenFromPress(m_wlSurface, pressSerial, std::move(done));
 }
 
 bool PanelManager::onKeyboardEvent(const KeyboardEvent& event) {
@@ -2686,7 +2862,7 @@ float PanelManager::panelRadius() const {
 }
 
 float PanelManager::detachedBackgroundOpacity() const {
-  return m_islandBackgroundOpacity.value_or(shell::panel_surface::backgroundOpacity());
+  return m_islandBackgroundOpacity.value_or(sheetMaterial().tint);
 }
 
 void PanelManager::sendSheetStroke() {
@@ -2723,7 +2899,8 @@ void PanelManager::restSheetClip() {
   if (m_dsk == nullptr) {
     return;
   }
-  const bool sheet = sheetShadowOn() && !piecesActive();
+  const bool shadow = sheetShadowOn() && !piecesActive();
+  const bool sheet = shadow || m_modeCard.has_value();
   m_restClip = sheet ? detachedSheetRect() : DskSurfaceClient::Value{};
   m_dsk->set(Property::Clip, m_restClip);
   m_dsk->set(Property::Radius, {sheet ? static_cast<double>(panelRadius()) : 0.0, 0.0, 0.0, 0.0});
@@ -2731,7 +2908,7 @@ void PanelManager::restSheetClip() {
   if (sheet && m_dsk->hasStrokeProperty()) {
     m_dsk->set(Property::Stroke, {0.0, 0.0, 0.0, 0.0});
   }
-  setSheetElevation(sheet);
+  setSheetElevation(shadow);
 }
 
 // Sheets get the compositor's specular rim instead of a hairline; in light mode the rim adds white light, which shows
@@ -2882,7 +3059,7 @@ void PanelManager::bindBackdrop() {
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
-    sendIslandGlass(*m_dsk, *m_dsk, true);
+    sendSheetGlass();
   }
   sendSheetTint();
 }
@@ -2905,8 +3082,18 @@ float PanelManager::sheetTintAlpha() const {
   if (Style::reduceTransparency()) {
     return glass::thickOpacity(m_attachedToBar ? m_attachedBackgroundOpacity : detachedBackgroundOpacity());
   }
-  return Style::islandGlass().tint;
+  return sheetMaterial().tint;
 }
+
+bool PanelManager::contentGlass() const {
+  return m_activePanel != nullptr && m_activePanel->usesContentGlass();
+}
+
+glass::Material PanelManager::sheetMaterial() const {
+  return contentGlass() ? Style::contentGlass() : Style::islandGlass();
+}
+
+void PanelManager::sendSheetGlass() { ::sendSheetGlass(*m_dsk, *m_dsk, contentGlass()); }
 
 void PanelManager::sendSheetTint(bool animate) {
   sendBodyCard();
@@ -3925,7 +4112,7 @@ void PanelManager::sendBodyCard() {
   }
   // The sheet's material and tint, as bindBackdrop and sendSheetTint send them to a surface glass.
   GlassCard card = m_bodyCard;
-  card.material = Style::islandGlass();
+  card.material = sheetMaterial();
   card.material.tint = compositorTint() ? sheetTintAlpha() : 0.0F;
   card.node = m_sceneRoot.get();
   card.onDensity = [this](float density) { onGlassDensity(density); };
@@ -4119,11 +4306,13 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
   const auto w = static_cast<float>(width);
   const auto h = static_cast<float>(height);
   bool pourAfterLayout = false;
+  if (m_modeCard) configureModeCardSlot(width, height);
 
   if (m_sceneRoot == nullptr) {
     m_sceneRoot = ui::node({});
     applyIslandTone(*m_sceneRoot);
     m_sceneRoot->setAnimationManager(&m_animations);
+    if (m_modeCard && ensureDsk()) restSheetClip();
     if (m_layerSurface != nullptr && m_renderContext != nullptr) {
       m_selectPopup = std::make_unique<SelectDropdownPopup>(m_platform->wayland(), *m_renderContext);
       if (m_config != nullptr) {
@@ -4261,7 +4450,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
   // visual size from the configure (surface minus shadow bleed), and a fixed
   // axis the compositor configured smaller than requested lays out at the
   // configured size instead of overflowing the buffer.
-  if (!m_attachedToBar) {
+  if (!m_attachedToBar && !m_modeCard) {
     const std::int32_t availW = static_cast<std::int32_t>(width) - m_panelInsetX - m_detachedBleedRight;
     const std::int32_t availH = static_cast<std::int32_t>(height) - m_panelInsetY - m_detachedBleedBottom;
     if (availW > 0 && (m_panelFillWidth || m_panelVisualWidth > static_cast<std::uint32_t>(availW))) {
@@ -4277,7 +4466,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     } else if (availH > 0 && (m_panelFillHeight || m_panelVisualHeight > static_cast<std::uint32_t>(availH))) {
       m_panelVisualHeight = static_cast<std::uint32_t>(availH);
     }
-    if (m_surface != nullptr) {
+    if (m_surface != nullptr && mayRestoreInputRegion()) {
       m_surface->setInputRegion({InputRect{
           m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(m_panelVisualHeight)
       }});
@@ -4405,12 +4594,116 @@ void PanelManager::placePanelChrome() {
   // A content-fitted panel lays its content out at the target height once; while the card
   // animates toward it, the content node clips to the card instead of relaying out.
   const bool fitted = m_contentFit.enabled && m_contentFit.targetHeight > 0;
-  m_contentHeight = std::max(0.0F, (fitted ? static_cast<float>(m_contentFit.targetHeight) : panelH) - kPadding * 2.0F);
+  if (m_modeCard) m_contentWidth = std::max(0.0F, static_cast<float>(m_modeCard->targetWidth) - kPadding * 2.0F);
+  const float layoutHeight = m_modeCard ? static_cast<float>(m_modeCard->targetHeight)
+                                      : fitted ? static_cast<float>(m_contentFit.targetHeight) : panelH;
+  m_contentHeight = std::max(0.0F, layoutHeight - kPadding * 2.0F);
   if (m_contentNode != nullptr) {
-    m_contentNode->setClipChildren(m_contentFit.enabled);
+    m_contentNode->setClipChildren(m_contentFit.enabled || m_modeCard.has_value());
     m_contentNode->setPosition(panelX + kPadding, panelY + kPadding);
-    m_contentNode->setSize(m_contentWidth, std::max(0.0F, panelH - kPadding * 2.0F));
+    const float clipWidth = m_modeCard ? std::max(0.0F, panelW - kPadding * 2.0F) : m_contentWidth;
+    m_contentNode->setSize(clipWidth, std::max(0.0F, panelH - kPadding * 2.0F));
   }
+}
+
+InputRect PanelManager::modeCardRect(std::int32_t width, std::int32_t height) const {
+  const auto& mode = *m_modeCard;
+  const auto w = std::clamp(width, 1, std::max(1, mode.slot.width));
+  const auto h = std::clamp(height, 1, std::max(1, mode.slot.height));
+  return {mode.slot.x + static_cast<int>(std::lround((mode.slot.width - w) * mode.anchorX)),
+          mode.slot.y + static_cast<int>(std::lround((mode.slot.height - h) * mode.anchorY)), w, h};
+}
+
+void PanelManager::applyModeCardRect(InputRect rect) {
+  m_modeCard->current = rect;
+  m_panelInsetX = rect.x;
+  m_panelInsetY = rect.y;
+  m_panelVisualWidth = static_cast<std::uint32_t>(rect.width);
+  m_panelVisualHeight = static_cast<std::uint32_t>(rect.height);
+  if (m_surface != nullptr && mayRestoreInputRegion()) m_surface->setInputRegion({rect});
+  if (m_panelOutputInputRect) {
+    *m_panelOutputInputRect = {static_cast<int>(m_panelSurfaceOrigin[0]) + rect.x,
+                              static_cast<int>(m_panelSurfaceOrigin[1]) + rect.y, rect.width, rect.height};
+    if (m_output != nullptr) m_clickShield.setPanelInputRect(m_output, *m_panelOutputInputRect);
+  }
+  placePanelChrome();
+  if (m_dsk != nullptr && !m_morphClipRunning && !m_lifecycle.closing()) restSheetClip();
+  applyDetachedReveal(m_detachedRevealProgress);
+  static const bool trace = std::getenv("DESK_SHELF_GEOMETRY") != nullptr;
+  if (trace && m_wlSurface != nullptr && m_activePanelId == "shelf") {
+    std::fprintf(stderr, "shelf card-frame %u %d %d %d %d\n",
+                 wl_proxy_get_id(reinterpret_cast<wl_proxy*>(m_wlSurface)), rect.x, rect.y, rect.width, rect.height);
+  }
+}
+
+void PanelManager::configureModeCardSlot(std::uint32_t backingWidth, std::uint32_t backingHeight) {
+  auto& mode = *m_modeCard;
+  const auto availableWidth = std::max(1, static_cast<int>(backingWidth) - mode.bleedLeft - m_detachedBleedRight);
+  const auto availableHeight = std::max(1, static_cast<int>(backingHeight) - mode.bleedTop - m_detachedBleedBottom);
+  const auto slotWidth = std::min(availableWidth, mode.maxWidth);
+  const auto slotHeight = std::min(availableHeight, mode.maxHeight);
+  const InputRect slot{mode.bleedLeft + static_cast<int>(std::lround((availableWidth - slotWidth) * mode.anchorX)),
+                       mode.bleedTop + static_cast<int>(std::lround((availableHeight - slotHeight) * mode.anchorY)),
+                       slotWidth, slotHeight};
+  if (mode.slot.x == slot.x && mode.slot.y == slot.y && mode.slot.width == slot.width && mode.slot.height == slot.height) return;
+  if (mode.animation != 0) m_animations.cancel(std::exchange(mode.animation, 0));
+  mode.slot = slot;
+  mode.targetWidth = std::min(mode.preferredWidth, slotWidth);
+  mode.targetHeight = std::min(mode.preferredHeight, slotHeight);
+  applyModeCardRect(modeCardRect(mode.targetWidth, mode.targetHeight));
+}
+
+bool PanelManager::morphModeCard(std::string_view panelId, float width, float height, const std::function<void()>& rebuild) {
+  if (!m_modeCard || !isOpenPanel(panelId) || m_lifecycle.closing() ||
+      m_dsk == nullptr || m_contentNode == nullptr || m_sceneRoot == nullptr || !rebuild) return false;
+  // A quick Expand can land before the dock-to-sheet opening spring settles. End that effect on its
+  // existing host rather than letting two springs compete for DSK Clip or falling back to a new layer.
+  if (m_morphClipRunning) settleDetachedMorph();
+  auto& mode = *m_modeCard;
+  const auto from = mode.current;
+  mode.preferredWidth = static_cast<int>(width);
+  mode.preferredHeight = static_cast<int>(height);
+  const auto to = modeCardRect(mode.preferredWidth, mode.preferredHeight);
+  if (mode.animation != 0) m_animations.cancel(std::exchange(mode.animation, 0));
+
+  // Keep the Wayland layer, keyboard grab, glass and current visible rectangle alive. Only swap page contents.
+  m_inputDispatcher.cancelPointerCapture();
+  m_inputDispatcher.setFocus(nullptr);
+  TooltipManager::instance().forceDestroy();
+  auto retired = m_activePanel->root() != nullptr ? m_contentNode->removeChild(m_activePanel->root()) : nullptr;
+  rebuild();
+  retired.reset();
+  if (m_activePanel->root() != nullptr) m_contentNode->addChild(m_activePanel->releaseRoot());
+  mode.targetWidth = to.width;
+  mode.targetHeight = to.height;
+  if (auto* focus = m_activePanel->initialFocusArea()) m_inputDispatcher.setFocus(focus);
+
+  if (!MotionService::instance().enabled()) {
+    applyModeCardRect(to);
+    requestLayout();
+    return true;
+  }
+  // Lay the new page out once at its final size. The sheet's clip and input advance in the same presented ticks,
+  // without new layer-shell configure round trips or a layout at every spring sample.
+  applyModeCardRect(from);
+  const auto lerp = [](int a, int b, float t) { return static_cast<int>(std::lround(std::lerp(float(a), float(b), t))); };
+  mode.animation = m_animations.animateSpatial(0.0F, 1.0F, Style::spring(Tokens::springMove),
+      [this, from, to, lerp](float t) {
+        if (!m_modeCard || m_lifecycle.closing()) return;
+        t = std::clamp(t, 0.0F, 1.0F);
+        applyModeCardRect({lerp(from.x, to.x, t), lerp(from.y, to.y, t),
+                           lerp(from.width, to.width, t), lerp(from.height, to.height, t)});
+        requestRedraw();
+      },
+      [this, to] {
+        if (!m_modeCard || m_lifecycle.closing()) return;
+        m_modeCard->animation = 0;
+        applyModeCardRect(to);
+        requestLayout();
+      }, m_sceneRoot.get(), 0.0F, Unit::Progress);
+  requestLayout();
+  requestFrameTick();
+  return true;
 }
 
 void PanelManager::layoutActivePanel(Renderer& renderer) {
@@ -4470,7 +4763,7 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
   m_panelInsetY = m_contentFit.slotInsetY + offset;
 
   // Everything outside the scene that describes the panel's body follows the card.
-  if (m_surface != nullptr) {
+  if (m_surface != nullptr && mayRestoreInputRegion()) {
     m_surface->setInputRegion(
         {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(height)}}
     );
@@ -4569,6 +4862,11 @@ std::vector<std::string> PanelManager::availablePanelIds() const {
   ids.reserve(m_panels.size());
   for (const auto& entry : m_panels) {
     ids.push_back(entry.first);
+  }
+  for (const auto& entry : m_windowPanels) {
+    if (!m_panels.contains(entry.first)) {
+      ids.push_back(entry.first);
+    }
   }
   m_persistentHost.appendPanelIds(ids);
   return ids;
@@ -4696,8 +4994,9 @@ void PanelManager::registerIpc(IpcService& ipc) {
     return std::format("error: {} accepts no arguments\n", command);
   };
 
-  ipc.bind(noctalia::cli::msg::settingsOpen, [this](const std::string& args) -> std::string {
-    openSettingsWindow(std::string(StringUtils::trimLeftView(args)));
+  ipc.bind(noctalia::cli::msg::settingsOpen, [this, &ipc](const std::string& args) -> std::string {
+    const auto& origin = ipc.invocationContext();
+    openSettingsWindow(std::string(StringUtils::trimLeftView(args)), origin && origin->userInput);
     return "ok\n";
   });
 
@@ -4757,8 +5056,11 @@ void PanelManager::registerIpc(IpcService& ipc) {
     return "ok\n";
   });
 
-  ipc.bind(noctalia::cli::msg::settingsToggle, [this](const std::string& args) -> std::string {
-    toggleSettingsWindow(std::string(StringUtils::trimLeftView(args)));
+  ipc.bind(noctalia::cli::msg::settingsToggle, [this, &ipc](const std::string& args) -> std::string {
+    const auto& origin = ipc.invocationContext();
+    toggleSettingsWindow(
+        std::string(StringUtils::trimLeftView(args)), origin ? origin->output : nullptr, origin && origin->userInput
+    );
     return "ok\n";
   });
 }

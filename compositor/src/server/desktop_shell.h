@@ -1,6 +1,8 @@
 #pragma once
 
 #include "server/action_grants.h"
+#include "server/utility_shortcut.h"
+#include "util/tracked.h"
 
 #include <cstdint>
 #include <optional>
@@ -18,7 +20,11 @@ struct wl_resource;
 
 namespace andromeda {
 
+  class Output;
+  class Seat;
   class Server;
+  class View;
+  class Workspace;
   enum class KeybindSource : uint8_t;
 
   // Serves dsk_shell_v1: keybind actions, lock-key state, and system bells for the desktop shell.
@@ -34,6 +40,7 @@ namespace andromeda {
     void sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source);
     // False when no shell is bound. An Input command reaches a version 8 shell as user_action with a fresh grant.
     bool sendAction(std::string_view command, KeybindSource source);
+    void cancelUtilityShortcut();
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
     void setLockKeys(bool capsLock, bool numLock, bool scrollLock);
@@ -75,7 +82,23 @@ namespace andromeda {
     static void handleFreezeFrame(wl_client* client, wl_resource* resource, uint32_t serial);
     static void handleThawFrame(wl_client* client, wl_resource* resource, uint32_t serial);
     static void handleNameToken(wl_client* client, wl_resource* resource, uint32_t grant, const char* token);
+    static void handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handlePresentSettings(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
+    static void handleRegisterActivity(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handlePresentActivity(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
+    static void handleRegisterWallpaper(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handlePresentWallpaper(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handleResourceDestroyed(wl_resource* resource);
+    struct UtilityRegistration {
+      wl_resource* owner = nullptr;
+      Ref<View> view;
+    };
+    [[nodiscard]] UtilityRegistration& registration(UtilityShortcutRole role);
+    static void registerUtility(UtilityShortcutRole role, wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void presentUtility(
+        UtilityShortcutRole role, wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
+    );
+    [[nodiscard]] bool offerUtilityShortcut(UtilityShortcutRole role);
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;
@@ -109,6 +132,17 @@ namespace andromeda {
     // keysym -> evdev keycode of each key pressed and not yet released.
     std::unordered_map<uint32_t, uint32_t> m_pressedKeys;
     ActionGrants m_grants;
+    UtilityRegistration m_settings;
+    UtilityRegistration m_activity;
+    UtilityRegistration m_wallpaper;
+    UtilityShortcutOffer m_shortcut;
+    struct Presentation {
+      Seat* seat = nullptr;
+      Ref<Workspace> source;
+      Ref<Workspace> target;
+      Ref<Output> output;
+      uint64_t config = 0;
+    } m_presentation;
   };
 
 } // namespace andromeda

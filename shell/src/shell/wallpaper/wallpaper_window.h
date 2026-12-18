@@ -33,12 +33,15 @@ public:
       std::unique_ptr<WallpaperPanel> panel
   );
 
-  void open(wl_output* output = nullptr);
-  void toggle(wl_output* output = nullptr);
+  // A token from the user's own click or key press brings an open window forward (un-minimized, on its workspace).
+  // Without one an open window stays where it is.
+  void open(wl_output* output = nullptr, const std::string& activationToken = {});
+  void toggle(wl_output* output = nullptr, const std::string& activationToken = {});
   void close();
   // Closes the window and drops the panel while the services it uses still live.
   void shutdown();
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr && m_surface->isRunning(); }
+  [[nodiscard]] wl_surface* shortcutSurface() const noexcept;
 
   // Panel-side requests: a full layout, an update only, or keyboard focus.
   void refresh();

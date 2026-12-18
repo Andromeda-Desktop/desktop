@@ -13,10 +13,9 @@
 #include <utility>
 
 namespace pipe_io {
-ReadResult readPipe(int fd, std::size_t maxBytes,
-                    std::chrono::milliseconds deadline) {
+namespace {
+ReadResult readPipeUntil(int fd, std::size_t maxBytes, std::chrono::steady_clock::time_point until) {
   ReadResult result;
-  const auto until = std::chrono::steady_clock::now() + deadline;
   char buf[4096];
   while (true) {
     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -54,13 +53,19 @@ ReadResult readPipe(int fd, std::size_t maxBytes,
   ::close(fd);
   return result;
 }
+} // namespace
+
+ReadResult readPipe(int fd, std::size_t maxBytes, std::chrono::milliseconds deadline) {
+  return readPipeUntil(fd, maxBytes, std::chrono::steady_clock::now() + deadline);
+}
 
 void readPipeAsync(int fd, std::size_t maxBytes, std::weak_ptr<void> alive,
                    std::function<void(ReadResult)> done) {
-  BlockingPool::instance().run([fd, maxBytes, alive = std::move(alive),
-               done = std::move(done)]() mutable {
+  const auto deadline = std::chrono::steady_clock::now() + kReadDeadline;
+  BlockingPool::instance().run([fd, maxBytes, deadline, alive = std::move(alive),
+                               done = std::move(done)]() mutable {
     DeferredCall::callLater(
-        [alive, done, result = readPipe(fd, maxBytes)]() mutable {
+        [alive, done, result = readPipeUntil(fd, maxBytes, deadline)]() mutable {
           if (!alive.expired()) {
             done(std::move(result));
           }

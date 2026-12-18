@@ -470,6 +470,11 @@ void ControlCenterPanel::finishDetailExit(const Node* tile) {
   scheduleMprisRefreshFor(TabId::Quick);
 }
 
+Panel::OutputPolicy ControlCenterPanel::outputPolicy() const {
+  const auto& page = m_tabs[tabIndex(m_activeTab)];
+  return page != nullptr && page->holdsOutput() ? OutputPolicy::Hold : OutputPolicy::FollowTrigger;
+}
+
 void ControlCenterPanel::onOpen(std::string_view context) {
   if (m_detailExit == DetailExit::Collapsing) {
     // A re-open of the open panel cuts the exit short like selectTab does, so the sheet clip is released too.
@@ -482,8 +487,27 @@ void ControlCenterPanel::onOpen(std::string_view context) {
   const bool animateTabSwitch = !m_firstOpenAfterCreate;
   m_firstOpenAfterCreate = false;
   const TabId tab = tabFromContext(context);
-  m_openedOnDetail = isDetailTab(tab);
-  selectTab(tab, animateTabSwitch);
+  const bool continuing = !animateTabSwitch && m_continuingPage;
+  if (!continuing) {
+    m_openedOnDetail = isDetailTab(tab);
+  }
+  selectTab(tab, animateTabSwitch, /*preserveDetailBack=*/continuing);
+  const auto navigation = std::exchange(m_calendarNavigationAtRetarget, std::nullopt);
+  if (continuing && navigation.has_value() && m_activeTab == TabId::Calendar) {
+    if (auto* calendar = dynamic_cast<CalendarPage*>(m_tabs[tabIndex(TabId::Calendar)].get()); calendar != nullptr) {
+      calendar->restoreNavigation(*navigation);
+    }
+  }
+}
+
+void ControlCenterPanel::beforeOutputRetarget() {
+  m_calendarNavigationAtRetarget.reset();
+  if (m_activeTab != TabId::Calendar) {
+    return;
+  }
+  if (auto* calendar = dynamic_cast<CalendarPage*>(m_tabs[tabIndex(TabId::Calendar)].get()); calendar != nullptr) {
+    m_calendarNavigationAtRetarget = calendar->navigation();
+  }
 }
 
 bool ControlCenterPanel::isContextActive(std::string_view context) const {
@@ -857,7 +881,7 @@ void ControlCenterPanel::stopTabTransition() {
   m_tabTransition.reset();
 }
 
-void ControlCenterPanel::selectTab(TabId tab, bool animated) {
+void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetailBack) {
   if (!isTabFeatureAvailable(tab)) {
     tab = TabId::Quick;
   }
@@ -897,7 +921,8 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated) {
     }
   }
   const bool backToPieces = animated && tab == TabId::Quick && isDetailTab(previousTab);
-  if (tabChanged && backTarget(previousTab) != tab) {
+  // A recreated scene starts on Quick; that is not where the user entered this detail.
+  if (!preserveDetailBack && tabChanged && backTarget(previousTab) != tab) {
     if (tab == TabId::DetailWifiShare) {
       m_shareBack = previousTab;
     } else if (tab == TabId::DetailHotspot) {

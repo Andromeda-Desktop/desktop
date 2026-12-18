@@ -5,6 +5,7 @@
 #include "render/scene/node.h"
 #include "shell/dock/dock_instance.h"
 #include "system/desktop_entry.h"
+#include "system/desktop_entry_launch.h"
 
 #include <vector>
 
@@ -166,6 +167,25 @@ namespace shell::dock {
       out.push_back(expand(items));
     }
     return out;
+  }
+
+  std::size_t launchDropExecs(
+      const DesktopEntry& entry, std::span<const std::string> lines, desktop_entry_launch::LaunchOptions options
+  ) {
+    // Activate carries no files. Keep the established Exec path, including the configured launch wrapper.
+    DesktopEntry withFiles = entry;
+    withFiles.dbusActivatable = false;
+    options.dbusActivatable = false;
+    std::size_t accepted = 0;
+    for (const std::string& line : lines) {
+      withFiles.exec = line;
+      if (desktop_entry_launch::launchEntry(withFiles, options)) {
+        ++accepted;
+        // The launcher queued this child. It may already have used the token when an async failure arrives.
+        options.activationToken.clear();
+      }
+    }
+    return accepted;
   }
 
 } // namespace shell::dock

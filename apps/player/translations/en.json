@@ -78,6 +78,7 @@
     "speed": "Speed",
     "repeat": "Repeat",
     "one": "This video",
+    "keep-playing": "Keep playing",
     "output": "Audio output",
     "default": "System default"
   },

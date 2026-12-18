@@ -8,6 +8,8 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <optional>
 
 class Button;
 class CalendarService;
@@ -37,6 +39,14 @@ public:
   void setActive(bool active) override;
   bool handleKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
   void onClose() override;
+
+  struct Navigation {
+    calendar_view::Date selected;
+    int monthOffset;
+    float eventScrollOffset;
+  };
+  [[nodiscard]] Navigation navigation() const;
+  void restoreNavigation(const Navigation& navigation);
 
 private:
   void focusToday();
@@ -87,7 +97,7 @@ private:
   Label* m_monthLabel = nullptr;
   Button* m_previousButton = nullptr;
   Button* m_nextButton = nullptr;
-  Flex* m_gridViewport = nullptr;
+  InputArea* m_gridViewport = nullptr;
   Flex* m_grid = nullptr;
   Flex* m_outgoingGrid = nullptr; // the month sliding out while m_grid slides in
   Flex* m_eventsCard = nullptr;
@@ -98,6 +108,8 @@ private:
   int m_selectedMonth = -1;
   int m_selectedDay = -1;
   int m_monthOffset = 0;
+  std::optional<float> m_restoreEventScrollOffset;
+  std::shared_ptr<int> m_activeScene;
   float m_lastInnerWidth = -1.0F;
   float m_lastInnerHeight = -1.0F;
   int m_lastDisplayYear = std::numeric_limits<int>::min();

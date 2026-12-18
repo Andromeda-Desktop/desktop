@@ -14,12 +14,13 @@ for name in 05-macos 10-hinting-slight 10-scale-bitmap-fonts 30-metric-aliases 4
 done
 printf '.globl _main\n_main: ret\n' | llvm-mc -triple=arm64-apple-macos -filetype=obj -o main.o
 link=(ld64.lld -arch arm64 -platform_version macos 26.0 26.0 -headerpad_max_install_names -no_adhoc_codesign)
-for name in libavformat.62 libavutil.60 libfixture.1 libmpv.2; do
+for name in libavutil.60 libavformat.62 libfixture.1 libmpv.2; do
   extra=()
-  if [[ $name == libmpv.2 ]]; then extra=("$prefix/lib/libfixture.1.dylib"); fi
+  if [[ $name == libavformat.62 ]]; then extra=("$prefix/lib/libavutil.60.dylib"); fi
+  if [[ $name == libmpv.2 ]]; then extra=("$prefix/lib/libfixture.1.dylib" "$prefix/lib/libavutil.60.dylib"); fi
   "${link[@]}" -dylib -install_name "/opt/homebrew/lib/$name.dylib" -o "$prefix/lib/$name.dylib" main.o "${extra[@]}"
 done
-"${link[@]}" -o launcher main.o "$prefix"/lib/libav*.dylib
+"${link[@]}" -o launcher main.o "$prefix/lib/libavformat.62.dylib"
 python3 - <<'PY'
 import hashlib, json, pathlib
 libs = pathlib.Path("deps/lib").glob("*.dylib")
@@ -83,6 +84,15 @@ original_font = font.read_bytes()
 font.unlink()
 reject("noctalia-tabler.ttf")
 font.write_bytes(original_font)
+
+direct = stage["loads"](contents / "MacOS/andromeda-player", True)
+assert "libavutil.60.dylib" not in direct, direct
+avformat = contents / "Frameworks/libavformat.62.dylib"
+original_avformat = avformat.read_bytes()
+subprocess.run(["llvm-install-name-tool", "-change", "@rpath/libavutil.60.dylib",
+                "@rpath/libfixture.1.dylib", avformat], check=True)
+reject("missing launch-time dependency: libavutil")
+avformat.write_bytes(original_avformat)
 
 helper = contents / "Frameworks/libfixture.1.dylib"
 helper.rename("missing")

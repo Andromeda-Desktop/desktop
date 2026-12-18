@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/drop_target.h"
+
 #include "app/app_window.h"
 #include "core/latest_request.h"
 #include "vault_sheet.h"
@@ -18,6 +20,7 @@
 #include "job_pill.h"
 #include "share/link_share.h"
 #include "service_menus.h"
+#include "system/launch_context.h"
 #include "phone_page.h"
 #include "storage_page.h"
 #include "ui/files/file_browser.h"
@@ -26,6 +29,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -49,11 +53,9 @@ struct KeyboardEvent;
 // listing, jobs with conflicts and undo, the toast, and picker mode.
 class FilesWindow {
 public:
-  static constexpr std::uint32_t kPickerWidth = 800; // the expanded picker (logical px before ui scale)
-  static constexpr std::uint32_t kPickerHeight = 520;
+  enum class Mode { Files, Photos, Picker };
 
-  // photos: a Photos window (dev.andromeda.Photos): it keeps no last place, tabs or folder views for Files.
-  FilesWindow(FilesApp& app, AppWindow& window, std::filesystem::path location, bool photos = false);
+  FilesWindow(FilesApp& app, AppWindow& window, std::filesystem::path location, Mode mode);
   ~FilesWindow();
 
   FilesWindow(const FilesWindow&) = delete;
@@ -63,6 +65,9 @@ public:
   void goTrash();
   void goThisPc();
   void refreshPlaces() {
+    if (isPicker()) {
+      syncPickerDirectory(true);
+    }
     buildPlaces();
     loadTrash();
   }
@@ -173,6 +178,8 @@ public:
   [[nodiscard]] FileBrowser& browser() noexcept { return *m_browser; }
 
   void openSelection();
+  [[nodiscard]] app_launch::NativeOpen nativePlayerOpen();
+
   void copySelection(bool cut);
   void paste();
   void pasteInternal();
@@ -183,6 +190,7 @@ public:
   void redo();
   [[nodiscard]] bool canRedo() const noexcept;
   void newFolder();
+  [[nodiscard]] bool canCreatePickerFolder() const;
   // One item: the inline field; 2 or more: the Batch Rename sheet.
   void renameSelection();
   void focusSearch();
@@ -190,6 +198,7 @@ public:
   void makeLink(); // symlinks to the selection, next to it
   void getInfo(std::vector<std::filesystem::path> paths = {}); // empty = the selection, else the folder
   void showStorage();
+  [[nodiscard]] bool storageShown() const;
   void emptyTrash();    // no question: the caller confirmed
   void askEmptyTrash(); // the confirm sheet, then emptyTrash()
   // New › Document templates (~/Templates) and making a file from one, then renaming it.
@@ -198,7 +207,8 @@ public:
   // Share › (mockup §4): each paired Link phone, Email…; the selection goes.
   [[nodiscard]] std::vector<LinkShare::Device> shareDevices() const;
   void shareTo(const std::string& deviceId);
-  void sendToPhone(const std::string& deviceId, std::vector<std::filesystem::path> paths);
+  void sendToPhone(const std::string& deviceId, std::vector<std::filesystem::path> paths,
+                   std::function<void(bool)> done = {});
   // Phone page (FILES-UI-SPEC §20) for a paired Link phone, and its Import view.
   void showPhone(const std::string& deviceId);
   void showPhoneImport(std::shared_ptr<PhonePage> page = nullptr);
@@ -270,8 +280,9 @@ public:
   [[nodiscard]] bool isPicker() const noexcept { return m_picker.has_value(); }
   [[nodiscard]] bool isPhotos() const noexcept { return m_photos; }
   [[nodiscard]] std::optional<std::uint64_t> pickerId() const noexcept;
-  void pickerAccept();
+  void pickerAccept(bool confirmCopy = false);
   void pickerCancel();
+  void retirePicker();
   void setPickerName(std::string name);
   void setPickerFilter(std::size_t index);
 
@@ -283,7 +294,8 @@ private:
   void rebuild();
   // `started` gets the job path once the daemon accepted it; `refused` runs when it did not.
   void startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
-                std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {});
+                std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {},
+                std::function<void(const FileOpsClient::Job*)> settled = {});
   // Calls `issue` makes on `ops` show a refused start as a toast of this window, with Retry when the daemon was down.
   void reportStartFailures(FileOpsClient& ops, const std::function<void()>& issue);
   void showToast(std::string text, bool undo, std::function<void()> retry = {});
@@ -301,8 +313,9 @@ private:
   // copy as the user, so FileOps1 never changes the admin folder. nullopt: no drop.
   [[nodiscard]] std::optional<DropOp> adminDropOp(const FileBrowser::DropTarget& target,
                                                   const std::vector<std::filesystem::path>& sources, DropOp op) const;
-  void drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action);
-  void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data);
+  void drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action,
+            DropReceipt done);
+  void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data, DropReceipt done);
 
   FilesApp& m_app;
   std::string m_tagShown; // the tag whose listing shows, re-listed when the index walks again
@@ -432,7 +445,7 @@ private:
   void completePath();
   void submitPath();
   [[nodiscard]] std::unique_ptr<Node> buildPathSheet(float scale);
-  std::shared_ptr<StoragePage> m_storage;
+  std::shared_ptr<StoragePage> m_storagePage;
   std::shared_ptr<PhonePage> m_phone;
   bool m_dragHasUris = false; // the drag over this window offers text/uri-list
   struct PendingExtract {
@@ -445,7 +458,7 @@ private:
   std::unique_ptr<class GalleryVideo> m_galleryVideo; // created on the first video the Gallery plays
   std::unique_ptr<QuickLookClient> m_quickLook;
   bool m_previewOpen = false;
-  void quickLook(const std::filesystem::path& path, bool toggle);
+  void quickLook(const std::filesystem::path& path, bool toggle, std::uint64_t previous = 0);
   std::optional<std::string> m_conflictJob;
   std::uint64_t m_conflictShownIndex = 0; // the k of the conflict the sheet shows
   // Per job, the k of the last question this window closed: its State can read "conflict" until the daemon moves on.
@@ -473,24 +486,49 @@ private:
   void sampleRate(const FileOpsClient::Job& job);
   std::string m_popoverKey; // job_pill::layoutKey of the open popover's rows
   std::vector<job_pill::RowNodes> m_popoverRows;
+  struct PickerDirectory;
+  struct FolderSheet;
+  std::shared_ptr<PickerDirectory> m_pickerDirectory;
+  std::shared_ptr<FolderSheet> m_folderSheet;
+  std::weak_ptr<class Button*> m_folderButton; // retained only by the current scene's button
+  void syncPickerDirectory(bool recheck = false);
+  void updateFolderButton();
+  void askPickerFolder(const std::filesystem::path& destination, std::uint64_t rowInode = 0);
+  void submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet);
+  void cancelPickerFolder();
+  [[nodiscard]] std::unique_ptr<Node> buildPickerFolderSheet(const std::shared_ptr<FolderSheet>& sheet, float scale);
   struct Picker {
     std::uint64_t id = 0;
     PickerPortal::Request request;
     std::string name;
     std::optional<std::size_t> filter;
-    std::string confirmReplace; // the name the last Save found taken; a second Save of it replaces
+    std::optional<pdfSave::Target> confirmReplace; // the target the Replace question was asked about
+    std::filesystem::path destination;
+    std::size_t anchor = 0, caret = 0;
+    std::string saveError;
+    bool batchPlanning = false;
+    bool printConflict = false;
+    struct CopyOffer {
+      std::filesystem::path target;
+      std::filesystem::path originalName;
+    };
+    std::optional<CopyOffer> proposedCopy;
+    bool retiring = false; // the wire request ended before native window teardown
     std::vector<PickerPortal::Choice> choices;
     bool nameFocused = false; // the stem is selected and focused once, on the first build
-    bool expanded = false;    // Save: false = the compact sheet (name, Tags, Where); true = the full browser
     std::vector<std::string> tags; // Save: tags to set on the file once the app has written it
   };
-  [[nodiscard]] std::unique_ptr<Node> buildSaveCompact(float scale);
-  void expandPicker();
+  void openPickerOptions(const Node* anchor, bool tags);
   class Button* m_pickerPrimary = nullptr; // relabelled in place as the selection changes ("Open 2 Items")
+  class Label* m_pickerNote = nullptr;
+  class Label* m_pickerDestination = nullptr;
+  class Input* m_pickerName = nullptr;
+  [[nodiscard]] std::filesystem::path pickerDestination() const;
+  void updatePickerFooter();
   [[nodiscard]] std::string pickerPrimaryLabel() const;
   void rememberPickerFolder() const;
   std::optional<Picker> m_picker;
   void pickerAnswer(PickerPortal::Answer answer);
   void applyPickerFilter();
-  [[nodiscard]] std::unique_ptr<Node> buildPickerFooter(float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildPickerFooter(Renderer& renderer, float scale, float width);
 };

@@ -61,6 +61,11 @@ std::vector<LauncherResult> SettingsProvider::query(std::string_view text) const
 }
 
 bool SettingsProvider::activate(const LauncherResult& result) {
-  DeferredCall::callLater([panels = &m_panels, target = result.id] { panels->openSettingsWindow(target); });
+  // The launcher closes before the deferred open runs, so the token for an open window is minted from the pick now.
+  m_panels.openWindowFromInput(true, m_panels.settingsWindowOpen(), [panels = &m_panels, target = result.id](std::string token) {
+    DeferredCall::callLater([panels, target, token = std::move(token)] {
+      panels->openSettingsWindow(target, false, token);
+    });
+  });
   return true;
 }

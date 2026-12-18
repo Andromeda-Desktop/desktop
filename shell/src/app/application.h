@@ -232,6 +232,8 @@ private:
   void initLockScreenAndSession();
   void initInputDispatch();
   void initPanelManagerAndPanels();
+  // `userInput` is the user's own click or key press: an open Activity window then comes forward.
+  void openActivityWindow(const std::string& rowKey, bool userInput);
   void initNotificationAndOsd();
   void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();
@@ -265,6 +267,7 @@ private:
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
   void syncPolkitAgent();
+  [[nodiscard]] bool polkitAgentActive() const noexcept;
   // The one way to change what the authentication dialog shows.
   void handleAuthDialog(AuthDialogEvent event);
   void syncAuthPanel();
@@ -622,7 +625,7 @@ private:
       m_configService, m_themeService, m_compositorPlatform,
       GreeterSync::Hooks{
           .logindOnSystemBus = [this] { return m_logindService != nullptr; },
-          .polkitAgentActive = [this] { return m_configService.config().shell.polkitAgent && m_polkitAgent != nullptr; },
+          .polkitAgentActive = [this] { return polkitAgentActive(); },
           .inSessionPolkit = [this] { return likelySupportsInSessionPolkit(); },
           .settingsError = [this](const std::string& message) { m_settingsWindow.markSettingsWriteError(message); },
       }

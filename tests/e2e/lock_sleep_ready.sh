@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PrepareForSleep on an unlocked session locks it and the lock is ready for sleep within 700 ms: the enter transition
+# PrepareForSleep on an unlocked session locks it and the compositor releases the sleep within 700 ms: the enter transition
 # (1.5 s) is skipped, because nobody sees it and the suspend waits for it. Writes noctalia.log and mock.log to $OUT
 # (default ./artifacts/lock-sleep-ready).
 set -euo pipefail
@@ -12,8 +12,8 @@ MOCK="$(cd "$(dirname "$0")" && pwd)/mock_gaze.py"
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   WAIT_S=5
-  logged() { grep -q "$1" "$OUT/noctalia.log"; }
-  stamp() { grep -m1 "$1" "$OUT/noctalia.log" | grep -oE "^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}" \
+  logged() { grep -q "$1" "$OUT/$2.log"; }
+  stamp() { grep -m1 "$1" "$OUT/$2.log" | grep -oE "^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}" \
     | awk -F: "{ printf \"%d\\n\", (\$1 * 3600 + \$2 * 60 + \$3) * 1000 }"; }
 
   kill %1; wait %1 2> /dev/null || true
@@ -26,9 +26,10 @@ with_noctalia '
   sleep 0.3
 
   busctl --address="$DBUS_SYSTEM_BUS_ADDRESS" call com.gundulabs.Gaze /org/freedesktop/login1 dsk.test.Gaze Sleep b true
-  wait_for "sleep did not lock" logged "session lock requested"
-  wait_for "the lock never became ready for sleep" logged "lock screen ready for sleep"
-  ms=$(( $(stamp "lock screen ready for sleep") - $(stamp "session lock requested") ))
+  wait_for "sleep did not lock" logged "session lock requested" noctalia
+  # The compositor releases the sleep hold once the lock frame is presented.
+  wait_for "the lock never became ready for sleep" logged "sleep.* ready for sleep" andromeda
+  ms=$(( $(stamp "sleep.* ready for sleep" andromeda) - $(stamp "session lock requested" noctalia) ))
   echo "lock requested -> ready for sleep: ${ms} ms"
   (( ms < 700 )) || fail "the suspend waited ${ms} ms for the lock"
   echo PASS

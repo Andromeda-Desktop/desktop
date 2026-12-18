@@ -1467,6 +1467,8 @@
       "close-all": "Close All"
     },
     "launcher": "Launcher",
+    "launch-unconfirmed": "Couldn’t confirm that the window opened",
+    "launch-unfocused": "The window opened but didn’t come to the front",
     "trash": "Trash",
     "trash-menu": {
       "hide": "Hide Trash",
@@ -1982,6 +1984,12 @@
       "drive-mounted": "{label} is ready",
       "drive-open": "Open",
       "drive-eject": "Eject",
+      "drive-unmount-failed": "Could not unmount the drive",
+      "drive-power-off-failed": "The volume was unmounted, but the drive could not be powered off",
+      "drive-busy": "Close files on the drive and try again.",
+      "action-not-authorized": "Authorization was not granted.",
+      "action-no-reply": "The service did not respond. Check the current state before trying again.",
+      "action-retry": "The request failed. Try again.",
       "link": "Andromeda Link",
       "link-copy": "Copy",
       "link-open": "Open",
@@ -2089,6 +2097,8 @@
       "network-connect-failed-permission": "Not authorized to change network connections. Enable the polkit agent in Security settings, or allow NetworkManager actions in a polkit rule.",
       "network-connect-failed-timeout": "The network did not respond in time.",
       "network-connect-failed-title": "Could not connect to {ssid}",
+      "network-wireless-failed": "Could not change Wi-Fi",
+      "network-disconnect-failed": "Could not disconnect from the network",
       "polkit-agent": "Polkit Agent",
       "polkit-no-session": "Polkit agent needs logind, elogind, or XDG_SESSION_ID. On seatd-only setups it cannot register for graphical prompts. Use terminal pkexec for greeter sync, or install elogind for in-session authentication.",
       "save-failed-body": "Could not write {path}. The change applies now but is lost at the next start.",
@@ -2211,6 +2221,10 @@
       "suspend-then-hibernate": "Sleep then Hibernate"
     },
     "errors": {
+      "firmware-reboot-unavailable": "Restart to UEFI is unavailable or not allowed.",
+      "hibernate-authorization-incomplete": "Authorization wasn't completed. The system did not start hibernation.",
+      "hibernate-result-unknown": "Couldn't confirm that the system accepted this sleep request.",
+      "hibernate-unavailable": "This sleep mode isn't available right now.",
       "lock-body": "The session lock protocol is not available.",
       "lock-title": "Lock unavailable"
     }
@@ -4116,8 +4130,8 @@
           "label": "Show Running Apps"
         },
         "show-stacks": {
-          "description": "Show the Downloads and Shelf stacks after the dock items",
-          "label": "Show Downloads and Shelf"
+          "description": "Show Shelf after the dock apps, with Downloads available inside it",
+          "label": "Show Shelf"
         },
         "show-trash": {
           "description": "Show a Trash item after the last dock item",
@@ -7619,6 +7633,7 @@
       "timezone": "Time Zone",
       "set-time": "Date and Time (UTC)",
       "local-rtc": "Hardware Clock Uses Local Time",
+      "local-rtc-failed": "Could not change the hardware clock mode",
       "formats": "Formats",
       "24-hour": "24-Hour Time",
       "bar-date": "Date in the Bar",
@@ -7749,6 +7764,8 @@
       "updating": "Updating…",
       "apps-failed": "Apps were not updated: {error}",
       "tonight": "Tonight",
+      "news-failed": "Could not mark the update news as read",
+      "tonight-failed": "Could not change tonight’s update schedule",
       "tonight-scheduled": "Updates tonight at 02:00 if plugged in and locked",
       "tonight-cancel": "Cancel",
       "group-count": "{count} · {size}",

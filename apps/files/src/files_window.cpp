@@ -1,4 +1,7 @@
+#include "app/document_open_bus.h"
 #include "files_window.h"
+
+#include "drop_job_handoff.h"
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
 #include "protocols/async_file_writer.h"
@@ -59,6 +62,9 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/drag_and_drop.h"
+#include "wayland/dsk_surface_client.h"
+#include "wayland/surface.h"
+#include <wayland-client-core.h>
 #include "wayland/drag_icon_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/toplevel_surface.h"
@@ -389,8 +395,11 @@ namespace {
   }
 } // namespace
 
-FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bool photos)
-    : m_app(app), m_window(window), m_photos(photos) {
+FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mode mode)
+    : m_app(app), m_window(window), m_photos(mode == Mode::Photos) {
+  if (mode == Mode::Picker) {
+    m_picker.emplace();
+  }
   m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
   FileBrowser::Host host{
       .invalidate = [this] { m_window.invalidate(); },
@@ -398,7 +407,16 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
       .openFile =
           [this](const fs::path& path) {
             if (m_picker.has_value()) {
-              pickerAccept();
+              if (m_picker->request.kind == PickerPortal::Request::Kind::Save) {
+                if (path.parent_path() != this->location()) {
+                  go(path.parent_path());
+                }
+                setPickerName(path.filename().string());
+                return;
+              }
+              if (m_picker->request.kind == PickerPortal::Request::Kind::Open && !m_picker->request.directory) {
+                pickerAccept();
+              }
               return;
             }
             if (ArchiveListing::isArchive(path)) {
@@ -411,7 +429,13 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
               return;
             }
             GError* error = nullptr;
-            if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
+            const auto alive = std::weak_ptr(m_alive);
+            if (!app_launch::openUri(uriFor(path), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error,
+                                    nativePlayerOpen())) {
+              if (alive.expired()) {
+                g_clear_error(&error);
+                return;
+              }
               showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
               kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
               g_clear_error(&error);
@@ -532,6 +556,20 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
               }));
             };
             if (m_picker.has_value()) {
+              auto folder = std::make_shared<Button*>(nullptr);
+              m_folderButton = folder;
+              row.addChild(ui::button({
+                  .out = folder.get(),
+                  .text = i18n::tr("files.picker.new-folder"),
+                  .glyph = std::string("folder-plus"),
+                  .fontSize = Style::fontSizeBody * s,
+                  .glyphSize = Tokens::sizeSymbol * s,
+                  .variant = ButtonVariant::Default,
+                  .paddingH = Tokens::spaceP8 * s,
+                  .height = Tokens::sizeControlM * s,
+                  .onClick = [this, folder] { newFolder(); },
+              }));
+              updateFolderButton();
               if (m_picker->request.kind == PickerPortal::Request::Kind::Open) {
                 addDetailsButton();
               }
@@ -611,12 +649,19 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
     return m_browser->buildSidebar(width);
   });
   m_window.setHeaderAccessoryBuilder([this] {
-    auto accessory = m_browser->buildHeaderAccessory();
+    auto accessory = m_browser->buildHeaderAccessory(isPicker());
     m_window.setHeaderSearchMode(m_browser->searchMode());
     return accessory;
   });
   m_window.setContentBuilder([this](Renderer& renderer, float w, float h) { return buildContent(renderer, w, h); });
   m_window.setLayoutCallback([this] {
+    static const bool geometry = std::getenv("DESK_FILES_GEOMETRY") != nullptr;
+    if (const auto live = m_folderButton.lock(); geometry && live && *live && (*live)->visible()) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::mapToScene(*live, (*live)->width() / 2, (*live)->height() / 2, x, y);
+      kLog.debug("geometry new-folder {} {}", static_cast<int>(x), static_cast<int>(y));
+    }
     if (std::exchange(m_resizeJobs, false)) {
       // Out of the rebuild; the new pill has its place and width by now.
       DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
@@ -634,6 +679,14 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
       m_detailsOverlay = false;
       m_window.requestRebuild();
       return true;
+    }
+    if (m_picker && event.pressed && !event.preedit && !event.modifiers &&
+        (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter || event.sym == XKB_KEY_space)) {
+      const auto* focus = m_window.input().focusedArea();
+      if (focus && focus != m_browser->focusArea() && !focus->textInputClient() && !focus->capturesAllKeys()) {
+        m_window.input().keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+        return true;
+      }
     }
     return m_terminalOpen && m_terminal != nullptr && m_terminal->key(event);
   });
@@ -655,7 +708,12 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, bo
     }
     return m_browser->onKey(event);
   });
-  m_window.setActiveCallback([this](bool active) { m_browser->setActive(active); });
+  m_window.setActiveCallback([this](bool active) {
+    m_browser->setActive(active);
+    if (active && isPicker()) {
+      syncPickerDirectory(true);
+    }
+  });
   if (!m_picker.has_value()) {
     buildPlaces();
     loadTrash();
@@ -712,12 +770,15 @@ void FilesWindow::registerDropTarget() {
             }
           },
       .drop =
-          [this](float x, float y, std::uint32_t action, const std::string& mime, std::string data) {
+          [this](float x, float y, std::uint32_t action, const std::string& mime, std::string data,
+                 DropTarget::Done done) {
             const auto target = dragOver(x, y);
             if (target.has_value() && mime == uri::kUriListMime) {
-              drop(*target, data, action);
+              drop(*target, data, action, std::move(done));
             } else if (target.has_value() && target->kind == FileBrowser::DropTarget::Kind::Folder) {
-              dropData(target->folder, mime, data);
+              dropData(target->folder, mime, data, std::move(done));
+            } else {
+              done(false);
             }
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
@@ -823,9 +884,11 @@ void FilesWindow::finishDragExtract(const fs::path& dir, bool ok) {
   }
 }
 
-void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action) {
+void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action,
+                       DropReceipt done) {
   const std::vector<fs::path> sources = parseUriList(uriList);
   if (sources.empty()) {
+    done(false);
     return;
   }
   if (m_dragExtract.has_value() && std::ranges::any_of(sources, [&](const fs::path& s) {
@@ -833,17 +896,18 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
       })) {
     if (m_dragExtract->phase == DragExtract::Phase::Extracting) {
       kLog.debug("drop waits for the drag-out extract");
-      m_dragExtract->waiting.push_back([this, target, uriList, action] { drop(target, uriList, action); });
+      m_dragExtract->waiting.push_back([this, target, uriList, action, done] { drop(target, uriList, action, done); });
       return;
     }
     if (m_dragExtract->phase == DragExtract::Phase::Failed) {
       kLog.debug("drop dropped: the drag-out extract failed");
+      done(false);
       return;
     }
   }
   if (target.kind == FileBrowser::DropTarget::Kind::Place && target.place.starts_with("phone:")) {
     kLog.debug("drop {} items onto {}", sources.size(), target.place);
-    sendToPhone(target.place.substr(6), sources);
+    if (done.take()) sendToPhone(target.place.substr(6), sources, done);
     return;
   }
   // The negotiated action is what the cursor showed; recomputing with the now-known sources could turn Copy into Move.
@@ -854,33 +918,45 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
                                    : action == DragAndDrop::Ask     ? DropOp::Link
                                                                     : dropOp(target, sources, m_dragMods));
   if (!adminOp.has_value()) {
+    done(false);
     return;
   }
+  if (!done.take()) return;
   const DropOp op = *adminOp;
   if (target.kind == FileBrowser::DropTarget::Kind::Listing) {
     kLog.debug("drop {} items op {} into admin {}", sources.size(), static_cast<int>(op), target.folder.string());
-    m_admin->transfer(sources, target.folder, op == DropOp::Move);
+    m_admin->transfer(sources, target.folder, op == DropOp::Move,
+                      [done, action, op](const std::string& error) {
+                        done(error.empty() && (action != DragAndDrop::Move || op == DropOp::Move));
+                      });
     return;
   }
   kLog.debug("drop {} items op {} into {}", sources.size(), static_cast<int>(op),
              target.kind == FileBrowser::DropTarget::Kind::Trash ? std::string("trash") : target.folder.string());
+  const auto settled = [done, action, op, sources](const FileOpsClient::Job* job) {
+    if (job == nullptr || job->state != "done") return done(false);
+    if (action == DragAndDrop::Move && op != DropOp::Trash) {
+      return done(op == DropOp::Move && dropMoveProven(sources, job->moves));
+    }
+    done(true);
+  };
   switch (op) {
   case DropOp::Trash:
-    startJob("trash", sources.size(), [&](FileOpsClient& ops, auto done) { ops.trash(sources, done); });
+    startJob("trash", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.trash(sources, reply); }, {}, {}, settled);
     break;
   case DropOp::Move:
-    startJob("move", sources.size(), [&](FileOpsClient& ops, auto done) { ops.move(sources, target.folder, done); });
+    startJob("move", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.move(sources, target.folder, reply); }, {}, {}, settled);
     break;
   case DropOp::Copy:
-    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto done) { ops.copy(sources, target.folder, done); });
+    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.copy(sources, target.folder, reply); }, {}, {}, settled);
     break;
   case DropOp::Link:
-    startJob("link", sources.size(), [&](FileOpsClient& ops, auto done) { ops.link(sources, target.folder, done); });
+    startJob("link", sources.size(), [&](FileOpsClient& ops, auto reply) { ops.link(sources, target.folder, reply); }, {}, {}, settled);
     break;
   }
 }
 
-void FilesWindow::quickLook(const fs::path& path, bool toggle) {
+void FilesWindow::quickLook(const fs::path& path, bool toggle, std::uint64_t previous) {
   SessionBus* bus = m_app.bus();
   if (bus == nullptr) {
     return;
@@ -889,23 +965,23 @@ void FilesWindow::quickLook(const fs::path& path, bool toggle) {
     m_quickLook = std::make_unique<QuickLookClient>(*bus);
     // The preview's arrow keys walk our selection; we answer with the new item (FILES-UX 3.6).
     m_quickLook->setOnClosed([this] { m_previewOpen = false; });
-    m_quickLook->setOnSelection([this](std::int32_t direction) {
+    m_quickLook->setOnSelection([this](std::int32_t direction, std::uint64_t serial) {
       if (!m_previewOpen) {
         return;
       }
       m_browser->walk(direction);
       if (const auto next = m_browser->cursorPath()) {
-        quickLook(*next, false);
+        quickLook(*next, false, serial);
       }
     });
   }
   const std::string uri = uriFor(path);
   const auto position = m_browser->walkPosition(path);
-  m_window.exportHandle([this, uri, toggle, position, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
+  m_window.exportHandle([this, uri, toggle, position, previous, alive = std::weak_ptr<bool>(m_alive)](const std::string& handle) {
     if (alive.expired()) {
       return;
     }
-    if (m_quickLook->show(uri, handle, toggle, position.index, position.total)) {
+    if (m_quickLook->show(uri, handle, toggle, position.index, position.total, previous)) {
       m_previewOpen = true;
       kLog.debug("quick look request {}", uri);
     }
@@ -949,7 +1025,8 @@ void FilesWindow::renameSelection() {
   m_window.presentSheet([sheet](float scale) { return sheet->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
-void FilesWindow::dropData(const fs::path& folder, const std::string& mime, const std::string& data) {
+void FilesWindow::dropData(const fs::path& folder, const std::string& mime, const std::string& data, DropReceipt done) {
+  if (!done.take()) return;
   // Raw data from another app becomes a new file with a free name, then opens in rename (FILES-UX §2.3).
   const bool image = mime == "image/png";
   const std::string stem = i18n::tr(image ? "files.drop.image" : "files.drop.text");
@@ -974,7 +1051,8 @@ void FilesWindow::dropData(const fs::path& folder, const std::string& mime, cons
         }
         return false;
       },
-      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, name](bool ok) {
+      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, name, done = std::move(done)](bool ok) {
+        done(ok);
         if (alive.expired()) {
           return;
         }
@@ -990,6 +1068,12 @@ void FilesWindow::dropData(const fs::path& folder, const std::string& mime, cons
 }
 
 void FilesWindow::newFolder() {
+  if (isPicker()) {
+    if (canCreatePickerFolder()) {
+      askPickerFolder(location());
+    }
+    return;
+  }
   if (AdminView* admin = adminHere()) {
     admin->newFolder([this](const fs::path& made) { m_browser->renameWhenListed(made.string()); });
     return;
@@ -1050,6 +1134,9 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
 
 std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width, float height) {
   m_pickerPrimary = nullptr; // the old footer goes with this rebuild
+  m_pickerNote = nullptr;
+  m_pickerDestination = nullptr;
+  m_pickerName = nullptr;
   if (m_retiredPane != nullptr) { // the old scene, with the closed pane's nodes, is replaced when this returns
     DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
       if (!alive.expired()) {
@@ -1060,9 +1147,6 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   registerDropTarget();
   const float s = m_window.uiScale();
   m_browser->setScale(s);
-  if (m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save && !m_picker->expanded) {
-    return buildSaveCompact(s);
-  }
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   const float paneWidth = DetailsPane::kPaneWidth * s;
   const bool allowsDetails = canShowDetails();
@@ -1153,7 +1237,7 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   }
   if (m_picker.has_value()) {
     content->addChild(ui::separator({}));
-    content->addChild(buildPickerFooter(s));
+    content->addChild(buildPickerFooter(renderer, s, width));
   } else if (!m_toast.empty()) {
     // Mockup toast: a capsule floating 44 above the bottom edge, centred, menu material.
     const float h = Tokens::componentToastHeight * s;
@@ -1250,7 +1334,7 @@ std::uint32_t FilesWindow::commandBarKey() const {
 }
 
 void FilesWindow::refreshCommandBar() {
-  if (m_browser != nullptr && commandBarKey() != m_commandBarKey) {
+  if (!m_picker && m_browser != nullptr && commandBarKey() != m_commandBarKey) {
     m_browser->refreshBarActions();
   }
 }
@@ -1339,6 +1423,9 @@ void FilesWindow::fillCommandBar(Flex& row, float s) {
 
 void FilesWindow::onBrowserChanged() {
   refreshCommandBar();
+  if (isPicker()) {
+    syncPickerDirectory();
+  }
   if (AdminView::isAdminListing(m_browser->listingId()) || (m_admin != nullptr && m_admin->serving())) {
     DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
       if (!alive.expired()) {
@@ -1346,14 +1433,12 @@ void FilesWindow::onBrowserChanged() {
       }
     });
   }
-  if (m_picker.has_value() && m_pickerPrimary != nullptr && m_picker->confirmReplace.empty()) {
-    m_pickerPrimary->setText(pickerPrimaryLabel());
+  if (m_picker) {
+    updatePickerFooter();
   }
-  if (m_picker.has_value() && m_picker->request.directory && m_picker->request.title.empty()) {
-    m_window.refreshNavigation(); // the "Choose a Folder for …" title stays
-    return;
+  if (!m_picker) {
+    m_window.setTitle(m_browser->title());
   }
-  m_window.setTitle(m_browser->title());
   m_window.refreshNavigation();
   refreshSplitStatus();
   rememberPlace();
@@ -1503,7 +1588,12 @@ void FilesWindow::makePane(std::size_t index) {
     view_store::write(folder, view_store::encode(view));
     kLog.debug("view saved {} {}", folder.string(), view_store::encode(view));
   };
-  host.viewOptions = [this](const Node* anchor) { openViewOptions(anchor); };
+  if (m_picker) {
+    // Keep the breadcrumb row, not Files’ selection, sharing or undo actions.
+    host.barActions = {};
+  } else {
+    host.viewOptions = [this](const Node* anchor) { openViewOptions(anchor); };
+  }
   host.tagOf = [this](const fs::path& path) -> std::optional<std::pair<int, std::string>> {
     // Groups of tags sort by name (rank 0 for all); the walk covers home only.
     const auto& tags = m_app.tags().tagsOf(path);
@@ -1575,6 +1665,9 @@ void FilesWindow::makePane(std::size_t index) {
   m_panes[index] = std::make_unique<FileBrowser>(m_app.watcher(), m_window.animations(), std::move(host),
                                                  FileBrowser::Options{.scale = m_window.uiScale(), .thumbnails = &m_app.thumbnails()});
   *self = m_panes[index].get();
+  if (m_picker) {
+    (*self)->setPathBarAbove(true);
+  }
 }
 
 void FilesWindow::toggleSplit() {
@@ -2170,16 +2263,27 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
     return;
   }
   if (m_picker.has_value()) {
-    // A picker only chooses: its menu copies the path or opens a terminal, and changes no file.
-    std::vector<ContextMenuControlEntry> entries{{.id = 1, .label = i18n::tr("files.menu.copy-path"), .glyph = "copy"}};
-    if (paths.size() == 1 && isDir(paths.front())) {
+    std::vector<ContextMenuControlEntry> entries;
+    const bool oneFolder = paths.size() == 1 && paths.front() == clicked && row.isDir;
+    if (oneFolder && row.kind == FileKind::Directory && m_pickerDirectory && !m_browser->searchState() &&
+        clicked.parent_path() == location()) {
+      entries.push_back({.id = 3, .label = i18n::tr("files.picker.new-folder-inside"), .glyph = "folder-plus"});
+    }
+    entries.push_back({.id = 1, .label = i18n::tr("files.menu.copy-path"), .glyph = "copy"});
+    if (oneFolder) {
       entries.push_back({.id = 2, .label = i18n::tr("files.menu.open-terminal"), .glyph = "terminal-2"});
     }
-    m_window.openContextMenu(std::move(entries), sceneX, sceneY, [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
-      if (!alive.expired() && id > 0) {
-        m_app.commands().run(id == 1 ? "edit.copy-location" : "file.open-terminal");
-      }
-    }, origin);
+    m_window.openContextMenu(std::move(entries), sceneX, sceneY,
+        [this, alive = std::weak_ptr<bool>(m_alive), here = m_pickerDirectory, clicked, inode = row.inode](std::int32_t id) {
+          if (alive.expired() || !isPicker() || here != m_pickerDirectory) {
+            return;
+          }
+          if (id == 3) {
+            askPickerFolder(clicked, inode);
+          } else if (id == 1 || id == 2) {
+            m_app.commands().run(id == 1 ? "edit.copy-location" : "file.open-terminal");
+          }
+        }, origin);
     return;
   }
   CommandTable& commands = m_app.commands();
@@ -2480,6 +2584,7 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
   constexpr std::int32_t kSortBase = 2000;
   constexpr std::int32_t kViewBase = 2100;
   constexpr std::int32_t kFolderInfo = 2200;
+  constexpr std::int32_t kPickerFolder = 2201;
   constexpr std::int32_t kTemplateBase = 2300;
   const auto templateFiles = templates();
   CommandTable& commands = m_app.commands();
@@ -2496,11 +2601,12 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
   };
   const bool folder = !location().empty() && m_browser->listingId().empty();
   if (picker) {
-    // A picker only chooses: no new documents, paste or Get Info.
-    add("go.path", "folder-search");
-    if (folder) {
-      add("file.new-folder", "folder-plus");
+    if (const auto* command = commands.find("file.new-folder"); folder && !m_browser->searchState() && command) {
+      entries.push_back({.id = kPickerFolder, .label = i18n::tr("files.picker.new-folder"),
+                         .shortcut = command->shortcut ? menuShortcut(*command->shortcut) : std::string(),
+                         .enabled = canCreatePickerFolder(), .glyph = "folder-plus"});
     }
+    add("go.path", "folder-search");
     entries.push_back({.separator = true});
   } else if (folder) {
     add("file.new-folder", "folder-plus");
@@ -2550,7 +2656,7 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
     }
   }
   m_window.openContextMenu(std::move(entries), sceneX, sceneY,
-                           [this, ids, templateFiles, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
+                           [this, ids, templateFiles, here = m_pickerDirectory, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
                              if (alive.expired()) {
                                return;
                              }
@@ -2564,6 +2670,10 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
                              } else if (id >= kViewBase && id < kViewBase + static_cast<std::int32_t>(kViews.size())) {
                                kLog.debug("menu view {}", kViews[static_cast<std::size_t>(id - kViewBase)]);
                                m_browser->setView(static_cast<FileBrowser::View>(id - kViewBase));
+                             } else if (id == kPickerFolder) {
+                               if (here && here == m_pickerDirectory && isPicker()) {
+                                 newFolder();
+                               }
                              } else if (id == kFolderInfo) {
                                kLog.debug("menu folder info");
                                getInfo();
@@ -3170,23 +3280,31 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
   m_window.presentSheet([info](float scale) { return info->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
+bool FilesWindow::storageShown() const {
+  return std::ranges::any_of(m_panes, [](const auto& pane) { return pane != nullptr && pane->listingId() == "storage"; });
+}
+
 void FilesWindow::showStorage() {
-  auto page = std::make_shared<StoragePage>(
-      m_app.fileOps(), g_get_home_dir(),
-      StoragePage::Actions{
-          .rebuild = [this] { m_window.requestRebuild(); },
-          .emptyTrash = [this] { emptyTrash(); },
-          .trash =
-              [this](std::vector<fs::path> paths) {
-                startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) { ops.trash(paths, done); });
-              },
-          .remove =
-              [this](std::vector<fs::path> paths) {
-                startJob("delete", paths.size(), [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
-              },
-          .open = [this](const fs::path& folder) { m_browser->jump(folder); },
-      });
-  m_storage = page;
+  if (m_storagePage == nullptr) {
+    m_storagePage = std::make_shared<StoragePage>(
+        m_app.fileOps(), g_get_home_dir(),
+        StoragePage::Actions{
+            .rebuild = [this] { m_window.requestRebuild(); },
+            .shown = [this] { return storageShown(); },
+            .trash =
+                [this](const std::string& candidates, std::size_t count, StoragePage::Finished finished) {
+                  if (m_app.fileOps() == nullptr) {
+                    finished({}, i18n::tr("files.toast.no-file-ops"));
+                    return;
+                  }
+                  startJob("trash", count, [&](FileOpsClient& ops, auto done) {
+                    ops.trashOldDownloads(candidates, std::move(done), std::move(finished));
+                  });
+                },
+            .open = [this](const fs::path& folder) { m_browser->jump(folder); },
+        });
+  }
+  const auto page = m_storagePage;
   page->scan();
   m_browser->showListing({.id = "storage", .title = i18n::tr("files.listing.storage"), .rows = {}, .activatable = false,
                           .page = [page](float scale) { return page->build(scale); }});
@@ -3281,16 +3399,19 @@ std::vector<LinkShare::Device> FilesWindow::shareDevices() const {
 
 void FilesWindow::shareTo(const std::string& deviceId) { sendToPhone(deviceId, m_browser->selectedPaths()); }
 
-void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path> paths) {
+void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path> paths,
+                              std::function<void(bool)> done) {
   LinkShare* link = m_app.linkShare();
   std::erase_if(paths, [](const fs::path& p) {
     std::error_code ec;
     return !fs::is_regular_file(p, ec); // folders do not go to a phone
   });
   if (link == nullptr) {
+    if (done) done(false);
     return;
   }
   if (paths.empty()) {
+    if (done) done(false);
     showToast(i18n::tr("files.toast.phone-folders"), false);
     return;
   }
@@ -3305,20 +3426,20 @@ void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path>
     std::error_code ec;
     bytes += fs::file_size(p, ec);
   }
-  link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, alive = std::weak_ptr<bool>(m_alive)](
+  link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, done = std::move(done), alive = std::weak_ptr<bool>(m_alive)](
                                   const std::string& transferId, const std::string& error) {
-    if (alive.expired()) {
-      return;
-    }
+    if (alive.expired() && !done) return;
     kLog.debug("share result {}", error.empty() ? "sent" : error);
-    showToast(error.empty() ? i18n::tr("files.toast.sending", "items", noun(count), "name", name)
+    if (!alive.expired()) showToast(error.empty() ? i18n::tr("files.toast.sending", "items", noun(count), "name", name)
                             : i18n::tr("files.toast.send-failed", "name", name, "error", error),
               false);
     if (error.empty() && !transferId.empty()) {
       const std::string key = "link:" + transferId;
-      m_phoneJobs[key] = FileOpsClient::Job{.path = key, .kind = "send", .state = "running", .totalFiles = count,
+      if (!alive.expired()) {
+        m_phoneJobs[key] = FileOpsClient::Job{.path = key, .kind = "send", .state = "running", .totalFiles = count,
                                             .totalBytes = bytes, .destination = fs::path(name)};
-      updateJobPill();
+        updateJobPill();
+      }
       // The phone may decline or have no space: the end of the transfer gets its own toast.
       link->watch(transferId, {.progress = [this, alive, key](std::uint64_t done, std::uint64_t total) {
                                  if (alive.expired()) {
@@ -3330,17 +3451,20 @@ void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path>
                                    updateJobPill();
                                  }
                                },
-                               .finished = [this, alive, name, count, key](const std::string& status,
+                               .finished = [this, alive, name, count, key, done](const std::string& status,
                                                                            const std::string&) {
+                                 const std::string why = LinkShare::outcome(status, name);
+                                 if (done) done(why.empty());
                                  if (alive.expired()) {
                                    return;
                                  }
                                  m_phoneJobs.erase(key);
                                  updateJobPill();
                                  kLog.debug("share finished {}", status);
-                                 const std::string why = LinkShare::outcome(status, name);
                                  showToast(why.empty() ? i18n::tr("files.toast.sent", "items", noun(count), "name", name) : why, false);
                                }});
+    } else if (done) {
+      done(false);
     }
   });
 }
@@ -4131,6 +4255,9 @@ void FilesWindow::groupBy(FileGroupBy group) {
 }
 
 void FilesWindow::reload() {
+  if (isPicker()) {
+    syncPickerDirectory(true);
+  }
   if (inTrash()) {
     loadTrash();
   } else if (inSmartFolder()) {
@@ -4142,6 +4269,61 @@ void FilesWindow::reload() {
 
 std::vector<fs::path> FilesWindow::selectedPaths() const { return m_browser->selectedPaths(); }
 
+app_launch::NativeOpen FilesWindow::nativePlayerOpen() {
+  if (m_photos || m_picker) return {};
+  return [this, life = std::weak_ptr(m_alive)](
+             GAppInfo* handler, GList* files, const std::string& token, GError** error
+         ) -> std::optional<bool> {
+    if (life.expired()) return false;
+    // Require the handler GIO already chose. A launcher override, a portal
+    // path, a flatpak or another application keeps its exact ordinary route.
+    if (handler == nullptr || !G_IS_DESKTOP_APP_INFO(handler) || token.empty()
+        || app_launch::appIdOf(handler) != document_open_bus::kPlayer
+        || !g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(handler), "DBusActivatable")) {
+      return std::nullopt;
+    }
+    const char* executable = g_app_info_get_executable(handler);
+    if (executable == nullptr || fs::path(executable).filename() != "andromeda-player") return std::nullopt;
+    auto* bus = m_app.bus();
+    auto* native = WaylandSurface::fromWl(m_window.wlSurface());
+    auto* dsk = native != nullptr ? native->dsk() : nullptr;
+    auto* display = m_app.loop().wayland().display();
+    if (bus == nullptr || dsk == nullptr || display == nullptr || !dsk->supportsDocumentOpen()) return std::nullopt;
+    const auto lookup = document_open_bus::findPlayer(*bus);
+    if (life.expired()) return false;
+    if (lookup.probe == document_open_bus::Probe::AbsentOrLegacy) return std::nullopt;
+    if (!lookup.offer) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Player cannot safely open this selection right now");
+      return false;
+    }
+    const auto& offer = *lookup.offer;
+
+    using Status = DskSurfaceClient::DocumentOffer;
+    auto verdict = std::make_shared<Status>(Status::Rejected);
+    if (!dsk->offerDocumentOpen(token, offer.registration, [verdict](Status status) { *verdict = status; })) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_PENDING, "Another Player open is still being checked");
+      return false;
+    }
+    std::vector<std::string> uris;
+    for (auto* link = files; link != nullptr; link = link->next) {
+      uris.emplace_back(static_cast<const char*>(link->data));
+    }
+    if (wl_display_roundtrip(display) >= 0 && !life.expired()) {
+      if (*verdict == Status::GuardedFresh && document_open_bus::send(
+              *bus, offer, uris, token, [this, life](bool opened) {
+                kLog.debug("guarded Player Open terminal result: {}", opened ? "opened" : "refused");
+                if (!opened && !life.expired()) {
+                  showToast(i18n::tr("files.window.cant-open", "name", "Player"), false);
+                }
+              }
+          )) return true; // The chosen handler accepted dispatch, not necessarily playback.
+    }
+
+    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Player could not confirm this workspace");
+    return false; // A guarded failure cannot become a second, ordinary Open.
+  };
+}
+
 void FilesWindow::openSelection() {
   if (inTrash()) {
     return;
@@ -4152,7 +4334,9 @@ void FilesWindow::openSelection() {
   }
   const auto paths = selectedPaths();
   if (m_picker.has_value()) {
-    pickerAccept();
+    if (m_picker->request.kind == PickerPortal::Request::Kind::Open) {
+      pickerAccept();
+    }
     return;
   }
   std::vector<std::string> uris;
@@ -4161,11 +4345,12 @@ void FilesWindow::openSelection() {
     uris.push_back(uriFor(path));
   }
   app_launch::openUris(uris, tokenFor(m_app.loop().wayland(), m_window.wlSurface()),
-                       [this, &paths](std::size_t first, const GError* error) {
+                       [this, &paths, alive = std::weak_ptr(m_alive)](std::size_t first, const GError* error) {
+                         if (alive.expired()) return;
                          const auto& path = paths[first];
                          showToast(i18n::tr("files.window.cant-open", "name", path.filename().string()), false);
                          kLog.warn("open {}: {}", path.string(), error != nullptr ? error->message : "?");
-                       });
+                       }, nativePlayerOpen());
 }
 
 bool FilesWindow::canOpenWith() const {
@@ -4296,28 +4481,44 @@ void FilesWindow::copyPaths(const std::vector<fs::path>& paths) {
 }
 
 void FilesWindow::startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
-                           std::function<void(const std::string& job)> started, std::function<void()> refused) {
+                           std::function<void(const std::string& job)> started, std::function<void()> refused,
+                           std::function<void(const FileOpsClient::Job*)> settled) {
   FileOpsClient* ops = m_app.fileOps();
   if (ops == nullptr) {
     showToast(i18n::tr("files.toast.no-file-ops"), false);
+    if (refused) refused();
+    if (settled) settled(nullptr);
     return;
   }
   showToast(i18n::tr((std::string("files.job.progress-") + verb).c_str(), "items", noun(count)), false);
   reportStartFailures(*ops, [&] {
-    start(*ops, [this, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
-                 refused = std::move(refused)](const std::string& job, const std::string&) {
-      if (alive.expired()) {
+    start(*ops, [this, app = &m_app, ops, alive = std::weak_ptr<bool>(m_alive), started = std::move(started),
+                 refused = std::move(refused), settled = std::move(settled)](
+                    const std::string& job, const std::string&) {
+      if (job.empty()) {
+        if (!alive.expired() && refused) refused();
+        if (settled) settled(nullptr);
         return;
       }
-      if (job.empty()) {
-        if (refused) {
-          refused();
-        }
+      const auto observe = [&] {
+        ops->waitForFinished(job, [settled](const FileOpsClient::Job& finished) {
+          settled(&finished);
+        });
+      };
+      if (alive.expired()) {
+        if (!settled) return;
+        handoffLateDrop(observe, [&] {
+          const auto* current = ops->job(job);
+          return current != nullptr && current->finished();
+        }, [&] { return app->adoptLateDropJob(job); }, [&] { ops->cancel(job); });
         return;
       }
       m_jobs.insert(job);
-      if (started) {
-        started(job);
+      if (started) started(job);
+      if (settled) {
+        // Replay a conflict if the daemon published it before Start replied.
+        adoptJobs({job});
+        observe();
       }
     });
   });
@@ -4836,14 +5037,17 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     }
     updateJobPill();
   }
-  if (!m_jobs.contains(job.path)) {
-    // Another window's job can change the Trash, which has no watcher.
-    const bool touchesTrash = job.kind == "trash" || job.kind == "restore" || job.kind == "undo" || job.kind == "delete";
-    // The Trash listing and its sidebar count follow it.
-    if (touchesTrash && job.finished() && m_trashReloaded.insert(job.path).second) {
-      forgetTrashDirs();
-      loadTrash();
+  // A finished operation can change the Trash and Storage in every window, not just where it started.
+  const bool touchesStorage = job.kind == "trash" || job.kind == "trash_old_downloads" || job.kind == "restore" ||
+                              job.kind == "undo" || job.kind == "delete" || job.kind == "storage_cleanup";
+  if (touchesStorage && job.finished() && m_trashReloaded.insert(job.path).second) {
+    forgetTrashDirs();
+    loadTrash();
+    if (m_storagePage != nullptr) {
+      m_storagePage->refreshAfterFileChange();
     }
+  }
+  if (!m_jobs.contains(job.path)) {
     return;
   }
   if (job.state == "conflict" && job.conflict.has_value()) {
@@ -4900,10 +5104,6 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     if (job.state == "done" && done.request.showWhenDone) {
       m_browser->jump(done.request.destination);
     }
-  }
-  if (job.kind == "trash" || job.kind == "restore" || job.kind == "undo" || job.kind == "delete") {
-    forgetTrashDirs();
-    loadTrash();
   }
 }
 

@@ -1086,6 +1086,7 @@ _noctalia_compile_definitions = [
 
 _noctalia_cpp_args = [
   '-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow',
+  '-Werror=return-type',
 ] + _noctalia_compile_definitions
 
 # Production sources and generated protocols compile once. The shell links the
@@ -1248,6 +1249,8 @@ if build_tests
     'audio_glyphs',
     'audio_media_class',
     'audio_route_selection',
+    'audio_default_requests',
+    'audio_profile_intents',
     'hdmi_audio_switch',
     'speaker_sound',
     'ambient_brightness',
@@ -1282,6 +1285,7 @@ if build_tests
     'gpu_cache_release',
     'plugin_update_timer',
     'surface_presence',
+    'service_readiness',
     'surface_state_commit',
     'chrome_transition',
     'clipboard_persistence_model',
@@ -1312,9 +1316,14 @@ if build_tests
     'desktop_entry_watch',
     'desktop_widget_output',
     'disk_mounts',
+    'dock_drop_launch',
     'dock_edge_overlap',
+    'dock_launch',
+    'dock_launch_nobus',
     'dock_pinned_apps',
     'dock_preview',
+    'dock_shelf',
+    'dock_shelf_press',
     'dock_slide',
     'dock_state',
     'enterprise_certificate',
@@ -1373,6 +1382,7 @@ if build_tests
     'keyboard_layout_label',
     'lane_selection_token',
     'launcher_category_state',
+    'launcher_panel_pick',
     'layout_measure_reuse',
     'location_service',
     'live_motion',
@@ -1597,10 +1607,53 @@ if build_tests
   )
   dbus_run_session = find_program('dbus-run-session', required: false)
   if dbus_run_session.found()
+    manual_hibernate_exe = executable('manual_hibernate_integration_test',
+      sources: files('tests/manual_hibernate_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('manual_hibernate_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', manual_hibernate_exe.full_path(),
+      ],
+      depends: manual_hibernate_exe,
+    )
+    firmware_runner_exe = executable('firmware_reboot_integration_test',
+      sources: files('tests/firmware_reboot_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('firmware_reboot_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', firmware_runner_exe.full_path(),
+      ],
+      depends: firmware_runner_exe,
+    )
+    native_media_present_exe = executable('native_media_present_test',
+      sources: files('tests/native_media_present_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('native_media_present', dbus_run_session,
+      args: ['--', native_media_present_exe.full_path()], depends: native_media_present_exe,
+    )
     test('secret_collection_probe_integration',
       dbus_run_session,
       args: ['--', secret_collection_probe_integration_exe.full_path()],
       depends: secret_collection_probe_integration_exe,
+    )
+    dock_launch_bus_exe = executable('dock_launch_bus_test',
+      sources: files('tests/dock_launch_bus_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('dock_launch_bus', dbus_run_session,
+      args: ['--', dock_launch_bus_exe.full_path()],
+      depends: dock_launch_bus_exe,
     )
     secret_service_prompt_integration_exe = executable('secret_service_prompt_integration_test',
       sources: files('tests/secret_service_prompt_integration_test.cpp'),
@@ -1611,6 +1664,19 @@ if build_tests
       dbus_run_session,
       args: ['--', secret_service_prompt_integration_exe.full_path()],
       depends: secret_service_prompt_integration_exe,
+    )
+    polkit_owner_exe = executable('polkit_owner_integration_test',
+      sources: files('tests/polkit_owner_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('polkit_owner_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', polkit_owner_exe.full_path(),
+      ],
+      depends: polkit_owner_exe,
     )
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
@@ -1694,6 +1760,35 @@ if build_tests
         'sh', bluetooth_property_integration_exe.full_path(),
       ],
       depends: bluetooth_property_integration_exe,
+    )
+  endif
+
+  if dbus_run_session.found()
+    action_outcomes_exe = executable('action_outcomes_test',
+      sources: files('tests/action_outcomes_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('action_outcomes', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', action_outcomes_exe.full_path(),
+      ],
+      depends: action_outcomes_exe,
+    )
+    standalone_wireless_exe = executable('standalone_wireless_integration_test',
+      sources: files('tests/standalone_wireless_integration_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('standalone_wireless_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', standalone_wireless_exe.full_path(),
+      ],
+      depends: standalone_wireless_exe,
     )
   endif
 

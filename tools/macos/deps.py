@@ -94,11 +94,16 @@ def cairo(info, cross):
         with tarfile.open(tarball) as tar:
             tar.extractall(tmp, filter="data")
         source, build = os.path.join(tmp, f"cairo-{version}"), os.path.join(tmp, "build")
-        subprocess.run(["meson", "setup", build, source, "--cross-file", cross, "--prefix", PREFIX, "--libdir", "lib",
+        setup = subprocess.run(["meson", "setup", build, source, "--cross-file", cross, "--prefix", PREFIX, "--libdir", "lib",
                         "--buildtype=release", "-Dxlib=disabled", "-Dxcb=disabled", "-Dquartz=enabled",
                         "-Dtests=disabled", "-Dspectre=disabled", "-Dsymbol-lookup=disabled", "-Dlzo=disabled",
                         "-Dglib=enabled", "-Dfontconfig=enabled", "-Dfreetype=enabled", "-Dpng=enabled"],
-                       check=True, stdout=subprocess.DEVNULL)
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if setup.returncode:
+            log = os.path.join(build, "meson-logs", "meson-log.txt")
+            tail = open(log).read().splitlines()[-40:] if os.path.exists(log) else []
+            sys.exit("cairo: meson setup failed\n" + "\n".join(setup.stdout.splitlines()[-20:])
+                     + "\n--- meson-log.txt tail ---\n" + "\n".join(tail))
         subprocess.run(["meson", "install", "-C", build, "--quiet"], check=True, stdout=subprocess.DEVNULL)
     print("cairo", version, "(source, no X11)")
 

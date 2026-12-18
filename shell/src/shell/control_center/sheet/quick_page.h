@@ -40,6 +40,7 @@ public:
   std::unique_ptr<Flex> create() override;
   bool handleKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
   void onClose() override;
+  [[nodiscard]] bool holdsOutput() const override { return m_editing || m_tileDragging; }
   void setActive(bool active) override;
   Label* sharedTitleFor(std::string_view detailKey) override;
   // Natural height of the sheet at `width`.

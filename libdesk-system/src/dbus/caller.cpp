@@ -125,17 +125,20 @@ std::optional<BusCaller> processCaller(std::uint32_t pid) {
   return sandboxOf(pid);
 }
 
-bool isNameOwner(sdbus::IConnection& bus, std::string_view name, std::string_view sender) {
+bool isNameOwner(
+    sdbus::IConnection& bus, std::string_view name, std::string_view sender, std::uint64_t timeoutUs
+) {
   if (sender.empty()) {
     return false;
   }
   try {
     std::string owner;
-    daemonProxy(bus)
-        ->callMethod("GetNameOwner")
-        .onInterface(busname::kDaemon)
-        .withArguments(std::string{name})
-        .storeResultsTo(owner);
+    auto proxy = daemonProxy(bus);
+    auto call = proxy->callMethod("GetNameOwner");
+    if (timeoutUs != 0) {
+      call.withTimeout(timeoutUs);
+    }
+    call.onInterface(busname::kDaemon).withArguments(std::string{name}).storeResultsTo(owner);
     return owner == sender;
   } catch (const sdbus::Error& e) {
     kLog.debug("GetNameOwner({}) failed: {}", name, e.what());
@@ -144,11 +147,13 @@ bool isNameOwner(sdbus::IConnection& bus, std::string_view name, std::string_vie
 }
 
 namespace {
-  void requireOwner(sdbus::IConnection& bus, std::string_view name, const std::string& refusal) {
+  std::string requireOwner(sdbus::IConnection& bus, std::string_view name, const std::string& refusal) {
     const char* sender = bus.getCurrentlyProcessedMessage().getSender();
-    if (!isNameOwner(bus, name, std::string{sender != nullptr ? sender : ""})) {
+    std::string uniqueName{sender != nullptr ? sender : ""};
+    if (!isNameOwner(bus, name, uniqueName)) {
       throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.AccessDenied"}, refusal);
     }
+    return uniqueName;
   }
 } // namespace
 
@@ -156,6 +161,8 @@ void requireNameOwner(sdbus::IConnection& bus, std::string_view name) {
   requireOwner(bus, name, "Only the owner of " + std::string{name} + " may call");
 }
 
-void requirePortalFrontend(sdbus::IConnection& bus) {
-  requireOwner(bus, busname::kPortalFrontend, "Only the portal frontend may call");
+void requirePortalFrontend(sdbus::IConnection& bus) { (void)requirePortalFrontendOwner(bus); }
+
+std::string requirePortalFrontendOwner(sdbus::IConnection& bus) {
+  return requireOwner(bus, busname::kPortalFrontend, "Only the portal frontend may call");
 }

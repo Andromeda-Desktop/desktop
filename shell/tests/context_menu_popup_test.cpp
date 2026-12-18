@@ -4,34 +4,108 @@
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
 #include "ui/controls/context_menu_popup.h"
+#include "wayland/popup_surface.h"
 #include "wayland/wayland_connection.h"
 
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+#include <chrono>
 #include <memory>
+#include <utility>
+#include <vector>
 
 class ContextMenuPopupTestAccess {
 public:
-  static void activate(ContextMenuPopup& popup, ContextMenuControlEntry entry) {
-    popup.deferActivation(std::move(entry));
+  // Mount the real menu control without a GPU or compositor. The public popup
+  // still owns the surface, animation, keyboard dispatch and deferred work.
+  static void mountRows(ContextMenuPopup& popup, RenderContext& context, std::vector<ContextMenuControlEntry> entries) {
+    auto rows = std::make_unique<ContextMenuControl>();
+    rows->setEntries(std::move(entries));
+    rows->setOnActivate([&popup](const auto& entry) { popup.deferActivation(entry); });
+    ScaledRenderer renderer(context, 1.0F);
+    rows->layout(renderer);
+    rows->setHighlightedIndex(0);
+    popup.m_menu = rows.get();
+    popup.m_sceneRoot = std::move(rows);
   }
 
-  static void dismiss(ContextMenuPopup& popup) { popup.deferClose(); }
+  static ContextMenuPopup& child(ContextMenuPopup& popup) { return *popup.m_child; }
+
+  static void finishFade(ContextMenuPopup& popup) {
+    static auto now = std::chrono::steady_clock::now();
+    for (int frame = 0; frame < 240; ++frame) {
+      now += std::chrono::milliseconds(16);
+      for (auto* menu = &popup; menu != nullptr && menu->isOpen(); menu = menu->m_child.get()) {
+        menu->m_animations.tickAt(now);
+      }
+    }
+  }
 };
 
 namespace {
 
+  class MenuTestSurface final : public PopupSurface {
+  public:
+    using PopupSurface::PopupSurface;
+
+    bool initialize(const PopupParent&, PopupSurfaceConfig) override {
+      setRunning(true);
+      return true;
+    }
+
+    void setDismissedCallback(std::function<void()> callback) override { m_dismiss = std::move(callback); }
+    void compositorDismiss() {
+      setRunning(false);
+      if (auto callback = std::exchange(m_dismiss, {})) {
+        callback();
+      }
+    }
+
+  private:
+    std::function<void()> m_dismiss;
+  };
+
+  class MenuTestDisplay final : public WaylandConnection {
+  public:
+    std::unique_ptr<Popup> createPopup() override {
+      ++createdPopups;
+      return std::make_unique<MenuTestSurface>(*this);
+    }
+    int createdPopups = 0;
+  };
+
+  void press(std::uint32_t key) {
+    TEST_CHECK(ContextMenuPopup::dispatchKeyboardEvent({.sym = key, .pressed = true}));
+  }
+
+  void openMenu(ContextMenuPopup& popup, RenderContext& context, const std::vector<ContextMenuControlEntry>& entries) {
+    popup.open({.entries = entries, .menuWidth = 220.0F, .grow = false});
+    TEST_CHECK(popup.isOpen());
+    ContextMenuPopupTestAccess::mountRows(popup, context, entries);
+  }
+
+  void drainDeferredCalls() {
+    for (auto callbacks = DeferredCall::takePending(); !callbacks.empty(); callbacks = DeferredCall::takePending()) {
+      for (auto& callback : callbacks) {
+        callback();
+      }
+    }
+  }
+
   class PopupOwningPanel final : public Panel {
   public:
-    PopupOwningPanel(WaylandConnection& wayland, RenderContext& renderContext, int& activations)
-        : m_popup(wayland, renderContext) {
+    PopupOwningPanel(MenuTestDisplay& display, RenderContext& context, int& activations) : m_popup(display, context) {
       m_popup.setOnActivate([&activations](const ContextMenuControlEntry&) { ++activations; });
+      openMenu(m_popup, context, {{.id = 2, .label = "Delete"}});
     }
 
     void create() override {}
     [[nodiscard]] float preferredWidth() const override { return 1.0F; }
     [[nodiscard]] float preferredHeight() const override { return 1.0F; }
 
-    void deferActivation() {
-      ContextMenuPopupTestAccess::activate(m_popup, ContextMenuControlEntry{.id = 2, .label = "Delete"});
+    void queueActivation() {
+      press(XKB_KEY_Return);
+      ContextMenuPopupTestAccess::finishFade(m_popup);
     }
 
   protected:
@@ -41,39 +115,126 @@ namespace {
     ContextMenuPopup m_popup;
   };
 
-  void drainDeferredCalls() {
-    for (auto& callback : DeferredCall::takePending()) {
-      callback();
-    }
-  }
-
 } // namespace
 
 int main() {
-  WaylandConnection wayland;
-  RenderContext renderContext;
+  MenuTestDisplay display;
+  RenderContext context;
+  context.initializeText();
 
+  const std::vector<ContextMenuControlEntry> first{{.id = 1, .label = "Copy"}};
+  const std::vector<ContextMenuControlEntry> replacement{{.id = 2, .label = "Paste"}};
+  const std::vector<ContextMenuControlEntry> submenu{{.id = 3, .label = "Move", .hasSubmenu = true, .children = first}};
+  std::vector<int> picked;
+
+  for (const auto secondKey : {XKB_KEY_Return, XKB_KEY_Escape}) {
+    ContextMenuPopup popup(display, context);
+    popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
+    popup.setOnNavigate([&](int) { openMenu(popup, context, replacement); });
+    openMenu(popup, context, first);
+    // Both events are in one input dispatch. The menu bar replaces the popup
+    // from its queued navigation callback before the old selection/close drains.
+    press(XKB_KEY_Left);
+    press(secondKey);
+    drainDeferredCalls();
+    TEST_CHECK(popup.isOpen() && picked.empty());
+
+    // The replacement still accepts a selection, exactly once after closing.
+    press(XKB_KEY_Return);
+    ContextMenuPopupTestAccess::finishFade(popup);
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen() && picked == std::vector<int>{2});
+    picked.clear();
+  }
+
+  {
+    ContextMenuPopup popup(display, context);
+    popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
+    openMenu(popup, context, first);
+    press(XKB_KEY_Return);
+    ContextMenuPopupTestAccess::finishFade(popup);
+    openMenu(popup, context, replacement);
+    drainDeferredCalls();
+    TEST_CHECK(popup.isOpen() && picked.empty());
+  }
+
+  for (const bool compositorDismissal : {false, true}) {
+    ContextMenuPopup popup(display, context);
+    popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
+    openMenu(popup, context, first);
+    press(XKB_KEY_Return);
+    if (compositorDismissal) {
+      dynamic_cast<MenuTestSurface*>(popup.surface())->compositorDismiss();
+    } else {
+      popup.close();
+    }
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen());
+    TEST_CHECK(compositorDismissal ? picked.empty() : picked == std::vector<int>{1});
+    picked.clear();
+  }
+
+  for (const bool dismissAfterEscape : {false, true}) {
+    ContextMenuPopup popup(display, context);
+    popup.setOnNavigate([&](int) { openMenu(popup, context, replacement); });
+    openMenu(popup, context, first);
+    const int before = display.createdPopups;
+    press(XKB_KEY_Left);
+    if (dismissAfterEscape) {
+      press(XKB_KEY_Escape);
+    }
+    auto* surface = dynamic_cast<MenuTestSurface*>(popup.surface());
+    TEST_CHECK(surface != nullptr);
+    surface->compositorDismiss();
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen() && display.createdPopups == before);
+  }
+
+  for (const bool dismiss : {false, true}) {
+    ContextMenuPopup popup(display, context);
+    popup.setOnActivate([&](const auto& entry) {
+      TEST_CHECK(!popup.isOpen());
+      picked.push_back(entry.id);
+    });
+    openMenu(popup, context, submenu);
+    press(XKB_KEY_Right);
+    auto& child = ContextMenuPopupTestAccess::child(popup);
+    ContextMenuPopupTestAccess::mountRows(child, context, first);
+    press(XKB_KEY_Return);
+    ContextMenuPopupTestAccess::finishFade(popup);
+    if (dismiss) {
+      dynamic_cast<MenuTestSurface*>(child.surface())->compositorDismiss();
+    }
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen());
+    TEST_CHECK(dismiss ? picked.empty() : picked == std::vector<int>{1});
+    picked.clear();
+  }
+
+  {
+    ContextMenuPopup popup(display, context);
+    ContextMenuPopup::SubmenuReady ready;
+    popup.setSubmenuLoader([&](int, auto callback) { ready = std::move(callback); }, {});
+    openMenu(popup, context, submenu);
+    press(XKB_KEY_Right);
+    TEST_CHECK(ready);
+    const int before = display.createdPopups;
+    dynamic_cast<MenuTestSurface*>(popup.surface())->compositorDismiss();
+    ready(first);
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen() && display.createdPopups == before);
+  }
+
+  // Plugin unregistration destroys its popup before the completed fade's
+  // deferred activation, which must neither dereference it nor invoke its action.
   int activations = 0;
   {
-    ContextMenuPopup popup(wayland, renderContext);
-    popup.setOnActivate([&activations](const ContextMenuControlEntry&) { ++activations; });
-    ContextMenuPopupTestAccess::activate(popup, ContextMenuControlEntry{.id = 1, .label = "Copy"});
-    drainDeferredCalls();
-  }
-  TEST_CHECK(activations == 1);
-
-  // Plugin unregistration destroys its panel-owned popup immediately. A queued
-  // activation must then become a no-op instead of dereferencing the destroyed
-  // ContextMenuPopup on the next main-loop iteration.
-  {
     PanelManager panels;
-    auto panel = std::make_unique<PopupOwningPanel>(wayland, renderContext, activations);
-    panel->deferActivation();
+    auto panel = std::make_unique<PopupOwningPanel>(display, context, activations);
+    panel->queueActivation();
     panels.registerPanel("test/plugin:panel", std::move(panel));
     panels.unregisterPanel("test/plugin:panel");
   }
   drainDeferredCalls();
-  TEST_CHECK(activations == 1);
-
-  return 0;
+  TEST_CHECK(activations == 0);
 }

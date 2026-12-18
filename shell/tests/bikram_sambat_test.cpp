@@ -1,4 +1,5 @@
 #include "calendar/bikram_sambat.h"
+#include "shell/live_activity/island_date.h"
 #include "tests/test_check.h"
 
 #include <chrono>
@@ -18,6 +19,17 @@ namespace {
 } // namespace
 
 int main() {
+  // Opposite sides of a local midnight that is also a B.S. month boundary.
+  const std::tm before{.tm_sec = 59, .tm_min = 59, .tm_hour = 23, .tm_mday = 15,
+                       .tm_mon = 11, .tm_year = 126, .tm_wday = 2};
+  const std::tm after{.tm_mday = 16, .tm_mon = 11, .tm_year = 126, .tm_wday = 3};
+  const auto last = island_date::laneDate(true, before);
+  const auto next = island_date::laneDate(true, after);
+  const auto gregorian = island_date::laneDate(false, after);
+  TEST_CHECK(last.weekday == "TUE" && last.day == "29");
+  TEST_CHECK(next.weekday == "WED" && next.day == "1");
+  TEST_CHECK(gregorian.weekday == "WED" && gregorian.day == "16");
+
   // The table's first day, and published dates: each B.S. New Year (1 Baisakh), Constitution Day (3 Asoj 2072) and
   // 1 Poush 2083.
   checkPair({.year = 2000, .month = 0, .day = 1}, ad(1943, 4, 14));

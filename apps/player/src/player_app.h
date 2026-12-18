@@ -2,11 +2,14 @@
 
 #include "app/desk_app.h"
 #include "core/timer_manager.h"
-#include "mpv_player.h"
+#include "guarded_map_order.h"
+#include "player_session.h"
 #include "transport_progress.h"
 #include "ui/controls/scroll_view.h"
 
 #include <filesystem>
+#include <functional>
+#include <vector>
 #include <memory>
 #include <optional>
 #include <span>
@@ -23,28 +26,110 @@ class MprisServer;
 class MusicLibrary;
 class ProgressBar;
 class Slider;
-class VideoSurface;
 struct zwp_idle_inhibitor_v1;
 
-// andromeda-player: one window, one libmpv core (loaded on the first play), MPRIS, resume position per file.
+class PlayerWindow;
+
+// One process owns the library, artwork cache, document requests and media service.
+// Each main window and its PiP share exactly one PlayerWindow.
 class PlayerApp final : public DeskApp {
 public:
   static constexpr const char* kAppId = "dev.andromeda.Player";
-  PlayerApp();
+  enum class Decision { Legacy, Local, AllRemote, GuardedRemote, Cancel };
+  // Revalidate the original decision after preflight or candidate preparation.
+  using Confirm = std::function<void(std::function<void(bool)>)>;
+  // Observe the exact pending root at first map without creating or using a grant.
+  using ObserveMap = std::function<bool(AppWindow&, const std::string&, std::function<void(bool)>)>;
+  struct Resolution {
+    Decision decision = Decision::Cancel;
+    std::optional<std::size_t> localSlot;
+    Confirm confirm; // required for Local and AllRemote; may answer asynchronously
+    ObserveMap observeMap; // required by the future installed guarded transport
+  };
+  // Invoked on the UI loop. Legacy means no trusted Files intent. A failed or stale
+  // locality check must cancel, never reinterpret the request as an ordinary open.
+  // The fixture never gets the XDG grant. No token string constitutes a proof.
+  using ResolveOpen = std::function<void(std::span<AppWindow* const>, std::function<void(Resolution)>)>;
+  explicit PlayerApp(ResolveOpen resolveOpen = {});
   ~PlayerApp() override;
 
 protected:
   void startup() override;
+  document_open_bus::Callbacks documentOpenCallbacks() override;
   void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
   void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) override;
   AppWindow& createWindow() override;
   void windowClosed(AppWindow& window) override;
   void windowSurfaceLost(AppWindow& window) override;
-  void shutdown() override { saveResume(); }
+  void shutdown() override;
 
 private:
   bool openSelection(const std::vector<std::string>& uris, const std::string& activationToken);
-  bool play(const std::string& path, std::span<const std::string> remainingUris = {});
+  friend class PlayerWindow;
+  PlayerWindow& addSession();
+  PlayerWindow* owner(AppWindow* window) const;
+  PlayerWindow& focused() const;
+  void select(PlayerWindow& target);
+  // The window that starts playing becomes the selected one and pauses every other window without Keep playing.
+  void playbackStarted(PlayerWindow& started);
+#if defined(__APPLE__)
+  // The display activity is process-wide: it stays while any window shows playing video.
+  void syncDisplayAwake();
+#endif
+  using Hosts = std::vector<AppWindow*>;
+  [[nodiscard]] Hosts committedHosts() const;
+  void cancelOpen();
+  struct OpenRequest {
+    enum class Stage { Resolving, Checking, Preparing, Confirming, AwaitingMap };
+    Hosts hosts;
+    Stage stage = Stage::Resolving;
+    Confirm confirm;
+    ObserveMap observeMap;
+    GuardedMapOrder mapOrder;
+    std::function<void(bool)> terminal;
+    PlayerWindow* predecessor = nullptr;
+    LatestRequest::Ticket predecessorMedia;
+    std::string activationToken;
+  };
+  void resolved(Resolution result, const std::vector<std::string>& uris, const std::string& token);
+  void confirmLocal(std::size_t slot, const std::vector<std::string>& paths, const std::string& token);
+  void prepare(std::span<const std::string> paths, const std::string& token);
+  void finishPrepared(bool valid);
+  [[nodiscard]] bool currentPrepared(const OpenRequest& request, const PlayerWindow& target) const;
+  [[nodiscard]] bool otherSessionsParked() const;
+  void mappedPrepared(bool accepted, AppWindow* mapped, Surface* surface);
+  void commitPrepared(PlayerWindow& target, AppWindow& window);
+  void onPrepared(PlayerWindow& target);
+  std::unique_ptr<MusicLibrary> m_library;
+  std::vector<std::unique_ptr<PlayerWindow>> m_sessions;
+  PlayerWindow* m_selected = nullptr;
+  // A window that started playing while an open was pending; it becomes selected if that open fails.
+  PlayerWindow* m_deferredSelect = nullptr;
+#if defined(__APPLE__)
+  std::unique_ptr<MediaSessionMacos> m_media;
+#else
+  std::unique_ptr<MprisServer> m_mpris;
+#endif
+  ResolveOpen m_resolveOpen;
+  // Each snapshot is a separate request lifetime, even when a host returns A → B → A.
+  std::shared_ptr<OpenRequest> m_request;
+  PlayerWindow* m_preparing = nullptr;
+  std::shared_ptr<const void> m_openLifetime = std::make_shared<int>(0);
+  Timer m_deadline;
+};
+
+class PlayerWindow {
+public:
+  explicit PlayerWindow(PlayerApp& app);
+
+private:
+  friend class PlayerApp;
+  AppWindow& createWindow();
+  void windowClosed(AppWindow& window);
+  void windowSurfaceLost(AppWindow& window);
+  void requestPip();
+  void toggleFullscreen();
+  bool play(std::span<const std::string> paths, MpvPlayer::LoadMode mode = MpvPlayer::LoadMode::ReplaceAndPlay);
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);
@@ -100,17 +185,19 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float width, float height);
   [[nodiscard]] static std::string resumeKey(const std::string& path);
 
-  MpvPlayer m_mpv;
+  [[nodiscard]] MpvPlayer& mpv() noexcept { return m_session.engine(); }
+  [[nodiscard]] const MpvPlayer& mpv() const noexcept { return m_session.engine(); }
+
+  PlayerApp& m_app;
+  PlayerSession m_session;
+  bool m_pendingOpen = false;
+  bool m_keepPlaying = false;
 #if defined(__APPLE__)
-  std::unique_ptr<MediaSessionMacos> m_media;
-#else
-  std::unique_ptr<MprisServer> m_mpris;
+  bool m_keepAwake = false;
 #endif
-  std::unique_ptr<VideoSurface> m_video;
   std::string m_looseArtPath;
   std::filesystem::path m_looseArt;
   AppWindow* m_window = nullptr;
-  std::unique_ptr<MusicLibrary> m_library;
   ScrollViewState m_libraryScroll;
   LibraryView m_view = LibraryView::Albums;
   std::optional<std::size_t> m_openAlbum;
@@ -163,13 +250,13 @@ private:
 #if !defined(__APPLE__)
   zwp_idle_inhibitor_v1* m_inhibitor = nullptr;
 #endif
-  std::string m_pending;           // a file opened before the window exists
   bool m_controlsVisible = true;
   Timer m_hideControls;
   std::int64_t m_savedAtSecond = -1;
   std::optional<TransportProgress::Key> m_shownProgress;
   bool m_shownSeekable = false;
   bool m_lastPaused = true;
+  bool m_lastPlaying = false;
   bool m_lastEof = false;
   bool m_lastQueued = false;
   bool m_lastIdle = true;

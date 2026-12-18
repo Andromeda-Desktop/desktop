@@ -1,6 +1,8 @@
 #include "files_app.h"
 
 #include "app/app_notifier.h"
+#include "app/single_instance.h"
+#include "core/blocking_pool.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "dbus/session_bus.h"
@@ -32,10 +34,6 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("files");
 
-  // A chooser browses and picks; it never changes files.
-  // The compact Save sheet (mockup §6 dialog 456 wide): header, three field rows, buttons.
-  constexpr std::uint32_t kSaveWidth = 456;
-  constexpr std::uint32_t kSaveHeight = 272;
   // Print (mockup system-dialogs §3): preview left, 420 wide choices column right.
   constexpr std::uint32_t kPrintWidth = 960;
   constexpr std::uint32_t kPrintHeight = 560;
@@ -51,9 +49,10 @@ namespace {
   constexpr std::uint32_t kWallpaperWidth = 400;
   constexpr std::uint32_t kWallpaperHeight = 420;
 
+  // Only explicit folder creation may change the filesystem; the picker has its own guarded handler.
   bool allowedInPicker(std::string_view id) {
     return (id.starts_with("go.") && id != "go.trash") || id.starts_with("view.") || id.starts_with("picker.")
-        || id == "file.open" || id == "edit.select-all";
+        || id == "file.open" || id == "edit.select-all" || id == "file.new-folder";
   }
 
   fs::path pathFromUri(const std::string& uri) {
@@ -64,11 +63,50 @@ namespace {
     }
     return uri::pathFromFileUri(uri).value_or("");
   }
+
+  struct RevealGroup {
+    fs::path folder;
+    std::vector<std::string> names;
+  };
+
+  bool needsResolution(const fs::path& path) {
+    return std::ranges::contains(path, fs::path(".."));
+  }
+
+  std::vector<RevealGroup> groupReveals(std::vector<fs::path> paths) {
+    std::vector<RevealGroup> groups;
+    std::map<fs::path, std::size_t> byFolder;
+    std::set<fs::path> seen;
+    for (auto& path : paths) {
+      const auto name = path.filename();
+      if (needsResolution(path)) {
+        // Resolve the parent, not the revealed file: a symlink itself must stay selected.
+        std::error_code ec;
+        const auto folder = fs::canonical(path.parent_path(), ec);
+        if (ec) {
+          continue;
+        }
+        path = folder / name;
+      } else {
+        path = path.lexically_normal();
+      }
+      if (!seen.insert(path).second) {
+        continue;
+      }
+      const auto [it, added] = byFolder.try_emplace(path.parent_path(), groups.size());
+      if (added) {
+        groups.push_back({it->first, {}});
+      }
+      if (!name.empty()) {
+        groups[it->second].names.push_back(name.string());
+      }
+    }
+    return groups;
+  }
 } // namespace
 
-FilesApp::FilesApp(bool picker, bool service)
-    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker),
-      m_service(service) {
+FilesApp::FilesApp(bool picker)
+    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker) {
   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
   i18n::Service::instance().addDomain("terminal", ANDROMEDA_TERMINAL_TRANSLATIONS_DIR); // the terminal pane (libdesk-term)
 }
@@ -80,7 +118,46 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
     open(uris, startupId);
     return;
   }
-  // ShowItems and ShowItemProperties reveal each item in its folder, folders too.
+  if (show == FileManager1::Show::Items) {
+    std::vector<fs::path> paths;
+    for (const auto& item : uris) {
+      fs::path path = item.starts_with('/') ? item : uri::pathFromFileUri(item).value_or("");
+      if (!path.has_filename()) {
+        path = path.parent_path();
+      }
+      if (!path.empty() && path.filename() != "." && path.filename() != "..") {
+        paths.push_back(std::move(path));
+      }
+    }
+    const auto reveal = [this, startupId](const std::vector<RevealGroup>& groups) {
+      // The worker completion can follow Quit in the same deferred batch while Files is still alive.
+      if (quitting()) {
+        return;
+      }
+      AppWindow* target = nullptr;
+      for (const auto& group : groups) {
+        // An existing browser may belong to Photos or another workspace.
+        FilesWindow& files = openWindow(group.folder);
+        if (auto* window = windows().back().get(); window->isOpen()) {
+          if (!group.names.empty()) {
+            files.browser().revealNames(group.names);
+          }
+          target = window;
+        }
+      }
+      if (target != nullptr && !startupId.empty()) {
+        target->activate(startupId);
+      }
+    };
+    if (std::ranges::any_of(paths, needsResolution)) {
+      BlockingPool::instance().run<std::vector<RevealGroup>>(
+          m_alive, [paths = std::move(paths)]() mutable { return groupReveals(std::move(paths)); },
+          [reveal, hold = std::make_shared<Lease>(lease())](const std::vector<RevealGroup>& groups) { reveal(groups); });
+    } else {
+      reveal(groupReveals(std::move(paths)));
+    }
+    return;
+  }
   for (const std::string& uri : uris) {
     const fs::path path = pathFromUri(uri);
     if (path.empty() || !path.has_parent_path()) {
@@ -88,9 +165,7 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
     }
     FilesWindow& w = openWindow(path.parent_path());
     w.selectNames({path.filename().string()});
-    if (show == FileManager1::Show::Properties) {
-      w.getInfo({path});
-    }
+    w.getInfo({path});
     if (windows().back()->isOpen()) {
       windows().back()->activate(startupId);
     }
@@ -186,6 +261,7 @@ void FilesApp::startup() {
                   for (auto& [window, dialog] : m_dialogs) {
                     if (dialog.id == id && dialog.print != nullptr) {
                       dialog.answered = true;
+                      closePrintSavePicker(dialog);
                       closeWindow(*window);
                       return;
                     }
@@ -201,11 +277,9 @@ void FilesApp::startup() {
     m_linkShare->setChanged([this] { refreshPlaces(); });
     m_fileManager = std::make_unique<FileManager1>(
         *bus(), [this](FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId) {
+          SingleInstance::requireLiveOwner(quitting());
           showFromFileManager(show, uris, startupId);
         });
-  }
-  if (m_service) {
-    m_idleQuit.start(std::chrono::minutes(2), [this] { quitWhenIdle(); });
   }
 }
 
@@ -227,36 +301,37 @@ void FilesApp::openPicker(std::uint64_t id, const PickerPortal::Request& request
   const std::string title = !request.title.empty() ? request.title
       : request.kind == Kind::Open                    ? (request.directory ? i18n::tr("files.picker.select-folder") : i18n::tr("files.picker.open-file"))
                                                       : i18n::tr("files.picker.save-file");
-  // Save opens as the compact sheet (mockup §6); its chevron grows the window to the full browser.
-  const bool save = request.kind == Kind::Save;
   AppWindow& window = addWindow({
       .appId = info().id,
       .title = title,
-      .stateKey = save ? "picker-save" : "picker",
-      .width = save ? kSaveWidth : static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenWidth),
-      .height = save ? kSaveHeight : static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenHeight),
-      .minWidth = save ? kSaveWidth : 480,
-      .minHeight = save ? kSaveHeight : 320,
+      .stateKey = "picker",
+      .width = static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenWidth),
+      .height = static_cast<std::uint32_t>(Tokens::componentFilesPickerOpenHeight),
+      .minWidth = 480,
+      .minHeight = 320,
       .navigation = true,
       .sidebarWidth = 200.0F,
       .parentWindow = request.parentWindow,
       .contentFollowsSize = true,
   });
   std::error_code ec;
-  const fs::path folder = !request.currentFolder.empty() && fs::is_directory(request.currentFolder, ec)
+  const fs::path folder = request.currentFolder.is_absolute() && fs::is_directory(request.currentFolder, ec)
       ? request.currentFolder
       : fs::path(g_get_home_dir());
-  if (save) {
-    window.setSidebarVisible(false);
-  }
-  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, folder);
+  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, folder, FilesWindow::Mode::Picker);
   files->setPicker(id, request);
+  window.setCloseRequestedCallback([] {});
+  window.setParentLostCallback([this, &window] {
+    if (const auto found = m_windows.find(&window); found != m_windows.end())
+      found->second->pickerCancel();
+  });
   if (!window.open()) {
     pickerAnswered(id, {.response = 2, .uris = {}, .filter = {}});
     closeWindow(window);
     return;
   }
-  window.activate({});
+  if (files->pickerId())
+    window.activate({});
 }
 
 void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& request) {
@@ -267,9 +342,10 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
   dialog.id = id;
   const auto answered = [this, &window] {
     const auto it = m_dialogs.find(&window);
-    if (it == m_dialogs.end() || it->second.answered)
+    if (it == m_dialogs.end() || it->second.answered || it->second.savingPdf)
       return false;
     it->second.answered = true;
+    closePrintSavePicker(it->second);
     return true;
   };
   dialog.print = std::make_unique<PrintSheet>(
@@ -284,26 +360,14 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
                 closeWindow(window);
               },
           .savePdf =
-              [this, &window, id, title = request.title] {
+              [this, &window, title = request.title] {
                 std::string name = title.empty() ? i18n::tr("files.picker.document") : title;
                 if (!name.ends_with(".pdf"))
                   name = fs::path(name).stem().string() + ".pdf";
-                pickSaveFile(i18n::tr("files.picker.save-pdf"), name, [this, &window, id](std::vector<fs::path> paths) {
-                  const auto it = m_dialogs.find(&window);
-                  if (paths.empty() || it == m_dialogs.end() || it->second.id != id || it->second.answered)
-                    return;
-                  it->second.answered = true;
-                  m_printPortal->savePdf(id, paths.front());
-                  closeWindow(window);
-                });
+                openPrintSavePicker(window, std::move(name));
               },
           .cancel =
-              [this, &window, answered, id] {
-                if (!answered())
-                  return;
-                m_printPortal->cancel(id);
-                closeWindow(window);
-              },
+              [this, &window] { closeWindow(window); },
           .rebuild = [&window] { window.requestRebuild(); },
       });
   window.setContentBuilder([sheet = dialog.print.get(), &window](Renderer& renderer, float width, float height) {
@@ -313,6 +377,14 @@ void FilesApp::openPrint(std::uint64_t id, const PrintPortal::PrintRequest& requ
     return sheet->firstKey(e, window.input().focusedArea());
   });
   window.setKeyHandler([sheet = dialog.print.get()](const KeyboardEvent& e) { return sheet->key(e); });
+  window.setCloseRequestedCallback([this, &window, id] {
+    if (auto it = m_dialogs.find(&window); it != m_dialogs.end() && !it->second.answered) {
+      it->second.answered = true;
+      closePrintSavePicker(it->second);
+      m_printPortal->cancel(id);
+    }
+  });
+  window.setParentLostCallback([this, &window] { closeWindow(window); });
   if (!window.open()) {
     m_printPortal->cancel(id);
     m_dialogs.erase(&window);
@@ -408,7 +480,9 @@ void FilesApp::openAccess(std::uint64_t id, const AppChooserPortal::AccessReques
 void FilesApp::closePicker(std::uint64_t id) {
   for (auto& [appWindow, window] : m_windows) {
     if (window->pickerId() == id) {
+      window->retirePicker();
       closeWindow(*appWindow);
+      return;
     }
   }
 }
@@ -425,19 +499,65 @@ void FilesApp::pickFiles(std::string title, std::string acceptLabel,
   openPicker(id, request);
 }
 
-void FilesApp::pickSaveFile(std::string title, std::string currentName,
-                            std::function<void(std::vector<fs::path>)> done) {
+void FilesApp::openPrintSavePicker(AppWindow& parent, std::string currentName) {
+  const auto found = m_dialogs.find(&parent);
+  if (quitting() || parent.closeRequested() || found == m_dialogs.end() || found->second.answered ||
+      found->second.savingPdf || found->second.savePicker)
+    return;
   const std::uint64_t id = m_nextLocalPick++;
-  m_localPicks.emplace(id, std::move(done));
+  const std::uint64_t printId = found->second.id;
+  found->second.savePicker = id;
+  m_localSavePicks.emplace(id, [this, parent = &parent, printId, id](std::optional<pdfSave::Target> target) {
+    const auto current = m_dialogs.find(parent);
+    if (current == m_dialogs.end() || current->second.id != printId || current->second.savePicker != id)
+      return;
+    current->second.savePicker.reset();
+    if (!target || quitting() || parent->closeRequested() || current->second.answered)
+      return;
+    const auto chosen = target->path;
+    current->second.savingPdf = m_printPortal->savePdf(printId, std::move(*target),
+        [this, parent, printId, chosen](pdfSave::Result result) {
+          const auto dialog = m_dialogs.find(parent);
+          if (dialog == m_dialogs.end() || dialog->second.id != printId)
+            return;
+          dialog->second.savingPdf = false;
+          if (quitting() || parent->closeRequested() || dialog->second.answered)
+            return;
+          if (result == pdfSave::Result::Changed) {
+            dialog->second.retrySave = chosen;
+            openPrintSavePicker(*parent, chosen.filename().string());
+            return;
+          }
+          dialog->second.answered = true;
+          closeWindow(*parent);
+        });
+  });
   PickerPortal::Request request;
   request.kind = PickerPortal::Request::Kind::Save;
-  request.title = std::move(title);
+  request.title = i18n::tr("files.picker.save-pdf");
   request.acceptLabel = i18n::tr("files.picker.save");
-  request.currentName = std::move(currentName);
+  request.printCopyOnly = true;
+  request.printRetry = !found->second.retrySave.empty();
+  request.currentName = request.printRetry ? found->second.retrySave.filename().string() : std::move(currentName);
+  if (request.printRetry)
+    request.currentFolder = found->second.retrySave.parent_path();
   openPicker(id, request);
 }
 
-void FilesApp::pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer) {
+void FilesApp::closePrintSavePicker(Dialog& dialog) {
+  if (const auto child = std::exchange(dialog.savePicker, std::nullopt)) {
+    m_localSavePicks.erase(*child);
+    closePicker(*child);
+  }
+}
+
+bool FilesApp::pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer) {
+  if (auto it = m_localSavePicks.find(id); it != m_localSavePicks.end()) {
+    auto done = std::move(it->second);
+    m_localSavePicks.erase(it);
+    done(answer.response == 0 ? answer.saveTarget : std::nullopt);
+    return true;
+  }
   if (auto it = m_localPicks.find(id); it != m_localPicks.end()) {
     auto done = std::move(it->second);
     m_localPicks.erase(it);
@@ -448,11 +568,9 @@ void FilesApp::pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answ
       }
     }
     done(std::move(files));
-    return;
+    return true;
   }
-  if (m_portal != nullptr) {
-    m_portal->answer(id, answer);
-  }
+  return m_portal != nullptr && m_portal->answer(id, answer);
 }
 
 namespace {
@@ -548,7 +666,8 @@ AppWindow& FilesApp::createWindow() {
   m_nextLocation.clear();
   // Read before the window exists: its first navigation saves its single tab over the saved ones.
   const nlohmann::json savedTabs = plainLaunch ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
-  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, std::move(location), photos);
+  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(
+      *this, window, std::move(location), photos ? FilesWindow::Mode::Photos : FilesWindow::Mode::Files);
   if (!lastFolder && !last.empty()) {
     files->reopenPlace(last);
   }
@@ -569,6 +688,7 @@ void FilesApp::gpuLost() {
 
 void FilesApp::windowClosed(AppWindow& window) {
   if (const auto it = m_dialogs.find(&window); it != m_dialogs.end()) {
+    closePrintSavePicker(it->second);
     // Closed from the frame: the request ends as cancelled.
     if (!it->second.answered && it->second.print != nullptr) {
       m_printPortal->cancel(it->second.id);
@@ -599,9 +719,19 @@ void FilesApp::windowClosed(AppWindow& window) {
   }
 }
 
+bool FilesApp::adoptLateDropJob(const std::string& path) {
+  // Same recipient rule as the ordinary handoff of jobs from a closing window.
+  for (auto& [window, files] : m_windows) {
+    if (window->isOpen() && !files->isPicker()) {
+      files->adoptJobs({path}); // replay current state, including an already waiting conflict
+      return true;
+    }
+  }
+  return false;
+}
+
 FilesWindow& FilesApp::openWindow(const fs::path& location) {
   m_nextLocation = location;
-  m_hadWindow = true;
   // GVolumeMonitor starts the gvfs monitors over D-Bus: after the first frame, never in the picker.
   if (!m_picker && m_drives == nullptr) {
     m_drivesStart.start(std::chrono::milliseconds(300), [this] {
@@ -612,7 +742,10 @@ FilesWindow& FilesApp::openWindow(const fs::path& location) {
     });
   }
   AppWindow& window = createWindow();
-  window.open();
+  if (!window.open()) {
+    // Keep the reference valid for this dispatch, but never retain a failed toplevel as a usable window.
+    closeWindow(window);
+  }
   return *m_windows.at(&window);
 }
 
@@ -626,9 +759,6 @@ FilesWindow* FilesApp::activeFilesWindow() const {
 }
 
 void FilesApp::activate(const std::string& activationToken) {
-  if (m_service && !m_hadWindow) { // the activation start itself; the request that started us opens the window
-    return;
-  }
   if (m_picker) {
     return;
   }
@@ -636,7 +766,7 @@ void FilesApp::activate(const std::string& activationToken) {
   const AppWindow* active = activeWindow();
   AppWindow* target = nullptr;
   for (const auto& [window, files] : m_windows) {
-    if (!window->isOpen() || files->isPicker() || files->isPhotos()) {
+    if (!window->acceptsLaunch() || files->isPicker() || files->isPhotos()) {
       continue;
     }
     if (window == active) {
@@ -676,7 +806,10 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
     const bool folder = fs::is_directory(path, ec);
     const fs::path dir = folder ? path : path.parent_path();
     // A window that already shows the folder comes to the front instead of a second one.
-    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) { return entry.second->location() == dir; });
+    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
+      return entry.first->acceptsLaunch() && !entry.second->isPicker() && !entry.second->isPhotos()
+          && entry.second->location() == dir;
+    });
     AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;
     FilesWindow& w = window != nullptr ? *shown->second : openWindow(dir);
     if (window == nullptr) {
@@ -986,7 +1119,8 @@ void FilesApp::addCommands() {
       {"file.restore", i18n::tr("files.commands.file-restore"), "File", std::nullopt,
        [](const FilesWindow& w) { return w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.restoreSelection(); }},
       {"file.new-folder", i18n::tr("files.commands.file-new-folder"), "File", chord(XKB_KEY_N, KeyMod::Ctrl | KeyMod::Shift),
-       [](const FilesWindow& w) { return w.canAddHere(); }, [](FilesWindow& w) { w.newFolder(); }},
+       [](const FilesWindow& w) { return w.isPicker() ? w.canCreatePickerFolder() : w.canAddHere(); },
+       [](FilesWindow& w) { w.newFolder(); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },
        [](FilesWindow& w) { w.focusSearch(); }},
       {"go.connect", i18n::tr("files.commands.go-connect"), "Go", chord(XKB_KEY_k, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

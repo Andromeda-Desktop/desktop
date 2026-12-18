@@ -13,6 +13,11 @@ inline std::string jobResultText(const FileOpsClient::Job& job) {
   if (job.state == "failed") {
     return job.error.empty() ? i18n::tr("files.job.operation-failed") : job.error;
   }
+  if (job.kind == "trash_old_downloads") {
+    const auto skipped = job.totalFiles > job.doneFiles ? job.totalFiles - job.doneFiles : 0;
+    return skipped == 0 ? i18n::tr("files.storage.downloads-moved", "removed", job.doneFiles)
+                        : i18n::tr("files.storage.downloads-moved-partial", "removed", job.doneFiles, "skipped", skipped);
+  }
   const char* key = job.kind == "trash" ? "files.job.done-trash"
       : job.kind == "copy"              ? "files.job.done-copy"
       : job.kind == "move"              ? "files.job.done-move"

@@ -32,6 +32,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <wayland-client-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -134,20 +135,17 @@ std::unique_ptr<Flex> CalendarPage::create() {
     tab->addChild(std::move(dateHeader));
   }
 
-  auto calendarArea = ui::inputArea({});
-  calendarArea->setParticipatesInLayout(false);
-  calendarArea->setPropagateEvents(true);
-  calendarArea->setOnAxis([this](const InputArea::PointerData& data) {
-    if (data.axis != PointerAxis::Vertical) {
-      return;
+  const auto browseMonth = [this](const InputArea::PointerData& data) {
+    if (data.axis == PointerAxis::Vertical && data.scrollSteps() != 0.0F) {
+      changeMonthBy(data.scrollSteps() > 0.0F ? 1 : -1);
     }
-    const float steps = data.scrollSteps();
-    if (steps == 0.0F) {
-      return;
-    }
-    changeMonthBy(steps > 0.0F ? 1 : -1);
+  };
+  auto calendarArea = ui::inputArea({
+      .out = &m_calendarArea,
+      .propagateEvents = true,
+      .participatesInLayout = false,
+      .onAxis = browseMonth,
   });
-  m_calendarArea = calendarArea.get();
 
   auto calendarCard = ui::column({
       .out = &m_card,
@@ -211,15 +209,19 @@ std::unique_ptr<Flex> CalendarPage::create() {
   header->addChild(navButton(&m_nextButton, Style::rtl() ? "chevron-left" : "chevron-right", [this] { changeMonthBy(1); }));
   calendarCard->addChild(std::move(header));
 
-  auto gridViewport = ui::column({
+  // Wheel events bubble from day buttons to ancestors, not to the card's background sibling.
+  // Keep the sliding grids outside Flex layout: doLayout lays out the current month explicitly.
+  auto gridSlot = ui::column({.height = gridHeight(scale)});
+  auto gridViewport = ui::inputArea({
       .out = &m_gridViewport,
-      .align = FlexAlign::Stretch,
-      .gap = 0.0F,
-      .height = gridHeight(scale),
-      .configure = [](Flex& viewport) { viewport.setClipChildren(true); },
+      .acceptedButtons = 0,
+      .propagateEvents = true,
+      .clipChildren = true,
+      .onAxis = browseMonth,
   });
   gridViewport->addChild(makeGrid(scale));
-  calendarCard->addChild(std::move(gridViewport));
+  gridSlot->setCover(std::move(gridViewport));
+  calendarCard->addChild(std::move(gridSlot));
   tab->addChild(std::move(calendarCard));
 
   // Events of the selected day: caption header (its date) over a grouped card; in pieces the caption is inside the card
@@ -480,6 +482,10 @@ void CalendarPage::doLayout(Renderer& renderer, float contentWidth, float bodyHe
   if (m_monthSlide == MonthSlide::Pending) {
     beginSlideIn();
   }
+  // Restore only after the first event list exists and its viewport has been sized.
+  if (m_eventsScroll != nullptr && m_restoreEventScrollOffset.has_value()) {
+    m_eventsScroll->requestScrollToOffset(*std::exchange(m_restoreEventScrollOffset, std::nullopt));
+  }
   m_rootLayout->layout(renderer);
   calendar_view::layoutEventLinkOverlays(m_eventListState);
 }
@@ -519,9 +525,11 @@ float CalendarPage::measureHeight(Renderer& renderer, float width) {
 
 void CalendarPage::setActive(bool active) {
   if (!active) {
+    m_activeScene.reset();
     m_eventFadeTimer.stop();
     return;
   }
+  m_activeScene = std::make_shared<int>(0);
   focusToday();
   if (!m_eventFadeTimer.active()) {
     m_eventFadeTimer.startRepeating(std::chrono::minutes{1}, [this] {
@@ -617,7 +625,23 @@ void CalendarPage::focusToday() {
   m_eventsDirty = true;
 }
 
+CalendarPage::Navigation CalendarPage::navigation() const {
+  return {{m_selectedYear, m_selectedMonth, m_selectedDay}, m_monthOffset,
+          m_eventsScroll != nullptr ? m_eventsScroll->scrollOffset() : 0.0F};
+}
+
+void CalendarPage::restoreNavigation(const Navigation& navigation) {
+  m_selectedYear = navigation.selected.year;
+  m_selectedMonth = navigation.selected.month;
+  m_selectedDay = navigation.selected.day;
+  m_monthOffset = navigation.monthOffset;
+  m_eventsDirty = true;
+  m_restoreEventScrollOffset = navigation.eventScrollOffset;
+}
+
 void CalendarPage::onClose() {
+  m_activeScene.reset();
+  m_restoreEventScrollOffset.reset();
   m_eventFadeTimer.stop();
   cancelMonthSlide();
   m_rootLayout = nullptr;
@@ -826,14 +850,16 @@ void CalendarPage::rebuild() {
             }
           },
       .onDateRightClicked =
-          [platform = m_platform](calendar_view::Date) {
-            // The panel closes once the calendar app started, if it is still the one that was clicked.
-            auto launch = [panelId = PanelManager::instance().activePanelId()](const std::string& token) {
-              if (desktop_entry_launch::launchDefaultForMimeType("text/calendar", token)
-                  && PanelManager::instance().isOpenPanel(panelId)) {
-                PanelManager::instance().closePanel();
+          [this](calendar_view::Date) {
+            // A late reply for an old scene may launch the app, but must not dismiss the replacement.
+            auto launch = [scene = std::weak_ptr(m_activeScene)](const std::string& token) {
+              if (desktop_entry_launch::launchDefaultForMimeType("text/calendar", token) && !scene.expired()) {
+                if (auto* manager = PanelManager::current(); manager != nullptr) {
+                  manager->closePanel();
+                }
               }
             };
+            auto* platform = m_platform;
             if (platform == nullptr) {
               launch({});
               return;
@@ -923,7 +949,7 @@ void CalendarPage::addEventsEmptyState(float scale) {
             .minHeight = Tokens::sizeControlS * scale,
             .paddingH = Tokens::spaceP8 * scale,
             .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-            .onClick = [] { PanelManager::instance().openSettingsWindow("date-time"); },
+            .onClick = [] { PanelManager::instance().openSettingsWindow("date-time", true); },
         })
     ));
     return;

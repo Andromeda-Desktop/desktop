@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 // User-facing notices from libdesk-system services (a failed Bluetooth connect, a Wi-Fi auth error). The host
@@ -14,6 +15,15 @@ namespace service_notice {
 
   void setSink(Sink sink);
   void post(Level level, std::string app, std::string title, std::string body);
+
+  [[nodiscard]] constexpr bool cancelled(std::string_view name) {
+    return name == "org.freedesktop.PolicyKit1.Error.Cancelled"
+        || name == "org.freedesktop.UDisks2.Error.NotAuthorizedDismissed"
+        || name == "org.freedesktop.UDisks2.Error.Cancelled";
+  }
+
+  [[nodiscard]] std::string failureReason(std::string_view name, std::string fallback = {});
+  void actionFailed(std::string app, std::string title, std::string_view name = {});
 
   inline void info(std::string app, std::string title, std::string body) {
     post(Level::Info, std::move(app), std::move(title), std::move(body));

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "permission_change_feedback.h"
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -100,18 +102,17 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildVersions(float s);
   void later(std::function<void()> fn);
   void setOwner(OwnerChange change);
-  void apply(AdminChange change, const std::vector<Item>& before); // before: the items as they were, for a rollback
-  void failed(const std::string& error, AdminChange change);
-  void changeAsAdmin();
+  void apply(std::vector<AdminChange> changes);
+  void changeFinished(std::size_t group, std::string error, bool denied, bool changed);
+  void changeAsAdmin(std::size_t group);
 
   std::vector<Item> m_items;
   FileOpsClient* m_ops;
   std::function<void()> m_close;
   std::function<void()> m_rebuild;
   std::function<void()> m_invalidate;
-  bool m_recursive = false;
-  std::string m_error;
-  std::optional<AdminChange> m_admin; // set: the error offers "Change as Administrator…"
+  std::vector<AdminChange> m_changes;
+  PermissionChangeFeedback m_permissionFeedback;
   std::function<void(const std::filesystem::path&, const std::filesystem::path&)> m_restore;
   std::function<void(const std::filesystem::path&)> m_open;
   OpenWithMenu m_openWithMenu;

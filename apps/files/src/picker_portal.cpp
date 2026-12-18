@@ -4,7 +4,10 @@
 #include "core/log.h"
 #include "dbus/caller.h"
 #include "dbus/session_bus.h"
+#include "protocols/bus_names.h"
 
+#include <algorithm>
+#include <exception>
 #include <fnmatch.h>
 #include <gio/gio.h>
 #include <glib.h>
@@ -79,6 +82,7 @@ namespace {
 
 struct PickerPortal::Pending {
   Request request;
+  std::string owner;
   std::optional<sdbus::Result<std::uint32_t, Options>> result;
   std::unique_ptr<sdbus::IObject> requestObject;
 };
@@ -86,11 +90,26 @@ struct PickerPortal::Pending {
 PickerPortal::PickerPortal(SessionBus& bus, RequestHandler onRequest, CloseHandler onClose)
     : m_bus(bus), m_onRequest(std::move(onRequest)), m_onClose(std::move(onClose)) {
   m_object = sdbus::createObject(m_bus.connection(), kObjectPath);
+  m_frontendOwner = NameOwnerWatch::changes(
+      m_bus.connection(), busname::kPortalFrontend,
+      [this](const std::string&, const std::string& previous, const std::string&) {
+        if (previous.empty())
+          return;
+        for (const auto& [id, pending] : m_pending) {
+          if (pending->owner == previous)
+            (void)finish(id, {.response = 2}, true);
+        }
+      });
   const auto handler = [this](Request::Kind kind) {
     return [this, kind](sdbus::Result<std::uint32_t, Options>&& result, sdbus::ObjectPath handle, std::string appId,
                         std::string parent, std::string title, Options options) {
-      requirePortalFrontend(m_bus.connection());
+      std::string owner = requirePortalFrontendOwner(m_bus.connection());
+      if (std::ranges::any_of(m_pending, [&](const auto& item) { return item.second->request.handle == handle; })) {
+        result.returnResults(std::uint32_t{2}, Options{});
+        return;
+      }
       auto pending = std::make_unique<Pending>();
+      pending->owner = std::move(owner);
       Request& r = pending->request;
       r.kind = kind;
       r.handle = handle;
@@ -100,7 +119,7 @@ PickerPortal::PickerPortal(SessionBus& bus, RequestHandler onRequest, CloseHandl
       r.acceptLabel = unmarkedLabel(option<std::string>(options, "accept_label").value_or(""));
       r.multiple = kind == Request::Kind::Open && option<bool>(options, "multiple").value_or(false);
       r.directory = option<bool>(options, "directory").value_or(false) || kind == Request::Kind::SaveFiles;
-      for (const FilterStruct& f : option<std::vector<FilterStruct>>(options, "filters").value_or({})) {
+      for (const FilterStruct& f : option<std::vector<FilterStruct>>(options, "filters").value_or(std::vector<FilterStruct>{})) {
         r.filters.push_back(toFilter(f));
       }
       if (const auto current = option<FilterStruct>(options, "current_filter")) {
@@ -117,12 +136,12 @@ PickerPortal::PickerPortal(SessionBus& bus, RequestHandler onRequest, CloseHandl
         r.currentFilter = i;
       }
       r.currentName = option<std::string>(options, "current_name").value_or("");
-      r.currentFolder = fromBytes(option<std::vector<std::uint8_t>>(options, "current_folder").value_or({}));
-      r.currentFile = fromBytes(option<std::vector<std::uint8_t>>(options, "current_file").value_or({}));
-      for (const auto& bytes : option<std::vector<std::vector<std::uint8_t>>>(options, "files").value_or({})) {
+      r.currentFolder = fromBytes(option<std::vector<std::uint8_t>>(options, "current_folder").value_or(std::vector<std::uint8_t>{}));
+      r.currentFile = fromBytes(option<std::vector<std::uint8_t>>(options, "current_file").value_or(std::vector<std::uint8_t>{}));
+      for (const auto& bytes : option<std::vector<std::vector<std::uint8_t>>>(options, "files").value_or(std::vector<std::vector<std::uint8_t>>{})) {
         r.files.push_back(fromBytes(bytes));
       }
-      for (const ChoiceStruct& c : option<std::vector<ChoiceStruct>>(options, "choices").value_or({})) {
+      for (const ChoiceStruct& c : option<std::vector<ChoiceStruct>>(options, "choices").value_or(std::vector<ChoiceStruct>{})) {
         Choice choice{.id = c.get<0>(), .label = c.get<1>(), .options = {}, .value = c.get<3>()};
         for (const ChoiceOption& o : c.get<2>()) {
           choice.options.emplace_back(o.get<0>(), o.get<1>());
@@ -144,20 +163,10 @@ PickerPortal::PickerPortal(SessionBus& bus, RequestHandler onRequest, CloseHandl
       pending->requestObject = sdbus::createObject(m_bus.connection(), handle);
       pending->requestObject
           ->addVTable(sdbus::registerMethod("Close").implementedAs([this, id] {
-            requirePortalFrontend(m_bus.connection());
-            // The caller gave up: end the call as "other", then drop the Request object after this callback, which
-            // that object owns.
+            const std::string closer = requirePortalFrontendOwner(m_bus.connection());
             const auto it = m_pending.find(id);
-            if (it == m_pending.end() || !it->second->result) {
-              return;
-            }
-            it->second->result->returnResults(std::uint32_t{2}, Options{});
-            it->second->result.reset();
-            DeferredCall::callLater([this, id, alive = std::weak_ptr<bool>(m_alive)] {
-              if (!alive.expired() && m_pending.erase(id) != 0 && m_onClose) {
-                m_onClose(id);
-              }
-            });
+            if (it != m_pending.end() && it->second->owner == closer)
+              (void)finish(id, {.response = 2}, true);
           }))
           .forInterface(kRequestInterface);
       const Request copy = r;
@@ -165,7 +174,12 @@ PickerPortal::PickerPortal(SessionBus& bus, RequestHandler onRequest, CloseHandl
       kLog.info("{} from {} (multiple={}, directory={}, {} filters)",
                 kind == Request::Kind::Open ? "OpenFile" : kind == Request::Kind::Save ? "SaveFile" : "SaveFiles",
                 copy.appId.empty() ? "?" : copy.appId, copy.multiple, copy.directory, copy.filters.size());
-      m_onRequest(id, copy);
+      try {
+        m_onRequest(id, copy);
+      } catch (const std::exception& e) {
+        kLog.warn("picker {} could not open: {}", id, e.what());
+        (void)finish(id, {.response = 2}, true);
+      }
     };
   };
   m_object
@@ -200,16 +214,19 @@ PickerPortal::~PickerPortal() {
   }
 }
 
-void PickerPortal::answer(std::uint64_t id, const Answer& answer) {
+bool PickerPortal::answer(std::uint64_t id, const Answer& answer) { return finish(id, answer, false); }
+
+bool PickerPortal::finish(std::uint64_t id, const Answer& answer, bool retireWindow) {
   const auto it = m_pending.find(id);
-  if (it == m_pending.end()) {
-    return;
-  }
-  if (!it->second->result) {
-    return;
-  }
-  auto pending = std::move(it->second);
-  m_pending.erase(it);
+  if (it == m_pending.end() || !it->second->result)
+    return false;
+  auto& pending = it->second;
+  auto reply = std::move(*pending->result);
+  pending->result.reset();
+  // Close owns its request object until returning. Retire interaction immediately, independent of surface teardown.
+  DeferredCall::callLaterIfAlive(m_alive, [this, id] { m_pending.erase(id); });
+  if (retireWindow && m_onClose)
+    m_onClose(id);
   Options results;
   if (answer.response == 0) {
     results["uris"] = sdbus::Variant(answer.uris);
@@ -225,7 +242,13 @@ void PickerPortal::answer(std::uint64_t id, const Answer& answer) {
     }
   }
   kLog.info("answer {} with {} uris", answer.response, answer.uris.size());
-  pending->result->returnResults(answer.response, results);
+  try {
+    reply.returnResults(answer.response, results);
+    return true;
+  } catch (const sdbus::Error& e) {
+    kLog.debug("picker {} could not reply: {}", id, e.getMessage());
+    return false;
+  }
 }
 
 bool PickerPortal::matches(const Filter& filter, const std::string& name, const std::string& contentType) {

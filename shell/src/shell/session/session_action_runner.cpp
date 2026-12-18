@@ -8,9 +8,11 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dbus/service_notice.h"
 #include "i18n/i18n.h"
 #include "notification/notifications.h"
 #include "shell/lockscreen/lock_screen.h"
+#include "shell/session/session_action_meta.h"
 #include "util/string_utils.h"
 
 #include <chrono>
@@ -70,24 +72,56 @@ namespace {
     );
   }
 
+  using PowerInteraction = SessionActionRunner::PowerInteraction;
+
+  [[nodiscard]] bool isManualHibernate(std::string_view action, PowerInteraction interaction) {
+    return interaction == PowerInteraction::Manual && (action == "hibernate" || action == "suspend_then_hibernate");
+  }
+
+  void postManualHibernateNotice(std::string_view action, const char* message) {
+    DeferredCall::callLater([name = std::string(action), message] {
+      // Polkit currently returns AccessDenied both for denied and incomplete approval.
+      // Report the outcome without accusing the user or raising a critical alert.
+      service_notice::info("Andromeda", i18n::tr(session_action::labelKey(name)), i18n::tr(message));
+    });
+  }
+
   // `power` is a System1 Login action: reboot, power-off, suspend, hibernate or suspend-then-hibernate.
-  [[nodiscard]] bool callPower(std::string_view action, const char* power, bool skipInhibitors = false) {
+  [[nodiscard]] bool callPower(
+      std::string_view action, const char* power, bool skipInhibitors = false,
+      PowerInteraction interaction = PowerInteraction::Manual
+  ) {
+    const bool manualHibernate = !skipInhibitors && isManualHibernate(action, interaction);
     try {
       const auto connection = sdbus::createSystemBusConnection();
-      loginProxy(*connection)
-          ->callMethod("Power")
-          .onInterface(kLoginInterface)
-          .withArguments(std::string(power), !skipInhibitors, skipInhibitors);
+      auto proxy = loginProxy(*connection);
+      {
+        // The invoker sends the void method call at the end of this scope.
+        auto request = proxy->callMethod("Power");
+        request.onInterface(kLoginInterface);
+        if (manualHibernate) {
+          // Give the person time to complete the existing Polkit prompt.
+          request.withTimeout(std::chrono::minutes(5));
+        }
+        request.withArguments(std::string(power), interaction == PowerInteraction::Manual && !skipInhibitors, skipInhibitors);
+      }
       kLog.info("{}: logind {} accepted", action, power);
       return true;
     } catch (const sdbus::Error& e) {
       kLog.warn("{}: logind {} failed: {}", action, power, e.what());
+      if (manualHibernate) {
+        const bool authorization = e.getName() == "org.freedesktop.DBus.Error.AccessDenied";
+        postManualHibernateNotice(action, authorization ? "session.errors.hibernate-authorization-incomplete"
+                                                        : "session.errors.hibernate-result-unknown");
+      }
       return false;
     }
   }
 
   // "yes", "no", "challenge" (needs polkit), or "na" (not available on this hardware, e.g. no swap).
-  [[nodiscard]] bool canPower(std::string_view action, const char* power) {
+  [[nodiscard]] bool canPower(
+      std::string_view action, const char* power, PowerInteraction interaction = PowerInteraction::Unattended
+  ) {
     try {
       const auto connection = sdbus::createSystemBusConnection();
       std::string reply;
@@ -96,23 +130,65 @@ namespace {
           .onInterface(kLoginInterface)
           .withArguments(std::string(power))
           .storeResultsTo(reply);
-      return reply == "yes";
+      return reply == "yes" || (interaction == PowerInteraction::Manual && reply == "challenge");
     } catch (const sdbus::Error& e) {
       kLog.warn("{}: logind can {} failed: {}", action, power, e.what());
       return false;
     }
   }
 
-  [[nodiscard]] bool setRebootToFirmwareSetup() {
+  [[nodiscard]] bool isDismissed(const sdbus::Error& e) {
+    return e.getName() == "org.andromeda.System1.Error.AuthorizationCancelled" ||
+           e.getName() == "org.freedesktop.PolicyKit1.Error.Cancelled";
+  }
+
+  // Asks System1 for the authorization `Power` will need, before the hooks run. False: do not run them. A System1
+  // without AuthorizePower leaves the question to Power.
+  [[nodiscard]] bool authorizePower(std::string_view action, const char* power, bool interactive, bool notify) {
     try {
       const auto connection = sdbus::createSystemBusConnection();
       loginProxy(*connection)
-          ->callMethod("SetRebootToFirmwareSetup")
+          ->callMethod("AuthorizePower")
           .onInterface(kLoginInterface)
-          .withArguments(true, false);
+          .withTimeout(std::chrono::minutes(5))
+          .withArguments(std::string(power), interactive);
       return true;
     } catch (const sdbus::Error& e) {
-      kLog.warn("reboot_uefi: logind SetRebootToFirmwareSetup failed: {}", e.what());
+      if (e.getName() == "org.freedesktop.DBus.Error.UnknownMethod") {
+        return true;
+      }
+      if (isDismissed(e)) {
+        kLog.debug("{}: authorization dismissed", action);
+        return false;
+      }
+      kLog.warn("{}: authorization failed: {}", action, e.what());
+      if (notify) {
+        DeferredCall::callLater([name = std::string(action), error = e.getMessage()] {
+          service_notice::error("Andromeda", i18n::tr(session_action::labelKey(name)), error);
+        });
+      }
+      return false;
+    }
+  }
+
+  [[nodiscard]] bool callFirmwareReboot(bool interactive) {
+    try {
+      const auto connection = sdbus::createSystemBusConnection();
+      loginProxy(*connection)
+          ->callMethod("Power")
+          .onInterface(kLoginInterface)
+          .withTimeout(std::chrono::minutes(5))
+          .withArguments(std::string{"reboot-to-firmware-setup"}, interactive, false);
+      return true;
+    } catch (const sdbus::Error& e) {
+      if (isDismissed(e)) {
+        kLog.debug("reboot_uefi: authorization dismissed");
+        return false;
+      }
+      kLog.warn("reboot_uefi: {}", e.what());
+      DeferredCall::callLater([error = e.getMessage()] {
+        service_notice::error("Andromeda", i18n::tr("session.actions.reboot-uefi"), error);
+      });
       return false;
     }
   }
@@ -138,19 +214,21 @@ namespace {
 
   [[nodiscard]] bool runPowerActionResolved(
       std::string_view action, const std::optional<std::string>& commandOverride, const char* power,
-      PowerLaunchMode mode, bool checkAvailable = false
+      PowerLaunchMode mode, bool checkAvailable, PowerInteraction interaction
   ) {
     if (commandOverride.has_value()) {
       return runPowerOverride(action, *commandOverride, mode);
     }
-    if (checkAvailable && !canPower(action, power)) {
+    if (checkAvailable && !canPower(action, power, interaction)) {
       kLog.warn("{}: logind reports {} unavailable", action, power);
+      if (isManualHibernate(action, interaction)) {
+        postManualHibernateNotice(action, "session.errors.hibernate-unavailable");
+      }
       return false;
     }
-    return callPower(action, power);
+    // Keep the interaction policy of non-hibernate actions unchanged.
+    return callPower(action, power, false, checkAvailable ? interaction : PowerInteraction::Manual);
   }
-
-  [[nodiscard]] bool rebootUefiSupported() { return canPower("reboot_uefi", "reboot-to-firmware-setup"); }
 
   [[nodiscard]] bool requestLock(LockScreen& lockScreen) {
     logActionContext("lock");
@@ -218,7 +296,9 @@ void SessionActionRunner::setPowerConfig(const ShellSessionConfig::ShellSessionP
   m_suspendThenHibernateCommandOverride = power.suspendThenHibernate;
 }
 
-void SessionActionRunner::invoke(const SessionPanelActionConfig& cfg, std::function<void()> failed) const {
+void SessionActionRunner::invoke(
+    const SessionPanelActionConfig& cfg, std::function<void()> failed, PowerInteraction interaction
+) const {
   if (cfg.command.has_value() && !StringUtils::trim(*cfg.command).empty()) {
     runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*cfg.command), cfg.action, failed);
     return;
@@ -254,21 +334,7 @@ void SessionActionRunner::invoke(const SessionPanelActionConfig& cfg, std::funct
     return;
   }
   if (cfg.action == "reboot_uefi") {
-    // Check before the rebooting hook runs so an unsupported system doesn't fire it for nothing.
-    BlockingPool::instance().run([this, guard = std::weak_ptr<void>(m_aliveGuard), failed = std::move(failed)] {
-      nameThisThread("dsk-action");
-      const bool supported = rebootUefiSupported();
-      DeferredCall::callLaterIfAlive(guard, [this, supported, failed] {
-        if (supported) {
-          runQueued(m_hooks.onReboot, powerCall("reboot_uefi"), "reboot_uefi", failed);
-          return;
-        }
-        kLog.error("reboot_uefi: requires systemd and a UEFI boot");
-        if (failed) {
-          failed();
-        }
-      });
-    });
+    requestFirmwareReboot(false, std::move(failed));
     return;
   }
   if (cfg.action == "shutdown") {
@@ -276,11 +342,11 @@ void SessionActionRunner::invoke(const SessionPanelActionConfig& cfg, std::funct
     return;
   }
   if (cfg.action == "hibernate") {
-    runQueued({}, powerCall("hibernate"), "hibernate", failed);
+    runQueued({}, powerCall("hibernate", interaction), "hibernate", failed);
     return;
   }
   if (cfg.action == "suspend_then_hibernate") {
-    runQueued({}, powerCall("suspend_then_hibernate"), "suspend_then_hibernate", failed);
+    runQueued({}, powerCall("suspend_then_hibernate", interaction), "suspend_then_hibernate", failed);
     return;
   }
   if (cfg.action == "lock") {
@@ -306,34 +372,40 @@ SessionActionHooks::AsyncHook SessionActionRunner::hookFor(std::string_view acti
 
 bool SessionActionRunner::lock() const { return requestLock(m_lockScreen); }
 
-SessionActionRunner::PowerCall SessionActionRunner::powerCall(std::string_view action) const {
-  const auto resolved = [name = std::string(action)](std::optional<std::string> override, const char* power,
+SessionActionRunner::PowerCall SessionActionRunner::powerCall(
+    std::string_view action, PowerInteraction interaction
+) const {
+  const auto resolved = [name = std::string(action), interaction](std::optional<std::string> override, const char* power,
                                                      bool checkAvailable = false) {
-    return [name, override = std::move(override), power, checkAvailable] {
+    return [name, override = std::move(override), power, checkAvailable, interaction] {
       logActionContext(name);
-      return runPowerActionResolved(name, override, power, PowerLaunchMode::Detached, checkAvailable);
+      return runPowerActionResolved(name, override, power, PowerLaunchMode::Detached, checkAvailable, interaction);
     };
   };
   if (action == "suspend") {
     return {resolved(m_suspendCommandOverride, "suspend"), true};
   }
   if (action == "reboot") {
-    return {resolved(m_rebootCommandOverride, "reboot")};
-  }
-  if (action == "reboot_uefi") {
-    return {[] {
-      logActionContext("reboot_uefi");
-      return setRebootToFirmwareSetup() && callPower("reboot_uefi", "reboot");
-    }};
+    PowerCall call{resolved(m_rebootCommandOverride, "reboot")};
+    if (!m_rebootCommandOverride.has_value()) {
+      call.authorize = [] { return authorizePower("reboot", "reboot", true, false); };
+    }
+    return call;
   }
   if (action == "shutdown") {
-    return {resolved(m_shutdownCommandOverride, "power-off")};
+    PowerCall call{resolved(m_shutdownCommandOverride, "power-off")};
+    if (!m_shutdownCommandOverride.has_value()) {
+      call.authorize = [] { return authorizePower("shutdown", "power-off", true, false); };
+    }
+    return call;
   }
   if (action == "hibernate") {
     return {resolved(m_hibernateCommandOverride, "hibernate", true)};
   }
   if (action == "suspend_then_hibernate") {
-    return {resolved(m_suspendThenHibernateCommandOverride, "suspend-then-hibernate", true), true};
+    // An interactive prompt can outlast this request. Do not arm the shared next-sleep skip while it waits.
+    return {resolved(m_suspendThenHibernateCommandOverride, "suspend-then-hibernate", true),
+            interaction == PowerInteraction::Unattended};
   }
   return {[] { return false; }};
 }
@@ -351,7 +423,8 @@ void SessionActionRunner::runQueued(
   }
   m_powerRun = PowerRun::Running;
   const std::weak_ptr<void> guard = m_aliveGuard;
-  auto start = [this, guard, power = std::move(power), action = std::string(action), failed = std::move(failed)] {
+  auto authorize = std::move(power.authorize);
+  auto start = [this, guard, power = std::move(power), action = std::string(action), failed] {
     if (power.plainSuspend && m_hooks.onBeforePlainSuspend) {
       m_hooks.onBeforePlainSuspend();
     }
@@ -374,20 +447,42 @@ void SessionActionRunner::runQueued(
       });
     });
   };
-  if (!hook) {
-    start();
-    return;
-  }
-  hook([guard, start = std::move(start), action = std::string(action)](bool ok) {
-    if (guard.expired()) {
+  auto runHook = [this, guard, hook = std::move(hook), start = std::move(start), action = std::string(action)] {
+    if (!hook) {
+      start();
       return;
     }
-    // A failing hook (e.g. killing an app that isn't running) must not block the action.
-    if (!ok) {
-      kLog.warn("{}: a configured hook failed, continuing", action);
-    }
-    start();
-  });
+    hook([guard, start, action](bool ok) {
+      if (guard.expired()) {
+        return;
+      }
+      // A failing hook (e.g. killing an app that isn't running) must not block the action.
+      if (!ok) {
+        kLog.warn("{}: a configured hook failed, continuing", action);
+      }
+      start();
+    });
+  };
+  if (!authorize) {
+    runHook();
+    return;
+  }
+  BlockingPool::instance().run(
+      [this, guard, authorize = std::move(authorize), runHook = std::move(runHook), failed = std::move(failed)] {
+        nameThisThread("dsk-action");
+        const bool granted = authorize();
+        DeferredCall::callLaterIfAlive(guard, [this, granted, runHook, failed] {
+          if (granted) {
+            runHook();
+            return;
+          }
+          m_powerRun = PowerRun::Idle;
+          if (failed) {
+            failed();
+          }
+        });
+      }
+  );
 }
 
 void SessionActionRunner::requestSuspend(std::function<void()> failed) const {
@@ -404,6 +499,34 @@ void SessionActionRunner::requestShutdown(std::function<void()> failed) const {
 
 void SessionActionRunner::requestHibernate(std::function<void()> failed) const {
   runQueued({}, powerCall("hibernate"), "hibernate", std::move(failed));
+}
+
+void SessionActionRunner::requestFirmwareReboot(bool interactive, std::function<void()> failed) const {
+  // Check before the configured reboot hook (e.g. dismissing an app).
+  BlockingPool::instance().run([this, guard = std::weak_ptr<void>(m_aliveGuard), interactive, failed = std::move(failed)] {
+    nameThisThread("dsk-action");
+    const bool supported = canPower(
+        "reboot_uefi", "reboot-to-firmware-setup",
+        interactive ? PowerInteraction::Manual : PowerInteraction::Unattended
+    );
+    DeferredCall::callLaterIfAlive(guard, [this, interactive, supported, failed] {
+      if (supported) {
+        PowerCall call{[interactive] { return callFirmwareReboot(interactive); }};
+        call.authorize = [interactive] { return authorizePower("reboot_uefi", "reboot-to-firmware-setup", interactive, true); };
+        runQueued(m_hooks.onReboot, std::move(call), "reboot_uefi", failed);
+      } else {
+        kLog.warn("reboot_uefi: firmware reboot unavailable or not authorized");
+        // Preflight has not asked for authorization, so this is never a dismissed prompt.
+        if (interactive) {
+          service_notice::info("Andromeda", i18n::tr("session.actions.reboot-uefi"),
+                               i18n::tr("session.errors.firmware-reboot-unavailable"));
+        }
+        if (failed) {
+          failed();
+        }
+      }
+    });
+  });
 }
 
 void SessionActionRunner::requestPowerSkippingInhibitors(std::string_view action, std::function<void()> failed) const {

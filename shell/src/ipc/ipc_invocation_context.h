@@ -20,4 +20,7 @@ struct IpcInvocationContext {
   wl_output* output = nullptr;
   // dsk_shell_v1 user_action grant: an activation token the command makes may wake its app.
   std::uint32_t actionGrant = 0;
+  // The user's own click or key press in a shell surface ran the command: an app window it opens that already exists
+  // may come forward. Never set for a socket command or one a script or plugin ran.
+  bool userInput = false;
 };

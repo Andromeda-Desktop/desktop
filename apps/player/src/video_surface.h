@@ -27,6 +27,8 @@ public:
 
   // Attaches below `parent`; false when EGL or the mpv render context fails.
   bool initialize(wl_surface* parent);
+  // Decode against a roleless, bufferless parent. It never appears as a window.
+  bool initializeStaged();
   // Rectangle in parent surface coordinates (logical px) and the parent's buffer scale, fractional included.
   void setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float scale);
   // Moves the video below another window surface (picture in picture) without restarting playback.
@@ -45,6 +47,7 @@ private:
   GlSharedContext& m_gl;
   MpvPlayer& m_player;
   wl_surface* m_surface = nullptr;
+  wl_surface* m_stagingParent = nullptr;
   wl_subsurface* m_subsurface = nullptr;
   wl_egl_window* m_window = nullptr;
   wp_viewport* m_viewport = nullptr;

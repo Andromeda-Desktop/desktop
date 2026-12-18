@@ -168,7 +168,9 @@ public:
   [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width);
   // The host shows another browser's sidebar and header accessory (split view): forget the nodes this one built.
   void releaseChrome();
+  [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(bool keepFirstAction);
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(); // view switch + sort (rulebook 9.12 header)
+  void setPathBarAbove(bool above); // keep navigation visible above the listing, even during selection
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
   // the split-pane crumb row on top (FILES-UI-SPEC §13).
   [[nodiscard]] std::unique_ptr<Node> buildContent(bool pathBar = true, bool crumbs = false);
@@ -235,6 +237,8 @@ public:
   void setRowMarks(std::map<std::string, ColorSpec> marks);
   [[nodiscard]] bool showHidden() const noexcept { return m_options.showHidden; }
   void setExtraPlaces(std::vector<Place> places);
+  // Before first build, hosts that do not accept drops or Paste can omit the empty folder hint.
+  void setEmptyDropHintVisible(bool visible);
   // The current Gallery photo changed outside (starred, rotated): draw its state again.
   void refreshGallery();
   // From the host's Gallery video player.
@@ -272,6 +276,8 @@ public:
   [[nodiscard]] std::size_t selectionCount() const noexcept { return m_selected.size(); }
   [[nodiscard]] std::filesystem::path pathOf(const FileInfo& info) const;
   void selectNames(const std::vector<std::string>& names);
+  // FileManager1: exact siblings, including dotfiles only while selected in this folder view.
+  void revealNames(const std::vector<std::string>& names);
   // Opens the file's folder with the file selected (Go to Folder on a file path, Show in Folder).
   void reveal(const std::filesystem::path& file) { goSelecting(file.parent_path(), {file.filename().string()}); }
   // Shows a listed photo in the Gallery without making it the folder's view; false for other files.
@@ -444,7 +450,12 @@ private:
   std::set<std::string> m_selected;
   std::optional<std::string> m_anchor;
   std::optional<std::string> m_cursor;
-  std::vector<std::string> m_pendingSelect;
+  struct PendingSelection {
+    std::vector<std::string> names;
+    bool exact = false;
+  } m_pendingSelect;
+  bool m_pruneRevealPosted = false;
+  void selectMatching(const std::vector<std::string>& names, bool exact);
   TypeAhead m_typeAhead;
   struct Band {
     bool icons = true;

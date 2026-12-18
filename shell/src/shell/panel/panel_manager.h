@@ -72,6 +72,13 @@ struct PanelOpenRequest {
   std::weak_ptr<DskTrackerClient> tracker;
   double trackerRange = 0.0;
   std::function<void()> commitTracker;
+  // A deferred focus probe supplies placement only, never an invocation origin.
+  wl_output* probedOutput = nullptr;
+  // The user's own click or key press asked for this: an app window that is already open comes forward.
+  bool userInput = false;
+  // A token already minted from that input (see PanelManager::openWindowFromInput) for a caller whose open runs
+  // after its source surface is gone. It replaces the request `userInput` would make.
+  std::string activationToken;
 };
 
 class PanelManager : public PopupGrabHost {
@@ -89,27 +96,38 @@ public:
 
   void initialize(CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext);
 
-  // Optional: invoked from shell UI (e.g. control center) to spawn the standalone settings toplevel.
-  void setOpenSettingsWindowCallback(std::function<void(std::string)> callback);
-  // Opens `panelId` in an app window instead of a panel surface; `toggle` closes an open window.
+  // Optional: invoked from shell UI (e.g. control center) to spawn the standalone settings toplevel. A non-empty
+  // token is the user's click: an open Settings window comes forward with it.
+  void setOpenSettingsWindowCallback(std::function<void(std::string context, std::string token)> callback);
+  void setSettingsWindowOpenProbe(std::function<bool()> probe) { m_settingsWindowOpen = std::move(probe); }
+  // Opens `panelId` in an app window instead of a panel surface; `toggle` closes an open window. A non-empty token
+  // is the user's click: a window that is already open comes forward with it.
   void setWindowPanel(
-      std::string panelId, std::function<void(bool toggle, wl_output* output)> open, std::function<void()> close
+      std::string panelId, std::function<void(bool toggle, wl_output* output, std::string token)> open,
+      std::function<void()> close, std::function<bool()> isOpen
   ) {
-    m_windowPanels[std::move(panelId)] = WindowPanel{.open = std::move(open), .close = std::move(close)};
+    m_windowPanels[std::move(panelId)] =
+        WindowPanel{.open = std::move(open), .close = std::move(close), .isOpen = std::move(isOpen)};
   }
   void setOpenWidgetSettingsCallback(std::function<void(std::string barName, std::string widgetName)> callback);
   // Returns false when the plugin is unknown, disabled, or exposes no settings.
   void setOpenPluginSettingsCallback(std::function<bool(std::string pluginId)> callback);
   void setCloseSettingsWindowCallback(std::function<void()> callback);
-  void setToggleSettingsWindowCallback(std::function<void(std::string)> callback);
+  void setToggleSettingsWindowCallback(std::function<void(std::string context, wl_output*, std::string token)> callback);
   void setCloseDesktopWidgetsEditorCallback(std::function<void()> callback);
-  void openSettingsWindow(std::string context = "");
+  // `userInput` is the user's own click or key press: an open Settings window then comes forward, un-minimized and
+  // on its workspace. Without it (IPC, plugins, services) an open window stays where it is.
+  // A non-empty `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
+  void openSettingsWindow(std::string context = "", bool userInput = false, std::string activationToken = {});
+  [[nodiscard]] bool settingsWindowOpen() const { return m_settingsWindowOpen && m_settingsWindowOpen(); }
+  // True when `panelId` opens in an app window (Wallpaper) that is open now.
+  [[nodiscard]] bool windowPanelOpen(const std::string& panelId) const;
   // Closes any open panel, then opens the settings window at the plugin's settings.
   // False when the settings window is unavailable, or the plugin is unknown, disabled, or
   // exposes no settings.
   [[nodiscard]] bool openPluginSettings(const std::string& pluginId);
   void closeSettingsWindow();
-  void toggleSettingsWindow(std::string context = "");
+  void toggleSettingsWindow(std::string context = "", wl_output* output = nullptr, bool userInput = false);
   void setAttachedPanelGeometryCallback(
       std::function<void(wl_output*, std::string_view, std::optional<AttachedPanelGeometry>)> callback
   );
@@ -118,6 +136,8 @@ public:
   // clicks on bar widgets keep flowing to the bar while a panel is open.
   // An app dragged out of a panel must reach the surfaces below: the outside-click shield goes until the panel closes.
   void dropClickShield();
+  // An outgoing Wayland drag keeps its panel surface as origin, but must hit apps below it until the receipt closes it.
+  void suspendInputForOutgoingDrag(wl_surface* origin);
   void setClickShieldExcludeRectsProvider(std::function<std::vector<InputRect>(wl_output*)> provider);
   // Callback returning every bar wl_surface. Used to seed the focus
   // grab whitelist so bar widgets keep receiving clicks while a panel is open.
@@ -163,6 +183,7 @@ public:
   // Time the open spring needs to travel 35 % of its way: the content fades in from then on.
   [[nodiscard]] static std::chrono::milliseconds openContentGate(const Tokens::Spring& spring = Tokens::springOpen);
   [[nodiscard]] bool isOpenPanel(std::string_view panelId) const noexcept;
+  [[nodiscard]] bool targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const;
   [[nodiscard]] bool isPanelTransitionActive() const noexcept;
   [[nodiscard]] bool isAttachedOpen() const noexcept;
   // Output the active panel is on; null when none is open.
@@ -173,6 +194,10 @@ public:
   [[nodiscard]] Panel* activePanel() const noexcept { return m_activePanel; }
   // The open panel card in output coordinates, when it is placed detached.
   [[nodiscard]] std::optional<InputRect> activePanelRect() const noexcept { return m_panelOutputInputRect; }
+  // Retain the active host/keyboard seat and animate the card within its opt-in slot. The callback
+  // replaces the panel's root model for the requested mode before we lay it out at the new size.
+  bool morphModeCard(std::string_view panelId, float width, float height, const std::function<void()>& rebuild);
+
   // Screen y of the top of the island a vertical-bar sheet opened from.
   [[nodiscard]] std::int32_t activePanelIslandTop() const noexcept { return m_contentFit.desiredTopY; }
   // True when a panel is open and it reports the given context as active (e.g. control-center tab).
@@ -183,6 +208,18 @@ public:
   popupParentContextForPanel(std::string_view panelId) const noexcept;
   // An activation token for a launch from the panel, so the launched app's window comes forward; empty without one.
   void requestActivationToken(std::string_view panelId, std::function<void(const std::string& token)> done) const;
+  // A token for the click, touch or key press handled now, from the surface that took it, so the compositor lets an
+  // app window of this shell come forward. A menu action runs after its popup is gone and the seat has forgotten
+  // it; the token then names a live surface of this shell, which the compositor needs to match the key's focus.
+  // `done` gets "" without xdg-activation.
+  void requestUserActivationToken(std::function<void(std::string token)> done) const;
+  // Runs `open` with the user's activation token when `userInput` asked for a window that is `windowOpen`, else at
+  // once with "". The window itself decides what a token does: it only brings an existing window forward.
+  void openWindowFromInput(bool userInput, bool windowOpen, std::function<void(std::string token)> open) const;
+  // A pressSerial of 0 is a keyboard or assistive activation: the panel's latest input serial backs the token.
+  void requestActivationTokenForPress(
+      std::string_view panelId, std::uint32_t pressSerial, std::function<void(std::string token)> done
+  ) const;
 
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
   [[nodiscard]] WaylandConnection* wayland() const noexcept;
@@ -272,6 +309,7 @@ private:
   void applyKeyboardRelaxation(LayerShellKeyboard mode);
   void addFocusGrabWhitelistSurfaces(FocusGrab& grab, wl_surface* excludedSurface);
   [[nodiscard]] bool isFocusGrabWhitelistSurface(wl_surface* surface) const;
+  [[nodiscard]] wl_surface* liveShellSurface() const;
   void deactivateOutsideClickHandlers();
   void applyAttachedReveal(float progress);
   void applyDetachedReveal(float progress);
@@ -288,6 +326,10 @@ private:
   void restSheetClip();
   // Grows or shrinks a detached card as one compositor clip on the open spring; false = no dsk surface.
   bool morphCardHeight(std::uint32_t target);
+  [[nodiscard]] InputRect modeCardRect(std::int32_t width, std::int32_t height) const;
+  void configureModeCardSlot(std::uint32_t backingWidth, std::uint32_t backingHeight);
+  void applyModeCardRect(InputRect rect);
+
   // Set while the surface opened with the compositor scale motion: the transform its close returns to.
   struct ScaleFrom {
     double scale;
@@ -333,6 +375,11 @@ private:
   [[nodiscard]] bool compositorTint() const;
   // The sheet tint alpha: the island tint, or the solid fill's alpha under reduce transparency.
   [[nodiscard]] float sheetTintAlpha() const;
+  // True when the active panel takes glass::content instead of the island glass.
+  [[nodiscard]] bool contentGlass() const;
+  [[nodiscard]] glass::Material sheetMaterial() const;
+  // Sends sheetMaterial's liquid and blur to the sheet surface.
+  void sendSheetGlass();
   // Sends the sheet tint to the compositor; `animate` runs it on the open spring.
   void sendSheetTint(bool animate = false);
   // The sheet and its content take the sheet's glass::tone.
@@ -378,16 +425,21 @@ private:
   CompositorPlatform* m_platform = nullptr;
   ConfigService* m_config = nullptr;
   RenderContext* m_renderContext = nullptr;
-  std::function<void(std::string)> m_openSettingsWindow;
+  std::function<void(std::string, std::string)> m_openSettingsWindow;
+  std::function<bool()> m_settingsWindowOpen;
   struct WindowPanel {
-    std::function<void(bool, wl_output*)> open;
+    std::function<void(bool, wl_output*, std::string)> open;
     std::function<void()> close;
+    std::function<bool()> isOpen;
   };
   std::unordered_map<std::string, WindowPanel> m_windowPanels;
+  void openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const;
+  // A geometry update may set the panel's pointer region: not during an outgoing drag, nor on a closing Shelf.
+  [[nodiscard]] bool mayRestoreInputRegion() const;
   std::function<void(std::string, std::string)> m_openWidgetSettings;
   std::function<bool(std::string)> m_openPluginSettings;
   std::function<void()> m_closeSettingsWindow;
-  std::function<void(std::string)> m_toggleSettingsWindow;
+  std::function<void(std::string, wl_output*, std::string)> m_toggleSettingsWindow;
   std::function<void()> m_closeDesktopWidgetsEditor;
   std::function<void(wl_output*, std::string_view, std::optional<AttachedPanelGeometry>)>
       m_attachedPanelGeometryCallback;
@@ -502,10 +554,28 @@ private:
     AnimationManager::Id animation = 0;
   };
   ContentFit m_contentFit;
+  struct ModeCardSlot {
+    std::int32_t maxWidth = 0;
+    std::int32_t maxHeight = 0;
+    std::int32_t bleedLeft = 0;
+    std::int32_t bleedTop = 0;
+    float anchorX = 0.5F;
+    float anchorY = 0.0F;
+    InputRect slot{};
+    InputRect current{};
+    std::int32_t preferredWidth = 0;
+    std::int32_t preferredHeight = 0;
+    std::int32_t targetWidth = 0;
+    std::int32_t targetHeight = 0;
+    AnimationManager::Id animation = 0;
+  };
+  std::optional<ModeCardSlot> m_modeCard;
+
   // Fill axes derive their visual size from the compositor-configured surface
   // size in buildScene; that math also needs the trailing shadow bleed.
   bool m_panelFillWidth = false;
   bool m_panelFillHeight = false;
+  bool m_outgoingDragInputSuspended = false;
   std::int32_t m_detachedBleedRight = 0;
   std::int32_t m_detachedBleedBottom = 0;
   float m_attachedBackgroundOpacity = 1.0F;

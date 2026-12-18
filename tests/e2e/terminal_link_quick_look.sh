@@ -21,16 +21,19 @@ trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true
 DBUS_SESSION_BUS_ADDRESS="$BUS" python3 -I "$ROOT/tests/e2e/mock_previewer.py" "$OUT/previewer.log" > "$OUT/previewer.out" 2>&1 &
 wait_for "the previewer mock did not start" grep -q ready "$OUT/previewer.out"
 
-# Every row is the link, so a click in the middle of the window lands on it whatever the padding and font.
+# One link wraps over the whole grid, so a click in the middle of the window lands on it whatever the width, padding
+# and font.
 note=$RUNTIME/note.txt
 echo hello > "$note"
 cat > "$RUNTIME/test-shell" <<SH
 #!/bin/sh
+printf '\033]8;;file://%s\033\\\\' "$note"
 i=0
-while [ \$i -lt 80 ]; do
-  printf '\033]8;;file://%s\033\\\\note-link-note-link-note-link-note-link-note-link-note-link-note-link-note-link\033]8;;\033\\\\\n' "$note"
+while [ \$i -lt 600 ]; do
+  printf 'note-link-'
   i=\$((i + 1))
 done
+printf '\033]8;;\033\\\\\n'
 echo ready > "$RUNTIME/printed"
 exec sleep 600
 SH

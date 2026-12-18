@@ -13,6 +13,7 @@
 #include "core/memory_pressure_poll_source.h"
 #include "core/timer_manager.h"
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -46,6 +47,9 @@ public:
 
   // Arguments after argv[0] that are not options are files or URIs to open. Returns the process exit code.
   int run(int argc, char* argv[]);
+  // An extra D-Bus service (e.g. FileManager1) starts without a window. Wait for its first request instead
+  // of synthesizing Activate; an explicit action or file still takes precedence.
+  int run(int argc, char* argv[], std::chrono::seconds serviceTimeout);
   // Call first in main(), before the app object exists: when the app already runs, it gets this launch and the
   // exit code returns, so a second launch builds no app members. Empty when this process must start the app.
   static std::optional<int> forwardToRunning(const std::string& appId, int argc, char* argv[]);
@@ -113,6 +117,7 @@ protected:
   // A launch with no files (first start or a forwarded launch). Default: raise the active window, else open one.
   virtual void activate(const std::string& activationToken);
   virtual void open(const std::vector<std::string>& uris, const std::string& activationToken);
+  virtual document_open_bus::Callbacks documentOpenCallbacks() { return {}; }
   // Opt in before run() for file opens from the host (for example, Finder).
   void acceptDocumentOpens(std::function<bool(const std::vector<std::string>&)> handler);
   [[nodiscard]] bool quitting() const { return m_lifecycle == Lifecycle::Quitting; }
@@ -140,7 +145,7 @@ protected:
 
 private:
   // Everything before the loop runs; an exit code when the process must end without the loop.
-  std::optional<int> start(int argc, char* argv[]);
+  std::optional<int> start(int argc, char* argv[], std::chrono::seconds serviceTimeout);
   void addStandardCommands();
   void routePointer(const PointerEvent& event);
   void routeKey(const KeyboardEvent& event);

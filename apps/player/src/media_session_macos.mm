@@ -12,7 +12,7 @@
 #include <vector>
 
 struct MediaSessionMacos::Impl {
-  MpvPlayer& player;
+  MpvPlayer* player;
   std::vector<std::pair<MPRemoteCommand*, id>> targets;
   id<NSObject> activity = nil;
   MPNowPlayingPlaybackState lastState = MPNowPlayingPlaybackStateUnknown;
@@ -24,7 +24,7 @@ struct MediaSessionMacos::Impl {
   bool lastHasPrevious = false;
   bool lastCanSeek = false;
 
-  explicit Impl(MpvPlayer& p) : player(p) {}
+  explicit Impl(MpvPlayer& p) : player(&p) {}
 
   void add(MPRemoteCommand* command, MPRemoteCommandHandlerStatus (^handler)(MPRemoteCommandEvent*)) {
     command.enabled = YES;
@@ -32,7 +32,7 @@ struct MediaSessionMacos::Impl {
   }
 
   [[nodiscard]] MPNowPlayingPlaybackState playbackState() const {
-    const MpvPlayer::State& s = player.state();
+    const MpvPlayer::State& s = player->state();
     if (s.idle) {
       return MPNowPlayingPlaybackStateStopped;
     }
@@ -42,21 +42,21 @@ struct MediaSessionMacos::Impl {
 
 MediaSessionMacos::MediaSessionMacos(MpvPlayer& player) : m_impl(std::make_unique<Impl>(player)) {
   MPRemoteCommandCenter* center = MPRemoteCommandCenter.sharedCommandCenter;
-  MpvPlayer* p = &player;
+  Impl* d = m_impl.get();
   using Status = MPRemoteCommandHandlerStatus;
   constexpr Status ok = MPRemoteCommandHandlerStatusSuccess;
-  m_impl->add(center.playCommand, ^Status(MPRemoteCommandEvent*) { p->setPaused(false); return ok; });
-  m_impl->add(center.pauseCommand, ^Status(MPRemoteCommandEvent*) { p->setPaused(true); return ok; });
-  m_impl->add(center.togglePlayPauseCommand, ^Status(MPRemoteCommandEvent*) { p->togglePause(); return ok; });
-  m_impl->add(center.stopCommand, ^Status(MPRemoteCommandEvent*) { p->stop(); return ok; });
-  m_impl->add(center.nextTrackCommand, ^Status(MPRemoteCommandEvent*) { p->next(); return ok; });
-  m_impl->add(center.previousTrackCommand, ^Status(MPRemoteCommandEvent*) { p->previous(); return ok; });
+  m_impl->add(center.playCommand, ^Status(MPRemoteCommandEvent*) { d->player->setPaused(false); return ok; });
+  m_impl->add(center.pauseCommand, ^Status(MPRemoteCommandEvent*) { d->player->setPaused(true); return ok; });
+  m_impl->add(center.togglePlayPauseCommand, ^Status(MPRemoteCommandEvent*) { d->player->togglePause(); return ok; });
+  m_impl->add(center.stopCommand, ^Status(MPRemoteCommandEvent*) { d->player->stop(); return ok; });
+  m_impl->add(center.nextTrackCommand, ^Status(MPRemoteCommandEvent*) { d->player->next(); return ok; });
+  m_impl->add(center.previousTrackCommand, ^Status(MPRemoteCommandEvent*) { d->player->previous(); return ok; });
   m_impl->add(center.changePlaybackPositionCommand, ^Status(MPRemoteCommandEvent* event) {
     const double seconds = ((MPChangePlaybackPositionCommandEvent*)event).positionTime;
-    if (!p->state().canSeekTo(seconds)) {
+    if (!d->player->state().canSeekTo(seconds)) {
       return MPRemoteCommandHandlerStatusCommandFailed;
     }
-    p->seekTo(seconds);
+    d->player->seekTo(seconds);
     return ok;
   });
   update(false);
@@ -72,9 +72,16 @@ MediaSessionMacos::~MediaSessionMacos() {
   info.playbackState = MPNowPlayingPlaybackStateStopped;
 }
 
+void MediaSessionMacos::select(MpvPlayer& player) {
+  if (&player != m_impl->player) {
+    m_impl->player = &player;
+    update(true);
+  }
+}
+
 void MediaSessionMacos::update(bool seeked) {
   Impl& d = *m_impl;
-  const MpvPlayer::State& s = d.player.state();
+  const MpvPlayer::State& s = d.player->state();
   MPRemoteCommandCenter* center = MPRemoteCommandCenter.sharedCommandCenter;
   const bool hasNext = !s.idle && s.queuePos + 1 < s.queueCount;
   const bool hasPrevious = !s.idle;

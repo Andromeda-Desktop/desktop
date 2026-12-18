@@ -3,6 +3,7 @@
 #include "core/animation.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
+#include "protocols/latest_request.h"
 #include "util/tracked.h"
 #include "workspace/displaced_workspace.h"
 #include "workspace/slide_mode.h"
@@ -81,6 +82,9 @@ namespace andromeda {
     [[nodiscard]] bool named() const { return m_named; }
     [[nodiscard]] size_t index() const { return m_index; }
     [[nodiscard]] bool active() const { return m_active; }
+    // A switch away and back is not uninterrupted ownership of an Open gesture.
+    [[nodiscard]] LatestRequest::Ticket activationTicket() const { return m_activationEpoch.ticket(); }
+    [[nodiscard]] bool activationCurrent(LatestRequest::Ticket ticket) const { return m_activationEpoch.current(ticket); }
     [[nodiscard]] const std::shared_ptr<const DisplacedWorkspace>& displacedWorkspace() const {
       return m_displacedWorkspace;
     }
@@ -347,6 +351,7 @@ namespace andromeda {
     size_t m_index = 0;
     bool m_named = false;
     bool m_active = false;
+    RequestEpoch m_activationEpoch;
     std::shared_ptr<const DisplacedWorkspace> m_displacedWorkspace;
     std::shared_ptr<WorkspaceLaunchAnchor> m_launchAnchor = std::make_shared<WorkspaceLaunchAnchor>();
     std::vector<View*> m_views;

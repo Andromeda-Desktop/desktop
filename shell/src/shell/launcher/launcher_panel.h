@@ -7,6 +7,7 @@
 #include "render/core/texture_handle.h"
 #include "shell/launcher/launcher_view.h"
 #include "shell/panel/panel.h"
+#include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "ui/signal.h"
 
@@ -30,6 +31,7 @@ class Glyph;
 class Image;
 class Input;
 class Label;
+class Node;
 class LauncherResultAdapter;
 class LauncherAppGridAdapter;
 class LauncherStartCardAdapter;
@@ -77,6 +79,14 @@ public:
   void setCopiedActivationCallback(std::function<void(bool isImage)> callback) { m_onCopiedActivation = std::move(callback); }
 
   void setOnAppLaunchCallback(std::function<void()> callback) { m_onAppLaunch = std::move(callback); }
+  // The default Files app and the action that opens a new window of it, for the Start footer's folder button.
+  struct DefaultApp {
+    DesktopEntry entry;
+    std::optional<DesktopAction> action;
+  };
+  void setDefaultFilesResolver(std::function<std::optional<DefaultApp>()> resolver) {
+    m_defaultFiles = std::move(resolver);
+  }
   // Open windows of the app behind a desktop entry path, for the top hit's subtitle.
   void setWindowCounter(std::function<std::size_t(const std::string&)> counter) { m_windowCounter = std::move(counter); }
   // "Add to Desktop" in the app menu (shown while desktop icons are on) and app drags dropped on the desktop.
@@ -132,6 +142,7 @@ private:
   void refreshResults();
   void activateAt(std::size_t index);
   void activateNewWindow(std::size_t index);
+  void openDefaultFiles(const Node& source);
   void activateSelected();
   bool handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers);
   void applyEmptyState();
@@ -259,6 +270,7 @@ private:
     Flex* startAllHead = nullptr;
     Button* startViewButton = nullptr;
     Button* startBack = nullptr;
+    Button* startFiles = nullptr;
     VirtualGridView* startCardGrid = nullptr;
     Label* startName = nullptr;
     Label* startInitials = nullptr;
@@ -397,6 +409,7 @@ private:
   Signal<>::ScopedConnection m_togglePaletteConn;
   std::function<void(bool isImage)> m_onCopiedActivation;
   std::function<void()> m_onAppLaunch;
+  std::function<std::optional<DefaultApp>()> m_defaultFiles;
   std::function<std::size_t(const std::string&)> m_windowCounter;
   std::function<void(const std::filesystem::path&)> m_addToDesktop;
   // An app row pressed and dragged out of the launcher becomes a system drag of its .desktop file (text/uri-list),

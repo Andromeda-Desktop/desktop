@@ -869,7 +869,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command settingsOpen{
         "settings-open",
-        "Open the settings window, or focus it if already open, optionally at a specific section",
+        "Open Settings; an existing window moves only for a user click, not for this command; optionally open a section",
         {},
         {},
         {},
@@ -899,7 +899,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command settingsToggle{
         "settings-toggle",
-        "Toggle the settings window, optionally at a specific section",
+        "Close focused Settings if idle on this output; otherwise open it. With context, request a section instead",
         {},
         {},
         {},

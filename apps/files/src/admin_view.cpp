@@ -65,7 +65,7 @@ void AdminView::start() {
   if (m_process != nullptr && m_process->session().phase() != AdminSession::Phase::Failed) {
     return;
   }
-  m_process = std::make_unique<AdminProcess>([this, alive = std::weak_ptr<bool>(m_alive)] {
+  m_process = std::make_shared<AdminProcess>([this, alive = std::weak_ptr<bool>(m_alive)] {
     // The session changes phase inside its own calls: act after they return.
     DeferredCall::callLater([this, alive] {
       if (!alive.expired()) {
@@ -114,15 +114,19 @@ void AdminView::open(const fs::path& dir, bool navigate) {
                                });
 }
 
-void AdminView::change(nlohmann::json op, std::string done, std::function<void(const std::string& error)> then) {
+void AdminView::change(nlohmann::json op, std::string done, std::function<void(const std::string& error)> then,
+                       bool finishDetached) {
   start();
   m_process->session().request(std::move(op), [this, alive = std::weak_ptr<bool>(m_alive), done = std::move(done),
-                                               then = std::move(then)](const nlohmann::json& reply) {
-    if (alive.expired()) {
-      return;
-    }
+                                               then = std::move(then), owner = finishDetached ? m_process : nullptr](const nlohmann::json& reply) {
+    // A transfer remains owned by its helper after this window closes. Release the helper after its reply stack.
+    if (owner) DeferredCall::callLater([owner] {});
     const bool ok = reply.value("ok", false);
     const std::string error = ok ? std::string() : reply.value("error", i18n::tr("files.admin.change-failed"));
+    if (alive.expired()) {
+      if (owner && then) then(error);
+      return;
+    }
     kLog.debug("admin {} {}", done, ok ? "ok" : error);
     m_host.toast(ok ? done : error);
     if (then) {
@@ -157,11 +161,13 @@ void AdminView::remove(const std::vector<fs::path>& paths) {
                   paths.size() == 1 ? paths.front().filename().string() : i18n::trp("files.job.items", static_cast<long>(paths.size()))));
 }
 
-void AdminView::transfer(const std::vector<fs::path>& sources, const fs::path& dest, bool move) {
+void AdminView::transfer(const std::vector<fs::path>& sources, const fs::path& dest, bool move,
+                         std::function<void(const std::string& error)> done) {
+  const bool settleDetached = static_cast<bool>(done);
   change({{"op", move ? "move" : "copy"}, {"sources", pathList(sources)}, {"dest", dest.string()}},
          i18n::tr(move ? "files.admin.moved" : "files.admin.copied", "items",
                   sources.size() == 1 ? sources.front().filename().string()
-                                      : i18n::trp("files.job.items", static_cast<long>(sources.size()))));
+                                      : i18n::trp("files.job.items", static_cast<long>(sources.size()))), std::move(done), settleDetached);
 }
 
 void AdminView::chmod(const std::vector<fs::path>& paths, std::uint32_t mode, std::uint32_t mask, bool recursive,

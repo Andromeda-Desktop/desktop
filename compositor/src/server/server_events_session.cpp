@@ -217,11 +217,15 @@ namespace andromeda {
     if (next == from) {
       return true;
     }
+    invalidateUtilityShortcut();
+    m_sessionActivityEpoch.advance();
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
       m_restartLockEscape = nullptr;
     }
     if (!locked(from) && locked(next)) {
+      // Focus authority granted before lock may never become current on unlock.
+      m_activationLockEpoch.advance();
       m_lockFocusOutput.clear();
       if (View* focused = View::fromSurface(m_seat->wlr()->keyboard_state.focused_surface)) {
         if (Workspace* workspace = focused->workspace(); workspace != nullptr && workspace->group() != nullptr) {
@@ -264,6 +268,7 @@ namespace andromeda {
     } else {
       m_activity = next;
       if (locked(from) && !locked(next)) {
+        m_activationLockEpoch.advance();
         leaveLock();
         promptLayerShellAccess();
       }
@@ -427,6 +432,7 @@ namespace andromeda {
   void Server::onLayerKeyboardFocusChange(wl_listener* listener, void* /*data*/) {
     Server* self;
     self = wl_container_of(listener, self, m_layerKeyboardFocusChange);
+    self->invalidateUtilityShortcut();
     self->scheduleIpcLayersEvent();
   }
 

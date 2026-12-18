@@ -7,6 +7,7 @@
 #include "config/config_types.h"
 #include "shell/settings/settings_registry.h"
 
+#include <fontconfig/fontconfig.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -221,6 +222,18 @@ int main(int argc, char** argv) {
   ::setenv("XDG_DATA_HOME", "/nonexistent-home/.local/share", 1);
   ::setenv("XDG_DATA_DIRS", "/nonexistent-data", 1);
   ::unsetenv("XDG_PICTURES_DIR");
+  // No installed fonts: the weight row then exposes the regular fallback and the configured weight.
+  FcConfig* const emptyFonts = FcConfigCreate();
+  if (emptyFonts == nullptr) {
+    std::println(stderr, "could not create isolated font catalog");
+    return 1;
+  }
+  const bool installed = FcConfigSetCurrent(emptyFonts);
+  FcConfigDestroy(emptyFonts);
+  if (!installed) {
+    std::println(stderr, "could not install isolated font catalog");
+    return 1;
+  }
   const std::vector<std::string_view> args(argv + 1, argv + argc);
   if (args.size() == 2 && args[0] == "--write-fixture") {
     std::ofstream out{std::string(args[1]), std::ios::trunc};

@@ -832,6 +832,12 @@ file_glyph = 40.0  # file symbol while a cell has no thumbnail
 cell_hover = 0.10  # accent fill alpha under a hovered cell
 cell_selected = 0.20  # accent fill alpha under a selected cell
 cell_selected_border = 0.65
+rail_width = 144.0  # expanded browse: the places rail beside the grid
+wide_width = 600.0  # expanded browse: the rail shows from this panel width, a places menu below it
+browse_tile_width = 126.0  # expanded browse grid: minimum tile width (columns follow the panel width)
+browse_tile_height = 104.0
+browse_icon = 36.0  # expanded browse tile: file symbol
+browse_search_max = 232.0  # expanded browse: the search pill's widest size
 
 [component.taskbar]
 stack_plate_radius = 6.0  # the stacked plate behind a grouped app, on a 24 px icon (board desktop-layouts v2)

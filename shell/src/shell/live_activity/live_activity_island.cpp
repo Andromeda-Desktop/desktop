@@ -9,6 +9,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "shell/live_activity/island_date.h"
 #include "calendar/calendar_service.h"
 #include "clipboard/clipboard_service.h"
 #include "dbus/mpris/mpris_art.h"
@@ -182,22 +183,32 @@ namespace {
     return {buffer.data(), n};
   }
 
-  std::string fullDateText() {
+  std::tm localToday() {
     const std::time_t now = std::time(nullptr);
     std::tm local{};
     localtime_r(&now, &local);
-    std::array<char, 64> buffer{};
-    const std::size_t n = std::strftime(buffer.data(), buffer.size(), "%A, %-d %B", &local);
-    return {buffer.data(), n};
+    return local;
   }
 
-  std::string dateText() {
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-    localtime_r(&now, &local);
-    std::array<char, 32> buffer{};
-    const std::size_t n = std::strftime(buffer.data(), buffer.size(), "%a %-d %b", &local);
-    return {buffer.data(), n};
+  using island_date::localText;
+  using island_date::nepaliToday;
+
+  // "Wednesday, 16 December", or "Wednesday, 1 Poush 2083" in B.S.
+  std::string fullDateText(bool nepali) {
+    const std::tm local = localToday();
+    if (const auto bs = nepaliToday(nepali, local)) {
+      return std::format("{}, {} {} {}", localText("%A", local), bs->day, bikram_sambat::monthName(bs->month), bs->year);
+    }
+    return localText("%A, %-d %B", local);
+  }
+
+  // "Wed 16 Dec", or "Wed 1 Poush" in B.S.
+  std::string dateText(bool nepali) {
+    const std::tm local = localToday();
+    if (const auto bs = nepaliToday(nepali, local)) {
+      return std::format("{} {} {}", localText("%a", local), bs->day, bikram_sambat::monthName(bs->month));
+    }
+    return localText("%a %-d %b", local);
   }
 
   float lerp(float a, float b, float t) { return a + (b - a) * t; }
@@ -211,17 +222,6 @@ namespace {
   }
   float restPillHeight(const CenterIslandSpace& space, float scale) {
     return std::min(space.height / scale, static_cast<float>(kHeight));
-  }
-
-  // Day number under the weekday caption (MON / 2) in the lane pill.
-  std::string laneDateText(const char* format) {
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-    localtime_r(&now, &local);
-    std::array<char, 32> buffer{};
-    std::string out(buffer.data(), std::strftime(buffer.data(), buffer.size(), format, &local));
-    std::ranges::transform(out, out.begin(), [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
-    return out;
   }
 
   // Minutes over seconds, stacked like the vertical bar clock.
@@ -322,7 +322,11 @@ void LiveActivityIsland::setExtraSources(
 std::string LiveActivityIsland::clockText() const {
   // Concept C clock island: "Wed 18 Nov 20:04" (the mockup's double space renders as one), the time in the user's
   // 12/24 h format.
-  return dateText() + " " + clockTime();
+  return dateText(nepaliCalendar()) + " " + clockTime();
+}
+
+bool LiveActivityIsland::nepaliCalendar() const {
+  return m_config != nullptr && m_config->config().controlCenter.calendarTab.nepaliCalendar;
 }
 
 std::string LiveActivityIsland::clockTime() const {
@@ -1557,6 +1561,8 @@ void LiveActivityIsland::finishReveal(Instance& inst) {
   if (inst.morph.shown() != Face::Banner && inst.dragOffset != 0.0F && !inst.dragSpring) {
     applyBannerOffset(inst, 0.0F);
   }
+  // A settled Rest hands its media bars to the compositor loop now; prepareFrame runs only on the next content change.
+  syncBarShapes(inst);
 }
 
 void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool needsLayout) {
@@ -2316,10 +2322,11 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   ));
   inst.weekday->setVisible(lane && clock && !timed);
   if (lane) {
-    inst.weekday->setText(laneDateText("%a"));
-    inst.date->setText(timed ? stackedElapsedText(*m_activity->since) : laneDateText("%-d"));
+    const auto date = island_date::laneDate(nepaliCalendar(), localToday());
+    inst.weekday->setText(date.weekday);
+    inst.date->setText(timed ? stackedElapsedText(*m_activity->since) : date.day);
   } else {
-    inst.date->setText(dateText() + " ");
+    inst.date->setText(dateText(nepaliCalendar()) + " ");
     inst.time->setText(timed ? elapsedText(*m_activity->since) : clockTime());
   }
   inst.divider->setVisible(mic || camera || screen);
@@ -2438,7 +2445,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
 
   // Idle hover face.
   inst.idleTime->setText(timeText());
-  inst.idleDate->setText(fullDateText());
+  inst.idleDate->setText(fullDateText(nepaliCalendar()));
   std::string event;
   if (m_calendar != nullptr && m_calendar->enabled() && m_calendar->hasData()) {
     const auto now = std::chrono::system_clock::now();

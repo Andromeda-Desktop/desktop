@@ -38,7 +38,13 @@ ContextMenuPopup::~ContextMenuPopup() {
 }
 
 void ContextMenuPopup::open(ContextMenuPopupRequest request) {
+  const auto alive = m_alive;
   close();
+  if (!*alive || isOpen()) {
+    return; // The dismissal callback destroyed this owner or opened a replacement.
+  }
+  m_openEpoch.advance();
+  const auto epoch = m_openEpoch.ticket();
 
   // maxVisible caps the popup viewport; all entries remain reachable via scroll.
   const std::size_t maxVisible =
@@ -261,7 +267,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
     }
   });
 
-  m_surface->setDismissedCallback([self] { self->deferClose(); });
+  m_surface->setDismissedCallback([self] { self->deferClose(true); });
 
   // The grabbing popup needs keyboard focus before it maps, or ESC cannot reach it.
   if (request.parent.surface != nullptr) {
@@ -270,6 +276,10 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   }
 
   const bool initialized = m_surface->initialize(request.parent, popupCfg);
+  // Wayland initialization pumps events and can close or replace the popup.
+  if (!*alive || !m_openEpoch.current(epoch)) {
+    return;
+  }
   if (!initialized) {
     kLog.warn("failed to create context menu popup");
     restoreParentKeyboardInteractivity();
@@ -284,27 +294,25 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
 }
 
 void ContextMenuPopup::fadeOut(std::function<void()> then) {
+  m_animations.cancel(m_scaleAnim);
+  m_animations.cancel(m_opacityAnim);
+  m_scaleAnim = m_opacityAnim = 0;
   if (m_opacity <= 0.01F || m_surface == nullptr) {
-    // Already out (a submenu's activation reaches its faded parent): no spring would run to call `then`.
+    // An animation that hasn't painted yet has nothing to fade.
     if (then) {
       DeferredCall::callLater(std::move(then));
     }
     return;
   }
-  m_animations.cancel(m_scaleAnim);
-  m_animations.cancel(m_opacityAnim);
-  m_scaleAnim = 0;
-  // Held here, not only in the spring: a dismiss during the fade (close) still runs it.
-  m_pendingAction = std::move(then);
   m_opacityAnim = m_animations.animateSpring(
       m_opacity, 0.0F, Style::spring(Tokens::springFadeOut),
       [this](float v) {
         m_opacity = v;
         applyTransform();
       },
-      [this] {
+      [this, then = std::move(then)]() mutable {
         m_opacityAnim = 0;
-        if (auto then = std::exchange(m_pendingAction, {})) {
+        if (then) {
           DeferredCall::callLater(std::move(then)); // out of the animation tick: the action may close this popup
         }
       }
@@ -313,11 +321,32 @@ void ContextMenuPopup::fadeOut(std::function<void()> then) {
 }
 
 void ContextMenuPopup::close() {
-  const bool wasOpen = m_surface != nullptr;
-  m_closing = false;
-  if (auto then = std::exchange(m_pendingAction, {})) {
-    DeferredCall::callLater(std::move(then)); // chosen before the dismiss: it still runs
+  // An item already picked still runs when the owner closes the menu during the fade; a dismissal cancels it.
+  auto pending = std::exchange(m_pendingActivation, std::nullopt);
+  const bool keep = pending.has_value() && m_closing && !m_dismissRequested && !m_compositorDismissed
+      && pending->accepted() && pending->onActivate;
+  const std::weak_ptr<bool> alive = m_alive;
+  const LatestRequest::Ticket epoch{m_openEpoch.ticket().id + 1};
+  closeChain();
+  if (!keep) {
+    return;
   }
+  DeferredCall::callLater([this, alive, epoch, pending = std::move(*pending)] {
+    const auto token = alive.lock();
+    if (token != nullptr && *token && m_openEpoch.current(epoch)) {
+      pending.onActivate(pending.entry);
+    }
+  });
+}
+
+void ContextMenuPopup::closeChain() {
+  const bool wasOpen = m_surface != nullptr;
+  if (wasOpen) {
+    m_openEpoch.advance();
+  }
+  m_closing = false;
+  m_dismissRequested = false;
+  m_compositorDismissed = false;
   m_animations.cancelAll();
   m_scaleAnim = m_opacityAnim = 0;
   // xdg_popup: the topmost popup goes first.
@@ -350,58 +379,76 @@ void ContextMenuPopup::applyTransform() {
   }
 }
 
-void ContextMenuPopup::deferActivation(ContextMenuControlEntry entry) {
-  auto* self = this;
-  const std::weak_ptr<bool> alive = m_alive;
-  auto onActivate = m_onActivate;
-  // A submenu's activation passing up the chain: the leaf already faded, so close and run at once.
-  if (m_closing) {
-    DeferredCall::callLater([self, alive, onActivate = std::move(onActivate), entry = std::move(entry)] {
-      const auto token = alive.lock();
-      if (token == nullptr || !*token) {
-        return;
-      }
-      self->close();
-      if (onActivate) {
-        onActivate(entry);
-      }
-    });
-    return;
-  }
-  // The menu chain fades out (spring.fade_out) and takes no input meanwhile; then it closes and the action runs.
-  ContextMenuPopup* root = this;
+ContextMenuPopup* ContextMenuPopup::rootMenu() noexcept {
+  auto* root = this;
   while (root->m_parentMenu != nullptr && root->m_parentMenu->isOpen()) {
     root = root->m_parentMenu;
   }
-  for (ContextMenuPopup* menu = root; menu != nullptr && menu->isOpen(); menu = menu->m_child.get()) {
+  return root;
+}
+
+void ContextMenuPopup::deferActivation(ContextMenuControlEntry entry) {
+  auto* root = rootMenu();
+  if (!isOpen() || m_closing || m_dismissRequested || root->m_closing || root->m_dismissRequested) {
+    return;
+  }
+  const std::weak_ptr<bool> alive = root->m_alive;
+  const auto epoch = root->m_openEpoch.ticket();
+  const std::weak_ptr<bool> sourceAlive = m_alive;
+  const auto sourceEpoch = m_openEpoch.ticket();
+  auto onActivate = root->m_onActivate;
+
+  // Fade the whole chain, but let the original root close it once, topmost first.
+  for (auto* menu = root; menu != nullptr && menu->isOpen(); menu = menu->m_child.get()) {
     menu->m_closing = true;
-    if (menu != this) {
+    if (menu != root) {
       menu->fadeOut({});
     }
   }
-  fadeOut([self, alive, onActivate = std::move(onActivate), entry = std::move(entry)] {
+  root->m_pendingActivation = PendingActivation{
+      .source = this,
+      .sourceAlive = sourceAlive,
+      .sourceEpoch = sourceEpoch,
+      .onActivate = std::move(onActivate),
+      .entry = std::move(entry),
+  };
+  root->fadeOut([root, alive, epoch] {
     const auto token = alive.lock();
-    if (token == nullptr || !*token) {
+    if (token == nullptr || !*token || !root->m_openEpoch.current(epoch) || root->m_dismissRequested) {
       return;
     }
-    // Close before running the action. The action may open another popup (e.g. the
-    // color picker for a "Custom" entry); that popup must be created against the
-    // now-topmost parent, and this menu cannot be destroyed while it still has a
-    // child popup on top. Activating first violates the xdg_popup topmost rule.
-    self->close();
-    if (onActivate) {
-      onActivate(entry);
+    const auto pending = std::exchange(root->m_pendingActivation, std::nullopt);
+    const bool accepted = pending.has_value() && pending->accepted();
+    // Run only after closing the grabbed chain. The action may open another popup.
+    const LatestRequest::Ticket justClosed{epoch.id + 1};
+    root->closeChain();
+    if (*token && root->m_openEpoch.current(justClosed) && accepted && pending->onActivate) {
+      pending->onActivate(pending->entry);
     }
   });
 }
 
-void ContextMenuPopup::deferClose() {
-  auto* self = this;
-  const std::weak_ptr<bool> alive = m_alive;
-  DeferredCall::callLater([self, alive] {
+bool ContextMenuPopup::PendingActivation::accepted() const {
+  const auto alive = sourceAlive.lock();
+  return alive != nullptr && *alive && source->m_openEpoch.current(sourceEpoch);
+}
+
+void ContextMenuPopup::deferClose(bool compositorDismissal) {
+  // A compositor dismissal of a submenu during an activation cancels the whole fading chain.
+  auto* target = m_closing ? rootMenu() : this;
+  // popup_done takes effect immediately, even if the close is already queued
+  // behind keyboard navigation. Escape keeps its original queue ordering.
+  target->m_compositorDismissed |= compositorDismissal;
+  if (target->m_dismissRequested) {
+    return;
+  }
+  target->m_dismissRequested = true;
+  const std::weak_ptr<bool> alive = target->m_alive;
+  const auto epoch = target->m_openEpoch.ticket();
+  DeferredCall::callLater([target, alive, epoch] {
     const auto token = alive.lock();
-    if (token != nullptr && *token) {
-      self->close();
+    if (token != nullptr && *token && target->m_openEpoch.current(epoch)) {
+      target->close();
     }
   });
 }
@@ -428,7 +475,7 @@ bool ContextMenuPopup::onPointerEvent(const PointerEvent& event) {
   if (!isOpen()) {
     return false;
   }
-  if (m_closing) {
+  if (m_closing || m_dismissRequested) {
     return true;
   }
   if (m_child != nullptr && m_child->isOpen() && m_child->onPointerEvent(event)) {
@@ -534,7 +581,7 @@ bool ContextMenuPopup::onPointerEvent(const PointerEvent& event) {
 }
 
 void ContextMenuPopup::onKeyboardEvent(const KeyboardEvent& event) {
-  if (!isOpen() || !event.pressed || event.preedit || m_closing) {
+  if (!isOpen() || !event.pressed || event.preedit || m_closing || m_dismissRequested) {
     return;
   }
 
@@ -561,9 +608,10 @@ void ContextMenuPopup::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_onNavigate && (left || KeybindMatcher::matches(KeybindAction::Right, sym, modifiers))) {
     const std::weak_ptr<bool> alive = m_alive;
-    DeferredCall::callLater([alive, onNavigate = m_onNavigate, delta = left ? -1 : 1] {
+    const auto epoch = m_openEpoch.ticket();
+    DeferredCall::callLater([this, alive, epoch, onNavigate = m_onNavigate, delta = left ? -1 : 1] {
       const auto token = alive.lock();
-      if (token != nullptr && *token) {
+      if (token != nullptr && *token && m_openEpoch.current(epoch) && !m_compositorDismissed) {
         onNavigate(delta);
       }
     });
@@ -647,7 +695,8 @@ bool ContextMenuPopup::canOpenSubmenu(std::size_t index) const {
 }
 
 void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
-  if (m_menu == nullptr || m_surface == nullptr || !canOpenSubmenu(index) || m_childIndex == index) {
+  if (m_menu == nullptr || m_surface == nullptr || m_closing || m_dismissRequested ||
+      rootMenu()->m_dismissRequested || !canOpenSubmenu(index) || m_childIndex == index) {
     return;
   }
   closeSubmenu();
@@ -661,6 +710,9 @@ void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
   m_loadSubmenu(m_entries[index].id, [this, alive, ticket, index, fromKeyboard](std::vector<ContextMenuControlEntry> rows) {
     const auto token = alive.lock();
     if (token == nullptr || !*token || !m_childRequest.current(ticket)) {
+      return;
+    }
+    if (m_dismissRequested || rootMenu()->m_dismissRequested) {
       return;
     }
     if (rows.empty() || m_closing) {
@@ -682,12 +734,6 @@ void ContextMenuPopup::showSubmenu(
   m_child->setShadowConfig(m_shadowConfig);
   m_child->setSubmenuLoader(m_loadSubmenu, m_submenuClosed);
   const std::weak_ptr<bool> alive = m_alive;
-  m_child->setOnActivate([this, alive](const ContextMenuControlEntry& entry) {
-    const auto token = alive.lock();
-    if (token != nullptr && *token) {
-      deferActivation(entry);
-    }
-  });
   // A submenu closed on its own (Left, dismiss) lets the same row open it again on the next hover.
   m_child->setOnDismissed([this, alive] {
     const auto token = alive.lock();

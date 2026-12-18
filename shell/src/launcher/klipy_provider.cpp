@@ -366,7 +366,7 @@ std::string KlipyProvider::previewGif(const LauncherResult& result) {
 
 bool KlipyProvider::activate(const LauncherResult& result) {
   if (result.id == kSetupId) {
-    PanelManager::instance().openSettingsWindow("launcher");
+    PanelManager::instance().openSettingsWindow("launcher", true);
     // Close through the done callback with nothing copied, so auto-paste does not fire.
     if (m_onActivationDone) {
       m_onActivationDone(result.id, false);

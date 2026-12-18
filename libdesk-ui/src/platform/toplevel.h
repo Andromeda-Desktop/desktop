@@ -24,6 +24,8 @@ struct ToplevelSurfaceConfig {
   // Only while the window is free: maximized and fullscreen windows have none.
   std::uint32_t resizeMargin = 0;
   std::string parentWindow;
+  std::function<void()> closeRequested; // before platform close dispatch is deferred
+  std::function<void()> parentLost; // only for an imported parent lost by the compositor
   // A compositor that owns the frame reports its effective client radius, already in logical pixels.
   // On other platforms no callback fires and the window keeps its own clip.
   bool contentCard = false;
@@ -92,7 +94,7 @@ public:
   // over it. An empty or foreign-form handle leaves the window unparented.
   virtual void setParentWindow(std::string_view handle) = 0;
   // ready gets this window's handle in the portal form, at once when known, else from the event loop; "" when the
-  // window system cannot export windows. Only the last pending ready runs.
+  // window system cannot export windows. Each pending callback gets the exported handle while the surface lives.
   virtual void exportHandle(std::function<void(const std::string& handle)> ready) = 0;
   // Secure: screen capture shows the window blank. False when the window system cannot do it.
   virtual bool setCaptureSecure(bool secure) = 0;
@@ -110,4 +112,6 @@ public:
 
   // Returns the leading inset for the host's window buttons, or 0 for client controls. Pass 0 to hide.
   [[nodiscard]] virtual float setNativeWindowControls(float /*headerHeight*/) { return 0.0F; }
+  // A native close is waiting for delivery to the application, which can still refuse it.
+  [[nodiscard]] virtual bool closePending() const noexcept { return false; }
 };

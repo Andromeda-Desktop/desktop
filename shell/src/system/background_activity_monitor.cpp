@@ -84,8 +84,8 @@ BackgroundActivityMonitor::BackgroundActivityMonitor(
 )
     : m_activity(activity), m_actions(actions), m_state(state), m_notifications(notifications), m_hooks(std::move(hooks)) {
   m_notifications.addInternalActionCallback(
-      [this](std::uint32_t id, const std::string& action, const std::string& /*token*/, const std::string& /*sender*/) {
-        onAction(id, action);
+      [this](std::uint32_t id, const std::string& action, const std::string& token, const std::string& /*sender*/) {
+        onAction(id, action, token);
       }
   );
 }
@@ -435,7 +435,7 @@ void BackgroundActivityMonitor::notify(std::vector<Finding> findings) {
   }
 }
 
-void BackgroundActivityMonitor::onAction(std::uint32_t id, const std::string& action) {
+void BackgroundActivityMonitor::onAction(std::uint32_t id, const std::string& action, const std::string& activationToken) {
   const auto it = m_posted.find(id);
   if (it == m_posted.end()) {
     return;
@@ -452,7 +452,7 @@ void BackgroundActivityMonitor::onAction(std::uint32_t id, const std::string& ac
   for (const auto& finding : findings) {
     if (action == "show" || action == "default") {
       if (m_hooks.showActivity) {
-        m_hooks.showActivity(finding.rowKey);
+        m_hooks.showActivity(finding.rowKey, activationToken);
       }
       return; // one window for the whole group
     }

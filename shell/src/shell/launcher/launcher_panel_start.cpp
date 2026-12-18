@@ -7,7 +7,6 @@
 #include "dbus/accounts/accounts_service.h"
 #include "i18n/i18n.h"
 #include "shell/dock/pinned_apps.h"
-#include "system/default_apps.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/virtual_grid_view.h"
@@ -293,8 +292,11 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
       .ellipsize = TextEllipsize::End,
       .flexGrow = 1.0F,
   }));
-  const auto iconButton = [scale](std::string glyph, std::string tooltip, std::function<void()> onClick) {
+  const auto iconButton = [scale](
+                              Button** out, std::string glyph, std::string tooltip, std::function<void()> onClick
+                          ) {
     return ui::button({
+        .out = out,
         .glyph = std::move(glyph),
         .glyphSize = Tokens::sizeSymbol * scale,
         .variant = ButtonVariant::Ghost,
@@ -305,23 +307,15 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
         .onClick = std::move(onClick),
     });
   };
-  row->addChild(iconButton("folder", i18n::tr("launcher.start.files"), [this] {
-    const std::string id = default_apps::effectiveDefault(default_apps::Category::FileManager);
-    const auto it = std::ranges::find_if(m_allResults, [&id](const LauncherResult& r) {
-      return !id.empty() && r.desktopActionId.empty() && r.desktopEntryPath.ends_with("/" + id);
-    });
-    if (it != m_allResults.end()) {
-      const auto index = std::ranges::find(m_results, it->id, &LauncherResult::id);
-      if (index != m_results.end()) {
-        activateAt(static_cast<std::size_t>(index - m_results.begin()));
-      }
+  row->addChild(iconButton(&m_ui.startFiles, "folder", i18n::tr("launcher.start.files"), [this] {
+    if (m_ui.startFiles != nullptr) {
+      openDefaultFiles(*m_ui.startFiles);
     }
   }));
-  row->addChild(iconButton("settings", i18n::tr("launcher.start.settings"), [] {
-    PanelManager::instance().close();
-    PanelManager::instance().openSettingsWindow();
+  row->addChild(iconButton(nullptr, "settings", i18n::tr("launcher.start.settings"), [] {
+    PanelManager::instance().openSettingsWindow({}, true);
   }));
-  row->addChild(iconButton("power", i18n::tr("launcher.start.power"), [this] { showSessionActions(); }));
+  row->addChild(iconButton(nullptr, "power", i18n::tr("launcher.start.power"), [this] { showSessionActions(); }));
   footer->addChild(std::move(row));
   container->addChild(std::move(footer));
   setRoot(std::move(container));

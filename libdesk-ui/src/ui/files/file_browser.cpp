@@ -453,7 +453,9 @@ struct FileBrowser::Ui {
   Flex* pathRow = nullptr;
   Node* pathBar = nullptr;  // the rule and the bar: hidden in the immersive Gallery (mockup section 15)
   Node* pathRule = nullptr;
+  bool showEmptyDropHint = true;
   bool pathBarWanted = false;
+  bool pathBarAbove = false;
   Flex* crumbRow = nullptr; // split pane only
   Label* status = nullptr;
   Flex* selChip = nullptr; // "N selected" and its clear button, in place of the crumbs while items are selected
@@ -650,6 +652,7 @@ namespace {
     float iconWidth = 0.0F;
     std::size_t hostBegin = 1; // tools children [hostBegin, hostEnd) are the host's; the last child is sort
     std::size_t hostEnd = 1;
+    bool keepFirstAction = false;
 
     void setCollapsed(bool collapsed) {
       if (search == nullptr || *search == nullptr || collapsed == m_collapsed) {
@@ -702,6 +705,14 @@ namespace {
         return;
       }
       show(t, true);
+      // A picker action can shed its label before it yields the entire button.
+      // Use the button's full measured width on every pass so resizing back restores
+      // the translated label. The button keeps its accessible name and tooltip.
+      Button* action = keepFirstAction && hostEnd > hostBegin ? dynamic_cast<Button*>(kids[hostBegin].get()) : nullptr;
+      Label* caption = action && action->glyph() ? action->label() : nullptr;
+      if (caption) {
+        show(caption, true);
+      }
       std::vector<float> widths(kids.size(), 0.0F);
       std::vector<bool> shown(kids.size(), true);
       for (std::size_t i = 0; i < kids.size(); ++i) {
@@ -730,16 +741,24 @@ namespace {
         order.push_back(kids.size() - 1); // sort
       }
       order.push_back(kSearch);
-      if (hostEnd > hostBegin) {
+      if (hostEnd > hostBegin && !keepFirstAction) {
         order.push_back(hostBegin);
       }
       order.push_back(0); // the view switch
+      if (hostEnd > hostBegin && keepFirstAction) {
+        order.push_back(hostBegin);
+      }
       for (const std::size_t step : order) {
         if (total() <= width) {
           break;
         }
         if (step == kSearch) {
           collapsed = true;
+        } else if (step == hostBegin && caption) {
+          show(caption, false);
+          widths[step] = action->measure(renderer, {}).width;
+          // Below two buttons, the search can still be opened with Ctrl+F.
+          shown[step] = widths[step] <= width;
         } else if (step < kids.size()) {
           shown[step] = false;
         }
@@ -758,7 +777,9 @@ namespace {
   };
 } // namespace
 
-std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
+std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() { return buildHeaderAccessory(false); }
+
+std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   const float s = m_ui->scale;
   // Right-aligned in the header; its minimum keeps the search at search_width_min (the header ellipsizes the title
   // only past that). The tools fold away first (HeaderAccessory).
@@ -838,6 +859,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() {
   }
   tools->addChild(std::move(views));
   refreshViewButtons();
+  row->keepFirstAction = keepFirstAction;
   row->hostBegin = tools->children().size();
   if (m_host.headerButtons) {
     m_host.headerButtons(*tools, s);
@@ -1594,6 +1616,8 @@ void FileBrowser::refreshSidebar() {
   }
 }
 
+void FileBrowser::setPathBarAbove(bool above) { m_ui->pathBarAbove = above; }
+
 std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   const float s = m_ui->scale;
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
@@ -1941,8 +1965,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
 
   auto rule = ui::separator({.gradientEdges = false});
   m_ui->pathBarWanted = pathBar;
-  rule->setVisible(pathBar && m_options.view != View::Gallery);
-  m_ui->pathRule = content->addChild(std::move(rule));
+  rule->setVisible(pathBar && (m_ui->pathBarAbove || m_options.view != View::Gallery));
+  m_ui->pathRule = m_ui->pathBarAbove ? content->insertChildAt(0, std::move(rule)) : content->addChild(std::move(rule));
   // Command bar (.agent/scratch/design-files-selbar concept B): one row high in every state, so the grid never moves.
   // Crumbs and status, or the selection chip and its size; then the icon-size slider and the host's commands.
   auto path = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .paddingH = Tokens::spaceP8 * s,
@@ -1989,8 +2013,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       refreshBarActions();
     }
   });
-  path->setVisible(pathBar && m_options.view != View::Gallery);
-  m_ui->pathBar = content->addChild(std::move(path));
+  path->setVisible(pathBar && (m_ui->pathBarAbove || m_options.view != View::Gallery));
+  m_ui->pathBar = m_ui->pathBarAbove ? content->insertChildAt(0, std::move(path)) : content->addChild(std::move(path));
 
   // The old nodes owned the running springs, and their completions were dropped with them: settle at the targets.
   ++m_presentGen;
@@ -2407,7 +2431,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
   m_selected.clear();
   m_anchor.reset();
   m_cursor.reset();
-  m_pendingSelect = std::move(select);
+  m_pendingSelect = {std::move(select)};
   m_typeAhead.reset();
   m_pendingMotion = motion;
   m_skeletonTimer.stop();
@@ -2521,6 +2545,9 @@ void FileBrowser::logLoadTimes(bool rowsStatted) {
 void FileBrowser::onModelChanged() {
   if (m_model == nullptr || m_model->status() == FileModel::Status::Loading) {
     return;
+  }
+  if (m_waiting && m_model->relisting()) {
+    return; // the pending reveal waits for the new listing, not for a change to the old one
   }
   logLoadTimes();
   if (m_waiting) {
@@ -2869,7 +2896,7 @@ void FileBrowser::refreshRows() {
       page.emptyAction->setVisible(m_host.search && !searchingEverywhere());
     } else if (page.status == "empty") {
       setEmpty(m_listingId == "trash" ? "trash" : "folder", m_listingId == "trash" ? "Trash is empty" : "Folder is empty",
-               m_listing.has_value() ? std::string() : std::string("Drop files here or press Ctrl+V."));
+               m_listing.has_value() || !m_ui->showEmptyDropHint ? std::string() : std::string("Drop files here or press Ctrl+V."));
     } else if (page.status == "denied") {
       setEmpty("lock", "No permission", "You can’t see the contents of this folder.");
     } else if (page.status == "missing") {
@@ -2891,9 +2918,9 @@ void FileBrowser::refreshRows() {
       startRename(*index, false);
     }
   }
-  if (!m_pendingSelect.empty() && st != FileModel::Status::Loading) {
-    const auto names = std::exchange(m_pendingSelect, {});
-    selectNames(names);
+  if (!m_pendingSelect.names.empty() && st != FileModel::Status::Loading) {
+    const auto pending = std::exchange(m_pendingSelect, {});
+    selectMatching(pending.names, pending.exact);
     if (const auto photo = std::exchange(m_pendingGallery, {}); !photo.empty()) {
       (void)openInGallery(m_location / photo);
     }
@@ -3063,14 +3090,15 @@ void FileBrowser::refreshChrome() {
   const bool selecting = !m_selected.empty();
   updateStatDemand(selecting);
   if (ui.zoom != nullptr) {
-    const bool zoom = m_options.view == View::Icons && !selecting;
+    const bool zoom = !ui.pathBarAbove && m_options.view == View::Icons && !selecting;
     ui.zoom->setVisible(zoom);
     ui.zoom->setParticipatesInLayout(zoom);
   }
   if (ui.selChip != nullptr) {
-    ui.selChip->setVisible(selecting);
-    ui.selGrow->setVisible(selecting);
-    ui.pathRow->setVisible(!selecting);
+    const bool chip = selecting && !ui.pathBarAbove;
+    ui.selChip->setVisible(chip);
+    ui.selGrow->setVisible(chip);
+    ui.pathRow->setVisible(!chip);
     ui.selCount->setText(std::format("{} selected", m_selected.size()));
   }
   syncListHeader();
@@ -3489,8 +3517,8 @@ void FileBrowser::setView(View view) {
     }
     m_ui->viewMix = 1.0F;
     m_ui->cur().root->setVisible(!own(view));
-    m_ui->pathBar->setVisible(m_ui->pathBarWanted && view != View::Gallery);
-    m_ui->pathRule->setVisible(m_ui->pathBarWanted && view != View::Gallery);
+    m_ui->pathBar->setVisible(m_ui->pathBarWanted && (m_ui->pathBarAbove || view != View::Gallery));
+    m_ui->pathRule->setVisible(m_ui->pathBarWanted && (m_ui->pathBarAbove || view != View::Gallery));
     syncColumns();
     syncGallery();
     refreshRows();
@@ -3701,6 +3729,10 @@ void FileBrowser::setRowMarks(std::map<std::string, ColorSpec> marks) {
   rebindPages();
 }
 
+void FileBrowser::setEmptyDropHintVisible(bool visible) {
+  m_ui->showEmptyDropHint = visible;
+}
+
 void FileBrowser::setExtraPlaces(std::vector<Place> places) {
   m_options.extraPlaces = std::move(places);
   refreshSidebar();
@@ -3724,6 +3756,22 @@ void FileBrowser::reload() {
 }
 
 void FileBrowser::notifyChanged() {
+  // Changing the row set during a gesture invalidates the indices still used by the caller.
+  // Navigation replaces the view; explicit Show Hidden changes also reset its exceptions.
+  if (!m_pruneRevealPosted && m_modelView && !m_modelView->revealedHidden().empty() &&
+      !std::ranges::includes(m_selected, m_modelView->revealedHidden())) {
+    m_pruneRevealPosted = true;
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      m_pruneRevealPosted = false;
+      if (!m_modelView || m_waiting || m_pendingSelect.exact || m_options.showHidden) {
+        return;
+      }
+      auto keep = m_modelView->revealedHidden();
+      if (std::erase_if(keep, [this](const auto& name) { return !m_selected.contains(name); })) {
+        m_modelView->setRevealedHidden(std::move(keep));
+      }
+    });
+  }
   if (m_host.changed) {
     m_host.changed();
   }
@@ -3775,16 +3823,39 @@ void FileBrowser::setCursor(std::size_t index, bool scroll) {
   rebindPages();
 }
 
-void FileBrowser::selectNames(const std::vector<std::string>& names) {
+void FileBrowser::revealNames(const std::vector<std::string>& names) {
+  if (m_modelView && !m_options.showHidden) {
+    std::set<std::string> hidden;
+    for (const auto& name : names) {
+      if (name.starts_with('.') && name != "." && name != ".." && !name.contains('/')) {
+        hidden.insert(name);
+      }
+    }
+    m_modelView->setRevealedHidden(std::move(hidden));
+  }
+  // A fresh download can reach ShowItems before the shared folder's next watch batch.
+  if (m_model != nullptr && m_model->status() != FileModel::Status::Loading &&
+      (m_model->status() != FileModel::Status::Ready ||
+       std::ranges::any_of(names, [this](const auto& name) { return m_model->find(name) == nullptr; }))) {
+    m_waiting = true;
+    m_pendingMotion = Motion::None;
+    m_model->reload();
+  }
+  selectMatching(names, true);
+}
+
+void FileBrowser::selectNames(const std::vector<std::string>& names) { selectMatching(names, false); }
+
+void FileBrowser::selectMatching(const std::vector<std::string>& names, bool exact) {
   if (status() == FileModel::Status::Loading || m_waiting) {
-    m_pendingSelect = names;
+    m_pendingSelect = {names, exact};
     return;
   }
   m_selected.clear();
   std::optional<std::size_t> first;
   for (std::size_t i = 0; i < m_rows.size(); ++i) {
     const auto& row = m_rows[i];
-    if (rowEnabled(*row) && (std::ranges::contains(names, row->name) || std::ranges::contains(names, row->displayName()))) {
+    if (rowEnabled(*row) && (std::ranges::contains(names, row->name) || (!exact && std::ranges::contains(names, row->displayName())))) {
       m_selected.insert(row->name);
       m_anchor = row->name;
       first = first.value_or(i);
@@ -3804,6 +3875,7 @@ void FileBrowser::selectAll() {
       m_selected.insert(row->name);
     }
   }
+  kLog.debug("selected {} of {}", m_selected.size(), m_rows.size());
   rebindPages();
   refreshChrome();
   notifyChanged();
@@ -5018,14 +5090,14 @@ void FileBrowser::commitRename(bool next) {
   m_rename->busy = true;
   if (!next) {
     // The renamed item stays selected once the listing has it; listing rows are named by their path.
-    m_pendingSelect = {m_listing.has_value() ? renamed.string() : value};
+    m_pendingSelect = {{m_listing.has_value() ? renamed.string() : value}};
   }
   m_host.rename(pathOf(info), value, [this, alive = std::weak_ptr<bool>(m_alive), advance, showError](const std::string& error) {
     if (alive.expired()) {
       return;
     }
     if (!error.empty()) {
-      m_pendingSelect.clear();
+      m_pendingSelect = {};
       showError(error);
       return;
     }

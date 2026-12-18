@@ -55,19 +55,24 @@ float WallpaperWindow::uiScale() const {
   return m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
 }
 
-void WallpaperWindow::toggle(wl_output* output) {
-  if (isOpen()) {
+void WallpaperWindow::toggle(wl_output* output, const std::string& activationToken) {
+  if (isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
+      && output != nullptr && m_wayland->outputForSurface(m_surface->wlSurface()) == output
+      && (m_selectPopup == nullptr || !m_selectPopup->isSelectDropdownOpen())) {
     close();
-  } else {
-    open(output);
+    return;
   }
+  open(output, activationToken);
 }
 
-void WallpaperWindow::open(wl_output* output) {
+void WallpaperWindow::open(wl_output* output, const std::string& activationToken) {
   if (m_wayland == nullptr || m_renderContext == nullptr || m_panel == nullptr || !m_wayland->hasXdgShell()) {
     return;
   }
   if (isOpen()) {
+    if (!activationToken.empty()) {
+      m_wayland->activateSurface(m_surface->wlSurface(), activationToken);
+    }
     return;
   }
   if (m_surface != nullptr) {
@@ -87,6 +92,12 @@ void WallpaperWindow::open(wl_output* output) {
   m_surface->setRenderContext(m_renderContext);
   m_surface->setAnimationManager(&m_animations);
   m_surface->setClosedCallback([this] { destroyWindow(); });
+  m_surface->setOutputChangedCallback([this](wl_output* currentOutput) {
+    m_output = currentOutput;
+    if (m_selectPopup != nullptr) {
+      m_selectPopup->setParent(m_surface.get(), m_wayland->outputId(currentOutput));
+    }
+  });
   m_surface->setConfigureCallback([this](std::uint32_t, std::uint32_t) {
     if (m_surface != nullptr) {
       m_surface->requestLayout();
@@ -111,7 +122,15 @@ void WallpaperWindow::open(wl_output* output) {
     m_surface.reset();
     return;
   }
+  m_wayland->registerWallpaper(m_surface->wlSurface());
   m_pointerInside = false;
+}
+
+wl_surface* WallpaperWindow::shortcutSurface() const noexcept {
+  if (!isOpen() || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen())) {
+    return nullptr;
+  }
+  return m_surface->wlSurface();
 }
 
 void WallpaperWindow::close() { destroyWindow(); }

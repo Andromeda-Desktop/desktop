@@ -16,7 +16,7 @@ namespace default_apps {
     std::vector<const DesktopEntry*> byMime;
     std::vector<const DesktopEntry*> byCategory;
     for (const DesktopEntry& entry : entries) {
-      if (entry.exec.empty()) {
+      if (entry.exec.empty() && (category != Category::FileManager || !entry.dbusActivatable)) {
         continue;
       }
       if (!entry.mimeTypes.empty()) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/drop_target.h"
+
 #include "content_view.h"
 #include "context_row.h"
 #include "osc52_grant.h"
@@ -97,7 +99,7 @@ namespace term {
       std::function<void(const std::string& token)> focusAfterClose;
       std::function<void(const std::string& key)> closeNotice; // OSC 99 p=close for a Notice::key
       // A paste with a newline into a program without bracketed paste: run paste after the user agrees.
-      std::function<void(const std::string& text, std::function<void()> paste)> confirmPaste;
+      std::function<void(const std::string& text, std::function<void(bool)> answer)> confirmPaste;
       // A program asks to read the clipboard (OSC 52) for the first time in this session: decide(true) allows it.
       std::function<void(std::function<void(bool allow)> decide)> confirmClipboardRead;
       // The program set its title (OSC 0 / 2).
@@ -190,7 +192,7 @@ namespace term {
     void findStep(bool older);
     void closeFind();
     // A drop on the grid: text/uri-list as shell-quoted paths, any other type as text, both through paste.
-    void pasteDrop(const std::string& mime, const std::string& data);
+    void pasteDrop(const std::string& mime, const std::string& data, DropReceipt done);
     // Screen and scrollback as plain text, soft wraps joined.
     [[nodiscard]] std::string scrollbackText();
     enum class TextExtent : std::uint8_t { Screen, All, Selection, LastOutput };
@@ -322,8 +324,8 @@ namespace term {
     void flushWordCopy();
     void dropWordCopy();
     void paste();
-    void pasteText(std::string text);
-    void writePaste(std::string text, bool bracketed);
+    void pasteText(std::string text, DropReceipt done = {});
+    bool writePaste(std::string text, bool bracketed);
     bool bracketedPaste(); // the program asked for bracketed paste (DECSET 2004)
 
     Host m_host;

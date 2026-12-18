@@ -134,6 +134,19 @@ namespace glass {
     return m;
   }
 
+  Material content(const Settings& settings, bool light) noexcept {
+    Settings frosted = settings;
+    frosted.style = Style::Frosted;
+    Material m = material(Kind::Sheet, frosted, light);
+    if (settings.reduceTransparency) {
+      return m;
+    }
+    m.clarity = 0.0F;
+    m.blurStrength = blurStrength(m.clarity);
+    m.tint = std::max(m.tint, referenceOpacity(Kind::Sheet, light));
+    return m;
+  }
+
   float tintFor(const Material& m, Kind kind, bool light, float opacity) noexcept {
     return opacity >= 1.0F || m.tint >= 1.0F ? 1.0F : std::min(1.0F, m.tint * opacity / referenceOpacity(kind, light));
   }

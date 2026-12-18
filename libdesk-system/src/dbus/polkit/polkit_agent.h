@@ -52,6 +52,7 @@ public:
   // Kicks off asynchronous polkit session lookup + agent registration.
   // The ReadyCallback (if set) fires once registration succeeds or fails.
   void start();
+  [[nodiscard]] bool registered() const noexcept;
 
   void setStateCallback(StateCallback callback);
   void setReadyCallback(ReadyCallback callback);

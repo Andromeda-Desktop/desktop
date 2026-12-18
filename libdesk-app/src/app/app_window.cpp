@@ -624,6 +624,7 @@ bool AppWindow::open() {
   if (m_surface != nullptr) {
     return true;
   }
+  m_closeRequested = false;
   Display& display = m_loop.display();
   OutputId output = display.lastPointerOutputId();
   if (output == OutputId::None) {
@@ -731,6 +732,8 @@ bool AppWindow::open() {
       .maximized = maximized,
       .resizeMargin = static_cast<std::uint32_t>(std::lround(kResizeBand * m_uiScale)),
       .parentWindow = m_config.parentWindow,
+      .closeRequested = [this] { noteCloseRequested(); },
+      .parentLost = m_onParentLost,
       .contentCard = m_config.contentCard && !m_config.transparentContent,
       .frameChanged = [this](int radius) {
         if (m_frameRadius != radius) {
@@ -768,6 +771,11 @@ bool AppWindow::open() {
   });
   m_rebuild = true;
   return true;
+}
+
+void AppWindow::noteCloseRequested() {
+  if (m_onCloseRequested && !std::exchange(m_closeRequested, true))
+    m_onCloseRequested();
 }
 
 void AppWindow::close() {
@@ -838,8 +846,8 @@ void AppWindow::close() {
 
 void AppWindow::onClosedByCompositor() {
   // Out of the surface's own callback: destroying it inside would free the listener that runs.
-  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
-    if (!alive.expired() && closeAllowed()) {
+  deferClose([this] {
+    if (closeAllowed()) {
       finishClose();
     }
   });
@@ -847,10 +855,7 @@ void AppWindow::onClosedByCompositor() {
 
 void AppWindow::finishClose() {
   // Two windows can close in one dispatch; the first reap may destroy this one before its lambda runs.
-  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
-    if (alive.expired()) {
-      return;
-    }
+  deferClose([this] {
     // The callback may destroy this window: keep a copy and touch no member after it.
     const auto onClosed = m_onClosed;
     close();
@@ -2801,6 +2806,16 @@ void AppWindow::dismissSheet() {
   m_sheetsLeaving.push_back(std::exchange(m_sheetBuilder, {}));
   m_sheetCancel = {};
   m_sheetHandoff = true;
+  // Input already queued behind the dismiss (a click right after Escape) reaches the window, and the card's buttons
+  // cannot run twice; a hand-off's rebuild makes fresh parts.
+  if (m_sheetCard != nullptr && m_sheetShade != nullptr) {
+    for (Node* part : {static_cast<Node*>(m_sheetScrim), m_sheetShade, m_sheetCard}) {
+      if (part != nullptr) {
+        part->setHitTestVisible(false);
+      }
+    }
+    m_input.setFocus(nullptr); // keys must not reach the leaving sheet's field (Enter twice = submit twice)
+  }
   // The next sheet may come in the same turn (a hand-off): only when none does, the card leaves on spring.close and
   // the scene drops it after.
   DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
@@ -2817,13 +2832,6 @@ void AppWindow::dismissSheet() {
       requestRebuild();
       return;
     }
-    // The window under a leaving sheet takes clicks again, and the card's buttons cannot run twice.
-    for (Node* part : {static_cast<Node*>(m_sheetScrim), m_sheetShade, m_sheetCard}) {
-      if (part != nullptr) {
-        part->setHitTestVisible(false);
-      }
-    }
-    m_input.setFocus(nullptr); // keys must not reach the leaving sheet's field (Enter twice = submit twice)
     MotionTraceLabel trace("window.sheet.close");
     m_sheetAnim = m_animations.drive(
         m_sheetAnim, m_sheetMix, 0.0F, Style::spring(Tokens::springClose),

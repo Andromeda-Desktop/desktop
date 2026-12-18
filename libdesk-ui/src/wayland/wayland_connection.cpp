@@ -19,6 +19,7 @@
 #include "presentation-time-client-protocol.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/drag_icon_surface.h"
+#include "wayland/dsk_surface_client.h"
 #include "wayland/popup_surface.h"
 #include "wayland/subsurface.h"
 #include "wayland/toplevel_surface.h"
@@ -1050,24 +1051,31 @@ std::string WaylandConnection::requestActivationToken(wl_surface* surface, const
 }
 
 void WaylandConnection::requestTokenAsync(
-    wl_surface* surface, const std::string& appId, bool inputBacked, std::function<void(std::string token)> done
+    wl_surface* surface, const std::string& appId, std::optional<std::uint32_t> serial,
+    std::function<void(std::string token)> done
 ) const {
-  if (m_xdgActivation == nullptr || m_display == nullptr) {
+  if (m_xdgActivation == nullptr || m_display == nullptr || (serial && m_seatHandler.seat() == nullptr)) {
     done({});
     return;
   }
-  using Done = std::function<void(std::string)>;
   auto* token = xdg_activation_v1_get_activation_token(m_xdgActivation);
+  if (token == nullptr) {
+    done({});
+    return;
+  }
   static const xdg_activation_token_v1_listener tokenListener = {
       .done = [](void* data, xdg_activation_token_v1* activationToken, const char* tokenStr) {
-        const std::unique_ptr<Done> callback(static_cast<Done*>(data));
-        xdg_activation_token_v1_destroy(activationToken);
-        (*callback)(tokenStr);
+        static_cast<wayland::ActivationRequests*>(data)->finish(activationToken, tokenStr);
       },
   };
-  xdg_activation_token_v1_add_listener(token, &tokenListener, new Done(std::move(done)));
-  if (inputBacked) {
-    xdg_activation_token_v1_set_serial(token, m_seatHandler.activationSerial(), m_seatHandler.seat());
+  // A stalled token is no more authority than a missing protocol. Never issue a fresh one on timeout.
+  m_tokenRequests.add(token, xdg_activation_token_v1_destroy, std::move(done));
+  if (xdg_activation_token_v1_add_listener(token, &tokenListener, &m_tokenRequests) != 0) {
+    m_tokenRequests.finish(token, {});
+    return;
+  }
+  if (serial) {
+    xdg_activation_token_v1_set_serial(token, *serial, m_seatHandler.seat());
   }
   if (surface != nullptr) {
     xdg_activation_token_v1_set_surface(token, surface);
@@ -1082,11 +1090,19 @@ void WaylandConnection::requestTokenAsync(
 void WaylandConnection::requestActivationTokenAsync(
     wl_surface* surface, const std::string& appId, std::function<void(std::string token)> done
 ) const {
-  requestTokenAsync(surface, appId, true, std::move(done));
+  requestTokenAsync(surface, appId, m_seatHandler.activationSerial(), std::move(done));
 }
 
-void WaylandConnection::requestAttentionTokenAsync(wl_surface* surface, std::function<void(std::string token)> done) const {
-  requestTokenAsync(surface, {}, false, std::move(done));
+void WaylandConnection::requestActivationTokenFromPress(
+    wl_surface* surface, std::uint32_t pressSerial, std::function<void(std::string token)> done
+) const {
+  if (surface == nullptr || surface != m_seatHandler.lastPointerSurface() || m_seatHandler.seat() == nullptr
+      || pressSerial == 0 || pressSerial != m_seatHandler.lastPressSerial()
+      || pressSerial != m_seatHandler.activationSerial()) {
+    done({});
+    return;
+  }
+  requestTokenAsync(surface, {}, pressSerial, std::move(done));
 }
 
 void WaylandConnection::activateSurface(wl_surface* surface) {
@@ -1499,10 +1515,22 @@ void WaylandConnection::activateSurface(const Surface& surface, const std::strin
   activateSurface(wlSurfaceOf(surface), token);
 }
 
-void WaylandConnection::requestAttentionTokenAsync(
-    const Surface& surface, std::function<void(std::string token)> done
-) const {
-  requestAttentionTokenAsync(wlSurfaceOf(surface), std::move(done));
+void WaylandConnection::requestAttention(const Surface& surface) const {
+  wl_surface* const wl = wlSurfaceOf(surface);
+  if (m_dskSurfaceManager != nullptr) {
+    // An Andromeda compositor without request_attention would focus on a serial-less token; it gets nothing.
+    WaylandSurface* owner = WaylandSurface::fromWl(wl);
+    if (DskSurfaceClient* dsk = owner != nullptr ? owner->dsk() : nullptr; dsk != nullptr) {
+      dsk->requestAttention();
+    }
+    return;
+  }
+  // Other compositors mark a window that activates with a token no input backs.
+  requestTokenAsync(wl, {}, std::nullopt, [this, target = &surface, wl](std::string token) {
+    if (isLive(target) && wlSurfaceOf(*target) == wl) {
+      activateSurface(wl, token);
+    }
+  });
 }
 
 wl_output* WaylandConnection::wlOutput(OutputId id) const noexcept {
@@ -1721,7 +1749,7 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 30U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 31U))
     );
     return;
   }
@@ -1873,6 +1901,7 @@ void WaylandConnection::cleanup() {
     m_decorationManager = nullptr;
   }
 
+  m_tokenRequests.clear();
   if (m_xdgActivation != nullptr) {
     xdg_activation_v1_destroy(m_xdgActivation);
     m_xdgActivation = nullptr;

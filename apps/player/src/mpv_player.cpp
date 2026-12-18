@@ -15,6 +15,19 @@
 
 namespace {
   constexpr Logger kLog("mpv");
+  constexpr std::uint64_t kPrepareLoad = UINT64_MAX;
+
+  std::int64_t submittedEntry(const mpv_event_command* reply) {
+    if (reply && reply->result.format == MPV_FORMAT_NODE_MAP && reply->result.u.list) {
+      const auto& fields = *reply->result.u.list;
+      for (int i = 0; i < fields.num; ++i) {
+        if (std::string_view(fields.keys[i]) == "playlist_entry_id" && fields.values[i].format == MPV_FORMAT_INT64) {
+          return fields.values[i].u.int64;
+        }
+      }
+    }
+    return 0;
+  }
 
   enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVideoTrack, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
                                   kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache };
@@ -232,7 +245,7 @@ bool MpvPlayer::initialize() {
       {kWidth, {"width", MPV_FORMAT_INT64}},           {kVideoTrack, {"current-tracks/video/id", MPV_FORMAT_INT64}},
       {kAlbumArt, {"current-tracks/video/albumart", MPV_FORMAT_FLAG}},
       {kTracks, {"track-list", MPV_FORMAT_NODE}}, {kChapters, {"chapter-list", MPV_FORMAT_NODE}},
-      {kOutputs, {"audio-device-list", MPV_FORMAT_NODE}}, {kOutput, {"audio-device", MPV_FORMAT_STRING}},
+      {kOutput, {"audio-device", MPV_FORMAT_STRING}},
       {kSpeed, {"speed", MPV_FORMAT_DOUBLE}}, {kRepeat, {"loop-file", MPV_FORMAT_STRING}},
       {kQueuePos, {"playlist-pos", MPV_FORMAT_INT64}},  {kQueueCount, {"playlist-count", MPV_FORMAT_INT64}},
       {kHeight, {"height", MPV_FORMAT_INT64}},       {kVolume, {"volume", MPV_FORMAT_DOUBLE}},
@@ -272,7 +285,15 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       changed = true;
       break;
     case MPV_EVENT_COMMAND_REPLY:
-      if (m_seekRequest.current({event->reply_userdata})) {
+      if (event->reply_userdata == kPrepareLoad) {
+        if (m_handoff != Handoff::None) {
+          m_handoffEntry = event->error < 0 ? 0 : submittedEntry(static_cast<const mpv_event_command*>(event->data));
+          if (m_handoffEntry <= 0) {
+            m_handoff = Handoff::Failed;
+          }
+          changed = true;
+        }
+      } else if (m_seekRequest.current({event->reply_userdata})) {
         if (event->error < 0) {
           m_seekPhase = SeekPhase::Idle;
           changed = true;
@@ -291,6 +312,9 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       }
       break;
     case MPV_EVENT_PLAYBACK_RESTART:
+      if (m_handoff == Handoff::Loaded) {
+        m_handoff = Handoff::Ready;
+      }
       if (m_seekPhase == SeekPhase::Restart) {
         m_seekPhase = SeekPhase::Idle;
         seeked = true;
@@ -302,6 +326,9 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       changed = true;
       break;
     case MPV_EVENT_QUEUE_OVERFLOW:
+      if (m_handoff != Handoff::None) {
+        m_handoff = Handoff::Failed;
+      }
       clearSeekState();
       changed = true;
       break;
@@ -311,6 +338,9 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       changed = true;
       break;
     case MPV_EVENT_FILE_LOADED: {
+      if (m_handoff == Handoff::Loading) {
+        m_handoff = Handoff::Loaded;
+      }
       // The tracks are selected by now, while their property changes still trail this event.
       std::int64_t id = 0;
       int albumArt = 0;
@@ -322,6 +352,9 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       break;
     }
     case MPV_EVENT_END_FILE:
+      if (m_handoff != Handoff::None) {
+        m_handoff = Handoff::Failed;
+      }
       clearSeekState();
       if (const auto* end = static_cast<const mpv_event_end_file*>(event->data); end->reason == MPV_END_FILE_REASON_ERROR) {
         kLog.warn("playback failed: {}", m_lib->errorString(end->error));
@@ -654,25 +687,37 @@ bool MpvPlayer::command(std::initializer_list<const char*> args, std::uint64_t r
   return true;
 }
 
-bool MpvPlayer::load(const std::string& path, double startSeconds) {
-  if (!initialize()) {
+bool MpvPlayer::load(const std::string& path, double startSeconds, LoadMode mode) {
+  if (path.empty() || (mode != LoadMode::ReplaceAndPlay && m_submittedMedia) || !initialize()) {
+    return false;
+  }
+  if (mode == LoadMode::PrepareHandoff && !setPaused(true)) {
     return false;
   }
   clearSeekState();
   m_state.eof = false;
   const std::string options = startSeconds > 0.0 ? std::format("start={:.3f}", startSeconds) : std::string();
   // mpv 0.38 (client API 2.3) added <index> before <options>; older cores read "-1" as the options.
+  const auto request = mode == LoadMode::PrepareHandoff ? kPrepareLoad : 0;
   const bool accepted = m_lib->clientApiVersion() >= MPV_MAKE_VERSION(2, 3)
-      ? command({"loadfile", path.c_str(), "replace", "-1", options.c_str()})
-      : command({"loadfile", path.c_str(), "replace", options.c_str()});
+      ? command({"loadfile", path.c_str(), "replace", "-1", options.c_str()}, request)
+      : command({"loadfile", path.c_str(), "replace", options.c_str()}, request);
   if (accepted) {
-    setPaused(false);
+    m_submittedMedia = true;
+    m_handoff = mode == LoadMode::PrepareHandoff ? Handoff::Loading : Handoff::None;
+    if (mode == LoadMode::ReplaceAndPlay) {
+      setPaused(false);
+    }
   }
   return accepted;
 }
 
 bool MpvPlayer::append(const std::string& path) {
-  return m_mpv != nullptr && command({"loadfile", path.c_str(), "append"});
+  if (m_mpv == nullptr || !command({"loadfile", path.c_str(), "append"})) {
+    return false;
+  }
+  m_submittedMedia = true;
+  return true;
 }
 
 void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start) {
@@ -683,7 +728,11 @@ void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, 
   m_state.eof = false;
   m_lib->setPropertyString(m_mpv, "replaygain", albumGain ? "album" : "track");
   // The whole list goes in, so Previous reaches the tracks before `start`; then playback jumps to `start`.
-  command({"loadfile", paths.front().c_str(), "replace"});
+  if (!command({"loadfile", paths.front().c_str(), "replace"})) {
+    return;
+  }
+  m_handoff = Handoff::None;
+  m_submittedMedia = true;
   for (std::size_t i = 1; i < paths.size(); ++i) {
     append(paths[i]);
   }
@@ -711,12 +760,60 @@ void MpvPlayer::previous() {
   }
 }
 
-void MpvPlayer::setPaused(bool paused) {
-  if (m_mpv == nullptr) {
-    return;
+bool MpvPlayer::finishHandoffFrom(MpvPlayer& previous) {
+  if (&previous == this || m_handoff != Handoff::Ready) {
+    return false;
   }
+  // Approval may arrive after the engine changed but before event dispatch.
+  // Sample the live entry, not its path: the queue can repeat the same file.
+  int idle = 0, eof = 0, prepared = 0, playing = 0, current = 0;
+  std::int64_t entry = 0;
+  if (m_handoffEntry <= 0
+      || m_lib->getProperty(m_mpv, "playlist/0/playing", MPV_FORMAT_FLAG, &playing) < 0 || !playing
+      || m_lib->getProperty(m_mpv, "playlist/0/current", MPV_FORMAT_FLAG, &current) < 0 || !current
+      || m_lib->getProperty(m_mpv, "playlist/0/id", MPV_FORMAT_INT64, &entry) < 0 || entry != m_handoffEntry
+      || m_lib->getProperty(m_mpv, "idle-active", MPV_FORMAT_FLAG, &idle) < 0 || idle
+      || m_lib->getProperty(m_mpv, "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || eof
+      || m_lib->getProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &prepared) < 0 || !prepared) {
+    m_handoff = Handoff::Failed;
+    return false;
+  }
+  // A pristine predecessor has no mpv handle. It still requires the same gate.
+  int paused = 1;
+  if (previous.ready() && (previous.m_lib->getProperty(previous.m_mpv, "pause", MPV_FORMAT_FLAG, &paused) < 0
+                           || (!paused && !previous.setPaused(true)))) {
+    return false;
+  }
+  if (!setPaused(false)) {
+    if (!paused) {
+      previous.setPaused(false);
+    }
+    return false;
+  }
+  return true;
+}
+
+bool MpvPlayer::parkedForHandoff() const {
+  if (m_mpv == nullptr) return true;
+  int paused = 0;
+  return m_lib->getProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused != 0;
+}
+
+bool MpvPlayer::setPaused(bool paused) {
   int flag = paused ? 1 : 0;
-  m_lib->setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &flag);
+  if (m_mpv == nullptr || m_lib->setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &flag) < 0) {
+    return false;
+  }
+  if (!paused) {
+    m_handoff = Handoff::None;
+    // Observing the device list starts backend hotplug probes, even with no
+    // media playing. A pending handoff cannot offer an output picker. Start
+    // monitoring once playback commits and keep it through subsequent loads.
+    if (m_submittedMedia && !m_monitoringOutputs) {
+      m_monitoringOutputs = m_lib->observeProperty(m_mpv, kOutputs, "audio-device-list", MPV_FORMAT_NODE) >= 0;
+    }
+  }
+  return true;
 }
 
 void MpvPlayer::clearSeekState() {
@@ -753,6 +850,7 @@ void MpvPlayer::setVolume(double volume) {
 
 void MpvPlayer::stop() {
   if (m_mpv != nullptr) {
+    m_handoff = Handoff::None;
     command({"stop"});
   }
 }

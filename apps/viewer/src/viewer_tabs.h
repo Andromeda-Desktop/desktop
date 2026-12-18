@@ -38,7 +38,7 @@ namespace viewer {
     // The tab already showing `file`, reloaded when it failed or the file changed and it holds no unsaved edits.
     [[nodiscard]] std::optional<std::uint64_t> reuse(const std::filesystem::path& path, FileId file,
                                                      const DocumentGroup& group);
-    std::function<void(const std::vector<std::filesystem::path>&)> openDropped;
+    std::function<bool(const std::vector<std::filesystem::path>&)> openDropped;
     [[nodiscard]] ViewerWindow* active() const;
     void select(std::uint64_t id);
     void next() { step(1); }

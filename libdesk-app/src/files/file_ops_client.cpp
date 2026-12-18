@@ -125,7 +125,10 @@ void FileOpsClient::start(const char* method, std::function<void(sdbus::AsyncMet
       report(error.getMessage(), std::move(retry));
     }
     if (done) {
-      done({}, error.getMessage());
+      // Never downgrade an exact create to NewFolder: it could silently choose a different name.
+      const bool olderService = std::string_view(method) == "NewFolderExact" &&
+                                error.getName() == "org.freedesktop.DBus.Error.UnknownMethod";
+      done({}, olderService ? kExactFolderUnsupported : error.getMessage());
     }
   };
   try {
@@ -174,6 +177,13 @@ void FileOpsClient::renameMany(const std::vector<std::pair<std::filesystem::path
 
 void FileOpsClient::newFolder(const std::filesystem::path& destDir, const std::string& name, Started done) {
   start("NewFolder", [=](auto& c) { c.withArguments(bytes(destDir), name); }, std::move(done));
+}
+
+void FileOpsClient::newFolderExact(const std::filesystem::path& destDir, const std::string& name,
+                                   std::uint64_t device, std::uint64_t inode,
+                                   std::function<void(const std::string& identity, const std::string& error)> finished) {
+  startWithResult("NewFolderExact", [=](auto& c) { c.withArguments(bytes(destDir), name, device, inode); }, {},
+                  std::move(finished));
 }
 
 void FileOpsClient::link(const std::vector<std::filesystem::path>& sources, const std::filesystem::path& destDir, Started done) {
@@ -253,6 +263,11 @@ void FileOpsClient::storageScan(const std::filesystem::path& root, bool fresh, S
                   std::move(finished));
 }
 
+void FileOpsClient::storageCleanup(const std::string& kind,
+                                   std::function<void(const std::string& json, const std::string& error)> finished) {
+  startWithResult("StorageCleanup", [=](auto& c) { c.withArguments(kind); }, {}, std::move(finished));
+}
+
 void FileOpsClient::storageFolder(const std::filesystem::path& folder, FolderSizes done) {
   std::weak_ptr<bool> alive = m_alive;
   try {
@@ -297,20 +312,30 @@ void FileOpsClient::startWithResult(const char* method, std::function<void(sdbus
           }
           return;
         }
-        m_finishWaiters[job] = [finished](const Job& j) {
-          if (finished) {
+        if (finished) {
+          waitForFinished(job, [finished](const Job& j) {
             finished(j.state == "done" ? j.result : std::string(), j.state == "done" ? std::string() : j.error.empty() ? j.state : j.error);
-          }
-        };
-        // The job may have settled before this reply came back.
-        if (const Job* j = this->job(job); j != nullptr && j->finished() && !m_settling.contains(job)) {
-          notify(*j);
+          });
         }
       });
 }
 
+void FileOpsClient::waitForFinished(const std::string& path, JobChanged done) {
+  // Don't replay the global notification when a job settled before the method reply.
+  if (const Job* j = job(path); j != nullptr && j->finished() && !m_settling.contains(path)) {
+    done(*j);
+    return;
+  }
+  m_finishWaiters[path] = std::move(done);
+}
+
 void FileOpsClient::trash(const std::vector<std::filesystem::path>& sources, Started done) {
   start("Trash", [=](auto& c) { c.withArguments(bytesList(sources)); }, std::move(done));
+}
+
+void FileOpsClient::trashOldDownloads(const std::string& candidates, Started started,
+                                     std::function<void(const std::string& json, const std::string& error)> finished) {
+  startWithResult("TrashOldDownloads", [=](auto& c) { c.withArguments(candidates); }, std::move(started), std::move(finished));
 }
 
 void FileOpsClient::remove(const std::vector<std::filesystem::path>& sources, Started done) {
@@ -497,6 +522,7 @@ void FileOpsClient::apply(Job& job, const std::map<std::string, sdbus::Variant>&
   read("TotalBytes", job.totalBytes);
   read("DoneBytes", job.doneBytes);
   read("Error", job.error);
+  read("ErrorCode", job.errorCode);
   read("Undoable", job.undoable);
   read("Result", job.result);
   if (const auto it = props.find("Moves"); it != props.end()) {

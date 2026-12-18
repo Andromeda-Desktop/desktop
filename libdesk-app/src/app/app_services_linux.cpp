@@ -37,11 +37,14 @@ namespace {
       m_instance = std::make_unique<SingleInstance>(singleInstance ? m_bus.get() : nullptr, appId);
     }
 
-    bool claim(const std::vector<std::string>& uris, const std::string& action) override {
-      return m_instance->claim(
-                 uris,
-                 {.activate = m_callbacks.activate, .open = m_callbacks.open, .action = m_callbacks.action}, action
-             ) != SingleInstance::Role::Forwarded;
+    bool claim(const std::vector<std::string>& uris, const std::string& action, bool serviceStart) override {
+      const auto role = m_instance->claim(
+          uris,
+          {.activate = m_callbacks.activate, .open = m_callbacks.open, .action = m_callbacks.action,
+           .quitting = m_callbacks.quitting, .documentOpen = m_callbacks.documentOpen},
+          action, serviceStart
+      );
+      return role == SingleInstance::Role::Primary || role == SingleInstance::Role::Alone;
     }
 
     void attach(AppLoop& loop) override {

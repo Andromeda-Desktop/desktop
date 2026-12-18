@@ -39,7 +39,7 @@ is_wayland = get_option('platform') == 'wayland'
 is_macos = get_option('platform') == 'macos'
 is_win32 = get_option('platform') == 'win32'
 
-_warning_args = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
+_warning_args = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow', '-Werror=return-type']
 # The event loop core (DeferredCall, timers, PollLoop) and the log and file writer it needs: every platform.
 _loop_sources = files(
   'protocols/async_file_writer.cpp',

@@ -454,7 +454,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
       widget->setPanelToggleCallback([this, inst = &instance, w = widget.get()](
                                          std::string_view panelId, std::string_view context,
                                          std::optional<float> anchorSurfaceX, std::optional<float> anchorSurfaceY,
-                                         Widget::PanelActivation activation
+                                         Widget::PanelActivation activation, bool userInput
                                      ) {
         float anchorX = inst->lastPointerSx;
         float anchorY = inst->lastPointerSy;
@@ -520,6 +520,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
             .sourceSurface = source && inst->surface != nullptr ? inst->surface->wlSurface() : nullptr,
             .sourceRect = source.value_or(std::array<float, 4>{}),
             .sourceOutputRect = sourceOutput,
+            .userInput = userInput,
         };
         if (activation == Widget::PanelActivation::Open) {
           PanelManager::instance().openPanel(std::string(panelId), request);

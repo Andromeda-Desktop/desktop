@@ -30,7 +30,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/track_names.cpp', 'src/track_panel.cpp')
+_common_sources = files('src/app_main.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/track_names.cpp', 'src/track_panel.cpp')
 # Language names come from the system's locale data: ICU here, CoreFoundation on macOS.
 _language_names = is_macos ? dependency('appleframeworks', modules: ['CoreFoundation']) : dependency('icu-uc')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
@@ -41,6 +41,9 @@ test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/vide
 test('track_names', executable('track_names_test', 'tests/track_names_test.cpp', 'src/track_names.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings,
   dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), _language_names]))
+
+test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
+  include_directories: include_directories('src')))
 
 test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
@@ -100,6 +103,13 @@ else
       include_directories: include_directories('src'), link_with: _player_app,
       dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
     test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
+    executable('player_window_fixture', 'tests/player_window_fixture.cpp',
+      include_directories: include_directories('src'), link_with: _player_app, build_by_default: false,
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers], cpp_args: _warnings)
+    _session_test = executable('player_session_test', 'tests/player_session_test.cpp',
+      include_directories: include_directories('src'), link_with: _player_app,
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+    test('player_session', find_program('tests/track_selection.sh'), args: [_session_test])
     _seekable_test = executable('seekable_test', 'tests/seekable_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,
       dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)

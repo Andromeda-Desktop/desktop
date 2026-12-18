@@ -2960,9 +2960,9 @@ namespace term {
     }
   }
 
-  void TerminalView::pasteDrop(const std::string& mime, const std::string& data) {
+  void TerminalView::pasteDrop(const std::string& mime, const std::string& data, DropReceipt done) {
     if (mime != uri::kUriListMime) {
-      pasteText(data);
+      pasteText(data, std::move(done));
       return;
     }
     // Each file as one shell word: quoted only when it holds a character the shell treats specially.
@@ -2986,24 +2986,22 @@ namespace term {
       const std::string path = line.starts_with("file://") ? pathFromFileUri(line) : std::string();
       text += (text.empty() ? "" : " ") + word(path.empty() ? line : path); // a remote file stays a URI
     }
-    pasteText(std::move(text));
+    pasteText(std::move(text), std::move(done));
   }
 
-  void TerminalView::pasteText(std::string text) {
-    if (text.empty()) {
-      return;
-    }
+  void TerminalView::pasteText(std::string text, DropReceipt done) {
+    if (text.empty()) return done(false);
     const bool bracketed = bracketedPaste();
-    // Without bracketed paste a newline runs what came before it: the user confirms such a paste first.
+    // A sheet makes no claim until the user confirms. Expired drops cannot paste later.
     if (!bracketed && text.find_first_of("\r\n") != std::string::npos && m_host.confirmPaste) {
-      m_host.confirmPaste(text, [this, alive = std::weak_ptr<bool>(m_alive), text] {
-        if (!alive.expired()) {
-          writePaste(text, false);
-        }
+      m_host.confirmPaste(text, [this, alive = std::weak_ptr<bool>(m_alive), text, done = std::move(done)](
+                                bool confirmed) {
+        if (!confirmed || alive.expired()) return done(false);
+        if (done.take()) done(writePaste(text, false));
       });
       return;
     }
-    writePaste(std::move(text), bracketed);
+    if (done.take()) done(writePaste(std::move(text), bracketed));
   }
 
   bool TerminalView::bracketedPaste() {
@@ -3013,7 +3011,7 @@ namespace term {
     });
   }
 
-  void TerminalView::writePaste(std::string text, bool bracketed) {
+  bool TerminalView::writePaste(std::string text, bool bracketed) {
     std::size_t needed = 0;
     ghostty_paste_encode(text.data(), text.size(), bracketed, nullptr, 0, &needed);
     std::vector<std::uint8_t> buf(needed);
@@ -3023,7 +3021,9 @@ namespace term {
         && written > 0) {
       scrollToBottom();
       m_session.write({buf.data(), written});
+      return true;
     }
+    return false;
   }
 
   float TerminalView::cellWidth() const noexcept { return m_grid != nullptr ? m_grid->cellWidth() : 0.0F; }

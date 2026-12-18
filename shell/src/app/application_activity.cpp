@@ -47,7 +47,7 @@ void Application::initActivity() {
     if (m_linkService != nullptr) {
       features.insert(ShellFeature::Link);
     }
-    if (m_polkitAgent != nullptr) {
+    if (polkitAgentActive()) {
       features.insert(ShellFeature::PolkitAgent);
     }
     if (m_udisksService != nullptr) {
@@ -70,7 +70,9 @@ void Application::initActivity() {
   hooks.sampled = [this]() {
     m_activityDetails.snapshot(m_activityMonitor->activity().rows(), std::chrono::steady_clock::now());
   };
-  hooks.showActivity = [this](const std::string& rowKey) { m_activityWindow.open(rowKey); };
+  hooks.showActivity = [this](const std::string& rowKey, const std::string& token) {
+    m_activityWindow.open(rowKey, token);
+  };
   m_backgroundActivityMonitor = std::make_unique<BackgroundActivityMonitor>(
       *m_activityMonitor, *m_activityActions, *m_backgroundWarningState, m_notificationManager, std::move(hooks)
   );

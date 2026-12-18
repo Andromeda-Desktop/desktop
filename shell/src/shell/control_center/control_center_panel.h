@@ -4,6 +4,7 @@
 #include "shell/control_center/control_center_services.h"
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/detail/wifi_scan_page.h"
+#include "shell/control_center/sheet/calendar_page.h"
 #include "shell/control_center/sheet/sheet_page.h"
 #include "shell/panel/panel.h"
 #include "ui/controls/scroll_view.h"
@@ -73,6 +74,8 @@ public:
 
   void create() override;
   void onFrameTick(float deltaMs) override;
+  [[nodiscard]] OutputPolicy outputPolicy() const override;
+  void beforeOutputRetarget() override;
   void onOpen(std::string_view context) override;
   void onClose() override;
   // The quick page draws each card as its own glass; other pages sit on the sheet.
@@ -156,7 +159,7 @@ private:
 
   // Sheet detail pages (rulebook 9.16): reached from the quick sheet, opened by context.
   [[nodiscard]] static constexpr bool isDetailTab(TabId tab) noexcept { return tab >= TabId::DetailWifi; }
-  void selectTab(TabId tab, bool animated = false);
+  void selectTab(TabId tab, bool animated = false, bool preserveDetailBack = false);
   // The page the header back button returns to from `tab`.
   [[nodiscard]] TabId backTarget(TabId tab) const noexcept;
   void updateHeaderSubtitle(TabId tab);
@@ -240,6 +243,7 @@ private:
   // Set while the outgoing and the active tab body move; stopTabTransition is the only way back to unset.
   std::optional<TabTransition> m_tabTransition;
   bool m_firstOpenAfterCreate = false;
+  std::optional<CalendarPage::Navigation> m_calendarNavigationAtRetarget;
   bool m_openedOnDetail = false;
   // Back from a detail page: the sheet collapses into its tile before the quick page shows (proto closeDetail).
   enum class DetailExit : std::uint8_t { None, Collapsing };

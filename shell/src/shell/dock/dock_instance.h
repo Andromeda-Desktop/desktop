@@ -38,6 +38,10 @@ class Node;
 class RenderContext;
 struct wl_output;
 
+namespace shelf {
+  class Store;
+}
+
 namespace shell::dock {
 
   // Auto-hide slide: no overshoot on the way out, the page spring on the way in.
@@ -69,6 +73,7 @@ namespace shell::dock {
     std::vector<std::string> lastPinnedConfig;
     std::vector<DesktopEntry> pinnedEntries;
     std::uint64_t modelSerial = 0;
+    bool shelfDirty = false; // A fan refresh can wait for a captured app press; a desktop-entry change cannot.
     // Each item's main-axis place before a rebuild, by app id, so the next rest sync can glide it from there.
     std::unordered_map<std::string, float> glideFrom;
     std::uint64_t entriesVersion = 0;
@@ -106,6 +111,7 @@ namespace shell::dock {
     // 0 at rest, 1 fully zoomed: eases the zoom in on the first enter and out on the last leave.
     float hoverAmount = 0.0F;
     InputArea* launcherArea = nullptr;
+    InputArea* shelfToggleArea = nullptr;
     Node* launcherIconNode = nullptr;
     float launcherRestMainPos = 0.0F;
     float launcherHoverMainOffset = 0.0F;

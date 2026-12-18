@@ -93,6 +93,7 @@ struct Status {
     done_bytes: u64,
     current: PathBuf,
     error: String,
+    error_code: &'static str,
     conflict: Option<(PathBuf, PathBuf)>,
     /// Set with `conflict` when both sides are folders.
     clash: Option<ops::FolderClash>,
@@ -270,6 +271,11 @@ impl Job {
     fn error(&self) -> String {
         lock(&self.shared.status).error.clone()
     }
+    /// Machine-readable reason; empty for old/unknown failure types.
+    #[zbus(property)]
+    fn error_code(&self) -> &str {
+        lock(&self.shared.status).error_code
+    }
     /// (source, existing target) while State is conflict, else two empty paths.
     #[zbus(property)]
     fn conflict(&self) -> (Vec<u8>, Vec<u8>) {
@@ -358,7 +364,7 @@ enum Request {
     Delete(Vec<PathBuf>),
     Rename(PathBuf, String),
     RenameMany(Vec<(PathBuf, String)>),
-    NewFolder(PathBuf, String),
+    NewFolder(PathBuf, String, Option<(u64, u64)>),
     Link(Vec<PathBuf>, PathBuf),
     /// Steps, and the job they came from: steps an undo did not finish go back to it for a retry.
     Undo(Vec<UndoStep>, Option<Arc<Shared>>),
@@ -374,6 +380,8 @@ enum Request {
     Checksum(PathBuf, String),
     /// Root, walk again even when a recent scan exists.
     StorageScan(PathBuf, bool),
+    StorageCleanup(storage::CleanupKind),
+    TrashOldDownloads(Vec<storage::OldDownload>),
     /// Paths, tags, mode.
     SetTags(Vec<PathBuf>, Vec<String>, tags::Mode),
 }
@@ -402,11 +410,23 @@ fn run(request: Request, shared: &Shared) {
     let (undo, result) = match request {
         Request::Copy(sources, dir) => ops::copy(&sources, &dir, shared),
         Request::Move(sources, dir) => ops::move_to(&sources, &dir, shared),
-        Request::Trash(sources) => ops::trash_all(&sources, shared),
+        Request::Trash(sources) => {
+            let result = ops::trash_all(&sources, shared);
+            storage::invalidate_trash(&sources);
+            result
+        }
         Request::Delete(sources) => (Vec::new(), ops::delete(&sources, shared)),
         Request::Rename(path, name) => ops::rename(&path, &name, shared),
         Request::RenameMany(items) => ops::rename_many(&items, shared),
-        Request::NewFolder(dir, name) => ops::new_folder(&dir, &name, shared),
+        Request::NewFolder(dir, name, exact) => {
+            let (undo, result) = ops::new_folder(&dir, &name, exact, shared);
+            let result = result.map(|observed| {
+                if let Some((device, inode)) = observed {
+                    lock(&shared.status).result = format!("{device}:{inode}");
+                }
+            });
+            (undo, result)
+        }
         Request::Link(sources, dir) => ops::link(&sources, &dir, shared),
         Request::Extract(path, inner, dir, password) => {
             let (files, bytes) = archive::totals(&path);
@@ -437,6 +457,22 @@ fn run(request: Request, shared: &Shared) {
             }
             Err(e) => (Vec::new(), Err(e)),
         },
+        Request::StorageCleanup(kind) => match storage::cleanup(kind, shared) {
+            Ok(report) => {
+                lock(&shared.status).result = serde_json::to_string(&report).unwrap_or_default();
+                (Vec::new(), Ok(()))
+            }
+            Err(e) => (Vec::new(), Err(e)),
+        },
+        Request::TrashOldDownloads(items) => {
+            let (undo, result) = storage::trash_old_downloads(&items, shared);
+            (
+                undo,
+                result.map(|report| {
+                    lock(&shared.status).result = serde_json::to_string(&report).unwrap_or_default();
+                }),
+            )
+        }
         Request::Undo(steps, origin) => {
             let (redo, result, left) = ops::undo(&steps, shared);
             if let Some(origin) = origin.filter(|_| !left.is_empty()) {
@@ -452,6 +488,9 @@ fn run(request: Request, shared: &Shared) {
         Err(OpError::Cancelled) => status.state = State::Cancelled,
         Err(e) => {
             status.state = State::Failed;
+            if matches!(&e, OpError::Io(_, e) if e.kind() == std::io::ErrorKind::PermissionDenied) {
+                status.error_code = "permission-denied";
+            }
             status.error = e.to_string();
         }
     }
@@ -481,6 +520,7 @@ async fn publish(conn: Connection, path: OwnedObjectPath, shared: Arc<Shared>, a
         job.current_changed(emitter).await.logged("emit current_changed");
         if finished {
             job.error_changed(emitter).await.logged("emit error_changed");
+            job.error_code_changed(emitter).await.logged("emit error_code_changed");
             job.undoable_changed(emitter).await.logged("emit undoable_changed");
             job.moves_changed(emitter).await.logged("emit moves_changed");
             job.result_changed(emitter).await.logged("emit result_changed");
@@ -503,10 +543,11 @@ fn totals(request: &Request) -> (u64, u64, u64) {
         | Request::Delete(sources)
         | Request::Compress(sources, ..) => ops::measure(sources),
         Request::Undo(steps, _) => (steps.len() as u64, 0),
+        Request::TrashOldDownloads(items) => (items.len() as u64, 0),
         Request::Link(sources, _) => (sources.len() as u64, 0),
         Request::Rename(..) | Request::NewFolder(..) => (1, 0),
         Request::RenameMany(items) => (items.len() as u64, 0),
-        Request::Extract(..) | Request::StorageScan(..) => (0, 0),
+        Request::Extract(..) | Request::StorageScan(..) | Request::StorageCleanup(..) => (0, 0),
         Request::SetPermissions(paths, ..) | Request::SetOwner(paths, ..) | Request::SetTags(paths, ..) => {
             (paths.len() as u64, 0)
         }
@@ -547,6 +588,7 @@ impl Manager {
                 done_bytes: 0,
                 current: PathBuf::new(),
                 error: String::new(),
+                error_code: "",
                 conflict: None,
                 clash: None,
                 undo: None,
@@ -708,7 +750,27 @@ impl Manager {
             return Err(zbus::fdo::Error::InvalidArgs(format!("bad name '{name}'")));
         }
         let dir = paths(vec![destination])?.remove(0);
-        let job = self.start(conn, "new_folder", Request::NewFolder(dir, name)).await?;
+        let job = self.start(conn, "new_folder", Request::NewFolder(dir, name, None)).await?;
+        self.jobs_changed(&emitter).await?;
+        Ok(job)
+    }
+
+    /// Creates the exact name inside the directory the caller saw, never a numbered alternative.
+    async fn new_folder_exact(
+        &mut self,
+        destination: Vec<u8>,
+        name: String,
+        device: u64,
+        inode: u64,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        if !ops::valid_name(&name) {
+            return Err(zbus::fdo::Error::InvalidArgs(format!("bad name '{name}'")));
+        }
+        let dir = paths(vec![destination])?.remove(0);
+        let request = Request::NewFolder(dir, name, Some((device, inode)));
+        let job = self.start(conn, "new_folder", request).await?;
         self.jobs_changed(&emitter).await?;
         Ok(job)
     }
@@ -839,7 +901,7 @@ impl Manager {
     }
 
     /// Scans `root` (one file system) as a job: its Result is JSON {root, total, categories [[name, bytes]],
-    /// largest [[path, bytes]], trash, caches, `old_downloads`, `old_download_items` [[path, bytes]], `scanned_at`,
+    /// largest [[path, bytes]], trash, caches, `old_downloads`, `old_download_items` [[path, bytes]], `old_download_candidates` (pass to `TrashOldDownloads`), `scanned_at`,
     /// cached (read from disk after a daemon restart)}. A scan
     /// younger than 10 min is reused unless `fresh`.
     async fn storage_scan(
@@ -851,6 +913,34 @@ impl Manager {
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         let root = paths(vec![root])?.remove(0);
         let job = self.start(conn, "storage_scan", Request::StorageScan(root, fresh)).await?;
+        self.jobs_changed(&emitter).await?;
+        Ok(job)
+    }
+
+    /// Cleans just the user's scan-scoped caches or home Trash. Result: JSON {removed, skipped}.
+    async fn storage_cleanup(
+        &mut self,
+        kind: String,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let kind = storage::CleanupKind::parse(&kind)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("invalid storage cleanup kind".into()))?;
+        let job = self.start(conn, "storage_cleanup", Request::StorageCleanup(kind)).await?;
+        self.jobs_changed(&emitter).await?;
+        Ok(job)
+    }
+
+    /// Moves only still-old, unchanged candidates from the Storage scan.
+    async fn trash_old_downloads(
+        &mut self,
+        candidates: String,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let items = storage::parse_old_download_candidates(&candidates)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("invalid old downloads list".into()))?;
+        let job = self.start(conn, "trash_old_downloads", Request::TrashOldDownloads(items)).await?;
         self.jobs_changed(&emitter).await?;
         Ok(job)
     }
@@ -976,6 +1066,7 @@ mod tests {
                 done_bytes: 0,
                 current: PathBuf::new(),
                 error: String::new(),
+                error_code: "",
                 conflict: None,
                 clash: None,
                 undo: None,

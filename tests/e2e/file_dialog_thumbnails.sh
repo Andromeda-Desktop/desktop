@@ -12,7 +12,9 @@ THUMBNAILER=${THUMBNAILER:-$ROOT/andromeda-preview/build-debug/andromeda-thumbna
 boot_headless 1
 
 # The thumbnailer sandboxes each job with systemd-run --user: reach the real user manager.
-ln -s "$XDG_RUNTIME_DIR/systemd" "$RUNTIME/systemd"
+if [[ -d ${XDG_RUNTIME_DIR:-}/systemd ]]; then
+  ln -s "$XDG_RUNTIME_DIR/systemd" "$RUNTIME/systemd"
+fi
 docs=$RUNTIME/home/docs
 mkdir -p "$docs" "$RUNTIME/home/.cache/thumbnails/large"
 magick -size 800x500 gradient:'#5147e5'-'#f5f5f7' "$docs/photo.png"

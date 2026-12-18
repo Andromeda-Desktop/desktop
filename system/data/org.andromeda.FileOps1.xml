@@ -34,6 +34,15 @@
       <arg name="name" type="s" direction="in" />
       <arg name="job" type="o" direction="out" />
     </method>
+    <!-- Fail on collision or if the displayed directory was replaced.
+         On success Job.Result contains the observed child identity as decimal device:inode. -->
+    <method name="NewFolderExact">
+      <arg name="destination" type="ay" direction="in" />
+      <arg name="name" type="s" direction="in" />
+      <arg name="device" type="t" direction="in" />
+      <arg name="inode" type="t" direction="in" />
+      <arg name="job" type="o" direction="out" />
+    </method>
     <method name="Link">
       <arg name="sources" type="aay" direction="in" />
       <arg name="destination" type="ay" direction="in" />
@@ -108,11 +117,22 @@
       <arg name="job" type="o" direction="out" />
     </method>
     <!-- A job on one file system; its Result is JSON: root, total, categories [[name, bytes]], largest
-         [[path, bytes]], trash, caches, old_downloads, old_download_items [[path, bytes]], scanned_at. A scan younger
+         [[path, bytes]], trash, caches, old_downloads, old_download_items [[path, bytes]],
+         old_download_candidates (opaque array for TrashOldDownloads), scanned_at. A scan younger
          than 10 min is reused unless fresh. Bytes are on disk; hard links count once. -->
     <method name="StorageScan">
       <arg name="root" type="ay" direction="in" />
       <arg name="fresh" type="b" direction="in" />
+      <arg name="job" type="o" direction="out" />
+    </method>
+    <!-- "caches" or "home-trash" only; a session job whose Result is JSON {removed, skipped}. -->
+    <method name="StorageCleanup">
+      <arg name="kind" type="s" direction="in" />
+      <arg name="job" type="o" direction="out" />
+    </method>
+    <!-- Revalidate the supplied StorageScan candidates; Result is JSON {removed, skipped}, with Undo for moves. -->
+    <method name="TrashOldDownloads">
+      <arg name="candidates" type="s" direction="in" />
       <arg name="job" type="o" direction="out" />
     </method>
     <!-- (path, bytes, is_dir) in path, largest first; folder sizes from the last StorageScan covering it. -->
@@ -153,6 +173,8 @@
     <property name="DoneBytes" type="t" access="read" />
     <property name="DoneFiles" type="t" access="read" />
     <property name="Error" type="s" access="read" />
+    <!-- "permission-denied" on a denied worker I/O operation, empty for other results. -->
+    <property name="ErrorCode" type="s" access="read" />
     <!-- copy, move, trash, delete, restore, undo, rename, new_folder, link, extract, compress, permissions, tags, checksum, storage_scan -->
     <property name="Kind" type="s" access="read" />
     <!-- running, paused, conflict, done, failed, cancelled -->

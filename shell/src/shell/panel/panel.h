@@ -30,8 +30,13 @@ public:
     doUpdate(renderer);
   }
   virtual void onFrameTick(float deltaMs) { (void)deltaMs; }
+  // Only an explicit trigger on another output can move an opted-in layer. A held interaction stays put.
+  enum class OutputPolicy { Shared, FollowTrigger, Hold };
+  [[nodiscard]] virtual OutputPolicy outputPolicy() const { return OutputPolicy::Shared; }
   virtual void onOpen(std::string_view context) { (void)context; }
   virtual void onClose() {}
+  // Snapshot interaction state before a same-panel output continuation tears down its scene.
+  virtual void beforeOutputRetarget() {}
   virtual void onIconThemeChanged() {}
   virtual void scrollFocusedInputIntoView(InputArea* area) { (void)area; }
   [[nodiscard]] virtual bool isContextActive(std::string_view context) const {
@@ -55,6 +60,11 @@ public:
 
   [[nodiscard]] virtual float preferredWidth() const = 0;
   [[nodiscard]] virtual float preferredHeight() const = 0;
+  // Opt-in backing surface for a panel with two card sizes. The preferred extent still describes
+  // the first visible card. Ordinary panels and platforms without native sheet clipping are unchanged.
+  struct CardSlotSize { float width; float height; };
+  [[nodiscard]] virtual std::optional<CardSlotSize> modeCardSlotSize() const { return std::nullopt; }
+
   // Span the output's available extent on this axis (floating panels only). The
   // surface is dual-anchored with a requested size of 0 so the compositor
   // assigns the size, subtracting every exclusive zone on the output; the
@@ -79,6 +89,8 @@ public:
   [[nodiscard]] virtual bool hasDecoration() const { return true; }
   // True: the panel draws no sheet; each node marked with Node::setGlassPiece is its own glass shape.
   [[nodiscard]] virtual bool usesGlassPieces() const { return false; }
+  // Content panels (lists, grids, long text) take glass::content instead of the island glass.
+  [[nodiscard]] virtual bool usesContentGlass() const { return false; }
   // How glass pieces pour in on open: each piece travels xShare of its x distance to the anchor (the pieces' right
   // end, or left start when towardLeft) and yShare of its y distance to the surface top plus lift px, from fromScale.
   // Grow: the pieces as one group grow out of the open request's source rect and return into it (proto M.grow, P19);
@@ -150,8 +162,12 @@ public:
   [[nodiscard]] float panelCardOpacity() const noexcept { return m_panelCardOpacity; }
 
   void setContentScale(float scale) noexcept { m_contentScale = scale; }
-  void setPendingOpenContext(std::string_view context) { m_pendingOpenContext = std::string(context); }
+  void setPendingOpenContext(std::string_view context, bool continuingPage = false) {
+    m_pendingOpenContext = std::string(context);
+    m_continuingPage = continuingPage;
+  }
   [[nodiscard]] std::string_view pendingOpenContext() const noexcept { return m_pendingOpenContext; }
+  [[nodiscard]] bool continuingPage() const noexcept { return m_continuingPage; }
   void setPanelCardOpacity(float opacity) noexcept {
     const float clamped = std::clamp(opacity, 0.0F, 1.0F);
     if (m_panelCardOpacity == clamped) {
@@ -179,6 +195,7 @@ protected:
   float m_contentScale = 1.0F;
   float m_panelCardOpacity = 1.0F;
   std::string m_pendingOpenContext;
+  bool m_continuingPage = false;
   AnimationManager* m_animations = nullptr;
 
 private:

@@ -43,9 +43,12 @@
 // over its old buffer, the way a client whose frames are presented from another thread can; `r` then redraws at that
 // size. LOG_SUSPENDED binds xdg-shell at version 6 and prints "suspended" and "resumed" whenever the toplevel's
 // suspended state changes.
+// ATTENTION_ON_STDIN extends the toplevel with dsk_surface_v1 and makes `q` send request_attention, printing
+// "attention-sent".
 
 #include "color-management-v1-client-protocol.h"
 #include "content-type-v1-client-protocol.h"
+#include "dsk-surface-v1-client-protocol.h"
 #include "parse_ints.h"
 #include "tearing-control-v1-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
@@ -115,6 +118,8 @@ namespace {
     wp_content_type_v1* contentType = nullptr;
     wl_surface* contentTypeSurface = nullptr;
     wl_surface* surface = nullptr;
+    dsk_surface_manager_v1* dskManager = nullptr;
+    dsk_surface_v1* dskSurface = nullptr;
     xdg_surface* xdgSurface = nullptr;
     xdg_toplevel* toplevel = nullptr;
     wl_seat* seat = nullptr;
@@ -699,6 +704,10 @@ namespace {
       state.activation = static_cast<xdg_activation_v1*>(
           wl_registry_bind(registry, name, &xdg_activation_v1_interface, std::min(version, 1U))
       );
+    } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0) {
+      state.dskManager = static_cast<dsk_surface_manager_v1*>(
+          wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 31U))
+      );
     } else if (std::strcmp(interface, xdg_toplevel_tag_manager_v1_interface.name) == 0) {
       state.xdgTagManager = static_cast<xdg_toplevel_tag_manager_v1*>(
           wl_registry_bind(registry, name, &xdg_toplevel_tag_manager_v1_interface, std::min(version, 1U))
@@ -1099,6 +1108,14 @@ int main(int argc, char** argv) {
   }
 
   state.surface = wl_compositor_create_surface(state.compositor);
+  const bool attentionOnStdin = std::getenv("ATTENTION_ON_STDIN") != nullptr;
+  if (attentionOnStdin) {
+    if (state.dskManager == nullptr) {
+      std::println(stderr, "unmap-client: compositor is missing dsk_surface_manager_v1");
+      return EXIT_FAILURE;
+    }
+    state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+  }
   if (state.tearingHint >= 0) {
     if (state.tearingManager == nullptr) {
       std::println(stderr, "unmap-client: compositor is missing wp_tearing_control_manager_v1");
@@ -1274,7 +1291,8 @@ int main(int argc, char** argv) {
   }
   wl_surface_commit(state.surface);
 
-  if (!remapOnStdin && !updateOnStdin && !dialogOnStdin && !nestedOnStdin && !foreignParentOnStdin) {
+  if (!remapOnStdin && !updateOnStdin && !dialogOnStdin && !nestedOnStdin && !foreignParentOnStdin
+      && !attentionOnStdin) {
     while (wl_display_dispatch(state.display) >= 0) {
     }
   } else {
@@ -1320,6 +1338,11 @@ int main(int argc, char** argv) {
             if (!state.mapped && remapOnStdin) {
               queueRemap(state);
             }
+          } else if (attentionOnStdin && command == 'q') {
+            dsk_surface_v1_request_attention(state.dskSurface);
+            wl_display_roundtrip(state.display);
+            std::println("attention-sent");
+            std::fflush(stdout);
           } else if (command == 'c') {
             if (!activateWithClientToken(state)) {
               return EXIT_FAILURE;

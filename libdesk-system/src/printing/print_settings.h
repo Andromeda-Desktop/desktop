@@ -55,11 +55,12 @@ struct RangeError {
 
 // A Print request: the sheet is open, the job is being sent (with or without the caller still waiting), or it ended.
 enum class PrintStage { SheetOpen, Submitting, CallerGone, Ended };
-enum class PrintEvent { UserPrint, UserCancel, CallerClose, JobSent, JobFailed };
+enum class PrintEvent { UserPrint, UserCancel, CallerClose, JobSent, JobFailed, PdfRetry, PdfCancelled, PdfCallerClose };
 
 struct PrintTransition {
   PrintStage next;
-  std::optional<std::uint32_t> reply; // the portal response to send now: 0 printed, 1 cancelled, 2 other
+  std::optional<std::uint32_t> reply; // portal response: 0 printed, 1 cancelled, 2 other
+  bool closeSheet = false; // caller abandoned a sheet still owned by this request
 };
 
 // nullopt = the event is not valid in this stage and changes nothing. Each request gets exactly one reply.

@@ -29,7 +29,7 @@ namespace shelf {
   private:
     void complete(Undo removed);
     void changed();
-    void flush();
+    void flush(std::function<void(bool)> done = {});
     void accept(std::string mime, std::string bytes, std::function<void(bool)> done,
                 std::function<void()> fallback = {});
     void syncWatches();

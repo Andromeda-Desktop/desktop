@@ -365,6 +365,10 @@ namespace {
         std::println("frame-radius {}", radius);
         std::fflush(stdout);
       },
+      .document_receiver = [](void*, dsk_surface_v1*, const char*) {},
+      .document_offer = [](void*, dsk_surface_v1*, uint32_t) {},
+      .document_observer = [](void*, dsk_surface_v1*, uint32_t) {},
+      .document_placement = [](void*, dsk_surface_v1*, uint32_t) {},
   };
 
   constexpr wl_registry_listener kRegistryListener = {

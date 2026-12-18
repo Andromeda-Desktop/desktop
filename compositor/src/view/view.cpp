@@ -618,6 +618,29 @@ namespace andromeda {
     return true;
   }
 
+  bool View::watchVerifiedLaunchPlacement(
+      FirstMapReceipt::Origin origin, const std::shared_ptr<FirstMapPlacementReply>& reply
+  ) {
+    if (m_toplevel == nullptr
+        || mapped()
+        || m_hasEverMapped
+        || !m_launchPlacementPending
+        || m_launchToken
+        || m_launchReceipt
+        || m_launchWorkspace == nullptr
+        || !origin.workspace
+        || origin.workspace != m_launchWorkspace->workspace
+        || !m_launchScratchpad.empty()
+        || m_server->sessionLocked()
+        || origin.sessionTicket != m_server->sessionActivityTicket()
+        || !reply
+        || !reply->awaitingResult()) {
+      return false;
+    }
+    m_launchReceipt.emplace(LaunchReceiptWatch{FirstMapReceipt(std::move(origin)), reply});
+    return true;
+  }
+
   bool View::consumeLaunchActivation(std::string_view token) {
     if (!m_launchToken || *m_launchToken != token) {
       return false;
@@ -649,6 +672,11 @@ namespace andromeda {
     m_launchScratchpad.clear();
     m_launchPlacementPending = false;
     m_launchWorkspaceId.clear();
+    if (auto watch = std::exchange(m_launchReceipt, std::nullopt)) {
+      if (const auto reply = watch->reply.lock()) {
+        reply->publish(false, m_server->sessionActivityTicket());
+      }
+    }
     if (clearToken) {
       m_launchToken.reset();
     }
@@ -1180,12 +1208,10 @@ namespace andromeda {
     return fs ? m_server->fullscreenTree() : m_server->xdgTree();
   }
 
-  void View::deferActivation(bool trusted) {
-    // A trusted launch request wins if clients race multiple tokens during role creation. An untrusted request must
-    // not downgrade it before the first buffer arrives.
-    if (trusted || !m_deferredActivationTrusted.has_value()) {
-      m_deferredActivationTrusted = trusted;
-    }
+  void View::deferActivation(bool trusted, ActivationContext origin) {
+    // A current trusted request beats a current untrusted one; a current
+    // request always beats one retired by the session lock.
+    m_deferredActivation.offer(origin, m_server->activationContext(), trusted);
   }
 
   void View::setXdgTag(std::string_view tag) {

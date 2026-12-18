@@ -8,7 +8,7 @@
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
-#include "index_search.h"
+#include "system/index_search.h"
 #include "share/link_share.h"
 #include "picker_portal.h"
 #include "portal_sheets.h"
@@ -46,8 +46,7 @@ public:
   };
 
   // picker: `andromeda-files --picker`, the FileChooser portal service (app id dev.andromeda.Files.Picker).
-  // service: started by D-Bus activation of org.freedesktop.FileManager1; it opens no window of its own.
-  FilesApp(bool picker, bool service = false);
+  explicit FilesApp(bool picker);
   ~FilesApp() override;
 
   [[nodiscard]] DirectoryWatcher& watcher() noexcept { return m_watcher; }
@@ -63,6 +62,7 @@ public:
   FilesWindow& openWindow(const std::filesystem::path& location);
   // The FilesWindow of the active AppWindow, or null.
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
+  [[nodiscard]] bool adoptLateDropJob(const std::string& path);
   void refreshPlaces(); // sidebar drives and Trash count in every window
   // A Save picker chose tags: set them once the asking app has written the file (polled up to kTagWaitTime).
   void tagWhenWritten(const std::filesystem::path& file, std::vector<std::string> tags);
@@ -77,13 +77,11 @@ public:
   // Search This PC: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
-  void pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
+  [[nodiscard]] bool pickerQuitting() const { return quitting(); }
+  bool pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
                  std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false);
-  // A Save picker window of this app: done gets the one chosen path, empty when cancelled.
-  void pickSaveFile(std::string title, std::string currentName,
-                    std::function<void(std::vector<std::filesystem::path>)> done);
   void searchAnswered(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows);
 
 protected:
@@ -94,8 +92,7 @@ protected:
   AppWindow& createWindow() override;
   void windowClosed(AppWindow& window) override;
   void gpuLost() override;
-  // A service start quits with its last window once it opened one (idle quit covers a start with no request).
-  [[nodiscard]] bool quitWithLastWindow() const override { return !m_picker && (!m_service || m_hadWindow); }
+  [[nodiscard]] bool quitWithLastWindow() const override { return !m_picker; }
   [[nodiscard]] bool hideWhenClosed() const override { return true; }
 
 private:
@@ -107,6 +104,7 @@ private:
   void openAccess(std::uint64_t id, const AppChooserPortal::AccessRequest& request);
   void openPortalSheet(std::uint64_t id, const SystemPortals::Request& request);
   void openPrint(std::uint64_t id, const PrintPortal::PrintRequest& request);
+  void openPrintSavePicker(AppWindow& parent, std::string currentName);
   void dialogAction(const std::string& name, const std::vector<std::string>& parameter);
   void tagAction(FilesWindow& window, const std::string& name, const std::vector<std::string>& parameter);
   void scheduleIdleQuit();
@@ -129,12 +127,12 @@ private:
   std::unique_ptr<EmailPortal> m_emailPortal;
   std::unique_ptr<PrintPortal> m_printPortal;
   IndexSearch m_index;
+  std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::unique_ptr<FileManager1> m_fileManager;
   std::unique_ptr<LinkShare> m_linkShare;
-  bool m_service = false;
-  bool m_hadWindow = false;
   // pickFiles requests by id; ids start high so they never meet a portal request id.
   std::map<std::uint64_t, std::function<void(std::vector<std::filesystem::path>)>> m_localPicks;
+  std::map<std::uint64_t, std::function<void(std::optional<pdfSave::Target>)>> m_localSavePicks;
   std::uint64_t m_nextLocalPick = std::uint64_t{1} << 62;
   void showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId);
   struct Dialog { // an Open With or Access window and its portal request
@@ -143,8 +141,12 @@ private:
     std::unique_ptr<AccessSheet> access;
     std::unique_ptr<PortalSheet> portal;
     std::unique_ptr<PrintSheet> print;
+    std::optional<std::uint64_t> savePicker;
+    bool savingPdf = false;
+    std::filesystem::path retrySave;
     bool answered = false;
   };
+  void closePrintSavePicker(Dialog& dialog);
   std::map<AppWindow*, Dialog> m_dialogs;
   Timer m_idleQuit;
   struct PendingTags {

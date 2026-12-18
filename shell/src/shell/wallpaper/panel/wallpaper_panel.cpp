@@ -1180,7 +1180,7 @@ void WallpaperPanel::syncStateView() {
     key = "missing-folder";
     glyph = "folder-off";
     actionKey = "wallpaper.panel.open-settings";
-    action = [] { PanelManager::instance().openSettingsWindow("wallpaper"); };
+    action = [] { PanelManager::instance().openSettingsWindow("wallpaper", true); };
   } else if (!m_filterQuery.empty()) {
     key = "no-matches";
     glyph = "search";
@@ -1203,7 +1203,7 @@ void WallpaperPanel::syncStateView() {
   } else {
     key = "empty-folder";
     actionKey = "wallpaper.panel.open-settings";
-    action = [] { PanelManager::instance().openSettingsWindow("wallpaper"); };
+    action = [] { PanelManager::instance().openSettingsWindow("wallpaper", true); };
   }
   if (m_stateGlyph != nullptr) {
     m_stateGlyph->setGlyph(glyph);

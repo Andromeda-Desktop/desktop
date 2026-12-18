@@ -1,6 +1,8 @@
 #pragma once
 
 #include "pipewire/audio_glyphs.h"
+#include "pipewire/audio_profile_intents.h"
+#include "core/latest_request.h"
 
 #include <chrono>
 #include <cstdint>
@@ -23,15 +25,6 @@ struct spa_dict;
 class ConfigService;
 class IpcService;
 class WirePlumberMixer;
-
-struct AudioPortId {
-  std::uint32_t card = 0;
-  std::int32_t device = -1;
-  std::int32_t profile = -1;
-  std::int32_t index = -1;
-
-  bool operator==(const AudioPortId&) const = default;
-};
 
 struct AudioPort {
   AudioPortId id;
@@ -68,6 +61,7 @@ struct AudioNode {
   std::string enhances;       // node.name of the sink this virtual sink processes (prop andromeda.enhances), else empty
 
   std::vector<AudioPort> ports;
+  std::uint64_t serial = 0;
   bool operator==(const AudioNode&) const = default;
 };
 
@@ -154,7 +148,10 @@ public:
   // Control
   void setSinkVolume(std::uint32_t id, float volume);
   void setSinkMuted(std::uint32_t id, bool muted);
-  void setDefaultSink(std::uint32_t id);
+  [[nodiscard]] std::uint64_t outputSelectionRevision() const { return m_outputSelectionRevision.ticket().id; }
+  void requestAutomaticSink(std::uint32_t id, std::uint64_t selectionRevision,
+                            std::chrono::steady_clock::time_point expires,
+                            std::function<bool(const AudioState&)> stillApplies);
   void setSourceVolume(std::uint32_t id, float volume);
   void setSourceMuted(std::uint32_t id, bool muted);
   void setDefaultSource(std::uint32_t id);
@@ -303,7 +300,11 @@ public:
   void onNodeParam(
       std::uint32_t id, std::uint32_t paramId, std::uint32_t index, std::uint32_t next, const struct spa_pod* param
   );
-  void parseDefaultNodes(const struct spa_dict* props);
+  void onEffectiveDefaultMetadata(bool output, std::string name);
+  void onConfiguredOutputMetadata() {
+    // Initial metadata is a snapshot, not a selection made after a hotplug.
+    if (registryReady()) m_outputSelectionRevision.advance();
+  }
 
   // Authoritative device volume/mute from WirePlumber's mixer-api (see setWirePlumberMixer).
   void onMixerVolumeChanged(std::uint32_t id, float volume, bool muted);
@@ -320,16 +321,9 @@ private:
   void enumDefaultAudioDeviceParams();
 
   void rebuildState();
-  // A port of another card profile the user picked: the profile switch is sent; once the card's routes show the
-  // port active, its node becomes the default. A newer pick, the card's removal, a disconnect or `until` drops it.
-  struct ProfileSwitch {
-    AudioPortId port;
-    std::uint32_t direction = 0;
-    bool routeSent = false;
-    std::chrono::steady_clock::time_point until;
-  };
-  std::optional<ProfileSwitch> m_profileSwitch;
-  void finishProfileSwitch(const AudioState& next);
+  AudioProfileIntents m_profileIntents;
+  void noteManualDefault(AudioProfileIntents::Direction direction);
+  void finishProfileSwitch(AudioProfileIntents::Direction direction, const AudioState& next);
   // Resolves a metadata "target.object" value to a sink node id, or 0 when no sink matches.
   [[nodiscard]] std::uint32_t resolveTargetObjectSink(const std::string& target) const;
   void refreshNodeIdentity(NodeData& nd);
@@ -350,7 +344,9 @@ private:
     int gesture = 0;
   };
   RelativeAdjust m_relativeAdjust;
-  void setDefaultNode(std::uint32_t id, const char* key);
+  bool queueDefaultNode(std::uint32_t id, std::chrono::steady_clock::time_point expires,
+                        std::function<bool(const AudioState&)> stillApplies = {},
+                        std::optional<AudioProfileIntents::Ticket> profileTicket = {});
 
   // Writes a node's volume directly (device nodes via mixer-api, program streams via SPA props) and
   // optimistically updates local state. Returns true if the local volume changed.
@@ -410,6 +406,9 @@ private:
   VolumePreviewCallback m_volumePreviewCallback;
   ChangeCallback m_headphonesUnplugged;
   WirePlumberMixer* m_wpMixer = nullptr;
+  RequestEpoch m_graphGeneration;
+  RequestEpoch m_outputSelectionRevision;
+  std::shared_ptr<void> m_defaultRequestOwner = std::make_shared<int>(0);
   std::uint64_t m_changeVersion = 0;
 
   void emitChanged();

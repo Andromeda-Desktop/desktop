@@ -30,8 +30,10 @@ struct BusCaller {
 // The identity of process `pid` (a Wayland client's, from the compositor); nullopt when its root cannot be read.
 [[nodiscard]] std::optional<BusCaller> processCaller(std::uint32_t pid);
 
-// True when `sender` (a unique name) owns `name` now. Blocks for one bus round trip.
-[[nodiscard]] bool isNameOwner(sdbus::IConnection& bus, std::string_view name, std::string_view sender);
+// True when `sender` (a unique name) owns `name` now. Blocks for one bus round trip; zero uses the bus timeout.
+[[nodiscard]] bool isNameOwner(
+    sdbus::IConnection& bus, std::string_view name, std::string_view sender, std::uint64_t timeoutUs = 0
+);
 
 // Throws org.freedesktop.DBus.Error.AccessDenied unless the message `bus` is processing comes from the owner of
 // `name`: a daemon that calls back into our agent objects (NetworkManager, iwd).
@@ -41,3 +43,5 @@ void requireNameOwner(sdbus::IConnection& bus, std::string_view name);
 // except: high-rate session methods (Notify*, Clipboard) check the session owner, which only the frontend can be;
 // Settings Read/ReadAll serve public values to apps that run without a frontend.
 void requirePortalFrontend(sdbus::IConnection& bus);
+// Same check as requirePortalFrontend; returns the verified request sender generation.
+[[nodiscard]] std::string requirePortalFrontendOwner(sdbus::IConnection& bus);

@@ -7,11 +7,13 @@ if [[ -z ${NOCTALIA:-} ]]; then
   [[ -x $NOCTALIA ]] || NOCTALIA=$ROOT/shell/build-debug/andromeda-shell
 fi
 DESKTOP_CLIENT=${DESKTOP_CLIENT:-$ROOT/compositor/build-debug/tests/desktop-client}
+# Files' own preview helper, never the installed one, so a test runs the helper its Files build speaks to.
+export ANDROMEDA_PREVIEW_HELPER=${ANDROMEDA_PREVIEW_HELPER:-$ROOT/apps/files/build/subprojects/andromeda-preview/andromeda-preview-helper}
 RUNTIME=$(mktemp -d /tmp/dsk.XXXX)
 source "$ROOT/tests/headless.sh"
 trap rm_runtime EXIT
 
-# boot_headless OUTPUTS: start Andromeda with that many headless outputs; its log goes to $OUT/andromeda.log. The private
+# boot_headless OUTPUTS [layered]: start Andromeda with that many headless outputs; its log goes to $OUT/andromeda.log. The private
 # bus is its session and system bus, so the host's power profile, keymap and logind never reach a test.
 # SLEEP_ON_TEST_BUS=1: the compositor holds the logind sleep it follows on the private bus.
 boot_headless() {
@@ -25,15 +27,22 @@ boot_headless() {
   # AUTOSTART: TOML string items, for a test that needs a client the compositor spawns itself.
   printf '[general]\nautostart = [%s]\n' "${AUTOSTART:-}" > "$RUNTIME/andromeda.toml"
   # One private bus for the whole session: apps the compositor spawns reach the shell on it, as in a real session.
-  dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --nofork --print-address=3 3> "$RUNTIME/bus.address" &
+  dbus-daemon --config-file="${PRIVATE_BUS_CONFIG:-$ROOT/tests/e2e/private-bus.conf}" --nofork --print-address=3 3> "$RUNTIME/bus.address" &
   poll_for 5 test -s "$RUNTIME/bus.address" || { echo "dbus-daemon did not start" >&2; exit 1; }
   BUS_ADDRESS=$(head -n 1 "$RUNTIME/bus.address")
   # NESTED_PARENT (a parent Wayland socket path): one output as a window on that session, with its GPU and vsync.
   local nested=() session_bus=$BUS_ADDRESS
   [[ -n ${NESTED_PARENT:-} ]] && nested=(WLR_BACKENDS=wayland "WAYLAND_DISPLAY=$NESTED_PARENT")
+  local config="$RUNTIME/andromeda.toml" config_env=()
+  if [[ ${2:-} == layered ]]; then
+    # Without -c the compositor reads the packaged shortcuts and the private XDG root.
+    ln "$config" "$RUNTIME/home/.config/andromeda/config.toml"
+    config=""
+    config_env=("XDG_CONFIG_HOME=$RUNTIME/home/.config")
+  fi
   # A test that links $RUNTIME/bus to the real user bus gives the compositor the real systemd user manager.
   [[ -S $RUNTIME/bus ]] && session_bus=unix:path=$RUNTIME/bus
-  headless_compositor "$RUNTIME" "$1" "$RUNTIME/andromeda.toml" DBUS_SESSION_BUS_ADDRESS="$session_bus" \
+  headless_compositor "$RUNTIME" "$1" "$config" "${config_env[@]}" DBUS_SESSION_BUS_ADDRESS="$session_bus" \
     DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" XDG_STATE_HOME="$RUNTIME/home/.local/state" \
     ${SLEEP_ON_TEST_BUS:+ANDROMEDA_TEST_SLEEP_HOLD=1} "${nested[@]}" > "$OUT/andromeda.log" 2>&1 &
   # The IPC socket comes after the Wayland socket (server.cpp creates Ipc later); `msg` needs it.
@@ -78,6 +87,18 @@ export -f stable_grim
 # settle_shell: the shell has handled every earlier request and the compositor has drawn its frames.
 settle_shell() { "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null; }
 export -f settle_shell
+
+# Shelf's test instrumentation projects control hits through a nominal card origin. A compositor-assigned
+# backing slot can shift the actual layer due to reserved edges, so replay input in mapped coordinates.
+shelf_mapped_point() {
+  local log=$1 x=$2 y=$3 nx ny lx ly surface sx sy
+  read -r nx ny lx ly <<< "$(awk '$1 == "shelf" && $2 == "origin" {print $3, $4, $5, $6}' "$log" | tail -1)"
+  [[ -n $ly ]] || return 1
+  surface=$("$ANDROMEDA" layers --json | jq -cer '[.[] | select(.mapped and .namespace == "noctalia-panel")] | last // empty') || return 1
+  read -r sx sy <<< "$(jq -r '[.x, .y] | @tsv' <<< "$surface")"
+  printf '%d %d\n' "$((x+sx+lx-nx))" "$((y+sy+ly-ny))"
+}
+export -f shelf_mapped_point
 
 # shot NAME: save $OUT/NAME.png once the compositor has settled.
 shot() { run "$ANDROMEDA" settle > /dev/null; run grim "$OUT/$1.png"; }

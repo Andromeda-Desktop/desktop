@@ -204,7 +204,7 @@ shot 3d-starred
 m=$(mark); files_action go "[<'file://$SRC/Alpha'>]"
 wait_log "$m" "location $SRC/Alpha\$" || fail "go did not open Alpha"
 m=$(mark); keys mod shift tap 62 mod none        # Shift+F4 (KEY_F4)
-wait_log "$m" "terminal .*/andromeda-terminal in $SRC/Alpha\$" || fail "Shift+F4 did not open the terminal in Alpha"
+wait_log "$m" "terminal in $SRC/Alpha\$" || fail "Shift+F4 did not open the terminal in Alpha"
 poll_for 2 test -s "$OUT/terminal-cwd" || true
 [[ $(cat "$OUT/terminal-cwd" 2> /dev/null) == "$SRC/Alpha" ]] || fail "the terminal did not start in Alpha"
 
