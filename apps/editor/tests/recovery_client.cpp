@@ -118,6 +118,13 @@ int main(int argc, char** argv) {
     held->setLanguage(t,"Plain text");
     until([&]{return t->symbolVersion==t->buffer->revision();});
     check(t->symbols.empty(),"an outline out of time is empty, not the previous language's");
+    outlinerTimesOut=false;
+    held->create();
+    held->focus(t);
+    until([&]{return t->symbolVersion==t->buffer->revision() && !t->symbols.empty();});
+    held->create();
+    held->focus(t);
+    check(t->symbolVersion==t->buffer->revision(),"an outline that finished is not parsed again on focus");
     bool done=false;
     held->finish=[&]{done=true;};
     if (!held->allowExit()) until([&]{return done;});

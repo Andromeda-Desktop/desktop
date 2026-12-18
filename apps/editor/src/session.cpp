@@ -209,6 +209,10 @@ namespace editor {
   void Session::focus(Tab tab) {
     if (!contains(tab)) return;
     m_active = std::move(tab);
+    if (std::exchange(m_active->outlineLate,false)) {
+      m_active->symbolVersion=Page::kNoOutline;
+      queueOutline(m_active);
+    }
     warning.clear();
     viewChanged();
     if (redraw) redraw();
@@ -485,7 +489,9 @@ namespace editor {
           if (!doc->outlineTimer.active()) owner->queueOutline(doc);
           return;
         }
-        // Out of time: an empty outline rather than one of another language or revision; the next edit tries again.
+        // Out of time: an empty outline rather than one of another language or revision; the next edit, or showing the
+        // tab again, tries again.
+        doc->outlineLate=!symbols;
         doc->symbolVersion=revision;
         doc->symbols=symbols ? std::move(*symbols) : Page::Symbols{};
         if (owner->m_active==doc && owner->outlineChanged) owner->outlineChanged();

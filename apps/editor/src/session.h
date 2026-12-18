@@ -44,6 +44,7 @@ namespace editor {
     Symbols symbols;
     Timer outlineTimer;
     bool indexing=false;
+    bool outlineLate=false; // the last outline ran out of time: showing the tab again retries it
     static constexpr std::uint64_t kNoOutline=UINT64_MAX; // a symbolVersion no revision has: outline it again
     std::uint64_t symbolVersion=0;
     struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; bool transform=true; };
