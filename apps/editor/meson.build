@@ -9,8 +9,11 @@ warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic',
 desk = subproject('libdesk-app', default_options: ['shared_app_lib=true']).get_variable('desk_app_shared_dep')
 toml = dependency('tomlplusplus').partial_dependency(includes: true) # header-only: no library to link
 model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'src/lines.cpp', 'src/search.cpp',
-  'src/languages.cpp', 'src/settings.cpp', dependencies: [desk, toml], cpp_args: warnings)
+  'src/languages.cpp', 'src/settings.cpp', 'src/editorconfig.cpp', 'src/indentation.cpp', dependencies: [desk, toml],
+  cpp_args: warnings)
 test('editor_settings', executable('settings_test', 'tests/settings_test.cpp', link_with: model,
+  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
+test('editor_indentation', executable('indentation_test', 'tests/indentation_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
