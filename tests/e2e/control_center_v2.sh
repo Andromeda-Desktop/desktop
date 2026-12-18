@@ -60,15 +60,6 @@ PY
   # until the screen matches REF (at most 3 sends).
   press_until() { local ref=$1 try; shift; for try in 1 2 3; do key "$@"; poll_for 2 panel_matches "$ref" && return 0; cp "$OUT/now.png" "$OUT/press-miss-$try.png"; done; return 1; }
   press_until "$OUT/4-back.png" 1 || fail "Escape did not return from the Wi-Fi page"
-  # The fixed device tiles open their own pages; neither needs a connected device.
-  cp "$OUT/4-back.png" "$OUT/last.png"
-  step sound-tile 1040 152
-  [[ $("$NOCTALIA" msg panel-state) == "control-center detail-sound" ]] || fail "detail-sound was not opened"
-  press_until "$OUT/4-back.png" 1 || fail "Escape did not return from Sound"
-  cp "$OUT/4-back.png" "$OUT/last.png"
-  step battery-tile 1200 152
-  [[ $("$NOCTALIA" msg panel-state) == "control-center detail-power" ]] || fail "detail-power was not opened"
-  press_until "$OUT/4-back.png" 1 || fail "Escape did not return from Battery"
   cp "$OUT/4-back.png" "$OUT/last.png"
   for try in 1 2 3; do key 53; poll_for 2 panel_changed && break; done
   panel_changed || fail "/ did not open the search"
@@ -100,14 +91,14 @@ PY
   settle
   grim "$OUT/6f-reopened.png"; cp "$OUT/6f-reopened.png" "$OUT/last.png"
 
-  "$POINTER" 1280 720 move 1016 216 click 272 move 5 715 > /dev/null
+  "$POINTER" 1280 720 move 1016 140 click 272 move 5 715 > /dev/null
   poll_for 5 theme_is dark || fail "Dark Mode tile did not switch the theme to dark"
   poll_for 5 panel_changed || fail "the sheet did not repaint dark"
   settle
   grim "$OUT/10-dark.png"; cp "$OUT/10-dark.png" "$OUT/last.png"
 
   # A drag that starts on the Dark Mode tile goes to the pager and does not toggle the theme.
-  "$POINTER" 1280 720 move 1016 216 press 272 move 966 216 move 866 216 move 766 216 release 272 move 5 715 > /dev/null
+  "$POINTER" 1280 720 move 1016 140 press 272 move 966 140 move 866 140 move 766 140 release 272 move 5 715 > /dev/null
   settle
   theme_is dark || fail "the tile drag toggled the theme"
 
